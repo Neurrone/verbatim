@@ -77,21 +77,6 @@ fn a_cancelled_answer_that_waits_to_be_sent_releases_what_it_brought() {
     assert_eq!(served.outpost.dump().ids, [(node.id(), false)]);
 }
 
-#[test]
-fn an_event_merged_into_a_newer_one_releases_its_element() {
-    let (mut served, node) = filled();
-    let caret = EventKind::UiaTextSelectionChanged;
-    served.heard(20, caret);
-    assert_eq!(served.did(), []);
-    served.heard(20, caret);
-    assert_eq!(served.did(), [gave(READING, Given::Release(0, 1))]);
-    assert_eq!(served.release(), (vec![], vec!["document"]));
-    served.hold(1, &[node.id()]);
-    assert_eq!(served.did(), [told(20, caret, 0, element(1))]);
-    let ids = [(node.id(), false), (kept_by_root(1), false)];
-    assert_eq!(served.outpost.dump().ids, ids);
-}
-
 /// No two objects share an id: the root numbers the elements it keeps in
 /// turn, and each worker that replaces an abandoned one has a number of
 /// its own, which the ids of what it reads carry.

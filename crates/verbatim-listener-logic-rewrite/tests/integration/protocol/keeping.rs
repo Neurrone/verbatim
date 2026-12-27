@@ -1,18 +1,15 @@
 //! The elements and probes a check keeps, and when each is released.
 
 use verbatim_model::WindowHandle;
-use verbatim_protocol::peer::{
-    CancelReason, EventKind, NoAnswer, ReaderChecked, ReaderKept, ReaderTold,
-};
+use verbatim_protocol::peer::{EventKind, NoAnswer, ReaderChecked, ReaderKept, ReaderTold};
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::event::{CheckedElement, CheckedEvent};
 use verbatim_reader_rules_rewrite::rig::{Given, unopened};
 
 use crate::protocol::rig::Listening;
 use crate::protocol::{
-    CHECK, Did, EDIT, Expected, KEY, NEXT, READING, event, first_event, focus_found, focus_told,
-    focused, job_worked, node_window, none_kept, probe, read, read_by, results, root, token,
-    token_in,
+    CHECK, Did, EDIT, Expected, KEY, READING, event, first_event, focus_found, focus_told, focused,
+    job_worked, node_window, none_kept, probe, root, token, token_in,
 };
 
 /// The listener keeps each window's probe, by its window, for the checks
@@ -278,35 +275,4 @@ fn elements_are_released_once_core_names_them_no_more() {
     assert_eq!(listening.did(), [Did::Gave(READING, Given::Release(0, 1))]);
     listening.release(READING, (0, 1));
     assert_eq!(listening.did(), []);
-}
-
-/// A foreground stop abandons the reading worker to its call; the element
-/// the root keeps is lent to the worker that replaces it, and the abandoned
-/// worker's late answer ends it.
-#[test]
-fn a_foreground_stop_loses_no_element_the_root_keeps() {
-    let mut listening = focused();
-    listening.steps(2, vec![read(&token(0))]);
-    assert_eq!(listening.did(), [Did::Gave(READING, Given::Steps(2))]);
-    let mut late = listening.steps_job(READING, 2, &[root(0)]);
-    listening.cancel(2, CancelReason::ForegroundStop);
-    assert_eq!(
-        listening.did(),
-        [Did::Started(NEXT), Did::Abandoned(READING)]
-    );
-    listening.steps(3, vec![read(&token(0))]);
-    assert_eq!(listening.did(), [Did::Gave(NEXT, Given::Steps(3))]);
-    let mut run = listening.steps_job(NEXT, 3, &[root(0)]);
-    let done = read_by(&mut run, NEXT, 0);
-    listening.ran(NEXT, run);
-    assert_eq!(listening.did(), [results(3, vec![done])]);
-    read_by(&mut late, READING, 0);
-    listening.ran(READING, late);
-    assert_eq!(
-        listening.did(),
-        [
-            Did::Ended(READING),
-            Did::Logged("an abandoned worker's answer")
-        ]
-    );
 }

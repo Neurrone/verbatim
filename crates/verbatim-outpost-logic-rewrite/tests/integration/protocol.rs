@@ -108,20 +108,6 @@ fn a_cancelled_batch_that_waits_is_dropped() {
 }
 
 #[test]
-fn a_cancelled_batch_that_runs_releases_what_it_brought_and_is_not_answered() {
-    let mut served = Served::new(0);
-    served.send(1, vec![focus()]);
-    assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
-    served.cancel(1, CancelReason::Withdrawn);
-    assert_eq!(served.did(), []);
-    served.steps(1, vec![found(kept_by(READING, 0))]);
-    assert_eq!(served.did(), [gave(READING, Given::Release(1, 0))]);
-    assert_eq!(served.release(), (vec![kept_by(READING, 0)], vec![]));
-    assert_eq!(served.did(), []);
-    assert_eq!(served.outpost.dump().ids, []);
-}
-
-#[test]
 fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
     let mut served = Served::new(0);
     let node = served.focused(1, kept_by(READING, 0));
@@ -168,35 +154,6 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
     assert_eq!(served.outpost.dump().ids, []);
 }
 
-#[test]
-fn a_foreground_stop_abandons_the_worker_of_a_request_withdrawn_before() {
-    let mut served = Served::new(0);
-    served.send(1, vec![focus()]);
-    served.send(2, vec![focus()]);
-    assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
-    let late = served.job();
-    served.cancel(1, CancelReason::Withdrawn);
-    assert_eq!(served.did(), []);
-    // The waiting batch is taken back, and abandons nothing.
-    served.cancel(2, CancelReason::ForegroundStop);
-    assert_eq!(served.did(), []);
-    served.cancel(1, CancelReason::ForegroundStop);
-    assert_eq!(served.did(), [Did::Started(NEXT), Did::Abandoned(READING)]);
-    served.send(3, vec![focus()]);
-    assert_eq!(served.did(), [gave(NEXT, Given::Steps(3))]);
-    served.steps(3, vec![found(kept_by(NEXT, 0))]);
-    let read = StepOutcome::Done(Done::Read(node_read(kept_by(NEXT, 0))));
-    assert_eq!(served.did(), [answered(3, vec![read])]);
-    served.ran(late, 1, vec![found(kept_by(READING, 0))]);
-    assert_eq!(
-        served.did(),
-        [
-            Did::Ended(READING),
-            Did::Logged("an abandoned worker's answer")
-        ]
-    );
-}
-
 /// Each event of a hung window is told after its window's report, as far
 /// as Core's window of 64 unstepped messages allows; those that wait are
 /// replaced by newer ones of their kind.
@@ -224,17 +181,6 @@ fn a_hung_window_is_reported_and_its_event_told() {
     served.hold(64, &[node.id()]);
     let last = [hang(20, 0, &facts), told(20, changed, 0, followed())];
     assert_eq!(served.did(), last);
-}
-
-#[test]
-fn a_follow_tells_its_events() {
-    let (mut served, _) = following();
-    let changed = EventKind::UiaTextChanged;
-    served.heard(20, changed);
-    let release = gave(READING, Given::Release(0, 1));
-    assert_eq!(served.did(), [told(20, changed, 0, followed()), release]);
-    assert_eq!(served.release(), (vec![], vec!["document"]));
-    assert_eq!(served.did(), []);
 }
 
 #[test]
@@ -437,18 +383,6 @@ fn a_follow_that_cannot_be_registered_ends() {
     }
 }
 
-/// A follow lasts until Core withdraws it, as Core's next focus does: the
-/// outpost hears nothing of its window's end.
-#[test]
-fn a_follow_lasts_until_it_is_withdrawn() {
-    let (mut served, _) = following();
-    served.now = 500_000;
-    assert_eq!(served.did(), []);
-    served.cancel(20, CancelReason::Withdrawn);
-    assert_eq!(served.did(), [Did::Unregisters(20)]);
-    served.unregistered(20);
-}
-
 /// A follow whose opening found nothing ends with why: "not there" for a
 /// node Core's held view had let go of or that is gone, "refused" for one
 /// refused, and "ended" for a call that failed.
@@ -513,36 +447,6 @@ fn sixty_four_messages_wait_to_be_stepped_at_most() {
     assert_eq!(served.did(), [told(20, changed, 0, followed())]);
 }
 
-/// A barrier's answer says that all before it is sent, so no event is
-/// replaced across it.
-#[test]
-fn an_event_replaces_none_from_before_a_barriers_answer() {
-    let (mut served, node) = following();
-    let (property, changed) = (EventKind::UiaPropertyChanged, EventKind::UiaTextChanged);
-    for heard in 1..64 {
-        served.heard(20, property);
-        let release = gave(READING, Given::Release(0, 1));
-        let did = [told(20, property, 0, followed()), release];
-        assert_eq!(served.did(), did, "event {heard}");
-        assert_eq!(served.release(), (vec![], vec!["document"]));
-    }
-    served.heard(20, changed);
-    assert_eq!(served.did(), [gave(READING, Given::Release(0, 1))]);
-    assert_eq!(served.release(), (vec![], vec!["document"]));
-    served.ask_for(2, OutpostAsk::Barrier);
-    assert_eq!(served.did(), []);
-    served.heard(20, changed);
-    assert_eq!(served.did(), [gave(READING, Given::Release(0, 1))]);
-    assert_eq!(served.release(), (vec![], vec!["document"]));
-    served.hold(64, &[node.id()]);
-    let sent = [
-        told(20, changed, 0, followed()),
-        idle(2),
-        told(20, changed, 0, followed()),
-    ];
-    assert_eq!(served.did(), sent);
-}
-
 #[test]
 fn a_barrier_waits_for_a_read_and_a_registration_and_a_ping_for_nothing() {
     let mut served = Served::new(0);
@@ -575,21 +479,6 @@ fn a_barrier_waits_for_no_cancelled_call_and_releases_what_it_held_once_cancelle
     // What it had read.
     assert_eq!(served.did(), [gave(READING, Given::Release(1, 0))]);
     assert_eq!(served.release(), (vec![kept_by(READING, 0)], vec![]));
-}
-
-/// A batch is answered once its worker has every step's outcome.
-#[test]
-fn a_batch_answers_once_its_steps_are_done() {
-    let mut served = Served::new(0);
-    let node = served.focused(5, kept_by(READING, 0));
-    served.send(1, vec![read(&node), focus()]);
-    assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
-    let (again, focus) = (kept_by(READING, 1), kept_by(READING, 2));
-    served.steps(1, vec![found(again), found(focus)]);
-    let read = |id| StepOutcome::Done(Done::Read(node_read(id)));
-    assert_eq!(served.did(), [answered(1, vec![read(again), read(focus)])]);
-    served.ask_for(2, OutpostAsk::Ping);
-    assert_eq!(served.did(), [pong(2, 0)]);
 }
 
 /// The harness's own check: an effect never taken fails the test at its

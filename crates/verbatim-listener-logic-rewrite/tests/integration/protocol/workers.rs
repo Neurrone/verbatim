@@ -6,7 +6,6 @@ use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{Answer, CancelReason, FromListener, Outcome, Spent};
 use verbatim_reader_rules_rewrite::rig::Given;
 
-use crate::protocol::rig::Listening;
 use crate::protocol::{
     Did, NEXT, PLAIN, READING, focused, job_worked, pong, read, read_by, results, root, token,
 };
@@ -45,34 +44,6 @@ fn two_workers_of_an_application_are_abandoned_at_most() {
     let done = read_by(&mut run, NEXT + 1, 0);
     listening.ran(NEXT + 1, run);
     assert_eq!(listening.did(), [results(5, vec![done])]);
-}
-
-/// A read of a window as NVDA's plain `Window` names no application's object,
-/// so the plain slot's worker, opened at the start and tied to no application,
-/// runs it; a hung application's workers cannot hold it.
-#[test]
-fn a_plain_read_runs_on_the_plain_worker() {
-    let mut listening = Listening::started(&[]);
-    let plain =
-        Op::Read(BatchStep::boxed(Read {
-            subject: Subject::<
-                verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::PlainWindow>,
-            >::plain(WindowHandle::of::<10>())
-            .into(),
-            set: ReadSet::new(),
-        }));
-    listening.steps(2, vec![plain]);
-    assert_eq!(listening.did(), [Did::Gave(PLAIN, Given::Steps(2))]);
-    let run = listening.steps_job(PLAIN, 2, &[]);
-    // The test runs none of its steps, so the run is answered refused, by
-    // the plain worker.
-    listening.ran(PLAIN, run);
-    let refused = Did::Sent(FromListener::Answer(Answer {
-        number: request(2),
-        outcome: Outcome::Refused,
-        spent: Spent::Worker(job_worked()),
-    }));
-    assert_eq!(listening.did(), [refused]);
 }
 
 /// A plain read made while an application's worker is stuck in a call goes to

@@ -35,7 +35,7 @@ pub(super) struct Listening {
     listener: Listener<Element>,
     desk: Desk<FromListener>,
     /// The asks of the registration thread not yet answered, in order.
-    pub(super) asks: VecDeque<ListenerAsks>,
+    asks: VecDeque<ListenerAsks>,
     /// The workers whose job the test took and has not answered.
     owed: Vec<WorkerId>,
     held: HeldView,
@@ -118,7 +118,7 @@ impl Listening {
     }
 
     #[track_caller]
-    pub(super) fn step(&mut self, input: Input<Element>) -> Result<(), StartFailed> {
+    fn step(&mut self, input: Input<Element>) -> Result<(), StartFailed> {
         let effects = stepping(|| self.listener.step(input, Time(self.now)))?;
         self.desk.take(effects);
         Ok(())

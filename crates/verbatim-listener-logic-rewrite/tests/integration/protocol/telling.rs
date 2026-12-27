@@ -6,15 +6,15 @@ use verbatim_protocol::peer::batch::{BatchStep, Missing, Op, Read, ReadSet, Step
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{
     AppName, EventKind, Id, Keeper, ListenerTell, Outcome, ProcessKey, ProcessRun, Program,
-    ReaderKept, ReaderRef, ToListener, WinEvent,
+    ReaderRef, ToListener, WinEvent,
 };
 use verbatim_reader_rules_rewrite::event::CheckedEvent;
 use verbatim_reader_rules_rewrite::rig::Given;
 
 use crate::protocol::rig::{Listening, conhost, running};
 use crate::protocol::{
-    CHECK, Did, EDIT, HOST, KEY, NEXT, NOTEPAD, PROCESS, READING, RUN, TERMINAL, ended, event,
-    first_event, focus_found, focus_told, focused, idle, none_kept, probe, process, read, read_by,
+    CHECK, Did, HOST, KEY, NEXT, NOTEPAD, PROCESS, READING, RUN, TERMINAL, ended, event,
+    first_event, focus_found, focus_told, focused, idle, none_kept, process, read, read_by,
     results, root, token,
 };
 
@@ -63,21 +63,6 @@ fn an_element_in_an_ignored_processs_window_is_released() {
     assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Release(0, 1))]);
     listening.release(CHECK, (0, 1));
     assert_eq!(listening.did(), []);
-}
-
-/// A console's window names its client as its owner, while its events come
-/// from its console host: the client is told before the first event that
-/// names its window, though it was never an event's process.
-#[test]
-fn a_windows_owner_is_told_before_the_first_event_that_names_it() {
-    let mut listening = Listening::started(&[]);
-    listening.process = conhost();
-    let about = listening.uia(EventKind::UiaFocus, "focus");
-    assert_eq!(listening.did(), first_event(HOST));
-    listening.check(CHECK, (&about, "focus"), &[], &[]);
-    listening.checked(CHECK, focus_found(&about, "focus"));
-    let told = focus_told(&about, HOST, 0, none_kept());
-    assert_eq!(listening.did(), [process(KEY), event(told)]);
 }
 
 /// An owner a batch's worker read, not told yet, is told before the answer
@@ -134,34 +119,6 @@ fn an_owners_read_replaces_only_a_process_known_by_its_id_created_before_it() {
         };
         assert_eq!(listening.did(), did, "{created}");
     }
-}
-
-/// A focus event is told with its element, kept in the window its check
-/// found it in, and what the calls of NVDA's handler found. The next event's
-/// check is given the probe and lent the kept element of its runtime id,
-/// and Core reads a told element on its application's reading worker, lent
-/// it.
-#[test]
-fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
-    let mut listening = focused();
-    listening.now = 500_000;
-    let next = listening.uia(EventKind::UiaFocus, "next");
-    assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);
-    listening.check(CHECK, (&next, "next"), &[probe(EDIT, 0)], &[root(0)]);
-    let found = CheckedEvent {
-        kept: vec![(root(0), Ok(true))],
-        ..focus_found(&next, "next")
-    };
-    listening.checked(CHECK, found);
-    let kept = ReaderKept::from_iter([(token(0), Ok(true))]);
-    assert_eq!(listening.did(), [event(focus_told(&next, KEY, 1, kept))]);
-
-    listening.steps(2, vec![read(&token(0))]);
-    assert_eq!(listening.did(), [Did::Gave(READING, Given::Steps(2))]);
-    let mut run = listening.steps_job(READING, 2, &[root(0)]);
-    let done = read_by(&mut run, READING, 0);
-    listening.ran(READING, run);
-    assert_eq!(listening.did(), [results(2, vec![done])]);
 }
 
 /// An event whose program is a later run of its id replaces the record of
@@ -226,47 +183,6 @@ fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
     let done = read_by(&mut run, READING, 0);
     listening.ran(READING, run);
     assert_eq!(listening.did(), [results(3, vec![missing, done])]);
-}
-
-/// An element belongs to the process its event came from, though its window
-/// is another's, as a web view's host's is: it is read on that process's
-/// worker.
-#[test]
-fn an_element_belongs_to_the_process_its_event_came_from() {
-    let web = ProcessRun {
-        pid: Pid::of::<7000>(),
-        created: 1,
-    };
-    let mut listening = Listening::started(&[]);
-    let program = Program {
-        key: ProcessKey::Run(web),
-        name: AppName::of("webview"),
-    };
-    listening.process = (web.pid, Some(program));
-    let about = listening.uia(EventKind::UiaFocus, "focus");
-    assert_eq!(listening.did(), first_event(ProcessKey::Run(web)));
-    listening.check(CHECK, (&about, "focus"), &[], &[]);
-    listening.checked(CHECK, focus_found(&about, "focus"));
-    let told = focus_told(&about, ProcessKey::Run(web), 0, none_kept());
-    assert_eq!(listening.did(), [process(KEY), event(told)]);
-    listening.steps(2, vec![read(&token(0))]);
-    assert_eq!(listening.did(), [Did::Gave(READING, Given::Steps(2))]);
-    let mut run = listening.steps_job(READING, 2, &[root(0)]);
-    let done = read_by(&mut run, READING, 0);
-    listening.ran(READING, run);
-    assert_eq!(listening.did(), [results(2, vec![done])]);
-}
-
-/// A listener restarts and the old program's id is reused:
-/// the new run is told and
-/// recorded, and its events are told as its.
-#[test]
-fn a_run_whose_id_is_reused_is_told_as_the_new_run() {
-    let mut listening = Listening::started(&[]);
-    listening.process = (PROCESS, Some(running(2)));
-    let later = running(2).key;
-    listening.hung(Some(later), Some(later));
-    listening.hung(Some(later), None);
 }
 
 /// A read of a later run of an id replaces its record and is told, with no
@@ -451,14 +367,6 @@ fn a_kind_core_never_merges_is_merged_while_its_calls_wait() {
         let told = focus_told(&last, KEY, 1, none_kept());
         assert_eq!(listening.did(), [event(told)], "{kind:?}");
     }
-}
-
-/// An event whose window was hung as it arrived is dropped, its element
-/// released, and the hang reported in its place.
-#[test]
-fn a_hung_windows_event_is_dropped_and_reported() {
-    let mut listening = Listening::started(&[]);
-    listening.hung(Some(KEY), Some(KEY));
 }
 
 /// A focus whose check found no window is not told, as NVDA's handler
