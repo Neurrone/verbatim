@@ -16,6 +16,20 @@ pub mod ids {
 
     /// eSpeak NG.
     pub const ESPEAK: &str = "espeak";
+
+    /// Each of them, in the order they are tried where the user chose none.
+    pub const ALL: [&str; 2] = [ESPEAK, ONECORE];
+
+    /// The message that names the synthesizer `id`; none for one Verbatim does
+    /// not have, which is called by its id.
+    #[must_use]
+    pub fn message(id: &str) -> Option<&'static str> {
+        match id {
+            ONECORE => Some("synth-name-onecore"),
+            ESPEAK => Some("synth-name-espeak"),
+            _ => None,
+        }
+    }
 }
 
 /// Stable identifier of a synthesizer, used in config and the synth list.

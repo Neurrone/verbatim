@@ -49,6 +49,16 @@ fn missing_translation_falls_back_to_embedded_english() {
     );
 }
 
+/// Core and the phrases name a synthesizer by the message its id has.
+#[test]
+fn each_synthesizer_s_message_is_there() {
+    for id in verbatim_model::synth::ids::ALL {
+        let named = verbatim_model::synth::ids::message(id).and_then(message);
+        assert!(named.is_some_and(|name| name != id), "{id}");
+    }
+    assert_eq!(verbatim_model::synth::ids::message("gone"), None);
+}
+
 /// The English source of every message, for tests that enumerate ids.
 const ENGLISH_FTL: &str = include_str!("../i18n/en/verbatim.ftl");
 

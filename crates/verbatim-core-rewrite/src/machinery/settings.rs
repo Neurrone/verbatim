@@ -35,9 +35,6 @@ use speech::Runs;
 pub(crate) mod dialog;
 pub(crate) mod speech;
 
-/// The synthesizers that come with Verbatim, in the order they are tried.
-const INSTALLED: [&str; 2] = [ids::ESPEAK, ids::ONECORE];
-
 /// A setting's key, declared once by `settings!`.
 pub trait Setting {
     /// Its value.
@@ -511,7 +508,7 @@ impl Settings {
         let chosen = self.first_synthesizer();
         let first = runs.map_or_else(|| chosen.clone(), |runs| runs.synthesizer().clone());
         let mut others: Vec<SynthId> = Vec::new();
-        for id in std::iter::once(chosen).chain(INSTALLED.map(SynthId::new)) {
+        for id in std::iter::once(chosen).chain(ids::ALL.map(SynthId::new)) {
             if id != first && !others.contains(&id) {
                 others.push(id);
             }

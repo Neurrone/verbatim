@@ -273,11 +273,7 @@ fn shown_value(loader: &FluentLanguageLoader, value: &ShownValue) -> String {
 /// The name of the synthesizer `id`; one Verbatim has not is said as the
 /// settings write it.
 fn synthesizer_name(loader: &FluentLanguageLoader, id: &SynthId) -> String {
-    match id.0.as_str() {
-        ids::ONECORE => i18n_embed_fl::fl!(loader, "synth-name-onecore"),
-        ids::ESPEAK => i18n_embed_fl::fl!(loader, "synth-name-espeak"),
-        written => written.to_owned(),
-    }
+    ids::message(&id.0).map_or_else(|| id.0.clone(), |message| loader.get(message))
 }
 
 /// How far through a text of `length` units `offset` is, as a whole

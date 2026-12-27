@@ -32,7 +32,6 @@ use verbatim_settings::dialog::{
     Change, ChangeNumber, Choice, FromDialog, How, Problem, SettingAt, Shown, ToDialog, Words,
 };
 
-use super::INSTALLED;
 use super::speech::{SpeechSettings, put_speech};
 use crate::machinery::cx::Cx;
 use crate::machinery::queue::{Entry, Running};
@@ -49,7 +48,7 @@ impl crate::Core {
                 (running.synthesizer.clone(), Some(running))
             }
         };
-        let mut listed: Vec<SynthId> = INSTALLED.map(SynthId::new).into();
+        let mut listed: Vec<SynthId> = ids::ALL.map(SynthId::new).into();
         for other in [&in_use, &self.settings.first_synthesizer()] {
             if !listed.contains(other) {
                 listed.push(other.clone());
@@ -66,11 +65,10 @@ impl crate::Core {
 
 /// A synthesizer in the list of them, by the name it is told of by elsewhere too.
 fn choice(SynthId(value): SynthId) -> Choice {
-    let label = match value.as_str() {
-        ids::ESPEAK => Words::Message(Cow::Borrowed("synth-name-espeak")),
-        ids::ONECORE => Words::Message(Cow::Borrowed("synth-name-onecore")),
-        other => Words::Text(other.to_owned()),
-    };
+    let label = ids::message(&value).map_or_else(
+        || Words::Text(value.clone()),
+        |message| Words::Message(Cow::Borrowed(message)),
+    );
     Choice { value, label }
 }
 
