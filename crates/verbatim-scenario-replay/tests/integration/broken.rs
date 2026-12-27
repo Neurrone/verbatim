@@ -216,7 +216,7 @@ fn a_cut_utterance_whose_end_is_not_told_is_noticed() {
 fn a_caret_not_yet_moved_keeps_its_key_waiting() {
     noticed(
         "focus/scenarios/notepad_keys",
-        "\n  recorded the utterance \"l\"\n  replayed nothing",
+        "\n  recorded the utterance {\"Character\":\"l\"}\n  replayed nothing",
         |log, line, text| {
             let answer = of_a_reader(log) && matches!(line.kind, Kind::Returned(_));
             let compares = answer
