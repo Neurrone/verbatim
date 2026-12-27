@@ -98,6 +98,16 @@ static ROLE_ANSWER: std::sync::Mutex<crate::stdin::PropertyAnswer> =
 static NAVIGATE_ANSWER: std::sync::Mutex<crate::stdin::NavigateAnswer> =
     std::sync::Mutex::new(crate::stdin::NavigateAnswer::Usual);
 
+/// The window whose client object the root's `accParent` answers
+/// (`answer-acc-parent`), 0 for none.
+static PARENT_ANSWER: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// Has the root's `accParent` answer `window`'s client object from now on
+/// (`answer-acc-parent`).
+pub(crate) fn answer_acc_parent(window: isize) {
+    PARENT_ANSWER.store(window, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Has every object answer `accNavigate` as `answer` says from now on
 /// (`answer-acc-navigate`).
 pub(crate) fn answer_acc_navigate(answer: crate::stdin::NavigateAnswer) {

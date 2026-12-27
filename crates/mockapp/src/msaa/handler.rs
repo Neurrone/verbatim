@@ -10,6 +10,7 @@
 )]
 
 use std::mem::ManuallyDrop;
+use std::sync::atomic::Ordering;
 
 use windows::Win32::Foundation::{E_OUTOFMEMORY, E_POINTER, HWND, S_FALSE, SysAllocStringLen};
 use windows::Win32::System::Com::{
@@ -21,15 +22,15 @@ use windows::Win32::System::Variant::{
     VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_DISPATCH, VT_I4,
 };
 use windows::Win32::UI::Accessibility::{
-    CLSID_AccPropServices, CreateStdAccessibleObject, IAccIdentity, IAccIdentity_Impl,
-    IAccPropServices, IAccessible, IAccessible_Impl,
+    AccessibleObjectFromWindow, CLSID_AccPropServices, CreateStdAccessibleObject, IAccIdentity,
+    IAccIdentity_Impl, IAccPropServices, IAccessible, IAccessible_Impl,
 };
 use windows::Win32::UI::WindowsAndMessaging::{OBJID_CLIENT, OBJID_WINDOW};
 use windows::core::{BSTR, Interface, Result as WinResult};
 use windows_core::{Error, implement};
 
 use super::passed_on::passed_on;
-use super::{NAVIGATE_ANSWER, ROLE_ANSWER, role_to_msaa, states_to_msaa};
+use super::{NAVIGATE_ANSWER, PARENT_ANSWER, ROLE_ANSWER, role_to_msaa, states_to_msaa};
 use crate::hits;
 use crate::tree::SharedTree;
 
@@ -44,6 +45,31 @@ fn string(text: &str) -> WinResult<BSTR> {
     }
     // SAFETY: the string just made, owned here and put back once.
     Ok(unsafe { BSTR::from_raw(made) })
+}
+
+/// The client object `answer-acc-parent` has the root's `accParent` answer,
+/// `None` when it was not told.
+fn told_parent() -> Option<WinResult<IDispatch>> {
+    let window = PARENT_ANSWER.load(Ordering::Relaxed);
+    (window != 0).then(|| client_of(window))
+}
+
+/// The client object of `window`.
+fn client_of(window: isize) -> WinResult<IDispatch> {
+    let window = HWND(window as *mut core::ffi::c_void);
+    let mut client: *mut core::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: `client` is a local that receives an `IDispatch` on success; any
+    // handle is tolerated, failing.
+    unsafe {
+        AccessibleObjectFromWindow(
+            window,
+            OBJID_CLIENT.0.cast_unsigned(),
+            &IDispatch::IID,
+            &raw mut client,
+        )
+    }?;
+    // SAFETY: on success `client` holds an owned `IDispatch`.
+    Ok(unsafe { IDispatch::from_raw(client) })
 }
 
 /// The accessible object for one node. Every node in the tree is its own
@@ -140,7 +166,7 @@ impl IAccessible_Impl for NodeAccessible_Impl {
                     super::node_accessible(&self.tree, self.hwnd, parent_index);
                 Ok(accessible.into())
             }
-            None => Err(Error::from_hresult(S_FALSE)),
+            None => told_parent().unwrap_or_else(|| Err(Error::from_hresult(S_FALSE))),
         }
     }
 
@@ -549,6 +575,9 @@ impl IAccIdentity_Impl for IdentifiedRoot_Impl {
 impl IAccessible_Impl for IdentifiedRoot_Impl {
     fn accParent(&self) -> WinResult<IDispatch> {
         hits::hit(hits::Method::AccParent);
+        if let Some(told) = told_parent() {
+            return told;
+        }
         // The window's own window object, which Windows provides, as
         // the parent of a window's client area is.
         let mut parent: *mut core::ffi::c_void = std::ptr::null_mut();

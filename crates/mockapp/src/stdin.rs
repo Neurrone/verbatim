@@ -9,7 +9,7 @@
 //! `client-identity`, `slow <ms>`,
 //! `answer-property <property id> <fail|empty|usual>`,
 //! `answer-acc-role <fail|empty|usual>`,
-//! `answer-acc-navigate <fail|usual|child id>`, `thread-window`,
+//! `answer-acc-navigate <fail|usual|child id>`, `answer-acc-parent <hwnd>`, `thread-window`,
 //! `close-thread-window <hwnd>`, `host-caret <lines|hidden>`, `edit-text <JSON string>`, `hold`, `release`, `hang`,
 //! `while-hung <command>`,
 //! `popup-menu <JSON array of strings>`, and `quit`.
@@ -92,6 +92,10 @@ pub(crate) enum Command {
     /// on every object's `accNavigate` fails (`E_FAIL`), answers as usual
     /// again, or answers that number (`VT_I4`). MSAA-only.
     AnswerAccNavigate(NavigateAnswer),
+    /// `answer-acc-parent <hwnd>`: from now on the root's `accParent` answers
+    /// that window's client object, as an application's does whose tree
+    /// leaves out its window's own object. MSAA-only.
+    AnswerAccParent(isize),
     /// `thread-window`: makes a hidden top-level window on a UI thread of
     /// its own, which runs its message loop for as long as mockapp runs,
     /// and answers `thread-window <hwnd>`, the window's decimal handle: a
@@ -402,6 +406,7 @@ fn command(line: &str) -> Option<Line> {
                 "answer-property" => answer_property(rest)?,
                 "answer-acc-role" => Command::AnswerAccRole(property_answer(rest)?),
                 "answer-acc-navigate" => Command::AnswerAccNavigate(navigate_answer(rest)?),
+                "answer-acc-parent" => Command::AnswerAccParent(rest.parse().ok()?),
                 "thread-window" if rest.is_empty() => Command::ThreadWindow,
                 "close-thread-window" => Command::CloseThreadWindow(rest.parse().ok()?),
                 "host-caret" if rest == "hidden" => Command::HostCaret(None),
@@ -660,6 +665,10 @@ mod tests {
         assert_eq!(
             window("answer-acc-navigate usual"),
             Some(Command::AnswerAccNavigate(NavigateAnswer::Usual))
+        );
+        assert_eq!(
+            window("answer-acc-parent 1234"),
+            Some(Command::AnswerAccParent(1234))
         );
         assert_eq!(window("host-caret 3"), Some(Command::HostCaret(Some(3))));
         assert_eq!(window("host-caret hidden"), Some(Command::HostCaret(None)));
