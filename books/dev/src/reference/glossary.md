@@ -190,7 +190,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [verbatim-uia-rops](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia-rops/src/lib.rs), "The program builder and the ordinary-calls executor".
 - **Reader** — a process that calls into applications for Core and hears their events: the focus listener, which holds every desktop-wide registration, and one outpost per application.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
-- **Readers' last focus** — the newest focus a reader read that Core executed, NVDA's last queued focus; empty at startup and after the foreground leaves for an unrelated top-level window.
+- **Readers' last focus** — the newest focus that joined Core's event queue, NVDA's last queued focus; empty at startup and after a read of the focus following the listener's replacement that finds none.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Recovery ladder** — the escalation for misbehaving outposts:
   rung 1, Core stops waiting for a request; rung 2, abandon the stuck worker and

@@ -246,7 +246,7 @@ fn becomes(kind: EventKind, told: Option<tell::Changed>) -> Becomes {
         Named::Notification => Becomes::Notification,
         // Focuses, which Core's focus job takes.
         // TODO(port): the foreground, menus and the task switcher, as
-        // focuses (ADR 0003, "A focus").
+        // focuses (ADR 0001, "One ordered focus queue").
         Named::GainFocus
         | Named::FocusEntered
         | Named::MenuStart

@@ -1,7 +1,7 @@
 //! An event as a reader hears it: what the callback stamps on it, and the
 //! calls NVDA's handler for it makes as it is delivered, which the
-//! listener's check worker makes (ADR 0003, "Terms"). Core judges what they
-//! find.
+//! listener's check worker makes (ADR 0003, "Readers tell, Core asks"). Core
+//! judges what they find.
 
 mod check;
 
