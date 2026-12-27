@@ -19,8 +19,9 @@ use super::inputs::{activated, says};
 use super::rig::{Did, Rig};
 use crate::commands::{Refused, Resolved};
 use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::probe::Job;
 use crate::{
-    ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Press, Reducer,
+    Clipboard, ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Press, Reducer,
     ReducerStart, Reply, Speech, SpeechProgress,
 };
 
@@ -147,6 +148,42 @@ fn a_gestures_line_carries_its_keys_trace() {
     let passes = Resolved::Refused(Refused::Passes);
     rig.step(Input::Pressed(press, passes)).nothing();
     assert_eq!(rig.gestures.last(), Some(&(None, raised())));
+}
+
+/// Every effect of one piece of work answers its trace: the key's line, its
+/// job's start, what the job says, what it asks a reader and the work it has
+/// done, and so do a sound and a logged decision.
+#[test]
+fn an_effect_answers_the_trace_of_its_work() {
+    let mut rig = Rig::with(&[APP]);
+    let press = named(&rig, KeySpeech::Untouched);
+    let command = Job::new("command", |mut cx| async move {
+        cx.say("says");
+        cx.call(&at(APP, 1), plan().0, |_| says("called"))
+            .keep(|core, call| core.features.probe.keep_call(Some(call)));
+        let _ = cx.blocking(Clipboard::read()).await;
+        Ok(())
+    });
+    let runs = Resolved::Runs(command.into());
+    let effects = rig
+        .reducer
+        .step(Input::Pressed(press, runs), rig.now)
+        .into_effects();
+    let [
+        Effect::Gesture(Some(job), _),
+        Effect::Started(_),
+        Effect::Say(..),
+        Effect::Send(_),
+        Effect::Work(_),
+    ] = effects[..]
+    else {
+        panic!("{effects:?}");
+    };
+    let answered: Vec<_> = effects.iter().map(Effect::trace).collect();
+    assert_eq!(answered, [Some(job); 5]);
+    let sound = Effect::Play(Earcon::Error, job);
+    let line = Effect::Log(Some(job), Decision::Joined(Vec::new()));
+    assert_eq!([sound.trace(), line.trace()], [Some(job); 2]);
 }
 
 /// The listener tells an MSAA event of `kind` on window `window`'s client

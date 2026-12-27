@@ -438,40 +438,14 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
     let answer = fixtures::outpost(fixtures::ended(rig.last(APP), found(1)));
     let answer = Input::Outpost(rig.generation(APP), answer);
     let effects = rig.reducer.step(answer, rig.now).into_effects().into_iter();
-    let held = effects.filter_map(|effect| match effect {
-        Effect::Send(sending) => match sending.message() {
-            ToChild::Assigned(ToAssignedOutpost::Ask(ask)) => Some(ask.held.ids.len()),
-            ToChild::Assigned(_)
-            | ToChild::Listener(_)
-            | ToChild::Unassigned(_)
-            | ToChild::Recording(_) => None,
-        },
-        Effect::Watch(_)
-        | Effect::ClosePipe(_)
-        | Effect::Launch(..)
-        | Effect::Open(..)
-        | Effect::EndChild(..)
-        | Effect::Say(..)
-        | Effect::ApplySpeech { .. }
-        | Effect::StopAllSpeech
-        | Effect::DropStaleSpeech(_)
-        | Effect::SendKeys(_)
-        | Effect::ReleaseAtExit(_)
-        | Effect::Press(_)
-        | Effect::Check(_)
-        | Effect::Work(..)
-        | Effect::AbandonWork(_)
-        | Effect::Ready
-        | Effect::OutpostEnded(..)
-        | Effect::Started(_)
-        | Effect::Answer(_)
-        | Effect::ShowMenu
-        | Effect::KeyTable(_)
-        | Effect::Save(_)
-        | Effect::Reminded
-        | Effect::Play(..)
-        | Effect::Gesture(..)
-        | Effect::Log(..) => None,
+    let held = effects.filter_map(|effect| {
+        if let Effect::Send(sending) = effect
+            && let ToChild::Assigned(ToAssignedOutpost::Ask(ask)) = sending.message()
+        {
+            Some(ask.held.ids.len())
+        } else {
+            None
+        }
     });
     assert_eq!(held.collect::<Vec<_>>(), [1, 0]);
 }

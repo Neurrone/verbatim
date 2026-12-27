@@ -103,42 +103,18 @@ impl Shell for Recording {
         _: &impl Sends,
         inline: &mut Vec<Input>,
     ) -> Result<(), Exit> {
-        let name = match &effect {
-            Effect::Send(sending)
-                if sending.window().is_some() && sending.message().asks().is_some() =>
-            {
-                let number = sending.message().asks().expect("an ask");
-                inline.push(Input::RefusedHung(number));
-                "Send".to_owned()
-            }
-            Effect::Launch(_, ChildKind::Listener) => "Launch(Listener)".to_owned(),
-            Effect::Log(_, decision) => format!("Log({decision:?})"),
-            other @ (Effect::Send(..)
-            | Effect::Watch(_)
-            | Effect::ClosePipe(_)
-            | Effect::Launch(..)
-            | Effect::Open(..)
-            | Effect::EndChild(..)
-            | Effect::Say(..)
-            | Effect::ApplySpeech { .. }
-            | Effect::StopAllSpeech
-            | Effect::DropStaleSpeech(_)
-            | Effect::SendKeys(_)
-            | Effect::Reminded
-            | Effect::ReleaseAtExit(_)
-            | Effect::Press(_)
-            | Effect::Check(_)
-            | Effect::Work(..)
-            | Effect::AbandonWork(_)
-            | Effect::Ready
-            | Effect::OutpostEnded(..)
-            | Effect::Started(_)
-            | Effect::Answer(_)
-            | Effect::ShowMenu
-            | Effect::KeyTable(_)
-            | Effect::Save(_)
-            | Effect::Play(..)
-            | Effect::Gesture(..)) => kind(other),
+        if let Effect::Send(sending) = &effect
+            && sending.window().is_some()
+            && let Some(number) = sending.message().asks()
+        {
+            inline.push(Input::RefusedHung(number));
+        }
+        let name = if let Effect::Launch(_, ChildKind::Listener) = &effect {
+            "Launch(Listener)".to_owned()
+        } else if let Effect::Log(_, decision) = &effect {
+            format!("Log({decision:?})")
+        } else {
+            kind(&effect)
         };
         self.seen.push(Seen::Applied(name));
         Ok(())

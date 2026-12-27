@@ -83,37 +83,17 @@ fn pinged<R>(answer: &Answer<R>, number: u64, pong: impl Fn(&R) -> bool) -> bool
 fn launch(shell: &mut TestShell, generation: PeerGeneration, kind: ChildKind) -> (Open, Pid) {
     let ticket = LaunchTicket::fixture(generation);
     assert!(apply(shell, Effect::Launch(ticket, kind)).is_empty());
-    until(shell, |input| match input {
-        Input::Launched(open, pid) if open.generation() == generation => Some((open, pid)),
-        Input::LaunchFailed(failed) if failed.generation() == generation => {
-            panic!("the launch failed")
+    until(shell, |input| {
+        if let Input::LaunchFailed(failed) = &input {
+            assert_ne!(failed.generation(), generation, "the launch failed");
         }
-        Input::Listener(..)
-        | Input::Outpost(..)
-        | Input::Undecoded(_)
-        | Input::PipeEnded(_)
-        | Input::Launched(..)
-        | Input::LaunchFailed(_)
-        | Input::Opened(..)
-        | Input::Unopened(..)
-        | Input::Exited(..)
-        | Input::ProgramExited(_)
-        | Input::Hooked
-        | Input::Pressed(..)
-        | Input::Deferred { .. }
-        | Input::RefusedHung(_)
-        | Input::Checked(..)
-        | Input::Worked(..)
-        | Input::Time
-        | Input::SpeechProgress(_)
-        | Input::SpeechApplied { .. }
-        | Input::ErrorLogged(_)
-        | Input::Say(_)
-        | Input::Remind(_)
-        | Input::HarnessKey(_)
-        | Input::Control(_)
-        | Input::Quit(_)
-        | Input::Probe(_) => None,
+        if let Input::Launched(open, pid) = input
+            && open.generation() == generation
+        {
+            Some((open, pid))
+        } else {
+            None
+        }
     })
 }
 
@@ -153,34 +133,14 @@ fn ping_answered(shell: &mut TestShell, open: &Open, kind: ChildKind, number: u6
 
 /// Waits for a closing child's exit, and returns its end.
 fn exited(shell: &mut TestShell, generation: PeerGeneration) -> ChildEnd {
-    until(shell, |input| match input {
-        Input::Exited(ended, end) if ended == generation => Some(end),
-        Input::Listener(..)
-        | Input::Outpost(..)
-        | Input::Undecoded(_)
-        | Input::PipeEnded(_)
-        | Input::Launched(..)
-        | Input::LaunchFailed(_)
-        | Input::Opened(..)
-        | Input::Unopened(..)
-        | Input::Exited(..)
-        | Input::ProgramExited(_)
-        | Input::Hooked
-        | Input::Pressed(..)
-        | Input::Deferred { .. }
-        | Input::RefusedHung(_)
-        | Input::Checked(..)
-        | Input::Worked(..)
-        | Input::Time
-        | Input::SpeechProgress(_)
-        | Input::SpeechApplied { .. }
-        | Input::ErrorLogged(_)
-        | Input::Say(_)
-        | Input::Remind(_)
-        | Input::HarnessKey(_)
-        | Input::Control(_)
-        | Input::Quit(_)
-        | Input::Probe(_) => None,
+    until(shell, |input| {
+        if let Input::Exited(ended, end) = input
+            && ended == generation
+        {
+            Some(end)
+        } else {
+            None
+        }
     })
 }
 
@@ -222,34 +182,18 @@ fn a_launch_of_a_missing_executable_fails() {
     let child = generation(1);
     let ticket = LaunchTicket::fixture(child);
     assert!(apply(&mut shell, Effect::Launch(ticket, ChildKind::Listener)).is_empty());
-    until(&mut shell, |input| match input {
-        Input::LaunchFailed(failed) if failed.generation() == child => Some(()),
-        Input::Launched(..) => panic!("a missing executable launched"),
-        Input::Listener(..)
-        | Input::Outpost(..)
-        | Input::Undecoded(_)
-        | Input::PipeEnded(_)
-        | Input::LaunchFailed(_)
-        | Input::Opened(..)
-        | Input::Unopened(..)
-        | Input::Exited(..)
-        | Input::ProgramExited(_)
-        | Input::Hooked
-        | Input::Pressed(..)
-        | Input::Deferred { .. }
-        | Input::RefusedHung(_)
-        | Input::Checked(..)
-        | Input::Worked(..)
-        | Input::Time
-        | Input::SpeechProgress(_)
-        | Input::SpeechApplied { .. }
-        | Input::ErrorLogged(_)
-        | Input::Say(_)
-        | Input::Remind(_)
-        | Input::HarnessKey(_)
-        | Input::Control(_)
-        | Input::Quit(_)
-        | Input::Probe(_) => None,
+    until(&mut shell, |input| {
+        assert!(
+            !matches!(input, Input::Launched(..)),
+            "a missing executable launched"
+        );
+        if let Input::LaunchFailed(failed) = input
+            && failed.generation() == child
+        {
+            Some(())
+        } else {
+            None
+        }
     });
     assert!(!shell.holds(child));
 }

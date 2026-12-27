@@ -33,7 +33,7 @@ pub fn apply<O: Outside>(
     by: &impl Sends,
     inline: &mut Vec<Input>,
 ) -> Result<(), O::Exited> {
-    outside.applying(trace_of(&effect), |outside| {
+    outside.applying(effect.trace(), |outside| {
         applied(outside, effect, now, voice, by, inline)
     })
 }
@@ -240,39 +240,6 @@ pub(crate) fn end_child(
 ) {
     let line = Act::EndChild { generation, why }.told(by);
     outside.end_child(generation, why, line);
-}
-
-/// The trace `effect` is made for, none for one that is of no one trace.
-#[must_use]
-pub const fn trace_of(effect: &Effect) -> Option<TraceId> {
-    match effect {
-        Effect::Log(trace, _) | Effect::Gesture(trace, _) => *trace,
-        Effect::Say(_, _, _, _, unsaid, _) => Some(unsaid.trace()),
-        Effect::Work(work) => Some(work.trace()),
-        Effect::Started(started) => Some(started.trace()),
-        Effect::Play(_, trace) => Some(*trace),
-        Effect::Send(sending) => sending.message().trace(),
-        Effect::Watch(_)
-        | Effect::ClosePipe(_)
-        | Effect::Launch(..)
-        | Effect::Open(..)
-        | Effect::EndChild(..)
-        | Effect::Check(_)
-        | Effect::Ready
-        | Effect::OutpostEnded(..)
-        | Effect::Answer(_)
-        | Effect::ShowMenu
-        | Effect::StopAllSpeech
-        | Effect::DropStaleSpeech(_)
-        | Effect::ApplySpeech { .. }
-        | Effect::SendKeys(_)
-        | Effect::ReleaseAtExit(_)
-        | Effect::Reminded
-        | Effect::KeyTable(_)
-        | Effect::Save(_)
-        | Effect::Press(_)
-        | Effect::AbandonWork(_) => None,
-    }
 }
 
 #[cfg(test)]

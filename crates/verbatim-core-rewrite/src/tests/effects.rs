@@ -25,7 +25,8 @@ use super::rig::{Did, Rig, Synthesizer, number, stray};
 use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
 use crate::probe::{self, Job};
 use crate::{
-    AppOutpost, Core, Cx, Decision, Defect, Effect, GaveUp, Input, Integrity, Peer, Speech, ToChild,
+    AppOutpost, ChildKind, Core, Cx, Decision, Defect, Effect, GaveUp, Input, Integrity,
+    LaunchTicket, Open, Peer, Speech, ToChild,
 };
 
 impl Rig {
@@ -35,10 +36,10 @@ impl Rig {
                 let (to, message, judged) = sending.into_parts();
                 return self.sent(to, message, judged);
             }
-            effect @ (Effect::ClosePipe(_)
-            | Effect::Launch(..)
-            | Effect::Open(..)
-            | Effect::EndChild(..)) => self.child(effect),
+            Effect::ClosePipe(open) => self.close_pipe(open),
+            Effect::Launch(ticket, kind) => self.launch(ticket, kind),
+            Effect::Open(generation, run) => self.open(generation, run),
+            Effect::EndChild(peer, why) => format!("end {} {why:?}", self.name(peer)),
             Effect::Watch(runs) => format!("watch {}", watched(&runs)),
             Effect::StopAllSpeech => "stop all speech".to_owned(),
             Effect::Ready => "ready".to_owned(),
@@ -345,70 +346,46 @@ impl Rig {
         }
     }
 
-    /// What Core's shell does of an effect on a child: its pipe closed, the
-    /// child exits, unless it lingers; a program opened is opened, unless it
-    /// is to be found gone.
-    fn child(&mut self, effect: Effect) -> String {
-        match effect {
-            Effect::ClosePipe(open) => {
-                let peer = open.close();
-                if !self.lingering.contains(&peer) {
-                    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
-                    self.shell.push_back(Input::Exited(peer, closed));
-                }
-                format!("close {}", self.name(peer))
-            }
-            Effect::Launch(ticket, kind) => {
-                let generation = ticket.generation();
-                let own = self.reducer.serving(Peer::Outpost(OWN)) == Some(generation);
-                let pooled = self.reducer.pooled(generation);
-                if pooled {
-                    self.pooled.insert(generation);
-                }
-                if own || (pooled && !self.hold_pool) {
-                    self.shell
-                        .push_back(Input::Launched(ticket.launched(stray), CHILD));
-                } else {
-                    self.launches.insert(generation, ticket);
-                }
-                format!("launch {kind:?}")
-            }
-            Effect::Open(generation, run) => {
-                let opened = if self.unopenable.contains(&run.pid.get()) {
-                    Input::Unopened(generation, crate::Unopened::Gone)
-                } else {
-                    let level = self.levels.get(&run.pid.get());
-                    let level = level.copied().unwrap_or(Integrity::Level(INTEGRITY));
-                    Input::Opened(generation, run, level)
-                };
-                self.shell.push_back(opened);
-                format!("open {}", run.pid.get())
-            }
-            Effect::EndChild(peer, why) => format!("end {} {why:?}", self.name(peer)),
-            effect @ (Effect::Send(..)
-            | Effect::Watch(_)
-            | Effect::Say(..)
-            | Effect::ApplySpeech { .. }
-            | Effect::StopAllSpeech
-            | Effect::DropStaleSpeech(_)
-            | Effect::SendKeys(_)
-            | Effect::ReleaseAtExit(_)
-            | Effect::Press(_)
-            | Effect::Check(_)
-            | Effect::Work(..)
-            | Effect::AbandonWork(_)
-            | Effect::Ready
-            | Effect::OutpostEnded(..)
-            | Effect::Started(_)
-            | Effect::Answer(_)
-            | Effect::ShowMenu
-            | Effect::KeyTable(_)
-            | Effect::Save(_)
-            | Effect::Reminded
-            | Effect::Play(..)
-            | Effect::Gesture(..)
-            | Effect::Log(..)) => panic!("{effect:?} is no effect on a child"),
+    /// A child's pipe closed: the child exits, unless it lingers.
+    fn close_pipe(&mut self, open: Open) -> String {
+        let peer = open.close();
+        if !self.lingering.contains(&peer) {
+            let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+            self.shell.push_back(Input::Exited(peer, closed));
         }
+        format!("close {}", self.name(peer))
+    }
+
+    /// A child launched: Verbatim's own and the pool's start at once, unless
+    /// the pool is held, and any other as the test says.
+    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind) -> String {
+        let generation = ticket.generation();
+        let own = self.reducer.serving(Peer::Outpost(OWN)) == Some(generation);
+        let pooled = self.reducer.pooled(generation);
+        if pooled {
+            self.pooled.insert(generation);
+        }
+        if own || (pooled && !self.hold_pool) {
+            self.shell
+                .push_back(Input::Launched(ticket.launched(stray), CHILD));
+        } else {
+            self.launches.insert(generation, ticket);
+        }
+        format!("launch {kind:?}")
+    }
+
+    /// A program to open for its outpost: it is opened, unless it is to be
+    /// found gone.
+    fn open(&mut self, generation: PeerGeneration, run: ProcessRun) -> String {
+        let opened = if self.unopenable.contains(&run.pid.get()) {
+            Input::Unopened(generation, crate::Unopened::Gone)
+        } else {
+            let level = self.levels.get(&run.pid.get());
+            let level = level.copied().unwrap_or(Integrity::Level(INTEGRITY));
+            Input::Opened(generation, run, level)
+        };
+        self.shell.push_back(opened);
+        format!("open {}", run.pid.get())
     }
 
     /// Queues a probe that runs `script`.

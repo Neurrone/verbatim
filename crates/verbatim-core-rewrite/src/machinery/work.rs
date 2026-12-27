@@ -4,6 +4,8 @@
 
 use std::marker::PhantomData;
 
+#[cfg(test)]
+use verbatim_model::act::Act;
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{ProcessKey, RequestNumber, Time};
@@ -212,6 +214,27 @@ pub enum ShellWork {
     /// Find the window NVDA's `objectWithFocus` starts from, or its
     /// `objectInForeground`.
     FocusWindow(StartWindow),
+}
+
+#[cfg(test)]
+impl ShellWork {
+    /// The act it makes on Windows outside the batch, a row of the real-API
+    /// matrix, none for a read: a new work decides its row here (Claude,
+    /// 2026-12-07).
+    #[must_use]
+    pub(crate) const fn act(&self) -> Option<Act> {
+        match self {
+            Self::WriteClipboard(_) => Some(Act::WriteClipboard),
+            Self::Open(_) => Some(Act::Open),
+            Self::MovePointer(_) => Some(Act::MovePointer),
+            Self::ReadClipboard
+            | Self::ForegroundWindow
+            | Self::KeyState(_)
+            | Self::Hung(_)
+            | Self::Acceptance(_)
+            | Self::FocusWindow(_) => None,
+        }
+    }
 }
 
 /// Which window NVDA's `kwargsFromSuper` finds (`NVDAObjects/window/__init__.py`

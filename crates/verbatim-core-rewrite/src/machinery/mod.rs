@@ -2,8 +2,6 @@
 //! requests and timers records hold, the peers' links and the unsent keys.
 
 pub(crate) mod acceptance;
-#[cfg(test)]
-mod acts;
 pub(crate) mod applications;
 pub(crate) mod as_of;
 pub mod caret;

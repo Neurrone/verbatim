@@ -3,6 +3,8 @@
 use std::time::Duration;
 
 use verbatim_input::RaisedGesture;
+#[cfg(test)]
+use verbatim_model::act::Act;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::synth::{RunningSynth, SynthRequest};
 use verbatim_model::{
@@ -274,4 +276,118 @@ pub enum Effect {
     /// Log a decision, with the trace of the work it is about, none for one
     /// about a peer.
     Log(Option<TraceId>, Decision),
+}
+
+impl Effect {
+    /// The trace it is made for, none for one that is of no one trace.
+    #[must_use]
+    pub const fn trace(&self) -> Option<TraceId> {
+        match self {
+            Self::Log(trace, _) | Self::Gesture(trace, _) => *trace,
+            Self::Say(_, _, _, _, unsaid, _) => Some(unsaid.trace()),
+            Self::Work(work) => Some(work.trace()),
+            Self::Started(started) => Some(started.trace()),
+            Self::Play(_, trace) => Some(*trace),
+            Self::Send(sending) => sending.message().trace(),
+            Self::Watch(_)
+            | Self::ClosePipe(_)
+            | Self::Launch(..)
+            | Self::Open(..)
+            | Self::EndChild(..)
+            | Self::Check(_)
+            | Self::Ready
+            | Self::OutpostEnded(..)
+            | Self::Answer(_)
+            | Self::ShowMenu
+            | Self::StopAllSpeech
+            | Self::DropStaleSpeech(_)
+            | Self::ApplySpeech { .. }
+            | Self::SendKeys(_)
+            | Self::ReleaseAtExit(_)
+            | Self::Reminded
+            | Self::KeyTable(_)
+            | Self::Save(_)
+            | Self::Press(_)
+            | Self::AbandonWork(_) => None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Effect {
+    /// The act it makes on Windows outside the batch, a row of the real-API
+    /// matrix, none for an effect that stays in Verbatim's own processes: a new
+    /// effect decides its row here (Claude, 2026-12-07).
+    #[must_use]
+    pub(crate) fn act(&self) -> Option<Act> {
+        match self {
+            Self::SendKeys(_) => Some(Act::SendHeldStroke),
+            Self::ReleaseAtExit(_) => Some(Act::ReleaseAtExit),
+            Self::Press(_) => Some(Act::PressChord),
+            Self::Work(work) => work.work().act(),
+            // A message to a reader runs in the batch; whether a window is hung
+            // is read, which changes nothing; a child Core starts and ends is one
+            // of Verbatim's own processes; a program's exit is waited on, which
+            // changes nothing; a popped menu is Verbatim's own window.
+            Self::Send(..)
+            | Self::Watch(_)
+            | Self::ClosePipe(_)
+            | Self::Launch(..)
+            | Self::Open(..)
+            | Self::EndChild(..)
+            | Self::Say(..)
+            | Self::ApplySpeech { .. }
+            | Self::StopAllSpeech
+            | Self::DropStaleSpeech(_)
+            | Self::Check(_)
+            | Self::AbandonWork(_)
+            | Self::Ready
+            | Self::OutpostEnded(..)
+            | Self::Started(_)
+            | Self::Answer(_)
+            | Self::ShowMenu
+            | Self::KeyTable(_)
+            | Self::Save(_)
+            | Self::Reminded
+            | Self::Play(..)
+            | Self::Gesture(..)
+            | Self::Log(..) => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU64;
+
+    use verbatim_model::act::Act;
+    use verbatim_protocol::peer::fixtures::TRACE;
+    use verbatim_protocol::peer::{RequestNumber, Time};
+
+    use super::Effect;
+    use crate::machinery::commands::Chord;
+    use crate::machinery::work::{PointerMove, ScreenPoint, ShellWork, Work};
+
+    /// Every act of the matrix is one an effect makes, so no row stands for
+    /// an act Core never makes.
+    #[test]
+    fn each_act_is_made_by_an_effect() {
+        let number = RequestNumber(NonZeroU64::MIN);
+        let work = |work| Effect::Work(Work::new((number, TRACE), work, Time(0)));
+        let effects = [
+            Effect::SendKeys(Vec::new()),
+            Effect::ReleaseAtExit(Vec::new()),
+            Effect::Press(Chord::new(Vec::new(), 0x41, 0x1E, false)),
+            work(ShellWork::WriteClipboard(String::new())),
+            work(ShellWork::Open(String::new())),
+            work(ShellWork::MovePointer(PointerMove::new(
+                ScreenPoint::new(0, 0),
+                None,
+            ))),
+            work(ShellWork::ReadClipboard),
+            Effect::StopAllSpeech,
+        ];
+        let made: Vec<Act> = effects.iter().filter_map(Effect::act).collect();
+        assert_eq!(made, Act::ALL);
+    }
 }

@@ -196,35 +196,12 @@ mod sim {
 
     /// The defects `effects` log.
     fn logged(effects: Vec<Effect>) -> Vec<Defect> {
-        let found = effects.into_iter().filter_map(|effect| match effect {
-            Effect::Log(_, Decision::Defect(defect)) => Some(defect),
-            Effect::Send(..)
-            | Effect::Watch(_)
-            | Effect::ClosePipe(_)
-            | Effect::Launch(..)
-            | Effect::Open(..)
-            | Effect::EndChild(..)
-            | Effect::Say(..)
-            | Effect::ApplySpeech { .. }
-            | Effect::StopAllSpeech
-            | Effect::DropStaleSpeech(_)
-            | Effect::SendKeys(_)
-            | Effect::ReleaseAtExit(_)
-            | Effect::Press(_)
-            | Effect::Check(_)
-            | Effect::Work(..)
-            | Effect::AbandonWork(_)
-            | Effect::Ready
-            | Effect::OutpostEnded(..)
-            | Effect::Started(_)
-            | Effect::Answer(_)
-            | Effect::ShowMenu
-            | Effect::KeyTable(_)
-            | Effect::Save(_)
-            | Effect::Reminded
-            | Effect::Play(..)
-            | Effect::Gesture(..)
-            | Effect::Log(..) => None,
+        let found = effects.into_iter().filter_map(|effect| {
+            if let Effect::Log(_, Decision::Defect(defect)) = effect {
+                Some(defect)
+            } else {
+                None
+            }
         });
         found.collect()
     }
