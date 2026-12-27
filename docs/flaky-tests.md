@@ -24,6 +24,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: two WinEvents of the text box's program, its window coming forward and its text taking the focus, came 7 ms apart, against 2.5 ms in a run that passed, so Core drained them in two passes. Both speeches are NVDA's. Of the events drained together it takes the newest that is valid, the text's (`pumpAll`, `nvda/source/IAccessibleHandler/__init__.py` 1019 to 1092); a window coming forward drained alone it queues as a focus, which says the title (`processForegroundWinEvent`, 816 to 895).
 - Fix: none in Verbatim. The scenario format has no way to leave out what this race decides: `unheard front` would say the text only, but through the focus Core reads after a new listener starts, which `readers_crash` checks, and not through the program's own events once it goes on. A recurrence is matched to this entry by the title alone being added.
 
+## Notepad's text said twice as Notepad opens
+
+- Scenario: `hang_at_focus`, as Notepad opens, locally, once in two tries on 2026-12-27.
+- How: "Text editor document alpha beta" said twice, where the snapshot has it once.
+- Cause: the window's own MSAA focus came between two UI Automation focuses of the text, so the second was no repeat. The run's recording was not kept: the order in it was read then and cannot be read again.
+- Fix: none; the behaviour is approved ([A window's own focus after a focus inside it](parity/focus-events.md#a-windows-own-focus-after-a-focus-inside-it)). A recurrence is matched to this entry by the text said again.
+
 ## The Open dialog said without its text
 
 - Scenarios: `notepad_keys` and `theme_sounds`, which open Notepad's Open dialog. Seen locally in the same step of an earlier scenario, in 2 of 77 kept runs in the probe of 2026-12-19, after 1 of 10, 1 of 20 and 1 of 20 on 2026-12-17 and 2026-12-18.
