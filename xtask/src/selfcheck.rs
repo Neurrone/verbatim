@@ -20,6 +20,12 @@
 //! The checklist is printed after the hits and the count on every run, and
 //! never fails the command either.
 //!
+//! The repository checks `ci` and `check` run
+//! ([`crate::ci::repository_checks`]) come first, since they compile nothing,
+//! and a failed one fails the command (Claude, 2026-12-27). As under `check`,
+//! a shared-state baseline whose entries have moved or gone is rewritten and
+//! fails, to be committed.
+//!
 //! The exact patterns:
 //!
 //! - A merge-conflict marker: in any tracked file, a line starting with
@@ -90,7 +96,9 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use crate::check;
+use crate::ci::repository_checks;
 use crate::docs;
+use crate::tiers;
 use crate::waits;
 
 use change::{changed_lines, diff_arguments, doomed_crates, merge_markers, read_tracked};
@@ -279,6 +287,14 @@ pub fn run(rest: &[String]) -> ExitCode {
     };
     let started = Instant::now();
     let root = crate::workspace_root();
+    let metadata = tiers::metadata(root);
+    let failed = repository_checks("selfcheck", root, metadata.as_ref());
+    if !failed.is_empty() {
+        eprintln!(
+            "xtask selfcheck: failed repository checks: {}",
+            failed.join(", ")
+        );
+    }
     let hits = match hits(root, base) {
         Ok(hits) => hits,
         Err(error) => {
@@ -288,7 +304,7 @@ pub fn run(rest: &[String]) -> ExitCode {
     };
     let exact = hits.iter().filter(|hit| hit.pattern.exact()).count();
     print!("{}", output(&hits, started.elapsed().as_secs_f64()));
-    if exact == 0 {
+    if exact == 0 && failed.is_empty() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

@@ -365,7 +365,6 @@ pub fn check(root: &Path, stale: Stale) -> Result<String, String> {
     }
     fs::write(&path, write_baseline(&judged.baseline))
         .map_err(|error| format!("{BASELINE}: {error}"))?;
-    // On one line, the one line of a finding that `check` prints.
     let replaced = replacements(&judged.replaced);
     match stale {
         Stale::Refused | Stale::WrittenAndFailed => Err(format!(

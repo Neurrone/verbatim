@@ -112,15 +112,15 @@ pub(super) type Finding = (&'static str, Result<String, String>);
 type Timed = (Finding, Duration);
 
 /// The repository checks, which read the sources and documents and build
-/// nothing, each on a thread of its own, for `command_name` (`ci` or
-/// `check`) on the workspace at `root` with its `cargo metadata`: the
+/// nothing, each on a thread of its own, for `command_name` (`ci`,
+/// `check` or `selfcheck`) on the workspace at `root` with its `cargo metadata`: the
 /// crate tiers, then the determinism rule over the crates they cover, on
 /// one thread, since the rule needs them, and every other scan on its own.
 /// Each check prints one line, its name, passed or failed and its time, in
 /// a fixed order once all have ended, so the output does not depend on
-/// which ended first; a failed one also prints its first finding and the
-/// path of its log under `target/logs`, which holds all of them. Returns
-/// the name of each check that failed.
+/// which ended first; a failed one also prints its findings
+/// ([`printed_findings`]) and the path of its log under `target/logs`, which
+/// holds them too. Returns the name of each check that failed.
 pub(super) fn repository_checks(
     command_name: &str,
     root: &std::path::Path,
@@ -244,12 +244,8 @@ pub(super) fn repository_checks(
             ),
             (Err(error), written) => {
                 println!("xtask {command_name}: {name}: failed ({took:.1} s)");
-                // A check's findings each name their file and line; the
-                // first is printed.
-                let first = error.lines().find(|line| !line.trim().is_empty());
-                let details: Vec<String> = first.map(str::to_owned).into_iter().collect();
                 match written {
-                    Ok(()) => print_failure(&details, &log, &whole),
+                    Ok(()) => print_failure(&printed_findings(&error, on_github()), &log, &whole),
                     // The findings have no file to go to, so all are printed.
                     Err(write) => println!(
                         "  its log could not be written ({write}), so here is all of it:\n{whole}"
@@ -260,6 +256,17 @@ pub(super) fn repository_checks(
         }
     }
     failed
+}
+
+/// The lines of a failed repository check's `findings` to print above its
+/// log's path: every one but the blank, or none `on_github`, where
+/// [`print_failure`] prints the whole log, which is the findings.
+fn printed_findings(findings: &str, on_github: bool) -> Vec<String> {
+    if on_github {
+        return Vec::new();
+    }
+    let lines = findings.lines().filter(|line| !line.trim().is_empty());
+    lines.map(str::to_owned).collect()
 }
 
 /// The crate tiers over `metadata`, then the determinism rule over the
@@ -673,6 +680,18 @@ mod tests {
                 text
             );
         }
+    }
+
+    /// A failed check prints every finding, and on GitHub none, since its
+    /// whole log follows.
+    #[test]
+    fn every_finding_of_a_failed_check_is_printed_once() {
+        let findings = "broken:\n  a.rs:1: one\n\n  b.rs:2: two\n";
+        assert_eq!(
+            printed_findings(findings, false),
+            ["broken:", "  a.rs:1: one", "  b.rs:2: two"]
+        );
+        assert_eq!(printed_findings(findings, true), Vec::<String>::new());
     }
 
     /// Of a passed step's log, only how long each replay took is shown.

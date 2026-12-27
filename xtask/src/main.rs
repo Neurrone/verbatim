@@ -319,7 +319,7 @@ fn usage() {
         "  parity  print each phase's parity with NVDA from its phase file's checklist (xtask/src/parity.rs)"
     );
     eprintln!(
-        "  ownership  check shared state against xtask/ownership-baseline/shared-state.txt, as ci does; --update-baseline rewrites it from the code"
+        "  ownership  check shared state against xtask/ownership-baseline/shared-state.txt, as ci does; --update-baseline rewrites it from the code; either way, also check the pure owners' names, as ci does"
     );
     eprintln!(
         "  recording print  say which extra files a sealed recording has and whether each lies beside it, on the standard error, then write its lines, a scenario's markers among them by time, as JSON Lines, for jq (cargo xtask recording print <recording.sqlite or its folder>); for questions in SQL see books/dev/src/how-to/recordings.md"
@@ -339,7 +339,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  selfcheck  the builder's self-check over the same change as check: exact hits (merge-conflict markers in any tracked file, catch-all error arms, missing backticked paths, dated amendment notes, arrows in prose) fail it; prompts are printed to fix or answer; then the builder's checklist to answer in the report (cargo xtask selfcheck [--base <commit>]; xtask/src/selfcheck.rs)"
+        "  selfcheck  the repository checks, as check runs them, then the builder's self-check over the same change: exact hits (merge-conflict markers in any tracked file, catch-all error arms, missing backticked paths, dated amendment notes, arrows in prose) fail it; prompts are printed to fix or answer; then the builder's checklist to answer in the report (cargo xtask selfcheck [--base <commit>]; xtask/src/selfcheck.rs)"
     );
     #[cfg(windows)]
     eprintln!(
@@ -510,10 +510,11 @@ fn workspace_root() -> &'static std::path::Path {
 
 /// `cargo xtask ownership`: the shared-state ratchet, as `ci` runs it
 /// (`xtask/src/shared_state.rs`), or with `--update-baseline`, its list
-/// rewritten from the code, what is new too.
+/// rewritten from the code, what is new too; then `ci`'s check of the pure
+/// owners' names ([`ownership::check`]), whether the first passed or not.
 fn ownership_command(rest: &[String]) -> ExitCode {
     let root = workspace_root();
-    let result = match rest {
+    let shared_state = match rest {
         [] => shared_state::check(root, shared_state::Stale::Written),
         [flag] if flag == "--update-baseline" => shared_state::update(root),
         _ => {
@@ -521,16 +522,17 @@ fn ownership_command(rest: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match result {
-        Ok(report) => {
-            if !report.is_empty() {
-                println!("xtask ownership: {report}");
+    let names = ownership::check(root).map(|()| String::new());
+    let mut code = ExitCode::SUCCESS;
+    for result in [shared_state, names] {
+        match result {
+            Ok(report) if report.is_empty() => {}
+            Ok(report) => println!("xtask ownership: {report}"),
+            Err(error) => {
+                eprintln!("xtask ownership: {error}");
+                code = ExitCode::FAILURE;
             }
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("xtask ownership: {error}");
-            ExitCode::FAILURE
         }
     }
+    code
 }
