@@ -81,7 +81,7 @@ fn a_try_is_asked_answered_once_it_runs_and_never_saved() {
         tries(&mut rig, 2, &[("rate", "62")]),
         asked(" rate Number(62)")
     );
-    let second = last(&mut rig);
+    let second = last(&rig);
     assert_eq!(
         tries(&mut rig, 3, &[("rate", "64")]),
         asked(" rate Number(64)")
@@ -172,13 +172,13 @@ fn a_step_after_a_try_ends_it_and_is_saved() {
                 assert_eq!(answers(&mut rig, &[("rate", "60")]), ["dialog answer 1"]);
             }
             asks(&mut rig, "rate", "65");
-            let before = last(&mut rig);
+            let before = last(&rig);
             if keeps {
                 keeps_all(&mut rig, 2);
             } else {
                 cancels(&mut rig).nothing();
             }
-            assert_eq!(last(&mut rig), before, "speech is asked for nothing");
+            assert_eq!(last(&rig), before, "speech is asked for nothing");
             assert_eq!(in_file(&mut rig), section(&[]));
             let did = answers(&mut rig, &[("rate", "65")]);
             let answer = (!has_answered).then_some("dialog answer 1");
@@ -305,7 +305,7 @@ fn a_try_and_a_step_end_where_speech_tells_no_value_of_them() {
     let mut rig = runs(None, &[], &AT_START);
     tries_rate(&mut rig, 1, "60");
     asks(&mut rig, "pitch", "55");
-    let of = last(&mut rig);
+    let of = last(&rig);
     let without = &AT_START[..1];
     assert_eq!(answered(&mut rig, of, without), ["dialog answer 1"]);
     // The settings left out are another test's.
@@ -327,7 +327,7 @@ fn a_change_with_a_problem_changes_no_try() {
     };
     let mut rig = runs(None, &[], &AT_START);
     tries_rate(&mut rig, 1, "60");
-    let before = last(&mut rig);
+    let before = last(&rig);
     for (name, value, problem) in [
         (rate("onecore"), ConfigValue::Integer(60), "not running"),
         (rate("espeak"), ConfigValue::Integer(101), "not allowed"),
@@ -341,7 +341,7 @@ fn a_change_with_a_problem_changes_no_try() {
     ] {
         let did = try_one(&mut rig, &name, value);
         assert_eq!(did, [format!("dialog answer 7, {problem} {name}")]);
-        assert_eq!(last(&mut rig), before);
+        assert_eq!(last(&rig), before);
     }
     let bad = ("audio.sound_volume", ConfigValue::Integer(101));
     let refused = keeps(&mut rig, 8, &[bad]);
