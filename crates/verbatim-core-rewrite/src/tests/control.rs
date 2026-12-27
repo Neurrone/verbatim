@@ -15,8 +15,8 @@ use verbatim_protocol::peer::{
 
 use super::effects::Reply as Said;
 use super::inputs::{answers, ask, has, identified, says, windowed};
-use super::rig::Rig;
-use super::{APP, CHILD, OTHER};
+use super::rig::{ASKS_SPEECH, Rig};
+use super::{APP, CHILD, OTHER, WATCHES_OWN};
 use crate::features::FocusedRead;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::probe;
@@ -337,6 +337,37 @@ fn a_quit_cuts_speech_then_exits_with_the_exit_sound() {
     rig.step(Input::Quit(Leaving::Quit)).nothing();
     rig.step(Input::Quit(Leaving::Replaced)).nothing();
     assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 6"]);
+}
+
+/// With the start and exit sounds off, Core plays neither, and a quit still
+/// cuts speech.
+#[test]
+fn a_start_and_a_quit_play_no_sound_where_the_user_has_them_off() {
+    let mut file = verbatim_settings::Settings::default();
+    file.general.play_start_and_exit_sounds = false;
+    let mut rig = Rig::starting_from(file);
+    let started = [
+        ASKS_SPEECH,
+        "launch Listener",
+        "open 7",
+        WATCHES_OWN,
+        "launch Outpost",
+        "assign 7",
+        "launch Outpost",
+        "launch Outpost",
+    ];
+    assert_eq!(rig.step(Input::Time), started);
+    let ended = [
+        "close gone",
+        "close unassigned",
+        "close unassigned",
+        "stop all speech",
+        "quit with no sound",
+    ];
+    assert_eq!(rig.step(Input::Quit(Leaving::Quit)), ended);
+    // Its three children, ended by the closed pipes.
+    assert_eq!(rig.decided().len(), 6);
+    assert_eq!(rig.ended().len(), 1);
 }
 
 /// A replaced Core cuts nothing and exits silently: the new Verbatim's

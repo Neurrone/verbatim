@@ -115,7 +115,7 @@ impl Shared {
     }
 
     /// Takes what the dialog says, in its job's turn.
-    fn dialog_said(&mut self, trace: TraceId, said: FromDialog) {
+    pub(in crate::machinery) fn dialog_said(&mut self, trace: TraceId, said: FromDialog) {
         match said {
             FromDialog::Open { page } => match &mut self.core.reducer.speech_settings {
                 SpeechSettings::Starting { open, .. } => *open = Some(page),

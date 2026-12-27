@@ -41,7 +41,7 @@ pub(super) const fn run(pid: u32) -> ProcessRun {
 }
 
 /// Core's ask for its synthesizers with no speech settings.
-const ASKS_SPEECH: &str = "apply speech espeak, onecore";
+pub(super) const ASKS_SPEECH: &str = "apply speech espeak, onecore";
 
 /// What the shell does of Core's ask for its synthesizers.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -436,6 +436,7 @@ impl Rig {
                 self.renderings.push(sounded.rendering());
                 "exit with the exit sound"
             }
+            Exit::QuitUnsounded(_) => "quit with no sound",
             Exit::Replaced(_) => "exit silently",
         });
         self.did.extend(exits.map(str::to_owned));

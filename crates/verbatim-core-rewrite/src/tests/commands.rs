@@ -745,6 +745,35 @@ fn verbatim_v_runs_show_gui_and_shows_the_menu() {
     assert!(rig.idle());
 }
 
+/// NVDA's keys for the General and Audio pages of the settings open the dialog at
+/// that page.
+#[test]
+fn the_keys_of_a_settings_page_open_the_dialog_at_it() {
+    for (keys, page) in [
+        ("kb:control+g+verbatim", "general"),
+        ("kb:control+u+verbatim", "audio"),
+    ] {
+        let mut rig = super::speech_settings::runs(None, &[], &super::speech_settings::AT_START);
+        let none = UserMap::default();
+        let runs = resolve_in(
+            &rig.reducer.core(),
+            &gesture(keys),
+            features::COMMANDS,
+            &none,
+            OPEN,
+        );
+        let press = Press::new(
+            KeySeq::new(1),
+            crate::Goes::NOT_NOW,
+            rig.now,
+            KeySpeech::Cancels,
+            false,
+        );
+        let did = rig.step(Input::Pressed(press, runs));
+        assert_eq!(did, [format!("dialog show {page}")], "{keys}");
+    }
+}
+
 #[test]
 fn every_commands_gestures_are_written_normalized() {
     let every = features::COMMANDS.iter().flat_map(|feature| feature.iter());

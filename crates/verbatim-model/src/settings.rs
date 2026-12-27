@@ -232,6 +232,11 @@ pub type TerminalLines = Bounded<1, MAX_TERMINAL_LINES>;
 pub struct Bounded<const LEAST: i16, const MOST: i16>(i64);
 
 impl<const LEAST: i16, const MOST: i16> Bounded<LEAST, MOST> {
+    /// The least it can be.
+    pub const LEAST: i16 = LEAST;
+    /// The most it can be.
+    pub const MOST: i16 = MOST;
+
     /// The setting written as `number`.
     #[must_use]
     pub const fn new(number: i64) -> Self {

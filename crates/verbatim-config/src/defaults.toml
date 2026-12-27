@@ -1,6 +1,9 @@
 log_level = "info"
 windows_crash_dumps = false
 
+[general]
+play_start_and_exit_sounds = true
+
 [verbatim_keys]
 share_modifier = false
 

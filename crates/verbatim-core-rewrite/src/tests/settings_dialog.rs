@@ -233,6 +233,18 @@ fn a_keep_with_one_bad_value_takes_nothing() {
     }
 }
 
+/// A volume of sounds that is kept is the one the next sound is played at, with no
+/// word to whoever renders.
+#[test]
+fn the_next_sound_is_played_at_a_volume_just_kept() {
+    let mut rig = runs(None, &[], &AT_START);
+    let did = keeps(&mut rig, 1, &[("audio.sound_volume", Integer(35))]);
+    assert_eq!(did, ["save for 1"]);
+    assert_eq!(rig.step(Input::ErrorLogged(None)), ["play Error"]);
+    let sound = rig.renderings.pop().expect("the error sound");
+    assert_eq!(sound.loudness.get(), 35);
+}
+
 /// The file never takes a synthesizer, a setting of one or an audio device that
 /// has not run, whatever the dialog sends.
 #[test]

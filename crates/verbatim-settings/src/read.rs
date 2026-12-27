@@ -5,7 +5,9 @@ use verbatim_log::LevelSetting;
 use verbatim_model::ReaderSettings;
 
 use crate::keys::WrittenKeys;
-use crate::{AudioConfig, KeyboardConfig, Settings, SpeechConfig, ThemeConfig, UiaConfig};
+use crate::{
+    AudioConfig, GeneralConfig, KeyboardConfig, Settings, SpeechConfig, ThemeConfig, UiaConfig,
+};
 
 /// The settings of a file, and what of it they do not hold, for a warning.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -36,6 +38,7 @@ pub(crate) struct Written {
     locale: Option<String>,
     log_level: LevelSetting,
     windows_crash_dumps: bool,
+    general: GeneralConfig,
     verbatim_keys: WrittenKeys,
     keyboard: KeyboardConfig,
     uia: UiaConfig,
@@ -53,6 +56,7 @@ impl From<Written> for FileRead {
                 locale: file.locale,
                 log_level: file.log_level,
                 windows_crash_dumps: file.windows_crash_dumps,
+                general: file.general,
                 verbatim_keys,
                 keyboard: file.keyboard,
                 uia: file.uia,

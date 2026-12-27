@@ -17,6 +17,8 @@
 //! - A setting is read and changed by its name through [`Settings::shown`] and
 //!   [`Settings::with`] alone, for the settings dialog, whose messages with Core
 //!   are [`dialog`]'s.
+//! - Each key is on one page of the dialog ([`pages::pages`]) or in
+//!   [`pages::NO_CONTROL`] with the reason, which a test holds.
 //! - A key a file lacks reads as its default; a key no field names is ignored.
 //! - The Verbatim keys are the user's own or the keyboard layout's default
 //!   ([`KeysChoice`]), never none: a file that turns all three off has the
@@ -31,6 +33,7 @@ pub mod dialog;
 mod keys;
 mod named;
 pub mod nvda;
+pub mod pages;
 mod read;
 
 use std::collections::BTreeMap;
@@ -43,6 +46,24 @@ use verbatim_model::{Bounded, KeyboardLayout, OutputDevice, ReaderSettings};
 pub use crate::keys::{KeysChoice, VerbatimKeys};
 pub use crate::named::Judge;
 pub use crate::read::FileRead;
+
+/// The `[general]` section of `settings.toml`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GeneralConfig {
+    /// NVDA's "Play sounds when starting or exiting NVDA"
+    /// (`nvda/source/config/configSpec.py`, `playStartAndExitSounds`): whether
+    /// Verbatim plays a sound as it starts and as it exits.
+    pub play_start_and_exit_sounds: bool,
+}
+
+impl Default for GeneralConfig {
+    fn default() -> Self {
+        Self {
+            play_start_and_exit_sounds: true,
+        }
+    }
+}
 
 /// Keyboard configuration within `settings.toml`. Exposed only in the file;
 /// the settings dialog's controls for it come with the keys phase
@@ -514,6 +535,8 @@ pub struct Settings {
     /// seconds before Verbatim can replace it. Read by Core alone, as
     /// Verbatim starts, and handed to each reader on its command line.
     pub windows_crash_dumps: bool,
+    /// What belongs to no other section.
+    pub general: GeneralConfig,
     /// The Verbatim modifier keys.
     pub verbatim_keys: VerbatimKeys,
     /// The active keyboard layout.

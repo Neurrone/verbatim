@@ -1,8 +1,10 @@
 //! Verbatim's own windows opened by a command: NVDA's `script_showGui`
-//! (`globalCommands.py` 2630 to 2637), which opens NVDA's menu. It lives
+//! (`globalCommands.py` 2630 to 2637), which opens NVDA's menu, and the
+//! scripts that open a page of its settings (3468 to 3525). They live
 //! here until the extensions phase places NVDA's global commands.
 
 use verbatim_input::KeyUse;
+use verbatim_settings::dialog::PageId;
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda, Ours};
 
@@ -20,6 +22,10 @@ pub const SHOW_GUI: &str = "kb:v+verbatim";
 pub enum Script {
     /// `script_showGui`.
     ShowGui,
+    /// `script_activateGeneralSettingsDialog`.
+    ActivateGeneralSettingsDialog,
+    /// `script_activateAudioSettingsDialog`.
+    ActivateAudioSettingsDialog,
 }
 
 #[cfg(test)]
@@ -31,17 +37,41 @@ impl Script {
                 "docs/parity/input.md#spoken-vocabulary-and-key-layouts",
                 &[Ours::Keys(&["kb:v+verbatim"])],
             )),
+            Self::ActivateGeneralSettingsDialog => Against::Nvda(Nvda::same(
+                "GlobalCommands.script_activateGeneralSettingsDialog",
+            )),
+            Self::ActivateAudioSettingsDialog => Against::Nvda(Nvda::same(
+                "GlobalCommands.script_activateAudioSettingsDialog",
+            )),
         }
     }
 }
 
 /// The commands that open Verbatim's own windows.
-pub const COMMANDS: &[Command] = &[Command::new(
-    CommandName::Gui(Script::ShowGui),
-    Scope::Global("show gui", show_gui),
-    (&[SHOW_GUI], KeyUse::Swallowed),
-    Flags::DEFAULT,
-)];
+pub const COMMANDS: &[Command] = &[
+    Command::new(
+        CommandName::Gui(Script::ShowGui),
+        Scope::Global("show gui", show_gui),
+        (&[SHOW_GUI], KeyUse::Swallowed),
+        Flags::DEFAULT,
+    ),
+    Command::new(
+        CommandName::Gui(Script::ActivateGeneralSettingsDialog),
+        Scope::Global("activate general settings dialog", |cx, _press| {
+            open_page(cx, PageId::general())
+        }),
+        (&["kb:control+g+verbatim"], KeyUse::Swallowed),
+        Flags::DEFAULT,
+    ),
+    Command::new(
+        CommandName::Gui(Script::ActivateAudioSettingsDialog),
+        Scope::Global("activate audio settings dialog", |cx, _press| {
+            open_page(cx, PageId::audio())
+        }),
+        (&["kb:control+u+verbatim"], KeyUse::Swallowed),
+        Flags::DEFAULT,
+    ),
+];
 
 /// `script_showGui`: the menu is opened, NVDA's `gui.showGui`, which moves the
 /// pointer to the desktop's centre and pops the menu there; Core's shell does
@@ -50,6 +80,15 @@ pub const COMMANDS: &[Command] = &[Command::new(
 fn show_gui(mut cx: Cx, _press: Pressed) -> Running {
     Box::pin(async move {
         cx.show_menu();
+        Ok(())
+    })
+}
+
+/// NVDA's script of one page of its settings: the dialog is opened at `page`.
+/// NVDA's block while a modal dialog is open is the GUI's own.
+fn open_page(mut cx: Cx, page: PageId) -> Running {
+    Box::pin(async move {
+        cx.open_settings(page);
         Ok(())
     })
 }

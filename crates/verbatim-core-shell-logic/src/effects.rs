@@ -80,10 +80,11 @@ pub(crate) fn hook<O: Outside>(outside: &mut O, told: ToHook, by: &impl Hands) {
 }
 
 /// What Core reports as it leaves, as `asked`, once its loop is over: that it
-/// exits, unless another Core takes its place.
+/// exits, unless another Core takes its place or the user has the sound off.
 pub fn farewell<O: Outside>(outside: &mut O, asked: Exit, by: &impl Hands) {
     match asked {
         Exit::Quit(sounded) => report(outside, sounded, by),
+        Exit::QuitUnsounded(_) => {}
         Exit::Replaced(_) => verbatim_log::info!(
             verbatim_log::Category::Processes,
             "Core is replaced, and plays no exit sound"

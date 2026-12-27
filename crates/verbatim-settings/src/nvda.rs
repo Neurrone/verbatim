@@ -172,6 +172,10 @@ pub const SETTINGS: &[(&str, Against)] = &[
         )),
     ),
     ("windows_crash_dumps", Against::Own),
+    (
+        "general.play_start_and_exit_sounds",
+        same("general.playStartAndExitSounds"),
+    ),
     ("verbatim_keys.caps_lock", modifier(1)),
     ("verbatim_keys.insert", modifier(4)),
     ("verbatim_keys.numpad_insert", modifier(2)),

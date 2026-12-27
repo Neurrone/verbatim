@@ -108,6 +108,8 @@ impl Stepped {
 pub enum Exit {
     /// Core quits, and plays its exit sound.
     Quit(Sounded),
+    /// Core quits, and plays none, as the user has it. Its end is on this trace.
+    QuitUnsounded(TraceId),
     /// Another Core takes its place, so it plays none. Its end is on this
     /// trace.
     Replaced(TraceId),
@@ -118,7 +120,9 @@ impl Exit {
     #[must_use]
     pub const fn trace(self) -> TraceId {
         match self {
-            Self::Quit(Sounded { trace, .. }) | Self::Replaced(trace) => trace,
+            Self::Quit(Sounded { trace, .. })
+            | Self::QuitUnsounded(trace)
+            | Self::Replaced(trace) => trace,
         }
     }
 
@@ -356,9 +360,19 @@ impl Shared {
         // The farewell begins a trace of its own.
         let trace = self.own_cause().trace();
         self.end = Some(match leaving {
-            Leaving::Quit => Exit::Quit(self.sounded(Earcon::Exit, trace)),
+            Leaving::Quit => match self.start_or_exit(Earcon::Exit, trace) {
+                Some(sounded) => Exit::Quit(sounded),
+                None => Exit::QuitUnsounded(trace),
+            },
             Leaving::Replaced => Exit::Replaced(trace),
         });
+    }
+
+    /// The start or the exit sound on `trace`, where the user has them played.
+    fn start_or_exit(&self, earcon: Earcon, trace: TraceId) -> Option<Sounded> {
+        let general = self.core.settings.file().general;
+        let plays = general.play_start_and_exit_sounds;
+        plays.then(|| self.sounded(earcon, trace))
     }
 
     /// `earcon` on `trace`, heard as the settings are now.
@@ -387,7 +401,8 @@ impl std::fmt::Debug for Reducer {
 
 impl Reducer {
     /// Core as it starts, at `now`, from `start`: it asks for its synthesizer,
-    /// plays the start sound, before anything else it plays or says, launches
+    /// plays the start sound, unless the user has it off, before anything else it
+    /// plays or says, launches
     /// the listener, and opens its own program's outpost, which is recorded as
     /// any other.
     #[must_use]
@@ -410,8 +425,8 @@ impl Reducer {
             asked: shared.core.settings.speech_wanted(None),
         }));
         let started = shared.own_cause().trace();
-        let start = shared.sounded(Earcon::Start, started);
-        shared.effects.push(Effect::Play(start));
+        let start = shared.start_or_exit(Earcon::Start, started);
+        shared.effects.extend(start.map(Effect::Play));
         shared.core.peers.served(Peer::UnassignedOutpost, now);
         shared.run_peer(Peer::Listener);
         let recorded = applications::Job(applications::Told::Started(ProcessKey::Run(own)));

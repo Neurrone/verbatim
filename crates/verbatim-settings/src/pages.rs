@@ -1,0 +1,273 @@
+//! The settings dialog's pages as data: each control with its setting, its
+//! words and its kind. The GUI builds its windows from them and holds no list
+//! of its own.
+//!
+//! A line of a page is a call of a plain function, which names the setting by
+//! its path. The tests hold that each key of [`SETTINGS`](crate::nvda::SETTINGS)
+//! is on exactly one page or in [`NO_CONTROL`], and that the settings take every
+//! value a control gives and none beyond a number's ends. That something reads
+//! the setting is for the review of a page.
+// TODO(port): the other kinds of control, a group of controls with a paragraph of
+// its own, and a synthesizer's own settings, each with the first page that has one
+// (docs/roadmap/gui.md).
+
+use std::borrow::Cow;
+
+use verbatim_log::Level;
+
+use crate::SoundVolume;
+use crate::dialog::{Choice, Owner, PageId, SettingAt, Words};
+
+/// A page of the settings dialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page {
+    /// Whose it is, and its name.
+    pub id: PageId,
+    /// What it is called in the list of pages.
+    pub title: Words,
+    /// A paragraph that introduces it, shown first and said once as the user
+    /// enters the page.
+    pub about: Option<Words>,
+    /// Its controls, in the order Tab reaches them.
+    pub controls: Vec<Control>,
+}
+
+/// A control of a page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Control {
+    /// The setting it shows and changes.
+    pub setting: SettingAt,
+    /// Its label, with its mnemonic.
+    pub label: Words,
+    /// What changing it does, shown beside it and said with it.
+    pub explains: Option<Words>,
+    /// The check box that makes it unavailable while it is checked, as NVDA's
+    /// volume of sounds is while they follow the voice
+    /// (`nvda/source/gui/settingsDialogs.py`, `AudioPanel._onSoundVolChange`).
+    pub off_while: Option<SettingAt>,
+    /// What it is.
+    pub kind: Kind,
+}
+
+/// The kind of a control, by which its value is one of them, on or off, or a
+/// number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A check box.
+    Check,
+    /// One of these.
+    Choice(Vec<Choice>),
+    /// A number from the least to the most.
+    Number {
+        /// The least.
+        least: i32,
+        /// The most.
+        most: i32,
+    },
+}
+
+impl PageId {
+    /// Verbatim's own page `name`.
+    #[must_use]
+    pub fn own(name: impl Into<String>) -> Self {
+        Self {
+            owner: Owner::Verbatim,
+            name: name.into(),
+        }
+    }
+
+    /// The settings dialog with no page asked for, which its menu item opens: the
+    /// focus is on the list of pages, as NVDA's is
+    /// (`nvda/source/gui/settingsDialogs.py`,
+    /// `MultiCategorySettingsDialog.makeSettings`). No page has this name.
+    #[must_use]
+    pub fn settings() -> Self {
+        Self::own("settings")
+    }
+
+    /// The General page.
+    #[must_use]
+    pub fn general() -> Self {
+        Self::own("general")
+    }
+
+    /// The Audio page.
+    #[must_use]
+    pub fn audio() -> Self {
+        Self::own("audio")
+    }
+}
+
+const fn message(id: &'static str) -> Words {
+    Words::Message(Cow::Borrowed(id))
+}
+
+impl Control {
+    fn new(setting: &str, label: &'static str, kind: Kind) -> Self {
+        Self {
+            setting: SettingAt::own(setting),
+            label: message(label),
+            explains: None,
+            off_while: None,
+            kind,
+        }
+    }
+
+    fn explained(self, explains: &'static str) -> Self {
+        Self {
+            explains: Some(message(explains)),
+            ..self
+        }
+    }
+
+    fn off_while(self, setting: &str) -> Self {
+        Self {
+            off_while: Some(SettingAt::own(setting)),
+            ..self
+        }
+    }
+}
+
+fn check(setting: &str, label: &'static str) -> Control {
+    Control::new(setting, label, Kind::Check)
+}
+
+/// A choice of one of `all`, each by its value and its label.
+fn choice<T: Copy>(
+    setting: &str,
+    label: &'static str,
+    all: &[T],
+    option: impl Fn(T) -> (&'static str, &'static str),
+) -> Control {
+    let options = all.iter().map(|&one| {
+        let (value, label) = option(one);
+        Choice {
+            value: value.to_owned(),
+            label: message(label),
+        }
+    });
+    Control::new(setting, label, Kind::Choice(options.collect()))
+}
+
+/// A number between the ends of its setting's type.
+fn number(setting: &str, label: &'static str, (least, most): (i16, i16)) -> Control {
+    let (least, most) = (least.into(), most.into());
+    Control::new(setting, label, Kind::Number { least, most })
+}
+
+/// A log level and its label, in NVDA's words and order
+/// (`nvda/source/config/configFlags.py`, `LoggingLevel`).
+const fn level(level: Level) -> (&'static str, &'static str) {
+    let label = match level {
+        Level::Disabled => "log-level-disabled",
+        Level::Info => "log-level-info",
+        Level::DebugWarning => "log-level-debug-warning",
+        Level::InputOutput => "log-level-input-output",
+        Level::Debug => "log-level-debug",
+    };
+    (level.name(), label)
+}
+
+/// The pages of the settings dialog, in the order of its list.
+#[must_use]
+pub fn pages() -> Vec<Page> {
+    vec![
+        Page {
+            id: PageId::general(),
+            title: message("settings-category-general"),
+            about: None,
+            controls: vec![
+                check(
+                    "general.play_start_and_exit_sounds",
+                    "general-start-and-exit-sounds",
+                ),
+                choice("log_level", "general-log-level", &Level::ALL, level)
+                    .explained("general-log-level-explained"),
+            ],
+        },
+        Page {
+            id: PageId::audio(),
+            title: message("settings-category-audio"),
+            about: Some(message("audio-about")),
+            controls: vec![
+                check(FOLLOWS_VOICE, "audio-sound-volume-follows-voice"),
+                number(
+                    "audio.sound_volume",
+                    "audio-sound-volume",
+                    (SoundVolume::LEAST, SoundVolume::MOST),
+                )
+                .off_while(FOLLOWS_VOICE),
+            ],
+        },
+    ]
+}
+
+const FOLLOWS_VOICE: &str = "audio.sound_volume_follows_voice";
+
+/// Why a setting is on no page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Without {
+    /// Its control comes with this, a page or the work that builds its feature.
+    Until(&'static str),
+    /// It has none for good, because of this.
+    Always(&'static str),
+}
+
+/// The settings that are on no page, each by its key as
+/// [`SETTINGS`](crate::nvda::SETTINGS) has it.
+pub const NO_CONTROL: &[(&str, Without)] = {
+    use Without::{Always, Until};
+    const KEYBOARD: Without = Until("the Keyboard page (docs/roadmap/gui.md)");
+    const SPEECH: Without = Until("the Speech page (docs/roadmap/gui.md)");
+    const DEVICE: Without = Until("the Audio page's device (docs/roadmap/gui.md)");
+    const TYPING: Without = Until("typed characters and words (docs/roadmap/keys.md)");
+    const SAY_ALL: Without = Until("say-all (docs/roadmap/review.md)");
+    const TERMINALS: Without = Until("the Terminal page (docs/roadmap/terminals.md)");
+    const EVERYDAY: Without = Until("the everyday settings (docs/roadmap/own-windows.md)");
+    const DEVELOPERS: Without = Always("it is for developers");
+    &[
+        ("locale", Until("localization")),
+        ("windows_crash_dumps", DEVELOPERS),
+        ("verbatim_keys.caps_lock", KEYBOARD),
+        ("verbatim_keys.insert", KEYBOARD),
+        ("verbatim_keys.numpad_insert", KEYBOARD),
+        ("verbatim_keys.share_modifier", KEYBOARD),
+        ("keyboard.layout", KEYBOARD),
+        ("keyboard.speech_interrupt_for_characters", KEYBOARD),
+        ("keyboard.speech_interrupt_for_enter", KEYBOARD),
+        ("uia.remote_operations", DEVELOPERS),
+        ("speech.synthesizer", SPEECH),
+        ("speech.drop_stale_focus_speech", EVERYDAY),
+        ("speech.trim_leading_silence", EVERYDAY),
+        ("speech.synth_settings", SPEECH),
+        ("speech.spelling.__many__.capital_pitch_change", SPEECH),
+        ("speech.spelling.__many__.say_cap_for_capitals", SPEECH),
+        (
+            "speech.spelling.__many__.use_spelling_functionality",
+            SPEECH,
+        ),
+        ("audio.output_device", DEVICE),
+        ("audio.awake_seconds", DEVICE),
+        (
+            "audio.white_noise_volume",
+            Always("NVDA's settings dialog does not show it either"),
+        ),
+        ("reader.speak_typed_characters", TYPING),
+        ("reader.speak_typed_words", TYPING),
+        ("reader.follow_caret", EVERYDAY),
+        ("reader.delayed_character_descriptions", SPEECH),
+        ("reader.say_all_unit", SAY_ALL),
+        ("reader.keep_display_on", SAY_ALL),
+        ("reader.speak_terminal_passwords", TERMINALS),
+        ("reader.report_terminal_output", TERMINALS),
+        ("reader.terminal_full_lines", TERMINALS),
+        ("reader.terminal_last_lines", TERMINALS),
+        ("reader.report_background_progress_bars", EVERYDAY),
+        ("theme.id", EVERYDAY),
+        ("theme.sounds_during_say_all", EVERYDAY),
+        ("theme.speak_sounded_indications", EVERYDAY),
+    ]
+};
+
+#[cfg(test)]
+mod tests;

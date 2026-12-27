@@ -36,6 +36,31 @@ settings-category-speech = Speech
 button-ok = OK
 button-cancel = Cancel
 button-apply = &Apply
+# Shown where OK or Apply could not write the settings file, in NVDA's words.
+settings-not-saved-title = Error
+settings-not-saved = Could not save configuration - probably read only file system
+# Shown where OK or Apply could not take a change; $settings names each control
+# whose setting could not be changed, with a comma between two.
+settings-not-taken = Nothing was saved, since these settings could not be changed: { $settings }
+
+## The General settings page, in NVDA's words.
+
+settings-category-general = General
+general-start-and-exit-sounds = &Play sounds when starting or exiting Verbatim
+general-log-level = L&ogging level:
+general-log-level-explained = The logging level takes effect the next time Verbatim starts.
+log-level-disabled = disabled
+log-level-info = info
+log-level-debug-warning = debug warning
+log-level-input-output = input/output
+log-level-debug = debug
+
+## The Audio settings page, its controls in NVDA's words.
+
+settings-category-audio = Audio
+audio-about = These settings are for the sounds Verbatim plays. The volume of speech is a setting of each synthesizer.
+audio-sound-volume-follows-voice = Volume of Verbatim sounds follows voice volume
+audio-sound-volume = Volume of Verbatim sounds
 
 ## The Speech settings page and the Select Synthesizer dialog.
 
