@@ -4,6 +4,8 @@ How each NVDA pattern is written in Verbatim's rewrite, so that every agent port
 
 The guide is the rewrite's translation guide, which [the skeleton phase](../roadmap/skeleton.md) names among its designs. A wrong output that a rule here produced is fixed here as well as in the code.
 
+The guide and the documents beside it cite the old product's code two ways. `legacy:<path>` is a file on the `legacy` branch. `legacy:old/<path>`, line numbers included, is the file as it stood on main just before it was deleted: `git show 8d5ae8783^:old/<path>`.
+
 ## Ground rules
 
 - Core's jobs are async functions run one at a time from its queue. A job waits only through `cx.ask` and Core's approved waits: the drain, `cx.drain`, NVDA's `processPendingEvents`; the sleep, `cx.sleep`; and a wait for blocking work on Core's own side. Behaviour that outlives one job lives in a record.
