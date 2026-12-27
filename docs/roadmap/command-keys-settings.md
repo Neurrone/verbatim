@@ -4,7 +4,7 @@ The keyboard hook swallowing only the gestures Core has a command for, and Core 
 
 Rules: [the porting guide](../porting/readme.md); every new settings-file key is a public contract and Dickson's.
 
-Designs: [the settings owner](../design/settings-owner.md), its saver half.
+Designs: [the settings owner](../design/settings-owner.md), "Decision".
 
 ## The work
 

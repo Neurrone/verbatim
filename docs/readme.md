@@ -172,9 +172,9 @@ captures and troubleshooting.
   - [repeated-focus.md](design/repeated-focus.md) — events and objects:
     when a second focus on the same control goes unsaid, with what NVDA
     drops; not reviewed.
-  - [settings-owner.md](design/settings-owner.md) — the phase of commands' keys and saved settings: who
-    writes `settings.toml`, its saver built; and
-    the speech reducer's phase: how a speech setting is changed and saved.
+  - [settings-owner.md](design/settings-owner.md) — the GUI phase and configuration profiles: who
+    owns the settings, which parts hold values of them, how a change is
+    applied and then saved, and what of that is not built.
   - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton and
     resilience phases: the panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal

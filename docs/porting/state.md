@@ -56,7 +56,7 @@ Built: say-all (`features/say_all.rs`), the profiles (`core.settings`, [`machine
 - Menus: `None | Noted { prev_focus }`.
 - The typed word: `Empty | Word(NonEmptyString)`; typed-character suppression is a `Window<NonZeroU32>`.
 - The terminal flood policy has no record: it is a function of one read's output, and the held typing's 300 ms is a due in the terminal's reading state.
-- Settings: the file parses into `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`; a key absent from the file is the schema's stated default ([the settings design](../design/settings-owner.md)).
+- Settings: the file parses into `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`; a key absent from the file is the schema's stated default ([`store.rs`](../../crates/verbatim-config/src/store.rs)).
 - Extensions:
   ```rust
   enum Extension {

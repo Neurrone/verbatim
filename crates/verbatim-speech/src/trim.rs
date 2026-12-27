@@ -7,6 +7,11 @@
 //! after it, so pauses between words and the synthesizer's own trailing audio
 //! play as it made them, as NVDA trims only leading silence
 //! (`nvda/nvdaHelper/local/wasapi.cpp` 343 to 365, `WasapiPlayer::feed`).
+//!
+//! A change of the setting holds from the next part on. NVDA's dialog starts
+//! the synthesizer again for it (`nvda/source/gui/settingsDialogs.py` 4920 to
+//! 4924 and 4963 to 4966), only because its player reads the setting as it
+//! opens (`nvda/source/nvwave.py` 259 to 264).
 
 use verbatim_audio::PcmFormat;
 
