@@ -661,7 +661,13 @@ mod tests {
     #[test]
     fn an_answer_that_waits_is_taken_before_its_host_is_judged_hung() {
         const START: u64 = 1;
-        let (_speech, queue) = port().unwrap();
+        let (speech, queue) = port().unwrap();
+        // With its last poster gone the port ends a wait that nothing else would.
+        let (_running, over) = std::sync::mpsc::channel::<Infallible>();
+        std::thread::spawn(move || {
+            let _ = over.recv_timeout(Duration::from_secs(10));
+            drop(speech);
+        });
         let (mut shell, _mixer, _noted) = shell_on(queue, Box::new(|_| {}));
         let mut reducer = SpeechReducer::new();
         let step = |shell: &mut SpeechShell, reducer: &mut SpeechReducer, woken| {
@@ -704,7 +710,9 @@ mod tests {
             settings: Vec::new(),
             values: Values::default(),
         }));
-        let ready = shell.wait(&reducer, || Time(START)).unwrap();
+        let ready = shell
+            .wait(&reducer, || Time(START))
+            .expect("the host is ready");
         step(&mut shell, &mut reducer, ready);
         let handed = verbatim_speech::Handed::fixture(
             UtteranceId(1).caller().unwrap(),
