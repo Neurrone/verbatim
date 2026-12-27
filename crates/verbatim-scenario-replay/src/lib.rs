@@ -210,7 +210,7 @@ struct Replay {
     to_children: BTreeMap<PipePlace, ToChild>,
     /// The readers' messages to Core, by the place of Core's `receive` of
     /// each, until taken.
-    to_core: BTreeMap<usize, (PipePlace, FromChild)>,
+    to_core: BTreeMap<usize, FromChild>,
     /// What the replayed readers wrote that Core never read, by its place.
     unread: BTreeMap<PipePlace, String>,
     /// The readers of which Core took a message whose `send` their logs do not
@@ -606,7 +606,7 @@ impl Replay {
                     "a message to Core at place {place} differs: replayed {replayed}"
                 ));
             }
-            self.to_core.insert(line, (at, message));
+            self.to_core.insert(line, message);
         }
     }
 

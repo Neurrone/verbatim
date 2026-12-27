@@ -286,7 +286,7 @@ impl Core {
     pub fn woken(
         &mut self,
         place: usize,
-        received: &mut BTreeMap<usize, (PipePlace, FromChild)>,
+        received: &mut BTreeMap<usize, FromChild>,
         told: &mut FromSpeech,
     ) {
         let line = self.shell.line(place);
@@ -328,8 +328,7 @@ impl Core {
                             (Some(told), None)
                         } else {
                             let sent = self.shell.sent(*number);
-                            let message = sent.and_then(|sent| received.remove(&sent));
-                            (None, message.map(|(_, message)| message))
+                            (None, sent.and_then(|sent| received.remove(&sent)))
                         }
                     }
                     Take::Key { .. } | Take::Off { .. } | Take::Timer { .. } => (None, None),

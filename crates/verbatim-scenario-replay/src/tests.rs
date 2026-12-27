@@ -268,9 +268,14 @@ fn a_message_made_and_lost_on_the_way_is_a_miss() {
                     })
                 }
                 Kind::Take(Take::Line(sent)) if of_core && route == "to Core" => {
-                    let received = process.place(sent.get());
-                    let lost = received.and_then(|place| replay.to_core.remove(&place));
-                    lost.map(|(at, _)| Kind::Send(Sent::Pipe(at)))
+                    let place = process.place(sent.get()).unwrap();
+                    match &process.lines[place].kind {
+                        Kind::Receive(receive) => {
+                            let lost = replay.to_core.remove(&place);
+                            lost.map(|_| Kind::Send(Sent::Pipe(receive.at)))
+                        }
+                        _ => None,
+                    }
                 }
                 _ => None,
             };
