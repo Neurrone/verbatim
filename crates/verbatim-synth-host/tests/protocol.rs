@@ -371,9 +371,13 @@ const fn cancel(part: u32) -> ToHost {
 }
 
 fn set_rate(rate: i32) -> ToHost {
+    set("rate", rate)
+}
+
+fn set(id: &str, value: i32) -> ToHost {
     ToHost::SetSetting {
-        id: SettingId::new("rate"),
-        value: SettingValue::Number(rate),
+        id: SettingId::new(id),
+        value: SettingValue::Number(value),
     }
 }
 
@@ -518,6 +522,30 @@ fn onecore_speaks_a_raised_capital_within_one_utterance() {
         raised.len(),
         read_aloud.len()
     );
+}
+
+/// At a pitch of 90 a change of 30 is heard as more than one of 10, though
+/// both pass 100, as in NVDA. `OneCore`'s own limit is 50%: a change of 90
+/// reaches it, and 100 is heard as the same.
+fn onecore_raises_a_capital_past_a_pitch_of_100() {
+    let raised = |offset| {
+        let mut host = Host::onecore();
+        host.send(&[set("pitch", 90)]);
+        assert_eq!(applied(host.next()).0, None);
+        samples(&host.speak(
+            1,
+            vec![
+                SpeechItem::Pitch(offset),
+                SpeechItem::Text("B".to_owned()),
+                SpeechItem::Pitch(0),
+            ],
+        ))
+    };
+    let by_30 = raised(30);
+    assert!(by_30 == raised(30), "the same change twice");
+    assert!(by_30 != raised(10), "a change of 30 is not one of 10");
+    assert!(by_30 != raised(90), "nor yet OneCore's limit");
+    assert!(raised(90) == raised(100), "OneCore's limit");
 }
 
 /// A character is its plain text to `OneCore`, alone, beside text, and raised,
@@ -741,6 +769,7 @@ fn main() -> ExitCode {
     let trials = trials![
         onecore_streams_audio_and_marks_in_order,
         onecore_speaks_a_raised_capital_within_one_utterance,
+        onecore_raises_a_capital_past_a_pitch_of_100,
         onecore_speaks_a_character_as_its_plain_text,
         onecore_speaks_at_the_rate_it_is_given,
         a_part_cancelled_before_its_turn_ends_unspoken_and_the_next_is_whole,

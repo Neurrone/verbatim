@@ -470,21 +470,10 @@ fn push_frames(sink: &mut dyn SynthSink, format: PcmFormat, samples: &[i16]) -> 
 /// element of `language`. Control characters XML 1.0 does not allow, which
 /// window titles and clipboard text can contain, become spaces, so they
 /// cannot make the whole utterance fail to parse. As NVDA's `OneCore`
-/// driver writes it, a pitch change is relative to `OneCore`'s default of
-/// 50: the configured `pitch` (0 to 100) raised by the change, as a
-/// multiple of `pitch`, taken from 50, so 50 raised by 30 is "30%". A character
-/// is text, since `OneCore`'s own way of saying one sounds odd and ignores the
+/// driver writes it, a pitch change is relative ([`relative_pitch`]). A
+/// character is text, since `OneCore`'s own way of saying one sounds odd and ignores the
 /// pitch (`nvda/source/synthDrivers/oneCore.py` 94 to 97).
 fn ssml(sequence: &SpeechSequence, language: &str, pitch: i32) -> String {
-    // The divisor is at least 1, so the division cannot fail.
-    let relative = |offset: i32| {
-        pitch
-            .saturating_add(offset)
-            .clamp(0, 100)
-            .saturating_mul(50)
-            .div_euclid(pitch.max(1))
-            .saturating_sub(50)
-    };
     format!(
         "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"{}\">{}</speak>",
         escape(language, Controls::Space),
@@ -492,9 +481,24 @@ fn ssml(sequence: &SpeechSequence, language: &str, pitch: i32) -> String {
             &sequence.items,
             Controls::Space,
             Characters::AsText,
-            relative
+            |offset| relative_pitch(pitch, offset)
         )
     )
+}
+
+/// The percentage `OneCore` is given to raise the configured `pitch` (0 to 100)
+/// by `offset`: `OneCore`'s default of 50 times the raised pitch over the
+/// configured one, less 50, with its fraction dropped (`_convertProsody`,
+/// `nvda/source/synthDrivers/oneCore.py`; `multiplier`,
+/// `nvda/source/speech/commands.py` 283 to 295). As in NVDA the raised pitch is
+/// not limited to 0 to 100: `OneCore` itself speaks any percentage beyond -50
+/// or 50 as that one. At a pitch of 0, where NVDA's division fails, the change
+/// is as at 1.
+fn relative_pitch(pitch: i32, offset: i32) -> i32 {
+    // The divisor is at least 1, so the division cannot fail.
+    let size = offset.saturating_abs().saturating_mul(50);
+    size.div_euclid(pitch.max(1))
+        .saturating_mul(offset.signum())
 }
 
 /// Reads the index marks `OneCore` placed in the audio, as times in
@@ -687,6 +691,26 @@ mod tests {
 
         // Disabling boost returns the same percent to 1.0x.
         assert!((percent_to_param(percent, MIN_RATE, max_rate(false)) - 1.0).abs() < f64::EPSILON);
+    }
+
+    /// 50 times 120 over 90, less 50, is 16.67.
+    #[test]
+    fn a_pitch_change_is_a_share_of_the_configured_pitch_with_no_limit() {
+        for (pitch, offset, percent) in [
+            (90, 30, 16),
+            (90, -30, -16),
+            (100, 100, 50),
+            (20, 30, 75),
+            (20, -30, -75),
+            (1, 100, 5_000),
+            (0, 30, 1_500),
+            (90, 0, 0),
+        ] {
+            assert_eq!(relative_pitch(pitch, offset), percent, "{pitch} {offset}");
+        }
+        for offset in -100..=100 {
+            assert_eq!(relative_pitch(50, offset), offset, "at the default pitch");
+        }
     }
 
     #[test]
