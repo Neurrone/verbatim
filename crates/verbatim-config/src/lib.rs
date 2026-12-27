@@ -43,8 +43,8 @@ pub use verbatim_model::{
 };
 pub use verbatim_settings::{
     AudioConfig, AwakeSeconds, ConfigValue, E2E_RATE, FileRead, KeyboardConfig, KeysChoice,
-    PitchChange, Rendering, Settings, SoundSettings, SoundVolume, SpeechConfig, SpellingConfig,
-    ThemeConfig, ThemeOptions, UiaConfig, VerbatimKeys, WhiteNoiseVolume, nvda,
+    PitchChange, PlayerConfig, Rendering, Settings, SoundSettings, SoundVolume, SpeechConfig,
+    SpellingConfig, ThemeConfig, ThemeOptions, UiaConfig, VerbatimKeys, WhiteNoiseVolume, nvda,
 };
 
 mod files;
@@ -148,9 +148,10 @@ mod tests {
         settings.reader.speak_typed_words = TypingEcho::EditControls;
         settings.reader.say_all_unit = SayAllUnit::Line;
         settings.reader.follow_caret = false;
-        settings.audio.output_device = OutputDevice::Chosen("{0.0.0.00000000}.{none}".to_owned());
+        settings.audio.player.output_device =
+            OutputDevice::Chosen("{0.0.0.00000000}.{none}".to_owned());
         settings.audio.sound_volume = SoundVolume::new(40);
-        settings.audio.awake_seconds = AwakeSeconds::new(0);
+        settings.audio.player.awake_seconds = AwakeSeconds::new(0);
         settings.theme.id = "calm".to_owned();
         settings.theme.options.sounds_during_say_all = false;
         save(&mut RealDisk, &root, &settings).expect("saves settings");
@@ -288,7 +289,7 @@ mod tests {
     fn any_text_is_an_output_device() {
         let root = temp_root("output-device");
         assert_eq!(
-            Settings::default().audio.output_device,
+            Settings::default().audio.player.output_device,
             OutputDevice::Default
         );
         for written in ["default", "", "Default", "{0.0.0.00000000}.{none}"] {
@@ -299,7 +300,7 @@ mod tests {
                 "default" => OutputDevice::Default,
                 id => OutputDevice::Chosen(id.to_owned()),
             };
-            assert_eq!(settings.audio.output_device, device);
+            assert_eq!(settings.audio.player.output_device, device);
             assert_eq!(settings.audio.sound_volume.get(), 40);
             save(&mut RealDisk, &root, &settings).expect("saves");
             let saved = fs::read_to_string(root.join(ConfigStore::SETTINGS_FILE)).expect("reads");

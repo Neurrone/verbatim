@@ -7,7 +7,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
 use verbatim_audio::{AudioTap, MIX, Mixer, MixerBuilder, PassRecorder, PcmFormat, Sound};
-use verbatim_config::Settings;
+use verbatim_config::PlayerConfig;
 use verbatim_core_rewrite::Leaving;
 use verbatim_model::UtteranceId;
 use verbatim_recording::ids::LogId;
@@ -19,7 +19,6 @@ use verbatim_windows_calls::utf16::Utf16;
 use super::ShellStart;
 use super::dumping::tests::dumping;
 use super::tests::detached;
-use crate::speech::audio_settings;
 
 /// How long a test waits for what must come: less than the sound lasts, whose
 /// end is the mixer's first report.
@@ -59,7 +58,7 @@ fn amid_a_sound() -> (Mixer, PassRecorder, Memory, u64) {
     })
     .expect("a recorder");
     let (tell, told) = channel();
-    let mut builder = MixerBuilder::silent(audio_settings(&Settings::default()));
+    let mut builder = MixerBuilder::silent(&PlayerConfig::default());
     let passes = builder.record(memory.recorder, |_| 7).expect("an event");
     builder.tap(Box::new(Played(tell)));
     let source = builder.source(Box::new(|_| {}));

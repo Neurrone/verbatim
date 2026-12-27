@@ -438,13 +438,12 @@ pub(super) fn starting_shell() -> (CoreShell<System, Noting>, String) {
 pub(super) fn attached(start: ShellStart) -> (CoreShell<System, Attached>, verbatim_gui::MenuLoop) {
     let settings = verbatim_config::Settings::default();
     let (menu, menu_loop) = verbatim_gui::menu();
-    let audio = crate::speech::audio_settings(&settings);
     let folder = super::tests::readers();
     let devices = AttachedStart {
         keys: crate::keys::KeysStart::new(&settings),
         keyboard: start.keyboard,
         core_thread: Watched::unwatched().1,
-        speech: SpeechStart::new(&folder, audio, (Audio::Silent, None)),
+        speech: SpeechStart::new(&folder, &settings.audio.player, (Audio::Silent, None)),
         menu,
     };
     let before = Carrier::of(start.recorder);

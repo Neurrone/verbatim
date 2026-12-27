@@ -64,14 +64,12 @@ use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
-use verbatim_model::OutputDevice;
-
 pub use mixer::{
     AudioTap, Lane, Mixer, MixerBuilder, NotPushed, OutputGeneration, PartControl, PartLane,
     PassRecorder, Played, PlayedListener, RING, RoomNumber, SoundEnded, SoundListener, SourceKey,
     records_of,
 };
-pub use noise::NoiseVolume;
+pub use noise::white_noise;
 pub use output::{LastOpen, LastTry, OpenedOn, OutputNotices};
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::{Sound, SoundId};
@@ -134,28 +132,6 @@ pub const MIX: PcmFormat = PcmFormat {
 /// speech plays, so a longer queue has each such sound heard later (Claude,
 /// 2026-12-24).
 pub const DEVICE_QUEUE_MS: u32 = 80;
-
-/// What the audio thread is made with and never asks again.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AudioSettings {
-    /// The device it plays on, which its [`AudioDevice`] is made for.
-    pub output: OutputDevice,
-    /// How long the device is kept awake once nothing is left to play: its
-    /// stream stays started and is given nothing. Zero stops it at once.
-    pub awake: Duration,
-    /// How loud white noise is in place of that silence; `None` for silence.
-    pub noise: Option<NoiseVolume>,
-}
-
-impl AudioSettings {
-    /// The white noise to play, over and over, while the device is kept awake: mono,
-    /// in 16 bits at [`MIX`]'s rate. `None` for none, as where it never is.
-    #[must_use]
-    pub fn white_noise(&self) -> Option<Vec<i16>> {
-        let volume = self.noise.filter(|_| !self.awake.is_zero())?;
-        Some(noise::white_noise(volume))
-    }
-}
 
 /// What ends a device's [`wait`](AudioDevice::wait) before its timeout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

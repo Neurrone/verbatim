@@ -47,7 +47,7 @@ use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::{Launcher, announcement};
 use verbatim_core_shell::saver::Saver;
 use verbatim_core_shell::shell::{Dumps, Item, RunStart, ShellStart, Unstarted, run_core};
-use verbatim_core_shell::speech::{SpeechStart, audio_settings};
+use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored, system};
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_core_shell_logic::start::Reducing;
@@ -207,7 +207,7 @@ fn main() -> ExitCode {
     if let Loaded::File(read) = &loaded {
         verbatim_core_shell_logic::start::warn_of_values(read);
     }
-    let speech = SpeechStart::new(&folder, audio_settings(&settings), (audio, record));
+    let speech = SpeechStart::new(&folder, &settings.audio.player, (audio, record));
     let renderer = renderer(&settings, &folder, recorder);
     let saver = match Saver::start(RealDisk, folder, loaded, recorder) {
         Ok(saver) => saver,

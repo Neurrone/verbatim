@@ -173,7 +173,7 @@ impl Queue {
 pub(crate) struct AudioLoop {
     pub(crate) shared: Arc<Shared>,
     /// How long the device is kept awake once nothing is left to play
-    /// ([`AudioSettings::awake`](crate::AudioSettings::awake)).
+    /// ([`PlayerConfig::awake_seconds`](verbatim_settings::PlayerConfig::awake_seconds)).
     pub(crate) awake: Duration,
     pub(crate) sources: Vec<SourceRun>,
     pub(crate) out: Producer<Outbound>,

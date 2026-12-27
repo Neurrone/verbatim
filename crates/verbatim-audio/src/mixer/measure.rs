@@ -15,9 +15,10 @@ use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
 use rtrb::RingBuffer;
-use verbatim_model::{OutputDevice, Tenths};
+use verbatim_model::Tenths;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
+use verbatim_settings::PlayerConfig;
 
 use super::builder::audio_loop;
 use super::records::Outbound;
@@ -27,7 +28,7 @@ use super::{
     MixerBuilder, OUTBOUND, OutputGeneration, Played, RING, RoomNumber, recover, source_capacity,
 };
 use crate::silent::BUFFER_FRAMES as BUFFER;
-use crate::{AudioDevice, AudioError, AudioSettings, DeviceEvents, MIX, SilentWake, Until};
+use crate::{AudioDevice, AudioError, DeviceEvents, MIX, SilentWake, Until};
 
 /// What a pass must fit: one device period of 10 ms, the period the
 /// store's margin is sized for (`store::RESERVE_MS`).
@@ -43,13 +44,6 @@ enum Sound {
     Off,
     On,
 }
-
-/// As Verbatim's own by default, so that a cut has the device kept awake.
-const SETTINGS: AudioSettings = AudioSettings {
-    output: OutputDevice::Default,
-    awake: Duration::from_secs(30),
-    noise: None,
-};
 
 /// A device that has played everything written by each pass's start.
 struct Drained;
@@ -99,7 +93,9 @@ fn a_late_pass_fills_the_devices_queue_again() {
 /// The time of each pass that mixes and writes a whole device queue.
 fn whole_queues(sound: Sound) -> Vec<Duration> {
     let events = SilentWake::default();
-    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, SETTINGS, move |_| {
+    // By default the device is kept awake, through a cut too.
+    let player = PlayerConfig::default();
+    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, &player, move |_| {
         Box::new(Drained)
     });
     let (mut lane, _control) = builder.parts(Box::new(|_| {}));
@@ -109,11 +105,12 @@ fn whole_queues(sound: Sound) -> Vec<Duration> {
     let delivery = events.signal().expect("an event");
     let MixerBuilder {
         shared,
+        awake,
         sources,
         tap,
         ..
     } = builder;
-    let (mut audio, _listeners) = audio_loop(&shared, SETTINGS.awake, sources, out, &delivery, tap);
+    let (mut audio, _listeners) = audio_loop(&shared, awake, sources, out, &delivery, tap);
     let memory = Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
@@ -165,7 +162,9 @@ fn whole_queues(sound: Sound) -> Vec<Duration> {
 fn a_cut_fits() {
     const PARTS: u32 = 32;
     let events = SilentWake::default();
-    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, SETTINGS, move |_| {
+    // By default the device is kept awake, through a cut too.
+    let player = PlayerConfig::default();
+    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, &player, move |_| {
         Box::new(Drained)
     });
     let (mut lane, control) = builder.parts(Box::new(|_| {}));
@@ -173,11 +172,12 @@ fn a_cut_fits() {
     let delivery = events.signal().expect("an event");
     let MixerBuilder {
         shared,
+        awake,
         sources,
         tap,
         ..
     } = builder;
-    let (mut audio, _listeners) = audio_loop(&shared, SETTINGS.awake, sources, out, &delivery, tap);
+    let (mut audio, _listeners) = audio_loop(&shared, awake, sources, out, &delivery, tap);
     let (reports, _reported) = RingBuffer::new(REPORTS);
     let mut device = Timed::new(Box::new(Drained), reports, delivery);
     recover::open(&mut audio, &mut device);

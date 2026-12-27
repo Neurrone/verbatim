@@ -22,12 +22,10 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use verbatim_audio::{
-    AudioSettings, Lane, Mixer, MixerBuilder, NoiseVolume, PassRecorder, SoundRecorder,
-};
-use verbatim_config::Settings;
+use verbatim_audio::{Lane, Mixer, MixerBuilder, PassRecorder, SoundRecorder};
+use verbatim_config::PlayerConfig;
 use verbatim_live::core_shell::door::link::Poster;
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run as clock;
@@ -58,19 +56,6 @@ pub fn sound_file(folder: &Path, generation: NonZeroU32) -> PathBuf {
     folder.join(extra::sound_file(LogId::Core { pid, generation }))
 }
 
-/// What the audio thread is made with, as the settings file's values say.
-#[must_use]
-pub fn audio_settings(settings: &Settings) -> AudioSettings {
-    AudioSettings {
-        output: settings.audio.output_device.clone(),
-        awake: Duration::from_secs(settings.audio.awake_seconds.get().unsigned_abs().into()),
-        // No more than 100, by its type.
-        noise: u8::try_from(settings.audio.white_noise_volume.get())
-            .ok()
-            .and_then(NoiseVolume::new),
-    }
-}
-
 /// What speech is started with.
 #[derive(Debug)]
 pub struct SpeechStart {
@@ -78,8 +63,8 @@ pub struct SpeechStart {
     host: PathBuf,
     /// Where speech is played.
     audio: Audio,
-    /// What the audio thread is made with.
-    settings: AudioSettings,
+    /// What the audio device and the audio thread are made from.
+    player: PlayerConfig,
     /// The sound file that records what is played, at a run recording's
     /// `video` level.
     record: Option<PathBuf>,
@@ -87,18 +72,17 @@ pub struct SpeechStart {
 
 impl SpeechStart {
     /// Speech with the synthesizer host in `folder`. It plays on `audio`, whose
-    /// thread is made with `settings` ([`audio_settings`]), and
-    /// records to `record` at a recording's `video` level.
+    /// thread is made from `player`, and records to `record` at a recording's `video` level.
     #[must_use]
     pub fn new(
         folder: &Path,
-        settings: AudioSettings,
+        player: &PlayerConfig,
         (audio, record): (Audio, Option<PathBuf>),
     ) -> Self {
         Self {
             host: folder.join(SYNTH_HOST_EXE),
             audio,
-            settings,
+            player: player.clone(),
             record,
         }
     }
@@ -151,20 +135,20 @@ impl Speech {
         let SpeechStart {
             host,
             audio,
-            settings,
+            player,
             record,
         } = start;
         let (posts, queue) = reducing::port()?;
         let mut mixer = match audio {
             Audio::Device => {
-                verbatim_audio_wasapi::mixer(recorder, settings).map_err(io::Error::other)?
+                verbatim_audio_wasapi::mixer(recorder, &player).map_err(io::Error::other)?
             }
             Audio::Silent => {
                 log::info!(
                     Category::Speech,
                     "test audio: speech plays silently in real time"
                 );
-                MixerBuilder::silent(settings)
+                MixerBuilder::silent(&player)
             }
         };
         let passes = mixer

@@ -11,11 +11,12 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioSettings, AudioTap, ClockReading, DeviceEvents, Lane, LastOpen,
-    LastTry, Mixer, MixerBuilder, OpenedOn, OutputGeneration, OutputNotices, PartControl, PartLane,
-    PassRecorder, PcmFormat, Played, RoomNumber, SoundEnded, SoundRecorder, Until, Waker,
+    AudioDevice, AudioError, AudioTap, ClockReading, DeviceEvents, Lane, LastOpen, LastTry, Mixer,
+    MixerBuilder, OpenedOn, OutputGeneration, OutputNotices, PartControl, PartLane, PassRecorder,
+    PcmFormat, Played, RoomNumber, SoundEnded, SoundRecorder, Until, Waker,
 };
 use verbatim_model::{OutputDevice, SpeechMark, UtteranceEnding, UtteranceId};
+use verbatim_settings::{AwakeSeconds, PlayerConfig};
 
 use crate::sounds::{assert_frames, level};
 
@@ -222,15 +223,6 @@ impl ManualDevice {
             chosen_there: Arc::new(AtomicBool::new(there)),
             clockless: true,
             ..Self::default()
-        }
-    }
-
-    /// The settings that choose this device, kept awake for `awake`.
-    pub(super) fn settings(&self, awake: Duration) -> AudioSettings {
-        AudioSettings {
-            output: self.output.clone(),
-            awake,
-            noise: None,
         }
     }
 
@@ -657,16 +649,16 @@ pub(super) fn harness_on(device: ManualDevice, tap: Option<Box<dyn AudioTap>>) -
 
 /// A harness whose device is kept awake for `awake`.
 pub(super) fn harness_awake(device: ManualDevice, awake: Duration) -> Harness {
-    let settings = device.settings(awake);
-    harness_of(device, None, None, settings)
+    harness_of(device, None, None, awake)
 }
 
 /// The device stops once it has nothing to play.
-pub(super) const NEVER_AWAKE: AudioSettings = AudioSettings {
-    output: OutputDevice::Default,
-    awake: Duration::ZERO,
-    noise: None,
-};
+pub(super) fn never_awake() -> PlayerConfig {
+    PlayerConfig {
+        awake_seconds: AwakeSeconds::new(0),
+        ..PlayerConfig::default()
+    }
+}
 
 /// A harness whose mixer records through `recorder`, when given.
 pub(super) fn harness_recorded(
@@ -674,22 +666,30 @@ pub(super) fn harness_recorded(
     tap: Option<Box<dyn AudioTap>>,
     recorder: Option<&'static verbatim_recording::recorder::Recorder>,
 ) -> Harness {
-    let settings = device.settings(Duration::ZERO);
-    harness_of(device, tap, recorder, settings)
+    harness_of(device, tap, recorder, Duration::ZERO)
 }
 
-/// A harness whose mixer has `settings`.
+/// A harness whose mixer has `device` as the one chosen, and keeps it awake for
+/// `awake`.
 pub(super) fn harness_of(
     device: ManualDevice,
     tap: Option<Box<dyn AudioTap>>,
     recorder: Option<&'static verbatim_recording::recorder::Recorder>,
-    settings: AudioSettings,
+    awake: Duration,
 ) -> Harness {
     let made = device.clone();
-    let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, settings, move |output| {
-        assert_eq!(output, made.output, "it is made for the settings' device");
+    let chosen = PlayerConfig {
+        output_device: device.output.clone(),
+        ..PlayerConfig::default()
+    };
+    let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, &chosen, move |player| {
+        assert_eq!(
+            player.output_device, made.output,
+            "it is made for the settings' device"
+        );
         Box::new(made)
     });
+    builder.keep_awake_for(awake);
     let passes = recorder.and_then(|recorder| {
         builder
             .record(recorder, |_| 7)

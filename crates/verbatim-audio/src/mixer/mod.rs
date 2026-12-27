@@ -32,7 +32,8 @@
 //! had not been heard goes on there (`recover.rs`). What is paused wants nothing,
 //! so it is kept through all of this. Silence never stands for the device. With
 //! nothing left to play the stream stays started for
-//! [`AudioSettings::awake`](crate::AudioSettings::awake), given nothing, so that
+//! [`PlayerConfig::awake_seconds`](verbatim_settings::PlayerConfig::awake_seconds),
+//! given nothing, so that
 //! a device that sleeps does not (`run.rs`, `Device`), and so is another opened
 //! in that time; its end is the other timer. White noise may be played for that
 //! time beside what is mixed, by the device itself

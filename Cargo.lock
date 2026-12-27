@@ -1925,9 +1925,11 @@ dependencies = [
  "rubato",
  "serde",
  "serde_json",
+ "verbatim-audio",
  "verbatim-log",
  "verbatim-model",
  "verbatim-recording",
+ "verbatim-settings",
  "verbatim-test-log",
  "verbatim-test-temp",
  "verbatim-windows-calls",
@@ -1942,6 +1944,7 @@ dependencies = [
  "verbatim-log",
  "verbatim-model",
  "verbatim-recording",
+ "verbatim-settings",
  "verbatim-test-log",
  "windows",
  "windows-core",
@@ -2610,6 +2613,7 @@ dependencies = [
 name = "verbatim-test-features"
 version = "0.1.0"
 dependencies = [
+ "verbatim-audio",
  "verbatim-config",
  "verbatim-core-rewrite",
  "verbatim-input",

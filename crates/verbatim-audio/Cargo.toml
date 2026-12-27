@@ -6,6 +6,10 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+# `MixerBuilder::keep_awake_for`, an awake time of less than a second.
+test-support = []
+
 [dependencies]
 hound.workspace = true
 rtrb.workspace = true
@@ -15,10 +19,13 @@ verbatim-log.workspace = true
 verbatim-model.workspace = true
 verbatim-windows-calls.workspace = true
 verbatim-recording.workspace = true
+verbatim-settings.workspace = true
 serde_json.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+# The integration tests keep the device awake for a millisecond.
+verbatim-audio = { path = ".", features = ["test-support"] }
 verbatim-test-log.workspace = true
 serde_json.workspace = true
 verbatim-windows-calls = { workspace = true, features = ["test-support"] }

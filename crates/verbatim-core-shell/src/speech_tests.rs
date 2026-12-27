@@ -14,9 +14,7 @@ use verbatim_core_rewrite::SpeechProgress;
 use verbatim_core_shell_logic::speech;
 use verbatim_live::core_shell::door::link::{RootPort, Woke};
 use verbatim_model::synth::{RunningSynth, SettingId, SynthId, SynthRequest, Unstarted, Wanted};
-use verbatim_model::{
-    CallerUtteranceId, Earcon, KeySeq, OutputDevice, SpeechMark, TraceId, UtteranceSegment,
-};
+use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, UtteranceSegment};
 use verbatim_protocol::cause::{Began, Cause, SeenKey};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
@@ -88,11 +86,7 @@ impl Rig {
         };
         let unhooked = crate::harness::Keyboard::Unhooked;
         let plane = ControlPlane::start_on(&pipe, unhooked, Box::new(status)).expect("the plane");
-        let start = SpeechStart::new(
-            &built,
-            audio_settings(&Settings::default()),
-            (Audio::Silent, record),
-        );
+        let start = SpeechStart::new(&built, &PlayerConfig::default(), (Audio::Silent, record));
         let inboxes = Inboxes {
             core: &core,
             plane: &plane.inbox(),
@@ -173,7 +167,7 @@ pub(crate) fn asking(request: RequestNumber, synths: &[&str]) -> ToSpeech {
         asked: SynthRequest {
             first: wanted.next().expect("a synthesizer"),
             fallbacks: wanted.collect(),
-            whole: Settings::default().speech.whole(),
+            whole: verbatim_config::Settings::default().speech.whole(),
         },
     }
 }
@@ -377,40 +371,6 @@ fn an_exit_waits_for_its_sounds_end_which_plays_at_its_lines_volume() {
     assert_eq!(sounds, [("sound", Some("exit")); 2]);
 }
 
-/// The audio thread is made with the settings file's own time to keep the device
-/// awake, NVDA's by default, and with none for 0.
-#[test]
-fn the_device_is_kept_awake_for_the_settings_seconds() {
-    let mut settings = Settings::default();
-    let awake = |settings: &Settings| audio_settings(settings).awake;
-    assert_eq!(awake(&settings), Duration::from_secs(30));
-    settings.audio.awake_seconds = verbatim_config::AwakeSeconds::new(0);
-    assert_eq!(awake(&settings), Duration::ZERO);
-}
-
-/// The audio thread is made with the settings file's own volume of white noise, none
-/// by default.
-#[test]
-fn the_white_noise_is_as_loud_as_the_settings_say() {
-    let mut settings = Settings::default();
-    assert_eq!(audio_settings(&settings).noise, None);
-    settings.audio.white_noise_volume = verbatim_config::WhiteNoiseVolume::new(35);
-    let noise = audio_settings(&settings).noise;
-    assert!(noise.is_some());
-    assert_eq!(noise, verbatim_audio::NoiseVolume::new(35));
-}
-
-/// The audio thread is made with the settings file's own output device, the default
-/// one unless another is chosen.
-#[test]
-fn the_device_played_on_is_the_settings_own() {
-    let mut settings = Settings::default();
-    assert_eq!(audio_settings(&settings).output, OutputDevice::Default);
-    let chosen = OutputDevice::Chosen("{0.0.0.00000000}.{none}".to_owned());
-    settings.audio.output_device = chosen.clone();
-    assert_eq!(audio_settings(&settings).output, chosen);
-}
-
 /// An event's sound that the mixer refuses is told as a fault, by the number its
 /// line has, and not as played, and is not waited for.
 #[test]
@@ -421,7 +381,7 @@ fn the_device_played_on_is_the_settings_own() {
 fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
     let memory = memory();
     let mut rig = Rig::start(memory.recorder, None);
-    let stopped = MixerBuilder::silent(audio_settings(&Settings::default()))
+    let stopped = MixerBuilder::silent(&PlayerConfig::default())
         .start()
         .expect("a mixer");
     drop(std::mem::replace(&mut rig.speech._mixer, stopped));

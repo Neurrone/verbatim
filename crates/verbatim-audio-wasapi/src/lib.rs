@@ -61,10 +61,10 @@ use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _
 
 use noise::Noise;
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioSettings, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen,
-    LastTry, MIX, MixerBuilder, OpenedOn, OutputNotices, Signal, Until, Waker,
+    AudioDevice, AudioError, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen, LastTry, MIX,
+    MixerBuilder, OpenedOn, OutputNotices, Signal, Until, Waker, white_noise,
 };
-use verbatim_model::OutputDevice;
+use verbatim_settings::PlayerConfig;
 use windows::Win32::Foundation::{
     ERROR_NOT_FOUND, HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FAILED,
 };
@@ -313,7 +313,7 @@ struct Stream {
     playback: Playback,
 }
 
-/// A mixer of `settings` playing through the WASAPI device: its events made here, the
+/// A mixer made from `player`, playing through the WASAPI device: its events made here, the
 /// device made by the mixer on its audio thread ([`MixerBuilder::new`]). That
 /// thread runs at normal priority unless the caller raises it
 /// ([`MixerBuilder::on_audio_thread`]).
@@ -323,14 +323,14 @@ struct Stream {
 /// Returns [`AudioError::Device`] when the wake event cannot be created.
 pub fn mixer(
     recorder: &'static Recorder,
-    settings: AudioSettings,
+    player: &PlayerConfig,
 ) -> Result<MixerBuilder, AudioError> {
     let events = WasapiEvents::new()?;
-    let (device, noise) = (events.clone(), settings.white_noise());
-    let make = move |output| -> Box<dyn AudioDevice> {
-        Box::new(WasapiDevice::new(&device, output, noise, recorder))
+    let device = events.clone();
+    let make = move |player: &PlayerConfig| -> Box<dyn AudioDevice> {
+        Box::new(WasapiDevice::new(&device, player, recorder))
     };
-    Ok(MixerBuilder::new(Box::new(events), MIX, settings, make))
+    Ok(MixerBuilder::new(Box::new(events), MIX, player, make))
 }
 
 /// What the mixer's other threads need of the WASAPI device before it
@@ -386,23 +386,18 @@ pub struct WasapiDevice {
 }
 
 impl WasapiDevice {
-    /// A device that opens `output`, or the default one while that is not there,
-    /// when the mixer asks, woken by `events`' waker, and plays the white `noise` of
-    /// [`AudioSettings::white_noise`], the notices it counts written to `recorder`.
+    /// A device that opens the output device of `player`, or the default one while
+    /// that is not there, when the mixer asks, woken by `events`' waker, and plays
+    /// the [`white_noise`] of `player`, the notices it counts written to `recorder`.
     #[must_use]
-    pub fn new(
-        events: &WasapiEvents,
-        output: OutputDevice,
-        noise: Option<Vec<i16>>,
-        recorder: &'static Recorder,
-    ) -> Self {
+    pub fn new(events: &WasapiEvents, player: &PlayerConfig, recorder: &'static Recorder) -> Self {
         Self {
             enumerator: None,
             watcher: None,
             stream: None,
-            noise: noise.map(Noise::new),
+            noise: white_noise(player).map(Noise::new),
             notices: Arc::new(Notices {
-                counts: OutputNotices::new(output),
+                counts: OutputNotices::new(player.output_device.clone()),
                 waker: waker(&events.wake),
                 lines: Carrier::of(recorder),
             }),
@@ -777,6 +772,7 @@ mod tests {
     };
 
     use super::*;
+    use verbatim_model::OutputDevice;
 
     /// The default device's change asks for one more open, until that begins, and
     /// ends the audio thread's wait. The open here is only counted, as `open`
@@ -785,7 +781,7 @@ mod tests {
     fn a_change_of_the_default_device_asks_for_one_open_and_wakes() {
         let events = WasapiEvents::new().expect("an event");
         let recorder = verbatim_recording::recorder::unrecorded();
-        let mut device = WasapiDevice::new(&events, OutputDevice::Default, None, recorder);
+        let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);
         assert!(!device.needs_reopen(LastTry::Opened));
         device.notices.default_changed();
         device.notices.default_changed();
@@ -812,8 +808,11 @@ mod tests {
         const OTHER: &str = "{0.0.0.00000000}.{11111111-1111-1111-1111-111111111111}";
         let events = WasapiEvents::new().expect("an event");
         let recorder = verbatim_recording::recorder::unrecorded();
-        let chosen = OutputDevice::Chosen(CHOSEN.to_owned());
-        let mut device = WasapiDevice::new(&events, chosen, None, recorder);
+        let chosen = PlayerConfig {
+            output_device: OutputDevice::Chosen(CHOSEN.to_owned()),
+            ..PlayerConfig::default()
+        };
+        let mut device = WasapiDevice::new(&events, &chosen, recorder);
         // Whether it opened does not matter.
         let _ = device.open();
         assert_eq!(device.opened_on(), OpenedOn::InPlaceOfChosen);
@@ -855,7 +854,7 @@ mod tests {
     fn only_an_output_device_that_is_there_is_found_by_its_id() {
         let events = WasapiEvents::new().expect("an event");
         let recorder = verbatim_recording::recorder::unrecorded();
-        let mut device = WasapiDevice::new(&events, OutputDevice::Default, None, recorder);
+        let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);
         let devices = device.enumerator().expect("an enumerator");
         let id = |endpoint: &IMMDevice| {
             // SAFETY: a plain COM call on this thread, which has joined COM.
@@ -914,7 +913,7 @@ mod tests {
     fn opening_a_stream_opts_out_of_being_lowered_in_a_call() {
         let events = WasapiEvents::new().expect("an event");
         let recorder = verbatim_recording::recorder::unrecorded();
-        let mut device = WasapiDevice::new(&events, OutputDevice::Default, None, recorder);
+        let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);
         assert_eq!(device.lowering, Lowering::NotAsked);
         let buffer = device.open().expect("a sound device");
         assert_eq!(device.lowering, Lowering::OptedOut);

@@ -558,7 +558,6 @@ mod tests {
     use verbatim_windows_calls::api::{At, Opened};
 
     use super::*;
-    use crate::speech::audio_settings;
 
     fn by() -> Carrier<carrier::Inbox> {
         Carrier::of(verbatim_recording::recorder::unrecorded())
@@ -601,7 +600,7 @@ mod tests {
         played: PlayedListener,
         recorder: &'static Recorder,
     ) -> (SpeechShell, MixerBuilder, std::sync::mpsc::Receiver<String>) {
-        let mut mixer = MixerBuilder::silent(audio_settings(&Settings::default()));
+        let mut mixer = MixerBuilder::silent(&Settings::default().audio.player);
         let (lane, control) = mixer.parts(played);
         let (told, noted) = std::sync::mpsc::channel();
         let shell = SpeechShell {

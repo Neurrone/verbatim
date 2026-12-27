@@ -32,9 +32,10 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use evidence::{Calls, Logged, busy, difference, now};
-use verbatim_audio::{AudioSettings, MIX, MixerBuilder, NoiseVolume, OutputGeneration, Sound};
+use verbatim_audio::{MIX, MixerBuilder, OutputGeneration, Sound, white_noise};
 use verbatim_audio_wasapi::{WasapiDevice, WasapiEvents};
 use verbatim_model::{OutputDevice, UtteranceId};
+use verbatim_settings::{AwakeSeconds, PlayerConfig, WhiteNoiseVolume};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
@@ -334,7 +335,7 @@ fn told(name: &str, capture: &mut Capture, given: &[f32], start: u64) -> String 
 #[test]
 #[ignore = "needs a sound device (Claude, 2026-12-25): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
 fn a_sound_after_a_pause_is_heard_from_its_first_frame() {
-    sounds_after_pauses_are_heard_whole(Duration::ZERO);
+    sounds_after_pauses_are_heard_whole(0);
 }
 
 /// The same with the device kept awake through each pause, before which speech was
@@ -343,28 +344,24 @@ fn a_sound_after_a_pause_is_heard_from_its_first_frame() {
 #[test]
 #[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
 fn a_sound_on_a_device_kept_awake_is_heard_from_its_first_frame() {
-    sounds_after_pauses_are_heard_whole(Duration::from_secs(30));
+    sounds_after_pauses_are_heard_whole(30);
 }
 
-/// A mixer that plays on `output`, kept awake for `awake` with `noise`, and what it
-/// calls in `calls`.
-fn mixer(
-    output: OutputDevice,
-    awake: Duration,
-    noise: Option<NoiseVolume>,
-    calls: &Calls,
-) -> MixerBuilder {
-    let settings = AudioSettings {
-        output,
-        awake,
-        noise,
-    };
+/// The default device, kept awake for `awake` seconds.
+fn kept_awake(awake: i64) -> PlayerConfig {
+    PlayerConfig {
+        awake_seconds: AwakeSeconds::new(awake),
+        ..PlayerConfig::default()
+    }
+}
+
+/// A mixer made from `player`, and what it calls in `calls`.
+fn mixer(player: &PlayerConfig, calls: &Calls) -> MixerBuilder {
     let events = WasapiEvents::new().unwrap();
     let (made_with, log) = (events.clone(), calls.clone());
-    let noise = settings.white_noise();
-    MixerBuilder::new(Box::new(events), MIX, settings, move |output| {
+    MixerBuilder::new(Box::new(events), MIX, player, move |player| {
         let recorder = verbatim_recording::recorder::unrecorded();
-        let device = WasapiDevice::new(&made_with, output, noise, recorder);
+        let device = WasapiDevice::new(&made_with, player, recorder);
         Box::new(Logged::new(device, log))
     })
 }
@@ -404,8 +401,11 @@ fn id(device: &IMMDevice) -> String {
 /// `not_on`, when given, plays none of it.
 fn a_sound_is_heard_on(output: &str, on: &IMMDevice, not_on: Option<&IMMDevice>) {
     let calls = Calls::default();
-    let chosen = OutputDevice::Chosen(output.to_owned());
-    let mut builder = mixer(chosen, Duration::ZERO, None, &calls);
+    let player = PlayerConfig {
+        output_device: OutputDevice::Chosen(output.to_owned()),
+        ..kept_awake(0)
+    };
+    let mut builder = mixer(&player, &calls);
     let source = builder.source(Box::new(|_ended| {}));
     let mut lane = builder.lane(source);
     let _mixer = builder.start().unwrap();
@@ -457,10 +457,10 @@ fn with_the_chosen_device_not_there_the_default_one_is_played_on() {
     a_sound_is_heard_on(NO_DEVICE, &default, None);
 }
 
-/// Four sounds with a pause before each, on a device kept awake for `awake`.
-fn sounds_after_pauses_are_heard_whole(awake: Duration) {
+/// Four sounds with a pause before each, on a device kept awake for `awake` seconds.
+fn sounds_after_pauses_are_heard_whole(awake: i64) {
     let calls = Calls::default();
-    let mut builder = mixer(OutputDevice::Default, awake, None, &calls);
+    let mut builder = mixer(&kept_awake(awake), &calls);
     let (mut speech, control) = builder.parts(Box::new(|_played| {}));
     let source = builder.source(Box::new(|_ended| {}));
     let mut lane = builder.lane(source);
@@ -471,7 +471,7 @@ fn sounds_after_pauses_are_heard_whole(awake: Duration) {
         // Nothing is captured before the first stream is open.
         if number > 0 {
             capture.clear();
-            if !awake.is_zero() {
+            if awake > 0 {
                 let part = OutputGeneration(number);
                 control.lowest(part);
                 control.pause(false);
@@ -539,9 +539,13 @@ fn white_noise_is_heard_while_the_device_is_kept_awake() {
         let square: f32 = samples.iter().map(|sample| sample * sample).sum();
         (square / f32::from(u16::try_from(samples.len()).unwrap())).sqrt()
     };
-    for noise in [None, NoiseVolume::new(10)] {
+    for volume in [0, 10] {
         let calls = Calls::default();
-        let mut builder = mixer(OutputDevice::Default, Duration::from_secs(2), noise, &calls);
+        let player = PlayerConfig {
+            white_noise_volume: WhiteNoiseVolume::new(volume),
+            ..kept_awake(2)
+        };
+        let mut builder = mixer(&player, &calls);
         let (mut speech, control) = builder.parts(Box::new(|_played| {}));
         let _mixer = builder.start().unwrap();
         let mut capture = Capture::start();
@@ -558,13 +562,8 @@ fn white_noise_is_heard_while_the_device_is_kept_awake() {
             left.get(after..after + LOOKED_AT).map(<[f32]>::to_vec)
         });
         let heard = level(&stretch);
-        if let Some(volume) = noise {
-            let settings = AudioSettings {
-                output: OutputDevice::Default,
-                awake: Duration::from_secs(1),
-                noise: Some(volume),
-            };
-            let given = settings.white_noise().unwrap();
+        if volume > 0 {
+            let given = white_noise(&player).unwrap();
             let given: Vec<f32> = given.iter().map(|s| f32::from(*s) / 32_768.0).collect();
             let off = heard / level(&given);
             assert!((0.95..1.05).contains(&off), "{off} of what was given");

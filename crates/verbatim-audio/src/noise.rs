@@ -4,22 +4,10 @@
 //! 16 bits, whose standard deviation is 256 at the loudest, about 42 dB below the
 //! loudest there is, in one stretch of 400 ms that is played over and over.
 
-use std::num::NonZeroU8;
+use verbatim_settings::{PlayerConfig, WhiteNoiseVolume};
 
 use crate::MIX;
 use crate::numbers::float_to_i16;
-
-/// How loud the noise is, from 1 to 100 percent of NVDA's loudest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NoiseVolume(NonZeroU8);
-
-impl NoiseVolume {
-    /// `percent`, 100 where it is more; `None` for 0, which is no noise.
-    #[must_use]
-    pub fn new(percent: u8) -> Option<Self> {
-        NonZeroU8::new(percent.min(100)).map(Self)
-    }
-}
 
 /// How long the stretch is, in milliseconds: NVDA's `BUFFER_MS`.
 const STRETCH_MS: u32 = 400;
@@ -27,10 +15,20 @@ const STRETCH_MS: u32 = 400;
 /// The standard deviation of the samples at 100 percent.
 const LOUDEST: f64 = 256.0;
 
-/// A stretch of noise at `volume`, the same each time. Each sample is cut to a whole
-/// number as NVDA's are, which takes much of what there is at the lowest volumes.
-pub(crate) fn white_noise(volume: NoiseVolume) -> Vec<i16> {
-    let deviation = f64::from(volume.0.get()) / 100.0 * LOUDEST;
+/// The white noise that `player` has played, over and over, while the device is
+/// kept awake: mono, in 16 bits at [`MIX`]'s rate. `None` for none, as where the
+/// device never is.
+#[must_use]
+pub fn white_noise(player: &PlayerConfig) -> Option<Vec<i16>> {
+    let volume = player.white_noise_volume;
+    (volume.get() > 0 && player.awake_seconds.get() > 0).then(|| stretch(volume))
+}
+
+/// A stretch of noise at `volume`, in percent of NVDA's loudest, the same each
+/// time. Each sample is cut to a whole number as NVDA's are, which takes much of
+/// what there is at the lowest volumes.
+fn stretch(volume: WhiteNoiseVolume) -> Vec<i16> {
+    let deviation = f64::from(volume.get()) / 100.0 * LOUDEST;
     let samples = MIX.sample_rate.get().saturating_mul(STRETCH_MS) / 1_000;
     let mut state = 0;
     (0..samples)
@@ -57,19 +55,16 @@ fn even(state: &mut u64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use verbatim_model::OutputDevice;
+    use verbatim_settings::{AwakeSeconds, Settings};
 
     use super::*;
-    use crate::AudioSettings;
 
     /// What is played has the level of NVDA's at each volume, and no beat in it: a
     /// sample says nothing of the next.
     #[test]
     fn the_noise_is_as_loud_as_nvdas() {
         for (percent, deviation) in [(100, 256.0), (50, 128.0), (10, 25.6)] {
-            let noise = white_noise(NoiseVolume::new(percent).unwrap());
+            let noise = stretch(WhiteNoiseVolume::new(percent));
             assert_eq!(noise.len(), 19_200);
             let noise: Vec<f64> = noise.into_iter().map(f64::from).collect();
             let mean = |of: &mut dyn Iterator<Item = f64>| of.sum::<f64>() / 19_200.0;
@@ -87,16 +82,27 @@ mod tests {
     #[test]
     fn there_is_no_noise_where_none_is_set() {
         let noise = |percent, awake| {
-            let settings = AudioSettings {
-                output: OutputDevice::Default,
-                awake,
-                noise: NoiseVolume::new(percent),
-            };
-            settings.white_noise().is_some()
+            white_noise(&PlayerConfig {
+                awake_seconds: AwakeSeconds::new(awake),
+                white_noise_volume: WhiteNoiseVolume::new(percent),
+                ..PlayerConfig::default()
+            })
         };
-        assert!(noise(1, Duration::from_secs(1)));
-        assert!(!noise(0, Duration::from_secs(1)));
-        assert!(!noise(1, Duration::ZERO));
-        assert_eq!(NoiseVolume::new(101), NoiseVolume::new(100));
+        assert!(noise(1, 1).is_some());
+        assert!(noise(0, 1).is_none());
+        assert!(noise(1, 0).is_none());
+        assert_eq!(noise(101, 1), noise(100, 1));
+    }
+
+    /// What is played is as loud as the settings file says, and there is none by
+    /// default.
+    #[test]
+    fn the_white_noise_is_as_loud_as_the_settings_say() {
+        let mut settings = Settings::default();
+        assert_eq!(white_noise(&settings.audio.player), None);
+        settings.audio.player.white_noise_volume = WhiteNoiseVolume::new(35);
+        let noise = white_noise(&settings.audio.player);
+        assert!(noise.is_some());
+        assert_eq!(noise, Some(stretch(WhiteNoiseVolume::new(35))));
     }
 }

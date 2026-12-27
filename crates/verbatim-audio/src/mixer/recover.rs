@@ -259,9 +259,9 @@ mod tests {
         MixerBuilder, OUTBOUND, OutputGeneration, PartControl, PartLane, Played, RoomNumber,
     };
     use super::*;
-    use crate::{AudioSettings, DeviceEvents, LastTry, MIX, SilentDevice, SilentWake};
+    use crate::{DeviceEvents, LastTry, MIX, SilentDevice, SilentWake};
     use rtrb::{Consumer, RingBuffer};
-    use verbatim_model::OutputDevice;
+    use verbatim_settings::{AwakeSeconds, PlayerConfig};
 
     /// What a test sees and says of its device.
     #[derive(Default)]
@@ -336,28 +336,28 @@ mod tests {
 
     const SPOKEN: OutputGeneration = OutputGeneration(1);
 
-    /// The device stops once it has nothing to play.
-    const SETTINGS: AudioSettings = AudioSettings {
-        output: OutputDevice::Default,
-        awake: Duration::ZERO,
-        noise: None,
-    };
-
     impl Bench {
-        /// One whose stream has been used.
+        /// One whose stream has been used, and whose device stops once it has nothing
+        /// to play.
         fn new() -> Self {
             let events = SilentWake::default();
-            let make = |_| -> Box<dyn AudioDevice> { Box::new(SilentDevice::new()) };
-            let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, SETTINGS, make);
+            let make = |_: &PlayerConfig| -> Box<dyn AudioDevice> { Box::new(SilentDevice::new()) };
+            let player = PlayerConfig {
+                awake_seconds: AwakeSeconds::new(0),
+                ..PlayerConfig::default()
+            };
+            let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, &player, make);
             let (mut lane, control) = builder.parts(Box::new(|_| {}));
             let (out, ring) = RingBuffer::new(OUTBOUND);
             let (reports, _) = RingBuffer::new(REPORTS);
             let delivery = events.signal().unwrap();
             let MixerBuilder {
-                shared, sources, ..
+                shared,
+                awake,
+                sources,
+                ..
             } = builder;
-            let (audio, _listeners) =
-                audio_loop(&shared, SETTINGS.awake, sources, out, &delivery, None);
+            let (audio, _listeners) = audio_loop(&shared, awake, sources, out, &delivery, None);
             let told = Arc::new(Told::default());
             let counted = Box::new(Counted(SilentDevice::new(), Arc::clone(&told)));
             lane.register(SPOKEN).unwrap();

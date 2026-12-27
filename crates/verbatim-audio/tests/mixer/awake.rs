@@ -6,7 +6,6 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use verbatim_audio::{ClockReading, Played, Until};
-use verbatim_model::OutputDevice;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
@@ -142,12 +141,7 @@ fn a_device_falls_asleep_once_when_its_time_is_over() {
             generation: std::num::NonZeroU32::MIN,
         })
         .unwrap();
-        let settings = verbatim_audio::AudioSettings {
-            output: OutputDevice::Default,
-            awake,
-            noise: None,
-        };
-        let mut harness = harness_of(clockless(), None, Some(memory.recorder), settings);
+        let mut harness = harness_of(clockless(), None, Some(memory.recorder), awake);
         harness.say(1, 10);
         harness.play(10);
         assert_eq!([harness.next(), harness.next()], [started(1), finished(1)]);

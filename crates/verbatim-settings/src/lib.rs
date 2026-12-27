@@ -246,11 +246,8 @@ impl Default for SpeechConfig {
 /// audio device. The volume of speech is each synthesizer's own setting, and
 /// there is no volume over both (Dickson, 2026-12-27).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, into = "WrittenAudio")]
 pub struct AudioConfig {
-    /// The device that speech and sounds are played on, NVDA's "Audio output
-    /// device" (`nvda/source/config/configSpec.py`, `outputDevice`).
-    pub output_device: OutputDevice,
     /// The volume of sounds, in percent of how loud each is recorded.
     pub sound_volume: SoundVolume,
     /// NVDA's "Volume of NVDA sounds follows voice volume"
@@ -258,6 +255,56 @@ pub struct AudioConfig {
     /// are as loud as the running synthesizer's volume says, in place of
     /// `sound_volume`. [`SoundSettings::heard_at`] has the rule.
     pub sound_volume_follows_voice: bool,
+    /// What the audio device and the audio thread are made from.
+    #[serde(flatten)]
+    pub player: PlayerConfig,
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self {
+            sound_volume: SoundVolume::new(100),
+            sound_volume_follows_voice: false,
+            player: PlayerConfig::default(),
+        }
+    }
+}
+
+/// [`AudioConfig`] as the file has it written: the order of the keys is part of
+/// the format, and the output device stands before the volume of sounds, apart
+/// from the rest of [`PlayerConfig`].
+#[derive(Serialize)]
+struct WrittenAudio {
+    output_device: OutputDevice,
+    sound_volume: SoundVolume,
+    sound_volume_follows_voice: bool,
+    #[serde(flatten)]
+    player: PlayerConfig,
+}
+
+impl From<AudioConfig> for WrittenAudio {
+    fn from(audio: AudioConfig) -> Self {
+        Self {
+            output_device: audio.player.output_device.clone(),
+            sound_volume: audio.sound_volume,
+            sound_volume_follows_voice: audio.sound_volume_follows_voice,
+            player: audio.player,
+        }
+    }
+}
+
+/// What the audio device and the audio thread are made from, part of the
+/// `[audio]` section. It is given to them once, as Verbatim starts, and they
+/// never ask for it again. It goes to them whole, so that a setting added here is
+/// named only here and where it is used.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlayerConfig {
+    /// The device that speech and sounds are played on, NVDA's "Audio output
+    /// device" (`nvda/source/config/configSpec.py`, `outputDevice`).
+    /// `WrittenAudio` writes it, in its place in the file.
+    #[serde(skip_serializing)]
+    pub output_device: OutputDevice,
     /// NVDA's "Time to keep audio device awake after speech"
     /// (`nvda/source/config/configSpec.py`, `audioAwakeTime`): how long after
     /// the last sound the audio device is kept awake, in seconds, so that one
@@ -271,12 +318,10 @@ pub struct AudioConfig {
     pub white_noise_volume: WhiteNoiseVolume,
 }
 
-impl Default for AudioConfig {
+impl Default for PlayerConfig {
     fn default() -> Self {
         Self {
             output_device: OutputDevice::Default,
-            sound_volume: SoundVolume::new(100),
-            sound_volume_follows_voice: false,
             awake_seconds: AwakeSeconds::new(30),
             white_noise_volume: WhiteNoiseVolume::new(0),
         }
@@ -483,8 +528,8 @@ impl Settings {
         });
         let sections = [
             judged("audio.sound_volume", audio.sound_volume),
-            judged("audio.awake_seconds", audio.awake_seconds),
-            judged("audio.white_noise_volume", audio.white_noise_volume),
+            judged("audio.awake_seconds", audio.player.awake_seconds),
+            judged("audio.white_noise_volume", audio.player.white_noise_volume),
             judged("reader.terminal_full_lines", reader.terminal_full_lines),
             judged("reader.terminal_last_lines", reader.terminal_last_lines),
         ];

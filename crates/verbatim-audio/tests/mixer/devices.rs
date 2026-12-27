@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 
 use verbatim_audio::MixerBuilder;
 
-use crate::rig::{Bounded, ManualDevice, NEVER_AWAKE, PCM, WAIT, harness};
+use crate::rig::{Bounded, ManualDevice, PCM, WAIT, harness, never_awake};
 
 /// The device running dry in the middle of a part stops it, and once
 /// more of that part plays, the gap is counted as an underrun.
@@ -64,7 +64,7 @@ fn the_audio_threads_start_runs_on_it_before_its_device_is_made() {
     let made = told.clone();
     let here = || std::thread::current().id();
     let device = ManualDevice::default();
-    let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, NEVER_AWAKE, move |_| {
+    let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, &never_awake(), move |_| {
         made.send(("made", here())).expect("the test waits");
         Box::new(device)
     });
