@@ -30,8 +30,9 @@ impl World {
         let other = |recorded: &str| (!same(content, recorded)).then(|| recorded.to_owned());
         let (number, other) = self.asks(|cursor| cursor.hand(route, lack, other))?;
         if let Some(recorded) = other {
-            // Core's commands may be others than when it was recorded; a table
-            // one side did not give the hook is a miss.
+            // Core's commands, or how it makes the configuration, may be others
+            // than when it was recorded; a table one side did not give the hook is
+            // a miss.
             if route == Route::CoreToHook {
                 match tables::compared(content, &recorded) {
                     Other::Table(differs) => {

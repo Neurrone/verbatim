@@ -435,14 +435,13 @@ pub struct InputHook {
 impl InputHook {
     /// Installs the low-level keyboard hook on a fresh dedicated thread.
     ///
-    /// `config` chooses the Verbatim modifier keys and the double-tap timeout.
     /// `ports` carries out each key press's effect on speech (cancel, or
     /// pause and resume), before anything the press caused is reported, so
     /// speech it causes is never the speech it cancels, and then hands
     /// Core each key it takes something from, on the hook thread
-    /// ([`KeyPorts`]). `table` is the table of
-    /// keys, whose line the caller has written ([`TableInForce`]),
-    /// `foreground` Core's
+    /// ([`KeyPorts`]). `table` is the table of keys, which holds the Verbatim
+    /// keys and all else keys are judged by, and whose line the caller has
+    /// written ([`TableInForce`]), `foreground` Core's
     /// view of the window in front ([`ForegroundView`]), and `stamp` the
     /// busy stamp of Core's thread, read for each key, by which keys pass
     /// around a Core past its activity limit

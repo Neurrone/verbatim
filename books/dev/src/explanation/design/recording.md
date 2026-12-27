@@ -87,7 +87,7 @@ Each Core of a recording, as after a restart, is replayed by itself with its rea
 
 A miss or a difference of speech or sound always fails. A departure fails a scenario's recording, and any that this build made; for what another build made it is listed, since the code may have been changed on purpose.
 
-- **A new command never breaks an older recording unless its key is pressed** (Dickson, 2026-12-27). Another table of keys is a note that names each gesture; a key decided otherwise is a miss.
+- **A new command never breaks an older recording unless its key is pressed** (Dickson, 2026-12-27). Another table of keys is a note that names each gesture and each field of the configuration that differs; a key decided otherwise is a miss.
 - **Other content in the same place** goes on to its receiver, so a reader's changed answer is tested through to Core's speech.
 - **An added, dropped or reordered hand-off** is a miss. The replay invents no place for an added one, and gives the receiver of a dropped one the recorded content.
 - **A key or a message lost** before a later one that was taken is a miss. One that may have waited still as the log ended is a note.

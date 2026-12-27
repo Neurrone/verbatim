@@ -82,9 +82,9 @@ pub enum Note {
     /// A thread's replay stopped where its log does.
     Stopped(StoppedAt),
     /// The table of keys Core gave the hook, in this log, differs from the
-    /// recorded one of its generation, since Core's commands are others than
-    /// then: what differs, by gesture. A key decided otherwise for it is a
-    /// miss.
+    /// recorded one of its generation, since Core's commands or how it makes
+    /// the configuration are others than then: what differs, by field and by
+    /// gesture. A key decided otherwise for it is a miss.
     Table(LogId, TableDiffers),
     /// This, a key or a message named, was given to the process of this log,
     /// which had not taken it as its log ended.

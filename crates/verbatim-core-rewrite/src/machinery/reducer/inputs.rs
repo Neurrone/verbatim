@@ -200,8 +200,7 @@ pub enum Effect {
     /// Open Verbatim's menu at the desktop's centre, as NVDA's `showGui`
     /// does (`gui/__init__.py` 202 to 207).
     ShowMenu,
-    /// Give the keyboard hook a table of these gestures, in place of the one it
-    /// has.
+    /// Give the keyboard hook a table of these rules, in place of the one it has.
     ///
     /// No step sends one yet. The first that does brings with it:
     ///
@@ -215,7 +214,8 @@ pub enum Effect {
     /// - A test of a Core restored from a checkpoint written after a second table,
     ///   that it numbers its next table after that one.
     // TODO(port): sent when extensions or the user's map change the commands,
-    // and when a command changes the keyboard layout (docs/roadmap/keys.md).
+    // and when a command or the settings dialog changes a setting that
+    // `hook_rules` reads (docs/roadmap/keys.md).
     KeyTable(Box<verbatim_input::HookRules>),
     /// Save the settings file.
     Save {

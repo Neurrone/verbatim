@@ -2,7 +2,8 @@
 //! makes. A recorded table is read as text, each gesture's use as a word and each
 //! field of its configuration as a value, and decides no key: it says what Core's
 //! commands and settings were, so that one gained since is a note where it decides no
-//! recorded key otherwise, and where it does, the key's miss names both uses.
+//! recorded key otherwise, and where it does, the key's miss names both uses of its
+//! gesture, and the table's note names a field that differs.
 
 use std::collections::BTreeMap;
 use std::fmt;

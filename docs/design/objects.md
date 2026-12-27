@@ -287,7 +287,7 @@ The Skype and iTunes parent fix (`IAccessible/__init__.py` 1245 to 1255) is `Fin
 | `ReportTables` | `documentFormatting.reportTables` (267) | on | likewise |
 | `ReportTableCellCoords` | `documentFormatting.reportTableCellCoords` (271) | on | likewise |
 
-A key with no file field takes its default, as `AllowSkimReadingInSayAll` does (`machinery/settings.rs` 101 to 104 and 128 to 129). The file's two fields follow `follow_caret` (`crates/verbatim-model/src/settings.rs` 117 to 120). The toggles write through `Settings::set_setting` (566), as NVDA writes `config.conf`.
+A key with no file field takes its default, as `AllowSkimReadingInSayAll` does (`unfiled`, `machinery/settings.rs`). The file's two fields follow `follow_caret` (`crates/verbatim-model/src/settings.rs` 117 to 120). The toggles write through `Settings::set_setting` (566), as NVDA writes `config.conf`.
 
 ## Facts
 
@@ -451,7 +451,7 @@ From legacy:old/verbatim-core/src/navigator.rs, its state (`state.rs` 116 to 210
 |---|---|---|
 | Presses `ReviewCommand::Parent`, `NextSibling`, `PreviousSibling`, `FirstChild` | `keys/entry.rs` 207; `crates/verbatim-model/src/event.rs` 736 to 753 | the move commands |
 | `ReviewCommand::Activate`, `ReportObject` with its repeat, `ToFocus` | `keys/entry.rs` 208 to 210 | activate; current object with `Core::press_count`; to focus |
-| Gestures `kb:verbatim+numpad5`, `8`, `6`, `4`, `2`, `numpadminus`, `numpadenter` | the old product's binding tables, now gone: a command states its own gestures, of which `hook_gestures` (`crates/verbatim-core-rewrite/src/machinery/commands.rs`) makes the hook's table | NVDA's gestures on the commands, laptop ones added |
+| Gestures `kb:verbatim+numpad5`, `8`, `6`, `4`, `2`, `numpadminus`, `numpadenter` | the old product's binding tables, now gone: a command states its own gestures, of which `hook_rules` (`crates/verbatim-core-rewrite/src/machinery/commands.rs`) makes the hook's table | NVDA's gestures on the commands, laptop ones added |
 | `state.navigator: Option<Navigator { at: NavigatorAt, text: ReviewText }>` | `state.rs` 116 to 170 | `core.navigator`; `ReviewText`'s flat, at and point forms are the review row's growth of `Review` (`docs/porting/state.md`, "Core: the focus") |
 | The committed focus's snapshot and asked window | `navigator.rs` `found` | the focus's plan; a question's reader and window come from its thing (`machinery/thing.rs`) |
 | `details::node_set(ANNOUNCED_SET)` | `navigator.rs` | `Announced`, the announcement's set |

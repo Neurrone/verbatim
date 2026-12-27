@@ -3,8 +3,8 @@
 //! Every rule about what a keystroke means to Verbatim lives here, and
 //! nothing here touches the operating system: the machine turns a stream of
 //! [`KeyEvent`]s into swallow-or-pass [`Decision`]s and emitted gestures,
-//! driven only by its configuration, and the gesture map and the time
-//! the caller gives with each key. The hook thread (in `verbatim-input-windows`) is the thin
+//! driven only by the rules ([`HookRules`]) and the time the caller gives
+//! with each key. The hook thread (in `verbatim-input-windows`) is the thin
 //! imperative shell that feeds it real events, which is what lets the whole
 //! of Verbatim's keyboard behaviour be exercised by ordinary unit tests with
 //! scripted key streams and scripted time.

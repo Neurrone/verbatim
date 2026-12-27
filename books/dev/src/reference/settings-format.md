@@ -91,8 +91,8 @@
   `multi_press_timeout_ms`, a `MultiPressMs`, is NVDA's "Multiple key press
   timeout", from 100 to 20000 milliseconds and 500 by default: a command that
   differs by how often it is pressed counts presses by it, and a Verbatim key
-  tapped twice within it goes to Windows. The hook gets these in
-  `verbatim-input`'s `DecisionConfig`. Exposed
+  tapped twice within it goes to Windows. The hook gets the two
+  interrupts and this time in `verbatim-input`'s `DecisionConfig`. Exposed
   only in `settings.toml`: the settings dialog's Keyboard panel is built in
   [the GUI phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/gui.md), and the controls for these four in
   [the keys phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/keys.md). The layout chooses the gestures of the commands whose

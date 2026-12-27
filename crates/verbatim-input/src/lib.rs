@@ -18,7 +18,7 @@
 //!
 //! - The machine decides each key transition whole, from the key's own inputs and the table in force as the key came, with no I/O, so scripted key streams test all of Verbatim's keyboard behaviour.
 //! - Only `deciding` steps the machine, over reads its caller gives, so the hook and the replay cannot decide a key differently.
-//! - The table is made whole by Core, from its settings and its commands alone, and the machine keeps no part of it, so a key is never judged by two tables; and a gesture has one binding in one place, and a gesture with no command is not in it.
+//! - The table is made whole by Core, from its settings and its commands alone, and the machine keeps no part of it, so no press is judged by two tables; and a gesture has one binding in one place, and a gesture with no command is not in it.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
