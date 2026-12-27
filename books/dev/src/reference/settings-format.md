@@ -78,11 +78,6 @@
   `report_terminal_output`, the two limits and `speak_terminal_passwords` are the Terminal settings
   (`docs/parity/system.md`, "The terminal settings"), set on the settings dialog's Terminal page and, for "Report new
   output", with Verbatim+5.
-- `VerbatimKeys` — re-exported from `verbatim-model`, which the hook's
-  `DecisionConfig` holds it from: which keys act as the Verbatim modifier (`caps_lock`,
-  `insert`, `numpad_insert`) plus `share_modifier`, which passes the
-  modifier's own transitions down the hook chain for a screen reader
-  running behind Verbatim.
 - `KeyboardConfig`, `KeyboardLayout` — the active gesture-binding layout
   (`desktop`, the default, or `laptop`), the `keyboard` section, with
   NVDA's two speech interrupt settings, both `true` by default:
@@ -90,8 +85,8 @@
   speech off) and `speech_interrupt_for_enter` (Enter cuts speech off),
   which the app maps to `verbatim-input`'s `DecisionConfig`. Exposed
   only in `settings.toml`; a GUI choice arrives with the configurability phase's
-  gesture remapping. Nothing reads the layout yet: no command's gestures
-  differ by it.
+  gesture remapping. The layout chooses the gestures of the commands whose
+  gestures differ by it, and the default keys of `verbatim_keys`.
 - `UiaConfig` — the `uia` section, developer settings for the UIA client:
   `remote_operations` (on by default) lets outposts read a UIA focus's
   ancestry with one remote operation inside the application's provider;

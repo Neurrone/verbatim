@@ -17,7 +17,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 - [ ] `toggleSpeakTypedWords`: Cycles through options for when to speak typed words. `nvda/source/globalCommands.py:656`. Legacy: "Speak typed words".
 - [ ] `toggleSpeakCommandKeys`: Toggles on and off the speaking of command keys. `nvda/source/globalCommands.py:672`.
 - [ ] `passNextKeyThrough`: The next key that is pressed will not be handled at all by NVDA, it will be passed directly through to Windows. `nvda/source/globalCommands.py:3439`.
-- [ ] Setting `keyboard.NVDAModifierKeys`, `integer(1, 7, default=6)`. `nvda/source/config/configSpec.py:200`. port: keyboard setting. Legacy: "Verbatim key choices and share mode". Generated.
+- [x] Setting `keyboard.NVDAModifierKeys`, `integer(1, 7, default=6)`. `nvda/source/config/configSpec.py:200`. port: keyboard setting; its settings-file keys are `caps_lock`, `insert` and `numpad_insert`, of `[verbatim_keys]`. Legacy: "Verbatim key choices and share mode". Generated.
 - [ ] Setting `keyboard.keyboardLayout`, `string(default="desktop")`. `nvda/source/config/configSpec.py:201`. port: keyboard setting. Legacy: "Laptop layout". Generated.
 - [ ] Setting `keyboard.speakTypedCharacters`, `integer(default=1,min=0,max=2)`. `nvda/source/config/configSpec.py:203`. port: keyboard setting. Legacy: "Speak typed characters". Generated.
 - [ ] Setting `keyboard.speakTypedWords`, `integer(default=0,min=0,max=2)`. `nvda/source/config/configSpec.py:205`. port: keyboard setting. Legacy: "Speak typed words". Generated.

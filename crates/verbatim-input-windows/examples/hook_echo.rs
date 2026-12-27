@@ -3,7 +3,7 @@
 //! key it posts to Core's port, then exits after a few seconds.
 //!
 //! This is a developer aid, not a test: it needs an interactive desktop and is
-//! never run in CI. Run it with a timeout and press, for example, caps lock
+//! never run in CI. Run it with a timeout and press, for example, Insert
 //! plus V (the menu's gesture) to see the key it hands Core.
 //!
 //! ```text
@@ -83,7 +83,7 @@ fn main() {
     )
     .expect("install hook");
 
-    println!("Keyboard hook installed. Try caps lock + V. Exiting in 8 seconds.");
+    println!("Keyboard hook installed. Try Insert + V. Exiting in 8 seconds.");
     let deadline = Instant::now() + Duration::from_secs(8);
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
         match taken.recv_timeout(left) {
