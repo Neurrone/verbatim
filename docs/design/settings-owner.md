@@ -1,6 +1,6 @@
 # Who owns the settings, and how a change is applied
 
-Core owns every setting and has the whole file saved at each change. A setting that another part puts to use is applied there first, and only then in effect and saved. Built: the saver, the reader settings Core applies itself, changes to the running synthesizer's settings, and changing the synthesizer. Changes to the keyboard's settings too, though no page has them yet ([the GUI phase](../roadmap/gui.md)). Not built: changing the theme and the audio device while Verbatim runs, and values in profiles.
+Core owns every setting and has the whole file saved at each change. A setting that another part puts to use is applied there first, and only then in effect and saved. Built: the saver, the reader settings Core applies itself, changes to the running synthesizer's settings, and changing the synthesizer. A changed time for which the audio device is kept awake is applied too, and changes to the keyboard's settings, though no page has them yet ([the GUI phase](../roadmap/gui.md)). Not built: changing the theme and the audio device while Verbatim runs, and values in profiles.
 
 Terms used here:
 
@@ -13,7 +13,7 @@ Terms used here:
 - **Core owns every setting**, those of speech, the theme and the keyboard included, because Core decides which profiles are active and its process holds the saver. `core.settings` holds the whole file as the base, with the profiles over it ([`machinery/settings.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings.rs)).
 - **One thread writes the file**, approved by Dickson: the saver. Core's thread must not wait for a write and a flush, which take milliseconds, or longer under a scan or a lock. The saver also does the start's file work, before any save, so the file has one writer from Core's start.
 - **Apply, then take and save.** A change to a setting that an applier can refuse is sent to it as a request. Its answer, which names what it applied, puts those values in effect and has them saved, so a value that could not be applied is never saved. A setting that nothing can refuse is in effect and saved in the step that changes it.
-- **One function replaces the file in memory**, `Shared::replace_file`, for every command, speech's answer and the settings dialog, so what has to follow a change of the file is asked for in one place: today the keyboard hook's table. No other code can write the field, and only Core's start makes the settings whole. It does not save, since a change of the dialog saves once for all it names.
+- **One function replaces the file in memory**, `Shared::replace_file`, for every command, speech's answer and the settings dialog, so what has to follow a change of the file is asked for in one place: today the keyboard hook's table and how long the audio device is kept awake. No other code can write the field, and only Core's start makes the settings whole. It does not save, since a change of the dialog saves once for all it names.
 - **The dialog keeps all of a change or none of it**, as NVDA's checks every panel before it saves one (`nvda/source/gui/settingsDialogs.py`, `_doSave`), and it is answered once the saver has written or failed. `Effect::Save` carries the change's number, and what went wrong with its audio device if that was refused alone (`WaitingKeep`); the saver hands back all that its write covered in one `Saved`, and Core keeps no list of those that wait ([`machinery/settings/dialog.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings/dialog.rs)). The settings dialog sends one at each OK and Apply.
 - **Every request to speech is one complete form** (Dickson, 2026-12-27): `ApplySpeech`, answered by `SpeechApplied`, messages of Core's protocol that he approved. A change of one setting has no message of its own.
 - **`Effect::Save` is no message of the protocol.** It goes from Core's driver to its own shell (Claude, 2026-12-07).
@@ -25,7 +25,7 @@ Core's is the only copy that is judged or saved. These parts were given values o
 
 - **The speech reducer** holds what its host runs, what its next host is given, and whether leading silence is trimmed. Each `ApplySpeech` changes them.
 - **The renderer**, on Core's thread, holds the theme (`ActiveTheme`, `crates/verbatim-speech/src/theme.rs`) and the language, and no setting. How characters are said, the options that go with the theme and how loud sounds are come from Core with each thing said or played, in its `Rendering` (`Core::rendering`), so a change of one in Core's records is heard from the next. `Renderer::switch` changes the theme, but nothing calls it yet.
-- **The audio thread** holds the output device, how long the device is kept awake and the white noise (`PlayerConfig`, `crates/verbatim-settings/src/lib.rs`). It never asks for them again.
+- **The audio thread** holds the output device, how long the device is kept awake and the white noise (`PlayerConfig`, `crates/verbatim-settings/src/lib.rs`). It never asks for them again: Core tells it of a changed awake time (`Effect::KeepAwake`).
 - **The hook's thread** decides each key by its table (`HookRules`, `crates/verbatim-input/src/map.rs`), which Core makes whole from the file in one place (`hook_rules`, `crates/verbatim-core-rewrite/src/machinery/commands.rs`): the Verbatim keys, what a typed character or Enter does to speech and the time within which a second press counts (`DecisionConfig`, `crates/verbatim-input/src/state/decision.rs`). The keyboard layout decides its table of keys and, while the user has chosen no Verbatim keys, those too. It is given another table in the step that changes any of these.
 - **Core's process and those it launches** have the log level from their start, and Core's process `windows_crash_dumps`; the readers have `windows_crash_dumps` too, and the outposts `remote_operations`.
 
@@ -53,14 +53,14 @@ How a request and its answer work is in [Speech](../../books/dev/src/explanation
 
 ### Keyboard, theme and audio
 
-The keyboard's is built, the others are not.
+The keyboard's is built, and of the audio settings what the last of these says.
 
 - **The keyboard hook** uses its configuration as plain values and cannot refuse them. So Core takes a keyboard change in effect and saves it in its step, and passes it to the hook's thread, which gives no answer.
   - It goes in the hook's table, the configuration and the gestures together (`HookRules`), so the two change as one (`crates/verbatim-input-windows/src/lib.rs`, "The table of keys"). `Shared::replace_file` makes the rules of the file before and after the change and asks for a table (`Effect::KeyTable`) where they differ, so a change of several settings gives one table, and one that alters nothing gives none.
   - Core keeps no copy of the rules it sent: they are worked out from the file. The shell numbers the table, after the one in force.
   - A key held through the change is [the hook's](../../books/dev/src/explanation/design/key-holding.md), "Keys held as the rules change".
 - **The theme** will be loaded by blocking work on a worker of Core's shell, whose one answer is the apply's. A theme that loads commits the choice and saves it. One that fails leaves the last choice, is logged, and saves nothing.
-- **The audio settings.** The sounds' volume needs no applier: once Core's step has changed it, `Core::rendering` gives it. The output device, the awake time and the white noise have no way to the audio thread once it runs. Open: how a change of them is passed.
+- **The audio settings.** The sounds' volume needs no applier: once Core's step has changed it, `Core::rendering` gives it. The awake time cannot be refused, so a Keep that changes it puts it in effect and saves it in its step, and tells the audio thread. Where that takes no more, a warning in the log says that the time holds from the next start. The output device has no way there yet, and the white noise's volume is only read at the start, as no page changes it.
 
 ## Sequences
 

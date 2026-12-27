@@ -26,7 +26,7 @@ use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::take;
-use crate::act::Acted;
+use crate::act::{Acted, ToAudio};
 use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Stop, Waking};
 use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::recording::{Recording, RecordingAct};
@@ -373,6 +373,10 @@ impl Outside for Noting {
     fn play(&mut self, sound: EventSound) {
         self.see(sound.indication());
         self.gains.push(sound.cue().gain.into());
+    }
+
+    fn audio(&mut self, told: ToAudio, _: Acted) {
+        self.see(told);
     }
 
     fn end_child(&mut self, _: PeerGeneration, why: EndWhy, _: Acted) {

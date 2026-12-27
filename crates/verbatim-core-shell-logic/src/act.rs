@@ -1,15 +1,15 @@
 //! What Core's thread has done outside its own thread that no other line of
 //! its log holds: a launch asked, a child's pipe closed, its process ended, a
 //! program watched and no longer watched, the view and the table the keyboard hook
-//! has and its stop, and the settings file saved. Each is written as a hand-off, in a
+//! has and its stop, the settings file saved, and what the audio thread is told. Each is written as a hand-off, in a
 //! `send` line of the turn that does it, just before it is done, so that the replay
 //! holds the one its own Core makes against it: one that differs, is extra or is
 //! missing is listed. No thread takes one, so no `take` names its line. An event
 //! reported is written alike, by the renderer that decides its sound
 //! (`verbatim_speech::Renderer::event`).
 
-use verbatim_config::Settings;
 use verbatim_config::dialog::WaitingKeep;
+use verbatim_config::{AwakeSeconds, Settings};
 use verbatim_core_rewrite::ChildKind;
 use verbatim_input::ToHook;
 use verbatim_protocol::peer::end::EndWhy;
@@ -44,9 +44,19 @@ pub enum Act {
     Watch(ProcessRun),
     /// The exit of this program is watched for no more, since Core takes it.
     Unwatch(ProcessRun),
+    /// The audio thread is to be told this, whose line is its own.
+    #[serde(untagged)]
+    Audio(ToAudio),
     /// The keyboard hook is to be told this, whose line is its own.
     #[serde(untagged)]
     Hook(ToHook),
+}
+
+/// What Core has the audio thread do, outside of what is said and played.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub enum ToAudio {
+    /// Keep the device awake this long.
+    KeepAwake(AwakeSeconds),
 }
 
 /// That an act's line is written: only [`Act::told`] and [`saving`] make one, and each method
@@ -59,6 +69,7 @@ impl HandOff for Act {
         match self {
             Self::Launch { .. } => Route::CoreToLauncher,
             Self::ClosePipe(_) | Self::EndChild { .. } => Route::CoreEndsChild,
+            Self::Audio(_) => Route::CoreToAudio,
             Self::Hook(_) => Route::CoreToHook,
             Self::Watch(_) | Self::Unwatch(_) => Route::CoreWatches,
         }

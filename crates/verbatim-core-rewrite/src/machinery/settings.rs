@@ -259,15 +259,21 @@ mod base {
         /// Puts `file` in the place of the settings file, for a command, speech's
         /// answer and the settings dialog alike: the one way it changes, since no
         /// other code can write the field, and only Core's start makes the settings
-        /// whole. The keyboard hook is given the rules it makes where they are
-        /// others. Saving it is its caller's.
+        /// whole. The keyboard hook is given the rules it makes, and the audio thread how
+        /// long its device is kept awake, where they are others. Saving it is its
+        /// caller's.
         pub(in crate::machinery::settings) fn replace_file(&mut self, file: SettingsFile) {
             let in_place = &mut self.core.settings.base.file;
-            let before = hook_rules(in_place);
+            let rules_before = hook_rules(in_place);
+            let awake_before = in_place.audio.player.awake_seconds;
             *in_place = file;
             let rules = hook_rules(in_place);
-            if rules != before {
+            let awake = in_place.audio.player.awake_seconds;
+            if rules != rules_before {
                 self.effects.push(Effect::KeyTable(Box::new(rules)));
+            }
+            if awake != awake_before {
+                self.effects.push(Effect::KeepAwake(awake));
             }
         }
     }

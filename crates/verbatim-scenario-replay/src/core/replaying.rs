@@ -11,7 +11,7 @@ use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::{
     ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild,
 };
-use verbatim_core_shell_logic::act::Acted;
+use verbatim_core_shell_logic::act::{Acted, ToAudio};
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::child_log;
 use verbatim_core_shell_logic::effects;
@@ -440,6 +440,11 @@ impl Outside for Replaying {
             Err(error) => self.wrong(format_args!("a sound: {error}")),
         }
         Judged::Here
+    }
+
+    /// The audio thread is not replayed: what it answers comes as recorded.
+    fn audio(&mut self, _: ToAudio, line: Acted) -> Judged {
+        Judged::ByItsLine(line)
     }
 
     /// The child's exit comes as recorded.

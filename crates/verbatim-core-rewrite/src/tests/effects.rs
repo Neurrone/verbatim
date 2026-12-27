@@ -77,6 +77,7 @@ impl Rig {
                     }) => format!("save for {number}, {}", problem(&device)),
                 }
             }
+            Effect::KeepAwake(seconds) => format!("keep awake {}", seconds.get()),
             Effect::Dialog(told) => {
                 let told = match *told {
                     ToDialog::Show { page, shown } => {

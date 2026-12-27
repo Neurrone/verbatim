@@ -9,7 +9,7 @@ use verbatim_config::dialog::{ToDialog, WaitingKeep};
 use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::{ChildKind, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild};
-use verbatim_core_shell_logic::act::Acted;
+use verbatim_core_shell_logic::act::{Acted, ToAudio};
 use verbatim_core_shell_logic::inbox::{Read, Stop};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
 use verbatim_core_shell_logic::recording::RecordingAct;
@@ -179,6 +179,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
 
     fn play(&mut self, sound: EventSound) {
         self.devices.play(sound);
+    }
+
+    fn audio(&mut self, told: ToAudio, _: Acted) {
+        self.devices.audio(told);
     }
 
     fn end_child(&mut self, generation: PeerGeneration, why: EndWhy, _: Acted) {

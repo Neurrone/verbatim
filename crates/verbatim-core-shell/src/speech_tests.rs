@@ -408,6 +408,29 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
     assert_eq!(lines(&memory), [("unplayed".to_owned(), unplayed)]);
 }
 
+/// How long the device is kept awake is told to the mixer, and one that has stopped
+/// leaves a warning, since the time holds from the next start.
+#[test]
+#[expect(
+    clippy::used_underscore_binding,
+    reason = "the mixer is stopped under speech, as nothing else does"
+)]
+fn an_awake_time_the_mixer_cannot_take_is_a_warning() {
+    let mut rig = Rig::start(unrecorded(), None);
+    let told = ToAudio::KeepAwake(verbatim_config::AwakeSeconds::new(5));
+    let ((), log) = verbatim_test_log::logged(|| rig.speech.audio(&told));
+    assert!(log.is_empty(), "{log:?}");
+    let stopped = MixerBuilder::silent(&PlayerConfig::default())
+        .start()
+        .expect("a mixer");
+    drop(std::mem::replace(&mut rig.speech._mixer, stopped));
+    let ((), log) = verbatim_test_log::logged(|| rig.speech.audio(&told));
+    let [warned] = &log[..] else {
+        panic!("{log:?}");
+    };
+    assert!(warned.message.contains("at the next start"), "{warned:?}");
+}
+
 /// Has Core's exit say its words, and holds that it waits until they are heard to
 /// their end: how many hosts `memory` says were started for it.
 fn says_its_exit(memory: &Memory, rig: &mut Rig) -> usize {

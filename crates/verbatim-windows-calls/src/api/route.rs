@@ -46,6 +46,9 @@ pub enum Route {
     CoreWatches,
     /// The settings file Core has its saver write, which no line takes.
     CoreToSaver,
+    /// What Core has the audio thread do, which no line takes: the answer to a device
+    /// it chooses is an item of Core's inbox.
+    CoreToAudio,
     /// What a file act of the settings' saver came to, which no line takes and
     /// Core decides nothing by: it is there for whoever reads the recording.
     SaverDid,
@@ -120,6 +123,7 @@ impl Route {
             | Self::CoreToHook
             | Self::CoreWatches
             | Self::CoreToSaver
+            | Self::CoreToAudio
             | Self::ToSpeech
             | Self::SpeechToHost
             | Self::SpeechToAudio

@@ -14,6 +14,7 @@ use verbatim_protocol::peer::{
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
+use verbatim_settings::AwakeSeconds;
 use verbatim_settings::Rendering;
 use verbatim_settings::dialog::{FromDialog, ToDialog, WaitingKeep};
 
@@ -215,6 +216,9 @@ pub enum Effect {
         /// ([`Input::Saved`]), if one waits for it.
         keep: Option<WaitingKeep>,
     },
+    /// Have the audio thread keep the device awake this long, which it cannot refuse:
+    /// in effect and saved already.
+    KeepAwake(AwakeSeconds),
     /// Tell the settings dialog this.
     Dialog(Box<ToDialog>),
     /// What the shell asked to be reminded of by [`Input::Remind`] is due.
@@ -367,6 +371,7 @@ impl Effect {
             | Self::Reminded
             | Self::KeyTable(_)
             | Self::Save { .. }
+            | Self::KeepAwake(_)
             | Self::Dialog(_)
             | Self::Press(_)
             | Self::AbandonWork(_) => None,
@@ -408,6 +413,7 @@ impl Effect {
             | Self::ShowMenu
             | Self::KeyTable(_)
             | Self::Save { .. }
+            | Self::KeepAwake(_)
             | Self::Dialog(_)
             | Self::Reminded
             | Self::Play(_)

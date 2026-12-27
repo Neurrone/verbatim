@@ -22,7 +22,7 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
-use crate::act::Acted;
+use crate::act::{Acted, ToAudio};
 #[cfg(doc)]
 use crate::inbox::Item;
 use crate::inbox::{Parts, Read, Stop};
@@ -204,6 +204,9 @@ pub trait Outside {
 
     /// Plays an event's sound, whose line is written.
     fn play(&mut self, sound: EventSound) -> Self::Judged;
+
+    /// Has the audio thread do `told`, whose line is written.
+    fn audio(&mut self, told: ToAudio, line: Acted) -> Self::Judged;
 
     /// The thread of Core's an item says is lost.
     ///

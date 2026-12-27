@@ -13,7 +13,7 @@ use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, Effect, Idleness, Input, Integrity, KeySpeech, LaunchTicket, Peer,
     Press, Reducer, ReducerStart, Reply, ToChild, sim,
 };
-use verbatim_core_shell_logic::act::Acted;
+use verbatim_core_shell_logic::act::{Acted, ToAudio};
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, Waking};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
@@ -476,6 +476,8 @@ impl Outside for Commits {
     fn save(&mut self, _: verbatim_config::Settings, _: Option<WaitingKeep>, _: Acted) {}
 
     fn play(&mut self, _: EventSound) {}
+
+    fn audio(&mut self, _: ToAudio, _: Acted) {}
 
     fn lost(&mut self, _: Lost) -> Result<Lost, Exit> {
         panic!("no thread is lost")

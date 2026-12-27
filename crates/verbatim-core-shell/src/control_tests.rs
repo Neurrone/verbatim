@@ -6,6 +6,7 @@ use std::thread::{JoinHandle, ThreadId};
 use std::time::Duration;
 
 use verbatim_config::dialog::ToDialog;
+use verbatim_core_shell_logic::act::ToAudio;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamp, Stamped, testing::by};
@@ -357,6 +358,10 @@ impl Devices for Noting {
 
     fn play(&mut self, sound: EventSound) {
         panic!("no test plays a sound: {sound:?}");
+    }
+
+    fn audio(&mut self, told: ToAudio) {
+        panic!("no test has the audio thread do this: {told:?}");
     }
 
     fn parts(&self) -> Vec<verbatim_recording::line::PartName> {

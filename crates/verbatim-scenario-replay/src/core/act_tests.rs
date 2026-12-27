@@ -5,10 +5,10 @@
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_config::Settings;
 use verbatim_config::dialog::{ChangeNumber, Problem, SettingAt, WaitingKeep};
+use verbatim_config::{AwakeSeconds, Settings};
 use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
-use verbatim_core_shell_logic::act::Act;
+use verbatim_core_shell_logic::act::{Act, ToAudio};
 use verbatim_core_shell_logic::inbox::{Item, Waking};
 use verbatim_core_shell_logic::serve::{Shell, Taken};
 use verbatim_input::{GestureMap, HookRules, HookTable, KeyUse, TableGeneration, ToHook};
@@ -75,6 +75,7 @@ fn does(core: &mut Core, act: Act) {
         Act::Launch { generation, kind } => Effect::Launch(LaunchTicket::fixture(generation), kind),
         Act::EndChild { generation, why } => Effect::EndChild(generation, why),
         Act::Watch(run) => Effect::Watch(NonEmpty::of(run, [])),
+        Act::Audio(ToAudio::KeepAwake(seconds)) => Effect::KeepAwake(seconds),
         Act::Hook(ToHook::HookTable(table)) => Effect::KeyTable(Box::new(table.rules)),
         Act::Hook(ToHook::HookView(view)) => {
             return Shell::publish(&mut core.shell, view, &core.turns);
@@ -170,6 +171,7 @@ fn acts_done_as_recorded_list_nothing() {
         watch(1),
         unwatch(1),
         Act::ClosePipe(OTHER),
+        awake(5),
         table(&[("kb:a", KeyUse::Held)]),
         Act::Hook(ToHook::StopKeys),
     ];
@@ -215,6 +217,7 @@ fn an_act_that_differs_departs() {
         (watch(1), watch(2)),
         (unwatch(1), unwatch(2)),
         (watch(1), unwatch(1)),
+        (awake(5), awake(6)),
         (Act::ClosePipe(GENERATION), Act::ClosePipe(OTHER)),
         (
             end(GENERATION, EndWhy::Unwanted),
@@ -237,6 +240,7 @@ fn an_extra_or_a_missing_act_is_listed() {
         watch(1),
         unwatch(1),
         Act::ClosePipe(GENERATION),
+        awake(5),
         table(&[]),
         Act::Hook(ToHook::StopKeys),
     ] {
@@ -248,6 +252,11 @@ fn an_extra_or_a_missing_act_is_listed() {
             "{act:?}"
         );
     }
+}
+
+/// That the device is to be kept awake for `seconds`.
+fn awake(seconds: i64) -> Act {
+    Act::Audio(ToAudio::KeepAwake(AwakeSeconds::new(seconds)))
 }
 
 /// The settings a test's Core saves.

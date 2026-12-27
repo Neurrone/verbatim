@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use verbatim_audio::{PassRecorder, SoundClosed};
 use verbatim_config::dialog::ToDialog;
 use verbatim_core_rewrite::commands::hook_rules;
+use verbatim_core_shell_logic::act::ToAudio;
 use verbatim_gui::MenuHandle;
 use verbatim_input::{HookTable, TableGeneration, ToHook};
 use verbatim_input_windows::{
@@ -61,6 +62,9 @@ pub trait Devices {
 
     /// Plays an event's sound outside any utterance.
     fn play(&mut self, sound: EventSound);
+
+    /// Has the audio thread do `told`.
+    fn audio(&mut self, told: ToAudio);
 
     /// The parts of Core's checkpoint that other threads than Core's write.
     fn parts(&self) -> Vec<PartName>;
@@ -340,6 +344,10 @@ impl Devices for Attached {
         self.speech.play(&sound);
     }
 
+    fn audio(&mut self, told: ToAudio) {
+        self.speech.audio(&told);
+    }
+
     fn parts(&self) -> Vec<PartName> {
         vec![PartName::Speech]
     }
@@ -464,6 +472,14 @@ impl Devices for Detached {
             Category::Speech,
             ?sound,
             "a shell with no speech drops an event's sound"
+        );
+    }
+
+    fn audio(&mut self, told: ToAudio) {
+        log::debug!(
+            Category::Speech,
+            ?told,
+            "a shell with no speech has no audio thread"
         );
     }
 

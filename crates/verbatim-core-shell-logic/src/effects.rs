@@ -11,7 +11,7 @@ use verbatim_windows_calls::api::{Hands, MenuAt, Sends, ShellApi as _};
 use verbatim_windows_calls::json::Body;
 
 use crate::Windows as _;
-use crate::act::{self, Act};
+use crate::act::{self, Act, ToAudio};
 use crate::child::Carried;
 use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::recording;
@@ -77,6 +77,12 @@ fn say<O: Outside>(outside: &mut O, said: Say, by: &impl Hands) {
 pub(crate) fn hook<O: Outside>(outside: &mut O, told: ToHook, by: &impl Hands) {
     let line = Act::Hook(told.clone()).told(by);
     outside.hook(told, line);
+}
+
+/// Tells the audio thread `told`, whose line is written first.
+fn audio<O: Outside>(outside: &mut O, told: ToAudio, by: &impl Hands) {
+    let line = Act::Audio(told.clone()).told(by);
+    outside.audio(told, line);
 }
 
 /// What Core reports as it leaves, as `asked`, once its loop is over: that it
@@ -205,6 +211,7 @@ fn applied<O: Outside>(
             let line = act::saving(&settings, keep.as_ref(), by);
             outside.save(*settings, keep, line);
         }
+        Effect::KeepAwake(seconds) => audio(outside, ToAudio::KeepAwake(seconds), by),
         Effect::Dialog(told) => {
             let posted = outside.tell_dialog(told)?;
             outside.tell(Told::DialogTold(posted));

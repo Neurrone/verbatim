@@ -22,8 +22,7 @@
 //!
 //! [`Input::Saved`]: crate::Input::Saved
 // TODO(port): a keep of the audio device (docs/roadmap/gui.md), which is refused
-// until then. A keep of a setting that the audio thread holds is saved, and that
-// thread is not told yet, so no control may name one before its step.
+// until then.
 
 use std::borrow::Cow;
 

@@ -243,6 +243,28 @@ fn the_next_sound_is_played_at_a_volume_just_kept() {
     assert_eq!(sound.loudness.get(), 35);
 }
 
+/// A keep that changes how long the audio device is kept awake has the audio thread
+/// told, and saves it; one that leaves it as it is tells it nothing, whatever else it
+/// changes.
+#[test]
+fn a_changed_awake_time_is_told_to_the_audio_thread_and_saved() {
+    let mut rig = runs(None, &[], &AT_START);
+    let awake = ("audio.awake_seconds", Integer(5));
+    let did = keeps(&mut rig, 1, std::slice::from_ref(&awake));
+    assert_eq!(did, ["keep awake 5", "save for 1"]);
+    assert_eq!(file(&mut rig).audio.player.awake_seconds.get(), 5);
+    let volume = ("audio.sound_volume", Integer(40));
+    assert_eq!(keeps(&mut rig, 2, &[awake, volume]), ["save for 2"]);
+    let refused = [
+        ("audio.awake_seconds", Integer(6)),
+        ("audio.sound_volume", Integer(101)),
+    ];
+    let did = keeps(&mut rig, 3, &refused);
+    assert_eq!(did, ["dialog answer 3, not allowed audio.sound_volume"]);
+    let refused = "refused change 3: not allowed audio.sound_volume";
+    assert_eq!(rig.decided(), [refused]);
+}
+
 /// The file never takes a synthesizer, a setting of one or an audio device that
 /// has not run, whatever the dialog sends beside another setting.
 #[test]

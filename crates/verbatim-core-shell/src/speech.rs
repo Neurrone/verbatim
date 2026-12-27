@@ -26,6 +26,7 @@ use std::time::Instant;
 
 use verbatim_audio::{Lane, Mixer, MixerBuilder, PassRecorder, SoundRecorder};
 use verbatim_config::PlayerConfig;
+use verbatim_core_shell_logic::act::ToAudio;
 use verbatim_live::core_shell::door::link::Poster;
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run as clock;
@@ -263,6 +264,21 @@ impl Speech {
                 let ended = UtteranceEnding::Failed(error.to_string());
                 let ended = ForSpeech::sound_ended(id, ended, &self.by);
                 post(&self.posts, ended);
+            }
+        }
+    }
+
+    /// Has the audio thread do `told`, by the lane of the sounds outside an utterance.
+    pub fn audio(&mut self, told: &ToAudio) {
+        match told {
+            ToAudio::KeepAwake(seconds) => {
+                if let Err(error) = self.sounds.keep_awake(*seconds) {
+                    log::warning!(
+                        Category::Speech,
+                        seconds = seconds.get(), %error,
+                        "how long the audio device is kept awake changes only at the next start"
+                    );
+                }
             }
         }
     }
