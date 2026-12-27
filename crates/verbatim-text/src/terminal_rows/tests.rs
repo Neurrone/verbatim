@@ -1,6 +1,7 @@
-//! The memory and the alignment, one case of the read, the alignment, lingering, screens and starting
-//! again, each: a stream written into the simulated terminal, read as the
-//! outpost reads it, and what the memory made of the read asserted whole.
+//! The memory and the alignment, one case of the read, the alignment, lingering,
+//! screens and starting again, each: a stream written into the simulated terminal,
+//! read as the outpost reads it, and what the memory made of the read asserted,
+//! whole or in the part the test is about.
 
 mod lost;
 mod marks;

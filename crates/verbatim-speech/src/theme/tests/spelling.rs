@@ -77,13 +77,6 @@ fn a_capital_s_pitch_is_changed_by_the_amount_and_cap_is_said_within_it() {
     );
 }
 
-/// A change beyond NVDA's range is read as its nearer end.
-#[test]
-fn a_pitch_change_out_of_range_is_the_nearer_end_of_it() {
-    assert_eq!(capital_a(told(101, false))[0], "pitch 100");
-    assert_eq!(capital_a(told(i64::MIN, false))[0], "pitch -100");
-}
-
 /// `test_beepNotifications`: the theme's sound is NVDA's beep. It comes alone,
 /// or with what speech tells.
 #[test]

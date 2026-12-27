@@ -25,7 +25,9 @@
 use super::*;
 
 /// `test_invalidated_indexHit` (209): speech that becomes stale as it plays
-/// tells its end alone, not the mark it had not reached.
+/// tells its end alone, not the mark it had not reached. That it is stopped is
+/// `stale_speech_alone_is_cut`'s in `queue`, and that the mark it reached is told
+/// `marks_are_told_in_order_and_a_cut_utterance_tells_only_its_end`'s there.
 #[test]
 fn speech_that_becomes_stale_as_it_plays_tells_only_its_end() {
     let mut bench = Bench::speaking();
