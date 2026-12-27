@@ -10,9 +10,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use verbatim_config::SoundVolume;
+use verbatim_control_protocol::{CommittedFocus, QueueReport};
 use verbatim_core_rewrite::{
-    ChildKind, Committed, Effect, Exit, Input, Integrity, Leaving, QueueReport, Reducer,
-    ReducerStart, Status, Wake, probe, sim,
+    ChildKind, Effect, Exit, Input, Integrity, Leaving, Reducer, ReducerStart, Status, Wake, probe,
+    sim,
 };
 use verbatim_input::HookedKey;
 use verbatim_model::{HookForeground, Pid};
@@ -188,7 +189,7 @@ impl Steps for Noted {
         self.reducer.status()
     }
 
-    fn focus_report(&self) -> Committed {
+    fn focus_report(&self) -> CommittedFocus {
         self.reducer.focus_report()
     }
 

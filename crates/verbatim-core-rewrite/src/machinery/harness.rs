@@ -13,7 +13,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
-use verbatim_model::{HANDLING_DEADLINE, Pid};
+use verbatim_control_protocol::Outstanding;
+use verbatim_model::HANDLING_DEADLINE;
 use verbatim_protocol::peer::{ListenerAsk, OutpostAsk, PeerGeneration, RequestNumber};
 
 use super::dump::DumpAnswer;
@@ -98,145 +99,6 @@ pub enum Idleness {
     /// It was not by the request's deadline, or a reader did not answer
     /// whether it is idle in time: what was outstanding.
     NotIdle(Outstanding),
-}
-
-/// What was outstanding, taken apart in the order [`Outstanding`] declares
-/// its fields.
-pub type OutstandingParts = (
-    Option<HarnessNumber>,
-    Option<HarnessNumber>,
-    Vec<Pid>,
-    usize,
-    Option<&'static str>,
-    usize,
-    usize,
-    usize,
-    usize,
-);
-
-/// What kept Core from being idle, read from its records as it answered.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Outstanding {
-    /// The numbered key the request waited for, if any.
-    awaited_input: Option<HarnessNumber>,
-    /// The highest numbered key Core had taken, if any.
-    handled_input: Option<HarnessNumber>,
-    /// The readers asked whether they are idle that had not answered.
-    unanswered: Vec<Pid>,
-    /// The queue's entries: its front, its paused jobs and those waiting.
-    queue: usize,
-    /// The job of the front entry, if any.
-    front: Option<&'static str>,
-    /// The requests out that are work: not a watch, a ping or a barrier.
-    requests: usize,
-    /// The children starting or ending.
-    unsettled: usize,
-    /// The utterances Core records that have not ended.
-    utterances: usize,
-    /// The timers of a job or a held key.
-    dues: usize,
-}
-
-impl Outstanding {
-    /// One with each field set, each to a value no other field has, for a
-    /// test of where each field goes.
-    #[cfg(any(test, feature = "sim"))]
-    #[must_use]
-    pub fn fixture() -> Self {
-        Self {
-            awaited_input: Some(HarnessNumber(1)),
-            handled_input: Some(HarnessNumber(2)),
-            unanswered: vec![Pid::of::<3>()],
-            queue: 4,
-            front: Some("five"),
-            requests: 6,
-            unsettled: 7,
-            utterances: 8,
-            dues: 9,
-        }
-    }
-
-    /// Its fields, taken apart in the order they are declared. Each field is named, so that a field added does not compile until
-    /// the shell writes it to the control protocol.
-    #[must_use]
-    pub fn into_parts(self) -> OutstandingParts {
-        let Self {
-            awaited_input,
-            handled_input,
-            unanswered,
-            queue,
-            front,
-            requests,
-            unsettled,
-            utterances,
-            dues,
-        } = self;
-        (
-            awaited_input,
-            handled_input,
-            unanswered,
-            queue,
-            front,
-            requests,
-            unsettled,
-            utterances,
-            dues,
-        )
-    }
-
-    /// The numbered key the request waited for, if any.
-    #[must_use]
-    pub const fn awaited_input(&self) -> Option<HarnessNumber> {
-        self.awaited_input
-    }
-
-    /// The highest numbered key Core had taken, if any.
-    #[must_use]
-    pub const fn handled_input(&self) -> Option<HarnessNumber> {
-        self.handled_input
-    }
-
-    /// The readers asked whether they are idle that had not answered.
-    #[must_use]
-    pub fn unanswered(&self) -> &[Pid] {
-        &self.unanswered
-    }
-
-    /// The queue's entries: its front, its paused jobs and those waiting.
-    #[must_use]
-    pub const fn queue(&self) -> usize {
-        self.queue
-    }
-
-    /// The job of the front entry, if any.
-    #[must_use]
-    pub const fn front(&self) -> Option<&'static str> {
-        self.front
-    }
-
-    /// The requests out that are work.
-    #[must_use]
-    pub const fn requests(&self) -> usize {
-        self.requests
-    }
-
-    /// The children starting or ending.
-    #[must_use]
-    pub const fn unsettled(&self) -> usize {
-        self.unsettled
-    }
-
-    /// The utterances Core records that have not ended.
-    #[must_use]
-    pub const fn utterances(&self) -> usize {
-        self.utterances
-    }
-
-    /// The timers of a job or a held key.
-    #[must_use]
-    pub const fn dues(&self) -> usize {
-        self.dues
-    }
 }
 
 /// A control request the reducer steps.
@@ -562,8 +424,8 @@ impl Shared {
             | Owner::Control(_) => None,
         });
         Outstanding {
-            awaited_input: awaited,
-            handled_input: self.core.harness.handled,
+            awaited_input: awaited.map(HarnessNumber::get),
+            handled_input: core.harness.handled.map(HarnessNumber::get),
             unanswered: unanswered
                 .filter_map(|reader| core.links.pid_of(reader))
                 .collect(),
@@ -572,7 +434,7 @@ impl Shared {
                 .saturating_add(self.jobs.len(&core.queue)),
             front: front
                 .and_then(super::queue::Front::point)
-                .map(|point| point.job()),
+                .map(|point| point.job().to_owned()),
             requests: requests.iter().filter(|(_, out)| out.is_work()).count(),
             unsettled: core.links.unsettled(),
             utterances: core.utterances.awaited(),

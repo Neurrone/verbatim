@@ -1,105 +1,14 @@
 //! What the control plane and a dump are told of Core's state.
 
-use verbatim_protocol::peer::{Id, PeerGeneration, RequestNumber, Time};
+use verbatim_control_protocol::{
+    AskedOf, AskedRequest, CommittedFocus, HeldIds, PendingEntry, QueueReport, WaitsAt,
+};
+use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 
 use super::{Readiness, Reducer};
-use crate::machinery::focus::Committed;
 use crate::machinery::links::Address;
 use crate::machinery::queue::{Front, WaitPoint, Waits};
 use crate::machinery::status::Status;
-
-/// A queue report's entries, the request the front awaits and the ids held,
-/// taken apart.
-pub type QueueReportParts = (
-    Vec<(&'static str, Option<WaitPoint>)>,
-    Option<AskedRequest>,
-    Vec<(PeerGeneration, Vec<Id>)>,
-);
-
-/// Core's queue, the request its front awaits and the ids it holds, for
-/// the control plane's `DumpQueue`.
-#[derive(Clone, Debug)]
-pub struct QueueReport {
-    /// The queue's entries, the front first, then the paused jobs, the
-    /// first to resume first, then those waiting: each one's job, and
-    /// where a job started waits.
-    pending: Vec<(&'static str, Option<WaitPoint>)>,
-    /// The request the front entry awaits.
-    asked: Option<AskedRequest>,
-    /// The ids of each reader's objects Core holds.
-    held: Vec<(PeerGeneration, Vec<Id>)>,
-}
-
-/// The request the front entry awaits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AskedRequest {
-    /// It is out, or waits to be sent.
-    Out {
-        /// Its number.
-        number: RequestNumber,
-        /// The address of the child it is asked of.
-        of: Address,
-        /// When Core stops waiting for it; `None` for one that lasts. A
-        /// request's timer waits while it is out: the step its timer fires
-        /// in withdraws it.
-        due: Option<Time>,
-    },
-    /// No request of this number is out or waits to be sent.
-    NotFound {
-        /// Its number.
-        number: RequestNumber,
-    },
-}
-
-impl QueueReport {
-    /// One of `asked` and `held`, whose ids are the test's since Core mints
-    /// none, with the queue's entries set, for a test of where each field
-    /// goes.
-    #[cfg(any(test, feature = "sim"))]
-    #[must_use]
-    pub fn fixture(asked: Option<AskedRequest>, held: Vec<(PeerGeneration, Vec<Id>)>) -> Self {
-        Self {
-            pending: vec![
-                ("the front", Some(WaitPoint::fixture("the front"))),
-                ("the next", None),
-            ],
-            asked,
-            held,
-        }
-    }
-
-    /// Its queue's entries, the request the front awaits and the ids held,
-    /// taken apart. Each field is named, so that a field added does not compile until
-    /// the shell writes it to the control protocol.
-    #[must_use]
-    pub fn into_parts(self) -> QueueReportParts {
-        let Self {
-            pending,
-            asked,
-            held,
-        } = self;
-        (pending, asked, held)
-    }
-
-    /// The queue's entries, the front first, then the paused jobs, then
-    /// those waiting: each one's job, and where a job started waits.
-    #[must_use]
-    pub fn pending(&self) -> &[(&'static str, Option<WaitPoint>)] {
-        &self.pending
-    }
-
-    /// The request the front entry awaits.
-    #[must_use]
-    pub const fn asked(&self) -> Option<AskedRequest> {
-        self.asked
-    }
-
-    /// The ids of each reader's objects Core holds.
-    #[must_use]
-    pub fn held(&self) -> &[(PeerGeneration, Vec<Id>)] {
-        &self.held
-    }
-}
 
 /// What a dump shows of the reducer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -219,7 +128,7 @@ impl Reducer {
     /// Core's committed focus, for the control plane's `DumpFocus`, read
     /// between two steps.
     #[must_use]
-    pub fn focus_report(&self) -> Committed {
+    pub fn focus_report(&self) -> CommittedFocus {
         self.core().focus.control_report()
     }
 
@@ -241,15 +150,27 @@ impl Reducer {
         let asked = asked.map(|number| match core.links.asked_of(number) {
             Some((of, out)) => AskedRequest::Out {
                 number,
-                of,
+                of: match of {
+                    Address::Listener => AskedOf::Listener,
+                    Address::Outpost(run) => AskedOf::Outpost(run),
+                },
                 due: out.due().and_then(|due| core.timers.time_of(due)),
             },
             None => AskedRequest::NotFound { number },
         });
+        let pending = jobs.entries().into_iter().map(|(job, waits)| PendingEntry {
+            job: job.to_owned(),
+            waits: waits.map(|point| WaitsAt {
+                file: point.at().file().to_owned(),
+                line: point.at().line(),
+                column: point.at().column(),
+            }),
+        });
+        let held = core.links.held().into_iter();
         QueueReport {
-            pending: jobs.entries(),
+            pending: pending.collect(),
             asked,
-            held: core.links.held(),
+            held: held.map(|(reader, ids)| HeldIds { reader, ids }).collect(),
         }
     }
 }

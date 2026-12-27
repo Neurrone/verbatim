@@ -3,8 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::Pid;
-use verbatim_protocol::peer::ProcessRun;
+use verbatim_control_protocol::{OutpostState, OutpostStatus};
 
 use super::links::{ChildState, Launch, Links, Peers};
 
@@ -48,48 +47,6 @@ impl Status {
     }
 }
 
-/// One program's outpost.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OutpostStatus {
-    program: ProcessRun,
-    state: OutpostState,
-}
-
-impl OutpostStatus {
-    /// Its program and where it stands, taken apart. Each field is named, so that a field added does not compile until
-    /// the shell writes it to the control protocol.
-    #[must_use]
-    pub const fn into_parts(self) -> (ProcessRun, OutpostState) {
-        let Self { program, state } = self;
-        (program, state)
-    }
-
-    /// The program it reads.
-    #[must_use]
-    pub const fn program(&self) -> ProcessRun {
-        self.program
-    }
-
-    /// Where it stands, with its child's process where it has one.
-    #[must_use]
-    pub const fn state(&self) -> OutpostState {
-        self.state
-    }
-}
-
-/// Where a program's outpost stands, with its child's process where it has
-/// one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OutpostState {
-    /// Its child is starting: its process, once launched.
-    Starting(Option<Pid>),
-    /// Its child is up, this process.
-    Ready(Pid),
-    /// Its child is ending, or it ended and is run again once its exit is
-    /// handled and its wait is out.
-    Restarting,
-}
-
 /// The outposts with a program, from `links`, which holds their children,
 /// and `peers`, which says which Core wants run: a child's state where the
 /// address holds one, and otherwise `Restarting`, since Core wants it run
@@ -104,12 +61,14 @@ fn outposts(links: &Links, peers: &Peers) -> Vec<OutpostStatus> {
             ChildState::Starting {
                 launch: Launch::Launched(launched),
                 ..
-            } => OutpostState::Starting(Some(launched.child)),
+            } => OutpostState::Starting {
+                outpost: Some(launched.child),
+            },
             ChildState::Starting {
                 launch: Launch::Opening | Launch::Pending,
                 ..
-            } => OutpostState::Starting(None),
-            ChildState::Up { child, .. } => OutpostState::Ready(*child),
+            } => OutpostState::Starting { outpost: None },
+            ChildState::Up { child, .. } => OutpostState::Ready { outpost: *child },
             ChildState::Ending(_) => OutpostState::Restarting,
         };
         outposts.insert(program, state);

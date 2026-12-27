@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use verbatim_control_protocol::OutpostState::{self, Ready, Restarting, Starting};
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures;
@@ -10,16 +11,15 @@ use verbatim_protocol::peer::fixtures;
 use super::inputs::{ask, vitals};
 use super::rig::Rig;
 use super::{APP, CHILD, OTHER, OWN};
-use crate::OutpostState::{Ready, Restarting, Starting};
 use crate::probe::Job;
-use crate::{Cx, Input, OutpostState};
+use crate::{Cx, Input};
 
 /// The outposts the status lists, each with its program, state and
 /// process.
 fn outposts(rig: &Rig) -> Vec<(ProcessRun, OutpostState)> {
     let status = rig.reducer.status();
     let outposts = status.outposts().iter();
-    let listed = outposts.map(|outpost| (outpost.program(), outpost.state()));
+    let listed = outposts.map(|outpost| (outpost.program, outpost.state));
     listed.collect()
 }
 
@@ -41,21 +41,29 @@ fn the_status_lists_a_programs_outpost_in_each_state() {
         .reducer
         .step(Input::Probe(serve), rig.now)
         .into_effects();
-    assert_eq!(outposts(&rig), [(APP.run(), Starting(None))]);
+    assert_eq!(outposts(&rig), [(APP.run(), Starting { outpost: None })]);
     let opening = opening.into_iter();
     let shown: Vec<_> = opening.filter_map(|effect| rig.effect(effect)).collect();
     assert_eq!(shown, ["open 40"]);
     // Opened, its launch held by the shell.
     let opened = rig.shell.pop_front().expect("its program opened");
     assert_eq!(rig.step(opened), ["launch Outpost"]);
-    assert_eq!(outposts(&rig), [(APP.run(), Starting(None))]);
+    assert_eq!(outposts(&rig), [(APP.run(), Starting { outpost: None })]);
     // Its process runs, its first `Ping` unanswered.
     let outpost = rig.generation(APP);
     rig.silent.insert(outpost);
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Ping"]);
-    assert_eq!(outposts(&rig), [(APP.run(), Starting(Some(CHILD)))]);
+    assert_eq!(
+        outposts(&rig),
+        [(
+            APP.run(),
+            Starting {
+                outpost: Some(CHILD)
+            }
+        )]
+    );
     rig.answer(APP, vitals(0)).nothing();
-    assert_eq!(outposts(&rig), [(APP.run(), Ready(CHILD))]);
+    assert_eq!(outposts(&rig), [(APP.run(), Ready { outpost: CHILD })]);
     // Its pipe ended, its exit awaited.
     rig.lingering.insert(outpost);
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
@@ -65,7 +73,7 @@ fn the_status_lists_a_programs_outpost_in_each_state() {
     rig.step(Input::Exited(outpost, closed)).nothing();
     assert_eq!(outposts(&rig), [(APP.run(), Restarting)]);
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
-    assert_eq!(outposts(&rig), [(APP.run(), Starting(None))]);
+    assert_eq!(outposts(&rig), [(APP.run(), Starting { outpost: None })]);
     assert_eq!(
         rig.decided(),
         ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
@@ -83,7 +91,10 @@ fn an_outpost_exited_behind_a_waiting_job_is_listed_restarting() {
     let outpost = rig.generation(APP);
     // The shell steps its exit at once.
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
-    let listed = [(APP.run(), Restarting), (OTHER.run(), Ready(CHILD))];
+    let listed = [
+        (APP.run(), Restarting),
+        (OTHER.run(), Ready { outpost: CHILD }),
+    ];
     assert_eq!(outposts(&rig), listed);
     assert_eq!(
         rig.decided(),
@@ -100,7 +111,7 @@ fn the_status_is_ready_once_core_says_it_is() {
     rig.listening();
     assert_eq!(rig.step(Input::Hooked), ["work FocusWindow(Focus)"]);
     super::startup::finds_none(&mut rig);
-    let own = [(OWN, Ready(CHILD))];
+    let own = [(OWN, Ready { outpost: CHILD })];
     assert_eq!(outposts(&rig), own);
     assert!(!rig.reducer.status().ready());
     let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));

@@ -12,6 +12,7 @@ mod selection;
 
 use std::iter;
 
+use verbatim_control_protocol::{CommittedFocus, FocusAncestry};
 use verbatim_model::{Role, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::{NodeWindow, PeerGeneration};
 
@@ -40,7 +41,6 @@ pub(crate) use ancestry::AncestryEntry;
 #[cfg(test)]
 pub(crate) use ancestry::EntryFields;
 pub(super) use ancestry::{Kept, Reach, Watched};
-pub use ancestry::{ReportedAncestry, ReportedEntry, ReportedFocus};
 pub use kept_facts::{AncestorNode, FocusCommit, FocusHandle, FocusNode, Held, Place, SoughtFocus};
 pub(super) use kept_facts::{MOST_ANCESTORS, Next, Walk};
 pub(crate) use selection::LastSelection;
@@ -91,17 +91,6 @@ pub enum Review {
         /// The range.
         range: Box<HeldRange>,
     },
-}
-
-/// The committed focus, as the control plane's focus report shows it.
-#[derive(Clone, Debug)]
-pub enum Committed {
-    /// None is committed yet.
-    None,
-    /// One is committed, by this commit's number.
-    Live(u64, ReportedAncestry),
-    /// Its reader ended, after this commit.
-    Detached(u64, ReportedAncestry),
 }
 
 impl Default for Focus {
@@ -432,23 +421,29 @@ impl Focus {
     /// The committed focus, as the control plane's focus report shows it,
     /// by the number of its commit: read only by the reducer's report, in
     /// its own step (the sealing check), so that no job keeps the number.
-    pub(in crate::machinery) fn control_report(&self) -> Committed {
+    pub(in crate::machinery) fn control_report(&self) -> CommittedFocus {
         let Some(ancestry) = &self.now else {
-            return Committed::None;
+            return CommittedFocus::None;
         };
-        let reported = ReportedAncestry {
-            focus: ReportedFocus::of(&ancestry.focus.control),
+        let reported = FocusAncestry {
+            focus: ancestry::focus_report(&ancestry.focus.control),
             ancestors: (ancestry.entries().skip(1))
-                .map(|entry| ReportedEntry::of(&entry.control))
+                .map(|entry| ancestry::entry_report(&entry.control))
                 .collect(),
         };
         // The record's start is the first generation and each commit and
         // reattach the next, so the first commit reports 1, as the control
         // protocol's number has always counted.
-        let number = self.generation.number(&SEAL).get() - 1;
+        let commit = self.generation.number(&SEAL).get() - 1;
         match ancestry.nodes {
-            Some(_) => Committed::Live(number, reported),
-            None => Committed::Detached(number, reported),
+            Some(_) => CommittedFocus::Live {
+                commit,
+                ancestry: reported,
+            },
+            None => CommittedFocus::Detached {
+                commit,
+                ancestry: reported,
+            },
         }
     }
 

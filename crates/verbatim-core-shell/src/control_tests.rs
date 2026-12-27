@@ -229,7 +229,7 @@ fn a_tree_dump_is_stepped_and_its_token_answers_the_client() {
     };
     assert!(inputs.is_empty(), "{inputs:?}");
     assert!(locations);
-    reply.answer(Err(verbatim_core_rewrite::DumpFailed::NoFocus));
+    reply.answer(Err(verbatim_control::protocol::TreeNotDumped::NoFocus));
     let Frame::Reply { payload, .. } = client.join().expect("the client") else {
         panic!("a reply");
     };

@@ -4,6 +4,7 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+use verbatim_control_protocol::{AncestryEntry, AskedOf, AskedRequest, CommittedFocus, HeldIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{HANDLING_DEADLINE, Role, State, StateSet, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
@@ -20,9 +21,9 @@ use crate::features::FocusedRead;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::probe;
 use crate::{
-    Address, Answered, AppOutpost, AskedRequest, Committed, ControlInput, Cx, HarnessNumber,
-    Idleness, Input, Leaving, Peer, PointerMove, PointerMoved, Reply, ScreenPoint, ScreenRect,
-    Shell, Speech, SpeechProgress, WorkDone,
+    Answered, AppOutpost, ControlInput, Cx, HarnessNumber, Idleness, Input, Leaving, Peer,
+    PointerMove, PointerMoved, Reply, ScreenPoint, ScreenRect, Shell, Speech, SpeechProgress,
+    WorkDone,
 };
 
 /// A wait for idleness, and where its answer arrives.
@@ -180,7 +181,7 @@ fn a_barrier_given_up_answers_not_idle_naming_its_reader() {
     let Some(Answered::Given(Idleness::NotIdle(outstanding))) = answered(&answers) else {
         panic!("answered not idle");
     };
-    assert_eq!(outstanding.unanswered(), [CHILD]);
+    assert_eq!(outstanding.unanswered, [CHILD]);
 }
 
 /// A reader that ends mid-round answers its barrier by its end, but its
@@ -228,7 +229,7 @@ fn a_waiters_due_answers_not_idle_with_what_was_outstanding() {
     assert_eq!(
         rig.pass(Duration::from_millis(100)),
         [
-            "answer NotIdle(Outstanding { awaited_input: Some(HarnessNumber(2)), handled_input: Some(HarnessNumber(1)), unanswered: [], queue: 1, front: Some(\"probe\"), requests: 1, unsettled: 0, utterances: 0, dues: 0 })"
+            "answer NotIdle(Outstanding { awaited_input: Some(2), handled_input: Some(1), unanswered: [], queue: 1, front: Some(\"probe\"), requests: 1, unsettled: 0, utterances: 0, dues: 0 })"
         ]
     );
     let Some(Answered::Given(Idleness::NotIdle(outstanding))) = answered(&answers) else {
@@ -236,7 +237,7 @@ fn a_waiters_due_answers_not_idle_with_what_was_outstanding() {
     };
     assert_eq!(
         format!("{outstanding:?}"),
-        "Outstanding { awaited_input: Some(HarnessNumber(2)), handled_input: Some(HarnessNumber(1)), unanswered: [], queue: 1, front: Some(\"probe\"), requests: 1, unsettled: 0, utterances: 0, dues: 0 }"
+        "Outstanding { awaited_input: Some(2), handled_input: Some(1), unanswered: [], queue: 1, front: Some(\"probe\"), requests: 1, unsettled: 0, utterances: 0, dues: 0 }"
     );
 }
 
@@ -275,18 +276,15 @@ fn each_count_of_what_was_outstanding_is_its_own() {
         panic!("answered not idle");
     };
     assert_eq!(did, [format!("answer NotIdle({outstanding:?})")]);
-    let inputs = (
-        outstanding.awaited_input().map(HarnessNumber::get),
-        outstanding.handled_input().map(HarnessNumber::get),
-    );
+    let inputs = (outstanding.awaited_input, outstanding.handled_input);
     assert_eq!(inputs, (Some(7), Some(6)));
-    assert_eq!(outstanding.front(), Some("probe"));
+    assert_eq!(outstanding.front.as_deref(), Some("probe"));
     let counts = [
-        outstanding.requests(),
-        outstanding.dues(),
-        outstanding.unsettled(),
-        outstanding.utterances(),
-        outstanding.queue(),
+        outstanding.requests,
+        outstanding.dues,
+        outstanding.unsettled,
+        outstanding.utterances,
+        outstanding.queue,
     ];
     assert_eq!(counts, [1, 2, 3, 4, 5]);
 }
@@ -363,23 +361,27 @@ fn a_replacement_exits_with_no_sound() {
 #[test]
 fn the_focus_report_reads_the_committed_focus() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert!(matches!(rig.reducer.focus_report(), Committed::None));
+    assert!(matches!(rig.reducer.focus_report(), CommittedFocus::None));
     let queue = rig.reducer.queue_report();
-    assert_eq!(queue.pending(), []);
-    assert_eq!(queue.asked(), None);
+    assert_eq!(queue.pending, []);
+    assert_eq!(queue.asked, None);
     let commit = |core: &mut crate::Core| {
         core.commit_focus_fixture(None, verbatim_protocol::peer::fixtures::window(1));
     };
     rig.change(commit).nothing();
     // The first commit is numbered 1, as the control protocol counts.
-    let Committed::Live(1, ancestry) = rig.reducer.focus_report() else {
+    let CommittedFocus::Live {
+        commit: 1,
+        ancestry,
+    } = rig.reducer.focus_report()
+    else {
         panic!("a live focus, the first commit");
     };
     assert_eq!(
-        format!("{:?}", ancestry.focus().entry().window()),
-        format!("{:?}", verbatim_protocol::peer::fixtures::window(1))
+        ancestry.focus.entry.window,
+        verbatim_protocol::peer::fixtures::window(1).handle
     );
-    assert!(ancestry.ancestors().is_empty());
+    assert_eq!(ancestry.ancestors, []);
 }
 
 /// The report gives the focus's value beside what it gives of each
@@ -392,16 +394,16 @@ fn the_focus_report_gives_the_focuss_value() {
     let focus = identified(1, 1, answers::<FocusedRead>([name(1), value]));
     let ancestor = identified(2, 1, answers::<FocusedRead>([name(2)]));
     let (rig, _) = super::behaviours::commits_ancestry(focus, vec![ancestor], "c1 on");
-    let Committed::Live(_, ancestry) = rig.reducer.focus_report() else {
+    let CommittedFocus::Live { ancestry, .. } = rig.reducer.focus_report() else {
         panic!("a live focus");
     };
-    assert_eq!(ancestry.focus().value(), &Ok(Some("on".to_owned())));
-    let named = |entry: &crate::ReportedEntry| (entry.name().clone(), entry.api());
+    assert_eq!(ancestry.focus.value, Ok(Some("on".to_owned())));
+    let named = |entry: &AncestryEntry| (entry.name.clone(), entry.api);
     assert_eq!(
-        named(ancestry.focus().entry()),
+        named(&ancestry.focus.entry),
         (Ok(Some("c1".to_owned())), NodeApi::Uia)
     );
-    let ancestors: Vec<_> = ancestry.ancestors().iter().map(named).collect();
+    let ancestors: Vec<_> = ancestry.ancestors.iter().map(named).collect();
     assert_eq!(ancestors, [(Ok(Some("c2".to_owned())), NodeApi::Uia)]);
 }
 
@@ -420,6 +422,8 @@ fn the_focus_report_gives_each_field_of_each_entry() {
             ),
         ]);
         windowed(identified(number, window, read), |window| {
+            window.top_level = WindowHandle::of::<20>();
+            window.root_owner = WindowHandle::of::<21>();
             window.program = ProgramOf::Owner(Program {
                 key,
                 name: AppName::of(&format!("app {number}")),
@@ -429,31 +433,26 @@ fn the_focus_report_gives_each_field_of_each_entry() {
     let focus = read(1, 1, Role::Button, State::Focused);
     let ancestor = read(2, 5, Role::Pane, State::Focusable);
     let (rig, _) = super::behaviours::commits_ancestry(focus, vec![ancestor], "c1 Button");
-    let Committed::Live(_, ancestry) = rig.reducer.focus_report() else {
+    let CommittedFocus::Live { ancestry, .. } = rig.reducer.focus_report() else {
         panic!("a live focus");
     };
-    let entry = |entry: &crate::ReportedEntry, number: u64, window, role, state| {
-        assert_eq!(entry.api(), NodeApi::Uia);
-        assert_eq!(entry.name(), &Ok(Some(format!("c{number}"))));
-        assert_eq!(entry.role(), &Ok(Some(role)));
-        assert_eq!(entry.states(), &Ok(Some(StateSet::new().with(state))));
-        assert_eq!(entry.window().handle, window);
-        assert!(matches!(entry.window().process, ServedBy::Process(by) if by == key));
-        assert_eq!(entry.app(), &AppName::of(&format!("app {number}")));
+    let entry = |number: u64, window, role, state| AncestryEntry {
+        api: NodeApi::Uia,
+        role: Ok(Some(role)),
+        name: Ok(Some(format!("c{number}"))),
+        states: Ok(Some(StateSet::new().with(state))),
+        window,
+        served_by: ServedBy::Process(key),
+        app: AppName::of(&format!("app {number}")),
     };
     let window = WindowHandle::of::<1>();
-    entry(
-        ancestry.focus().entry(),
-        1,
-        window,
-        Role::Button,
-        State::Focused,
+    assert_eq!(
+        ancestry.focus.entry,
+        entry(1, window, Role::Button, State::Focused)
     );
-    let [ancestor] = &ancestry.ancestors()[..] else {
-        panic!("one ancestor");
-    };
     let window = WindowHandle::of::<5>();
-    entry(ancestor, 2, window, Role::Pane, State::Focusable);
+    let ancestor = entry(2, window, Role::Pane, State::Focusable);
+    assert_eq!(ancestry.ancestors, [ancestor]);
 }
 
 /// The queue report gives the line where a job started waits, none for one
@@ -463,23 +462,28 @@ fn the_queue_report_gives_where_a_job_waits_and_the_ids_held() {
     let named = has(PropertyId::Name, PropertyValue::Text("c1".to_owned()));
     let focus = identified(1, 1, answers::<FocusedRead>([named]));
     let (mut rig, _) = super::behaviours::commits_ancestry(focus, Vec::new(), "c1");
-    let mut of = |peer: Peer| (rig.generation(peer), rig.kept(peer));
+    let mut of = |peer: Peer| HeldIds {
+        reader: rig.generation(peer),
+        ids: rig.kept(peer),
+    };
     let kept = [of(Peer::Listener), of(APP.peer())];
-    assert!(kept.iter().all(|(_, ids)| !ids.is_empty()), "{kept:?}");
+    assert!(kept.iter().all(|held| !held.ids.is_empty()), "{kept:?}");
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     rig.probe(|cx| ask(cx, APP, 1)).nothing();
     let at = rig.reducer.dump().front().expect("the front waits").at();
     assert_ne!(at.line(), at.column(), "a swap would show");
     let report = rig.reducer.queue_report();
-    let [(front, Some(waits)), (next, None)] = report.pending() else {
+    let [front, next] = &report.pending[..] else {
         panic!("one waits, one has not started: {report:?}");
     };
-    assert_eq!((*front, *next), ("probe", "probe"));
+    assert_eq!((&*front.job, &*next.job), ("probe", "probe"));
+    let waits = front.waits.as_ref().expect("it waits");
     assert_eq!(
-        (waits.at().file(), waits.at().line(), waits.at().column()),
+        (&*waits.file, waits.line, waits.column),
         (at.file(), at.line(), at.column())
     );
-    assert_eq!(report.held(), kept);
+    assert_eq!(next.waits, None);
+    assert_eq!(report.held, kept);
 }
 
 /// While a job waits on an outpost's answer, the queue report names that
@@ -493,10 +497,10 @@ fn the_queue_report_names_the_outpost_the_front_awaits() {
     assert_eq!(rig.probe(|cx| ask(cx, APP, 2)), ["ask 40 Activate"]);
     let report = rig.reducer.queue_report();
     assert_eq!(
-        report.asked(),
+        report.asked,
         Some(AskedRequest::Out {
             number: rig.last(APP),
-            of: Address::Outpost(fixtures::RUN),
+            of: AskedOf::Outpost(fixtures::RUN),
             due: Some(crate::machinery::tickets::after(
                 asked_at,
                 HANDLING_DEADLINE
@@ -505,9 +509,9 @@ fn the_queue_report_names_the_outpost_the_front_awaits() {
     );
     assert_eq!(
         report
-            .pending()
+            .pending
             .iter()
-            .map(|(job, _)| *job)
+            .map(|entry| &*entry.job)
             .collect::<Vec<_>>(),
         ["probe"]
     );
@@ -515,7 +519,7 @@ fn the_queue_report_names_the_outpost_the_front_awaits() {
         rig.answer(APP, super::inputs::activated()),
         ["say Ok(None)"]
     );
-    assert_eq!(rig.reducer.queue_report().asked(), None);
+    assert_eq!(rig.reducer.queue_report().asked, None);
 }
 
 /// While a focus job waits on the listener's read of its element, the
@@ -527,12 +531,12 @@ fn the_queue_report_names_the_listener_the_front_awaits() {
         super::inputs::focuses(&mut rig, 1, 1),
         ["ask Listener Read Ancestors"]
     );
-    let Some(AskedRequest::Out { number, of, due }) = rig.reducer.queue_report().asked() else {
+    let Some(AskedRequest::Out { number, of, due }) = rig.reducer.queue_report().asked else {
         panic!("the front awaits its read");
     };
     assert_eq!(
         (number, of, due.is_some()),
-        (rig.last(Peer::Listener), Address::Listener, true)
+        (rig.last(Peer::Listener), AskedOf::Listener, true)
     );
 }
 

@@ -514,7 +514,7 @@ impl Replay {
         let Some(core) = self.core.reducer() else {
             return;
         };
-        let (_, _, held) = core.queue_report().into_parts();
+        let held = core.queue_report().held;
         for (process, reader) in &self.readers {
             let world = self.world(*process);
             let id = self.processes.get(*process).map(|process| process.id);
@@ -525,8 +525,8 @@ impl Replay {
             if reader.ended() || world.root_stopped() || self.unheard.contains(&id) || past_core {
                 continue;
             }
-            let of_it = held.iter().filter(|(of, _)| of.0.0 == peer);
-            let of_it = of_it.flat_map(|(_, ids)| ids.iter().copied()).collect();
+            let of_it = held.iter().filter(|held| held.reader.0.0 == peer);
+            let of_it = of_it.flat_map(|held| held.ids.iter().copied()).collect();
             for leak in leaks::at_the_end(&of_it, &reader.dump()) {
                 world.wrong(format_args!("as the replay ends, {leak}"));
             }

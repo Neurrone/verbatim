@@ -179,7 +179,7 @@ impl GenerationRecord {
 /// the pool has none, and no request of a job goes to one, so the queue
 /// report names a request's peer by its address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Address {
+pub(super) enum Address {
     /// The listener's.
     Listener,
     /// The outpost's of one run of a program.

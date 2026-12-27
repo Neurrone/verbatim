@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 use std::iter;
 
-use verbatim_model::Role;
-use verbatim_protocol::peer::{AppFailure, NodeApi, NodeRef, NodeWindow};
+use verbatim_control_protocol as protocol;
+use verbatim_protocol::peer::NodeRef;
 
 use super::{Instance, LastSelection, Review};
 use crate::features::FocusSlot;
@@ -13,7 +13,6 @@ use crate::features::announcement::Reported;
 use crate::machinery::control::Reached;
 use crate::machinery::focus::WhichControl;
 use crate::machinery::object::Control;
-use crate::machinery::settings::AppName;
 use crate::machinery::tickets::Ticket;
 
 /// The focus and its ancestors, nearest first. An ancestry cannot lack its
@@ -93,190 +92,25 @@ pub(crate) struct AncestryEntry {
     pub(super) met_again: bool,
 }
 
-/// The focus and its ancestors, nearest first, as reported.
-#[derive(Clone, Debug)]
-pub struct ReportedAncestry {
-    /// The focus.
-    pub(super) focus: ReportedFocus,
-    /// Its ancestors, nearest first.
-    pub(super) ancestors: Vec<ReportedEntry>,
-}
-
-/// What was read of the focus, as reported: what every entry has, and its
-/// value.
-#[derive(Clone, Debug)]
-pub struct ReportedFocus {
-    /// What every entry of the ancestry has.
-    entry: ReportedEntry,
-    /// Its value's read.
-    value: Result<Option<String>, AppFailure>,
-}
-
-/// What was read of one control of the ancestry, as reported: each of its
-/// role, name and states a read, a failure kept apart from none, as a
-/// dumped node's are ([`crate::DumpedNode`]). An ancestor is reported
-/// without its value.
-#[derive(Clone, Debug)]
-pub struct ReportedEntry {
-    /// The API it was read through.
-    api: NodeApi,
-    /// Its role's read.
-    role: Result<Option<Role>, AppFailure>,
-    /// Its name's read.
-    name: Result<Option<String>, AppFailure>,
-    /// Its states' read.
-    states: Result<Option<verbatim_model::StateSet>, AppFailure>,
-    /// Its window.
-    window: NodeWindow,
-    /// Its program's name, as of the commit.
-    app: AppName,
-}
-
-impl ReportedAncestry {
-    /// A focus with two ancestors, each field set, each to a value no other
-    /// field has, for a test of where each field goes.
-    ///
-    /// # Panics
-    ///
-    /// Never: the thread id it names is not 0.
-    #[cfg(any(test, feature = "sim"))]
-    #[must_use]
-    #[expect(clippy::expect_used, reason = "a test's thread id, not 0")]
-    pub fn fixture() -> Self {
-        use verbatim_model::{Pid, State, StateSet, ThreadId, WindowHandle};
-        use verbatim_protocol::peer::{ProcessKey, ProcessRun, ProgramOf, ServedBy};
-
-        let window = |handle, process| NodeWindow {
-            handle,
-            top_level: WindowHandle::of::<20>(),
-            root_owner: WindowHandle::of::<21>(),
-            process,
-            program: ProgramOf::NotRead,
-            thread: ThreadId::new(22).expect("not 0"),
-        };
-        let run = ProcessRun {
-            pid: Pid::of::<11>(),
-            created: 12,
-        };
-        Self {
-            focus: ReportedFocus {
-                entry: ReportedEntry {
-                    api: NodeApi::Uia,
-                    role: Ok(Some(Role::Button)),
-                    name: Ok(Some("the focus's name".to_owned())),
-                    states: Ok(Some(StateSet::new().with(State::Focused))),
-                    window: window(
-                        WindowHandle::of::<10>(),
-                        ServedBy::Process(ProcessKey::Run(run)),
-                    ),
-                    app: AppName::of("the focus's app"),
-                },
-                value: Ok(Some("the focus's value".to_owned())),
-            },
-            ancestors: vec![
-                ReportedEntry {
-                    api: NodeApi::Msaa,
-                    role: Ok(Some(Role::Pane)),
-                    name: Ok(Some("the parent's name".to_owned())),
-                    states: Ok(Some(StateSet::new().with(State::Focusable))),
-                    window: window(
-                        WindowHandle::of::<13>(),
-                        ServedBy::Process(ProcessKey::Unopenable(Pid::of::<14>())),
-                    ),
-                    app: AppName::of("the parent's app"),
-                },
-                ReportedEntry {
-                    api: NodeApi::Window,
-                    role: Err(AppFailure::TimedOut),
-                    name: Err(AppFailure::Unreadable),
-                    states: Ok(None),
-                    window: window(WindowHandle::of::<15>(), ServedBy::Plain),
-                    app: AppName::NotRead,
-                },
-            ],
-        }
-    }
-
-    /// The focus.
-    #[must_use]
-    pub const fn focus(&self) -> &ReportedFocus {
-        &self.focus
-    }
-
-    /// Its ancestors, nearest first.
-    #[must_use]
-    pub fn ancestors(&self) -> &[ReportedEntry] {
-        &self.ancestors
+/// What was read of the focus, as a report tells it.
+pub(super) fn focus_report(focus: &Control) -> protocol::FocusEntry {
+    protocol::FocusEntry {
+        entry: entry_report(focus),
+        value: focus.read.value().map(Option::<&_>::cloned),
     }
 }
 
-impl ReportedFocus {
-    /// What every entry of the ancestry has.
-    #[must_use]
-    pub const fn entry(&self) -> &ReportedEntry {
-        &self.entry
-    }
-
-    /// Its value's read.
-    #[must_use]
-    pub const fn value(&self) -> &Result<Option<String>, AppFailure> {
-        &self.value
-    }
-
-    pub(super) fn of(focus: &Control) -> Self {
-        Self {
-            entry: ReportedEntry::of(focus),
-            value: focus.read.value().map(Option::<&_>::cloned),
-        }
-    }
-}
-
-impl ReportedEntry {
-    /// The API it was read through.
-    #[must_use]
-    pub const fn api(&self) -> NodeApi {
-        self.api
-    }
-
-    /// Its role's read.
-    #[must_use]
-    pub const fn role(&self) -> &Result<Option<Role>, AppFailure> {
-        &self.role
-    }
-
-    /// Its name's read.
-    #[must_use]
-    pub const fn name(&self) -> &Result<Option<String>, AppFailure> {
-        &self.name
-    }
-
-    /// Its states' read.
-    #[must_use]
-    pub const fn states(&self) -> &Result<Option<verbatim_model::StateSet>, AppFailure> {
-        &self.states
-    }
-
-    /// Its window.
-    #[must_use]
-    pub const fn window(&self) -> &NodeWindow {
-        &self.window
-    }
-
-    /// Its program's name, as of the commit.
-    #[must_use]
-    pub const fn app(&self) -> &AppName {
-        &self.app
-    }
-
-    pub(super) fn of(entry: &Control) -> Self {
-        Self {
-            api: entry.api(),
-            role: entry.read.role().map(Option::<&_>::copied),
-            name: entry.read.name().map(Option::<&_>::cloned),
-            states: entry.read.states().map(Option::<&_>::copied),
-            window: entry.window.clone(),
-            app: entry.app().clone(),
-        }
+/// What was read of one control of the ancestry, as a report tells it, a failed
+/// read apart from none. Its program's name is as of the commit.
+pub(super) fn entry_report(entry: &Control) -> protocol::AncestryEntry {
+    protocol::AncestryEntry {
+        api: entry.api(),
+        role: entry.read.role().map(Option::<&_>::copied),
+        name: entry.read.name().map(Option::<&_>::cloned),
+        states: entry.read.states().map(Option::<&_>::copied),
+        window: entry.window.handle,
+        served_by: entry.window.process,
+        app: entry.app().clone(),
     }
 }
 

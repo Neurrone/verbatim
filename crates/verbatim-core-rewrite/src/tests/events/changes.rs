@@ -3,6 +3,7 @@
 //! `NVDAObjects/__init__.py` 1341 to 1419): what is said is the control's then,
 //! and not what it was as the event was raised.
 
+use verbatim_control_protocol::CommittedFocus;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{KeySeq, Role, State};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
@@ -18,7 +19,7 @@ use crate::tests::APP;
 use crate::tests::effects::lines;
 use crate::tests::inputs::{answered, answers, finds, first, focuses, hears, identified};
 use crate::tests::rig::{Did, Rig};
-use crate::{Committed, Decision, Goes, Input, KeySpeech, Press};
+use crate::{Decision, Goes, Input, KeySpeech, Press};
 
 const READ: [&str; 1] = ["ask 40 Read"];
 
@@ -74,14 +75,14 @@ fn the_focus_report_gives_what_a_change_read() {
         assert_eq!(rig.pass(PUMP_MAX_DELAY), READ);
         reads(&mut rig, property, Err(AppFailure::TimedOut)).nothing();
     }
-    let Committed::Live(_, ancestry) = rig.reducer.focus_report() else {
+    let CommittedFocus::Live { ancestry, .. } = rig.reducer.focus_report() else {
         panic!("the focus is committed");
     };
-    let (focus, new) = (ancestry.focus(), Ok(Some("new".to_owned())));
-    assert_eq!(focus.entry().name(), &new);
-    assert_eq!(focus.value(), &new);
+    let (focus, new) = (ancestry.focus, Ok(Some("new".to_owned())));
+    assert_eq!(focus.entry.name, new);
+    assert_eq!(focus.value, new);
     let expanded = [State::Expanded].into_iter().collect();
-    assert_eq!(focus.entry().states(), &Ok(Some(expanded)));
+    assert_eq!(focus.entry.states, Ok(Some(expanded)));
 }
 
 /// A change of states told on the focus's watch, read as `role` and `states`.

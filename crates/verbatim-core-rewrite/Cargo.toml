@@ -14,6 +14,7 @@ sim = ["verbatim-protocol/fixtures"]
 [dependencies]
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+verbatim-control-protocol.workspace = true
 verbatim-input.workspace = true
 verbatim-model.workspace = true
 verbatim-settings.workspace = true

@@ -10,6 +10,7 @@ license.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 verbatim-config.workspace = true
+verbatim-control-protocol.workspace = true
 verbatim-core-rewrite.workspace = true
 verbatim-input.workspace = true
 verbatim-log.workspace = true

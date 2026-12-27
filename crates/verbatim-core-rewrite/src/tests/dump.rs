@@ -4,6 +4,7 @@
 
 use std::sync::mpsc::{Receiver, channel};
 
+use verbatim_control_protocol::{CommittedFocus, DumpEnd, DumpedNode, Location, TreeNotDumped};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{
     CellPosition, HANDLING_DEADLINE, Rect, Role, State, StateSet, TableCounts, WindowHandle,
@@ -22,9 +23,7 @@ use super::APP;
 use super::inputs::{NodeRead, answers, has, identified};
 use super::rig::{Did, Rig};
 use crate::machinery::dump::{DumpRead, DumpReadAt};
-use crate::{
-    Answered, ControlInput, DumpAnswer, DumpEnd, DumpFailed, DumpedNode, Input, Location, Reply,
-};
+use crate::{Answered, ControlInput, DumpAnswer, Input, Reply};
 
 /// A tree dump, and where its answer arrives.
 fn dump_tree(locations: bool) -> (Input, Receiver<Answered<DumpAnswer>>) {
@@ -149,32 +148,44 @@ fn answered(replies: &Receiver<Answered<DumpAnswer>>, did: &Did) -> DumpAnswer {
 /// A dumped tree in words: each node's API and name, its location when
 /// asked, a UI Automation element's cell and table counts when read, and its
 /// children in brackets; then how the walk ended.
-fn outline(answer: DumpAnswer) -> Result<(String, DumpEnd), DumpFailed> {
-    answer.map(|dumped| (node_outline(dumped.root()), dumped.end()))
+fn outline(answer: DumpAnswer) -> Result<(String, DumpEnd), TreeNotDumped> {
+    answer.map(|dumped| (node_outline(&dumped.root), dumped.end))
 }
 
 /// One node of [`outline`], with its children.
 fn node_outline(node: &DumpedNode) -> String {
-    let (api, table) = match node {
+    let (api, properties, children) = match node {
+        DumpedNode::Uia {
+            properties,
+            children,
+            ..
+        } => ("Uia", properties, children),
+        DumpedNode::Msaa {
+            properties,
+            children,
+        } => ("Msaa", properties, children),
+        DumpedNode::Ia2 {
+            properties,
+            children,
+        } => ("Ia2", properties, children),
+    };
+    let table = match node {
         DumpedNode::Uia {
             cell, table_counts, ..
         } if (cell, table_counts) != (&Ok(None), &Ok(None)) => {
-            ("Uia", format!(" cell {cell:?} counts {table_counts:?}"))
+            format!(" cell {cell:?} counts {table_counts:?}")
         }
-        DumpedNode::Uia { .. } => ("Uia", String::new()),
-        DumpedNode::Msaa { .. } => ("Msaa", String::new()),
-        DumpedNode::Ia2 { .. } => ("Ia2", String::new()),
+        DumpedNode::Uia { .. } | DumpedNode::Msaa { .. } | DumpedNode::Ia2 { .. } => String::new(),
     };
-    let properties = node.properties();
-    let name = match properties.name() {
+    let name = match &properties.name {
         Ok(Some(name)) => name.clone(),
         other => format!("{other:?}"),
     };
-    let location = match properties.location() {
+    let location = match properties.location {
         Location::NotAsked => String::new(),
         Location::Read(read) => format!(" at {read:?}"),
     };
-    let children: Vec<_> = node.children().iter().map(node_outline).collect();
+    let children: Vec<_> = children.iter().map(node_outline).collect();
     let children = if children.is_empty() {
         String::new()
     } else {
@@ -286,36 +297,33 @@ fn a_dumped_node_keeps_a_failed_read_apart_from_an_empty_one() {
         descended(element(1, values), Vec::new(), ReaderTreeEnd::Done),
     );
     let answer = answered(&replies, &did).expect("a tree");
-    assert_eq!(answer.end(), DumpEnd::Whole);
+    assert_eq!(answer.end, DumpEnd::Whole);
     let DumpedNode::Uia {
         properties,
         cell,
         table_counts,
         children,
-    } = answer.root()
+    } = &answer.root
     else {
         panic!("an element");
     };
     let failed: Result<Option<u32>, _> = Err(AppFailure::TimedOut);
-    assert_eq!(properties.name(), &Err(AppFailure::TimedOut));
-    assert_eq!(properties.position_in_set(), &failed);
-    assert_eq!(properties.level(), &Err(AppFailure::Unreadable));
+    assert_eq!(properties.name, Err(AppFailure::TimedOut));
+    assert_eq!(properties.position_in_set, failed);
+    assert_eq!(properties.level, Err(AppFailure::Unreadable));
     assert_eq!(table_counts, &Err(AppFailure::TimedOut));
-    assert_eq!(properties.role(), &Ok(Some(Role::Button)));
+    assert_eq!(properties.role, Ok(Some(Role::Button)));
     let empty: Result<Option<String>, AppFailure> = Ok(None);
     assert_eq!(
         (
-            properties.value(),
-            properties.description(),
-            properties.class_name()
+            &properties.value,
+            &properties.description,
+            &properties.class_name
         ),
         (&empty, &empty, &empty)
     );
-    assert_eq!(properties.set_size(), &Ok(None));
-    assert_eq!(
-        (cell, properties.location()),
-        (&Ok(None), Location::NotAsked)
-    );
+    assert_eq!(properties.set_size, Ok(None));
+    assert_eq!((cell, properties.location), (&Ok(None), Location::NotAsked));
     assert_eq!(children, &[]);
 }
 
@@ -364,22 +372,22 @@ fn a_dumped_node_gives_each_property_its_own_read() {
         cell,
         table_counts,
         ..
-    } = answer.root()
+    } = &answer.root
     else {
         panic!("an element");
     };
     let text = |text: &str| Ok(Some(text.to_owned()));
-    assert_eq!(properties.role(), &Ok(Some(Role::Button)));
-    assert_eq!(properties.name(), &text("name"));
-    assert_eq!(properties.value(), &text("value"));
-    assert_eq!(properties.states(), &Ok(Some(states)));
-    assert_eq!(properties.description(), &text("description"));
-    assert_eq!(properties.keyboard_shortcut(), &text("shortcut"));
-    assert_eq!(properties.position_in_set(), &Ok(Some(1)));
-    assert_eq!(properties.set_size(), &Ok(Some(2)));
-    assert_eq!(properties.level(), &Ok(Some(3)));
-    assert_eq!(properties.class_name(), &text("class"));
-    assert_eq!(properties.location(), Location::Read(Ok(Some(rect))));
+    assert_eq!(properties.role, Ok(Some(Role::Button)));
+    assert_eq!(properties.name, text("name"));
+    assert_eq!(properties.value, text("value"));
+    assert_eq!(properties.states, Ok(Some(states)));
+    assert_eq!(properties.description, text("description"));
+    assert_eq!(properties.keyboard_shortcut, text("shortcut"));
+    assert_eq!(properties.position_in_set, Ok(Some(1)));
+    assert_eq!(properties.set_size, Ok(Some(2)));
+    assert_eq!(properties.level, Ok(Some(3)));
+    assert_eq!(properties.class_name, text("class"));
+    assert_eq!(properties.location, Location::Read(Ok(Some(rect))));
     assert_eq!((cell, table_counts), (&Ok(Some(at)), &Ok(Some(counts))));
 }
 
@@ -412,10 +420,10 @@ fn a_tree_dump_gives_each_node_by_its_api() {
 fn a_tree_dump_walks_an_msaa_focus_window_through_msaa() {
     let mut rig = Rig::listening_with(&[APP]);
     super::drain::msaa_focus_committed(&mut rig);
-    let crate::Committed::Live(_, ancestry) = rig.reducer.focus_report() else {
+    let CommittedFocus::Live { ancestry, .. } = rig.reducer.focus_report() else {
         panic!("a live focus");
     };
-    assert_eq!(ancestry.focus().entry().api(), NodeApi::Msaa);
+    assert_eq!(ancestry.focus.entry.api, NodeApi::Msaa);
     let (input, replies) = dump_tree(false);
     assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
     let descended_from = rig.descended.as_deref().expect("a walk");
@@ -467,7 +475,7 @@ fn a_tree_dump_of_plain_windows_alone_has_no_program() {
     let mut rig = focused_under((NodeApi::Window, child_window()), ancestors);
     let (input, replies) = dump_tree(false);
     let did = rig.step(input);
-    assert_eq!(answered(&replies, &did), Err(DumpFailed::NoProgram));
+    assert_eq!(answered(&replies, &did), Err(TreeNotDumped::NoProgram));
 }
 
 /// A walk that stopped whole before the tree's end says why: at a node it
@@ -501,23 +509,23 @@ fn each_failed_ending_of_a_tree_dump_gives_its_answer() {
     let mut rig = Rig::listening_with(&[APP]);
     let (input, replies) = dump_tree(false);
     let did = rig.step(input);
-    assert_eq!(answered(&replies, &did), Err(DumpFailed::NoFocus));
+    assert_eq!(answered(&replies, &did), Err(TreeNotDumped::NoFocus));
     let mut unread = fixtures::window(1);
     unread.process = ServedBy::Unreadable;
     focus_in(&mut rig, unread);
     let (input, replies) = dump_tree(false);
     let did = rig.step(input);
-    assert_eq!(answered(&replies, &did), Err(DumpFailed::NoProgram));
+    assert_eq!(answered(&replies, &did), Err(TreeNotDumped::NoProgram));
     // A plain focus, the desktop's or a ghost's, has no program to ask.
     let mut plain = fixtures::window(1);
     plain.process = ServedBy::Plain;
     focus_in(&mut rig, plain);
     let (input, replies) = dump_tree(false);
     let did = rig.step(input);
-    assert_eq!(answered(&replies, &did), Err(DumpFailed::NoProgram));
+    assert_eq!(answered(&replies, &did), Err(TreeNotDumped::NoProgram));
     focus_in(&mut rig, fixtures::window(1));
     let refused = StepOutcome::Refused(StepRefusal::Unsupported);
-    let not_read = |why| Err(DumpFailed::NotRead(why));
+    let not_read = |why| Err(TreeNotDumped::NotRead(why));
     let malformed = not_read(NotRead::Unanswered(Unanswered::Malformed));
     let mut plain_window = element(2, named(2));
     plain_window.node = ReaderNodeRef::Window(fixtures::sent(2, 1));

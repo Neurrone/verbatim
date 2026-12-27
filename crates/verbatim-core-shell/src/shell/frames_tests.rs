@@ -185,7 +185,7 @@ fn an_idle_answer_follows_the_frame_of_all_said_before_it() {
 #[test]
 fn an_entrys_start_reaches_an_event_subscriber() {
     use verbatim_control::protocol::JobPlace;
-    use verbatim_core_rewrite::{Started, StartedPlace};
+    use verbatim_core_rewrite::Started;
     use verbatim_model::WindowHandle;
     use verbatim_protocol::peer::{EventKind, NoAnswer, ProcessKey, ServedBy, Time};
 
@@ -203,28 +203,16 @@ fn an_entrys_start_reaches_an_event_subscriber() {
     let rows = [
         (
             Some(kind),
-            StartedPlace::Window {
-                program: served,
-                window,
-            },
             JobPlace::Window {
                 served_by: served,
                 window,
             },
         ),
-        (
-            None,
-            StartedPlace::Program(program),
-            JobPlace::Program(program),
-        ),
-        (
-            Some(kind),
-            StartedPlace::WindowUnread { program, why },
-            JobPlace::WindowUnread { program, why },
-        ),
-        (None, StartedPlace::Nowhere, JobPlace::Nowhere),
+        (None, JobPlace::Program(program)),
+        (Some(kind), JobPlace::WindowUnread { program, why }),
+        (None, JobPlace::Nowhere),
     ];
-    for (event, place, written) in rows {
+    for (event, place) in rows {
         let started = Started::fixture((trace, Time(5)), "a job", event, place);
         let effect = Effect::Started(started);
         assert_eq!(effect.trace(), Some(trace));
@@ -240,7 +228,7 @@ fn an_entrys_start_reaches_an_event_subscriber() {
                 at: Time(5),
                 job: "a job".to_owned(),
                 event: event.map(|_| "UI Automation focus".to_owned()),
-                place: written,
+                place,
             }
         );
     }

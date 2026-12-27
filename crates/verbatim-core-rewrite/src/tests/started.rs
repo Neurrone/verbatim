@@ -19,7 +19,7 @@ use super::rig::Rig;
 use crate::commands::{Chord, Emulated, Pressed, Refused, Resolved};
 use crate::features::editable_text;
 use crate::machinery::commands::Job as Machinery;
-use crate::machinery::started::StartedPlace;
+use crate::machinery::started::{StartedPlace, place_of_node, place_of_window};
 use crate::probe::Job;
 use crate::{Cx, Drain, Input, KeySpeech, Peer, Press, Started};
 
@@ -31,7 +31,7 @@ fn shown(started: &Started) -> String {
     };
     let place = match started.place() {
         StartedPlace::Window {
-            program: served,
+            served_by: served,
             window,
         } => {
             let served = match served {
@@ -360,9 +360,10 @@ fn a_reattach_names_its_program() {
     assert!(rig.starts().contains(&reattach));
 }
 
-/// A focus drawn from a node in no window names no place.
+/// A focus drawn from a node in no window names no place; one in a window, and
+/// the window alone, names it and what serves it.
 #[test]
-fn a_node_in_no_window_is_nowhere() {
+fn a_place_is_a_window_and_what_serves_it_or_nowhere() {
     let node = |window| {
         fixtures::held(
             verbatim_protocol::peer::PeerGeneration(fixtures::request(2)),
@@ -372,12 +373,11 @@ fn a_node_in_no_window_is_nowhere() {
     let id = Id::mint(Keeper::Root, 1);
     let nowhere = node(ReaderNodeRef::Uia(ReaderRef::sent(id, None)));
     let windowed = node(fixtures::node(1, 1));
-    assert!(matches!(
-        StartedPlace::of_node(&nowhere),
-        StartedPlace::Nowhere
-    ));
-    let StartedPlace::Window { window, .. } = StartedPlace::of_node(&windowed) else {
-        panic!("it is in a window");
+    assert_eq!(place_of_node(&nowhere), StartedPlace::Nowhere);
+    let place = StartedPlace::Window {
+        served_by: ServedBy::Process(ProcessKey::Run(fixtures::RUN)),
+        window: WindowHandle::of::<1>(),
     };
-    assert_eq!(window, WindowHandle::of::<1>());
+    assert_eq!(place_of_node(&windowed), place);
+    assert_eq!(place_of_window(&fixtures::window(1)), place);
 }

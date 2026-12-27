@@ -7,6 +7,7 @@ use crate::Drain;
 use crate::commands::Pressed;
 use std::time::Duration;
 
+use verbatim_control_protocol::CommittedFocus;
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::PropertyReads;
@@ -363,13 +364,13 @@ fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
         for (front, ends) in [(3, false), (4, true)] {
             let mut rig = in_window(1);
             commits(&mut rig);
-            let window = match rig.reducer.focus_report() {
-                crate::Committed::Live(_, ancestry) | crate::Committed::Detached(_, ancestry) => {
-                    Some(ancestry.focus().entry().window().handle.get())
-                }
-                crate::Committed::None => None,
+            let (reported, ancestry) = match rig.reducer.focus_report() {
+                CommittedFocus::Live { ancestry, .. } => ("unfound", ancestry),
+                CommittedFocus::Detached { ancestry, .. } => ("detached", ancestry),
+                CommittedFocus::None => panic!("{state}"),
             };
-            assert_eq!(window, Some(3), "{state}");
+            let window = ancestry.focus.entry.window.get();
+            assert_eq!((reported, window), (state, 3));
             assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
             rig.goes_to(&[front]);
             assert_eq!(rig.pass(just_under(CHECK)), [""; 0], "{state} {front}");

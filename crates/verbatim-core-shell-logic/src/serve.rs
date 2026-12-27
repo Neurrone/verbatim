@@ -12,10 +12,10 @@ use std::marker::PhantomData;
 use std::panic::AssertUnwindSafe;
 
 use verbatim_config::SoundVolume;
+use verbatim_control_protocol::{CommittedFocus, QueueReport};
 use verbatim_core_rewrite::commands;
 use verbatim_core_rewrite::{
-    Committed, Effect, Exit, Input, QueueReport, Reducer, Saved, Spent, Status, Stepped, Unsaved,
-    Wake,
+    Effect, Exit, Input, Reducer, Saved, Spent, Status, Stepped, Unsaved, Wake,
 };
 use verbatim_input::HookedKey;
 use verbatim_model::HookForeground;
@@ -80,7 +80,7 @@ pub trait Steps {
     fn status(&self) -> Status;
 
     /// Its committed focus, read the same way, for the control plane.
-    fn focus_report(&self) -> Committed;
+    fn focus_report(&self) -> CommittedFocus;
 
     /// Its queue, read the same way, for the control plane.
     fn queue_report(&self) -> QueueReport;
@@ -122,7 +122,7 @@ impl Steps for Reducer {
         Self::status(self)
     }
 
-    fn focus_report(&self) -> Committed {
+    fn focus_report(&self) -> CommittedFocus {
         Self::focus_report(self)
     }
 

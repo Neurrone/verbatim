@@ -207,7 +207,7 @@ fn controlled<O: Outside, D: Steps>(
         }
         Control::Quit => exit(outside, by),
         // As a click on the tray icon: at the pointer, without Core's queue
-        // (`verbatim_control::protocol::Request::OpenMenu`).
+        // (`verbatim_control_protocol::Request::OpenMenu`).
         Control::OpenMenu(reply) => {
             let posted = outside.show_menu(MenuAt::Pointer)?;
             outside.menu_told(reply, posted);

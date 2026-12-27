@@ -40,10 +40,9 @@ use verbatim_protocol::peer::{ProgramOf, PropertyRead, PropertyReads, PropertySe
 #[cfg(test)]
 pub(crate) use record::EntryFields;
 
-pub use record::{AncestorNode, Committed, Focus, FocusCommit, FocusHandle, FocusNode, Review};
+pub use record::{AncestorNode, Focus, FocusCommit, FocusHandle, FocusNode, Review};
 pub(crate) use record::{AncestryEntry, LastSelection, Place};
 use record::{Held, Kept, MOST_ANCESTORS, Next, Reach, Watched};
-pub use record::{ReportedAncestry, ReportedEntry, ReportedFocus};
 
 use super::as_of::AsOf;
 use super::commands::{self, SayAllAtPress};
@@ -58,7 +57,7 @@ use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
 #[cfg(any(test, feature = "sim"))]
 use super::settings::AppName;
-use super::started::StartedPlace;
+use super::started::{StartedPlace, place_of_event, place_of_node};
 use super::thing::{KeptElement, Thing};
 use super::tickets::{Awaited, Ticket};
 use super::what::{Carried, Entered, Gained, On};
@@ -509,8 +508,8 @@ impl Entry for Job {
 
     fn about(&self) -> (Option<EventKind>, StartedPlace) {
         match &self.0 {
-            Kind::Gain(_, event) => (Some(event.kind()), StartedPlace::of_event(event)),
-            Kind::Drawn(_, node, event) => (*event, StartedPlace::of_node(node)),
+            Kind::Gain(_, event) => (Some(event.kind()), place_of_event(event)),
+            Kind::Drawn(_, node, event) => (*event, place_of_node(node)),
             Kind::Reattach(run) => (None, StartedPlace::Program(ProcessKey::Run(*run))),
             // Each finds the focus at its turn.
             Kind::Searched(_) | Kind::Initial | Kind::Fake | Kind::Retake => {

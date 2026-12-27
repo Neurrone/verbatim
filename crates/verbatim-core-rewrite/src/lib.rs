@@ -479,9 +479,7 @@ pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::control::{ControlRef, KeptNode, NodePlan};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
 pub use machinery::drain::{Drain, MayFlush};
-pub use machinery::dump::{
-    DumpAnswer, DumpEnd, DumpFailed, Dumped, DumpedNode, DumpedProperties, Location,
-};
+pub use machinery::dump::DumpAnswer;
 pub use machinery::event::{Event, EventElement, EventMsaa, EventObject};
 pub use machinery::events::{
     Because, Cause, Ended, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome, Refocused,
@@ -489,29 +487,26 @@ pub use machinery::events::{
 };
 pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed};
 pub use machinery::focus::{AncestorNode, Focus, FocusHandle, FocusNode, Review};
-pub use machinery::focus::{Committed, ReportedAncestry, ReportedEntry, ReportedFocus};
-pub use machinery::harness::{
-    Answer, Answered, ControlInput, HarnessNumber, Idleness, Outstanding, Reply,
-};
+pub use machinery::harness::{Answer, Answered, ControlInput, HarnessNumber, Idleness, Reply};
 pub use machinery::keys::{Goes, KeySpeech, KeyState, Press, UnsentKeys, hooked};
 pub use machinery::kinds::Teller;
 #[cfg(any(test, feature = "sim"))]
 pub use machinery::links::AppOutpost;
 pub use machinery::links::{
-    Address, ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
+    ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
 };
 pub use machinery::named::ChangedProperty;
 pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
 pub use machinery::reducer::{
-    AskedRequest, Busy, Decision, Defect, Dump, Effect, Exit, InUse, Input, Leaving, NotKept,
-    NotQuiet, PlanFault, QueueReport, Quiet, Reducer, ReducerStart, Restored, Severity,
-    SpeechProgress, Spent, Stepped, Unopened, WatchEnd,
+    Busy, Decision, Defect, Dump, Effect, Exit, InUse, Input, Leaving, NotKept, NotQuiet,
+    PlanFault, Quiet, Reducer, ReducerStart, Restored, Severity, SpeechProgress, Spent, Stepped,
+    Unopened, WatchEnd,
 };
 pub use machinery::saved::{AnswerSink, RestoredStray, Restoring, Saved, Unrestorable, Unsaved};
 pub use machinery::settings;
 pub use machinery::speech::{Marked, Span, Speech};
-pub use machinery::started::{Started, StartedPlace};
-pub use machinery::status::{OutpostState, OutpostStatus, Status};
+pub use machinery::started::Started;
+pub use machinery::status::Status;
 pub use machinery::text::{HeldRange, TextPos};
 #[cfg(test)]
 pub use machinery::thing::Thing;
