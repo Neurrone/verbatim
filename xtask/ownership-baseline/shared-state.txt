@@ -60,6 +60,10 @@ crates/verbatim-guardian/src/recording.rs: GuardianRecording.ring
 crates/verbatim-guardian/src/run/flag.rs: static FLAG
 crates/verbatim-gui/src/gui_core.rs: GuiCore.lifecycle
 crates/verbatim-gui/src/lib.rs: static STARTED
+# reason: the settings dialog's one state, which wxWidgets' callbacks read and
+# change on the GUI thread while a call that shows its window or a box is still
+# running, so no `&mut` can be passed to them.
+crates/verbatim-gui/src/of_core.rs: OfCore.dialog
 # reason: the old app's pages' state, moved unchanged from `lib.rs` into `Pages`,
 # which the settings and list dialogs call back into on the GUI thread
 # during their nested loops; it goes with the old app.
