@@ -28,11 +28,11 @@ A caught panic poisons no lock, since a `CheckedLock` takes a poisoned lock as i
 
 ## Native crashes and fast fails
 
-An access violation or another native exception in Core or a reader is taken by the process's own exception filter. It waits a short time for a snapshot of the process to be taken from outside ([crash dumps](https://github.com/Neurrone/verbatim/blob/main/docs/design/crash-dumps.md)), then ends the process with the exception's code. Windows Error Reporting never sees it.
+An access violation or another native exception in Core or a reader is taken by the process's own exception filter. It waits a short time for a snapshot of the process to be taken from outside ([crash dumps](dumps.md)), then ends the process with the exception's code. Windows Error Reporting never sees it.
 
 A fast fail, which is an abort or a double panic, runs no filter. The process's error mode has Windows end it at once instead of holding the dead process for seconds, with no speech meanwhile, unless the setting `windows_crash_dumps` leaves Core's and the readers' to Windows ([`error_reporting.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-process/src/error_reporting.rs)).
 
-For a reader that crashed, Core's shell writes its call stacks and its trace from outside, on Core's one dump thread, since the crashed process can be trusted with neither ([the crash trace](https://github.com/Neurrone/verbatim/blob/main/docs/design/trace.md), "4. Dumps").
+For a reader that crashed, Core's shell writes its call stacks and its trace from outside, on Core's one dump thread, since the crashed process can be trusted with neither ([the crash trace](dumps.md), "4. Dumps").
 
 ## What a child's end causes
 
