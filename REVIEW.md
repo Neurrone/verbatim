@@ -2,7 +2,7 @@
 
 A review checks a finished change, or a design, against the code, NVDA's pinned source and Dickson's rulings. It finds defects. It does not add requirements, ask for more evidence than this page does, or propose features. `CLAUDE.md`, "How work is done", says when a review happens.
 
-The reviewer gets the diff, the item it implements, its design if it has one, and the builder's `cargo xtask selfcheck` answers, but not the author's reasoning. It reads any file it needs.
+The reviewer gets the diff, the item it implements, its design if it has one, and the builder's evidence (its `cargo xtask selfcheck` answers, tests, timings and comparisons), but not the author's reasoning. It reads any file it needs.
 
 ## What a review looks for
 
@@ -16,7 +16,7 @@ The reviewer gets the diff, the item it implements, its design if it has one, an
 
 **Facts and states**
 
-- A fact the change writes, copies or judges whose other writers and readers are not accounted for. The reviewer lists them with a grep, inside the diff and outside it, and gives one sequence through each. A holder of the same fact that the change does not update is a must-fix, because 15 of 18 defects in the 2026-11-27 audit came from a reader or writer outside the diff.
+- A fact the change writes, copies or judges whose other writers and readers are not accounted for. The reviewer lists them with a grep, inside the diff and outside it, and gives one sequence through each. A holder of the same fact that the change does not update is a must-fix, because most such defects lie outside the diff.
 - A rule that decides a fact another function already decides. The change calls that function or replaces both.
 - A state its design's table does not list, a flag or optional field that stands in for a state, or an invalid value a new type can hold.
 - A defect log, catch-all arm, comment or run-time check that a type could replace: a per-state enum, a token with a private constructor, consuming `self` or a `!Send` marker. An ordering rule (before, exactly once, never after) is held to the same. A run-time check stays only for a value from another process, the system or a file.
@@ -75,11 +75,11 @@ It also carries these tables, with only the rows it adds or changes, and one wit
 - **Failures:** each failure from Windows or another process, and the input or variant it becomes.
 - **Test tools:** the sequences each test tool can produce that reality cannot, and the real ones it cannot produce.
 
-The last six exist because every bug after the protocol's design was inside a process where a type allowed it. A claim that no fact is held twice, or that a process sees what it decides on, is made only from the tables, never from memory.
+The last six catch faults inside one process, which a type could rule out. A claim that no fact is held twice, or that a process sees what it decides on, is made only from the tables, never from memory.
 
 The reviewer checks each row by grep against the design and the code, then looks for:
 
-- A fact with two owners or two writers, or a decision made by a process that does not see a fact it depends on, in order. Each is a must-fix whatever sequences pass, because the caret key sent by an outpost passed its named sequences and failed three review rounds (2026-12-04).
+- A fact with two owners or two writers, or a decision made by a process that does not see a fact it depends on, in order. Each is a must-fix whatever sequences pass, because named sequences do not cover every order.
 - A mechanism added for speed with no measurement showing the simpler design misses a budget. The fix is its removal.
 - Old behaviour the design does not map. The reviewer follows the old behaviour from its entry points through every caller and callee in every crate, and its old tests and scenarios, independently of the design's list. Each thing the design neither maps nor rules out is a must-fix.
 - A second way of doing a job the code already has a mechanism for, without a reason. The reviewer names the existing one. This is a must-fix.
