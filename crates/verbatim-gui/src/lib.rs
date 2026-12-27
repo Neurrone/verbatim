@@ -95,6 +95,8 @@
 #![allow(unsafe_code)]
 
 mod bridge;
+#[cfg_attr(not(test), expect(dead_code, reason = "its window comes next"))]
+mod dialog;
 #[cfg(test)]
 mod faults;
 mod foreground;
