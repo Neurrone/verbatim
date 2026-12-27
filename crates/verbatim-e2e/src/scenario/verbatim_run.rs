@@ -352,6 +352,11 @@ impl ScenarioRun {
         self.speech.take_to_the_end()
     }
 
+    /// The image of the reader's process whose windows are its own.
+    pub(crate) const fn own_windows(&self) -> &'static str {
+        self.images.own_windows
+    }
+
     /// Waits up to the window bound, on window events, for a window of the
     /// reader's own process to be in front, as a scenario of the reader's
     /// own windows does before input that is not a reader gesture.

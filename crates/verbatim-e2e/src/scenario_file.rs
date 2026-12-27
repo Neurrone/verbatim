@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use verbatim_agent::protocol::WindowInfo;
 use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::held::{Held, Run, Said, spoken};
@@ -162,7 +163,10 @@ pub(crate) fn open(
         open_one(found, fixture, &name, scenario, &mut |scenario, text| {
             hear(scenario, fixture, text)
         })?;
-        windows.add(scenario, fixture.name(), window_title(fixture, &name))?;
+        let title = window_title(fixture, &name);
+        windows
+            .opened
+            .push(Window::in_front(scenario, fixture.name(), title)?);
     }
     Ok(windows)
 }
@@ -259,9 +263,17 @@ fn list(folder: &Path, under: &str, items: &mut Vec<String>) -> io::Result<()> {
     Ok(())
 }
 
-/// The windows the fixtures opened, to which alone a scenario's input goes.
+/// The windows a scenario's input may go to.
 #[derive(Debug, Default)]
-pub(crate) struct Windows(Vec<Window>);
+pub(crate) struct Windows {
+    /// Those the fixtures opened, to which alone the input goes when there are
+    /// any.
+    opened: Vec<Window>,
+    /// The text box a `start body` scenario opened before the reader started.
+    /// Its input goes to the reader's own windows, and only Alt+Tab, which no
+    /// application receives, is pressed in this one ([`Self::may_send`]).
+    started_on: Option<Window>,
+}
 
 #[derive(Debug)]
 struct Window {
@@ -275,31 +287,29 @@ struct Window {
     pid: u32,
 }
 
-impl Windows {
-    /// Adds the window in front, which `fixture` opened titled with `title`.
-    fn add(
-        &mut self,
+impl Window {
+    /// The window in front, which `fixture` opened titled with `title`.
+    fn in_front(
         scenario: &mut ScenarioRun,
         fixture: &'static str,
         title: String,
-    ) -> io::Result<()> {
+    ) -> io::Result<Self> {
         let front = scenario.agent().foreground_info()?.foreground;
         match front {
-            Some(front) if front.title.contains(&title) => {
-                self.0.push(Window {
-                    fixture,
-                    title,
-                    root_owner: front.root_owner,
-                    pid: front.pid,
-                });
-                Ok(())
-            }
+            Some(front) if front.title.contains(&title) => Ok(Self {
+                fixture,
+                title,
+                root_owner: front.root_owner,
+                pid: front.pid,
+            }),
             other => Err(io::Error::other(format!(
                 "the window in front is not titled {title:?}: {other:?}"
             ))),
         }
     }
+}
 
+impl Windows {
     /// Marks `step` in the run's recording, does it, and waits for its
     /// evidence. `reader` waits for what the reader does of what the step did
     /// last, and presses its keys.
@@ -372,17 +382,17 @@ impl Windows {
             }
             Action::Unheard(_) => Err(io::Error::other("unheard is a step's first action")),
             Action::Press(keys) => {
-                self.may_send(keys.iter().all(Keys::is_gesture), scenario)?;
+                self.may_send(Taker::of(keys), scenario)?;
                 reader.press(scenario, keys)
             }
             Action::Hold(key, times) => {
-                self.may_send(false, scenario)?;
+                self.may_send(Taker::Window, scenario)?;
                 scenario
                     .repeat_key(&key.pressed(), REPEAT_DELAY, REPEAT_INTERVAL, times - 1)
                     .map(drop)
             }
             Action::Type(text) => {
-                self.may_send(false, scenario)?;
+                self.may_send(Taker::Window, scenario)?;
                 scenario.type_text(text)
             }
             Action::Front(fixture) => {
@@ -400,24 +410,45 @@ impl Windows {
 
     /// The window `fixture` opened.
     fn of(&self, fixture: &str) -> io::Result<&Window> {
-        let mut windows = self.0.iter();
+        let mut windows = self.opened.iter();
         windows
             .find(|window| window.fixture == fixture)
             .ok_or_else(|| io::Error::other(format!("{fixture} opened no window")))
     }
 
-    /// Whether input may be sent: while one of these windows, or a dialog
-    /// of one, is in front; in a scenario that opens none, of the reader's
-    /// own windows, a reader `gesture` whatever is in front, since the
-    /// reader's hook takes it so that no application receives it, and
-    /// other input once a window of the reader's own process is in front,
-    /// waited for up to the window bound.
-    fn may_send(&self, gesture: bool, scenario: &mut ScenarioRun) -> io::Result<()> {
-        match (self.0.is_empty(), gesture) {
-            (false, _) => self.in_front(scenario).map(drop),
-            (true, true) => Ok(()),
-            (true, false) => scenario.await_own_window(),
+    /// Whether input that `taker` takes may be sent: while one of the opened
+    /// windows, or a dialog of one, is in front; in a scenario that opens none,
+    /// of the reader's own windows, a reader gesture whatever is in front,
+    /// Alt+Tab while [`Self::may_switch`] says so, and other input once a window
+    /// of the reader's own process is in front, waited for up to the window
+    /// bound.
+    fn may_send(&self, taker: Taker, scenario: &mut ScenarioRun) -> io::Result<()> {
+        if !self.opened.is_empty() {
+            return self.in_front(scenario).map(drop);
         }
+        match taker {
+            Taker::Reader => Ok(()),
+            Taker::Windows => {
+                let front = scenario.agent().foreground_info()?.foreground;
+                if self.may_switch(front.as_ref(), scenario.own_windows()) {
+                    Ok(())
+                } else {
+                    Err(elsewhere(front.as_ref()))
+                }
+            }
+            Taker::Window => scenario.await_own_window(),
+        }
+    }
+
+    /// Whether Alt+Tab may be pressed while `front` is in front: in a window of
+    /// the reader's process, whose image is `own`, and in the text box the
+    /// scenario started on.
+    fn may_switch(&self, front: Option<&WindowInfo>, own: &str) -> bool {
+        front.is_some_and(|front| {
+            let started_on = self.started_on.as_ref();
+            front.image.eq_ignore_ascii_case(own)
+                || started_on.is_some_and(|window| window.root_owner == front.root_owner)
+        })
     }
 
     /// The window in front, which must be one of these, or own the one that
@@ -426,18 +457,44 @@ impl Windows {
     fn in_front(&self, scenario: &mut ScenarioRun) -> io::Result<&Window> {
         let front = scenario.agent().foreground_info()?.foreground;
         let owner = front.as_ref().map(|front| front.root_owner);
-        let mut windows = self.0.iter();
+        let mut windows = self.opened.iter();
         let ghost = front.as_ref().filter(|front| front.class == "Ghost");
         windows
             .find(|window| {
                 Some(window.root_owner) == owner
                     || ghost.is_some_and(|ghost| ghost.title.contains(&window.title))
             })
-            .ok_or_else(|| {
-                io::Error::other(format!(
-                    "another window is in front, so no input was sent: {front:?}"
-                ))
-            })
+            .ok_or_else(|| elsewhere(front.as_ref()))
+    }
+}
+
+/// The error for input not sent, since `front` has the foreground.
+fn elsewhere(front: Option<&WindowInfo>) -> io::Error {
+    io::Error::other(format!(
+        "another window is in front, so no input was sent: {front:?}"
+    ))
+}
+
+/// What takes some input before an application could.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Taker {
+    /// The reader's hook, which takes its gestures.
+    Reader,
+    /// Windows, which takes Alt+Tab.
+    Windows,
+    /// Neither: the window in front receives it.
+    Window,
+}
+
+impl Taker {
+    fn of(keys: &[Keys]) -> Self {
+        if keys.iter().all(Keys::is_gesture) {
+            Self::Reader
+        } else if keys.iter().all(Keys::switches_windows) {
+            Self::Windows
+        } else {
+            Self::Window
+        }
     }
 }
 
@@ -509,13 +566,21 @@ impl Live {
         scenario.speech().collect_only();
         // The reader's start is the body's first step, whose speech it is.
         // Such a scenario's fixture opened before the reader started
-        // ([`opened`]), for the startup focus alone: its input goes to the
+        // ([`opened`]), for the startup focus: its input goes to the
         // reader's own windows ([`Windows::may_send`]), as in a scenario
         // that opens none.
         if found.scenario.start == Start::InBody {
+            let fixture = found.scenario.fixtures.first();
+            let started_on = fixture.map(|fixture| {
+                let title = window_title(fixture, &window_name(found, fixture));
+                Window::in_front(scenario, fixture.name(), title)
+            });
             return Ok(Self {
                 found,
-                windows: Windows::default(),
+                windows: Windows {
+                    opened: Vec::new(),
+                    started_on: started_on.transpose()?,
+                },
                 held,
             });
         }
@@ -732,6 +797,8 @@ fn said(heard: &Heard, ending: Option<UtteranceEnding>, speech: &SpeechCollector
 
 #[cfg(test)]
 mod tests {
+    use verbatim_scenario::scenario::Scenario;
+
     use super::*;
 
     #[test]
@@ -741,5 +808,64 @@ mod tests {
             "verbatim-e2e-x-mwp1l"
         ));
         assert!(!says("terminal", "verbatim-e2e-x-mwp1l"));
+    }
+
+    fn front(image: &str, root_owner: u64) -> WindowInfo {
+        WindowInfo {
+            window: 7,
+            pid: 1,
+            title: "a dialog".to_owned(),
+            class: "#32770".to_owned(),
+            image: image.to_owned(),
+            cloaked: false,
+            minimized: false,
+            hung: false,
+            no_activate: false,
+            hidden: false,
+            root_owner,
+        }
+    }
+
+    /// Alt+Tab goes only from the reader's own windows and the text box the
+    /// scenario opened, by its handle: never from another window, one of the text
+    /// box's program among them, nor where nothing is in front.
+    #[test]
+    fn alt_tab_is_pressed_only_in_the_scenarios_windows() {
+        let windows = Windows {
+            opened: Vec::new(),
+            started_on: Some(Window {
+                fixture: "text-box",
+                title: "a text box".to_owned(),
+                root_owner: 5,
+                pid: 2,
+            }),
+        };
+        let may = |front: Option<&WindowInfo>| windows.may_switch(front, "reader.exe");
+        assert!(may(Some(&front("Reader.exe", 7))));
+        assert!(may(Some(&front("text_box_form.exe", 5))));
+        assert!(!may(Some(&front("text_box_form.exe", 7))));
+        assert!(!may(Some(&front("WindowsTerminal.exe", 7))));
+        assert!(!may(None));
+        assert!(!Windows::default().may_switch(Some(&front("text_box_form.exe", 5)), "reader.exe"));
+    }
+
+    /// Only Alt+Tab alone is Windows' own: any other key with it goes to the
+    /// window in front.
+    #[test]
+    fn a_step_with_any_plain_key_goes_to_the_window_in_front() {
+        let taker = |step: &str| {
+            let file = format!(
+                "reference none a test\nstart body\nbody\nstart-reader\n  until handled\npress {step}\n  until handled\n"
+            );
+            let scenario = Scenario::parse("x", &file).expect("a scenario");
+            match &scenario.steps[1].action {
+                Action::Press(keys) => Taker::of(keys),
+                other => panic!("not a press: {other:?}"),
+            }
+        };
+        assert_eq!(taker("verbatim+v"), Taker::Reader);
+        assert_eq!(taker("alt+tab"), Taker::Windows);
+        assert_eq!(taker("alt+tab enter"), Taker::Window);
+        assert_eq!(taker("enter"), Taker::Window);
     }
 }

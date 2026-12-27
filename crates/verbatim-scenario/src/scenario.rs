@@ -289,6 +289,13 @@ impl Keys {
     pub fn is_gesture(&self) -> bool {
         self.0.split('+').any(|key| key == "verbatim")
     }
+
+    /// Whether it is Alt+Tab, which Windows takes to bring the window before
+    /// this one to the front, so that no application receives it.
+    #[must_use]
+    pub fn switches_windows(&self) -> bool {
+        self.0 == "alt+tab"
+    }
 }
 
 /// What shows that what a step caused is done: read by the agent, from the

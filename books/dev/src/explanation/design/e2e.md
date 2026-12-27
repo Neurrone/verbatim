@@ -12,7 +12,7 @@ The same file drives three runs: NVDA's reference run for the speech Verbatim is
 
 Input is sent only while a window a fixture opened, or one of its dialogs, is in front, checked before each input; otherwise the run fails. A reader gesture is sent whatever is in front, since the reader's hook takes it before any application. A step's `then` lines act once the reader has begun to speak of what came before. Shift alone, pressed or held, which pauses speech, waits until that speech is playing, and what follows it until the reader says it has paused or resumed. The whole is one step with one evidence, because speech cut off cannot be told apart by what cut it.
 
-The startup and exit scenarios say `start body`: the reader starts as the body's first step, so its startup speech is that step's. Such a scenario opens at most one fixture, a text box, so that the focus the reader starts on is known and the same on every machine. Every other scenario discards what is said before its body, so startup speech is asserted only there.
+The startup and exit scenarios say `start body`: the reader starts as the body's first step, so its startup speech is that step's. Such a scenario opens at most one fixture, a text box, so that the focus the reader starts on is known and the same on every machine. Its keys go to the reader's own windows alone, but for Alt+Tab, which Windows takes and which may be pressed in the text box too. Every other scenario discards what is said before its body, so startup speech is asserted only there.
 
 ## How a step ends
 

@@ -69,6 +69,8 @@ fn a_scenario_holds_its_header_fixtures_and_steps() {
     );
     assert!(keys[0].is_gesture());
     assert!(!Keys::parse("control+v").unwrap().is_gesture());
+    assert!(Keys::parse("alt+tab").unwrap().switches_windows());
+    assert!(!Keys::parse("alt+f4").unwrap().switches_windows());
     assert_eq!(
         scenario.steps[2].then,
         [Action::Front("text-box"), Action::Close]
