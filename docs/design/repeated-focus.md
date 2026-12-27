@@ -1,14 +1,10 @@
 # The identity check of a repeated focus
 
-Design for the item of that name under "Rules for corrections" in [events and objects](../roadmap/events-objects.md). Not reviewed and not built: Dickson decides its three open points, at the end, when that phase starts (Dickson, 2026-12-27). Read at main `16c2f7e8e`. Core paths are under `crates/verbatim-core-rewrite/src/`, NVDA's under `nvda/source/`.
+Design for the item of that name under "Rules for corrections" in [events and objects](../roadmap/events-objects.md). Reviewed, and decided by Dickson (2026-12-28): built now, compared at the focus's own turn in Core, and a control marked `allow-repeat` is never a repeat. Core paths are under `crates/verbatim-core-rewrite/src/`, NVDA's under `nvda/source/`.
 
-## First: what does not hold up
+## Why it is built
 
-- **The check is not needed before the rules are judged.** Without it a control marked `allow-repeat` is never a repeat, which is exactly what NVDA does. The matcher can be built without it.
-- **Neither this check nor NVDA's Explorer rule is built,** as [the parity ledger](../parity/focus-events.md) says under "Duplicate focus suppression". A unit test pins today's behaviour (`a_focus_redirected_to_the_child_last_accepted_is_no_repeat`, `tests/msaa/repeats.rs`). If Explorer still raises two focuses, Verbatim says the item twice where NVDA says it once.
-- **No recording shows a case.** None of the 16 has an item accepted twice at the same ids. The rewrite's own settings dialog has two, heard in live runs of 2026-12-28 and left out of its scenario for that reason ([the parity ledger](../parity/focus-events.md), "Duplicate focus suppression").
-- **It does not change the Notepad case.** See "Notepad's text said twice".
-- **ADR 0004's mechanism does not fit the rewrite.** It has the outpost compare against values Core names. No such request exists, and one is not needed. This design compares in Core, at the focus's own turn.
+Verbatim's own settings dialog says its list's item twice, heard in live runs of 2026-12-28 in two places: as the menu's item opens the dialog, where the focus read after the menu closed comes beside the list's own, and as Apply is kept. `settings_dialog` leaves out both steps for that reason, and [the parity ledger](../parity/focus-events.md), "Duplicate focus suppression", says so. ADR 0004 rules that such an item is said once, by a comparison in the outpost; no such request exists in the rewrite and none is needed, since Core compares at the focus's own turn. It does not change the Notepad case: see "Notepad's text said twice".
 
 ## What NVDA drops
 
@@ -33,21 +29,22 @@ As it is taken: nothing. `executeEvent` and `doPreGainFocus` (`eventHandler.py` 
 - **MSAA: NVDA's test by ids only**, for child id 0 (`repeated_by`, `Identity::repeats`).
 - **Foreground:** NVDA's two rules, asked again as it joins.
 
-What ADR 0004 asks for beyond this, none of it built:
-
-1. A later MSAA focus on an item held by a child id above 0 is a repeat when no key and no failed try came since, it has the last focus's ids, and it reads the same: states, role, position, set size, name and value.
-2. The same for a control marked `allow-repeat`.
+What ADR 0004 asks for beyond this, not built: a later MSAA focus on an item held by a child id above 0 is a repeat when no key and no failed try came since, it has the last focus's ids, and it reads the same: states, role, position, set size, name and value.
 
 ## The model
 
-An MSAA focus on an item is queued as NVDA queues it. As it joins, Core notes whether it may repeat the focus queued just before. At its turn Core reads it as it does now. If it may be a repeat, that earlier focus is the committed one, and all six values are the same, the job ends there: nothing is cut, committed or said. Otherwise it is committed and said as today.
+An MSAA focus on an item is queued as NVDA queues it. As it joins, Core notes whether it may repeat the focus queued just before. At its turn Core reads it as it does now. If it may be a repeat, that earlier focus is the committed one, and all six values are the same, the job ends there: nothing is cut, committed or said. A property answered as none equals another answered as none, such as an item's value, or its position outside a list view. A failed one equals nothing. The drop, in one step, gives the committed focus the second's `Instance` and drops the late results a commit of the same control would drop, the waiting read after a menu among them. Otherwise it is committed and said as today.
 
 It may be a repeat only when all of these hold as it joins:
 
 - it came from an MSAA focus event, or from the read after a menu closed with no focus (the two that use `processFocusNVDAEvent`);
 - the last queued focus is an object Core read, whose job has not given up, held by a child id above 0, with the same ids;
 - no key press reached Core between the two joins;
-- no MSAA focus was tried and refused after its read between them.
+- no failed try came between them, as follows.
+
+An MSAA focus event, or the read after a menu, whose object's read failed or which was read and found not focused ends the check. One refused before its object is asked for leaves it open: a hung window, a UI Automation window, the SDM rule, the drain's due. A repeat does too. A foreground of another top-level window than the last queued focus's ends it whatever becomes of that foreground, a hung window's included: the user was elsewhere, so the item is a return. One that the last queued focus drops, by `FocusWithin` or `SameIds`, leaves it open.
+
+The key is the newest as the focus *joined*, the same one its speech is cut by. So a second is unsaid only where no key since could have cut the first. A key that came after the first was raised but before it joined does not count as between, which differs from the old product; the item is still heard after that key (Claude, 2026-12-28).
 
 Nothing here is a guess or a time window. The keys are in order: the hook hands a key to Core's thread before it lets the program have it. In `folder_options` Core took Tab before the focus Tab caused, though the focus had reached the process first.
 
@@ -90,9 +87,7 @@ In Core: one comparison as a focus joins, and one of six values at the turn of a
 
 NVDA lifts the test in five places. Four are MSAA: Outlook's message list, calendar and date picker (`appModules/outlook.py` 287, 450, 790) and Word's spelling window (`winword.py` 561). One is UI Automation: Excel's cells (`NVDAObjects/UIA/excel.py` 114). All five have rules under `docs/porting/rules/`. Explorer's rule needs none.
 
-**Recommended: never a repeat, in both interfaces, as in NVDA.** A marked control skips the test by ids or runtime id and never carries a possible repeat. It has one meaning and no difference from NVDA, and does not depend on this design. No recording shows any of the five sending a focus twice for one move.
-
-**As the rules page has it now** (Claude, 2026-12-24, pending): an MSAA control so marked is judged as an item is. That costs one more condition as it joins. It can also silence something real: Word raises a focus for each new error, so two errors in a row with the same word, passed with the mouse, read the same and the second would go unsaid.
+**Never a repeat, in both interfaces, as in NVDA** (Dickson, 2026-12-28). A marked control skips the test by ids or runtime id and never carries a possible repeat. It has one meaning and no difference from NVDA. No recording shows any of the five sending a focus twice for one move. Nothing judges the rule yet, so the join has a `TODO(port)` and no test.
 
 ## Sequences
 
@@ -102,10 +97,18 @@ NVDA lifts the test in five places. Four are MSAA: Outlook's message list, calen
 | --- | --- | --- | --- |
 | Item, then the same item by its list's own focus, no key | twice; desktop item once; once when it takes both in one pump, as in eight of eight in Verbatim's settings dialog | twice | once |
 | Both in one drain | once | once | once |
+| A menu closes; the focus read 50 ms later joins; the list's or the item's own focus joins; no key | by its source, twice when both are queued; once each time as heard | twice | once |
+| The same, the event's focus joining first | the same | twice | once |
+| Position or set size changed between the reads | twice | twice | twice, the second with the new numbers |
+| Item's state changed and told before the second focus | the item, the change, the item | the same | the item, the change |
+| Item's state changed and told behind the second focus | twice, the second with its new state | the same | the same |
+| Item's focus raised, a key, the focus joins, the key's effect raises the same item | twice | twice | once, heard after the key |
+| Item in one window, a foreground of another refused, the item again | twice | twice | twice |
+| A mouse-raised secure desktop and back | twice | twice: the item's own focus, then the read 200 ms later | once: the own focus is unsaid, the read says it; nothing if that read finds nothing |
 | Item, a key, then an item at the same ids | twice; desktop item once | twice | twice |
 | Item deleted with no key, the next item takes its ids | both; desktop: first only | both | both, unless all six values are the same |
 | Item, another control, the item again | all three | all three | all three |
-| Item, a focus refused after its read, the item again | twice; desktop item once | twice | twice, as ruled |
+| Item, a focus whose read failed or that was not focused, the item again | twice; desktop item once | twice | twice, as ruled |
 | Item's own read fails, then the item again | tried again | said | said |
 | Item three times, no key | three times; desktop item once | three times | once |
 | Text, its window focused, text (Notepad) | all three | all three | all three |
@@ -116,8 +119,13 @@ A key pressed after the second focus joined but before its turn: today that key 
 
 Nothing in the rewrite but the unit test named above, whose expectation changes. The old product's check was `FullUnlessSame` in the outpost and `LastFocus.since` in Core. Its tests are in `legacy:crates/verbatim-core/src/focus/identity_tests.rs`, listed in `docs/porting/regressions/rulings.tsv` at lines 331 to 347:
 
-- same item, another item, a smaller set, after a key, child id 0, and a failed read ending the fence: the tests below;
-- a run's own fence, and an answer during a desktop switch: gone with the separate identity request;
+- same item, another item, a smaller set, after a key, child id 0, a failed read ending the fence, and an unrelated foreground: the tests below;
+- a UI Automation focus's own fence (`a_uia_focus_sets_its_fence`): an element has no key, since no MSAA focus repeats it;
+- `a_menu_opening_after_a_failed_read_leaves_the_fence_ended`: a menu's own focus replaces the last queued one, so nothing is left to end;
+- `an_own_focus_committed_leaves_the_fence_and_names_no_identity`: a focus executed inside an event writes no last queued focus, and the committed focus is then not the one marked;
+- `with_position_reporting_off_the_read_asks_the_position_and_speech_leaves_it_out`: every focus read asks both, whatever the setting;
+- a run's own fence: a changed result, the row of a key before the join above;
+- an answer during a desktop switch: gone with the separate identity request;
 - newest first across programs, and the desktop window's object: not part of this check.
 
 ## Tables
@@ -126,9 +134,9 @@ Nothing in the rewrite but the unit test named above, whose expectation changes.
 
 | Fact | Owner | Writers | Readers |
 | --- | --- | --- | --- |
-| What a later item may repeat: the newest key as the focus joined, or that a try was refused since | `LastQueuedFocus` | the join; the drain, on a refusal after a read | the join |
+| Whether a later item may repeat the last queued focus: the newest key as it joined, or that the check ended | `LastQueuedFocus` | the join; a failed try; a foreground elsewhere; a listener's end; the retake | the join |
 | Which focus this one may repeat | the focus's job | the join | the job, at its turn |
-| What was said of the committed focus | `Focus`, as today | as today | the check |
+| What the committed focus reads as, as last read (`Control::read`) | `Focus`, as today | as today, a told change among them | the check |
 | Which focus the committed one stands for (`Instance`) | `Focus`, as today | the commit; now also a dropped repeat | as today, and the check |
 
 The key is a stamp of a past moment. The newest key itself stays the queue's.
@@ -137,58 +145,39 @@ The key is a stamp of a past moment. The newest key itself stays the queue's.
 
 **Mechanisms:** none added to save time or calls.
 
-**States:** the queued object gains one value with two variants, `Until(KeySeq)` and `Tried`. A focus that gave up and an element carry neither, since neither can be repeated this way. The job gains an optional `Instance`, where absent means "not a repeat of anything". It can hold an `Instance` that never commits; the comparison at the turn then fails and the focus is said.
+**States:** the value belongs to `QueuedFocus::Object`, beside the `QueuedObject`, so only `last_focus.rs` makes it: `Until(KeySeq)`, written by every join of an object Core read, whatever its rule; or `Ended`, written by a failed try, by a foreground elsewhere, by `listener_ended` and by `retaken`. `GaveUp` and `Element` have none. Only an MSAA focus event and the read after a menu may *be* a repeat, by a join rule of their own beside `Foreground` and `Unjudged`. The job gains an optional `Instance`, where absent means "not a repeat of anything". It can hold an `Instance` that never commits; the comparison at the turn then fails and the focus is said.
 
 **Order**
 
 | Rule | Kept by |
 | --- | --- |
 | The key is stamped in the step that queues the focus | `join_focus`, the only writer |
-| The comparison comes after the committed focus's waiting changes ran | its place in `read_and_commit`, after the watch's pump; a test |
-| No wait between the comparison and the end of the job | one `cx.with` step |
+| No wait between the comparison and the drop | one `cx.with` step |
 | A third focus is compared with what the second kept | the drop gives the committed focus the second's `Instance`, as NVDA makes the new object its focus |
 
 **Threads and lifetimes:** nothing new. The repeated focus's node is released as any finished job's is.
 
 **Failures:** a value that was not answered is never the same as anything, so the focus is said. A read that fails gives up as today. A committed focus whose node is gone is not matched, so the item is committed anew and has a live node again.
 
-**Test tools:** the unit rig can send two focuses on an item with no key between, which no recording of the rewrite shows. The old product's recordings and NVDA's issues 474 and 2988 are the evidence that it happens. The rig cannot show whether Windows 11 still does it.
+**Test tools:** the unit rig sends two focuses on an item with no key between, which `settings_dialog` shows once recorded with its two steps.
 
 ## Tests
 
 Unit tests in `tests/msaa/repeats.rs`, one for each row above but the first-drain and Notepad rows, which today's tests of the drain and of the two interfaces cover, and:
 
 - each of the six values different, and each one unanswered: said;
-- the committed focus's state changed and told between the two: once, after the change is said;
-- a marked control, in whichever meaning is chosen.
+- a change queued before the second focus: the change, then nothing;
+- a change queued behind it: the item again, with its new state;
+- a drop cancels the waiting read after a menu.
 
 One test in the protocol's `identity.rs` tests for the new comparison of an item's ids.
 
-**Recordings:** none of the 16 changes, in speech or in requests. The items they accept are the desktop's Firefox item at startup, two tree items in `folder_options`, and the menu item in `verbatim_menu_exit`, each once. The tree items in the Explorer and Open dialog scenarios, and the items of the list of pages in `settings_dialog`, are refused as not focused.
+**Recordings:** none of the others changes, in speech or in requests. The items they accept are the desktop's Firefox item at startup, two tree items in `folder_options`, and the menu item in `verbatim_menu_exit`, each once. The tree items in the Explorer and Open dialog scenarios, and the items of the list of pages in `settings_dialog`, are refused as not focused.
 
-**Scenario:** none shows it. One is worth having only if a live run does: arrows on the desktop's icons, and a return to the desktop from another window, with NVDA beside. I did not check whether the scenario format can bring the desktop forward.
-
-## Files and size
-
-- `machinery/queue/last_focus.rs`: the two-variant value, a join rule for an MSAA focus, the refused try.
-- `machinery/drain.rs`, `machinery/cx.rs`, `machinery/focus/with_focus.rs`: pass that rule; report the refusal.
-- `machinery/focus.rs`, `machinery/focus/candidate.rs`, `machinery/focus/reading.rs`: the job's field and the check. `focus.rs` is at 924 of 1,000 lines.
-- `machinery/focus/record/commits.rs`: the comparison.
-- `crates/verbatim-protocol/src/peer/identity.rs`: whether an item's ids are the same.
-- Documents: ADR 0004, `focus-in-core.md`, the parity entry, the rules page, the roadmap.
-
-My estimate is 100 to 130 lines of code and 150 to 200 of tests. NVDA's is about 10 lines for the test and 18 for Explorer's class.
+**Scenario:** `settings_dialog` opens by the menu's item as well, and presses Apply. Both said the item once or twice before the check. It is recorded again, and its header and the ledger's entry drop the reason they were left out. Closing with Enter or Escape stays out, for another reason.
 
 ## Limits
 
 - An item that takes the ids with the same six values goes unsaid, as ADR 0004 accepts. Its note that a tree item's position is not compared no longer holds for the standard tree view, whose place the reader now gives.
 - A list outside the list views gives no position, so there a twin is told only by name, value, role and states.
-- A click that is refused with no read leaves the check open, as ruled.
-
-## For Dickson
-
-1. **When to build it.** Recommended: now. Verbatim's own settings dialog says its list's item twice, as Apply is kept and as the menu's item opens it.
-2. **Where it compares.** Your ruling of 2026-11-18 puts it inside the duplicate test. Recommended: at the focus's turn, in Core. The rule and the speech stay as you ruled.
-3. **What `allow-repeat` means in MSAA**, part of the published rule format. Recommended: never a repeat, as NVDA.
-
-No new kind of request, reply or waiting request is needed.
+- A click on another control that is refused with no read, and brings no other window to the front, leaves the check open, as ruled.
