@@ -297,7 +297,8 @@ impl<P: Apis> Finder<'_, P> {
                 // One that names no window makes no object in NVDA, which goes
                 // on by window (`correctAPIForRelation(...) or super().parent`,
                 // 1257).
-                // TODO(port): first the window at its location (813 to 819).
+                // NVDA first tries the window at its place on the screen (813 to 819), left
+                // out (`docs/parity/backends.md`, "A parent that cannot be read").
                 let window = self.platform.object_window(&above);
                 let Some(window) = given(window, "a parent in no window goes on by window")? else {
                     return self.window_above(node.window.handle, crossing, cache);
