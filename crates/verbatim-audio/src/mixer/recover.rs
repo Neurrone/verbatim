@@ -162,6 +162,12 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32, this: T
 /// with it, or each would try an open of its own. The cuts and pauses made while
 /// the open ran are carried out first, as a pass does, so what a key has cut ends
 /// by the key and what is paused is kept.
+///
+/// The loss is told once, when the lanes hold no more of it: speech says more as soon
+/// as it knows, and that is to have a try of its own. The rooms are given back in
+/// each round, since the ring may need the space. With the outbound ring full the
+/// rounds end early: what still stands in the lanes has its own try, and a loss of it
+/// is told with this one.
 fn lose(audio: &mut AudioLoop, device: &mut Timed) {
     let mut queued = 0;
     loop {
@@ -176,9 +182,13 @@ fn lose(audio: &mut AudioLoop, device: &mut Timed) {
         audio.fire(false, Instant::now());
         // What there was no room for until all before it was lost.
         if !audio.more_to_take() {
-            return;
+            break;
         }
     }
+    for run in &mut audio.sources {
+        run.store.loss_over();
+    }
+    audio.fire(false, Instant::now());
 }
 
 /// Has the delivery thread log `change`, and writes it to the recording.
@@ -238,6 +248,7 @@ mod tests {
     use super::super::builder::audio_loop;
     use super::super::records::Outbound;
     use super::super::run::{Device, Pass};
+    use super::super::store::TRACKED;
     use super::super::timed::REPORTS;
     use super::super::{
         MixerBuilder, OUTBOUND, OutputGeneration, PartControl, PartLane, Played, RoomNumber,
@@ -416,6 +427,17 @@ mod tests {
         fn lose_stream(&mut self) {
             let error = AudioError::Device("unplugged".to_owned());
             failed(&mut self.audio, &mut self.device, &error);
+        }
+
+        /// What was told of parts and rooms since the last call.
+        fn played(&mut self) -> Vec<Played> {
+            let mut told = Vec::new();
+            while let Ok(sent) = self.out.pop() {
+                if let Outbound::Played { played, .. } = sent {
+                    told.push(played);
+                }
+            }
+            told
         }
 
         /// The next wait's limit, in a pass that opens nothing.
@@ -744,14 +766,55 @@ mod tests {
         bench.lane.room(RoomNumber(1)).unwrap();
         bench.control.lowest(SPOKEN.next());
         open(&mut bench.audio, &mut bench.device);
-        let mut told = Vec::new();
-        while let Ok(sent) = bench.out.pop() {
-            if let Outbound::Played { played, .. } = sent {
-                told.push(played);
-            }
-        }
+        let told = bench.played();
         assert_eq!(told, [Played::Room(RoomNumber(1))], "and no loss");
         assert!(!bench.pass());
         assert_eq!(bench.opens(), 1);
+    }
+
+    /// A loss that takes more than the store holds is told once, after every room of
+    /// it and with nothing of it left in the lane. What is said next has a try of its
+    /// own.
+    #[test]
+    fn a_loss_is_told_once_when_nothing_more_of_it_is_in_the_lane() {
+        let mut bench = Bench::new();
+        bench.told.refuses.store(true, Ordering::SeqCst);
+        let mut newest = SPOKEN;
+        let mut told = Vec::new();
+        for room in (0..).map(RoomNumber).take(TRACKED + 1) {
+            newest = newest.next();
+            bench.lane.register(newest).unwrap();
+            bench.lane.room(room).unwrap();
+            told.push(Played::Room(room));
+        }
+        assert!(bench.pass());
+        told.push(Played::Lost { through: newest });
+        assert_eq!(bench.played(), told);
+        assert!(!bench.pass(), "nothing of it is left to open for");
+
+        bench.told.refuses.store(false, Ordering::SeqCst);
+        bench.lane.register(newest.next()).unwrap();
+        assert!(bench.pass());
+        assert_eq!(bench.played(), [], "it is not lost");
+        assert_eq!(bench.opens(), 2);
+    }
+
+    /// A loss there is no room to tell of is told with the next one, as one through
+    /// the newest part of both.
+    #[test]
+    fn a_loss_not_yet_told_is_told_with_the_next() {
+        let mut bench = Bench::new();
+        bench.told.refuses.store(true, Ordering::SeqCst);
+        while bench.audio.out.push(Outbound::Underrun(0)).is_ok() {}
+        assert!(bench.pass());
+        bench.lane.register(SPOKEN.next()).unwrap();
+        assert!(bench.pass());
+        assert_eq!(bench.opens(), 2);
+        assert_eq!(bench.played(), [], "the ring was full");
+        assert!(!bench.pass());
+        let through = SPOKEN.next();
+        assert_eq!(bench.played(), [Played::Lost { through }]);
+        assert!(!bench.pass());
+        assert_eq!(bench.played(), [], "it is told once");
     }
 }

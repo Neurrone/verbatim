@@ -17,12 +17,32 @@ use crate::mixer::records::{Outbound, SoundEnd};
 pub(crate) struct Live {
     pub(super) lowest: OutputGeneration,
     dropped: Range<OutputGeneration>,
-    /// The newest part lost.
-    lost: Option<OutputGeneration>,
+    loss: Loss,
     /// The part taken from the lane last: a room that comes next is of it.
     latest: Option<OutputGeneration>,
-    /// A loss not told yet.
-    untold: Option<OutputGeneration>,
+}
+
+/// The last loss of parts, by the newest one lost. A loss that begins before the
+/// last was told takes its place, and is told for both.
+enum Loss {
+    None,
+    /// More of it may stand in the lane.
+    GoingOn(OutputGeneration),
+    /// It is over, and to be told once the outbound ring has room.
+    Untold(OutputGeneration),
+    Told(OutputGeneration),
+}
+
+impl Loss {
+    /// Whether `part` was lost.
+    fn took(&self, part: OutputGeneration) -> bool {
+        match self {
+            Self::None => false,
+            Self::GoingOn(through) | Self::Untold(through) | Self::Told(through) => {
+                part <= *through
+            }
+        }
+    }
 }
 
 impl Live {
@@ -31,17 +51,14 @@ impl Live {
         Self {
             lowest: none,
             dropped: none..none,
-            lost: None,
+            loss: Loss::None,
             latest: None,
-            untold: None,
         }
     }
 
     /// Whether `part` is kept: only while it is live.
     fn keeps(&self, part: OutputGeneration) -> bool {
-        part >= self.lowest
-            && !self.dropped.contains(&part)
-            && self.lost.is_none_or(|lost| part > lost)
+        part >= self.lowest && !self.dropped.contains(&part) && !self.loss.took(part)
     }
 }
 
@@ -172,23 +189,31 @@ impl SourceState {
     }
 
     /// Loses every part held, and all taken up to the newest, since no stream
-    /// opened to play them.
+    /// opened to play them. The loss goes on until [`Self::loss_over`].
     pub(crate) fn lose_parts(&mut self) {
-        if !self.tracked.is_empty() {
-            self.live.lost = self.live.latest;
-            self.live.untold = self.live.latest;
+        if let Some(through) = self.live.latest.filter(|_| !self.tracked.is_empty()) {
+            self.live.loss = Loss::GoingOn(through);
             self.drop_dead();
         }
     }
 
+    /// The loss that goes on, if one does, is over and to be told: nothing taken
+    /// from the lane from here on is lost with it.
+    pub(crate) fn loss_over(&mut self) {
+        if let Loss::GoingOn(through) = self.live.loss {
+            self.live.loss = Loss::Untold(through);
+        }
+    }
+
     /// Tells, while the ring has room, each room given back at once, then a
-    /// loss. Returns whether it told anything.
+    /// loss that is over. Returns whether it told anything.
     pub(super) fn tell_dropped(&mut self, source: usize, out: &mut Producer<Outbound>) -> bool {
         let mut told = false;
         while !out.is_full() {
             let played = if let Some(room) = self.returned.pop_front() {
                 Played::Room(room)
-            } else if let Some(through) = self.live.untold.take() {
+            } else if let Loss::Untold(through) = self.live.loss {
+                self.live.loss = Loss::Told(through);
                 Played::Lost { through }
             } else {
                 break;
