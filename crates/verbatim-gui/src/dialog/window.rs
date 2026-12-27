@@ -105,7 +105,12 @@ pub(crate) fn failure_box(failure: &Failure) -> (String, String, ffi::BoxOver) {
     let title = verbatim_i18n::t!("settings-not-saved-title");
     match failure {
         Failure::NotTaken(labels) => {
-            let names = labels.iter().map(|label| accessible_name(&text(label)));
+            // Without the colon a label ends in, as NVDA names a control in such
+            // a box (`nvda/source/gui/settingsDialogs.py`, `AudioPanel.isValid`).
+            let names = labels.iter().map(|label| {
+                let name = accessible_name(&text(label));
+                name.strip_suffix(':').map_or(name.clone(), str::to_owned)
+            });
             let names = names.collect::<Vec<_>>().join(", ");
             let text = verbatim_i18n::t!("settings-not-taken", settings = names);
             (title, text, ffi::BoxOver::Settings)
@@ -168,7 +173,7 @@ mod tests {
         assert_eq!(
             text,
             "Nothing was saved, since these settings could not be changed: \
-             Play sounds when starting or exiting Verbatim, Logging level:"
+             Play sounds when starting or exiting Verbatim, Logging level"
         );
     }
 }

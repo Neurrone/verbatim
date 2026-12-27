@@ -98,7 +98,6 @@ pub enum Item<P: Parts> {
     /// quits.
     Quit,
     /// What the settings dialog says, posted from the GUI's thread.
-    // TODO(port): its windows, which send it (docs/roadmap/gui.md).
     Dialog(FromDialog),
     /// The GUI refused the settings dialog or Exit, since a message box is up.
     BlockedByBox,

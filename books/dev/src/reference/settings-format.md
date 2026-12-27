@@ -5,7 +5,7 @@
 ## Sections
 
 - `Settings` — the `settings.toml` schema: `locale`, `log_level`, `windows_crash_dumps`,
-  `verbatim_keys`, `keyboard`, `uia`, `speech`, `reader`,
+  `general`, `verbatim_keys`, `keyboard`, `uia`, `speech`, `reader`,
   and `theme` (see "Themes" below).
 
   A number beyond its setting's range, however far, costs only that setting: it
@@ -37,6 +37,10 @@
   starts and hands it to each reader, so a change takes effect at Verbatim's
   next start. A fast fail before Core has read the file, and the guardian's
   own, are never left to Windows.
+- `GeneralConfig`: the `[general]` section. `play_start_and_exit_sounds`,
+  `true` by default, plays a sound as Verbatim starts and as it exits. A change
+  holds from the next start or exit. NVDA's "Play sounds when starting or
+  exiting NVDA".
 - `ReaderSettings`, `TypingEcho`, `SayAllUnit` — re-exported from
   `verbatim-model`, which the reducer reads them from; the `[reader]`
   section, every key with NVDA's default:

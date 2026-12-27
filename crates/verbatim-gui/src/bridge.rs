@@ -829,6 +829,9 @@ pub(crate) mod ffi {
         /// touching only those that differ. Nothing happens when it is not
         /// open.
         unsafe fn refresh_dialog();
+        /// Focuses the settings dialog's list of categories. Nothing happens
+        /// when it is not open.
+        unsafe fn focus_categories();
         /// Closes a dialog, which is told to `dialog_closed`. Nothing happens
         /// when it is not open.
         unsafe fn close_dialog(dialog: DialogKind);

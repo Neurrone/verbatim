@@ -1225,13 +1225,19 @@ protected:
     }
 
     // Shows the category at `first`, with the focus in its page or on the
-    // list: the last a derived class's constructor does, since it builds a page.
+    // list once the dialog is shown: the last a derived class's constructor
+    // does, since it builds a page.
+    //
+    // Focusing it here would activate the dialog, whose own handling of that
+    // focuses the control it had last, the first one of a new dialog, before
+    // this focus is done: a reader is told of the list twice, or of the list
+    // and then the page. So the control is named as the one it had last.
     void Start(std::size_t first, bool focus_page) {
         ActivateCategory(first, true);
         if (focus_page && first < categories_.size()) {
-            categories_[first].panel->SetFocus();
+            WXSetPendingFocus(categories_[first].panel);
         } else {
-            list_->SetFocus();
+            WXSetPendingFocus(list_);
         }
     }
 
@@ -1450,6 +1456,9 @@ public:
         Start(model.first, model.focus_page);
     }
 
+    // Moves the focus to the list of categories.
+    void FocusCategories() { list()->SetFocus(); }
+
     // Has each widget that is built show what Rust says, touching only what
     // differs, so that a focused one is not announced again.
     void Refresh() {
@@ -1551,13 +1560,18 @@ private:
             });
             return choice;
         }
-        auto* slider = new RisingSlider(panel, control.least, control.most);
-        slider->SetAccessible(new SliderPositionAccessible(slider, explains));
-        sizer->Add(slider, 0, wxEXPAND | wxALL, 3);
-        slider->Bind(wxEVT_SLIDER, [this, at, slider](wxCommandEvent&) {
-            Edited(at, slider->GetValue());
-        });
-        return slider;
+        if (control.kind == ControlKind::Slider) {
+            auto* slider = new RisingSlider(panel, control.least, control.most);
+            slider->SetAccessible(new SliderPositionAccessible(slider, explains));
+            sizer->Add(slider, 0, wxEXPAND | wxALL, 3);
+            slider->Bind(wxEVT_SLIDER, [this, at, slider](wxCommandEvent&) {
+                Edited(at, slider->GetValue());
+            });
+            return slider;
+        }
+        // Rust names no other kind: a logic bug, which must not leave
+        // Verbatim running.
+        std::abort();
     }
 
     // One control's value can make another unavailable.
@@ -2008,6 +2022,12 @@ void open_pages_dialog(const PagesDialog& dialog) {
 void refresh_dialog() {
     if (auto* window = OpenSettings<PagesDialogWindow>()) {
         window->Refresh();
+    }
+}
+
+void focus_categories() {
+    if (auto* window = OpenSettings<PagesDialogWindow>()) {
+        window->FocusCategories();
     }
 }
 

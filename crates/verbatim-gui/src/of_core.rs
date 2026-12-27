@@ -97,12 +97,16 @@ impl GuiCore {
     /// Takes all Core has `told` the settings dialog, in order, and says what is
     /// to be shown in boxes once nothing else waits.
     pub(super) fn dialog_told(&self, told: &[ToDialog]) -> Vec<Failure> {
-        let Some(of_core) = self.of_core().filter(|_| !told.is_empty()) else {
+        if told.is_empty() {
+            return Vec::new();
+        }
+        let Some(of_core) = self.of_core() else {
             return Vec::new();
         };
         let taken = of_core.dialog.borrow_mut().take(told);
         match taken.next {
             Next::Stay => {}
+            Next::Applied => self.gui.focus_categories(),
             Next::Post(said) => of_core.say(Some(said)),
             Next::Close => self.gui.close_dialog(ffi::DialogKind::Settings),
         }
@@ -208,5 +212,52 @@ impl GuiCore {
         if let Some(newest) = foreground::hwnd_of(self.gui.raise_message_boxes()) {
             foreground::force_foreground(self.gui, newest);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+
+    use verbatim_config::dialog::Shown;
+
+    use super::*;
+    use crate::gui_thread::GuiThread;
+    use crate::lifecycle::Lifecycle;
+
+    /// Core says why Exit and the settings dialog are refused under a message box,
+    /// so each refusal reaches it, and the menu's Settings item asks it meanwhile.
+    #[test]
+    fn core_is_told_of_each_refusal_under_a_message_box() {
+        let (said, heard) = channel();
+        let tell: TellCore = Box::new(move |told| said.send(told).expect("heard"));
+        let (_sender, receiver) = crossbeam_channel::unbounded();
+        let gui = GuiCore {
+            // SAFETY: no window exists in this process's tests, and each call this
+            // one makes into the C++ layer returns at once where there is none.
+            gui: unsafe { GuiThread::new() },
+            receiver,
+            menu: Menu::OfCore(OfCore::new(tell)),
+            lifecycle: RefCell::new(Lifecycle::new()),
+        };
+        let shown = gui.lifecycle.borrow().message_box_shown();
+        gui.menu_chosen(ffi::MenuChoice::Exit);
+        assert_eq!(heard.try_recv(), Ok(FromGui::Blocked));
+        gui.menu_chosen(ffi::MenuChoice::Settings);
+        let page = PageId::settings();
+        let open = FromGui::Dialog(FromDialog::Open { page: page.clone() });
+        assert_eq!(heard.try_recv(), Ok(open));
+        let shows = ToDialog::Show {
+            page,
+            shown: Shown {
+                values: Vec::new(),
+                choices: Vec::new(),
+                synthesizer: None,
+            },
+        };
+        assert_eq!(gui.dialog_told(&[shows]), []);
+        assert_eq!(heard.try_recv(), Ok(FromGui::Blocked));
+        assert!(heard.try_recv().is_err(), "nothing more is told");
+        drop(shown);
     }
 }

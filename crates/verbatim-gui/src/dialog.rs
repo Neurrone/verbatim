@@ -100,6 +100,10 @@ pub(crate) struct Taken {
 pub(crate) enum Next {
     /// Nothing.
     Stay,
+    /// It stays, and what Apply asked for is kept, so the focus goes to the list
+    /// of categories, as NVDA's does (`nvda/source/gui/settingsDialogs.py`,
+    /// `onApply` of both dialogs and `postInit`).
+    Applied,
     /// It stays until this too is answered.
     Post(FromDialog),
     /// It closes: its state has ended.
@@ -418,7 +422,7 @@ impl Dialog {
         }
         let edited = |held: &Held| matches!(held.state, State::Edited(_));
         taken.next = match then {
-            Then::Stay => Next::Stay,
+            Then::Stay => Next::Applied,
             Then::Close if window.controls.iter().any(edited) => {
                 Next::Post(window.keep(next(&mut self.sent), Then::Close))
             }

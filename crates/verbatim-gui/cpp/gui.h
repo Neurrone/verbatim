@@ -34,6 +34,7 @@ bool pop_menu(PopAt at);
 
 void open_pages_dialog(const PagesDialog& dialog);
 void refresh_dialog();
+void focus_categories();
 void close_dialog(DialogKind dialog);
 void show_failure(rust::Str title, rust::Str text, BoxOver over);
 void open_settings_dialog(const SettingsDialog& dialog);

@@ -10,6 +10,9 @@
 //!   can arrive in the menu's own nested event loop) is ignored.
 //! - The settings dialog and the shell item list are singletons. A request
 //!   to open one that is already open focuses it instead, as NVDA does.
+//! - The menu's Settings item asks Core, whose answer opens the dialog. The
+//!   frame is kept until then; an answer that comes while a message box is up
+//!   opens nothing and ends the wait.
 //! - A shell item list request while an enumeration is in flight is
 //!   dropped rather than queued; one that arrives after shutdown began is
 //!   ignored, as are enumeration results that arrive after it.

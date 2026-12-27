@@ -120,7 +120,7 @@ fn apply_stays_open_and_an_ok_meanwhile_closes() {
     let kept = || shown(&[(SOUNDS, OFF)]);
     assert_eq!(
         dialog.take(&[answer(first, kept(), &[])]),
-        quiet(Next::Stay)
+        quiet(Next::Applied)
     );
     let (second, changes) = keep(dialog.apply());
     assert_eq!(changes, [], "what was kept is not sent again");
@@ -216,7 +216,7 @@ fn a_change_made_after_apply_waits_for_the_next() {
     dialog.edited(at(VOLUME), 40);
     assert_eq!(dialog.apply(), None);
     let good = answer(number, shown(&[]), &[]);
-    assert_eq!(dialog.take(&[good]), quiet(Next::Stay));
+    assert_eq!(dialog.take(&[good]), quiet(Next::Applied));
     assert_eq!(view(&dialog, VOLUME).position, Some(40));
     assert_eq!(keep(dialog.apply()).1.len(), 1);
 }

@@ -17,6 +17,9 @@
     clippy::unwrap_used
 )]
 
+use std::env;
+use std::path::PathBuf;
+
 #[path = "../../build-support/artifact_dir.rs"]
 mod artifact_dir;
 #[path = "../../build-support/native_dir.rs"]
@@ -66,5 +69,18 @@ fn main() {
     }
     for library in SYSTEM_LIBRARIES {
         println!("cargo:rustc-link-lib=dylib={library}");
+    }
+
+    // The example's program needs Core's manifest, without which wxWidgets opens
+    // a warning before any window (`verbatim-core-shell/build.rs`).
+    let manifest = "../verbatim-core-shell/verbatim-core-rewrite.exe.manifest";
+    println!("cargo:rerun-if-changed={manifest}");
+    if env::var("CARGO_CFG_TARGET_ENV").ok().as_deref() == Some("msvc") {
+        let folder = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));
+        println!("cargo:rustc-link-arg-examples=/MANIFEST:EMBED");
+        println!(
+            "cargo:rustc-link-arg-examples=/MANIFESTINPUT:{}",
+            folder.join(manifest).display()
+        );
     }
 }

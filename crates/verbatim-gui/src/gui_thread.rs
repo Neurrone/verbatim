@@ -83,6 +83,12 @@ impl GuiThread {
         unsafe { ffi::refresh_dialog() }
     }
 
+    /// Focuses the settings dialog's list of categories.
+    pub(crate) fn focus_categories(self) {
+        // SAFETY: `self` shows this is the GUI thread.
+        unsafe { ffi::focus_categories() }
+    }
+
     /// Closes a dialog, if it is open.
     pub(crate) fn close_dialog(self, dialog: ffi::DialogKind) {
         // SAFETY: `self` shows this is the GUI thread.
