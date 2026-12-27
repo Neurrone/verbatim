@@ -30,7 +30,7 @@ A caught panic poisons no lock, since a `CheckedLock` takes a poisoned lock as i
 
 An access violation or another native exception in Core or a reader is taken by the process's own exception filter. It waits a short time for a snapshot of the process to be taken from outside ([crash dumps](https://github.com/Neurrone/verbatim/blob/main/docs/design/crash-dumps.md)), then ends the process with the exception's code. Windows Error Reporting never sees it.
 
-A fast fail, which is an abort or a double panic, runs no filter. The process's error mode has Windows end it at once instead of holding the dead process for seconds, with no speech meanwhile ([`error_reporting.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-process/src/error_reporting.rs)).
+A fast fail, which is an abort or a double panic, runs no filter. The process's error mode has Windows end it at once instead of holding the dead process for seconds, with no speech meanwhile, unless the setting `windows_crash_dumps` leaves Core's and the readers' to Windows ([`error_reporting.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-process/src/error_reporting.rs)).
 
 For a reader that crashed, Core's shell writes its call stacks and its trace from outside, on Core's one dump thread, since the crashed process can be trusted with neither ([the crash trace](https://github.com/Neurrone/verbatim/blob/main/docs/design/trace.md), "4. Dumps").
 
@@ -98,7 +98,7 @@ Core's thread that reads its children's pipes carries no stamp either: its turn 
 
 ## A reader's clean shutdown
 
-A reader shuts down cleanly when Core closes its pipe, when that pipe fails or a frame does not decode, and after a panic on its main or registration thread; a defect it finds in itself ends it at once. It ends every worker and waits for each, abandoned ones included, closes its registrations, removes its hooks, and ends its process without running any DLL's detach code. Ending at once could kill a UI Automation client in the middle of a call, the leading suspect in a crash of Windows Terminal.
+A reader shuts down cleanly when Core closes its pipe, when that pipe fails or a frame does not decode, when its reducer ends it or a worker cannot start, and after a panic on its main or registration thread. A defect its shell finds in itself ends it at once, as does a panic on a thread that does not catch. It ends every worker and waits for each, abandoned ones included, closes its registrations, removes its hooks, and ends its process without running any DLL's detach code. Ending at once could kill a UI Automation client in the middle of a call, the leading suspect in a crash of Windows Terminal.
 
 So that the wait is short, a worker's MSAA call that is stuck in an application is cancelled through COM: when the worker is abandoned, at the clean shutdown, and every 50 milliseconds until its thread ends, as NVDA's watchdog does (2026-12-20). One cancel is not always enough, since one call through a proxy can be two COM calls. [`cancel.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-live/src/reader/worker/cancel.rs) has the mechanism, and [the readers' performance](../../reference/performance/readers.md), "MSAA calls and their cancellation", its cost.
 

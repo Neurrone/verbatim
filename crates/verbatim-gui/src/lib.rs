@@ -40,7 +40,7 @@
 //! dialog in it, so Core loads what Windows brings with them: a file dialog's
 //! shell extensions, text fields' input methods and other programs' global
 //! hook DLLs (`docs/design/security-model.md`, "Verbatim's own GUI"). These
-//! rules bind everything built on it. Three are not wholly built, as each
+//! rules bind everything built on it. Four are not wholly built, as each
 //! says; the settings dialog and its pages are opened by nothing in the
 //! product yet.
 //!
@@ -56,10 +56,12 @@
 //! - No network or file work on the GUI thread, since either can freeze it:
 //!   NVDA froze on a poor connection until it moved its check for add-on
 //!   updates off (NVDA's `changes.md`, #17036). Not built for the Theme page,
-//!   which lists sound files and saves themes on this thread.
+//!   which reads, saves, imports and exports themes and lists sound files on
+//!   this thread.
 //! - A modal returns its result, and its action runs afterwards, never from
 //!   inside the modal, as NVDA's message dialogs return a callback to run on
-//!   their result (NVDA's `changes.md`, #17582).
+//!   their result (NVDA's `changes.md`, #17582). Not built for the Select
+//!   Synthesizer dialog, whose OK starts the switch from inside it.
 //! - No new modal opens once shutdown starts. Core's shutdown ends the open
 //!   dialogs, then waits for the GUI thread only within a bound
 //!   ([`Ending::wait`]), so an open dialog cannot hold Verbatim's exit.

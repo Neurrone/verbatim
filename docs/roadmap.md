@@ -429,7 +429,6 @@ Each is Dickson's, asked before the piece it blocks (Claude, 2026-12-12).
 
 | Decision | Kind | Blocks |
 |---|---|---|
-| Containment's and the guardian's open points | Trust boundaries; which process runs which work | Containment's build |
 | The walkthrough of the protocol's change 11; a long utterance's piece size and OneCore's first activation | A new kind of request; a budget | The speech reducer |
 | The text answer's new shape, with controls and formatting | A new kind of request | The skeleton's text read |
 | The extension API's gaps | Public contracts | The extension host and its built-ins |
