@@ -420,3 +420,21 @@ fn the_control_behind_an_open_menu_is_not_said() {
         }
     }
 }
+
+/// A list item found again once the listener was replaced, whose own focus is told
+/// after: what came between while none heard is not known, so it is a return to
+/// the item, which is said.
+#[test]
+fn an_item_found_again_and_then_told_is_said_again() {
+    let mut rig = ready();
+    replaced(&mut rig);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    let ids = drain::ids(9, -4, 5);
+    found(&mut rig, 21, ids).nothing();
+    assert_eq!(rig.decided(), ["repeat"]);
+    let did = msaa::msaa_focus(&mut rig, ids, "Edit");
+    assert_eq!(did, ["watch 40 created 1", "ask 40 Read"]);
+    msaa::drawn(&mut rig, 22, ids);
+    let said = drain::answers_object(&mut rig, 20, ids).said();
+    assert_eq!(said, ["say c20"]);
+}

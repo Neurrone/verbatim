@@ -5,9 +5,9 @@
 
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State};
-use verbatim_protocol::peer::batch::Done;
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{AppFailure, EventKind, Outcome};
+use verbatim_protocol::peer::{AppFailure, EventKind, Failure, Outcome};
 
 use super::{
     MSAA_READ, answers, candidate, client, drawn, msaa_focus, msaa_tell, object, provider, unread,
@@ -325,4 +325,41 @@ fn an_item_whose_first_focus_joined_after_a_key_is_said_once_after_it() {
     assert_eq!(did, ["say key", "keys held 1", MSAA_READ]);
     assert_eq!(answers_focus(&mut rig, item(20)).said(), SAID);
     unsaid_again(&mut rig, 21);
+}
+
+/// The first focus's job ran out of its time, so nothing was said of it, though
+/// the control that stays committed, another item, reads the same.
+#[test]
+fn an_item_whose_first_focus_ran_out_of_time_is_said() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let twin = client(4);
+    assert_eq!(msaa_focus(&mut rig, twin, "Edit"), ["ask 40 Read"]);
+    drawn(&mut rig, 19, twin);
+    assert_eq!(answers_focus(&mut rig, item(19)).said(), SAID);
+    let ids = client(ITEM);
+    assert_eq!(msaa_focus(&mut rig, ids, "Edit"), ["ask 40 Read"]);
+    drawn(&mut rig, 20, ids);
+    let read = StepOutcome::Done(committed_read(item(20)));
+    let past = StepOutcome::Failed(Failure::PastDue);
+    let did = rig.answer(APP, inputs::answered([read, past]));
+    did.nothing();
+    said_again(&mut rig);
+}
+
+/// The item whose reader ended has no node, which a new commit gives it, so it is
+/// said.
+#[test]
+fn an_item_focused_again_once_its_reader_ended_is_said_again() {
+    let mut rig = on_item();
+    let ended = rig.step(Input::PipeEnded(rig.generation(APP)));
+    assert_eq!(ended, ["close gone"]);
+    let runs = rig.pass(std::time::Duration::ZERO);
+    assert_eq!(runs, ["open 40", "launch Outpost"]);
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    // The new outpost does not find it focused.
+    rig.answer(APP, Outcome::NotThere).nothing();
+    let ends = ["ended 40 6", "exited 6 Deliberate(PipeClosed)"];
+    assert_eq!(rig.decided(), ends);
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+    said_again(&mut rig);
 }
