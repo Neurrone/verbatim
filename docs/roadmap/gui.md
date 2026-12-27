@@ -14,6 +14,7 @@ Waiting for Dickson: the walkthrough of those messages, each with its fields, be
 
 - [ ] Messages between the dialog and Core whose number does not grow with the settings: a setting goes by its name and value. A setting heard at once, such as the rate, is asked for as it changes; the others go together on OK or Apply; Cancel has Core ask for the earlier values again.
 - [ ] A page described as data: its controls, each with its setting, its label and its kind, one of a check box, a choice, a number, a list of check boxes, a text or a button. The dialog builds the controls from it, a synthesizer's own settings among them.
+- [ ] Explanations, which NVDA's dialogs do not have (Dickson, 2026-12-27): a paragraph may introduce a page or a group of settings, and a control may have a text that says what changing it does. Both are part of the page's description, an extension's page included, and both are shown on the screen as well as spoken. A control's text is its accessible description, so any screen reader says it with the control. The design settles how a paragraph is heard by someone who moves through the page with Tab.
 - [ ] Ready for extensions' pages and windows (Dickson, 2026-12-27). An extension can add its own pages to Verbatim's settings dialog, so that users control it where they control everything else, and later show windows of its own. It gives a page's description and is told of answers, with no window calls; it has only the kinds of control Verbatim offers, as intended. So nothing in the description or the messages supposes that a page is Verbatim's: each page and window says whose it is, and an extension's values are kept apart from Verbatim's settings. A page in the settings dialog is part of Verbatim's own window, which no installed extension's rules or hooks change; a window made for an extension may be corrected ([the extension system](../design/extensions.md)). OK, Apply and Cancel never wait for an extension. The API itself is decided and built with [the extension host](extension-host.md).
 - [ ] A check that every setting of the settings file has a control or a stated reason for none, over the list that the check against NVDA uses (`SETTINGS`, `crates/verbatim-settings/src/nvda.rs`).
 - [ ] The pages of the settings Verbatim has today, together with a control of every kind.
@@ -49,7 +50,7 @@ Waiting for Dickson: the walkthrough of those messages, each with its fields, be
 
 ## Verification
 
-- Scenarios: a page with a control of every kind by the keyboard, then OK, Apply and Cancel; choosing a synthesizer, and one that does not start; NVDA's own dialog heard beside each.
+- Scenarios: a page with a control of every kind, a group's introduction and a control's explanation by the keyboard, then OK, Apply and Cancel; choosing a synthesizer, and one that does not start; NVDA's own dialog heard beside each.
 - Unit tests: a page of another owner in the settings dialog beside Verbatim's, with OK, Apply and Cancel, and its owner gone or not answering; and a save that fails at each step.
 
 ## Exit
