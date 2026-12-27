@@ -566,3 +566,26 @@ fn a_host_starts_again_though_no_audio_may_be_read() {
     assert_eq!(words(&bench.up(2)), said(2, "two"));
     assert!(!bench.reading.contains(&HostNumber(2)), "held back");
 }
+
+/// What waits as the last synthesizer fails ends as failed, and so does what is
+/// said after it, since nothing will ever say either: a quit waits for neither.
+#[test]
+fn with_no_synthesizer_left_what_is_said_ends_as_failed() {
+    let mut bench = Bench::new();
+    bench.apply(vec![wanted("espeak", &[])]);
+    bench.say(1, "waiting");
+    assert_eq!(bench.ends(), [], "a host that starts may say it");
+    let why = "no such file".to_owned();
+    let host = HostNumber(1);
+    let effects = bench.item(ToSpeech::LaunchFailed { host, why });
+    assert!(tried(&effects).is_some(), "{effects:?}");
+    let failed = |id| {
+        (
+            id,
+            UtteranceEnding::Failed("no synthesizer runs".to_owned()),
+        )
+    };
+    assert_eq!(std::mem::take(&mut bench.ended), [failed(1)]);
+    bench.say(2, "later");
+    assert_eq!(bench.ended, [failed(2)]);
+}

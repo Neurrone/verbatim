@@ -58,9 +58,14 @@ impl Step<'_> {
     /// utterance, else the front of the queue. A host that is gone is started
     /// again instead. Nothing is while the ring has too little free, and it
     /// waits, where a key ends it: what gives records back is a step, which ends
-    /// here again. A pause does not stop it.
+    /// here again. A pause does not stop it. With no synthesizer left to say it,
+    /// all that waits ends as failed.
     pub(super) fn hand_on(&mut self) {
         while self.state.waits() {
+            if matches!(self.state.synth, Synth::Failed) {
+                let why = "no synthesizer runs".to_owned();
+                return self.stop(&UtteranceEnding::Failed(why));
+            }
             let handed = self.state.handed.iter().map(|on| on.parts.len());
             if handed.sum::<usize>() >= MOST_PARTS || !self.state.fits_part() {
                 return;

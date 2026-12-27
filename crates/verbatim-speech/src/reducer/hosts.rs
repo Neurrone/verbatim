@@ -37,7 +37,8 @@ pub(super) enum Synth {
     Unasked,
     Starting(Attempt),
     Running(Running),
-    /// None started: only Core's end leaves it.
+    /// None started: only Core's end leaves it, and all that is said until then
+    /// ends as failed.
     Failed,
 }
 
