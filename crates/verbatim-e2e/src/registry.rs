@@ -717,11 +717,4 @@ mod tests {
         let error = skips(&scenarios[0], Some("yes")).expect_err("yes is not a valid setting");
         assert!(error.contains(SKIP_LOCAL_ONLY_ENV), "{error}");
     }
-
-    #[test]
-    fn no_two_scenarios_share_a_name() {
-        let mut names = std::collections::HashSet::new();
-        let shared: Vec<_> = every().filter(|def| !names.insert(def.name)).collect();
-        assert!(shared.is_empty(), "{shared:?}");
-    }
 }

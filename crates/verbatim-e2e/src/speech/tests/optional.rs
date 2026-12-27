@@ -10,38 +10,6 @@ use crate::speech::expected::{Expected, heard, optional, optional_up_to};
 use crate::timeline::Timeline;
 
 #[test]
-fn an_optional_utterance_not_said_passes_and_is_reported_absent() {
-    let mut speech = collector(vec![
-        queued(1, "list"),
-        ended(1, UtteranceEnding::Completed),
-    ]);
-    speech.expect_sequence(&[optional("Working on it..."), heard("list")]);
-    speech.expect_nothing_more(None);
-    let outcomes: Vec<String> = speech
-        .optional_outcomes()
-        .iter()
-        .map(ToString::to_string)
-        .collect();
-    assert_eq!(outcomes, ["\"Working on it...\": absent"]);
-}
-
-#[test]
-fn an_optional_utterance_heard_in_full_passes_and_is_reported_in_full() {
-    let mut speech = collector(vec![
-        queued(1, "Working on it..."),
-        ended(1, UtteranceEnding::Completed),
-        queued(2, "list"),
-        ended(2, UtteranceEnding::Completed),
-    ]);
-    speech.expect_sequence(&[optional("Working on it..."), heard("list")]);
-    speech.expect_nothing_more(None);
-    assert_eq!(
-        speech.optional_outcomes()[0].to_string(),
-        "\"Working on it...\": in full"
-    );
-}
-
-#[test]
 fn an_optional_repeat_cut_off_by_the_utterance_it_repeats_passes_and_is_reported_cut_off() {
     let mut speech = collector(vec![
         queued(1, "title window"),

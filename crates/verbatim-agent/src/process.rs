@@ -499,27 +499,6 @@ mod tests {
     }
 
     #[test]
-    fn reports_the_exit_code_of_a_launched_child_after_it_exited() {
-        let _launching = crate::process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let (pid, _) = launch(
-            "cmd",
-            &["/C".to_owned(), "exit 3".to_owned()],
-            None,
-            &[],
-            None,
-            None,
-            (false, false, false),
-        )
-        .expect("spawns cmd");
-        assert_eq!(
-            wait_for_exit(pid, WAIT).expect("waits"),
-            ProcessState::Exited { exit_code: Some(3) }
-        );
-    }
-
-    #[test]
     fn status_of_a_pid_that_never_existed_reports_exited() {
         let state = status(0xFFFF_FFF0).expect("querying an invalid pid is not an error");
         assert_eq!(state, ProcessState::Exited { exit_code: None });

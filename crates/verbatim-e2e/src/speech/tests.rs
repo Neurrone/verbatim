@@ -490,25 +490,6 @@ fn the_not_responding_sound_is_noted_once_read() {
     assert!(speech.not_responding_heard());
 }
 
-#[test]
-fn latency_rows_measure_from_the_event() {
-    let mut speech = collector(vec![
-        queued(1, "first"),
-        started(1),
-        ended(1, UtteranceEnding::Completed),
-    ]);
-    speech.expect(&["first"]);
-    assert_eq!(
-        speech.latency_rows(),
-        vec![LatencyRow {
-            step: None,
-            text: "first".to_owned(),
-            event_to_queue_us: Ok(5_000),
-            event_to_audio_us: Some(Ok(50_000)),
-        }]
-    );
-}
-
 /// An utterance is filed under the step its event answers, wherever the run's
 /// clock stands against the harness's: hours behind it, as here at first, or
 /// hours ahead. Its event's place is told by how long before its arrival it

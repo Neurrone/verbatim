@@ -41,10 +41,7 @@ pub enum Request {
         /// file) and redirects the child's stdout and stderr into, so a
         /// panic message that would otherwise vanish with the process is
         /// captured for a later `ReadFile` pull.
-        /// `None` (the default on the wire, via `serde(default)`, so an
-        /// older client omitting this field still deserializes) inherits
-        /// the agent's own stdio exactly as before.
-        #[serde(default)]
+        /// `None` inherits the agent's own stdio.
         stderr_to: Option<String>,
         /// When set, the title of the console window a console program
         /// opens, from its first frame: a console host started directly
@@ -53,22 +50,18 @@ pub enum Request {
         /// (`CREATE_NO_WINDOW`), so Windows never hands its console to the
         /// default terminal application; only a console host started
         /// explicitly, for a scenario that drives its window, is given one.
-        #[serde(default)]
         console_title: Option<String>,
         /// Whether the program's first window opens minimized and
         /// inactive, for a caller that brings it forward once it is ready.
-        #[serde(default)]
         minimized: bool,
         /// Whether the agent withholds the right it may have to let the
         /// program take the foreground with its first window
         /// (`AllowSetForegroundWindow`), for a program brought forward by
         /// the caller, as File Explorer's folder window is.
-        #[serde(default)]
         withhold_foreground: bool,
         /// Whether the child's standard input is a pipe the agent holds,
         /// for [`Request::WriteStdin`] to write to; otherwise the child has
         /// no standard input.
-        #[serde(default)]
         stdin_piped: bool,
     },
     /// Launches Verbatim, as [`Request::LaunchProcess`] launches a program
