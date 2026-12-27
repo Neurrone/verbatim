@@ -8,6 +8,7 @@ use verbatim_model::synth::SynthId;
 
 use crate::dialog::{Change, Owner, Problem, SettingAt};
 use crate::nvda::{Against, MANY, SETTINGS};
+use crate::pages::pages;
 use crate::{ConfigValue, KeysChoice, Settings};
 
 /// The key of the synthesizers' own settings, whose names go on from it.
@@ -203,6 +204,20 @@ impl Settings {
         }
     }
 
+    /// The value [in use](Self::in_use) of each setting that has a control on one of
+    /// the dialog's [`pages`], and of no other: a setting is shown by getting its
+    /// control.
+    #[must_use]
+    pub fn shown(&self, synthesizer: &str) -> Vec<(SettingAt, ConfigValue)> {
+        let pages = pages();
+        let mut shown = self.in_use(synthesizer);
+        shown.retain(|(setting, _)| {
+            let mut controls = pages.iter().flat_map(|page| &page.controls);
+            controls.any(|control| control.setting == *setting)
+        });
+        shown
+    }
+
     /// The value of each setting that [`with`](Self::with) takes, as whatever reads
     /// the settings file takes it, while the synthesizer in use is `synthesizer`: of
     /// what every synthesizer has, that
@@ -210,8 +225,7 @@ impl Settings {
     /// Verbatim keys though the file leaves them to the layout. A setting that
     /// neither the file nor a rule gives a value is left out. One that is read only
     /// as Verbatim starts may differ from what runs.
-    #[must_use]
-    pub fn shown(&self, synthesizer: &str) -> Vec<(SettingAt, ConfigValue)> {
+    fn in_use(&self, synthesizer: &str) -> Vec<(SettingAt, ConfigValue)> {
         let mut used = self.clone();
         if let LevelSetting::Unknown(_) = used.log_level {
             used.log_level = LevelSetting::default();
@@ -225,7 +239,7 @@ impl Settings {
         let (tree, beyond) = (used.tree(), used.out_of_range());
         let settings = SETTINGS.iter();
         let settings = settings.filter(|(key, _)| *key != OF_SYNTHESIZERS);
-        let shown = settings.filter_map(|&(key, against)| {
+        let in_use = settings.filter_map(|&(key, against)| {
             let name = key.replace(MANY, synthesizer);
             let many = key.contains(MANY).then_some(synthesizer);
             let value = Place { key, against, many }.read(&tree)?;
@@ -237,7 +251,7 @@ impl Settings {
             };
             Some((SettingAt::own(name), value))
         });
-        shown.collect()
+        in_use.collect()
     }
 }
 

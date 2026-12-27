@@ -120,8 +120,9 @@ pub struct ExtensionId(pub String);
 /// What the windows show, whole, so that moving between pages asks nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shown {
-    /// Each setting's value, but for the synthesizer's own settings, which
-    /// `synthesizer` has, and a key the file leaves out, such as `locale`.
+    /// The value of each setting that has a control on one of the
+    /// [`pages`](crate::pages::pages), but for the synthesizer's own settings,
+    /// which `synthesizer` has.
     pub values: Vec<(SettingAt, ConfigValue)>,
     /// The lists that only Core knows.
     pub choices: Vec<(SettingAt, Vec<Choice>)>,

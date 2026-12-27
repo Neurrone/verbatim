@@ -72,7 +72,7 @@ fn shown(rig: &Rig, name: &str) -> Option<ConfigValue> {
     of.map(|(_, value)| value.clone())
 }
 
-/// An open shows the page with everything in use: the file's values, the
+/// An open shows the page with what is in use: the values of its controls, the
 /// synthesizers Core knows, and the one that runs, with each of its settings as
 /// speech described it, at the value a command reads, the asked one too.
 #[test]
@@ -81,8 +81,6 @@ fn an_open_shows_the_page_with_all_that_is_in_use() {
     asks(&mut rig, "rate", "55");
     assert_eq!(opens(&mut rig, "audio"), ["dialog show audio"]);
     assert_eq!(shown(&rig, "audio.sound_volume"), Some(Integer(100)));
-    let speaks = shown(&rig, "speech.synthesizer");
-    assert_eq!(speaks, Some(ConfigValue::Text("espeak".to_owned())));
     let told = rig.dialog.as_ref().expect("told");
     let [(listed, choices)] = &told.choices[..] else {
         panic!("{:?}", told.choices);
@@ -140,8 +138,8 @@ fn a_synthesizer_verbatim_lacks_is_listed_by_its_id() {
     };
     assert_eq!(gone.label, Words::Text("gone".to_owned()));
     // The one that runs is shown, though the file names another.
-    let speaks = shown(&rig, "speech.synthesizer");
-    assert_eq!(speaks, Some(ConfigValue::Text("espeak".to_owned())));
+    let running = told.synthesizer.as_ref().expect("one runs");
+    assert_eq!(running.synthesizer.0, "espeak");
 }
 
 /// No window opens before a synthesizer runs, since it would lack its controls:

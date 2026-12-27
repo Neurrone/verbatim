@@ -39,14 +39,30 @@ fn not_allowed(name: &str) -> Problem {
     Problem::NotAllowed(SettingAt::own(name))
 }
 
-/// Every key of the file is one the dialog is shown, but for the two that have no
-/// value in a file with nothing changed, and each value shown is one that can be
-/// kept, which changes nothing in use.
+/// The dialog is shown the setting of each control, once and at the value in use,
+/// and no setting without one.
 #[test]
-fn every_setting_is_shown_by_its_name_at_a_value_it_takes() {
+fn the_setting_of_each_control_is_shown_and_no_other() {
+    let shown = Settings::default().shown("espeak");
+    let mut names: Vec<String> = shown.iter().map(|(at, _)| at.name.clone()).collect();
+    let pages = pages().into_iter();
+    let controls = pages.flat_map(|page| page.controls);
+    let mut expected: Vec<String> = controls.map(|control| control.setting.name).collect();
+    names.sort();
+    expected.sort();
+    assert_eq!(names, expected);
+    let in_use = Settings::default().in_use("espeak");
+    assert!(shown.iter().all(|one| in_use.contains(one)), "{shown:?}");
+}
+
+/// Every key of the file has a value in use, but for the two that have none in a
+/// file with nothing changed, and each is one that can be kept, which changes
+/// nothing in use.
+#[test]
+fn every_setting_is_in_use_by_its_name_at_a_value_it_takes() {
     let file = Settings::default();
-    let shown = file.shown("my.synth");
-    let names: Vec<&str> = shown.iter().map(|(at, _)| at.name.as_str()).collect();
+    let in_use = file.in_use("my.synth");
+    let names: Vec<&str> = in_use.iter().map(|(at, _)| at.name.as_str()).collect();
     let keys = SETTINGS
         .iter()
         .map(|(key, _)| key.replace(MANY, "my.synth"));
@@ -54,15 +70,15 @@ fn every_setting_is_shown_by_its_name_at_a_value_it_takes() {
         .filter(|key| !["locale", OF_SYNTHESIZERS].contains(&key.as_str()))
         .collect();
     assert_eq!(names, keys);
-    for (setting, value) in shown.clone() {
+    for (setting, value) in in_use.clone() {
         let kept = file.with(&[Change { setting, value }]);
-        assert_eq!(kept.map(|file| file.shown("my.synth")), Ok(shown.clone()));
+        assert_eq!(kept.map(|file| file.in_use("my.synth")), Ok(in_use.clone()));
     }
 }
 
-/// What the dialog is shown is what is in use, whatever the file holds.
+/// What is in use is a value its setting can have, whatever the file holds.
 #[test]
-fn a_value_the_file_has_no_use_for_is_shown_as_the_one_in_use() {
+fn for_a_value_the_file_has_no_use_for_another_is_in_use() {
     let mut file = Settings::default();
     file.keyboard.layout = KeyboardLayout::Laptop;
     file.audio.sound_volume = Bounded::new(500);
@@ -72,7 +88,7 @@ fn a_value_the_file_has_no_use_for_is_shown_as_the_one_in_use() {
         ..SpellingConfig::default()
     };
     file.speech.spelling.insert("espeak".to_owned(), spelling);
-    let shown = file.shown("espeak");
+    let in_use = file.in_use("espeak");
     for (name, value) in [
         ("audio.sound_volume", 100.into()),
         (
@@ -87,7 +103,7 @@ fn a_value_the_file_has_no_use_for_is_shown_as_the_one_in_use() {
         ("verbatim_keys.caps_lock", true.into()),
     ] {
         let Change { setting, value } = change(name, value);
-        assert!(shown.contains(&(setting, value)), "{name}: {shown:?}");
+        assert!(in_use.contains(&(setting, value)), "{name}: {in_use:?}");
     }
 }
 
