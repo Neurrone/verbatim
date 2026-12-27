@@ -413,7 +413,7 @@ fn the_messages_owed_and_core_ready() {
         rig
     };
     let holds = [concat!(
-        r#""over":{"Asked":{"request":11,"owed":1,"claims":{"pitch":{"Tried":{"Number":40}},"#,
+        r#""over":{"Asked":{"request":11,"owed":1,"claims":{"pitch":{"Tried":{"change":1,"value":{"Number":40}}},"#,
         r#""rate":{"Stepped":{"replaced":[{"Number":55}],"newest":{"Number":60}}}}}}"#
     )];
     let (mut kept, mut restored) = twins(asked, &holds);

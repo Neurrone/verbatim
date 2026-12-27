@@ -247,8 +247,8 @@ private:
 // of class #32770 that wxWidgets does not own (every wxDialog is a #32770
 // too, and is left to EndModal and Destroy). A system dialog is ended by a
 // means it honours:
-// - the Remove Theme confirmation, a task dialog with Yes and No buttons
-//   and no Cancel, which ignores WM_CLOSE (TASKDIALOGCONFIG's
+// - a question of AskYesNo, a task dialog with Yes and No buttons and no
+//   Cancel, which ignores WM_CLOSE (TASKDIALOGCONFIG's
 //   TDF_ALLOW_DIALOG_CANCELLATION, which wxWidgets 3.3.3 never sets), by
 //   clicking No with TDM_CLICK_BUTTON;
 // - the rest, by WM_CLOSE, which each takes as Cancel: an OK-only message

@@ -22,7 +22,7 @@ pub(super) fn says(rig: &mut Rig, said: FromDialog) -> Did {
     rig.pass(PUMP_MAX_DELAY)
 }
 
-fn opens(rig: &mut Rig, page: &str) -> Did {
+pub(super) fn opens(rig: &mut Rig, page: &str) -> Did {
     let (owner, name) = (Owner::Verbatim, page.to_owned());
     let page = PageId { owner, name };
     says(rig, FromDialog::Open { page })

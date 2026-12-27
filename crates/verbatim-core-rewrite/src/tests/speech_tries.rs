@@ -8,7 +8,7 @@ use verbatim_settings::ConfigValue;
 use verbatim_settings::dialog::{FromDialog, How};
 
 use super::rig::{Did, Rig};
-use super::settings_dialog::{changes, file, keeps, says};
+use super::settings_dialog::{changes, file, keeps, opens, says};
 use super::speech_settings::{
     AT_START, Pairs, answered, asks, but, last, ring, rung, runs, section, starting,
 };
@@ -140,7 +140,7 @@ fn a_try_that_runs_is_in_the_file_as_it_is_kept() {
     );
     assert_eq!(answers(&mut rig, &[("rate", "70")]), ["dialog answer 3"]);
     assert_eq!(cancels(&mut rig), asked(" rate Number(60)"));
-    answers(&mut rig, &[("rate", "60")]).nothing();
+    assert_eq!(answers(&mut rig, &[("rate", "60")]), ["dialog answer 3"]);
     assert_eq!(ring(&mut rig), rung(&but(&[("rate", "60")])));
     assert_eq!(in_file(&mut rig), section(&[("rate", "60")]));
 }
@@ -313,6 +313,36 @@ fn a_try_and_a_step_end_where_speech_tells_no_value_of_them() {
     cancels(&mut rig).nothing();
     keeps_all(&mut rig, 2);
     assert_eq!(in_file(&mut rig), section(&[]));
+}
+
+/// A dialog opened again after Escape, before speech has gone back, shows the value
+/// that still runs, so it is told once the file's does, though the try undone had
+/// its answer.
+#[test]
+fn a_dialog_opened_before_a_cancel_is_answered_is_told_what_runs() {
+    let mut rig = runs(None, &[("rate", "50")], &AT_START);
+    tries_rate(&mut rig, 1, "60");
+    assert_eq!(answers(&mut rig, &[("rate", "60")]), ["dialog answer 1"]);
+    assert_eq!(cancels(&mut rig), asked(" rate Number(50)"));
+    assert_eq!(opens(&mut rig, "general"), ["dialog show general"]);
+    assert_eq!(shown(&rig, "rate"), Number(60));
+    assert_eq!(answers(&mut rig, &[]), ["dialog answer 1"]);
+    assert_eq!(shown(&rig, "rate"), Number(50));
+    assert_eq!(rig.saved, []);
+}
+
+/// The same where a step of another setting was out as the cancel came.
+#[test]
+fn a_cancel_beside_a_step_tells_the_dialog_what_runs() {
+    let mut rig = runs(None, &[("rate", "50")], &AT_START);
+    tries_rate(&mut rig, 1, "60");
+    assert_eq!(answers(&mut rig, &[("rate", "60")]), ["dialog answer 1"]);
+    asks(&mut rig, "pitch", "55");
+    let both = asked(" pitch Number(55) rate Number(50)");
+    assert_eq!(cancels(&mut rig), both);
+    let did = answers(&mut rig, &[("pitch", "55")]);
+    assert_eq!(did, ["save", "dialog answer 1"]);
+    assert_eq!(shown(&rig, "rate"), Number(50));
 }
 
 /// A try with a problem has nothing tried and is answered at once, and so has a

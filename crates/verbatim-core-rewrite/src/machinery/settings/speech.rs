@@ -60,14 +60,16 @@ enum Over {
     /// Speech has answered all it was asked.
     Answered {
         /// The dialog's tries, each at the value that runs.
-        tries: BTreeMap<SettingId, SettingValue>,
+        tries: BTreeMap<SettingId, Try>,
     },
     /// Speech owes an answer, which only the answer to the newest request is.
     Asked {
         /// The newest request.
         request: RequestNumber,
-        /// The dialog's newest try, if speech's answer is to answer one, and every
-        /// earlier one with it.
+        /// The dialog's newest change that speech's answer is to answer, if any, and
+        /// every earlier one with it: a try, also one that a step or a keep has
+        /// made a step since, or one that a cancel undid, which is laid over
+        /// nothing any more and may have had an answer of its own before.
         owed: Option<ChangeNumber>,
         /// Each setting this request and those it replaced named a value of the
         /// user's for. This one names them all, so its answer tells what became of
@@ -84,7 +86,16 @@ enum Claim {
     /// The ring's, or a try the user kept: saved once it runs.
     Stepped(Steps),
     /// The settings dialog's: never saved.
-    Tried(SettingValue),
+    Tried(Try),
+}
+
+/// A try of the settings dialog.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct Try {
+    /// The dialog's change that asked for it.
+    change: ChangeNumber,
+    /// The value asked, and once speech has answered, the one that runs.
+    value: SettingValue,
 }
 
 impl Claim {
@@ -92,7 +103,7 @@ impl Claim {
     const fn newest(&self) -> &SettingValue {
         match self {
             Self::Stepped(steps) => &steps.newest,
-            Self::Tried(value) => value,
+            Self::Tried(tried) => &tried.value,
         }
     }
 
@@ -116,7 +127,7 @@ impl Over {
         match std::mem::replace(self, Self::NOTHING) {
             Self::Answered { tries } => {
                 let tries = tries.into_iter();
-                let claims = tries.map(|(id, value)| (id, Claim::Tried(value)));
+                let claims = tries.map(|(id, tried)| (id, Claim::Tried(tried)));
                 (None, claims.collect())
             }
             Self::Asked { owed, claims, .. } => (owed, claims),
@@ -126,7 +137,10 @@ impl Over {
     /// Each setting it lays a value over, with the one wanted.
     fn wanted(&self) -> Vec<(&SettingId, &SettingValue)> {
         match self {
-            Self::Answered { tries } => tries.iter().collect(),
+            Self::Answered { tries } => {
+                let tries = tries.iter();
+                tries.map(|(id, tried)| (id, &tried.value)).collect()
+            }
             Self::Asked { claims, .. } => {
                 let claims = claims.iter();
                 claims.map(|(id, claim)| (id, claim.newest())).collect()
@@ -148,11 +162,14 @@ impl Over {
     /// not yet answered becomes a step, so that it is saved only once it runs.
     fn keep(&mut self) -> BTreeMap<SettingId, SettingValue> {
         match self {
-            Self::Answered { tries } => std::mem::take(tries),
+            Self::Answered { tries } => {
+                let tries = std::mem::take(tries).into_iter();
+                tries.map(|(id, tried)| (id, tried.value)).collect()
+            }
             Self::Asked { claims, .. } => {
                 for claim in claims.values_mut() {
-                    if let Claim::Tried(value) = claim {
-                        *claim = Claim::Stepped(Steps::first(value.clone()));
+                    if let Claim::Tried(tried) = claim {
+                        *claim = Claim::Stepped(Steps::first(tried.value.clone()));
                     }
                 }
                 BTreeMap::new()
@@ -593,28 +610,30 @@ impl Shared {
             let unusable = Decision::UnusableSetting(id.clone(), Some(value.clone()));
             return self.log_of(trace, unusable);
         }
-        self.ask_speech(None, |claims| {
+        self.ask_speech(|claims| {
             claims
                 .entry(id.clone())
                 .and_modify(|claim| claim.step(value.clone()))
                 .or_insert_with(|| Claim::Stepped(Steps::first(value.clone())));
+            None
         });
     }
 
     /// Asks speech for the file's values with what is laid over them, once `change`
-    /// has changed that. `tried` is the dialog's try that the answer is to answer,
-    /// if this is one; an earlier one that is owed stays so.
-    fn ask_speech(&mut self, tried: Option<ChangeNumber>, change: impl FnOnce(&mut Claims)) {
+    /// has changed that. `change` gives the dialog's change that the answer is to
+    /// answer, if there is one. One owed before stays so unless this is newer,
+    /// whose answer settles it.
+    fn ask_speech(&mut self, change: impl FnOnce(&mut Claims) -> Option<ChangeNumber>) {
         let request = self.core.mint();
         // Its callers found a synthesizer that runs.
         let SpeechSettings::Runs(runs) = &mut self.core.reducer.speech_settings else {
             return;
         };
         let (owed, mut claims) = runs.over.take();
-        change(&mut claims);
+        let owed = owed.max(change(&mut claims));
         runs.over = Over::Asked {
             request,
-            owed: tried.or(owed),
+            owed,
             claims,
         };
         let asked = self.core.settings.speech_wanted(Some(runs));
@@ -622,30 +641,41 @@ impl Shared {
         self.effects.push(Effect::Speech(ask));
     }
 
-    /// Has `tries` heard, the dialog's change `number`, which speech's answer
+    /// Has `tries` heard, the dialog's `change`, which speech's answer
     /// answers. A step not yet answered that one replaces goes unsaved, since no
     /// answer will tell that it ran.
     pub(super) fn try_speech(
         &mut self,
-        number: ChangeNumber,
+        change: ChangeNumber,
         tries: Vec<(SettingId, SettingValue)>,
     ) {
-        self.ask_speech(Some(number), |claims| {
+        self.ask_speech(|claims| {
             let tries = tries.into_iter();
-            claims.extend(tries.map(|(id, value)| (id, Claim::Tried(value))));
+            claims.extend(tries.map(|(id, value)| (id, Claim::Tried(Try { change, value }))));
+            Some(change)
         });
     }
 
     /// The dialog closes: every try the user did not keep ends, and speech is asked
-    /// for what it was laid over. Without one nothing is asked.
+    /// for what it was laid over. Without one nothing is asked. A dialog opened again
+    /// before speech answers shows what still runs, so the newest try undone is
+    /// answered then, though it was before.
     pub(super) fn cancel_tries(&mut self) {
         let has = match &self.core.reducer.speech_settings {
             SpeechSettings::Starting { .. } => false,
             SpeechSettings::Runs(runs) => runs.over.has_a_try(),
         };
         if has {
-            self.ask_speech(None, |claims| {
-                claims.retain(|_, claim| matches!(claim, Claim::Stepped(_)));
+            self.ask_speech(|claims| {
+                let mut undone = None;
+                claims.retain(|_, claim| match claim {
+                    Claim::Stepped(_) => true,
+                    Claim::Tried(tried) => {
+                        undone = undone.max(Some(tried.change));
+                        false
+                    }
+                });
+                undone
             });
         }
     }
@@ -711,8 +741,8 @@ impl Shared {
             match claim {
                 Claim::Stepped(steps) if steps.asked(&now) => taken.push((id, now)),
                 Claim::Stepped(_) => {}
-                Claim::Tried(_) => {
-                    tries.insert(id, now);
+                Claim::Tried(Try { change, value: _ }) => {
+                    tries.insert(id, Try { change, value: now });
                 }
             }
         }
