@@ -47,7 +47,7 @@ What each key that was down before a change does after it:
 
 | Key, down before the change | Change | Repeat | Release | Next press |
 |---|---|---|---|---|
-| Caps Lock acting as the Verbatim key | It stops being one | Swallowed, still the Verbatim key | Swallowed | Passes and toggles, and its new state is said |
+| Caps Lock acting as the Verbatim key | It stops being one | Swallowed, still the Verbatim key | Swallowed | Passes and toggles |
 | Down Arrow pressed with that Caps Lock | The same | `verbatim+downarrow` in the new table: its command runs, or it passes as an unbound chord | Goes where its presses went | Down Arrow alone, once Caps Lock is up |
 | Caps Lock as an ordinary key, already toggled | It becomes a Verbatim key | Passes, still ordinary | Passes | Swallowed: the Verbatim key |
 | Caps Lock, down after a double tap | It stops being a Verbatim key | Passes | Passes | Passes, ordinary |

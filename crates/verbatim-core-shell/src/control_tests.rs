@@ -532,7 +532,7 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
 }
 
 /// The lines of a Core that says what its devices do.
-pub(super) fn memory() -> Memory {
+fn memory() -> Memory {
     let one = std::num::NonZeroU32::MIN;
     let core = LogId::Core {
         pid: one,

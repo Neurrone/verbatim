@@ -262,8 +262,9 @@ mod base {
     impl Shared {
         /// Puts `file` in the place of the settings file, for a command, speech's
         /// answer and the settings dialog alike: the one way it changes, since no
-        /// other code can write the field. The keyboard hook is given the rules it
-        /// makes where they are others. Saving it is its caller's.
+        /// other code can write the field, and only Core's start makes the settings
+        /// whole. The keyboard hook is given the rules it makes where they are
+        /// others. Saving it is its caller's.
         pub(in crate::machinery::settings) fn replace_file(&mut self, file: SettingsFile) {
             let in_place = &mut self.core.settings.base.file;
             let before = hook_rules(in_place);
