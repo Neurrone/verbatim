@@ -76,7 +76,7 @@ pub struct Unit<R> {
 pub const fn text_range_unit(unit: TextUnit) -> Option<UiaTextUnit> {
     Some(match unit {
         // TODO(port): a grapheme cluster, where the provider's character is
-        // less (the editable text phase).
+        // less (the text phase).
         TextUnit::Character => UiaTextUnit::Character,
         TextUnit::Word => UiaTextUnit::Word,
         TextUnit::Line => UiaTextUnit::Line,

@@ -59,7 +59,7 @@ Where a scenario exists for two targets, each target's scenario is its own code:
 - Startup speech is asserted by Core's startup unit tests. An end-to-end scenario asserts it only where its fixture placed the focus before the reader starts, never on the desktop as the run found it, since what has the focus there depends on the machine's icons.
 - One exception, decided by the owner: `rapid_tabbing_in_settings`, whose intent is the end state after a burst of focus changes. Which controls the burst passes through get announced depends on timing, as in NVDA, so that speech is asserted only to have been cut off, never heard in full; its text is not asserted. The burst ends on a different control from the one it started on, so its final announcement always comes; that announcement, everything after it, and the navigator are asserted exactly.
 - A second exception, decided by the owner (2026-10-15): the `*_control_flood` scenarios. Which bursts Verbatim reads a terminal flood in depends on timing, so the flood's speech before Control is asserted only by its first line, which must start to play, and its last line, which must be queued before Control is pressed; every utterance in between is taken unread. Its endings are asserted: in order, any heard in full before Control, then the rest cut off, the last line always among them. Everything after Control is asserted exactly.
-- A third exception, decided by the owner (2026-11-03): the step of `verbatim_lifecycle` that exits Verbatim through its menu. Whether the desktop's focus is spoken before the exit cancels speech depends on when the exit overtakes the focus event, as in NVDA, so only the end state is asserted: the exit sound is the last utterance before the speech connection ends, and Verbatim exits with code 0. The utterances between the Enter and the exit sound are taken unasserted. Verbatim has exited, so the run dumps neither Core's focus nor the flight recorder after that body; its logs and timeline are kept.
+- A third exception, decided by the owner (2026-11-03): the step of `verbatim_lifecycle` that exits Verbatim through its menu. Whether the desktop's focus is spoken before the exit cancels speech depends on when the exit overtakes the focus event, as in NVDA, so only the end state is asserted: the exit sound is the last utterance before the speech connection ends, and Verbatim exits with code 0. The utterances between the Enter and the exit sound are taken unasserted. Verbatim has exited, so the run asks nothing more of it; its logs and timeline are kept.
 - A mismatch is reported with the expected and actual sequences, escaped, and the first utterance and character that differ.
 - Counts are exact numbers, not bounds. State is compared whole, not as a subset.
 - A test's expectation is fixed before it runs. It never reads Verbatim's answer to decide what to expect next; when it needs the system's state, such as a lock key's, it reads that state independently first.
@@ -99,7 +99,7 @@ A test known to fail is listed with its cause and fix in [the known failures](ht
 - Cleanup closes what the test opened, by process ID or by its window, and fails the test when it cannot. When the test started the program, the process that owned the window must exit. Nothing is killed by image name.
 - Any of Verbatim's own processes that exits unexpectedly during a scenario fails it, and the crash dump, when crash dumps are configured, is kept with the scenario's artifacts.
 - A line in any of Verbatim's logs that states a defect of Verbatim's own, a panic or a message such as an answer that did not decode as its request's reply, fails the scenario after its body, naming the line (logged by `defect!`, `crates/verbatim-e2e/src/artifacts.rs`); a warning about an application misbehaving does not. Reason: such defects passed unnoticed behind speech that came out right.
-- Errors are never swallowed. Failure artifacts (timeline, logs, flight recorder, Core's focus and navigator) are always kept, and losing one is itself a failure. A recording that cannot start or finish is a failure too.
+- Errors are never swallowed. Failure artifacts (timeline, logs, recording, dumps) are always kept, and losing one is itself a failure. A recording that cannot start or finish is a failure too.
 - No test is `#[ignore]`d without a recorded decision, and an ignored test's behaviour is covered elsewhere.
 - Everything a demonstration shows is covered by a test.
 
@@ -128,7 +128,7 @@ A replay or a generated case must depend only on its inputs, and every project t
 
 How the rule is enforced:
 
-- Each covered crate's `clippy.toml`, identical to `verbatim-core`'s, disallows the types and methods.
+- Each covered crate's `clippy.toml`, identical to `verbatim-core-rewrite`'s, disallows the types and methods.
 - The ownership scan (`xtask/src/ownership.rs`) keeps those files equal, forbids silencing them outside its listed exceptions, forbids the whole modules that Clippy names function by function, and forbids `tracing`'s `enabled!` family and `proptest`'s macro and default configuration.
 - The tier check holds each covered crate's direct third-party dependencies to an allow-list.
 

@@ -25,7 +25,7 @@ Waiting for Dickson: additions to the extension interface for document overlays 
 - [ ] **`WebDialog` in `behaviors`**: a kind of NVDAObject. `nvda/source/NVDAObjects/behaviors.py:1020`.
 - [ ] **`UIAMSHTMLTextInfo` in `MSHTML`**: a kind of UIATextInfo. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:35`.
 - [ ] **`HTMLAttribCache` in `MSHTML`** `nvda/source/NVDAObjects/IAccessible/MSHTML.py:78`.
-- [ ] **`MSHTMLTextInfo` in `MSHTML`**: a kind of textInfos.TextInfo. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:260`.
+- [ ] **`MSHTMLTextInfo` in `MSHTML`**: a kind of textInfos.TextInfo. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:260`. If the old Internet Explorer engine gives a font family, it is reported; `Format` (`crates/verbatim-model/src/format.rs`) has no field for it yet.
 - [ ] **`V6ComboBox` in `MSHTML`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1135`.
 - [ ] **`Fieldset` in `MSHTML`**: a kind of MSHTML. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1148`.
 - [ ] **`Body` in `MSHTML`**: a kind of MSHTML. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1171`.

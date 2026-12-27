@@ -15,6 +15,7 @@ Designs: outpost retirement, the states of Core's child records for retirement o
 ### Hung and flooding applications
 
 - [ ] A UI Automation call cannot be cancelled (`CoCancelCall` ends none), so the readers keep abandonment and Core's due time.
+- [ ] An outpost's worker takes the event queue's requests ahead of the others; today it takes requests in the order they arrive ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md)).
 - [ ] The event rates real applications reach measured first (a terminal's output, bursts of notifications), then a flood of about 10,000 UI Automation events a second, which stops UI Automation's delivery thread in the receiving process, detected in the listener and in an outpost.
 - [ ] Waiting UI Automation tells coalesced in transit, as NVDA's limiter does (`nvda/nvdaHelper/local/UIAEventLimiter/rateLimitedEventHandler.cpp:30`, keyed as `eventRecord.h`): "Copying 1 of 3" then "Copying 2 of 3" raised while the queue is busy says only the second.
 - [ ] The listener's cost per event measured.

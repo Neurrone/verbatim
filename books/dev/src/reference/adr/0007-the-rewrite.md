@@ -236,9 +236,10 @@ Scenarios:
 
 Not measured yet: what a read by an extension costs in the program being read, which is most of what a hook takes ([the crossing's cost](https://github.com/Neurrone/verbatim/blob/main/experiments/what-calling-an-extension-costs/readme.md) is a small part of the 10 ms budget); and the build time of the feature-folder layout.
 
+The rewrite is ready for daily use when it meets the roadmap's milestone, full web with every feature of the old product restored (Dickson, 2026-12-27).
+
 Still open:
 
-- When the rewrite is ready for daily use.
 - The outcome-rule form, general predicates tied to rulings with per-step entries only for one-off cases: open by Dickson's choice (2026-11-28), and revisited with worked examples.
 - For the extensions phase, listed in [its file](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extension-host.md) under "Waiting for Dickson": how a holding call's entry takes the reads it wants, guest handles that last one call, vision provider modules and speech observers.
 

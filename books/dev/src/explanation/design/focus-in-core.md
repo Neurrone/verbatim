@@ -97,6 +97,6 @@ Two outposts are kept started and waiting, and one is given to an application wh
 - The moment an event reaches Core is the listener's pipe's, not NVDA's message loop's.
 - `requestEvents`, Excel's duplicate allowance, the Chromium rule, acceptance's UI Automation rule 13, and the web and app-module overrides of `isPresentableFocusAncestor` and `presentationType` wait for their phases, each a `TODO(port)`.
 - Of NVDA's object properties, only those Verbatim reads are spoken.
-- The sleeping focus behind a secure desktop waits for the secure desktop and lock item.
+- The sleeping focus behind a secure desktop waits for its item in [the secure screens phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/secure-screens.md).
 - A dialog's text reads the children `AccessibleChildren` gives, even when it gives fewer than `accChildCount` reported, as NVDA's one read does; Notepad's Open dialog sometimes does so while it lays itself out, and the dialog is then said without "File name:". The read logs a handled line with both counts ([the flaky-test entry](https://github.com/Neurrone/verbatim/blob/main/docs/flaky-tests.md)).
 - A reader that ends between a focus's drain and its turn: nothing is said until a focus that is not a repeat, where NVDA says the focus; pending in the parity entry.

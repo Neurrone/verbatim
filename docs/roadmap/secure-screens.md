@@ -15,6 +15,7 @@ Waiting for Dickson: the lock and logon screens' placement and the secure-deskto
 - [ ] The administrator's copy for secure screens follows no links (X13), tested with a planted junction.
 - [ ] The secure instance's children started without SYSTEM (B10), tested by reading their tokens.
 - [x] "Secure Desktop" said when Windows switches to it (B11; `nvda/source/winAPI/secureDesktop.py:53`), after speech is cut. Built (`crates/verbatim-core-rewrite/src/machinery/desktop.rs`); its difference from NVDA is in [focus events](../parity/focus-events.md), "The secure desktop".
+- [ ] The sleeping focus: on a switch to the secure desktop Core commits a focus no reader read, so that every key passes to Windows ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md)).
 - [ ] The secure instance's own screen curtain.
 
 ### Lock and logon screens
