@@ -88,15 +88,15 @@ What users hear: a popup start followed in one flush by a popup end, a menu end 
 
 **Approved**.
 
-### An MSAA object's parent when `accParent` gives none
+### A parent that cannot be read
 
-NVDA's `accParent` answers `None` when the call fails, by a bare `except`, and when the parent it gives is not an `IAccessible` (`nvda/source/IAccessibleHandler/__init__.py` 472 to 490). For either, `IAccessible._get_parent` falls back to its window's parent (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1242 to 1261), which is `GetAncestor(GA_PARENT)` (`nvda/source/NVDAObjects/window/__init__.py` 287 to 293).
+Where an object's parent cannot be had from the application, NVDA goes on by window, to the parent window `GetAncestor(GA_PARENT)` gives (`nvda/source/NVDAObjects/window/__init__.py` 287 to 293). It does so when `accParent` fails or gives no `IAccessible` (`nvda/source/IAccessibleHandler/__init__.py` 472 to 490, `nvda/source/NVDAObjects/IAccessible/__init__.py` 1242 to 1261), and when UI Automation fails to give a parent or gives none (`nvda/source/NVDAObjects/UIA/__init__.py` 2136 to 2145). A window whose MSAA object cannot be fetched is a plain `Window` (`nvda/source/NVDAObjects/__init__.py` 262 to 270), said by its title when it has one, and the windows above it follow.
 
-Verbatim, in the rewrite's readers (`verbatim-core-rewrite`'s pipeline): an MSAA object whose parent is not an `IAccessible` is the top of its walk (`Parent::Top`, `crates/verbatim-reader-rules-rewrite/src/node.rs`), and a failed `accParent` fails the step. Neither falls back to the window's parent.
+Verbatim, in the rewrite's readers (`Finder::above` and `Finder::step_up`, `crates/verbatim-reader-rules-rewrite/src/node/relations.rs`): an MSAA object whose parent is not an `IAccessible` goes on by window, as in NVDA. At the others the walk ends: a failed `accParent`, a failed or missing UI Automation parent, and a window whose MSAA object cannot be fetched.
 
-What users hear: for an object whose `accParent` fails or gives no `IAccessible`, NVDA goes on to the window's parent and the ancestors above it, while Verbatim stops there: fewer ancestors in a focus's context, and "No containing object" where NVDA moves to the parent window. No capture shows it yet.
+What users hear: in an application that answers so, fewer of the containers a focus enters than NVDA says, those above that place being left out. No capture shows it yet.
 
-**Pending**: a gap found on 2026-12-08, with no decision recorded.
+**Pending**: a gap found on 2026-12-08, with no decision recorded; the UI Automation parent and the window's object added to it (Claude, 2026-12-27).
 
 ### Which correction wins, and which hooks a refusal stops
 
