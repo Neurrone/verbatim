@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use super::super::Step;
 use super::super::messages::{Effect, ToCore, ToHost};
-use super::{Applying, Host, LetGo, Owed, Running, StartingLink, Synth, Up, left_out};
+use super::starting::{LetGo, left_out};
+use super::{Applying, Host, Owed, Running, StartingLink, Synth, Up};
 
 /// The values the running synthesizer's next host is given: those its host
 /// last told, with each asked of it since, less each that hosts failed at.
