@@ -219,7 +219,8 @@ struct Sequence {
 impl Sequence {
     fn text(&self) -> String {
         SpeechSequence::text_of(self.items.iter().filter_map(|item| {
-            let words = item.get("Text").and_then(|text| text.as_str());
+            let words = item.get("Text").or_else(|| item.get("Character"));
+            let words = words.and_then(|words| words.as_str());
             let sound = item.pointer("/Sound/indication");
             words.map(str::to_owned).or_else(|| {
                 let sound = sound?.as_str()?;
@@ -312,4 +313,35 @@ fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
 /// What `speech` holds.
 fn item<'a, T: Deserialize<'a>>(speech: &'a Recorded) -> Result<T, serde_json::Error> {
     serde_json::from_str(speech.item.text())
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::SpeechMark;
+    use verbatim_speech::{IndexMark, SpeechItem};
+
+    use super::*;
+
+    /// A character's item is among the words read from a recording, as it is
+    /// among those the live run reads.
+    #[test]
+    fn a_recorded_utterance_has_the_words_of_the_live_one() {
+        let sequence = SpeechSequence {
+            utterance: verbatim_model::UtteranceId(1),
+            trace_id: "core-1:1".parse().unwrap(),
+            language: None,
+            items: vec![
+                SpeechItem::Text("Alt+ ".to_owned()),
+                SpeechItem::Character('F'),
+                SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
+                SpeechItem::Pitch(30),
+                SpeechItem::Character('B'),
+                SpeechItem::Pitch(0),
+            ],
+        };
+        let recorded = serde_json::to_value(&sequence).unwrap();
+        let recorded: Sequence = serde_json::from_value(recorded).unwrap();
+        assert_eq!(sequence.text(), "Alt+ F B");
+        assert_eq!(recorded.text(), sequence.text());
+    }
 }

@@ -24,7 +24,7 @@ What Verbatim said between 2 and 5 seconds after the recording's start:
 
 ```sql
 SELECT t, (
-    SELECT group_concat(value ->> '$.Text', '')
+    SELECT group_concat(COALESCE(value ->> '$.Text', value ->> '$.Character'), '')
     FROM json_each(content, '$.hand.item.Say.sequence.items')
 ) AS said
 FROM lines
