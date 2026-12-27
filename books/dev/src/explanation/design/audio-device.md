@@ -88,7 +88,7 @@ To mix a new sound into what is queued, the device could be stopped, reset and r
 
 Both are kept from the mixer, in [`verbatim-audio-wasapi`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio-wasapi/src/lib.rs), and both are NVDA's.
 
-- **It fades in a stream that starts on a frame that is not silent**, over 10 ms. Leading silence is not played, so this took the first consonant of what is said on a stream that had been stopped. One silent frame is played first after each stop. A stream that is awake is not faded in. The test [`heard`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio-wasapi/tests/heard/main.rs) captures what Windows plays; it needs a sound device and is run by hand.
+- **It fades in a stream that starts on a frame that is not silent**, over 10 ms. Leading silence is not played, unless `trim_leading_silence` is off, so this took the first consonant of what is said on a stream that had been stopped. One silent frame is played first after each stop. A stream that is awake is not faded in. The test [`heard`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio-wasapi/tests/heard/main.rs) captures what Windows plays; it needs a sound device and is run by hand.
 - **It lowers every other program during a call.** Each stream opts out as it opens. A refusal is logged once and changes nothing else.
 
 ## Where it differs from NVDA
