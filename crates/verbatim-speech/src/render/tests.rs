@@ -74,6 +74,7 @@ fn said(renderer: &Renderer) -> (String, serde_json::Value) {
     ];
     let (spelling, said) = (SpellingConfig::default(), (KeySeq::new(3), TRACE));
     let handed = renderer.say(CallerUtteranceId::FIRST, segments, spelling, said, None);
+    let handed = handed.expect("it has words");
     let text = handed.sequence.text();
     let said = ToSpeech::Say(Box::new(Say {
         handed,
@@ -133,6 +134,7 @@ fn sounds_follow_the_voices_volume_where_it_has_one() {
             (KeySeq::new(3), TRACE),
             voice,
         );
+        let said = said.expect("it has a sound");
         let [crate::driver::SpeechItem::Sound(within)] = &said.sequence.items[..] else {
             panic!("one sound: {said:?}");
         };
@@ -283,6 +285,7 @@ fn an_utterances_line_holds_what_it_is_measured_from() {
             said,
             None,
         );
+        let handed = handed.expect("it has words");
         let said = ToSpeech::Say(Box::new(Say { handed, measured }));
         serde_json::to_value(said).expect("plain data")
     };

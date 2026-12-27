@@ -119,6 +119,9 @@ settings! {
         SpeakTypedWords, speak_typed_words: TypingEcho;
         /// The review cursor follows the caret (`reviewCursor.followCaret`).
         FollowCaret, follow_caret: bool;
+        /// Describe a character after a pause as the caret moves by one
+        /// (`speech.delayedCharacterDescriptions`).
+        DelayedCharacterDescriptions, delayed_character_descriptions: bool;
         /// The unit say-all reads by.
         SayAllBy, say_all_unit: SayAllUnit;
         /// Keep the display on while say-all reads.

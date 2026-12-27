@@ -12,6 +12,7 @@ pub mod own_program;
 pub mod probe;
 pub mod progress_bar;
 pub mod say_all;
+pub mod speech_commands;
 pub mod synth_settings_ring;
 
 use verbatim_model::FocusTextKind;
@@ -732,6 +733,8 @@ pub enum CommandName {
     EditableText(editable_text::Script),
     /// Verbatim's own windows'.
     Gui(gui::Script),
+    /// Those of speech settings that take effect in Core.
+    Speech(speech_commands::Script),
     /// The synthesizer settings ring's.
     SynthSettingsRing(synth_settings_ring::Script),
     /// A test's or a replay's.
@@ -747,6 +750,7 @@ impl CommandName {
         match self {
             Self::EditableText(script) => script.nvda(),
             Self::Gui(script) => script.nvda(),
+            Self::Speech(script) => script.nvda(),
             Self::SynthSettingsRing(script) => script.nvda(),
             Self::Probe(_) => verbatim_settings::nvda::Against::Own,
         }
@@ -758,6 +762,7 @@ impl CommandName {
 pub const COMMANDS: &[&[Command]] = &[
     editable_text::COMMANDS,
     gui::COMMANDS,
+    speech_commands::COMMANDS,
     synth_settings_ring::COMMANDS,
 ];
 

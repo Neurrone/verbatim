@@ -349,6 +349,7 @@ impl Indication {
             | SegmentContent::Character(_)
             | SegmentContent::ShortcutKey(_)
             | SegmentContent::CharacterDescription(_)
+            | SegmentContent::DelayedDescription(_)
             | SegmentContent::Mark(_)
             | SegmentContent::Phrase(_) => return None,
         })
@@ -656,6 +657,7 @@ mod tests {
             SegmentContent::Value("50".to_owned()),
             SegmentContent::Character("a".to_owned()),
             SegmentContent::CharacterDescription("alpha".to_owned()),
+            SegmentContent::DelayedDescription("alpha".to_owned()),
             SegmentContent::Phrase(Phrase::TableCounts {
                 rows: 2,
                 columns: 3,

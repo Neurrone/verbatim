@@ -33,6 +33,7 @@ awake_seconds = 30
 speak_typed_characters = "edit_controls"
 speak_typed_words = "off"
 follow_caret = true
+delayed_character_descriptions = false
 say_all_unit = "sentence"
 keep_display_on = true
 speak_terminal_passwords = false

@@ -747,6 +747,7 @@ impl EspeakSynth {
                 SpeechItem::Mark(mark) => Some(*mark),
                 SpeechItem::Text(_)
                 | SpeechItem::Character(_)
+                | SpeechItem::Break { .. }
                 | SpeechItem::Pitch(_)
                 | SpeechItem::Sound(_) => None,
             })
@@ -767,12 +768,15 @@ impl EspeakSynth {
             }
             return Ok(ControlFlow::Continue(()));
         }
-        // Marks, pitch changes and characters are spoken within the one
+        // Marks, pitch changes, characters and breaks are spoken within the one
         // synthesis, as SSML, as NVDA's eSpeak NG driver speaks them
         // (`nvda/source/synthDrivers/espeak.py` 193 to 222); otherwise the
         // text is plain.
         let markup = items.iter().any(|item| match item {
-            SpeechItem::Mark(_) | SpeechItem::Pitch(_) | SpeechItem::Character(_) => true,
+            SpeechItem::Mark(_)
+            | SpeechItem::Pitch(_)
+            | SpeechItem::Character(_)
+            | SpeechItem::Break { .. } => true,
             SpeechItem::Text(_) | SpeechItem::Sound(_) => false,
         });
         let pitch = self.pitch;
@@ -882,7 +886,10 @@ fn syntheses(items: &[SpeechItem]) -> Vec<Vec<SpeechItem>> {
                 full_stop = *character == '.';
                 space_after = false;
             }
-            SpeechItem::Text(_) | SpeechItem::Mark(_) | SpeechItem::Sound(_) => {}
+            SpeechItem::Text(_)
+            | SpeechItem::Break { .. }
+            | SpeechItem::Mark(_)
+            | SpeechItem::Sound(_) => {}
         }
         piece.push(item.clone());
     }

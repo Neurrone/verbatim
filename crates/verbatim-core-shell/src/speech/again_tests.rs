@@ -80,6 +80,7 @@ fn run() -> Log {
         (KeySeq::new(1), trace(17)),
         None,
     );
+    let handed = handed.expect("it has words");
     let measured = None;
     let marked = ToSpeech::Say(Box::new(Say { handed, measured }));
     for waits in [marked, say(next(), "second"), say(next(), "third")] {
@@ -113,6 +114,7 @@ fn run() -> Log {
             (KeySeq::new(3), trace(18)),
             None,
         );
+        let handed = handed.expect("it has words");
         ToSpeech::Say(Box::new(Say {
             handed,
             measured: None,

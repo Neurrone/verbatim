@@ -2,7 +2,8 @@
 //!
 //! Synthesizers commonly begin an utterance with silence, which delays the
 //! first word. The reducer skips the quiet frames before an utterance's first
-//! audible one, unless the setting `trim_leading_silence` is off, and nothing
+//! audible one, unless the setting `trim_leading_silence` is off or the
+//! utterance begins with a break, whose silence was asked for, and nothing
 //! after it, so pauses between words and the synthesizer's own trailing audio
 //! play as it made them, as NVDA trims only leading silence
 //! (`nvda/nvdaHelper/local/wasapi.cpp` 343 to 365, `WasapiPlayer::feed`).

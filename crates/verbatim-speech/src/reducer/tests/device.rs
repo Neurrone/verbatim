@@ -80,7 +80,7 @@ fn a_synthesizer_started_without_trimming_keeps_its_silence_in_every_host() {
 /// The messages of the part `of` that are pushed, each with the frames left out
 /// of it, where `host` sends two that start with silence and one of silence
 /// alone.
-fn pushed(bench: &mut Bench, host: u64, of: u32) -> Vec<(usize, u32)> {
+pub(super) fn pushed(bench: &mut Bench, host: u64, of: u32) -> Vec<(usize, u32)> {
     let messages = vec![pcm(of, 60, 60), pcm(of, 60, 20), pcm(of, 60, 60), done(of)];
     let effects = bench.read(host, messages);
     let frames = effects.iter().filter_map(|effect| match effect {

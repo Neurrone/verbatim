@@ -580,6 +580,7 @@ pub(super) fn text(speech: &Speech) -> String {
             | SegmentContent::SpelledCapital(text)
             | SegmentContent::Character(text)
             | SegmentContent::CharacterDescription(text) => text.clone(),
+            SegmentContent::DelayedDescription(text) => format!("the description of {text}"),
             SegmentContent::ShortcutKey(key) => key.to_string(),
             SegmentContent::Phrase(phrase) => format!("{phrase:?}"),
             SegmentContent::Message(message) => format!("{message:?}"),

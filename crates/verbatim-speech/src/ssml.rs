@@ -73,7 +73,8 @@ pub enum Characters {
 /// ([`escape`]), each mark a `mark` element named by its number, and each
 /// pitch change other than a return to the configured pitch a `prosody`
 /// element whose pitch, in percent, `pitch_percent` gives for the change's
-/// offset; a character as `characters` says; a sound is the mixer's and is left out.
+/// offset; a break a `break` element of its time; a character as `characters`
+/// says; a sound is the mixer's and is left out.
 #[must_use]
 pub fn ssml(
     items: &[SpeechItem],
@@ -95,6 +96,9 @@ pub fn ssml(
                     ),
                     Characters::AsText => write!(ssml, "{character}"),
                 };
+            }
+            SpeechItem::Break { milliseconds } => {
+                let _ = write!(ssml, "<break time=\"{milliseconds}ms\"/>");
             }
             SpeechItem::Mark(mark) => {
                 let _ = write!(ssml, "<mark name=\"{}\"/>", mark.number());
@@ -167,6 +171,24 @@ mod tests {
         assert_eq!(
             given(Characters::AsText),
             "<prosody pitch=\"30%\">B</prosody>&lt;"
+        );
+    }
+
+    /// A break is an element of its time, alone or before what is said.
+    #[test]
+    fn a_break_is_written_with_its_time() {
+        let items = [
+            SpeechItem::Break {
+                milliseconds: 1_000,
+            },
+            SpeechItem::Pitch(30),
+            SpeechItem::Text("Bravo".to_owned()),
+            SpeechItem::Pitch(0),
+        ];
+        let written = ssml(&items, Controls::Space, Characters::AsText, |offset| offset);
+        assert_eq!(
+            written,
+            "<break time=\"1000ms\"/><prosody pitch=\"30%\">Bravo</prosody>"
         );
     }
 

@@ -192,6 +192,13 @@ pub enum SegmentContent {
     /// descriptions; a character with no description is spoken as
     /// [`Character`](Self::Character) is.
     CharacterDescription(String),
+    /// The description of a character that was just spoken as
+    /// [`Character`](Self::Character), after a pause, for NVDA's "Delayed
+    /// descriptions for characters on cursor movement"
+    /// (`nvda/source/speech/speech.py` 558 to 594,
+    /// `getSingleCharDescription`). It is an utterance of its own, and a
+    /// character with no description has neither the pause nor the utterance.
+    DelayedDescription(String),
     /// A point in the utterance to report when playback reaches it, which
     /// say-all moves its position by, as NVDA's say-all moves the caret
     /// when a line's callback is reached (`nvda/source/speech/sayAll.py`
@@ -541,6 +548,11 @@ pub enum Message {
     /// A command of the synthesizer settings ring found no setting: NVDA's
     /// "No settings".
     NoSettings,
+    /// NVDA's "delayed character descriptions on", from the command that turns
+    /// them on.
+    DelayedCharacterDescriptionsOn,
+    /// The same, off.
+    DelayedCharacterDescriptionsOff,
     /// The settings dialog or Exit was refused while a modal message box
     /// is up — NVDA's "Action unavailable while a dialog requires a
     /// response".

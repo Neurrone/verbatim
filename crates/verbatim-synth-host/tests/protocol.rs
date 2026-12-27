@@ -63,7 +63,7 @@ use verbatim_process::{ChildEnds, ChildSpec, Contained, launch_with_ends};
 use verbatim_speech::hosting::{FromHost, Samples, ToHost, decode_from_host, encode_to_host};
 use verbatim_speech::{
     IndexMark, SettingDescriptor, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
-    SynthError, SynthId, SynthSink,
+    SynthError, SynthId, SynthSink, quiet_frames,
 };
 use verbatim_synth_host::{parse_args, serve};
 use verbatim_synth_onecore::{Waited, wait_for_synthesis};
@@ -565,6 +565,39 @@ fn onecore_speaks_a_character_as_its_plain_text() {
     }
 }
 
+/// `OneCore` makes a break of a second before the words, and shortens it with
+/// its speech as the rate rises, as it does NVDA's, whose markup is the same
+/// (`nvda/source/speechXml.py` 300): 1,000 ms at the default rate, 665 at the
+/// fastest, and 194 at the fastest with the rate boost, as measured
+/// (2026-12-27).
+fn onecore_makes_a_break_before_the_words() {
+    let quiet_ms = |boost, rate, items| {
+        let mut host = Host::onecore();
+        let (id, value) = (SettingId::new("rate-boost"), SettingValue::Toggle(boost));
+        host.send(&[ToHost::SetSetting { id, value }]);
+        assert_eq!(applied(host.next()).0, None);
+        assert_eq!(host.rate(rate).0, None);
+        let told = host.speak(1, items);
+        let format = told.iter().find_map(|message| match message {
+            FromHost::Pcm(_, audio) => Some(audio.format),
+            _ => None,
+        });
+        let format = format.expect("audio");
+        let rate = usize::try_from(format.sample_rate.get()).unwrap();
+        quiet_frames(format, &samples(&told)) * 1_000 / rate
+    };
+    let milliseconds = 1_000;
+    let described = || [vec![SpeechItem::Break { milliseconds }], text("Bravo")].concat();
+    for (boost, rate, expected) in [
+        (false, 50, 900..=1_100),
+        (false, 100, 565..=765),
+        (true, 100, 130..=260),
+    ] {
+        let pause = quiet_ms(boost, rate, described()) - quiet_ms(boost, rate, text("Bravo"));
+        assert!(expected.contains(&pause), "{boost} {rate}: {pause} ms");
+    }
+}
+
 /// A setting is answered with the value that now runs, and shapes the next
 /// part.
 fn onecore_speaks_at_the_rate_it_is_given() {
@@ -770,6 +803,7 @@ fn main() -> ExitCode {
         onecore_streams_audio_and_marks_in_order,
         onecore_speaks_a_raised_capital_within_one_utterance,
         onecore_raises_a_capital_past_a_pitch_of_100,
+        onecore_makes_a_break_before_the_words,
         onecore_speaks_a_character_as_its_plain_text,
         onecore_speaks_at_the_rate_it_is_given,
         a_part_cancelled_before_its_turn_ends_unspoken_and_the_next_is_whole,

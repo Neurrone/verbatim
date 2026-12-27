@@ -34,6 +34,8 @@ impl ActiveTheme {
     /// capital letter is told of as [`Output::capital`] says, but for a
     /// shortcut's key. An index mark becomes a mark item where it stands.
     ///
+    /// A delayed description is a pause and then the description, or nothing.
+    ///
     /// The sequence is text items, or none when nothing is spoken; a
     /// character item for a character spoken as itself, unless `spelling` or
     /// its place has it said as text; a sound item before the words of an
@@ -74,6 +76,8 @@ impl ActiveTheme {
                 out.words(before);
                 out.capital(self, letter, Mode::Text);
                 out.words(after);
+            } else if let SegmentContent::DelayedDescription(text) = &segment.content {
+                out.delayed_description(self, text, language);
             } else if let SegmentContent::Mark(mark) = &segment.content {
                 out.flush();
                 out.items.push(SpeechItem::Mark(IndexMark::Speech(*mark)));
@@ -263,7 +267,31 @@ impl Output<'_> {
             out.words(after);
         });
     }
+
+    /// Speaks the description of a character that was just said, after a pause;
+    /// one with no description says nothing, the pause neither. A capital's is
+    /// at the pitch the letter was said at, where the theme has speech tell of
+    /// one, and it is not told of again (`getSingleCharDescription`,
+    /// `nvda/source/speech/speech.py` 558 to 594).
+    fn delayed_description(&mut self, active: &ActiveTheme, text: &str, language: Option<&str>) {
+        let Some(description) = character_description(self.loader, text, language) else {
+            return;
+        };
+        self.flush();
+        self.items.push(SpeechItem::Break {
+            milliseconds: DESCRIPTION_DELAY_MS,
+        });
+        let capital = active.decide(Indication::Capital, self.sounds, self.voice);
+        let raised = is_capital(text) && capital.speaks(capital.sound.is_some());
+        let pitch = self.spelling.capital_pitch_change.get().into();
+        self.pitched(if raised { pitch } else { 0 }, |out| out.words(description));
+    }
 }
+
+/// How long the synthesizer is silent between a character and its description
+/// (`getSingleCharDescriptionDelayMS`, `nvda/source/speech/speech.py` 549 to
+/// 555).
+const DESCRIPTION_DELAY_MS: u32 = 1000;
 
 /// Whether a character's place has it said in the synthesizer's spelling mode,
 /// where it has one.
@@ -390,6 +418,7 @@ fn letter_of(
         | SegmentContent::Row(_)
         | SegmentContent::Column(_)
         | SegmentContent::Message(_)
+        | SegmentContent::DelayedDescription(_)
         | SegmentContent::Mark(_)
         | SegmentContent::Phrase(_)
         | SegmentContent::Format(_) => return None,
@@ -471,6 +500,8 @@ fn words_of(
         SegmentContent::CharacterDescription(text) => character_description(loader, text, language)
             .or_else(|| character_name(loader, text, language))
             .or_else(|| (!text.is_empty()).then(|| text.clone())),
-        SegmentContent::Mark(_) | SegmentContent::SpelledCapital(_) => None,
+        SegmentContent::Mark(_)
+        | SegmentContent::SpelledCapital(_)
+        | SegmentContent::DelayedDescription(_) => None,
     }
 }

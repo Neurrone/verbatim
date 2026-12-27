@@ -420,6 +420,7 @@ impl Rig {
             (KeySeq::new(key), TRACE),
             None,
         );
+        let handed = handed.expect("it has words");
         self.post(ToSpeech::Say(Box::new(Say {
             handed,
             measured: None,

@@ -44,7 +44,7 @@ use verbatim_model::{
 };
 use verbatim_speech::{
     IndexMark, Renderer, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
-    SynthError, SynthSink,
+    SynthError, SynthSink, quiet_frames,
 };
 
 /// The trace of every utterance here: no test reads it.
@@ -124,10 +124,18 @@ enum Case {
     MarkedControlAV,
     /// [`PlainV`](Self::PlainV) with the same mark.
     MarkedPlainV,
+    /// "Bravo" with the default settings.
+    Bravo,
+    /// The same after a break of a second, as a delayed description is said.
+    BreakThenBravo,
+    /// [`Bravo`](Self::Bravo) at a rate of 100.
+    BravoAtRate100,
+    /// [`BreakThenBravo`](Self::BreakThenBravo) at a rate of 100.
+    BreakThenBravoAtRate100,
 }
 
 impl Case {
-    const ALL: [Self; 20] = [
+    const ALL: [Self; 24] = [
         Self::Sentence,
         Self::SentenceStoppedAtTheFirstPush,
         Self::SentenceAtRate100,
@@ -148,6 +156,10 @@ impl Case {
         Self::PlainV,
         Self::MarkedControlAV,
         Self::MarkedPlainV,
+        Self::Bravo,
+        Self::BreakThenBravo,
+        Self::BravoAtRate100,
+        Self::BreakThenBravoAtRate100,
     ];
 
     fn name(self) -> String {
@@ -165,6 +177,16 @@ impl Case {
             ]
         };
         match self {
+            Self::Bravo => speak(synth, text("Bravo")),
+            Self::BreakThenBravo => speak(synth, described_b()),
+            Self::BravoAtRate100 => {
+                set(synth, "rate", 100);
+                speak(synth, text("Bravo"))
+            }
+            Self::BreakThenBravoAtRate100 => {
+                set(synth, "rate", 100);
+                speak(synth, described_b())
+            }
             Self::Sentence => speak(synth, text(SENTENCE)),
             Self::SentenceStoppedAtTheFirstPush => {
                 let mut record = Record::stopping_after(1);
@@ -390,7 +412,12 @@ fn speak(synth: &mut EspeakSynth, items: Vec<SpeechItem>) -> Record {
 
 /// What Core's renderer makes of `character`, read under the caret.
 fn under_the_caret(character: &str) -> Vec<SpeechItem> {
-    let segment = UtteranceSegment::new(SegmentContent::Character(character.to_owned()));
+    rendered(SegmentContent::Character(character.to_owned()))
+}
+
+/// What it makes of `content`.
+fn rendered(content: SegmentContent) -> Vec<SpeechItem> {
+    let segment = UtteranceSegment::new(content);
     let handed = Renderer::builtin().say(
         UtteranceId(1).caller().expect("an id of Core's"),
         vec![segment],
@@ -398,7 +425,13 @@ fn under_the_caret(character: &str) -> Vec<SpeechItem> {
         (KeySeq::new(1), TRACE),
         None,
     );
+    let handed = handed.expect("it is said");
     handed.into_sequence().items
+}
+
+/// What Core's renderer makes of the delayed description of "b".
+fn described_b() -> Vec<SpeechItem> {
+    rendered(SegmentContent::DelayedDescription("b".to_owned()))
 }
 
 fn new_driver() -> EspeakSynth {
@@ -537,6 +570,31 @@ fn a_character_is_spoken_in_the_spelling_mode_and_a_raised_one_raised() {
     }
 }
 
+/// The break of a delayed description is silence before its words, of the
+/// second it asks for at the default rate and at the fastest: 998 and 1,000 ms
+/// as measured (2026-12-27). It is not read aloud: what follows is as long as
+/// without it.
+fn a_break_is_a_silence_before_the_words_at_every_rate() {
+    let quiet_ms = |samples: &[i16]| {
+        let format = PcmFormat::parse(22_050, 1).expect("a usable format");
+        quiet_frames(format, samples) * 1_000 / 22_050
+    };
+    for (plain, after) in [
+        (Case::Bravo, Case::BreakThenBravo),
+        (Case::BravoAtRate100, Case::BreakThenBravoAtRate100),
+    ] {
+        let (plain, after) = (spoken(plain).samples(), spoken(after).samples());
+        let pause = quiet_ms(&after) - quiet_ms(&plain);
+        assert!((950..=1_050).contains(&pause), "{pause} ms");
+        let words = plain.len() - quiet_ms(&plain) * 22_050 / 1_000;
+        let left = after.len() - quiet_ms(&after) * 22_050 / 1_000;
+        assert!(
+            left.abs_diff(words) < 2_205,
+            "{left} samples against {words}"
+        );
+    }
+}
+
 /// An emoji under the caret is said by its whole name: in its spelling mode
 /// eSpeak NG says only the first word, "grinning".
 fn an_emoji_under_the_caret_is_said_by_its_whole_name() {
@@ -638,7 +696,7 @@ fn main() -> std::process::ExitCode {
         record.write(&mut std::io::stdout().lock());
         return std::process::ExitCode::SUCCESS;
     }
-    let tests: [(&str, fn()); 12] = [
+    let tests: [(&str, fn()); 13] = [
         (
             "a_control_a_and_v_switch_no_voice",
             a_control_a_and_v_switch_no_voice,
@@ -671,6 +729,10 @@ fn main() -> std::process::ExitCode {
         (
             "a_character_is_spoken_in_the_spelling_mode_and_a_raised_one_raised",
             a_character_is_spoken_in_the_spelling_mode_and_a_raised_one_raised,
+        ),
+        (
+            "a_break_is_a_silence_before_the_words_at_every_rate",
+            a_break_is_a_silence_before_the_words_at_every_rate,
         ),
         (
             "an_emoji_under_the_caret_is_said_by_its_whole_name",

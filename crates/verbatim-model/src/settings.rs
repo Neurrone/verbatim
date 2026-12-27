@@ -157,6 +157,10 @@ pub struct ReaderSettings {
     /// The review cursor follows the caret ("caret moves review cursor",
     /// NVDA's default: on).
     pub follow_caret: bool,
+    /// Describe a character after a pause as the caret moves by one: "b", then
+    /// "Bravo" (NVDA's "Delayed descriptions for characters on cursor
+    /// movement", default off).
+    pub delayed_character_descriptions: bool,
     /// The unit say-all reads by (NVDA's default: sentence where possible).
     pub say_all_unit: SayAllUnit,
     /// Keep the display on while say-all reads (NVDA's "Prevent display from
@@ -253,6 +257,7 @@ impl Default for ReaderSettings {
             speak_typed_characters: TypingEcho::EditControls,
             speak_typed_words: TypingEcho::Off,
             follow_caret: true,
+            delayed_character_descriptions: false,
             say_all_unit: SayAllUnit::Sentence,
             keep_display_on: true,
             speak_terminal_passwords: false,

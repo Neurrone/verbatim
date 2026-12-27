@@ -22,7 +22,9 @@ use crate::machinery::events::{Because, Ended, Verdict};
 use crate::machinery::failure::GaveUp;
 use crate::machinery::focus::{CaretFocus, FocusNode, LastSelection, Review};
 use crate::machinery::queue::{Entry, Jobs, Running};
-use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret};
+use crate::machinery::settings::{
+    AllowSkimReadingInSayAll, DelayedCharacterDescriptions, FollowCaret,
+};
 use crate::machinery::speech::Span;
 use crate::machinery::started::StartedPlace;
 use crate::machinery::what::{On, ValueChange};
@@ -297,6 +299,15 @@ async fn post_moved(
     }
     let chunk = cx.one_text(on, at.point(), unit).await?;
     cx.say([spoken(&chunk.text, unit)]);
+    // `_getTextInfoSpeech_considerSpelling` (`speech/speech.py` 1965 to 1994).
+    // It waits behind the character, on the same trace and key, so the pause
+    // begins as the character ends and what cuts one cuts both.
+    if unit == TextUnit::Character
+        && cx.read(Core::setting::<DelayedCharacterDescriptions>)
+        && let Some(one) = spelt(&chunk.text, unit)
+    {
+        cx.say([Span::delayed_description(one)]);
+    }
     Ok(())
 }
 
@@ -323,19 +334,24 @@ pub async fn value_change(cx: &mut Cx, on: &On, _change: &ValueChange) -> Result
 /// code points it is written as, and blank text is "blank".
 // TODO(port): `speakTextInfo`'s formatting and its other units.
 fn spoken(text: &str, unit: TextUnit) -> Span {
-    let one = if text.trim().is_empty() {
-        text
-    } else {
-        text.trim()
-    };
-    let spelt = matches!(unit, TextUnit::Character | TextUnit::Word);
-    if let Some(one) = one_character(one).filter(|_| spelt) {
+    if let Some(one) = spelt(text, unit) {
         Span::character(one)
     } else if is_blank(text) {
         Span::message(Message::Blank)
     } else {
         Span::text(text)
     }
+}
+
+/// The one character that `text` is, where `unit` has it spelt.
+fn spelt(text: &str, unit: TextUnit) -> Option<char> {
+    let one = if text.trim().is_empty() {
+        text
+    } else {
+        text.trim()
+    };
+    let spells = matches!(unit, TextUnit::Character | TextUnit::Word);
+    one_character(one).filter(|_| spells)
 }
 
 #[cfg(test)]

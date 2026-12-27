@@ -9,6 +9,7 @@ mod classic;
 mod commands;
 mod control;
 mod cx;
+mod descriptions;
 mod dialogs;
 mod drain;
 mod dump;

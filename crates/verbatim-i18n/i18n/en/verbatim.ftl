@@ -180,6 +180,8 @@ synth-ring-on = on
 synth-ring-off = off
 # Said by the ring's commands when there is no setting to change.
 message-no-settings = No settings
+message-delayed-character-descriptions-on = delayed character descriptions on
+message-delayed-character-descriptions-off = delayed character descriptions off
 
 ## Spoken role names.
 

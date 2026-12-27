@@ -775,7 +775,7 @@ impl Step<'_> {
         if let Synth::Running(running) = &mut self.state.synth
             && let Host::Up(up) = &mut running.host
         {
-            let leading = if running.trims {
+            let leading = if running.trims && !sequence.begins_with_break() {
                 Leading::Silence
             } else {
                 Leading::Passed

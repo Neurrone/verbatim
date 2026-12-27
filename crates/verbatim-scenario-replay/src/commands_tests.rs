@@ -89,6 +89,7 @@ fn log(steps: &[Step]) -> Vec<String> {
                 let id = UtteranceId(id).caller().unwrap();
                 let said = (KeySeq::new(1), trace);
                 let handed = renderer.say(id, segments, SpellingConfig::default(), said, None);
+                let handed = handed.unwrap();
                 let content = ToSpeech::Say(Box::new(Say {
                     handed,
                     measured: None,

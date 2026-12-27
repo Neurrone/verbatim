@@ -35,6 +35,8 @@ enum What {
     Character(char),
     /// A character said as one, in the synthesizer's spelling mode.
     Spelled(char),
+    /// Silence of this many milliseconds.
+    Break(u32),
     Mark(SpeechMark),
     /// The sound of this index among the utterance's.
     Sound(u32),
@@ -60,6 +62,7 @@ fn units(items: &[SpeechItem]) -> Vec<Unit> {
                 continue;
             }
             SpeechItem::Character(character) => What::Spelled(*character),
+            SpeechItem::Break { milliseconds } => What::Break(*milliseconds),
             SpeechItem::Pitch(change) => {
                 pitch = *change;
                 continue;
@@ -85,6 +88,7 @@ fn named(units: &[Unit]) -> String {
         let _ = match unit.what {
             What::Character(character) => write!(named, "{character}"),
             What::Spelled(character) => write!(named, "[character {character}]"),
+            What::Break(milliseconds) => write!(named, "[break {milliseconds} ms]"),
             What::Mark(mark) => write!(named, "[mark {}]", mark.0),
             What::Sound(index) => write!(named, "[sound {index}]"),
         };

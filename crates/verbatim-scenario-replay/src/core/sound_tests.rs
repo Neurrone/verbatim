@@ -120,7 +120,8 @@ const fn unmeasured(handed: verbatim_speech::Handed) -> Say {
 fn said(renderer: &Renderer, content: SegmentContent) -> Say {
     let segments = vec![UtteranceSegment::new(content), UtteranceSegment::text("it")];
     let (spelling, said) = (SpellingConfig::default(), (KeySeq::new(1), trace()));
-    unmeasured(renderer.say(CallerUtteranceId::FIRST, segments, spelling, said, None))
+    let handed = renderer.say(CallerUtteranceId::FIRST, segments, spelling, said, None);
+    unmeasured(handed.expect("it has words"))
 }
 
 /// The verdict on a replay that reports `done`, rendered by `with`, over a

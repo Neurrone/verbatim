@@ -16,11 +16,14 @@ use crate::features::synth_settings_ring::Script::{
 use crate::features::{self, CommandName};
 use crate::{Input, KeySpeech, Press};
 
-/// `script` is run by a press the user's map gives it, since two of them have
-/// no keys of their own.
 fn run(rig: &mut Rig, script: Script) -> Did {
+    run_mapped(rig, CommandName::SynthSettingsRing(script))
+}
+
+/// `command` is run by a press the user's map gives it, since some have no keys
+/// of their own.
+pub(super) fn run_mapped(rig: &mut Rig, command: CommandName) -> Did {
     let gesture = GestureId::parse("kb:f12").expect("a gesture");
-    let command = CommandName::SynthSettingsRing(script);
     let to = RemapTo::Command(command);
     let map = UserMap::new(vec![Remap::new(gesture.clone(), Layer::Global, to)]);
     let open = Gate::new(Session::Unlocked, Sleep::Awake, Help::Off);

@@ -106,6 +106,7 @@ fn shape(sequence: &SpeechSequence) -> Vec<String> {
         .map(|item| match item {
             SpeechItem::Text(text) => text.clone(),
             SpeechItem::Character(character) => format!("character {character}"),
+            SpeechItem::Break { milliseconds } => format!("break {milliseconds}"),
             SpeechItem::Sound(cue) => format!("sound: {}", cue.indication),
             SpeechItem::Mark(mark) => format!("mark {}", mark.number()),
             SpeechItem::Pitch(pitch) => format!("pitch {pitch}"),

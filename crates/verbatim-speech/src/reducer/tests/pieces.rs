@@ -93,6 +93,7 @@ fn a_rendered_utterance_is_spoken_as_rendered() {
     let spelling = verbatim_config::SpellingConfig::default();
     let at = (KeySeq::new(0), TRACE);
     let handed = crate::Renderer::builtin().say(cores(1), words_said, spelling, at, None);
+    let handed = handed.expect("it has words");
     let say = Say {
         handed,
         measured: None,

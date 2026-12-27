@@ -202,6 +202,10 @@ pub const SETTINGS: &[(&str, Against)] = &[
     ),
     ("reader.follow_caret", same("reviewCursor.followCaret")),
     (
+        "reader.delayed_character_descriptions",
+        same("speech.delayedCharacterDescriptions"),
+    ),
+    (
         "reader.say_all_unit",
         // NVDA's `DEFAULT` is the sentence.
         Against::Nvda(Nvda::matched(

@@ -564,6 +564,18 @@ fn the_settings_rings_words_are_nvdas() {
         assert_eq!(phrase_text(loader(), &phrase), said);
     }
     assert_eq!(message_text(loader(), Message::NoSettings), "No settings");
+    for (message, said) in [
+        (
+            Message::DelayedCharacterDescriptionsOn,
+            "delayed character descriptions on",
+        ),
+        (
+            Message::DelayedCharacterDescriptionsOff,
+            "delayed character descriptions off",
+        ),
+    ] {
+        assert_eq!(message_text(loader(), message), said);
+    }
 }
 
 #[test]

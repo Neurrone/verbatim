@@ -177,6 +177,7 @@ impl Utterance {
             SpeechItem::Mark(IndexMark::Sound(_))
             | SpeechItem::Text(_)
             | SpeechItem::Character(_)
+            | SpeechItem::Break { .. }
             | SpeechItem::Pitch(_)
             | SpeechItem::Sound(_) => None,
         });
@@ -190,6 +191,7 @@ impl Utterance {
             SpeechItem::Sound(cue) => Some(cue),
             SpeechItem::Text(_)
             | SpeechItem::Character(_)
+            | SpeechItem::Break { .. }
             | SpeechItem::Mark(_)
             | SpeechItem::Pitch(_) => None,
         });
@@ -224,11 +226,17 @@ impl Utterance {
                     }
                     sound = sound.saturating_add(1);
                 }
-                SpeechItem::Character(_) | SpeechItem::Mark(_) | SpeechItem::Pitch(_) if within => {
+                SpeechItem::Character(_)
+                | SpeechItem::Break { .. }
+                | SpeechItem::Mark(_)
+                | SpeechItem::Pitch(_)
+                    if within =>
+                {
                     items.push(item.clone());
                 }
                 SpeechItem::Text(_)
                 | SpeechItem::Character(_)
+                | SpeechItem::Break { .. }
                 | SpeechItem::Mark(_)
                 | SpeechItem::Pitch(_) => {}
             }
@@ -251,6 +259,7 @@ impl Utterance {
             SpeechItem::Pitch(pitch) => Some(*pitch),
             SpeechItem::Text(_)
             | SpeechItem::Character(_)
+            | SpeechItem::Break { .. }
             | SpeechItem::Mark(_)
             | SpeechItem::Sound(_) => None,
         });

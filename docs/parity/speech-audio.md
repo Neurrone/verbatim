@@ -160,6 +160,14 @@ Verbatim fetches the attributes the theme's indications ask for, among those the
 
 **Approved**.
 
+### The pause of a delayed description a character has none of
+
+With "Delayed descriptions for characters on cursor movement" on, NVDA follows a character the caret moved to by an utterance that is a break of a second and the description, and by the break alone where the character has none, such as a comma (`getSingleCharDescription`, `speech/speech.py` 558 to 594). So speech that no key caused, such as a focus change, waits out that second. Where there is a description, such speech waits until it is said: NVDA's user guide says that other text cancels the description, but in a live run (2026-12-27) "Fine button", queued in the pause after "b", was said after "Bravo".
+
+Verbatim says a description as NVDA does, and has neither the second utterance nor the pause for a character with none, so what comes next is said at once.
+
+**Pending** (Claude, 2026-12-27).
+
 ### Symbol/punctuation processing, speech dictionaries, character descriptions
 
 NVDA processes symbols in everything it speaks, so a classic edit control's masked text of six stars is "6 star", and a line of a WPF `PasswordBox`'s circles is dropped at its default level, "circle" being a "most" level symbol ([Symbols, dictionaries, and character processing](../nvda/symbols-and-dictionaries.md); "Protected (password) fields" in [Editable text and terminals](../nvda/editable-text-and-terminals.md)).

@@ -150,8 +150,12 @@ fn applied<O: Outside>(
             recording::saying(outside, id.id(), &speech);
             let segments = speech.segments().to_vec();
             let handed = outside.renderer().say(id, segments, spelling, said, voice);
-            let measured = Some(Measured { path, last_key });
-            outside.say(Say { handed, measured }, by);
+            // Core keeps nothing of one that is not handed on, which has no
+            // mark and no subject, so no end of it is owed.
+            if let Some(handed) = handed {
+                let measured = Some(Measured { path, last_key });
+                outside.say(Say { handed, measured }, by);
+            }
         }
         Effect::StopAllSpeech => {
             outside.stop_speech(by);

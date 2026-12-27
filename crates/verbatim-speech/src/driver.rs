@@ -69,6 +69,14 @@ pub enum SpeechItem {
     /// one that has none, or none worth hearing, speaks it as text. It is one
     /// item, not NVDA's pair of commands, so that no mode can be left on.
     Character(char),
+    /// Silence of this many milliseconds, which the synthesizer makes, as near
+    /// to it as its own speed lets it. One before any words is heard, though
+    /// the silence a synthesizer starts with is not
+    /// ([`SpeechSequence::begins_with_break`]).
+    Break {
+        /// How long it is asked to be.
+        milliseconds: u32,
+    },
     /// A point to report when playback reaches it.
     Mark(IndexMark),
     /// Speak what follows with the pitch setting raised (or lowered) by
@@ -90,7 +98,7 @@ impl SpeechItem {
         match self {
             Self::Text(text) => Some(Cow::Borrowed(text)),
             Self::Character(character) => Some(Cow::Owned(character.to_string())),
-            Self::Mark(_) | Self::Pitch(_) | Self::Sound(_) => None,
+            Self::Break { .. } | Self::Mark(_) | Self::Pitch(_) | Self::Sound(_) => None,
         }
     }
 }
@@ -177,6 +185,7 @@ impl SpeechSequence {
             SpeechItem::Sound(cue) => Some(format!("sound: {}", cue.indication)),
             SpeechItem::Text(_)
             | SpeechItem::Character(_)
+            | SpeechItem::Break { .. }
             | SpeechItem::Mark(_)
             | SpeechItem::Pitch(_) => item.words().map(Cow::into_owned),
         }))
@@ -205,6 +214,17 @@ impl SpeechSequence {
             .iter()
             .filter_map(SpeechItem::words)
             .any(|words| !words.is_empty())
+    }
+
+    /// Whether a break stands before any text, so that the silence it begins
+    /// with is meant to be heard (`nvda/source/nvwave.py` 526 to 535,
+    /// `_onPreSpeak`).
+    #[must_use]
+    pub fn begins_with_break(&self) -> bool {
+        let mut items = self.items.iter();
+        items
+            .find(|item| matches!(item, SpeechItem::Break { .. }) || item.words().is_some())
+            .is_some_and(|first| matches!(first, SpeechItem::Break { .. }))
     }
 
     /// Whether the sequence holds any index mark.

@@ -19,8 +19,8 @@ use verbatim_config::{
 use verbatim_i18n::{FluentLanguageLoader, Language};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{
-    CallerUtteranceId, Earcon, KeySeq, SpeechPriority, TraceId, Utterance, UtteranceId,
-    UtteranceSegment,
+    CallerUtteranceId, Earcon, KeySeq, SegmentContent, SpeechPriority, TraceId, Utterance,
+    UtteranceId, UtteranceSegment,
 };
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{FilesApi, HandOff, Hands};
@@ -289,7 +289,8 @@ impl Renderer {
     /// `spelling` says, which is Core's to know, since it knows which
     /// synthesizer runs. `voice` is the synthesizer's volume as it is said, here
     /// and below: none where no synthesizer runs, or the running one has no
-    /// volume.
+    /// volume. None where nothing is to be said: it only describes a character
+    /// ([`SegmentContent::DelayedDescription`]) that has no description.
     #[must_use]
     pub fn say(
         &self,
@@ -298,8 +299,16 @@ impl Renderer {
         spelling: SpellingConfig,
         (key, trace): (KeySeq, TraceId),
         voice: Option<SoundVolume>,
-    ) -> Handed {
-        self.handed(id.id(), queued(segments, trace), spelling, Some(key), voice)
+    ) -> Option<Handed> {
+        let describes = matches!(
+            segments.as_slice(),
+            [UtteranceSegment {
+                content: SegmentContent::DelayedDescription(_),
+                ..
+            }]
+        );
+        let handed = self.handed(id.id(), queued(segments, trace), spelling, Some(key), voice);
+        (!describes || handed.sequence.has_text()).then_some(handed)
     }
 
     /// `utterance`, which its caller does not number, caused by the key press

@@ -693,6 +693,7 @@ mod tests {
             (KeySeq::new(1), "core-1:1".parse().unwrap()),
             None,
         );
+        let handed = handed.unwrap();
         let say = ToSpeech::Say(Box::new(Say {
             handed,
             measured: None,

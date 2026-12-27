@@ -63,6 +63,12 @@ pub fn message_text(loader: &FluentLanguageLoader, message: verbatim_model::Mess
         Message::SelectionRemoved => i18n_embed_fl::fl!(loader, "message-selection-removed"),
         Message::UnableToCopy => i18n_embed_fl::fl!(loader, "clipboard-copy-failed"),
         Message::NoSettings => i18n_embed_fl::fl!(loader, "message-no-settings"),
+        Message::DelayedCharacterDescriptionsOn => {
+            i18n_embed_fl::fl!(loader, "message-delayed-character-descriptions-on")
+        }
+        Message::DelayedCharacterDescriptionsOff => {
+            i18n_embed_fl::fl!(loader, "message-delayed-character-descriptions-off")
+        }
         Message::DialogRequiresResponse => {
             i18n_embed_fl::fl!(loader, "message-dialog-requires-response")
         }

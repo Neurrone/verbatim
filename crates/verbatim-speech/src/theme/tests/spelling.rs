@@ -262,3 +262,53 @@ fn the_words_reported_are_the_same_with_and_without_a_character_s_item() {
     assert_eq!(text(spelling), "one a cap B comma c two F");
     assert_eq!(text(as_text(spelling)), text(spelling));
 }
+
+fn described(text: &str) -> SegmentContent {
+    SegmentContent::DelayedDescription(text.to_owned())
+}
+
+/// `getSingleCharDescription` (`nvda/source/speech/speech.py` 558 to 594): a
+/// pause and the description, a capital's at the letter's changed pitch with no
+/// "cap" and no sound, and nothing where there is no description.
+#[test]
+fn a_delayed_description_is_a_pause_and_the_description_or_nothing() {
+    let says = |spelling, text| said(&plain(), spelling, [described(text)]);
+    assert_eq!(says(told(30, true), "b"), ["break 1000", "Bravo"]);
+    assert_eq!(
+        says(told(30, true), "B"),
+        ["break 1000", "pitch 30", "Bravo", "pitch 0"]
+    );
+    assert_eq!(says(told(0, true), "B"), ["break 1000", "Bravo"]);
+    for none in [",", " ", "\u{e9}", "\u{c9}", "5", "\u{1f600}"] {
+        assert_eq!(says(told(30, true), none), [""; 0], "{none:?}");
+    }
+    let by_sound = capitals_by(setting(Presentation::Sound, Some("ding.wav")));
+    assert_eq!(
+        said(&by_sound, told(30, false), [described("B")]),
+        ["break 1000", "Bravo"]
+    );
+}
+
+/// A character with no description has no utterance for one, and one with a
+/// description, or anything else said, has its own.
+#[test]
+fn a_description_there_is_none_of_is_not_handed_on() {
+    let hands = |content| {
+        plain()
+            .say(
+                verbatim_model::CallerUtteranceId::FIRST,
+                vec![UtteranceSegment::new(content)],
+                SpellingConfig::default(),
+                (
+                    verbatim_model::KeySeq::new(1),
+                    utterance_of(vec![]).trace_id,
+                ),
+                None,
+            )
+            .is_some()
+    };
+    assert!(hands(described("b")));
+    assert!(!hands(described(",")));
+    assert!(hands(character(",")));
+    assert!(hands(SegmentContent::Text(String::new())));
+}

@@ -8,6 +8,7 @@
 //! effects ([`Bench::in_order`]).
 
 mod changing;
+mod descriptions;
 mod device;
 mod hosts;
 mod latency;

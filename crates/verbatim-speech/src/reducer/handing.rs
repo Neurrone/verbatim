@@ -120,6 +120,7 @@ impl Step<'_> {
                 SpeechItem::Mark(mark) => self.place(generation, mark),
                 SpeechItem::Text(_)
                 | SpeechItem::Character(_)
+                | SpeechItem::Break { .. }
                 | SpeechItem::Pitch(_)
                 | SpeechItem::Sound(_) => {}
             }

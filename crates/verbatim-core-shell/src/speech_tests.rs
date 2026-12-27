@@ -168,6 +168,7 @@ fn say(id: CallerUtteranceId, text: &str) -> ToSpeech {
         (KeySeq::new(1), trace(17)),
         None,
     );
+    let handed = handed.expect("it has words");
     let cause = Cause::new(trace(17), Began::Key(Time(5_000_000)), Time(5_000_100));
     let ran = (Time(5_000_100), Time(5_000_100));
     let unsaid =

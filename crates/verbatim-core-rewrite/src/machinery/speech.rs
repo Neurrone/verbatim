@@ -90,6 +90,13 @@ impl Span {
         Self::new(SegmentContent::Character(character.into()))
     }
 
+    /// The description of a character just said, after a pause: an utterance of
+    /// its own, which is not said where the character has none.
+    #[must_use]
+    pub fn delayed_description(character: impl Into<String>) -> Self {
+        Self::new(SegmentContent::DelayedDescription(character.into()))
+    }
+
     /// A key of a shortcut that is one character, by its name if it has one.
     #[must_use]
     pub const fn shortcut_key(key: char) -> Self {
@@ -147,7 +154,8 @@ impl Speech {
             | SegmentContent::Value(text)
             | SegmentContent::Description(text)
             | SegmentContent::Shortcut(text)
-            | SegmentContent::Character(text) => text.is_empty(),
+            | SegmentContent::Character(text)
+            | SegmentContent::DelayedDescription(text) => text.is_empty(),
             SegmentContent::Role(_)
             | SegmentContent::State(_)
             | SegmentContent::NegatedState(_)

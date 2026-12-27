@@ -16,7 +16,7 @@ use verbatim_protocol::peer::{ListenerTell, NodeApi, PropertyReads, ReaderUiaFoc
 
 use super::APP;
 use super::inputs::{says, unheld};
-use super::rig::Rig;
+use super::rig::{Did, Rig};
 use super::settings::{caret, line, listed, spoken};
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
@@ -51,11 +51,16 @@ fn pressed() -> Rig {
 }
 
 /// The same in `rig`, whose edit field has the focus.
-fn pressed_in(mut rig: Rig) -> Rig {
-    let job = rig.read(|core| {
+fn pressed_in(rig: Rig) -> Rig {
+    pressed_by(rig, TextUnit::Line)
+}
+
+/// The same of the key that moves by `unit`.
+fn pressed_by(mut rig: Rig, unit: TextUnit) -> Rig {
+    let job = rig.read(move |core| {
         let on = core.focus().node().expect("a focus");
         let press = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);
-        editable_text::Job::of(&on, TextUnit::Line, press)
+        editable_text::Job::of(&on, unit, press)
     });
     let key = super::keys::held_by_the_hook(&rig, 1);
     assert_eq!(
@@ -77,7 +82,12 @@ fn waiting() -> Rig {
 
 /// The same in `rig`, whose edit field has the focus.
 fn waiting_in(rig: Rig) -> Rig {
-    let mut rig = pressed_in(rig);
+    waiting_by(rig, TextUnit::Line)
+}
+
+/// The same of the key that moves by `unit`.
+fn waiting_by(rig: Rig, unit: TextUnit) -> Rig {
+    let mut rig = pressed_by(rig, unit);
     assert_eq!(
         rig.answer(APP, super::inputs::answered(vec![caret(), line("alpha")])),
         ["keys held 1", PASS]
@@ -95,6 +105,15 @@ fn pass(start: Order, end: Order, text: &str) -> Outcome<Results> {
 /// A pass that found the caret moved to the line "beta".
 pub(super) fn moved() -> Outcome<Results> {
     pass(Order::After, Order::After, "beta")
+}
+
+/// What a key that moved the caret by `unit` onto `text` has said in `rig`,
+/// whose edit field has the focus.
+pub(super) fn moves_onto(rig: Rig, unit: TextUnit, text: &str) -> (Rig, Did) {
+    let mut rig = waiting_by(rig, unit);
+    assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadTextWithFormatting"]);
+    let said = rig.answer(APP, super::inputs::answered(vec![spoken(text)]));
+    (rig, said)
 }
 
 /// A pass that found nothing changed.

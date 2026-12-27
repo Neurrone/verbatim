@@ -38,7 +38,12 @@
     "Speak typed words".
   - `follow_caret`: the review cursor follows the caret, `true` by default
     ("caret moves review cursor", toggled with Verbatim+6).
-  - `say_all_unit`: `"sentence"` (by sentence where the text can be split
+  - `delayed_character_descriptions`: describe the character the caret moves
+    to by a key that moves it by one, "b", then "Bravo" after a second, `false`
+    by default. A character with no description, such as a comma, has none.
+    NVDA's "Delayed descriptions for characters on cursor movement". The
+    command that turns it on and off has no key, as in NVDA.
+  - `say_all_unit`: `"sentence" (by sentence where the text can be split
     into sentences, by line otherwise; the default), `"paragraph"`, or
     `"line"`. NVDA's "Say all reads by".
   - `keep_display_on`: keep the display on while say-all reads, `true` by
