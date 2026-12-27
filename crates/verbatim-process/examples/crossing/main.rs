@@ -2,8 +2,8 @@
 //! with nothing else of Verbatim's on the way.
 //!
 //! The parent plays Core and launches a copy of itself as a contained child
-//! that plays a reader (the listener or an outpost), over the pipes the
-//! supervisor makes: unnamed, overlapped at both ends, 64 KiB each way. One
+//! that plays a reader (the listener or an outpost), over the pipes
+//! Core's shell makes: unnamed, overlapped at both ends, 64 KiB each way. One
 //! round is what ADR 0003 makes of an event: the child's producer thread
 //! tells Core, Core asks the child at once, and the child's I/O thread
 //! answers. The child's producer waits for the round to end, then sleeps a

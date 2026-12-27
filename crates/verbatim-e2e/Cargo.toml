@@ -25,7 +25,7 @@ verbatim-config.workspace = true
 verbatim-control.workspace = true
 # TraceId, which speech.rs's paced waits match utterance completions by.
 verbatim-model.workspace = true
-# The exit code Verbatim's supervisor kills a child with, which the check
+# The exit code Verbatim kills a child with, which the check
 # that every outpost shut down cleanly names.
 verbatim-process.workspace = true
 # The run's clock, which the control protocol's frames are stamped on.

@@ -1,12 +1,12 @@
 //! Normalized accessibility model.
 //!
 //! Verbatim's own vocabulary — roles, states, properties, node identity,
-//! events, reducer inputs and effects, structured utterances, and gesture
+//! events, structured utterances, and gesture
 //! identifiers — defined as a superset that every backend (UIA, MSAA/IA2,
 //! later JAB) maps into. The reducer, browse mode, extensions, and all tests
 //! speak this model only. This crate has no I/O dependencies by design;
 //! serde derives exist so the same types travel over the Core-outpost pipe,
-//! the control plane, and the flight recorder unchanged.
+//! the control plane, and recordings unchanged.
 //!
 //! Tier: vocabulary. It has no I/O and no thread; serde derives let the same types travel over the Core and reader pipes and the control plane unchanged. Start reading at `lib.rs`'s module list; `limits`, `responder` and `core_thread` hold the rules every process shares.
 //!
@@ -119,7 +119,7 @@ pub const HIDDEN_FRAME_TITLE: &str = "Verbatim";
 
 /// Names one outpost process generation.
 ///
-/// The supervisor assigns a fresh one at every spawn and never reuses one, so
+/// Core assigns a fresh one at every spawn and never reuses one, so
 /// a node id from a replaced outpost can never name a node in its successor.
 /// Core attaches it to everything an outpost sends according to the pipe the
 /// message arrived on, never from the message body; an outpost itself only

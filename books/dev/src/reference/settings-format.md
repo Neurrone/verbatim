@@ -92,8 +92,8 @@
   ancestry with one remote operation inside the application's provider;
   `remote_operations = false` forces the classic walk, one round trip per
   ancestor, for diagnosing a provider and for before-and-after
-  measurements. Read once at startup: `verbatim-app` hands it to the
-  supervisor, which passes `--classic-uia` to each outpost when it is off.
+  measurements. Read once at startup: Core passes
+  `--classic-uia` to each outpost when it is off.
 - `SpeechConfig`, `ConfigValue` — active synthesizer plus per-synthesizer
   setting values, keyed by synth id then setting id so switching synths
   never loses the other synth's values. `drop_stale_focus_speech`, on by

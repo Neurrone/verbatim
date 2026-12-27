@@ -2,9 +2,8 @@
 //!
 //! The swallow-or-pass decision for every keystroke runs in microseconds
 //! against the table of keys Core made; the hook that
-//! feeds it only decides and enqueues, and gesture semantics run outside it,
-//! accessibility scripts on the reducer thread and imperative commands in
-//! the shell's gesture router.
+//! feeds it only decides and enqueues, and commands are resolved and
+//! run in Core (`verbatim-core-rewrite`, `machinery/commands.rs`).
 //!
 //! This crate holds the vocabulary ([`KeyEvent`], [`KeyDecision`], and the
 //! [`keys`] name table shared with the control plane's key injection), the

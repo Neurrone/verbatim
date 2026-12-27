@@ -56,7 +56,7 @@ impl ScenarioRun {
     }
 
     /// Waits up to `timeout` for a process of `image`, such as
-    /// `verbatim-listener.exe`, other than those in `known`, to be running
+    /// `verbatim-listener-rewrite.exe`, other than those in `known`, to be running
     /// in Verbatim's job, on the job's own messages: the evidence that
     /// Verbatim replaced one the scenario ended. Returns its process id.
     ///
@@ -377,11 +377,11 @@ impl ScenarioRun {
 
     /// Checks, once Verbatim has quit, that it left no outpost or focus
     /// listener behind and that every one shut down cleanly rather than
-    /// being killed: each `verbatim-outpost.exe` and `verbatim-listener.exe`
+    /// being killed: each `verbatim-outpost-rewrite.exe` and `verbatim-listener-rewrite.exe`
     /// process of its job, but
     /// one the scenario ended on purpose, exited with code 0, not
-    /// abnormally, and before Verbatim itself did. A child Verbatim's
-    /// supervisor had to kill exits with `verbatim_process::KILLED_EXIT_CODE`;
+    /// abnormally, and before Verbatim itself did. A child Verbatim
+    /// had to kill exits with `verbatim_process::KILLED_EXIT_CODE`;
     /// one still running when Verbatim exited ends with its job afterwards.
     /// At least one must have exited, the focus listener. The synthesizer
     /// host, which ends with the job, must not have crashed: no exit Windows

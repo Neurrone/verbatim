@@ -7,7 +7,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use serde::{Deserialize, Serialize};
 
 /// A Windows process identifier, used to name the application an outpost
-/// watches and to key supervisor state. Never 0, which Windows and UI
+/// watches and to key Core's records. Never 0, which Windows and UI
 /// Automation give for none, so what can have no process says so with an
 /// `Option` or a variant of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

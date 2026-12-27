@@ -2,7 +2,7 @@
 //! `verbatim-console-client`, in a hidden console window, optionally with a
 //! hidden window of the client's own on another thread, for the tests of a
 //! console window's provider process in `verbatim-win32` and
-//! `verbatim-outpost`. A dev-dependency only, so the
+//! `verbatim-core-shell`. A dev-dependency only, so the
 //! crates it serves are built once for their tests and their builds alike.
 //!
 //! The console runs on a desktop made for it, and the test on a thread of

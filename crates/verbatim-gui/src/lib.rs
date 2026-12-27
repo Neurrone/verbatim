@@ -12,7 +12,8 @@
 //!   given when Exit is chosen (ADR 0007, "The rewrite").
 //! - [`run_gui`], the old app's: the full menu, Settings and Exit, with the
 //!   settings pages and list dialogs, handing the app a [`GuiHandle`]
-//!   (through the `on_ready` callback) for posting commands back in.
+//!   (through the `on_ready` callback) for posting commands back in. No
+//!   product code calls it.
 //!
 //! wxWidgets accessibility is proven in exactly this role — NVDA's own GUI
 //! is wxPython — and Verbatim reads this GUI through a real outpost over

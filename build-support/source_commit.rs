@@ -1,6 +1,7 @@
 //! Records the commit a build is made from, for a build script whose crate
 //! names it at run time. Included with `#[path]` by the build scripts of
-//! `verbatim-app` and `verbatim-replay`, which share no build dependency.
+//! `verbatim-core-shell`, `verbatim-guardian`, `verbatim-reader-windows` and
+//! `verbatim-scenario-replay`, which share no build dependency.
 
 use std::path::Path;
 use std::process::Command;

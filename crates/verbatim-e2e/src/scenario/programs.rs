@@ -274,7 +274,7 @@ impl ScenarioRun {
 
     /// The processes in Verbatim's job that exited and that the scenario
     /// did not end on purpose, other than those that exited cleanly with
-    /// code 0: a crash, a kill by Verbatim's own supervisor, or any other
+    /// code 0: a crash, a kill by Verbatim itself, or any other
     /// unexpected end of one of Verbatim's processes.
     ///
     /// # Errors

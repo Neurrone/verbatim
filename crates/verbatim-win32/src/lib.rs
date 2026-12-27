@@ -1,6 +1,6 @@
 //! The local window and process queries more than one of Verbatim's roles
 //! makes: an outpost, the focus listener, the MSAA and UIA clients, and
-//! Core's supervisor. None of them waits on an application, so each is safe
+//! Core's shell. None of them waits on an application, so each is safe
 //! on any thread, a hung application's windows included.
 //!
 //! - [`window`]: window queries by handle.

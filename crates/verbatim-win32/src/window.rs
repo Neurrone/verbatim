@@ -6,7 +6,7 @@
 //! that names no window. A function that may find no window or thread
 //! answers `None`; only [`window_class_name`], which the old crates alone
 //! read, answers an empty string for no window. The outposts, the focus listener,
-//! the MSAA client and Core's supervisor all read windows through them.
+//! the MSAA client and Core's shell all read windows through them.
 
 use std::ffi::c_void;
 use std::sync::OnceLock;

@@ -56,8 +56,8 @@ pub fn quote(argument: &OsStr) -> OsString {
     OsString::from_wide(&quoted)
 }
 
-/// How an outpost reads its application, fixed for its whole life. The
-/// supervisor passes it on each outpost's command line, from
+/// How an outpost reads its application, fixed for its whole life. Core's
+/// shell passes it on each outpost's command line, from
 /// `settings.toml`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OutpostOptions {

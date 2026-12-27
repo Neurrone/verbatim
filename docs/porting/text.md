@@ -23,7 +23,7 @@ Part of [the porting guide](readme.md). How NVDA's `TextInfo` code is ported. Th
 
 | NVDA | Verbatim |
 |---|---|
-| `textInfos/__init__.py`: units, positions, `TextInfo`'s operations | the text interface, in Core's `machinery/text/` |
+| `textInfos/__init__.py`: units, positions, `TextInfo`'s operations | the text interface, in Core's `machinery/text.rs` |
 | `editableText.py`: caret and selection scripts | `features/editable_text/`, over the text interface |
 | `NVDAObjects/UIA/__init__.py`'s `UIATextInfo`, `NVDAObjects/window/edit.py`'s `EditTextInfo`, `NVDAObjects/IAccessible/__init__.py`'s IAccessible2 text, `NVDAObjects/__init__.py`'s `NVDAObjectTextInfo` | the readers' text sources (the design's "Backends") |
 | `speech/speech.py`'s `speakTextInfo` and `getTextInfoSpeech` | the announcement of text, with its formatting memory |

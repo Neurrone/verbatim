@@ -8,7 +8,7 @@ NVDA has a duplicate test for each backend, the MSAA one by event address and th
 
 NVDA's UIA test reads its last queued focus's element and then the event's own. Verbatim's listener does not know which element Core queued last, so it reads, before the event's own, each element it keeps that could be that one, and Core uses the answer of the one it is. An element kept for another event than a focus, or whose own check answered that it has no keyboard focus, is not read, since Core takes no focus on it, so it is never the last queued focus. Once more than one was asked, Core tells the listener at once which it still holds, so a control told 30 times over has at most a few to ask. Each further read between the two gives a focus that has just left its element time to come back, and Core then takes the repeat for a new focus and says it again.
 
-Verbatim, in the rewrite's Core, judges both tests in Core, against the last queued focus, as NVDA does. Two differences were approved and are not built there, so a second MSAA focus on an item with a child id above 0 is said again:
+Verbatim judges both tests in Core, against the last queued focus, as NVDA does. Two differences were approved and are not built, so a second MSAA focus on an item with a child id above 0 is said again:
 
 - File Explorer raises a second MSAA focus on some items, a menu item of a classic list view (`SysListView32`, the start menu's Places and frequently used programs) and an item of the desktop's list, when the focus moves to it (NVDA's #474) and when the desktop comes back from another application (#2988). NVDA's Explorer app module refuses a focus whose window, object and child ids equal the last queued focus's of the same class, whatever came between (`SysListView32EmittingDuplicateFocusEvents`, `appModules/explorer.py` 56 to 72, chosen at 265 to 272). Approved without such a rule: by the identity check below, the item said once where no key came between, and a focus at the same ids read after a key. Today Verbatim has neither NVDA's rule nor that check, so it says the item again. After Delete on the desktop the list raises a focus at the deleted item's child id, where the next item now is (recording of 2026-11-18, 5 of 5 runs): NVDA says nothing, and Verbatim says the next item ("zz-verbatim-rec-c.txt 15 of 15"). **Approved**.
 - The identity check. Today Verbatim has only NVDA's test, so it says such a focus as NVDA does. Approved: a later MSAA focus is not spoken when, with no key between, the object it reaches has the ids of the readers' last focus and reads as it does (states, role, position and set size where the control gives them with no walk, name and value). NVDA's duplicate test never holds for a child id above 0, as child ids are positions (`NVDAObjects/IAccessible/__init__.py` 863 to 872). Verbatim's settings dialog raises its list's own focus twice after the menu check read its item, and mockapp's list raises its own focus then its item's on a mouse return; NVDA says the item two or three times there, and with the check Verbatim once. The check's limits: a different object at reused ids that reads the same, such as an identical item deleted and another added at once, and a tree view item's twin, whose position is not compared, are not spoken where NVDA speaks them; a stale candidate refused between a pair says the item twice; a click whose candidate is refused with no read keeps the fence, so the return to the list is not spoken. **Approved**.
@@ -17,7 +17,7 @@ Verbatim, in the rewrite's Core, judges both tests in Core, against the last que
 
 NVDA judges a foreground once, against its last queued focus, before it builds the foreground's object, and then queues it (`processForegroundWinEvent`, `IAccessibleHandler/__init__.py` 816 to 895: the rules at 842 to 867, the object at 880 to 886, the queue at 894). A UI Automation focus inside that window that its other thread queues in between is not seen, so the foreground runs after it. When Escape closes Notepad's Open dialog in that order, NVDA says "a.txt - Notepad", then "Text editor document", cut, then "a.txt - Notepad" again. When the document's focus is then told again, as Notepad tells it, NVDA says "Text editor document" again, since its last queued focus is by then the foreground's object.
 
-Verbatim, in the rewrite's Core: judges the foreground by the same rules again in the step that queues it, and drops it when the last queued focus is by then inside its window. It says "a.txt - Notepad", then "Text editor document", each once, the document's focus told again being a repeat. A foreground with no focus inside its window, or with one that arrives after it was queued, is said as NVDA says it ([Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md), "The foreground"). **Approved** (Dickson, 2026-12-17).
+Verbatim: judges the foreground by the same rules again in the step that queues it, and drops it when the last queued focus is by then inside its window. It says "a.txt - Notepad", then "Text editor document", each once, the document's focus told again being a repeat. A foreground with no focus inside its window, or with one that arrives after it was queued, is said as NVDA says it ([Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md), "The foreground"). **Approved** (Dickson, 2026-12-17).
 
 What else a user can hear, since the dropped foreground says nothing:
 
@@ -29,13 +29,13 @@ What else a user can hear, since the dropped foreground says nothing:
 
 NVDA queues a UI Automation focus once it has built its object, so an MSAA focus on the window that arrives meanwhile is still compared with the window's foreground, repeats it, and is dropped (`processFocusNVDAEvent`, `IAccessibleHandler/__init__.py` 762 to 783, the repeat at 773 to 777). Had it come after the UI Automation focus was queued, it would be queued too, if the window still answered that it is focused. As Notepad opens, NVDA says "a.txt - Notepad", then "Text editor document".
 
-Verbatim, in the rewrite's Core: makes the same tests, but queues the document's focus as it arrives, so the window's focus a few milliseconds later can be taken as new. In 2 of 20 openings of Notepad on 2026-12-17 it said "a.txt - Notepad", then "Text editor document", cut, then both again; NVDA did so in none of 20. On 2026-12-20 it did so in 1 of 20 openings. No rule refuses the window's focus, because such a rule would also silence a window that takes the focus when the control inside it is removed or disabled. **Approved** (Dickson, 2026-12-17).
+Verbatim: makes the same tests, but queues the document's focus as it arrives, so the window's focus a few milliseconds later can be taken as new. In 2 of 20 openings of Notepad on 2026-12-17 it said "a.txt - Notepad", then "Text editor document", cut, then both again; NVDA did so in none of 20. On 2026-12-20 it did so in 1 of 20 openings. No rule refuses the window's focus, because such a rule would also silence a window that takes the focus when the control inside it is removed or disabled. **Approved** (Dickson, 2026-12-17).
 
 ### A focus told again on the object Core read itself
 
 NVDA reads the object with the focus itself at startup, 50 ms after a menu's end that no focus followed, and 200 ms after a return to the user's desktop, and makes it the last queued focus. When that object is a UI Automation element and a focus is told on it, NVDA drops that focus if the last queued focus's element is the same and still has the keyboard focus (`UIAHandler/__init__.py` 902 to 922). So an "OK" button told as the focus during the read, found by it, and told once more after it is said twice. Told only after it, it is said once.
 
-Verbatim, in the rewrite's Core: the listener, which checks focus events, holds no element of the object Core read, so nothing answers whether that one still has the keyboard focus. Core drops the focus told when it has the keyboard focus and the object's runtime id, and the object is by then committed with the same role and name. The names are compared because File Explorer gives a new item the runtime id of one it destroyed ([the experiment](../../experiments/file-explorer-reuses-a-destroyed-items-runtime-id/readme.md)); NVDA's read of the destroyed element fails, so it says the new one. In both cases above Verbatim says "OK button" as often as NVDA. What differs, **Approved** (Dickson, 2026-12-23):
+Verbatim: the listener, which checks focus events, holds no element of the object Core read, so nothing answers whether that one still has the keyboard focus. Core drops the focus told when it has the keyboard focus and the object's runtime id, and the object is by then committed with the same role and name. The names are compared because File Explorer gives a new item the runtime id of one it destroyed ([the experiment](../../experiments/file-explorer-reuses-a-destroyed-items-runtime-id/readme.md)); NVDA's read of the destroyed element fails, so it says the new one. In both cases above Verbatim says "OK button" as often as NVDA. What differs, **Approved** (Dickson, 2026-12-23):
 
 - The focus is told after the object is read but before it is said, or after its name or role changed and before Core has read that change: Verbatim says it again, cutting the first, where NVDA says it once. A name Core has read since, as it does for each change told, is the one compared.
 - A new element takes the runtime id, role and name of the object read, with no focus told in between: Verbatim says nothing, where NVDA says it.
@@ -54,7 +54,7 @@ What users hear: the document's name and role, where NVDA says nothing. No brows
 
 NVDA runs its event queue inside a script with `flushQueue`, which takes the head of the queue `qsize() + 1` times (`queueHandler.py` 61 to 63), so one event that arrived meanwhile can run too.
 
-Verbatim, in the rewrite's Core: a pump runs only the entries that were waiting when it began. An event that arrives while a command pumps the queue so runs after the command, where NVDA can run one such event within it.
+Verbatim: a pump runs only the entries that were waiting when it began. An event that arrives while a command pumps the queue so runs after the command, where NVDA can run one such event within it.
 
 **Approved**.
 
@@ -62,12 +62,10 @@ Verbatim, in the rewrite's Core: a pump runs only the entries that were waiting 
 
 NVDA's watchdog waits only half a second for a main thread stuck in a call when the evidence says the user has moved on, including when the active window is no longer the focus object's (`watchdog.py`, `_shouldRecoverAfterMinTimeout`, 206 to 232); the focus being read is then dropped ([Main loop and watchdog](../nvda/main-loop-and-watchdog.md)).
 
-Verbatim, in the rewrite's Core: at a half-second check, Core asks Windows which window is in front and stops waiting for a read that has taken half a second if neither its own window nor the committed focus's is in use. By case:
+Verbatim: at a half-second check, Core asks Windows which window is in front and stops waiting for a read that has taken half a second if neither its own window nor the committed focus's is in use. By case:
 
 - A slow first read of the new window is not dropped, where NVDA cancels it. **Pending**: built with no recorded decision.
 - With no window in front, as on the lock screen, nothing is dropped, where NVDA starts cancelling. **Pending**: built with no recorded decision.
-
-Verbatim, in today's Core (`verbatim-core`): a read is stopped as soon as a foreground report names a window that does not hold the read's window, with no half-second wait, and a read for an event accepted without the foreground, such as a notification or a toast, is exempt and runs on. **Pending**: built with no recorded decision.
 
 ### An application slow to answer
 
@@ -108,7 +106,7 @@ What users are to hear, decided and not built yet ([the resilience phase](../roa
 
 NVDA refuses an MSAA focus that has neither the focused state itself nor an ancestor with it, looking up its parents with no limit (`shouldAllowIAccessibleFocusEvent`, `NVDAObjects/IAccessible/__init__.py` 874 to 892).
 
-Verbatim, in the rewrite's Core: looks at most 99 parents up (`MOST_ANCESTORS`, `docs/design/security-model.md`, U2), so a focus whose only focused ancestor is further up is refused and not said, where NVDA says it. **Approved** (Dickson, 2026-12-16).
+Verbatim: looks at most 99 parents up (`MOST_ANCESTORS`, `docs/design/security-model.md`, U2), so a focus whose only focused ancestor is further up is refused and not said, where NVDA says it. **Approved** (Dickson, 2026-12-16).
 
 ### Reads of the focus NVDA makes itself
 
@@ -157,7 +155,7 @@ Verbatim:
 
 NVDA reads every object in its own process, so a focus its pump queued is always spoken when its turn comes: closing a dialog, NVDA says "Untitled - Notepad" then "Text editor document".
 
-Verbatim, in the rewrite's Core: a drawn focus joins as the last queued focus when its candidate's read answers, and reads its ancestry at its job's turn from the outpost of the object's program. If that outpost ends, by a crash, between the two reads, the turn's read answers that the reader ended and nothing is said. A later foreground of the same window is refused as a focus within it, and an MSAA focus on the same object is a repeat, so the focus is said again only when the application raises one that is not a repeat or the user moves it ([Core's focus module](../../crates/verbatim-core-rewrite/src/machinery/focus.rs)). **Pending** (Claude, 2026-12-11).
+Verbatim: a drawn focus joins as the last queued focus when its candidate's read answers, and reads its ancestry at its job's turn from the outpost of the object's program. If that outpost ends, by a crash, between the two reads, the turn's read answers that the reader ended and nothing is said. A later foreground of the same window is refused as a focus within it, and an MSAA focus on the same object is a repeat, so the focus is said again only when the application raises one that is not a repeat or the user moves it ([Core's focus module](../../crates/verbatim-core-rewrite/src/machinery/focus.rs)). **Pending** (Claude, 2026-12-11).
 
 ### When speech is cut off, and cancellation of expired focus speech
 
@@ -173,7 +171,7 @@ Verbatim:
 
 NVDA's behaviour for a Windows Forms combo box, `_NetFrameworkWinFormsComboBox`, requests the selection events of its program's `ComboLBox` windows (`NVDAObjects/UIA/__init__.py` 2734 to 2743), and its acceptance accepts a requested event (`eventHandler.py` 481 to 599), so such a selection is said while the focus has left the combo box but not its program.
 
-Verbatim, in the rewrite's Core: its acceptance takes the requested events as an input, but no behaviour of Verbatim's chooses NVDA's combo box class yet, so that selection is refused and not said. **Pending** (Claude, 2026-12-10).
+Verbatim: its acceptance takes the requested events as an input, but no behaviour of Verbatim's chooses NVDA's combo box class yet, so that selection is refused and not said. **Pending** (Claude, 2026-12-10).
 
 ### A focus sent twice by a control that reports every move under the same ids
 

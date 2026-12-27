@@ -530,7 +530,7 @@ impl ScenarioRun {
 }
 
 /// The variable naming the event Verbatim sets once it is ready for input;
-/// read by `verbatim-app`.
+/// read by `verbatim-core-shell`.
 pub(super) const READY_EVENT_ENV: &str = "VERBATIM_READY_EVENT";
 
 /// A name for this launch's readiness event, unique to this test process

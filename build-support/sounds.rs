@@ -2,8 +2,8 @@
 //! sounds, `sounds/readme.md`) next to the executables in the cargo target
 //! directory, where the reader looks for it beside itself and where the
 //! end-to-end staging copies it from, as eSpeak NG's data is. Included
-//! with `#[path]` by the build scripts of `verbatim-app` and
-//! `verbatim-core-shell`, each of whose readers plays them.
+//! with `#[path]` by the build script of `verbatim-core-shell`, whose
+//! speech plays them.
 
 use std::fs;
 use std::path::Path;

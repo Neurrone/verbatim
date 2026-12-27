@@ -3,7 +3,7 @@
 //!
 //! A menu popped from a window that is not in the foreground gets neither the
 //! foreground nor keyboard focus. That breaks Verbatim twice over: Windows
-//! raises no foreground-change event, so our own supervisor never spins up an
+//! raises no foreground-change event, so Core never starts an
 //! outpost for our process and the menu is never read; and the menu cannot be
 //! driven from the keyboard. NVDA solves this by making its main frame visible
 //! and foreground around every popup, then restoring.

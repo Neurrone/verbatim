@@ -14,7 +14,7 @@ NVDA is cited at the pinned commit `732d1ce2f`; a path is under `nvda/source/`.
 
 ## The types
 
-In Core's `machinery/text/`, GPL tier:
+In Core's `machinery/text.rs`, GPL tier:
 
 ```rust
 pub struct TextInfo { obj: TextNodeRef, start: Endpoint, end: Endpoint }                   // a job's range

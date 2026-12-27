@@ -4,8 +4,7 @@
 //! command, so the time and date it expects are fixed beforehand.
 //!
 //! The time is formatted without seconds and the date in the long format,
-//! each in the user's own locale formats, as Verbatim formats them
-//! (`verbatim-app`'s `datetime`). A read close to the next minute first
+//! each in the user's own locale formats. A read close to the next minute first
 //! waits for the minute to turn, on a waitable timer set for that minute:
 //! the clock's own evidence, so the screen reader's read, made at once
 //! after, falls in the same minute.

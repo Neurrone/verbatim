@@ -71,8 +71,8 @@ use verbatim_recording::start::{CoreStart, Start as Read};
 use verbatim_speech::Renderer;
 use verbatim_windows_calls::api::Recorded;
 
-/// The guardian's executable, which a user runs (ADR 0010, "The guardian"), `verbatim-guardian.exe` while `verbatim-app` holds
-/// `verbatim.exe` (Claude, 2026-12-09).
+/// The guardian's executable, which a user runs (ADR 0010, "The guardian"), `verbatim-guardian.exe` until it is renamed
+/// `verbatim.exe` (`docs/roadmap/resilience.md`).
 const GUARDIAN: &str = "verbatim-guardian";
 
 fn main() -> ExitCode {

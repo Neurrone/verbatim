@@ -75,7 +75,7 @@ impl Read for BlockingReader {
 /// An overlapped pipe end written by a thread that blocks until each write
 /// completes, as a [`std::io::Write`]: for a child that writes one message
 /// at a time and has no completion port, such as the stand-in children of
-/// the supervisor's tests.
+/// the tests.
 pub struct BlockingWriter {
     pipe: OwnedHandle,
     /// The event each write's completion signals.

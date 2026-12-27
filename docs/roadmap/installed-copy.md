@@ -27,6 +27,7 @@ Waiting for Dickson: UIAccess, a trust boundary; capturing NVDA on an elevated c
 - [ ] Verbatim's own notices raised as Windows toasts: extensions that failed to load and available updates.
 - [ ] A machine-wide, signed, administrator-owned installation (X1); signed updates fetched and applied by a process of their own (X9), tested with an unsigned and a wrongly signed download; Verbatim never running elevated (B2); diagnostics' home and limits (L4).
 - [ ] Developer mode in UIAccess builds turned on only in Verbatim's own window (C1).
+- [ ] A lower copy never replaces a higher one (C6), tested with a UIAccess copy: a portable or development copy started while the installed one runs is refused, says why, and leaves it running. The refusal and its message are built (`Failure::HeldHigher` in `crates/verbatim-guardian/src/launch.rs`), tested so far only with a pipe that stands in for the higher copy's and with a Low-integrity process.
 - [ ] [Holding caret keys](../../books/dev/src/explanation/design/key-holding.md), `crates/verbatim-win32/src/integrity.rs` and [processes and security](../../books/dev/src/explanation/windows/processes-and-security.md) corrected: the integrity guard on held keys goes only for an administrator's UIAccess copy, since a standard user's UIAccess program runs at medium integrity (Microsoft's documentation).
 
 ### Installer, portable copy, first run and help

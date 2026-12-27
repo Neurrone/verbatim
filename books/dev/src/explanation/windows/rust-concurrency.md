@@ -14,9 +14,7 @@ run one at a time by Core's own small reducer on Core's thread, with no
 reactor and no thread pool: the compiler splits each job at its waits,
 so a feature reads top to bottom like NVDA's script
 ([ADR 0007](../../reference/adr/0007-the-rewrite.md); its runner is
-`crates/verbatim-core-rewrite/src/machinery/reducer/runner.rs`, and the
-product's current Core has its own driver in
-legacy:old/verbatim-core/src/event_queue/driver.rs). Everything else is a
+`crates/verbatim-core-rewrite/src/machinery/reducer/runner.rs`). Everything else is a
 dedicated OS thread (`std::thread::spawn`) owning blocking calls, and
 threads talk through channels or completion ports. This is a
 deliberate fit for the domain: the blocking calls are Windows calls (COM, pipe reads, `WaitForSingleObject`,
@@ -24,9 +22,8 @@ synth `speak`), which an async runtime cannot await anyway without
 parking a thread per call — so the thread-per-role design pays the
 same thread cost with far less machinery. Examples of the pattern:
 the speech reducer's thread (`verbatim-core-shell`, `speech/reducing.rs`), the
-input hook thread (`verbatim-input-windows`), the relay thread, which
-serves every child's pipe to Core and every child's writes on one
-completion port (`verbatim-supervisor`), the outpost's worker, and the
+input hook thread (`verbatim-input-windows`), Core's shell I/O thread, which
+reads every child's pipe (`verbatim-core-shell`), the outpost's worker, and the
 agent's two tunnel copy threads (`verbatim-agent`).
 
 Rust's contribution is that this style is *safe*: the compiler's
@@ -124,7 +121,7 @@ modules:
 - **Handle ownership**: raw `HANDLE`s are wrapped promptly in types
   whose Drop calls `CloseHandle`; a bare handle passed across
   functions is a review smell. Job objects
-  (`CreateJobObjectW` + kill-on-close in the supervisor) are pure
+  (`CreateJobObjectW` + kill-on-close in the guardian and Core's shell) are pure
   RAII: dropping the job handle is what kills the child tree.
 - **OVERLAPPED I/O on every pipe**: a synchronous pipe handle
   serializes reads and writes at the driver level, so one thread
@@ -160,7 +157,7 @@ modules:
 Good first files, in order of increasing intricacy:
 `crates/verbatim-input-windows/src/lib.rs` (a thread, never-blocking
 reports, arc-swap), `crates/verbatim-speech` (two named threads,
-command channels, a cancel generation), legacy:old/verbatim-outpost/src/outpost/mod.rs
-(one worker per application, abandoned and replaced when Core cancels
-its request for the foreground),
+command channels, a cancel generation), `crates/verbatim-reader-rules-rewrite/src/crew.rs`
+(a reader's workers, one job at a time each, abandoned and replaced when
+Core stops a request the user has left),
 `crates/verbatim-agent/src/tunnel.rs` (overlapped duplex relay).
