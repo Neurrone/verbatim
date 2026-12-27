@@ -249,7 +249,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Worker** — a reader's thread that makes calls into applications, one job
   at a time. An outpost has one; the listener has two for each application
   it hears through UI Automation, one for its events' calls and one for
-  Core's reads. Core's stop of a request the user has left abandons and
+  Core's reads, and one more for reads that call Windows alone. Core's stop of a request the user has left abandons and
   replaces it.
   [verbatim-reader-rules-rewrite](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-reader-rules-rewrite/src/lib.rs).
 - **Utterance** — the structured unit of speech (a sequence of spans
