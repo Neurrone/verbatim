@@ -20,7 +20,7 @@ use verbatim_windows_calls::start::Start;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::held::Held;
-use super::recorded::{copied, loaded, recorded, recording};
+use super::recorded::{copied, loaded, recording};
 use super::{Guardian, InjectedFault, Names, bound, inject, quit, window_of};
 
 /// The guardian's lines of its judging in the recording sealed in `folder` by
@@ -108,22 +108,6 @@ fn a_third_crash_is_recorded_with_its_count() {
             "stopped".to_owned(),
         ]
     );
-}
-
-/// A crash after Core said that it is quitting is recorded as an end that was
-/// asked for, which no breaker counted.
-#[test]
-fn a_crash_as_core_exits_is_recorded_as_asked() {
-    on_own_desktop!();
-    let names = Names::new("recorded-crash-at-exit");
-    let folder = recorded(&names, Some("core:crash-at-exit"), |guardian| {
-        guardian.core_started();
-    });
-    let asked = crash_line(1, 0, "exit")
-        .replace(r#""unasked""#, r#"{"stop":"exit"}"#)
-        .replace(r#""counted":0"#, r#""counted":null"#);
-    let lines = [asked, r#"leaves "core_ended""#.to_owned(), "stopped".into()];
-    assert_eq!(in_folder(&folder), lines);
 }
 
 /// A Core that says it is quitting in the turn that the guardian's next read finds

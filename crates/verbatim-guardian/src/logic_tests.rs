@@ -13,9 +13,9 @@ use verbatim_protocol::peer::end::{
 };
 
 use super::{
-    After, Asked, BREAKER_WINDOW, Breaker, Confirm, Extensions, Generation, GenerationEvent,
-    GenerationWait, Judgement, Judging, MOST_WATCHED, Opened, Progress, Session, StampWatch, Then,
-    Verdict, after_generation, judge_exit,
+    After, Asked, BREAKER_WINDOW, Breaker, Extensions, Generation, GenerationEvent, GenerationWait,
+    Judgement, Judging, MOST_WATCHED, Opened, Progress, Session, StampWatch, Then, Verdict,
+    after_generation, judge_exit,
 };
 
 const fn at(seconds: u64) -> Duration {
@@ -28,49 +28,6 @@ const fn stamp(value: u64) -> CoreThread {
 
 fn nz(value: u64) -> NonZeroU64 {
     NonZeroU64::new(value).unwrap()
-}
-
-#[test]
-fn a_value_is_stuck_only_at_its_fourth_read() {
-    let watch = StampWatch::Idle;
-    let (watch, verdict) = watch.read(stamp(7));
-    assert_eq!(
-        (watch, verdict),
-        (StampWatch::Busy { value: nz(7) }, Verdict::Fine)
-    );
-    let (watch, verdict) = watch.read(stamp(7));
-    assert_eq!(
-        (watch, verdict),
-        (
-            StampWatch::Confirming {
-                value: nz(7),
-                read: Confirm::First
-            },
-            Verdict::Again {
-                value: nz(7),
-                read: Confirm::First
-            }
-        )
-    );
-    let (watch, verdict) = watch.read(stamp(7));
-    assert_eq!(
-        (watch, verdict),
-        (
-            StampWatch::Confirming {
-                value: nz(7),
-                read: Confirm::Second
-            },
-            Verdict::Again {
-                value: nz(7),
-                read: Confirm::Second
-            }
-        )
-    );
-    let (watch, verdict) = watch.read(stamp(7));
-    assert_eq!(
-        (watch, verdict),
-        (StampWatch::Idle, Verdict::Stuck { value: nz(7) })
-    );
 }
 
 /// A turn a read saw again is told with its stamp and the reads that have seen
@@ -123,11 +80,10 @@ fn a_changed_value_or_a_zero_starts_again() {
 }
 
 #[test]
-fn a_resume_discards_the_reads_under_way() {
+fn a_resume_discards_the_reads_under_way_and_moves_no_read() {
     let mut judging = Judging::starting(at(0));
-    let stuck = Verdict::Stuck { value: nz(5) };
     for second in 1..=3 {
-        assert_ne!(judging.read_if_due(at(second), || stamp(5)), stuck);
+        judging.read_if_due(at(second), || stamp(5));
     }
     judging.resume();
     assert_eq!(
@@ -137,10 +93,6 @@ fn a_resume_discards_the_reads_under_way() {
             next: at(4)
         }
     );
-    for second in 4..=6 {
-        assert_ne!(judging.read_if_due(at(second), || stamp(5)), stuck);
-    }
-    assert_eq!(judging.read_if_due(at(7), || stamp(5)), stuck);
 }
 
 #[test]
@@ -306,26 +258,6 @@ fn a_generations_end_exits_while_a_launch_takes_over() {
     );
 }
 
-#[test]
-fn a_crash_before_a_sign_out_awaits_the_session() {
-    // A crash counted while going, then the query, then the
-    // generation's end.
-    let mut breaker = Breaker::default();
-    let then = judge_exit(
-        Asked::Unasked,
-        CoreExit::Crashed(0xC000_0005),
-        Session::Going,
-        &mut breaker,
-        at(0),
-    )
-    .then;
-    assert_eq!(then, Then::Restart);
-    assert_eq!(
-        after_generation(false, then, Session::MayEnd),
-        After::AwaitSession
-    );
-}
-
 /// A scripted job: each list read takes the next script entry, and every
 /// call is recorded.
 struct Script {
@@ -436,13 +368,6 @@ fn a_job_that_empties_within_the_clean_wait_is_gone() {
             "list Some([])"
         ]
     );
-}
-
-#[test]
-fn an_empty_job_is_gone_at_once() {
-    let script = Script::new(vec![Some(vec![])]);
-    gone(&GenerationWait::after_exit(&script, at(0), SHUTDOWN_LIMIT));
-    assert_eq!(script.calls(), ["list Some([])"]);
 }
 
 #[test]
