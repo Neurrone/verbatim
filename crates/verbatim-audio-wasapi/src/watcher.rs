@@ -15,8 +15,8 @@ use windows::Win32::Media::Audio::{
 use windows::core::PCWSTR;
 use windows_core::implement;
 
-/// Counts the default render device's changes and the chosen one's returns, of
-/// all that Windows tells of its endpoints.
+/// Counts the default render device's changes and the chosen one's returns and
+/// losses, of all that Windows tells of its endpoints.
 #[implement(IMMNotificationClient)]
 pub(super) struct DeviceWatcher {
     pub(super) notices: Arc<Notices>,

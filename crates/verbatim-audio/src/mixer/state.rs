@@ -18,8 +18,8 @@ pub(crate) enum Stream {
     /// None: at the start, and after an open, or a stream that neither played nor was
     /// kept awake, failed. One is opened when something wants to play.
     Closed,
-    /// Opened for what is held now, and has played none of it: if it fails, that
-    /// was the one try.
+    /// Opened for what is held now, or to be kept awake, and has played nothing: if
+    /// it fails, that was the one try.
     Fresh(NonZeroU32),
     /// Has played a frame, or has ended a pass with nothing wanting to play.
     Used(NonZeroU32),

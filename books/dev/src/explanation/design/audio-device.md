@@ -11,7 +11,7 @@ In Verbatim only the audio thread knows that a device exists. Everything is mixe
 The stream is one value the audio thread owns ([`state.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/mixer/state.rs)):
 
 - **Closed**: at the start, and after an open failed, or after a stream that was not playing failed.
-- **Fresh**: opened for what is held now, and has played none of it.
+- **Fresh**: opened for what is held now, or to be kept awake, and has played nothing.
 - **Used**: has played, or has had nothing to play.
 - **Reopening**: the last one failed as it played, and another is opened once, by a set time.
 - **Missing**: none could be opened to keep the device awake, until that time is over.
@@ -144,6 +144,7 @@ Each is a case of the mixer's [`absent.rs`](https://github.com/Neurrone/verbatim
 - While another program holds the chosen device alone, everything said is lost, as in NVDA.
 - A chosen device that returns and then refuses a stream, or goes again before it has played, takes with it what the default one was playing in its place. The next thing said tries again.
 - A device kept awake whose stream Windows ends without one of the three notices, as when the format of the chosen one is changed, is found lost only by the next thing said, and may lose the start of that if it sleeps. With white noise it is found within 200 ms.
+- A device that refuses a stream as it is to be kept awake, as one being reconfigured does for some 60 ms, sleeps until the next notice or the next thing said. NVDA goes on trying.
 - Where Windows refuses its notices, the chosen device's return is found only by the next open, which something else must bring.
 - On a device not at 48 kHz speech is converted twice, by Verbatim and by Windows. On a device of more than two channels Windows places the two.
 - Windows refuses the shorter periods of `IAudioClient3` to a stream it converts (tried 2026-12-23), so they could serve only devices at 48 kHz stereo.
