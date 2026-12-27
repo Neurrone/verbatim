@@ -244,7 +244,7 @@ fn main() -> ExitCode {
         Some("recording")
             if args
                 .get(1)
-                .is_some_and(|verb| verb == "print" || verb == "batches") =>
+                .is_some_and(|verb| ["print", "batches", "focus"].contains(&verb.as_str())) =>
         {
             replay::run("verbatim-recording-db", &args[1..])
         }
@@ -333,6 +333,9 @@ fn usage() {
     );
     eprintln!(
         "  recording compare  how what two recordings say differs, or those of the same paths in two folders, and how many are alike; it fails where any differ (cargo xtask recording compare <old> <new>)"
+    );
+    eprintln!(
+        "  recording focus  the focus events and foreground changes of recordings in order, a line each: when, which kind, the name and role where the event holds them, the program and the window (cargo xtask recording focus <recording.sqlite or its folder>...)"
     );
     eprintln!(
         "  recording open  say which extra files a sealed recording has, as recording print does, and what it holds for debugging, then replay it as scenario replay does, for as long as it takes (cargo xtask recording open <recording.sqlite or its folder, or a dump's folder> [--checks]); to look inside it see books/dev/src/how-to/recordings.md"

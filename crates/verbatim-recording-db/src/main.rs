@@ -4,6 +4,7 @@
 //! so that the standard output holds JSON alone.
 //! `cargo xtask recording batches <path>...` lists the batches of UI Automation
 //! calls a remote program would have shortened most (`batches.rs`).
+//! `cargo xtask recording focus <path>...` lists the focus events (`focus.rs`).
 //! A path is the database, or the folder that holds it.
 
 #![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
@@ -18,7 +19,7 @@ fn main() -> ExitCode {
         Some((verb, paths)) if !paths.is_empty() => (verb.as_str(), paths),
         _ => {
             eprintln!(
-                "usage: verbatim-recording-db print <recording.sqlite or its folder>, or batches <the same>..."
+                "usage: verbatim-recording-db print <recording.sqlite or its folder>, or batches or focus <the same>..."
             );
             return ExitCode::FAILURE;
         }
@@ -26,8 +27,13 @@ fn main() -> ExitCode {
     let databases: Vec<PathBuf> = paths.iter().map(|path| database(Path::new(path))).collect();
     match (verb, databases.as_slice()) {
         ("print", [database]) => print(database),
-        ("batches", databases) => {
-            match verbatim_recording_db::print_batches(databases, &mut std::io::stdout().lock()) {
+        ("batches" | "focus", databases) => {
+            let list = if verb == "focus" {
+                verbatim_recording_db::print_focus
+            } else {
+                verbatim_recording_db::print_batches
+            };
+            match list(databases, &mut std::io::stdout().lock()) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("{error}");
@@ -36,7 +42,7 @@ fn main() -> ExitCode {
             }
         }
         _ => {
-            eprintln!("{verb:?} is not print of one recording, nor batches of some");
+            eprintln!("{verb:?} is not print of one recording, nor batches or focus of some");
             ExitCode::FAILURE
         }
     }

@@ -2,6 +2,7 @@
 //! database, and reading it back into the logs it was sealed from.
 
 mod batches;
+mod focus;
 mod order;
 mod tables;
 mod views;
