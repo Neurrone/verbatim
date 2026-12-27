@@ -34,7 +34,7 @@ use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
 use super::queue::last_focus::{JoinRule, Joining, QueuedObject};
-use super::queue::{Jobs, Pause, SharedTurn, Waits};
+use super::queue::{Arrival, Awaiting, Jobs, Pause, SharedTurn, Waits};
 use super::reducer::runner::WaitsFor;
 use super::reducer::{Decision, Effect, Shared};
 use super::speech::{Marked, Speech};
@@ -453,7 +453,12 @@ impl Cx {
         let job = job.into();
         self.with_turn(true, |shared, turn| {
             let cause = turn.borrow().cause;
-            shared.arrive(Kind::Other, job, (None, None), cause);
+            shared.arrive(Arrival {
+                kind: Kind::Other,
+                job,
+                awaits: Awaiting::Nothing,
+                cause,
+            });
         });
     }
 

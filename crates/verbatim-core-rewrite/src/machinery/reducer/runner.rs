@@ -135,11 +135,11 @@ impl Shared {
         // a pump passes its key and runs nothing, uncounted, as NVDA does not
         // run a script from within itself (`scriptHandler.py` 275 to 278);
         // built with the first command that pumps.
-        if next.kind == Kind::Command {
+        if next.arrival.kind == Kind::Command {
             let timeout = self.core.setting::<MultiPressTimeout>();
             self.core
                 .presses
-                .started(next.job.command(), self.core.now, timeout);
+                .started(next.arrival.job.command(), self.core.now, timeout);
         }
         self.begin_entry(next, task);
         true
@@ -179,7 +179,7 @@ impl Shared {
     /// starts here and only once, so this is where it is told to have, ahead
     /// of every effect of its job's.
     fn begin_entry(&mut self, entry: Waiting, task: &dyn Fn(Job, SharedTurn) -> Task) {
-        let (event, place) = entry.job.about();
+        let (event, place) = entry.arrival.job.about();
         let (turn, job) = Turn::started(entry, self.core.now);
         self.effects.push(Effect::Started(Started {
             trace: turn.trace(),

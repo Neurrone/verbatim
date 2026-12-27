@@ -22,13 +22,12 @@ use crate::machinery::applications;
 use crate::machinery::event::Event;
 use crate::machinery::events::{self as lists};
 use crate::machinery::focus;
-use crate::machinery::keys::HeldKey;
 use crate::machinery::kinds::{Facts, JobKind, Kind, Teller};
 use crate::machinery::links::{Ending, Halt, Life, Owner, Pair, Peer, Replied, ToChild};
 use crate::machinery::message;
 use crate::machinery::pump::{PUMP_MAX_DELAY, Urgency};
-use crate::machinery::queue::Placed;
 use crate::machinery::queue::last_focus::Joining;
+use crate::machinery::queue::{Arrival, Awaiting, Placed};
 use crate::machinery::settings::ReportBackgroundProgressBars;
 use crate::machinery::settings::speech::{self, SpeechSettings};
 use crate::machinery::tickets::{Awaited, Timed, after};
@@ -291,8 +290,12 @@ impl Shared {
                     check: Check::Unchecked,
                 };
                 let cause = self.told_cause(trace, began);
-                let of = Some(Awaited::Request(follow));
-                self.arrive(kind, job, (None, of), cause);
+                self.arrive(Arrival {
+                    kind,
+                    job,
+                    awaits: Awaiting::Result(Awaited::Request(follow)),
+                    cause,
+                });
             }
             None => self.log_of(trace, Decision::Untaken(follow)),
         }
@@ -346,7 +349,12 @@ impl Shared {
                 }
                 let event = Event::listened(tell);
                 let job = lists::Job::new(event.map(On::Element)).into();
-                self.arrive(kind, job, (None, None), cause);
+                self.arrive(Arrival {
+                    kind,
+                    job,
+                    awaits: Awaiting::Nothing,
+                    cause,
+                });
             }
             ListenerTell::Hung(tell) => {
                 let check = Check::Unchecked;
@@ -354,7 +362,12 @@ impl Shared {
                 let kind = Kind::of_event(teller, EventKind::HungWindow, tell.merge_key());
                 let event = Event::hung(tell.window, tell.process);
                 let job = lists::Job::new(event.map(On::Element)).into();
-                self.arrive(kind, job, (None, None), cause);
+                self.arrive(Arrival {
+                    kind,
+                    job,
+                    awaits: Awaiting::Nothing,
+                    cause,
+                });
             }
         }
     }
@@ -417,54 +430,44 @@ impl Shared {
 
     /// Queues `job`, a result of `of`, on the trace of `cause`.
     pub(super) fn result(&mut self, of: Awaited, job: Job, cause: Cause) {
-        self.arrive(Kind::Other, job, (None, Some(of)), cause);
+        self.arrive(Arrival {
+            kind: Kind::Other,
+            job,
+            awaits: Awaiting::Result(of),
+            cause,
+        });
     }
 
-    /// Queues `job`, with its press's key and what it is a result of, on the
-    /// trace of `cause`, and drops those it replaces, each logged on its
+    /// Queues `arrival`, and drops the jobs it replaces, each logged on its
     /// own trace.
-    pub(in crate::machinery) fn arrive(
-        &mut self,
-        kind: Kind,
-        job: Job,
-        (key, of): (Option<HeldKey>, Option<Awaited>),
-        cause: Cause,
-    ) {
+    pub(in crate::machinery) fn arrive(&mut self, arrival: Arrival) {
         // An event asks as its job says ([`JobKind::urgency`]), and a key at
         // once (`inputCore.py` 583 to 604); so does Core's own bookkeeping of
         // its peers, which stands for work NVDA does in place (Claude,
         // 2026-12-10); any other entry within the pump's delay.
-        let asks = match kind {
+        let asks = match arrival.kind {
             Kind::Command => Urgency::Now,
             Kind::Focus => JobKind::Focus.urgency(),
-            Kind::Other if job.is_bookkeeping() => Urgency::Now,
+            Kind::Other if arrival.job.is_bookkeeping() => Urgency::Now,
             Kind::Event(_, event, _) => Facts::of(event).job.urgency(),
             Kind::Other => Urgency::Delayed,
         };
-        self.arrive_asking(asks, kind, job, (key, of), cause);
+        self.arrive_asking(asks, arrival);
     }
 
-    /// Queues `job` as [`Shared::arrive`] does, asking for a pump as `asks`
-    /// says.
-    pub(in crate::machinery) fn arrive_asking(
-        &mut self,
-        asks: Urgency,
-        kind: Kind,
-        job: Job,
-        (key, of): (Option<HeldKey>, Option<Awaited>),
-        cause: Cause,
-    ) {
+    /// Queues `arrival` as [`Shared::arrive`] does, asking for a pump as
+    /// `asks` says.
+    pub(in crate::machinery) fn arrive_asking(&mut self, asks: Urgency, arrival: Arrival) {
         self.ask_pump(asks);
-        let teller = match kind {
+        let teller = match arrival.kind {
             Kind::Event(teller, ..) => Some(teller),
             // It replaces none.
             Kind::Command | Kind::Focus | Kind::Other => None,
         };
         let now = self.core.now;
-        let joined = ((kind, job), (key, of), (cause, Placed::Back));
         let replaced = self
             .jobs
-            .join(&mut self.core.queue, joined.0, joined.1, joined.2, now);
+            .join(&mut self.core.queue, arrival, Placed::Back, now);
         if let Some(teller) = teller {
             for trace in replaced {
                 self.log_of(trace, Decision::Replaced(teller));
@@ -477,11 +480,16 @@ impl Shared {
     /// the round that runs, and asks for no pump.
     pub(in crate::machinery) fn arrive_front(&mut self, job: Job, cause: Cause) {
         let now = self.core.now;
-        let joined = ((Kind::Focus, job), (None, None), (cause, Placed::Front));
+        let arrival = Arrival {
+            kind: Kind::Focus,
+            job,
+            awaits: Awaiting::Nothing,
+            cause,
+        };
         // A focus replaces none.
         let _ = self
             .jobs
-            .join(&mut self.core.queue, joined.0, joined.1, joined.2, now);
+            .join(&mut self.core.queue, arrival, Placed::Front, now);
     }
 
     /// Asks for a pump, as `asks` says, NVDA's `requestPump`.

@@ -25,7 +25,7 @@ use crate::machinery::focus::{AncestorNode, AncestryEntry, FocusHandle, WhichCon
 use crate::machinery::keys::KeyState;
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::{Life, Owner, Pair, Paired, Posed, Watcher};
-use crate::machinery::queue::{SharedTurn, Turn, Waits};
+use crate::machinery::queue::{Arrival, Awaiting, SharedTurn, Turn, Waits};
 use crate::machinery::speech::{Marked, Speech};
 use crate::machinery::thing::Thing;
 use crate::machinery::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, after};
@@ -210,7 +210,12 @@ impl Shared {
     /// Queues `job`, a job of Core's own, which begins its own trace.
     pub(in crate::machinery) fn queue(&mut self, job: Job) {
         let cause = self.own_cause();
-        self.arrive(Kind::Other, job, (None, None), cause);
+        self.arrive(Arrival {
+            kind: Kind::Other,
+            job,
+            awaits: Awaiting::Nothing,
+            cause,
+        });
     }
 
     /// Has the job of `turn` sleep for `delay`, waiting at `at` for

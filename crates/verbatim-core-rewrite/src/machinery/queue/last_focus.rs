@@ -24,6 +24,7 @@ use crate::machinery::acceptance::{Background, Requested};
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus::{Focus, Instance, Job, WhichControl};
 use crate::machinery::kinds::Kind;
+use crate::machinery::queue::{Arrival, Awaiting};
 use crate::machinery::reducer::{Decision, Refusal, Shared};
 use crate::objects::behaviours::ClassRead;
 
@@ -267,7 +268,12 @@ impl Shared {
                 self.look_again(cause.trace());
             }
         })?;
-        self.arrive(Kind::Focus, job.into(), (None, None), cause);
+        self.arrive(Arrival {
+            kind: Kind::Focus,
+            job: job.into(),
+            awaits: Awaiting::Nothing,
+            cause,
+        });
         Ok(())
     }
 }

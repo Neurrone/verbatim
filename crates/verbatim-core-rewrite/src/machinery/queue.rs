@@ -14,7 +14,6 @@ use verbatim_protocol::cause::{Began, Cause, SeenKey};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{Backwards, PeerGeneration, Time};
 
-use super::keys::HeldKey;
 use super::kinds::{Kind, Stands};
 use super::pump::{By, Order, Pump, Unsorted, Urgency};
 use super::reducer::Busy;
@@ -29,8 +28,8 @@ use crate::handlers::iaccessible_handler::ordered_win_event_limiter::{Added, Hea
 use last_focus::LastQueuedFocus;
 
 use run::Round;
+pub(crate) use run::{Arrival, Awaiting, EntryId, Placed, Task, Waiting};
 pub use run::{Entry, Running, WaitPoint};
-pub(crate) use run::{EntryId, Placed, Task, Waiting};
 pub(super) use run::{Pause, Waits};
 pub use turn::{Asks, Path, Unsaid};
 pub(crate) use turn::{Front, SharedTurn, Turn};
@@ -63,7 +62,10 @@ impl Runs {
         let in_round = last.is_some_and(|last| entry.id <= last);
         match self {
             Self::Round => entry.placed == Placed::Front || in_round,
-            Self::Of { of, .. } => entry.placed == Placed::Back && in_round && entry.of == Some(of),
+            Self::Of { of, .. } => {
+                let result = entry.arrival.awaits.is_result_of(of);
+                entry.placed == Placed::Back && in_round && result
+            }
         }
     }
 }
@@ -408,12 +410,13 @@ impl Queue {
         };
         Some(Waiting {
             id: self.next_id(),
-            kind: Kind::Other,
             latest_key: self.newest_key(),
-            key: None,
-            of: None,
-            job,
-            cause,
+            arrival: Arrival {
+                kind: Kind::Other,
+                job,
+                awaits: Awaiting::Nothing,
+                cause,
+            },
             joined: ready,
             placed: Placed::Back,
         })
@@ -423,12 +426,13 @@ impl Queue {
     pub(super) fn pump_entry(&mut self, job: Job, cause: Cause, now: Time) -> Waiting {
         Waiting {
             id: self.next_id(),
-            kind: Kind::Other,
             latest_key: self.newest_key(),
-            key: None,
-            of: None,
-            job,
-            cause,
+            arrival: Arrival {
+                kind: Kind::Other,
+                job,
+                awaits: Awaiting::Nothing,
+                cause,
+            },
             joined: now,
             placed: Placed::Back,
         }
@@ -476,23 +480,22 @@ impl Queue {
 }
 
 impl Jobs {
-    /// Queues `job` at the step of `now`, with its press's key, what it is a
-    /// result of, and what began its trace, and drops the waiting jobs that it
-    /// replaces, none of them of `queue`'s current round; the traces of those
-    /// it dropped. It stands behind every entry, or where the first it
+    /// Queues `arrival` at the step of `now`, and drops the waiting jobs that
+    /// it replaces, none of them of `queue`'s current round; the traces of
+    /// those it dropped. It stands behind every entry, or where the first it
     /// replaced stood ([`Kind::stands`]); either way it is the newer job, with
     /// the newest key, so a key pressed between the two does not cut what it
     /// says.
     pub(super) fn join(
         &mut self,
         queue: &mut Queue,
-        (kind, job): (Kind, Job),
-        (key, of): (Option<HeldKey>, Option<Awaited>),
-        (cause, placed): (Cause, Placed),
+        arrival: Arrival,
+        placed: Placed,
         now: Time,
     ) -> Vec<TraceId> {
         let round = queue.round;
-        let replaced = |entry: &Waiting| round.past(entry) && kind.replaces(&entry.kind);
+        let kind = &arrival.kind;
+        let replaced = |entry: &Waiting| round.past(entry) && kind.replaces(&entry.arrival.kind);
         let mut entries = self.waiting.iter().enumerate();
         let first = entries.find(|(_, entry)| replaced(entry));
         let kept = match kind.stands() {
@@ -500,16 +503,12 @@ impl Jobs {
             Stands::Behind => None,
         };
         let dropped = self.waiting.iter().filter(|entry| replaced(entry));
-        let traces = dropped.map(|entry| entry.cause.trace()).collect();
+        let traces = dropped.map(|entry| entry.arrival.cause.trace()).collect();
         self.waiting.retain(|entry| !replaced(entry));
         let waiting = Waiting {
             id: kept.map_or_else(|| queue.next_id(), |(_, id)| id),
-            kind,
             latest_key: queue.newest_key(),
-            key,
-            of,
-            job,
-            cause,
+            arrival,
             joined: now,
             placed,
         };
@@ -549,14 +548,15 @@ impl Jobs {
 
     /// Drops the waiting results of `of`, whose ticket was dropped.
     pub(super) fn forget(&mut self, of: Awaited) {
-        self.waiting.retain(|entry| entry.of != Some(of));
+        self.waiting
+            .retain(|entry| !entry.arrival.awaits.is_result_of(of));
     }
 
     /// Whether the job of an event that `asked` accepts waits, for
     /// [`Cx::event_waits`](super::cx::Cx::event_waits), which asks it.
     pub(super) fn event_waits(&self, asked: impl Fn(&super::events::Job) -> bool) -> bool {
         let mut waiting = self.waiting.iter();
-        waiting.any(|entry| matches!(&entry.job, Job::Event(job) if asked(job)))
+        waiting.any(|entry| matches!(&entry.arrival.job, Job::Event(job) if asked(job)))
     }
 
     /// Whether a desktop switch waits, the one entry the drain places at
@@ -570,13 +570,18 @@ impl Jobs {
     /// runs its watch's items, as NVDA's queue holds the focus behind those
     /// changes.
     pub(crate) fn focus_waits(&self) -> bool {
-        let queued = self.waiting.iter().any(|entry| entry.kind == Kind::Focus);
+        let queued = self
+            .waiting
+            .iter()
+            .any(|entry| entry.arrival.kind == Kind::Focus);
         queued || self.focus_pumps()
     }
 
     /// Whether a command's job waits, NVDA's `isScriptWaiting`.
     pub(crate) fn command_waits(&self) -> bool {
-        self.waiting.iter().any(|entry| entry.kind == Kind::Command)
+        self.waiting
+            .iter()
+            .any(|entry| entry.arrival.kind == Kind::Command)
     }
 
     /// Whether the focus job is paused in its pump, the only `Runs::Of`.
@@ -716,7 +721,7 @@ impl Jobs {
         let waiting = self
             .waiting
             .iter()
-            .map(|waiting| (waiting.job.name(), None));
+            .map(|waiting| (waiting.arrival.job.name(), None));
         started.chain(waiting).collect()
     }
 

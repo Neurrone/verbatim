@@ -10,7 +10,7 @@ use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::{Backwards, Spent, Time};
 
 use super::Resume;
-use super::run::{Entry, EntryId, Pause, Run, Task, WaitPoint, Waiting, Waits};
+use super::run::{Arrival, Awaiting, Entry, EntryId, Pause, Run, Task, WaitPoint, Waiting, Waits};
 use crate::features::Job;
 use crate::machinery::keys::HeldKey;
 
@@ -27,6 +27,7 @@ pub(crate) struct Turn {
     ///
     /// [`Cx::saw_later_keys`]: crate::machinery::cx::Cx::saw_later_keys
     pub(in crate::machinery) latest_key: KeySeq,
+    /// Its press's, if the hook held it.
     pub(in crate::machinery) key: Option<HeldKey>,
     pub(in crate::machinery) job: &'static str,
     /// Where it last waited, `None` until it has.
@@ -170,23 +171,30 @@ impl Turn {
     /// The started turn of `waiting`, which began running at `ran`, and its
     /// job.
     pub(in crate::machinery) fn started(waiting: Waiting, ran: Time) -> (Self, Job) {
+        let Arrival {
+            job, awaits, cause, ..
+        } = waiting.arrival;
         let turn = Self {
             id: waiting.id,
             latest_key: waiting.latest_key,
-            key: waiting.key,
-            job: waiting.job.name(),
+            key: match awaits {
+                Awaiting::Key(key) => Some(key),
+                // A ticket takes a result back only while it waits.
+                Awaiting::Nothing | Awaiting::Result(_) => None,
+            },
+            job: job.name(),
             at: None,
             run: Run {
                 waits: Waits::Nothing { chain: None },
                 #[cfg(feature = "sim")]
                 reads: crate::machinery::reads::Reads::default(),
             },
-            cause: waiting.cause,
+            cause,
             joined: waiting.joined,
             ran,
             asks: Ok(Asks::default()),
         };
-        (turn, waiting.job)
+        (turn, job)
     }
 
     /// Counts what `count` adds to its figures, unless they are spoiled;

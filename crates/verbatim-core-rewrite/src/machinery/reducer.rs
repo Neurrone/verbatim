@@ -35,6 +35,8 @@ use super::links::{Integrity, Peer};
 #[cfg(any(test, feature = "sim"))]
 use super::pump::Urgency;
 use super::queue::Jobs;
+#[cfg(any(test, feature = "sim"))]
+use super::queue::{Arrival, Awaiting};
 use super::settings::speech::SpeechSettings;
 use super::tickets::{Notice, Timers, Wake, after};
 use super::{applications, message};
@@ -677,7 +679,13 @@ impl Shared {
             // A probe stands for a command's job, which asks at once.
             Input::Probe(job) => {
                 let cause = self.own_cause();
-                self.arrive_asking(Urgency::Now, Kind::Other, job.into(), (None, None), cause);
+                let probe = Arrival {
+                    kind: Kind::Other,
+                    job: job.into(),
+                    awaits: Awaiting::Nothing,
+                    cause,
+                };
+                self.arrive_asking(Urgency::Now, probe);
             }
         }
     }

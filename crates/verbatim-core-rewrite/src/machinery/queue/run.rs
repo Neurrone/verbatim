@@ -115,19 +115,45 @@ const _: () = {
     sent::<Job>();
 };
 
+/// A job as it arrives, to be queued.
+#[derive(Debug)]
+pub(crate) struct Arrival {
+    pub(in crate::machinery) kind: Kind,
+    pub(in crate::machinery) job: Job,
+    pub(in crate::machinery) awaits: Awaiting,
+    /// What began its trace.
+    pub(in crate::machinery) cause: Cause,
+}
+
+/// What waits for an arrival's job. A press's job is no result, so a key and
+/// a result are never both waited for.
+#[derive(Debug)]
+pub(crate) enum Awaiting {
+    Nothing,
+    /// The key of its press, which the hook held and which is dropped with
+    /// it.
+    Key(HeldKey),
+    /// The ticket of what it is a result of, which can take it out of the
+    /// queue.
+    Result(Awaited),
+}
+
+impl Awaiting {
+    /// Whether it is the ticket of `of`.
+    pub(super) fn is_result_of(&self, of: Awaited) -> bool {
+        match self {
+            Self::Result(result) => *result == of,
+            Self::Nothing | Self::Key(_) => false,
+        }
+    }
+}
+
 /// An entry waiting in the queue.
 #[derive(Debug)]
 pub(crate) struct Waiting {
     pub(in crate::machinery) id: EntryId,
-    pub(in crate::machinery) kind: Kind,
     pub(in crate::machinery) latest_key: KeySeq,
-    /// Its press's, if the hook held it.
-    pub(in crate::machinery) key: Option<HeldKey>,
-    /// What it is a result of, if its ticket can take it out of the queue.
-    pub(in crate::machinery) of: Option<Awaited>,
-    pub(in crate::machinery) job: Job,
-    /// What began its trace.
-    pub(in crate::machinery) cause: Cause,
+    pub(in crate::machinery) arrival: Arrival,
     /// The step that queued it.
     pub(in crate::machinery) joined: Time,
     /// Where it joined.

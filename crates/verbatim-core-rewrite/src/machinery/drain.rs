@@ -25,7 +25,7 @@ use super::kinds::{Kind, Teller};
 use super::named::Named;
 use super::pump::{Unsorted, Urgency};
 use super::queue::last_focus::{CaretEvents, CaretTarget, JoinRule, Joining};
-use super::queue::{Entry, Running};
+use super::queue::{Arrival, Awaiting, Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
 use super::thing::Thing;
@@ -71,12 +71,7 @@ pub(super) enum Drained {
     /// A desktop switch's job, joined at the front.
     DesktopSwitch { job: features::Job, cause: Cause },
     /// Another event, with no merge key, as NVDA replaces nothing queued.
-    Event {
-        job: features::Job,
-        teller: Teller,
-        kind: EventKind,
-        cause: Cause,
-    },
+    Event(Arrival),
 }
 
 impl Shared {
@@ -84,14 +79,7 @@ impl Shared {
     pub(in crate::machinery) fn drained(&mut self, drained: Drained) {
         match drained {
             Drained::DesktopSwitch { job, cause } => self.arrive_front(job, cause),
-            Drained::Event {
-                job,
-                teller,
-                kind,
-                cause,
-            } => {
-                self.arrive(Kind::Event(teller, kind, None), job, (None, None), cause);
-            }
+            Drained::Event(arrival) => self.arrive(arrival),
         }
     }
 
@@ -461,12 +449,12 @@ fn hung(
         return;
     }
     let event = Event::hung(seen.facts.clone(), seen.program);
-    cx.queued_event(Drained::Event {
+    cx.queued_event(Drained::Event(Arrival {
+        kind: Kind::Event(teller, EventKind::HungWindow, None),
         job: lists::Job::new(event.map(On::Element)).into(),
-        teller,
-        kind: EventKind::HungWindow,
+        awaits: Awaiting::Nothing,
         cause: heard.cause(),
-    });
+    }));
 }
 
 /// Tries the gathered run newest first, the first valid one taken and the
@@ -688,12 +676,12 @@ async fn other(
         let event = Event::of_win(event, window, EventObject::Msaa(object));
         (lists::Job::new(event.map(On::Element)).into(), kind)
     };
-    cx.queued_event(Drained::Event {
+    cx.queued_event(Drained::Event(Arrival {
+        kind: Kind::Event(teller, kind, None),
         job,
-        teller,
-        kind,
+        awaits: Awaiting::Nothing,
         cause,
-    });
+    }));
 }
 
 /// NVDA's `processMenuStartWinEvent` (`IAccessibleHandler/__init__.py` 940

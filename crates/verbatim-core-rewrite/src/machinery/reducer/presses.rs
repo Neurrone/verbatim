@@ -14,6 +14,7 @@ use crate::machinery::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER,
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::Life;
 use crate::machinery::pump::Urgency;
+use crate::machinery::queue::{Arrival, Awaiting};
 use crate::machinery::tickets::{Timed, after};
 
 impl Shared {
@@ -28,8 +29,13 @@ impl Shared {
         // The shell has cut speech already; say-all stops in turn.
         if press.speech == KeySpeech::Cancels {
             let cause = *cause.get_or_insert_with(|| self.begin_trace(began));
-            let cut = commands::Job::Cut.into();
-            self.arrive_asking(Urgency::Now, Kind::Other, cut, (None, None), cause);
+            let cut = Arrival {
+                kind: Kind::Other,
+                job: commands::Job::Cut.into(),
+                awaits: Awaiting::Nothing,
+                cause,
+            };
+            self.arrive_asking(Urgency::Now, cut);
         }
         let held = match press.goes.0 {
             Went::Held(stroke) => {
@@ -65,13 +71,23 @@ impl Shared {
         match resolved {
             Resolved::Runs(job) => {
                 let cause = *cause.get_or_insert_with(|| self.begin_trace(began));
-                self.arrive(Kind::Command, job, (held, None), cause);
+                self.arrive(Arrival {
+                    kind: Kind::Command,
+                    job,
+                    awaits: held.map_or(Awaiting::Nothing, Awaiting::Key),
+                    cause,
+                });
                 KeyGoes::No
             }
             Resolved::Refused(Refused::Unbound) => {
                 let cause = *cause.get_or_insert_with(|| self.begin_trace(began));
-                let forget = commands::Job::Forget.into();
-                self.arrive_asking(Urgency::Now, Kind::Other, forget, (None, None), cause);
+                let forget = Arrival {
+                    kind: Kind::Other,
+                    job: commands::Job::Forget.into(),
+                    awaits: Awaiting::Nothing,
+                    cause,
+                };
+                self.arrive_asking(Urgency::Now, forget);
                 self.look_again(cause.trace());
                 KeyGoes::Yes
             }
