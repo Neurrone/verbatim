@@ -146,8 +146,9 @@ pub trait Shell: sealed::Sealed {
     fn publish(&mut self, view: Option<HookForeground>, by: &impl Hands);
 
     /// Applies one effect of the step made at `now`, what it hands on to
-    /// other threads by `by`, the step's turn. An effect whose result is known at once puts its input on `inline`, to be stepped after the
-    /// rest of its list.
+    /// other threads by `by`, the step's turn. An effect whose result is known
+    /// at once puts its input on `inline`, to be stepped after the rest of its
+    /// list.
     ///
     /// # Errors
     ///

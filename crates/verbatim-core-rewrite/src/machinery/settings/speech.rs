@@ -272,8 +272,7 @@ impl crate::Core {
     ///
     /// The exit sound follows no voice, as NVDA's does not: NVDA has ended its
     /// synthesizer by then (`nvda/source/core.py` 1128 and 1138 to 1145).
-    #[must_use]
-    pub fn rendering(&self) -> Rendering {
+    pub(in crate::machinery) fn rendering(&self) -> Rendering {
         let file = self.settings.file();
         let voice = match self.reducer.lifetime {
             Lifetime::Running | Lifetime::Quitting(_) => self.voice_volume(),
@@ -332,8 +331,7 @@ impl crate::Core {
     ///
     /// One that a restart dropped is not told, so sounds follow the older value
     /// until the next answer.
-    #[must_use]
-    pub fn voice_volume(&self) -> Option<SoundVolume> {
+    pub(crate) fn voice_volume(&self) -> Option<SoundVolume> {
         let SpeechSettings::Runs(runs) = &self.reducer.speech_settings else {
             return None;
         };

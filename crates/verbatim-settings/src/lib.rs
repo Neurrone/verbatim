@@ -410,10 +410,11 @@ impl Default for ThemeOptions {
     }
 }
 
-/// What the user's settings say of rendering one utterance or sound, as they
-/// are when it is said or played. Core makes each, and it goes with what it is
-/// of, so that whoever renders keeps no copy of a setting. It has no default,
-/// so that a setting left out does not pass unnoticed.
+/// How one utterance or sound is to be rendered, by the user's settings, the
+/// synthesizer that runs and whether say-all reads, as they are when it is said
+/// or played. Core makes each, and it goes with what it is of, so that whoever
+/// renders keeps no copy of a setting. It has no default, so that a setting
+/// left out does not pass unnoticed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rendering {
     /// How the running synthesizer says characters.

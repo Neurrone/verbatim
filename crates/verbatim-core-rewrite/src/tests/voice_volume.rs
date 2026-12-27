@@ -2,7 +2,7 @@
 //! to a value a restart dropped.
 
 use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
-use verbatim_settings::SoundVolume;
+use verbatim_settings::{SoundVolume, ThemeOptions};
 
 use super::rig::{Did, Rig};
 use super::speech_settings::{last, starting};
@@ -133,6 +133,25 @@ fn loudnesses(follows_voice: bool) -> Vec<i16> {
 fn what_is_heard_is_as_loud_as_when_it_was_asked() {
     assert_eq!(loudnesses(true), [90, 90, 60, 60, 30, 90]);
     assert_eq!(loudnesses(false), [90; 6]);
+}
+
+/// An utterance and a sound are each rendered by the options the settings file
+/// gives with its theme.
+#[test]
+fn what_is_heard_has_the_files_theme_options() {
+    let defaults = ThemeOptions::default();
+    let options = ThemeOptions {
+        sounds_during_say_all: !defaults.sounds_during_say_all,
+        speak_sounded_indications: !defaults.speak_sounded_indications,
+    };
+    let mut file = verbatim_settings::Settings::default();
+    file.theme.options = options;
+    let mut rig = Rig::starting_from(file).pool_up("apply speech espeak, onecore");
+    rig.renderings.clear();
+    assert_eq!(rig.does(|cx| cx.say("words")), ["say words"]);
+    assert_eq!(rig.step(Input::ErrorLogged(None)), ["play Error"]);
+    let rendered: Vec<_> = rig.renderings.iter().map(|it| it.options).collect();
+    assert_eq!(rendered, [options; 2]);
 }
 
 /// A volume that a restart dropped with nothing asked is known from the next

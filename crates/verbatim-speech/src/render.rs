@@ -59,8 +59,9 @@ impl std::fmt::Debug for Renderer {
 /// line is written as it is handed on.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Handed {
-    /// What was to be said, for whoever reads the recording: speech reads
-    /// only its priority.
+    /// What was to be said, for whoever reads the recording. Speech reads none
+    /// of it yet: its priority is for interrupting announcements
+    /// (`docs/design/interrupting-announcements.md`).
     pub(crate) utterance: Utterance,
     /// The newest key press as it was said, which a later one's cut fences
     /// off; none for what no key press caused.
@@ -282,8 +283,9 @@ impl Renderer {
 
     /// Core's utterance `id` of `segments`, said on `trace` while `key` was the
     /// newest key press. It waits behind what is said, as NVDA's speech does
-    /// unless it is cancelled. None where nothing is to be said: it only describes a character
-    /// ([`SegmentContent::DelayedDescription`]) that has no description.
+    /// unless it is cancelled. None where nothing is to be said: it only
+    /// describes a character ([`SegmentContent::DelayedDescription`]) that has
+    /// no description.
     #[must_use]
     pub fn say(
         &self,
