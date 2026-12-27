@@ -11,7 +11,8 @@ use crossbeam_channel::{Receiver, Sender};
 use verbatim_log::{self as log, Category};
 use verbatim_speech::{SettingId, SettingValue};
 
-use crate::bridge::{GuiThread, ffi};
+use crate::bridge::ffi;
+use crate::gui_thread::GuiThread;
 use crate::list_dialog::{ButtonVerdict, ListDialogButtons};
 use crate::settings::{self, ControlChange, SpeechControls};
 use crate::terminal_panel::TerminalPanel;

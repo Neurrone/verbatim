@@ -5,7 +5,8 @@
 
 use verbatim_faults::{Fault, hit};
 
-use crate::bridge::{GuiThread, ffi};
+use crate::bridge::ffi;
+use crate::gui_thread::GuiThread;
 
 mod tests;
 

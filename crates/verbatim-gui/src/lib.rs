@@ -48,7 +48,7 @@
 //! nothing in the product.
 //!
 //! - wxWidgets is touched only on its own thread, because it is not
-//!   thread-safe: the `bridge` module's `GuiThread` token holds every call
+//!   thread-safe: the `gui_thread` module's token holds every call
 //!   to it.
 //! - No synchronous wait across threads, in either direction, because a
 //!   thread waiting on the GUI waits on the user. Hand-offs are posted, and
@@ -103,6 +103,7 @@ mod dialog;
 mod faults;
 mod foreground;
 mod gui_core;
+mod gui_thread;
 mod hidden_frame;
 mod keys;
 mod lifecycle;
@@ -135,7 +136,8 @@ pub use speech_host::{
 pub use terminal_panel::{TerminalChange, TerminalHost};
 pub use theme_panel::{PageSettings, ThemeHost};
 
-use bridge::{GuiThread, ffi};
+use bridge::ffi;
+use gui_thread::GuiThread;
 use lifecycle::Lifecycle;
 use pages::{Hosts, PageCommand, PageMessage, Pages};
 

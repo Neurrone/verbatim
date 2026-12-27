@@ -9,7 +9,8 @@ use crossbeam_channel::{Receiver, TryRecvError};
 use verbatim_log::{self as log, Category};
 use verbatim_model::Tenths;
 
-use crate::bridge::{GuiThread, ffi};
+use crate::bridge::ffi;
+use crate::gui_thread::GuiThread;
 use crate::lifecycle::{self, BoxShown, Exit, Frame, Lifecycle, OpenSettings, OpenShellList};
 use crate::menu_loop::GuiMessage;
 use crate::of_core::{Acting, OfCore};

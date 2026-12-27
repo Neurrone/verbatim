@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, ShowWindow,
 };
 
-use crate::bridge::GuiThread;
+use crate::gui_thread::GuiThread;
 
 /// The native window handle the C++ layer reported as an integer, or
 /// `None` for 0, the window not existing.
