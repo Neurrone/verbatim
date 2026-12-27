@@ -848,7 +848,12 @@ fn a_panic_as_core_leaves_ends_it_as_one_in_its_loop_does() {
     let mut turns = LiveTurns::of_thread(verbatim_live::System, before).expect("the one");
     let Ok(((), start)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
     let (ended, _held) = crate::serve_to_end(reducer(), &mut shell, start);
-    let ended = ended.leaving(turns, |asked, after| shell.leave(asked, &after));
+    let ended = ended.leaving(turns, |asked, after| {
+        // What of `CoreShell::leave` plays the exit sound: the rest ends the
+        // process, which would end this test's as passed.
+        shell.wind_down(asked, crate::tests::instant() + BOUND, &after);
+        panic!("the exit sound's panic point ends it first")
+    });
     assert!(matches!(ended, crate::Ended::Panicked(_)), "{ended:?}");
     assert_eq!(
         did(&memory),
