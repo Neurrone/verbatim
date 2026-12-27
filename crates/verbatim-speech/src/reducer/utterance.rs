@@ -10,7 +10,7 @@ use verbatim_text::Segmenter;
 use crate::driver::{IndexMark, SoundCue, SpeechItem, SpeechSequence};
 
 /// The most characters a synthesizer is given at once.
-pub const PIECE: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
+const PIECE: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
 
 /// An utterance and its trace, which its end is told with.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

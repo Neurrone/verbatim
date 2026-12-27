@@ -9,7 +9,7 @@
 //! reading at [`SpeechReducer::step`], then `handing`, `feeding` and `hosts`.
 //!
 //! - **One queue**, first in, first out. An utterance goes to its host and
-//!   the audio thread in parts of at most [`PIECE`] characters, each with an
+//!   the audio thread in parts of at most `utterance::PIECE` characters, each with an
 //!   [`OutputGeneration`] of its own. `hand_on` alone makes one, at the end of
 //!   every step.
 //! - **Taking back** what was handed on is one function, `drop_from`; ending
@@ -53,7 +53,6 @@ pub use messages::{
     Played, Record, Say, ToCore, ToHost, ToHosts, ToPlane, ToSpeech,
 };
 pub use saved::Unsaved;
-pub use utterance::PIECE;
 pub use verbatim_audio::{OutputGeneration, RoomNumber};
 
 use feeding::Unreturned;

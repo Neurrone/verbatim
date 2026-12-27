@@ -3,11 +3,9 @@
 # pressed again there, and three lines more. The first of them is
 # paused by Shift, resumed by a second and heard to its end, then paused again and
 # ended by a key; Shift is held to its repeat, which does nothing, so that the pause
-# lasts half a second. The second has more than 1,000 characters, which Verbatim
-# gives the synthesizer in four pieces: it is heard whole, then cut by the held key's
-# repeat once its first piece, the word "Go.", is over. An edit control breaks a line
-# at 1,024 characters, so it is just short of that. No step brings the box to the
-# front, since no other window that runs on GitHub's runner can be in front of it.
+# lasts half a second. The second, the long line, is heard whole, then cut by the held
+# key's repeat. No step brings the box to the front, since no other window that runs
+# on GitHub's runner can be in front of it.
 parity docs/parity/speech-audio.md#a-long-text-is-synthesized-in-pieces
 fixture text-box text=text-box-lines.txt
 
