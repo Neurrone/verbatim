@@ -22,6 +22,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
 use verbatim_audio::{Sound, SoundId};
+use verbatim_config::SpeechConfig;
 use verbatim_model::{
     CallerUtteranceId, KeySeq, Origin, SpeechMark, SpeechPriority, TraceId, Utterance,
     UtteranceEnding, UtteranceId,
@@ -204,12 +205,14 @@ impl Bench {
     /// Core's request `number`, for the first of `synthesizers`.
     fn ask(&mut self, number: u64, synthesizers: Vec<Wanted>, trims: bool) -> Vec<Effect> {
         let mut synthesizers = synthesizers.into_iter();
+        let mut whole = SpeechConfig::default().whole();
+        whole.trim_leading_silence = trims;
         self.item(ToSpeech::ApplySpeech {
             request: RequestNumber(NonZeroU64::new(number).expect("a number")),
             asked: SynthRequest {
                 first: synthesizers.next().expect("a synthesizer"),
                 fallbacks: synthesizers.collect(),
-                trim_leading_silence: trims,
+                whole,
             },
         })
     }

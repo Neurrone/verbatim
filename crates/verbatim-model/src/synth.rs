@@ -174,7 +174,19 @@ pub struct SynthRequest {
     /// Those to try after it, in order, used only where speech has to start
     /// one.
     pub fallbacks: Vec<Wanted>,
-    /// Whether the silence a part's audio starts with is left out.
+    /// What holds whichever of them runs.
+    #[serde(flatten)]
+    pub whole: WholeSpeech,
+}
+
+/// What the user's settings say of all speech, whatever the synthesizer. Core
+/// sends it and speech holds it whole, so that a setting added here is named
+/// only where the file's section gives it and where speech uses it. It has no
+/// default, so that a setting left out does not pass unnoticed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WholeSpeech {
+    /// Whether the silence a part's audio starts with is left out, from the next
+    /// part asked for on.
     pub trim_leading_silence: bool,
 }
 

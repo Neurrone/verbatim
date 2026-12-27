@@ -13,6 +13,7 @@ use verbatim_core_rewrite::{Input, Reducer, ReducerStart, sim};
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_model::Pid;
 use verbatim_model::stroke::{SentTransition, Stroke};
+use verbatim_model::synth::{SynthId, SynthRequest, Wanted};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Kind;
@@ -433,14 +434,16 @@ fn watches(recorder: &'static Recorder, run: ProcessRun) {
 fn starts(recorder: &'static Recorder) {
     use verbatim_core_rewrite::ChildKind;
     use verbatim_recording::recorder::{Carrier, carrier};
-    let synths =
-        ["espeak", "onecore"].map(|id| serde_json::json!({"synthesizer": id, "settings": []}));
-    let [first, fallback] = synths;
-    let asked = serde_json::json!({"ApplySpeech": {
-        "request": 1, "asked": {
-            "first": first, "fallbacks": [fallback], "trim_leading_silence": true
-        }
-    }});
+    let [first, fallback] = ["espeak", "onecore"].map(|id| Wanted {
+        synthesizer: SynthId::new(id),
+        settings: Vec::new(),
+    });
+    let asked = SynthRequest {
+        first,
+        fallbacks: vec![fallback],
+        whole: Settings::default().speech.whole(),
+    };
+    let asked = serde_json::json!({"ApplySpeech": {"request": 1, "asked": asked}});
     let _ = recorder.send(Route::ToSpeech, asked);
     let mut renderer = verbatim_speech::Renderer::builtin();
     let trace = "core-1:1".parse().unwrap();

@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 pub use verbatim_log::LevelSetting;
-use verbatim_model::synth::SettingValue;
+use verbatim_model::synth::{SettingValue, WholeSpeech};
 use verbatim_model::{Bounded, KeyboardLayout, OutputDevice, ReaderSettings};
 
 pub use crate::keys::{KeysChoice, VerbatimKeys};
@@ -188,6 +188,14 @@ impl SpeechConfig {
     #[must_use]
     pub fn spelling_of(&self, synth: &str) -> SpellingConfig {
         self.spelling.get(synth).copied().unwrap_or_default()
+    }
+
+    /// What it says of all speech, whatever the synthesizer.
+    #[must_use]
+    pub const fn whole(&self) -> WholeSpeech {
+        WholeSpeech {
+            trim_leading_silence: self.trim_leading_silence,
+        }
     }
 }
 

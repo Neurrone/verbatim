@@ -6,7 +6,9 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::synth::{SettingId, SettingValue, SynthId, SynthRequest, Unstarted, Wanted};
+use verbatim_model::synth::{
+    SettingId, SettingValue, SynthId, SynthRequest, Unstarted, Wanted, WholeSpeech,
+};
 use verbatim_model::{LAST_SYNTH_START_LIMIT, SYNTH_START_LIMIT, UtteranceEnding};
 use verbatim_protocol::peer::RequestNumber;
 
@@ -53,7 +55,7 @@ impl Step<'_> {
         match &self.state.synth {
             Synth::Unasked => self.start(request, asked),
             Synth::Running(running) if running.synthesizer == asked.first.synthesizer => {
-                self.change(request, &asked.first.settings, asked.trim_leading_silence);
+                self.change(request, &asked.first.settings, asked.whole);
             }
             Synth::Running(_) => {
                 self.end_running();
@@ -95,8 +97,7 @@ impl Step<'_> {
 
     fn start(&mut self, request: RequestNumber, asked: SynthRequest) {
         let left = std::iter::once(asked.first).chain(asked.fallbacks);
-        let trims = asked.trim_leading_silence;
-        self.try_next(request, left.collect(), Vec::new(), trims);
+        self.try_next(request, left.collect(), Vec::new(), asked.whole);
     }
 
     /// Tries the next of `left`, which has a time to start of its own, longer
@@ -106,7 +107,7 @@ impl Step<'_> {
         request: RequestNumber,
         mut left: VecDeque<Wanted>,
         tried: Vec<Unstarted>,
-        trims: bool,
+        whole: WholeSpeech,
     ) {
         let Some(trying) = left.pop_front() else {
             self.state.synth = Synth::Failed;
@@ -123,7 +124,7 @@ impl Step<'_> {
             trying,
             left,
             tried,
-            trims,
+            whole,
             due: after(self.now, limit),
             link,
         });
@@ -266,7 +267,7 @@ impl Step<'_> {
             trying,
             left,
             mut tried,
-            trims,
+            whole,
             link,
             ..
         } = attempt;
@@ -275,13 +276,13 @@ impl Step<'_> {
         tried.push(self.unstarted(&trying.synthesizer, at, why));
         self.let_go(&link, how);
         if !left.is_empty() || unanswered.is_empty() {
-            return self.try_next(request, left, tried, trims);
+            return self.try_next(request, left, tried, whole);
         }
         log_left_out(&trying.synthesizer, &unanswered);
         for (id, value) in unanswered {
             self.state.left_out.put(&trying.synthesizer, id, value);
         }
-        self.try_next(request, VecDeque::from([trying]), tried, trims);
+        self.try_next(request, VecDeque::from([trying]), tried, whole);
     }
 
     /// The host started: it is given each setting wanted that it has, in its
@@ -382,22 +383,22 @@ impl Step<'_> {
         if !applied {
             return;
         }
-        let (synthesizer, asked, trims, link, first) =
+        let (synthesizer, asked, whole, link, first) =
             match std::mem::replace(&mut self.state.synth, Synth::Failed) {
                 Synth::Starting(attempt) => (
                     attempt.trying.synthesizer,
                     Some(attempt.request),
-                    attempt.trims,
+                    attempt.whole,
                     attempt.link,
                     true,
                 ),
                 Synth::Running(Running {
                     synthesizer,
                     asked,
-                    trims,
+                    whole,
                     host: Host::Restarting { link, .. },
                     ..
-                }) => (synthesizer, asked, trims, link, false),
+                }) => (synthesizer, asked, whole, link, false),
                 other @ (Synth::Running(_) | Synth::Unasked | Synth::Failed) => {
                     self.state.synth = other;
                     return;
@@ -422,7 +423,7 @@ impl Step<'_> {
             settings,
             own,
             values: Held::told(values),
-            trims,
+            whole,
             asked,
             host: Host::Up(up),
         });

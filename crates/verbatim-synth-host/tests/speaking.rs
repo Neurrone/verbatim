@@ -46,6 +46,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamped, carrier};
 use verbatim_scenario_replay::speech::replay_alone;
+use verbatim_settings::SpeechConfig;
 use verbatim_speech::reducer::{HostNumber, Say, SpeechReducer, ToHosts, ToSpeech};
 use verbatim_speech::{
     SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError, SynthId,
@@ -491,7 +492,7 @@ fn starting(synths: &[&str]) -> SynthRequest {
     SynthRequest {
         first: synths.next().expect("a synthesizer"),
         fallbacks: synths.collect(),
-        trim_leading_silence: true,
+        whole: SpeechConfig::default().whole(),
     }
 }
 

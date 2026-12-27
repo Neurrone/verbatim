@@ -677,7 +677,7 @@ mod tests {
                     settings: Vec::new(),
                 },
                 fallbacks: Vec::new(),
-                trim_leading_silence: true,
+                whole: Settings::default().speech.whole(),
             },
         };
         step(&mut shell, &mut reducer, given(apply));

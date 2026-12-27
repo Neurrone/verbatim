@@ -12,7 +12,7 @@ use super::messages::{Effect, FromHost, HostDescription, HostNumber, ToHost, ToH
 use super::non_empty::NonEmpty;
 use super::{OutputGeneration, State, Step, after};
 use verbatim_model::synth::{
-    SettingDescriptor, SettingId, SettingValue, SynthId, Unstarted, Values, Wanted,
+    SettingDescriptor, SettingId, SettingValue, SynthId, Unstarted, Values, Wanted, WholeSpeech,
 };
 
 mod changing;
@@ -49,7 +49,7 @@ pub(super) struct Attempt {
     trying: Wanted,
     left: VecDeque<Wanted>,
     tried: Vec<Unstarted>,
-    trims: bool,
+    whole: WholeSpeech,
     /// When the one tried is given up.
     due: Time,
     link: StartingLink,
@@ -65,9 +65,7 @@ pub(super) struct Running {
     /// what a setting Core does not name is to have.
     own: Values,
     values: Held,
-    /// Whether the silence a part starts with is left out, from the next part
-    /// asked for on.
-    trims: bool,
+    whole: WholeSpeech,
     /// Core's newest request, until it is answered. One it replaces is not.
     asked: Option<RequestNumber>,
     pub(super) host: Host,
@@ -535,7 +533,7 @@ impl Step<'_> {
         if let Synth::Running(running) = &mut self.state.synth
             && let Host::Up(up) = &mut running.host
         {
-            let leading = if running.trims && !sequence.begins_with_break() {
+            let leading = if running.whole.trim_leading_silence && !sequence.begins_with_break() {
                 Leading::Silence
             } else {
                 Leading::Passed

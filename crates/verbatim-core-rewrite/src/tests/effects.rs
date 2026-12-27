@@ -438,7 +438,7 @@ fn applied(asked: SynthRequest) -> (String, Wanted) {
     let SynthRequest {
         first,
         fallbacks,
-        trim_leading_silence: trims,
+        whole,
     } = asked;
     let one = |wanted: &Wanted| {
         let settings = wanted.settings.iter();
@@ -450,7 +450,11 @@ fn applied(asked: SynthRequest) -> (String, Wanted) {
             .join(" ")
     };
     let asked: Vec<_> = std::iter::once(&first).chain(&fallbacks).map(one).collect();
-    let untrimmed = if trims { "" } else { ", not trimmed" };
+    let untrimmed = if whole.trim_leading_silence {
+        ""
+    } else {
+        ", not trimmed"
+    };
     (
         format!("apply speech {}{untrimmed}", asked.join(", ")),
         first,

@@ -492,7 +492,7 @@ impl Settings {
         SynthRequest {
             first: own(first),
             fallbacks: others.into_iter().map(own).collect(),
-            trim_leading_silence: self.file().speech.trim_leading_silence,
+            whole: self.file().speech.whole(),
         }
     }
 

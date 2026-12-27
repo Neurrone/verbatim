@@ -173,7 +173,7 @@ pub(crate) fn asking(request: RequestNumber, synths: &[&str]) -> ToSpeech {
         asked: SynthRequest {
             first: wanted.next().expect("a synthesizer"),
             fallbacks: wanted.collect(),
-            trim_leading_silence: true,
+            whole: Settings::default().speech.whole(),
         },
     }
 }

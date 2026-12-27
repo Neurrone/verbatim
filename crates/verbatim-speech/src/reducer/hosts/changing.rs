@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use verbatim_model::synth::{
-    RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, Values,
+    RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, Values, WholeSpeech,
 };
 use verbatim_protocol::peer::RequestNumber;
 
@@ -202,12 +202,12 @@ impl Step<'_> {
     /// order, voice first, as NVDA's `loadSettings` does
     /// (`nvda/source/synthDriverHandler.py` 386 to 415). The answer is to
     /// `request`, which takes the place of one not yet answered.
-    pub(super) fn change(&mut self, request: RequestNumber, named: &Values, trims: bool) {
+    pub(super) fn change(&mut self, request: RequestNumber, named: &Values, whole: WholeSpeech) {
         let Synth::Running(running) = &mut self.state.synth else {
             return;
         };
         running.asked = Some(request);
-        running.trims = trims;
+        running.whole = whole;
         let own = running.own.clone();
         for descriptor in running.settings.clone() {
             let id = descriptor.id();
