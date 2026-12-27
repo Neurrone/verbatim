@@ -3,21 +3,29 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_core_rewrite::Effect;
 use verbatim_core_rewrite::commands::hook_rules;
-use verbatim_core_shell_logic::serve::Shell as _;
+use verbatim_core_rewrite::{Effect, Input, Reducer, ReducerStart};
+use verbatim_core_shell_logic::checkpoint::{ShellFacts, root_state};
+use verbatim_core_shell_logic::outside::Outside as _;
+use verbatim_core_shell_logic::recording::Recording;
+use verbatim_core_shell_logic::serve::{Shell as _, Steps as _};
+use verbatim_core_shell_logic::start::Ignored;
 use verbatim_input::{GestureMap, HookRules, HookTable, KeyUse, TableGeneration};
 use verbatim_model::CoreReading;
 use verbatim_protocol::peer::Time;
 use verbatim_recording::line::{Json, Kind};
+use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
-use verbatim_recording::recorder::{Carrier, KeyLines as _, Recorder, carrier};
+use verbatim_recording::recorder::{
+    Carrier, Checkpoints, KeyLines as _, Parts as _, Recorder, Window, carrier,
+};
 use verbatim_windows_calls::api::route::Route;
 
 use super::Core;
-use super::stop_tests::{first_table, running_from};
+use super::stop_tests::{CORE, first_table, running_from, running_in};
 use crate::judge::{Judge, Note};
 use crate::keys::tests::insert;
 
@@ -250,6 +258,51 @@ fn a_table_on_one_side_alone_is_a_miss() {
     let (core, judge) = replayed(more, None);
     core.world().borrow_mut().every_line_used();
     missed(&judge, "a table Core does not give");
+}
+
+/// A Core restored from a root part written after a second table numbers its next one
+/// third, as the recorded one was.
+#[test]
+fn a_core_restored_after_a_second_table_numbers_its_next_one_third() {
+    let second = TableGeneration::FIRST.next();
+    let mut quiet = Reducer::new(Time(1_000), ReducerStart::of_test());
+    let _effects = quiet.step(Input::Time, Time(1_000));
+    let saved = quiet.saved().unwrap().unwrap();
+    let facts = ShellFacts::<(), (), ()> {
+        recording: Recording::Off,
+        ignored: Ignored::none(),
+        renderer: verbatim_speech::Renderer::builtin(),
+    };
+    let state = root_state(&saved, Vec::new(), &facts, second).unwrap();
+    let write = |recorder: &'static Recorder| {
+        first_table(recorder);
+        let due = loop {
+            match Carrier::<carrier::Part>::of(recorder).due() {
+                Checkpoints::Counting(_) => recorder.clock(1),
+                Checkpoints::Due(due) => break due,
+                Checkpoints::Never => panic!("no part will be due"),
+            }
+        };
+        due.write(state, Vec::new()).unwrap();
+        table(recorder, second.next(), without_menu());
+    };
+    let window = Window::Bytes(NonZeroU64::new(1 << 10).unwrap());
+    let memory = Memory::windowed(CORE, window).unwrap();
+    let (mut core, judge) = running_in(&memory, true, write);
+    let root = {
+        let world = core.world().borrow();
+        let mut lines = world.process().lines.iter();
+        lines.position(|line| matches!(line.kind, Kind::Checkpoint(_)))
+    };
+    core.restore_at(root.unwrap());
+    assert_eq!(core.shell.table_generation(), second);
+    let effect = Effect::KeyTable(Box::new(without_menu()));
+    let applied = core
+        .shell
+        .apply(effect, Time(0), &core.turns, &mut Vec::new());
+    assert!(applied.is_ok());
+    assert_eq!(core.shell.table_generation(), second.next());
+    assert!(judge.borrow().misses.is_empty(), "{judge:?}");
 }
 
 /// An empty table is noted with every gesture of the recorded one as removed.

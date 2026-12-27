@@ -525,6 +525,8 @@ mod exit_tests;
 #[cfg(test)]
 mod frames_tests;
 #[cfg(test)]
+mod hook_tests;
+#[cfg(test)]
 mod passes_tests;
 #[cfg(test)]
 mod tests;

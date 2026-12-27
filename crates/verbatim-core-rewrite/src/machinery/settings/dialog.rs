@@ -19,8 +19,8 @@
 //! [`Input::Saved`]: crate::Input::Saved
 // TODO(port): a keep of the synthesizer, with switching, and one of the audio
 // device (docs/roadmap/gui.md). Until then each is refused. A keep of a setting that the
-// hook's or the audio thread holds is saved, and that thread is not told yet, so no
-// control may name one before its step.
+// audio thread holds is saved, and that thread is not told yet, so no control may name
+// one before its step.
 
 use std::borrow::Cow;
 
@@ -173,7 +173,7 @@ impl Shared {
                         let kept = runs.keep_tries();
                         put_speech(&mut file, runs.synthesizer(), kept);
                     }
-                    self.core.settings.base.replace_file(file);
+                    self.replace_file(file);
                     return self.save(Some(number));
                 }
                 Ok(_) => {}

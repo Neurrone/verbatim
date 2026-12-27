@@ -1,0 +1,68 @@
+//! The keyboard hook's rules as the settings file changes: the step that changes them
+//! gives the hook one table of them, before it saves.
+
+use verbatim_settings::ConfigValue::{self, Flag, Integer};
+use verbatim_settings::Settings;
+
+use super::rig::Rig;
+use super::settings_dialog::{file, keeps};
+use super::speech_settings::{AT_START, runs};
+use crate::machinery::commands::hook_rules;
+
+/// A setting of the dialog's, by name, and a value of it.
+type Named = (&'static str, ConfigValue);
+
+/// Keeps `named` and gives the one table of the hook's it gave, which is that of the
+/// file as it is now.
+fn table_of(rig: &mut Rig, of: u64, named: &[Named]) -> verbatim_input::HookRules {
+    let did = keeps(rig, of, named);
+    assert_eq!(did, ["key table".to_owned(), format!("save for {of}")]);
+    let [rules] = &std::mem::take(&mut rig.key_rules)[..] else {
+        panic!("not one table");
+    };
+    assert_eq!(*rules, hook_rules(&file(rig)), "{named:?}");
+    rules.clone()
+}
+
+/// Each setting the hook's rules come from gives the hook its new rules as it is kept,
+/// and several of both the file's sections in one keep give it one table with them all.
+#[test]
+fn a_keep_of_keyboard_settings_gives_the_hook_one_table() {
+    let laptop = || ConfigValue::Text("laptop".to_owned());
+    let every: [Named; 6] = [
+        ("keyboard.layout", laptop()),
+        ("verbatim_keys.insert", Flag(false)),
+        ("verbatim_keys.share_modifier", Flag(true)),
+        ("keyboard.multi_press_timeout_ms", Integer(900)),
+        ("keyboard.speech_interrupt_for_characters", Flag(false)),
+        ("keyboard.speech_interrupt_for_enter", Flag(false)),
+    ];
+    let at_start = hook_rules(&Settings::for_e2e("espeak"));
+    for named in &every {
+        let mut rig = runs(None, &[], &AT_START);
+        let rules = table_of(&mut rig, 1, std::slice::from_ref(named));
+        assert_ne!(rules, at_start, "{named:?}");
+    }
+
+    let mut rig = runs(None, &[], &AT_START);
+    let rules = table_of(&mut rig, 1, &every);
+    let config = rules.config;
+    assert!(!config.keys.insert() && config.share_modifier);
+    assert!(!config.interrupt_for_characters && !config.interrupt_for_enter);
+    assert_eq!(config.multi_press_timeout.as_millis(), 900);
+
+    // The same again changes nothing, and neither does another setting.
+    assert_eq!(keeps(&mut rig, 2, &every), ["save for 2"]);
+    let other = [("reader.follow_caret", Flag(false))];
+    assert_eq!(keeps(&mut rig, 3, &other), ["save for 3"]);
+    // A keep refused for one value gives the hook nothing of the rest.
+    let refused = [
+        ("keyboard.speech_interrupt_for_enter", Flag(true)),
+        ("audio.sound_volume", Integer(101)),
+    ];
+    let problem = "not allowed audio.sound_volume";
+    let answer = format!("dialog answer 4, {problem}");
+    assert_eq!(keeps(&mut rig, 4, &refused), [answer]);
+    assert_eq!(rig.decided(), [format!("refused change 4: {problem}")]);
+    assert_eq!(rig.key_rules, []);
+}

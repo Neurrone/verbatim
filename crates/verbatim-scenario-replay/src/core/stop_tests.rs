@@ -32,7 +32,7 @@ use crate::judge::{Judge, Lack, Note, StoppedAt};
 use crate::recording::Process;
 use crate::world::World;
 
-const CORE: LogId = LogId::Core {
+pub(super) const CORE: LogId = LogId::Core {
     pid: NonZeroU32::MIN,
     generation: NonZeroU32::MIN,
 };
@@ -80,7 +80,15 @@ pub(super) fn running_from(
     went_on: bool,
     write: impl FnOnce(&'static Recorder) + Send,
 ) -> (Core, Rc<RefCell<Judge>>) {
-    let memory = Memory::start(CORE).unwrap();
+    running_in(&Memory::start(CORE).unwrap(), went_on, write)
+}
+
+/// [`running_from`], the log in `memory`.
+pub(super) fn running_in(
+    memory: &Memory,
+    went_on: bool,
+    write: impl FnOnce(&'static Recorder) + Send,
+) -> (Core, Rc<RefCell<Judge>>) {
     let recorder = memory.recorder;
     std::thread::scope(|scope| {
         let core = std::thread::Builder::new().name(threads::CORE.to_owned());

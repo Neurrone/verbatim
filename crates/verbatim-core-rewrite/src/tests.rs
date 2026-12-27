@@ -22,6 +22,7 @@ mod front;
 mod gives_up;
 mod hook_view;
 mod inputs;
+mod key_rules;
 mod keys;
 mod kinds;
 mod latency;

@@ -24,7 +24,7 @@ use verbatim_settings::dialog::ChangeNumber;
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda};
 
-use super::commands::{Pressed, SayAllAtPress, SkimReading};
+use super::commands::{Pressed, SayAllAtPress, SkimReading, hook_rules};
 use super::cx::Cx;
 use super::reducer::{Effect, Shared};
 use crate::core::NotSend;
@@ -222,9 +222,9 @@ const fn format(attribute: FormatAttribute) -> Against {
 
 pub use base::Base;
 
-/// The base, whose file only [`Base::replace_file`] changes.
+/// The base, whose file only [`Shared::replace_file`] changes.
 mod base {
-    use super::{SettingsFile, Unfiled};
+    use super::{Effect, SettingsFile, Shared, Unfiled, hook_rules};
 
     /// The base of the stack: the whole settings file, the sections no key names
     /// among it, kept as they were loaded so that a save writes them back.
@@ -250,13 +250,6 @@ mod base {
             &self.unfiled
         }
 
-        /// Puts `file` in the place of the settings file, for a command and for
-        /// the settings dialog alike: the one way it changes. Saving it is its
-        /// caller's.
-        pub(in crate::machinery::settings) fn replace_file(&mut self, file: SettingsFile) {
-            self.file = file;
-        }
-
         /// The same base, its file setting `S` to `value`.
         #[cfg(test)]
         #[must_use]
@@ -265,17 +258,34 @@ mod base {
             self
         }
     }
+
+    impl Shared {
+        /// Puts `file` in the place of the settings file, for a command, speech's
+        /// answer and the settings dialog alike: the one way it changes, since no
+        /// other code can write the field. The keyboard hook is given the rules it
+        /// makes where they are others. Saving it is its caller's.
+        pub(in crate::machinery::settings) fn replace_file(&mut self, file: SettingsFile) {
+            let in_place = &mut self.core.settings.base.file;
+            let before = hook_rules(in_place);
+            *in_place = file;
+            let rules = hook_rules(in_place);
+            if rules != before {
+                self.effects.push(Effect::KeyTable(Box::new(rules)));
+            }
+        }
+    }
 }
 
-/// What a write of a setting changed.
-#[must_use = "a change to the base is saved"]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Wrote {
-    /// The base, which is to be saved.
-    Base,
-    /// This profile, which the file holds none of yet, so nothing is saved.
+/// What a write of a setting changes.
+#[must_use = "a change to the base is still to be made and saved"]
+#[derive(Debug)]
+enum Wrote {
+    /// The base: the settings file with the change, still to be put in its place
+    /// ([`Shared::replace_file`]) and saved.
+    Base(Box<SettingsFile>),
+    /// A profile, which has it, and which the file holds none of yet, so nothing is saved.
     // TODO(port): saved with the profiles in the file (docs/roadmap/profiles.md).
-    Profile(ProfileName),
+    Profile,
     /// Nothing: the stack gives the value already.
     Unchanged,
 }
@@ -637,8 +647,8 @@ impl Settings {
         set.unwrap_or_else(|| S::of_base(&self.base))
     }
 
-    /// Writes `value` into the stack's newest layer, or the base when there
-    /// is none.
+    /// Writes `value` into the stack's newest layer, or gives the base's file with it
+    /// when there is none.
     fn write<'a, S: Filed>(
         &mut self,
         say_all: bool,
@@ -650,13 +660,12 @@ impl Settings {
         #[expect(clippy::map_identity, reason = "the map shortens the borrow")]
         let top = self.keys(say_all, ancestry.map(|name| name)).next();
         let Some(key) = top else {
-            let mut file = self.file().clone();
+            let mut file = Box::new(self.file().clone());
             *S::slot_of_file(&mut file) = value;
-            self.base.replace_file(file);
-            return Wrote::Base;
+            return Wrote::Base(file);
         };
         *S::slot(self.profiles.get_mut(key)) = Some(value);
-        Wrote::Profile(self.profiles.get(key).0.clone())
+        Wrote::Profile
     }
 
     /// The focus commit moved the focus from an ancestry whose names were
@@ -772,8 +781,11 @@ impl Cx {
     /// the base. Only a command writes, so it takes the command's press.
     pub fn set_setting<S: Filed>(&mut self, value: S::Value, _press: &Pressed) {
         self.with(true, |shared| match shared.core.set_setting::<S>(value) {
-            Wrote::Base => shared.save(None),
-            Wrote::Profile(_) | Wrote::Unchanged => {}
+            Wrote::Base(file) => {
+                shared.replace_file(*file);
+                shared.save(None);
+            }
+            Wrote::Profile | Wrote::Unchanged => {}
         });
     }
 }

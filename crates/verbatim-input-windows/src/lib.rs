@@ -43,7 +43,8 @@
 //! for a command Core has, and any other key passes. Core's thread writes the
 //! first table's line to the recording, and only then installs the hook, which
 //! cannot be made without a table: every key is decided with a table the
-//! recording holds. A later table is written and then stored the same way, by
+//! recording holds. A later table, which the step that changes a
+//! setting it comes from asks for, is written and then stored the same way, by
 //! Core's one [`TablePublisher`], and the hook uses it from its next key on:
 //! it loads the table once, at the start of a key, and decides the whole key by
 //! it. Neither thread waits for the other. The publisher keeps a table it replaced
@@ -52,7 +53,7 @@
 //! `books/dev/src/explanation/design/key-holding.md`, "Keys held as the rules
 //! change". A key
 //! swallowed for a command that is gone when Core takes it runs nothing and is
-//! lost.
+//! lost; where the new settings give its gesture another command, that one runs.
 //!
 //! # The hook's removal
 //!

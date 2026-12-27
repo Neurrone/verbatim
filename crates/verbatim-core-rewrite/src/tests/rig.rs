@@ -157,6 +157,8 @@ pub(super) struct Rig {
     pub(super) played: Vec<TraceId>,
     /// Each settings file Core had saved, in order.
     pub(super) saved: Vec<verbatim_settings::Settings>,
+    /// The rules of each table the keyboard hook was given, in order.
+    pub(super) key_rules: Vec<verbatim_input::HookRules>,
     /// What the settings dialog was last told to show.
     pub(super) dialog: Option<verbatim_settings::dialog::Shown>,
     /// Each entry Core said started, in order.
@@ -384,6 +386,7 @@ impl Rig {
             logged: Vec::new(),
             played: Vec::new(),
             saved: Vec::new(),
+            key_rules: Vec::new(),
             dialog: None,
             started: Vec::new(),
             gestures: Vec::new(),

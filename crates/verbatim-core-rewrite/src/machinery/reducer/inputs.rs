@@ -200,22 +200,11 @@ pub enum Effect {
     /// Open Verbatim's menu at the desktop's centre, as NVDA's `showGui`
     /// does (`gui/__init__.py` 202 to 207).
     ShowMenu,
-    /// Give the keyboard hook a table of these rules, in place of the one it has.
-    ///
-    /// No step sends one yet. The first that does brings with it:
-    ///
-    /// - The replaced table freed on a thread other than the hook's. The hook
-    ///   holds the table it decides a key with, so it can be left its last holder
-    ///   and free it within Windows' time limit for a hook (`TableInForce::get` in
-    ///   `verbatim-input-windows`).
-    /// - A test of the live publishing, `Attached::hook` in
-    ///   `verbatim-core-shell`, by a key that a running hook decides with the
-    ///   second table.
-    /// - A test of a Core restored from a checkpoint written after a second table,
-    ///   that it numbers its next table after that one.
-    // TODO(port): sent when extensions or the user's map change the commands,
-    // and when a command or the settings dialog changes a setting that
-    // `hook_rules` reads (docs/roadmap/keys.md).
+    /// Give the keyboard hook a table of these rules, in place of the one it has:
+    /// asked in the step that changes a setting they come from, by the one function
+    /// that replaces the settings file. Core's shell numbers the table.
+    // TODO(port): asked too when extensions or the user's map change the commands
+    // (docs/roadmap/keys.md).
     KeyTable(Box<verbatim_input::HookRules>),
     /// Save the settings file.
     Save {

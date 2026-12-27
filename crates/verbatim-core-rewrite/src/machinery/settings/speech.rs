@@ -22,7 +22,7 @@ use verbatim_protocol::speech::SpeechAsk;
 use verbatim_settings::dialog::{Change, ChangeNumber, PageId, Problem, ToDialog};
 use verbatim_settings::{ConfigValue, Rendering, SoundVolume, SpellingConfig};
 
-use super::{Settings, SettingsFile, Wrote};
+use super::SettingsFile;
 use crate::machinery::commands::Pressed;
 use crate::machinery::cx::Cx;
 use crate::machinery::queue::{Entry, Running};
@@ -460,25 +460,6 @@ pub(super) fn put_speech(
     }
 }
 
-impl Settings {
-    /// Writes `values` into the base's section of `synthesizer`, since no
-    /// profile holds speech's values yet.
-    // TODO(port): into the profile that was on top (docs/roadmap/profiles.md).
-    fn write_speech(
-        &mut self,
-        synthesizer: &SynthId,
-        values: impl IntoIterator<Item = (SettingId, SettingValue)>,
-    ) -> Wrote {
-        let mut file = self.file().clone();
-        put_speech(&mut file, synthesizer, values);
-        if file == *self.file() {
-            return Wrote::Unchanged;
-        }
-        self.base.replace_file(file);
-        Wrote::Base
-    }
-}
-
 impl crate::Core {
     /// What the settings say, as they are now, of rendering what is said or
     /// played now: the one maker of a [`Rendering`].
@@ -736,8 +717,12 @@ impl Shared {
             }
         }
         runs.over = Over::Answered { tries };
-        let wrote = self.core.settings.write_speech(&runs.synthesizer, taken);
-        if wrote == Wrote::Base {
+        // Into the base, since no profile holds speech's values yet.
+        // TODO(port): into the profile that was on top (docs/roadmap/profiles.md).
+        let mut file = self.core.settings.file().clone();
+        put_speech(&mut file, &runs.synthesizer, taken);
+        if file != *self.core.settings.file() {
+            self.replace_file(file);
             self.save(None);
         }
         if let Some(number) = owed {
