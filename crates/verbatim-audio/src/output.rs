@@ -8,8 +8,9 @@
 //! for another; what is played on the default one moves when that changes, and
 //! moves to the chosen one when it returns. NVDA counts every device's change of
 //! state and then asks Windows for the chosen one. Here only the chosen one's
-//! return is counted, by the ID Windows' notice names, so the audio thread asks
-//! nothing until it opens another (Claude, 2026-12-27).
+//! return and loss are counted, by the ID Windows' notice names, so the audio
+//! thread asks nothing until it opens another; its loss is a failure of its stream
+//! (Claude, 2026-12-27).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -24,6 +25,8 @@ pub struct OutputNotices {
     defaults: AtomicU64,
     /// How often the chosen device became one that can be played on.
     returns: AtomicU64,
+    /// How often the chosen device became one that cannot be played on.
+    losses: AtomicU64,
 }
 
 /// Which device a stream was opened on.
@@ -57,6 +60,7 @@ pub struct LastOpen {
     on: OpenedOn,
     defaults: u64,
     returns: u64,
+    losses: u64,
 }
 
 impl LastOpen {
@@ -86,14 +90,32 @@ impl OutputNotices {
     /// it is the chosen one, whose return is then counted. Windows finds a device by
     /// its ID in any letter case, so one is known by it in any.
     pub fn available(&self, id: &str) -> bool {
+        self.count_chosen(id, &self.returns)
+    }
+
+    /// The system told that the device `id` cannot be played on now. Returns whether
+    /// it is the chosen one, whose loss is then counted.
+    pub fn unavailable(&self, id: &str) -> bool {
+        self.count_chosen(id, &self.losses)
+    }
+
+    /// Whether `id` is the chosen device's, which is then counted in `notices`.
+    fn count_chosen(&self, id: &str, notices: &AtomicU64) -> bool {
         let OutputDevice::Chosen(chosen) = &self.output else {
             return false;
         };
-        let returned = chosen.eq_ignore_ascii_case(id);
-        if returned {
-            self.returns.fetch_add(1, Ordering::AcqRel);
+        let is_chosen = chosen.eq_ignore_ascii_case(id);
+        if is_chosen {
+            notices.fetch_add(1, Ordering::AcqRel);
         }
-        returned
+        is_chosen
+    }
+
+    /// Whether the chosen device, which `last` was on, has since been told lost. Its
+    /// stream has then failed, though it may not say so yet.
+    #[must_use]
+    pub fn lost(&self, last: LastOpen) -> bool {
+        last.on == OpenedOn::Chosen && self.losses.load(Ordering::Acquire) != last.losses
     }
 
     /// Which device to open now, and what `there` found of the chosen one, asked
@@ -105,6 +127,7 @@ impl OutputNotices {
     ) -> (LastOpen, Option<Found>) {
         let defaults = self.defaults.load(Ordering::Acquire);
         let returns = self.returns.load(Ordering::Acquire);
+        let losses = self.losses.load(Ordering::Acquire);
         let (on, found) = match &self.output {
             OutputDevice::Default => (OpenedOn::Default, None),
             OutputDevice::Chosen(id) => match there(id) {
@@ -116,6 +139,7 @@ impl OutputNotices {
             on,
             defaults,
             returns,
+            losses,
         };
         (last, found)
     }
@@ -189,6 +213,26 @@ mod tests {
         assert!(notices.available(&ID.to_uppercase()));
         assert!(notices.asks_for_another(last));
         assert!(!OutputNotices::default().available("default"));
+    }
+
+    /// The chosen device's loss is one of the stream opened on it alone, until the
+    /// next open, and asks for no other by itself.
+    #[test]
+    fn the_chosen_devices_loss_is_its_streams() {
+        for (notices, there, lost) in [
+            (chosen(), true, true),
+            (chosen(), false, false),
+            (OutputNotices::default(), false, false),
+        ] {
+            let on = || notices.choose(|_| there.then_some(())).0;
+            let last = on();
+            assert!(!notices.unavailable("{0.0.0.00000000}.{cd}"));
+            assert!(!notices.lost(last), "{last:?}");
+            notices.unavailable(&ID.to_uppercase());
+            assert_eq!(notices.lost(last), lost, "{last:?}");
+            assert!(!notices.asks_for_another(last), "{last:?}");
+            assert!(!notices.lost(on()), "answered: {last:?}");
+        }
     }
 
     /// A notice that comes as the chosen device is looked for asks for another.

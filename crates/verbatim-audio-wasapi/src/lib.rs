@@ -8,9 +8,9 @@
 //! counts underruns to check that it is not too short.
 //!
 //! The device registers once, on the audio thread at its first open, for
-//! Windows' endpoint notifications, and keeps two ([`Notices`]): how often the
-//! default render device has changed, and how often the chosen one has returned,
-//! which it compares with the counts its stream was opened at. Which of them ask
+//! Windows' endpoint notifications, and keeps three ([`Notices`]): how often the
+//! default render device has changed, and how often the chosen one has returned or
+//! been lost, which it compares with the counts its stream was opened at. Which of them ask
 //! for another stream is `verbatim-audio`'s rule (`OutputNotices`). Any other
 //! device that arrives is found by the next open. When a stream is opened, and what becomes
 //! of speech where none can be, is the mixer's (`verbatim-audio`, "The device").
@@ -22,7 +22,7 @@
 //! - Windows is told, as each stream opens, not to lower Verbatim during a call in another program (`never_lowered`).
 //! - The stream's own running state and the mixer's `Device` record of what it asked are two facts, and neither judges the other's.
 //! - `WasapiEvents::signal` makes auto-reset events, whose set stays until the next wait takes it, so no wake is lost; a wait Windows answers `WAIT_FAILED` is an `AudioError::Device`, never taken for a wake; when Windows cannot make an event the mixer does not build, so no thread waits on a lock in its place.
-//! - The default device's change and the chosen one's return wake the audio thread, which may be waiting for one with no stream open (`Stream::Reopening`).
+//! - The default device's change and the chosen one's return or loss wake the audio thread, which may be waiting for one with no stream open (`Stream::Reopening`), or to keep the device awake.
 //! - The mixer reopens with its shared state unlocked, so speech is never held up behind the device.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -46,6 +46,8 @@
 // A wrapper crate: it wraps a Windows or C interface behind a safe API, so
 // its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
+
+mod watcher;
 
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
@@ -153,76 +155,6 @@ impl Signal for Event {
     }
 }
 
-/// The `#[implement]`-generated COM object lives in its own module so the
-/// module-level allow covers the macro's generated glue (which uses
-/// `#[inline(always)]` and reference-to-raw-pointer casts the pedantic group
-/// flags) without loosening the lint for hand-written code.
-mod watcher {
-    #![allow(clippy::inline_always, clippy::ref_as_ptr)]
-
-    use std::sync::Arc;
-
-    use super::Notices;
-    use windows::Win32::Foundation::PROPERTYKEY;
-    use windows::Win32::Media::Audio::{
-        DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole, IMMNotificationClient,
-        IMMNotificationClient_Impl, eConsole, eRender,
-    };
-    use windows::core::PCWSTR;
-    use windows_core::implement;
-
-    /// Counts the default render device's changes and the chosen one's returns, of
-    /// all that Windows tells of its endpoints.
-    #[implement(IMMNotificationClient)]
-    pub(super) struct DeviceWatcher {
-        pub(super) notices: Arc<Notices>,
-    }
-
-    impl IMMNotificationClient_Impl for DeviceWatcher_Impl {
-        fn OnDeviceStateChanged(
-            &self,
-            device: &PCWSTR,
-            state: DEVICE_STATE,
-        ) -> windows::core::Result<()> {
-            if state == DEVICE_STATE_ACTIVE && !device.is_null() {
-                // SAFETY: Windows gives the device's ID, which ends in a zero and
-                // lasts as long as this call.
-                let id = unsafe { device.to_string() }?;
-                self.notices.available(&id);
-            }
-            Ok(())
-        }
-
-        fn OnDeviceAdded(&self, _device: &PCWSTR) -> windows::core::Result<()> {
-            Ok(())
-        }
-
-        fn OnDeviceRemoved(&self, _device: &PCWSTR) -> windows::core::Result<()> {
-            Ok(())
-        }
-
-        fn OnDefaultDeviceChanged(
-            &self,
-            flow: EDataFlow,
-            role: ERole,
-            _device: &PCWSTR,
-        ) -> windows::core::Result<()> {
-            if flow == eRender && role == eConsole {
-                self.notices.default_changed();
-            }
-            Ok(())
-        }
-
-        fn OnPropertyValueChanged(
-            &self,
-            _device: &PCWSTR,
-            _key: &PROPERTYKEY,
-        ) -> windows::core::Result<()> {
-            Ok(())
-        }
-    }
-}
-
 /// The device chosen and the notices that may ask for another stream: raised on
 /// Windows' thread, read on the audio thread.
 struct Notices {
@@ -246,6 +178,14 @@ impl Notices {
     fn available(&self, id: &str) {
         if self.counts.available(id) {
             self.told("chosen returned");
+        }
+    }
+
+    /// The device `id` cannot be played on now: counts it if it is the chosen one,
+    /// then wakes the audio thread, which finds its stream failed.
+    fn unavailable(&self, id: &str) {
+        if self.counts.unavailable(id) {
+            self.told("chosen lost");
         }
     }
 
@@ -442,8 +382,7 @@ pub struct WasapiDevice {
 
 impl WasapiDevice {
     /// A device that opens `output`, or the default one while that is not there,
-    /// when the mixer asks, woken by `events`' waker, the notices it counts written
-    /// to `recorder`.
+    /// when the mixer asks, woken by `events`' waker, the notices it counts written to `recorder`.
     #[must_use]
     pub fn new(events: &WasapiEvents, output: OutputDevice, recorder: &'static Recorder) -> Self {
         Self {
@@ -690,6 +629,9 @@ impl AudioDevice for WasapiDevice {
     /// Counts the silent frame too until the device takes its first period, which
     /// the mixer, knowing how much it wrote, leaves out.
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
+        if self.notices.counts.lost(self.last_open) {
+            return Err(AudioError::Device("the chosen device is gone".to_owned()));
+        }
         let stream = self.stream()?;
         // SAFETY: a plain COM call on the stream this device owns.
         unsafe { stream.client.GetCurrentPadding() }
@@ -837,7 +779,8 @@ mod tests {
 
     /// Windows' notice that a device can be played on asks for another stream, and
     /// ends the audio thread's wait, only if it is the chosen one, in whose place the
-    /// default one was opened. A notice that it is gone does neither.
+    /// default one was opened. A notice that it is gone wakes the thread alone, which
+    /// may have a stream on it to find failed.
     #[test]
     fn only_the_chosen_devices_return_asks_for_one_open_and_wakes() {
         const CHOSEN: &str = "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}";
@@ -860,13 +803,14 @@ mod tests {
             let result = unsafe { WaitForSingleObject(events.wake.raw(), 0) };
             result == windows::Win32::Foundation::WAIT_OBJECT_0
         };
-        for (id, state) in [
-            (OTHER, DEVICE_STATE_ACTIVE),
-            (CHOSEN, DEVICE_STATE_UNPLUGGED),
-            (CHOSEN, DEVICE_STATE_NOTPRESENT),
-            (CHOSEN, DEVICE_STATE_DISABLED),
+        for (id, state, wakes) in [
+            (OTHER, DEVICE_STATE_ACTIVE, false),
+            (OTHER, DEVICE_STATE_UNPLUGGED, false),
+            (CHOSEN, DEVICE_STATE_UNPLUGGED, true),
+            (CHOSEN, DEVICE_STATE_NOTPRESENT, true),
+            (CHOSEN, DEVICE_STATE_DISABLED, true),
         ] {
-            assert!(!woken(id, state), "{id} {state:?}");
+            assert_eq!(woken(id, state), wakes, "{id} {state:?}");
             assert!(!device.needs_reopen(), "{id} {state:?}");
         }
         assert!(woken(CHOSEN, DEVICE_STATE_ACTIVE));

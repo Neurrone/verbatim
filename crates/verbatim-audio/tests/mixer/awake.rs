@@ -123,7 +123,6 @@ fn an_awake_device_is_given_nothing_and_waits_for_a_wake_alone() {
     harness.control.pause(true);
     harness.device.settle();
     harness.control.pause(false);
-    harness.device.change_default();
     harness.device.settle();
     let (until, last) = harness.last_wait();
     assert_eq!(until, Until::Woken);
@@ -311,8 +310,9 @@ fn a_pause_and_its_resume_in_each_state() {
 }
 
 /// A device lost as it plays is opened again once its wait is over, and goes on.
-/// Lost while it is only kept awake, or asleep, it is found lost as something is
-/// said, which waits for nothing: another is opened at once.
+/// Lost while it is only kept awake, another is opened as that is found, and kept
+/// awake; and lost awake or asleep with nothing to wake the mixer, it is found as
+/// something is said, which waits for nothing.
 #[test]
 fn a_loss_in_each_state() {
     let mut harness = running();
@@ -321,11 +321,28 @@ fn a_loss_in_each_state() {
     the_rest_is_heard(&mut harness);
     assert_eq!(harness.device.opens(), 2);
 
+    let mut harness = awake();
+    harness.device.unplug();
+    is_awake_on_another(&mut harness, 2);
+    harness.is_heard(2);
+    assert_eq!(harness.device.opens(), 2);
+
     for mut harness in [awake(), asleep()] {
         harness.device.fail.store(true, Ordering::SeqCst);
         is_heard_with_no_wait_to_open(&mut harness);
         assert_eq!(harness.device.opens(), 2);
     }
+}
+
+/// The device was opened for the `opens`th time to be kept awake: it is started with
+/// nothing written since part 1 and nothing told, and waits for the time's end.
+pub(super) fn is_awake_on_another(harness: &mut Harness, opens: u32) {
+    harness.nothing_more();
+    assert_eq!((harness.playing(), harness.device.opens()), (true, opens));
+    assert_eq!(harness.device.written().len(), 10, "only part 1's");
+    let (until, left) = harness.last_wait();
+    assert_eq!(until, Until::Woken);
+    assert!(left < LONG && left > LONG / 2, "{left:?}");
 }
 
 /// Part 2 is heard whole, and the audio thread has not waited for a time to open a
@@ -343,8 +360,9 @@ pub(super) fn is_heard_with_no_wait_to_open(harness: &mut Harness) {
     assert_eq!(waited, Vec::<&(Until, Duration)>::new());
 }
 
-/// A new default takes over from a device that plays; one that is awake goes on
-/// as it is, and one asleep too, until something is said, which opens the new one.
+/// A new default takes over from a device that plays, and from one that is awake,
+/// whose time goes on in it. One asleep is left until something is said, which opens
+/// the new one.
 #[test]
 fn a_new_default_in_each_state() {
     let mut harness = running();
@@ -353,12 +371,68 @@ fn a_new_default_in_each_state() {
     the_rest_is_heard(&mut harness);
     assert_eq!(harness.device.opens(), 2);
 
-    for (mut harness, playing) in [(awake(), true), (asleep(), false)] {
+    let mut harness = awake();
+    harness.device.change_default();
+    is_awake_on_another(&mut harness, 2);
+    harness.is_heard(2);
+    assert_eq!(harness.device.opens(), 2);
+
+    let mut harness = asleep();
+    harness.device.change_default();
+    harness.nothing_more();
+    assert_eq!((harness.playing(), harness.device.opens()), (false, 1));
+    harness.is_heard(2);
+    assert_eq!(harness.device.opens(), 2);
+}
+
+/// Awake, with the default device changed to one that does not open, or does not
+/// start: nothing is told lost, and no time but the awake time's end is waited for.
+fn missing() -> [Harness; 2] {
+    let refused = awake();
+    refused.device.refuse_opens(1);
+    let unstarted = awake();
+    unstarted.device.fail_start.store(true, Ordering::SeqCst);
+    [refused, unstarted].map(|mut harness| {
         harness.device.change_default();
         harness.nothing_more();
-        assert_eq!((harness.playing(), harness.device.opens()), (playing, 1));
+        assert_eq!((harness.playing(), harness.device.opens()), (false, 2));
+        let (until, left) = harness.last_wait();
+        assert_eq!(until, Until::Woken);
+        assert!(left < LONG && left > LONG / 2, "{left:?}");
+        harness
+    })
+}
+
+/// A device that cannot be opened to be kept awake is tried again as Windows tells
+/// of another, and as something is said, which is heard whole.
+#[test]
+fn a_device_that_does_not_open_while_awake_is_tried_at_the_next_notice_or_words() {
+    for mut harness in missing() {
+        harness.device.change_default();
+        is_awake_on_another(&mut harness, 3);
+    }
+    for mut harness in missing() {
         harness.is_heard(2);
-        assert_eq!(harness.device.opens(), 2);
+        assert_eq!((harness.playing(), harness.device.opens()), (true, 3));
+    }
+}
+
+/// What is said while a device opens to be kept awake is heard in it. If that does
+/// not open, it is not lost with it: one is opened for it.
+#[test]
+fn what_is_said_as_a_device_opens_to_be_kept_awake_is_heard() {
+    for (refused, opens) in [(0, 2), (1, 3)] {
+        let mut harness = awake();
+        harness.device.refuse_opens(refused);
+        harness.device.hold_open();
+        harness.device.change_default();
+        harness.device.wait_opened(2, "it is opened on the change");
+        harness.say(2, 10);
+        harness.device.let_open();
+        harness.device.wait_written(20, "part 2 is written");
+        harness.play(10);
+        assert_eq!([harness.next(), harness.next()], [started(2), finished(2)]);
+        assert_eq!(harness.device.opens(), opens);
     }
 }
 
@@ -366,7 +440,8 @@ fn a_new_default_in_each_state() {
 /// its own: the harness bounds it.
 #[test]
 fn the_mixers_end_in_each_state() {
-    for harness in [running(), awake(), asleep()] {
+    let [refused, unstarted] = missing();
+    for harness in [running(), awake(), asleep(), refused, unstarted] {
         let device = harness.device.clone();
         drop(harness);
         let state = device.state.0.lock().unwrap();
@@ -374,15 +449,15 @@ fn the_mixers_end_in_each_state() {
     }
 }
 
-/// A device lost as a cut starts it again is closed, and what is said next opens
-/// another at once.
+/// A device lost as a cut starts it again is followed by another, kept awake, in
+/// which what is said next is heard.
 #[test]
-fn a_device_that_does_not_start_again_after_a_cut_is_opened_for_what_is_said_next() {
+fn a_device_that_does_not_start_again_after_a_cut_is_opened_again() {
     let mut harness = running();
     harness.device.fail_start.store(true, Ordering::SeqCst);
     harness.control.lowest(part(2));
     harness.nothing_more();
-    assert_eq!((harness.playing(), harness.device.opens()), (false, 1));
+    assert_eq!((harness.playing(), harness.device.opens()), (true, 2));
     harness.is_heard(2);
     assert_eq!(harness.device.opens(), 2);
 }

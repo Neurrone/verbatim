@@ -19,48 +19,77 @@ use crate::{AudioDevice, AudioError, Until};
 /// default, and a device reconfigured in place refuses a stream for some 60 ms.
 pub(crate) const REOPEN_WAIT: Duration = Duration::from_millis(200);
 
-/// Opens a stream, for what is held now, letting go of an open one first, since
-/// the device asks for another. If none opens, all that wants to play is lost,
-/// and nothing opens another until something more is given.
+/// Opens a stream, letting go of an open one first, since the device asks for
+/// another. While the awake time runs it is started at once, for what is left of
+/// that. If none opens, all that wants to play is lost, and another is opened
+/// once something more is given, or by a notice while the awake time runs.
 pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
+    let wants = audio.wants_to_play();
+    let awake = audio.awake_until();
     if audio.stream.buffer().is_some() {
         close(audio, device);
         let why = "another output device is to be played on".to_owned();
         changed(audio, device, Change::Closed(why));
     }
     match device.open() {
-        Ok(buffer) => opened(audio, device, buffer),
+        Ok(buffer) => {
+            opened(audio, device, buffer);
+            // The open may have taken longer than was left.
+            if let Some(until) = awake.filter(|until| Instant::now() < *until)
+                && let Err(error) = audio.start_awake(device, until)
+            {
+                failed(audio, device, &error);
+            }
+        }
         Err(error) => {
-            audio.stream = Stream::Closed;
+            audio.stream = none_open(awake);
             changed(audio, device, Change::NotOpened(error.to_string()));
-            lose(audio, device);
+            // What came while the open ran has a try of its own.
+            if wants {
+                lose(audio, device);
+            }
         }
     }
     audio.end_pass();
 }
 
+/// With no stream open, and the awake time running until `awake`, if it does.
+fn none_open(awake: Option<Instant>) -> Stream {
+    awake.map_or(Stream::Closed, |until| Stream::Missing { until })
+}
+
 /// The open stream failed with `error`. One that had not played was the one try.
 /// After one that was playing, another is opened once its wait is over
-/// ([`Stream::Reopening`]); after one that was not, though it may have been kept
-/// awake, and which may have failed long before, as soon as something wants to play.
+/// ([`Stream::Reopening`]); after one kept awake, at once; and after one that was
+/// neither, which may have failed long before, as soon as something wants to play.
 pub(crate) fn failed(audio: &mut AudioLoop, device: &mut Timed, error: &AudioError) {
     let was = audio.stream;
     // Awake, all it was given has played.
     let playing = audio.queue.device.running();
+    let wants = audio.wants_to_play();
+    let awake = audio.awake_until();
     close(audio, device);
     let why = error.to_string();
     match was {
         // Only an open stream is asked anything that can fail.
-        Stream::Closed | Stream::Reopening { .. } => {}
+        Stream::Closed | Stream::Reopening { .. } | Stream::Missing { .. } => {}
         Stream::Fresh(_) => {
+            audio.stream = none_open(awake);
             changed(audio, device, Change::Unplayed(why));
-            lose(audio, device);
+            // What came since it was opened to be kept awake has a try of its own.
+            if wants {
+                lose(audio, device);
+            }
         }
         Stream::Used(_) => {
             if playing && let Some(due) = Instant::now().checked_add(REOPEN_WAIT) {
                 audio.stream = Stream::Reopening { due };
             }
             changed(audio, device, Change::Closed(why));
+            if awake.is_some() {
+                audio.stream = none_open(awake);
+                open(audio, device);
+            }
         }
     }
     audio.end_pass();
@@ -175,7 +204,7 @@ mod tests {
 
     use super::super::builder::audio_loop;
     use super::super::records::Outbound;
-    use super::super::run::Pass;
+    use super::super::run::{Device, Pass};
     use super::super::timed::REPORTS;
     use super::super::{
         MixerBuilder, OUTBOUND, OutputGeneration, PartControl, PartLane, Played, RoomNumber,
@@ -189,10 +218,13 @@ mod tests {
     #[derive(Default)]
     struct Told {
         opens: AtomicU32,
+        starts: AtomicU32,
         /// The default device has changed since the last open.
         changed: AtomicBool,
         /// The next open fails.
         refuses: AtomicBool,
+        /// An open returns once the clock has reached this.
+        opens_by: std::sync::Mutex<Option<Instant>>,
     }
 
     /// A silent device that counts its opens.
@@ -202,6 +234,10 @@ mod tests {
         fn open(&mut self) -> Result<NonZeroU32, AudioError> {
             self.1.opens.fetch_add(1, Ordering::SeqCst);
             self.1.changed.store(false, Ordering::SeqCst);
+            let by = *self.1.opens_by.lock().unwrap();
+            while by.is_some_and(|by| Instant::now() < by) {
+                std::hint::spin_loop();
+            }
             if self.1.refuses.load(Ordering::SeqCst) {
                 return Err(AudioError::Device("none".to_owned()));
             }
@@ -214,6 +250,7 @@ mod tests {
             self.0.write(samples)
         }
         fn start(&mut self) -> Result<(), AudioError> {
+            self.1.starts.fetch_add(1, Ordering::SeqCst);
             self.0.start()
         }
         fn stop(&mut self) {
@@ -367,6 +404,81 @@ mod tests {
         assert!(!bench.pass());
         assert_eq!(bench.audio.stream, Stream::Closed);
         assert_eq!(bench.opens(), 2);
+    }
+
+    /// A cut or a pause while it waits has the device kept awake from then, where it
+    /// is: another is opened at once and started.
+    #[test]
+    fn a_cut_or_a_pause_while_it_waits_opens_one_to_be_kept_awake() {
+        for pause in [false, true] {
+            let mut bench = Bench::new();
+            bench.audio.awake = FAR;
+            bench.fail_as_it_plays(FAR);
+            if pause {
+                bench.control.pause(true);
+            } else {
+                bench.control.lowest(SPOKEN.next());
+            }
+            assert!(bench.pass());
+            assert!(!bench.pass());
+            assert!(matches!(bench.audio.queue.device, Device::Awake { .. }));
+            assert!(matches!(bench.audio.stream, Stream::Used(_)));
+            assert_eq!(bench.opens(), 2);
+        }
+    }
+
+    /// A device opened to be kept awake is so for what is left of the time, whether
+    /// the default device changed or the stream was lost.
+    #[test]
+    fn a_device_opened_while_awake_is_kept_so_until_the_same_time() {
+        for lost in [false, true] {
+            let mut bench = Bench::new();
+            bench.audio.awake = FAR;
+            assert!(bench.pass() && !bench.pass());
+            bench.control.lowest(SPOKEN.next());
+            assert!(!bench.pass());
+            let until = bench.audio.awake_until();
+            assert!(until.is_some());
+            if lost {
+                let error = AudioError::Device("unplugged".to_owned());
+                failed(&mut bench.audio, &mut bench.device, &error);
+            } else {
+                bench.told.changed.store(true, Ordering::SeqCst);
+                assert!(bench.pass());
+            }
+            assert_eq!(bench.opens(), 2);
+            assert_eq!(bench.audio.awake_until(), until);
+        }
+    }
+
+    /// The awake time's end while the open made for it runs leaves the device open and
+    /// stopped. Its end while none could be opened leaves none, and nothing to wait
+    /// for.
+    #[test]
+    fn the_awake_time_ends_as_a_device_is_opened_or_missing() {
+        for refuses in [false, true] {
+            let mut bench = Bench::new();
+            assert!(bench.pass() && !bench.pass());
+            bench.control.lowest(SPOKEN.next());
+            bench.audio.awake = Duration::from_millis(20);
+            assert!(!bench.pass());
+            let Device::Awake { until, .. } = bench.audio.queue.device else {
+                panic!("the cut leaves it awake");
+            };
+            bench.told.refuses.store(refuses, Ordering::SeqCst);
+            bench.told.changed.store(true, Ordering::SeqCst);
+            assert!(matches!(bench.audio.pass(&mut bench.device), Pass::Open));
+            *bench.told.opens_by.lock().unwrap() = Some(until);
+            let starts = bench.told.starts.load(Ordering::SeqCst);
+            open(&mut bench.audio, &mut bench.device);
+            let pass = bench.audio.pass(&mut bench.device);
+            assert!(matches!(pass, Pass::Wait(Until::Woken, Duration::MAX)));
+            assert!(matches!(bench.audio.queue.device, Device::Stopped { .. }));
+            assert_eq!(bench.told.starts.load(Ordering::SeqCst), starts);
+            let stream = bench.audio.stream;
+            assert_eq!(stream == Stream::Closed, refuses, "{stream:?}");
+            assert_eq!(bench.opens(), 2);
+        }
     }
 
     /// A cut made while an open that fails runs drops the speech, which is then

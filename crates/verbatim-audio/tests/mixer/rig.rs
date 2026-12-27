@@ -221,13 +221,12 @@ impl ManualDevice {
         }
     }
 
-    /// The chosen device is unplugged: it is there no more. A stream on it fails at
-    /// the mixer's next look, and the mixer is not woken.
+    /// The chosen device is unplugged, and Windows' callback tells of it, waking the
+    /// mixer: a stream on it has failed.
     pub(super) fn take_chosen(&self) {
         self.chosen_there.store(false, Ordering::SeqCst);
-        if self.opened_on() == OpenedOn::Chosen {
-            self.fail.store(true, Ordering::SeqCst);
-        }
+        assert!(self.notices.unavailable(CHOSEN));
+        self.play(0);
     }
 
     /// The chosen device is plugged in, and Windows' callback tells of it, waking
@@ -434,7 +433,8 @@ impl AudioDevice for ManualDevice {
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
-        if self.fail.swap(false, Ordering::SeqCst) {
+        let lost = self.notices.lost(*self.last_open.lock().unwrap());
+        if self.fail.swap(false, Ordering::SeqCst) || lost {
             return Err(AudioError::Device("the device was unplugged".to_owned()));
         }
         Ok(self.state.0.lock().unwrap().queued)

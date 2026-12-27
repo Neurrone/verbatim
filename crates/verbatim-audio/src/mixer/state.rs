@@ -15,8 +15,8 @@ use crate::OpenedOn;
 /// buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stream {
-    /// None: at the start, and after an open, or a stream that was not playing,
-    /// failed. One is opened when something wants to play.
+    /// None: at the start, and after an open, or a stream that neither played nor was
+    /// kept awake, failed. One is opened when something wants to play.
     Closed,
     /// Opened for what is held now, and has played none of it: if it fails, that
     /// was the one try.
@@ -29,6 +29,12 @@ pub(crate) enum Stream {
         /// [`REOPEN_WAIT`](super::recover::REOPEN_WAIT) after it failed.
         due: Instant,
     },
+    /// None could be opened to be kept awake. The awake time still runs, and
+    /// another is opened when the device asks for one, or something wants to play.
+    Missing {
+        /// The awake time's end.
+        until: Instant,
+    },
 }
 
 impl Stream {
@@ -36,7 +42,7 @@ impl Stream {
     pub(crate) fn buffer(self) -> Option<NonZeroU32> {
         match self {
             Self::Fresh(buffer) | Self::Used(buffer) => Some(buffer),
-            Self::Closed | Self::Reopening { .. } => None,
+            Self::Closed | Self::Reopening { .. } | Self::Missing { .. } => None,
         }
     }
 
@@ -44,7 +50,7 @@ impl Stream {
     pub(crate) fn used(self) -> Self {
         match self {
             Self::Fresh(buffer) => Self::Used(buffer),
-            Self::Closed | Self::Used(_) | Self::Reopening { .. } => self,
+            Self::Closed | Self::Used(_) | Self::Reopening { .. } | Self::Missing { .. } => self,
         }
     }
 }
@@ -56,9 +62,9 @@ pub(crate) enum Change {
     Opened(NonZeroU32, OpenedOn),
     /// It was let go of, for this reason; what is held goes on in the next.
     Closed(String),
-    /// It failed before it had played, for this reason: what was held is lost.
+    /// It failed before it had played, for this reason: what wanted to play is lost.
     Unplayed(String),
-    /// None opened, for this reason: what was held is lost.
+    /// None opened, for this reason: what wanted to play is lost.
     NotOpened(String),
 }
 
@@ -106,17 +112,17 @@ impl DeviceReport {
             Self::Changed(Change::Closed(why)) => log::info!(
                 Category::Audio,
                 why,
-                "the audio stream was closed; another is opened for what is to play"
+                "the audio stream was closed; another is opened for what is to play or to keep the device awake"
             ),
             Self::Changed(Change::Unplayed(why)) => log::warning!(
                 Category::Audio,
                 why,
-                "the audio device failed before it had played; what was to play is lost"
+                "the audio device failed before it had played; anything that was to play is lost"
             ),
             Self::Changed(Change::NotOpened(why)) => log::warning!(
                 Category::Audio,
                 why,
-                "no audio device could be opened; what was to play is lost"
+                "no audio device could be opened; anything that was to play is lost"
             ),
             Self::Stalled { call, took } => log::warning!(
                 Category::Audio,

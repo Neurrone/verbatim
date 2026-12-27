@@ -23,7 +23,7 @@
 //!
 //! - A pass of the audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes. Only where a stream opens or fails, on the recovery path, does that thread allocate.
 //! - Everything audible, speech and sounds alike, goes through the one mixer, so each part and index mark is reported as heard whichever synthesizer made it.
-//! - Nothing is ever told as heard that was not: a stream is opened only when something wants to play, once, and what one that does not open leaves unheard ends as failed, with no mark reached (`mixer`, "The device").
+//! - Nothing is ever told as heard that was not: a stream is opened for what wants to play only once, and what one that does not open leaves unheard ends as failed, with no mark reached (`mixer`, "The device").
 //! - Only the audio thread waits for the device, and nothing waits for the audio thread without a bound but the drop of the [`Mixer`], which Core never drops before its process ends. No push into a lane waits: one that finds it full is refused.
 //! - A failed wait of the audio thread's or the delivery thread's panics, which has Core started again. A call into the device that takes over 50 ms is logged.
 //! - What is played is recorded to a file by a tap that a [`SoundRecorder`] turns on and off while the audio thread runs, for a recording's video. Off, it costs the audio thread an atomic load or two a pass; the file is opened, written and closed on a thread of its own.
@@ -274,7 +274,7 @@ pub trait AudioDevice {
     /// default one while that is not there, letting go of the one before, and
     /// returns how many frames its buffer holds. Nothing is queued after opening,
     /// and playback is stopped. The audio thread opens one only when something wants
-    /// to play, and never again for the same.
+    /// to play, and never again for the same, or to keep the device awake.
     ///
     /// # Errors
     ///

@@ -105,9 +105,9 @@ Verbatim does the same with `[audio] sound_volume_follows_voice`, but for four c
 
 ### The audio device kept awake
 
-NVDA keeps the device awake after speech with a second player of silence (`SilencePlayer`, `nvdaHelper/local/wasapi.cpp` 723 to 836). When the default device changes in that time, or the chosen one returns, the player goes on in the new one (`feed`, 375 to 402), which is then awake before anything is said on it.
+NVDA keeps the device awake after speech with a second player of silence (`SilencePlayer`, `nvdaHelper/local/wasapi.cpp` 723 to 836). It looks at its device at least every 200 ms, so it goes on in another within that of any loss (`feed`, 375 to 402).
 
-Verbatim keeps its one stream started for the same time. A new default device, or the chosen one returned, is opened only for the next thing said, so one that sleeps may lose the start of that.
+Verbatim does the same as Windows tells of a new default device, or of the chosen one's loss or return. It is not told when only the format of the chosen device is changed, which ends its stream. The device is then opened again only for the next thing said, so one that sleeps may lose the start of that.
 
 **Pending** (Claude, 2026-12-27).
 

@@ -49,8 +49,8 @@ pub(crate) enum Pass {
     Wait(Until, Duration),
     /// Recovers the open stream, which failed with the error.
     Failed(AudioError),
-    /// Opens a stream, since something wants to play and none is open on the
-    /// device to play on.
+    /// Opens a stream, since something wants to play, or the device is to be kept
+    /// awake, and none is open on the device to play on.
     Open,
     /// Stops: the mixer is being dropped.
     Shutdown,
@@ -268,19 +268,59 @@ impl AudioLoop {
             self.record_pass(at, padding, 0, underrun);
         }
         self.end_pass();
+        let awake = matches!(self.queue.device, Device::Awake { .. });
+        if awake && device.needs_reopen() {
+            return Pass::Open;
+        }
         if self.queue.device.running() {
             return Pass::Wait(Until::Played, PLAYING_WAIT);
         }
         let timeout = if self.more_to_take() {
             Duration::ZERO
-        } else if let Stream::Reopening { due } = self.stream {
-            due.saturating_duration_since(at)
+        } else if let Stream::Reopening { due: end } | Stream::Missing { until: end } = self.stream
+        {
+            end.saturating_duration_since(at)
         } else if let Device::Awake { until, .. } = self.queue.device {
             until.saturating_duration_since(at)
         } else {
             IDLE_WAIT
         };
         Pass::Wait(Until::Woken, timeout)
+    }
+
+    /// When a device that has nothing to play from `at` on is kept awake until;
+    /// `None` where it is never kept so.
+    fn awake_from(&self, at: Instant) -> Option<Instant> {
+        at.checked_add(self.awake).filter(|_| !self.awake.is_zero())
+    }
+
+    /// When the awake time that runs now ends: a stream is kept started for it, or
+    /// none could be opened to be. `None` where none runs.
+    pub(crate) fn awake_until(&self) -> Option<Instant> {
+        match (self.queue.device, self.stream) {
+            (Device::Awake { until, .. }, _) | (_, Stream::Missing { until }) => Some(until),
+            (Device::Stopped { .. } | Device::Running { .. }, _) => None,
+        }
+        .filter(|until| Instant::now() < *until)
+    }
+
+    /// Starts the open stream, which has nothing to play, to be kept awake `until`
+    /// then. One that fails counts as awake, so that another is opened for it.
+    pub(crate) fn start_awake(
+        &mut self,
+        device: &mut dyn AudioDevice,
+        until: Instant,
+    ) -> Result<(), AudioError> {
+        // Its clock starts again from zero, and does not count the time it has
+        // nothing to play.
+        self.clock_base = self.queue.written;
+        self.queue.device = self.queue.device.awake(until);
+        device.start()
+    }
+
+    /// Whether a source wants to play.
+    pub(crate) fn wants_to_play(&self) -> bool {
+        self.sources.iter().any(|run| run.store.wants_to_play())
     }
 
     /// Nothing is queued, and a pass at `at` has nothing to write. A device that
@@ -293,7 +333,6 @@ impl AudioLoop {
         ran: bool,
         at: Instant,
     ) -> Result<(), AudioError> {
-        let awake = self.awake;
         match self.queue.device {
             Device::Awake { until, .. } if at >= until => {
                 device.stop();
@@ -303,16 +342,11 @@ impl AudioLoop {
                 }
             }
             Device::Running { .. } | Device::Stopped { .. } if ran => {
-                match at.checked_add(awake).filter(|_| !awake.is_zero()) {
-                    Some(until) => {
-                        if !self.queue.device.running() {
-                            // Its clock starts again from zero, and does not count
-                            // the time it has nothing to play.
-                            self.clock_base = self.queue.written;
-                            device.start()?;
-                        }
+                match self.awake_from(at) {
+                    Some(until) if self.queue.device.running() => {
                         self.queue.device = self.queue.device.awake(until);
                     }
+                    Some(until) => self.start_awake(device, until)?,
                     None if self.queue.device.running() => {
                         device.stop();
                         self.queue.device = self.queue.device.stopped();
@@ -327,21 +361,32 @@ impl AudioLoop {
     }
 
     /// Whether another stream is to be opened now, `at`, where `changed` says
-    /// that the device asks for another ([`AudioDevice::needs_reopen`]). Only for what
-    /// wants to play: an open stream is kept while nothing does, and one that
-    /// failed is then waited for no longer.
+    /// that the device asks for another ([`AudioDevice::needs_reopen`]): for what
+    /// wants to play, or where none is open to be kept awake. An open stream that
+    /// nothing wants is kept, and the end of the pass sees whether it is awake.
+    /// Where what a stream that failed was playing is cut or paused, the awake time
+    /// runs from then, and another is opened as if it had failed awake.
     fn should_open(&mut self, changed: bool, at: Instant) -> bool {
-        if !self.sources.iter().any(|run| run.store.wants_to_play()) {
-            self.stream = match self.stream {
-                Stream::Reopening { .. } => Stream::Closed,
-                Stream::Closed | Stream::Fresh(_) | Stream::Used(_) => self.stream.used(),
-            };
-            return false;
-        }
+        let wants = self.wants_to_play();
         match self.stream {
-            Stream::Closed => true,
-            Stream::Fresh(_) | Stream::Used(_) => changed,
-            Stream::Reopening { due } => changed || at >= due,
+            Stream::Closed => wants,
+            Stream::Fresh(_) | Stream::Used(_) if wants => changed,
+            Stream::Fresh(_) | Stream::Used(_) => {
+                self.stream = self.stream.used();
+                false
+            }
+            Stream::Reopening { due } if wants => changed || at >= due,
+            Stream::Reopening { .. } => {
+                let awake = self.awake_from(at);
+                self.stream = awake.map_or(Stream::Closed, |until| Stream::Missing { until });
+                awake.is_some()
+            }
+            Stream::Missing { .. } if wants => true,
+            Stream::Missing { until } if at < until => changed,
+            Stream::Missing { .. } => {
+                self.stream = Stream::Closed;
+                false
+            }
         }
     }
 

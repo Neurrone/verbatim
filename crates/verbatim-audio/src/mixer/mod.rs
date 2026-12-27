@@ -16,11 +16,12 @@
 //! The device. Everything is mixed in one format for the whole run
 //! ([`MIX`](crate::MIX)), which the device converts, and only the audio thread
 //! knows that there is a device. Its stream is one value that thread owns,
-//! `state::Stream`: closed, fresh, used or reopening. One is opened when a source
+//! `state::Stream`: closed, fresh, used, reopening or missing. One is opened when a source
 //! wants to play, that is, when it is not paused and holds a part or a
 //! sound, and none is open, or the device asks for another: the default one
 //! has changed and is played on, or the chosen one has returned
-//! (`run.rs`, `should_open`); never while idle, nor at the start. An open is tried
+//! (`run.rs`, `should_open`); never at the start, nor while idle but to go on
+//! keeping the device awake. An open is tried
 //! once: when it fails, or its stream does before it has played a frame, all that
 //! wanted to play is lost, with no mark reached, and what stands in the
 //! lanes with it, so that nothing seems heard that was not and nothing is heard
@@ -30,8 +31,8 @@
 //! nothing, so it is kept through all of this. Silence never stands for the
 //! device. With nothing left to play the stream stays
 //! started for [`AudioSettings::awake`](crate::AudioSettings::awake), given
-//! nothing, so that a device that sleeps does not (`run.rs`, `Device`); that time's
-//! end is the other timer. The rules are NVDA's, as
+//! nothing, so that a device that sleeps does not (`run.rs`, `Device`), and so is
+//! another opened in that time; its end is the other timer. The rules are NVDA's, as
 //! `books/dev/src/explanation/design/audio-device.md` tells.
 //!
 //! Wakes are plain events. A producer sets the audio thread's wake event

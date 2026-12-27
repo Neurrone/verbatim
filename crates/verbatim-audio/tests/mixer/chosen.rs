@@ -10,7 +10,8 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
 use crate::awake::{
-    asleep_on, awake_on, is_heard_with_no_wait_to_open, running_on, the_rest_is_heard,
+    asleep_on, awake_on, is_awake_on_another, is_heard_with_no_wait_to_open, running_on,
+    the_rest_is_heard,
 };
 use crate::rig::{Harness, ManualDevice, harness_on, harness_recorded, lost, part};
 
@@ -31,8 +32,9 @@ fn the_first_thing_said_is_heard_on_the_chosen_device_or_in_its_place() {
 }
 
 /// The chosen device unplugged as a line is read: the line goes on in the default
-/// one from where it stopped, once the wait is over. Unplugged while it is awake or
-/// asleep, what is said next is heard in the default one, with no wait.
+/// one from where it stopped, once the wait is over. Unplugged while it is awake,
+/// the default one is opened at once and kept awake; and while it is asleep, for what
+/// is said next, with no wait.
 #[test]
 fn the_chosen_devices_loss_in_each_state() {
     let mut harness = running_on(ManualDevice::choosing(true));
@@ -46,17 +48,23 @@ fn the_chosen_devices_loss_in_each_state() {
     the_rest_is_heard(&mut harness);
     assert_eq!(opened(&harness), (2, OpenedOn::InPlaceOfChosen));
 
-    for start in [awake_on, asleep_on] {
-        let mut harness = start(ManualDevice::choosing(true));
-        harness.device.take_chosen();
-        is_heard_with_no_wait_to_open(&mut harness);
-        assert_eq!(opened(&harness), (2, OpenedOn::InPlaceOfChosen));
-    }
+    let mut harness = awake_on(ManualDevice::choosing(true));
+    harness.device.take_chosen();
+    is_awake_on_another(&mut harness, 2);
+    harness.is_heard(2);
+    assert_eq!(opened(&harness), (2, OpenedOn::InPlaceOfChosen));
+
+    let mut harness = asleep_on(ManualDevice::choosing(true));
+    harness.device.take_chosen();
+    harness.nothing_more();
+    assert_eq!(opened(&harness), (1, OpenedOn::Chosen));
+    is_heard_with_no_wait_to_open(&mut harness);
+    assert_eq!(opened(&harness), (2, OpenedOn::InPlaceOfChosen));
 }
 
 /// The chosen device is plugged in while the default one plays in its place: the
-/// line goes on in it at once. While nothing plays no stream is opened for it until
-/// something is said, which is heard in it.
+/// line goes on in it at once, and so does the awake time. Once that is over no
+/// stream is opened for it until something is said, which is heard in it.
 #[test]
 fn the_chosen_devices_return_in_each_state() {
     let mut harness = running_on(ManualDevice::choosing(false));
@@ -67,15 +75,19 @@ fn the_chosen_devices_return_in_each_state() {
     the_rest_is_heard(&mut harness);
     assert_eq!(opened(&harness), (2, OpenedOn::Chosen));
 
-    for (start, playing) in [(awake_on as fn(_) -> _, true), (asleep_on, false)] {
-        let mut harness: Harness = start(ManualDevice::choosing(false));
-        harness.device.return_chosen();
-        harness.nothing_more();
-        assert_eq!(harness.playing(), playing);
-        assert_eq!(opened(&harness), (1, OpenedOn::InPlaceOfChosen));
-        harness.is_heard(2);
-        assert_eq!(opened(&harness), (2, OpenedOn::Chosen));
-    }
+    let mut harness = awake_on(ManualDevice::choosing(false));
+    harness.device.return_chosen();
+    is_awake_on_another(&mut harness, 2);
+    harness.is_heard(2);
+    assert_eq!(opened(&harness), (2, OpenedOn::Chosen));
+
+    let mut harness = asleep_on(ManualDevice::choosing(false));
+    harness.device.return_chosen();
+    harness.nothing_more();
+    assert!(!harness.playing());
+    assert_eq!(opened(&harness), (1, OpenedOn::InPlaceOfChosen));
+    harness.is_heard(2);
+    assert_eq!(opened(&harness), (2, OpenedOn::Chosen));
 }
 
 /// A new default device moves nothing off the chosen one, whatever it does.
@@ -114,15 +126,17 @@ fn a_new_default_in_place_of_the_chosen_device_in_each_state() {
     }
 }
 
-/// The chosen device comes back during a pause: nothing is opened until the resume,
-/// which goes on in it from where speech stopped.
+/// The chosen device comes back during a pause, in which the device is kept awake:
+/// it is opened and given nothing until the resume, which goes on in it from where
+/// speech stopped.
 #[test]
-fn the_chosen_devices_return_during_a_pause_waits_for_the_resume() {
+fn the_chosen_devices_return_during_a_pause_keeps_what_is_paused() {
     let mut harness = running_on(ManualDevice::choosing(false));
     harness.control.pause(true);
     harness.device.return_chosen();
     harness.nothing_more();
-    assert_eq!(opened(&harness), (1, OpenedOn::InPlaceOfChosen));
+    assert_eq!(opened(&harness), (2, OpenedOn::Chosen));
+    assert!(harness.playing());
     harness.control.pause(false);
     the_rest_is_heard(&mut harness);
     assert_eq!(opened(&harness), (2, OpenedOn::Chosen));
