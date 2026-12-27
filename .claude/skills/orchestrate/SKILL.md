@@ -9,9 +9,9 @@ This adds to `CLAUDE.md`'s "How work is done" what the main session does around 
 
 ## Who does what
 
-The main session decides, writes briefs and reads reports. Subagents research NVDA, build, test, review, commit, and push when told. The main session runs no cargo builds, tests, Clippy or `cargo xtask ci`, reads no source at length, and does not re-run what a subagent reported, because that is where past sessions spent their tokens.
+The main session decides, writes briefs and reads reports. Subagents research NVDA, build, test, review and commit; the main session pushes and waits for GitHub. The main session runs no cargo builds, tests, Clippy or `cargo xtask ci`, reads no source at length, and does not re-run what a subagent reported, because that is where past sessions spent their tokens.
 
-A subagent sees neither this conversation nor the memory. Reviewers run on Opus, and so does design and judgment work. Large mechanical changes (renames, moving facts between files, repointing citations) and a straight transcription of NVDA's source through the porting guide run on Sonnet (Dickson, 2026-12-19).
+A subagent sees neither this conversation nor the memory. Reviewers run on Opus, and so does design and judgment work. Large mechanical changes (renames, moving facts between files, repointing citations) and a straight transcription of NVDA's source through the porting guide run on Sonnet (Dickson, 2026-12-19), as does making recordings again, with their comparison to main's; a difference the brief does not list goes to the reviewer (Dickson, 2026-12-27). Such an agent is started with `model: sonnet`, since the builder's own file names Opus.
 
 Read a parity entry, or a section of `docs/nvda/` or `docs/design/`, with `python -I tools/entry.py <file> "<name>"`, because these files run to thousands of lines.
 
