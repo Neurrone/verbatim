@@ -73,6 +73,15 @@ pub struct Process {
     pub integrity: Option<u32>,
 }
 
+/// The window in front, as the test said.
+#[derive(Clone, Copy, Debug)]
+enum Front {
+    Window(WindowHandle),
+    Nothing,
+    /// The test said neither.
+    Unsaid,
+}
+
 /// Told each process that is opened.
 struct Told(Box<dyn Fn(Pid)>);
 
@@ -90,9 +99,7 @@ pub struct Desk {
     windows: BTreeMap<WindowHandle, Option<Window>>,
     /// Each ghost window and the hung window it stands for.
     ghosts: BTreeMap<WindowHandle, WindowHandle>,
-    /// The window in front, or that there is none; none where the test said
-    /// neither.
-    foreground: Option<Option<WindowHandle>>,
+    front: Front,
     focus: BTreeMap<ThreadId, WindowHandle>,
     processes: BTreeMap<Pid, Process>,
     opened: Option<Told>,
@@ -112,7 +119,7 @@ impl Desk {
         let desk = Self {
             windows: BTreeMap::new(),
             ghosts: BTreeMap::new(),
-            foreground: None,
+            front: Front::Unsaid,
             focus: BTreeMap::new(),
             processes: BTreeMap::new(),
             opened: None,
@@ -141,7 +148,7 @@ impl Desk {
     /// With `window` in front, or with none.
     #[must_use]
     pub fn in_front(mut self, window: Option<WindowHandle>) -> Self {
-        self.foreground = Some(window);
+        self.front = window.map_or(Front::Nothing, Front::Window);
         self
     }
 
@@ -209,9 +216,10 @@ impl Desk {
     /// The window in front, as `question` asks for it.
     #[track_caller]
     fn front(&self, question: &str) -> Option<WindowHandle> {
-        match self.foreground {
-            Some(front) => front,
-            None => unscripted(question, "the window in front"),
+        match self.front {
+            Front::Window(front) => Some(front),
+            Front::Nothing => None,
+            Front::Unsaid => unscripted(question, "the window in front"),
         }
     }
 
