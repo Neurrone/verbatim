@@ -26,7 +26,7 @@ How each works is [Recording and replay](../../explanation/design/recording.md),
 
 - **What is recorded**: every value that reaches Verbatim from outside, raw, below the parse; every hand-off between Verbatim's threads and processes, by its content once; every reducer's inputs in take order. The synthesizer's audio is not recorded. (2026-12-09)
 - **One typed raw trait per boundary**, recorded by a decorator and replayed by one implementation; only `Recorded<A>` can write an input line. (Claude, 2026-12-11)
-- **Matching** within the turn: a call is answered by the first recorded call ahead in its thread's turn that is equal to it, never across the arrival of another input; a call with no answer is a miss, never a default. (Claude, 2026-12-22)
+- **Matching** by place: a call is answered only by its thread's next line, which must be a call equal to it. The replay searches no further, and a call with no answer is a miss, never a default. (Claude, 2026-12-22)
 - **One replay, in the recorded order.** It lists each miss and goes on where it can; any miss or speech difference fails the scenario. A reader's changed content in the same place is tested through to Core's speech. (Claude, 2026-12-22)
 - **A change that adds, drops or reorders messages** is recorded again, never replayed over the old recording. (2026-12-22)
 - **Any speech difference, rewording included, forces a fresh recording**, and is reported. (2026-12-09)

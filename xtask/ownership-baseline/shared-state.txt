@@ -144,7 +144,8 @@ crates/verbatim-reader-rules-rewrite/src/saved.rs: static SCOPE
 crates/verbatim-recording/src/copying.rs: Copying.ended
 # reason: the run recording's one lock per process, which every recording
 # thread appends its lines through and which holds only the log's bytes
-# written and its sink (the recording's design, section 8.1); each
+# written and its sink (books/dev/src/explanation/design/recording.md,
+# "Where a line is written"); each
 # thread's own number and object count for a log, which only that thread
 # reads and writes; and the count that keys those per-thread entries to
 # their log, so that no log's numbers are taken for another's; and the

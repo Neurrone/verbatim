@@ -189,9 +189,8 @@ pub struct Door {
     pub named: &'static [(&'static str, &'static str)],
 }
 
-/// Why a crate is named for good: outside the amendment, on the design's
-/// named list.
-const OUTSIDE: &str = "outside the amendment, not yet behind an API";
+/// Why a crate is still named.
+const OUTSIDE: &str = "its calls are not yet behind an API";
 
 /// The crates besides the doors that depend on [`LIVE`], each with why: a
 /// test tool that runs its calls against real applications, never a crate

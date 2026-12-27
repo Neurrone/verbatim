@@ -39,7 +39,7 @@ use std::num::NonZeroU64;
 
 /// Which of a reader's registrations a UI Automation handler is added for,
 /// so that the replay matches each handler to the one recorded for the same
-/// registration (the amendment's "The registration plan and its routing").
+/// registration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Route {

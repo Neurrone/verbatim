@@ -28,8 +28,7 @@
 //! [`Writes`], so that this module, which the readers' deciding layer on a
 //! reducer's path names, reaches no file, thread or clock. Each of its
 //! methods takes an [`Only`], which only this module makes, so that only
-//! [`Recorded`] and [`Held`] write an input line (the amendment, "How the
-//! compiler enforces it").
+//! [`Recorded`] and [`Held`] write an input line.
 
 mod call;
 pub mod carrier;
