@@ -313,3 +313,17 @@ fn a_description_there_is_none_of_is_not_handed_on() {
     assert!(hands(character(",")));
     assert!(hands(SegmentContent::Text(String::new())));
 }
+
+/// A character described, as when it is asked for twice, is said by its
+/// description, a capital's told of as the letter is, and as itself where it
+/// has none.
+#[test]
+fn a_character_s_description_is_said_as_the_character_is() {
+    let says = |text: &str| {
+        let content = SegmentContent::CharacterDescription(text.to_owned());
+        said(&plain(), told(30, true), [content])
+    };
+    assert_eq!(says("b"), ["Bravo"]);
+    assert_eq!(says("B"), ["pitch 30", "cap Bravo", "pitch 0"]);
+    assert_eq!(says("5"), ["character 5"]);
+}
