@@ -91,7 +91,7 @@ pub fn warn_of_numbers(settings: &Settings) {
     for number in settings.out_of_range() {
         verbatim_log::warning!(
             Category::Processes,
-            setting = %number.setting,
+            setting = number.setting.as_str(),
             written = number.written,
             used = number.used,
             "a number in the settings file is out of range"
