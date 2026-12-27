@@ -128,7 +128,7 @@ fn a_selection_cut_says_the_count_of_its_whole_text() {
 }
 
 /// A text with no caret, whose selection array is empty, says its first
-/// line, read after (`speech/speech.py` 905 to 916).
+/// line, read after (`speech/speech.py` 905 to 916), its ending as it is.
 #[test]
 fn a_text_with_no_caret_says_its_first_line() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -140,8 +140,8 @@ fn a_text_with_no_caret_says_its_first_line() {
         ["ask 40 ReadTextWithFormatting"]
     );
     assert_eq!(rig.text_at.take().as_deref(), Some("Start"));
-    let did = rig.answer(APP, answered([spoken("first")]));
-    assert_eq!(did, ["say c1 Document first"]);
+    let did = rig.answer(APP, answered([spoken("first\r")]));
+    assert_eq!(did, ["say c1 Document first\r"]);
 }
 
 /// An empty classic edit control says "blank" after its properties, as

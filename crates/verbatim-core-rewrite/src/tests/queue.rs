@@ -34,7 +34,7 @@ fn told(rig: &Rig) -> Vec<Happened> {
     rig.reducer.core().features.probe.told().to_vec()
 }
 
-/// The name changes of the listener's elements `tokens`, as they show.
+/// The selections of the listener's elements `tokens`, as they show.
 fn names(rig: &Rig, tokens: &[u64]) -> Vec<Happened> {
     let listener = rig.generation(Peer::Listener);
     let names = ids(tokens).into_iter().map(|id| {
