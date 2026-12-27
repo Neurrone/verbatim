@@ -105,5 +105,5 @@ Each decision keeps its number, since code and documents cite it. One with a dec
 - **R2, outpost overhead** in working set and spawn latency on low-end devices: spare outposts started ahead, one shared outpost binary, and shared hosts as the fallback (D9).
 - **R3, remote operations on ARM64:** CI's `api-matrix` job tests them on an ARM64 runner too, with the check of how many instructions each program executes; real applications on ARM64 are unverified, and that is not scheduled.
 - **R4, Eloquence's** architecture or licensing: it is an adapter of its own on the architecture-flexible synthesizer host, in [the synthesizers phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/synthesizers.md).
-- **R5, UIAccess signing:** reading elevated windows needs `uiAccess=true` and signed binaries in a trusted path ([the installation phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/installed-copy.md)).
+- **R5, UIAccess signing:** reading elevated windows needs `uiAccess=true` and signed binaries in a trusted path ([the installed copy phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/installed-copy.md)).
 - **R6, the screen curtain on ARM64:** the Magnification API is checked when the overlay is built ([its phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/curtain.md)).
