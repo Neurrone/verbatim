@@ -252,29 +252,77 @@ impl GuiCore {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc::channel;
+    use std::sync::mpsc::{Receiver, channel};
 
+    use verbatim_config::Settings;
     use verbatim_config::dialog::Shown;
 
     use super::*;
     use crate::gui_thread::GuiThread;
     use crate::lifecycle::Lifecycle;
 
-    /// Core says why Exit and the settings dialog are refused under a message box,
-    /// so each refusal reaches it, and the menu's Settings item asks it meanwhile.
-    #[test]
-    fn core_is_told_of_each_refusal_under_a_message_box() {
+    /// The GUI with no window, and what it tells Core.
+    fn gui() -> (GuiCore, Receiver<FromGui>) {
         let (said, heard) = channel();
         let tell: TellCore = Box::new(move |told| said.send(told).expect("heard"));
         let (_sender, receiver) = crossbeam_channel::unbounded();
         let gui = GuiCore {
-            // SAFETY: no window exists in this process's tests, and each call this
-            // one makes into the C++ layer returns at once where there is none.
+            // SAFETY: no window exists in this process's tests, and each call these
+            // make into the C++ layer returns at once where there is none.
             gui: unsafe { GuiThread::new() },
             receiver,
             menu: Menu::OfCore(OfCore::new(tell)),
             lifecycle: RefCell::new(Lifecycle::new()),
         };
+        (gui, heard)
+    }
+
+    /// Core is sent a keep only once the question before it is answered, which with
+    /// no window is No, and OK is pressed again for a level chosen while a keep was
+    /// out.
+    #[test]
+    fn a_keep_goes_to_core_once_its_question_is_answered() {
+        let (gui, heard) = gui();
+        let shown = Shown {
+            values: Settings::default().shown("espeak"),
+            choices: Vec::new(),
+            synthesizer: None,
+        };
+        let Menu::OfCore(of_core) = &gui.menu else {
+            panic!("it runs for Core");
+        };
+        of_core.dialog.borrow_mut().open(&pages(), &shown);
+        // The General page's sounds and its log level, at debug.
+        let (sounds, level) = (0, 1);
+        let kept = || match heard.try_recv() {
+            Ok(FromGui::Dialog(FromDialog::Change {
+                number, changes, ..
+            })) => (number, changes.len()),
+            other => panic!("not a keep: {other:?}"),
+        };
+        gui.dialog_edited(sounds, 0);
+        gui.dialog_edited(level, 4);
+        gui.dialog_button(ffi::DialogButton::Ok);
+        let (number, changes) = kept();
+        assert_eq!(changes, 1, "the sounds alone");
+        gui.dialog_edited(level, 4);
+        let answer = ToDialog::Answer {
+            number,
+            shown,
+            problems: Vec::new(),
+        };
+        let later = gui.dialog_told(&[answer]);
+        assert_eq!(later, [Later::PressOk]);
+        assert!(heard.try_recv().is_err(), "nothing is sent unasked");
+        gui.do_later(&later[0]);
+        assert_eq!(kept().1, 0);
+    }
+
+    /// Core says why Exit and the settings dialog are refused under a message box,
+    /// so each refusal reaches it, and the menu's Settings item asks it meanwhile.
+    #[test]
+    fn core_is_told_of_each_refusal_under_a_message_box() {
+        let (gui, heard) = gui();
         let shown = gui.lifecycle.borrow().message_box_shown();
         gui.menu_chosen(ffi::MenuChoice::Exit);
         assert_eq!(heard.try_recv(), Ok(FromGui::Blocked));
