@@ -1,11 +1,13 @@
 //! Contained child processes: what Core launches outposts, the focus
 //! listener, and synthesizer hosts with.
 //!
-//! A child is created inside a kill-on-close job object
+//! A child is created inside a job object
 //! (`PROC_THREAD_ATTRIBUTE_JOB_LIST`), so it is contained from its first
-//! instruction, and dies when Core's job handle closes, whatever ends Core;
-//! in a build instrumented for coverage it ends instead when its pipes
-//! close, so it writes its profile.
+//! instruction. A synthesizer host's dies with Core's job handle, whatever
+//! ends Core; a reader's ([`launch_kept`]) does not kill on close, so that
+//! the reader shuts down cleanly after Core's death, and the guardian's job
+//! ends what is left. In a build instrumented for coverage every child ends
+//! instead when its pipes close, so it writes its profile.
 //! Creation and containment are one step: a Core that dies while
 //! launching a child cannot leave it outside a job, running or suspended.
 //! It talks to Core over two pipes the caller makes, typically with

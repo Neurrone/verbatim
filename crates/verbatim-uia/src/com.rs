@@ -67,8 +67,8 @@ pub(crate) fn guarded(handler: &'static str, body: impl FnOnce()) {
     }
 }
 
-/// Joins this thread to the process multithreaded apartment (architecture
-/// section 4: UIA client threads live in the MTA).
+/// Joins this thread to the process multithreaded apartment, where
+/// UI Automation's client threads live.
 ///
 /// Each successful call adds one to this thread's COM initialization count,
 /// and none is ever undone: `CoIncrementMTAUsage` keeps the MTA alive for

@@ -17,6 +17,8 @@ Part of [the porting guide](readme.md). How a ported behaviour composes what is 
 
 ## Phrases
 
+`msg!` and the generated English file are not built yet: they are an item of [the events and objects phase](../roadmap/events-objects.md), "Moved from the skeleton". Until then a phrase is a message of `verbatim-i18n`'s `verbatim.ftl`, said with `Span::message`, or with `Span::phrase` where it holds a value. The rules for `msg!`:
+
 - A phrase is defined where it is spoken, with `msg!` and its key and English text: `msg!("no-title", "No title")`. Its placeholders are checked at compile time, and the English Fluent file is generated from every `msg!`.
 - A key is kebab case, names the phrase rather than its place, and is unique across Verbatim; two `msg!` calls with one key and different text are an error (Claude, 2026-12-03).
 - A ported phrase uses NVDA's English text word for word, so the comparison with NVDA's speech matches and users hear familiar words. NVDA's non-English translations are never imported (CLAUDE.md, "NVDA provenance and tiers"); other languages are Verbatim's own Fluent files, kept by translators and checked against the English keys by the build.

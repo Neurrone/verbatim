@@ -1,8 +1,8 @@
-//! The integrity level of a process: the focus listener reads the
-//! foreground window's process's for every foreground change, and
-//! verbatim.exe reads its own, so that Core can decide whether the
-//! keyboard hook may hold keys back for the window in front (architecture
-//! section 5).
+//! The integrity level of a process: Core's shell reads a program's as it
+//! opens the program's outpost, and Core's own once at its start, so that
+//! Core can decide whether the keyboard hook may hold keys back for the
+//! window in front (`books/dev/src/explanation/design/key-holding.md`,
+//! "Elevated windows").
 //!
 //! Windows drops input Verbatim sends to a window of higher integrity, an
 //! elevated application's, without an error, since Verbatim runs without

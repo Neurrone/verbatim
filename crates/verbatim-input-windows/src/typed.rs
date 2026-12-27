@@ -1,8 +1,10 @@
 //! The text a key types: the source of a typed key's press.
 //!
-//! The hook translates each key it passes to the application with
-//! `ToUnicodeEx`, using the foreground thread's keyboard layout, before the
-//! application sees the key. Three things make that correct:
+//! For ports that take typing, the hook translates each key it passes to the
+//! application with `ToUnicodeEx`, using the foreground thread's keyboard
+//! layout, before the application sees the key. Core's ports take none until
+//! typed echo is built (`docs/roadmap/keys.md`), so today nothing is
+//! translated. These things make a translation correct:
 //!
 //! - It never changes the keyboard state. Windows keeps a pending dead key
 //!   (the accent of a US-International key, waiting for the letter it
@@ -20,12 +22,14 @@
 //!   the exception Windows makes: asked which thread owns it, Windows names
 //!   the first process attached to the console (a shell), whose layout is
 //!   not the one the console host translates keys with. The console host's
-//!   own thread is learned by the focus listener from the console window's
-//!   `WinEvents`, which always carry the thread that raised them, as NVDA
-//!   does for its issue 10113 (`IAccessibleHandler/internalWinEventHandler.py`
+//!   own thread is to be learned by the focus listener from the console
+//!   window's `WinEvents`, which always carry the thread that raised them, as
+//!   NVDA does for its issue 10113 (`IAccessibleHandler/internalWinEventHandler.py`
 //!   151 to 153 and 266 to 273, `NVDAObjects/UIA/winConsoleUIA.py` 378 to
 //!   388), and published by Core in the hook's view of the foreground
-//!   ([`HookForeground::keyboard_thread`]); the hook hooks no event.
+//!   ([`HookForeground::keyboard_thread`]); the hook hooks no event. That is
+//!   not built yet (`docs/roadmap/terminals.md`): Core always publishes
+//!   `None`, so a console's keys use the layout of the thread Windows names.
 //! - An input method composes keys into text the hook cannot know (Chinese,
 //!   Japanese, and Korean input), so with an input method's layout active
 //!   nothing is translated. Its committed text is not echoed; announcing

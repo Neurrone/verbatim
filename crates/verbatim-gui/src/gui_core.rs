@@ -107,8 +107,7 @@ impl GuiCore {
     /// once it runs, never inside wxWidgets' start, where a shutdown would
     /// find no main loop to end.
     pub(super) fn ready(&self, tray_icon: bool, refusal: u32) {
-        // Mark the frame so every outpost can recognize and suppress
-        // announcing it (decision D9); see `hidden_frame`'s module doc.
+        // Nothing reads the mark; see `hidden_frame`'s module doc.
         if let Some(hwnd) = foreground::hwnd_of(self.gui.frame_handle()) {
             hidden_frame::mark(hwnd);
         }

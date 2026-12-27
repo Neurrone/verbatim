@@ -106,10 +106,12 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 /// Name of the window property `verbatim-gui` stamps on Core's hidden 1x1
-/// main frame (decision D9): set (`SetPropW`) at the frame's creation and
-/// cleared (`RemovePropW`) at shutdown. Nothing reads it: the frame, which
+/// main frame: set (`SetPropW`) at the frame's creation and cleared
+/// (`RemovePropW`) at shutdown. Nothing reads it: the frame, which
 /// transits real focus around the Verbatim menu and the settings dialog, is
-/// silenced by Core's rule for its own program's invisible windows.
+/// silenced by Core's rule for its own program's invisible windows
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Verbatim's own
+/// program").
 pub const HIDDEN_FRAME_WINDOW_PROP: &str = "VerbatimHiddenFrame";
 
 /// The title of `verbatim-gui`'s hidden main frame, the window a new
