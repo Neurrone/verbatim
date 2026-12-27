@@ -58,8 +58,10 @@ fn said(id: &str, value: &str) -> String {
 /// `script` asks for `id` at `asked` and says it as `value`.
 fn steps(rig: &mut Rig, script: Script, (id, asked): (&str, &str), value: &str) {
     let did = run(rig, script);
-    let ask = format!("apply speech espeak {id} {asked}");
-    assert_eq!(did, [ask, said(id, value)], "{script:?}");
+    let asks = did.lines.first().cloned().unwrap_or_default();
+    let has = format!(" {id} {asked}");
+    assert!(asks.starts_with("apply speech espeak ") && asks.contains(&has));
+    assert_eq!(did, [asks, said(id, value)], "{script:?}");
 }
 
 fn moves(rig: &mut Rig, script: Script, id: &str, value: &str) {
@@ -183,9 +185,10 @@ fn a_step_past_the_end_asks_for_the_end_again() {
     answered(&mut rig, of, &but(&top)).nothing();
 }
 
-/// The ring is empty until a synthesizer runs, and every command says so.
+/// Until a synthesizer runs, every command says and does nothing. "No settings"
+/// is said of one that runs and has none.
 #[test]
-fn every_command_says_no_settings_until_a_synthesizer_runs() {
+fn every_command_is_silent_until_a_synthesizer_runs() {
     let mut rig = starting(None, &[]);
     for script in [
         FirstValue,
@@ -197,11 +200,15 @@ fn every_command_says_no_settings_until_a_synthesizer_runs() {
         Next,
         Previous,
     ] {
-        assert_eq!(run(&mut rig, script), ["say NoSettings"], "{script:?}");
+        assert_eq!(run(&mut rig, script), [""; 0], "{script:?}");
     }
     answer(&mut rig, 1, &AT_START).nothing();
     // The position has not moved.
     steps(&mut rig, Increase, ("rate", "Number(55)"), "Number(55)");
+    let mut none = runs(None, &[], &[]);
+    assert_eq!(none.decided().len(), AT_START.len(), "each is left out");
+    assert_eq!(run(&mut none, Increase), ["say NoSettings"]);
+    assert_eq!(run(&mut none, Next), ["say NoSettings"]);
 }
 
 /// Where the synthesizer has no such setting, the ring is at its rate, or else

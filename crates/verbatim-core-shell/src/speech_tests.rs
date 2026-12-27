@@ -150,7 +150,7 @@ fn asking(request: RequestNumber, synths: &[&str]) -> ToSpeech {
     });
     ToSpeech::ApplySpeech {
         request,
-        asked: SynthRequest::Start {
+        asked: SynthRequest {
             first: wanted.next().expect("a synthesizer"),
             fallbacks: wanted.collect(),
             trim_leading_silence: true,

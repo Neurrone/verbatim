@@ -185,13 +185,27 @@ impl SynthSettingsRing {
     }
 }
 
-/// The setting the ring is at, as last asked; none where there are none.
-fn at(cx: &Cx) -> Option<RingSetting> {
+/// The setting the ring is at, as last asked.
+fn at(cx: &Cx) -> At {
     cx.read(|core| {
-        let settings = core.ring_settings();
-        let place = core.features.synth_settings_ring.place(&settings)?;
-        settings.into_iter().nth(place)
+        let Some(settings) = core.ring_settings() else {
+            return At::Loading;
+        };
+        let place = core.features.synth_settings_ring.place(&settings);
+        let at = place.and_then(|place| settings.into_iter().nth(place));
+        at.map_or(At::NoSettings, At::Setting)
     })
+}
+
+/// Where the ring is.
+#[derive(Debug)]
+enum At {
+    /// No synthesizer runs yet. A command says and does nothing then; NVDA's
+    /// waits for the load (`docs/parity/speech-audio.md`).
+    Loading,
+    /// The one that runs has no settings.
+    NoSettings,
+    Setting(RingSetting),
 }
 
 /// How a command changes the setting.
@@ -263,11 +277,14 @@ impl To {
 /// end of its range is asked for and said again.
 fn change(mut cx: Cx, press: Pressed, to: To) -> Running {
     Box::pin(async move {
-        let changed = at(&cx).map(|setting| to.takes(setting));
-        if let Some(setting) = &changed {
+        let changed = match at(&cx) {
+            At::Setting(setting) => At::Setting(to.takes(setting)),
+            unchanged @ (At::Loading | At::NoSettings) => unchanged,
+        };
+        if let At::Setting(setting) = &changed {
             cx.ask_speech_setting(setting.which(), &setting.value(), &press);
         }
-        say(&mut cx, changed.as_ref());
+        say(&mut cx, &changed);
         Ok(())
     })
 }
@@ -277,28 +294,27 @@ fn change(mut cx: Cx, press: Pressed, to: To) -> Running {
 fn turn(mut cx: Cx, to: fn(usize, usize) -> usize) -> Running {
     Box::pin(async move {
         cx.change(move |core| {
-            let settings = core.ring_settings();
+            let settings = core.ring_settings().unwrap_or_default();
             let ring = &mut core.features.synth_settings_ring;
             let to = |at| to(at, settings.len());
             if let Some(setting) = ring.place(&settings).and_then(|at| settings.get(to(at))) {
                 ring.at = setting.which().clone();
             }
         });
-        let setting = at(&cx);
-        say(&mut cx, setting.as_ref());
+        let at = at(&cx);
+        say(&mut cx, &at);
         Ok(())
     })
 }
 
 /// Says a setting with its value, or that there is none.
-fn say(cx: &mut Cx, setting: Option<&RingSetting>) {
-    cx.say(vec![setting.map_or_else(
-        || Span::message(Message::NoSettings),
-        |setting| {
-            Span::phrase(Phrase::SynthSetting {
-                id: setting.which().clone(),
-                value: setting.shown(),
-            })
-        },
-    )]);
+fn say(cx: &mut Cx, at: &At) {
+    cx.say(vec![match at {
+        At::Loading => return,
+        At::NoSettings => Span::message(Message::NoSettings),
+        At::Setting(setting) => Span::phrase(Phrase::SynthSetting {
+            id: setting.which().clone(),
+            value: setting.shown(),
+        }),
+    }]);
 }

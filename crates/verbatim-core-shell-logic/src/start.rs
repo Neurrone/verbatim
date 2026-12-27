@@ -325,7 +325,7 @@ mod tests {
         let mut effects = reducer.step(Input::Time, Time(u64::MAX / 2)).into_effects();
         let Effect::ApplySpeech {
             asked:
-                SynthRequest::Start {
+                SynthRequest {
                     first,
                     mut fallbacks,
                     ..

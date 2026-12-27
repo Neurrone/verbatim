@@ -15,6 +15,7 @@ mod latency;
 mod nvda;
 mod pieces;
 mod queue;
+mod switching;
 
 use std::collections::{BTreeSet, VecDeque};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -197,13 +198,16 @@ impl Bench {
     }
 
     fn apply_trimming(&mut self, synthesizers: Vec<Wanted>, trims: bool) -> Vec<Effect> {
+        self.ask(1, synthesizers, trims)
+    }
+
+    /// Core's request `number`, for the first of `synthesizers`.
+    fn ask(&mut self, number: u64, synthesizers: Vec<Wanted>, trims: bool) -> Vec<Effect> {
         let mut synthesizers = synthesizers.into_iter();
-        let first = synthesizers.next().expect("a synthesizer");
-        let request = RequestNumber(NonZeroU64::MIN);
         self.item(ToSpeech::ApplySpeech {
-            request,
-            asked: SynthRequest::Start {
-                first,
+            request: RequestNumber(NonZeroU64::new(number).expect("a number")),
+            asked: SynthRequest {
+                first: synthesizers.next().expect("a synthesizer"),
                 fallbacks: synthesizers.collect(),
                 trim_leading_silence: trims,
             },
@@ -214,10 +218,22 @@ impl Bench {
     fn up(&mut self, host: u64) -> Vec<Effect> {
         self.item(ToSpeech::Launched(HostNumber(host)));
         let mut effects = self.read(host, vec![ready()]);
-        let given = |effect: &Effect| matches!(effect, Effect::Host(_, ToHost::SetSetting { .. }));
-        let count = effects.iter().filter(|effect| given(effect)).count();
-        for _ in 0..count {
-            effects = self.read(host, vec![applied(&[("rate", 70), ("pitch", 40)])]);
+        let given = effects.iter().filter_map(|effect| match effect {
+            Effect::Host(_, ToHost::SetSetting { id, value }) => Some((id.clone(), value.clone())),
+            _ => None,
+        });
+        let mut values = values(&[("rate", 50), ("pitch", 50)]);
+        for (id, value) in given.collect::<Values>() {
+            if let Some((_, runs)) = values.iter_mut().find(|(of, _)| *of == id) {
+                *runs = value;
+            }
+            effects = self.read(
+                host,
+                vec![FromHost::SettingApplied {
+                    refused: None,
+                    values: values.clone(),
+                }],
+            );
         }
         effects
     }

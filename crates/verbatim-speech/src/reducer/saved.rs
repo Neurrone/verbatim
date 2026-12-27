@@ -71,6 +71,7 @@ impl State<Traced> {
             unreturned: self.unreturned,
             latest_key: self.latest_key,
             synth: self.synth,
+            left_out: self.left_out,
             next_host: self.next_host,
             ending: self.ending,
             latency: self.latency,

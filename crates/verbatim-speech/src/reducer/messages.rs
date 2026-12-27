@@ -43,13 +43,13 @@ pub enum Input {
 pub enum ToSpeech {
     /// Core's shell says something.
     Say(Box<Say>),
-    /// Core has a synthesizer started, once and first, and later the one that
-    /// runs changed.
+    /// Core says all it wants of the synthesizer: first, to have one started,
+    /// and then at each change. The reducer finds what differs.
     ApplySpeech {
         /// The number its answer names. A newer request takes the place of
         /// one not yet answered, which gets no answer.
         request: RequestNumber,
-        /// Which of the two, with what it takes.
+        /// The synthesizers in order, with their settings.
         asked: SynthRequest,
     },
     /// Everything said ends.

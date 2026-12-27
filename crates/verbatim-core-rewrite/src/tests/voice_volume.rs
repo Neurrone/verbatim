@@ -38,7 +38,10 @@ fn step(rig: &mut Rig, id: &'static str, value: i32) -> u64 {
         let asked = SettingValue::Number(value);
         cx.ask_speech_setting(&SettingId::new(id), &asked, &Pressed::fixture());
     });
-    assert_eq!(asked, [format!("apply speech espeak {id} Number({value})")]);
+    assert_eq!(
+        asked,
+        [format!("apply speech espeak {id} Number({value}), onecore")]
+    );
     last(rig)
 }
 

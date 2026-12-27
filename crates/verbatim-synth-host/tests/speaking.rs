@@ -490,10 +490,10 @@ fn memory() -> Memory {
     Memory::clocked(core, clock).expect("a recorder")
 }
 
-/// A start of the first of `synths` that can.
+/// All Core wants: the first of `synths` that can start.
 fn starting(synths: &[&str]) -> SynthRequest {
     let mut synths = synths.iter().map(|synth| wanted(synth));
-    SynthRequest::Start {
+    SynthRequest {
         first: synths.next().expect("a synthesizer"),
         fallbacks: synths.collect(),
         trim_leading_silence: true,
@@ -556,10 +556,13 @@ fn assert_a_raised_rate_shortens_words(synth: &str) {
     let rate = (SettingId::new("rate"), SettingValue::Number(100));
     rig.post(ToSpeech::ApplySpeech {
         request: RequestNumber(NonZeroU64::new(2).expect("a number")),
-        asked: SynthRequest::Change(Wanted {
-            settings: vec![rate],
-            ..wanted(synth)
-        }),
+        asked: SynthRequest {
+            first: Wanted {
+                settings: vec![rate],
+                ..wanted(synth)
+            },
+            ..starting(&[synth])
+        },
     });
     rig.say(2, WORDS, 1);
     rig.until(&Heard::Applied(SynthId::new(synth)));
@@ -570,6 +573,28 @@ fn assert_a_raised_rate_shortens_words(synth: &str) {
         "{before} frames, then {after}"
     );
     assert_eq!(rig.count(&Heard::Launch), 1);
+}
+
+/// Each is heard in turn, by a host of its own.
+fn a_switch_to_onecore_and_back_is_heard_each_time() {
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_verbatim-synth-host"));
+    let mut rig = Rig::with(exe, MixerBuilder::silent(SETTINGS));
+    let turns = [
+        ["espeak", "onecore"],
+        ["onecore", "espeak"],
+        ["espeak", "onecore"],
+    ];
+    for (id, synths) in (1..).zip(turns) {
+        rig.post(ToSpeech::ApplySpeech {
+            request: RequestNumber(NonZeroU64::new(id).expect("a number")),
+            asked: starting(&synths),
+        });
+        // Said before the new one runs, it waits for that.
+        rig.say(id, "one two", 1);
+        rig.until(&Heard::Applied(SynthId::new(synths[0])));
+        rig.completed(id);
+    }
+    assert_eq!(rig.count(&Heard::Launch), 3);
 }
 
 /// The first dies as it starts and the second hangs: the third speaks what
@@ -850,6 +875,7 @@ fn main() -> ExitCode {
         onecores_host_speaks_what_is_said_to_its_end,
         espeak_ngs_rate_raised_as_it_runs_shortens_the_same_words,
         onecores_rate_raised_as_it_runs_shortens_the_same_words,
+        a_switch_to_onecore_and_back_is_heard_each_time,
         a_host_that_dies_or_hangs_as_it_starts_is_given_up_for_the_next,
         no_host_launched_is_no_speech,
         a_host_that_crashes_as_it_speaks_is_started_again,

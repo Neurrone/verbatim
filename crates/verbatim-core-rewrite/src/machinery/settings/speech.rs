@@ -8,9 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::synth::{
-    RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, SynthRequest, Wanted,
-};
+use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
 use verbatim_model::{ShownValue, TraceId};
 use verbatim_protocol::peer::{EventKind, RequestNumber};
 use verbatim_settings::{ConfigValue, SoundVolume, SpellingConfig};
@@ -47,8 +45,8 @@ pub(crate) struct Runs {
 struct Asked {
     request: RequestNumber,
     /// Every value asked and not answered, by this request and those it
-    /// replaced, each of which named its own alone. The answer to this one
-    /// tells what became of them all. It is never empty.
+    /// replaced. This one names them all, so its answer tells what became of
+    /// each. It is never empty.
     values: BTreeMap<SettingId, SettingValue>,
 }
 
@@ -243,19 +241,19 @@ impl crate::Core {
     }
 
     /// The running synthesizer's settings, in its own order, each at the value
-    /// last asked of it, or else the one speech last answered. There is none
-    /// while no synthesizer runs yet.
+    /// last asked of it, or else the one speech last answered; none while no
+    /// synthesizer runs yet.
     ///
     /// Core is not told of a value a restart drops, since only a request is
     /// answered. Until the next one is, such a setting is read here at its
     /// older value.
     #[must_use]
-    pub fn ring_settings(&self) -> Vec<RingSetting> {
+    pub fn ring_settings(&self) -> Option<Vec<RingSetting>> {
         match &self.reducer.speech_settings {
-            SpeechSettings::Starting(_) => Vec::new(),
+            SpeechSettings::Starting(_) => None,
             SpeechSettings::Runs(runs) => {
                 let settings = runs.answered.iter();
-                settings.map(|setting| runs.as_wanted(setting)).collect()
+                Some(settings.map(|setting| runs.as_wanted(setting)).collect())
             }
         }
     }
@@ -293,9 +291,8 @@ impl Cx {
     /// `value`. It is saved once speech answers that it runs. Said after this,
     /// words are heard with the new value.
     ///
-    /// A value Core believes the setting has is asked too, since a restart may
-    /// have dropped it: speech answers at once if it holds it, and gives it to
-    /// the host if not.
+    /// A value Core believes the setting has is asked too: only speech knows
+    /// what runs, and answers at once where nothing differs.
     ///
     /// Its callers are the commands of the synthesizer settings ring
     /// ([`synth_settings_ring`](crate::features::synth_settings_ring)). They
@@ -312,7 +309,10 @@ impl Cx {
 impl Shared {
     fn ask_speech_setting(&mut self, trace: TraceId, id: &SettingId, value: &SettingValue) {
         let found = self.core.ring_settings();
-        let found = found.into_iter().find(|setting| setting.which() == id);
+        let found = found
+            .into_iter()
+            .flatten()
+            .find(|setting| setting.which() == id);
         if found.and_then(|setting| setting.holding(value)).is_none() {
             let unusable = Decision::UnusableSetting(id.clone(), Some(value.clone()));
             return self.log_of(trace, unusable);
@@ -324,17 +324,10 @@ impl Shared {
         };
         let mut values = runs.asked.take().map_or_else(BTreeMap::new, |it| it.values);
         values.insert(id.clone(), value.clone());
-        // This value alone: speech holds those asked before it, and one it
-        // dropped for crashing its hosts comes back only when asked anew.
-        let wanted = Wanted {
-            synthesizer: runs.synthesizer.clone(),
-            settings: vec![(id.clone(), value.clone())],
-        };
+        let running = Some((&runs.synthesizer, &values));
+        let asked = self.core.settings.speech_wanted(running);
         runs.asked = Some(Asked { request, values });
-        self.effects.push(Effect::ApplySpeech {
-            request,
-            asked: SynthRequest::Change(wanted),
-        });
+        self.effects.push(Effect::ApplySpeech { request, asked });
     }
 
     /// Takes the answer to Core's first request, that `running` runs. Nothing

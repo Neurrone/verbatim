@@ -159,27 +159,23 @@ pub type Values = Vec<(SettingId, SettingValue)>;
 pub struct Wanted {
     /// The synthesizer.
     pub synthesizer: SynthId,
-    /// Its settings. One it does not have is ignored.
+    /// Every value Core has for it. A setting not named is to have the
+    /// synthesizer's own value, and one it does not have is ignored.
     pub settings: Values,
 }
 
-/// What Core asks speech to run: the one form of request for the start, a change
-/// of the settings ring's, and later the profiles (Dickson, 2026-12-27).
+/// What Core wants speech to run, whole: the one form of request for a start, a
+/// change of a setting, a change of synthesizer, and later the profiles
+/// (Dickson, 2026-12-27). Speech finds what differs from what it runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SynthRequest {
-    /// The first synthesizer of these that starts.
-    Start {
-        /// The one to try first.
-        first: Wanted,
-        /// Those to try after it, in order.
-        fallbacks: Vec<Wanted>,
-        /// Whether the silence a part's audio starts with is left out, for as
-        /// long as the one that starts runs.
-        trim_leading_silence: bool,
-    },
-    /// The synthesizer that runs, with the settings just asked of it: one not
-    /// named keeps its value.
-    Change(Wanted),
+pub struct SynthRequest {
+    /// The synthesizer to run.
+    pub first: Wanted,
+    /// Those to try after it, in order, used only where speech has to start
+    /// one.
+    pub fallbacks: Vec<Wanted>,
+    /// Whether the silence a part's audio starts with is left out.
+    pub trim_leading_silence: bool,
 }
 
 /// A synthesizer as it runs.

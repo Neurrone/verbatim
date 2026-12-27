@@ -140,9 +140,9 @@ pub(super) fn last(rig: &mut Rig) -> u64 {
     number(rig.read(|core| core.last_minted()))
 }
 
-/// The settings as a command reads them.
+/// The settings as a command reads them, of the synthesizer that runs.
 fn ring(rig: &mut Rig) -> Vec<(String, SettingValue)> {
-    let settings = rig.read(|core| core.ring_settings());
+    let settings = rig.read(|core| core.ring_settings().expect("one runs"));
     let pair = |setting: &RingSetting| (setting.which().0.clone(), setting.value());
     settings.iter().map(pair).collect()
 }
@@ -168,27 +168,36 @@ pub(super) fn saved(rig: &mut Rig) -> (BTreeMap<String, ConfigValue>, Option<Str
 #[test]
 fn the_first_answer_gives_the_settings_and_saves_nothing() {
     let mut rig = starting(None, &[("rate", "70")]);
-    assert_eq!(ring(&mut rig), []);
+    assert_eq!(rig.read(|core| core.ring_settings()), None);
     answer(&mut rig, 1, &AT_START).nothing();
     assert_eq!(ring(&mut rig), rung(&AT_START));
     assert_eq!(rig.saved, []);
 }
 
 /// The request goes before the words, so they are heard with the new value.
-/// It is read as asked at once, and saved only once answered.
+/// It is read as asked at once, and saved only once answered. Each names every
+/// value the file has.
 #[test]
 fn a_value_asked_is_sent_before_its_words_and_saved_once_it_runs() {
     let mut rig = runs(None, &[], &AT_START);
     for (id, to, sent) in [
-        ("rate", "55", "Number(55)"),
-        ("rate-boost", "on", "Toggle(true)"),
-        ("voice", "ben", "Choice(\"ben\")"),
+        ("rate", "55", "rate Number(55)"),
+        (
+            "rate-boost",
+            "on",
+            "rate Number(55) rate-boost Toggle(true)",
+        ),
+        (
+            "voice",
+            "ben",
+            "rate Number(55) rate-boost Toggle(true) voice Choice(\"ben\")",
+        ),
     ] {
         let did = ask(&mut rig, id, to);
         assert_eq!(
             did,
             [
-                format!("apply speech espeak {id} {sent}"),
+                format!("apply speech espeak {sent}, onecore"),
                 format!("say {id} {to}"),
             ]
         );
@@ -200,16 +209,18 @@ fn a_value_asked_is_sent_before_its_words_and_saved_once_it_runs() {
     }
 }
 
-/// A value Core believes the setting has is asked all the same, since a
-/// restart may have dropped it with Core not told. It is answered at once
-/// where it runs.
+/// A value Core believes the setting has is asked all the same: only speech
+/// knows what runs. It is answered at once where it runs.
 #[test]
 fn a_value_the_setting_has_is_asked_again() {
     let mut rig = runs(None, &[("rate", "50")], &AT_START);
     for _ in 0..2 {
         assert_eq!(
             ask(&mut rig, "rate", "50"),
-            ["apply speech espeak rate Number(50)", "say rate 50"]
+            [
+                "apply speech espeak rate Number(50), onecore",
+                "say rate 50"
+            ]
         );
     }
     let of = last(&mut rig);
@@ -218,15 +229,19 @@ fn a_value_the_setting_has_is_asked_again() {
 }
 
 /// Speech dropped the rate with nothing left to say, so nothing answered. A
-/// step of the pitch does not name the rate, and its answer, which is the
-/// first to tell of it, is what the rate is judged by.
+/// step of the pitch names the rate again, which speech skips, and its answer,
+/// the first to tell of it, is what the rate is judged by. The next names the
+/// file's.
 #[test]
-fn a_value_dropped_with_no_answer_is_not_asked_by_a_later_step() {
+fn a_value_dropped_with_no_answer_is_named_until_one_comes() {
     let mut rig = runs(None, &[("rate", "50")], &AT_START);
     asks(&mut rig, "rate", "55");
     assert_eq!(
         ask(&mut rig, "pitch", "45"),
-        ["apply speech espeak pitch Number(45)", "say pitch 45"]
+        [
+            "apply speech espeak pitch Number(45) rate Number(55), onecore",
+            "say pitch 45"
+        ]
     );
     let of = last(&mut rig);
     let now = but(&[("pitch", "45")]);
@@ -236,10 +251,17 @@ fn a_value_dropped_with_no_answer_is_not_asked_by_a_later_step() {
     let not = "not taken espeak rate Number(55), runs Some(Number(50))";
     assert_eq!(rig.decided(), [not]);
     assert_eq!(ring(&mut rig), rung(&now));
+    assert_eq!(
+        ask(&mut rig, "pitch", "50"),
+        [
+            "apply speech espeak pitch Number(50) rate Number(50), onecore",
+            "say pitch 50"
+        ]
+    );
 }
 
-/// Several quick steps: each request names its own value alone. An answer that
-/// crossed a newer request changes and saves nothing, and the newest answer
+/// Several quick steps: each request names every value not yet answered. An
+/// answer that crossed a newer request changes and saves nothing, and the newest answer
 /// saves all, once.
 #[test]
 fn quick_steps_are_saved_once_by_the_newest_answer() {
@@ -248,7 +270,10 @@ fn quick_steps_are_saved_once_by_the_newest_answer() {
     asks(&mut rig, "rate", "60");
     assert_eq!(
         ask(&mut rig, "pitch", "45"),
-        ["apply speech espeak pitch Number(45)", "say pitch 45"]
+        [
+            "apply speech espeak pitch Number(45) rate Number(60), onecore",
+            "say pitch 45"
+        ]
     );
     answered(&mut rig, first, &but(&[("rate", "55")])).nothing();
     assert_eq!(rig.decided(), [format!("late {first}")]);
@@ -257,10 +282,13 @@ fn quick_steps_are_saved_once_by_the_newest_answer() {
     let newest = last(&mut rig);
     assert_eq!(answered(&mut rig, newest, &but(&wanted)), ["save"]);
     assert_eq!(saved(&mut rig), (section(&wanted), None));
-    // It is answered: the next names its own value alone.
+    // Answered and saved, the pitch is named from the file.
     assert_eq!(
         ask(&mut rig, "rate", "65"),
-        ["apply speech espeak rate Number(65)", "say rate 65"]
+        [
+            "apply speech espeak pitch Number(45) rate Number(65), onecore",
+            "say rate 65"
+        ]
     );
     answered(&mut rig, newest, &but(&wanted)).nothing();
     assert_eq!(rig.decided(), [format!("late {newest}")]);
@@ -274,7 +302,10 @@ fn a_step_back_before_the_answer_is_sent() {
     asks(&mut rig, "rate", "55");
     assert_eq!(
         ask(&mut rig, "rate", "50"),
-        ["apply speech espeak rate Number(50)", "say rate 50"]
+        [
+            "apply speech espeak rate Number(50), onecore",
+            "say rate 50"
+        ]
     );
     let of = last(&mut rig);
     answered(&mut rig, of, &AT_START).nothing();
@@ -295,14 +326,14 @@ fn an_answer_that_waits_behind_a_newer_step_is_late() {
     })))
     .nothing();
     let did = answered(&mut rig, first, &but(&[("rate", "55")]));
-    assert_eq!(did, ["apply speech espeak rate Number(60)"]);
+    assert_eq!(did, ["apply speech espeak rate Number(60), onecore"]);
     rig.pass(PUMP_MAX_DELAY).nothing();
     assert_eq!(rig.decided(), [format!("late {first}")]);
 }
 
 /// A value the answer gives otherwise was refused, clamped or dropped at a
 /// crash: it is logged and the file keeps the user's, while another asked
-/// beside it is saved. The next request does not name it again.
+/// beside it is saved. The next request names the file's value, not it.
 #[test]
 fn a_value_that_does_not_run_as_asked_is_logged_and_the_file_keeps_its_own() {
     let mut rig = runs(None, &[("rate", "40")], &but(&[("rate", "40")]));
@@ -317,12 +348,18 @@ fn a_value_that_does_not_run_as_asked_is_logged_and_the_file_keeps_its_own() {
     assert_eq!(ring(&mut rig), rung(&now));
     assert_eq!(
         ask(&mut rig, "pitch", "65"),
-        ["apply speech espeak pitch Number(65)", "say pitch 65"]
+        [
+            "apply speech espeak pitch Number(65) rate Number(40), onecore",
+            "say pitch 65"
+        ]
     );
     // Asked again, it is sent again.
     assert_eq!(
         ask(&mut rig, "rate", "55"),
-        ["apply speech espeak rate Number(55)", "say rate 55"]
+        [
+            "apply speech espeak pitch Number(65) rate Number(55), onecore",
+            "say rate 55"
+        ]
     );
 }
 
@@ -343,13 +380,17 @@ fn a_saved_value_a_start_or_a_restart_dropped_is_never_saved_over() {
 }
 
 /// eSpeak NG speaks in `OneCore`'s place: its own values change, and the
-/// user's choice stays.
+/// user's choice stays. It is first in the list, so that a change does not
+/// start the other again.
 #[test]
 fn a_fallback_synth_is_not_saved_as_the_users_choice() {
     let mut rig = runs(Some("onecore"), &[], &AT_START);
     assert_eq!(
         ask(&mut rig, "rate", "55"),
-        ["apply speech espeak rate Number(55)", "say rate 55"]
+        [
+            "apply speech espeak rate Number(55), onecore",
+            "say rate 55"
+        ]
     );
     let of = last(&mut rig);
     assert_eq!(answered(&mut rig, of, &but(&[("rate", "55")])), ["save"]);

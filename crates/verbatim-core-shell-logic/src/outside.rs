@@ -202,8 +202,8 @@ pub trait Outside {
     /// Has speech drop each of these utterances it still holds.
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, by: &impl Hands) -> Self::Judged;
 
-    /// Has speech start or change a synthesizer as `asked`, its answer naming
-    /// `request`.
+    /// Has speech run the synthesizer and the settings `asked`, its answer
+    /// naming `request`.
     fn apply_speech(
         &mut self,
         request: RequestNumber,

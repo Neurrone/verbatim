@@ -429,9 +429,7 @@ impl Devices for Noting {
             let _ = plane.post(Broadcast::speech_started(said.handed.id(), Time(0)));
         }
         if let ToSpeech::ApplySpeech { asked, .. } = &item {
-            let SynthRequest::Start { fallbacks, .. } = asked else {
-                panic!("nothing asks for a change: {asked:?}");
-            };
+            let SynthRequest { fallbacks, .. } = asked;
             self.note(format!("apply speech of 1 and {}", fallbacks.len()));
         }
     }

@@ -16,7 +16,7 @@ use std::time::Duration;
 #[cfg(test)]
 use verbatim_model::FormatAttribute;
 use verbatim_model::FormatSet;
-use verbatim_model::synth::{SettingId, SynthId, SynthRequest, Wanted, ids};
+use verbatim_model::synth::{SettingId, SettingValue, SynthId, SynthRequest, Wanted, ids};
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 pub(crate) use verbatim_protocol::peer::{AppName, Executable};
 use verbatim_settings::Settings as SettingsFile;
@@ -447,27 +447,50 @@ impl Settings {
         SynthId::new(chosen.map_or(ids::ESPEAK, String::as_str))
     }
 
-    /// The start Core asks of speech: the first synthesizer, then eSpeak NG and
-    /// Windows `OneCore`, each once with its own settings, but a number beyond
-    /// what a setting can take, so that the synthesizer keeps its own value.
-    pub(crate) fn speech_start(&self) -> SynthRequest {
-        let first = self.first_synthesizer();
-        let others = [ids::ESPEAK, ids::ONECORE].map(SynthId::new);
-        let others = others.into_iter().filter(|id| *id != first);
-        let wanted = |synthesizer: SynthId| {
-            let own = self.file().speech.synth_settings.get(&synthesizer.0);
-            let taken = own.into_iter().flatten();
+    /// All that Core wants of speech, as `runs` has it. Listed each once: the
+    /// synthesizer that runs, if one does, so that another is never started in
+    /// its place by a change of a setting; then the one the user chose, eSpeak
+    /// NG and Windows `OneCore`. Each has its own settings of the file, with
+    /// those asked of the one that runs and not yet answered in their place. A
+    /// number beyond what a setting can take is not named, so that the
+    /// synthesizer keeps its own value.
+    // TODO(port): the synthesizer switched to comes before the one that runs
+    // (docs/roadmap/gui.md).
+    pub(crate) fn speech_wanted(
+        &self,
+        runs: Option<(&SynthId, &BTreeMap<SettingId, SettingValue>)>,
+    ) -> SynthRequest {
+        let own = |synthesizer: SynthId| {
+            let file = self.file().speech.synth_settings.get(&synthesizer.0);
+            let mut settings: BTreeMap<_, _> = file
+                .into_iter()
+                .flatten()
+                .filter_map(|(id, value)| Some((SettingId::new(id), value.taken()?)))
+                .collect();
+            if let Some((_, asked)) = runs.filter(|(running, _)| **running == synthesizer) {
+                settings.extend(asked.clone());
+            }
             Wanted {
-                settings: taken
-                    .filter_map(|(id, value)| Some((SettingId::new(id), value.taken()?)))
-                    .collect(),
                 synthesizer,
+                settings: settings.into_iter().collect(),
             }
         };
-        SynthRequest::Start {
-            fallbacks: others.map(wanted).collect(),
-            first: wanted(first),
-            trim_leading_silence: self.base.file.speech.trim_leading_silence,
+        let chosen = self.first_synthesizer();
+        let first = runs.map_or_else(|| chosen.clone(), |(running, _)| running.clone());
+        let mut others: Vec<SynthId> = Vec::new();
+        for id in [
+            chosen,
+            SynthId::new(ids::ESPEAK),
+            SynthId::new(ids::ONECORE),
+        ] {
+            if id != first && !others.contains(&id) {
+                others.push(id);
+            }
+        }
+        SynthRequest {
+            first: own(first),
+            fallbacks: others.into_iter().map(own).collect(),
+            trim_leading_silence: self.file().speech.trim_leading_silence,
         }
     }
 

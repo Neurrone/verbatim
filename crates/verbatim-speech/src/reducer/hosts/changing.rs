@@ -1,17 +1,22 @@
-//! Settings changed while the synthesizer runs: what is asked is held as the
-//! next host's, given to the host that runs, and answered once that owes no
-//! setting. Each value held says how it has fared, by which a host's failure
-//! at it costs it.
+//! Settings changed while the synthesizer runs. Core names every value it
+//! wants, and each that differs is held as the next host's, given to the host
+//! that runs, and answered once that owes no setting. Each value held says how
+//! it has fared, by which a host's failure at it costs it. One given up is
+//! remembered as left out, since Core may name it at every later change.
 
-use verbatim_model::synth::{RunningSynth, SettingId, SettingValue, Values};
+use std::collections::BTreeMap;
+
+use verbatim_model::synth::{
+    RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, Values,
+};
 use verbatim_protocol::peer::RequestNumber;
 
 use serde::{Deserialize, Serialize};
 
 use super::super::Step;
 use super::super::messages::{Effect, ToCore, ToHost};
-use super::starting::{LetGo, left_out};
-use super::{Applying, Host, Owed, Running, StartingLink, Synth, Up};
+use super::starting::{LetGo, log_left_out};
+use super::{Applying, Host, Owed, Running, StartingLink, Synth, Up, value_of};
 
 /// The values the running synthesizer's next host is given: those its host
 /// last told, with each asked of it since, less each that hosts failed at.
@@ -26,15 +31,42 @@ struct HeldValue {
 }
 
 /// How a value held has fared with hosts.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 enum Trial {
-    /// A host told it, or answered for it.
+    /// A host told it, or took it.
     Ran,
-    /// It was asked for, and no host has answered for it or failed at it.
-    Untried,
-    /// One host died, hung or was too slow at it, and none has answered for
-    /// it.
-    FailedOnce,
+    /// It was asked for, and no host has answered for it.
+    New {
+        /// The last value a host ran, which is held again if this is given up:
+        /// none where that was given up too, so that the synthesizer's own is
+        /// left.
+        last: Option<SettingValue>,
+        /// Whether one host died, hung or was too slow at it.
+        failed: bool,
+    },
+}
+
+/// The values not to be given again until another is asked for: for each
+/// setting of each synthesizer at most one, the newest it was refused or a host
+/// was given up at. It outlives the synthesizer's run, so a switch back to it
+/// does not try the value anew.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(in crate::reducer) struct LeftOut(BTreeMap<SynthId, BTreeMap<SettingId, SettingValue>>);
+
+impl LeftOut {
+    pub(super) fn holds(&self, of: &SynthId, id: &SettingId, value: &SettingValue) -> bool {
+        self.0.get(of).and_then(|values| values.get(id)) == Some(value)
+    }
+
+    pub(super) fn put(&mut self, of: &SynthId, id: SettingId, value: SettingValue) {
+        self.0.entry(of.clone()).or_default().insert(id, value);
+    }
+
+    fn forget(&mut self, of: &SynthId, id: &SettingId) {
+        if let Some(values) = self.0.get_mut(of) {
+            values.remove(id);
+        }
+    }
 }
 
 impl Held {
@@ -48,61 +80,97 @@ impl Held {
         Self(values.into_iter().map(ran).collect())
     }
 
-    pub(super) fn values(&self) -> Values {
+    fn values(&self) -> Values {
         let pair = |held: &HeldValue| (held.id.clone(), held.value.clone());
         self.0.iter().map(pair).collect()
     }
 
-    fn value_of(&self, id: &SettingId) -> Option<&SettingValue> {
+    pub(super) fn value_of(&self, id: &SettingId) -> Option<&SettingValue> {
         let held = self.0.iter().find(|held| held.id == *id);
         held.map(|held| &held.value)
     }
 
-    /// Holds `value` as that asked of `id`.
-    fn ask(&mut self, id: &SettingId, value: &SettingValue) {
-        self.0.retain(|held| held.id != *id);
+    fn take(&mut self, id: &SettingId) -> Option<HeldValue> {
+        let place = self.0.iter().position(|held| held.id == *id)?;
+        Some(self.0.remove(place))
+    }
+
+    fn hold(&mut self, id: &SettingId, value: &SettingValue, trial: Trial) {
         self.0.push(HeldValue {
             id: id.clone(),
             value: value.clone(),
-            trial: Trial::Untried,
+            trial,
         });
     }
 
-    /// A host answered for `id` given `value`, whether it took it or not.
-    pub(super) fn answered(&mut self, id: &SettingId, value: &SettingValue) {
-        if let Some(held) = self.0.iter_mut().find(|held| held.is(id, value)) {
+    /// Holds `value` as that asked of `id`. The last a host ran, asked for
+    /// again before the answer to another, is no new one.
+    fn ask(&mut self, id: &SettingId, value: &SettingValue) {
+        let last = self.take(id).and_then(|held| match held.trial {
+            Trial::Ran => Some(held.value),
+            Trial::New { last, .. } => last,
+        });
+        let trial = if last.as_ref() == Some(value) {
+            Trial::Ran
+        } else {
+            Trial::New {
+                last,
+                failed: false,
+            }
+        };
+        self.hold(id, value, trial);
+    }
+
+    /// A host took `value` for `id`: the last that ran, though another has been
+    /// asked for since.
+    pub(super) fn ran(&mut self, id: &SettingId, value: &SettingValue) {
+        let Some(held) = self.0.iter_mut().find(|held| held.id == *id) else {
+            return;
+        };
+        if held.value == *value {
             held.trial = Trial::Ran;
+        } else if let Trial::New { last, .. } = &mut held.trial {
+            *last = Some(value.clone());
         }
     }
 
+    /// Gives up the value held for `id`: the last a host ran is held again,
+    /// and given back, if there is one.
+    fn give_up(&mut self, id: &SettingId) -> Option<SettingValue> {
+        let Trial::New { last, .. } = self.take(id)?.trial else {
+            return None;
+        };
+        let last = last?;
+        self.hold(id, &last, Trial::Ran);
+        Some(last)
+    }
+
     /// A host failed with `id` at `value` the first it owed, let go of as
-    /// `how` says where it was starting: whether the value is left out from
-    /// now on. One that no host has answered for is at its second failure of
+    /// `how` says where it was starting: whether the value is to be left out.
+    /// One that no host has answered for is at its second failure of
     /// any kind. One that has run is when a start is lost at it, and a start
     /// too slow costs it nothing, since a busy machine is no fault of it. One
     /// asked for since in its place is not touched.
     fn failed(&mut self, id: &SettingId, value: &SettingValue, how: Option<LetGo>) -> bool {
-        let Some(place) = self.0.iter().position(|held| held.is(id, value)) else {
+        let held = self.0.iter_mut().find(|held| held.id == *id);
+        let Some(held) = held.filter(|held| held.value == *value) else {
             return false;
         };
-        let held = self.0.remove(place);
-        let trial = match (held.trial, how) {
-            (Trial::FailedOnce, _) | (Trial::Ran, Some(LetGo::Lost)) => return true,
-            (Trial::Untried, _) => Trial::FailedOnce,
-            (Trial::Ran, Some(LetGo::Late | LetGo::Unlaunched) | None) => Trial::Ran,
-        };
-        self.0.insert(place, HeldValue { trial, ..held });
-        false
-    }
-}
-
-impl HeldValue {
-    fn is(&self, id: &SettingId, value: &SettingValue) -> bool {
-        self.id == *id && self.value == *value
+        match &mut held.trial {
+            Trial::New { failed, .. } => std::mem::replace(failed, true),
+            Trial::Ran => matches!(how, Some(LetGo::Lost)),
+        }
     }
 }
 
 impl Running {
+    /// The value of `id` its next host will have: the one held, or else its
+    /// own.
+    fn will_have(&self, id: &SettingId) -> Option<SettingValue> {
+        let held = self.values.value_of(id).cloned();
+        held.or_else(|| value_of(id, &self.own))
+    }
+
     /// Its host, once that has told its settings.
     fn started(&mut self) -> Option<&mut Up> {
         match &mut self.host {
@@ -129,40 +197,80 @@ impl Running {
 }
 
 impl Step<'_> {
-    /// Has the running synthesizer take each of `settings`, for `request`,
-    /// which takes the place of one not yet answered.
-    pub(super) fn change(&mut self, request: RequestNumber, settings: &Values) {
-        for (id, value) in settings {
-            self.change_one(id, value);
-        }
-        if let Synth::Running(running) = &mut self.state.synth {
-            running.asked = Some(request);
+    /// Has the running synthesizer take each of its settings that differs from
+    /// `named`, or from its own value where that does not name it, in its own
+    /// order, voice first, as NVDA's `loadSettings` does
+    /// (`nvda/source/synthDriverHandler.py` 386 to 415). The answer is to
+    /// `request`, which takes the place of one not yet answered.
+    pub(super) fn change(&mut self, request: RequestNumber, named: &Values, trims: bool) {
+        let Synth::Running(running) = &mut self.state.synth else {
+            return;
+        };
+        running.asked = Some(request);
+        running.trims = trims;
+        let own = running.own.clone();
+        for descriptor in running.settings.clone() {
+            let id = descriptor.id();
+            if let Some(value) = value_of(id, named).or_else(|| value_of(id, &own)) {
+                self.change_one(&descriptor, &value);
+            }
         }
         self.answer();
     }
 
-    /// Holds `value`, unless `id` has it already, and gives it to the host. One
-    /// that has not told its settings yet is given all that is held once it
-    /// does, and none is started for it: the words that follow do that.
-    fn change_one(&mut self, id: &SettingId, value: &SettingValue) {
-        let now = self.now;
+    /// Holds `value`, unless the setting has it already or it was left out, and
+    /// gives it to the host.
+    fn change_one(&mut self, descriptor: &SettingDescriptor, value: &SettingValue) {
+        let id = descriptor.id();
         let Synth::Running(running) = &mut self.state.synth else {
             return;
         };
-        let runs = running.values.value_of(id).cloned();
-        if runs.as_ref() == Some(value) {
+        let has = running.will_have(id);
+        let left_out = &mut self.state.left_out;
+        if has.as_ref() == Some(value) || left_out.holds(&running.synthesizer, id, value) {
             return;
         }
-        if let Err(why) = crate::host::validate(&running.settings, id, value) {
-            return self.refused(id.clone(), why.to_string(), runs.as_ref());
+        if let Err(why) = crate::host::validate(std::iter::once(descriptor), id, value) {
+            left_out.put(&running.synthesizer, id.clone(), value.clone());
+            return self.refused(id.clone(), why.to_string(), has.as_ref());
         }
+        left_out.forget(&running.synthesizer, id);
         running.values.ask(id, value);
-        if let Some(up) = running.started() {
+        self.give_setting(id, value);
+    }
+
+    /// Gives the running synthesizer's host `value`. One that has not told its
+    /// settings yet is given all that is held once it does, and none is started
+    /// for it: the words that follow do that.
+    pub(super) fn give_setting(&mut self, id: &SettingId, value: &SettingValue) {
+        let now = self.now;
+        if let Synth::Running(running) = &mut self.state.synth
+            && let Some(up) = running.started()
+        {
             up.owe(Owed::Setting(id.clone(), value.clone()), now);
             let host = up.host;
             let (id, value) = (id.clone(), value.clone());
             self.give(Effect::Host(host, ToHost::SetSetting { id, value }));
         }
+    }
+
+    /// Remembers `value` as left out, if it is still the one wanted of `id`.
+    /// The last value a host ran is held in its place, and given back.
+    pub(super) fn leave_out(
+        &mut self,
+        id: &SettingId,
+        value: &SettingValue,
+    ) -> Option<SettingValue> {
+        let (synthesizer, last) = match &mut self.state.synth {
+            Synth::Starting(attempt) => (&attempt.trying.synthesizer, None),
+            Synth::Running(running) if running.values.value_of(id) == Some(value) => {
+                (&running.synthesizer, running.values.give_up(id))
+            }
+            Synth::Running(_) | Synth::Unasked | Synth::Failed => return None,
+        };
+        let left_out = &mut self.state.left_out;
+        left_out.put(synthesizer, id.clone(), value.clone());
+        last
     }
 
     /// The running synthesizer's host failed for `why` with `at` the first
@@ -180,7 +288,8 @@ impl Step<'_> {
         if running.values.failed(&id, &value, how) {
             let synthesizer = running.synthesizer.clone();
             self.unstarted(&synthesizer, Some(&id), why);
-            left_out(&synthesizer, &[(id, value)]);
+            self.leave_out(&id, &value);
+            log_left_out(&synthesizer, &[(id, value)]);
         }
     }
 

@@ -14,15 +14,15 @@ use crate::TraceId;
 use crate::format::{BulletStyle, LineStyle};
 use crate::tree::{Rect, Role, State};
 
-/// How long the synthesizers tried as Core starts share, all but the last:
-/// one not started with its saved settings by then is given up for the next
-/// (Claude, 2026-12-23). `OneCore`'s longest cold starts measured took 3.8
+/// How long each synthesizer of a list has to start, all but the last, from
+/// when it is tried: one not started with its saved settings by then is given
+/// up for the next (Claude, 2026-12-27). `OneCore`'s longest cold starts measured took 3.8
 /// seconds on a machine with every processor busy and about 5 on GitHub's
 /// runners, x64 and ARM64; nearly all take under 2.
-pub const SYNTHS_START_LIMIT: Duration = Duration::from_secs(5);
+pub const SYNTH_START_LIMIT: Duration = Duration::from_secs(5);
 
-/// How long the last synthesizer left to try as Core starts has, from when
-/// it is tried. Longer, since without it Verbatim has no speech (Claude,
+/// How long the last synthesizer of a list has to start, from when it is
+/// tried. Longer, since without it Verbatim has no speech (Claude,
 /// 2026-12-23).
 pub const LAST_SYNTH_START_LIMIT: Duration = Duration::from_secs(7);
 

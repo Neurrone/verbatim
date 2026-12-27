@@ -19,6 +19,7 @@ mod changing;
 mod starting;
 
 use changing::Held;
+pub(super) use changing::LeftOut;
 use starting::LetGo;
 
 /// How long a host may owe a message, with a read of it in flight, before it
@@ -59,9 +60,12 @@ pub(super) struct Running {
     synthesizer: SynthId,
     /// Its settings, as the host that last started told them.
     settings: Vec<SettingDescriptor>,
+    /// Its own value of each, as that host told them before it was given any:
+    /// what a setting Core does not name is to have.
+    own: Values,
     values: Held,
-    /// Whether the silence its parts start with is left out, as Core asked when
-    /// it was started. Its later hosts keep that.
+    /// Whether the silence a part starts with is left out, from the next part
+    /// asked for on.
     trims: bool,
     /// Core's newest request, until it is answered. One it replaces is not.
     asked: Option<RequestNumber>,
@@ -94,6 +98,8 @@ pub(super) enum StartingLink {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct Applying {
     up: Up,
+    /// The synthesizer's own values, told before it was given any.
+    own: Values,
     /// Its values as of its last answer.
     description: HostDescription,
 }
@@ -436,7 +442,7 @@ impl Step<'_> {
             (Owed::Ready, FromHost::Ready(description)) => self.ready(description),
             (Owed::Ready, FromHost::Unavailable(why)) => return Err(why),
             (Owed::Setting(id, value), FromHost::SettingApplied { refused, values }) => {
-                self.applied(id, &value, refused, values);
+                self.applied(&id, &value, refused, values);
             }
             (Owed::Drain(drained), frame) if frame.part() == Some(drained) => {
                 if matches!(frame, FromHost::Done(_) | FromHost::Failed(..)) {
@@ -550,20 +556,32 @@ impl Step<'_> {
     }
 
     /// The host answered the setting `id` given `value`, and runs `values`.
+    /// Where it has another value than that, the last that ran is put back.
     fn applied(
         &mut self,
-        id: SettingId,
+        id: &SettingId,
         value: &SettingValue,
         refused: Option<String>,
         values: Values,
     ) {
         self.answered();
-        if let Synth::Running(running) = &mut self.state.synth {
-            running.values.answered(&id, value);
-        }
+        let told = value_of(id, &values);
+        let last = if refused.is_none() && told.as_ref() == Some(value) {
+            if let Synth::Running(running) = &mut self.state.synth {
+                running.values.ran(id, value);
+            }
+            None
+        } else {
+            self.leave_out(id, value)
+        };
         if let Some(why) = refused {
-            let runs = value_of(&id, &values);
-            self.refused(id, why, runs.as_ref());
+            let runs = last.as_ref().or(told.as_ref());
+            self.refused(id.clone(), why, runs);
+        }
+        if let Some(last) = last
+            && Some(&last) != told.as_ref()
+        {
+            self.give_setting(id, &last);
         }
         if let Some(StartingLink::Applying(applying)) = self.state.synth.link_mut() {
             applying.description.values = values;

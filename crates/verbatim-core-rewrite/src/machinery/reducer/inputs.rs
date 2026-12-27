@@ -198,14 +198,14 @@ pub enum Effect {
         Unsaid,
         SeenKey,
     ),
-    /// Core's first effect: have speech run the first of some synthesizers
-    /// that starts, with its settings. Sent again, it names the one that runs,
-    /// with the setting just asked. The newest is answered by one
-    /// [`Input::SpeechApplied`].
+    /// Core's first effect, and one at each change of a speech setting: have
+    /// speech run the first of some synthesizers, or the next that starts, with
+    /// the settings it names, which are always all Core has. The newest is
+    /// answered by one [`Input::SpeechApplied`].
     ApplySpeech {
         /// The number its answer repeats.
         request: RequestNumber,
-        /// The start, or a change of the one that runs.
+        /// The synthesizers in order, with their settings.
         asked: SynthRequest,
     },
     /// Stop all speech, as NVDA's `speech.cancelSpeech` does.

@@ -58,7 +58,7 @@ pub use verbatim_audio::{OutputGeneration, RoomNumber};
 
 use feeding::Unreturned;
 use handing::HandedOn;
-use hosts::{Ending, Synth};
+use hosts::{Ending, LeftOut, Synth};
 use latency::Records;
 use utterance::{Traced, Utterance, UtteranceEnd};
 
@@ -88,6 +88,7 @@ struct State<E = UtteranceEnd> {
     /// The newest key whose cut speech took.
     latest_key: Option<KeySeq>,
     synth: Synth,
+    left_out: LeftOut,
     /// The next host to ask for.
     next_host: HostNumber,
     /// The hosts let go of, each until its process has exited.
@@ -130,6 +131,7 @@ impl SpeechReducer {
                 unreturned: Unreturned::new(),
                 latest_key: None,
                 synth: Synth::Unasked,
+                left_out: LeftOut::default(),
                 next_host: HostNumber(1),
                 ending: BTreeMap::new(),
                 latency: Records::default(),

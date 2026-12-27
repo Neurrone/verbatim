@@ -139,6 +139,23 @@ fn a_synthesizer_too_slow_at_the_start_is_given_up_for_the_next() {
     assert!(bench.reducer.state.ending.is_empty());
 }
 
+/// Each has its own time to start, from when it is tried: what the first took
+/// costs the second nothing.
+#[test]
+fn a_synthesizers_time_to_start_does_not_count_the_one_before() {
+    let mut bench = Bench::new();
+    bench.apply(vec![
+        wanted("one", &[]),
+        wanted("onecore", &[]),
+        wanted("espeak", &[]),
+    ]);
+    bench.later(4 * SECOND);
+    let (host, why) = (HostNumber(1), "none".to_owned());
+    let effects = bench.item(ToSpeech::LaunchFailed { host, why });
+    assert_eq!(to_hosts(&effects), [launch(2, "onecore")]);
+    assert_eq!(bench.reducer.wake(), Some(Time(bench.now.0 + 5 * SECOND)));
+}
+
 /// One given up before it was even launched is read once it is, and ended if
 /// it never starts.
 #[test]
@@ -232,10 +249,10 @@ fn a_host_that_ends_is_replaced_and_its_part_said_again_once() {
         Effect::Host(_, ToHost::SetSetting { value, .. }) => Some(value.clone()),
         _ => None,
     });
-    let ran = [SettingValue::Number(70), SettingValue::Number(40)];
+    let ran = [SettingValue::Number(70), SettingValue::Number(50)];
     assert_eq!(set.collect::<Vec<_>>(), ran);
     bench.read(2, vec![applied(&[("rate", 70), ("pitch", 50)])]);
-    let effects = bench.read(2, vec![applied(&[("rate", 70), ("pitch", 40)])]);
+    let effects = bench.read(2, vec![applied(&[("rate", 70), ("pitch", 50)])]);
     assert_eq!(running(&effects), None, "it answers no request");
     assert_eq!(words(&effects), said(3, "Line 3"));
     assert_eq!(bench.ends(), []);

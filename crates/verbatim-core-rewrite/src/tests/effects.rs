@@ -72,8 +72,6 @@ impl Rig {
             }
             Effect::DropStaleSpeech(utterances) => dropped_stale(&utterances),
             Effect::ApplySpeech { request, asked } => {
-                let starts = matches!(asked, SynthRequest::Start { .. });
-                assert_eq!(starts, request == crate::core::SPEECH_REQUEST);
                 let (applied, first) = applied(asked);
                 if self.synthesizer == Synthesizer::RunsAtOnce {
                     self.shell.push_back(runs(request, &first.synthesizer.0));
@@ -459,14 +457,11 @@ pub(super) fn runs(request: RequestNumber, synthesizer: &str) -> Input {
 
 /// The synthesizers asked for, in order, each with its settings, and the first.
 fn applied(asked: SynthRequest) -> (String, Wanted) {
-    let (first, fallbacks, trims) = match asked {
-        SynthRequest::Start {
-            first,
-            fallbacks,
-            trim_leading_silence,
-        } => (first, fallbacks, trim_leading_silence),
-        SynthRequest::Change(wanted) => (wanted, Vec::new(), true),
-    };
+    let SynthRequest {
+        first,
+        fallbacks,
+        trim_leading_silence: trims,
+    } = asked;
     let one = |wanted: &Wanted| {
         let settings = wanted.settings.iter();
         let settings = settings.map(|(id, value)| format!("{id} {value:?}"));

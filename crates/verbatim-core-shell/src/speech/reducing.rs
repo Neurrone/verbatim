@@ -655,7 +655,7 @@ mod tests {
         let synthesizer = SynthId::new("scripted");
         let apply = ToSpeech::ApplySpeech {
             request: RequestNumber(NonZeroU64::MIN),
-            asked: SynthRequest::Start {
+            asked: SynthRequest {
                 first: Wanted {
                     synthesizer,
                     settings: Vec::new(),
