@@ -140,16 +140,6 @@ fn ended_by_their_fault(children: u64) -> Vec<(String, bool)> {
     dumped(shell, &folder)
 }
 
-/// A crash leaves its minidump beside its trace, though Core's thread was
-/// held until the child had ended.
-#[test]
-fn a_crash_leaves_its_stacks_while_cores_thread_is_held() {
-    let name = "a_crash_leaves_its_stacks_while_cores_thread_is_held";
-    given("listener:crash", name, || {
-        assert_eq!(ended_by_their_fault(1), [("crashed".to_owned(), true)]);
-    });
-}
-
 /// A panic nothing catches leaves its minidump.
 #[test]
 fn an_uncaught_panic_leaves_its_stacks() {

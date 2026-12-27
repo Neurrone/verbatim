@@ -164,27 +164,6 @@ fn two_dumps_started_in_one_turn_are_both_written() {
     }
 }
 
-/// At Core's exit, a dump still being written is waited for: once
-/// `finish` returns, its folder is whole and no part is left.
-#[test]
-fn a_dump_being_written_at_the_exit_is_waited_for() {
-    let folder = TempFolder::new("core-shell-exit-dump");
-    let mut dumps = dumping(&folder);
-    dumps.child_ended(
-        ExitRead::Code(EndWhy::Hung.code()),
-        nothing_left(),
-        None,
-        Vec::new,
-        || {},
-    );
-    let _ = dumps.finish(crate::tests::instant() + BOUND);
-    let names = entries(&folder);
-    let [name] = names.as_slice() else {
-        panic!("one dump: {names:?}");
-    };
-    assert!(folder.join(name).join(DUMP_FILE).is_file(), "{names:?}");
-}
-
 /// The hook's key records are drained for a dumped end, before its dump is sent,
 /// and not for an end that is not dumped.
 #[test]

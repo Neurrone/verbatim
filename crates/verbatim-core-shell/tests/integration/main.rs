@@ -1,4 +1,4 @@
-//! Core's shell over real pipes and children, and Core's first lines.
+//! Core's shell over real pipes and children, and what Core reads at its start.
 
 // Test code may panic, index, cast and compute freely.
 #![allow(

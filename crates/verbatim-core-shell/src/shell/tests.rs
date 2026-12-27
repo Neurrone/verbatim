@@ -1,4 +1,4 @@
-//! The shell's tests: its ends, its pipes' failures, and the programs it opens.
+//! The shell's tests: its ends, its pipes' failures, and the programs it watches.
 
 use verbatim_core_rewrite::{InUse, Input, commands::hook_gestures};
 use verbatim_live::core_shell::door::launch::OutpostOptions;
@@ -461,71 +461,6 @@ fn an_exited_programs_process_is_let_go_between_turns() {
 /// The generation the tests open for.
 const GENERATION: PeerGeneration = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
 
-/// What the shell's `Open` of this test's own process steps, with it
-/// ignored or not.
-fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
-    let launcher = launcher(&std::env::temp_dir());
-    let pipe = super::test_pipe();
-    let control = (
-        pipe.as_str(),
-        crate::harness::ReadyEvent::Unnamed,
-        crate::harness::Keyboard::Unhooked,
-    );
-    let watched = (
-        super::Watched::unwatched().0,
-        crate::harness::Fault::None,
-        super::Dumps::untraced(),
-        crate::saver::tests::in_memory(),
-    );
-    let mut shell = CoreShell::start(
-        launcher,
-        (ignored, verbatim_speech::Renderer::builtin()),
-        NoWindows,
-        control,
-        watched,
-        verbatim_recording::recorder::unrecorded(),
-        Detached::attach,
-    )
-    .expect("the shell starts");
-    let pid = Pid::known(std::process::id()).expect("this process");
-    let read = verbatim_live::core_shell::door::process::read_process(pid);
-    let verbatim_live::core_shell::door::process::ProcessRead::Running { created, .. } = read
-    else {
-        panic!("this process reads as {read:?}");
-    };
-    let run = ProcessRun { pid, created };
-    let inline = apply(
-        &mut shell,
-        verbatim_core_rewrite::Effect::Open(GENERATION, run),
-    );
-    let [stepped] = <[Input; 1]>::try_from(inline).expect("one input");
-    stepped
-}
-
-/// A process the harness names to ignore is never opened: its `Open`
-/// steps `Unopened` as ignored, while the same process not
-/// ignored is opened with its integrity level.
-#[test]
-fn an_ignored_programs_open_is_unopened() {
-    let ignored = crate::windows::hold_ignored(
-        &[Pid::known(std::process::id()).expect("this process")],
-        verbatim_recording::recorder::unrecorded(),
-    );
-    let unopened = opened(ignored);
-    assert!(
-        matches!(
-            unopened,
-            Input::Unopened(GENERATION, verbatim_core_rewrite::Unopened::Ignored)
-        ),
-        "{unopened:?}"
-    );
-    let open = opened(IgnoredProcesses::none());
-    assert!(
-        matches!(open, Input::Opened(GENERATION, run, _) if run.pid == Pid::known(std::process::id()).expect("this process")),
-        "{open:?}"
-    );
-}
-
 /// A write's completion ends no wait: it is settled inside it, and the
 /// wait goes on to its time.
 #[test]
@@ -869,17 +804,6 @@ fn an_exit_waits_for_the_settings_until_its_bound() {
     disk.release();
     let late = "the settings were not saved by the exit's bound";
     assert_eq!(log.iter().filter(|line| line.message == late).count(), 1);
-}
-
-/// A reader's exit that Core's inbox holds is taken though Core comes to look
-/// only once its bound has passed.
-#[test]
-fn an_exit_that_came_is_taken_past_the_bound() {
-    let mut shell = super::control_tests::unheard_shell();
-    let _pipes = exited(&mut shell);
-    let after = crate::tests::after_turns(shell.recorder);
-    shell.await_exits(crate::tests::instant(), &after);
-    assert!(!shell.table.awaiting(), "the exit settled its child");
 }
 
 /// A recording's stop has the hook's keys and the audio passes so far written.

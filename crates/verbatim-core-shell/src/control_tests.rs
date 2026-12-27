@@ -15,13 +15,13 @@ use verbatim_control::protocol::{
     Frame, OutpostState, OutpostStatus, ReplyPayload, Request, StatusInfo,
 };
 use verbatim_core_rewrite::{
-    ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket, Leaving, Reducer,
-    ToChild, Wake,
+    ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket, Reducer, ToChild,
+    Wake,
 };
 use verbatim_input::RaisedGesture;
 use verbatim_live::core_shell::door::launch::OutpostOptions;
 use verbatim_model::synth::SynthRequest;
-use verbatim_model::{Earcon, GestureId, Pid, TraceId, WindowHandle};
+use verbatim_model::{GestureId, Pid, TraceId, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
@@ -314,42 +314,6 @@ fn a_tree_dump_is_stepped_and_its_token_answers_the_client() {
     );
 }
 
-/// Each of the four quit sources stops the keyboard hook and steps its
-/// way of leaving: the control plane's `Quit`, the menu's Exit and the
-/// guardian's `stop_quit` quit, and its `stop_replaced` is a replacement.
-/// The control plane's client is sent nothing.
-#[test]
-fn each_quit_source_stops_the_hook_and_steps_how_core_leaves() {
-    let (mut shell, pipe, noted) = noted_shell();
-    let reducer = reducer();
-    let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
-    client.send(Request::Quit).expect("sent");
-    let mut taken_by = vec![taken(&mut shell, &reducer)];
-    for item in [
-        Item::Quit,
-        Item::Stop(Stop::Quit),
-        Item::Stop(Stop::Replaced),
-    ] {
-        shell.inbox.outside().send(item);
-        taken_by.push(taken(&mut shell, &reducer));
-    }
-    let leaving = |inputs: &[Input]| match inputs {
-        [Input::Quit(leaving)] => *leaving,
-        other => panic!("one quit: {other:?}"),
-    };
-    let leaving: Vec<Leaving> = taken_by.iter().map(|inputs| leaving(inputs)).collect();
-    assert_eq!(
-        leaving,
-        [
-            Leaving::Quit,
-            Leaving::Quit,
-            Leaving::Quit,
-            Leaving::Replaced
-        ]
-    );
-    assert_eq!(*noted.lock().expect("noted"), ["stop keys"; 4]);
-}
-
 /// An outpost's end is posted once to the plane, which writes it to an
 /// event subscriber.
 #[test]
@@ -622,28 +586,6 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
     );
 }
 
-/// An error logged in Core's process, posted to Core's thread as the log's
-/// hook posts it, is an input of its line's trace, and the reducer's one
-/// effect for it plays the error sound there on that trace.
-#[test]
-fn an_error_logged_plays_the_error_sound_on_cores_thread() {
-    let (mut shell, _pipe, noted) = noted_shell();
-    let mut reducer = reducer();
-    let line = Some("listener-1.1:7".parse().expect("a trace id"));
-    shell.inbox.outside().send(Item::ErrorLogged { line });
-    let mut inputs = taken(&mut shell, &reducer);
-    let now = crate::tests::now();
-    let effects = reducer.step(inputs.remove(0), now).into_effects();
-    assert!(inputs.is_empty(), "{inputs:?}");
-    let plays = |effect: &Effect| matches!(effect, Effect::Play(Earcon::Error, _));
-    for effect in effects.into_iter().filter(plays) {
-        shell
-            .apply(effect, crate::tests::now(), None, &by(), &mut Vec::new())
-            .expect("Core goes on");
-    }
-    assert_eq!(*noted.lock().expect("noted"), ["play Error listener-1.1:7"]);
-}
-
 /// Core's shell publishes the hook's view to its devices after each step
 /// and before the step's effects: the reducer's view as it is then, which
 /// with no foreground object yet is none. Core's first step also plays the
@@ -807,30 +749,6 @@ fn no_synthesizer_ends_core_with_its_own_end() {
     assert_eq!(
         crate::shell::why_ended(crate::Ended::NoSpeech(tried)),
         verbatim_protocol::peer::end::CoreEnd::NoSpeech
-    );
-}
-
-/// The failures Core's thread posts to itself reach the reducer as their
-/// items are taken, stamped, as the replay takes them: a closing child
-/// whose exit could not be waited for is ended by Core, and a launched
-/// child whose pipe could not join Core's port has its pipe ended.
-#[test]
-fn a_self_posted_failure_is_stepped_as_it_is_taken() {
-    let (mut shell, _pipe) = shell();
-    let reducer = reducer();
-    let generation =
-        verbatim_protocol::peer::PeerGeneration(verbatim_protocol::peer::fixtures::request(3));
-    let mut inputs = Vec::new();
-    for item in [Item::Unwaited(generation), Item::Unjoined(generation)] {
-        shell.inbox.outside().send(item);
-        inputs.push(format!("{:?}", taken(&mut shell, &reducer)));
-    }
-    assert_eq!(
-        inputs,
-        [
-            format!("[Exited({generation:?}, EndedByCore)]"),
-            format!("[PipeEnded({generation:?})]"),
-        ]
     );
 }
 

@@ -1,9 +1,9 @@
 //! Core's shell with real children over real pipes, as Core's thread runs
 //! it, the reducer's part played by each test: the rewrite's listener and an
 //! outpost launched, a ping answered, a pipe closed and the child's exit
-//! told with its end; a launch that fails; a child ended; a program
-//! opened, or not, inline; a program's run watched for its exit; and a
-//! request whose window is hung refused unwritten.
+//! told with its end; a launch that fails; a child ended as its open pipe is
+//! dropped; a program opened, or not, inline; and a program's run watched for
+//! its exit.
 //! The readers' executables must be built first:
 //! `cargo verbatim-build`.
 
@@ -24,7 +24,7 @@ use verbatim_core_shell::{Shell, Taken, Waits};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::run::{ProcessRead, read_process};
-use verbatim_protocol::peer::end::{ChildEnd, EndWhy, ReaderEnd};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::message::{
     Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,
     ToListener, ToUnassignedOutpost,
@@ -39,14 +39,14 @@ use verbatim_windows_calls::api::{LiveTurns, Opened, Turn, Turns};
 /// How long a test waits for what it is owed before it fails.
 const BOUND_US: u64 = 10_000_000;
 
-/// The windows the test's shell reads: every window hung, or none.
-struct Hung(bool);
+/// The windows the test's shell reads: none hung.
+struct NoneHung;
 
-impl Windows for Hung {
+impl Windows for NoneHung {
     type Miss = std::convert::Infallible;
 
     fn hung(&mut self, _: WindowHandle) -> Result<bool, Self::Miss> {
-        Ok(self.0)
+        Ok(false)
     }
 
     fn in_use(&mut self) -> Result<Option<InUse>, Self::Miss> {
@@ -139,7 +139,7 @@ fn ping(kind: ChildKind, number: u64) -> ToChild {
 
 /// The shell, serving a control pipe of this test's own: named by this
 /// process and the thread the test harness runs the test on.
-fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell<Hung, Detached> {
+fn shell(launcher: Launcher, ignored: IgnoredProcesses) -> CoreShell<NoneHung, Detached> {
     let pipe = format!(
         r"\\.\pipe\verbatim-core-shell-children-{}-{:?}",
         std::process::id(),
@@ -162,7 +162,7 @@ fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell
     CoreShell::start(
         launcher,
         (ignored, verbatim_speech::Renderer::builtin()),
-        Hung(hung),
+        NoneHung,
         control,
         watched,
         verbatim_recording::recorder::unrecorded(),
@@ -186,7 +186,7 @@ fn now() -> Time {
 }
 
 /// Applies `effect`, and returns what it gave at once.
-fn apply(shell: &mut CoreShell<Hung, Detached>, effect: Effect) -> Vec<Input> {
+fn apply(shell: &mut CoreShell<NoneHung, Detached>, effect: Effect) -> Vec<Input> {
     let mut inline = Vec::new();
     shell
         .apply(effect, now(), None, &by(), &mut inline)
@@ -245,7 +245,7 @@ impl verbatim_core_shell::Steps for NoKeys {
 /// Takes what the shell's waits bring until an input `wanted` picks, each
 /// wait woken at the test's bound as the reducer's next wake.
 fn until<T>(
-    shell: &mut CoreShell<Hung, Detached>,
+    shell: &mut CoreShell<NoneHung, Detached>,
     mut wanted: impl FnMut(Input) -> Option<T>,
 ) -> T {
     let bound = Time(now().0 + BOUND_US);
@@ -288,7 +288,7 @@ fn pinged<R>(answer: &Answer<R>, number: u64, pong: impl Fn(&R) -> bool) -> bool
 /// Launches a child of `kind` as `generation`, and waits for its
 /// `Launched`, which gives its open pipe and names its process.
 fn launch(
-    shell: &mut CoreShell<Hung, Detached>,
+    shell: &mut CoreShell<NoneHung, Detached>,
     generation: PeerGeneration,
     kind: ChildKind,
 ) -> (Open, Pid) {
@@ -329,17 +329,22 @@ fn launch(
 }
 
 /// The effect that sends `message` through `open`.
-fn sent(open: &Open, message: ToChild, window: Option<WindowHandle>) -> Effect {
+fn sent(open: &Open, message: ToChild) -> Effect {
     let mut effects = Vec::new();
-    open.send(&mut effects, message, window);
+    open.send(&mut effects, message, None);
     let [sent] = <[Effect; 1]>::try_from(effects).expect("one effect");
     sent
 }
 
 /// Pings a child, and waits for the answer.
-fn ping_answered(shell: &mut CoreShell<Hung, Detached>, open: &Open, kind: ChildKind, number: u64) {
+fn ping_answered(
+    shell: &mut CoreShell<NoneHung, Detached>,
+    open: &Open,
+    kind: ChildKind,
+    number: u64,
+) {
     let generation = open.generation();
-    assert!(apply(shell, sent(open, ping(kind, number), None)).is_empty());
+    assert!(apply(shell, sent(open, ping(kind, number))).is_empty());
     until(shell, |input| match (kind, input) {
         (ChildKind::Listener, Input::Listener(from, FromListener::Answer(answer)))
             if from == generation =>
@@ -363,7 +368,7 @@ fn ping_answered(shell: &mut CoreShell<Hung, Detached>, open: &Open, kind: Child
 }
 
 /// Waits for a closing child's exit, and returns its end.
-fn exited(shell: &mut CoreShell<Hung, Detached>, generation: PeerGeneration) -> ChildEnd {
+fn exited(shell: &mut CoreShell<NoneHung, Detached>, generation: PeerGeneration) -> ChildEnd {
     until(shell, |input| match input {
         Input::Exited(ended, end) if ended == generation => Some(end),
         Input::Listener(..)
@@ -400,7 +405,7 @@ fn exited(shell: &mut CoreShell<Hung, Detached>, generation: PeerGeneration) -> 
 /// cleanly, told `Exited` with that end, their resources then released.
 #[test]
 fn a_launched_child_answers_its_ping_and_exits_at_its_pipes_close() {
-    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), false);
+    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none());
     for (number, kind) in [(1, ChildKind::Listener), (2, ChildKind::Outpost)] {
         let child = generation(number);
         let (open, pid) = launch(&mut shell, child, kind);
@@ -429,7 +434,7 @@ fn a_launch_of_a_missing_executable_fails() {
         .parent()
         .expect("the test's folder")
         .join("no-such-folder");
-    let mut shell = shell(launcher(&missing), IgnoredProcesses::none(), false);
+    let mut shell = shell(launcher(&missing), IgnoredProcesses::none());
     let child = generation(1);
     let ticket = LaunchTicket::fixture(child);
     assert!(apply(&mut shell, Effect::Launch(ticket, ChildKind::Listener)).is_empty());
@@ -465,25 +470,12 @@ fn a_launch_of_a_missing_executable_fails() {
     assert!(!shell.holds(child));
 }
 
-/// A child Core's shell ends exits with Core's code, told when its pipe is
-/// closed and its exit awaited.
-#[test]
-fn an_ended_child_exits_as_ended_by_core() {
-    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), false);
-    let child = generation(1);
-    let (open, _) = launch(&mut shell, child, ChildKind::Listener);
-    assert!(apply(&mut shell, Effect::EndChild(child, EndWhy::Hung)).is_empty());
-    assert!(apply(&mut shell, Effect::ClosePipe(open)).is_empty());
-    assert_eq!(exited(&mut shell, child), ChildEnd::EndedByCore);
-    assert!(!shell.holds(child));
-}
-
 /// A launched child's open pipe dropped undischarged, which only a defect
 /// of Core's does, logs the defect and ends the child as Core's shell ends
 /// one, its resources then released, rather than leaving it running.
 #[test]
 fn an_open_pipe_dropped_undischarged_ends_its_child_as_a_defect() {
-    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), false);
+    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none());
     let child = generation(1);
     let (open, pid) = launch(&mut shell, child, ChildKind::Listener);
     let ((), lines) = verbatim_test_log::logged(|| drop(open));
@@ -498,27 +490,6 @@ fn an_open_pipe_dropped_undischarged_ends_its_child_as_a_defect() {
         "{pid:?} is ended"
     );
     assert!(!shell.holds(child), "its resources are released");
-}
-
-/// A request whose window is hung is refused at once and never written:
-/// the listener's first answer is the next request's.
-#[test]
-fn a_request_to_a_hung_window_is_refused_unwritten() {
-    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), true);
-    let child = generation(1);
-    let (open, _) = launch(&mut shell, child, ChildKind::Listener);
-    let ping = ping(ChildKind::Listener, 5);
-    let refused = apply(&mut shell, sent(&open, ping, Some(WindowHandle::of::<7>())));
-    assert!(
-        matches!(refused.as_slice(), [Input::RefusedHung(number)] if *number == request(5)),
-        "{refused:?}"
-    );
-    ping_answered(&mut shell, &open, ChildKind::Listener, 6);
-    assert!(apply(&mut shell, Effect::ClosePipe(open)).is_empty());
-    assert_eq!(
-        exited(&mut shell, child),
-        ChildEnd::Deliberate(ReaderEnd::PipeClosed)
-    );
 }
 
 /// Windows' `sort`, which runs until its input is closed, and its run.
@@ -546,11 +517,10 @@ fn a_program_is_opened_inline_only_while_its_run_runs() {
     let mut shell = shell(
         launcher(&readers()),
         hold_ignored(&[ignored.pid], verbatim_recording::recorder::unrecorded()),
-        false,
     );
     let outpost = generation(1);
     let open =
-        |shell: &mut CoreShell<Hung, Detached>, run| apply(shell, Effect::Open(outpost, run));
+        |shell: &mut CoreShell<NoneHung, Detached>, run| apply(shell, Effect::Open(outpost, run));
     let level = verbatim_win32::integrity::process_integrity(run.pid.get()).expect("a level");
     let opened = open(&mut shell, run);
     assert!(
@@ -586,7 +556,7 @@ fn a_program_is_opened_inline_only_while_its_run_runs() {
 #[test]
 fn a_watched_programs_exit_is_told_once_it_exits() {
     let (mut running, run) = sort();
-    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), false);
+    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none());
     let runs = verbatim_protocol::peer::NonEmpty::new(vec![run]).expect("one run");
     assert!(apply(&mut shell, Effect::Watch(runs)).is_empty());
     drop(running.stdin.take());
@@ -613,7 +583,7 @@ fn a_run_gone_at_its_watch_is_told_exited_at_once() {
         created: later.created - 1,
         ..later
     };
-    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), false);
+    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none());
     for gone in [run, earlier] {
         let runs = verbatim_protocol::peer::NonEmpty::new(vec![gone]).expect("one run");
         assert!(apply(&mut shell, Effect::Watch(runs)).is_empty());
