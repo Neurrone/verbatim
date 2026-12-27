@@ -20,7 +20,8 @@ use std::num::NonZeroU64;
 
 use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{
-    Change, ChangeNumber, Choice, FromDialog, How, Problem, SettingAt, Shown, ToDialog, Words,
+    Change, ChangeNumber, Choice, FromDialog, How, PageId, Problem, SettingAt, Shown, ToDialog,
+    Words,
 };
 use verbatim_config::pages::{Control, Kind, Page, Question};
 use verbatim_log::{self as log, Category};
@@ -39,6 +40,9 @@ pub(crate) struct Dialog {
     window: Option<Window>,
     /// Select Synthesizer's, while it is open.
     select: Option<Select>,
+    /// Each page Core asked to show after what a box is to tell of, until that box
+    /// is up, under which it is refused as one that came later would be.
+    behind: Vec<ToDialog>,
 }
 
 /// What an open Select Synthesizer holds.
@@ -166,6 +170,10 @@ pub(crate) struct Taken {
     pub(crate) next: Next,
     /// Whether Select Synthesizer closes: its state has ended.
     pub(crate) select_closes: bool,
+    /// The page of the settings dialog to show, the newest asked for.
+    pub(crate) shows: Option<PageId>,
+    /// Whether Select Synthesizer is to be shown.
+    pub(crate) shows_select: bool,
     /// What to tell the user of, in order.
     pub(crate) failures: Vec<Failure>,
 }
@@ -513,6 +521,7 @@ impl Dialog {
             sent: 0,
             window: None,
             select: None,
+            behind: Vec::new(),
         }
     }
 
@@ -578,6 +587,17 @@ impl Dialog {
     pub(crate) fn shut_down(&mut self) {
         self.window = None;
         self.select = None;
+        self.behind.clear();
+    }
+
+    /// Whether a page waits for a box to be up.
+    pub(crate) const fn has_behind(&self) -> bool {
+        !self.behind.is_empty()
+    }
+
+    /// What waited for a box to be up.
+    pub(crate) fn behind_a_box(&mut self) -> Vec<ToDialog> {
+        std::mem::take(&mut self.behind)
     }
 
     /// What each control's widget is to show, in their order; none where no
@@ -671,13 +691,24 @@ impl Dialog {
         let mut taken = Taken {
             next: Next::Stay,
             select_closes: false,
+            shows: None,
+            shows_select: false,
             failures: Vec::new(),
         };
         let mut newest = None;
         let mut answered = None;
         for told in told {
             match told {
-                ToDialog::Show { shown, .. } => newest = Some(shown),
+                ToDialog::Show { page, shown } => {
+                    newest = Some(shown);
+                    if !taken.failures.is_empty() {
+                        self.behind.push(told.clone());
+                    } else if *page == PageId::synthesizer() {
+                        taken.shows_select = true;
+                    } else {
+                        taken.shows = Some(page.clone());
+                    }
+                }
                 ToDialog::Answer {
                     number,
                     shown,

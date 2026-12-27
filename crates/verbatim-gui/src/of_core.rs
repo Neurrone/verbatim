@@ -32,9 +32,6 @@ pub(super) struct OfCore {
     tell: TellCore,
     /// No borrow is held across a call into C++ ([`GuiCore`]).
     dialog: RefCell<Dialog>,
-    /// Each page Core asked to show after what a box is to tell of, until that box
-    /// is up, under which it is refused as one that came later would be.
-    behind: RefCell<Vec<ToDialog>>,
 }
 
 impl OfCore {
@@ -42,13 +39,12 @@ impl OfCore {
         Self {
             tell,
             dialog: RefCell::new(Dialog::new()),
-            behind: RefCell::new(Vec::new()),
         }
     }
 
     /// What waited for a box to be up.
     pub(super) fn behind_a_box(&self) -> Vec<ToDialog> {
-        self.behind.take()
+        self.dialog.borrow_mut().behind_a_box()
     }
 
     fn say(&self, said: Option<FromDialog>) {
@@ -67,7 +63,6 @@ impl OfCore {
     /// told nothing.
     pub(super) fn shut_down(&self) {
         self.dialog.borrow_mut().shut_down();
-        self.behind.take();
     }
 }
 
@@ -124,15 +119,6 @@ impl GuiCore {
             return Vec::new();
         };
         let taken = of_core.dialog.borrow_mut().take(told);
-        // A page asked for after what a box tells of comes under the box.
-        let failed = told.iter().position(
-            |told| matches!(told, ToDialog::Answer { problems, .. } if !problems.is_empty()),
-        );
-        let boxed = failed.filter(|_| !taken.failures.is_empty());
-        let (now, behind) = told.split_at(boxed.unwrap_or(told.len()));
-        let shows = |told: &&ToDialog| matches!(told, ToDialog::Show { .. });
-        let behind = behind.iter().filter(shows).cloned();
-        of_core.behind.borrow_mut().extend(behind);
         let mut later: Vec<Later> = taken.failures.into_iter().map(Later::Tell).collect();
         match taken.next {
             Next::Stay => {}
@@ -145,24 +131,15 @@ impl GuiCore {
             self.gui.close_dialog(ffi::DialogKind::Select);
         }
         self.gui.refresh_dialog();
-        // The newest page asked for of each window. An answer after it shows the same
-        // window.
-        let newest = |select: bool| {
-            now.iter().rev().find_map(|told| match told {
-                ToDialog::Show { page, .. } => {
-                    (select == (*page == PageId::synthesizer())).then_some(page)
-                }
-                ToDialog::Answer { .. } => None,
-            })
-        };
+        // An answer after a page was asked for shows the same window.
         let shown = told.last().map(|told| match told {
             ToDialog::Show { shown, .. } | ToDialog::Answer { shown, .. } => shown,
         });
         if let Some(shown) = shown {
-            if let Some(page) = newest(false) {
+            if let Some(page) = &taken.shows {
                 self.show_settings(of_core, page, shown);
             }
-            if newest(true).is_some() {
+            if taken.shows_select {
                 self.show_select(of_core, shown);
             }
         }
@@ -220,7 +197,7 @@ impl GuiCore {
             Later::Tell(failure) => {
                 self.pre_popup();
                 let of_core = self.of_core();
-                if of_core.is_some_and(|of_core| !of_core.behind.borrow().is_empty()) {
+                if of_core.is_some_and(|of_core| of_core.dialog.borrow().has_behind()) {
                     // The box's loop takes what waits for it to be up.
                     ffi::wake_event_loop();
                 }
