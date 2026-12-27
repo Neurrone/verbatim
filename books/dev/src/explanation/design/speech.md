@@ -110,7 +110,7 @@ Nothing waits for a synthesizer but Core's report that it is ready, which the en
 
 ## Quit, idle and latency
 
-- **Quit.** Core posts that it quits, then plays the exit sound or says the exit's words, and waits for that one's end within `EXIT_LIMIT`. Speech's thread posts each end to Core's inbox, so this wait is also the one for the readers' exits, and it goes on serving the synthesizer's hosts: words that wait for a host that is starting are said once it is up. The end of an earlier sound is no answer. Then Core ends speech's thread and waits for its last recorded line.
+- **Quit.** Core posts that it quits, then plays the exit sound or says the exit's words, and waits for that one's end within `EXIT_LIMIT`. Speech's thread posts each end to Core's inbox, so this wait is also the one for the readers' exits, and it goes on serving the synthesizer's hosts: words that wait for a host that is starting are said once it is up. The end of an earlier sound is no answer. Once it has come, Core ends speech's thread and waits for its last recorded line; at the bound it leaves without either.
 - **Idle.** Core's thread posts each utterance's frame to the control plane before it gives speech the utterance, and answers "idle" by the same inbox. So the answer never overtakes a frame.
 - **Latency.** The records in progress are the reducer's, without a lock ([ADR 0011](../../reference/adr/0011-logging-and-latency.md)). A finished record is posted ahead of the frame of the event that finished it.
 

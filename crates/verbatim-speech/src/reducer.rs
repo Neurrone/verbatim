@@ -226,7 +226,7 @@ impl Step<'_> {
             ToSpeech::Launched(host) => self.launched(host),
             ToSpeech::LaunchFailed { host, why } => self.launch_failed(host, &why),
             ToSpeech::Exited { host, code } => self.exited(host, code),
-            // The channel it brings is the shell's, which has it by now.
+            // What comes beside it is the shell's, which has it by now.
             ToSpeech::Quitting => {}
             ToSpeech::KeyPressed(key) => {
                 self.state.latest_key = self.state.latest_key.max(Some(key));

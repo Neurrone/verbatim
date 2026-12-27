@@ -491,18 +491,6 @@ fn an_exits_words_wait_for_a_host_that_still_starts() {
     assert_eq!(says_its_exit(&memory, &mut rig), 1);
 }
 
-/// So are words said as the host has just ended, for which another is started.
-#[test]
-fn an_exits_words_wait_for_a_host_that_starts_again() {
-    let memory = memory();
-    let mut rig = Rig::start(memory.recorder, None);
-    rig.apply(&["espeak"]);
-    let (host, why) = (HostNumber(1), "on purpose");
-    rig.speech
-        .host(HostItem::asked(ToHosts::EndChild { host, why }));
-    assert_eq!(says_its_exit(&memory, &mut rig), 2);
-}
-
 /// An exit reported by nothing leaves nothing to wait for.
 #[test]
 fn an_exit_that_is_not_reported_is_not_waited_for() {

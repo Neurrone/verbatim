@@ -73,8 +73,8 @@ pub enum ToSpeech {
         /// Its exit code, where it could be read.
         code: Option<u32>,
     },
-    /// Core quits. The channel it waits on is the reducer's shell's, which
-    /// sends it each [`Effect::Told`] from then on.
+    /// Core quits. The reducer's shell tells Core's inbox of each
+    /// [`Effect::Told`] from then on.
     Quitting,
     /// The hook saw a key that cuts speech.
     KeyPressed(KeySeq),
