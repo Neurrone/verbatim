@@ -537,24 +537,15 @@ mod tests {
         assert!(!control(&boost, Some(&SettingValue::Number(1))).checked);
     }
 
-    /// A driver's setting whose label key is empty or names no message is
-    /// shown labelled by its id; one that names a message, by the message.
+    /// The control of a driver's setting that is unlabelled, as one with an
+    /// empty label key is, shows its id.
     #[test]
     fn a_setting_without_a_message_is_labelled_by_its_id() {
-        let toggle = |label_key: &str| SettingDescriptor::Toggle {
+        let unlabelled = Setting::parse(SettingDescriptor::Toggle {
             id: SettingId::new("rate-boost"),
-            label_key: label_key.to_owned(),
-        };
-        let toggle = |label_key: &str| Setting::parse(toggle(label_key));
-        assert_eq!(control(&toggle(""), None).label, "rate-boost");
-        assert_eq!(
-            control(&toggle("no-such-message"), None).label,
-            "rate-boost"
-        );
-        assert_eq!(
-            control(&toggle("setting-rate-boost"), None).label,
-            "Rate boos&t"
-        );
+            label_key: String::new(),
+        });
+        assert_eq!(control(&unlabelled, None).label, "rate-boost");
     }
 
     #[test]

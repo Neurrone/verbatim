@@ -80,7 +80,9 @@ pub(super) fn log_native_modal(title: &str, phase: ModalPhase) {
 /// lifecycle while the [`BoxShown`] returned lives. Every box the C++
 /// layer shows, a message box, a task dialog or the system's file dialog,
 /// goes through its `NativeModal` guard and so through here, and blocks
-/// what NVDA's counted boxes block.
+/// what NVDA's counted boxes block. NVDA counts its one file dialog
+/// (`gui/addonStoreGui/controls/storeDialog.py` 446-455) as a message box:
+/// it shows it through `displayDialogAsModal` (`gui/message.py` 77-78).
 pub(super) fn native_modal_shown(lifecycle: &Lifecycle, title: &str) -> BoxShown {
     log_native_modal(title, ModalPhase::Shown);
     lifecycle.message_box_shown()

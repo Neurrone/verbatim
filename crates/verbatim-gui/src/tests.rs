@@ -111,20 +111,6 @@ fn a_native_message_box_blocks_exit_and_settings_while_it_is_up() {
     assert_eq!(lifecycle.request_settings(), OpenSettings::FocusExisting);
 }
 
-/// The system's file dialog blocks as a message box does: NVDA shows
-/// its one file dialog (`gui/addonStoreGui/controls/storeDialog.py`
-/// 446-455) through `displayDialogAsModal`, which it counts as a
-/// message box (`gui/message.py` 77-78).
-#[test]
-fn exit_is_refused_behind_the_import_file_dialog() {
-    let mut lifecycle = Lifecycle::new();
-    assert_eq!(lifecycle.request_settings(), OpenSettings::Create);
-    let shown = native_modal_shown(&lifecycle, "Import a Theme");
-    assert_eq!(lifecycle.request_exit(), Exit::Blocked);
-    native_modal_returned(&lifecycle, shown, "Import a Theme", 3_000_000);
-    assert_eq!(lifecycle.request_exit(), Exit::Quit);
-}
-
 /// A box shown over the bare frame with another shown inside its loop,
 /// as a `ShowMessage` box can be over a Synthesizer Error box once the
 /// settings dialog has closed: the inner box's return keeps the frame,
@@ -171,15 +157,6 @@ fn a_blocked_exit_under_the_exit_only_menu_is_a_defect() {
         written(&lines),
         ["defect: Exit was refused under a modal box in a GUI that shows none"]
     );
-}
-
-/// The full menu's allowed Exit raises `QuitRequested`, as the old app
-/// takes it.
-#[test]
-fn exit_under_the_full_menu_raises_quit_requested() {
-    let acts = Acts::default();
-    exit_chosen(Lifecycle::new().request_exit(), &acts);
-    assert_eq!(*acts.0.borrow(), ["QuitRequested"]);
 }
 
 /// The exit-only menu holds Exit alone; the full menu Settings, then

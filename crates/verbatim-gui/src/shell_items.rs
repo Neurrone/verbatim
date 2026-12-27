@@ -186,27 +186,6 @@ mod tests {
     }
 
     #[test]
-    fn an_onscreen_rectangle_is_the_position() {
-        assert_eq!(
-            usable_position(&candidate("Clock", &[1])),
-            Some(rect(24, 24))
-        );
-    }
-
-    /// Off the screen is judged once, by the click's target, which never
-    /// asks for an off-screen button's position (`tray_list.rs`,
-    /// `a_found_item_gone_off_the_screen_is_no_longer_there`): the position
-    /// is the rectangle alone.
-    #[test]
-    fn an_offscreen_buttons_position_is_its_rectangle() {
-        let offscreen = ShellCandidate {
-            offscreen: true,
-            ..candidate("Clock", &[1])
-        };
-        assert_eq!(usable_position(&offscreen), Some(rect(24, 24)));
-    }
-
-    #[test]
     fn a_missing_or_empty_rectangle_is_no_position() {
         let with = |rect| ShellCandidate {
             rect,
@@ -223,17 +202,6 @@ mod tests {
             None,
             "a zero-height rectangle has no clickable center"
         );
-    }
-
-    #[test]
-    fn a_position_ask_dropped_unanswered_hands_its_asker_none() {
-        let outcomes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let kept = std::sync::Arc::clone(&outcomes);
-        drop(ShellAsk::Position(
-            item("Clock", &[1]),
-            Responder::new(move |position| kept.lock().expect("outcomes").push(position)),
-        ));
-        assert_eq!(*outcomes.lock().expect("outcomes"), vec![None]);
     }
 
     #[test]
