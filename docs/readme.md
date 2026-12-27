@@ -166,6 +166,9 @@ captures and troubleshooting.
   - [objects.md](design/objects.md) — Core's objects and navigator:
     the batch steps object navigation needs, the full tree and simple review,
     and the captures made before its build.
+  - [interrupting-announcements.md](design/interrupting-announcements.md) —
+    review, navigation and say-all: an announcement said at once while
+    say-all reads, which then goes on; not reviewed.
   - [repeated-focus.md](design/repeated-focus.md) — events and objects:
     when a second focus on the same control goes unsaid, with what NVDA
     drops; not reviewed.
