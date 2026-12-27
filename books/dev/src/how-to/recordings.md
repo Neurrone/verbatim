@@ -15,13 +15,13 @@ Every time is in microseconds since 1970, and every length of time in microsecon
 
 ## Comparing what two say
 
-`cargo xtask recording compare <old> <new>` prints where what two recordings say differs, with what both say next to it and the times in milliseconds from each recording's start. Given two folders, it compares the recordings at the same paths below them, and one that only one side has differs. It ends with how many are alike, and fails where any differ. So a branch's recordings, made again, are compared with the main checkout's by this, in the branch's worktree:
+`cargo xtask recording compare <old> <new>` prints where what two recordings say differs, with what both say next to it and the times in milliseconds from each recording's start. Given two folders, it compares the recordings at the same paths below them, and one that only one side has differs. It ends with how many are alike, and fails where any differ. Where a recording lost lines, or its log stopped short, `compare` says so and never counts the pair as alike, since what was said there is not known. So a branch's recordings, made again, are compared with the main checkout's by this, in the branch's worktree:
 
 ```
 cargo xtask recording compare F:/projects/verbatim/crates crates
 ```
 
-It compares what Core gave speech to say, and the sounds: text, characters, pauses, pitch and language, and each sound with its loudness. It leaves out what differs in every run: times, the numbers of utterances and marks, and the token in a scenario's names, which it writes `{run}` as a snapshot does. How each utterance ended, cut off or whole, is not compared. It replays nothing; `cargo xtask scenario replay` does, and ends with how many recordings were alike.
+It compares what Core gave speech to say, and the sounds: text, characters, pauses, pitch and language, and each sound with its loudness. A sound's file is compared by its whole hash and printed by the first 8 digits. It leaves out what differs in every run: times, the numbers of utterances and marks, and the token in a scenario's names, which it writes `{run}` as a snapshot does. How each utterance ended, cut off or whole, is not compared. It replays nothing; `cargo xtask scenario replay` does, and ends with how many recordings were alike.
 
 ## The three views
 

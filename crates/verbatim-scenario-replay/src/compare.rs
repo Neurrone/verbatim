@@ -1,23 +1,27 @@
 //! `cargo xtask recording compare`: how what recordings say differs, for a person to
 //! read. It judges no replay. What counts as said is the replay's own answer
 //! ([`crate::recorded_speech`]), so when an utterance ended, or whether it was cut
-//! off, is not compared.
+//! off, is not compared. A recording that lost lines ([`crate::lost`]) is like no other,
+//! since what it said there is not known.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use verbatim_recording::load::Folder;
 use verbatim_recording_db::{DATABASE, load, markers};
 use verbatim_scenario::speech::without_token;
 
 use crate::debugging::began;
 use crate::heard::{Unheard, token};
+use crate::judge::Judge;
 use crate::recording::Recording;
-use crate::report::said;
+use crate::report::{SHORT, said};
 
-/// What is said, each with its milliseconds from the recording's start.
-type Speech = Vec<(u64, String)>;
+/// What is said, each with its milliseconds from the recording's start, as it is
+/// compared, with each sound's whole hash, and as it is printed, with that short.
+type Speech = Vec<(u64, String, String)>;
 
 /// Compares the recording `old`, or those in it, with `new`'s of the same paths, and
 /// writes what differs and a total into `out`; whether all are alike.
@@ -35,7 +39,7 @@ pub fn compare(old: &Path, new: &Path, out: &mut dyn Write) -> io::Result<bool> 
     for name in &names {
         let differs = match (old.get(*name), new.get(*name)) {
             (Some(old), Some(new)) => speech(old)
-                .and_then(|old| Ok(differences(&old, &speech(new)?)))
+                .and_then(|old| Ok(between(&old, &speech(new)?)))
                 .unwrap_or_else(|error| vec![error]),
             (Some(_), None) => vec!["only the old side has it".to_owned()],
             (None, _) => vec!["only the new side has it".to_owned()],
@@ -72,42 +76,66 @@ fn recordings(path: &Path) -> io::Result<BTreeMap<PathBuf, PathBuf>> {
     Ok(found)
 }
 
-/// What the recording at `path` says, each Core's after the one before it, with its
-/// run's token written as a snapshot has it.
-fn speech(path: &Path) -> Result<Speech, String> {
+/// What the recording at `path` says, as [`speech_in`] has it.
+fn speech(path: &Path) -> Result<(Speech, Vec<String>), String> {
     let folder = load(path).map_err(|error| error.to_string())?;
     let token = match token(&markers(path).map_err(|error| error.to_string())?) {
         // No scenario made it.
         Err(Unheard::Unmarked) => None,
         token => Some(token.map_err(|error| error.to_string())?),
     };
+    speech_in(folder, token.as_deref())
+}
+
+/// What the recording `folder` says, each Core's after the one before it, with its
+/// run's `token` written as a snapshot has it; and what it lost, as a replay lists it.
+fn speech_in(folder: Folder, token: Option<&str>) -> Result<(Speech, Vec<String>), String> {
     let start = began(&folder.logs);
     let split = crate::parts::split(folder).map_err(|error| error.to_string())?;
     if let Some(coreless) = split.coreless.first() {
         return Err(coreless.to_string());
     }
-    let spoken = split.parts.into_iter().flat_map(|part| {
+    let (mut spoken, mut judge) = (Vec::new(), Judge::default());
+    for part in split.parts {
         let processes = Recording::of(part).processes.into_iter().map(Rc::new);
-        crate::recorded_speech(&processes.collect::<Vec<_>>(), |_, _| true)
+        let processes: Vec<_> = processes.collect();
+        crate::lost(&processes, &mut judge);
+        spoken.extend(crate::recorded_speech(&processes, |_, _| true));
+    }
+    let speech = spoken.iter().filter_map(|(at, spoken)| {
+        let text = |digits| {
+            let said = said(spoken, digits)?;
+            Some(token.map_or_else(|| said.clone(), |token| without_token(&said, token)))
+        };
+        let at = at.saturating_sub(start) / 1_000;
+        Some((at, text(usize::MAX)?, text(SHORT)?))
     });
-    let speech = spoken.filter_map(|(at, spoken)| {
-        let mut said = said(&spoken)?;
-        if let Some(token) = &token {
-            said = without_token(&said, token);
-        }
-        Some((at.saturating_sub(start) / 1_000, said))
-    });
-    Ok(speech.collect())
+    Ok((speech.collect(), judge.misses))
+}
+
+/// What keeps `old` and `new` from being alike: what either lost, since what was said
+/// there is not known, then where they differ.
+fn between(old: &(Speech, Vec<String>), new: &(Speech, Vec<String>)) -> Vec<String> {
+    let lost = [("old", &old.1), ("new", &new.1)].into_iter();
+    lost.flat_map(|(side, lost)| {
+        lost.iter()
+            .map(move |it| format!("the {side} recording is not whole: {it}"))
+    })
+    .chain(differences(&old.0, &new.0))
+    .collect()
 }
 
 /// Where `old` and `new` differ, a line each, between the last they both say before
 /// it and the next, which is the one that passes over the fewest.
-fn differences(mut old: &[(u64, String)], mut new: &[(u64, String)]) -> Vec<String> {
+fn differences(
+    mut old: &[(u64, String, String)],
+    mut new: &[(u64, String, String)],
+) -> Vec<String> {
     let (mut lines, mut before) = (Vec::new(), None);
     loop {
         let meet = |(gone, come): &(usize, usize)| {
             let both = old.get(*gone).zip(new.get(*come));
-            both.is_some_and(|((_, one), (_, other))| one == other)
+            both.is_some_and(|((_, one, _), (_, other, _))| one == other)
         };
         let (gone, come) = (0..old.len().saturating_add(new.len()))
             .flat_map(|passed| (0..=passed).map(move |gone| (gone, passed.saturating_sub(gone))))
@@ -119,9 +147,9 @@ fn differences(mut old: &[(u64, String)], mut new: &[(u64, String)]) -> Vec<Stri
         }
         for (side, only) in [("old", old.get(..gone)), ("new", new.get(..come))] {
             let only = only.into_iter().flatten();
-            lines.extend(only.map(|(at, said)| format!("only {side}, at {at} ms: {said}")));
+            lines.extend(only.map(|(at, _, said)| format!("only {side}, at {at} ms: {said}")));
         }
-        let Some(((at, said), (to, _))) = old.get(gone).zip(new.get(come)) else {
+        let Some(((at, _, said), (to, ..))) = old.get(gone).zip(new.get(come)) else {
             return lines;
         };
         let both = format!("both, at {at} ms and {to} ms: {said}");
@@ -137,6 +165,11 @@ fn differences(mut old: &[(u64, String)], mut new: &[(u64, String)]) -> Vec<Stri
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU64;
+
+    use verbatim_recording::ids::LogId;
+    use verbatim_recording::line::{Gap, Kind};
+    use verbatim_recording::load::Log;
     use verbatim_test_temp::TempFolder;
 
     use super::*;
@@ -170,11 +203,42 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_that_lost_lines_is_not_alike_and_says_so() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../verbatim-core-rewrite/src/features/focus/scenarios/theme_sounds")
+            .join(DATABASE);
+        let whole = load(&path).unwrap();
+        let mut gapped = whole.clone();
+        let is_core = |log: &&mut Log| matches!(log.id, LogId::Core { .. });
+        let core = gapped.logs.iter_mut().find(is_core).unwrap();
+        let mut gap = core.lines.last().unwrap().clone();
+        gap.line.kind = Kind::Gap(Gap {
+            lost: NonZeroU64::new(3).unwrap(),
+        });
+        core.lines.push(gap);
+        let [whole, gapped] = [whole, gapped].map(|it| speech_in(it, None).unwrap());
+        assert_eq!(between(&whole, &whole), Vec::<String>::new());
+        let found = between(&whole, &gapped);
+        assert!(
+            found[0].starts_with("the new recording is not whole: "),
+            "{found:?}"
+        );
+        assert!(found[0].contains("its log lost 3 lines"), "{found:?}");
+        assert_eq!(found.len(), 1, "{found:?}");
+    }
+
+    #[test]
+    fn two_files_that_print_alike_still_differ() {
+        let said = |hash: &str| [(0, hash.to_owned(), "5596b5fd".to_owned())];
+        let found = differences(&said("5596b5fd01"), &said("5596b5fd02"));
+        assert_eq!(found.len(), 2, "{found:?}");
+    }
+
+    #[test]
     fn a_difference_stands_between_what_both_say() {
         let speech = |all: &str| {
-            (0..)
-                .zip(all.split(' ').map(str::to_owned))
-                .collect::<Speech>()
+            let said = |(at, it): (u64, &str)| (at, it.to_owned(), it.to_owned());
+            (0..).zip(all.split(' ')).map(said).collect::<Speech>()
         };
         let found = differences(&speech("a b c d e f"), &speech("a b x d e f g"));
         let shown = [

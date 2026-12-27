@@ -15,6 +15,10 @@ pub enum Verdict {
     Differs(String),
 }
 
+/// How many digits of the hash that tells a sound's file from another are printed: a
+/// screen reader reads each of all 64.
+pub(crate) const SHORT: usize = 8;
+
 /// The utterances and the sounds `spoken` holds, in order.
 fn heard(spoken: &[Spoken]) -> Vec<&Spoken> {
     let of = |each: &&Spoken| matches!(each, Spoken::Say(..) | Spoken::Sound(_));
@@ -24,14 +28,15 @@ fn heard(spoken: &[Spoken]) -> Vec<&Spoken> {
 /// What is heard of `spoken`: a sound by its indication, which it is and how
 /// loud, and an utterance's words, sounds and pitch where each stands.
 fn described(spoken: &Spoken) -> String {
-    describe(spoken, |_| true)
+    describe(spoken, |_| true, SHORT)
 }
 
 /// [`described`], for a comparison of two runs: without the marks, whose numbers are
-/// one run's, and with the language, where it has one. None for what is not heard.
-pub(crate) fn said(spoken: &Spoken) -> Option<String> {
+/// one run's, and with the language, where it has one, and `digits` of each sound's
+/// hash. None for what is not heard.
+pub(crate) fn said(spoken: &Spoken, digits: usize) -> Option<String> {
     let text = heard(std::slice::from_ref(spoken)).pop()?;
-    let text = describe(text, |item| item.get("Mark").is_none());
+    let text = describe(text, |item| item.get("Mark").is_none(), digits);
     let Spoken::Say(_, content) = spoken else {
         return Some(text);
     };
@@ -41,11 +46,18 @@ pub(crate) fn said(spoken: &Spoken) -> Option<String> {
     }
 }
 
-/// [`described`], of an utterance only the items that are `kept`.
-fn describe(spoken: &Spoken, kept: impl Fn(&serde_json::Value) -> bool) -> String {
+/// [`described`], of an utterance only the items that are `kept`, and of each sound's
+/// hash the first `digits`.
+fn describe(spoken: &Spoken, kept: impl Fn(&serde_json::Value) -> bool, digits: usize) -> String {
     let sound = |cue: &serde_json::Value| {
         let of = |field| cue.get(field).unwrap_or(&serde_json::Value::Null);
         let (which, sound, gain) = (of("indication"), of("sound"), of("gain"));
+        let mut parts = sound.as_object().into_iter().flatten();
+        let short = parts.find_map(|(kind, hash)| {
+            let hash = hash.as_str()?.get(..digits)?;
+            Some(format!("{kind} {hash}"))
+        });
+        let sound = short.unwrap_or_else(|| sound.to_string());
         format!("the sound {which} ({sound}, gain {gain})")
     };
     let item = |item: &serde_json::Value| match (item.get("Text"), item.get("Sound")) {
@@ -126,12 +138,24 @@ mod tests {
         let items = json!([{"Text": "a"}, {"Mark": {"Speech": 7}}, {"Pitch": 30}]);
         let say = |language| {
             let content = json!({"Say": {"sequence": {"items": items, "language": language}}});
-            said(&Spoken::Say(1, content))
+            said(&Spoken::Say(1, content), SHORT)
         };
         let words = r#"the utterance "a", {"Pitch":30}"#;
         assert_eq!(say(None), Some(words.to_owned()));
         let french = format!(r#"{words}, in the language "fr""#);
         assert_eq!(say(Some("fr")), Some(french));
-        assert_eq!(said(&Spoken::StopAll), None);
+        assert_eq!(said(&Spoken::StopAll, SHORT), None);
+    }
+
+    #[test]
+    fn a_sounds_hash_is_printed_short() {
+        let sound = |sound| Spoken::Sound(json!({"indication": "a", "sound": sound, "gain": 1.0}));
+        let file = sound(json!({"file": "5596b5fde53d9546"}));
+        assert_eq!(
+            described(&file),
+            r#"the sound "a" (file 5596b5fd, gain 1.0)"#
+        );
+        let tone = described(&sound(json!({"tone": {"frequency_hz": 440}})));
+        assert!(tone.contains(r#"{"tone":{"frequency_hz":440}}"#), "{tone}");
     }
 }

@@ -120,9 +120,14 @@ fn run(arguments: &[String], checks: Checks) -> Result<bool, String> {
         };
         return Ok(dump_replayed(folder, Path::new(folder), Asks::Shown));
     }
-    if let [first, old, new] = arguments
+    if let Some((first, paths)) = arguments.split_first()
         && first == "--compare"
     {
+        let [old, new] = paths else {
+            return Err("two recordings are compared, or two folders of them: \
+                 cargo xtask recording compare <old> <new>"
+                .to_owned());
+        };
         let (old, new) = (Path::new(old), Path::new(new));
         return compare(old, new, &mut std::io::stdout().lock()).map_err(|error| error.to_string());
     }
@@ -737,6 +742,19 @@ mod tests {
         assert_eq!(asked(&["a", "b"]), (Checks::Plain, "a b".to_owned()));
         for given in [["--checks", "a", "b"], ["a", "--checks", "b"]] {
             assert_eq!(asked(&given), (Checks::Restores, "a b".to_owned()));
+        }
+    }
+
+    /// A comparison of one path, or of three, is told how to ask for one.
+    #[test]
+    fn a_comparison_takes_two_paths() {
+        for given in [&["--compare", "a"][..], &["--compare", "a", "b", "c"]] {
+            let arguments: Vec<String> = given.iter().map(ToString::to_string).collect();
+            let refused = super::run(&arguments, Checks::Plain).unwrap_err();
+            assert!(
+                refused.contains("recording compare <old> <new>"),
+                "{refused}"
+            );
         }
     }
 
