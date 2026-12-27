@@ -3,41 +3,35 @@
 //! that drive the real reducer to the same records, so each is built in
 //! one place.
 //!
-//! # What must hold over a whole run
+//! # What is checked over a whole run
 //!
-//! Core's rig, scenario replay, and the two checks that this crate's `sim`
-//! feature turns on hold these. The two are the world-change check
-//! ([`Defect::Carried`](crate::Defect)) and the decide check
-//! ([`Defect::DecidedLate`](crate::Defect)).
+//! These checks judge a whole sequence, whatever its test is about.
 //!
-//! - Every request has exactly one ending, whether a job or a record owns it, and
-//!   none outlives its peer or its owner. Every utterance has exactly one too,
-//!   spoken or dropped, so once speech is quiet Core awaits none (Claude,
-//!   2026-12-04).
-//! - A batch cancelled while it runs, or answered after Core let go of it, leaves
-//!   no standing request, registration or unsent id at its reader once all is
-//!   quiet.
-//! - A joining command ends only a caret key's pass, never a record's request.
-//! - A read for a live window is sent and answered, and a wait is given up only
-//!   when the user has left its window, unless a check or its due ends it.
-//! - An id named in an ask is in the held view sent with it. The answer `NotThere`
-//!   to an id Core has a reference to means that the application removed the
-//!   element, or that the id was lost with an abandoned worker.
-//! - Told what Core holds, a reader keeps those ids and no others.
-//! - A reader releases COM objects only on its workers and its registration
-//!   thread, which may block, and applies nothing an abandoned worker posts.
-//! - Core's shell wakes for time only at the reducer's next due, read after each
-//!   step, so no wake is timed that nothing acts on.
-//! - Core sends a bare `HeldView` once it has stepped a reader's whole window past
-//!   the `handled` it last sent, so no reader waits on its window for ever.
-//! - The same recording gives the same speech and the same decisions.
-//! - With no hung call the queue drains, and with one the front job ends at its due.
-//!   The exception is blocking work of Core's own that has started: it ends when it
-//!   completes, once the user leaves the focus's window, or, with no focus, at
-//!   `HANDLING_DEADLINE`. A hung clipboard owner holds the queue until then, as
-//!   NVDA's synchronous copy freezes it (Claude, 2026-12-04).
-//! - A job acts on nothing it read before a wait and that changed across it, unless
-//!   it reads it again.
+//! Core's rig, over each scripted sequence:
+//!
+//! - The test reads every effect, every decision and every outpost's ending, and
+//!   expects every defect.
+//! - No wake is in the past, and none is one that nothing acts on.
+//! - No request is asked twice, and an answer to one that has ended comes only
+//!   where the test says so.
+//! - An object named to a peer is in the held view sent with the message, and
+//!   Core names none that it let the peer release.
+//!
+//! This crate's `sim` feature, in the rig and in scenario replay:
+//!
+//! - A job acts on nothing that it read before a wait and that changed across it,
+//!   unless it reads it again ([`Defect::Carried`](crate::Defect)).
+//! - A job decides only at its first turn, where it says that it does
+//!   ([`Defect::DecidedLate`](crate::Defect)).
+//!
+//! Scenario replay (`verbatim-scenario-replay`), over each recording:
+//!
+//! - Neither Core nor a reader finds a defect of its own.
+//! - Told what Core holds, a reader keeps those objects and no others (`leaks`).
+//! - No utterance is left without an ending once a later one was heard
+//!   (`commands`).
+//! - Asked to restore Core and the readers from their saved forms at each quiet
+//!   turn, a second replay says and answers what the first did (`checks`).
 
 use verbatim_model::Role;
 use verbatim_model::objects::RuntimeId;

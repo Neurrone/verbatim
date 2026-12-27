@@ -87,6 +87,6 @@ A change is measured by its outside touches and its spread (the homes it touches
 
 - Allowed, and listed apart: the item's lines in `features.rs`; a new property's line in the property table, its parse in each backend and its matrix cells; and the contract touches, each a reviewed decision: a batch step, a message type or an extension import.
 - Not counted: its checkbox in its phase file, and the documents CLAUDE.md requires.
-- Every other one counts: none for a small feature (under 50 of NVDA's lines), at most 1 for a medium one (50 to 300) and at most 3 for a large one.
+- Every other one counts.
 
 [Markers and the per-item record](markers.md) says where the figures are written.

@@ -2910,15 +2910,15 @@ gesture	globalCommands.py	GlobalCommands.script_cycleSoundSplit: kb:NVDA+alt+s	p
 gesture	globalCommands.py	GlobalCommands.script_cycleSpeechSymbolLevel: kb:NVDA+p	speech-text	core	speech option, a Core setting
 gesture	globalCommands.py	GlobalCommands.script_dateTime: kb:NVDA+f12	windows-builtins	extension	needs `clock`
 gesture	globalCommands.py	GlobalCommands.script_decreaseBrailleAutoScrollRate: kb:NVDA+alt+j	braille-core	core	braille
-gesture	globalCommands.py	GlobalCommands.script_decreaseLargeSynthSetting: kb(desktop):NVDA+control+pageDown	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
-gesture	globalCommands.py	GlobalCommands.script_decreaseLargeSynthSetting: kb(laptop):NVDA+control+shift+pageDown	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
-gesture	globalCommands.py	GlobalCommands.script_decreaseSynthSetting: kb(desktop):NVDA+control+downArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
-gesture	globalCommands.py	GlobalCommands.script_decreaseSynthSetting: kb(laptop):NVDA+control+shift+downArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_decreaseLargeSynthSetting: kb(desktop):NVDA+control+pageDown	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
+gesture	globalCommands.py	GlobalCommands.script_decreaseLargeSynthSetting: kb(laptop):NVDA+control+shift+pageDown	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
+gesture	globalCommands.py	GlobalCommands.script_decreaseSynthSetting: kb(desktop):NVDA+control+downArrow	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
+gesture	globalCommands.py	GlobalCommands.script_decreaseSynthSetting: kb(laptop):NVDA+control+shift+downArrow	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
 gesture	globalCommands.py	GlobalCommands.script_increaseBrailleAutoScrollRate: kb:NVDA+alt+l	braille-core	core	braille
-gesture	globalCommands.py	GlobalCommands.script_increaseLargeSynthSetting: kb(desktop):NVDA+control+pageUp	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
-gesture	globalCommands.py	GlobalCommands.script_increaseLargeSynthSetting: kb(laptop):NVDA+shift+control+pageUp	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
-gesture	globalCommands.py	GlobalCommands.script_increaseSynthSetting: kb(desktop):NVDA+control+upArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
-gesture	globalCommands.py	GlobalCommands.script_increaseSynthSetting: kb(laptop):NVDA+shift+control+upArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_increaseLargeSynthSetting: kb(desktop):NVDA+control+pageUp	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
+gesture	globalCommands.py	GlobalCommands.script_increaseLargeSynthSetting: kb(laptop):NVDA+shift+control+pageUp	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
+gesture	globalCommands.py	GlobalCommands.script_increaseSynthSetting: kb(desktop):NVDA+control+upArrow	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
+gesture	globalCommands.py	GlobalCommands.script_increaseSynthSetting: kb(laptop):NVDA+shift+control+upArrow	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
 gesture	globalCommands.py	GlobalCommands.script_interactWithMath: kb:NVDA+alt+m	maths	core	maths interaction
 gesture	globalCommands.py	GlobalCommands.script_leftMouseClick: kb(laptop):NVDA+[	mouse-touch	core	mouse, the rest of input; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_leftMouseClick: kb:numpadDivide	mouse-touch	core	mouse, the rest of input; borderline, decided later
@@ -2955,8 +2955,8 @@ gesture	globalCommands.py	GlobalCommands.script_navigatorObject_previousInFlow: 
 gesture	globalCommands.py	GlobalCommands.script_navigatorObject_previousInFlow: ts(object):flickleft	review	core	review and navigation command; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_navigatorObject_toFocus: kb(laptop):NVDA+backspace	review	core	review and navigation command; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_navigatorObject_toFocus: kb:NVDA+numpadMinus	review	core	review and navigation command; borderline, decided later
-gesture	globalCommands.py	GlobalCommands.script_nextSynthSetting: kb(desktop):NVDA+control+rightArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
-gesture	globalCommands.py	GlobalCommands.script_nextSynthSetting: kb(laptop):NVDA+shift+control+rightArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_nextSynthSetting: kb(desktop):NVDA+control+rightArrow	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
+gesture	globalCommands.py	GlobalCommands.script_nextSynthSetting: kb(laptop):NVDA+shift+control+rightArrow	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
 gesture	globalCommands.py	GlobalCommands.script_panDown: kb:nvda+alt+downArrow	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_panLeft: kb:nvda+alt+leftArrow	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_panRight: kb:nvda+alt+rightArrow	magnifier		
@@ -2966,8 +2966,8 @@ gesture	globalCommands.py	GlobalCommands.script_panToRightEdge: kb:nvda+shift+al
 gesture	globalCommands.py	GlobalCommands.script_panToTopEdge: kb:nvda+shift+alt+upArrow	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_panUp: kb:nvda+alt+upArrow	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_passNextKeyThrough: kb:NVDA+f2	keys	core	key intake (hot path)
-gesture	globalCommands.py	GlobalCommands.script_previousSynthSetting: kb(desktop):NVDA+control+leftArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
-gesture	globalCommands.py	GlobalCommands.script_previousSynthSetting: kb(laptop):NVDA+shift+control+leftArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_previousSynthSetting: kb(desktop):NVDA+control+leftArrow	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
+gesture	globalCommands.py	GlobalCommands.script_previousSynthSetting: kb(laptop):NVDA+shift+control+leftArrow	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
 gesture	globalCommands.py	GlobalCommands.script_quit: kb:NVDA+q	own-windows	core	Verbatim's lifecycle and menu
 gesture	globalCommands.py	GlobalCommands.script_recognizeWithUwpOcr: kb:NVDA+r	ocr		
 gesture	globalCommands.py	GlobalCommands.script_reloadPlugins: kb:NVDA+control+f3	extension-host	core	the extension host's own state
@@ -3745,15 +3745,15 @@ script	globalCommands.py	GlobalCommands.script_cycleSpeechSymbolLevel	speech-tex
 script	globalCommands.py	GlobalCommands.script_cycleTrackingModes	magnifier		
 script	globalCommands.py	GlobalCommands.script_dateTime	windows-builtins	extension	needs `clock`
 script	globalCommands.py	GlobalCommands.script_decreaseBrailleAutoScrollRate	braille-core	core	braille
-script	globalCommands.py	GlobalCommands.script_decreaseLargeSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
-script	globalCommands.py	GlobalCommands.script_decreaseSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+script	globalCommands.py	GlobalCommands.script_decreaseLargeSynthSetting	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
+script	globalCommands.py	GlobalCommands.script_decreaseSynthSetting	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
 script	globalCommands.py	GlobalCommands.script_disconnectFromRemote	remote	core	Remote
-script	globalCommands.py	GlobalCommands.script_firstValueSynthRing	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+script	globalCommands.py	GlobalCommands.script_firstValueSynthRing	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
 script	globalCommands.py	GlobalCommands.script_increaseBrailleAutoScrollRate	braille-core	core	braille
-script	globalCommands.py	GlobalCommands.script_increaseLargeSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
-script	globalCommands.py	GlobalCommands.script_increaseSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+script	globalCommands.py	GlobalCommands.script_increaseLargeSynthSetting	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
+script	globalCommands.py	GlobalCommands.script_increaseSynthSetting	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
 script	globalCommands.py	GlobalCommands.script_interactWithMath	maths	core	maths interaction
-script	globalCommands.py	GlobalCommands.script_lastValueSynthRing	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+script	globalCommands.py	GlobalCommands.script_lastValueSynthRing	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
 script	globalCommands.py	GlobalCommands.script_leftMouseClick	mouse-touch	core	mouse, the rest of input; borderline, decided later
 script	globalCommands.py	GlobalCommands.script_log_markStartThenCopy	logging-tools	core	logging and support tools
 script	globalCommands.py	GlobalCommands.script_mouseScrollDown	mouse-touch	core	mouse, the rest of input; borderline, decided later
@@ -3775,7 +3775,7 @@ script	globalCommands.py	GlobalCommands.script_navigatorObject_parent	review	cor
 script	globalCommands.py	GlobalCommands.script_navigatorObject_previous	review	core	review and navigation command; borderline, decided later
 script	globalCommands.py	GlobalCommands.script_navigatorObject_previousInFlow	review	core	review and navigation command; borderline, decided later
 script	globalCommands.py	GlobalCommands.script_navigatorObject_toFocus	review	core	review and navigation command; borderline, decided later
-script	globalCommands.py	GlobalCommands.script_nextSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+script	globalCommands.py	GlobalCommands.script_nextSynthSetting	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
 script	globalCommands.py	GlobalCommands.script_openUserConfigurationDirectory	logging-tools	core	logging and support tools
 script	globalCommands.py	GlobalCommands.script_panDown	magnifier		
 script	globalCommands.py	GlobalCommands.script_panLeft	magnifier		
@@ -3786,7 +3786,7 @@ script	globalCommands.py	GlobalCommands.script_panToRightEdge	magnifier
 script	globalCommands.py	GlobalCommands.script_panToTopEdge	magnifier		
 script	globalCommands.py	GlobalCommands.script_panUp	magnifier		
 script	globalCommands.py	GlobalCommands.script_passNextKeyThrough	keys	core	key intake (hot path)
-script	globalCommands.py	GlobalCommands.script_previousSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+script	globalCommands.py	GlobalCommands.script_previousSynthSetting	speech-reducer	core	the speech settings ring is Core's (books/dev/src/reference/adr/0007-the-rewrite.md, "The speech reducer")
 script	globalCommands.py	GlobalCommands.script_pushClipboard	remote	core	Remote
 script	globalCommands.py	GlobalCommands.script_quit	own-windows	core	Verbatim's lifecycle and menu
 script	globalCommands.py	GlobalCommands.script_readStatusLine	review	core	status bar; borderline, decided later
