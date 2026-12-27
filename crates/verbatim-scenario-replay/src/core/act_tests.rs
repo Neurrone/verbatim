@@ -183,6 +183,19 @@ fn acts_done_as_recorded_list_nothing() {
     );
 }
 
+/// Each table a step gives the hook is numbered after the one before it.
+#[test]
+fn each_table_is_numbered_after_the_last() {
+    let second = TableGeneration::FIRST.next();
+    let tables = [second, second.next()].map(|generation| {
+        Act::Hook(ToHook::HookTable(HookTable {
+            generation,
+            gestures: GestureMap::of(&[]),
+        }))
+    });
+    assert_eq!(listed(&tables, &tables), (0, 0, false));
+}
+
 /// An act that differs from its line is a departure: another child ended, or
 /// for another reason, another child's pipe closed, or a pipe closed where the
 /// process was ended, another kind launched, another program watched or no longer
