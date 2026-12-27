@@ -533,14 +533,17 @@ pub fn hooked(
     };
     let mut inputs = Vec::new();
     if hooked.reaches_core() {
-        let goes = match decision.verdict() {
-            // Its modifiers are down already.
-            Verdict::Hold(place) => Goes::held(HeldStroke {
-                stroke: stroke(place),
-                modifiers: Vec::new(),
-            }),
-            Verdict::Pass => Goes::NOW,
-            Verdict::Swallow | Verdict::Defer(_) => Goes::NOT_NOW,
+        let goes = match &decision.act {
+            // A modifier's release can reach the application ahead of it, so
+            // it names its own, for the shell to press those not down.
+            Act::Held { gesture, place } => {
+                Goes::held(HeldStroke::of(&gesture.gesture, stroke(*place)))
+            }
+            Act::Reaches { place: None, .. } | Act::Shared { place: None } => Goes::NOW,
+            Act::Reaches { place: Some(_), .. }
+            | Act::Shared { place: Some(_) }
+            | Act::Swallowed
+            | Act::Gesture { .. } => Goes::NOT_NOW,
         };
         let speech = match decision.speech {
             Some(KeySpeechEffect::Cancel) => KeySpeech::Cancels,

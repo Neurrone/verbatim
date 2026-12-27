@@ -3,7 +3,7 @@
 
 use std::sync::mpsc::channel;
 
-use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
+use verbatim_model::stroke::{HeldStroke, Modifier, SentTransition, Stroke};
 use verbatim_protocol::peer::Time;
 
 use super::*;
@@ -426,5 +426,44 @@ fn a_masked_gesture_reaches_core_with_its_mask_behind_it() {
         mask(mask_at, true),
         mask(mask_at + 1, false),
     ];
+    assert_eq!(inputs, format!("{expected:?}"));
+}
+
+/// Control+Left Arrow is held, Control's press having passed; Core's
+/// thread runs past its activity limit, and Control's release passes
+/// around it, ahead of the held Left. Windows no longer has Control down
+/// when Core sends Left, so the held stroke names it, to be pressed around
+/// it as NVDA's gesture send does.
+#[test]
+fn a_held_key_names_its_modifiers_since_a_release_can_pass_around_core() {
+    let mut hook = Hook::new(crate::machinery::commands::hook_gestures(
+        &verbatim_settings::Settings::default(),
+    ));
+    let hold = |event| input(event, HoldPermit::HoldAndDefer, false);
+    let control = |pressed| event(0xA2, false, pressed);
+    let (_, place) = hook.key(hold(control(true)));
+    assert_eq!(place, None, "Control's press passes");
+    let left = event(0x25, true, true);
+    let (inputs, place) = hook.key(hold(left));
+    let place = place.expect("the caret key is held");
+    let held = HeldStroke {
+        stroke: stroke_at(left, place),
+        modifiers: vec![Modifier::Control],
+    };
+    let press = Press::new(
+        KeySeq::new(2),
+        Goes::held(held),
+        Time(AT),
+        KeySpeech::Cancels,
+        false,
+    )
+    .named(raised("kb:control+leftarrow"));
+    let expected = vec![Input::Pressed(press, Resolved::Refused(Refused::Described))];
+    let around = hook.machine.on_key(KeyInput {
+        core: verbatim_model::CoreResponsiveness::Unresponsive,
+        ..hold(control(false))
+    });
+    assert_eq!(around.verdict(), Verdict::Pass, "its release goes around");
+    assert!(hook.machine.has_outstanding(), "Left has not been sent");
     assert_eq!(inputs, format!("{expected:?}"));
 }

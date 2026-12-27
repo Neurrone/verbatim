@@ -62,8 +62,8 @@ pub struct HeldStroke {
 
 impl HeldStroke {
     /// The caret key held as `gesture`, its stroke `stroke`, with the
-    /// gesture's modifiers. Only tests call it today: Core sends every held
-    /// key with no modifiers, whatever its gesture names.
+    /// gesture's modifiers, which are pressed around it only where they are
+    /// no longer down when it is sent.
     #[must_use]
     pub fn of(gesture: &GestureId, stroke: Stroke) -> Self {
         Self {
