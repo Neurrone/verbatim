@@ -12,9 +12,9 @@ use super::focus::queue_object_with_focus;
 use super::queue::{Entry, Running};
 use super::reducer::Shared;
 use super::speech::Span;
-use super::started::StartedPlace;
 use super::tickets::Ticket;
 use crate::core::NotSend;
+use verbatim_control_protocol::JobPlace;
 
 /// How long after a return to the user's desktop the focus is read, NVDA's
 /// `callLater(200, _handleUserDesktop)`.
@@ -74,8 +74,8 @@ impl Entry for Job {
         }
     }
 
-    fn about(&self) -> (Option<EventKind>, StartedPlace) {
-        (None, StartedPlace::Nowhere)
+    fn about(&self) -> (Option<EventKind>, JobPlace) {
+        (None, JobPlace::Nowhere)
     }
 
     fn run(self, cx: Cx) -> Running {

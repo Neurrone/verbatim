@@ -24,10 +24,10 @@ use super::failure::GaveUp;
 use super::focus::{AncestorNode, FocusHandle};
 use super::queue::{Entry, Running};
 use super::saved::{self, Held};
-use super::started::StartedPlace;
 use crate::core::{Core, NotSend};
 use crate::features::{self, CommandName};
 use crate::objects::behaviours::{Composed, Is};
+use verbatim_control_protocol::JobPlace;
 
 #[cfg(test)]
 pub(crate) use binding::resolve_in;
@@ -829,8 +829,8 @@ impl Entry for Job {
         }
     }
 
-    fn about(&self) -> (Option<EventKind>, StartedPlace) {
-        (None, StartedPlace::Nowhere)
+    fn about(&self) -> (Option<EventKind>, JobPlace) {
+        (None, JobPlace::Nowhere)
     }
 
     fn run(self, mut cx: Cx) -> Running {

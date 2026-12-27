@@ -9,7 +9,7 @@ use super::cx::Cx;
 use super::links::Peer;
 use super::queue::{Entry, Running};
 use super::reducer::Shared;
-use super::started::StartedPlace;
+use verbatim_control_protocol::JobPlace;
 
 /// What became of a peer, which the reducer alone says.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -42,14 +42,14 @@ impl Entry for Job {
         "peers"
     }
 
-    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+    fn about(&self) -> (Option<EventKind>, JobPlace) {
         let program = match self.0 {
             Became::Closed(peer, _) | Became::Exited(peer, _) | Became::WaitedOut(peer) => {
                 peer.program()
             }
             Became::Gone(run) => Some(ProcessKey::Run(run)),
         };
-        let place = program.map_or(StartedPlace::Nowhere, StartedPlace::Program);
+        let place = program.map_or(JobPlace::Nowhere, JobPlace::Program);
         (None, place)
     }
 

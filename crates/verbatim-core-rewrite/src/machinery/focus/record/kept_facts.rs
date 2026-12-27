@@ -12,7 +12,8 @@ use crate::machinery::control::{ControlRef, NodePlan, Reached};
 use crate::machinery::cx::Judging;
 use crate::machinery::focus::WatchPump;
 use crate::machinery::object::Control;
-use crate::machinery::started::{StartedPlace, place_of_node, place_of_window};
+use crate::machinery::started::{place_of_node, place_of_window};
+use verbatim_control_protocol::JobPlace;
 
 /// An entry's place in one commit's ancestry: 0 for the focus, 1 for the
 /// nearest ancestor. A place has no identity, so it is judged by `still`
@@ -228,7 +229,7 @@ impl FocusHandle {
     }
 
     /// Its window, for the entry of a job bound to it.
-    pub(crate) fn started_place(&self) -> StartedPlace {
+    pub(crate) fn started_place(&self) -> JobPlace {
         match self.control().if_found() {
             Some(found) => place_of_node(found.node()),
             None => place_of_window(self.control().window()),

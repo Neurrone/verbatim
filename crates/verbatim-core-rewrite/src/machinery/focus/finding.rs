@@ -16,11 +16,11 @@ use crate::features::editable_text::selection;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::reducer::Shared;
-use crate::machinery::started::StartedPlace;
 use crate::machinery::thing::Thing;
 use crate::machinery::what::kept_behaviours;
 use crate::machinery::what::{DescriptionChange, NameChange, On, StateChange, ValueChange};
 use crate::objects::behaviours::{Is, Judged};
+use verbatim_control_protocol::JobPlace;
 
 /// What the outpost's reads found of the focus a job commits.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -132,7 +132,7 @@ impl CaretFocus {
     }
 
     /// Its window, for the entry of a job bound to it.
-    pub(crate) fn started_place(&self) -> StartedPlace {
+    pub(crate) fn started_place(&self) -> JobPlace {
         self.0.started_place()
     }
 }

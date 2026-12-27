@@ -21,10 +21,10 @@ use crate::machinery::event::{Event, EventObject, Said};
 use crate::machinery::events::{Ended, Verdict};
 use crate::machinery::failure::GaveUp;
 use crate::machinery::queue::{Entry, Running};
-use crate::machinery::started::StartedPlace;
 use crate::machinery::tickets::Ticket;
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::what::{Entered, Gained, On};
+use verbatim_control_protocol::JobPlace;
 
 /// What a probe does when it runs.
 type Script = Box<dyn FnOnce(Cx) -> Running + Send>;
@@ -98,8 +98,8 @@ impl Entry for Job {
         self.name
     }
 
-    fn about(&self) -> (Option<EventKind>, StartedPlace) {
-        (None, StartedPlace::Nowhere)
+    fn about(&self) -> (Option<EventKind>, JobPlace) {
+        (None, JobPlace::Nowhere)
     }
 
     fn run(self, cx: Cx) -> Running {

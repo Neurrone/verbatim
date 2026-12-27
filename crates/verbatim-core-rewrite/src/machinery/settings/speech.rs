@@ -20,7 +20,7 @@ use crate::machinery::commands::Pressed;
 use crate::machinery::cx::Cx;
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::reducer::{Decision, Effect, Lifetime, Shared};
-use crate::machinery::started::StartedPlace;
+use verbatim_control_protocol::JobPlace;
 
 /// Speech's synthesizer, as Core knows it.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -462,8 +462,8 @@ impl Entry for Job {
         "speech answered"
     }
 
-    fn about(&self) -> (Option<EventKind>, StartedPlace) {
-        (None, StartedPlace::Nowhere)
+    fn about(&self) -> (Option<EventKind>, JobPlace) {
+        (None, JobPlace::Nowhere)
     }
 
     fn run(self, cx: Cx) -> Running {

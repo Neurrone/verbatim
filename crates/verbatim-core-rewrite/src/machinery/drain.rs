@@ -28,7 +28,6 @@ use super::queue::last_focus::{CaretEvents, CaretTarget, JoinRule, Joining};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
-use super::started::StartedPlace;
 use super::thing::Thing;
 use super::tickets::after;
 use super::what::On;
@@ -37,6 +36,7 @@ use crate::core::Core;
 use crate::features::{self, FocusSlot};
 use crate::handlers::iaccessible_handler::internal_win_event_handler::{Deferral, InFront};
 use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
+use verbatim_control_protocol::JobPlace;
 
 /// How long after a menu or switch end with no valid focus the object with
 /// the focus is read, NVDA's `callLater(50, _fakeFocus, ..)`.
@@ -124,8 +124,8 @@ impl Entry for Job {
         "pump"
     }
 
-    fn about(&self) -> (Option<EventKind>, StartedPlace) {
-        (None, StartedPlace::Nowhere)
+    fn about(&self) -> (Option<EventKind>, JobPlace) {
+        (None, JobPlace::Nowhere)
     }
 
     fn run(self, mut cx: Cx) -> Running {

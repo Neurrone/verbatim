@@ -16,8 +16,8 @@ use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::failure::GaveUp;
 use crate::machinery::keys::HeldKey;
 use crate::machinery::kinds::Kind;
-use crate::machinery::started::StartedPlace;
 use crate::machinery::tickets::{Awaited, Due, TimerNumber};
+use verbatim_control_protocol::JobPlace;
 
 /// Where a job waits: its name, and the line of code.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -103,7 +103,7 @@ pub trait Entry: Sized {
 
     /// The kind of the event it came from, if it came from one, and what it
     /// is about, from what it holds: no call is made for either.
-    fn about(&self) -> (Option<EventKind>, StartedPlace);
+    fn about(&self) -> (Option<EventKind>, JobPlace);
 
     /// Its job.
     fn run(self, cx: Cx) -> Running;

@@ -8,8 +8,8 @@ use verbatim_protocol::peer::{EventKind, NonEmpty, ProcessKey};
 use super::cx::Cx;
 use super::queue::{Entry, Running};
 use super::reducer::Shared;
-use super::started::StartedPlace;
 use crate::core::NotSend;
+use verbatim_control_protocol::JobPlace;
 
 /// Core's record of each application, by its program's key.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -58,9 +58,9 @@ impl Entry for Job {
         "applications"
     }
 
-    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+    fn about(&self) -> (Option<EventKind>, JobPlace) {
         let (Told::Started(key) | Told::Exited(key)) = self.0;
-        (None, StartedPlace::Program(key))
+        (None, JobPlace::Program(key))
     }
 
     fn run(self, cx: Cx) -> Running {

@@ -19,9 +19,10 @@ use super::rig::Rig;
 use crate::commands::{Chord, Emulated, Pressed, Refused, Resolved};
 use crate::features::editable_text;
 use crate::machinery::commands::Job as Machinery;
-use crate::machinery::started::{StartedPlace, place_of_node, place_of_window};
+use crate::machinery::started::{place_of_node, place_of_window};
 use crate::probe::Job;
 use crate::{Cx, Drain, Input, KeySpeech, Peer, Press, Started};
+use verbatim_control_protocol::JobPlace;
 
 /// `started` as a test reads it: its job, its event and its place.
 fn shown(started: &Started) -> String {
@@ -30,7 +31,7 @@ fn shown(started: &Started) -> String {
         ProcessKey::Unopenable(pid) => format!("unopenable {}", pid.get()),
     };
     let place = match started.place() {
-        StartedPlace::Window {
+        JobPlace::Window {
             served_by: served,
             window,
         } => {
@@ -41,11 +42,11 @@ fn shown(started: &Started) -> String {
             };
             format!("window {} of {served}", window.get())
         }
-        StartedPlace::Program(key) => format!("program {}", program(key)),
-        StartedPlace::WindowUnread { program: key, why } => {
+        JobPlace::Program(key) => format!("program {}", program(key)),
+        JobPlace::WindowUnread { program: key, why } => {
             format!("program {} unread {why:?}", program(key))
         }
-        StartedPlace::Nowhere => "nowhere".to_owned(),
+        JobPlace::Nowhere => "nowhere".to_owned(),
     };
     let event = started.event().map_or("no event", |kind| kind.entry().name);
     format!("{}, {event}, {place}", started.job())
@@ -373,8 +374,8 @@ fn a_place_is_a_window_and_what_serves_it_or_nowhere() {
     let id = Id::mint(Keeper::Root, 1);
     let nowhere = node(ReaderNodeRef::Uia(ReaderRef::sent(id, None)));
     let windowed = node(fixtures::node(1, 1));
-    assert_eq!(place_of_node(&nowhere), StartedPlace::Nowhere);
-    let place = StartedPlace::Window {
+    assert_eq!(place_of_node(&nowhere), JobPlace::Nowhere);
+    let place = JobPlace::Window {
         served_by: ServedBy::Process(ProcessKey::Run(fixtures::RUN)),
         window: WindowHandle::of::<1>(),
     };

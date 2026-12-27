@@ -9,10 +9,6 @@ use verbatim_protocol::peer::{EventKind, NodeRef, NodeWindow, Time};
 use super::event::Event;
 use super::thing::window_of;
 
-/// What an entry is about, as far as its job holds it as it starts: the control
-/// protocol's own type, by the name the jobs give it.
-pub(crate) use verbatim_control_protocol::JobPlace as StartedPlace;
-
 /// An entry whose job starts running: told once, whatever it later waits for
 /// or pauses in. It holds no text of an application.
 #[derive(Clone, Copy, Debug)]
@@ -91,35 +87,35 @@ impl Started {
 }
 
 /// Where `event` was told of.
-pub(crate) fn place_of_event<O>(event: &Event<O>) -> StartedPlace {
+pub(crate) fn place_of_event<O>(event: &Event<O>) -> JobPlace {
     let program = event.program();
     match event.window() {
-        Err(why) => StartedPlace::WindowUnread { program, why: *why },
+        Err(why) => JobPlace::WindowUnread { program, why: *why },
         window @ Ok(_) => match window_of(window, program) {
-            Some(window) => StartedPlace::Window {
+            Some(window) => JobPlace::Window {
                 served_by: window.process,
                 window: window.handle,
             },
-            None => StartedPlace::Program(program),
+            None => JobPlace::Program(program),
         },
     }
 }
 
 /// The window `window`.
-pub(crate) const fn place_of_window(window: &NodeWindow) -> StartedPlace {
-    StartedPlace::Window {
+pub(crate) const fn place_of_window(window: &NodeWindow) -> JobPlace {
+    JobPlace::Window {
         served_by: window.process,
         window: window.handle,
     }
 }
 
 /// The window of `node`.
-pub(crate) fn place_of_node(node: &NodeRef) -> StartedPlace {
+pub(crate) fn place_of_node(node: &NodeRef) -> JobPlace {
     match node.object().window() {
-        Some(window) => StartedPlace::Window {
+        Some(window) => JobPlace::Window {
             served_by: window.process,
             window: window.handle,
         },
-        None => StartedPlace::Nowhere,
+        None => JobPlace::Nowhere,
     }
 }

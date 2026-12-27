@@ -20,12 +20,13 @@ use super::focus::WhichControl;
 use super::named::{ChangedProperty, Named};
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
-use super::started::{StartedPlace, place_of_event};
+use super::started::place_of_event;
 use super::what::{self, Bare, Carried, On, RunKind, Runnable, kept_behaviours};
 use crate::core::Core;
 use crate::features;
 use crate::features::announcement::Rewrite;
 use crate::objects::behaviours::{Is, Judged};
+use verbatim_control_protocol::JobPlace;
 
 use raised::RaisedOn;
 
@@ -725,12 +726,12 @@ impl Queued for Job {
         }
     }
 
-    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+    fn about(&self) -> (Option<EventKind>, JobPlace) {
         match &self.0 {
             About::On(event) => (Some(event.kind()), place_of_event(event)),
             About::Focus(event, _) => (Some(event.kind()), place_of_event(event)),
             // No reader told it.
-            About::Raised(..) => (None, StartedPlace::Nowhere),
+            About::Raised(..) => (None, JobPlace::Nowhere),
         }
     }
 

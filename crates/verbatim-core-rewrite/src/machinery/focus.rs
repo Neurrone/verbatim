@@ -57,7 +57,7 @@ use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
 #[cfg(any(test, feature = "sim"))]
 use super::settings::AppName;
-use super::started::{StartedPlace, place_of_event, place_of_node};
+use super::started::{place_of_event, place_of_node};
 use super::thing::{KeptElement, Thing};
 use super::tickets::{Awaited, Ticket};
 use super::what::{Carried, Entered, Gained, On};
@@ -65,6 +65,7 @@ use crate::core::Core;
 use crate::features::announcement::Presented;
 use crate::features::{self, EnteredRead, FocusSlot, FocusedRead};
 use crate::objects::behaviours::{Behaviours, Judged};
+use verbatim_control_protocol::JobPlace;
 
 pub(super) use candidate::Candidate;
 use candidate::gain_drawn;
@@ -506,14 +507,14 @@ impl Entry for Job {
         }
     }
 
-    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+    fn about(&self) -> (Option<EventKind>, JobPlace) {
         match &self.0 {
             Kind::Gain(_, event) => (Some(event.kind()), place_of_event(event)),
             Kind::Drawn(_, node, event) => (*event, place_of_node(node)),
-            Kind::Reattach(run) => (None, StartedPlace::Program(ProcessKey::Run(*run))),
+            Kind::Reattach(run) => (None, JobPlace::Program(ProcessKey::Run(*run))),
             // Each finds the focus at its turn.
             Kind::Searched(_) | Kind::Initial | Kind::Fake | Kind::Retake => {
-                (None, StartedPlace::Nowhere)
+                (None, JobPlace::Nowhere)
             }
         }
     }

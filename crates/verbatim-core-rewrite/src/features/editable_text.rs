@@ -26,9 +26,9 @@ use crate::machinery::settings::{
     AllowSkimReadingInSayAll, DelayedCharacterDescriptions, FollowCaret,
 };
 use crate::machinery::speech::Span;
-use crate::machinery::started::StartedPlace;
 use crate::machinery::what::{On, ValueChange};
 use crate::objects::behaviours::Is;
+use verbatim_control_protocol::JobPlace;
 
 /// An edit field's scripts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -179,7 +179,7 @@ impl Entry for Job {
         "caret"
     }
 
-    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+    fn about(&self) -> (Option<EventKind>, JobPlace) {
         (None, self.on.started_place())
     }
 
