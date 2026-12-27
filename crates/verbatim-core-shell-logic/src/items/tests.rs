@@ -98,13 +98,12 @@ fn desk(code: ExitRead, hung: bool, seen: &Seen) -> Reads {
     let runs = Process::runs(1);
     let child = match code {
         ExitRead::Code(code) => Process {
-            exited: true,
-            code: Ok(code),
+            exit: Some(Ok(code)),
             ..runs
         },
         ExitRead::Unopened(code) => Process::refused(code),
         ExitRead::Unread(code) => Process {
-            code: Err(code),
+            exit: Some(Err(code)),
             ..runs
         },
     };

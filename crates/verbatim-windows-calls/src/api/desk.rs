@@ -1,13 +1,17 @@
 //! A desktop a test scripts, in place of Windows' windows and processes: what
 //! the rules of a crate that reaches no Windows are tested over
 //! (`verbatim-core-shell-logic`'s `Composing`, by the unit tests of that crate
-//! and of `verbatim-core-shell`, whose Core's children are the test's own).
-//! Windows' own answers to the same questions are tested by the real-API matrix.
+//! and, in `verbatim-core-shell`, by `committed` alone, for the two tests its
+//! stand-in `Commits` names, whose focus comes from readers over applications on
+//! the desktop).
+//! Windows' own answers about windows are tested by the real-API matrix, and
+//! those about processes by `verbatim-core-shell`'s tests of real children.
 //!
 //! Each question is answered from what the test said is there, as Windows answers
-//! it. One about a window, a process or the window in front that the test said
-//! nothing of panics with the question's name, and so does a question that no
-//! tested rule asks, so that no test passes on an answer nobody wrote.
+//! it. One about a window, a process, a thread's windows or the window in front
+//! that the test said nothing of panics with the question's name, and so does a
+//! question that no tested rule asks, so that no test passes on an answer nobody
+//! wrote.
 //! Behind the `test-support` feature.
 #![expect(
     clippy::panic,
@@ -30,6 +34,8 @@ use crate::utf16::Utf16;
 pub const NO_PROCESS: i32 = 0x8007_0057_u32.cast_signed();
 /// `ERROR_INVALID_WINDOW_HANDLE` as an `HRESULT`.
 const NO_WINDOW: i32 = 0x8007_0578_u32.cast_signed();
+/// `STILL_ACTIVE`: the exit code of a process that runs.
+const STILL_ACTIVE: u32 = 259;
 
 /// The desktop window, there from the start.
 pub const DESKTOP: WindowHandle = WindowHandle::of::<0x10>();
@@ -40,7 +46,7 @@ const FIRST_THREAD: ThreadId = match ThreadId::new(1) {
     None => panic!("1 is an id"),
 };
 
-/// A window on the desktop: visible, with no text, no extended style
+/// A top-level window on the desktop: visible, with no text, no extended style
 /// and the control id 0.
 #[derive(Clone, Debug)]
 pub struct Window {
@@ -48,9 +54,7 @@ pub struct Window {
     pub class: &'static str,
     /// The thread and the process that own it.
     pub owner: WindowOwner,
-    /// Its top-level window.
-    pub root: WindowHandle,
-    /// The window that owns that one, or itself.
+    /// The window that owns it, or itself.
     pub root_owner: WindowHandle,
     /// The ghost Windows shows in its place, when its application is hung.
     pub ghost: Option<WindowHandle>,
@@ -65,10 +69,8 @@ pub struct Process {
     pub refused: Option<i32>,
     /// When it was created.
     pub created: u64,
-    /// Whether it has exited.
-    pub exited: bool,
-    /// Its exit code, or the failure of its read.
-    pub code: Result<u32, i32>,
+    /// Its exit code, or the failure of its read; none while it runs.
+    pub exit: Option<Result<u32, i32>>,
     /// Its integrity level, none when its token cannot be read.
     pub integrity: Option<u32>,
 }
@@ -92,7 +94,8 @@ impl Debug for Told {
 }
 
 /// The desktop: its windows, those that are gone, the ghosts standing for hung
-/// ones, the window in front, each thread's focus window, and the processes.
+/// ones, the window in front, each thread's focus window, and the processes. The
+/// window in front is its own thread's active window, and no other thread has one.
 #[derive(Debug)]
 pub struct Desk {
     /// Each window, or none where it is gone.
@@ -100,7 +103,8 @@ pub struct Desk {
     /// Each ghost window and the hung window it stands for.
     ghosts: BTreeMap<WindowHandle, WindowHandle>,
     front: Front,
-    focus: BTreeMap<ThreadId, WindowHandle>,
+    /// Each thread's focus window, or none where it has none.
+    focus: BTreeMap<ThreadId, Option<WindowHandle>>,
     processes: BTreeMap<Pid, Process>,
     opened: Option<Told>,
 }
@@ -155,14 +159,14 @@ impl Desk {
     /// With the keyboard focus of the thread `on` in `window`.
     #[must_use]
     pub fn focused(mut self, on: ThreadId, window: WindowHandle) -> Self {
-        self.focus.insert(on, window);
+        self.focus.insert(on, Some(window));
         self
     }
 
     /// With the keyboard focus of the thread `on` in no window.
     #[must_use]
     pub fn unfocused(mut self, on: ThreadId) -> Self {
-        self.focus.remove(&on);
+        self.focus.insert(on, None);
         self
     }
 
@@ -246,7 +250,6 @@ impl Window {
         Self {
             class,
             owner,
-            root: handle,
             root_owner: handle,
             ghost: None,
             hung: false,
@@ -261,8 +264,7 @@ impl Process {
         Self {
             refused: None,
             created,
-            exited: false,
-            code: Ok(259),
+            exit: None,
             integrity: Some(0x2000),
         }
     }
@@ -303,29 +305,38 @@ impl WindowsApi for Desk {
         Ok(self.window("owner", *window).map(|window| window.owner))
     }
 
-    fn console_host(&mut self, _: &Pid) -> Result<Option<Pid>, Infallible> {
+    fn console_host(&mut self, client: &Pid) -> Result<Option<Pid>, Infallible> {
+        self.process("console_host", *client);
         // A console host no client's read can name.
         Ok(None)
     }
 
-    fn visible(&mut self, _: &WindowHandle) -> Result<bool, Infallible> {
-        Ok(true)
+    fn visible(&mut self, window: &WindowHandle) -> Result<bool, Infallible> {
+        Ok(self.window("visible", *window).is_some())
     }
 
-    fn ex_style(&mut self, _: &WindowHandle) -> Result<Result<u32, i32>, Infallible> {
-        Ok(Ok(0))
+    fn ex_style(&mut self, window: &WindowHandle) -> Result<Result<u32, i32>, Infallible> {
+        Ok(self
+            .window("ex_style", *window)
+            .map_or(Err(NO_WINDOW), |_| Ok(0)))
     }
 
-    fn style(&mut self, _: &WindowHandle) -> Result<Result<isize, i32>, Infallible> {
-        Ok(Ok(0x1000_0000))
+    fn style(&mut self, window: &WindowHandle) -> Result<Result<isize, i32>, Infallible> {
+        Ok(self
+            .window("style", *window)
+            .map_or(Err(NO_WINDOW), |_| Ok(0x1000_0000)))
     }
 
-    fn control_id(&mut self, _: &WindowHandle) -> Result<i32, Infallible> {
+    fn control_id(&mut self, window: &WindowHandle) -> Result<i32, Infallible> {
+        self.window("control_id", *window);
+        // Windows' answer for a window that is gone, too.
         Ok(0)
     }
 
-    fn text(&mut self, _: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
-        Ok(Ok(Utf16::from("")))
+    fn text(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
+        Ok(self
+            .window("text", *window)
+            .map_or(Err(NO_WINDOW), |_| Ok(Utf16::from(""))))
     }
 
     fn ancestor(
@@ -335,10 +346,10 @@ impl WindowsApi for Desk {
     ) -> Result<Option<WindowHandle>, Infallible> {
         Ok(self
             .window("ancestor", *window)
-            .and_then(|window| match which {
-                Ancestor::Parent => (window.root != DESKTOP).then_some(DESKTOP),
-                Ancestor::Root => Some(window.root),
-                Ancestor::RootOwner => Some(window.root_owner),
+            .and_then(|there| match which {
+                Ancestor::Parent => (*window != DESKTOP).then_some(DESKTOP),
+                Ancestor::Root => Some(*window),
+                Ancestor::RootOwner => Some(there.root_owner),
             }))
     }
 
@@ -367,15 +378,22 @@ impl WindowsApi for Desk {
 
     fn gui_thread(&mut self, of: &GuiThreadOf) -> Result<Option<ThreadWindows>, Infallible> {
         let front = self.front("gui_thread");
+        let of_front = front
+            .and_then(|front| self.window("gui_thread", front))
+            .map(|front| front.owner.thread);
         let on = match of {
-            GuiThreadOf::Of(on) => Some(*on),
-            GuiThreadOf::Foreground => front
-                .and_then(|front| self.window("gui_thread", front))
-                .map(|front| front.owner.thread),
+            GuiThreadOf::Of(on) => *on,
+            GuiThreadOf::Foreground => match of_front {
+                Some(on) => on,
+                None => return Ok(None),
+            },
         };
-        Ok(on.map(|on| ThreadWindows {
-            active: front,
-            focus: self.focus.get(&on).copied(),
+        let Some(focus) = self.focus.get(&on) else {
+            unscripted("gui_thread", on)
+        };
+        Ok(Some(ThreadWindows {
+            active: front.filter(|_| of_front == Some(on)),
+            focus: *focus,
             blinking_caret: None,
         }))
     }
@@ -412,7 +430,10 @@ impl ProcessApi for Desk {
     }
 
     fn exit_code(&mut self, pid: &Pid) -> Result<Result<u32, i32>, Infallible> {
-        Ok(self.process("exit_code", *pid).code)
+        Ok(self
+            .process("exit_code", *pid)
+            .exit
+            .unwrap_or(Ok(STILL_ACTIVE)))
     }
 
     fn created(&mut self, pid: &Pid) -> Result<Result<u64, i32>, Infallible> {
@@ -420,13 +441,15 @@ impl ProcessApi for Desk {
     }
 
     fn image(&mut self, pid: &Pid) -> Result<Result<Utf16, i32>, Infallible> {
+        // Windows still names an exited process's file, in the format asked for.
+        self.process("image", *pid);
         Ok(Ok(Utf16::from(
             format!("C:\\Programs\\App{}.exe", pid.get()).as_str(),
         )))
     }
 
     fn has_exited(&mut self, pid: &Pid) -> Result<Result<bool, i32>, Infallible> {
-        Ok(Ok(self.process("has_exited", *pid).exited))
+        Ok(Ok(self.process("has_exited", *pid).exit.is_some()))
     }
 
     fn integrity(&mut self, pid: &Pid) -> Result<Option<u32>, Infallible> {

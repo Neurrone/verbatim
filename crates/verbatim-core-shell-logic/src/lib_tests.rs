@@ -106,14 +106,16 @@ fn in_use_with_no_focus_window_is_the_front_windows_thread() {
     assert_eq!(live(composing(desk).in_use()), None);
 }
 
-/// A ghost in front is in use as the hung window it stands for.
+/// A ghost in front is in use as the hung window it stands for, whose thread has
+/// no focus window.
 #[test]
 fn a_ghost_in_front_is_in_use_as_its_hung_window() {
     let desk = Desk::new()
         .with(EDITOR, top("Notepad", 5, 7, EDITOR))
         .with(GHOST, top("Ghost", 2, 1, GHOST))
         .ghosted(GHOST, EDITOR)
-        .in_front(Some(GHOST));
+        .in_front(Some(GHOST))
+        .unfocused(thread(5));
     assert_eq!(
         live(composing(desk).in_use()),
         Some(InUse::new(EDITOR, thread(5)))
@@ -131,7 +133,8 @@ fn a_check_names_the_requests_whose_windows_are_hung() {
         .with(EDITOR, top("Notepad", 5, 7, EDITOR))
         .with(DIALOG, dialog)
         .gone(GONE)
-        .in_front(Some(EDITOR));
+        .in_front(Some(EDITOR))
+        .unfocused(thread(5));
     let asked = vec![
         (request(1), EDITOR),
         (request(2), DIALOG),
@@ -180,7 +183,7 @@ fn an_opening_tells_each_way_a_run_stands() {
     // The id is held by a later run.
     assert_eq!(open(Some(Process::runs(71)), 70), RunOpened::Gone);
     let exited = Process {
-        exited: true,
+        exit: Some(Ok(0)),
         ..Process::runs(70)
     };
     assert_eq!(open(Some(exited), 70), RunOpened::Gone);
@@ -235,14 +238,13 @@ fn a_childs_exit_code_is_read_or_its_failure_told() {
         live(composing(desk).exit_code(Pid::of::<7>()))
     };
     let exited = Process {
-        exited: true,
-        code: Ok(3),
+        exit: Some(Ok(3)),
         ..Process::runs(70)
     };
     assert_eq!(exit(Some(exited)), ExitRead::Code(3));
     assert_eq!(exit(None), ExitRead::Unopened(NO_PROCESS));
     let unread = Process {
-        code: Err(ACCESS_DENIED),
+        exit: Some(Err(ACCESS_DENIED)),
         ..exited
     };
     assert_eq!(exit(Some(unread)), ExitRead::Unread(ACCESS_DENIED));
@@ -305,7 +307,7 @@ fn the_foreground_start_is_the_front_window() {
 #[test]
 fn the_focus_window_tells_the_desktop_a_ghost_and_a_hung_window() {
     let read = |desk: Desk| live(composing(desk).focus_window(StartWindow::Focus));
-    let desktop = read(Desk::new().in_front(None));
+    let desktop = read(Desk::new().in_front(None).unfocused(thread(1)));
     assert!(
         matches!(desktop, FocusWindowRead::Desktop(DESKTOP)),
         "{desktop:?}"
@@ -314,7 +316,8 @@ fn the_focus_window_tells_the_desktop_a_ghost_and_a_hung_window() {
         .with(EDITOR, top("Notepad", 5, 7, EDITOR))
         .with(GHOST, top("Ghost", 2, 1, GHOST))
         .ghosted(GHOST, EDITOR)
-        .in_front(Some(GHOST));
+        .in_front(Some(GHOST))
+        .unfocused(thread(2));
     let ghost = read(ghosted);
     assert!(
         matches!(
@@ -342,6 +345,7 @@ fn the_focus_window_of_an_ended_program_or_unread_console_host() {
     let console = Desk::new()
         .with(EDITOR, top("ConsoleWindowClass", 5, 7, EDITOR))
         .in_front(Some(EDITOR))
+        .unfocused(thread(5))
         .running(Pid::of::<7>(), Process::runs(70));
     let unread = read(console);
     assert!(
@@ -407,7 +411,7 @@ fn the_ignored_processes_held_are_those_that_run() {
         .running(
             Pid::of::<8>(),
             Process {
-                exited: true,
+                exit: Some(Ok(0)),
                 ..Process::runs(80)
             },
         )
