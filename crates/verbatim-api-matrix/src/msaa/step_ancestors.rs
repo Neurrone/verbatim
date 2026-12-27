@@ -2,13 +2,13 @@
 //! mockapp's fixture.
 
 use verbatim_model::Role;
-use verbatim_protocol::peer::batch::{Missing, StepOutcome};
+use verbatim_model::property::PropertyValue;
 use verbatim_protocol::peer::walk::UpBy;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use crate::common::{
     Api, Child, MockApp, above, after_gone, ancestors, ancestry, answer, answer_alone, hung,
-    msaa_child, role, text,
+    msaa_child, place_under, role, text,
 };
 
 /// Above the fixture's node: its client area, then the window's own object, then
@@ -16,7 +16,9 @@ use crate::common::{
 /// between its window's object and the host window, as NVDA's
 /// `findGroupboxObject` finds it, and one outside the box does not; by
 /// parent, neither has (`nvda/source/IAccessibleHandler/__init__.py` 1137 to
-/// 1164).
+/// 1164). A node whose parent cannot be placed, since that one's `accParent`
+/// fails and Windows finds its window by it, goes on by window, leaving out
+/// what is in its own.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
@@ -50,18 +52,42 @@ fn value() {
         let end = ReaderCrossingWalkEnd::Exhausted;
         assert_eq!(ancestry(&outcome), (expected, end), "{name} by {up:?}");
     }
+    drop(app);
+    let mut app = MockApp::start(Api::Msaa);
+    // No window has this handle, so its client object is a failure.
+    app.apply("answer-acc-parent 1");
+    let walked = |app: &MockApp| ancestry(&answer(app, Child::Notes, ancestors));
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    assert_eq!(walked(&app), (Vec::new(), end));
+    let above = app.thread_window();
+    place_under(isize::from(app.window()), above);
+    assert_eq!(walked(&app), (window_above(), end));
 }
 
-/// A walk from a node gone where it stands.
+/// What is above mockapp's window once it is in Windows' own `STATIC`, which
+/// has no title: that window's client area and its own object.
+fn window_above() -> Vec<Vec<Option<PropertyValue>>> {
+    let untitled = |is| vec![None, role(is)];
+    vec![untitled(Role::StaticText), untitled(Role::Window)]
+}
+
+/// A walk from a node gone where it stands goes on from the window above its
+/// own (`nvda/source/IAccessibleHandler/__init__.py` 472 to 490,
+/// `nvda/source/NVDAObjects/IAccessible/__init__.py` 1242 to 1261): for a
+/// top-level window the desktop, the top.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     let mut app = MockApp::start(Api::Msaa);
     let outcome = after_gone(&mut app, Child::Notes, ancestors);
-    assert!(
-        matches!(outcome, StepOutcome::NotThere(Missing::Object)),
-        "{outcome:?}"
-    );
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    assert_eq!(ancestry(&outcome), (Vec::new(), end));
+    drop(app);
+    let mut app = MockApp::start(Api::Msaa);
+    let above = app.thread_window();
+    place_under(isize::from(app.window()), above);
+    let outcome = after_gone(&mut app, Child::Notes, ancestors);
+    assert_eq!(ancestry(&outcome), (window_above(), end));
 }
 
 /// A worker abandoned while the application holds its call answers once
