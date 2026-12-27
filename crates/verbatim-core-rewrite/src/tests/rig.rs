@@ -175,6 +175,8 @@ pub(super) struct Rig {
     stepped: Time,
     /// What the shell does of Core's ask for its synthesizers.
     pub(super) synthesizer: Synthesizer,
+    /// The number of the last ask for a synthesizer or its values.
+    pub(super) speech_asked: Option<RequestNumber>,
     /// What is in use.
     pub(super) front: Option<InUse>,
     /// What the shell answers the foreground steps' read of the window in
@@ -390,6 +392,7 @@ impl Rig {
             told: Vec::new(),
             stepped: Time(0),
             synthesizer: Synthesizer::RunsAtOnce,
+            speech_asked: None,
             front: None,
             in_front: Some(crate::machinery::work::FocusWindowRead::Gone),
             no_foreground: Vec::new(),

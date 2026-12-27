@@ -83,14 +83,17 @@ pub enum ToSpeech {
         /// Why.
         why: String,
     },
-    /// What Core's shell hands on in a turn of Core's thread, whose line is its
-    /// own.
+    /// What Core's effects and its exit hand on, whose line is its own. The
+    /// variants above may not have the name of one of its, which could be read
+    /// back as that one.
     #[serde(untagged)]
     Core(FromCore),
 }
 
-/// What Core's shell hands speech in a turn of Core's thread, all of
-/// [`Route::ToSpeech`]. The rest of [`ToSpeech`] is posted from outside one.
+/// What Core's effects, and the words of its exit, hand speech: all of
+/// [`Route::ToSpeech`]. The rest of [`ToSpeech`] goes by
+/// [`Route::SpeechInbox`], which the replay takes from its lines and never
+/// makes.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum FromCore {
     /// Something is said.

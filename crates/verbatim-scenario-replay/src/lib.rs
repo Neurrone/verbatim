@@ -116,7 +116,7 @@ pub(crate) struct Turn {
 /// What a replay did, and what of it differs from its recording.
 #[derive(Debug)]
 pub struct Replayed {
-    /// What Core said, stopped and dropped, in order.
+    /// What Core said, played and asked of speech, in order.
     pub spoken: Vec<Spoken>,
     /// The number of the line of Core's turn each of `spoken` was made
     /// in, one for each.

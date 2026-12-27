@@ -99,6 +99,7 @@ impl Rig {
             }
             Effect::Speech(SpeechAsk::DropStaleSpeech(utterances)) => dropped_stale(&utterances),
             Effect::Speech(SpeechAsk::ApplySpeech { request, asked }) => {
+                self.speech_asked = Some(request);
                 let (applied, first) = applied(asked);
                 if self.synthesizer == Synthesizer::RunsAtOnce {
                     self.shell.push_back(runs(request, &first.synthesizer.0));

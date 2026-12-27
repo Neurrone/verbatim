@@ -136,9 +136,9 @@ pub(super) fn asks(rig: &mut Rig, id: &str, to: &str) -> u64 {
     last(rig)
 }
 
-/// The number of the last request, which an answer names.
-pub(super) fn last(rig: &mut Rig) -> u64 {
-    number(rig.read(|core| core.last_minted()))
+/// The number of the last ask of speech, which its answer names.
+pub(super) fn last(rig: &Rig) -> u64 {
+    number(rig.speech_asked.expect("speech was asked"))
 }
 
 /// The settings as a command reads them, of the synthesizer that runs.
@@ -204,7 +204,7 @@ fn a_value_asked_is_sent_before_its_words_and_saved_once_it_runs() {
         );
         assert!(ring(&mut rig).contains(&(id.to_owned(), value(to))));
         assert_eq!(rig.saved, []);
-        let of = last(&mut rig);
+        let of = last(&rig);
         assert_eq!(answered(&mut rig, of, &but(&[(id, to)])), ["save"]);
         assert!(saved(&mut rig).0.contains_key(id));
     }
@@ -224,7 +224,7 @@ fn a_value_the_setting_has_is_asked_again() {
             ]
         );
     }
-    let of = last(&mut rig);
+    let of = last(&rig);
     answered(&mut rig, of, &AT_START).nothing();
     assert_eq!(ring(&mut rig), rung(&AT_START));
 }
@@ -244,7 +244,7 @@ fn a_value_dropped_with_no_answer_is_named_until_one_comes() {
             "say pitch 45"
         ]
     );
-    let of = last(&mut rig);
+    let of = last(&rig);
     let now = but(&[("pitch", "45")]);
     assert_eq!(answered(&mut rig, of, &now), ["save"]);
     let kept = [("rate", "50"), ("pitch", "45")];
@@ -280,7 +280,7 @@ fn quick_steps_are_saved_once_by_the_newest_answer() {
     assert_eq!(rig.decided(), [format!("late {first}")]);
     let wanted = [("rate", "60"), ("pitch", "45")];
     assert_eq!(ring(&mut rig), rung(&but(&wanted)));
-    let newest = last(&mut rig);
+    let newest = last(&rig);
     assert_eq!(answered(&mut rig, newest, &but(&wanted)), ["save"]);
     assert_eq!(saved(&mut rig), (section(&wanted), None));
     // Answered and saved, the pitch is named from the file.
@@ -308,7 +308,7 @@ fn a_step_back_before_the_answer_is_sent() {
             "say rate 50"
         ]
     );
-    let of = last(&mut rig);
+    let of = last(&rig);
     answered(&mut rig, of, &AT_START).nothing();
     assert_eq!(ring(&mut rig), rung(&AT_START));
 }
@@ -411,7 +411,7 @@ fn the_middle_of_three_steps_is_saved_and_an_answer_ends_them_all() {
             "say rate 78"
         ]
     );
-    let of = last(&mut rig);
+    let of = last(&rig);
     let now = but(&[("rate", "72")]);
     answered(&mut rig, of, &now).nothing();
     let not = "not taken espeak rate Number(78), runs Some(Number(72))";
@@ -505,7 +505,7 @@ fn a_fallback_synth_is_not_saved_as_the_users_choice() {
             "say rate 55"
         ]
     );
-    let of = last(&mut rig);
+    let of = last(&rig);
     assert_eq!(answered(&mut rig, of, &but(&[("rate", "55")])), ["save"]);
     let own = section(&[("rate", "55")]);
     assert_eq!(saved(&mut rig), (own, Some("onecore".to_owned())));

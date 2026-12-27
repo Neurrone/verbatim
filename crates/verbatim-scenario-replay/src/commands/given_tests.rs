@@ -345,7 +345,8 @@ fn a_line_that_does_not_read_is_found() {
     assert_eq!(missed, Vec::<String>::new());
 }
 
-/// A message the check has no use for is passed over by its name.
+/// A message the check has no use for is passed over: an ask of Core's once it
+/// reads whole, any other by its name.
 #[test]
 fn a_message_of_no_use_here_is_passed_over() {
     let steps = [

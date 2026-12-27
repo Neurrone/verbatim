@@ -80,7 +80,7 @@ pub(super) struct Replaying {
     /// What Core gave speech, each by the number of its `send`'s line, for the
     /// scheduler to give speech's thread at its `take`.
     pub(super) to_speech: Vec<(NonZeroU64, ToSpeech)>,
-    /// What Core said, stopped and dropped, in order, each with the
+    /// What Core said, played and asked of speech, in order, each with the
     /// number of the line its turn began at.
     pub(super) spoken: Vec<(u64, Spoken)>,
     /// What Core's decisions log said, in order.

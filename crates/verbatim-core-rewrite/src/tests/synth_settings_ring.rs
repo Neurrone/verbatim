@@ -166,7 +166,7 @@ fn a_step_is_saved_once_it_runs() {
     moves(&mut rig, Next, "rate-boost", "Switch(false)");
     moves(&mut rig, Next, "pitch", "Number(50)");
     steps(&mut rig, Increase, ("pitch", "Number(55)"), "Number(55)");
-    let of = last(&mut rig);
+    let of = last(&rig);
     let now = but(&[("pitch", "55")]);
     assert_eq!(answered(&mut rig, of, &now), ["save"]);
     assert_eq!(saved(&mut rig).0, section(&[("pitch", "55")]));
@@ -181,7 +181,7 @@ fn a_step_past_the_end_asks_for_the_end_again() {
     let mut rig = runs(None, &top, &but(&top));
     steps(&mut rig, Increase, ("rate", "Number(100)"), "Number(100)");
     // It runs again, and the file has it.
-    let of = last(&mut rig);
+    let of = last(&rig);
     answered(&mut rig, of, &but(&top)).nothing();
 }
 
@@ -232,7 +232,7 @@ fn a_setting_the_synthesizer_lacks_is_read_as_the_start() {
     moves(&mut rig, Next, "rate-boost", "Switch(false)");
     let asked = ("rate-boost", "Toggle(true)");
     steps(&mut rig, Increase, asked, "Switch(true)");
-    let of = last(&mut rig);
+    let of = last(&rig);
     answered(&mut rig, of, &without(&["rate-boost"])).nothing();
     rig.decided();
     steps(&mut rig, Increase, ("rate", "Number(55)"), "Number(55)");
