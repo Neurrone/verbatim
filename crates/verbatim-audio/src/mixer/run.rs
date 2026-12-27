@@ -280,7 +280,9 @@ impl AudioLoop {
         }
         let timeout = if self.more_to_take() {
             Duration::ZERO
-        } else if let Stream::Reopening { due: end } | Stream::Missing { until: end } = self.stream
+        } else if let Stream::Reopening { due: end }
+        | Stream::Retrying { due: end, .. }
+        | Stream::Missing { until: end } = self.stream
         {
             end.saturating_duration_since(at)
         } else if let Device::Awake { until, .. } = self.queue.device {
@@ -293,7 +295,7 @@ impl AudioLoop {
 
     /// When a device that has nothing to play from `at` on is kept awake until;
     /// `None` where it is never kept so.
-    fn awake_from(&self, at: Instant) -> Option<Instant> {
+    pub(crate) fn awake_from(&self, at: Instant) -> Option<Instant> {
         at.checked_add(self.awake).filter(|_| !self.awake.is_zero())
     }
 
@@ -301,7 +303,8 @@ impl AudioLoop {
     /// none could be opened to be. `None` where none runs.
     pub(crate) fn awake_until(&self) -> Option<Instant> {
         match (self.queue.device, self.stream) {
-            (Device::Awake { until, .. }, _) | (_, Stream::Missing { until }) => Some(until),
+            (Device::Awake { until, .. }, _)
+            | (_, Stream::Retrying { until, .. } | Stream::Missing { until }) => Some(until),
             (Device::Stopped { .. } | Device::Running { .. }, _) => None,
         }
         .filter(|until| Instant::now() < *until)
@@ -373,8 +376,8 @@ impl AudioLoop {
         let wants = self.wants_to_play();
         match self.stream {
             Stream::Closed => wants,
-            Stream::Fresh(_) | Stream::Used(_) if wants => changed,
-            Stream::Fresh(_) | Stream::Used(_) => {
+            Stream::Fresh(..) | Stream::Used(_) if wants => changed,
+            Stream::Fresh(..) | Stream::Used(_) => {
                 self.stream = self.stream.used();
                 false
             }
@@ -384,9 +387,10 @@ impl AudioLoop {
                 self.stream = awake.map_or(Stream::Closed, |until| Stream::Missing { until });
                 awake.is_some()
             }
-            Stream::Missing { .. } if wants => true,
+            Stream::Retrying { .. } | Stream::Missing { .. } if wants => true,
+            Stream::Retrying { due, until } if at < until => changed || at >= due,
             Stream::Missing { until } if at < until => changed,
-            Stream::Missing { .. } => {
+            Stream::Retrying { .. } | Stream::Missing { .. } => {
                 self.stream = Stream::Closed;
                 false
             }

@@ -12,7 +12,7 @@ use verbatim_recording::memory::Memory;
 
 use crate::rig::{
     Harness, ManualDevice, Noise, SPOKEN, Stream, clockless, finished, harness_awake, harness_of,
-    marked, part, started,
+    lost, marked, part, started,
 };
 
 /// Longer than any test runs.
@@ -387,21 +387,75 @@ fn a_new_default_in_each_state() {
 }
 
 /// Awake, with the default device changed to one that does not open, or does not
-/// start: nothing is told lost, and no time but the awake time's end is waited for.
-fn missing() -> [Harness; 2] {
+/// start, at the next `tries`.
+fn refusing(tries: u8) -> [Harness; 2] {
     let refused = awake();
-    refused.device.refuse_opens(1);
+    refused.device.refuse_opens(tries.into());
     let unstarted = awake();
-    unstarted.device.fail_start.store(true, Ordering::SeqCst);
-    [refused, unstarted].map(|mut harness| {
+    let starts = &unstarted.device.fail_starts;
+    starts.store(tries.into(), Ordering::SeqCst);
+    [refused, unstarted].map(|harness| {
         harness.device.change_default();
+        harness
+    })
+}
+
+/// Awake, with both tries at the new default device failed: nothing is told lost, and
+/// no time but the awake time's end is waited for, so no third try comes by itself.
+fn missing() -> [Harness; 2] {
+    refusing(2).map(|mut harness| {
+        harness.device.wait_opened(3, "it is tried twice");
         harness.nothing_more();
-        assert_eq!((harness.playing(), harness.device.opens()), (false, 2));
+        assert_eq!((harness.playing(), harness.device.opens()), (false, 3));
         let (until, left) = harness.last_wait();
         assert_eq!(until, Until::Woken);
         assert!(left < LONG && left > LONG / 2, "{left:?}");
         harness
     })
+}
+
+/// A device that cannot be opened to be kept awake at first is tried once more by
+/// itself, and kept awake.
+#[test]
+fn a_device_that_does_not_open_while_awake_is_tried_once_more() {
+    for mut harness in refusing(1) {
+        harness.device.wait_opened(3, "it is tried again");
+        is_awake_on_another(&mut harness, 3);
+        harness.is_heard(2);
+        assert_eq!(harness.device.opens(), 3);
+    }
+}
+
+/// What is lost as a device does not open, the first thing said or what a lost device
+/// was playing, is not played by the second try, which has the device awake for what
+/// is said next.
+#[test]
+fn what_the_first_try_lost_is_not_played_by_the_second() {
+    for playing in [false, true] {
+        let mut harness = if playing {
+            running()
+        } else {
+            harness_awake(clockless(), LONG)
+        };
+        let before = harness.device.written();
+        let opens = harness.device.opens();
+        harness.device.refuse_opens(1);
+        if playing {
+            harness.device.unplug();
+        } else {
+            harness.say(1, 10);
+        }
+        assert_eq!(harness.next(), lost(1));
+        harness.device.wait_opened(opens + 2, "it is tried again");
+        harness.nothing_more();
+        assert_eq!(harness.device.written(), before);
+        assert!(harness.playing(), "awake");
+        let (until, left) = harness.last_wait();
+        assert_eq!(until, Until::Woken);
+        assert!(left < LONG && left > LONG / 2, "{left:?}");
+        harness.is_heard(2);
+        assert_eq!(harness.device.opens(), opens + 2);
+    }
 }
 
 /// A device that cannot be opened to be kept awake is tried again as Windows tells
@@ -410,11 +464,11 @@ fn missing() -> [Harness; 2] {
 fn a_device_that_does_not_open_while_awake_is_tried_at_the_next_notice_or_words() {
     for mut harness in missing() {
         harness.device.change_default();
-        is_awake_on_another(&mut harness, 3);
+        is_awake_on_another(&mut harness, 4);
     }
     for mut harness in missing() {
         harness.is_heard(2);
-        assert_eq!((harness.playing(), harness.device.opens()), (true, 3));
+        assert_eq!((harness.playing(), harness.device.opens()), (true, 4));
     }
 }
 
@@ -472,11 +526,20 @@ fn white_noise_is_on_until_the_awake_time_is_over() {
 }
 
 /// The mixer's end stops the device, whatever it does, and waits for no time of
-/// its own: the harness bounds it.
+/// its own, a second try's among them: the harness bounds it.
 #[test]
 fn the_mixers_end_in_each_state() {
     let [refused, unstarted] = missing();
-    for harness in [running(), awake(), asleep(), refused, unstarted] {
+    let [retrying, restarting] = refusing(1);
+    for harness in [
+        running(),
+        awake(),
+        asleep(),
+        refused,
+        unstarted,
+        retrying,
+        restarting,
+    ] {
         let device = harness.device.clone();
         drop(harness);
         let state = device.state.0.lock().unwrap();
@@ -489,7 +552,7 @@ fn the_mixers_end_in_each_state() {
 #[test]
 fn a_device_that_does_not_start_again_after_a_cut_is_opened_again() {
     let mut harness = running();
-    harness.device.fail_start.store(true, Ordering::SeqCst);
+    harness.device.fail_starts.store(1, Ordering::SeqCst);
     harness.control.lowest(part(2));
     harness.nothing_more();
     assert_eq!((harness.playing(), harness.device.opens()), (true, 2));

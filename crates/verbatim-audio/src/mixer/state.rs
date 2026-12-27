@@ -11,16 +11,27 @@ use verbatim_model::Tenths;
 
 use crate::OpenedOn;
 
+/// Which of the at most two tries at a stream an open is. Each thing said, each
+/// notice and each loss begins its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Try {
+    /// Where it fails, one more follows while the device is to be kept awake
+    /// ([`Stream::Retrying`]).
+    First,
+    /// Where it fails, none follows by itself ([`Stream::Missing`]).
+    Second,
+}
+
 /// The stream the mixer plays through. An open one holds the frames of its
 /// buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stream {
-    /// None: at the start, and after an open, or a stream that neither played nor was
-    /// kept awake, failed. One is opened when something wants to play.
+    /// None, and none is to be kept awake: at the start, and after a failure or once
+    /// the awake time is over. One is opened when something wants to play.
     Closed,
-    /// Opened for what is held now, or to be kept awake, and has played nothing: if
-    /// it fails, that was the one try.
-    Fresh(NonZeroU32),
+    /// Opened by this try, for what is held now or to be kept awake, and has played
+    /// nothing: if it fails, the try has failed.
+    Fresh(NonZeroU32, Try),
     /// Has played a frame, or has ended a pass with nothing wanting to play.
     Used(NonZeroU32),
     /// The last one failed while it played: another is opened, once, when the
@@ -29,8 +40,19 @@ pub(crate) enum Stream {
         /// [`REOPEN_WAIT`](super::recover::REOPEN_WAIT) after it failed.
         due: Instant,
     },
-    /// None could be opened to be kept awake. The awake time still runs, and
-    /// another is opened when the device asks for one, or something wants to play.
+    /// The first try failed, and what it was for is lost. The second, for the device
+    /// alone, is made when the device asks for another or at `due`, whichever is
+    /// first. What wants to play before has a first try of its own.
+    Retrying {
+        /// [`REOPEN_WAIT`](super::recover::REOPEN_WAIT) after the first failed,
+        /// and before `until`.
+        due: Instant,
+        /// The awake time's end.
+        until: Instant,
+    },
+    /// None could be opened to be kept awake, and no try is to come by itself. The
+    /// awake time still runs, and another is opened when the device asks for one, or
+    /// something wants to play.
     Missing {
         /// The awake time's end.
         until: Instant,
@@ -41,16 +63,23 @@ impl Stream {
     /// The open stream's buffer, in frames.
     pub(crate) fn buffer(self) -> Option<NonZeroU32> {
         match self {
-            Self::Fresh(buffer) | Self::Used(buffer) => Some(buffer),
-            Self::Closed | Self::Reopening { .. } | Self::Missing { .. } => None,
+            Self::Fresh(buffer, _) | Self::Used(buffer) => Some(buffer),
+            Self::Closed
+            | Self::Reopening { .. }
+            | Self::Retrying { .. }
+            | Self::Missing { .. } => None,
         }
     }
 
     /// The stream once it has played, or has had nothing to play.
     pub(crate) fn used(self) -> Self {
         match self {
-            Self::Fresh(buffer) => Self::Used(buffer),
-            Self::Closed | Self::Used(_) | Self::Reopening { .. } | Self::Missing { .. } => self,
+            Self::Fresh(buffer, _) => Self::Used(buffer),
+            Self::Closed
+            | Self::Used(_)
+            | Self::Reopening { .. }
+            | Self::Retrying { .. }
+            | Self::Missing { .. } => self,
         }
     }
 }

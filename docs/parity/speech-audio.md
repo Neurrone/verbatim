@@ -76,7 +76,7 @@ NVDA started with no device stays silent once one arrives, since a player that c
 
 Verbatim:
 
-- opens a stream only when something is to play and none is open on the default device, once. When none opens, or one fails before it has played, what is held and waiting is lost with its marks, a warning is logged, and the next thing said tries again. A device that returns plays only what is said from then on, and say-all stops where it was and stays stopped, both as in NVDA. That speech is lost is **Approved** (Dickson, 2026-12-23);
+- opens a stream only when something is to play and none is open on the default device, once. When none opens, or one fails before it has played, what is held and waiting is lost with its marks, a warning is logged, and the next thing said tries again; one more try before that is for the device alone ("The audio device kept awake"). A device that returns plays only what is said from then on, and say-all stops where it was and stays stopped, both as in NVDA. That speech is lost is **Approved** (Dickson, 2026-12-23);
 - after a stream that failed as it played, opens another as soon as Windows names another default device, or 200 ms after, the longest NVDA waits before it looks. What was cut short goes on from where it stopped, where NVDA loses up to 400 ms, and a mark is told only once what is before it has been heard;
 - loses unpaused speech with a sound whose open fails, and a sound with speech, since both play through one stream; and keeps paused speech, whose resume tries again, where NVDA's player starts it as it finds the loss (`wasapi.cpp` 409 to 415, 448 to 458).
 
@@ -109,10 +109,10 @@ NVDA keeps the device awake after speech with a second player of silence, or of 
 
 Verbatim opens another as Windows tells of a new default device, or of the chosen one's loss or return. Two things differ, and after either a device that sleeps may lose the start of the next thing said:
 
-- A device that does not open then is tried again only at the next such notice, or for the next thing said. One being reconfigured refuses for some 60 ms.
+- A device that does not open is tried once more, after 200 ms or at such a notice, and then only at the next notice or for the next thing said, where NVDA tries without a pause. So another program that holds the device alone does not keep a processor busy.
 - Verbatim is not told when only the format of the chosen device is changed, which ends its stream, so it opens the device again only for the next thing said. With white noise on it looks every 200 ms, as NVDA does.
 
-**Pending** (Claude, 2026-12-27).
+**Approved** (Dickson, 2026-12-27).
 
 ### A sound that starts while speech plays
 

@@ -16,24 +16,25 @@
 //! The device. Everything is mixed in one format for the whole run
 //! ([`MIX`](crate::MIX)), which the device converts, and only the audio thread
 //! knows that there is a device. Its stream is one value that thread owns,
-//! `state::Stream`: closed, fresh, used, reopening or missing. One is opened when a source
-//! wants to play, that is, when it is not paused and holds a part or a
-//! sound, and none is open, or the device asks for another: the default one
-//! has changed and is played on, or the chosen one has returned
-//! (`run.rs`, `should_open`); never at the start, nor while idle but to go on
-//! keeping the device awake. An open is tried
-//! once: when it fails, or its stream does before it has played a frame, all that
-//! wanted to play is lost, with no mark reached, and what stands in the
-//! lanes with it, so that nothing seems heard that was not and nothing is heard
-//! late; the next thing said tries again. A stream that fails while it plays is
-//! followed by one more, opened when the device asks for another or 200 ms after,
-//! and what had not been heard goes on there (`recover.rs`). What is paused wants
-//! nothing, so it is kept through all of this. Silence never stands for the
-//! device. With nothing left to play the stream stays
-//! started for [`AudioSettings::awake`](crate::AudioSettings::awake), given
-//! nothing, so that a device that sleeps does not (`run.rs`, `Device`), and so is
-//! another opened in that time; its end is the other timer. White noise may be
-//! played for that time beside what is mixed, by the device itself
+//! `state::Stream`: closed, fresh, used, reopening, retrying or missing. One is
+//! opened when a source wants to play, that is, when it is not paused and holds a
+//! part or a sound, and none is open, or the device asks for another: the default
+//! one has changed and is played on, or the chosen one has returned (`run.rs`,
+//! `should_open`); never at the start, nor while idle but to go on keeping the
+//! device awake. What wants to play has one try: when the open fails, or its
+//! stream does before it has played a frame, all that wanted to play is lost,
+//! with no mark reached, and what stands in the lanes with it, so that nothing
+//! seems heard that was not and nothing is heard late; the next thing said tries
+//! again. One more try follows by itself, for the device alone, where it is to be
+//! kept awake (`state::Try`). A stream that fails while it plays is followed by
+//! one more, opened when the device asks for another or 200 ms after, and what
+//! had not been heard goes on there (`recover.rs`). What is paused wants nothing,
+//! so it is kept through all of this. Silence never stands for the device. With
+//! nothing left to play the stream stays started for
+//! [`AudioSettings::awake`](crate::AudioSettings::awake), given nothing, so that
+//! a device that sleeps does not (`run.rs`, `Device`), and so is another opened
+//! in that time; its end is the other timer. White noise may be played for that
+//! time beside what is mixed, by the device itself
 //! ([`AudioDevice::noise`](crate::AudioDevice::noise)). The rules are NVDA's, as
 //! `books/dev/src/explanation/design/audio-device.md` tells.
 //!

@@ -170,8 +170,8 @@ pub(super) struct ManualDevice {
     pub(super) fail: Arc<AtomicBool>,
     /// The next write fails, as a device invalidated under it does.
     pub(super) fail_write: Arc<AtomicBool>,
-    /// The next start fails.
-    pub(super) fail_start: Arc<AtomicBool>,
+    /// How many of the next starts fail.
+    pub(super) fail_starts: Arc<AtomicU64>,
     /// Every wait fails at once, as one on a handle that is no live event
     /// does.
     pub(super) fail_wait: Arc<AtomicBool>,
@@ -468,7 +468,9 @@ impl AudioDevice for ManualDevice {
     }
 
     fn start(&mut self) -> Result<(), AudioError> {
-        if self.fail_start.swap(false, Ordering::SeqCst) {
+        let failing = self.fail_starts.load(Ordering::SeqCst);
+        if let Some(left) = failing.checked_sub(1) {
+            self.fail_starts.store(left, Ordering::SeqCst);
             return Err(AudioError::Device("the device was invalidated".to_owned()));
         }
         self.state.0.lock().unwrap().stream = Stream::Started;

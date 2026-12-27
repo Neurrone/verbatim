@@ -8,12 +8,12 @@ use std::time::{Duration, Instant};
 
 use super::records::SoundEnd;
 use super::run::AudioLoop;
-use super::state::{Change, DeviceReport, Stream};
+use super::state::{Change, DeviceReport, Stream, Try};
 use super::timed::Timed;
 use crate::{AudioDevice, AudioError, Until};
 
-/// How long after a stream failed while it played another is opened, unless the
-/// device asks for another first ([`AudioDevice::needs_reopen`]): NVDA's longest
+/// How long after a stream failed while it played another is opened, and after a
+/// first try failed the second is made, unless the device asks for another first ([`AudioDevice::needs_reopen`]): NVDA's longest
 /// look, half its 400 ms buffer waited for before it asks the device again
 /// (`nvda/nvdaHelper/local/wasapi.cpp`, 409 to 415). Windows may tell of a lost device before it has named the next
 /// default, and a device reconfigured in place refuses a stream for some 60 ms.
@@ -21,11 +21,19 @@ pub(crate) const REOPEN_WAIT: Duration = Duration::from_millis(200);
 
 /// Opens a stream, letting go of an open one first, since the device asks for
 /// another. While the awake time runs it is started at once, for what is left of
-/// that. If none opens, all that wants to play is lost, and another is opened
-/// once something more is given, or by a notice while the awake time runs.
+/// that. If none opens, all that wants to play is lost ([`none_open`]).
 pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
     let wants = audio.wants_to_play();
     let awake = audio.awake_until();
+    let this = match audio.stream {
+        Stream::Retrying { .. } if !wants => Try::Second,
+        Stream::Closed
+        | Stream::Fresh(..)
+        | Stream::Used(_)
+        | Stream::Reopening { .. }
+        | Stream::Retrying { .. }
+        | Stream::Missing { .. } => Try::First,
+    };
     if audio.stream.buffer().is_some() {
         close(audio, device);
         let why = "another output device is to be played on".to_owned();
@@ -33,7 +41,7 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
     }
     match device.open() {
         Ok(buffer) => {
-            opened(audio, device, buffer);
+            opened(audio, device, buffer, this);
             // The open may have taken longer than was left.
             if let Some(until) = awake.filter(|until| Instant::now() < *until)
                 && let Err(error) = audio.start_awake(device, until)
@@ -42,7 +50,7 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
             }
         }
         Err(error) => {
-            audio.stream = none_open(awake);
+            audio.stream = none_open(audio, this, wants, awake);
             changed(audio, device, Change::NotOpened(error.to_string()));
             // What came while the open ran has a try of its own.
             if wants {
@@ -53,12 +61,24 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
     audio.end_pass();
 }
 
-/// With no stream open, and the awake time running until `awake`, if it does.
-fn none_open(awake: Option<Instant>) -> Stream {
-    awake.map_or(Stream::Closed, |until| Stream::Missing { until })
+/// What follows a failed try, `this`, in which what wanted to play is lost, if
+/// anything `wants`. The device is to be awake for the next words: for what is left
+/// of the time that ran until `awake`, or for the whole of it from a loss where none
+/// ran. A second try is waited for only where it comes within that.
+fn none_open(audio: &AudioLoop, this: Try, wants: bool, awake: Option<Instant>) -> Stream {
+    let now = Instant::now();
+    let left = awake.filter(|until| now < *until);
+    let from_loss = || audio.awake_from(now).filter(|_| wants);
+    let Some(until) = left.or_else(from_loss) else {
+        return Stream::Closed;
+    };
+    match (this, now.checked_add(REOPEN_WAIT)) {
+        (Try::First, Some(due)) if due < until => Stream::Retrying { due, until },
+        (Try::First | Try::Second, _) => Stream::Missing { until },
+    }
 }
 
-/// The open stream failed with `error`. One that had not played was the one try.
+/// The open stream failed with `error`. One that had not played fails its try.
 /// After one that was playing, another is opened once its wait is over
 /// ([`Stream::Reopening`]); after one kept awake, at once; and after one that was
 /// neither, which may have failed long before, as soon as something wants to play.
@@ -72,11 +92,15 @@ pub(crate) fn failed(audio: &mut AudioLoop, device: &mut Timed, error: &AudioErr
     let why = error.to_string();
     match was {
         // Only an open stream is asked anything that can fail.
-        Stream::Closed | Stream::Reopening { .. } | Stream::Missing { .. } => {}
-        Stream::Fresh(_) => {
-            audio.stream = none_open(awake);
+        Stream::Closed
+        | Stream::Reopening { .. }
+        | Stream::Retrying { .. }
+        | Stream::Missing { .. } => {}
+        Stream::Fresh(_, this) => {
+            // What wants to play has made the stream its own first try.
+            let this = if wants { Try::First } else { this };
+            audio.stream = none_open(audio, this, wants, awake);
             changed(audio, device, Change::Unplayed(why));
-            // What came since it was opened to be kept awake has a try of its own.
             if wants {
                 lose(audio, device);
             }
@@ -86,8 +110,8 @@ pub(crate) fn failed(audio: &mut AudioLoop, device: &mut Timed, error: &AudioErr
                 audio.stream = Stream::Reopening { due };
             }
             changed(audio, device, Change::Closed(why));
-            if awake.is_some() {
-                audio.stream = none_open(awake);
+            if let Some(until) = awake {
+                audio.stream = Stream::Missing { until };
                 open(audio, device);
             }
         }
@@ -112,9 +136,9 @@ fn close(audio: &mut AudioLoop, device: &mut Timed) {
     audio.stream = Stream::Closed;
 }
 
-/// A stream opened with a buffer of `buffer` frames: the mix and the tap's
+/// A stream opened by `this` with a buffer of `buffer` frames: the mix and the tap's
 /// pending frames have their room.
-fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32) {
+fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32, this: Try) {
     let samples = usize::try_from(buffer.get())
         .unwrap_or(usize::MAX)
         .saturating_mul(usize::from(audio.shared.format.channels.get()));
@@ -122,7 +146,7 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32) {
     audio.mix.reserve(samples);
     audio.queue.keep_nothing_for_the_tap();
     audio.queue.tap_pending.reserve(samples);
-    audio.stream = Stream::Fresh(buffer);
+    audio.stream = Stream::Fresh(buffer, this);
     changed(audio, device, Change::Opened(buffer, device.opened_on()));
 }
 
@@ -224,6 +248,8 @@ mod tests {
         changed: AtomicBool,
         /// The next open fails.
         refuses: AtomicBool,
+        /// The default device changes while each open runs.
+        changes_in_open: AtomicBool,
         /// An open returns once the clock has reached this.
         opens_by: std::sync::Mutex<Option<Instant>>,
     }
@@ -238,6 +264,9 @@ mod tests {
             let by = *self.1.opens_by.lock().unwrap();
             while by.is_some_and(|by| Instant::now() < by) {
                 std::hint::spin_loop();
+            }
+            if self.1.changes_in_open.load(Ordering::SeqCst) {
+                self.1.changed.store(true, Ordering::SeqCst);
             }
             if self.1.refuses.load(Ordering::SeqCst) {
                 return Err(AudioError::Device("none".to_owned()));
@@ -342,6 +371,42 @@ mod tests {
         }
     }
 
+    impl Bench {
+        /// One kept awake for `awake`, whose first try, for the part, has failed.
+        fn first_try_failed(awake: Duration) -> Self {
+            let mut bench = Self::new();
+            bench.audio.awake = awake;
+            bench.told.refuses.store(true, Ordering::SeqCst);
+            assert!(bench.pass());
+            assert_eq!(bench.opens(), 1);
+            assert!(!bench.audio.wants_to_play(), "the part is lost");
+            bench
+        }
+
+        /// When the second try is due, and the awake time's end.
+        fn retrying(&self) -> (Instant, Instant) {
+            let Stream::Retrying { due, until } = self.audio.stream else {
+                panic!("no second try is to come: {:?}", self.audio.stream);
+            };
+            (due, until)
+        }
+
+        /// Has the second try due at `due`. Returns the awake time's end.
+        fn second_due(&mut self, due: Instant) -> Instant {
+            let (_, until) = self.retrying();
+            self.audio.stream = Stream::Retrying { due, until };
+            until
+        }
+
+        /// The next wait's limit, in a pass that opens nothing.
+        fn limit(&mut self) -> Duration {
+            let Pass::Wait(Until::Woken, limit) = self.audio.pass(&mut self.device) else {
+                panic!("a pass that waits for a wake");
+            };
+            limit
+        }
+    }
+
     /// Longer than any test runs.
     const FAR: Duration = Duration::from_hours(1);
 
@@ -372,7 +437,7 @@ mod tests {
         assert!(!bench.pass());
         bench.told.changed.store(true, Ordering::SeqCst);
         assert!(bench.pass());
-        assert!(matches!(bench.audio.stream, Stream::Fresh(_)));
+        assert!(matches!(bench.audio.stream, Stream::Fresh(..)));
         assert!(!bench.pass());
         assert_eq!(bench.opens(), 2);
     }
@@ -481,6 +546,133 @@ mod tests {
             assert_eq!(stream == Stream::Closed, refuses, "{stream:?}");
             assert_eq!(bench.opens(), 2);
         }
+    }
+
+    /// Once the first try failed, the second is waited for once, for
+    /// [`REOPEN_WAIT`], and has the device awake to the end of the time that ran from
+    /// the loss. After it fails nothing but that end is waited for.
+    #[test]
+    fn the_second_try_comes_once_and_is_the_last() {
+        for refuses in [false, true] {
+            let mut bench = Bench::first_try_failed(FAR);
+            let (due, until) = bench.retrying();
+            assert_eq!(until.duration_since(due) + REOPEN_WAIT, FAR);
+            assert!(bench.limit() <= REOPEN_WAIT);
+            bench.second_due(Instant::now());
+            bench.told.refuses.store(refuses, Ordering::SeqCst);
+            assert!(bench.pass());
+            assert!(bench.limit() > FAR / 2);
+            assert_eq!(bench.audio.awake_until(), Some(until));
+            let missing = bench.audio.stream == Stream::Missing { until };
+            assert_eq!(missing, refuses, "{:?}", bench.audio.stream);
+            assert_eq!(bench.opens(), 2);
+        }
+    }
+
+    /// A stream the second try opened, which fails before it was used, fails that try.
+    #[test]
+    fn a_second_try_that_opens_and_then_fails_is_the_last() {
+        let mut bench = Bench::first_try_failed(FAR);
+        let until = bench.second_due(Instant::now());
+        bench.told.refuses.store(false, Ordering::SeqCst);
+        assert!(bench.pass());
+        let error = AudioError::Device("unplugged".to_owned());
+        failed(&mut bench.audio, &mut bench.device, &error);
+        assert_eq!(bench.audio.stream, Stream::Missing { until });
+    }
+
+    /// A notice makes the second try before it is due. One after that failed begins
+    /// two more.
+    #[test]
+    fn a_notice_makes_the_second_try_and_then_a_first() {
+        let mut bench = Bench::first_try_failed(FAR);
+        let until = bench.second_due(Instant::now() + FAR / 2);
+        assert!(!bench.pass());
+        bench.told.changed.store(true, Ordering::SeqCst);
+        assert!(bench.pass());
+        assert_eq!(bench.audio.stream, Stream::Missing { until });
+        assert!(!bench.pass());
+        bench.told.changed.store(true, Ordering::SeqCst);
+        assert!(bench.pass());
+        assert_eq!(bench.retrying().1, until);
+        assert_eq!(bench.opens(), 3);
+    }
+
+    /// A notice that comes while the first try fails makes the second at once.
+    #[test]
+    fn a_notice_during_a_failing_open_is_not_lost() {
+        let mut bench = Bench::new();
+        bench.audio.awake = FAR;
+        bench.told.refuses.store(true, Ordering::SeqCst);
+        bench.told.changes_in_open.store(true, Ordering::SeqCst);
+        assert!(bench.pass());
+        bench.second_due(Instant::now() + FAR / 2);
+        assert!(bench.pass());
+        assert_eq!(bench.opens(), 2);
+    }
+
+    /// Words that come before the second try is due open the device at once, by a
+    /// first try of their own.
+    #[test]
+    fn words_before_the_second_try_have_two_of_their_own() {
+        let mut bench = Bench::first_try_failed(FAR);
+        let until = bench.second_due(Instant::now() + FAR / 2);
+        bench.lane.register(SPOKEN.next()).unwrap();
+        let frames = [1_000; 1_920];
+        bench.lane.frames(SPOKEN.next(), MIX, &frames).unwrap();
+        assert!(bench.pass());
+        assert!(!bench.audio.wants_to_play(), "they are lost");
+        assert!(bench.limit() <= REOPEN_WAIT);
+        assert_eq!(bench.second_due(Instant::now()), until);
+        assert!(bench.pass());
+        assert_eq!(bench.audio.stream, Stream::Missing { until });
+        assert_eq!(bench.opens(), 3);
+    }
+
+    /// A cut or a pause leaves the second try as it is.
+    #[test]
+    fn a_cut_or_a_pause_leaves_the_second_try_to_come() {
+        let mut bench = Bench::first_try_failed(FAR);
+        bench.second_due(Instant::now() + FAR / 2);
+        let retrying = bench.retrying();
+        bench.control.lowest(SPOKEN.next());
+        assert!(!bench.pass());
+        bench.control.pause(true);
+        assert!(!bench.pass());
+        assert_eq!((bench.retrying(), bench.opens()), (retrying, 1));
+    }
+
+    /// The mixer's end does not wait for the second try.
+    #[test]
+    fn a_quit_ends_the_wait_for_the_second_try() {
+        let mut bench = Bench::first_try_failed(FAR);
+        bench.second_due(Instant::now() + FAR / 2);
+        assert!(!bench.pass());
+        bench.audio.shared.shutdown.store(true, Ordering::SeqCst);
+        let pass = bench.audio.pass(&mut bench.device);
+        assert!(matches!(pass, Pass::Shutdown));
+        assert_eq!(bench.opens(), 1);
+    }
+
+    /// No second try is made once the awake time is over, nor waited for where it
+    /// would come after that, or where the device is never kept awake.
+    #[test]
+    fn no_second_try_comes_once_the_awake_time_is_over() {
+        let mut bench = Bench::first_try_failed(FAR);
+        let now = Instant::now();
+        bench.audio.stream = Stream::Retrying {
+            due: now,
+            until: now,
+        };
+        assert_eq!(bench.limit(), Duration::MAX);
+        assert_eq!((bench.audio.stream, bench.opens()), (Stream::Closed, 1));
+
+        let bench = Bench::first_try_failed(REOPEN_WAIT);
+        assert!(matches!(bench.audio.stream, Stream::Missing { .. }));
+
+        let mut bench = Bench::first_try_failed(Duration::ZERO);
+        assert_eq!(bench.audio.stream, Stream::Closed);
+        assert_eq!(bench.limit(), Duration::MAX);
     }
 
     /// A cut made while an open that fails runs drops the speech, which is then
