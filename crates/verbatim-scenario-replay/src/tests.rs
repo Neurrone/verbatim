@@ -250,15 +250,16 @@ fn a_message_made_and_lost_on_the_way_is_a_miss() {
     for route in ["to a reader", "to Core", "to speech"] {
         let mut replay = Replay::new(part.clone(), Options::default()).unwrap();
         let lost = turns(&replay.processes).into_iter().find_map(|turn| {
-            let lines = &replay.processes[turn.process].lines;
-            let lost = match &lines[turn.place].kind {
+            let process = &replay.processes[turn.process];
+            // A `take` names a line of its own log, and each reader's has takes too.
+            let of_core = matches!(process.id, LogId::Core { .. });
+            let lost = match &process.lines[turn.place].kind {
                 Kind::Receive(receive) if route == "to a reader" => {
                     let at = receive.at;
                     let lost = replay.to_children.remove(&at);
                     lost.map(|_| Kind::Send(Sent::Pipe(at)))
                 }
-                Kind::Take(Take::Line(sent)) if route == "to speech" => {
-                    let process = &replay.processes[turn.process];
+                Kind::Take(Take::Line(sent)) if of_core && route == "to speech" => {
                     let lost = replay.to_speech.remove(sent);
                     lost.map(|_| {
                         process.lines[process.place(sent.get()).unwrap()]
@@ -266,8 +267,8 @@ fn a_message_made_and_lost_on_the_way_is_a_miss() {
                             .clone()
                     })
                 }
-                Kind::Take(Take::Line(sent)) if route == "to Core" => {
-                    let received = replay.processes[turn.process].place(sent.get());
+                Kind::Take(Take::Line(sent)) if of_core && route == "to Core" => {
+                    let received = process.place(sent.get());
                     let lost = received.and_then(|place| replay.to_core.remove(&place));
                     lost.map(|(at, _)| Kind::Send(Sent::Pipe(at)))
                 }
