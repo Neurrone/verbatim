@@ -297,7 +297,7 @@ A key with no file field takes its default, as `MultiPressTimeout` does (`machin
 | The review position | `core.navigator`, in `Focus` and `Object` (moved from `Reach::Watched`) | as above, and `review_to` | the location and move-focus commands; the review row |
 | Whether the navigator is the committed focus | the variant `Focus` of `core.navigator`, set from the reader's `IsOneOf` at a move, and by every commit | as above | the speech of a move (`say_about` or `say`); `review_to` |
 | `SimpleReviewMode`, `FollowFocus` | `core.settings` | the settings file, the toggles, profiles | the moves; `Core::commit` |
-| `ReportLandmarks`, `ReportTables`, `ReportTableCellCoords` | `core.settings` | the configurability row, later | the classification |
+| `ReportLandmarks`, `ReportTables`, `ReportTableCellCoords` | `core.settings` | the document formatting phase | the classification |
 | A window's `WS_SYSMENU`, the desktop's rectangle | Windows, read by the outpost at each read | none | the classification; the location command |
 | A walk's frames and candidates | the move's job, a local | the job | the job |
 | The behaviours `WindowRoot`, `Desktop`, `GenericClient`, `ListviewPane`, `Titlebar` of an object | none held: chosen by `behaviours::choose` from each read's `ClassRead`, as the focus's are | none | the classification; the object's speech (the role, name and description they change) |

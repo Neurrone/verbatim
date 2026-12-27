@@ -96,7 +96,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Flight recorder** — the old product's record of its reducer's last inputs,
   which a dump wrote out. Each reducer's ring of recent inputs replaces it,
   dumped on request or after a death
-  ([the crash trace](https://github.com/Neurrone/verbatim/blob/main/docs/design/trace.md)).
+  ([the ring, checkpoints and dumps](../explanation/design/dumps.md)).
 - **Focus ancestry** — Core's ordered list of the focus's ancestors and
   the focus, from the desktop down, that it speaks from and joins each
   new report against. [Focus in Core](../explanation/design/focus-in-core.md).
