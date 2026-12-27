@@ -108,9 +108,10 @@ mod tests {
 
     use super::*;
 
-    /// How long this test lets a trial take: longer than the product's
-    /// [`TRIAL_LIMIT`], which a busy runner has passed, so that a slow encoder
-    /// is told from one that hangs, and under nextest's limit for a test.
+    /// How long this test lets the trial that is to succeed take: longer than the
+    /// product's [`TRIAL_LIMIT`], which a busy runner has passed, so that a slow
+    /// encoder is told from one that hangs. With the refused trial's
+    /// [`TRIAL_LIMIT`] it is under nextest's 30 seconds for a test.
     const SLOW: Duration = Duration::from_secs(20);
 
     /// Windows' encoder is used where it encodes the trial, and ffmpeg's where it
@@ -131,9 +132,14 @@ mod tests {
         );
         let none = Encoder::by_trial(TAKEN, Duration::ZERO, &log);
         assert_eq!(none, Ok(Encoder::Ffmpeg));
-        let refused = Encoder::by_trial(8_000, SLOW, &log);
+        let began = Instant::now();
+        let refused = Encoder::by_trial(8_000, TRIAL_LIMIT, &log);
+        let took = began.elapsed();
         assert_eq!(refused, Ok(Encoder::Ffmpeg));
         let why = std::fs::read_to_string(&log).unwrap();
-        assert!(why.contains("aac_mf"), "{why}");
+        assert!(
+            why.contains("aac_mf"),
+            "the refused trial took {took:?}: {why}"
+        );
     }
 }
