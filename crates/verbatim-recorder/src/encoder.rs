@@ -102,9 +102,16 @@ impl Encoder {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use verbatim_test_temp::TempFolder;
 
     use super::*;
+
+    /// How long this test lets a trial take: longer than the product's
+    /// [`TRIAL_LIMIT`], which a busy runner has passed, so that a slow encoder
+    /// is told from one that hangs, and under nextest's limit for a test.
+    const SLOW: Duration = Duration::from_secs(20);
 
     /// Windows' encoder is used where it encodes the trial, and ffmpeg's where it
     /// refuses, here for a rate it does not take, as it does without Media
@@ -113,16 +120,18 @@ mod tests {
     fn the_encoder_is_the_one_a_trial_shows() {
         let folder = TempFolder::new("recorder-encoder");
         let log = folder.path().join("trial.log");
-        let here = Encoder::here(&log);
+        let began = Instant::now();
+        let here = Encoder::by_trial(TAKEN, SLOW, &log);
+        let took = began.elapsed();
         let said = std::fs::read_to_string(&log).unwrap();
         assert_eq!(
             here,
             Ok(Encoder::Windows),
-            "this test needs Windows' AAC encoder, which an N edition has in its Media Feature Pack: {said}"
+            "this test needs Windows' AAC encoder, which an N edition has in its Media Feature Pack; the trial took {took:?}: {said}"
         );
         let none = Encoder::by_trial(TAKEN, Duration::ZERO, &log);
         assert_eq!(none, Ok(Encoder::Ffmpeg));
-        let refused = Encoder::by_trial(8_000, TRIAL_LIMIT, &log);
+        let refused = Encoder::by_trial(8_000, SLOW, &log);
         assert_eq!(refused, Ok(Encoder::Ffmpeg));
         let why = std::fs::read_to_string(&log).unwrap();
         assert!(why.contains("aac_mf"), "{why}");

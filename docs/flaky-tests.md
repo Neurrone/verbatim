@@ -42,9 +42,9 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 ## The recorder's trial of Windows' encoder ends at its limit on GitHub's ARM64 runner
 
 - Test: `verbatim-recorder`'s `encoder::tests::the_encoder_is_the_one_a_trial_shows`, twice in three runs, in `ci-arm64 (units)` (runs 52095664915 and 52098068506, 2026-12-27).
-- How: `Encoder::here` gave `Ffmpeg` where the test wants `Windows`, with nothing in the trial's log, and the test took 5.3 s each time.
+- How: the trial gave `Ffmpeg` where the test wants `Windows`, with nothing in the trial's log, and the test took 5.3 s each time, held to the product's `TRIAL_LIMIT`.
 - Cause: ffmpeg's trial of `aac_mf` had not ended within `TRIAL_LIMIT`, 5 seconds, beside the other unit tests. What held it is not shown. The recorder then takes ffmpeg's encoder, as it should.
-- Fix: none yet. The product is right; the test holds a busy runner to the product's limit.
+- Fix: the test alone gives a trial 20 seconds (Dickson, 2026-12-27); the product keeps its 5. A failure now names how long the trial took, so one at 20 seconds is an encoder that hangs, and a slow one passes and is among the slowest tests that its step prints. This entry goes once either has shown which it is.
 
 ## The recording's video tests find no window in front
 
