@@ -9,6 +9,7 @@
 //! (`verbatim_speech::Renderer::event`).
 
 use verbatim_config::Settings;
+use verbatim_config::dialog::ChangeNumber;
 use verbatim_core_rewrite::ChildKind;
 use verbatim_input::ToHook;
 use verbatim_protocol::peer::end::EndWhy;
@@ -73,20 +74,35 @@ impl Act {
     }
 }
 
-/// The settings file Core saves, whole: an act of its own, since it borrows
-/// what [`Act`] would copy.
-#[derive(Debug, serde::Serialize)]
-#[serde(transparent)]
-struct Saving<'a>(&'a Settings);
+/// The line of a save, whose settings are the file's, whole: an act of its own,
+/// since it borrows what [`Act`] would copy. `S` is [`&Settings`](Settings) as it
+/// is written, and what a reader of the line reads them as.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum Saving<S> {
+    /// A save that answers a change of the settings dialog's.
+    ForKeep {
+        /// The change.
+        keep: ChangeNumber,
+        /// What is saved.
+        settings: S,
+    },
+    /// Any other save, whose line is the settings alone.
+    Alone(S),
+}
 
-impl HandOff for Saving<'_> {
+impl HandOff for Saving<&Settings> {
     fn route(&self) -> Route {
         Route::CoreToSaver
     }
 }
 
-/// Writes by `by`, the turn that is to do it, that `settings` are to be saved.
-pub(crate) fn saving(settings: &Settings, by: &impl Hands) -> Acted {
-    let _ = by.send(Saving(settings));
+/// Writes by `by`, the turn that is to do it, that `settings` are to be saved, and
+/// for which change of the settings dialog's, if any.
+pub(crate) fn saving(settings: &Settings, keep: Option<ChangeNumber>, by: &impl Hands) -> Acted {
+    let _ = by.send(match keep {
+        Some(keep) => Saving::ForKeep { keep, settings },
+        None => Saving::Alone(settings),
+    });
     Acted(())
 }

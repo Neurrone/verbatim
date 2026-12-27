@@ -6,6 +6,7 @@ use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use verbatim_config::Settings;
+use verbatim_config::dialog::ChangeNumber;
 use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
 use verbatim_core_shell_logic::act::Act;
 use verbatim_core_shell_logic::inbox::{Item, Waking};
@@ -262,6 +263,15 @@ fn german() -> Settings {
 /// What the replay lists of a Core that saves [`german`] as often as `saves`
 /// says, in a turn that recorded each save of `recorded`.
 fn saves(recorded: Vec<serde_json::Value>, saves: usize) -> (usize, usize, bool) {
+    saves_for(None, recorded, saves)
+}
+
+/// As [`saves`], each save for the change `keep`.
+fn saves_for(
+    keep: Option<ChangeNumber>,
+    recorded: Vec<serde_json::Value>,
+    saves: usize,
+) -> (usize, usize, bool) {
     let records = move |recorder: &Recorder| {
         for saved in recorded {
             let _ = recorder.send(Route::CoreToSaver, saved);
@@ -271,7 +281,7 @@ fn saves(recorded: Vec<serde_json::Value>, saves: usize) -> (usize, usize, bool)
         for _ in 0..saves {
             let save = Effect::Save {
                 settings: Box::new(german()),
-                keep: None,
+                keep,
             };
             let applied = core
                 .shell
@@ -306,6 +316,20 @@ fn a_save_is_held_against_its_line_as_settings() {
     assert_eq!(line(&|line| line["locale"] = "fr".into()), departs);
     assert_eq!(line(&|line| line["locale"] = 1.into()), departs);
     assert_eq!(line(&|line| line["reader"]["gone"] = true.into()), departs);
+}
+
+/// The change a save is for is held against its line: another one's number, a
+/// number where the line has none, and none where it has one each depart.
+#[test]
+fn a_save_is_held_against_the_change_its_line_is_for() {
+    let number = |number| ChangeNumber(NonZeroU64::new(number).unwrap());
+    let alone = || serde_json::to_value(german()).unwrap();
+    let for_first = || serde_json::json!({ "keep": 1, "settings": alone() });
+    let (same, departs) = ((0, 0, false), (0, 1, false));
+    assert_eq!(saves_for(Some(number(1)), vec![for_first()], 1), same);
+    assert_eq!(saves_for(Some(number(2)), vec![for_first()], 1), departs);
+    assert_eq!(saves_for(None, vec![for_first()], 1), departs);
+    assert_eq!(saves_for(Some(number(1)), vec![alone()], 1), departs);
 }
 
 /// A save the log lacks is listed, and one that only the log has is left

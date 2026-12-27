@@ -116,8 +116,12 @@ impl Menu {
         Self(Recorded::new(Gui::new(menu), recorder))
     }
 
-    fn tell(&mut self, told: ToDialog) -> MenuPosted {
-        let result = self.0.tell(&Box::new(told));
+    #[expect(
+        clippy::borrowed_box,
+        reason = "the recorded call takes its content by reference, as the message has it"
+    )]
+    fn tell(&mut self, told: &Box<ToDialog>) -> MenuPosted {
+        let result = self.0.tell(told);
         match result {
             Ok(answer) => answer,
             Err(never) => match never {},
@@ -378,7 +382,7 @@ impl Devices for Attached {
     }
 
     fn tell_dialog(&mut self, told: Box<ToDialog>) -> MenuPosted {
-        self.menu.tell(*told)
+        self.menu.tell(&told)
     }
 
     fn end_menu(&mut self, within: Duration) -> MenuEnding {
@@ -496,7 +500,7 @@ impl Devices for Detached {
     }
 
     fn tell_dialog(&mut self, told: Box<ToDialog>) -> MenuPosted {
-        self.menu.tell(*told)
+        self.menu.tell(&told)
     }
 
     fn end_menu(&mut self, within: Duration) -> MenuEnding {

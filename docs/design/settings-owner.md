@@ -37,7 +37,7 @@ One fact is held twice: the time within which a second press counts. Core's `Mul
 
 How a request and its answer work is in [Speech](../../books/dev/src/explanation/design/speech.md), "The messages" and "The synthesizer's hosts"; Core's side is in the docs of [`settings/speech.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings/speech.rs). What a dialog that changes a speech setting stands on:
 
-- `Core::ring_settings` gives the running synthesizer's settings, each with its bounds and the value last asked of it. Core keeps neither a setting's label nor its smallest step, which its `SettingDescriptor` has and a dialog's control needs.
+- `Core::ring_settings` gives the running synthesizer's settings, each with its label's message, its bounds, its steps and the value last asked of it. The dialog is shown the same, as `RunningSynth`.
 - A command asks for the value, then says it, so the words are heard with it.
 - Only a value the user asked for that the answer gives is saved. One refused, clamped or dropped is logged, and the file keeps the user's.
 - Before a synthesizer runs there is no setting to change, and the ring's keys say and do nothing (Dickson, 2026-12-27).

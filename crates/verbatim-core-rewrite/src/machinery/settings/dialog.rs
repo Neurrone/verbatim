@@ -14,7 +14,9 @@
 //! [`Input::Saved`]: crate::Input::Saved
 // TODO(port): each `Try`, and what a cancel undoes, with speech's values in Core;
 // a keep of the synthesizer, with switching; and one of the audio device
-// (docs/roadmap/gui.md). Until then each is refused.
+// (docs/roadmap/gui.md). Until then each is refused. A keep of a setting that the
+// hook's or the audio thread holds is saved, and that thread is not told yet, so no
+// control may name one before its step.
 
 use std::borrow::Cow;
 
@@ -68,19 +70,31 @@ fn choice(SynthId(value): SynthId) -> Choice {
     Choice { value, label }
 }
 
-/// Why `change` can be neither tried nor kept, before the file's type judges it.
-fn refused(change: &Change, how: How) -> Option<Problem> {
+/// What is known of a change before the file's type judges it.
+enum Sent {
+    /// The file's type judges it.
+    ToFile,
+    /// It can be neither tried nor kept now.
+    Refused(Problem),
+    /// Its setting is never sent so: each control sends a synthesizer's own as a
+    /// try, and any other as a keep.
+    Misrouted(Problem),
+}
+
+/// What is known of `change`, sent as `how`.
+fn sent(change: &Change, how: How) -> Sent {
     let setting = || change.setting.clone();
     let waits = [SettingAt::synthesizer(), SettingAt::output_device()];
     match (change.setting.judge(), how) {
-        (None, _) => Some(Problem::NoSuchSetting(setting())),
-        (Some(Judge::Synthesizer), How::Try) => Some(Problem::NotRunning(setting())),
+        (None, _) => Sent::Refused(Problem::NoSuchSetting(setting())),
+        (Some(Judge::Synthesizer), How::Try) => Sent::Refused(Problem::NotRunning(setting())),
         (Some(Judge::Synthesizer), How::Keep) | (Some(Judge::File), How::Try) => {
-            Some(Problem::NotAllowed(setting()))
+            Sent::Misrouted(Problem::NotAllowed(setting()))
         }
-        (Some(Judge::File), How::Keep) => waits
-            .contains(&change.setting)
-            .then(|| Problem::NotRunning(setting())),
+        (Some(Judge::File), How::Keep) if waits.contains(&change.setting) => {
+            Sent::Refused(Problem::NotRunning(setting()))
+        }
+        (Some(Judge::File), How::Keep) => Sent::ToFile,
     }
 }
 
@@ -122,33 +136,31 @@ impl Shared {
 
     /// Judges and takes the change `number`.
     fn change(&mut self, trace: TraceId, number: ChangeNumber, changes: &[Change], how: How) {
-        for Change { setting, .. } in changes {
-            // Each control sends a synthesizer's own setting as a try, and any
-            // other as a keep.
-            let sent_so = match setting.judge() {
-                Some(Judge::File) => how == How::Keep,
-                Some(Judge::Synthesizer) => how == How::Try,
-                None => true,
-            };
-            if !sent_so {
-                self.log_of(trace, Decision::MisroutedSetting(setting.clone(), how));
-            }
-        }
         let mut problems = Vec::new();
         let mut judged = Vec::new();
         for change in changes {
-            match refused(change, how) {
-                Some(problem) => problems.push(problem),
-                None => judged.push(change.clone()),
+            match sent(change, how) {
+                Sent::ToFile => judged.push(change.clone()),
+                Sent::Refused(problem) => problems.push(problem),
+                Sent::Misrouted(problem) => {
+                    self.log_of(
+                        trace,
+                        Decision::MisroutedSetting(change.setting.clone(), how),
+                    );
+                    problems.push(problem);
+                }
             }
         }
-        match self.core.settings.file().with(&judged) {
-            Ok(file) if how == How::Keep && problems.is_empty() => {
-                self.core.settings.base.replace_file(file);
-                return self.save(Some(number));
+        // No try is the file's, so only a keep is put to its type.
+        if how == How::Keep {
+            match self.core.settings.file().with(&judged) {
+                Ok(file) if problems.is_empty() => {
+                    self.core.settings.base.replace_file(file);
+                    return self.save(Some(number));
+                }
+                Ok(_) => {}
+                Err(more) => problems.extend(more),
             }
-            Ok(_) => {}
-            Err(more) => problems.extend(more),
         }
         if !problems.is_empty() {
             self.log_of(trace, Decision::ChangeRefused(number, problems.clone()));

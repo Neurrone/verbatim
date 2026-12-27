@@ -416,7 +416,7 @@ impl Outside for Replaying {
         Judged::Here
     }
 
-    /// Held whole against its line; the saver, which touches the disk, is not
+    /// Its settings and the change it is for are held against its line; the saver, which touches the disk, is not
     /// replayed.
     fn save(
         &mut self,

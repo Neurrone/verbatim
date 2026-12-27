@@ -4,9 +4,7 @@ The settings dialog and what every later window stands on, built before the feat
 
 Rules: [the GUI thread's](../../crates/verbatim-gui/src/lib.rs) ("The GUI thread's rules"), four of which are not wholly built; [the settings design](../design/settings-owner.md) and [the parity ledger's system entries](../parity/system.md); NVDA's behaviour in [its GUI and settings](../nvda/gui-and-settings.md). Core alone holds the settings; the dialog shows them and asks. Every new settings-file key is Dickson's.
 
-Designs: the messages between the dialog and Core, and how a page is described, reviewed before the build.
-
-Waiting for Dickson: the walkthrough of those messages, each with its fields, before the build.
+Designs: how a page is described, reviewed before the build. The messages between the dialog and Core are built, in `crates/verbatim-settings/src/dialog.rs`.
 
 ## The work
 

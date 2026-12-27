@@ -201,7 +201,7 @@ fn applied<O: Outside>(
             hook(outside, ToHook::HookTable(table), by);
         }
         Effect::Save { settings, keep } => {
-            let line = act::saving(&settings, by);
+            let line = act::saving(&settings, keep, by);
             outside.save(*settings, keep, line);
         }
         Effect::Dialog(told) => {

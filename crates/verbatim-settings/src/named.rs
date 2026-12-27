@@ -191,11 +191,13 @@ impl Settings {
         }
     }
 
-    /// The value in use of each setting that [`with`](Self::with) takes, while the
-    /// synthesizer in use is `synthesizer`: of what every synthesizer has, that
+    /// The value of each setting that [`with`](Self::with) takes, as whatever reads
+    /// the settings file takes it, while the synthesizer in use is `synthesizer`: of
+    /// what every synthesizer has, that
     /// one's; of a number beyond its setting's range, the nearer end; and the
     /// Verbatim keys though the file leaves them to the layout. A setting that
-    /// neither the file nor a rule gives a value is left out.
+    /// neither the file nor a rule gives a value is left out. One that is read only
+    /// as Verbatim starts may differ from what runs.
     #[must_use]
     pub fn shown(&self, synthesizer: &str) -> Vec<(SettingAt, ConfigValue)> {
         let mut used = self.clone();

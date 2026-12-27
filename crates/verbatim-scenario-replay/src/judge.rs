@@ -14,6 +14,7 @@ use std::fmt::{self, Display};
 use serde::Deserialize as _;
 use serde_json::Value;
 use verbatim_config::Settings;
+use verbatim_core_shell_logic::act::Saving;
 use verbatim_recording::ids::{LogId, PipePlace};
 use verbatim_recording::line::Over;
 use verbatim_windows_calls::api::{Asked, Call};
@@ -30,15 +31,18 @@ pub(crate) fn same(made: &str, recorded: &str) -> bool {
     made == recorded || read(made).is_some_and(|made| read(recorded) == Some(made))
 }
 
-/// Whether `made` and `recorded`, both a whole settings file as a save's line
-/// holds it, are the same settings: a setting the recording was made without
+/// Whether `made` and `recorded`, both a save's line, are for the same change of
+/// the settings dialog's, or both for none, and hold the same settings: a setting the recording was made without
 /// counts as its default, and one that only the recording has is another file.
 #[must_use]
 pub(crate) fn same_settings(made: &str, recorded: &str) -> bool {
     let read = |text| {
-        let value = serde_json::from_str::<Value>(text).ok()?;
+        let (keep, value) = match serde_json::from_str::<Saving<Value>>(text).ok()? {
+            Saving::ForKeep { keep, settings } => (Some(keep), settings),
+            Saving::Alone(settings) => (None, settings),
+        };
         let settings = Settings::deserialize(&value).ok()?;
-        Some((value, settings))
+        Some((value, (keep, settings)))
     };
     let parsed = || {
         let (made, settings) = read(made)?;
