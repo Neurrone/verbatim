@@ -63,7 +63,7 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 ## A guardian test of copied programs out of time while first starts are slow
 
 - Test: `verbatim-guardian`'s `a_start_with_another_synthesizer_is_said_once_and_replays_as_a_whole`, locally, in six runs on 2026-12-25, while Windows took 1.4 to 16 seconds to start a fresh copy of a program. It passed once the virus scanner was idle. The three tests of `settings_file` start the same copies, and so can fail the same way.
-- How: one of its waits runs out within the test's 10 seconds, for a line of the start ("the recording process started", "Core started", "Core is ready") or for the guardian's exit.
+- How: one of its waits runs out within the test's 9 seconds, which all its waits share, for a line of the start ("the recording process started", "Core started", "Core is ready"), for the guardian's exit, or for the recording process's exit after it ("it stays"), as in `a_run_with_a_held_settings_file_leaves_it_as_it_was` on 2026-12-27 beside other builds.
 - Cause: the test starts six programs from copies it has just made, and Windows is slow over the first start of each. With 28 programs starting such copies beside it, their first starts taking 0.9 s in the middle and up to 9.6 s, it failed in all 4 runs of a8546080e and all 4 of the code after it; with 12, 0.5 s in the middle, and with none, it passed in every run of both.
 - Fix: none in Verbatim; its limit is not raised. A recurrence is matched to this entry by the time of a fresh copy's first start in the same minutes, and rerun once that is short.
 
