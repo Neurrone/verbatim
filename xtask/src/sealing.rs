@@ -7,7 +7,8 @@
 //!   module in several files, as Core's shell is, so a field may be
 //!   `pub(super)` in [`MACHINERY`] and [`SHELL`]. So no struct literal of a
 //!   record compiles outside its module, and no flag is set from outside. A
-//!   property set's macro seals the fields it declares.
+//!   property set's macro seals the fields it declares. What Core's shell
+//!   starts Core from ([`GIVEN`]) is no record: the shell writes its fields.
 //! - Each record of the roots carries the `NotSend` marker.
 //! - Core mints no id.
 //! - Core's code outside its machinery ([`OUTSIDE`]) reads no runtime id and
@@ -58,6 +59,10 @@ const OUTSIDE: &[&str] = &["features", "objects", "handlers"];
 
 /// The structs whose fields are Core's records.
 const ROOTS: &[&str] = &["Core", "Features"];
+
+/// The structs Core is given by its shell, which makes them by their fields'
+/// names, and which Core takes apart at once: none is a record it keeps.
+const GIVEN: &[&str] = &["ReducerStart"];
 
 /// The record modules of the owners of kept facts, each its file and the folder
 /// of its parts, and the one module that names its owner's `Seal`: privacy
@@ -336,6 +341,9 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
             if ROOTS.contains(&item.name.as_str()) {
                 let fields = item.fields.iter().filter(|field| field.ty != "NotSend");
                 records.extend(fields.map(|field| (path.clone(), field.clone())));
+                continue;
+            }
+            if GIVEN.contains(&item.name.as_str()) {
                 continue;
             }
             // A property set's macro seals the fields it declares.
