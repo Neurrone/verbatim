@@ -42,7 +42,7 @@ fn step(rig: &mut Rig, id: &'static str, value: i32) -> u64 {
     last(rig)
 }
 
-fn volume(rig: &mut Rig) -> Option<u16> {
+fn volume(rig: &mut Rig) -> Option<i16> {
     rig.read(|core| core.voice_volume()).map(SoundVolume::get)
 }
 

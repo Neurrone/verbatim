@@ -167,7 +167,50 @@ pub struct SpeechConfig {
     /// Per-synthesizer setting values, keyed by synthesizer id and then by
     /// setting id, so switching synths never loses the other synth's values.
     pub synth_settings: BTreeMap<String, BTreeMap<String, ConfigValue>>,
+    /// How each synthesizer says characters, keyed by synthesizer id
+    /// ([`Self::spelling_of`]). They are apart from `synth_settings`, each of
+    /// which is given to the synthesizer.
+    pub spelling: BTreeMap<String, SpellingConfig>,
 }
+
+impl SpeechConfig {
+    /// How the synthesizer `synth` says characters.
+    #[must_use]
+    pub fn spelling_of(&self, synth: &str) -> SpellingConfig {
+        self.spelling.get(synth).copied().unwrap_or_default()
+    }
+}
+
+/// How a synthesizer says characters, the `[speech.spelling.<synthesizer>]`
+/// sections: NVDA's settings of the same names, each with its default
+/// (`nvda/source/config/configSpec.py` 56 to 59). The theme's `capital`
+/// indication says whether a capital is told of in speech, by a sound, or not
+/// at all, which covers NVDA's `beepForCapitals`; these say how speech tells it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpellingConfig {
+    /// How far the pitch setting is raised, or lowered, for a capital.
+    pub capital_pitch_change: PitchChange,
+    /// Whether "cap" is said before a capital, unless the theme has its own
+    /// words for one, which are said instead.
+    pub say_cap_for_capitals: bool,
+    /// Whether a synthesizer that can say a character as a character is told
+    /// that it is one.
+    pub use_spelling_functionality: bool,
+}
+
+impl Default for SpellingConfig {
+    fn default() -> Self {
+        Self {
+            capital_pitch_change: PitchChange::new(30),
+            say_cap_for_capitals: false,
+            use_spelling_functionality: true,
+        }
+    }
+}
+
+/// A change of a synthesizer's pitch setting.
+pub type PitchChange = Bounded<-100, 100>;
 
 impl Default for SpeechConfig {
     fn default() -> Self {
@@ -176,6 +219,7 @@ impl Default for SpeechConfig {
             drop_stale_focus_speech: true,
             trim_leading_silence: true,
             synth_settings: BTreeMap::new(),
+            spelling: BTreeMap::new(),
         }
     }
 }
@@ -348,14 +392,14 @@ impl Default for ThemeOptions {
 }
 
 /// A number the settings file holds beyond its setting's range.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutOfRange {
     /// The setting's key, with its section's.
-    pub setting: &'static str,
+    pub setting: String,
     /// The number written, which a save keeps.
     pub written: i64,
     /// The number used, the nearer end of the range.
-    pub used: u16,
+    pub used: i16,
 }
 
 impl Settings {
@@ -363,25 +407,27 @@ impl Settings {
     /// own numbers are judged by [`ConfigValue::taken`] and the synthesizer.
     #[must_use]
     pub fn out_of_range(&self) -> Vec<OutOfRange> {
-        fn judged<const LEAST: u16, const MOST: u16>(
-            setting: &'static str,
+        fn judged<const LEAST: i16, const MOST: i16>(
+            setting: &str,
             number: Bounded<LEAST, MOST>,
         ) -> Option<OutOfRange> {
             number.beyond().map(|written| OutOfRange {
-                setting,
+                setting: setting.to_owned(),
                 written,
                 used: number.get(),
             })
         }
         let (reader, audio) = (&self.reader, &self.audio);
-        [
+        let spelling = self.speech.spelling.iter().map(|(synth, spelling)| {
+            let setting = format!("speech.spelling.{synth}.capital_pitch_change");
+            judged(&setting, spelling.capital_pitch_change)
+        });
+        let sections = [
             judged("audio.sound_volume", audio.sound_volume),
             judged("audio.awake_seconds", audio.awake_seconds),
             judged("reader.terminal_full_lines", reader.terminal_full_lines),
             judged("reader.terminal_last_lines", reader.terminal_last_lines),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
+        ];
+        spelling.chain(sections).flatten().collect()
     }
 }

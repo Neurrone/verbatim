@@ -42,8 +42,8 @@ pub use verbatim_model::{
     KeyboardLayout, OutputDevice, ReaderSettings, SayAllUnit, TypingEcho, VerbatimKeys,
 };
 pub use verbatim_settings::{
-    AudioConfig, AwakeSeconds, ConfigValue, E2E_RATE, KeyboardConfig, Settings, SoundSettings,
-    SoundVolume, SpeechConfig, ThemeConfig, ThemeOptions, UiaConfig,
+    AudioConfig, AwakeSeconds, ConfigValue, E2E_RATE, KeyboardConfig, PitchChange, Settings,
+    SoundSettings, SoundVolume, SpeechConfig, SpellingConfig, ThemeConfig, ThemeOptions, UiaConfig,
 };
 
 mod files;
@@ -142,6 +142,14 @@ mod tests {
                 ("voice".into(), ConfigValue::Text("Microsoft David".into())),
                 ("rate-boost".into(), ConfigValue::Flag(true)),
             ]),
+        );
+        settings.speech.spelling.insert(
+            "onecore".into(),
+            SpellingConfig {
+                capital_pitch_change: PitchChange::new(-20),
+                say_cap_for_capitals: true,
+                use_spelling_functionality: false,
+            },
         );
         settings.reader.speak_typed_words = TypingEcho::EditControls;
         settings.reader.say_all_unit = SayAllUnit::Line;
@@ -334,7 +342,7 @@ mod tests {
             fs::write(root.join(ConfigStore::SETTINGS_FILE), file.to_string()).expect("writes");
             let settings = read(&root);
             assert_eq!(settings.keyboard.layout, KeyboardLayout::Laptop);
-            let [told] = settings.out_of_range()[..] else {
+            let [told] = &settings.out_of_range()[..] else {
                 panic!("{key}: {:?}", settings.out_of_range());
             };
             assert_eq!(told.setting, format!("{section}.{key}"));

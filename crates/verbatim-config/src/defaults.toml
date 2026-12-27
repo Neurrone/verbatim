@@ -21,6 +21,8 @@ trim_leading_silence = true
 
 [speech.synth_settings]
 
+[speech.spelling]
+
 [audio]
 output_device = "default"
 sound_volume = 100

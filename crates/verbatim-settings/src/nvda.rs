@@ -172,6 +172,19 @@ pub const SETTINGS: &[(&str, Against)] = &[
     // What a synthesizer's own settings are is the synthesizer's to say, not
     // this file's, so the check does not reach them.
     ("speech.synth_settings", Against::Own),
+    // The check gives the file a synthesizer of NVDA's name for each one.
+    (
+        "speech.spelling.__many__.capital_pitch_change",
+        same("speech.__many__.capPitchChange"),
+    ),
+    (
+        "speech.spelling.__many__.say_cap_for_capitals",
+        same("speech.__many__.sayCapForCapitals"),
+    ),
+    (
+        "speech.spelling.__many__.use_spelling_functionality",
+        same("speech.__many__.useSpellingFunctionality"),
+    ),
     ("audio.output_device", same("audio.outputDevice")),
     ("audio.sound_volume", same("audio.soundVolume")),
     (

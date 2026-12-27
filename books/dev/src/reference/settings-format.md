@@ -94,6 +94,16 @@
   holds for a synthesizer as it is started. Of this section Verbatim saves
   only a synthesizer's value changed by the settings ring, once it runs: one
   a synthesizer refuses is logged, and the file keeps its own.
+- `SpellingConfig`: the `[speech.spelling.<synthesizer>]` sections, how each
+  synthesizer says characters, with NVDA's defaults for a synthesizer or a key
+  left out. The values of the synthesizer that runs hold; none is given to it.
+  `capital_pitch_change`, -100 to 100 and 30 by default, is added to the pitch
+  setting for a capital said on its own; 0 leaves the pitch.
+  `say_cap_for_capitals`, off by default, says "cap" before it, unless the theme
+  has its own words for a capital. A theme that does not have speech tell of
+  capitals has neither. `use_spelling_functionality`, on by default, tells a
+  synthesizer that has a spelling mode, which eSpeak NG alone does, that a
+  character is one.
 - `AudioConfig`: the `[audio]` section, for the sounds Verbatim plays and the
   audio device.
   `output_device`, an `OutputDevice`, is the device that speech and sounds are

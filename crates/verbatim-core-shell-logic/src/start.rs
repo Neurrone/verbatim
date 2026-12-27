@@ -91,7 +91,7 @@ pub fn warn_of_numbers(settings: &Settings) {
     for number in settings.out_of_range() {
         verbatim_log::warning!(
             Category::Processes,
-            setting = number.setting,
+            setting = %number.setting,
             written = number.written,
             used = number.used,
             "a number in the settings file is out of range"
@@ -372,19 +372,28 @@ mod tests {
     /// the file's other settings are read.
     #[test]
     fn a_number_out_of_range_is_warned_of_by_its_setting() {
-        let text = "[audio]\nsound_volume = 300\nawake_seconds = 3601\n[reader]\n\
+        let text = "[speech.spelling.onecore]\ncapital_pitch_change = -101\n\
+                    say_cap_for_capitals = true\n\
+                    [audio]\nsound_volume = 300\nawake_seconds = 3601\n[reader]\n\
                     terminal_full_lines = 0\nfollow_caret = false\n";
         let settings = file(text);
         assert!(!settings.reader.follow_caret);
         let ((), log) = verbatim_test_log::logged(|| warn_of_numbers(&settings));
         let fields = log.iter().map(|line| format!("{line:?}"));
         let fields: Vec<_> = fields.collect();
-        assert_eq!(fields.len(), 3, "{fields:?}");
-        assert_eq!(settings.audio.awake_seconds.get(), 3_600);
-        assert!(fields[0].contains("audio.sound_volume"), "{fields:?}");
-        assert!(fields[1].contains("audio.awake_seconds"), "{fields:?}");
+        assert_eq!(fields.len(), 4, "{fields:?}");
+        let spelling = settings.speech.spelling_of("onecore");
+        assert_eq!(spelling.capital_pitch_change.get(), -100);
+        assert!(spelling.say_cap_for_capitals && spelling.use_spelling_functionality);
         assert!(
-            fields[2].contains("reader.terminal_full_lines"),
+            fields[0].contains("speech.spelling.onecore.capital_pitch_change"),
+            "{fields:?}"
+        );
+        assert_eq!(settings.audio.awake_seconds.get(), 3_600);
+        assert!(fields[1].contains("audio.sound_volume"), "{fields:?}");
+        assert!(fields[2].contains("audio.awake_seconds"), "{fields:?}");
+        assert!(
+            fields[3].contains("reader.terminal_full_lines"),
             "{fields:?}"
         );
     }

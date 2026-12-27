@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 use verbatim_settings::nvda::{Against, Nvda, Ours, SETTINGS, Values};
-use verbatim_settings::{LevelSetting, Settings};
+use verbatim_settings::{LevelSetting, Settings, SpellingConfig};
 
 use crate::features;
 use crate::machinery::settings::{Held, unfiled};
@@ -306,7 +306,13 @@ fn is_an_entry(entry: &str) -> Result<(), String> {
 }
 
 /// What fails of `settings`, its keys declared by `declared`, against `items`.
+/// One synthesizer has its settings for characters written, by NVDA's name for
+/// each synthesizer.
 fn wrong_settings(settings: &Settings, declared: &[(&str, Against)], items: &str) -> Vec<String> {
+    let mut settings = settings.clone();
+    let spelling = &mut settings.speech.spelling;
+    spelling.insert("__many__".to_owned(), SpellingConfig::default());
+    let settings = &settings;
     let mut held = Vec::new();
     keys(
         &serde_json::to_value(settings).expect("settings are JSON"),
@@ -538,6 +544,12 @@ fn a_setting_that_differs_fails_the_check() {
             "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=100)",
             "\taudio.soundVolume\t66\t\tinteger(default=90, min=0, max=100)",
             "audio.sound_volume: its default is 100, and NVDA's 90",
+        ),
+        (
+            "capPitchChange\t56\t\tinteger(default=30,min=-100,max=100)",
+            "capPitchChange\t56\t\tinteger(default=30,min=-90,max=100)",
+            "speech.spelling.__many__.capital_pitch_change: it takes Numbers(-100, 100), \
+             and NVDA Numbers(-90, 100)",
         ),
         (
             "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=100)",

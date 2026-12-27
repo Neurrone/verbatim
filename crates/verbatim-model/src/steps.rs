@@ -16,7 +16,7 @@ pub const MAX_UNITS: u16 = 32;
 /// The most units one whole read reads, as one span
 /// (`Op::ReadText`'s `whole`): a terminal's "Lines spoken in full" at
 /// their most.
-pub const MAX_WHOLE_UNITS: u16 = crate::MAX_TERMINAL_LINES;
+pub const MAX_WHOLE_UNITS: u16 = crate::MAX_TERMINAL_LINES.unsigned_abs();
 
 /// The most `FindText` calls one search makes.
 pub const MAX_FIND_CALLS: u8 = 200;

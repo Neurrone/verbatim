@@ -62,7 +62,7 @@ pub fn sound_file(folder: &Path, generation: NonZeroU32) -> PathBuf {
 pub fn audio_settings(settings: &Settings) -> AudioSettings {
     AudioSettings {
         output: settings.audio.output_device.clone(),
-        awake: Duration::from_secs(settings.audio.awake_seconds.get().into()),
+        awake: Duration::from_secs(settings.audio.awake_seconds.get().unsigned_abs().into()),
     }
 }
 

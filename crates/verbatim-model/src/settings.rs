@@ -194,7 +194,7 @@ pub struct ReaderSettings {
 /// console host), so "Lines spoken in full" may reach past it, as decided
 /// on 2026-10-07 and again in the coherence review of 2026-10-09; Core's
 /// 10 MB bound on output waiting protects memory.
-pub const MAX_TERMINAL_LINES: u16 = 10_000;
+pub const MAX_TERMINAL_LINES: i16 = 10_000;
 
 /// The default of both terminal limits ("30 and 30", `docs/parity/terminals.md`,
 /// "The backlog"): a screenful or more keeps ordinary command output whole
@@ -209,9 +209,9 @@ pub type TerminalLines = Bounded<1, MAX_TERMINAL_LINES>;
 /// setting's change keeps what the user wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Bounded<const LEAST: u16, const MOST: u16>(i64);
+pub struct Bounded<const LEAST: i16, const MOST: i16>(i64);
 
-impl<const LEAST: u16, const MOST: u16> Bounded<LEAST, MOST> {
+impl<const LEAST: i16, const MOST: i16> Bounded<LEAST, MOST> {
     /// The setting written as `number`.
     #[must_use]
     pub const fn new(number: i64) -> Self {
@@ -220,12 +220,10 @@ impl<const LEAST: u16, const MOST: u16> Bounded<LEAST, MOST> {
 
     /// Its value: the number written, or the nearer bound when it is beyond.
     #[must_use]
-    pub fn get(self) -> u16 {
-        if self.0 < LEAST.into() {
-            return LEAST;
-        }
-        // One too large for a `u16` is beyond the most.
-        u16::try_from(self.0).map_or(MOST, |number| number.min(MOST))
+    pub fn get(self) -> i16 {
+        // One too large for an `i16` is beyond the bound on its side.
+        let beyond = if self.0 < 0 { LEAST } else { MOST };
+        i16::try_from(self.0).map_or(beyond, |number| number.max(LEAST).min(MOST))
     }
 
     /// The number written, where it is beyond the bounds.
@@ -239,13 +237,13 @@ impl ReaderSettings {
     /// "Lines spoken in full".
     #[must_use]
     pub fn full_lines(&self) -> usize {
-        usize::from(self.terminal_full_lines.get())
+        usize::from(self.terminal_full_lines.get().unsigned_abs())
     }
 
     /// "Last lines to speak".
     #[must_use]
     pub fn last_lines(&self) -> usize {
-        usize::from(self.terminal_last_lines.get())
+        usize::from(self.terminal_last_lines.get().unsigned_abs())
     }
 }
 
@@ -284,6 +282,24 @@ mod tests {
         assert_eq!(settings.last_lines(), 30);
     }
 
+    /// A bound below zero is read as the others are.
+    #[test]
+    fn a_setting_bounded_below_zero_is_read_within_its_bounds() {
+        for (written, read) in [
+            (i64::MIN, -100),
+            (-101, -100),
+            (-100, -100),
+            (-1, -1),
+            (0, 0),
+            (101, 100),
+            (i64::MAX, 100),
+        ] {
+            let change = Bounded::<-100, 100>::new(written);
+            assert_eq!(i64::from(change.get()), read);
+            assert_eq!(change.beyond(), (read != written).then_some(written));
+        }
+    }
+
     /// Limits out of range in a file are read within it, and written back as
     /// they were.
     #[test]
@@ -306,7 +322,10 @@ mod tests {
             serde_json::from_str(r#"{"terminal_full_lines": 0, "terminal_last_lines": 20000}"#)
                 .unwrap();
         assert_eq!(settings.full_lines(), 1);
-        assert_eq!(settings.last_lines(), usize::from(MAX_TERMINAL_LINES));
+        assert_eq!(
+            settings.last_lines(),
+            usize::from(MAX_TERMINAL_LINES.unsigned_abs())
+        );
     }
 
     #[test]
