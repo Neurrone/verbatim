@@ -62,7 +62,7 @@ use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _
 use noise::Noise;
 use verbatim_audio::{
     AudioDevice, AudioError, AudioSettings, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen,
-    MIX, MixerBuilder, OpenedOn, OutputNotices, Signal, Until, Waker,
+    LastTry, MIX, MixerBuilder, OpenedOn, OutputNotices, Signal, Until, Waker,
 };
 use verbatim_model::OutputDevice;
 use windows::Win32::Foundation::{
@@ -761,8 +761,8 @@ impl AudioDevice for WasapiDevice {
         waited("wait on the device", result)
     }
 
-    fn needs_reopen(&self) -> bool {
-        self.notices.counts.asks_for_another(self.last_open)
+    fn needs_reopen(&self, went: LastTry) -> bool {
+        self.notices.counts.asks_for_another(self.last_open, went)
     }
 
     fn opened_on(&self) -> OpenedOn {
@@ -786,17 +786,20 @@ mod tests {
         let events = WasapiEvents::new().expect("an event");
         let recorder = verbatim_recording::recorder::unrecorded();
         let mut device = WasapiDevice::new(&events, OutputDevice::Default, None, recorder);
-        assert!(!device.needs_reopen());
+        assert!(!device.needs_reopen(LastTry::Opened));
         device.notices.default_changed();
         device.notices.default_changed();
-        assert!(device.needs_reopen());
+        assert!(device.needs_reopen(LastTry::Opened));
         // SAFETY: waiting on an event this test owns.
         let woken = unsafe { WaitForSingleObject(events.wake.raw(), 0) };
         assert_eq!(woken, windows::Win32::Foundation::WAIT_OBJECT_0);
         let _ = device.open();
-        assert!(!device.needs_reopen(), "answered, whether or not it opened");
+        assert!(
+            !device.needs_reopen(LastTry::Opened),
+            "answered, whether or not it opened"
+        );
         device.notices.default_changed();
-        assert!(device.needs_reopen());
+        assert!(device.needs_reopen(LastTry::Opened));
     }
 
     /// Windows' notice that a device can be played on asks for another stream, and
@@ -833,12 +836,15 @@ mod tests {
             (CHOSEN, DEVICE_STATE_DISABLED, true),
         ] {
             assert_eq!(woken(id, state), wakes, "{id} {state:?}");
-            assert!(!device.needs_reopen(), "{id} {state:?}");
+            assert!(!device.needs_reopen(LastTry::Opened), "{id} {state:?}");
         }
         assert!(woken(CHOSEN, DEVICE_STATE_ACTIVE));
-        assert!(device.needs_reopen());
+        assert!(device.needs_reopen(LastTry::Opened));
         let _ = device.open();
-        assert!(!device.needs_reopen(), "answered, whether or not it opened");
+        assert!(
+            !device.needs_reopen(LastTry::Opened),
+            "answered, whether or not it opened"
+        );
     }
 
     /// Windows finds a device by its ID in any letter case; a recording device, and

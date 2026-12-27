@@ -6,7 +6,8 @@
 //! `feed`, 375 to 390). The chosen device is played on wherever it is there, and
 //! the default one in its place while it is not. On the chosen one no notice asks
 //! for another; what is played on the default one moves when that changes, and
-//! moves to the chosen one when it returns. NVDA counts every device's change of
+//! moves to the chosen one when it returns. Once the chosen one could not be
+//! opened, its loss and its return each ask for another ([`LastTry`]). NVDA counts every device's change of
 //! state and then asks Windows for the chosen one. Here only the chosen one's
 //! return and loss are counted, by the ID Windows' notice names, so the audio
 //! thread asks nothing until it opens another; its loss is a failure of its stream
@@ -51,6 +52,16 @@ impl OpenedOn {
             Self::InPlaceOfChosen => "the default device in place of the chosen one",
         }
     }
+}
+
+/// How the last try at a stream went, as the mixer, which alone holds the stream,
+/// tells its device when it asks whether a notice asks for another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LastTry {
+    /// A stream is open, or was until it failed as it played.
+    Opened,
+    /// It did not open or start, or failed with nothing played on it.
+    Failed,
 }
 
 /// What the last open was on, and the notices there had been as it began. Before
@@ -144,15 +155,19 @@ impl OutputNotices {
         (last, found)
     }
 
-    /// Whether a notice since `last` asks for another stream.
+    /// Whether a notice since `last`, which went as `went` says, asks for another
+    /// stream. A new default device never does where the chosen one was there: that
+    /// one is looked for first, so the same would be tried again.
     #[must_use]
-    pub fn asks_for_another(&self, last: LastOpen) -> bool {
-        match last.on {
-            OpenedOn::Chosen => false,
+    pub fn asks_for_another(&self, last: LastOpen, went: LastTry) -> bool {
+        let returned = || self.returns.load(Ordering::Acquire) != last.returns;
+        match (last.on, went) {
+            (OpenedOn::Chosen, LastTry::Opened) => false,
+            // Gone, the default one is to be opened; back, it may open now.
+            (OpenedOn::Chosen, LastTry::Failed) => self.lost(last) || returned(),
             // The default device as the settings say has no other to return.
-            OpenedOn::Default | OpenedOn::InPlaceOfChosen => {
-                self.defaults.load(Ordering::Acquire) != last.defaults
-                    || self.returns.load(Ordering::Acquire) != last.returns
+            (OpenedOn::Default | OpenedOn::InPlaceOfChosen, _) => {
+                self.defaults.load(Ordering::Acquire) != last.defaults || returned()
             }
         }
     }
@@ -166,6 +181,28 @@ mod tests {
 
     fn chosen() -> OutputNotices {
         OutputNotices::new(OutputDevice::Chosen(ID.to_owned()))
+    }
+
+    /// Whether another is asked for while the stream `last` opened is open.
+    fn opened_asks(notices: &OutputNotices, last: LastOpen) -> bool {
+        notices.asks_for_another(last, LastTry::Opened)
+    }
+
+    /// Once the chosen device was there and did not open, its loss asks for another,
+    /// which is the default one, and so does its return. A new default does not.
+    #[test]
+    fn a_chosen_device_that_did_not_open_is_tried_at_its_own_notices() {
+        let asks = |tell: fn(&OutputNotices)| {
+            let notices = chosen();
+            let (last, _) = notices.choose(|_| Some(()));
+            assert!(!notices.asks_for_another(last, LastTry::Failed));
+            tell(&notices);
+            assert!(!opened_asks(&notices, last), "none is asked of an open one");
+            notices.asks_for_another(last, LastTry::Failed)
+        };
+        assert!(asks(|notices| assert!(notices.unavailable(ID))));
+        assert!(asks(|notices| assert!(notices.available(ID))));
+        assert!(!asks(OutputNotices::default_changed));
     }
 
     /// The chosen device is asked for by its ID and opened where it is there, else
@@ -192,13 +229,13 @@ mod tests {
             (chosen(), false, true, true),
         ] {
             let last = on(&notices, there);
-            assert!(!notices.asks_for_another(last), "{last:?}");
+            assert!(!opened_asks(&notices, last), "{last:?}");
             notices.default_changed();
-            assert_eq!(notices.asks_for_another(last), on_default, "{last:?}");
+            assert_eq!(opened_asks(&notices, last), on_default, "{last:?}");
             let last = on(&notices, there);
-            assert!(!notices.asks_for_another(last), "answered: {last:?}");
+            assert!(!opened_asks(&notices, last), "answered: {last:?}");
             notices.available(ID);
-            assert_eq!(notices.asks_for_another(last), on_return, "{last:?}");
+            assert_eq!(opened_asks(&notices, last), on_return, "{last:?}");
         }
     }
 
@@ -209,9 +246,9 @@ mod tests {
         let notices = chosen();
         let (last, _) = notices.choose(|_| None::<()>);
         assert!(!notices.available("{0.0.0.00000000}.{cd}"));
-        assert!(!notices.asks_for_another(last));
+        assert!(!opened_asks(&notices, last));
         assert!(notices.available(&ID.to_uppercase()));
-        assert!(notices.asks_for_another(last));
+        assert!(opened_asks(&notices, last));
         assert!(!OutputNotices::default().available("default"));
     }
 
@@ -230,7 +267,7 @@ mod tests {
             assert!(!notices.lost(last), "{last:?}");
             notices.unavailable(&ID.to_uppercase());
             assert_eq!(notices.lost(last), lost, "{last:?}");
-            assert!(!notices.asks_for_another(last), "{last:?}");
+            assert!(!opened_asks(&notices, last), "{last:?}");
             assert!(!notices.lost(on()), "answered: {last:?}");
         }
     }
@@ -243,6 +280,6 @@ mod tests {
             notices.available(id);
             None::<()>
         });
-        assert!(notices.asks_for_another(last));
+        assert!(opened_asks(&notices, last));
     }
 }

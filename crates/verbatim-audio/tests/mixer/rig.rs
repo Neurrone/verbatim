@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_audio::{
     AudioDevice, AudioError, AudioSettings, AudioTap, ClockReading, DeviceEvents, Lane, LastOpen,
-    Mixer, MixerBuilder, OpenedOn, OutputGeneration, OutputNotices, PartControl, PartLane,
+    LastTry, Mixer, MixerBuilder, OpenedOn, OutputGeneration, OutputNotices, PartControl, PartLane,
     PassRecorder, PcmFormat, Played, RoomNumber, SoundEnded, SoundRecorder, Until, Waker,
 };
 use verbatim_model::{OutputDevice, SpeechMark, UtteranceEnding, UtteranceId};
@@ -514,9 +514,9 @@ impl AudioDevice for ManualDevice {
         Ok(())
     }
 
-    fn needs_reopen(&self) -> bool {
+    fn needs_reopen(&self, went: LastTry) -> bool {
         self.notices
-            .asks_for_another(*self.last_open.lock().unwrap())
+            .asks_for_another(*self.last_open.lock().unwrap(), went)
     }
 
     fn opened_on(&self) -> OpenedOn {

@@ -109,7 +109,7 @@ NVDA keeps the device awake after speech with a second player of silence, or of 
 
 Verbatim opens another as Windows tells of a new default device, or of the chosen one's loss or return. Two things differ, and after either a device that sleeps may lose the start of the next thing said:
 
-- A device that does not open is tried once more, after 200 ms or at such a notice, and then only at the next notice or for the next thing said, where NVDA tries without a pause. So another program that holds the device alone does not keep a processor busy.
+- A device that does not open, or is lost before anything plays on it, is tried once more, after 200 ms or at such a notice, and then only at the next notice or for the next thing said, where NVDA tries without a pause. So another program that holds the device alone does not keep a processor busy.
 - Verbatim is not told when only the format of the chosen device is changed, which ends its stream, so it opens the device again only for the next thing said. With white noise on it looks every 200 ms, as NVDA does.
 
 **Approved** (Dickson, 2026-12-27).

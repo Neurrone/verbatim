@@ -32,7 +32,11 @@ pub(crate) enum Stream {
     /// Opened by this try, for what is held now or to be kept awake, and has played
     /// nothing: if it fails, the try has failed.
     Fresh(NonZeroU32, Try),
-    /// Has played a frame, or has ended a pass with nothing wanting to play.
+    /// Opened by this try, has been given nothing since a pass found nothing wanting
+    /// to play, and never played a frame. If it fails with nothing to play, the try
+    /// has failed, or a device lost again and again would be opened without end.
+    Rested(NonZeroU32, Try),
+    /// Has played a frame, or was given some once it had rested.
     Used(NonZeroU32),
     /// The last one failed while it played: another is opened, once, when the
     /// device asks for another or at `due`, whichever is first.
@@ -63,7 +67,7 @@ impl Stream {
     /// The open stream's buffer, in frames.
     pub(crate) fn buffer(self) -> Option<NonZeroU32> {
         match self {
-            Self::Fresh(buffer, _) | Self::Used(buffer) => Some(buffer),
+            Self::Fresh(buffer, _) | Self::Rested(buffer, _) | Self::Used(buffer) => Some(buffer),
             Self::Closed
             | Self::Reopening { .. }
             | Self::Retrying { .. }
@@ -71,10 +75,37 @@ impl Stream {
         }
     }
 
-    /// The stream once it has played, or has had nothing to play.
+    /// The stream once a pass has found nothing wanting to play.
+    pub(crate) fn rested(self) -> Self {
+        match self {
+            Self::Fresh(buffer, this) => Self::Rested(buffer, this),
+            Self::Closed
+            | Self::Rested(..)
+            | Self::Used(_)
+            | Self::Reopening { .. }
+            | Self::Retrying { .. }
+            | Self::Missing { .. } => self,
+        }
+    }
+
+    /// The stream once it has been given frames. A fresh one stays so until it has
+    /// played one of them.
+    pub(crate) fn given(self) -> Self {
+        match self {
+            Self::Rested(buffer, _) => Self::Used(buffer),
+            Self::Closed
+            | Self::Fresh(..)
+            | Self::Used(_)
+            | Self::Reopening { .. }
+            | Self::Retrying { .. }
+            | Self::Missing { .. } => self,
+        }
+    }
+
+    /// The stream once it has played a frame.
     pub(crate) fn used(self) -> Self {
         match self {
-            Self::Fresh(buffer, _) => Self::Used(buffer),
+            Self::Fresh(buffer, _) | Self::Rested(buffer, _) => Self::Used(buffer),
             Self::Closed
             | Self::Used(_)
             | Self::Reopening { .. }

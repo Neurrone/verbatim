@@ -157,6 +157,42 @@ fn a_chosen_device_that_refuses_is_tried_again_by_the_next_thing_said() {
     assert_eq!(harness.device.written().len(), 10, "only part 2's");
 }
 
+/// The chosen device returns while the default one is kept awake in its place, and
+/// refuses both tries. Gone again, the default one is opened and kept awake; gone and
+/// back, it is opened itself. A new default device opens nothing: the chosen one is
+/// still there and would be tried again, and that it refused is not changed by it.
+#[test]
+fn a_chosen_device_that_refused_is_tried_again_at_its_own_notices() {
+    let refused = || {
+        let mut harness = awake_on(ManualDevice::choosing(false));
+        harness.device.refuse_opens(2);
+        harness.device.return_chosen();
+        harness.device.wait_opened(3, "it is tried twice");
+        harness.nothing_more();
+        assert!(!harness.playing());
+        assert_eq!(opened(&harness), (3, OpenedOn::Chosen));
+        harness
+    };
+    let mut harness = refused();
+    harness.device.take_chosen();
+    is_awake_on_another(&mut harness, 4);
+    assert_eq!(opened(&harness), (4, OpenedOn::InPlaceOfChosen));
+
+    let mut harness = refused();
+    harness.hold();
+    harness.device.take_chosen();
+    harness.device.return_chosen();
+    harness.device.release();
+    is_awake_on_another(&mut harness, 4);
+    assert_eq!(opened(&harness), (4, OpenedOn::Chosen));
+
+    let mut harness = refused();
+    harness.device.change_default();
+    harness.nothing_more();
+    assert!(!harness.playing());
+    assert_eq!(opened(&harness), (3, OpenedOn::Chosen));
+}
+
 /// The recording says which device each stream was opened on.
 #[test]
 fn the_recording_says_which_device_a_stream_was_opened_on() {

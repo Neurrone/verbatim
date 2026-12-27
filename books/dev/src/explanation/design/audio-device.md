@@ -12,7 +12,8 @@ The stream is one value the audio thread owns ([`state.rs`](https://github.com/N
 
 - **Closed**: at the start, and after a failure or once the awake time is over, with nothing to be kept awake.
 - **Fresh**: opened for what is held now, or to be kept awake, and has played nothing.
-- **Used**: has played, or has had nothing to play.
+- **Rested**: the same, once there was nothing to play.
+- **Used**: has played, or was given something once it had rested.
 - **Reopening**: the last one failed as it played, and another is opened once, by a set time.
 - **Retrying**: the first try at a stream failed, and the second is made once, by a set time, to keep the device awake.
 - **Missing**: both tries failed, and the time the device is to be kept awake is not over.
@@ -35,7 +36,7 @@ A source of the mixer, speech's or a sound's, **wants to play** when it is not p
 - **A loss ends everything speech holds**, so say-all stops where it was, on the line being read. The next thing said tries again. What was lost is not kept for the second try, which is for the device alone (Dickson, 2026-12-27; "Keeping the device awake"). If a key had already let go of what was lost, the loss ends nothing said since.
 - **A loss is a warning in the log, not an error.** An error plays the error sound, whose own open would fail and log another, without end.
 
-**What bounds the opens.** A failed open leaves nothing that wants to play, so there is one for each thing said. To keep the device awake there is one for each notice and each loss found. After any of these fails, at most one more follows by itself. A stream that fails again and again must have played something new each time, with a wait between unless a notice came too.
+**What bounds the opens.** A failed open leaves nothing that wants to play, so there is one for each thing said. To keep the device awake there is one for each notice, and one for the loss of a stream that had played. After any of these fails, at most one more follows by itself, and a stream lost before anything played on it is such a failure. A stream that fails again and again must have played something new each time, with a wait between unless a notice came too.
 
 **What an open holds up** is the audio thread alone. A key's cut waits for an open under way; Core, the hook and speech's thread wait for none.
 
@@ -48,7 +49,8 @@ A failed wait of the audio thread or the delivery thread, which only a broken ha
 `output_device` of `[audio]` is `default`, as at first, or the ID Windows gives an output device, as NVDA's "Audio output device". Speech and sounds are played on it alike. It is read as Verbatim starts. The rules are [`output.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/output.rs)'s, which the tests' device goes by too:
 
 - **Each open looks for the chosen device first**, and takes the default one while it is not there: unplugged, disabled, unknown, or a recording device (NVDA's `getPreferredDevice`, 526 to 565). So an ID that names nothing costs nothing but the choice. The log and the recording say which of the two a stream was opened on.
-- **On the chosen device no notice asks for another**, so a new default device moves nothing.
+- **While a stream is open on the chosen device no notice asks for another**, so a new default device moves nothing.
+- **Once the chosen device failed a try**, its loss asks for another, which is the default one, and so does its return. A new default device does not: the chosen one is still there and would only be tried again (Claude, 2026-12-27).
 - **On the default device in its place**, a new default is gone to, as with none chosen, and so is the chosen device once it returns: at once if something plays or the device is kept awake, else for the next thing said.
 - **The return is Windows' notice that a device can be played on, of the chosen one's ID.** NVDA counts every such notice and then asks Windows whether the chosen device is there (567 to 580). The audio thread here asks nothing before it opens (Claude, 2026-12-27).
 - **The chosen device lost as it plays** is waited for the whole 200 ms, though a new default is named sooner: it may only be changing its format, and another default says nothing of that (Claude, 2026-12-27).
@@ -72,8 +74,8 @@ The rules:
 - **Awake, the audio thread waits for its wake event and the time's end alone**, not for the stream's event, which goes on with each period.
 - **A cut stops and resets the stream as it always does**, so silence comes as soon. The stream is then started again with nothing to play but its silent frame, which holds up the audio thread alone: from the cut to its next wait took 0.77 ms at the median, and 0.41 without.
 - **A new default device, or the chosen one returned, is opened at once** and kept awake for what is left of the time, as NVDA's silence player goes on in it, so it is awake before the next words (Dickson, 2026-12-27).
-- **A device lost while awake was playing nothing**, so another is opened as soon as the loss is found, with no wait, and kept awake in the same way. If what a lost device was playing is cut or paused before another is opened, the time runs from then, and one is opened at once.
-- **One that does not open or start is tried at most twice**, whatever it was opened for (Dickson, 2026-12-27). The second try comes after 200 ms (`REOPEN_WAIT`), or sooner with a notice, one that came during the first among them. It plays nothing: it has the device awake for the next words, for what is left of the time, or for the whole of it from the loss of something said where none ran. If it fails too, nothing is tried until the next notice or the next thing said, each of which begins its own two. So a device that another program holds alone keeps no processor busy.
+- **A device lost while awake was playing nothing**, so if its stream had played before, another is opened as soon as the loss is found, with no wait, and kept awake in the same way. If what a lost device was playing is cut or paused before another is opened, the time runs from then, and one is opened at once.
+- **One that does not open or start, or is lost before anything played on it, is tried at most twice**, whatever it was opened for (Dickson, 2026-12-27). The second try comes after 200 ms (`REOPEN_WAIT`), or sooner with a notice, one that came during the first among them. It plays nothing: it has the device awake for the next words, for what is left of the time, or for the whole of it from the loss of something said where none ran. If it fails too, nothing is tried until the next notice or the next thing said, each of which begins its own two. So a device that another program holds alone keeps no processor busy.
 - **What is said before the second try** opens the device at once, by a first try of its own, as does what is said while a try to keep the device awake runs and fails.
 - **Once the time is over nothing is opened** until something is said, so no second try is waited for that would come later, and with `awake_seconds` 0 there is none. If it ends as a device is opened, that one stays open and stopped.
 - **A part's first 10 ms are waited for** as on a stopped device, so that a few frames do not play and run dry.

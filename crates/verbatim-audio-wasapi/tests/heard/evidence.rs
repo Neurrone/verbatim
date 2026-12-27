@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use verbatim_audio::{AudioDevice, AudioError, ClockReading, OpenedOn, Until};
+use verbatim_audio::{AudioDevice, AudioError, ClockReading, LastTry, OpenedOn, Until};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::System::Threading::GetSystemTimes;
@@ -220,8 +220,8 @@ impl<D: AudioDevice> AudioDevice for Logged<D> {
         )
     }
 
-    fn needs_reopen(&self) -> bool {
-        self.device.needs_reopen()
+    fn needs_reopen(&self, went: LastTry) -> bool {
+        self.device.needs_reopen(went)
     }
 
     fn opened_on(&self) -> OpenedOn {

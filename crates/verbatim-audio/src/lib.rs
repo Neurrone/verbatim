@@ -72,7 +72,7 @@ pub use mixer::{
     records_of,
 };
 pub use noise::NoiseVolume;
-pub use output::{LastOpen, OpenedOn, OutputNotices};
+pub use output::{LastOpen, LastTry, OpenedOn, OutputNotices};
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::{Sound, SoundId};
 pub use wav::{SoundClosed, SoundRecorder};
@@ -344,10 +344,12 @@ pub trait AudioDevice {
     /// Whether another stream should be opened for what plays, since the device
     /// to play on may be another than at the last [`open`](Self::open): the
     /// default device has changed and that was opened, or the chosen one has
-    /// returned ([`OutputNotices::asks_for_another`]). Such a notice ends any
+    /// returned, or, where the last try `went` wrong on it, has gone
+    /// ([`OutputNotices::asks_for_another`]). Such a notice ends any
     /// [`wait`](Self::wait) by the waker, since the mixer may be waiting for it
     /// with no stream open. `false` by default.
-    fn needs_reopen(&self) -> bool {
+    fn needs_reopen(&self, went: LastTry) -> bool {
+        let _ = went;
         false
     }
 

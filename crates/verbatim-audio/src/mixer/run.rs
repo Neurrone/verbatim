@@ -23,7 +23,7 @@ use super::part_lane::Controls;
 use super::records::{Outbound, Record};
 use super::state::Stream;
 use super::store::SourceState;
-use crate::{AudioDevice, AudioError, AudioTap, Signal, Until};
+use crate::{AudioDevice, AudioError, AudioTap, LastTry, Signal, Until};
 
 /// How much audio must be ready before a device that plays nothing, stopped or
 /// awake, is given it, unless the part whose audio plays next is already
@@ -230,7 +230,7 @@ impl AudioLoop {
         self.heard_by_clock(device, at);
         // What the old stream had played was read and told above, so that
         // another is given nothing again that was heard.
-        if self.should_open(device.needs_reopen(), at) {
+        if self.should_open(device, at) {
             self.end_pass();
             return Pass::Open;
         }
@@ -251,6 +251,7 @@ impl AudioLoop {
                 self.end_pass();
                 return Pass::Failed(error);
             }
+            self.stream = self.stream.given();
             self.queue.written = self.queue.written.saturating_add(frames);
             if self.tap.as_ref().is_some_and(|tap| tap.on()) {
                 self.queue.tap_pending.extend(self.mix.iter().copied());
@@ -270,7 +271,7 @@ impl AudioLoop {
         }
         self.end_pass();
         let awake = matches!(self.queue.device, Device::Awake { .. });
-        if awake && device.needs_reopen() {
+        if awake && device.needs_reopen(LastTry::Opened) {
             return Pass::Open;
         }
         let running = self.queue.device.running();
@@ -280,11 +281,8 @@ impl AudioLoop {
         }
         let timeout = if self.more_to_take() {
             Duration::ZERO
-        } else if let Stream::Reopening { due: end }
-        | Stream::Retrying { due: end, .. }
-        | Stream::Missing { until: end } = self.stream
-        {
-            end.saturating_duration_since(at)
+        } else if let Stream::Reopening { due } | Stream::Retrying { due, .. } = self.stream {
+            due.saturating_duration_since(at)
         } else if let Device::Awake { until, .. } = self.queue.device {
             until.saturating_duration_since(at)
         } else {
@@ -366,30 +364,33 @@ impl AudioLoop {
         Ok(())
     }
 
-    /// Whether another stream is to be opened now, `at`, where `changed` says
-    /// that the device asks for another ([`AudioDevice::needs_reopen`]): for what
+    /// Whether another stream is to be opened now, `at`, which a notice may ask of
+    /// the `device` ([`AudioDevice::needs_reopen`]): for what
     /// wants to play, or where none is open to be kept awake. An open stream that
     /// nothing wants is kept, and the end of the pass sees whether it is awake.
     /// Where what a stream that failed was playing is cut or paused, the awake time
     /// runs from then, and another is opened as if it had failed awake.
-    fn should_open(&mut self, changed: bool, at: Instant) -> bool {
+    fn should_open(&mut self, device: &dyn AudioDevice, at: Instant) -> bool {
+        let changed = |went| device.needs_reopen(went);
         let wants = self.wants_to_play();
         match self.stream {
             Stream::Closed => wants,
-            Stream::Fresh(..) | Stream::Used(_) if wants => changed,
-            Stream::Fresh(..) | Stream::Used(_) => {
-                self.stream = self.stream.used();
+            Stream::Fresh(..) | Stream::Rested(..) | Stream::Used(_) if wants => {
+                changed(LastTry::Opened)
+            }
+            Stream::Fresh(..) | Stream::Rested(..) | Stream::Used(_) => {
+                self.stream = self.stream.rested();
                 false
             }
-            Stream::Reopening { due } if wants => changed || at >= due,
+            Stream::Reopening { due } if wants => changed(LastTry::Opened) || at >= due,
             Stream::Reopening { .. } => {
                 let awake = self.awake_from(at);
                 self.stream = awake.map_or(Stream::Closed, |until| Stream::Missing { until });
                 awake.is_some()
             }
             Stream::Retrying { .. } | Stream::Missing { .. } if wants => true,
-            Stream::Retrying { due, until } if at < until => changed || at >= due,
-            Stream::Missing { until } if at < until => changed,
+            Stream::Retrying { due, until } if at < until => changed(LastTry::Failed) || at >= due,
+            Stream::Missing { until } if at < until => changed(LastTry::Failed),
             Stream::Retrying { .. } | Stream::Missing { .. } => {
                 self.stream = Stream::Closed;
                 false
