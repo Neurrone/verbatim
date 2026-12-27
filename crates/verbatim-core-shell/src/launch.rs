@@ -1,10 +1,11 @@
 //! A child's launch, on a short-lived thread of its own, so that a launch
 //! stuck in `CreateProcess` holds no other: it makes the child's two pipes, its job, its log file
-//! and, when Core traces, the section of its trace (`docs/design/trace.md`, "1. Rings"),
-//! starts it, hands Core's thread the resources in `Launched`, and ends.
-//! Its one answer is its reply token: posted as `Launched` when the launch
-//! hands it its resources, and as `LaunchFailed` when it is dropped
-//! unanswered, by a failed launch, a panic or a thread that never started.
+//! and, when Core traces, the section of its trace
+//! (`books/dev/src/explanation/design/dumps.md`, "The ring"), starts it, hands
+//! Core's thread the resources in `Launched`, and ends. Its one answer is its
+//! reply token: posted as `Launched` when the launch hands it its resources, and
+//! as `LaunchFailed` when it is dropped unanswered, by a failed launch, a panic
+//! or a thread that never started.
 
 use std::ffi::OsString;
 use std::num::{NonZeroU32, NonZeroU64};
@@ -235,8 +236,9 @@ type Line = dyn Fn(Pipes, Option<&str>, &Recording<SectionValue>) -> OsString + 
 /// Makes the child's pipes, its crash link and its section, whose ring it
 /// copies to the recording's folder where there is one, and starts it
 /// in a job of its own. A section that cannot be made
-/// leaves the child neither traced nor recorded (`docs/design/trace.md`, "Failures"), and a link
-/// that cannot be made leaves it unlinked, each with a warning.
+/// leaves the child neither traced nor recorded
+/// (`books/dev/src/explanation/design/dumps.md`, "The ring"), and a link that
+/// cannot be made leaves it unlinked, each with a warning.
 fn start(
     exe: &std::path::Path,
     (line, records): (&Line, Option<Utf16>),

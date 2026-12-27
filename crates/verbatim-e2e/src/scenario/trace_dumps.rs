@@ -1,16 +1,16 @@
-//! Verbatim's dumps folder in a run (`docs/design/trace.md`, "4. Dumps" and
-//! "5. Load and replay"). Every entry new in it since the run's start is
-//! copied into the run's artifacts, under [`ARTIFACTS_FOLDER`], and each
-//! fails the run as a crash does, but those of a dump the scenario asked
-//! for ([`Asked`]): one its `check dump` asked of the control plane's
-//! `DumpRecorder`, as a user's tool asks it, which the reply names, and
-//! those its `fault` steps make, the guardian's of the Core it faulted and
-//! Core's of the readers it crashed. Each dump `check dump` asked for is
-//! replayed once the run's artifacts are collected, by the replay's program,
-//! run with `--check-dump` within [`REPLAY_LIMIT`]
+//! Verbatim's dumps folder in a run
+//! (`books/dev/src/explanation/design/dumps.md`, "Dumps" and "Replaying a
+//! dump"). Every entry new in it since the run's start is copied into the run's
+//! artifacts, under [`ARTIFACTS_FOLDER`], and each fails the run as a crash
+//! does, but those of a dump the scenario asked for ([`Asked`]): one its `check
+//! dump` asked of the control plane's `DumpRecorder`, as a user's tool asks it,
+//! which the reply names, and those its `fault` steps make, the guardian's of
+//! the Core it faulted and Core's of the readers it crashed. Each dump `check
+//! dump` asked for is replayed once the run's artifacts are collected, by the
+//! replay's program, run with `--check-dump` within [`REPLAY_LIMIT`]
 //! (`crates/verbatim-scenario-replay/src/main.rs`), and fails the run unless
-//! that passes. It is a program, not a library this crate links, so that
-//! xtask, which links this crate, builds none of Core.
+//! that passes. It is a program, not a library this crate links, so that xtask,
+//! which links this crate, builds none of Core.
 //!
 //! A recorded run writes no dump into the folder: its dumps go into the
 //! recording's folder, so only a traced run, `off` or `check dump`'s, adds

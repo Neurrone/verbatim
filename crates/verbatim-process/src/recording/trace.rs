@@ -1,11 +1,11 @@
-//! The sections that hold the processes' rings, and the dumps folder (`docs/design/trace.md`,
-//! "1. Rings" and "4. Dumps"): the parent makes each child's section
-//! ([`section`]), of [`RING_BYTES`] or a debug build's
-//! [`TEST_RING_BYTES`], and writes its [`SectionValue`] on the child's
-//! line; the child's parse of that line gives it the one
-//! [`InheritedSection`], which it takes once ([`InheritedSection::take`]),
-//! and its recorder writes its ring there ([`super::start::start`]). The guardian hands Core the one dumps folder
-//! with [`DUMPS`]. A parent keeps each traced section it made as a
+//! The sections that hold the processes' rings, and the dumps folder
+//! (`books/dev/src/explanation/design/dumps.md`, "The ring" and "Dumps"): the
+//! parent makes each child's section ([`section`]), of [`RING_BYTES`] or a debug
+//! build's [`TEST_RING_BYTES`], and writes its [`SectionValue`] on the child's
+//! line; the child's parse of that line gives it the one [`InheritedSection`],
+//! which it takes once ([`InheritedSection::take`]), and its recorder writes its
+//! ring there ([`super::start::start`]). The guardian hands Core the one dumps
+//! folder with [`DUMPS`]. A parent keeps each traced section it made as a
 //! [`Traced`], which a dump ([`super::dump`]) copies, and whose rest it saves in
 //! a recorded run.
 
@@ -92,7 +92,7 @@ fn test_bytes(text: &str, of: RingOf) -> Option<usize> {
 
 /// A new section for the trace of `of`, a child, or none, with a warning, when it
 /// cannot be made: the child is then launched neither recorded nor traced
-/// ("Failures").
+/// (the page's "The ring").
 #[must_use]
 pub fn section(of: RingOf) -> Option<Section> {
     let made =

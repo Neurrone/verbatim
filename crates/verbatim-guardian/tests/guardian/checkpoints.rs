@@ -1,14 +1,13 @@
 //! Core and the readers replayed from their checkpoints
-//! (`docs/design/trace.md`, "Start points and the one rule", "5. Load and
-//! replay"), over a dump of a real run: Core traced on a small ring, asked
-//! whether it is idle until it has written several root parts and its ring
-//! has wrapped, then dumped until a dump's window holds two root parts a
-//! replay may start at.
-//! The loader starts Core, and each reader whose ring wrapped, at its
-//! newest usable root part; the replay from them, the checkpoint check and
-//! the start-at-each-checkpoint check run over the dump, the last shown
-//! failing with the one rule broken on purpose: a request Core took
-//! before its start point delivered again.
+//! (`books/dev/src/explanation/design/dumps.md`, "Start points and the one rule"
+//! and "Replaying a dump"), over a dump of a real run: Core traced on a small
+//! ring, asked whether it is idle until it has written several root parts and
+//! its ring has wrapped, then dumped until a dump's window holds two root parts
+//! a replay may start at. The loader starts Core, and each reader whose ring
+//! wrapped, at its newest usable root part; the replay from them, the checkpoint
+//! check and the start-at-each-checkpoint check run over the dump, the last
+//! shown failing with the one rule broken on purpose: a request Core took before
+//! its start point delivered again.
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;

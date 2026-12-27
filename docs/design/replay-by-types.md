@@ -201,7 +201,7 @@ pub trait HandOff: Serialize { fn route(&self) -> Route; }
 `Loaded(Log)`, `Rejected(LoadError)`, `NotCopied(why)`, `NotBegun`.
 
 - A reader's bad ring does not lose Core's log. Tests assert that no section is `Rejected` or `NotCopied`.
-- Each kind of dump keeps its 2 newest, with no limit on their size (Dickson, 2026-12-21): `verbatim_recording::dump::KEPT`. A dump's minidump counts with it ([crash dumps](crash-dumps.md), section 6); the guardian's dumps of Core and Core's own are two kinds, counted apart.
+- Each kind of dump keeps its 2 newest, with no limit on their size (Dickson, 2026-12-21): `verbatim_recording::dump::KEPT`. A dump's minidump counts with it ([the ring, checkpoints and dumps](../../books/dev/src/explanation/design/dumps.md), "What a dump holds"); the guardian's dumps of Core and Core's own are two kinds, counted apart.
 - `ended` in `dump.json` says whether the process had ended before its copy, for who reads the record; the replay does not read it. `Ended::unwaited` (`crates/verbatim-core-shell/src/shell/dumping.rs`) passes `false`, since that child was never seen to exit.
 
 ## The steps

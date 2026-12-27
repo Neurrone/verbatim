@@ -1,7 +1,8 @@
 //! A checkpoint's parts held to the log around them
-//! (`docs/design/trace.md`, "3. Checkpoints"): a root part's thread table
-//! against the `thread` lines the log holds, and each part's `minted`
-//! against the ids and reference numbers its thread gave before and after its line.
+//! (`books/dev/src/explanation/design/dumps.md`, "Checkpoints"): a root part's
+//! thread table against the `thread` lines the log holds, and each part's
+//! `minted` against the ids and reference numbers its thread gave before and
+//! after its line.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;

@@ -9,6 +9,7 @@ Records of work still being designed or built are kept in the repository and are
 - [The listener without connections](listener-without-connections.md) — why only an application's own outpost connects to it.
 - [Key holding](key-holding.md) — holding caret keys as NVDA does.
 - [Classic edit text](classic-edit.md) — how a classic edit control's text is read by window messages, with its decision in [ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md).
+- [The ring, checkpoints and dumps](dumps.md) — each process's newest lines in memory, the states a replay may start from, what is saved of a process that crashed or hung, and how it replays.
 - [Copying the ring to files](copying-the-ring.md) — how a recording gets from each process's memory into files without any thread waiting for it, and how one starts, stops and survives crashes while Verbatim runs.
 - [Speech](speech.md) — how what Core says is queued, cut, synthesized in another process and played, what speech's thread decides, and the sequences it must not break.
 - [The audio device](audio-device.md) — what happens to speech and sounds when the device goes, comes back, changes or cannot be opened, as NVDA has it.

@@ -19,8 +19,8 @@
 //! clean end ([`cancel`]).
 //!
 //! At a [`Posted::Checkpoint`] item, between two jobs, it writes its part
-//! (`docs/design/trace.md`, "3. Checkpoints"), its call caches with it;
-//! the item is unstamped, so the part's line is its only trace. An item
+//! (`books/dev/src/explanation/design/dumps.md`, "Checkpoints"), its call caches
+//! with it; the item is unstamped, so the part's line is its only trace. An item
 //! queued behind its end is dropped with its channel, unwritten.
 
 use std::num::NonZeroU64;

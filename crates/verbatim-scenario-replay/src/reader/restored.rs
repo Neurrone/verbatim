@@ -1,15 +1,14 @@
-//! A reader restored in the replay (`docs/design/trace.md`, "Start points
-//! and the one rule"): from a whole checkpoint, its root from the root
-//! part with its shell's pipe places, each worker from its part with its
-//! call caches, and its registrations from the registration part. Each
-//! saved registration's handler, and the listener's desktop hooks its root
-//! part holds, are given their sinks through `Source::handled` and
-//! `Source::hooked`, the entry points the replayed registration calls use.
-//! An abandoned worker holds no post and has no part: its restored crew
-//! holds it among its abandoned, so its late completion takes the path of
-//! an abandoned worker's answer. And the checkpoint check, which at each
-//! quiet turn restores the root from its own saved form and goes on with
-//! it.
+//! A reader restored in the replay (`books/dev/src/explanation/design/dumps.md`,
+//! "Start points and the one rule"): from a whole checkpoint, its root from the
+//! root part with its shell's pipe places, each worker from its part with its
+//! call caches, and its registrations from the registration part. Each saved
+//! registration's handler, and the listener's desktop hooks its root part holds,
+//! are given their sinks through `Source::handled` and `Source::hooked`, the
+//! entry points the replayed registration calls use. An abandoned worker holds
+//! no post and has no part: its restored crew holds it among its abandoned, so
+//! its late completion takes the path of an abandoned worker's answer. And the
+//! checkpoint check, which at each quiet turn restores the root from its own
+//! saved form and goes on with it.
 
 use std::cell::RefCell;
 use std::rc::Rc;

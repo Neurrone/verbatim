@@ -81,8 +81,8 @@ pub enum Check {
     /// `check dump`: the run, traced on a small ring instead of recorded, is
     /// dumped through the control plane's `DumpRecorder` once the last step
     /// has ended, and the dump replays from Core's checkpoints saying what
-    /// the run said (`docs/design/trace.md`, "5. Load and replay"). The
-    /// reader must still run then, so no step ends `until exit`.
+    /// the run said (`books/dev/src/explanation/design/dumps.md`, "Replaying a
+    /// dump"). The reader must still run then, so no step ends `until exit`.
     Dump,
 }
 

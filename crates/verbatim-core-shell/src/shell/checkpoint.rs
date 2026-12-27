@@ -1,19 +1,18 @@
-//! Core's checkpoints (`docs/design/trace.md`, "3. Checkpoints"): between
-//! two turns, once the recorder's sink took half its window since the last
-//! root part, Core's thread writes Core's root part at the first quiet
-//! turn: Core's saved form and the shell's facts
-//! (`verbatim_core_shell_logic::checkpoint`), to which the recorder adds
-//! the thread table and this thread's minted ids. The count is loaded
-//! first, a load of one atomic, so that a turn with none due asks the
-//! reducer nothing (Claude, 2026-12-21). A turn that is not quiet puts it
-//! off, and the count stays due, so the next quiet turn writes it. An
-//! attempt that fails, a defect logged once, drops the recorder's token,
-//! which starts the count again, so the next attempt comes half a window
-//! later and never at the next turn, which the defect's error sound wakes
-//! ([`verbatim_recording::recorder::DueCheckpoint`]). The replay never
-//! decides one. Speech's own thread writes the speech reducer's part of it, at
-//! a word posted right after the root part: behind all that Core gave speech
-//! before it, and ahead of all it gives after.
+//! Core's checkpoints (`books/dev/src/explanation/design/dumps.md`,
+//! "Checkpoints"): between two turns, once the recorder's sink took half its
+//! window since the last root part, Core's thread writes Core's root part at the
+//! first quiet turn: Core's saved form and the shell's facts
+//! (`verbatim_core_shell_logic::checkpoint`), to which the recorder adds the
+//! thread table and this thread's minted ids. The count is loaded first, a load
+//! of one atomic, so that a turn with none due asks the reducer nothing (Claude,
+//! 2026-12-21). A turn that is not quiet puts it off, and the count stays due,
+//! so the next quiet turn writes it. An attempt that fails, a defect logged
+//! once, drops the recorder's token, which starts the count again, so the next
+//! attempt comes half a window later and never at the next turn, which the
+//! defect's error sound wakes ([`verbatim_recording::recorder::DueCheckpoint`]).
+//! The replay never decides one. Speech's own thread writes the speech reducer's
+//! part of it, at a word posted right after the root part: behind all that Core
+//! gave speech before it, and ahead of all it gives after.
 
 use std::convert::Infallible;
 

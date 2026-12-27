@@ -225,7 +225,7 @@ impl<O: Outside> Shell for O {
 pub trait Waits: Shell {
     /// Between two turns, before the wait, with the reducer quiet if any
     /// step left it so: the live shell writes Core's root part there when
-    /// one is due (`docs/design/trace.md`, "3. Checkpoints").
+    /// one is due (`books/dev/src/explanation/design/dumps.md`, "Checkpoints").
     fn between<D: Steps>(&mut self, reducer: &D);
 
     /// Waits until something comes, or `due`, the reducer's next wake,

@@ -208,7 +208,7 @@ pub enum Control<R> {
     OpenMenu(#[serde(skip)] R),
     /// `DumpRecorder`, taken between turns without stepping: the shell
     /// starts a dump of every section it holds, whose thread answers
-    /// (`docs/design/trace.md`, "4. Dumps").
+    /// (`books/dev/src/explanation/design/dumps.md`, "Dumps").
     DumpRecorder(#[serde(skip)] R),
     /// `StartRecording`, taken without stepping.
     StartRecording {

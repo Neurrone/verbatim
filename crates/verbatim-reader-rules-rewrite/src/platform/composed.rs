@@ -194,7 +194,7 @@ pub struct Platform<A: Apis> {
 /// A platform's call caches, kept until its worker ends and saved in the
 /// worker's part, so that a worker and one restored from its part make the
 /// same calls after it, as does a replay from the reader's start, which
-/// writes no part (`docs/design/trace.md`, "The readers' call caches are
+/// writes no part (`books/dev/src/explanation/design/dumps.md`, "What is
 /// saved"): a request or a walker as its recording id, as an element is.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(

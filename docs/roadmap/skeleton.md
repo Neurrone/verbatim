@@ -11,7 +11,7 @@ A narrow slice that shows whether the rewrite meets its goals, and the foundatio
 
 ## Designs
 
-All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), [the scenario format and the real-API matrix](../../books/dev/src/explanation/design/e2e.md), [the protocol](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the crash trace](../design/trace.md), [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
+All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), [the scenario format and the real-API matrix](../../books/dev/src/explanation/design/e2e.md), [the protocol](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the ring, checkpoints and dumps](../../books/dev/src/explanation/design/dumps.md), [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
 
 Waiting for Dickson, beyond this phase:
 
@@ -178,7 +178,7 @@ Every item is built. A later change to what a recording holds records the scenar
    - The real-use loop: adopted as the trace's rulings already make it, the trace on by default, a recording started by Dickson when he chooses, and a dump or recording becoming a test only when committed with a fix; nothing more is built for it (2026-12-21).
  - [x] The sound tap turned on and off while the audio thread runs, and with it the video of a recording asked for while Verbatim runs.
 - [x] The replay over Verbatim's recordings: `Platform` over `Replayed`, which answers each typed call from the recording (eab3bc553), and `cargo xtask ci` replays every committed recording on each host. Of the 19 scenarios that are to have one, 13 do (2026-12-26), and `crates/verbatim-scenario-replay/awaiting-recording.txt` lists the 6 that need a feature, with why each waits. `trace_dump` is checked by its dump and has none.
- - [x] A crashed child's call stacks saved by Core, by the code the guardian saves Core's with ([its design](../design/crash-dumps.md); 2026-12-21), before any recording is made, its steps in this order:
+ - [x] A crashed child's call stacks saved by Core, by the code the guardian saves Core's with ([the ring, checkpoints and dumps](../../books/dev/src/explanation/design/dumps.md); 2026-12-21), before any recording is made, its steps in this order:
   - [x] Why a child is ended: one Core has no use for leaves no dump.
   - [x] The crash record, link, filter and snapshot moved to `verbatim_process::crash`, for the guardian and Core alike.
   - [x] A recording's extra files (a crash's dump, the video) lie beside its `.sqlite`, listed in it with what each is, so that the folder can be shared whole; they do not count towards the 2 dumps kept (Dickson, 2026-12-21).
@@ -195,19 +195,19 @@ Every item is built. A later change to what a recording holds records the scenar
 - [x] A recording never has a gap: no recording may have hidden gaps (Dickson, 2026-12-19). No writer waits for room: a ring full of lines not yet copied ends its process's log, which says why ([copying the ring to files](../../books/dev/src/explanation/design/copying-the-ring.md), "The copier"; Dickson, 2026-12-22). Large text answers and Core's start-up stores are copied with the ring by the one background thread. The SHA-256 of what is stored apart from the lines stays on the thread that stores it (Dickson, 2026-12-23): large text is in the lines, so only the few small files that Verbatim loads get one, and moving it would change the format.
  - [x] No loss is hidden: a record the keyboard hook's or the audio thread's ring drops, and any other loss, ends a recording's log at the `gap` that counts it, which is `cut` there, and the hook wakes Core when its records' ring is half full. Built (Claude, 2026-12-22).
 - [x] The cost of recording per event at the worst case, measured on a flood of window titles and on a page of 300 changing controls ([the figures](../../books/dev/src/reference/performance/core.md), "A line of a process's log").
-- [x] The crash trace ([its design](../design/trace.md)), its steps in this order:
- - [x] The ring: each process's trace ring, its panic slots and the dump loader over an unwrapped window ([the design](../design/trace.md), "1. Rings"). Built: a4ccde677 through f0bed969b.
- - [x] Every process traced: a section per Core and per reader, created by its parent ([the design](../design/trace.md), "1. Rings"). Built: 2b7b274b7 through 18c180406.
- - [x] Dumps: on `DumpRecorder`, at a reader's defect end or a hung one's, and beside the guardian's dump of Core ([the design](../design/trace.md), "4. Dumps"). Built: d9cd89867 through da8174cb7.
+- [x] The crash trace ([the ring, checkpoints and dumps](../../books/dev/src/explanation/design/dumps.md)), its steps in this order:
+ - [x] The ring: each process's trace ring, its panic slots and the dump loader over an unwrapped window ([the page](../../books/dev/src/explanation/design/dumps.md), "The ring"). Built: a4ccde677 through f0bed969b.
+ - [x] Every process traced: a section per Core and per reader, created by its parent ([the page](../../books/dev/src/explanation/design/dumps.md), "The ring"). Built: 2b7b274b7 through 18c180406.
+ - [x] Dumps: on `DumpRecorder`, at a reader's defect end or a hung one's, and beside the guardian's dump of Core ([the page](../../books/dev/src/explanation/design/dumps.md), "Dumps"). Built: d9cd89867 through da8174cb7.
  - [x] A crashed reader's trace window, written by a short-lived thread of Core's shell at its exit parsed `ChildEnd::Crashed` ([containment](../design/containment.md), section 1.2); the native crash with no Windows Error Reporting entry is built, under "Containment, the guardian, lints and unsafe". Built: d9cd89867 through da8174cb7.
- - [x] The panicking input written beside the dump ([the design](../design/trace.md), "4. Dumps"). Built: d9cd89867 through da8174cb7.
- - [x] Core's state refactor: one root, ready to be saved ([the design](../design/trace.md), "2. Core's state: one root"). Built: 503b498b2 through 2f59a08c1.
- - [x] Core's records saved through the `saved` module ([the design](../design/trace.md), "2. Core's state: one root"). Built: 13f53d416 through 69160bcef.
- - [x] Core's checkpoints written ([the design](../design/trace.md), "3. Checkpoints"). Built: 57fd44ad4 and 4966bedb7.
- - [x] Core replayed from a checkpoint ([the design](../design/trace.md), "Start points and the one rule"). Built: d81a220fb through 9b3d44d33.
- - [x] The readers' checkpoints written ([the design](../design/trace.md), "3. Checkpoints"). Built: 403ee3c3c through e2a761de5.
-   - [x] How often a reader checkpoints in `fast_keys_in_notepad`, measured in a desktop run: never, in its 6 seconds ([the design](../design/trace.md), "6. Cost").
- - [x] The readers replayed from a checkpoint ([the design](../design/trace.md), "Start points and the one rule"). Built: 423b9f3df through 51b664853.
+ - [x] The panicking input written beside the dump ([the page](../../books/dev/src/explanation/design/dumps.md), "Dumps"). Built: d9cd89867 through da8174cb7.
+ - [x] Core's state refactor: one root, ready to be saved ([the page](../../books/dev/src/explanation/design/dumps.md), "What is saved"). Built: 503b498b2 through 2f59a08c1.
+ - [x] Core's records saved through the `saved` module ([the page](../../books/dev/src/explanation/design/dumps.md), "What is saved"). Built: 13f53d416 through 69160bcef.
+ - [x] Core's checkpoints written ([the page](../../books/dev/src/explanation/design/dumps.md), "Checkpoints"). Built: 57fd44ad4 and 4966bedb7.
+ - [x] Core replayed from a checkpoint ([the page](../../books/dev/src/explanation/design/dumps.md), "Start points and the one rule"). Built: d81a220fb through 9b3d44d33.
+ - [x] The readers' checkpoints written ([the page](../../books/dev/src/explanation/design/dumps.md), "Checkpoints"). Built: 403ee3c3c through e2a761de5.
+   - [x] How often a reader checkpoints in `fast_keys_in_notepad`, measured in a desktop run: never, in its 6 seconds ([the figures](../../books/dev/src/reference/performance/core.md), "Dumps").
+ - [x] The readers replayed from a checkpoint ([the page](../../books/dev/src/explanation/design/dumps.md), "Start points and the one rule"). Built: 423b9f3df through 51b664853.
  - [x] One route for every input, live and replayed ([its design](../design/replay-by-types.md); Dickson, 2026-12-21), its steps in this order:
   - [x] Lines name objects. Built: 82321596b through 43a379dda.
   - [x] Core's turn.
@@ -216,7 +216,7 @@ Every item is built. A later change to what a recording holds records the scenar
   - [x] A worker's job and a registration item, one body each.
   - [x] Where each thread's log ends, and every line used. Built: its last part, the exact replay of a new recording, is the keep check of "Keeping a recording" (Claude, 2026-12-22).
   - [x] Routes and delivery.
- - [x] The end-to-end harness collecting the dumps, and a dump replayed end to end ([the design](../design/trace.md), "5. Load and replay"). Built: 3388763ab through 56deebe5e, `trace_dump`'s `check dump`.
+ - [x] The end-to-end harness collecting the dumps, and a dump replayed end to end ([the page](../../books/dev/src/explanation/design/dumps.md), "Replaying a dump"). Built: 3388763ab through 56deebe5e, `trace_dump`'s `check dump`.
 - [x] The test corpus kept current by a one-way converter per format change. Built: 179fbdf45.
 - [x] The scenarios that use only what is built recorded in the current format, each kept only when its own build replayed it exactly ([the recording](../../books/dev/src/explanation/design/recording.md), "Keeping a recording for a scenario"), and replayed by `cargo xtask ci`: the thirteen under "Recording the scenarios again". The other six are recorded with the features they use: the review and say-all scenarios and `fast_keys_in_notepad` in [review](review.md), the terminal ones in [terminals](terminals.md).
 

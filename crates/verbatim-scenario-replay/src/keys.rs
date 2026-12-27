@@ -259,7 +259,7 @@ impl Keys {
 }
 
 /// Where the keys Core takes come from in the replay
-/// (`docs/design/trace.md`, "The hook has no part").
+/// (`books/dev/src/explanation/design/dumps.md`, "The hook has no part").
 #[derive(Debug)]
 pub enum Hook {
     /// From Core's start: the stand-in decides each key again from its

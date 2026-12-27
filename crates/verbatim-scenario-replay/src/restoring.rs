@@ -1,8 +1,8 @@
 //! The readers started at their checkpoints in the replay
-//! (`docs/design/trace.md`, "Start points and the one rule"): each restored
-//! before any turn runs, its threads' turns before their start points not
-//! run, and the one rule broken on purpose for the start-at-each-checkpoint
-//! check ([`crate::Options::deliver_again`]).
+//! (`books/dev/src/explanation/design/dumps.md`, "Start points and the one
+//! rule"): each restored before any turn runs, its threads' turns before their
+//! start points not run, and the one rule broken on purpose for the
+//! start-at-each-checkpoint check ([`crate::Options::deliver_again`]).
 
 use std::rc::Rc;
 

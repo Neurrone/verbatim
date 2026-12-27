@@ -52,8 +52,9 @@ unsafe impl Shared for Page {}
 pub struct CoreLink {
     section: Section,
     page: Typed<Page>,
-    /// The section Core's trace is in (`docs/design/trace.md`), which Core
-    /// inherits; none in a recorded run, or when it could not be made.
+    /// The section Core's trace is in
+    /// (`books/dev/src/explanation/design/dumps.md`), which Core inherits; none
+    /// in a recorded run, or when it could not be made.
     ring: Option<Section>,
     /// Set by Core's thread just before its first turn.
     pub started: Signal,

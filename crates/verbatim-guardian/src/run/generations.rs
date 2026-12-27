@@ -497,8 +497,8 @@ impl Guardian<'_> {
             return Next::Exit(gone, Leaves::CoresRanOut);
         };
         self.generations = generation.get();
-        // Its ring's section, which its link owns (`docs/design/trace.md`,
-        // "1. Rings").
+        // Its ring's section, which its link owns
+        // (`books/dev/src/explanation/design/dumps.md`, "The ring").
         let ring = trace::section(RingOf::Core);
         let recording = CoreRecording {
             generation: self.options.recording.for_next_core(),

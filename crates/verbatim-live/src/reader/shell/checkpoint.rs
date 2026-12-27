@@ -1,18 +1,18 @@
-//! A reader's checkpoints (`docs/design/trace.md`, "3. Checkpoints"), as
-//! Core's shell writes Core's: between two turns, once the recorder's sink
-//! took half its window since the last root part, the main thread writes
-//! the root part at the first quiet turn, holding the root's saved form and
-//! the shell's facts ([`RootPart`]) and naming the part each worker holding
-//! its lease and the registration thread write after it. It then posts each
-//! of them a `Checkpoint` item with the root part's number, unstamped, so that each part's line is its
-//! only trace: a worker's queued after every job sent before it, so it
-//! writes its part between jobs. An abandoned worker holds no post and gets
-//! none. The count is loaded first, a load of one atomic, so a turn with
-//! none due asks the root nothing. A turn that is not quiet puts it off. An
-//! attempt that fails, a defect logged once, drops the recorder's token,
-//! which starts the count again, so the next attempt comes half a window
-//! later and never at the next turn, which the defect's error sound would
-//! wake. The replay never decides one.
+//! A reader's checkpoints (`books/dev/src/explanation/design/dumps.md`,
+//! "Checkpoints"), as Core's shell writes Core's: between two turns, once the
+//! recorder's sink took half its window since the last root part, the main
+//! thread writes the root part at the first quiet turn, holding the root's saved
+//! form and the shell's facts ([`RootPart`]) and naming the part each worker
+//! holding its lease and the registration thread write after it. It then posts
+//! each of them a `Checkpoint` item with the root part's number, unstamped, so
+//! that each part's line is its only trace: a worker's queued after every job
+//! sent before it, so it writes its part between jobs. An abandoned worker holds
+//! no post and gets none. The count is loaded first, a load of one atomic, so a
+//! turn with none due asks the root nothing. A turn that is not quiet puts it
+//! off. An attempt that fails, a defect logged once, drops the recorder's token,
+//! which starts the count again, so the next attempt comes half a window later
+//! and never at the next turn, which the defect's error sound would wake. The
+//! replay never decides one.
 
 use verbatim_log::Category;
 use verbatim_reader_rules_rewrite::crew::WorkerId;

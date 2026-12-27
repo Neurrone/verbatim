@@ -1,7 +1,7 @@
 //! The call stacks Core's shell saves of real readers that crash, panic, fail
-//! fast or are ended hung (`docs/design/crash-dumps.md`). A test whose readers
-//! take a start fault runs its body in a process of its own given that fault,
-//! since readers inherit it from Core's environment.
+//! fast or are ended hung (`books/dev/src/explanation/design/dumps.md`). A test
+//! whose readers take a start fault runs its body in a process of its own given
+//! that fault, since readers inherit it from Core's environment.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;

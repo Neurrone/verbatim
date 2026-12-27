@@ -146,7 +146,7 @@ kinds! {
     /// where it learnt of the failure.
     Unwritten(Unwritten) = "unwritten", "uw";
     /// A checkpoint's part, written by the thread whose state it holds at a
-    /// quiet turn (`docs/design/trace.md`, "3. Checkpoints").
+    /// quiet turn (`books/dev/src/explanation/design/dumps.md`, "Checkpoints").
     Checkpoint(Checkpoint) = "checkpoint", "kp";
     /// What ended a thread's root with no message and no item.
     Halt(Halt) = "halt", "ha";

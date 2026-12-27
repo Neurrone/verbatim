@@ -1,18 +1,18 @@
-//! Where a process's replay may start (`docs/design/trace.md`, "Start
-//! points and the one rule"): at its start, or at a root part from which
-//! every line the replay reads is held. A root part is usable when no line
-//! at or after it names a blob the log's blobs lack, and every take after
-//! it names a `send` or `receive` line the log holds: a hand-off taken
-//! after the start point and not made again is delivered from that line,
-//! which may come before the start point ("Content before a start point").
-//! A take that its thread made before its own part is not asked for: the part
-//! holds what came of it, and no replay from that root part runs it.
-//! A reader's root part names the parts its workers and registration
-//! thread write after it (`Part::Root`'s `parts`): its checkpoint is whole,
-//! and usable, only once each named part is written after it and before
-//! the process's next root part. A dump's window keeps a line naming a
-//! blob its ring overwrote (`Cuts::Kept`); this is the one place that
-//! finds such lines.
+//! Where a process's replay may start
+//! (`books/dev/src/explanation/design/dumps.md`, "Start points and the one
+//! rule"): at its start, or at a root part from which every line the replay
+//! reads is held. A root part is usable when no line at or after it names a blob
+//! the log's blobs lack, and every take after it names a `send` or `receive`
+//! line the log holds: a hand-off taken after the start point and not made again
+//! is delivered from that line, which may come before the start point ("Content
+//! before a start point"). A take that its thread made before its own part is
+//! not asked for: the part holds what came of it, and no replay from that root
+//! part runs it. A reader's root part names the parts its workers and
+//! registration thread write after it (`Part::Root`'s `parts`): its checkpoint
+//! is whole, and usable, only once each named part is written after it and
+//! before the process's next root part. A dump's window keeps a line naming a
+//! blob its ring overwrote (`Cuts::Kept`); this is the one place that finds such
+//! lines.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

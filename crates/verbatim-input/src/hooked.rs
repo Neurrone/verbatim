@@ -12,10 +12,10 @@ use crate::state::{Act, Decision, KeySource, Verdict};
 /// Core's `take` line writes it whole, a key with its event and its whole
 /// decision, which Core's thread holds, so that a replay from a checkpoint
 /// gives Core each key from its `take` with no hook state
-/// (`docs/design/trace.md`, "The hook has no part"). The key's own `key`
-/// line comes first: the hook pushes a key's record before it posts
-/// anything of the key, and Core's shell writes the records it finds as
-/// it takes the post, before it writes the post's `take` line.
+/// (`books/dev/src/explanation/design/dumps.md`, "The hook has no part"). The
+/// key's own `key` line comes first: the hook pushes a key's record before it
+/// posts anything of the key, and Core's shell writes the records it finds as it
+/// takes the post, before it writes the post's `take` line.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FromHook {

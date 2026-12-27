@@ -1,11 +1,11 @@
-//! A log's checkpoints' count (`docs/design/trace.md`, "3. Checkpoints"):
-//! one atomic, its lifecycle's one value, read as [`Checkpoints`]. It
-//! counts down the bytes the sink reports it took, lines and blobs, from
-//! half its window: set at the log's start, at each root part's line and
-//! at each failed attempt, so that a failure is tried again only after
-//! that much more is written, never at the next turn; a stop sets it to
-//! never. A failed attempt that came every turn repeated its failure
-//! forever, its error sound waking the next turn (Claude, 2026-12-21).
+//! A log's checkpoints' count (`books/dev/src/explanation/design/dumps.md`,
+//! "Checkpoints"): one atomic, its lifecycle's one value, read as
+//! [`Checkpoints`]. It counts down the bytes the sink reports it took, lines and
+//! blobs, from half its window: set at the log's start, at each root part's line
+//! and at each failed attempt, so that a failure is tried again only after that
+//! much more is written, never at the next turn; a stop sets it to never. A
+//! failed attempt that came every turn repeated its failure forever, its error
+//! sound waking the next turn (Claude, 2026-12-21).
 
 use std::num::NonZeroU64;
 use std::sync::atomic::Ordering;

@@ -1,16 +1,16 @@
-//! Core's shell's dumps (`docs/design/trace.md`, "4. Dumps"): at
-//! `DumpRecorder`, recording or not, and at a child's end that shows a defect or that Core
-//! made of one it wanted, the shell drains the keyboard hook's key records, so that Core's ring
-//! holds every key decided so far, takes a shared handle on each section
-//! it holds, and sends them to the one dump thread
-//! ([`DumpWriter`], `docs/design/crash-dumps.md`, "2. Threads"), which
-//! copies and writes one dump at a time, so a dump holds up later dumps and
-//! nothing else. In a recorded run a child's dump is its minidump alone,
-//! beside the recording, and whatever a child's end shows, what the recording
-//! lacks of its ring is saved on the same thread. `DumpRecorder`'s responder travels with its dump. At Core's
-//! exit the thread is waited for within Core's bound ([`Dumping::finish`]);
-//! a dump still being written then ends with Core's process, and the next
-//! Core's first dump deletes its parts.
+//! Core's shell's dumps (`books/dev/src/explanation/design/dumps.md`, "Dumps"):
+//! at `DumpRecorder`, recording or not, and at a child's end that shows a defect
+//! or that Core made of one it wanted, the shell drains the keyboard hook's key
+//! records, so that Core's ring holds every key decided so far, takes a shared
+//! handle on each section it holds, and sends them to the one dump thread
+//! ([`DumpWriter`], `books/dev/src/explanation/design/dumps.md`, "The dump
+//! thread"), which copies and writes one dump at a time, so a dump holds up
+//! later dumps and nothing else. In a recorded run a child's dump is its
+//! minidump alone, beside the recording, and whatever a child's end shows, what
+//! the recording lacks of its ring is saved on the same thread. `DumpRecorder`'s
+//! responder travels with its dump. At Core's exit the thread is waited for
+//! within Core's bound ([`Dumping::finish`]); a dump still being written then
+//! ends with Core's process, and the next Core's first dump deletes its parts.
 //!
 //! The thread's panic is never met here: in Core a panic on any thread ends
 //! Core (`docs/design/containment.md`, "Decided"), and a `DumpRecorder`
@@ -374,9 +374,9 @@ fn copies(sections: impl IntoIterator<Item = Traced>) -> impl Iterator<Item = To
 pub const NOTHING_TRACED: &str = "no process is traced, so there is nothing to dump";
 
 /// The reason a dump at a child's exit names, its code read as `read`, when
-/// the exit is dumped (`docs/design/crash-dumps.md`, "Which exits are
-/// dumped"): its end shows a defect, or Core made it and wanted the child, or
-/// its snapshot was asked for. One Core ended is named by its crash where its
+/// the exit is dumped (`books/dev/src/explanation/design/dumps.md`, "Which ends
+/// are dumped"): its end shows a defect, or Core made it and wanted the child,
+/// or its snapshot was asked for. One Core ended is named by its crash where its
 /// record holds one, since the crash came first and Core only ended what was
 /// left of it (Claude, 2026-12-21).
 fn reason(read: ExitRead, asked: Option<Asked>) -> Option<DumpReason> {

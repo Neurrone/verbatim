@@ -187,9 +187,9 @@ pub const SHUTDOWN_LIMIT: Duration = Duration::from_secs(21);
 pub const TERMINATED_BOUND: Duration = Duration::from_secs(2);
 
 /// How long the end of a hung child waits for the child's snapshot, and a dump
-/// for a snapshot still being taken (`docs/design/crash-dumps.md`, "3. Who
-/// owns what, and the order of the ends"). A snapshot takes about 3
-/// milliseconds.
+/// for a snapshot still being taken
+/// (`books/dev/src/explanation/design/dumps.md`, "The crash link"). A snapshot
+/// takes about 3 milliseconds.
 pub const SNAPSHOT_LIMIT: Duration = Duration::from_millis(500);
 
 /// How long a child that asked its parent for a snapshot has to end itself

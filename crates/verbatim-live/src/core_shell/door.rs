@@ -59,8 +59,8 @@ pub mod hosts {
     };
 }
 
-/// Core's shell's dumps (`docs/design/trace.md`, "4. Dumps"): what a dump
-/// holds, where it goes and the one thread that writes each.
+/// Core's shell's dumps (`books/dev/src/explanation/design/dumps.md`, "Dumps"):
+/// what a dump holds, where it goes and the one thread that writes each.
 pub mod dump {
     pub use verbatim_process::crash::{
         Asked, Coming, CrashWatch, DumpWriter, Minidump, Stacks, WriterEnd,

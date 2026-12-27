@@ -1,8 +1,8 @@
 //! A process's recorder, started once, before any thread but its log's
 //! writer, over its ring in the section it inherited
-//! (`docs/design/trace.md`), or none: the header, the `process` line and the
-//! starting thread's line, and the install every writer reads; then, in a
-//! recorded run, the copier of that ring ([`super::copier`]).
+//! (`books/dev/src/explanation/design/dumps.md`), or none: the header, the
+//! `process` line and the starting thread's line, and the install every writer
+//! reads; then, in a recorded run, the copier of that ring ([`super::copier`]).
 
 use std::ops::Deref;
 use std::os::windows::ffi::OsStrExt as _;

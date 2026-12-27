@@ -297,10 +297,11 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
 /// A worker's cached read after its part is written replays with no miss
 /// from the reader's start, which makes no checkpoint item: the part holds
 /// the call caches and the worker keeps them, so the live worker reuses
-/// the cache request the replayed one reuses (`docs/design/trace.md`, "The
-/// readers' call caches are saved"). A worker restored from the part makes
-/// the read alike: the live cache holds a clone of the request, which the
-/// part names, as the live read after it does, by the request's own id.
+/// the cache request the replayed one reuses
+/// (`books/dev/src/explanation/design/dumps.md`, "What is saved"). A worker
+/// restored from the part makes the read alike: the live cache holds a clone of
+/// the request, which the part names, as the live read after it does, by the
+/// request's own id.
 #[test]
 fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     use std::cell::RefCell;

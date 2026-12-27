@@ -1,7 +1,7 @@
 //! A crashed process's call stacks, saved by its parent (ADR 0010, "The
 //! guardian"): the one implementation for every parent and child. The guardian
 //! answers Core from its own loop; Core, its readers' parent, answers each
-//! by `watch` (`docs/design/crash-dumps.md`).
+//! by `watch` (`books/dev/src/explanation/design/dumps.md`).
 //!
 //! - `record`: what the crashing thread writes in the link's page.
 //! - `link`: the parent's side, [`CrashLink`], and the [`CRASH`] argument

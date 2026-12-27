@@ -1,13 +1,14 @@
-//! Where each reader's replay starts (`docs/design/trace.md`, "Start
-//! points and the one rule"): at its start, or at a whole checkpoint, its
-//! root part and the parts it names. A thread with a part starts at its
-//! part's line; a worker that the re-run root starts, whose number is not
-//! below the next one its saved form holds, at its thread's first line; any
-//! other worker, one let go before the root part, is never re-run, since no
-//! root gives it its job again (`World::start_workers`); every other thread,
-//! the callbacks' and the event thread's, starts at the process's start
-//! point, the last of the parts' lines. The replay runs a thread's turns
-//! that begin after its start point, and none before.
+//! Where each reader's replay starts
+//! (`books/dev/src/explanation/design/dumps.md`, "Start points and the one
+//! rule"): at its start, or at a whole checkpoint, its root part and the parts
+//! it names. A thread with a part starts at its part's line; a worker that the
+//! re-run root starts, whose number is not below the next one its saved form
+//! holds, at its thread's first line; any other worker, one let go before the
+//! root part, is never re-run, since no root gives it its job again
+//! (`World::start_workers`); every other thread, the callbacks' and the event
+//! thread's, starts at the process's start point, the last of the parts' lines.
+//! The replay runs a thread's turns that begin after its start point, and none
+//! before.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;

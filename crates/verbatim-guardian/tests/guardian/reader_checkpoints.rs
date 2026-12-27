@@ -1,24 +1,22 @@
-//! The readers' checkpoints (`docs/design/trace.md`, "3. Checkpoints") in a
-//! real traced run: Core traced on a small ring and asked whether it is
-//! idle, in rounds, each round followed by a dump, until the dumps hold all
-//! the test asserts over: for each role, one holds a whole checkpoint of a
-//! reader's of that role to start at after a base, its root part and, after
-//! it, the part of each worker and of the registrations it names, with what
-//! Core read of that reader's around it; and one holds a reader whose ring
-//! still holds its start and a checkpoint of its own. No one dump need hold
-//! both roles': Core's ring holds about 45 asks, and the two write theirs
-//! further apart. Every reader's root part followed by a later one is whole, so a
-//! reader with no whole checkpoint holds at most its newest root part,
-//! whose parts the dump may have copied before they were written. Each ring
-//! loads with no error, and each such dump replays, each reader from its start,
-//! or from its newest usable root part where its ring wrapped, Core from
-//! its start point, with no miss and no departure, as does the dump of the
-//! reader whose ring holds its start; the checkpoint check and the
-//! start-at-each-checkpoint check run over the readers, the last shown
-//! failing with the one rule broken on purpose: a request of Core's a
-//! reader read before its start point read again. The bytes and the time
-//! each reader's checkpoint took are printed: the measurement the trace's
-//! design asks of this build that a test can give.
+//! The readers' checkpoints (`books/dev/src/explanation/design/dumps.md`,
+//! "Checkpoints") in a real traced run: Core traced on a small ring and asked
+//! whether it is idle, in rounds, each round followed by a dump, until the dumps
+//! hold all the test asserts over: for each role, one holds a whole checkpoint
+//! of a reader's of that role to start at after a base, its root part and, after
+//! it, the part of each worker and of the registrations it names, with what Core
+//! read of that reader's around it; and one holds a reader whose ring still
+//! holds its start and a checkpoint of its own. No one dump need hold both
+//! roles': Core's ring holds about 45 asks, and the two write theirs further
+//! apart. Every reader's root part followed by a later one is whole, so a reader
+//! with no whole checkpoint holds at most its newest root part, whose parts the
+//! dump may have copied before they were written. Each ring loads with no error,
+//! and each such dump replays, each reader from its start, or from its newest
+//! usable root part where its ring wrapped, Core from its start point, with no
+//! miss and no departure, as does the dump of the reader whose ring holds its
+//! start; the checkpoint check and the start-at-each-checkpoint check run over
+//! the readers, the last shown failing with the one rule broken on purpose: a
+//! request of Core's a reader read before its start point read again. The bytes
+//! and the time each reader's checkpoint took are printed.
 
 use std::cell::RefCell;
 use std::num::NonZeroU64;

@@ -8,7 +8,8 @@
 //! replacements Core starts (`docs/design/containment.md`, section 1.6).
 //! Core's line of each crashed reader's end, bound to its pid, is required
 //! in the log, and so is its line of a minidump for each, whose file is there
-//! unless newer dumps have pruned it (`docs/design/crash-dumps.md`).
+//! unless newer dumps have pruned it
+//! (`books/dev/src/explanation/design/dumps.md`).
 //!
 //! Every wait ends on evidence within a bound: each crashed reader's exit
 //! within [`CRASH_EXIT_BOUND`], and the replacements' joining Verbatim's

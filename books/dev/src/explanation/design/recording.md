@@ -36,7 +36,7 @@ Core says the level at each of its starts, before the focus: "Recording enabled"
 
 ## The format
 
-**Where a line is written.** Each process has one recorder: a lock over its ring, a window of its newest lines in memory. The writing thread encodes the line; under the lock the time is read and the line copied in. This is the same whether or not the run records, and a dump saves the same ring ([the crash trace](https://github.com/Neurrone/verbatim/blob/main/docs/design/trace.md)). While a process records, a background thread copies the ring to a file, and no writer waits for it.
+**Where a line is written.** Each process has one recorder: a lock over its ring, a window of its newest lines in memory. The writing thread encodes the line; under the lock the time is read and the line copied in. This is the same whether or not the run records, and a dump saves the same ring ([the crash trace](dumps.md)). While a process records, a background thread copies the ring to a file, and no writer waits for it.
 
 **Whole and short logs.** A log is whole where its lines run unbroken to its process's end, or to the recording's stop. Any other says why it is short, and a lost line ends it, so a recording never hides a gap. A log whose copying began in mid-run says which lines it lacks, and replays only from its first checkpoint. A process that another log says was started, and that has no log, is named as not recorded. An end-to-end run fails on a short or missing log.
 

@@ -1,8 +1,8 @@
-//! Core restored in the replay (`docs/design/trace.md`, "Start points and
-//! the one rule"): from its root part, the reducer through
-//! `Reducer::restore` and the shell's facts the part holds, by recording
-//! id; and the checkpoint check, which at each quiet turn restores Core
-//! from its own saved form and goes on with it.
+//! Core restored in the replay (`books/dev/src/explanation/design/dumps.md`,
+//! "Start points and the one rule"): from its root part, the reducer through
+//! `Reducer::restore` and the shell's facts the part holds, by recording id; and
+//! the checkpoint check, which at each quiet turn restores Core from its own
+//! saved form and goes on with it.
 
 use std::sync::Arc;
 

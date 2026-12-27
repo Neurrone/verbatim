@@ -19,10 +19,18 @@ A bug found in a live run, by a scenario or by a user, should reproduce without 
 - **Writing a recorded line straight to files, in place of the ring.** Rejected (2026-12-22): the ring and the files are then two places to write, a recording started while Verbatim runs has to join them, and a writer meets the disk.
 - **Each thread writing its line to the ring and to a file.** Rejected (2026-12-22): every line is written twice on the thread that makes it. It would lose less only where a process dies with nobody left to save its ring.
 - **A writer that waits for room when the copying falls behind.** Rejected (2026-12-22): a stalled disk would hold up speech until the guardian restarts Core. The recording ends instead, and says so.
+- **A crate or a Windows facility for the ring.** Rejected (2026-12-20): `rtrb` keeps its buffer within one process, shared-memory queues such as `ipmpsc` make a writer wait when full, and an in-memory ETW session needs the right to control traces, caps an event's size and is a second encoding.
+- **Dumps that replay only from Verbatim's start.** Rejected (2026-12-20): a ring holds minutes, and a bug in real use comes after hours. Core and the readers write checkpoints.
+- **A saved copy of Core's state written by hand.** Rejected (Claude, 2026-12-20): it drifts from Core's records as they change. Core's state is one value that derives its saved form.
+- **Core's records as plain numbers, with what cannot be saved in a table beside them.** Rejected (Claude, 2026-12-20): a request would no longer be answered by a token's drop, and state about an owner would leave the owner's record.
+- **Requests that hold a closure in a table of their own**, so that no check at run time is needed before Core is saved. Rejected (Claude, 2026-12-20): who awaits a request would have two owners, and a generation's end would have to find both.
+- **A reader's call caches emptied at a checkpoint.** Rejected (Claude, 2026-12-21): a replay from the start never empties them, so it would make other calls than the live reader. They are saved.
+- **A dump at each panic a worker catches.** Rejected (Claude, 2026-12-20): it would copy every process's ring, for any number of panics. The input waits in the ring for the next dump.
+- **A dump's logs cut until they agree.** Rejected (2026-12-22): they are copied one after another, and what a sender's log lacks is in its receiver's.
 
 ## Decisions
 
-How each works is [Recording and replay](../../explanation/design/recording.md), and for the copying, starts and stops [Copying the ring to files](../../explanation/design/copying-the-ring.md).
+How each works is [Recording and replay](../../explanation/design/recording.md), and for the copying, starts and stops [Copying the ring to files](../../explanation/design/copying-the-ring.md), and for checkpoints and dumps [The ring, checkpoints and dumps](../../explanation/design/dumps.md).
 
 - **What is recorded**: every value that reaches Verbatim from outside, raw, below the parse; every hand-off between Verbatim's threads and processes, by its content once; every reducer's inputs in take order. The synthesizer's audio is not recorded. (2026-12-09)
 - **One typed raw trait per boundary**, recorded by a decorator and replayed by one implementation; only `Recorded<A>` can write an input line. (Claude, 2026-12-11)

@@ -1,7 +1,8 @@
 //! Core's watch over one child: a wait on the child's `asked` on Windows'
 //! thread pool, armed once, whose callback is the only place a child is
 //! snapshotted, and the ender, a short-lived thread that ends a hung child,
-//! or one that asked and stays (`docs/design/crash-dumps.md`, "The model").
+//! or one that asked and stays (`books/dev/src/explanation/design/dumps.md`,
+//! "The crash link").
 //!
 //! The watch, its callback and an ender share the child's link, process and
 //! job, whose last drop only closes handles, so any thread may do it. The

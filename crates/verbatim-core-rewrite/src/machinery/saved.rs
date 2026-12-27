@@ -1,6 +1,6 @@
 //! Core's saved form: its root, [`Core`], serialized by its derives, and
-//! what is not plain data, handled here (`docs/design/trace.md`, "What is
-//! saved, and how").
+//! what is not plain data, handled here
+//! (`books/dev/src/explanation/design/dumps.md`, "What is saved").
 //!
 //! - The drop tokens, [`Ticket`](super::tickets::Ticket), `Due`, `HeldKey`
 //!   and `Open`, are saved by their numbers; the sender to the reducer they

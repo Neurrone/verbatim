@@ -23,9 +23,9 @@ use super::Guardian;
 
 /// How long the guardian's exit waits for the dumps still being written,
 /// each of which takes milliseconds
-/// (`docs/design/crash-dumps.md`, "Measurements"): a write that never
-/// returned would hold the guardian, and so the recording, which is sealed
-/// once the guardian has ended.
+/// (`books/dev/src/reference/performance/core.md`, "Dumps"): a write that never
+/// returned would hold the guardian, and so the recording, which is sealed once
+/// the guardian has ended.
 const DUMPS_LIMIT: Duration = Duration::from_secs(30);
 
 /// How long it waits where only rests are still to be written.

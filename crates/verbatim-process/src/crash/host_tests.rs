@@ -1,8 +1,8 @@
 //! The crash link of a process under a sandboxed host's limits: a job of one
 //! process, which lets one break away for the snapshot, and child processes
 //! refused as it is created, without which the first would let it start a
-//! process that outlives its job (`docs/design/crash-dumps.md`, "8.
-//! Security").
+//! process that outlives its job (`books/dev/src/explanation/design/dumps.md`,
+//! "Security").
 
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::time::Duration;

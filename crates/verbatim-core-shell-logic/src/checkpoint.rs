@@ -1,7 +1,7 @@
 //! Core's root part, the state its `checkpoint` line holds
-//! (`docs/design/trace.md`, "3. Checkpoints"): Core's saved form and the
-//! shell's facts the replay's Core otherwise rebuilds only from the calls
-//! and items before the checkpoint, each by recording id. The live shell
+//! (`books/dev/src/explanation/design/dumps.md`, "Checkpoints"): Core's saved
+//! form and the shell's facts the replay's Core otherwise rebuilds only from the
+//! calls and items before the checkpoint, each by recording id. The live shell
 //! writes it at a quiet turn; the replay reads it back.
 //!
 //! What the shell does not hold here, since another record owns it:

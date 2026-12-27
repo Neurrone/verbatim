@@ -59,6 +59,7 @@
   - [Speech](explanation/design/speech.md)
   - [The audio device](explanation/design/audio-device.md)
   - [Recording and replay](explanation/design/recording.md)
+  - [The ring, checkpoints and dumps](explanation/design/dumps.md)
   - [Copying the ring to files](explanation/design/copying-the-ring.md)
   - [The end-to-end suite](explanation/design/e2e.md)
 - [Windows background explainers](explanation/windows/readme.md)

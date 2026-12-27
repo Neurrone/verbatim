@@ -1,6 +1,6 @@
 //! A crash in a recorded run: Core's, whose minidump lies beside the
-//! recording, which lists it (`docs/design/crash-dumps.md`, "6. The dump and
-//! the trace as one"), and a reader's. Each recording replays as a whole
+//! recording, which lists it (`books/dev/src/explanation/design/dumps.md`, "What
+//! a dump holds"), and a reader's. Each recording replays as a whole
 //! (`docs/design/replay-by-types.md`, "A recording of a crash").
 
 use std::num::NonZeroU32;

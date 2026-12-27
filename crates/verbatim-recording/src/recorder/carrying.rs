@@ -123,10 +123,11 @@ impl GuardianLines for Carrier<carrier::Guardian> {
 /// A thread's checkpoint.
 pub trait Parts {
     /// Whether a checkpoint is due: the sink took half its window or more
-    /// since the last root part or failed attempt (`docs/design/trace.md`,
-    /// "3. Checkpoints"). A load of one count, with no lock;
-    /// [`Checkpoints::Never`] while the process does not record, once its
-    /// recording stopped, and for a sink that keeps every line.
+    /// since the last root part or failed attempt
+    /// (`books/dev/src/explanation/design/dumps.md`, "Checkpoints"). A load of
+    /// one count, with no lock; [`Checkpoints::Never`] while the process does
+    /// not record, once its recording stopped, and for a sink that keeps every
+    /// line.
     #[must_use]
     fn due(&self) -> Checkpoints<'static>;
 

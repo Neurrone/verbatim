@@ -1,5 +1,6 @@
 //! The checks of Core's and the readers' checkpoints over a real run
-//! (`docs/design/trace.md`, "5. Load and replay"), each a test's:
+//! (`books/dev/src/explanation/design/dumps.md`, "Replaying a dump"), each a
+//! test's:
 //!
 //! - The checkpoint check: replayed with Core, speech's thread and each
 //!   reader's root restored from their own saved forms at each quiet turn, the recording

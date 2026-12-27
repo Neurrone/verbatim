@@ -29,7 +29,7 @@ pub trait Sink: Send {
 }
 
 /// The bytes of a log a sink keeps, by which its checkpoints are timed
-/// (`docs/design/trace.md`, "3. Checkpoints").
+/// (`books/dev/src/explanation/design/dumps.md`, "Checkpoints").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Window {
     /// The newest this many bytes: a ring's own.

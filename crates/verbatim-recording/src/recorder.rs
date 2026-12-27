@@ -38,7 +38,8 @@
 //! against its sink's [`Window`]; the root part's line
 //! ([`DueCheckpoint::write`]) holds that thread table and the writing
 //! thread's minted ids, and starts the count again, as a failed attempt
-//! does, and a stop ends it (`docs/design/trace.md`, "3. Checkpoints").
+//! does, and a stop ends it (`books/dev/src/explanation/design/dumps.md`,
+//! "Checkpoints").
 
 mod carrying;
 mod log;
@@ -754,10 +755,11 @@ impl Recorder {
     }
 
     /// Whether a checkpoint is due: the sink took half its window or more
-    /// since the last root part or failed attempt (`docs/design/trace.md`,
-    /// "3. Checkpoints"). A load of one count, with no lock;
-    /// [`Checkpoints::Never`] while the process does not record, once its
-    /// recording stopped, and for a sink that keeps every line.
+    /// since the last root part or failed attempt
+    /// (`books/dev/src/explanation/design/dumps.md`, "Checkpoints"). A load of
+    /// one count, with no lock; [`Checkpoints::Never`] while the process does
+    /// not record, once its recording stopped, and for a sink that keeps every
+    /// line.
     #[must_use]
     pub(crate) fn checkpoint_due(&self) -> Checkpoints<'_> {
         match self {

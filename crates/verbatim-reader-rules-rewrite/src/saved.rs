@@ -1,7 +1,7 @@
-//! A reader's saved forms (`docs/design/trace.md`, "Checkpoints"): its
-//! root's, saved only with the crew's [`Quiet`] token, a worker's arena,
-//! and the registration thread's registrations. Each is JSON, written by
-//! the records' derives; an element is its recording id, as a live
+//! A reader's saved forms (`books/dev/src/explanation/design/dumps.md`,
+//! "Checkpoints"): its root's, saved only with the crew's [`Quiet`] token, a
+//! worker's arena, and the registration thread's registrations. Each is JSON,
+//! written by the records' derives; an element is its recording id, as a live
 //! `Held<T>` serializes, and a replay's elements are those ids.
 //!
 //! - A type whose making is guarded has no `Deserialize` of its own: an

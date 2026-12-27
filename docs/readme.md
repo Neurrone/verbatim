@@ -151,16 +151,9 @@ captures and troubleshooting.
     native crash ends in each process and thread, the GUI thread's
     rules, the hook's pass-through, its removal as a documented limit, and what
     judges a reader's threads.
-  - [trace.md](design/trace.md) — the skeleton phase: the crash trace,
-    each process's ring in a section its parent creates, the dumps written
-    after a death or on request, Core's state as one saved root, and the
-    checkpoints a dump replays from.
   - [complete-recordings.md](design/complete-recordings.md) — the skeleton
     phase: every fact the replay needs read from one named line, the spans
     of a thread's log, and the one cursor that reads them.
-  - [crash-dumps.md](design/crash-dumps.md) — the skeleton phase: a crashed
-    or hung reader's call stacks saved by Core, by the code the guardian
-    saves Core's with.
   - [replay-by-types.md](design/replay-by-types.md) — the skeleton phase: one
     route for every input, live and replayed, and the steps that build it.
   - [objects.md](design/objects.md) — Core's objects and navigator:

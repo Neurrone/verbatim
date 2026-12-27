@@ -1,9 +1,9 @@
-//! Dumps of the trace (`docs/design/trace.md`, "4. Dumps"), from real
-//! processes: Core launched by the guardian with `--trace`, its readers
-//! launched kept by Core's shell. The guardian's dump of a dead Core holds
-//! Core's section alone, beside its minidump; Core's shell's, at a reader's
-//! defect or when asked, holds Core's and every live reader's. Each ring
-//! loads, and holds its own process's start lines.
+//! Dumps of the trace (`books/dev/src/explanation/design/dumps.md`, "Dumps"),
+//! from real processes: Core launched by the guardian with `--trace`, its
+//! readers launched kept by Core's shell. The guardian's dump of a dead Core
+//! holds Core's section alone, beside its minidump; Core's shell's, at a
+//! reader's defect or when asked, holds Core's and every live reader's. Each
+//! ring loads, and holds its own process's start lines.
 
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};

@@ -1,16 +1,16 @@
-//! A dump of a traced run, loaded for the replay (`docs/design/trace.md`,
-//! "5. Load and replay"): each section's log as its copy holds it
-//! (`load_dump_folder`), Core's started at its newest root part a replay may
-//! start at where its ring wrapped, and each wrapped reader likewise. A
-//! reader whose section gives no log to start (it was not copied, its ring
-//! does not load, its wrapped window holds no whole checkpoint, or it holds
-//! no line though Core took a message from the reader) is left
-//! out and named with its reason in [`Dump::not_run`], a miss; Core then
+//! A dump of a traced run, loaded for the replay
+//! (`books/dev/src/explanation/design/dumps.md`, "Replaying a dump"): each
+//! section's log as its copy holds it (`load_dump_folder`), Core's started at
+//! its newest root part a replay may start at where its ring wrapped, and each
+//! wrapped reader likewise. A reader whose section gives no log to start (it was
+//! not copied, its ring does not load, its wrapped window holds no whole
+//! checkpoint, or it holds no line though Core took a message from the reader)
+//! is left out and named with its reason in [`Dump::not_run`], a miss; Core then
 //! takes its messages from Core's own `receive` lines. A reader with no line
-//! that Core took nothing from, and one Core took a message from that the
-//! dump does not list, are named in [`Dump::passed_over`], no miss. Only Core's section
-//! refuses the dump, since a crash dump must replay whatever became of an
-//! unrelated outpost's.
+//! that Core took nothing from, and one Core took a message from that the dump
+//! does not list, are named in [`Dump::passed_over`], no miss. Only Core's
+//! section refuses the dump, since a crash dump must replay whatever became of
+//! an unrelated outpost's.
 //!
 //! The one loader of a dump for the replay, which `whole::check_dump`
 //! (run by `cargo xtask scenario replay <dump folder>` and the end-to-end

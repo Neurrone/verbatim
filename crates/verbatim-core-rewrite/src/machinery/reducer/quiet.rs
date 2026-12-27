@@ -1,6 +1,6 @@
 //! The quiet turn: the reducer's token that Core may be saved, and Core
-//! restored from its saved form (`docs/design/trace.md`, "Quiet is a
-//! type").
+//! restored from its saved form (`books/dev/src/explanation/design/dumps.md`,
+//! "The quiet turn").
 
 use std::cell::RefCell;
 use std::marker::PhantomData;

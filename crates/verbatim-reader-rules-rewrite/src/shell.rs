@@ -378,8 +378,8 @@ pub trait Link<E: Debug, S: Hears<E>> {
 pub trait Waits<E: Debug, S: Hears<E>>: Link<E, S> {
     /// Between two turns, before its wait: the live shell writes the
     /// root's checkpoint when one is due and the root is quiet
-    /// (`docs/design/trace.md`, "3. Checkpoints"). The replay never
-    /// decides one.
+    /// (`books/dev/src/explanation/design/dumps.md`, "Checkpoints"). The replay
+    /// never decides one.
     fn between<R: Saves>(&mut self, root: &R);
 
     /// Waits for one wake, or for `until`, the root's due.

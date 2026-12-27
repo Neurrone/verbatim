@@ -1,17 +1,16 @@
 //! A traced process's ring, copied by its parent after it ended
-//! (`docs/design/trace.md`, "5. Load and replay"): each test runs this
-//! executable again as a child that inherits a section, as a reader
-//! inherits Core's, takes it as a traced process takes its own and writes
-//! lines, blobs and a caught panic through a recorder whose sink tees into
-//! memory and into its ring. Once the child has ended, the parent copies
-//! the section through its own view: the dump's loaded log equals the
-//! memory's, and wrapped, it holds the memory's start and its newest lines
-//! with the numbers between them counted as overwritten; the panic's slot
-//! holds its input line. A last test launches the child as Core's shell
-//! launches a reader, through `launch_kept` with its section, and the
-//! child starts its recorder as a traced process does, through
-//! `start::start` with the recording its line names: the parent's copy
-//! holds the child's start lines.
+//! (`books/dev/src/explanation/design/dumps.md`, "Replaying a dump"): each test
+//! runs this executable again as a child that inherits a section, as a reader
+//! inherits Core's, takes it as a traced process takes its own and writes lines,
+//! blobs and a caught panic through a recorder whose sink tees into memory and
+//! into its ring. Once the child has ended, the parent copies the section
+//! through its own view: the dump's loaded log equals the memory's, and wrapped,
+//! it holds the memory's start and its newest lines with the numbers between
+//! them counted as overwritten; the panic's slot holds its input line. A last
+//! test launches the child as Core's shell launches a reader, through
+//! `launch_kept` with its section, and the child starts its recorder as a traced
+//! process does, through `start::start` with the recording its line names: the
+//! parent's copy holds the child's start lines.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;

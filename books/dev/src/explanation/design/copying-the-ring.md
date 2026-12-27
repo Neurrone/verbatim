@@ -12,7 +12,7 @@ Terms used here:
 - **Copier**: the background thread. It exists only while its process records.
 - **Look**: one round of the copier, which copies up to the newest frame there was as the look began.
 - **Rest**: the ring's bytes from the file's end to the newest frame, saved by the process's parent.
-- **Checkpoint**: a process's saved state in its log, from which a replay can start. It is written only at a quiet turn, when no job is under way.
+- **Checkpoint**: a process's saved state in its log, from which a replay can start ([the ring, checkpoints and dumps](dumps.md)). It is written only at a quiet turn, when no job is under way.
 
 ## The files
 
