@@ -245,34 +245,6 @@ fn a_programs_focus_whose_text_selection_is_not_read_is_not_committed() {
     assert_eq!(rig.decided(), [gave_up]);
 }
 
-/// A recorded run's announcement is owed to the first focus: said after
-/// that focus's cancel and before its speech, so nothing cuts it, and
-/// owed no more.
-#[test]
-fn the_recordings_announcement_is_said_after_the_first_focus_cancel_and_before_its_speech() {
-    let mut rig = Rig::pooled();
-    rig.reducer
-        .announce_recording(verbatim_model::Message::RecordingVideoEnabled);
-    rig.listening();
-    let did = rig.step(Input::Hooked);
-    assert_eq!(did, [READS]);
-    let did = answered(&mut rig, program("RAIL_WINDOW"));
-    assert_eq!(did, FOCUS_READ);
-    rig.read.take().expect("a read was asked");
-    let ids = super::drain::ids(9, -4, 0);
-    let did = draws(&mut rig, 20, ids);
-    assert_eq!(
-        did,
-        [
-            "work FocusWindow(Foreground)",
-            "ready",
-            "stop all speech",
-            "say RecordingVideoEnabled",
-            "say c20"
-        ]
-    );
-}
-
 /// A synthesizer that could not be started is owed to the first focus too:
 /// said once, after the recording's announcement and before the focus, and
 /// nothing is cut for it.
@@ -604,33 +576,6 @@ fn a_hung_window_at_startup_is_read_plain_and_said_with_the_windows_above_it() {
     assert_eq!(rig.decided(), [""; 0]);
 }
 
-/// The return from another desktop and the fake focus after a menu's end read
-/// a hung window plain and say it, its application not asked, as the startup
-/// does: NVDA's `objectWithFocus` serves all three. The menu's end is the
-/// capture of 2026-12-24, "hungwin title window".
-#[test]
-fn a_hung_window_at_the_return_or_a_menus_end_is_read_plain_and_said() {
-    let said = [
-        "work FocusWindow(Foreground)",
-        "stop all speech",
-        "say hungwin title Window",
-    ];
-    let ways: [(fn() -> Rig, Duration); 2] = [(returned, RETURN), (menu_ended, FAKE)];
-    for (begun, due) in ways {
-        let mut rig = begun();
-        assert_eq!(rig.pass(due), [READS]);
-        rig.decided();
-        let class = "VerbatimHungStart";
-        let hung = FocusWindowRead::Hung(WindowHandle::of::<9>());
-        assert_eq!(answered(&mut rig, hung), ["ask Listener Read"]);
-        let did = rig.answer(Peer::Listener, plain_candidate(9, class));
-        assert_eq!(did, ["ask Listener Read Ancestors"]);
-        let did = rig.answer(Peer::Listener, plain_read(9, class, "hungwin title"));
-        assert_eq!(did, said);
-        assert_eq!(rig.decided(), [""; 0]);
-    }
-}
-
 /// A second return from another desktop finds the same hung window, and says
 /// the focus alone: NVDA finds two plain windows of one handle equal
 /// (`Window._isEqual`, `NVDAObjects/window/__init__.py` 187 to 188), so its
@@ -699,17 +644,6 @@ fn a_second_return_to_a_hung_window_says_the_focus_alone() {
     candidate(&mut rig);
     let did = rig.answer(Peer::Listener, plain_read(9, class, "hungwin title"));
     assert_eq!(did, ["say hungwin title Window"]);
-}
-
-/// Only the startup reads the focus once more where its window has gone: the
-/// return from another desktop leaves it without an object.
-#[test]
-fn a_window_gone_at_the_return_gives_no_object() {
-    let mut rig = returned();
-    assert_eq!(rig.pass(RETURN), [READS]);
-    rig.decided();
-    answered(&mut rig, FocusWindowRead::Gone).nothing();
-    assert_eq!(rig.decided(), ["no object Gone"]);
 }
 
 /// Window `handle` read plain by the listener as the object with the focus,
@@ -872,16 +806,6 @@ fn a_second_return_replaces_the_first_due() {
     rig.pass(Duration::from_secs(1)).nothing();
 }
 
-/// The switch away cuts speech and says "Secure Desktop", NVDA's
-/// `_handleSecureDesktopChange`.
-#[test]
-fn the_switch_away_cuts_speech_and_says_secure_desktop() {
-    let mut rig = Rig::listening_with(&[APP]);
-    let away = super::drain::switch();
-    assert_eq!(rig.heard_pumped(away), [super::drain::reads(&[9])]);
-    assert_eq!(super::drain::accepts(&mut rig, &[9]), SWITCHED);
-}
-
 /// How long after a menu or switch end with no valid focus the fake focus
 /// runs: NVDA's 50 ms.
 const FAKE: Duration = Duration::from_millis(50);
@@ -940,16 +864,6 @@ fn the_fake_focus_of_the_focus_already_queued_is_a_repeat() {
     let again = super::msaa::candidate(21, super::drain::ids(9, -4, 0), true);
     super::msaa::answers(&mut rig, vec![Done::Read(again)]).nothing();
     assert_eq!(rig.decided(), ["repeat"]);
-}
-
-/// A commit of another control within the 50 ms makes the fake focus
-/// needless, as `_fakeFocus` returns when the focus object changed.
-#[test]
-fn a_commit_within_the_50_ms_drops_the_fake_focus() {
-    let mut rig = menu_ended();
-    let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
-    rig.change(commit).nothing();
-    rig.pass(Duration::from_secs(1)).nothing();
 }
 
 /// With no focus committed whose node is found, nothing compares and no

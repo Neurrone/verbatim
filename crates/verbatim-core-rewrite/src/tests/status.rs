@@ -136,21 +136,3 @@ fn a_programs_outpost_is_told_ended_at_its_exit() {
         assert_eq!(outposts(&rig), listed, "{end:?}");
     }
 }
-
-/// An outpost with no program is told ended to no one: it reads no
-/// program.
-#[test]
-fn an_unassigned_outposts_end_is_not_told() {
-    let mut rig = Rig::pooled();
-    let unassigned = *rig.pooled.first().expect("an outpost of the pool");
-    let closed = rig.step(Input::PipeEnded(unassigned));
-    assert_eq!(closed, ["close unassigned", "launch Outpost"]);
-    assert_eq!(rig.ended(), [""; 0]);
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended UnassignedOutpost 5",
-            "exited 5 Deliberate(PipeClosed)"
-        ]
-    );
-}

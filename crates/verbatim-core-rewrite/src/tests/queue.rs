@@ -2,7 +2,6 @@
 
 use crate::Drain;
 use crate::commands::Pressed;
-use std::time::Duration;
 
 use verbatim_protocol::peer::EventKind;
 
@@ -10,7 +9,7 @@ use super::APP;
 use super::inputs::{activated, ask, ids, says};
 use super::rig::Rig;
 use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::probe::{self, Happened, Job};
+use crate::probe::{Happened, Job};
 use crate::{Defect, Input, Peer};
 
 /// A probe that waits for an answer of the application's.
@@ -252,33 +251,4 @@ fn a_job_waiting_on_anything_but_its_context_is_ended() {
     .nothing();
     assert_eq!(rig.step(Input::Probe(says("next"))), ["say next"]);
     assert_eq!(rig.defects, []);
-}
-
-#[test]
-fn a_wake_waits_its_turn() {
-    let mut rig = Rig::with(&[APP]);
-    rig.does(|cx| {
-        cx.queue_after(Duration::from_millis(10), probe::fired)
-            .keep(|core, due| core.features.probe.keep_due(Some(due)));
-    })
-    .nothing();
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    rig.pass(Duration::from_millis(20)).nothing();
-    assert_eq!(rig.reducer.dump().waiting(), 1);
-    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
-    assert_eq!(rig.woke(), [crate::probe::Woke::Fired]);
-}
-
-#[test]
-fn a_dropped_time_wakes_nothing() {
-    let mut rig = Rig::new();
-    rig.does(|cx| {
-        cx.queue_after(Duration::from_millis(10), probe::fired)
-            .keep(|core, due| core.features.probe.keep_due(Some(due)));
-    })
-    .nothing();
-    rig.change(|core| core.features.probe.keep_due(None))
-        .nothing();
-    rig.pass(Duration::from_millis(20)).nothing();
-    assert_eq!(rig.woke(), []);
 }

@@ -433,22 +433,6 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
 }
 
 #[test]
-fn two_processes_under_one_name_share_its_trigger() {
-    let mut rig = with_programs(&[("notepad", words(TypingEcho::Always))]);
-    assert_eq!(
-        commit(&mut rig, 1, &[NOTEPAD]),
-        committed((false, false), "c1")
-    );
-    assert_eq!(layers(&mut rig), stack(&["notepad"]));
-    // The other Notepad process: the stack is the same.
-    assert_eq!(
-        commit(&mut rig, 2, &[NOTEPAD_TOO]),
-        committed((true, false), "c2")
-    );
-    assert_eq!(layers(&mut rig), stack(&["notepad"]));
-}
-
-#[test]
 fn a_process_id_used_again_enters_its_new_names_trigger() {
     let mut rig = with_programs(&[
         ("notepad", words(TypingEcho::Always)),

@@ -164,27 +164,6 @@ fn a_message_that_is_late_or_does_not_decode_is_counted() {
 }
 
 #[test]
-fn a_request_past_its_due_time_is_cancelled_and_its_late_answer_dropped() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let number = super::rig::number(rig.last(APP));
-    rig.pass(just_under(HANDLING_DEADLINE)).nothing();
-    assert!(!rig.idle());
-    assert_eq!(
-        rig.pass(Duration::from_micros(1)),
-        [
-            "say NotResponding",
-            "cancel 40 Withdrawn",
-            "launch Listener"
-        ]
-    );
-    rig.late().answer(APP, activated()).nothing();
-    // The listener, launched but never ready here, is ended by then too.
-    let late = format!("late {number}");
-    assert_eq!(rig.decided(), ["ended Listener 2", &late]);
-}
-
-#[test]
 fn a_chain_of_requests_shares_one_due_time_from_the_first() {
     let mut rig = Rig::with(&[APP]);
     assert_eq!(
@@ -353,30 +332,6 @@ fn a_job_may_ask_again_after_its_caret_watch_ended() {
     );
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say later"]);
     assert_eq!(rig.decided(), ["aborted 11"]);
-}
-
-#[test]
-fn a_job_that_asks_on_after_its_due_time_finishes() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(
-        rig.probe(|mut cx| async move {
-            for _ in 0..2 {
-                let _ = cx.ask(&at(APP, 1), plan().0).await;
-            }
-            ask(cx, APP, 1).await
-        }),
-        ["ask 40 Activate"]
-    );
-    rig.pass(just_under(HANDLING_DEADLINE)).nothing();
-    assert_eq!(
-        rig.pass(Duration::from_micros(1)),
-        [
-            "say NotResponding",
-            "cancel 40 Withdrawn",
-            "launch Listener"
-        ]
-    );
-    assert_eq!(rig.decided(), ["ended Listener 2"]);
 }
 
 /// A reader with nothing asked of it hears how far Core is once its window

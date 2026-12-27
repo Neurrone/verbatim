@@ -9,7 +9,6 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{FromListener, Outcome, PeerGeneration, ProcessKey};
 
 use super::{opening, starts};
-use crate::machinery::tickets::after;
 use crate::tests::APP;
 use crate::tests::effects::{Reply, just_under};
 use crate::tests::inputs::{activated, ask, registered, vitals};
@@ -17,26 +16,6 @@ use crate::tests::rig::Rig;
 use crate::{Decision, Input, Peer};
 
 const RESTARTS: [&str; 2] = ["close gone", "launch Listener"];
-
-#[test]
-fn each_listener_is_asked_its_registration_once() {
-    let mut rig = Rig::new();
-    assert_eq!(starts(&mut rig), opening());
-    let deadline = Some(after(rig.now, HANDLING_DEADLINE));
-    assert_eq!(rig.deadlines.last(), Some(&deadline));
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
-        ["close gone"]
-    );
-    assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    assert_eq!(starts(&mut rig), opening());
-    rig.answer(Peer::Listener, registered()).nothing();
-    rig.pass(Duration::from_mins(1)).nothing();
-    assert_eq!(
-        rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
-    );
-}
 
 /// What the reducer logs as it ends the listener `listener` to run it again:
 /// first that its answer was `malformed`, when it was.

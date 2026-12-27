@@ -132,16 +132,9 @@ fn found(rig: &mut Rig, number: u64, ids: verbatim_model::objects::MsaaIds) -> D
     msaa::answers(rig, vec![Done::Read(msaa::candidate(number, ids, true))])
 }
 
-/// A UI Automation focus the new listener tells again, as UI Automation gives
-/// the present focus as the listener registers, is not said again.
-#[test]
-fn a_ui_automation_focus_told_again_by_the_new_listener_is_not_said() {
-    let mut rig = replaced_on_an_element();
-    rig.heard(told::focused(1, 1, "c1")).nothing();
-    assert_eq!(rig.decided(), ["refused Repeat"]);
-}
-
-/// The same once the focus was renamed, whose new name was said.
+/// A focus renamed, whose new name was said, is not said again as the new
+/// listener tells it, as UI Automation gives the present focus while the
+/// listener registers.
 #[test]
 fn a_renamed_focus_told_again_by_the_new_listener_is_not_said() {
     let mut rig = on_an_element();

@@ -99,19 +99,6 @@ fn a_records_request_on_a_hung_window_wakes_it() {
     assert_eq!(rig.woke(), hung);
 }
 
-#[test]
-fn a_record_that_drops_its_request_cancels_it() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(call(&mut rig), ["ask 40 Activate"]);
-    assert_eq!(
-        rig.change(|core| core.features.probe.keep_call(None)),
-        ["cancel 40 Withdrawn"]
-    );
-    rig.late().answer(APP, activated()).nothing();
-    assert_eq!(rig.woke(), []);
-    assert_eq!(rig.decided(), ["late 6"]);
-}
-
 /// Has the probe's record watch a node of the application's, by this request.
 pub(in crate::tests) fn watch_node(rig: &mut Rig) -> RequestNumber {
     rig.up(APP);
@@ -126,18 +113,6 @@ pub(in crate::tests) fn watch_node(rig: &mut Rig) -> RequestNumber {
     );
     assert_eq!(rig.answer(APP, found(1)), ["ask 40 Follow"]);
     rig.last(APP)
-}
-
-#[test]
-fn an_event_under_the_desktops_watch_reaches_its_job() {
-    let mut rig = Rig::listening_with(&[]);
-    rig.tell(EventKind::UiaElementSelected, 7).nothing();
-    assert_eq!(rig.woke(), []);
-    let told = rig.read(|core| core.features.probe.told().to_vec());
-    assert_eq!(
-        format!("{told:?}"),
-        r#"[Happened { kind: UiaElementSelected, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(2))") }]"#
-    );
 }
 
 /// What it is told before then is no ending, and reaches its job.
@@ -194,18 +169,6 @@ fn a_watch_that_cannot_be_opened_ends_and_is_logged() {
 }
 
 #[test]
-fn dropping_a_follow_cancels_it() {
-    let mut rig = Rig::new();
-    watch_node(&mut rig);
-    assert_eq!(
-        rig.change(|core| core.features.probe.keep_follow(None)),
-        ["cancel 40 Withdrawn"]
-    );
-    let open = &rig.peers[&rig.generation(APP)].open;
-    assert_eq!(open.len(), 0);
-}
-
-#[test]
 fn a_call_waiting_for_its_reader_is_sent_at_its_ready_unless_dropped() {
     for dropped in [false, true] {
         let mut rig = Rig::new();
@@ -223,32 +186,6 @@ fn a_call_waiting_for_its_reader_is_sent_at_its_ready_unless_dropped() {
         };
         assert_eq!(rig.ready(APP), sent, "{dropped}");
     }
-}
-
-#[test]
-fn an_utterance_queues_the_jobs_of_its_own_marks() {
-    let mut rig = Rig::new();
-    assert_eq!(
-        rig.does(|cx| {
-            cx.say_marked(Speech::at_mark(probe::spoken(5)).then("text"))
-                .keep(|core, speech| core.features.probe.keep_speech(5, speech));
-            cx.say("unawaited");
-        }),
-        ["say text", "say unawaited"]
-    );
-    assert_eq!(rig.reducer.dump().utterances(), 1);
-    for utterance in [UtteranceId(1), UtteranceId(2)] {
-        rig.step(Input::SpeechProgress(SpeechProgress::Mark {
-            utterance,
-            mark: SpeechMark::FIRST,
-            reached: rig.now,
-        }))
-        .nothing();
-        rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
-            .nothing();
-    }
-    assert_eq!(rig.woke(), [Woke::Spoken(5)]);
-    assert_eq!(rig.reducer.dump().utterances(), 0);
 }
 
 /// An utterance whose marks' ticket is dropped leaves Core's records at

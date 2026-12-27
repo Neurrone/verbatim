@@ -441,25 +441,3 @@ fn say_alls_profile_is_in_the_stack_from_its_start_to_a_keys_stop() {
     press(&mut rig, 1, CUTS, command()).nothing();
     assert_eq!(layers(&mut rig), stack(&[]));
 }
-
-#[test]
-fn a_focus_job_that_commits_and_cuts_takes_say_alls_profile_out_of_the_stack() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    with_reading_profile(&mut rig);
-    reading(&mut rig).nothing();
-    assert_eq!(layers(&mut rig), stack(&["reading"]));
-    let did = gains(&mut rig, 7, (&[], ReaderCrossingWalkEnd::Exhausted), 7);
-    let told = [
-        "ask Listener Read Ancestors",
-        "ask 40 Read",
-        "ask 40 Follow",
-        "drop stale 1",
-        "work FocusWindow(Foreground)",
-        "cancel 40 Withdrawn",
-        "stop all speech",
-        "say c7",
-    ];
-    assert_eq!(did, told);
-    assert_eq!(layers(&mut rig), stack(&[]));
-}

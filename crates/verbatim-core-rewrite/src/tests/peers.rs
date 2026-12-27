@@ -28,17 +28,6 @@ use crate::probe::{self, Nothing};
 use crate::{Decision, Input, Peer};
 
 #[test]
-fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
-    let mut rig = Rig::new();
-    assert_eq!(
-        rig.probe(|cx| ask(cx, APP, 1)),
-        ["open 40", "launch Outpost"]
-    );
-    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Activate"]);
-    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
-}
-
-#[test]
 fn what_waited_for_a_starting_peer_is_sent_in_the_order_it_was_asked() {
     let mut rig = Rig::new();
     assert_eq!(

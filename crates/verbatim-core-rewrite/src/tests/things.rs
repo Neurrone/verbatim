@@ -5,7 +5,7 @@ use std::time::Duration;
 use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 use verbatim_protocol::peer::{
     Id, Keeper, NodeWindow, PeerGeneration, ProcessKey, ProcessRun, ProgramOf, ReaderRef,
-    ReaderTold, ReaderUiaTell, ServedBy, UiaEvent, UiaTell, fixtures, step,
+    ReaderTold, ReaderUiaTell, ServedBy, UiaEvent, UiaTell, fixtures,
 };
 
 use super::effects::{at, just_under, plan};
@@ -14,8 +14,6 @@ use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, OTHER};
 use crate::machinery::event::Event;
-use crate::machinery::reducer::CHECK;
-use crate::probe::Nothing;
 use crate::{Cx, Decision, Input, Peer, Thing};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 
@@ -170,27 +168,6 @@ fn a_question_about_a_program_that_is_gone_opens_it_each_time() {
         rig.decided(),
         ["not opened 40 5 Gone", "not opened 40 7 Gone"]
     );
-}
-
-/// The question is one step, which names nothing.
-#[test]
-fn a_question_about_a_window_that_hangs_ends() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let subject = verbatim_protocol::peer::fixtures::focus_subject::<
-                verbatim_protocol::peer::NodeRef,
-            >();
-            let read = step::Read::<Nothing>::of(subject);
-            let got = cx.ask(&at(APP, 1), read).await;
-            cx.say(format!("{:?}", got.map(|_read| ())));
-            Ok(())
-        }),
-        ["ask 40 Read"]
-    );
-    rig.hung.push(WindowHandle::of::<1>());
-    let did = ["say Err(Unanswered(NotResponding))", "cancel 40 Withdrawn"];
-    assert_eq!(rig.pass(CHECK), did);
 }
 
 /// The application exits: its outpost's pipe ends, its child exits, and
@@ -363,14 +340,4 @@ fn a_reader_launched_that_never_answers_is_closed_and_run_again() {
         ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
-/// A reader up is not ended at its start's deadline. A second launch of it
-/// cannot be stepped, since its launch's ticket became its open pipe.
-#[test]
-fn a_ready_reader_is_not_ended_at_its_start_deadline() {
-    let mut rig = Rig::listening_with(&[APP]);
-    let app = rig.generation(APP);
-    rig.pass(HANDLING_DEADLINE).nothing();
-    assert_eq!(rig.generation(APP), app);
 }

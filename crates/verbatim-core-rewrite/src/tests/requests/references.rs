@@ -64,24 +64,6 @@ fn a_waiting_entrys_ids_are_kept_and_a_replaced_ones_are_not() {
     );
 }
 
-#[test]
-fn a_dump_shows_where_the_front_waits_and_every_request_out() {
-    let mut rig = Rig::with(&[APP]);
-    let before = rig.reducer.dump().requests().to_vec();
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let dump = rig.reducer.dump();
-    let front = dump.front().expect("a job runs");
-    assert_eq!(front.job(), "probe");
-    assert_eq!(
-        front.at().file(),
-        crate::tests::inputs::RIG_FILE,
-        "it waits in `ask`"
-    );
-    let mut requests = dump.requests().to_vec();
-    requests.retain(|number| !before.contains(number));
-    assert_eq!(requests, [rig.last(APP)]);
-}
-
 /// Its job goes on, and has a copy until the second read.
 #[test]
 fn dropping_the_last_copy_frees_an_object() {

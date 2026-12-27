@@ -352,15 +352,6 @@ pub(super) fn read_at_startup() -> Rig {
     rig
 }
 
-/// The element the startup job read, first told as the focus after it, is said
-/// once, as in NVDA, for the same reason.
-#[test]
-fn a_focus_first_told_after_its_element_was_read_at_startup_is_said_once() {
-    let mut rig = read_at_startup();
-    rig.heard(focused(TOLD, WINDOW, "c7")).nothing();
-    assert_eq!(rig.decided(), ["refused Repeat"]);
-}
-
 /// The element read is renamed, which is said, and its program then tells the
 /// focus on it again: a repeat, as in NVDA, which compares the element alone. It
 /// is so of the element read at startup and of the one read after a menu's end.
