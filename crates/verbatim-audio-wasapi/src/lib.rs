@@ -773,6 +773,25 @@ mod tests {
 
     use super::*;
     use verbatim_model::OutputDevice;
+    use verbatim_settings::WhiteNoiseVolume;
+
+    /// The device has white noise to play where the settings have a volume of it, and
+    /// none by default.
+    #[test]
+    fn the_device_has_the_settings_white_noise() {
+        let events = WasapiEvents::new().expect("an event");
+        let recorder = verbatim_recording::recorder::unrecorded();
+        let has_noise = |player| {
+            WasapiDevice::new(&events, &player, recorder)
+                .noise
+                .is_some()
+        };
+        assert!(!has_noise(PlayerConfig::default()));
+        assert!(has_noise(PlayerConfig {
+            white_noise_volume: WhiteNoiseVolume::new(10),
+            ..PlayerConfig::default()
+        }));
+    }
 
     /// The default device's change asks for one more open, until that begins, and
     /// ends the audio thread's wait. The open here is only counted, as `open`
