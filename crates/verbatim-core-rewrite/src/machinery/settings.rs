@@ -31,6 +31,7 @@ use crate::core::NotSend;
 
 pub use speech::RingSetting;
 
+mod device;
 pub(crate) mod dialog;
 pub(crate) mod speech;
 
@@ -363,6 +364,8 @@ pub struct Settings {
     chosen: Option<Key>,
     /// Whether the application names are held.
     hold: Hold,
+    /// The audio device asked for and not answered yet, if one is.
+    device_asked: Option<device::DeviceAsked>,
     _not_send: NotSend,
 }
 
@@ -469,6 +472,7 @@ impl Settings {
             say_all: None,
             chosen: None,
             hold: Hold::FromAncestry,
+            device_asked: None,
             _not_send: NotSend::default(),
         }
     }

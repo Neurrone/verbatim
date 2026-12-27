@@ -680,7 +680,10 @@ impl Shared {
             Input::Worked(answered) => self.worked(answered),
             Input::Time => {}
             Input::Speech(answer) => self.speech_told(answer),
-            Input::Dialog(said) => self.queue(dialog::Job(said).into()),
+            Input::Dialog(said) => self.queue(dialog::Job::Said(said).into()),
+            Input::DeviceOpened { request, opened } => {
+                self.queue(dialog::Job::DeviceAnswered { request, opened }.into());
+            }
             Input::Saved { keeps, written } => self.saved(keeps, written),
             Input::HarnessKey(number) => self.harness_key(number),
             Input::Control(input) => self.control(input),

@@ -6,7 +6,7 @@ use verbatim_input::RaisedGesture;
 #[cfg(test)]
 use verbatim_model::act::Act;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, Pid, TraceId, WindowHandle};
+use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, OutputDevice, Pid, TraceId, WindowHandle};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::{
@@ -14,9 +14,8 @@ use verbatim_protocol::peer::{
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
-use verbatim_settings::AwakeSeconds;
-use verbatim_settings::Rendering;
 use verbatim_settings::dialog::{FromDialog, ToDialog, WaitingKeep};
+use verbatim_settings::{AwakeSeconds, Rendering};
 
 use super::Leaving;
 use super::check::InUse;
@@ -97,6 +96,14 @@ pub enum Input {
         keeps: NonEmpty<WaitingKeep>,
         /// Whether the file holds them.
         written: bool,
+    },
+    /// The audio thread's one answer to an [`Effect::OpenDevice`].
+    DeviceOpened {
+        /// The request.
+        request: RequestNumber,
+        /// Whether the device is the one in use. Where it is not, the one before is,
+        /// and it was not opened or never tried.
+        opened: bool,
     },
     /// The harness's key of this number reached Core, after every
     /// transition of its stroke.
@@ -215,6 +222,14 @@ pub enum Effect {
         /// newer save in its place, is written or has failed
         /// ([`Input::Saved`]), if one waits for it.
         keep: Option<WaitingKeep>,
+    },
+    /// Have the audio thread play on this device, answered once, by an
+    /// [`Input::DeviceOpened`] of this request.
+    OpenDevice {
+        /// The request.
+        request: RequestNumber,
+        /// The device.
+        device: OutputDevice,
     },
     /// Have the audio thread keep the device awake this long, which it cannot refuse:
     /// in effect and saved already.
@@ -371,6 +386,7 @@ impl Effect {
             | Self::Reminded
             | Self::KeyTable(_)
             | Self::Save { .. }
+            | Self::OpenDevice { .. }
             | Self::KeepAwake(_)
             | Self::Dialog(_)
             | Self::Press(_)
@@ -413,6 +429,7 @@ impl Effect {
             | Self::ShowMenu
             | Self::KeyTable(_)
             | Self::Save { .. }
+            | Self::OpenDevice { .. }
             | Self::KeepAwake(_)
             | Self::Dialog(_)
             | Self::Reminded

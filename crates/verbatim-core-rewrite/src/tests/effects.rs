@@ -77,6 +77,9 @@ impl Rig {
                     }) => format!("save for {number}, {}", problem(&device)),
                 }
             }
+            Effect::OpenDevice { request, device } => {
+                format!("open device {} {}", request.0, String::from(device))
+            }
             Effect::KeepAwake(seconds) => format!("keep awake {}", seconds.get()),
             Effect::Dialog(told) => {
                 let told = match *told {

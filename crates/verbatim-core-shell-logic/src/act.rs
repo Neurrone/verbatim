@@ -12,8 +12,9 @@ use verbatim_config::dialog::WaitingKeep;
 use verbatim_config::{AwakeSeconds, Settings};
 use verbatim_core_rewrite::ChildKind;
 use verbatim_input::ToHook;
+use verbatim_model::OutputDevice;
 use verbatim_protocol::peer::end::EndWhy;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{HandOff, Hands};
 
@@ -55,6 +56,13 @@ pub enum Act {
 /// What Core has the audio thread do, outside of what is said and played.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum ToAudio {
+    /// Play on this device, and answer the request, once.
+    OpenDevice {
+        /// The request.
+        request: RequestNumber,
+        /// The device.
+        device: OutputDevice,
+    },
     /// Keep the device awake this long.
     KeepAwake(AwakeSeconds),
 }

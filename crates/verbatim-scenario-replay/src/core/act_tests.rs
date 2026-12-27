@@ -75,6 +75,9 @@ fn does(core: &mut Core, act: Act) {
         Act::Launch { generation, kind } => Effect::Launch(LaunchTicket::fixture(generation), kind),
         Act::EndChild { generation, why } => Effect::EndChild(generation, why),
         Act::Watch(run) => Effect::Watch(NonEmpty::of(run, [])),
+        Act::Audio(ToAudio::OpenDevice { request, device }) => {
+            Effect::OpenDevice { request, device }
+        }
         Act::Audio(ToAudio::KeepAwake(seconds)) => Effect::KeepAwake(seconds),
         Act::Hook(ToHook::HookTable(table)) => Effect::KeyTable(Box::new(table.rules)),
         Act::Hook(ToHook::HookView(view)) => {
@@ -172,6 +175,7 @@ fn acts_done_as_recorded_list_nothing() {
         unwatch(1),
         Act::ClosePipe(OTHER),
         awake(5),
+        device(1, "one"),
         table(&[("kb:a", KeyUse::Held)]),
         Act::Hook(ToHook::StopKeys),
     ];
@@ -218,6 +222,8 @@ fn an_act_that_differs_departs() {
         (unwatch(1), unwatch(2)),
         (watch(1), unwatch(1)),
         (awake(5), awake(6)),
+        (device(1, "one"), device(1, "two")),
+        (device(1, "one"), device(2, "one")),
         (Act::ClosePipe(GENERATION), Act::ClosePipe(OTHER)),
         (
             end(GENERATION, EndWhy::Unwanted),
@@ -241,6 +247,7 @@ fn an_extra_or_a_missing_act_is_listed() {
         unwatch(1),
         Act::ClosePipe(GENERATION),
         awake(5),
+        device(1, "one"),
         table(&[]),
         Act::Hook(ToHook::StopKeys),
     ] {
@@ -257,6 +264,13 @@ fn an_extra_or_a_missing_act_is_listed() {
 /// That the device is to be kept awake for `seconds`.
 fn awake(seconds: i64) -> Act {
     Act::Audio(ToAudio::KeepAwake(AwakeSeconds::new(seconds)))
+}
+
+/// That the device of `id` is to be opened, in this `request`.
+fn device(request: u64, id: &str) -> Act {
+    let request = verbatim_protocol::peer::fixtures::request(request);
+    let device = verbatim_model::OutputDevice::Chosen(id.to_owned());
+    Act::Audio(ToAudio::OpenDevice { request, device })
 }
 
 /// The settings a test's Core saves.

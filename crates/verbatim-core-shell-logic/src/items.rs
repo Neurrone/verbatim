@@ -114,6 +114,7 @@ fn item_taken<O: Outside, D: Steps>(
         Item::Dialog(said) => vec![Input::Dialog(said)],
         Item::BlockedByBox => vec![Input::Say(Message::DialogRequiresResponse)],
         Item::Saved { keeps, written } => vec![Input::Saved { keeps, written }],
+        Item::DeviceOpened { request, opened } => vec![Input::DeviceOpened { request, opened }],
         Item::Recording(told) => recording::take(outside, told, by),
         Item::ErrorLogged { line } => vec![Input::ErrorLogged(line)],
         Item::ReleaseHeldKeys(lost) => return Ok(Taken::Release(outside.lost(lost)?)),

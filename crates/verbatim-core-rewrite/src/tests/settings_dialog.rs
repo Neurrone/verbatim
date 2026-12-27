@@ -7,7 +7,7 @@ use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::ConfigValue::{self, Flag, Integer};
 use verbatim_settings::dialog::{
-    Change, ChangeNumber, FromDialog, How, Owner, PageId, SettingAt, WaitingKeep, Words,
+    Change, ChangeNumber, FromDialog, How, Owner, PageId, Problem, SettingAt, WaitingKeep, Words,
 };
 use verbatim_settings::{Settings, SpeechConfig};
 
@@ -57,6 +57,17 @@ pub(super) fn keeps(rig: &mut Rig, of: u64, named: &[(&str, ConfigValue)]) -> Di
 pub(super) fn saver_says(rig: &mut Rig, keeps: &[u64], written: bool) -> Did {
     let keeps = keeps.iter().map(|keep| WaitingKeep::Whole(number(*keep)));
     let keeps = NonEmpty::new(keeps.collect()).expect("one waited");
+    rig.step(Input::Saved { keeps, written })
+}
+
+/// The saver's word on the keep `of`, whose device could not be used.
+fn saver_says_of_device(rig: &mut Rig, of: u64, written: bool) -> Did {
+    let (setting, value) = (SettingAt::output_device(), text("speakers"));
+    let kept = WaitingKeep::ButDevice {
+        number: number(of),
+        device: Box::new(Problem::CouldNotUse(Change { setting, value })),
+    };
+    let keeps = NonEmpty::one(kept);
     rig.step(Input::Saved { keeps, written })
 }
 
@@ -265,16 +276,157 @@ fn a_changed_awake_time_is_told_to_the_audio_thread_and_saved() {
     assert_eq!(rig.decided(), [refused]);
 }
 
-/// The file never takes a synthesizer, a setting of one or an audio device that
+const DEVICE: &str = "audio.output_device";
+
+fn text(text: &str) -> ConfigValue {
+    ConfigValue::Text(text.to_owned())
+}
+
+/// The audio thread's answer to `request`, and what its job does.
+pub(super) fn device_answered(rig: &mut Rig, request: u64, opened: bool) -> Did {
+    let request = verbatim_protocol::peer::fixtures::request(request);
+    rig.step(Input::DeviceOpened { request, opened }).nothing();
+    rig.pass(PUMP_MAX_DELAY)
+}
+
+/// A rig whose keep 1 names the audio device "speakers", asked for as request 9.
+pub(super) fn a_device_is_out() -> Rig {
+    let mut rig = runs(None, &[], &AT_START);
+    let named = [
+        ("audio.sound_volume", Integer(40)),
+        (DEVICE, text("speakers")),
+    ];
+    let did = keeps(&mut rig, 1, &named);
+    assert_eq!(did, ["save", "open device 9 speakers"]);
+    rig
+}
+
+/// The audio device in effect.
+fn device(rig: &mut Rig) -> String {
+    file(rig).audio.player.output_device.into()
+}
+
+/// The audio device each save so far wrote.
+fn devices_saved(rig: &Rig) -> Vec<String> {
+    let devices = rig.saved.iter();
+    let devices = devices.map(|file| file.audio.player.output_device.clone());
+    devices.map(String::from).collect()
+}
+
+/// A keep of another audio device is saved at once without it. Only once the device
+/// has opened is it in effect and saved, and the keep answered by that save.
+#[test]
+fn a_device_is_written_only_once_it_opened() {
+    let mut rig = a_device_is_out();
+    assert_eq!(rig.saved[0].audio.sound_volume.get(), 40);
+    assert_eq!(devices_saved(&rig), ["default"]);
+    assert_eq!(device(&mut rig), "default");
+    assert_eq!(device_answered(&mut rig, 9, true), ["save for 1"]);
+    assert_eq!(devices_saved(&rig), ["default", "speakers"]);
+    assert_eq!(saver_says(&mut rig, &[1], true), ["dialog answer 1"]);
+    assert_eq!(device(&mut rig), "speakers");
+    // It is the one in effect now, so a keep that names it asks for nothing.
+    let did = keeps(&mut rig, 2, &[(DEVICE, text("speakers"))]);
+    assert_eq!(did, ["save for 2"]);
+}
+
+/// A device that does not open is never written: the dialog is told so, with whether
+/// the rest was saved, and the one before stays in effect, which the next keep may
+/// name.
+#[test]
+fn a_device_that_does_not_open_is_never_written() {
+    let could_not = "could not use audio.output_device Text(\"speakers\")";
+    for (written, not_saved) in [(true, ""), (false, ", not saved")] {
+        let mut rig = a_device_is_out();
+        let did = device_answered(&mut rig, 9, false);
+        assert_eq!(did, [format!("save for 1, {could_not}")]);
+        assert_eq!(rig.decided(), [format!("refused change 1: {could_not}")]);
+        let did = saver_says_of_device(&mut rig, 1, written);
+        assert_eq!(did, [format!("dialog answer 1, {could_not}{not_saved}")]);
+        assert_eq!(device(&mut rig), "default");
+        assert_eq!(shown(&rig, "audio.sound_volume"), Some(Integer(40)));
+        let did = keeps(&mut rig, 2, &[(DEVICE, text("default"))]);
+        assert_eq!(did, ["save for 2"]);
+        assert_eq!(devices_saved(&rig), ["default"; 3]);
+    }
+}
+
+/// While one device is out no other can be named, the one in effect no more than
+/// another: that alone is refused, the rest is kept, and the first answer still
+/// counts. A second answer to it does not.
+#[test]
+fn a_device_named_while_one_is_out_is_refused_alone() {
+    for second in ["headset", "default", "speakers"] {
+        let mut rig = a_device_is_out();
+        let named = [
+            (DEVICE, text(second)),
+            ("reader.follow_caret", Flag(false)),
+            ("audio.awake_seconds", Integer(5)),
+        ];
+        let refused = "not running audio.output_device";
+        let did = keeps(&mut rig, 2, &named);
+        assert_eq!(did, ["keep awake 5", &format!("save for 2, {refused}")]);
+        assert_eq!(rig.decided(), [format!("refused change 2: {refused}")]);
+        assert!(!file(&mut rig).reader.follow_caret);
+        assert_eq!(devices_saved(&rig), ["default"; 2]);
+        assert_eq!(device_answered(&mut rig, 9, true), ["save for 1"]);
+        assert_eq!(devices_saved(&rig), ["default", "default", "speakers"]);
+        device_answered(&mut rig, 9, false).nothing();
+        assert_eq!(rig.decided(), ["late 9"]);
+        // Nothing is out any more.
+        let did = keeps(&mut rig, 3, &[(DEVICE, text("headset"))]);
+        assert_eq!(did, ["save", "open device 10 headset"]);
+    }
+}
+
+/// A device's value of the wrong type refuses the whole keep, one out or not, and a
+/// device beside a bad value is not asked for.
+#[test]
+fn a_keep_that_is_refused_asks_for_no_device() {
+    let good = ("reader.follow_caret", Flag(false));
+    let bad = ("audio.sound_volume", Integer(101));
+    let not_a_device = [good, (DEVICE, Integer(3))];
+    let beside_a_bad_one = [(DEVICE, text("speakers")), bad];
+    let fresh = || runs(None, &[], &AT_START);
+    for (mut rig, named, of) in [
+        (fresh(), &not_a_device, DEVICE),
+        (a_device_is_out(), &not_a_device, DEVICE),
+        (fresh(), &beside_a_bad_one, "audio.sound_volume"),
+    ] {
+        let before = (file(&mut rig), rig.saved.len());
+        let did = keeps(&mut rig, 2, named);
+        assert_eq!(did, [format!("dialog answer 2, not allowed {of}")]);
+        let refused = format!("refused change 2: not allowed {of}");
+        assert_eq!(rig.decided(), [refused]);
+        assert_eq!((file(&mut rig), rig.saved.len()), before);
+    }
+}
+
+/// A quit before the audio thread has answered loses the choice, which no save holds.
+#[test]
+fn a_quit_before_the_device_opened_keeps_the_one_before() {
+    let mut rig = a_device_is_out();
+    let ended = [
+        "close gone",
+        "close unassigned",
+        "close unassigned",
+        "stop all speech",
+        "exit with the exit sound",
+    ];
+    assert_eq!(rig.step(Input::Quit(crate::Leaving::Quit)), ended);
+    assert_eq!(devices_saved(&rig), ["default"]);
+    rig.decided();
+    rig.ended();
+}
+
+/// The file never takes a synthesizer or a setting of one that
 /// has not run, whatever the dialog sends beside another setting.
 #[test]
 fn what_has_to_run_first_is_not_kept_untried() {
     let mut rig = runs(None, &[], &AT_START);
     let before = file(&mut rig);
-    let text = |text: &str| ConfigValue::Text(text.to_owned());
     for (named, problem) in [
         (("speech.synthesizer", text("onecore")), "not allowed"),
-        (("audio.output_device", text("speakers")), "not running"),
         (
             ("speech.synth_settings.espeak.rate", Integer(60)),
             "not allowed",

@@ -455,6 +455,15 @@ fn the_messages_owed_and_core_ready() {
     );
     assert_eq!(did, ["save for 1", "dialog show audio"]);
     ends_alike(&mut kept, &mut restored);
+    // So is an audio device the audio thread has still to answer.
+    let holds = [r#""device_asked":{"request":9,"number":1,"device":"speakers"}"#];
+    let (mut kept, mut restored) = twins(settings_dialog::a_device_is_out, &holds);
+    let did = alike(
+        settings_dialog::device_answered(&mut kept, 9, true),
+        settings_dialog::device_answered(&mut restored, 9, true),
+    );
+    assert_eq!(did, ["save for 1"]);
+    ends_alike(&mut kept, &mut restored);
     let ready = || {
         let mut rig = Rig::pooled();
         rig.listening();

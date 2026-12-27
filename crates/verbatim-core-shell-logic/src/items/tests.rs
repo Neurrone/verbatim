@@ -505,6 +505,26 @@ fn the_dialogs_items_are_the_reducers() {
     );
 }
 
+/// Whether an audio device opened is the reducer's as it came.
+#[test]
+fn an_audio_devices_answer_is_the_reducers() {
+    let asked = verbatim_protocol::peer::fixtures::request(3);
+    for came in [true, false] {
+        let item = Item::DeviceOpened {
+            request: asked,
+            opened: came,
+        };
+        let (inputs, _) = Noting::new(ExitRead::Code(0), false).takes(Waking::Item(item));
+        assert!(
+            matches!(
+                inputs.as_slice(),
+                [Input::DeviceOpened { request, opened }] if (*request, *opened) == (asked, came)
+            ),
+            "{inputs:?}"
+        );
+    }
+}
+
 /// Each quit stops the hook, and says how Core leaves.
 #[test]
 fn every_quit_stops_the_hook() {

@@ -211,6 +211,9 @@ fn applied<O: Outside>(
             let line = act::saving(&settings, keep.as_ref(), by);
             outside.save(*settings, keep, line);
         }
+        Effect::OpenDevice { request, device } => {
+            audio(outside, ToAudio::OpenDevice { request, device }, by);
+        }
         Effect::KeepAwake(seconds) => audio(outside, ToAudio::KeepAwake(seconds), by),
         Effect::Dialog(told) => {
             let posted = outside.tell_dialog(told)?;

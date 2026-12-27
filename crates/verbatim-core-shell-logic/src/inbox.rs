@@ -11,7 +11,9 @@ use verbatim_config::dialog::{FromDialog, WaitingKeep};
 use verbatim_core_rewrite::{ChildKind, HarnessNumber};
 use verbatim_input::FromHook;
 use verbatim_model::TraceId;
-use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessRun, UndecodedFrame};
+use verbatim_protocol::peer::{
+    NonEmpty, PeerGeneration, ProcessRun, RequestNumber, UndecodedFrame,
+};
 use verbatim_protocol::speech::FromSpeech;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -109,6 +111,14 @@ pub enum Item<P: Parts> {
         /// Whether the file was written.
         written: bool,
     },
+    /// Whether the audio device that Core asked for opened, posted from the mixer's
+    /// delivery thread; from Core's own where the mixer could not be asked.
+    DeviceOpened {
+        /// Core's request.
+        request: RequestNumber,
+        /// Whether it is the one in use.
+        opened: bool,
+    },
     /// An error was logged on some thread of Core's process, for which the
     /// reducer plays the error sound, as NVDA plays it for a logged error.
     ErrorLogged {
@@ -146,6 +156,7 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
             | Self::Dialog(_)
             | Self::BlockedByBox
             | Self::Saved { .. }
+            | Self::DeviceOpened { .. }
             | Self::ErrorLogged { .. }
             | Self::Recording(_) => verbatim_windows_calls::api::route::Route::CoreInbox,
         }

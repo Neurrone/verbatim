@@ -58,7 +58,7 @@ A failed wait of the audio thread or the delivery thread, which only a broken ha
 
 ## Its settings
 
-The audio thread is made with three values: the device, the awake time and the white noise's volume. The first two can change while it runs, each by a record of its own in the lane that carries sounds ([`lane.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/mixer/lane.rs)). Core asks for a changed awake time as the settings dialog keeps it. Nothing asks for another device yet.
+The audio thread is made with three values: the device, the awake time and the white noise's volume. The first two can change while it runs, each by a record of its own in the lane that carries sounds ([`lane.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/mixer/lane.rs)). Core asks for both as the settings dialog keeps them, though no page has a control for either yet. What it does with the answer about a device is in [Who owns the settings](https://github.com/Neurrone/verbatim/blob/main/docs/design/settings-owner.md), "Keyboard, theme and audio".
 
 **Another device** is opened beside the one in use, between two passes (`recover.rs`, `change_over`):
 

@@ -16,25 +16,28 @@
 //! it is answered at once where another runs in its place, and by the saver's word
 //! where the one chosen does.
 //!
+//! The audio device alone is judged by itself: the rest of a keep is taken though the
+//! device cannot be, and the keep is answered once both are settled
+//! (`settings/device.rs`).
+//!
 //! A setting whose value has to be tried first is never written here, since the
 //! file holds none that did not run (`docs/design/settings-owner.md`, "Apply, then
 //! take and save"): the synthesizer, its own settings and the audio device.
 //!
 //! [`Input::Saved`]: crate::Input::Saved
-// TODO(port): a keep of the audio device (docs/roadmap/gui.md), which is refused
-// until then.
 
 use std::borrow::Cow;
 
 use verbatim_model::TraceId;
 use verbatim_model::synth::{SettingId, SettingValue, SynthId, ids};
-use verbatim_protocol::peer::NonEmpty;
+use verbatim_protocol::peer::{NonEmpty, RequestNumber};
 use verbatim_settings::dialog::{
     Change, ChangeNumber, Choice, FromDialog, How, PageId, Problem, SettingAt, Shown, ToDialog,
     WaitingKeep, Words,
 };
 use verbatim_settings::{ConfigValue, Judge};
 
+use super::device::Named;
 use super::speech::{SpeechSettings, put_speech};
 use crate::machinery::cx::Cx;
 use crate::machinery::queue::{Entry, Running};
@@ -105,6 +108,8 @@ enum Sent {
     ToFile,
     /// The running synthesizer's setting can have the value.
     ToTry(SettingId, SettingValue),
+    /// The keep names the audio device.
+    ToDevice(Named),
     /// The keep chooses this synthesizer, and names nothing else.
     ToSwitch(SynthId),
     /// It can be neither tried nor kept now.
@@ -136,7 +141,10 @@ fn sent(core: &crate::Core, change: &Change, how: How, alone: bool) -> Sent {
             }
         }
         (Some(Judge::File), How::Keep) if change.setting == SettingAt::output_device() => {
-            Sent::Refused(Problem::NotRunning(setting()))
+            match core.device_named(change) {
+                Ok(named) => Sent::ToDevice(named),
+                Err(problem) => Sent::Refused(problem),
+            }
         }
         (Some(Judge::File), How::Keep) => Sent::ToFile,
     }
@@ -186,10 +194,12 @@ impl Shared {
         let mut problems = Vec::new();
         let mut judged = Vec::new();
         let mut tries = Vec::new();
+        let mut device = Named::InEffect;
         for change in changes {
             match sent(&self.core, change, how, changes.len() == 1) {
                 Sent::ToSwitch(to) => return self.choose_synthesizer(number, to),
                 Sent::ToTry(id, value) => tries.push((id, value)),
+                Sent::ToDevice(named) => device = named,
                 Sent::ToFile => judged.push(change.clone()),
                 Sent::Refused(problem) => problems.push(problem),
                 Sent::Misrouted(problem) => {
@@ -214,7 +224,7 @@ impl Shared {
                         put_speech(&mut file, runs.synthesizer(), kept);
                     }
                     self.replace_file(file);
-                    return self.save(Some(WaitingKeep::Whole(number)));
+                    return self.save_with_device(trace, number, device);
                 }
                 Ok(_) => {}
                 Err(more) => problems.extend(more),
@@ -242,10 +252,20 @@ impl Shared {
     }
 }
 
-/// The job of what the dialog says: only the running job writes Core's records
-/// (`docs/porting/readme.md`, "Queue first").
+/// The job of what the dialog says, or of what comes of it: only the running job
+/// writes Core's records (`docs/porting/readme.md`, "Queue first").
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub struct Job(pub(in crate::machinery) FromDialog);
+pub enum Job {
+    /// What it says.
+    Said(FromDialog),
+    /// The audio thread's answer about the device a keep named.
+    DeviceAnswered {
+        /// The request it answers.
+        request: RequestNumber,
+        /// Whether the device is the one in use.
+        opened: bool,
+    },
+}
 
 impl From<Job> for crate::features::Job {
     fn from(job: Job) -> Self {
@@ -266,7 +286,12 @@ impl Entry for Job {
         Box::pin(async move {
             cx.with_turn(true, |shared, turn| {
                 let trace = turn.borrow().trace();
-                shared.dialog_said(trace, self.0);
+                match self {
+                    Self::Said(said) => shared.dialog_said(trace, said),
+                    Self::DeviceAnswered { request, opened } => {
+                        shared.device_answered(trace, request, opened);
+                    }
+                }
             });
             Ok(())
         })

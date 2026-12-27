@@ -24,7 +24,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Instant;
 
-use verbatim_audio::{Lane, Mixer, MixerBuilder, PassRecorder, SoundRecorder};
+use verbatim_audio::{
+    DeviceAnswer, DeviceOpened, Lane, Mixer, MixerBuilder, PassRecorder, SoundRecorder,
+};
 use verbatim_config::PlayerConfig;
 use verbatim_core_shell_logic::act::ToAudio;
 use verbatim_live::core_shell::door::link::Poster;
@@ -41,7 +43,7 @@ use verbatim_speech::EventSound;
 use verbatim_speech::reducer::{FromCore, SpeechReducer, ToSpeech};
 
 use crate::harness::Audio;
-use crate::shell::{Inboxes, ToCore};
+use crate::shell::{Inboxes, Item, OutsideInbox, ToCore};
 use children::{HostChildren, HostInbox, HostItem};
 use reducing::{ForSpeech, post};
 use telling::{Lines, ToOthers};
@@ -102,6 +104,8 @@ pub struct Speech {
     sound: SoundRecorder,
     /// Has the audio passes so far written, while Core is recorded.
     passes: Option<PassRecorder>,
+    /// Where the audio thread's answer about a device goes.
+    core: OutsideInbox,
     told: ToOthers,
     lines: Lines,
     /// What tells speech what no turn of Core's hands it.
@@ -200,6 +204,7 @@ impl Speech {
             _mixer: mixer,
             sound,
             passes,
+            core: core.outside(),
             told,
             lines: Lines(Carrier::of(recorder)),
             by: Carrier::of(recorder),
@@ -271,6 +276,25 @@ impl Speech {
     /// Has the audio thread do `told`, by the lane of the sounds outside an utterance.
     pub fn audio(&mut self, told: &ToAudio) {
         match told {
+            ToAudio::OpenDevice { request, device } => {
+                let (core, request) = (self.core.clone(), *request);
+                let answer = DeviceAnswer::new(move |opened| {
+                    let opened = match opened {
+                        DeviceOpened::Opened => true,
+                        DeviceOpened::NotOpened => false,
+                    };
+                    core.send(Item::DeviceOpened { request, opened });
+                });
+                // Core needs nothing of a refusal here: the token was dropped with the
+                // choice, which has told it that the device did not open.
+                if let Err(error) = self.sounds.change_device(device.clone(), answer) {
+                    log::warning!(
+                        Category::Speech,
+                        ?device, %error,
+                        "the audio thread could not be asked for another audio device"
+                    );
+                }
+            }
             ToAudio::KeepAwake(seconds) => {
                 if let Err(error) = self.sounds.keep_awake(*seconds) {
                     log::warning!(

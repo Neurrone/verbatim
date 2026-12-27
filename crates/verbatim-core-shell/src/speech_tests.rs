@@ -408,6 +408,37 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
     assert_eq!(lines(&memory), [("unplayed".to_owned(), unplayed)]);
 }
 
+/// The audio device Core asks for is answered in its inbox: opened by the mixer, and
+/// not opened at once where the mixer has stopped, so that no keep of the settings
+/// dialog waits for ever.
+#[test]
+#[expect(
+    clippy::used_underscore_binding,
+    reason = "the mixer is stopped under speech, as nothing else does"
+)]
+fn each_device_asked_for_is_answered_once_the_mixer_stopped_or_not() {
+    let mut rig = Rig::start(unrecorded(), None);
+    let asks = |rig: &mut Rig, number| {
+        let device = verbatim_model::OutputDevice::Chosen("one".to_owned());
+        let request = request(number);
+        rig.speech.audio(&ToAudio::OpenDevice { request, device });
+    };
+    let answered = |rig: &mut Rig| match rig.item() {
+        Item::DeviceOpened { request, opened } => (request.0.get(), opened),
+        other => panic!("{other:?}"),
+    };
+    asks(&mut rig, 1);
+    assert_eq!(answered(&mut rig), (1, true));
+    let stopped = MixerBuilder::silent(&PlayerConfig::default())
+        .start()
+        .expect("a mixer");
+    drop(std::mem::replace(&mut rig.speech._mixer, stopped));
+    let ((), log) = verbatim_test_log::logged(|| asks(&mut rig, 2));
+    assert_eq!(log.len(), 1, "{log:?}");
+    // The first answer that comes is this one's, so the other had no second.
+    assert_eq!(answered(&mut rig), (2, false));
+}
+
 /// How long the device is kept awake is told to the mixer, and one that has stopped
 /// leaves a warning, since the time holds from the next start.
 #[test]

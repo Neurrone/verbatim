@@ -65,6 +65,7 @@ kinds! {
         Item::Dialog(_),
         Item::BlockedByBox,
         Item::Saved { .. },
+        Item::DeviceOpened { .. },
         Item::ErrorLogged { .. },
         Item::Recording(ToRecording::Guardian(_)),
         Item::Recording(ToRecording::RestsSaved(_)),
@@ -133,6 +134,10 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
                 }],
             ),
             written: true,
+        },
+        Item::DeviceOpened {
+            request: verbatim_protocol::peer::fixtures::request(2),
+            opened: true,
         },
         Item::Recording(ToRecording::Guardian(
             verbatim_protocol::peer::recording::Started::Refused("why".to_owned()).into(),
