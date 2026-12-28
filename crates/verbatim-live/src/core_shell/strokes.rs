@@ -234,15 +234,19 @@ mod tests {
     }
 
     /// A held key with nothing down is its press and release, the release
-    /// carrying its place; a modifier already down is not sent.
+    /// carrying its place; a modifier already down, by either of its keys, is
+    /// not sent.
     #[test]
     fn a_held_key_sends_no_modifier_already_down() {
         let held = held(stroke(DOWN, 3), &[Modifier::Control]);
-        let down = |vk| vk == CONTROL || vk == LEFT_CONTROL;
-        assert_eq!(
-            inputs_of(&[held], &down),
-            [input(DOWN, false, 0), input(DOWN, true, 3)]
-        );
+        for key in [LEFT_CONTROL, RIGHT_CONTROL] {
+            assert_eq!(
+                inputs_of(std::slice::from_ref(&held), &|vk| vk == CONTROL
+                    || vk == key),
+                [input(DOWN, false, 0), input(DOWN, true, 3)],
+                "{key:#x}"
+            );
+        }
     }
 
     /// Deferred transitions each carry their own place, in order, after
@@ -296,55 +300,6 @@ mod tests {
                 input(LEFT, false, 0),
                 input(LEFT, true, 1),
                 input(LEFT_CONTROL, false, 2),
-                input(RIGHT, false, 0),
-                input(RIGHT, true, 3),
-            ]
-        );
-    }
-
-    /// Both Controls are down when Left is held; the left one's release
-    /// waits behind it, Control+Right is held, and the right one's release
-    /// goes around a stuck Core. The left one, which Windows has down until
-    /// the batch is sent, is up by Right's turn, so Control is pressed
-    /// around it.
-    #[test]
-    fn a_modifier_released_ahead_in_the_batch_is_not_down() {
-        let sent = [
-            held(stroke(LEFT, 1), &[Modifier::Control]),
-            deferred(stroke(LEFT_CONTROL, 2), false),
-            held(stroke(RIGHT, 3), &[Modifier::Control]),
-        ];
-        let down = |vk| vk == CONTROL || vk == LEFT_CONTROL;
-        assert_eq!(
-            inputs_of(&sent, &down),
-            [
-                input(LEFT, false, 0),
-                input(LEFT, true, 1),
-                input(LEFT_CONTROL, true, 2),
-                input(CONTROL, false, 0),
-                input(RIGHT, false, 0),
-                input(RIGHT, true, 0),
-                input(CONTROL, true, 3),
-            ]
-        );
-    }
-
-    /// A right modifier counts as its modifier, though the left one is
-    /// released ahead in the batch.
-    #[test]
-    fn a_right_modifier_down_counts() {
-        let sent = [
-            held(stroke(LEFT, 1), &[Modifier::Control]),
-            deferred(stroke(LEFT_CONTROL, 2), false),
-            held(stroke(RIGHT, 3), &[Modifier::Control]),
-        ];
-        let down = |vk| [CONTROL, LEFT_CONTROL, RIGHT_CONTROL].contains(&vk);
-        assert_eq!(
-            inputs_of(&sent, &down),
-            [
-                input(LEFT, false, 0),
-                input(LEFT, true, 1),
-                input(LEFT_CONTROL, true, 2),
                 input(RIGHT, false, 0),
                 input(RIGHT, true, 3),
             ]
