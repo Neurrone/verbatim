@@ -28,7 +28,9 @@ pub fn next_item(app: &MockApp) {
     post_key(app.window(), DOWN);
 }
 
-/// Closes `app`'s open menu with no item chosen.
+/// Closes `app`'s open menu with no item chosen. A test that expects its
+/// `PopupStart` hears that first: the listener drops the event once the menu's
+/// window is gone.
 pub fn close(app: &MockApp) {
     post_key(app.window(), ESCAPE);
 }

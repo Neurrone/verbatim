@@ -30,8 +30,10 @@ fn delivered() {
 fn order() {
     let mut app = MockApp::start_controls();
     let listener = Listener::hooks();
+    let told = [PopupStart, PopupEnd, MenuEnd];
     open(&mut app);
+    let mut three = heard(&listener, &app, &told, 1);
     close(&app);
-    let three = heard(&listener, &app, &[PopupStart, PopupEnd, MenuEnd], 3);
+    three.extend(heard(&listener, &app, &told, 2));
     assert_eq!(kinds(&three), [PopupStart, PopupEnd, MenuEnd]);
 }

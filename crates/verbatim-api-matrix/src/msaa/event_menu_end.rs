@@ -28,7 +28,8 @@ fn order() {
     let mut app = MockApp::start_controls();
     let listener = Listener::hooks();
     open(&mut app);
+    let mut four = heard(&listener, &app, &MENU_KINDS, 2);
     close(&app);
-    let four = heard(&listener, &app, &MENU_KINDS, 4);
+    four.extend(heard(&listener, &app, &MENU_KINDS, 2));
     assert_eq!(kinds(&four), MENU_KINDS);
 }
