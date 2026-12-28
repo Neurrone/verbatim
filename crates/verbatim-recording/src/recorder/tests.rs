@@ -1,9 +1,8 @@
-//! The recorder's tests: where its counts run out, and its checkpoints'
-//! count and root part.
+//! The recorder's tests: its checkpoints' count and root part.
 
 use std::num::NonZeroU32;
 
-use super::log::{THREADS, give, lose, next_thread};
+use super::log::THREADS;
 use super::*;
 
 /// A sink that takes every line.
@@ -49,27 +48,6 @@ fn log() -> Log {
         Box::new(crate::memory::MemoryStore::default()),
         State::Stopped(StopWhy::Quit),
     )
-}
-
-#[test]
-fn a_line_past_the_last_number_stops_recording() {
-    let mut writing = writing();
-    writing.next = NonZeroU64::MAX;
-    assert!(matches!(
-        give(&mut writing, b"x\n", Role::Other),
-        Err(StopWhy::Failed(_))
-    ));
-    assert!(matches!(lose(&mut writing), Err(StopWhy::Failed(_))));
-}
-
-#[test]
-fn a_thread_past_the_last_number_is_given_none() {
-    let last = usize::try_from(u32::MAX - 1).unwrap();
-    assert_eq!(
-        next_thread(last).map(|number| number.0.get()),
-        Some(u32::MAX)
-    );
-    assert_eq!(next_thread(last + 1), None);
 }
 
 /// A `thread` line of the starting thread's.

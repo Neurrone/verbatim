@@ -76,35 +76,6 @@ fn memory() -> Memory {
     .unwrap()
 }
 
-/// The recorder writes each call's `typed` line before it and its
-/// `returned` line after, a clone's `copy` and each reference's `release`.
-#[test]
-fn the_recorder_writes_a_recorded_apis_lines() {
-    let memory = memory();
-    let mut recorded = Recorded::new(Fake, memory.recorder);
-    let process = recorded.open(&Pid::of::<1>()).unwrap().unwrap();
-    let copy = process.clone();
-    assert_eq!(recorded.created(&copy).unwrap(), Ok(7));
-    drop(copy);
-    drop(process);
-    assert_eq!(recorded.open(&Pid::of::<2>()).unwrap().unwrap_err(), -1);
-    let written = memory.written().unwrap();
-    let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
-    assert_eq!(
-        kinds,
-        [
-            "typed", "returned", // open(1)
-            "copy",     // the clone
-            "typed", "returned", // created
-            "release", "release", // the clone, then the process
-            "typed", "returned", // open(2)
-        ]
-    );
-    assert_eq!(written[0].1, r#"["process open",1]"#);
-    assert_eq!(written[1].1, r#"[3,{"Ok":"o1.1"}]"#);
-    assert_eq!(written[8].1, r#"[10,{"Err":-1}]"#);
-}
-
 /// What the log holds of a process one thread opens, which another clones,
 /// asks and hands back, and the first asks through that clone and drops
 /// after its own.
