@@ -31,24 +31,6 @@ fn locale_dir_overrides_language_and_keeps_fallback() {
     );
 }
 
-#[test]
-fn missing_translation_falls_back_to_embedded_english() {
-    let dir = Path::new("locale");
-    let mut files = Folders::default().folder(dir, &[]);
-
-    let loader = new_loader();
-    let untranslated: LanguageIdentifier = "fr".parse().expect("valid language id");
-    Language::read(&mut files, dir, &untranslated.to_string())
-        .and_then(|language| language.load_into(&loader))
-        .expect("locale dir loads");
-
-    assert_eq!(
-        loader.get("startup-message"),
-        "Verbatim is starting.",
-        "embedded English serves messages the requested language lacks"
-    );
-}
-
 /// Core and the phrases name a synthesizer by the message its id has.
 #[test]
 fn each_synthesizer_s_message_is_there() {
