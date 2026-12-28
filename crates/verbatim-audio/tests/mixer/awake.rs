@@ -173,17 +173,16 @@ fn what_is_said_to_an_awake_device_is_heard_whole() {
     assert_eq!(harness.device.opens(), 1);
 }
 
-/// An awake device waits as a stopped one does for 10 ms of a part still being
-/// written, so that it does not run dry within a word.
+/// An awake device is given the first frame there is, as a stopped one is, however
+/// much of its part is still to be written.
 #[test]
-fn an_awake_device_is_given_no_few_first_frames() {
+fn an_awake_device_is_given_the_first_frame() {
     let mut harness = awake();
     harness.register(2);
-    harness.audio(2, 9, 1_000);
     harness.device.settle();
     assert_eq!(harness.device.written().len(), 10, "only part 1's");
     harness.audio(2, 1, 1_000);
-    harness.device.wait_written(20, "ten frames are enough");
+    harness.device.wait_written(11, "one frame is enough");
 }
 
 /// The device running dry within a part is an underrun once more of it plays,

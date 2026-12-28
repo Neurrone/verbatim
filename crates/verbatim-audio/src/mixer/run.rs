@@ -25,15 +25,6 @@ use super::state::Stream;
 use super::store::{ClockAt, PassClock, SourceState};
 use crate::{AudioDevice, AudioError, AudioTap, LastTry, Signal, Until};
 
-/// How much audio must be ready before a device that plays nothing, stopped or
-/// awake, is given it, unless the part whose audio plays next is already
-/// complete: 10 ms. A complete one is given at once, though what follows it is
-/// still being written, so a short part is never held back by the next one's
-/// synthesis. Without it, a device given a part's first write of only a few
-/// frames (what is left once leading silence is trimmed) plays them and runs dry
-/// before the next frames arrive: an audible click.
-const START_MS: u32 = 10;
-
 /// The longest wait between checks while playing, of the thread of the lane of sounds too.
 pub(super) const PLAYING_WAIT: Duration = Duration::from_millis(100);
 
@@ -638,10 +629,10 @@ impl AudioLoop {
     }
 
     /// How many frames to mix now: as many as the device has room for and
-    /// some source has, except that a device that plays nothing waits for
-    /// [`START_MS`] of audio unless the part whose audio plays next is
-    /// complete (zero then
-    /// means wait; each push wakes the audio thread).
+    /// some source has. A stopped or awake device is given what there is, however
+    /// little, as NVDA starts its own with the first it feeds (`feed`,
+    /// `nvda/nvdaHelper/local/wasapi.cpp` 438 to 458); with none it is left as it is,
+    /// and each push wakes the audio thread.
     fn frames_to_mix(&self, queued: u64) -> u64 {
         // Nothing is mixed while no stream is open.
         let Some(buffer) = self.stream.buffer() else {
@@ -655,24 +646,7 @@ impl AudioLoop {
             .map(|run| run.store.mixable(written))
             .max()
             .unwrap_or(0);
-        let frames = room.min(available);
-        let start_frames = u64::from(
-            self.shared
-                .format
-                .sample_rate
-                .get()
-                .saturating_mul(START_MS)
-                / 1_000,
-        );
-        let still_writing = self
-            .sources
-            .iter()
-            .any(|run| run.store.mixable(written) > 0 && run.store.next_still_written());
-        if !self.queue.device.running() && frames < start_frames && still_writing {
-            0
-        } else {
-            frames
-        }
+        room.min(available)
     }
 
     /// Counts an underrun when the device ran dry and more of a part

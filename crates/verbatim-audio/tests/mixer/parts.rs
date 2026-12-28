@@ -404,11 +404,26 @@ fn an_empty_part_finished_after_a_cut_in_one_pass_is_not_told_as_finished() {
     parts.nothing_more();
 }
 
-/// A finished part shorter than the start's 10 ms starts the device
-/// though the next is still being written, taken in the same pass: the
-/// hold waits only on audio whose part is unfinished.
+/// A stopped device is started by the first frame there is, however much of its
+/// part is still to be written, and by nothing less: neither a part nor a mark
+/// starts it.
 #[test]
-fn a_short_finished_part_starts_the_device_though_the_next_is_still_written() {
+fn a_stopped_device_starts_at_the_first_frame() {
+    let mut parts = harness();
+    parts.register(1);
+    parts.mark(1, 7);
+    parts.device.settle();
+    assert!(!parts.playing(), "started with nothing to play");
+    parts.audio(1, 1, 1_000);
+    parts.device.wait_written(1, "one frame is enough");
+    parts.device.settle();
+    assert!(parts.playing());
+}
+
+/// A finished part is told as started and finished though the next, taken in the
+/// same pass, is still being written.
+#[test]
+fn a_finished_part_is_told_though_the_next_is_still_written() {
     let mut parts = harness();
     parts.hold();
     parts.say(1, 3);

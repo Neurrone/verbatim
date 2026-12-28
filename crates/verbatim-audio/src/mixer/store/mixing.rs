@@ -56,17 +56,6 @@ impl SourceState {
             .fold(self.unmixed(), u64::max)
     }
 
-    /// Whether the next frame to mix is of a part still being
-    /// written: the one registered last at or before it, as a part's
-    /// frames follow the one registered before it.
-    pub(crate) fn next_still_written(&self) -> bool {
-        self.tracked
-            .iter()
-            .rev()
-            .find(|tracked| tracked.start <= self.mixed_end)
-            .is_some_and(|tracked| tracked.writing)
-    }
-
     /// Starts the voices the next mix reaches, which takes `data` frames of
     /// the source's own audio to mix position `written` onward: a voice
     /// resuming starts with the first of them, and a waiting voice where its

@@ -106,7 +106,6 @@ The rules:
 - **One that does not open or start, or is lost before anything played on it, is tried at most twice**, whatever it was opened for (Dickson, 2026-12-27). The second try comes after 200 ms (`REOPEN_WAIT`), or sooner with a notice, one that came during the first among them. It plays nothing: it has the device awake for the next words, for what is left of the time, or for the whole of it from the loss of something said where none ran. If it fails too, nothing is tried until the next notice or the next thing said, each of which begins its own two. So a device that another program holds alone keeps no processor busy.
 - **What is said before the second try** opens the device at once, by a first try of its own, as does what is said while a try to keep the device awake runs and fails.
 - **Once the time is over nothing is opened** until something is said, so no second try is waited for that would come later, and with `awake_seconds` 0 there is none. If it ends as a device is opened, that one stays open and stopped.
-- **A part's first 10 ms are waited for** as on a stopped device, so that a few frames do not play and run dry.
 
 ### White noise
 
