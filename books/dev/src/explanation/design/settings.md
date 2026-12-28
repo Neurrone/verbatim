@@ -104,7 +104,7 @@ The GUI builds its windows from [`crates/verbatim-settings/src/pages.rs`](https:
 
 **A control** is one line of a page: a call that names the setting, the message of its label (`crates/verbatim-i18n/i18n/en/verbatim.ftl`) and its kind. With it can go a text that explains it (`explained`), a question before some of its values are kept (`asking`) and a check box that makes it unavailable (`off_while`). A synthesizer's own controls need no line, since they are made from what it describes.
 
-**A new kind of control** is a variant of `Kind`. Then the compiler asks for its value in `dialog.rs` and its form in `dialog/window.rs`, a variant of `ControlKind` (`bridge.rs`). It asks for nothing in `cpp/gui.cpp`, where `Build` makes the widget and `Show` gives it its value: `Build` ends Verbatim at a kind it does not know, and `Show` passes over a widget it does not know.
+**A new kind of control** is a variant of `Kind`. Then the compiler asks for its value in `dialog.rs` and its form in `dialog/window.rs`, a variant of `ControlKind` (`bridge.rs`). It asks for nothing in `cpp/gui.cpp`, where `Build` makes the widget and `ShowPosition` gives it its value: `Build` ends Verbatim at a kind it does not know, and `ShowPosition` passes over a widget it does not know.
 
 **A page** is an entry of `pages`, its name in `PageId` and its title's message. It gets no key of its own ([the parity entry](https://github.com/Neurrone/verbatim/blob/main/docs/parity/system.md#keys-that-open-a-window-of-the-settings)).
 
@@ -159,7 +159,8 @@ Core asks the audio thread for it directly, and only the answer puts it in effec
 - **A rate tried, applied, and refused by speech.** The file keeps what it had, and the control shows what runs.
 - **A value tried ends the host, and the user applies it and quits before the answer.** It never reaches the file, so the next start is unharmed.
 - **A rate tried, stepped by the ring, then OK or Cancel.** The step stays.
-- **Select Synthesizer's OK, Escape twice, then the menu's Settings item.** The page waits until a synthesizer runs. If the switch failed, the page opens and the box comes over it. A page asked for while a box is up is refused.
+- **Select Synthesizer's OK, Escape twice, then the menu's Settings item.** The page waits until a synthesizer runs. If the switch failed, the page opens and the box comes over it: Core shows the page first, and the GUI opens no box while the menu's Settings item waits for its page, since a box refuses a page. A page asked for while a box is up is refused.
+- **A switch ends, or a failure is told of, while Verbatim's menu is up.** What Core says is taken, and any box shown, once the menu has closed. A window that opened or closed under it would end the menu, and the keys meant for it would go to the settings dialog. A quit does not wait.
 - **The settings dialog is shown and a switch begins before the GUI has acted on either.** The dialog opens as its own message shows, with the synthesizer that ran then, and takes what came after.
 - **A new audio device does not open, with the sounds' volume changed beside it.** The volume is saved. The box comes over the dialog, which stays open and shows the device before.
 - **A failure is told of while Select Synthesizer is open over the settings dialog.** The box comes over Select Synthesizer, whichever asked, so closing it leaves the user there. One that comes while another box is up, a question among them, opens once that has closed: two over one window would leave the focus on that window, still disabled, as the second closed. Any box goes over the front dialog, or over the hidden frame where none is open.

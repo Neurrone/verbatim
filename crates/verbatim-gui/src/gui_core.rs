@@ -141,7 +141,12 @@ impl GuiCore {
         let after =
             native_modal_returned(&self.lifecycle.borrow(), *shown, title, returned_after_us);
         self.post_popup(after);
-        if self.of_core.has_untold() {
+        self.wake_for_waiting();
+    }
+
+    /// Asks for a drain where a popup that has closed kept something waiting.
+    fn wake_for_waiting(&self) {
+        if self.of_core.has_waiting() {
             ffi::wake_event_loop();
         }
     }
@@ -149,24 +154,20 @@ impl GuiCore {
     /// Acts on every message waiting in the GUI's channel.
     ///
     /// All that Core has told the settings dialog is taken together, so that
-    /// its window draws only the newest. What shows a box is done last, since
+    /// its window draws only the newest, and waits while the menu is up. What shows a box is done last, since
     /// its loop would keep whatever was read and not yet acted on, a
-    /// shutdown above all.
+    /// shutdown above all ([`Later`](crate::of_core::Later)).
     pub(super) fn drain(&self) {
-        let mut told = Vec::new();
-        let mut later = Vec::new();
         loop {
             match self.receiver.try_recv() {
                 Ok(GuiMessage::ShowMenu(at)) => {
-                    later.extend(self.dialog_told(&std::mem::take(&mut told)));
+                    self.take_told();
                     self.show_menu(at);
                 }
                 Ok(GuiMessage::Dialog(one)) => {
-                    told.push(*one);
+                    self.of_core.told(*one);
                 }
                 Ok(GuiMessage::Shutdown(token)) => {
-                    told.clear();
-                    later.clear();
                     self.shut_down();
                     drop(token);
                 }
@@ -174,11 +175,8 @@ impl GuiCore {
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
             }
         }
-        later.extend(self.dialog_told(&told));
-        for one in later {
-            self.do_later(one);
-        }
-        self.tell_waiting();
+        self.take_told();
+        self.do_waiting();
     }
 
     /// Either button on the tray icon pops the menu at the pointer, as
@@ -279,6 +277,9 @@ impl GuiCore {
         );
         let after = self.lifecycle.borrow_mut().menu_closed();
         self.post_popup(after);
+        // A drain in the menu's loop left it, and the tray's click pops the menu
+        // outside any drain.
+        self.wake_for_waiting();
     }
 
     /// Raises the front dialog, takes the foreground for it, and focuses it, so its

@@ -62,10 +62,10 @@ crates/verbatim-gui/src/gui_core.rs: GuiCore.lifecycle
 crates/verbatim-gui/src/lib.rs: static STARTED
 # reason: the settings dialog's one state, which wxWidgets' callbacks read and
 # change on the GUI thread while a call that shows its window or a box is still
-# running, so no `&mut` can be passed to them. What the user is still to be told
-# is beside it, since a drain inside a box's loop adds to what the call that
-# shows the box takes from.
-crates/verbatim-gui/src/of_core.rs: OfCore.dialog, OfCore.untold
+# running, so no `&mut` can be passed to them. Beside it are what Core told that waits
+# for the menu to close and what waits to show a box, since a drain inside the menu's
+# or a box's loop adds to what the call that shows it takes from.
+crates/verbatim-gui/src/of_core.rs: OfCore.dialog, OfCore.later, OfCore.told
 crates/verbatim-i18n/src/locale.rs: static LOADER
 # reason: each hook's sink by its handle, on the thread that set it, the
 # one record the hook procedure reads, as Windows gives it no context of

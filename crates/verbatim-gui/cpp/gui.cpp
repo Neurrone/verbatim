@@ -1438,7 +1438,8 @@ void open_pages_dialog(const PagesDialog& dialog) {
 // Modal as a message box is, by an owner that is disabled, but with no loop of its
 // own (wxDialog::ShowModal). It opens while a drain acts on what Core said, and a loop
 // there would hold back the rest until it closed; and it closes at Core's word, which
-// a loop inside its own, a message box's or the menu's, would hold back in turn.
+// a message box's loop inside its own would hold back in turn. The menu's holds it back
+// on purpose (GuiCore::take_told).
 // wxWidgets has to know that the owner is disabled, or a message box over this window
 // would enable it as the box closes (wxWindowDisabler).
 void open_select_dialog(const SelectDialog& dialog) {

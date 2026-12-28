@@ -79,9 +79,9 @@ Verbatim keeps the value it was given: "Pitch 55" or "Pitch 45".
 
 NVDA's ring writes a changed value into its configuration in memory at once (`synthSettingsRing.py` 63 to 65), and saves that as it exits.
 
-Verbatim saves a change once the synthesizer's host has answered that it runs. One made just before a quit is lost where that answer has not been taken: usually a moment, but longer while the host starts or finishes the words it is saying. A change not yet answered when a switch of synthesizer begins is lost in the same way. So is the first of two quick changes of one setting where the synthesizer refuses the second: the first is heard, and the file keeps the older value.
+Verbatim saves a change once the synthesizer's host has answered that it runs. One made just before a quit is lost where that answer has not been taken: usually a moment, but longer while the host starts or finishes the words it is saying. A change not yet answered when a switch of synthesizer begins is lost in the same way. So is the first of two quick changes of one setting where the synthesizer refuses the second: the first is heard, and the file keeps the older value. A step of the ring not yet answered is lost too where the settings dialog's slider then tries the same setting and Escape undoes that.
 
-**Approved** (Dickson, 2026-12-27 and, for the two quick changes, 2026-12-28).
+**Approved** (Dickson, 2026-12-27 and, for the two quick changes, 2026-12-28); the step lost to a slider is **Pending** (Claude, 2026-12-28).
 
 ### An audio device lost or missing
 

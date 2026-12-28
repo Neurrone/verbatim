@@ -370,15 +370,15 @@ fn started_without_its_file() -> Rig {
 }
 
 /// The box of a settings file that failed to load waits for a synthesizer to say it,
-/// also for one that runs in the first one's place, and is told of once, before the
-/// page that waited too, the last one asked for.
+/// also for one that runs in the first one's place, and is told of once, after the
+/// page that waited too, the last one asked for, which its box would refuse.
 #[test]
 fn a_settings_file_that_failed_is_told_of_once_a_synthesizer_runs() {
     let told = "dialog notice SettingsFileFailed";
     let mut rig = started_without_its_file();
     opens(&mut rig, "general").nothing();
     opens(&mut rig, "audio").nothing();
-    assert_eq!(answer(&mut rig, 1, &AT_START), [told, "dialog show audio"]);
+    assert_eq!(answer(&mut rig, 1, &AT_START), ["dialog show audio", told]);
     assert_eq!(opens(&mut rig, "audio"), ["dialog show audio"]);
     assert_eq!(keeps(&mut rig, 1, &[]), ["save for 1"]);
     let mut rig = started_without_its_file();

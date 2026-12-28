@@ -63,7 +63,11 @@
 //!   their result (NVDA's `changes.md`, #17582). Select Synthesizer is modal over the
 //!   settings dialog with no loop at all: that dialog is disabled until it closes, so
 //!   what Core says goes on being taken, and it closes at Core's word whatever loop
-//!   runs then.
+//!   runs then but the menu's.
+//! - Nothing opens, closes or takes the focus while the menu is up, because Windows
+//!   ends a menu whose window loses the activation, and the user's next keys would go
+//!   to the window that took it. What Core says waits until the menu has closed; a
+//!   shutdown does not.
 //! - No new modal opens once shutdown starts. Core's shutdown ends the open
 //!   dialogs, then waits for the GUI thread only within a bound
 //!   ([`Ending::wait`]), so an open dialog cannot hold Verbatim's exit.

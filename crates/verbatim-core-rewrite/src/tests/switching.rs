@@ -206,22 +206,24 @@ fn a_change_and_a_commit_during_a_switch_save_the_synth_the_switch_started() {
 }
 
 /// Sequence 7: the settings dialog asked for in a switch waits for a synthesizer,
-/// and comes after what became of the switch. Select Synthesizer shows at once, with
+/// and comes before the failure of the switch, whose box would refuse it. Select Synthesizer shows at once, with
 /// the one on its way, and leaves the page that waits.
 #[test]
 fn a_page_asked_for_in_a_switch_shows_once_a_synthesizer_runs() {
+    let shows = "dialog show audio";
+    let failed = format!("dialog answer 1, {FAILED}");
     let ends = [
-        ("espeak", format!("dialog answer 1, {FAILED}")),
-        ("onecore", "save for 1".to_owned()),
+        ("espeak", [shows, &*failed]),
+        ("onecore", ["save for 1", shows]),
     ];
-    for (used, first) in ends {
+    for (used, told_then) in ends {
         let mut rig = switching();
         opens(&mut rig, "general").nothing();
         opens(&mut rig, "audio").nothing();
         assert_eq!(opens(&mut rig, "synthesizer"), ["dialog show synthesizer"]);
         assert_eq!(told(&rig), (None, text("onecore")));
         let did = now_runs(&mut rig, used, &AT_START);
-        assert_eq!(did, [first.as_str(), "dialog show audio"]);
+        assert_eq!(did, told_then);
         assert_eq!(told(&rig), (Some(used.to_owned()), text(used)));
         rig.decided();
     }

@@ -496,15 +496,15 @@ impl Shared {
 
     /// Takes the answer to Core's first request, that `running` runs. Nothing
     /// is saved by it: a value it lacks was dropped as the synthesizer started.
-    /// The box that waited for it is told of, and then the page that did shows, which
-    /// the box refuses, as it does one asked for while it is up.
+    /// The page that waited for it shows before the box that did is told of, since a
+    /// box refuses a page that comes while it is up.
     pub(in crate::machinery) fn speech_runs(&mut self, running: RunningSynth) {
         match self.now_runs(running) {
             SpeechSettings::Starting { notice, open, .. } => {
+                self.show_held(open);
                 if let Some(notice) = notice {
                     self.tell_dialog(ToDialog::Notice(notice));
                 }
-                self.show_held(open);
             }
             // Its caller found the start.
             SpeechSettings::Runs(_) | SpeechSettings::Switching(_) => {}
@@ -513,8 +513,8 @@ impl Shared {
 
     /// Takes the answer to a switch. Only where the synthesizer chosen runs is it
     /// written, as NVDA's `isFallback` has it (`nvda/source/synthDriverHandler.py`
-    /// 543 and 544); otherwise the dialog is told that it could not be used, before
-    /// the page that waited shows.
+    /// 543 and 544); otherwise the dialog is told that it could not be used, after
+    /// the page that waited shows, as in [`Self::speech_runs`].
     fn switched(&mut self, trace: TraceId, running: RunningSynth) {
         let used = running.synthesizer.clone();
         let SpeechSettings::Switching(Switching {
@@ -526,13 +526,14 @@ impl Shared {
         };
         if used == to {
             self.keep_synthesizer(number, to);
+            self.show_held(open);
         } else {
+            self.show_held(open);
             let (setting, value) = (SettingAt::synthesizer(), ConfigValue::Text(to.0));
             let problems = vec![Problem::CouldNotUse(Change { setting, value })];
             self.log_of(trace, Decision::ChangeRefused(number, problems.clone()));
             self.answer_dialog(number, problems);
         }
-        self.show_held(open);
     }
 
     /// Takes a later answer, in its job's turn, and saves each value that runs

@@ -125,7 +125,7 @@ impl MenuHandle {
 /// The GUI that runs for Core, to run on the process's main thread.
 #[derive(Debug)]
 pub struct MenuLoop {
-    receiver: Receiver<GuiMessage>,
+    pub(super) receiver: Receiver<GuiMessage>,
 }
 
 /// The rewrite's GUI: its handle and its loop, both ends of its channel made
