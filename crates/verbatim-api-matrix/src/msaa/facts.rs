@@ -450,7 +450,7 @@ impl verbatim_reader_rules::shell::Root<verbatim_live::reader::platform::Element
         use verbatim_reader_rules::worker::Completed;
         if let verbatim_reader_rules::shell::ShellInput::Completed(worker, outcome, _) = input {
             match self.reader.crew.completed(worker, *outcome) {
-                Some((_, Completed::Ran(run))) => {
+                Some((_, Completed::Ran(run, _))) => {
                     let number = run.number;
                     let steps = run.finish();
                     if number == request(1) {

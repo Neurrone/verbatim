@@ -37,10 +37,17 @@ pub enum ReloadOf {
 /// What a reload that was carried out came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RulesReloaded {
-    /// The generation in force, whether or not this reload began it.
-    pub generation: RulesGeneration,
-    /// Each module it was of.
-    pub modules: Vec<ModuleReload>,
+    generation: RulesGeneration,
+    modules: Vec<ModuleReload>,
+}
+
+impl RulesReloaded {
+    /// The generation in force, whether or not this reload began it, and each
+    /// module it was of.
+    #[must_use]
+    pub fn into_parts(self) -> (RulesGeneration, Vec<ModuleReload>) {
+        (self.generation, self.modules)
+    }
 }
 
 /// Why a reload was not carried out: nothing changed.

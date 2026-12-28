@@ -124,7 +124,10 @@ fn uses(rig: &mut Rig, newest: u64, oldest: u64) -> Did {
 #[track_caller]
 fn done(answers: &Answers) -> (u64, Vec<ModuleReload>) {
     match given(answers) {
-        Some(Answered::Given(Ok(done))) => (done.generation.get(), done.modules),
+        Some(Answered::Given(Ok(done))) => {
+            let (generation, modules) = done.into_parts();
+            (generation.get(), modules)
+        }
         other => panic!("a reload was carried out: {other:?}"),
     }
 }

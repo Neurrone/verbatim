@@ -8,7 +8,7 @@
 //!   `pub(super)` in [`MACHINERY`] and [`SHELL`]. So no struct literal of a
 //!   record compiles outside its module, and no flag is set from outside. A
 //!   property set's macro seals the fields it declares. What Core's shell
-//!   starts Core from ([`GIVEN`]) is no record, and no record keeps one: the
+//!   starts Core from, or reloads its rules from ([`GIVEN`]), is no record, and no record keeps one: the
 //!   shell writes its fields.
 //! - Each record of the roots carries the `NotSend` marker.
 //! - Core mints no id.
@@ -61,7 +61,7 @@ const OUTSIDE: &[&str] = &["features", "objects", "handlers"];
 /// The structs whose fields are Core's records.
 const ROOTS: &[&str] = &["Core", "Features"];
 
-/// The structs a start is given, each its file and its name, made by their
+/// The structs a start, or a reload of the rules, is given, each its file and its name, made by their
 /// fields' names and taken apart at once: none is a record, and only another
 /// given struct has a field of one.
 const GIVEN: &[(&str, &str)] = &[
@@ -69,6 +69,8 @@ const GIVEN: &[(&str, &str)] = &[
         "crates/verbatim-core/src/machinery/reducer.rs",
         "ReducerStart",
     ),
+    ("crates/verbatim-core/src/machinery/rules.rs", "ReadModule"),
+    ("crates/verbatim-core/src/machinery/rules.rs", "GoodModule"),
     ("crates/verbatim-core-shell/src/shell/start.rs", "RunStart"),
     (
         "crates/verbatim-core-shell/src/shell/start.rs",
