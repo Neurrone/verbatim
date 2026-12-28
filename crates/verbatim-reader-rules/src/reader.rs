@@ -119,20 +119,20 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     }
 
     /// The batch that `slot`'s worker gave back, to go on by `rules`, those its
-    /// root holds for it ([`Run::judged_by`]). One judged by others is no
-    /// hand-off of this root's: it is answered here, its steps still to run
-    /// failing as its defect.
+    /// worker was given it with ([`Run::judged_by`]). One judged by others is not the
+    /// batch its worker was given: it is answered here, its steps still to run
+    /// failing as a defect.
     pub fn goes_on(
         &mut self,
         slot: Slot,
         run: Run<RulesGeneration>,
-        rules: Option<&Arc<WindowRules>>,
+        rules: Option<Arc<WindowRules>>,
         spent: Spent,
     ) -> Option<Run> {
         match run.judged_by(rules) {
             Ok(run) => Some(run),
             Err(mut run) => {
-                let unheld = "a run came back judged by rules its reader does not hold";
+                let unheld = "a run came back judged by other rules than its worker was given";
                 self.effect(Effect::Defect(Some(run.trace), unheld));
                 run.fail_rest(Failure::Defect);
                 self.answer(slot, *run, spent);

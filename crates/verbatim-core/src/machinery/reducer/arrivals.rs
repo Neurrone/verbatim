@@ -43,7 +43,9 @@ impl Shared {
     pub(super) fn listener_said(&mut self, from: PeerGeneration, message: FromListener) {
         let of = match &message {
             FromListener::Answer(answer) => Some(answer.number),
-            FromListener::Event { .. } | FromListener::Process(_) => None,
+            FromListener::Event { .. } | FromListener::Process(_) | FromListener::RulesInUse(_) => {
+                None
+            }
         };
         if self.taken(from, Pair::Listener, of).is_err() {
             return;
@@ -65,6 +67,13 @@ impl Shared {
                     // Its rules are not known, so nothing can judge it.
                     let why = Decision::Malformed(from, Some(Malformed::Generation));
                     self.log_of(tell.trace(), why);
+                }
+            }
+            FromListener::RulesInUse(used) => {
+                if !self.core.rules.in_use(used) {
+                    // Its use of rules cannot be known, so it is replaced.
+                    self.log_own(Decision::Malformed(from, Some(Malformed::Generation)));
+                    self.kill(from);
                 }
             }
             FromListener::Process(program) => {

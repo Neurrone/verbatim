@@ -362,6 +362,12 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 self.reader.held(&cancel.held);
             }
             ToAssignedOutpost::HeldView(held) => self.reader.held(&held),
+            // A run begun under the ones before keeps those to its end.
+            ToAssignedOutpost::Rules(given) => {
+                if let Program::Assigned { rules, .. } = &mut self.program {
+                    *rules = Arc::new(given);
+                }
+            }
             ToAssignedOutpost::Recording(message) => {
                 self.reader.effect(Effect::Recording(message));
             }
@@ -451,11 +457,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
     fn completed(&mut self, outcome: Completed<E, FromOutpost>, worked: Worked) {
         match outcome {
             Completed::Own(opened) => self.opened(opened, worked),
-            Completed::Ran(run) => {
-                let rules = match &self.program {
-                    Program::Unassigned => None,
-                    Program::Assigned { rules, .. } => Some(rules),
-                };
+            Completed::Ran(run, rules) => {
                 let spent = Spent::Worker(worked);
                 if let Some(run) = self.reader.goes_on(self.reading, run, rules, spent) {
                     self.advance(run, spent);

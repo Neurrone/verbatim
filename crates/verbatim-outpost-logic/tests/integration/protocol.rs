@@ -9,6 +9,7 @@ use crate::served::{
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::EventKind;
+use verbatim_protocol::peer::ToAssignedOutpost;
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::fixtures::{self, request, text, window_of_class};
 use verbatim_protocol::peer::{
@@ -160,7 +161,7 @@ fn a_hand_off_of_a_run_does_not_grow_with_the_rules() {
 }
 
 /// A run its worker gives back, as live or as a replay reads it, goes on by the
-/// rules its outpost holds; one judged by a generation the outpost does not hold
+/// rules it was given with; one that names another generation
 /// is a defect, whose steps fail, and never goes on by others.
 #[test]
 fn a_run_given_back_goes_on_by_the_rules_of_its_generation() {
@@ -194,8 +195,45 @@ fn a_run_given_back_goes_on_by_the_rules_of_its_generation() {
     let first = serde_json::to_value(RulesGeneration::FIRST).expect("a generation is written");
     *run.pointer_mut("/of/Outpost").expect("an outpost's run") = first;
     served.complete(worker, Outcome::Ran(read(run)));
-    let unheld = "a run came back judged by rules its reader does not hold";
+    let unheld = "a run came back judged by other rules than its worker was given";
     assert_eq!(served.did(), [Did::Defect(unheld), answered(1, failures())]);
+}
+
+/// A run begun before the rules changed ends under those it began with, across
+/// each hand-off, while one asked after them is judged by the new ones.
+#[test]
+fn a_run_keeps_its_rules_when_its_outpost_is_given_others() {
+    let mut served = Served::with_rules(0, one_rule());
+    served.send(1, vec![focus(), focus()]);
+    let taken = served.job();
+    let third = WindowRules {
+        generation: one_rule().generation.next().expect("a third"),
+        rules: Vec::new(),
+    };
+    served.core(ToAssignedOutpost::Rules(third.clone()));
+    served.send(2, vec![focus()]);
+    assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
+    let Job::Steps(mut run) = taken.job else {
+        panic!("not a run");
+    };
+    run.answer(StepOutcome::Failed(Failure::Defect));
+    served.complete(taken.worker, Outcome::Ran(run.returned()));
+    assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
+    for (number, rules, outcomes) in [(1, one_rule(), 2), (2, third, 1)] {
+        let taken = served.job();
+        let Job::Steps(run) = &taken.job else {
+            panic!("not a run: {:?}", taken.job);
+        };
+        assert_eq!(run.rules().map(|held| &**held), Some(&rules));
+        served.ran(taken, number, vec![failed(Failure::Defect)]);
+        let failures = (0..outcomes).map(|_| StepOutcome::Failed(Failure::Defect));
+        let next = (number == 1).then(|| gave(READING, Given::Steps(2)));
+        let mut expected = vec![answered(number, failures.collect())];
+        expected.extend(next);
+        let mut did = served.did();
+        did.sort_by_key(|did| matches!(did, Did::Gave(..)));
+        assert_eq!(did, expected);
+    }
 }
 
 #[test]

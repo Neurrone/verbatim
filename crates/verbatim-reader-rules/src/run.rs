@@ -174,17 +174,17 @@ impl Run {
 }
 
 impl Run<RulesGeneration> {
-    /// The run, to go on by `rules`, those its root holds: `None` for the
+    /// The run, to go on by `rules`, those its worker was given it with: `None` for the
     /// listener's, whose runs have none.
     ///
     /// # Errors
     ///
     /// The run itself, whose rules are not those.
-    pub fn judged_by(mut self, rules: Option<&Arc<WindowRules>>) -> Result<Run, Box<Self>> {
+    pub fn judged_by(mut self, rules: Option<Arc<WindowRules>>) -> Result<Run, Box<Self>> {
         let of = match (&mut self.of, rules) {
             (Of::Listener(programs), _) => Of::Listener(std::mem::take(programs)),
             (Of::Outpost(generation), Some(rules)) if rules.generation == *generation => {
-                Of::Outpost(Judging(Arc::clone(rules)))
+                Of::Outpost(Judging(rules))
             }
             (Of::Outpost(_), _) => return Err(Box::new(self)),
         };

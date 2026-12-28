@@ -259,8 +259,9 @@ mod tests {
         let begun = text(&root.message(&first_rules(), &mut At(NOW.0).turn()));
         assert!(begun.contains("Own(SetHooks)"), "{begun}");
         assert!(!begun.contains("RegisterDesktop"), "{begun}");
-        let again = root.message(&first_rules(), &mut At(NOW.0).turn());
-        assert!(matches!(again, Err(Stop::Undecoded(_))), "{again:?}");
+        // Any that come later are taken as those it judges by from then on.
+        let again = text(&root.message(&first_rules(), &mut At(NOW.0).turn()));
+        assert_eq!(again, "Ok([])");
         let waits = text(&root.message(&ask(2, ListenerAsk::Barrier), &mut At(NOW.0).turn()));
         assert_eq!(waits, "Ok([])");
         let set = ShellInput::Delivered(Listened::HooksSet(vec![hook()]));

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use verbatim_rule_types::{
     Applications, EarlyRefusal, Event, EventAction, EventRule, Module, ModuleName, MsaaKind,
-    OneOrMore, Rule, RuleId, RulesGeneration,
+    OneOrMore, Rule, RuleId, RulesGeneration, RulesInUse,
 };
 
 use super::{Generation, Generations};
@@ -59,6 +59,28 @@ fn an_older_generation_is_held_until_a_new_listener_starts() {
     assert_eq!(rules.held(second.number().next().expect("a third")), None);
     assert!(Arc::ptr_eq(rules.for_new_listener(), &second));
     assert_eq!(rules.held(first.number()), None);
+}
+
+/// An older generation goes once the listener uses it no more, and a word on one
+/// that is not held drops nothing.
+#[test]
+fn a_generation_the_listener_uses_no_more_goes() {
+    let mut rules = Generations::first(BTreeMap::new());
+    let first = rules.newest().number();
+    let second = rules.begin(BTreeMap::new()).expect("a second").number();
+    let third = rules.begin(BTreeMap::new()).expect("a third").number();
+    let used = |newest, oldest| RulesInUse::new(newest, oldest).expect("in order");
+    let unknown = third.next().expect("a fourth");
+    assert!(!rules.in_use(used(unknown, unknown)));
+    assert!(rules.in_use(used(third, first)));
+    assert!(rules.held(first).is_some());
+    assert!(rules.in_use(used(third, second)));
+    assert_eq!(rules.held(first), None);
+    assert!(rules.held(second).is_some());
+    assert!(!rules.in_use(used(third, first)));
+    assert!(rules.in_use(RulesInUse::only(third)));
+    assert_eq!(rules.held(second), None);
+    assert!(rules.held(third).is_some());
 }
 
 /// The listener is sent the refusals it judges, and none that Core does, each

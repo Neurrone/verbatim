@@ -22,6 +22,7 @@ use verbatim_reader_rules::rig::{Desk, Element, MayBlock, Taken, stepping, unope
 use verbatim_reader_rules::role::ListenerAsks;
 use verbatim_reader_rules::run::Run;
 use verbatim_reader_rules::worker::{Job, Outcome as Ran};
+use verbatim_rule_types::RulesGeneration;
 
 use crate::protocol::{
     Did, HOST, NOTEPAD, PLAIN, PROCESS, event, in_front, job_worked, root, runtime_id,
@@ -371,6 +372,19 @@ impl Listening {
         drop(check.element.open(&MayBlock));
     }
 
+    /// Takes the job given first, an event's check on worker `worker`, which
+    /// the test answers: the generation of the rules it judges by.
+    #[track_caller]
+    pub(super) fn check_rules(&mut self, worker: u64) -> RulesGeneration {
+        let taken = self.job();
+        assert_eq!(taken.worker, WorkerId::mint(worker));
+        let Job::Own(check) = taken.job else {
+            panic!("not a check: {:?}", taken.job);
+        };
+        drop(check.element.open(&MayBlock));
+        check.rules.generation
+    }
+
     /// Worker `worker`'s check found `found`.
     pub(super) fn checked(&mut self, worker: u64, found: CheckedEvent<Element>) {
         self.complete(worker, Ran::Own(Box::new(found)));
@@ -409,6 +423,13 @@ impl Listening {
             drop(element.open(&MayBlock));
         }
         self.complete(worker, Ran::Done);
+    }
+
+    /// The job of worker `worker`, already taken, panics.
+    pub(super) fn panics(&mut self, worker: u64) {
+        let worker = WorkerId::mint(worker);
+        self.owed.retain(|owed| *owed != worker);
+        self.input(Input::Panicked(worker));
     }
 
     /// Takes the job given first, of request `number` on worker `worker`,

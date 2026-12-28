@@ -20,6 +20,7 @@ use verbatim_protocol::peer::{
     ToListener, ToUnassignedOutpost, ToUnstartedListener,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
+use verbatim_rule_types::{ListenerRules, WindowRules};
 
 use verbatim_settings::dialog::{ChangeNumber, Problem, ToDialog, WaitingKeep};
 
@@ -227,11 +228,13 @@ impl Rig {
                 Ok(())
             }
             ToChild::UnstartedListener(ToUnstartedListener::Rules(_))
-            | ToChild::Listener(ToListener::Ask(_) | ToListener::Exited(_))
+            | ToChild::Listener(
+                ToListener::Ask(_) | ToListener::Exited(_) | ToListener::Rules(_),
+            )
             | ToChild::Unassigned(
                 ToUnassignedOutpost::Assign(_) | ToUnassignedOutpost::Ping { .. },
             )
-            | ToChild::Assigned(ToAssignedOutpost::Ask(_)) => Ok(()),
+            | ToChild::Assigned(ToAssignedOutpost::Ask(_) | ToAssignedOutpost::Rules(_)) => Ok(()),
             ToChild::UnstartedListener(ToUnstartedListener::Recording(_))
             | ToChild::Listener(ToListener::Recording(_))
             | ToChild::Unassigned(ToUnassignedOutpost::Recording(_))
@@ -295,6 +298,11 @@ impl Rig {
             }
             ToChild::Listener(ToListener::Exited(run)) => {
                 format!("exited {peer} {}", run.pid.get())
+            }
+            ToChild::Listener(ToListener::Rules(ListenerRules { generation, .. }))
+            | ToChild::Assigned(ToAssignedOutpost::Rules(WindowRules { generation, .. })) => {
+                self.rules.insert(to, generation);
+                format!("rules {generation} {peer}")
             }
             ToChild::UnstartedListener(ToUnstartedListener::Rules(rules)) => {
                 let before = self.rules.insert(to, rules.generation);

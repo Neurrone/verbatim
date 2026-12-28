@@ -17,7 +17,7 @@ use super::reference::{Addressed, CoreRef, ReaderRef, UiaNode};
 use super::tell::{ListenerTell, ReaderOutpostTell};
 use verbatim_model::TraceId;
 use verbatim_model::objects::FollowGroup;
-use verbatim_rule_types::{ListenerRules, RulesGeneration, WindowRules};
+use verbatim_rule_types::{ListenerRules, RulesGeneration, RulesInUse, WindowRules};
 
 /// A time on the run's shared clock, in microseconds.
 #[derive(
@@ -267,6 +267,9 @@ pub enum ToListener {
     /// run's id if the record is that run, with its workers, what they keep
     /// and the requests waiting on them, each answered `NotThere`.
     Exited(ProcessRun),
+    /// The rules it judges each later event by, whole. An event it has taken
+    /// keeps those it was taken under.
+    Rules(ListenerRules),
     /// To start or stop recording.
     Recording(ToReader),
 }
@@ -310,6 +313,9 @@ pub enum FromListener {
     /// A program with its name, before the first message naming it, as the
     /// listener's record of its process is made or changes to a later run.
     Process(Program),
+    /// Which rules it uses, told as that changes and behind every event judged
+    /// by any it uses no more; never of its first rules, which Core chose.
+    RulesInUse(RulesInUse),
 }
 
 /// What Core writes an outpost with no program, which may only be asked how
@@ -345,6 +351,9 @@ pub enum ToAssignedOutpost {
     Cancel(Cancel),
     /// The held view alone, once Core has stepped a reader's whole window.
     HeldView(HeldView),
+    /// The rules for its program, whole, by which it reads each request
+    /// written after this. It answers nothing, since the pipe keeps that order.
+    Rules(WindowRules),
     /// To start or stop recording.
     Recording(ToReader),
 }
@@ -487,4 +496,4 @@ pub enum Handled {
     Through(Position),
 }
 
-names_no_ids!(ProcessKey, ProcessRun, Program, RulesGeneration);
+names_no_ids!(ProcessKey, ProcessRun, Program, RulesGeneration, RulesInUse);

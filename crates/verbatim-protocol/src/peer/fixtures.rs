@@ -685,7 +685,9 @@ impl Of {
     pub const fn listener(message: &FromListener) -> Self {
         match message {
             FromListener::Answer(answer) => Self::Answer(answer.number),
-            FromListener::Event { .. } | FromListener::Process(_) => Self::Nothing,
+            FromListener::Event { .. } | FromListener::Process(_) | FromListener::RulesInUse(_) => {
+                Self::Nothing
+            }
         }
     }
 

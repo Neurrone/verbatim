@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use verbatim_protocol::peer::{AppName, EventKind, FromListener, ProcessKey, Program, fixtures};
 use verbatim_rule_types::{
     Applications, Matcher, Module, ModuleName, OneOrMore, ProgramName, Rule, RuleId,
-    RulesGeneration, WindowFact, WindowRule,
+    RulesGeneration, RulesInUse, WindowFact, WindowRule,
 };
 
 use super::inputs::{activated, ask};
@@ -81,6 +81,33 @@ fn an_event_of_rules_core_does_not_hold_is_dropped() {
         drop(rig.pass(PUMP_MAX_DELAY));
         assert_eq!(events(&mut rig), taken + 1);
     }
+}
+
+/// The listener's word on the rules it uses drops the generations before its
+/// oldest, while one that names a generation Core does not hold is malformed,
+/// and its listener is replaced.
+#[test]
+fn the_generations_a_listener_uses_no_more_are_dropped() {
+    let mut rig = Rig::listening_with(&[]);
+    let second = begin(&mut rig);
+    let held = |rig: &mut Rig| rig.read(|core| core.rules.held(RulesGeneration::FIRST).is_some());
+    let says = |newest, oldest| {
+        FromListener::RulesInUse(RulesInUse::new(newest, oldest).expect("in order"))
+    };
+    rig.tells(says(second, RulesGeneration::FIRST)).nothing();
+    assert!(held(&mut rig));
+    rig.tells(says(second, second)).nothing();
+    assert!(!held(&mut rig));
+    let told = rig.tells(says(second, RulesGeneration::FIRST));
+    assert_eq!(told, ["close gone"]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "malformed 2 Some(Generation)",
+            "ended Listener 2",
+            "exited 2 Deliberate(PipeClosed)"
+        ]
+    );
 }
 
 /// An event waiting unsorted is saved with the rules it was judged by, which

@@ -40,6 +40,61 @@ impl RulesGeneration {
     }
 }
 
+/// Which generations the listener uses: the one it judges new events by, and
+/// the oldest that a check under way, or waiting, still judges by. No event it
+/// tells later names an older one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "(RulesGeneration, RulesGeneration)")]
+#[serde(into = "(RulesGeneration, RulesGeneration)")]
+pub struct RulesInUse {
+    newest: RulesGeneration,
+    oldest: RulesGeneration,
+}
+
+impl RulesInUse {
+    /// `newest` for new events, and `oldest` the oldest a check has: `None`
+    /// where `oldest` is the newer of the two, which none can be.
+    #[must_use]
+    pub fn new(newest: RulesGeneration, oldest: RulesGeneration) -> Option<Self> {
+        (oldest <= newest).then_some(Self { newest, oldest })
+    }
+
+    /// `newest` alone.
+    #[must_use]
+    pub const fn only(newest: RulesGeneration) -> Self {
+        Self {
+            newest,
+            oldest: newest,
+        }
+    }
+
+    /// The one new events are judged by.
+    #[must_use]
+    pub const fn newest(self) -> RulesGeneration {
+        self.newest
+    }
+
+    /// The oldest one that a check has.
+    #[must_use]
+    pub const fn oldest(self) -> RulesGeneration {
+        self.oldest
+    }
+}
+
+impl TryFrom<(RulesGeneration, RulesGeneration)> for RulesInUse {
+    type Error = &'static str;
+
+    fn try_from((newest, oldest): (RulesGeneration, RulesGeneration)) -> Result<Self, Self::Error> {
+        Self::new(newest, oldest).ok_or("the oldest rules in use are newer than the newest")
+    }
+}
+
+impl From<RulesInUse> for (RulesGeneration, RulesGeneration) {
+    fn from(used: RulesInUse) -> Self {
+        (used.newest, used.oldest)
+    }
+}
+
 /// A rule with where it is written.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Named<R> {
@@ -92,5 +147,12 @@ mod tests {
         assert!(serde_json::from_str::<RulesGeneration>("0").is_err());
         let last: RulesGeneration = serde_json::from_str(&u64::MAX.to_string()).unwrap();
         assert_eq!(last.next(), None);
+    }
+
+    #[test]
+    fn the_oldest_rules_in_use_are_never_newer_than_the_newest() {
+        let used: RulesInUse = serde_json::from_str("[2,1]").unwrap();
+        assert_eq!((used.newest().get(), used.oldest().get()), (2, 1));
+        assert!(serde_json::from_str::<RulesInUse>("[1,2]").is_err());
     }
 }

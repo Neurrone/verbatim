@@ -4,8 +4,10 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Debug;
 
+use std::sync::Arc;
 use verbatim_protocol::peer::batch::MOST_ABANDONED;
 use verbatim_protocol::peer::{CancelReason, Failure, FromListener, RequestNumber};
+use verbatim_rule_types::{RulesGeneration, WindowRules};
 
 use crate::arena::Names;
 use crate::event::EventCheck;
@@ -66,14 +68,17 @@ pub(crate) enum Retirement {
     AtNoPost,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 enum Stage {
     #[default]
     Idle,
-    /// Its job is no request's.
-    Busy,
-    /// Its job is this request's.
-    Running(RequestNumber),
+    /// Its job is no request's. An event's check judges by the rules of this
+    /// generation.
+    Busy(Option<RulesGeneration>),
+    /// Its job is this request's, and judges by these rules if it is an
+    /// outpost's run, which gives back only their number: held here, they last
+    /// until the run comes back, whatever its root is given meanwhile.
+    Running(RequestNumber, Option<Arc<WindowRules>>),
     /// Its job is this request's, which Core awaits no more.
     Withdrawn(RequestNumber),
 }
@@ -246,8 +251,8 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
             return Vec::new();
         };
         let running = match post.stage {
-            Stage::Running(number) => Some(number),
-            Stage::Idle | Stage::Busy | Stage::Withdrawn(_) => None,
+            Stage::Running(number, _) => Some(number),
+            Stage::Idle | Stage::Busy(_) | Stage::Withdrawn(_) => None,
         };
         running
             .into_iter()
@@ -266,7 +271,8 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
     ) -> Option<WorkerId> {
         let mut posts = self.posts.iter_mut();
         let (slot, waiting) = posts.find_map(|(slot, post)| {
-            if matches!(post.stage, Stage::Running(own) | Stage::Withdrawn(own) if own == number) {
+            if matches!(post.stage, Stage::Running(own, _) | Stage::Withdrawn(own) if own == number)
+            {
                 post.stage = Stage::Withdrawn(number);
                 return Some((*slot, None));
             }
@@ -321,8 +327,8 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
             Retired::Panicked => {
                 self.effects.push(Effect::End(worker, Outcome::Done));
                 let answered = match stage {
-                    Stage::Running(number) => Some(number),
-                    Stage::Idle | Stage::Busy | Stage::Withdrawn(_) => None,
+                    Stage::Running(number, _) => Some(number),
+                    Stage::Idle | Stage::Busy(_) | Stage::Withdrawn(_) => None,
                 };
                 Retirement::AtPost { answered }
             }
@@ -347,7 +353,7 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
     #[must_use]
     pub fn unfinished(&self) -> bool {
         self.posts.values().any(|post| {
-            let begun = matches!(post.stage, Stage::Busy | Stage::Running(_));
+            let begun = matches!(post.stage, Stage::Busy(_) | Stage::Running(..));
             let mut jobs = post.jobs.iter();
             begun || jobs.any(|job| !matches!(job, Job::Release(..)))
         })
@@ -406,10 +412,10 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
         };
         let slot = *slot;
         let stage = std::mem::replace(&mut post.stage, Stage::Idle);
-        let completed = match outcome {
-            Outcome::Ran(run) => Completed::Ran(run),
-            Outcome::Own(done) => Completed::Own(done),
-            Outcome::Done => Completed::Done,
+        let run = match outcome {
+            Outcome::Ran(run) => run,
+            Outcome::Own(done) => return Some((slot, Completed::Own(done))),
+            Outcome::Done => return Some((slot, Completed::Done)),
             // A live worker's gate is never dead, so its calls are never
             // refused: its steps still to run fail as its defect.
             Outcome::Abandoned(mut run) => {
@@ -417,18 +423,19 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
                 self.effects
                     .push(Effect::Defect(trace, "a live worker's call was refused"));
                 run.fail_rest(Failure::Defect);
-                Completed::Ran(run)
+                run
             }
         };
-        match completed {
-            Completed::Ran(run) if matches!(stage, Stage::Withdrawn(_)) => {
+        let rules = match stage {
+            Stage::Withdrawn(_) => {
                 self.discard(slot, run);
-                None
+                return None;
             }
-            completed @ (Completed::Ran(_) | Completed::Own(_) | Completed::Done) => {
-                Some((slot, completed))
-            }
-        }
+            Stage::Running(_, rules) => rules,
+            // No worker gives back a batch it was not given.
+            Stage::Idle | Stage::Busy(_) => None,
+        };
+        Some((slot, Completed::Ran(run, rules)))
     }
 
     /// Gives each idle worker its next job, with what `names` says it is
@@ -440,7 +447,12 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
                 return true;
             }
             if let Some(job) = post.jobs.pop_front() {
-                post.stage = request(&job).map_or(Stage::Busy, Stage::Running);
+                post.stage = match (&job, request(&job)) {
+                    (Job::Steps(run), _) => Stage::Running(run.number, run.rules().cloned()),
+                    (_, Some(number)) => Stage::Running(number, None),
+                    (Job::Own(own), None) => Stage::Busy(M::judged_by(own)),
+                    (Job::Release(..), None) => Stage::Busy(None),
+                };
                 let names = names(&job);
                 effects.push(Effect::Job(Posted(post.worker), job, names));
             } else if post.closing {
@@ -453,6 +465,25 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
 }
 
 impl<E: Debug> Crew<E, FromListener> {
+    /// The oldest generation of rules an event's check judges by, under way or
+    /// waiting: `None` with no check. An abandoned worker's is none, since what
+    /// it gives is told to no one.
+    #[must_use]
+    pub fn oldest_check(&self) -> Option<RulesGeneration> {
+        let each = self.posts.values().flat_map(|post| {
+            let under_way = match post.stage {
+                Stage::Busy(rules) => rules,
+                Stage::Idle | Stage::Running(..) | Stage::Withdrawn(_) => None,
+            };
+            let waiting = post.jobs.iter().filter_map(|job| match job {
+                Job::Own(check) => Some(check.rules.generation),
+                Job::Steps(_) | Job::Release(..) => None,
+            });
+            under_way.into_iter().chain(waiting)
+        });
+        each.min()
+    }
+
     /// Gives a slot the calls of an event, in place of those that wait of an
     /// event it replaces.
     pub fn check(&mut self, slot: Slot, check: EventCheck<E>) {
@@ -661,7 +692,7 @@ mod tests {
         let slot = opened(&mut crew);
         crew.give(slot, steps(3));
         assert_eq!(dispatched(&mut crew), given(steps(3)));
-        let Some((_, Completed::Ran(run))) =
+        let Some((_, Completed::Ran(run, _))) =
             crew.completed(FIRST, Outcome::Abandoned(run(3).returned()))
         else {
             panic!("the run is passed on");

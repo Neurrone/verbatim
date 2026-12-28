@@ -113,7 +113,7 @@ impl ToCore for FromListener {
             ToListener::Ask(ask) => Some(ask.held),
             ToListener::Cancel(cancel) => Some(cancel.held),
             ToListener::HeldView(held) => Some(held),
-            ToListener::Exited(_) | ToListener::Recording(_) => None,
+            ToListener::Exited(_) | ToListener::Rules(_) | ToListener::Recording(_) => None,
         }
     }
 }
@@ -136,7 +136,7 @@ impl ToCore for FromOutpost {
             ToAssignedOutpost::Ask(ask) => Some(ask.held),
             ToAssignedOutpost::Cancel(cancel) => Some(cancel.held),
             ToAssignedOutpost::HeldView(held) => Some(held),
-            ToAssignedOutpost::Recording(_) => None,
+            ToAssignedOutpost::Rules(_) | ToAssignedOutpost::Recording(_) => None,
         }
     }
 }

@@ -72,6 +72,6 @@ pub use rule::{
     MOST_STEPS, Matcher, NearFact, NoSuchChange, ObjectFact, RenameFact, Rule, RuleFact, SetTest,
     Step, TextChange, TextSource, WindowClass, WindowFact, WindowRule,
 };
-pub use sent::{ForPrograms, ListenerRules, Named, RulesGeneration, WindowRules};
+pub use sent::{ForPrograms, ListenerRules, Named, RulesGeneration, RulesInUse, WindowRules};
 pub use values::{NumberTest, TextTest, VersionTest, Word};
 pub use vocabulary::Vocabulary;

@@ -10,7 +10,7 @@
 //! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window: Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
 //! - It reads only elements it was told of: a batch that names none is refused. A UI Automation event from a hung window is dropped and reported as `HungWindow`.
 //! - Its root has a stage before its rules, which takes them and a recording's messages alone, and one after: it hears nothing without rules, since setting the desktop's hooks, and then registering for UI Automation, is what it does as they come. Each event is told with the generation of the rules the root had as it took the event, and an event's check holds those rules itself, so one that waits behind a stuck check keeps them.
-//! - Its root's part, written only by its `Saves::saved`, which pairs the root's own quiet token with its save, holds the listener with its rules, its probes and its desktop's `WinEvent` hooks, which the event thread sets once; neither the root nor the listener has a `Serialize` of its own, and neither is quiet until those hooks are set.
+//! - Its root's part, written only by its `Saves::saved`, which pairs the root's own quiet token with its save, holds the listener with its rules, which of them Core knows it uses, its probes and its desktop's `WinEvent` hooks, which the event thread sets once; neither the root nor the listener has a `Serialize` of its own, and neither is quiet until those hooks are set.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -61,7 +61,7 @@ use verbatim_reader_rules::run::Run;
 use verbatim_reader_rules::saved::{NotQuiet, Quiet, Scoped};
 use verbatim_reader_rules::win_event::DesktopHook;
 use verbatim_reader_rules::worker::{Completed, Job, Outcome};
-use verbatim_rule_types::{ListenerRules, RulesGeneration};
+use verbatim_rule_types::{ListenerRules, RulesGeneration, RulesInUse};
 
 /// How many of an application's reading workers may be abandoned to calls
 /// that never return.
@@ -169,6 +169,9 @@ pub struct Listener<E: Debug> {
     ignored: BTreeSet<Pid>,
     /// The rules it judges by.
     rules: Arc<ListenerRules>,
+    /// What Core knows of the rules it uses: its first alone, or what it last
+    /// told.
+    in_use: RulesInUse,
     desktop: Desktop,
     /// The `Barrier`s, each answered once no work is left.
     barriers: BTreeSet<RequestNumber>,
@@ -197,6 +200,7 @@ impl<E: Clone + Debug> Listener<E> {
             scoped: Scoped::default(),
             reader,
             ignored,
+            in_use: RulesInUse::only(rules.generation),
             rules: Arc::new(rules),
             desktop: Desktop::Hooking,
             barriers: BTreeSet::new(),
@@ -271,8 +275,27 @@ impl<E: Clone + Debug> Listener<E> {
             }
             Input::HooksSet(hooks) => self.hooked(hooks),
         }
+        self.tell_rules_in_use();
         self.go_on();
         Ok(self.reader.finish())
+    }
+
+    /// Tells Core which rules it uses as that changes, behind each event the
+    /// step told. The oldest is worked out only while a check may have older
+    /// rules than the newest.
+    fn tell_rules_in_use(&mut self) {
+        let newest = self.rules.generation;
+        if self.in_use == RulesInUse::only(newest) {
+            return;
+        }
+        // A check has the rules of its event's time, never newer ones.
+        let oldest = self.reader.crew.oldest_check();
+        let used = oldest.and_then(|oldest| RulesInUse::new(newest, oldest));
+        let used = used.unwrap_or(RulesInUse::only(newest));
+        if self.in_use != used {
+            self.in_use = used;
+            self.reader.send(FromListener::RulesInUse(used));
+        }
     }
 
     /// Tells Core of an event judged by the rules of the generation `rules`.
@@ -334,6 +357,7 @@ impl<E: Clone + Debug> Listener<E> {
             ToListener::Recording(message) => {
                 self.reader.effect(Effect::Recording(message));
             }
+            ToListener::Rules(rules) => self.rules = Arc::new(rules),
             // Only the run that exited: a later run of its id stays.
             ToListener::Exited(run) => {
                 let held = self.apps.get(&run.pid).map(|app| app.key);
@@ -444,8 +468,8 @@ impl<E: Clone + Debug> Listener<E> {
         now: Time,
     ) {
         match outcome {
-            Completed::Ran(run) => {
-                if let Some(run) = self.reader.goes_on(slot, run, None, Spent::Worker(worked)) {
+            Completed::Ran(run, rules) => {
+                if let Some(run) = self.reader.goes_on(slot, run, rules, Spent::Worker(worked)) {
                     self.advance(slot, run, worked);
                 }
             }

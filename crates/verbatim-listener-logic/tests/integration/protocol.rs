@@ -8,6 +8,7 @@ mod barriers;
 mod keeping;
 mod rig;
 mod rig_checks;
+mod rules;
 mod telling;
 mod workers;
 

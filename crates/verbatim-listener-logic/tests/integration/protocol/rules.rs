@@ -1,0 +1,96 @@
+//! The rules a listener judges by as they change, and what it tells Core of
+//! those it uses.
+
+use verbatim_listener_logic::Input;
+use verbatim_protocol::peer::fixtures::rules;
+use verbatim_protocol::peer::{EventKind, FromListener, ToListener, WinEvent};
+use verbatim_reader_rules::event::CheckedEvent;
+use verbatim_rule_types::{ListenerRules, RulesGeneration};
+
+use crate::protocol::rig::Listening;
+use crate::protocol::{CHECK, Did, NEXT, TERMINAL, focus_found};
+
+/// Gives the listener the rules of generation `number`.
+fn given_rules(listening: &mut Listening, number: u64) {
+    let rules = ListenerRules {
+        generation: generation(number),
+        ..rules()
+    };
+    listening.input(Input::Core(ToListener::Rules(rules)));
+}
+
+fn generation(number: u64) -> RulesGeneration {
+    serde_json::from_value(number.into()).expect("a generation")
+}
+
+/// What it has told since this was last asked of rules: the generation of each
+/// event, and each word on those it uses.
+fn told_of_rules(listening: &mut Listening) -> Vec<String> {
+    let did = listening.did().into_iter();
+    let told = did.filter_map(|did| match did {
+        Did::Sent(FromListener::Event { rules, .. }) => Some(format!("event {rules}")),
+        Did::Sent(FromListener::RulesInUse(used)) => {
+            Some(format!("uses {} {}", used.newest(), used.oldest()))
+        }
+        _ => None,
+    });
+    told.collect()
+}
+
+/// An event waiting behind a stuck check keeps the rules it was heard under, and
+/// Core is told the rules in use as they change alone: at once as new ones come,
+/// and once the last check of the older ends, behind its event.
+#[test]
+fn a_check_keeps_its_rules_and_core_is_told_which_are_in_use() {
+    let mut listening = Listening::started(&[]);
+    let stuck = listening.uia(EventKind::UiaFocus, "stuck");
+    let waiting = listening.uia(EventKind::UiaElementSelected, "waiting");
+    assert_eq!(told_of_rules(&mut listening), [""; 0]);
+    given_rules(&mut listening, 2);
+    assert_eq!(told_of_rules(&mut listening), ["uses 2 1"]);
+    let later = listening.uia(EventKind::UiaFocus, "later");
+    listening.win_event(WinEvent::Focus, (TERMINAL, -4));
+    assert_eq!(told_of_rules(&mut listening), ["event 2"]);
+
+    listening.check(CHECK, (&stuck, "stuck"), &[], &[]);
+    listening.checked(CHECK, focus_found(&stuck, "stuck"));
+    assert_eq!(told_of_rules(&mut listening), ["event 1"]);
+    assert_eq!(listening.check_rules(CHECK), RulesGeneration::FIRST);
+    listening.checked(CHECK, focus_found(&waiting, "waiting"));
+    assert_eq!(told_of_rules(&mut listening), ["event 1", "uses 2 2"]);
+    assert_eq!(listening.check_rules(CHECK), generation(2));
+    let found = CheckedEvent {
+        rules: generation(2),
+        ..focus_found(&later, "later")
+    };
+    listening.checked(CHECK, found);
+    assert_eq!(told_of_rules(&mut listening), ["event 2"]);
+}
+
+/// A check that ends with no event, as its job panics or a later event of the
+/// same kind takes the place of its own, uses no rules any more; with no check
+/// of older rules, the new ones alone are in use at once.
+#[test]
+fn a_check_that_tells_nothing_leaves_its_rules() {
+    let mut listening = Listening::started(&[]);
+    given_rules(&mut listening, 2);
+    assert_eq!(told_of_rules(&mut listening), ["uses 2 2"]);
+    listening.uia(EventKind::UiaFocus, "stuck");
+    given_rules(&mut listening, 3);
+    listening.uia(EventKind::UiaLayoutInvalidated, "waiting");
+    given_rules(&mut listening, 4);
+    assert_eq!(told_of_rules(&mut listening), ["uses 3 2", "uses 4 2"]);
+    assert_eq!(listening.check_rules(CHECK), generation(2));
+    let later = listening.uia(EventKind::UiaLayoutInvalidated, "waiting");
+    // The event that waited is replaced, so the stuck check's alone are older.
+    listening.panics(CHECK);
+    assert_eq!(told_of_rules(&mut listening), ["uses 4 4"]);
+    listening.release(NEXT, (0, 1));
+    assert_eq!(listening.check_rules(NEXT), generation(4));
+    let found = CheckedEvent {
+        rules: generation(4),
+        ..focus_found(&later, "waiting")
+    };
+    listening.checked(NEXT, found);
+    assert_eq!(told_of_rules(&mut listening), ["event 4"]);
+}

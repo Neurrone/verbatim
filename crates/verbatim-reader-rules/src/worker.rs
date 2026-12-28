@@ -4,9 +4,10 @@
 
 use std::fmt::Debug;
 
+use std::sync::Arc;
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::{Follow, Id, NamesIds, RequestNumber};
-use verbatim_rule_types::RulesGeneration;
+use verbatim_rule_types::{RulesGeneration, WindowRules};
 
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
@@ -109,8 +110,9 @@ pub enum Outcome<E: Debug, M: Role<E>> {
 /// never leaves the crew ([`Outcome::Abandoned`]).
 #[derive(Debug)]
 pub enum Completed<E: Debug, M: Role<E>> {
-    /// A batch, some steps further on.
-    Ran(Run<RulesGeneration>),
+    /// A batch, some steps further on, with the rules it judges by, as its
+    /// worker was given it: none for the listener's.
+    Ran(Run<RulesGeneration>, Option<Arc<WindowRules>>),
     /// What a job only this reader gives gave.
     Own(M::Done),
     /// Nothing to tell.

@@ -562,7 +562,9 @@ impl Rig {
                 ReaderOutpostTell::Terminal(tell) => &mut tell.trace,
                 ReaderOutpostTell::Hung(tell) => &mut tell.trace,
             },
-            Said::Listener(FromListener::Answer(_) | FromListener::Process(_))
+            Said::Listener(
+                FromListener::Answer(_) | FromListener::Process(_) | FromListener::RulesInUse(_),
+            )
             | Said::Outpost(FromOutpost::Answer(_)) => return said,
         };
         *trace = self.tells.next();

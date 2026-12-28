@@ -8,6 +8,7 @@ use std::fmt::Debug;
 
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::{FromListener, FromOutpost, RequestNumber};
+use verbatim_rule_types::RulesGeneration;
 
 use crate::arena::Names;
 use crate::event::{CheckedEvent, EventCheck, Listened};
@@ -33,6 +34,10 @@ pub trait Role<E: Debug>: Outgoing + Sized {
 
     /// The request a job of its own is for, `None` for one of no request.
     fn request(job: &Self::Job) -> Option<RequestNumber>;
+
+    /// The generation of the rules a job of its own judges an event by, `None`
+    /// for one that judges none.
+    fn judged_by(job: &Self::Job) -> Option<RulesGeneration>;
 
     /// The trace a job of its own is run for.
     fn trace(job: &Self::Job) -> TraceId;
@@ -128,6 +133,10 @@ impl<E: Debug> Role<E> for FromListener {
         None
     }
 
+    fn judged_by(check: &Self::Job) -> Option<RulesGeneration> {
+        Some(check.rules.generation)
+    }
+
     fn trace(check: &Self::Job) -> TraceId {
         check.about.trace
     }
@@ -174,6 +183,12 @@ impl<E: Debug> Role<E> for FromOutpost {
         Some(match job {
             OutpostJob::Open(opening) => opening.number,
         })
+    }
+
+    fn judged_by(job: &Self::Job) -> Option<RulesGeneration> {
+        match job {
+            OutpostJob::Open(_) => None,
+        }
     }
 
     fn trace(job: &Self::Job) -> TraceId {

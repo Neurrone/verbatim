@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
+use verbatim_rule_types::{RulesGeneration, RulesInUse};
 
 use super::identity::msaa;
 use super::{Named, encoded, read};
@@ -50,6 +51,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
         ToListener::Ask(ask(ListenerAsk::Barrier)),
         ToListener::Cancel(cancel()),
         ToListener::HeldView(held.clone()),
+        ToListener::Rules(fixtures::rules()),
         ToListener::Exited(ProcessRun {
             pid: verbatim_model::Pid::of::<7>(),
             created: 9,
@@ -69,6 +71,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
         ToAssignedOutpost::Ask(asked(OutpostAsk::Barrier)),
         ToAssignedOutpost::Cancel(cancel()),
         ToAssignedOutpost::HeldView(held.clone()),
+        ToAssignedOutpost::Rules((*fixtures::held_rules()).clone()),
     ];
     for message in assigned {
         let text = encoded(&message);
@@ -231,6 +234,9 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
     let told = [
         encoded(&told(event())),
         encoded(&FromListener::Process(fixtures::program(fixtures::RUN))),
+        encoded(&FromListener::RulesInUse(RulesInUse::only(
+            RulesGeneration::FIRST,
+        ))),
         encoded(&FromListener::Answer(Answer {
             number,
             outcome: Outcome::Result(ListenerResult::Idle),
@@ -255,13 +261,14 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
 /// `tell`, judged by the first rules.
 const fn told(tell: Box<ListenerTell>) -> FromListener {
     FromListener::Event {
-        rules: verbatim_rule_types::RulesGeneration::FIRST,
+        rules: RulesGeneration::FIRST,
         tell,
     }
 }
 
 /// The two messages an unstarted listener takes go to its pipe and back, and
-/// none of a listening one's but a recording's reads as either.
+/// no other of a listening one's reads as either: rules and a recording's
+/// messages are alike in both stages.
 #[test]
 fn an_unstarted_listener_reads_its_rules_and_a_recordings_messages_alone() {
     let rules = encoded(&ToUnstartedListener::Rules(fixtures::rules()));
@@ -272,7 +279,8 @@ fn an_unstarted_listener_reads_its_rules_and_a_recordings_messages_alone() {
         let back: ToUnstartedListener = serde_json::from_str(text).unwrap();
         assert_eq!(encoded(&back), **text);
     }
-    assert!(serde_json::from_str::<ToListener>(&rules).is_err());
+    let later = encoded(&ToListener::Rules(fixtures::rules()));
+    assert_eq!(later, rules);
     let exited = encoded(&ToListener::Exited(fixtures::RUN));
     assert!(serde_json::from_str::<ToUnstartedListener>(&exited).is_err());
 }
@@ -294,7 +302,10 @@ fn no_message_reads_as_a_frame_that_did_not_decode() {
             FromListener::Event { .. } => {
                 Some(FromListener::Process(fixtures::program(fixtures::RUN)))
             }
-            FromListener::Process(_) => None,
+            FromListener::Process(_) => Some(FromListener::RulesInUse(RulesInUse::only(
+                RulesGeneration::FIRST,
+            ))),
+            FromListener::RulesInUse(_) => None,
         };
     }
     let mut next = Some(fixtures::outpost(refused()));

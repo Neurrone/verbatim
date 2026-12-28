@@ -10,7 +10,7 @@ use verbatim_extension_rules::Supported;
 use verbatim_model::Phrase;
 use verbatim_rule_types::{
     ForPrograms, ListenerRules, Module, ModuleName, Named, ProgramName, Rule, RulesGeneration,
-    WindowRules,
+    RulesInUse, WindowRules,
 };
 
 use crate::core::{Core, NotSend};
@@ -183,6 +183,19 @@ impl Generations {
         } else {
             self.older.get(&number)
         }
+    }
+
+    /// The listener uses the generations `used` says: each older one goes, since
+    /// no event names it from here on. `false`, with nothing dropped, for one
+    /// that is not held.
+    pub(crate) fn in_use(&mut self, used: RulesInUse) -> bool {
+        let is_held = [used.newest(), used.oldest()]
+            .iter()
+            .all(|number| self.held(*number).is_some());
+        if is_held {
+            self.older.retain(|number, _| *number >= used.oldest());
+        }
+        is_held
     }
 
     /// The one in force as a new listener starts with it: every older one
