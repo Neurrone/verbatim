@@ -395,35 +395,39 @@ F1 help in the settings dialog.
 
 ## Plan
 
-One line of work builds the pieces in order. The items are the open ones of each piece's file on 2026-12-28, and the dates follow from the pace at which items were finished until then (Claude, 2026-12-28).
+One line of work builds the pieces in order. The items are the open ones of each piece's file on 2026-12-28, sized one by one, and the dates follow from the sized work finished until then (Claude, 2026-12-28). "Small" to "Process" count the changes that build the items, by size.
 
-| Piece | Open items | Ends, at the pace since the recordings | Ends, at the pace since 2026-12-12 |
-|---|---|---|---|
-| Speech reducer | 15 | 2026-12-29 | 2026-12-29 |
-| The GUI | 3 | 2026-12-29 | 2026-12-30 |
-| Events and objects | 124 | 2027-01-02 | 2027-01-06 |
-| Text, editing and native lists | 91 | 2027-01-05 | 2027-01-12 |
-| Focus and announcements | 84 | 2027-01-07 | 2027-01-17 |
-| Keys and commands | 27 | 2027-01-08 | 2027-01-19 |
-| Extension host and API | 59 | 2027-01-10 | 2027-01-23 |
-| Review, navigation and say-all | 62 | 2027-01-12 | 2027-01-27 |
-| Synthesizers | 22 | 2027-01-12 | 2027-01-28 |
-| Windows built-ins | 63 | 2027-01-14 | 2027-02-01 |
-| Terminals | 64 | 2027-01-16 | 2027-02-05 |
-| Resilience and security | 41 | 2027-01-18 | 2027-02-08 |
-| Verbatim's own windows | 38 | 2027-01-19 | 2027-02-10 |
-| IAccessible2 and the helper | 62 | 2027-01-21 | 2027-02-14 |
-| Browse mode | 173 | 2027-01-26 | 2027-02-25 |
+| Piece | Open items | Small | Medium | Large | Process | Hours | Ends, likely | Ends, slow |
+|---|---|---|---|---|---|---|---|---|
+| Speech reducer | 15 | 6 | 8 | 1 | 0 | 5.2 | 2026-12-29 | 2026-12-29 |
+| The GUI | 3 | 1 | 1 | 0 | 0 | 0.5 | 2026-12-29 | 2026-12-29 |
+| Events and objects | 124 | 36 | 27 | 15 | 0 | 42.8 | 2027-01-03 | 2027-01-05 |
+| Text, editing and native lists | 91 | 17 | 21 | 13 | 0 | 33.5 | 2027-01-07 | 2027-01-11 |
+| Focus and announcements | 84 | 20 | 22 | 9 | 0 | 26.8 | 2027-01-10 | 2027-01-15 |
+| Keys and commands | 27 | 9 | 10 | 2 | 0 | 8.2 | 2027-01-11 | 2027-01-16 |
+| Extension host and API | 59 | 5 | 24 | 22 | 1 | 52.0 | 2027-01-17 | 2027-01-25 |
+| Review, navigation and say-all | 62 | 6 | 16 | 5 | 0 | 14.8 | 2027-01-19 | 2027-01-27 |
+| Synthesizers | 22 | 2 | 11 | 9 | 0 | 20.3 | 2027-01-22 | 2027-01-31 |
+| Windows built-ins | 63 | 11 | 25 | 4 | 0 | 16.1 | 2027-01-24 | 2027-02-02 |
+| Terminals | 64 | 13 | 13 | 11 | 0 | 26.9 | 2027-01-27 | 2027-02-07 |
+| Resilience and security | 41 | 7 | 27 | 7 | 0 | 21.5 | 2027-01-29 | 2027-02-10 |
+| Verbatim's own windows | 38 | 8 | 7 | 4 | 0 | 11.0 | 2027-01-31 | 2027-02-12 |
+| IAccessible2 and the helper | 62 | 5 | 9 | 7 | 2 | 22.9 | 2027-02-02 | 2027-02-16 |
+| Browse mode | 173 | 13 | 26 | 15 | 0 | 37.7 | 2027-02-07 | 2027-02-22 |
+| All | 928 | 159 | 247 | 124 | 3 | 340 | | |
 
-Browse mode ends 5 days before 2027-01-31 at the first pace and 25 days after it at the second.
+Browse mode does not end by 2027-01-31 at either pace: 7 days after it at the likely one, 22 at the slow one.
 
 ### How the dates are estimated
 
-- **Pace.** The items ticked in `docs/roadmap/`, counted from git at each day's end: 18 a day from 2026-12-12 to 2026-12-28, and 37 a day in the five days after recording and replay were finished on 2026-12-23. Before that it was about 9.
-- **Found on the way.** As 116 items of these pieces were finished, about 120 were added, 13 in each 100 open ones; the dates count as many more.
-- **What the pace does not say.** Items differ in size, and the recent ones were the settings, the recordings and corrections. The extension host, the injection helper and browse mode have larger ones, so the second pace is the safer one for them until some are built.
+The rules, every size and the script are in [the schedule's rates](../experiments/schedule-rates/readme.md).
+
+- **Sizes.** An item is small, medium, large or process-level by the NVDA functions it cites, or by what it asks for; items that one change builds count once. An hour is 60 agent-minutes at that study's rates: 12.5 minutes for a small change, 15, 114 and 190. The large ones are nearly seven tenths of the load.
+- **Pace.** The finished items were sized by the same rules. The likely date takes the five days after recording and replay were finished on 2026-12-23, 10.5 hours a day; the slow one all 17 days from 2026-12-12, two of them idle, 7.6 a day. Both leave out work outside the pieces and the skeleton, 16 percent of the later days' work.
+- **Found on the way.** For each hour finished, 0.19 hours of new items were added to these pieces; the dates include it. That leaves out 2026-12-24 and 25, when 67 hours were added at once, most by the designs of extensions and the web. At the rate since 2026-12-26, 0.49, the likely date of browse mode becomes 2027-03-02, so this is the least certain figure.
+- **Waiting for a decision** is not in the dates.
 - **Unfinished items.** A piece stays open until its own items are done, and holds none that needs a later piece (Dickson, 2026-12-28); its unfinished items are never moved into a later piece.
-- **Check.** When a piece ends, the pace is counted again and the dates after it are derived again.
+- **Check.** When a piece ends, its finished items and what was added are sized again, and the dates after it are derived again.
 
 ### Decisions the plan waits on
 

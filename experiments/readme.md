@@ -48,7 +48,7 @@ The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on co
 
 ## Planning
 
-- [Schedule rates](schedule-rates/readme.md): the agent-minutes each piece of the session of 2026-12-07 cost, measured from its transcripts, and the rates and capacity the roadmap's plan is dated by (`docs/roadmap.md`, "How loads and dates are estimated", 2026-12-07).
+- [Schedule rates](schedule-rates/readme.md): the agent-minutes each piece of the session of 2026-12-07 cost, and the size of every open and finished item on 2026-12-28, which the roadmap's dates rest on (`docs/roadmap.md`, "How the dates are estimated").
 
 ## Shared code
 
