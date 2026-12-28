@@ -322,6 +322,7 @@ fn no_value_of_a_wrong_type_stops_the_parser() {
         empty(),
         Value::Table(nested),
     ];
+    let supported = all();
     let mut tried = 0_usize;
     for case in crate::cases::valid() {
         let Ok(table) = case.file.parse::<toml::Table>() else {
@@ -331,7 +332,7 @@ fn no_value_of_a_wrong_type_stops_the_parser() {
             at_each_place(&Value::Table(table.clone()), wrong, &mut |changed| {
                 tried += 1;
                 let text = crate::supported::inline(&changed);
-                if let Err(refusals) = load(&text, Origin::Installed, &all()) {
+                if let Err(refusals) = load(&text, Origin::Installed, &supported) {
                     let is_toml = |each: &str| !each.contains("is not valid TOML");
                     let mut each = refusals.iter().map(ToString::to_string);
                     assert!(
