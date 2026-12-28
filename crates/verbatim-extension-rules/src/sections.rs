@@ -1,21 +1,40 @@
-//! Finds the sections inside a match, such as `[rules.match.parent]`. TOML
-//! takes every line below one as the section's, so a line meant for the rule
-//! silently belongs to something else. A parsed table no longer shows them.
+//! Finds the headings of a file, such as `[[control-rules]]` and
+//! `[control-rules.match]`, which a parsed table no longer shows. TOML takes
+//! every line below one as the section's, so a line meant for the rule can
+//! silently belong to something else.
+
+use std::ops::Range;
 
 use toml::{Table, Value};
 
-/// A section inside a match.
-pub(crate) struct Section {
-    /// The rule it is in, by its place in the file from 1.
-    pub(crate) rule: usize,
-    /// Its name's parts below the match.
+use crate::names::{RuleKind, Vocabulary as _};
+
+/// A heading.
+pub(crate) struct Heading {
+    /// Where its name stands in the text.
+    pub(crate) name: Range<usize>,
+    /// Its name's parts.
     pub(crate) parts: Vec<String>,
+    /// The kind of rule its first part names.
+    pub(crate) kind: Option<RuleKind>,
+    /// The rule it is of, by its place among the rules of its kind from 1; 0
+    /// with no `[[control-rules]]` or the like above it.
+    pub(crate) rule: usize,
 }
 
-/// The sections inside the matches of a file that is good TOML.
-pub(crate) fn inside_matches(text: &str) -> Vec<Section> {
-    let mut found = Vec::new();
-    let mut rule = 0_usize;
+impl Heading {
+    /// The name's parts below the match, for a section inside one.
+    pub(crate) fn inside_match(&self) -> Option<&[String]> {
+        match self.parts.as_slice() {
+            [_, table, inside @ ..] if table == "match" && !inside.is_empty() => Some(inside),
+            _ => None,
+        }
+    }
+}
+
+/// The headings of a file, up to the first mistake of its TOML.
+pub(crate) fn headings(text: &str) -> Vec<Heading> {
+    let mut found: Vec<Heading> = Vec::new();
     let mut rest = text.trim_start_matches('\u{feff}');
     loop {
         rest = rest.trim_start();
@@ -31,22 +50,23 @@ pub(crate) fn inside_matches(text: &str) -> Vec<Section> {
             None => (false, header),
         };
         rest = after(header, true);
+        let start = text.len().saturating_sub(header.len());
         let name = header.strip_suffix(rest).unwrap_or_default();
         let parts = parts(name.trim_end_matches(']'));
-        let mut words = parts.iter().map(String::as_str);
-        match (words.next(), words.next(), words.next()) {
-            (Some("rules"), None, _) if is_entry => rule = rule.saturating_add(1),
-            (Some("rules"), Some("match"), Some(_)) => found.push(Section {
-                rule,
-                parts: parts.into_iter().skip(2).collect(),
-            }),
-            _ => {}
-        }
+        let kind = parts.first().and_then(|first| RuleKind::named(first));
+        let mut above = found.iter().rev().filter(|heading| heading.kind == kind);
+        let above = above.next().map_or(0, |heading| heading.rule);
+        found.push(Heading {
+            name: start..start.saturating_add(name.len()),
+            rule: above.saturating_add(usize::from(is_entry && parts.len() == 1)),
+            kind,
+            parts,
+        });
         rest = after(rest, false);
     }
 }
 
-/// The parts of a name such as `rules.match."a.b"`.
+/// The parts of a name such as `control-rules.match."a.b"`.
 fn parts(name: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut table = format!("{name} = 0").parse::<Table>().ok();
@@ -126,31 +146,56 @@ mod tests {
     #[test]
     fn only_a_line_that_opens_a_section_is_one() {
         let text = r#"
-            applications = ["[rules.match.a]", # [rules.match.b]
+            applications = ["[control-rules.match.a]", # [control-rules.match.b]
                 'x', """
-[rules.match.c]
+[control-rules.match.c]
 \""" """", '''
-[rules.match.d]
+[control-rules.match.d]
 ''']
-            [[rules]] # one
+            [event-rules.match.early]
+            [[control-rules]] # one
             id = "]"
-            [rules.match]
+            [control-rules.match]
             any-of = [
                 [1],
-                { role = "a" }, # [rules.match.e]
+                { role = "a" }, # [control-rules.match.e]
             ]
-            [[ rules ]]
-            [rules.match."x.y]"] # not alone
-            [[rules.match.'not'.any-of]]
-            [rules.action.set]
+            [[ event-rules ]]
+            [[ control-rules ]]
+            [control-rules.match."x.y]"] # not alone
+            [[control-rules.match.'not'.any-of]]
+            [event-rules.match.next]
+            [control-rules.action.set]
         "#;
-        let found: Vec<(usize, String)> = inside_matches(text)
-            .into_iter()
-            .map(|section| (section.rule, section.parts.join("|")))
+        let found: Vec<(&str, usize, String)> = headings(text)
+            .iter()
+            .filter_map(|heading| {
+                let inside = heading.inside_match()?.join("|");
+                Some((heading.kind?.name(), heading.rule, inside))
+            })
+            .collect();
+        let found: Vec<_> = found
+            .iter()
+            .map(|(kind, rule, inside)| (*kind, *rule, inside.as_str()))
             .collect();
         assert_eq!(
             found,
-            [(2, "x.y]".to_owned()), (2, "not|any-of".to_owned())]
+            [
+                ("event-rules", 0, "early"),
+                ("control-rules", 2, "x.y]"),
+                ("control-rules", 2, "not|any-of"),
+                ("event-rules", 1, "next"),
+            ]
         );
+    }
+
+    #[test]
+    fn a_heading_knows_where_its_name_stands() {
+        let text = "\u{feff}a = 1\n[[ control-rules ]]\n[control-rules.\"b\"]\n";
+        let names: Vec<&str> = headings(text)
+            .iter()
+            .map(|heading| text.get(heading.name.clone()).unwrap())
+            .collect();
+        assert_eq!(names, [" control-rules ]]", "control-rules.\"b\"]"]);
     }
 }

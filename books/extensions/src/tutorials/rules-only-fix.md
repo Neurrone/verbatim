@@ -22,12 +22,12 @@ In the developer folder, make a folder `notepad-goto` holding one file, `module.
 ```toml
 applications = ["notepad"]
 
-[[rules]]
+[[control-rules]]
 id = "goto-line-is-edit"
 backend = "uia"
-[rules.match]
+[control-rules.match]
 automation-id = "LineNumberBox"
-[rules.action]
+[control-rules.action]
 set.role = "editable-text"
 ```
 

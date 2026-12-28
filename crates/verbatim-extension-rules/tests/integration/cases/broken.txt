@@ -4,38 +4,38 @@ line 1, column 10 is not valid TOML: unclosed array, expected `]`
 
 # the same action key twice
 both | role = "pane" | clear = "name" ; clear = "value"
-line 9, column 1 is not valid TOML: duplicate key
+line 9, column 1 is not valid TOML: `clear` is written twice
 
 # unknown key of the file
-file | component = "a" ; applications = ["notepad"] ; [[rules]] ; id = "a" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
+file | component = "a" ; applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
 component: is not supported by this version of Verbatim yet
 
 # a key of the browse phase
-file | browse-mode = "off" ; applications = ["notepad"] ; [[rules]] ; id = "a" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
+file | browse-mode = "off" ; applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
 browse-mode: is not supported by this version of Verbatim yet
 
 # no applications
-file | [[rules]] ; id = "a" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
+file | [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
 applications: is not written
 
 # one program not in a list
-file | applications = "notepad" ; [[rules]] ; id = "a" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
+file | applications = "notepad" ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
 applications: must be "any" or a list of one or more program names
 
 # no program in the list
-file | applications = [] ; [[rules]] ; id = "a" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
+file | applications = [] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
 applications: must be "any" or a list of one or more program names
 
 # a program with .exe
-file | applications = ["Notepad.EXE"] ; [[rules]] ; id = "a" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
+file | applications = ["Notepad.EXE"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
 applications: "Notepad.EXE" must be written without its ending
 
 # any in a list
-file | applications = ["any"] ; [[rules]] ; id = "a" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
+file | applications = ["any"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
 applications: "any" must stand alone, not in a list
 
 # a program that is no text
-file | applications = [1] ; [[rules]] ; id = "a" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
+file | applications = [1] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
 applications: 1 is not a program name
 
 # sleep mode that is not true or false
@@ -50,9 +50,9 @@ typing-echo: is not supported by this version of Verbatim yet
 file | applications = "any" ; sleep-mode = true
 sleep-mode: cannot stand in a file for every application, which would leave Verbatim silent everywhere
 
-# rules as one table
-file | applications = ["notepad"] ; [rules] ; id = "a"
-rules: must be written as `[[rules]]` tables
+# a heading in single brackets
+file | applications = ["notepad"] ; [control-rules] ; id = "a"
+control-rules: each rule begins with `[[control-rules]]`, in two pairs of brackets; write it above the rule's `id`, its `[control-rules.match]` and its `[control-rules.action]`
 
 # the tables of a collection, which only the porting files are
 file | applications = ["notepad"] ; [[file]] ; applications = "any"
@@ -71,56 +71,56 @@ file | applications = ["Any"]
 applications: "any" must stand alone, not in a list
 
 # no id
-file | applications = ["notepad"] ; [[rules]] ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
-rule number 1: id: is not written
+file | applications = ["notepad"] ; [[control-rules]] ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
+control rule number 1: id: is not written
 
 # an empty id
-file | applications = ["notepad"] ; [[rules]] ; id = "" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
-rule number 1: id: must be a text that is not empty
+file | applications = ["notepad"] ; [[control-rules]] ; id = "" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
+control rule number 1: id: must be a text that is not empty
 
 # an id twice
-file | applications = ["notepad"] ; [[rules]] ; id = "a" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name" ; [[rules]] ; id = "a" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
-id: is used by an earlier rule of this file
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name" ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
+id: is used by another rule of this file
 
 # unknown key of a rule
-file | applications = ["notepad"] ; [[rules]] ; id = "a" ; reason = "b" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; reason = "b" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
 reason: is not a key of a rule
 
 # a fact beside the match
-file | applications = ["notepad"] ; [[rules]] ; id = "a" ; role = "pane" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
-role: is not a key of a rule; it must stand below `[rules.match]`
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; role = "pane" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
+role: is not a key of a rule; it must stand below `[control-rules.match]`
 
 # unknown backend
-file | applications = ["notepad"] ; [[rules]] ; id = "a" ; backend = "java" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; backend = "java" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
 backend: "java" is not "uia" or "msaa"
 
 # a backend on a window rule
 uia | window-class = "a" | read-with = "uia"
-backend: cannot stand in a rule on a window, such as `read-with` or `read-class-as`
+backend: cannot stand in a window rule, which is judged before the window has one
 
 # no match
-file | applications = ["notepad"] ; [[rules]] ; id = "a" ; action.clear = "name"
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; action.clear = "name"
 match: is not written
 
 # no action
-file | applications = ["notepad"] ; [[rules]] ; id = "a" ; match.role = "pane"
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; match.role = "pane"
 action: is not written
 
 # an action below the match
-file | applications = ["notepad"] ; [[rules]] ; id = "a" ; [rules.match] ; role = "pane" ; action = "refuse"
-match.action: is not a fact; the line `action = ...` must stand above `[rules.match]`
+file | applications = ["notepad"] ; [[event-rules]] ; id = "a" ; [event-rules.match] ; role = "pane" ; kind = "focus" ; action = "refuse"
+match.action: is not a fact; write `[event-rules.action]` below the match
 
 # a backend below the match
 both | role = "pane" ; backend = "uia"
-match.backend: is not a fact; the line `backend = ...` must stand above `[rules.match]`
+match.backend: is not a fact; the line `backend = ...` must stand above `[control-rules.match]`
 
 # an id below the match
-file | applications = ["notepad"] ; [[rules]] ; [rules.match] ; role = "pane" ; id = "a" ; [rules.action] ; clear = "name"
-rule number 1: match.id: is not a fact; the line `id = ...` must stand above `[rules.match]`
+file | applications = ["notepad"] ; [[control-rules]] ; [control-rules.match] ; role = "pane" ; id = "a" ; [control-rules.action] ; clear = "name"
+control rule number 1: match.id: is not a fact; the line `id = ...` must stand above `[control-rules.match]`
 
 # a backend below the action
 both | role = "pane" | clear = "name" ; backend = "uia"
-action.backend: is not an action; the line `backend = ...` must stand above `[rules.match]`
+action.backend: is not an action; the line `backend = ...` must stand above `[control-rules.match]`
 
 # an any-application rule that names no class
 any both | role = "pane"
@@ -143,67 +143,67 @@ any both | parent-window-class.missing = true
 match: in an any-application file must directly name a class, framework, automation id or activity
 
 # no kind
-both | role = "pane" | "refuse"
+both | role = "pane" | event = "refuse"
 match.kind: is not written; "any" covers every kind
 
 # a kind only inside a group
-both | any-of = [{ kind = "focus" }, { kind = "alert" }] | "refuse"
+both | any-of = [{ kind = "focus" }, { kind = "alert" }] | event = "refuse"
 match.kind: is not written; "any" covers every kind
 
 # silent on another event
-both | kind = ["focus", "name-change"] | "silent"
-match.kind: `silent` is only for focus, foreground, menu-start, not "name-change"; to leave out any other event, write `action = "refuse"`
+both | kind = ["focus", "name-change"] | event = "silent"
+match.kind: `silent` is only for focus, foreground, menu-start, not "name-change"; to leave out any other event, write `event = "refuse"`
 
 # silent on every event
-both | kind = "any" | "silent"
-match.kind: `silent` is only for focus, foreground, menu-start, not "any"; to leave out any other event, write `action = "refuse"`
+both | kind = "any" | event = "silent"
+match.kind: `silent` is only for focus, foreground, menu-start, not "any"; to leave out any other event, write `event = "refuse"`
 
 # trust-focus on another event
-both | kind = "alert" | "trust-focus"
+both | kind = "alert" | event = "trust-focus"
 match.kind: `trust-focus` is only for focus, foreground, menu-start, not "alert"
 
 # allow-repeat on another event
-both | kind = "value-change" | "allow-repeat"
+both | kind = "value-change" | event = "allow-repeat"
 match.kind: `allow-repeat` is only for focus, foreground, menu-start, not "value-change"
 
 # silent-in-speech on another event
-both | kind = "value-change" | "silent-in-speech"
-match.kind: `silent-in-speech` is only for focus, foreground, menu-start, not "value-change"; to leave out any other event, write `action = "refuse"`
+both | kind = "value-change" | event = "silent-in-speech"
+match.kind: `silent-in-speech` is only for focus, foreground, menu-start, not "value-change"; to leave out any other event, write `event = "refuse"`
 
 # use-inner-window on another event
-msaa | kind = "foreground" | "use-inner-window"
+msaa | kind = "foreground" | event = "use-inner-window"
 match.kind: `use-inner-window` is only for focus, not "foreground"
 
 # use-inner-window in both backends
-both | kind = "focus" ; role = "pane" | "use-inner-window"
+both | kind = "focus" ; role = "pane" | event = "use-inner-window"
 backend: `use-inner-window` needs `backend = "msaa"`
 
 # a kind of one backend with none written
-both | kind = "show" | "accept"
+both | kind = "show" | event = "allow-any-source"
 match.kind: "show" is never sent by both backends, which a rule with no `backend` covers; only with "msaa"
 
 # a kind the backend never sends
-msaa | kind = "notification" | "refuse"
+msaa | kind = "notification" | event = "refuse"
 match.kind: "notification" is never sent with `backend = "msaa"`; only with "uia"
 
 # a property of another kind
-uia | kind = "name-change" ; property = ["name", "value"] | "refuse"
+uia | kind = "name-change" ; property = ["name", "value"] | event = "refuse"
 match.property: "value" changes with none of the rule's kinds
 
 # a kind none of whose properties is named
-uia | kind = ["name-change", "state-change"] ; property = "name" | "refuse"
+uia | kind = ["name-change", "state-change"] ; property = "name" | event = "refuse"
 match.property: names no property of "state-change", so that kind would never match
 
 # a kind in a group beside the one at the top
-both | kind = "any" ; not = { kind = "alert" } | "refuse"
+both | kind = "any" ; not = { kind = "alert" } | event = "refuse"
 match.not.kind: must stand at the top of the match, not in a group
 
 # a property in a group that no kind has
-uia | kind = "name-change" ; not = { property = "value" } | "refuse"
+uia | kind = "name-change" ; not = { property = "value" } | event = "refuse"
 match.not.property: "value" changes with none of the rule's kinds
 
 # a kind none of whose properties an any-of names
-uia | kind = ["name-change", "state-change"] ; property = { any-of = ["name"] } | "refuse"
+uia | kind = ["name-change", "state-change"] ; property = { any-of = ["name"] } | event = "refuse"
 match.property: names no property of "state-change", so that kind would never match
 
 # unknown fact
@@ -223,15 +223,15 @@ both | states = "ticked"
 match.states: "ticked" is not one of the names for `states`; did you mean "linked"?
 
 # unknown event kind
-both | kind = ["focus", "focused"] | "refuse"
+both | kind = ["focus", "focused"] | event = "refuse"
 match.kind: "focused" is not one of the names for `kind`; did you mean "focus"?
 
 # a caret event
-both | kind = ["focus", "caret-move"] | "refuse"
+both | kind = ["focus", "caret-move"] | event = "refuse"
 match.kind: "caret-move" is not one of the names for `kind`; caret, terminal and console events are not offered
 
 # unknown property
-uia | kind = "name-change" ; property = "title" | "refuse"
+uia | kind = "name-change" ; property = "title" | event = "refuse"
 match.property: "title" is not one of the names for `property`; did you mean "name"?
 
 # unknown presentation
@@ -251,7 +251,7 @@ both | names.missing = true
 match.names: is not a fact; did you mean "name"?
 
 # missing on a fact that is true or false
-msaa | kind = "focus" ; role = "pane" ; focus-inside.missing = true | "refuse"
+msaa | kind = "focus" ; role = "pane" ; focus-inside.missing = true | event = "refuse"
 match.focus-inside.missing: `focus-inside` cannot be missing
 
 # a match that is no table
@@ -299,8 +299,8 @@ both | role = { all-of = ["pane", "list"] }
 match.role.all-of: can never match: `role` holds one value at a time
 
 # prefix on a number
-both | control-id = { prefix = "1" }
-match.control-id.prefix: is a test for text, which `control-id` is not
+both | window-control-id = { prefix = "1" }
+match.window-control-id.prefix: is a test for text, which `window-control-id` is not
 
 # prefix on a role
 both | role = { prefix = "tab" }
@@ -315,20 +315,20 @@ both | name = 3
 match.name: must be a text, not 3
 
 # a text for a number
-both | control-id = "10021"
-match.control-id: must be a whole number, not "10021"
+both | window-control-id = "10021"
+match.window-control-id: must be a whole number, not "10021"
 
 # a fraction for a version
-both | windows-version = { below = 10.10 }
-match.windows-version.below: must be a whole number, not 10.1
+both | windows-build = { below = 10.10 }
+match.windows-build.below: must be a whole number, not 10.1
 
 # a number for a program's version
 both | application-version = { at-least = 16 }
 match.application-version.at-least: must be a text of numbers and dots, such as "16" or "16.0.15000", not 16
 
 # a text for Windows' version
-both | windows-version = "10.0.26100"
-match.windows-version: must be a whole number, not "10.0.26100"
+both | windows-build = "10.0.26100"
+match.windows-build: must be a whole number, not "10.0.26100"
 
 # attributes that are no table
 msaa | attributes = "tag"
@@ -367,7 +367,7 @@ both | current-focus.blank = true
 match.current-focus.blank: is a test of a text, as in `name.blank = true`
 
 # a fact that not every kind has
-uia | kind = "any" ; uia-class-name = "a" | "refuse"
+uia | kind = "any" ; uia-class-name = "a" | event = "refuse"
 match.uia-class-name: cannot be used by `refuse` when a UI Automation "foreground" event arrives: Windows tells it of a window, so only the window's facts are known
 
 # children read of every control in a window
@@ -391,7 +391,7 @@ both | not = { role = "cell" } ; next = { role = "pane" }
 match.next: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
 
 # children read of every control in a window before a focus is accepted
-msaa | kind = "focus" ; window-class = "a" ; child = { role = "pane" } | "refuse"
+msaa | kind = "focus" ; window-class = "a" ; child = { role = "pane" } | event = "refuse"
 match.child: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
 
 # children read of every control in a window by a copied text
@@ -399,7 +399,7 @@ both | window-class = "a" | set.name = { from = "next.name" }
 action.set: copies a text from another control, so the match must directly say which controls the rule is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
 
 # the window's content by its ids
-msaa | kind = "show" ; object-id = -4 ; child-id = 0 | "refuse"
+msaa | kind = "show" ; object-id = -4 ; child-id = 0 | event = "refuse"
 match.object-id: -4 with `child-id = 0` is written `is-window-content = true`
 
 # a runtime id
@@ -407,11 +407,11 @@ uia | runtime-id = "1"
 match.runtime-id: is not a fact
 
 # a text for true
-msaa | kind = "focus" ; role = "pane" ; focus-inside = "yes" | "refuse"
+msaa | kind = "focus" ; role = "pane" ; focus-inside = "yes" | event = "refuse"
 match.focus-inside: must be true or false
 
 # a list for true
-msaa | kind = "focus" ; role = "pane" ; focus-inside = [true, false] | "refuse"
+msaa | kind = "focus" ; role = "pane" ; focus-inside = [true, false] | event = "refuse"
 match.focus-inside: must be true or false
 
 # four steps of relatives
@@ -443,7 +443,7 @@ msaa | window-class = "QWidget" ; child-count = 1
 match.child-count: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
 
 # a count of an ancestor beside nothing that says which
-msaa | kind = "focus" ; ancestor.child-count = 1 | "refuse"
+msaa | kind = "focus" ; ancestor.child-count = 1 | event = "refuse"
 match.ancestor.child-count: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
 
 # a count that is no number
@@ -471,19 +471,19 @@ both | role = "pane" ; child-count.missing = true
 match.child-count.missing: `child-count` cannot be missing
 
 # a count on a UI Automation focus
-uia | kind = "focus" ; role = "pane" ; child-count = 1 | "refuse"
+uia | kind = "focus" ; role = "pane" ; child-count = 1 | event = "refuse"
 match.child-count: cannot be used by `refuse` when a UI Automation "focus" event arrives: Core makes no read there, so only what the event carries is known
 
 # a count in a window rule
 both | child-count = 1 | read-with = "uia"
-match.child-count: cannot be used by `read-with` when the backend is chosen: a rule on a window sees only facts of the window
+match.child-count: a window rule cannot use `child-count`, only facts of its window
 
 # an event's fact in a relative
-both | kind = "alert" ; role = "pane" ; parent = { kind = "alert" } | "refuse"
+both | kind = "alert" ; role = "pane" ; parent = { kind = "alert" } | event = "refuse"
 match.parent.kind: belongs to the event, so it cannot stand in `parent`
 
 # a focus's fact in a relative
-msaa | kind = "focus" ; ancestor = { focus-inside = true } | "refuse"
+msaa | kind = "focus" ; ancestor = { focus-inside = true } | event = "refuse"
 match.ancestor.focus-inside: belongs to the event, so it cannot stand in `ancestor`
 
 # a UI Automation fact in both backends
@@ -499,7 +499,7 @@ both | automation-id.missing = true
 match.automation-id: is not a shared fact; it needs `backend = "uia"`
 
 # a focus fact in both backends
-both | kind = "focus" ; is-current-focus = true | "refuse"
+both | kind = "focus" ; is-current-focus = true | event = "refuse"
 match.is-current-focus: is not a shared fact; it needs `backend = "msaa"`
 
 # a UI Automation fact in MSAA
@@ -507,88 +507,88 @@ msaa | uia-class-name = "a"
 match.uia-class-name: is not known with `backend = "msaa"`
 
 # an MSAA fact in UI Automation
-uia | kind = "alert" ; object-id = -4 | "refuse"
+uia | kind = "alert" ; object-id = -4 | event = "refuse"
 match.object-id: is not known with `backend = "uia"`
 
 # a control's fact in a window rule
 both | window-class = "a" ; role = "pane" | read-with = "uia"
-match.role: cannot be used by `read-with` when the backend is chosen: a rule on a window sees only facts of the window
+match.role: a window rule cannot use `role`, only facts of its window
 
 # a relative in a window rule
 both | parent = { window-class = "a" } | read-with = "uia"
-match.parent: cannot be used by `read-with` when the backend is chosen: a rule on a window sees only facts of the window
+match.parent: a window rule cannot use `parent`, only facts of its window
 
 # a kind in a control rule
 both | kind = "focus" ; role = "pane"
-match.kind: cannot be used by an action on a control when a control is read: a rule on a control sees no fact of an event
+match.kind: a control rule cannot use `kind`, a fact of an event
 
 # a property on a focus
-uia | kind = ["focus", "name-change"] ; property = "name" | "refuse"
+uia | kind = ["focus", "name-change"] ; property = "name" | event = "refuse"
 match.property: cannot be used by `refuse` when a UI Automation "focus" event arrives: a "focus" event has no property; only a change has
 
 # an activity on a change
-uia | kind = "name-change" ; activity = "a" | "refuse"
+uia | kind = "name-change" ; activity = "a" | event = "refuse"
 match.activity: cannot be used by `refuse` at the UI Automation "name-change" event's turn: a "name-change" event has no activity; only a notification has
 
 # a focus fact on another event
-msaa | kind = "show" ; role = "pane" ; focus-inside = true | "refuse"
+msaa | kind = "show" ; role = "pane" ; focus-inside = true | event = "refuse"
 match.focus-inside: cannot be used by `refuse` at the MSAA "show" event's turn: it describes a focus before it is accepted, so it is not known
 
 # an accept by what only a read tells
-msaa | kind = "focus" ; role = "pane" | "accept"
-match.role: cannot be used by `accept` when an MSAA "focus" event arrives: it is judged before any read, so only facts of the window, `object-id`, `child-id` and `is-window-content` are known
+msaa | kind = "focus" ; role = "pane" | event = "allow-any-source"
+match.role: cannot be used by `allow-any-source` when an MSAA "focus" event arrives: it is judged before any read, so only facts of the window, `object-id`, `child-id` and `is-window-content` are known
 
 # a relative of the current focus
-msaa | kind = "focus" ; role = "pane" ; current-focus = { parent = { role = "pane" } } | "refuse"
+msaa | kind = "focus" ; role = "pane" ; current-focus = { parent = { role = "pane" } } | event = "refuse"
 match.current-focus.parent: cannot stand in `current-focus`, which holds no relative
 
 # a relative of the current focus that is missing
-msaa | kind = "focus" ; role = "pane" ; current-focus.parent.missing = true | "refuse"
+msaa | kind = "focus" ; role = "pane" ; current-focus.parent.missing = true | event = "refuse"
 match.current-focus.parent: cannot stand in `current-focus`, which holds no relative
 
 # a focus fact after acceptance
-msaa | kind = "focus" ; is-current-focus = true | "silent"
+msaa | kind = "focus" ; is-current-focus = true | event = "silent"
 match.is-current-focus: cannot be used by `silent` at the MSAA "focus" event's turn: it describes a focus before it is accepted, so it is not known
 
 # a name before acceptance
-msaa | kind = "focus" ; name = "a" | "refuse"
+msaa | kind = "focus" ; name = "a" | event = "refuse"
 match.name: cannot be used by `refuse` before an MSAA "focus" event is accepted: name, value, description and presentation are not read before an MSAA focus is accepted
 
 # a description on a UI Automation focus
-uia | kind = "focus" ; description = "a" | "refuse"
+uia | kind = "focus" ; description = "a" | event = "refuse"
 match.description: cannot be used by `refuse` when a UI Automation "focus" event arrives: Core makes no read there, so only what the event carries is known
 
 # a state on a UI Automation focus
-uia | kind = "focus" ; states = "busy" | "refuse"
+uia | kind = "focus" ; states = "busy" | event = "refuse"
 match.states: cannot be used by `refuse` when a UI Automation "focus" event arrives: Core makes no read there, so only what the event carries is known
 
 # a role on a UI Automation foreground
-uia | kind = "foreground" ; role = "pane" | "refuse"
+uia | kind = "foreground" ; role = "pane" | event = "refuse"
 match.role: cannot be used by `refuse` when a UI Automation "foreground" event arrives: Windows tells it of a window, so only the window's facts are known
 
 # a role on a UI Automation foreground on an ancestor
-msaa | kind = "focus" ; ancestor = { value = "a" } | "trust-focus"
+msaa | kind = "focus" ; ancestor = { value = "a" } | event = "trust-focus"
 match.ancestor.value: cannot be used by `trust-focus` before an MSAA "focus" event is accepted: name, value, description and presentation are not read before an MSAA focus is accepted
 
 # a relative on a UI Automation focus
-uia | kind = "focus" ; ancestor = { role = "list" } | "refuse"
+uia | kind = "focus" ; ancestor = { role = "list" } | event = "refuse"
 match.ancestor: cannot be used by `refuse` when a UI Automation "focus" event arrives: Core makes no read there, so only what the event carries is known
 
 # a relative on a UI Automation focus with no backend
-both | kind = "focus" ; ancestor = { role = "list" } | "refuse"
+both | kind = "focus" ; ancestor = { role = "list" } | event = "refuse"
 match.ancestor: cannot be used by `refuse` when a UI Automation "focus" event arrives: Core makes no read there, so only what the event carries is known
 
 # the committed focus on a UI Automation focus
-both | kind = "focus" ; current-focus = { role = "list" } | "refuse"
+both | kind = "focus" ; current-focus = { role = "list" } | event = "refuse"
 match.current-focus: cannot be used by `refuse` when a UI Automation "focus" event arrives: Core makes no read there, so only what the event carries is known
 
 # a parent on an MSAA focus
-msaa | kind = "focus" ; parent = { role = "list" } | "refuse"
+msaa | kind = "focus" ; parent = { role = "list" } | event = "refuse"
 match.parent: cannot be used by `refuse` before an MSAA "focus" event is accepted: of other controls only `ancestor`, `child` and `active-child` are known there
 
 # accept, with a role on an MSAA alert
-both | kind = "alert" ; role = "pane" | "accept"
-match.role: cannot be used by `accept` when an MSAA "alert" event arrives: it is judged before any read, so only facts of the window, `object-id`, `child-id` and `is-window-content` are known
+both | kind = "alert" ; role = "pane" | event = "allow-any-source"
+match.role: cannot be used by `allow-any-source` when an MSAA "alert" event arrives: it is judged before any read, so only facts of the window, `object-id`, `child-id` and `is-window-content` are known
 
 # a fourth of not and any-of
 both | role = "pane" ; not = { any-of = [{ not = { any-of = [{ name = "a" }, { name = "b" }] } }] }
@@ -599,11 +599,11 @@ both | role = "pane" ; not = { any-of = [{ not = { parent = { not = { role = "li
 match.not.any-of[1].not.parent.not: stands inside 3 of `not` and `any-of`, the most there may be; split the rule into several, or write the denial in fewer
 
 # accept, with a state on a UI Automation selection
-uia | kind = "selection" ; states = "selected" | "accept"
-match.states: cannot be used by `accept` when a UI Automation "selection" event arrives: Core makes no read there, so only what the event carries is known
+uia | kind = "selection" ; states = "selected" | event = "allow-any-source"
+match.states: cannot be used by `allow-any-source` when a UI Automation "selection" event arrives: Core makes no read there, so only what the event carries is known
 
 # the selection pattern on a focus
-uia | kind = "focus" ; role = "pane" ; supports = "selection" | "refuse"
+uia | kind = "focus" ; role = "pane" ; supports = "selection" | event = "refuse"
 match.supports: cannot be used by `refuse` when a UI Automation "focus" event arrives: Core makes no read there, so only what the event carries is known
 
 # the unwrapped class in a control rule
@@ -615,8 +615,8 @@ both | raw-window-class = "a" ; unwrapped-window-class = "b" | read-class-as = {
 match.unwrapped-window-class: is only for `read-class-as` with a fixed name
 
 # another fact where a part is taken
-both | raw-window-class = "a" ; windows-version = 1 | read-class-as = { after = ":" }
-match.windows-version: is not allowed: a rule taking a part of the class names only `raw-window-class`
+both | raw-window-class = "a" ; windows-build = 1 | read-class-as = { after = ":" }
+match.windows-build: is not allowed: a rule taking a part of the class names only `raw-window-class`
 
 # the class while it is decided
 both | raw-window-class = "a" ; window-class = "b" | read-class-as = "Edit"
@@ -627,7 +627,7 @@ both | raw-window-class = "a" ; parent-window-class = "b" | read-class-as = "Edi
 match.parent-window-class: is what `read-class-as` rules decide; use `raw-window-class` or `unwrapped-window-class`
 
 # a class rename that names no class
-both | control-id = 1 | read-class-as = "Edit"
+both | window-control-id = 1 | read-class-as = "Edit"
 match: must name either `raw-window-class` or `unwrapped-window-class`, which says when the class is renamed
 
 # a class rename at two steps
@@ -635,16 +635,16 @@ both | raw-window-class = "a" ; unwrapped-window-class = "b" | read-class-as = "
 match: must name either `raw-window-class` or `unwrapped-window-class`, which says when the class is renamed
 
 # unknown action
-both | kind = "focus" | "ignore"
-action: "ignore" is not an action
+both | kind = "focus" | event = "ignore"
+action.event: "ignore" is not what a rule can do to an event; there are refuse, silent, silent-in-speech, allow-any-source, trust-focus, allow-repeat, use-inner-window
 
 # unknown change
 both | role = "pane" | rename = "a"
 action.rename: is not an action
 
 # two actions on an event
-file | applications = ["notepad"] ; [[rules]] ; id = "a" ; action = ["refuse", "silent"] ; [rules.match] ; kind = "focus"
-action: is a list; a rule on an event has exactly one action
+file | applications = ["notepad"] ; [[event-rules]] ; id = "a" ; action = ["refuse", "silent"] ; [event-rules.match] ; kind = "focus"
+action: must be a table: write `[event-rules.action]` below the match, and what the rule does below it
 
 # two actions on a window
 both | raw-window-class = "a" | read-with = "uia" ; read-class-as = "Edit"
@@ -652,19 +652,23 @@ action: has read-class-as and read-with; exactly one is allowed
 
 # a window's and a control's action
 both | window-class = "a" | read-with = "uia" ; clear = "name"
-action: mixes actions on a window, an event and a control: read-with, clear
+action.clear: a window rule cannot use `clear`, which is for a control rule, below `[[control-rules]]`
 
-# an event's action as a table
-both | kind = "focus" | refuse = true
-action.refuse: is one word; write `action = "refuse"` above `[rules.match]`
+# an event's word as a key
+both | kind = "focus" | event = "silent" ; refuse = true
+action.refuse: is a word of `event`; write `event = "refuse"` below `[event-rules.action]`
+
+# a list of an event's words
+both | kind = "focus" | event = ["refuse", "silent"]
+action.event: is a list; an event rule does exactly one thing
 
 # a control's action as one word
-both | role = "pane" | "clear"
-action: "clear" needs a value; write it below `[rules.action]`
+both | kind = "focus" | event = "clear"
+action.event: "clear" is not what a rule can do to an event; there are refuse, silent, silent-in-speech, allow-any-source, trust-focus, allow-repeat, use-inner-window
 
 # an empty action
 both | role = "pane" |
-action: must be one word or a table with a change
+action: says nothing to do
 
 # read-with another interface
 both | window-class = "a" | read-with = "java"
@@ -687,7 +691,7 @@ both | role = "pane" | set.states = "busy"
 action.set.states: cannot be changed; there are role, name, value, description, presentation, level, announced-as-container
 
 # transform, a property it cannot change
-both | role = "pane" | transform.role = "trim"
+both | role = "pane" | transform.role = "strip-ampersand"
 action.transform.role: cannot be changed; there are name, value, description
 
 # set, an unknown role
@@ -704,7 +708,7 @@ action.set.name: must be a text or { from = "a fact" }; `clear` empties it
 
 # an unknown transform
 both | role = "pane" | transform.name = "upper-case"
-action.transform.name: "upper-case" is not a transform; there are strip-ampersand, trim
+action.transform.name: "upper-case" is not a transform; there are strip-ampersand
 
 # clear, an unknown property
 both | role = "pane" | clear = "role"
@@ -719,11 +723,11 @@ both | role = "pane" | add-behaviours = "list"
 action.add-behaviours: "list" is not a name it takes
 
 # an unknown target
-both | role = "pane" | redirect-focus = "nxt"
+both | kind = "focus" ; role = "pane" | redirect-focus = "nxt"
 action.redirect-focus: "nxt" is not a control: `nxt` is none of parent, previous, next, first-child, last-child, ancestor, child, active-child; did you mean "next"?
 
 # a redirect that names nothing
-both | role = "pane" | redirect-focus = {}
+both | kind = "focus" ; role = "pane" | redirect-focus = {}
 action.redirect-focus: names one control in quotes, as in `redirect-focus = "ancestor"`; its conditions stand in the match, as in `ancestor.role = "menu"`
 
 # a copy of an unknown fact
@@ -747,7 +751,7 @@ both | role = "pane" | add-behaviours = ["editable-text", "editable-text-without
 action.add-behaviours: adds both kinds of `editable-text`; a control has at most one
 
 # a program with .bin
-file | applications = ["soffice.bin"] ; [[rules]] ; id = "a" ; [rules.match] ; role = "pane" ; [rules.action] ; clear = "name"
+file | applications = ["soffice.bin"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
 applications: "soffice.bin" must be written without its ending
 
 # an empty name
@@ -791,15 +795,15 @@ both | role = "pane" | set.name = { message = "a" }
 action.set.name: a text of the module's own, { message = ... }, is not supported by this version of Verbatim yet
 
 # one text transformed and cleared
-both | role = "pane" | transform.name = "trim" ; clear = "name"
+both | role = "pane" | transform.name = "strip-ampersand" ; clear = "name"
 action.clear: changes `name`, which `transform.name` already changes
 
 # children read of every ancestor of a focus
-msaa | kind = "focus" ; ancestor = { child = { window-class = "z" } } | "refuse"
+msaa | kind = "focus" ; ancestor = { child = { window-class = "z" } } | event = "refuse"
 match.ancestor.child: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
 
 # a pattern read on demand of a parent, though its events' kinds have one parent each
-uia | kind = "foreground" ; parent = { supports = "selection" } | "silent"
+uia | kind = "foreground" ; parent = { supports = "selection" } | event = "silent"
 match.parent.supports: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
 
 # a pattern read on demand of the current focus
@@ -807,15 +811,15 @@ uia | current-focus = { supports = "table" }
 match.current-focus.supports: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
 
 # the window's content by its ids in lists
-msaa | kind = "show" ; object-id = { any-of = [-4] } ; child-id = [0] | "refuse"
+msaa | kind = "show" ; object-id = { any-of = [-4] } ; child-id = [0] | event = "refuse"
 match.object-id: -4 with `child-id = 0` is written `is-window-content = true`
 
 # the window's content by its ids, one of them in an all-of
-msaa | kind = "show" ; object-id = -4 ; all-of = [{ child-id = 0 }, { role = "pane" }] | "refuse"
+msaa | kind = "show" ; object-id = -4 ; all-of = [{ child-id = 0 }, { role = "pane" }] | event = "refuse"
 match.object-id: -4 with `child-id = 0` is written `is-window-content = true`
 
 # the window's content by its ids, both in one all-of
-msaa | kind = "show" ; all-of = [{ object-id = -4, child-id = 0 }, { role = "pane" }] | "refuse"
+msaa | kind = "show" ; all-of = [{ object-id = -4, child-id = 0 }, { role = "pane" }] | event = "refuse"
 match.all-of[1].object-id: -4 with `child-id = 0` is written `is-window-content = true`
 
 # sleep mode refused for every program even when false
@@ -939,16 +943,16 @@ msaa | role = "pane" ; not.attributes = { tag = "a", level = "1" }
 match.not: holds several facts; write `not.any-of = [{ ... }, { ... }]` if none of them may be true, or `not.all-of = [{ ... }, { ... }]` if they may not all be true together
 
 # a section for a relative
-both | role = "pane" ; [rules.match.parent] ; role = "list"
-match.parent: is a section, which takes every line after it; write its lines below `[rules.match]`, as in `parent.role = ...`
+both | role = "pane" ; [control-rules.match.parent] ; role = "list"
+match.parent: is a section, which takes every line after it; write its lines below `[control-rules.match]`, as in `parent.role = ...`
 
 # a section for an alternative
-both | role = "pane" ; [[rules.match.any-of]] ; name = "a"
-match.any-of: is a section, which takes every line after it; write `any-of = [{ ... }, { ... }]` below `[rules.match]`, each entry on its own line
+both | role = "pane" ; [[control-rules.match.any-of]] ; name = "a"
+match.any-of: is a section, which takes every line after it; write `any-of = [{ ... }, { ... }]` below `[control-rules.match]`, each entry on its own line
 
 # a section in a not
-both | role = "pane" ; [[rules.match.not.any-of]] ; name = "a"
-match.not.any-of: is a section, which takes every line after it; write `not.any-of = [{ ... }, { ... }]` below `[rules.match]`, each entry on its own line
+both | role = "pane" ; [[control-rules.match.not.any-of]] ; name = "a"
+match.not.any-of: is a section, which takes every line after it; write `not.any-of = [{ ... }, { ... }]` below `[control-rules.match]`, each entry on its own line
 
 # a copy with the control apart
 both | role = "pane" | set.name = { from = "name", of = "previous" }
@@ -967,11 +971,11 @@ both | role = "pane" | set.name = { from = "previous" }
 action.set.name: "previous" ends in a control; add which text it takes, as in "previous.name"
 
 # a path of four steps
-both | role = "pane" | redirect-focus = "parent.parent.next.first-child"
+both | kind = "focus" ; role = "pane" | redirect-focus = "parent.parent.next.first-child"
 action.redirect-focus: "parent.parent.next.first-child" is too long: a path has at most 3 steps to a control
 
 # an ancestor the match does not look for
-both | role = "pane" | redirect-focus = "ancestor"
+both | kind = "focus" ; role = "pane" | redirect-focus = "ancestor"
 action.redirect-focus: names `ancestor`, the one that the match finds, and the match looks for none outside `not` and `any-of`; say there which it is, as in `ancestor.role = "list"`
 
 # a child the match only denies
@@ -979,11 +983,11 @@ both | role = "pane" ; not.child.role = "list" | set.name = { from = "child.name
 action.set.name: names `child`, the one that the match finds, and the match looks for none outside `not` and `any-of`; say there which it is, as in `child.role = "list"`, or name `first-child`
 
 # a child that differs between two alternatives
-both | role = "pane" ; any-of = [{ child.role = "list" }, { child.role = "tree" }] | redirect-focus = "child"
+both | kind = "focus" ; role = "pane" ; any-of = [{ child.role = "list" }, { child.role = "tree" }] | redirect-focus = "child"
 action.redirect-focus: names `child`, the one that the match finds, and the match looks for none outside `not` and `any-of`; say there which it is, as in `child.role = "list"`, or name `first-child`
 
 # two ancestors
-both | role = "pane" ; all-of = [{ ancestor.role = "list" }, { ancestor.role = "tree" }] | redirect-focus = "ancestor"
+both | kind = "focus" ; role = "pane" ; all-of = [{ ancestor.role = "list" }, { ancestor.role = "tree" }] | redirect-focus = "ancestor"
 action.redirect-focus: names `ancestor`, and the match looks for several, one in each entry of its `all-of`; put their conditions together at the top of the match
 
 # missing with nothing before it
@@ -991,15 +995,15 @@ both | role = "pane" ; missing = true
 match.missing: stands after the fact or control it tests, as in `next.missing = true`
 
 # a missing focus beside a condition
-msaa | kind = "focus" ; current-focus = { missing = false, role = "list" } | "refuse"
+msaa | kind = "focus" ; current-focus = { missing = false, role = "list" } | event = "refuse"
 match.current-focus.missing: must stand alone: any other condition on it already needs one
 
 # the focus in an action
-both | role = "pane" | redirect-focus = "current-focus"
+both | kind = "focus" ; role = "pane" | redirect-focus = "current-focus"
 action.redirect-focus: cannot name `current-focus`, which belongs to the event
 
 # a target with its conditions
-both | role = "pane" | redirect-focus.ancestor.role = "menu"
+both | kind = "focus" ; role = "pane" | redirect-focus.ancestor.role = "menu"
 action.redirect-focus: names one control in quotes, as in `redirect-focus = "ancestor"`; its conditions stand in the match, as in `ancestor.role = "menu"`
 
 # a role by the name NVDA has
@@ -1015,7 +1019,7 @@ both | role = "textbox"
 match.role: "textbox" is not one of the names for `role`; did you mean "editable-text"?
 
 # a kind by the name NVDA has
-both | kind = "gainFocus" | "refuse"
+both | kind = "gainFocus" | event = "refuse"
 match.kind: "gainFocus" is not one of the names for `kind`; did you mean "focus"?
 
 # a fact by the name UI Automation has
@@ -1027,8 +1031,8 @@ both | description = { from = "name" }
 match.description.from: is not a test of a value; there are any-of, all-of, prefix, contains, has-word, at-least, below, blank and missing; a rule cannot compare two facts
 
 # silent in speech for a change
-both | kind = "name-change" | "silent-in-speech"
-match.kind: `silent-in-speech` is only for focus, foreground, menu-start, not "name-change"; to leave out any other event, write `action = "refuse"`
+both | kind = "name-change" | event = "silent-in-speech"
+match.kind: `silent-in-speech` is only for focus, foreground, menu-start, not "name-change"; to leave out any other event, write `event = "refuse"`
 
 # not over two facts of a parent
 both | role = "pane" ; not.parent.role = "pane" ; not.parent.name = "x"
@@ -1039,7 +1043,7 @@ both | role = "pane" ; any-of = [{ not.parent.child.role = "pane", not.parent.ch
 match.any-of[1].not.parent.child: holds several facts; write `not.parent.child.any-of = [{ ... }, { ... }]` if none of them may be true, or `not.parent.child.all-of = [{ ... }, { ... }]` if they may not all be true together
 
 # ... of the control that has the focus
-msaa | kind = "focus" ; role = "pane" ; not.current-focus.role = "list" ; not.current-focus.states = "busy" | "refuse"
+msaa | kind = "focus" ; role = "pane" ; not.current-focus.role = "list" ; not.current-focus.states = "busy" | event = "refuse"
 match.not.current-focus: holds several facts; write `not.current-focus.any-of = [{ ... }, { ... }]` if none of them may be true, or `not.current-focus.all-of = [{ ... }, { ... }]` if they may not all be true together
 
 # not over two tests of one text
@@ -1067,17 +1071,121 @@ both | role = "pane" ; child-count.not = 1
 match.child-count.not: stands before what it denies: write `not.child-count`
 
 # ... after a kind, which no group may hold
-both | kind.not = "focus" | "refuse"
+both | kind.not = "focus" | event = "refuse"
 match.kind.not: is not a test of a value; there are any-of, all-of, prefix, contains, has-word, at-least, below, blank and missing; a rule cannot compare two facts
 
 # a change above the match
-file | applications = ["notepad"] ; [[rules]] ; id = "a" ; set.name = "b" ; action = "refuse" ; [rules.match] ; kind = "focus"
-set: is not a key of a rule; it must stand below `[rules.action]`
+file | applications = ["notepad"] ; [[event-rules]] ; id = "a" ; set.name = "b" ; [event-rules.match] ; kind = "focus" ; [event-rules.action] ; event = "refuse"
+set: is not a key of a rule; it must stand below `[control-rules.action]`
 
 # an action on an event as a line of its own
-file | applications = ["notepad"] ; [[rules]] ; id = "a" ; refuse = true ; action = "refuse" ; [rules.match] ; kind = "focus"
-refuse: is not a key of a rule; write `action = "refuse"`
+file | applications = ["notepad"] ; [[event-rules]] ; id = "a" ; refuse = true ; [event-rules.match] ; kind = "focus" ; [event-rules.action] ; event = "refuse"
+refuse: is not a key of a rule; it is a word of `event`; write `event = "refuse"` below `[event-rules.action]`
 
 # a shortcut to clear
 both | role = "pane" | clear = "shortcut"
 action.clear: "shortcut" is not a name it takes; there are name, value, description, position
+
+# a section with no heading above it
+file | applications = ["notepad"] ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
+control-rules: each rule begins with `[[control-rules]]`, in two pairs of brackets; write it above the rule's `id`, its `[control-rules.match]` and its `[control-rules.action]`
+
+# a heading below the sections it belongs above
+file | applications = ["notepad"] ; [event-rules.match] ; kind = "focus" ; [[event-rules]] ; id = "a"
+line 4, column 3 is not valid TOML: each rule begins with `[[event-rules]]`, in two pairs of brackets; write it above the rule's `id`, its `[event-rules.match]` and its `[event-rules.action]`
+
+# a section written twice
+file | applications = ["notepad"] ; [[control-rules]] ; id = "b" ; match.role = "pane" ; action.clear = "name" ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.match] ; name = "b"
+line 10, column 16 is not valid TOML: the rule has a second `[control-rules.match]`; write the lines of both below one, or `[[control-rules]]` above it if it is another rule's
+
+# a section written twice in a rule with no id
+file | applications = ["notepad"] ; [[control-rules]] ; [control-rules.match] ; role = "pane" ; [control-rules.match] ; name = "b"
+control rule number 1: line 5, column 16 is not valid TOML: the rule has a second `[control-rules.match]`; write the lines of both below one, or `[[control-rules]]` above it if it is another rule's
+
+# a fact written twice
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; name = "b" ; role = "list"
+line 7, column 1 is not valid TOML: `role` is written twice; write `any-of = [{ role = ... }, { role = ... }]` if either may be true, or `all-of` with the same list if both must be
+
+# a path written twice, above the sections
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; match.parent.role = "pane" ; match.parent.role = "list"
+line 5, column 14 is not valid TOML: `parent.role` is written twice; write `any-of = [{ parent.role = ... }, { parent.role = ... }]` if either may be true, or `all-of` with the same list if both must be
+
+# a text and a test of the same fact
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; name = "b" ; name.prefix = "a"
+line 6, column 1 is not valid TOML: `name` is written twice; write `any-of = [{ name = ... }, { name = ... }]` if either may be true, or `all-of` with the same list if both must be
+
+# a fact written twice in an entry
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; any-of = [{ role = "a", role = "b" }]
+line 5, column 25 is not valid TOML: `role` is written twice; write `any-of = [{ role = ... }, { role = ... }]` if either may be true, or `all-of` with the same list if both must be
+
+# an id twice in rules of two kinds
+file | applications = ["notepad"] ; [[window-rules]] ; id = "a" ; match.window-class = "a" ; action.read-with = "uia" ; [[control-rules]] ; id = "a" ; match.role = "pane" ; action.clear = "name"
+id: is used by another rule of this file
+
+# an id inside an entry
+file | applications = ["notepad"] ; [[control-rules]] ; [control-rules.match] ; all-of = [{ role = "pane", id = "a" }] ; [control-rules.action] ; clear = "name"
+control rule number 1: match.all-of[1].id: is not a fact; the line `id = ...` must stand above `[control-rules.match]`
+
+# one version
+both | application-version = "16"
+match.application-version: would match no other version, so not even the next repair of one; write `application-version.at-least = ...`, `application-version.below = ...` or both
+
+# one of a list of versions
+both | application-version.any-of = ["16", "17"]
+match.application-version.any-of: would match no other version, so not even the next repair of one; write `application-version.at-least = ...`, `application-version.below = ...` or both
+
+# at least one of a list
+both | window-control-id.at-least = [1, 2]
+match.window-control-id.at-least: takes one value, since of a list only the lowest would count
+
+# below one of a list of versions
+both | application-version.below = ["16", "17"]
+match.application-version.below: takes one value, since of a list only the highest would count
+
+# some child that is not so
+both | role = "list" ; child.not.role = "list-item"
+match.child.not: says that some child is not so, not that no child is; write `not.child` for that
+
+# some child of another control that is not so
+both | role = "list" ; parent.child = { role = "pane", not = { name = "a" } }
+match.parent.child.not: says that some child is not so, not that no child is; write `parent.not.child` for that
+
+# a redirected focus in a control rule
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; redirect-focus = "next"
+action.redirect-focus: a control rule cannot use `redirect-focus`, which is for an event rule, below `[[event-rules]]`
+
+# a change of a control in an event rule
+both | kind = "focus" | event = "silent" ; set.name = "a"
+action.set: an event rule cannot use `set`, which is for a control rule, below `[[control-rules]]`
+
+# an interface in an event rule
+both | kind = "focus" | event = "silent" ; read-with = "uia"
+action.read-with: an event rule cannot use `read-with`, which is for a window rule, below `[[window-rules]]`
+
+# two actions of one event rule
+both | kind = "focus" | event = "silent" ; redirect-focus = "next"
+action: has event and redirect-focus; exactly one is allowed
+
+# a redirect as a word
+both | kind = "focus" | event = "redirect-focus"
+action.event: needs a control; write `redirect-focus = "parent"` or another path in place of `event`
+
+# a redirect of another kind of event
+both | kind = "foreground" | redirect-focus = "next"
+match.kind: `redirect-focus` is only for focus, not "foreground"
+
+# a redirect with a fact of a focus not yet accepted
+msaa | kind = "focus" ; is-current-focus = true | redirect-focus = "next"
+match.is-current-focus: cannot be used by `redirect-focus` at the MSAA "focus" event's turn: it describes a focus before it is accepted, so it is not known
+
+# an attribute that is missing, beside a relative
+msaa | attributes.tag.missing = true ; parent.role = "table"
+match.parent: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
+
+# an attribute that is blank, beside a relative
+msaa | attributes.tag.blank = true ; attributes.id.missing = true ; next.role = "table"
+match.next: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
+
+# an event's fact on another control in a control rule
+msaa | role = "pane" ; parent.object-id = 1
+match.parent.object-id: a control rule cannot use `object-id`, a fact of an event

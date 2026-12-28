@@ -1,24 +1,23 @@
 //! When each rule is judged, and what it makes Verbatim read.
 
+use crate::cases::file;
 use verbatim_extension_rules::{
     Event, FocusKind, Moment, MsaaKind, OneStep, Origin, Pattern, Read, Relative, UiaKind, load,
 };
 use verbatim_model::Backend;
 
-/// The moments and reads of a file's one rule.
+/// The moments and reads of a file's one rule, on an event or a control.
 fn judged(backend: &str, matched: &str, action: &str, origin: Origin) -> (Vec<Moment>, Vec<Read>) {
-    let backend = match backend {
-        "" => String::new(),
-        name => format!("backend = \"{name}\""),
-    };
-    let text = format!(
-        "applications = [\"a\"]\n[[rules]]\nid = \"a\"\n{backend}\naction = {action}\n\
-         [rules.match]\n{matched}\n"
-    );
+    let text = file("applications = [\"a\"]", backend, matched, action);
     let module = load(&text, origin, &crate::supported::all())
         .unwrap_or_else(|refusals| panic!("{refusals:#?}\n{text}"));
-    let rule = module.rules.first().unwrap();
-    (rule.moments(origin), rule.reads().into_iter().collect())
+    let (moments, reads) = if let Some(event) = module.event_rules.first() {
+        (event.rule.moments(origin), event.rule.reads())
+    } else {
+        let control = module.control_rules.first().unwrap();
+        (control.rule.moments(), control.rule.reads())
+    };
+    (moments, reads.into_iter().collect())
 }
 
 const SHOW: Event = Event::Msaa(MsaaKind::Show);
@@ -29,7 +28,7 @@ const UIA_FOCUS: Event = Event::Uia(UiaKind::Focus);
 #[test]
 fn a_refusal_is_judged_as_early_as_what_it_names_is_there() {
     let moment = |backend, matched, origin| {
-        let (moments, reads) = judged(backend, matched, "\"refuse\"", origin);
+        let (moments, reads) = judged(backend, matched, "event = \"refuse\"", origin);
         assert_eq!(reads, []);
         assert_eq!(moments.len(), 1);
         moments.first().copied().unwrap()
@@ -51,7 +50,7 @@ fn a_refusal_is_judged_as_early_as_what_it_names_is_there() {
         // The listener has no version, name or activity.
         (
             "msaa",
-            "kind = \"show\"\nwindows-version = 1",
+            "kind = \"show\"\nwindows-build = 1",
             Moment::Arrived(SHOW),
             Moment::Arrived(SHOW),
         ),
@@ -116,32 +115,33 @@ fn every_other_action_has_its_one_moment() {
     };
     let msaa_focus = Event::Msaa(MsaaKind::Focus);
     assert_eq!(
-        first("msaa", focus, "\"accept\""),
+        first("msaa", focus, "event = \"allow-any-source\""),
         Moment::Arrived(msaa_focus)
     );
-    assert_eq!(first("msaa", focus, "\"silent\""), Moment::Turn(msaa_focus));
     assert_eq!(
-        first("uia", focus, "\"trust-focus\""),
+        first("msaa", focus, "event = \"silent\""),
+        Moment::Turn(msaa_focus)
+    );
+    assert_eq!(
+        first("uia", focus, "event = \"trust-focus\""),
         Moment::Arrived(UIA_FOCUS)
     );
     for action in [
-        "\"trust-focus\"",
-        "\"allow-repeat\"",
-        "\"use-inner-window\"",
+        "event = \"trust-focus\"",
+        "event = \"allow-repeat\"",
+        "event = \"use-inner-window\"",
     ] {
         assert_eq!(
             first("msaa", focus, action),
             Moment::FocusRead(FocusKind::Focus)
         );
     }
-    assert_eq!(
-        first("", "window-class = \"x\"", "{ read-with = \"uia\" }"),
-        Moment::BackendChosen
-    );
+    let to = "redirect-focus = \"parent\"";
+    assert_eq!(first("uia", focus, to), Moment::Turn(UIA_FOCUS));
     let (moments, _) = judged(
-        "",
+        "both",
         "role = \"pane\"",
-        "{ clear = \"name\" }",
+        "clear = \"name\"",
         Origin::BuiltIn,
     );
     assert_eq!(
@@ -154,14 +154,15 @@ fn every_other_action_has_its_one_moment() {
 }
 
 #[test]
-fn any_covers_every_kind_each_backend_sends() {
+fn any_covers_the_kinds_of_version_1_0() {
     let (moments, _) = judged(
-        "",
+        "both",
         "kind = \"any\"\nwindow-class = \"x\"",
-        "\"refuse\"",
+        "event = \"refuse\"",
         Origin::Installed,
     );
-    assert_eq!(moments.len(), UiaKind::ALL.len() + MsaaKind::ALL.len());
+    // What version 1.0 sends: a kind added later is not among them.
+    assert_eq!(moments.len(), 17 + 17);
 }
 
 #[test]
@@ -170,57 +171,57 @@ fn a_rule_says_what_it_reads_on_demand() {
     let previous = Read::Relative(Relative::One(OneStep::Previous));
     let cases = [
         (
-            "",
+            "both",
             "role = \"pane\"\nvalue.blank = true",
-            "{ clear = \"name\" }",
+            "clear = \"name\"",
             vec![],
         ),
         (
-            "",
+            "both",
             "role = \"pane\"\nparent.parent.missing = true",
-            "{ clear = \"name\" }",
+            "clear = \"name\"",
             vec![parent],
         ),
         (
-            "",
+            "both",
             "role = \"pane\"\nnot.child.role = \"list\"",
-            "{ clear = \"name\" }",
+            "clear = \"name\"",
             vec![Read::Relative(Relative::Child)],
         ),
         (
-            "",
+            "both",
             "role = \"pane\"",
-            "{ set.name = { from = \"previous.name\" } }",
+            "set.name = { from = \"previous.name\" }",
             vec![previous],
         ),
         (
-            "",
+            "both",
             "role = \"pane\"\nnot = { child-count = 1 }",
-            "{ clear = \"name\" }",
+            "clear = \"name\"",
             vec![Read::ChildCount],
         ),
         (
-            "",
+            "both",
             "role = \"pane\"\nparent.child-count = 1",
-            "{ clear = \"name\" }",
+            "clear = \"name\"",
             vec![parent, Read::ChildCount],
         ),
         (
             "uia",
             "role = \"pane\"\nsupports = { any-of = [\"text\", \"table\"] }",
-            "{ clear = \"name\" }",
+            "clear = \"name\"",
             vec![Read::Pattern(Pattern::Table)],
         ),
         (
             "uia",
             "role = \"list-item\"",
-            "{ redirect-focus = \"active-child\", set.level = { from = \"parent.name\" } }",
+            "set.level = { from = \"parent.name\" }",
             vec![parent],
         ),
         (
             "uia",
-            "role = \"list-item\"\nancestor = { role = \"list\", supports = \"selection\" }",
-            "{ redirect-focus = \"ancestor\" }",
+            "kind = \"focus\"\nrole = \"list-item\"\nancestor = { role = \"list\", supports = \"selection\" }",
+            "redirect-focus = \"ancestor\"",
             vec![
                 Read::Relative(Relative::Ancestor),
                 Read::Pattern(Pattern::Selection),
@@ -229,7 +230,7 @@ fn a_rule_says_what_it_reads_on_demand() {
         (
             "msaa",
             "kind = \"focus\"\nrole = \"pane\"\nfocus-inside = true",
-            "\"refuse\"",
+            "event = \"refuse\"",
             vec![Read::FocusInside],
         ),
     ];

@@ -184,7 +184,7 @@ cx.change(move |core| core.features.say_all.commit_line_reached(mark));
 - Trap: patching in the outpost makes the outpost class-aware and gives Core's announcement a second source.
 
 ```toml
-[[rules]]
+[[control-rules]]
 id = "line-number-box-is-an-edit"   # appModules/notepad.py
 subject = "node"
 backend = "uia"

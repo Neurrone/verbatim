@@ -35,6 +35,16 @@ impl Event {
         }
     }
 
+    /// Every kind of `backend` that `kind = "any"` covers.
+    pub(crate) fn in_any(backend: Backend) -> Vec<Self> {
+        let is_in_any = |event: &Self| match event {
+            Self::Uia(kind) => kind.is_in_any(),
+            Self::Msaa(kind) => kind.is_in_any(),
+        };
+        let sent = Self::sent_by(backend).into_iter();
+        sent.filter(is_in_any).collect()
+    }
+
     /// The kind of this name, or `None` if `backend` never sends one.
     pub(crate) fn named(backend: Backend, name: &str) -> Option<Self> {
         match backend {

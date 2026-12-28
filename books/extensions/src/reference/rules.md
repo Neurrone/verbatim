@@ -7,15 +7,16 @@ A **correction** makes up for something an application reports wrongly. A **rule
 At the desktop, Windows can focus a nameless background window. Without a correction, you hear "pane"; NVDA says nothing. As a rule:
 
 ```toml
-[[rules]]
+[[event-rules]]
 id = "desktop-background-is-silent"
 backend = "msaa"
-action = "silent"
-[rules.match]
+[event-rules.match]
 kind = ["focus", "foreground"]
 window-class = "WorkerW"
 role = "pane"
 name.missing = true
+[event-rules.action]
+event = "silent"
 ```
 
 Leave out the announcement of a nameless pane in a `WorkerW` window. A **window class** is a program's name for a type of window.
@@ -105,42 +106,43 @@ Roles and states have the names theme files use. [The design of the rules](https
 applications = ["explorer"]
 
 # Read these windows through UI Automation.
-[[rules]]
+[[window-rules]]
 id = "frame-window-uses-uia"
-[rules.match]
+[window-rules.match]
 window-class = "ApplicationFrameWindow"
-[rules.action]
+[window-rules.action]
 read-with = "uia"
 
 # The pane around the search box also reports a focus.
-[[rules]]
+[[event-rules]]
 id = "search-pane-repeats-the-box"
 backend = "msaa"
-action = "refuse"
-[rules.match]
+[event-rules.match]
 kind = "focus"
 window-class = ["Search Box", "UniversalSearchBand"]
 role = "pane"
+[event-rules.action]
+event = "refuse"
 
 # Context menus have untrustworthy names.
 # Their parent, or their window's, is the desktop, which has none.
-[[rules]]
+[[control-rules]]
 id = "context-menu-has-no-name"
-[rules.match]
+[control-rules.match]
 window-class = "#32768"
 role = ["menu", "window"]
 parent.parent.missing = true
-[rules.action]
+[control-rules.action]
 clear = "name"
 
 # The Start button says that it is a list, and selected.
-[[rules]]
+[[control-rules]]
 id = "start-is-a-button"
 backend = "msaa"
-[rules.match]
+[control-rules.match]
 window-class = "Start"
 role = ["list", "button"]
-[rules.action]
+[control-rules.action]
 set.role = "button"
 remove-states = "selected"
 ```
@@ -152,13 +154,14 @@ This needs its own file. Whether installed extensions may have such rules is not
 ```toml
 applications = "any"
 
-[[rules]]
+[[event-rules]]
 id = "wpf-text-view-floods"
 backend = "uia"
-action = "refuse"
-[rules.match]
+[event-rules.match]
 kind = ["name-change", "state-change"]
 uia-class-name = "WpfTextView"
+[event-rules.action]
+event = "refuse"
 ```
 
 ## What to expect

@@ -70,43 +70,44 @@ event = "refuse"
 A button has no name. The two facts say which button, and that it has none; the action gives it one:
 
 ```toml
-[[rules]]
+[[control-rules]]
 id = "save-button-has-a-name"
 backend = "uia"
-[rules.match]
+[control-rules.match]
 automation-id = "btnSave"
 name.blank = true
-[rules.action]
+[control-rules.action]
 set.name = { message = "save" }
 ```
 
 A field's label is the text before it. A path of words with dots names another control, and `from` copies its text:
 
 ```toml
-[[rules]]
+[[control-rules]]
 id = "field-takes-its-label"
 backend = "msaa"
-[rules.match]
+[control-rules.match]
 window-class = "Edit"
 role = "editable-text"
 name.blank = true
 previous.role = "static-text"
-[rules.action]
+[control-rules.action]
 set.name = { from = "previous.name" }
 ```
 
 Office reports the focus on an empty item when nothing in a menu is selected. The match finds the menu, and the action moves the focus to the one it found:
 
 ```toml
-[[rules]]
+[[event-rules]]
 id = "empty-menu-item-is-its-menu"
 backend = "uia"
-[rules.match]
+[event-rules.match]
+kind = "focus"
 uia-class-name = "NetUITWMenuItem"
 control-type = "MenuItem"
 name.blank = true
 ancestor.role = "menu"
-[rules.action]
+[event-rules.action]
 redirect-focus = "ancestor"
 ```
 
@@ -302,14 +303,14 @@ For any other event `silent` would do what `refuse` does, so only `refuse` and `
 **A copy** is `{ from = "automation-id" }`, another text of the same control: `name`, `value`, `description`, `automation-id`, `uia-class-name`, `framework` or `provider-description`. `{ from = "previous.name" }` takes it from the control at that path. The property becomes exactly what the source has: a text, an empty text, or missing. The source is raw, whatever other rules make of it. If it could not be read, or that relative is not there, the whole rule changes nothing.
 
 ```toml
-[[rules]]
+[[control-rules]]
 id = "drop-down-is-named-by-its-label"
 backend = "uia"
-[rules.match]
+[control-rules.match]
 uia-class-name = "NetUIDropdownAnchor"
 name.blank = true
 previous.role = "static-text"
-[rules.action]
+[control-rules.action]
 set.name = { from = "previous.name" }
 ```
 
@@ -348,25 +349,25 @@ Each of Core's decisions reads one or the other, never both:
 Windows Forms and ATL put a control's real class inside a longer name, and NVDA unwraps it with two patterns (`NVDAObjects/window/__init__.py` 25, 26, 338 to 356). As rules, in a built-in module for every application:
 
 ```toml
-[[rules]]
+[[window-rules]]
 id = "windows-forms-class"
-[rules.match]
+[window-rules.match]
 raw-window-class.prefix = "WindowsForms"
-[rules.action]
+[window-rules.action]
 read-class-as = { after = ".", before = ".app." }
 
-[[rules]]
+[[window-rules]]
 id = "atl-class"
-[rules.match]
+[window-rules.match]
 raw-window-class.prefix = "ATL:"
-[rules.action]
+[window-rules.action]
 read-class-as = { after = ":" }
 
-[[rules]]
+[[window-rules]]
 id = "delphi-edit-class"
-[rules.match]
+[window-rules.match]
 unwrapped-window-class = ["TEdit", "TMemo", "TMaskEdit"]
-[rules.action]
+[window-rules.action]
 read-class-as = "Edit"
 ```
 
@@ -428,11 +429,10 @@ NVDA lets a module decide in code, before a focus is queued, whether to take it.
 A focus whose role and states could both not be read is refused by Core for every program, so no rule is needed for dying objects (Spotify).
 
 ```toml
-[[rules]]
+[[event-rules]]
 id = "list-focus-every-second"
 backend = "msaa"
-action = "refuse"
-[rules.match]
+[event-rules.match]
 kind = "focus"
 window-class = "SysListView32"
 any-of = [
@@ -440,6 +440,8 @@ any-of = [
   { current-focus.role = "menu-item", current-focus.states = "focused" },
   { current-focus.role = "menu", current-focus.not.states = "invisible" },
 ]
+[event-rules.action]
+event = "refuse"
 ```
 
 That is uTorrent's correction, without its exceptions for the list's own window and for the items of one list. The rest are in [the rules for NVDA's corrections](../porting/rules/readme.md). `current-focus` needs no other fact to say which controls the rule is about: it is one control, asked at most once a focus. As in NVDA, a rule covers a foreground change or a menu's start only when `kind` names it.
@@ -461,11 +463,10 @@ What it costs, in calls to the application inside that request, beside the two o
 **Adobe Acrobat needs no more than this.** When you tab through a form, Acrobat sometimes reports a focus on the whole document before the field. NVDA refuses the document if the focus is already in that window and the document names something inside it (`adobeAcrobat.py` 259 to 270). Otherwise, or if the question fails, it takes the document without the focused-state test, since that is what the class above it says (line 238). The same trust covers any message Acrobat shows in place of a document, which fills the window (335 to 340). As rules:
 
 ```toml
-[[rules]]
+[[event-rules]]
 id = "document-is-trusted"
 backend = "msaa"
-action = "trust-focus"
-[rules.match]
+[event-rules.match]
 kind = "focus"
 window-class = ["AVL_AVView", "FoxitDocWnd"]
 any-of = [
@@ -473,12 +474,13 @@ any-of = [
   { role = "page", states = "read-only" },
   { is-window-content = true },
 ]
+[event-rules.action]
+event = "trust-focus"
 
-[[rules]]
+[[event-rules]]
 id = "document-before-its-field"
 backend = "msaa"
-action = "refuse"
-[rules.match]
+[event-rules.match]
 kind = "focus"
 window-class = ["AVL_AVView", "FoxitDocWnd"]
 focus-inside = true
@@ -487,6 +489,8 @@ any-of = [
   { role = "document" },
   { role = "page", states = "read-only" },
 ]
+[event-rules.action]
+event = "refuse"
 ```
 
 Qt cannot share `focus-inside`. NVDA says that Qt "doesn't do accFocus properly" and looks through the children itself (`qt.py` 13), which is the `child` fact.
@@ -494,15 +498,16 @@ Qt cannot share `focus-inside`. NVDA says that Qt "doesn't do accFocus properly"
 **A window inside a dialog.** Office's older dialogs, such as Word's Font, report a focus on an item of the dialog while the keyboard is in a real edit field in a window inside it. NVDA puts that field in the item's place before the repeat and focused-state tests (`IAccessibleHandler/__init__.py` 603 to 609, `msOffice.py` 65 to 84). It does so only for a window's content and for object 21, Office's clipboard (`IAccessible/__init__.py` 669 to 673), hence the `object-id`. A refusal would lose the item's name, and a redirect at the event's turn comes after the repeat test.
 
 ```toml
-[[rules]]
+[[event-rules]]
 id = "office-dialog-field"
 backend = "msaa"
-action = "use-inner-window"
-[rules.match]
+[event-rules.match]
 kind = "focus"
 window-class.prefix = "bosa_sdm"
 object-id = [-4, 21]
 states = "focused"
+[event-rules.action]
+event = "use-inner-window"
 ```
 
 - The content of the window with the keyboard focus takes the control's place if that window lies inside this one and its own class does not match the rule. Otherwise the action does nothing.

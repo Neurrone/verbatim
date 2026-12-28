@@ -4,8 +4,8 @@
 use crate::cases::{file, rule};
 use crate::supported::{all, core_of_today};
 use verbatim_extension_rules::{
-    About, Behaviour, ControlPath, Module, Origin, Relative, SpokenText, Text, TextChange,
-    TextSource, load,
+    Backends, Behaviour, ControlPath, EventAction, Module, Origin, Relative, SpokenText, Text,
+    TextChange, TextSource, load,
 };
 
 /// What is refused, each as an author reads it but without the name of a
@@ -55,13 +55,13 @@ fn an_action_only_for_built_in_rules() {
         "applications = \"any\"",
         "msaa",
         "kind = \"focus\"\nwindow-class = \"bosa_sdm\"",
-        "\"use-inner-window\"",
+        "event = \"use-inner-window\"",
     );
     good(&text);
     for origin in [Origin::Installed, Origin::DeveloperFolder] {
         assert_eq!(
             refusals(&text, origin),
-            ["action: `use-inner-window` is only for Verbatim's own rules"]
+            ["action.event: `use-inner-window` is only for Verbatim's own rules"]
         );
     }
 }
@@ -92,7 +92,7 @@ fn what_core_does_not_have_yet_is_refused_by_name() {
             }
         }
     }
-    let heard = |matched| today(&rule(matched, "\"refuse\""));
+    let heard = |matched| today(&rule(matched, "event = \"refuse\""));
     assert_eq!(heard("kind = \"focus\""), [""; 0]);
     // Every kind is a rule on those that come, and names none.
     assert_eq!(heard("kind = \"any\"\nwindow-class = \"a\""), [""; 0]);
@@ -132,11 +132,11 @@ fn every_mistake_is_reported() {
 #[test]
 fn a_mistake_that_comes_with_another_is_reported_too() {
     let head = "applications = [\"notepad\"]";
-    let part = rule("control-id = 1", "read-class-as = { after = \":\" }");
+    let part = rule("window-control-id = 1", "read-class-as = { after = \":\" }");
     assert_eq!(
         refusals(&part, Origin::BuiltIn),
         [
-            "match.control-id: is not allowed: a rule taking a part of the class names only \
+            "match.window-control-id: is not allowed: a rule taking a part of the class names only \
              `raw-window-class`",
             "match: must name `raw-window-class`, whose part it takes",
         ]
@@ -146,7 +146,7 @@ fn a_mistake_that_comes_with_another_is_reported_too() {
         refusals(&of_event, Origin::BuiltIn),
         [
             "backend: \"java\" is not \"uia\" or \"msaa\"",
-            "match.property: cannot stand here",
+            "match.property: a control rule cannot use `property`, a fact of an event",
         ]
     );
 }
@@ -286,15 +286,12 @@ fn no_value_of_a_wrong_type_stops_the_parser() {
 
 #[test]
 fn a_text_test_names_every_way_a_text_can_match() {
-    use verbatim_extension_rules::{About, Matcher, ObjectFact, RuleFact, Text, TextTest};
+    use verbatim_extension_rules::{Matcher, ObjectFact, RuleFact, Text, TextTest};
     let module = good(&rule(
         "name = { prefix = [\"a\", \"b\"], has-word = \"c\" }",
         "clear = \"name\"",
     ));
-    let about = &module.rules.first().unwrap().about;
-    let About::Control { when, .. } = about else {
-        panic!("{about:?}")
-    };
+    let when = &module.control_rules.first().unwrap().rule.when;
     let Matcher::Fact(RuleFact::Object(ObjectFact::Text(Text::Name, tests))) = when else {
         panic!("{when:?}")
     };
@@ -356,21 +353,27 @@ fn a_false_is_a_not() {
 #[test]
 fn an_action_keeps_the_path_it_names() {
     let text = rule(
-        "role = \"pane\"\nancestor.role = \"menu\"",
-        "redirect-focus = \"ancestor.first-child\"\nset.name = { from = \"previous.value\" }",
+        "role = \"pane\"",
+        "set.name = { from = \"previous.value\" }",
     );
-    let About::Control { changes, .. } = good(&text).rules.remove(0).about else {
-        panic!("{text}")
-    };
+    let changes = good(&text).control_rules.remove(0).rule.changes;
     let steps = |path: &ControlPath| path.steps().map(Relative::name).collect::<Vec<_>>();
-    let redirect = changes.redirect_focus.as_ref().map(steps);
-    assert_eq!(redirect, Some(vec!["ancestor", "first-child"]));
     let Some(TextChange::Set(TextSource::Of(of, Text::Value), None)) =
         changes.texts.get(&SpokenText::Name)
     else {
         panic!("{changes:?}")
     };
     assert_eq!(steps(of), ["previous"]);
+    let text = rule(
+        "kind = \"focus\"\nancestor.role = \"menu\"",
+        "redirect-focus = \"ancestor.first-child\"",
+    );
+    let EventAction::RedirectFocus(to, Backends::Both) =
+        good(&text).event_rules.remove(0).rule.action
+    else {
+        panic!("{text}")
+    };
+    assert_eq!(steps(&to), ["ancestor", "first-child"]);
 }
 
 /// A person mends every mistake of TOML after one load, not one a load.

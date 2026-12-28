@@ -86,9 +86,9 @@ facts! {
         UnwrappedWindowClass = "unwrapped-window-class",
         TopLevelWindowClass = "top-level-window-class",
         ParentWindowClass = "parent-window-class",
-        ControlId = "control-id",
+        WindowControlId = "window-control-id",
         ApplicationVersion = "application-version",
-        WindowsVersion = "windows-version",
+        WindowsBuild = "windows-build",
     }
     Control {
         Role = "role",
@@ -131,6 +131,13 @@ facts! {
 }
 
 names! {
+    /// What a rule is about, as the heading above it says.
+    RuleKind {
+        Window = "window-rules",
+        Event = "event-rules",
+        Control = "control-rules",
+    }
+
     /// A control one step from another by its place.
     OneStep {
         Parent = "parent",
@@ -196,7 +203,6 @@ names! {
         HelpText = "help-text",
         ItemStatus = "item-status",
         Value = "value",
-        RangeValue = "range-value",
         ExpandState = "expand-state",
         ToggleState = "toggle-state",
         IsEnabled = "is-enabled",
@@ -253,7 +259,6 @@ names! {
     /// A tidying of a text.
     Transform {
         StripAmpersand = "strip-ampersand",
-        Trim = "trim",
     }
 
     /// UI Automation's control types, by its own names.
@@ -299,6 +304,26 @@ names! {
         Separator = "Separator",
         SemanticZoom = "SemanticZoom",
         AppBar = "AppBar",
+    }
+}
+
+impl RuleKind {
+    /// A rule of this kind, as a refusal names it.
+    pub(crate) const fn rule(self) -> &'static str {
+        match self {
+            Self::Window => "window rule",
+            Self::Event => "event rule",
+            Self::Control => "control rule",
+        }
+    }
+
+    /// The same with its article.
+    pub(crate) const fn a_rule(self) -> &'static str {
+        match self {
+            Self::Window => "a window rule",
+            Self::Event => "an event rule",
+            Self::Control => "a control rule",
+        }
     }
 }
 
@@ -388,7 +413,56 @@ impl Pattern {
     }
 }
 
+impl MsaaKind {
+    /// Whether `kind = "any"` covers it: only the kinds of version 1.0 are,
+    /// so that an older file never refuses events its author did not know.
+    pub(crate) const fn is_in_any(self) -> bool {
+        match self {
+            Self::Focus
+            | Self::Foreground
+            | Self::MenuStart
+            | Self::MenuEnd
+            | Self::Alert
+            | Self::NameChange
+            | Self::ValueChange
+            | Self::StateChange
+            | Self::DescriptionChange
+            | Self::Selection
+            | Self::SelectionAdd
+            | Self::SelectionRemove
+            | Self::SelectionWithin
+            | Self::Show
+            | Self::Hide
+            | Self::Destroy
+            | Self::LiveRegionChange => true,
+        }
+    }
+}
+
 impl UiaKind {
+    /// See [`MsaaKind::is_in_any`].
+    pub(crate) const fn is_in_any(self) -> bool {
+        match self {
+            Self::Focus
+            | Self::Foreground
+            | Self::MenuStart
+            | Self::Alert
+            | Self::NameChange
+            | Self::ValueChange
+            | Self::StateChange
+            | Self::DescriptionChange
+            | Self::ItemStatusChange
+            | Self::Selection
+            | Self::SelectionAdd
+            | Self::SelectionRemove
+            | Self::LiveRegionChange
+            | Self::Notification
+            | Self::WindowOpen
+            | Self::ToolTipOpen
+            | Self::TextChange => true,
+        }
+    }
+
     /// The properties whose change an event of this kind tells; none for an
     /// event that tells of no change.
     #[must_use]
@@ -397,7 +471,7 @@ impl UiaKind {
             Self::NameChange => &[Property::Name],
             Self::DescriptionChange => &[Property::HelpText],
             Self::ItemStatusChange => &[Property::ItemStatus],
-            Self::ValueChange => &[Property::Value, Property::RangeValue],
+            Self::ValueChange => &[Property::Value],
             Self::StateChange => &[
                 Property::ExpandState,
                 Property::ToggleState,
@@ -450,7 +524,6 @@ const MEANINGS: &[(&str, &str)] = &[
     ("windowclassname", "window-class"),
     ("uiaautomationid", "automation-id"),
     ("frameworkid", "framework"),
-    ("windowcontrolid", "control-id"),
     ("ia2attributes", "attributes"),
     ("helptext", "description"),
     ("title", "name"),

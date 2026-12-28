@@ -3,6 +3,8 @@
 use std::fmt;
 
 use crate::file::{Origin, Supported};
+use crate::names::RuleKind;
+
 /// What a refusal says of a name in the format that this Verbatim cannot act
 /// on yet.
 pub(crate) const NOT_YET: &str = "is not supported by this version of Verbatim yet";
@@ -12,8 +14,9 @@ pub(crate) const NOT_YET: &str = "is not supported by this version of Verbatim y
 pub enum RuleName {
     /// By its id.
     Id(String),
-    /// By its place in the file, from 1, when it has no usable id.
-    Number(usize),
+    /// By its place among the file's rules of its kind, from 1, when it has
+    /// no usable id.
+    Number(RuleKind, usize),
 }
 
 /// One mistake, which refuses its whole file.
@@ -43,7 +46,7 @@ impl fmt::Display for RuleName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Id(id) => write!(f, "rule \"{id}\""),
-            Self::Number(number) => write!(f, "rule number {number}"),
+            Self::Number(kind, number) => write!(f, "{} number {number}", kind.rule()),
         }
     }
 }

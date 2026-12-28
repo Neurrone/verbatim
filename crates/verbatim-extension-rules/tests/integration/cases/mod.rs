@@ -3,9 +3,10 @@
 //!
 //! - what the case shows, after `# `;
 //! - the file: the rule's `backend`, or `both` for none, its match, and its
-//!   action if that is not `clear = "name"`, with ` | ` between them. `any`
-//!   before the backend is a file for every application. `file` stands before
-//!   a whole file. ` ; ` ends a line of any of them;
+//!   action if that is not `clear = "name"`, with ` | ` between them. The
+//!   action's first word says the rule's kind. `any` before the backend is a
+//!   file for every application. `file` stands before a whole file. ` ; `
+//!   ends a line of any of them;
 //! - for a broken file, its one refusal, without the rule's name.
 
 /// One case.
@@ -18,19 +19,28 @@ pub struct Case {
 
 const NOTEPAD: &str = "applications = [\"notepad\"]";
 
-/// A file with one rule, named `a`. `action` is one word in quotes, or the
-/// lines of its table.
+/// The heading of a rule with this action; a control rule's if its first word
+/// is no action's.
+fn heading(action: &str) -> &'static str {
+    let first = action.split([' ', '.', '=']).next().unwrap_or_default();
+    match first {
+        "read-with" | "read-class-as" => "window-rules",
+        "event" | "redirect-focus" => "event-rules",
+        _ => "control-rules",
+    }
+}
+
+/// A file with one rule, named `a`.
 pub fn file(head: &str, backend: &str, matched: &str, action: &str) -> String {
     let backend = match backend {
         "both" => String::new(),
         name => format!("backend = \"{name}\""),
     };
-    let rule = format!("{head}\n[[rules]]\nid = \"a\"\n{backend}\n");
-    if action.starts_with('"') {
-        format!("{rule}action = {action}\n[rules.match]\n{matched}\n")
-    } else {
-        format!("{rule}[rules.match]\n{matched}\n[rules.action]\n{action}\n")
-    }
+    let heading = heading(action);
+    format!(
+        "{head}\n[[{heading}]]\nid = \"a\"\n{backend}\n[{heading}.match]\n{matched}\n\
+         [{heading}.action]\n{action}\n"
+    )
 }
 
 /// A rule for Notepad in both backends.

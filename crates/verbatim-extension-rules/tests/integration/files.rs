@@ -5,12 +5,17 @@
 //! What a file needs of a later step is refused as not supported yet. Those
 //! refusals must be its only ones, and without what they name it must load,
 //! so that every rule becomes typed.
+//!
+//! Verbatim's own rules are also all written alike: a brace in a match opens
+//! only an entry of a list. TOML reads dots and braces as one, so the parser
+//! takes both from anyone else.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::supported::{all, inline};
-use toml::{Table, Value};
+use toml::de::{DeTable, DeValue};
+use toml::{Spanned, Table, Value};
 use verbatim_extension_rules::{Module, Origin, load};
 
 fn repository() -> PathBuf {
@@ -54,11 +59,76 @@ fn without_messages(value: Value) -> Value {
     }
 }
 
+/// The keys in the matches of a file whose value opens a brace.
+fn braces_in_matches(text: &str) -> Vec<String> {
+    fn see(text: &str, path: &str, value: &Spanned<DeValue<'_>>, found: &mut Vec<String>) {
+        match value.get_ref() {
+            DeValue::Table(table) => {
+                for (key, inner) in table {
+                    let path = format!("{path}.{}", key.get_ref());
+                    let is_table = inner.get_ref().is_table();
+                    if is_table && text.get(inner.span()).unwrap().starts_with('{') {
+                        found.push(path.clone());
+                    }
+                    see(text, &path, inner, found);
+                }
+            }
+            DeValue::Array(list) => {
+                for each in list {
+                    see(text, path, each, found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let file = DeTable::parse(text).unwrap();
+    let mut found = Vec::new();
+    for (kind, rules) in file.get_ref() {
+        for rule in rules.get_ref().as_array().into_iter().flatten() {
+            if let Some(matched) = rule.get_ref().get("match") {
+                see(text, kind.get_ref(), matched, &mut found);
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_brace_in_a_match_is_found_unless_it_opens_an_entry() {
+    let text = r#"
+        [[control-rules]]
+        [control-rules.match]
+        parent = { role = "a" }
+        not.next = { name.prefix = "{" }
+        any-of = [{ role = "a" }, { attributes.tag = { missing = true } }]
+        role = "b"
+        [control-rules.action]
+        set.name = { from = "value" }
+    "#;
+    assert_eq!(
+        braces_in_matches(text),
+        ["any-of.attributes.tag", "not.next", "parent"].map(|path| format!("control-rules.{path}"))
+    );
+}
+
+/// How many rules a module has.
+fn rules_in(module: &Module) -> usize {
+    let kinds = [
+        module.window_rules.len(),
+        module.event_rules.len(),
+        module.control_rules.len(),
+    ];
+    kinds.into_iter().sum()
+}
+
 /// Loads a module, without what comes later if that is all it is refused
 /// for.
 fn loaded(place: &str, text: &str) -> Module {
     let refusals = match load(text, Origin::BuiltIn, &all()) {
-        Ok(module) => return module,
+        Ok(module) => {
+            assert_eq!(braces_in_matches(text), [""; 0], "{place}");
+            return module;
+        }
         Err(refusals) => refusals,
     };
     for refusal in &refusals {
@@ -67,29 +137,51 @@ fn loaded(place: &str, text: &str) -> Module {
             .ends_with("is not supported by this version of Verbatim yet");
         assert!(is_later, "{place}: {refusal}");
     }
+    assert_eq!(braces_in_matches(text), [""; 0], "{place}");
     let mut table: Table = text.parse().unwrap();
     table.remove("typing-echo");
     let text = inline(&without_messages(Value::Table(table)));
     load(&text, Origin::BuiltIn, &all()).unwrap_or_else(|refusals| panic!("{place}: {refusals:#?}"))
 }
 
+/// The modules of a collection, each as its author would write it: a
+/// collection holds several files, each below a `[[file]]`.
+fn modules(collection: &str) -> Vec<String> {
+    let mut modules = vec![String::new()];
+    for line in collection.lines() {
+        if line == "[[file]]" {
+            modules.push(String::new());
+        }
+        let module = modules.last_mut().unwrap();
+        // An empty line keeps a refusal's line that of the module.
+        let line = match line.strip_prefix("[[file.") {
+            _ if line == "[[file]]" => String::new(),
+            Some(rest) => format!("[[{rest}"),
+            None => match line.strip_prefix("[file.") {
+                Some(rest) => format!("[{rest}"),
+                None => line.to_owned(),
+            },
+        };
+        module.push_str(&line);
+        module.push('\n');
+    }
+    // What stands before the first is comments alone.
+    assert_eq!(modules.remove(0).parse::<Table>().unwrap(), Table::new());
+    modules
+}
+
 #[test]
 fn every_rule_for_nvdas_corrections_loads() {
     let mut rules = 0;
     for path in files(&repository().join("docs/porting/rules"), ".rules.toml") {
-        let collection: Table = fs::read_to_string(&path).unwrap().parse().unwrap();
-        // A file of comments alone is a part of NVDA with no rule.
-        let Some(modules) = collection.get("file").and_then(Value::as_array) else {
-            assert!(collection.is_empty(), "{}", path.display());
-            continue;
-        };
-        for (number, module) in modules.iter().enumerate() {
-            let place = format!("{}, file {}", path.display(), number + 1);
-            let written = module.get("rules").and_then(Value::as_array);
-            let module = loaded(&place, &inline(module));
+        let collection = fs::read_to_string(&path).unwrap();
+        for (number, text) in (1..).zip(modules(&collection)) {
+            let place = format!("{}, file {number}", path.display());
+            let written = text.lines().filter(|line| line.starts_with("[[")).count();
+            let module = loaded(&place, &text);
             assert_eq!(module.warnings, [], "{place}");
-            assert_eq!(module.rules.len(), written.map_or(0, Vec::len), "{place}");
-            rules += module.rules.len();
+            assert_eq!(rules_in(&module), written, "{place}");
+            rules += written;
         }
     }
     // As the folder's readme counts them, so that a folder read wrongly
@@ -105,12 +197,17 @@ fn examples(page: &str) -> Vec<(usize, String, bool)> {
     let mut lines = (1..).zip(page.lines());
     while let Some((number, line)) = lines.next() {
         if line.trim() == "```toml" {
-            let block: Vec<&str> = lines
-                .by_ref()
-                .map(|(_, line)| line)
-                .take_while(|line| line.trim() != "```")
-                .collect();
-            if block.iter().any(|line| line.trim() == "[[rules]]") {
+            let mut block = Vec::new();
+            loop {
+                let next = lines.next();
+                let (_, line) =
+                    next.unwrap_or_else(|| panic!("the block at line {number} never ends"));
+                if line.trim() == "```" {
+                    break;
+                }
+                block.push(line);
+            }
+            if block.iter().any(|line| line.trim().ends_with("-rules]]")) {
                 found.push((number, block.join("\n"), section.contains("`any`")));
             }
         } else if line.starts_with('#') {
@@ -140,7 +237,7 @@ fn every_documented_example_loads() {
             };
             let place = format!("{}, line {line}", path.display());
             let module = loaded(&place, &format!("{head}{block}"));
-            assert!(!module.rules.is_empty(), "{place}");
+            assert!(rules_in(&module) > 0, "{place}");
         }
     }
     assert!(count >= 8, "{count} examples");

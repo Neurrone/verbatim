@@ -6,25 +6,25 @@
 applications = "any"
 
 # window/__init__.py 25, 338 to 356. Without it a Windows Forms edit field is not known as one, and its text is not read.
-[[file.rules]]
+[[file.window-rules]]
 id = "windows-forms-class"
-[file.rules.match]
+[file.window-rules.match]
 raw-window-class.prefix = "WindowsForms"
-[file.rules.action]
+[file.window-rules.action]
 read-class-as = { after = ".", before = ".app." }
 
 # window/__init__.py 26, 338 to 356. The same for ATL's controls.
-[[file.rules]]
+[[file.window-rules]]
 id = "atl-class"
-[file.rules.match]
+[file.window-rules.match]
 raw-window-class.prefix = "ATL:"
-[file.rules.action]
+[file.window-rules.action]
 read-class-as = { after = ":" }
 
 # window/__init__.py 444 to 490, the entries for "Edit". Delphi's, Visual Basic 6's and others' edit fields are read as Windows' own.
-[[file.rules]]
+[[file.window-rules]]
 id = "toolkit-edit-class"
-[file.rules.match]
+[file.window-rules.match]
 unwrapped-window-class = [
   "EDIT", "TTntEdit.UnicodeClass", "TMaskEdit", "TTntMemo.UnicodeClass", "TRichViewEdit", "TInEdit.UnicodeClass",
   "TInEdit", "TEdit", "TFilenameEdit", "TSpinEdit", "ThunderRT6TextBox", "TMemo", "TPasswordEdit",
@@ -32,43 +32,43 @@ unwrapped-window-class = [
   "TFilterbarEdit.UnicodeClass", "EditControl", "TNavigableTntMemo.UnicodeClass", "TNavigableTntEdit.UnicodeClass",
   "TAltEdit.UnicodeClass", "TAltEdit", "TDefEdit", "TAccessibleEdit", "TNumEdit",
 ]
-[file.rules.action]
+[file.window-rules.action]
 read-class-as = "Edit"
 
 # window/__init__.py 444 to 490, the entries for "RichEdit".
-[[file.rules]]
+[[file.window-rules]]
 id = "toolkit-rich-edit-class"
-[file.rules.match]
+[file.window-rules.match]
 unwrapped-window-class = ["RICHEDIT", "TRichEditViewer"]
-[file.rules.action]
+[file.window-rules.action]
 read-class-as = "RichEdit"
 
 # window/__init__.py 444 to 490, the entries for "RichEdit20".
-[[file.rules]]
+[[file.window-rules]]
 id = "toolkit-rich-edit-20-class"
-[file.rules.match]
+[file.window-rules.match]
 unwrapped-window-class = [
   "TRichEdit", "WFMAINRE", "RichEdit20A", "RichEdit20W", "TChatRichEdit", "TskRichEdit.UnicodeClass", "RichEdit20WPT",
   "TChatRichEdit.UnicodeClass", "TMyRichEdit", "TExRichEdit", "RichTextWndClass", "TSRichEdit", "TRxRichEdit",
   "TAccessibleRichEdit",
 ]
-[file.rules.action]
+[file.window-rules.action]
 read-class-as = "RichEdit20"
 
 # window/__init__.py 444 to 490, the entries for "RICHEDIT50W".
-[[file.rules]]
+[[file.window-rules]]
 id = "rich-edit-50-class"
-[file.rules.match]
+[file.window-rules.match]
 unwrapped-window-class = ["RICHEDIT60W", "RICHEDIT60W_WLXPRIVATE"]
-[file.rules.action]
+[file.window-rules.action]
 read-class-as = "RICHEDIT50W"
 
 # window/__init__.py 444 to 490, the entry for "Scintilla".
-[[file.rules]]
+[[file.window-rules]]
 id = "scintilla-class"
-[file.rules.match]
+[file.window-rules.match]
 unwrapped-window-class = "ScintillaWindowImpl"
-[file.rules.action]
+[file.window-rules.action]
 read-class-as = "Scintilla"
 
 # Verbatim's module for every program: controls and events by class.
@@ -78,13 +78,13 @@ applications = "any"
 # window/scintilla.py 324 to 339, window/__init__.py 136, IAccessible/__init__.py 760 to 769. Notepad++ and other Scintilla
 # editors: "edit multi line" instead of a pane. The name MSAA gives holds all the text. NVDA speaks the window's title in its
 # place; no fact holds a title yet, so no name is spoken. NVDA leaves out a window whose object has IAccessible2; this does not.
-[[file.rules]]
+[[file.control-rules]]
 id = "scintilla-is-an-edit-field"
 backend = "msaa"
-[file.rules.match]
+[file.control-rules.match]
 window-class = ["Scintilla", "TScintilla"]
 is-window-content = true
-[file.rules.action]
+[file.control-rules.action]
 set.role = "editable-text"
 clear = "name"
 add-states = "multiline"

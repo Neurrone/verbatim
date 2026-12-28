@@ -11,10 +11,11 @@
 //! Tier: logic, since Core and the readers both apply rules. It has no
 //! thread, no I/O and nothing Windows-specific. Start reading at [`Rule`].
 //!
-//! - A rule's kind fixes what its matcher can hold ([`About`]): a rule on a
-//!   window has no place for a control's fact, only a rule on an event has
-//!   one for an event's, and another control is at most three steps
-//!   away by their types.
+//! - A rule is about a window, an event or a control, as the heading above
+//!   it says ([`RuleKind`]), and each kind is a type and a list of a
+//!   [`Module`] of its own. So a window rule has no place for a control's
+//!   fact, only an event rule has one for an event's, and another control is
+//!   at most three steps away by their types.
 //! - Another control is a path of dotted words everywhere: a match nests its
 //!   steps, and an action has a [`ControlPath`], which `path.rs` reads and
 //!   finds in the match.
@@ -26,7 +27,8 @@
 //!   Roles and states are the model's; those the design lists and the model
 //!   lacks are in `planned.rs`, whose tests fail once the model gains one.
 //! - When a rule is judged, and what it reads, is worked out from the rule
-//!   ([`Rule::moments`], [`Rule::reads`]) and never stored beside it.
+//!   ([`EventRule::moments`], [`ControlRule::reads`] and the like) and never
+//!   stored beside it.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -47,14 +49,18 @@ mod action;
 mod denial;
 mod event;
 mod file;
+mod kinds;
+mod level;
 mod matcher;
 mod moment;
 mod names;
+mod not_toml;
 mod path;
 mod planned;
 mod raw;
 mod refusal;
 mod rule;
+mod rule_parser;
 mod sections;
 mod values;
 
@@ -63,15 +69,15 @@ pub use file::{Applications, Module, Origin, ProgramName, Supported, load};
 pub use moment::{Moment, Read};
 pub use names::{
     Behaviour, ControlType, Fact, FocusKind, MsaaKind, OneStep, Pattern, Presentation, Property,
-    Relative, SpokenText, Text, Transform, UiaKind,
+    Relative, RuleKind, SpokenText, Text, Transform, UiaKind,
 };
 pub use planned::{ModelName, PlannedName, RoleName, StateName};
 pub use refusal::{Refusal, RuleName, Warning};
 pub use rule::{
-    About, AttributeFact, AttributeTest, Backends, Change, Changes, ChildCount, ClassPart,
-    ClassStep, ControlPath, EventAction, EventFact, EventRule, EventRuleFact, FirstStepFact,
+    AttributeFact, AttributeTest, Backends, Change, Changes, ChildCount, ClassPart, ClassStep,
+    ControlPath, ControlRule, EventAction, EventFact, EventRule, EventRuleFact, FirstStepFact,
     FocusAction, FocusTest, LevelChange, MOST_CONTROLS_SEEN, Matcher, NearFact, ObjectFact,
     OneOrMore, RenameFact, Rule, RuleFact, SetTest, Step, TextChange, TextSource, WindowClass,
     WindowFact, WindowRule,
 };
-pub use values::{NumberTest, OrderedTest, TextTest, Version, VersionTest, Word};
+pub use values::{NumberTest, TextTest, Version, VersionTest, Word};

@@ -1,4 +1,4 @@
-//! Reads a rule's action, and what it says the rule is about.
+//! Reads the action of each kind of rule.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
@@ -8,7 +8,8 @@ use verbatim_model::Backend;
 use verbatim_model::class::NonEmptyString;
 
 use crate::names::{
-    Behaviour, Presentation, Relative, SpokenText, Text, Transform, Vocabulary, names, near,
+    Behaviour, Presentation, Relative, RuleKind, SpokenText, Text, Transform, Vocabulary, names,
+    near,
 };
 use crate::path::{is_found, is_of_text, steps};
 use crate::planned::{RoleName, StateName};
@@ -19,25 +20,31 @@ use crate::rule::{
 };
 
 names! {
-    /// The word of an action on an event.
+    /// What an event rule's `event` says.
     EventWord {
         Refuse = "refuse",
         Silent = "silent",
         SilentInSpeech = "silent-in-speech",
-        Accept = "accept",
+        AllowAnySource = "allow-any-source",
         TrustFocus = "trust-focus",
         AllowRepeat = "allow-repeat",
         UseInnerWindow = "use-inner-window",
     }
 
-    /// The key of an action on a window.
-    WindowWord {
+    /// The key of a window rule's action.
+    WindowKey {
         ReadWith = "read-with",
         ReadClassAs = "read-class-as",
     }
 
-    /// The key of an action on a control.
-    ControlWord {
+    /// The key of an event rule's action.
+    EventKey {
+        Event = "event",
+        RedirectFocus = "redirect-focus",
+    }
+
+    /// The key of a control rule's action.
+    ControlKey {
         Set = "set",
         Transform = "transform",
         Clear = "clear",
@@ -45,7 +52,6 @@ names! {
         RemoveStates = "remove-states",
         AddBehaviours = "add-behaviours",
         RemoveBehaviours = "remove-behaviours",
-        RedirectFocus = "redirect-focus",
     }
 
     /// What `set` can change.
@@ -68,157 +74,279 @@ names! {
     }
 }
 
-/// What an action says its rule is about, known even when the action's
-/// values are wrong.
+/// What a rule does, known even when its action's values are wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Subject {
-    /// A window, by the interface that reads it.
+    /// It says which interface reads a window.
     ReadWith,
-    /// A window, by its class.
+    /// It gives a window another class.
     ReadClassAs {
         /// Whether it gives a fixed name, not a part of the real one.
         is_fixed: bool,
     },
-    /// An event.
-    Event(EventWord),
-    /// A control.
+    /// It acts on an event.
+    Event(OnEvent),
+    /// It changes a control.
     Control,
 }
 
-/// An action whose values are good.
-pub(crate) enum Action {
+/// What an action does to an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OnEvent {
+    /// What this word of `event` says.
+    Word(EventWord),
+    /// The focus goes to another control.
+    RedirectFocus,
+}
+
+impl OnEvent {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Word(word) => word.name(),
+            Self::RedirectFocus => EventKey::RedirectFocus.name(),
+        }
+    }
+}
+
+/// A good action of a window rule.
+pub(crate) enum WindowAction {
     ReadWith(Backend),
     Rename(NonEmptyString),
     TakePart(ClassPart),
-    Event(EventWord),
-    Control(Box<Changes>),
 }
 
-/// Whether this is a line of a rule's action.
-pub(crate) fn is_change(key: &str) -> bool {
-    WindowWord::named(key).is_some() || ControlWord::named(key).is_some()
+/// A good action of an event rule.
+pub(crate) enum EventAct {
+    Word(EventWord),
+    RedirectFocus(ControlPath),
+}
+
+/// The kind of rule whose action has this key.
+pub(crate) fn kind_with(key: &str) -> Option<RuleKind> {
+    if WindowKey::named(key).is_some() {
+        Some(RuleKind::Window)
+    } else if EventKey::named(key).is_some() {
+        Some(RuleKind::Event)
+    } else {
+        ControlKey::named(key).map(|_| RuleKind::Control)
+    }
 }
 
 /// A list this short is shown whole when no name of it is near.
 const FEW_NAMES: usize = 5;
 
-/// Reads an action: what the rule is about, and the action itself.
-pub(crate) fn parse(
+/// An action's table and its good keys.
+struct Keys<'a, K> {
+    table: &'a Table,
+    good: Vec<K>,
+    /// Whether every key was good.
+    all: Parsed<()>,
+}
+
+/// Reads the keys of the action of a rule of this kind.
+fn keys<'a, K: Vocabulary>(
+    report: &mut Report,
+    kind: RuleKind,
+    value: &'a Value,
+) -> Parsed<Keys<'a, K>> {
+    let Some(table) = value.as_table() else {
+        let reason = format!(
+            "must be a table: write `[{}.action]` below the match, and what the rule does below it",
+            kind.name()
+        );
+        return Err(report.refuse("action", reason));
+    };
+    if table.is_empty() {
+        return Err(report.refuse("action", "says nothing to do"));
+    }
+    let mut good = Vec::new();
+    let mut all = Ok(());
+    for key in table.keys() {
+        if let Some(word) = K::named(key) {
+            good.push(word);
+            continue;
+        }
+        let path = key_path("action", key);
+        all = Err(if let Some(other) = kind_with(key) {
+            let reason = format!(
+                "{} cannot use `{key}`, which is for {}, below `[[{}]]`",
+                kind.a_rule(),
+                other.a_rule(),
+                other.name()
+            );
+            report.refuse(&path, reason)
+        } else if matches!(key.as_str(), "id" | "backend") {
+            refuse_misplaced(report, kind, &path, key)
+        } else if EventWord::named(key).is_some() {
+            report.refuse(&path, is_a_word(key))
+        } else {
+            let reason = format!("is not an action{}", near_or_all(key, &K::names()));
+            report.unknown(&path, &reason)
+        });
+    }
+    Ok(Keys { table, good, all })
+}
+
+/// What to write for an event's word that stands as a key.
+pub(crate) fn is_a_word(word: &str) -> String {
+    format!("is a word of `event`; write `event = \"{word}\"` below `[event-rules.action]`")
+}
+
+/// The suggestion for a name, or every name of a short list.
+fn near_or_all(word: &str, known: &[String]) -> String {
+    let hint = near(word, known);
+    if hint.is_empty() && known.len() <= FEW_NAMES {
+        format!("; there are {}", known.join(", "))
+    } else {
+        hint
+    }
+}
+
+impl<K: Vocabulary> Keys<'_, K> {
+    /// The one key of an action that has only one.
+    fn only(&self, report: &mut Report) -> Parsed<K> {
+        match self.good.as_slice() {
+            [key] => Ok(*key),
+            [] => Err(self
+                .all
+                .err()
+                .unwrap_or_else(|| report.refuse("action", "says nothing to do"))),
+            [..] => {
+                let written: Vec<&str> = self.table.keys().map(String::as_str).collect();
+                let reason = format!("has {}; exactly one is allowed", written.join(" and "));
+                Err(report.refuse("action", reason))
+            }
+        }
+    }
+}
+
+/// Reads the action of a window rule.
+pub(crate) fn window(
+    report: &mut Report,
+    value: &Value,
+) -> (Parsed<Subject>, Parsed<WindowAction>) {
+    let keys = match keys::<WindowKey>(report, RuleKind::Window, value) {
+        Ok(keys) => keys,
+        Err(refused) => return (Err(refused), Err(refused)),
+    };
+    let key = keys.only(report);
+    let read_with = keys.table.get(WindowKey::ReadWith.name());
+    let read_with = read_with.map(|value| read_with_backend(report, value));
+    let class = keys.table.get(WindowKey::ReadClassAs.name());
+    let is_fixed = class.is_some_and(Value::is_str);
+    let class = class.map(|value| read_class(report, value));
+    let subject = key.map(|key| match key {
+        WindowKey::ReadWith => Subject::ReadWith,
+        WindowKey::ReadClassAs => Subject::ReadClassAs { is_fixed },
+    });
+    let action = match (key, read_with, class) {
+        (Err(refused), ..) => Err(refused),
+        // An action has one of the two, since it has only one key.
+        (Ok(_), Some(action), _) | (Ok(_), None, Some(action)) => action,
+        (Ok(_), None, None) => Err(report.refuse("action", "says nothing to do")),
+    };
+    (subject, keys.all.and(action))
+}
+
+/// Reads the action of an event rule.
+pub(crate) fn event(
+    report: &mut Report,
+    value: &Value,
+    matched: Option<&Value>,
+) -> (Parsed<OnEvent>, Parsed<EventAct>) {
+    let keys = match keys::<EventKey>(report, RuleKind::Event, value) {
+        Ok(keys) => keys,
+        Err(refused) => return (Err(refused), Err(refused)),
+    };
+    let key = keys.only(report);
+    let word = keys.table.get(EventKey::Event.name());
+    let word = word.map(|value| event_word(report, value));
+    let to = keys.table.get(EventKey::RedirectFocus.name());
+    let to = to.map(|value| redirect(report, value, matched));
+    let (subject, action) = match (key, word, to) {
+        (Err(refused), ..) => (Err(refused), Err(refused)),
+        (Ok(_), Some(word), _) => (word.map(OnEvent::Word), word.map(EventAct::Word)),
+        (Ok(_), None, Some(to)) => (Ok(OnEvent::RedirectFocus), to.map(EventAct::RedirectFocus)),
+        (Ok(_), None, None) => {
+            let refused = report.refuse("action", "says nothing to do");
+            (Err(refused), Err(refused))
+        }
+    };
+    (subject, keys.all.and(action))
+}
+
+/// Reads the action of a control rule.
+pub(crate) fn control(
     report: &mut Report,
     value: &Value,
     backends: Parsed<Backends>,
     matched: Option<&Value>,
-) -> (Parsed<Subject>, Parsed<Action>) {
-    if let Some(word) = value.as_str() {
-        return one_word(report, word);
-    }
+) -> Parsed<Changes> {
+    let keys = keys::<ControlKey>(report, RuleKind::Control, value)?;
+    let changes = Changing::new(report, backends, matched).parse(keys.table);
+    keys.all.and(changes)
+}
+
+fn event_word(report: &mut Report, value: &Value) -> Parsed<EventWord> {
+    let path = "action.event";
     if value.is_array() {
-        let reason = "is a list; a rule on an event has exactly one action";
-        let refused = report.refuse("action", reason);
-        return (Err(refused), Err(refused));
+        return Err(report.refuse(path, "is a list; an event rule does exactly one thing"));
     }
-    let Some(table) = value.as_table().filter(|table| !table.is_empty()) else {
-        let reason = "must be one word or a table with a change";
-        let refused = report.refuse("action", reason);
-        return (Err(refused), Err(refused));
-    };
-    let mut wrong = Ok(());
-    let subject = subject(report, table, &mut wrong);
-    let read_with = table.get("read-with").map(|value| read_with(report, value));
-    let class = table.get("read-class-as").map(|value| class(report, value));
-    let changes = Changing::new(report, backends, matched).parse(table);
-    let action = match (subject, read_with, class) {
-        (Err(refused), ..) => Err(refused),
-        (Ok(Subject::Event(word)), ..) => Ok(Action::Event(word)),
-        (Ok(Subject::ReadWith), Some(backend), _) => backend.map(Action::ReadWith),
-        (Ok(Subject::ReadClassAs { .. }), _, Some(class)) => class,
-        // The two that cannot be: the subject says that the key is there.
-        (Ok(Subject::Control | Subject::ReadWith | Subject::ReadClassAs { .. }), ..) => {
-            changes.map(|changes| Action::Control(Box::new(changes)))
-        }
-    };
-    (subject, wrong.and(action))
-}
-
-fn one_word(report: &mut Report, word: &str) -> (Parsed<Subject>, Parsed<Action>) {
+    let word = value.as_str().unwrap_or_default();
     if let Some(event) = EventWord::named(word) {
-        return (Ok(Subject::Event(event)), Ok(Action::Event(event)));
+        return Ok(event);
     }
-    let subject = match (WindowWord::named(word), ControlWord::named(word)) {
-        (Some(WindowWord::ReadWith), _) => Subject::ReadWith,
-        (Some(WindowWord::ReadClassAs), _) => Subject::ReadClassAs { is_fixed: true },
-        (None, Some(_)) => Subject::Control,
-        (None, None) => {
-            let reason = format!(
-                "\"{word}\" is not an action{}",
-                near(word, &EventWord::names())
-            );
-            let refused = report.unknown("action", &reason);
-            return (Err(refused), Err(refused));
-        }
-    };
-    let reason = format!("\"{word}\" needs a value; write it below `[rules.action]`");
-    let refused = report.refuse("action", reason);
-    (Ok(subject), Err(refused))
+    if EventKey::named(word) == Some(EventKey::RedirectFocus) {
+        let reason = "needs a control; write `redirect-focus = \"parent\"` or another path in \
+                      place of `event`";
+        return Err(report.refuse(path, reason));
+    }
+    let names = EventWord::names();
+    let mut hint = near(word, &names);
+    if hint.is_empty() {
+        hint = format!("; there are {}", names.join(", "));
+    }
+    let reason = format!(
+        "{} is not what a rule can do to an event{hint}",
+        shown(value)
+    );
+    Err(report.unknown(path, &reason))
 }
 
-/// What the keys of an action's table say the rule is about.
-fn subject(report: &mut Report, table: &Table, wrong: &mut Parsed<()>) -> Parsed<Subject> {
-    let mut on_window = Vec::new();
-    let mut on_event = Vec::new();
-    let mut on_control = Vec::new();
-    for key in table.keys() {
-        let path = key_path("action", key);
-        if let Some(word) = WindowWord::named(key) {
-            on_window.push(word);
-        } else if let Some(word) = EventWord::named(key) {
-            on_event.push(word);
-            let reason = format!("is one word; write `action = \"{key}\"` above `[rules.match]`");
-            *wrong = Err(report.refuse(&path, reason));
-        } else if let Some(word) = ControlWord::named(key) {
-            on_control.push(word);
-        } else if matches!(key.as_str(), "id" | "backend") {
-            *wrong = Err(refuse_misplaced(report, &path, key));
-        } else {
-            let mut known = WindowWord::names();
-            known.extend(EventWord::names());
-            known.extend(ControlWord::names());
-            let reason = format!("is not an action{}", near(key, &known));
-            *wrong = Err(report.unknown(&path, &reason));
-        }
-    }
-    let mut written: Vec<&str> = on_window.iter().map(|word| word.name()).collect();
-    written.extend(on_event.iter().map(|word| word.name()));
-    let subject = match (
-        on_window.as_slice(),
-        on_event.as_slice(),
-        on_control.as_slice(),
-    ) {
-        ([], [], []) => return Err(wrong.err().unwrap_or_else(|| empty(report))),
-        ([WindowWord::ReadWith], [], []) => Subject::ReadWith,
-        ([WindowWord::ReadClassAs], [], []) => Subject::ReadClassAs {
-            is_fixed: table.get("read-class-as").is_some_and(Value::is_str),
-        },
-        ([], [word], []) => Subject::Event(*word),
-        ([], [], [_, ..]) => Subject::Control,
-        (_, [], []) | ([], _, []) => {
-            let reason = format!("has {}; exactly one is allowed", written.join(" and "));
-            return Err(report.refuse("action", reason));
-        }
-        _ => {
-            written.extend(on_control.iter().map(|word| word.name()));
-            let reason = format!(
-                "mixes actions on a window, an event and a control: {}",
-                written.join(", ")
-            );
-            return Err(report.refuse("action", reason));
-        }
+/// The path of the control a focus goes to.
+fn redirect(report: &mut Report, value: &Value, matched: Option<&Value>) -> Parsed<ControlPath> {
+    let path = "action.redirect-focus";
+    let Some(written) = value.as_str() else {
+        let named = value.as_table().and_then(|table| table.keys().next());
+        let named = named.map_or("ancestor", String::as_str);
+        let reason = format!(
+            "names one control in quotes, as in `redirect-focus = \"{named}\"`; its conditions \
+             stand in the match, as in `{named}.role = \"menu\"`"
+        );
+        return Err(report.refuse(path, reason));
     };
-    Ok(subject)
+    let words: Vec<&str> = written.split('.').collect();
+    let control = control_at(report, &words, written, path, matched)?;
+    control.ok_or_else(|| report.refuse(path, "names no control"))
 }
 
-fn read_with(report: &mut Report, value: &Value) -> Parsed<Backend> {
-    backend(value).ok_or_else(|| {
+/// The control these words name, `None` for the rule's own.
+fn control_at(
+    report: &mut Report,
+    words: &[&str],
+    written: &str,
+    path: &str,
+    matched: Option<&Value>,
+) -> Parsed<Option<ControlPath>> {
+    let control = steps(report, words, written, path)?;
+    if let (Some(control), Some(matched)) = (&control, matched) {
+        is_found(report, control, matched, path)?;
+    }
+    Ok(control)
+}
+
+fn read_with_backend(report: &mut Report, value: &Value) -> Parsed<WindowAction> {
+    backend(value).map(WindowAction::ReadWith).ok_or_else(|| {
         let reason = format!("{} is not \"uia\" or \"msaa\"", shown(value));
         report.unknown("action.read-with", &reason)
     })
@@ -233,13 +361,13 @@ pub(crate) fn backend(value: &Value) -> Option<Backend> {
     }
 }
 
-fn class(report: &mut Report, value: &Value) -> Parsed<Action> {
+fn read_class(report: &mut Report, value: &Value) -> Parsed<WindowAction> {
     let path = "action.read-class-as";
     let Some(table) = value.as_table() else {
         let name = value.as_str().map(str::to_owned);
         return name
             .and_then(NonEmptyString::new)
-            .map(Action::Rename)
+            .map(WindowAction::Rename)
             .ok_or_else(|| {
                 let reason =
                     "must be a class name, or a part of one: { after = ..., before = ... }";
@@ -265,7 +393,7 @@ fn class(report: &mut Report, value: &Value) -> Parsed<Action> {
     let (after, before) = (mark("after").transpose(), mark("before").transpose());
     let marks = (after?, before?);
     wrong?;
-    Ok(Action::TakePart(match marks {
+    Ok(WindowAction::TakePart(match marks {
         (Some(after), Some(before)) => ClassPart::Between { after, before },
         (Some(after), None) => ClassPart::After(after),
         (None, Some(before)) => ClassPart::Before(before),
@@ -303,26 +431,25 @@ impl<'a> Changing<'a> {
     fn parse(mut self, table: &Table) -> Parsed<Changes> {
         // In the order in which they work, so that a refusal names the
         // later of two.
-        for word in ControlWord::ALL {
+        for word in ControlKey::ALL {
             let Some(value) = table.get(word.name()) else {
                 continue;
             };
             let path = format!("action.{}", word.name());
             match word {
-                ControlWord::Set => self.each_property(value, "set", Self::set),
-                ControlWord::Transform => {
+                ControlKey::Set => self.each_property(value, "set", Self::set),
+                ControlKey::Transform => {
                     self.each_property(value, "transform", Self::transform);
                 }
-                ControlWord::Clear => {
+                ControlKey::Clear => {
                     for cleared in self.listed::<Cleared>(value, &path) {
                         self.clear(cleared);
                     }
                 }
-                ControlWord::AddStates => self.states(value, &path, Change::Add),
-                ControlWord::RemoveStates => self.states(value, &path, Change::Remove),
-                ControlWord::AddBehaviours => self.behaviours(value, &path, Change::Add),
-                ControlWord::RemoveBehaviours => self.behaviours(value, &path, Change::Remove),
-                ControlWord::RedirectFocus => self.redirect(value, &path),
+                ControlKey::AddStates => self.states(value, &path, Change::Add),
+                ControlKey::RemoveStates => self.states(value, &path, Change::Remove),
+                ControlKey::AddBehaviours => self.behaviours(value, &path, Change::Add),
+                ControlKey::RemoveBehaviours => self.behaviours(value, &path, Change::Remove),
             }
         }
         self.result.map(|()| self.changes)
@@ -478,19 +605,14 @@ impl<'a> Changing<'a> {
         })
     }
 
-    /// The control these words name, `None` for the rule's own.
+    /// See [`control_at`].
     fn control(
         &mut self,
         words: &[&str],
         written: &str,
         path: &str,
     ) -> Parsed<Option<ControlPath>> {
-        let found = steps(self.report, words, written, path).and_then(|control| {
-            if let (Some(control), Some(matched)) = (&control, self.matched) {
-                is_found(self.report, control, matched, path)?;
-            }
-            Ok(control)
-        });
+        let found = control_at(self.report, words, written, path, self.matched);
         if let Err(refused) = found {
             self.result = Err(refused);
         }
@@ -583,31 +705,12 @@ impl<'a> Changing<'a> {
         }
     }
 
-    fn redirect(&mut self, value: &Value, path: &str) {
-        let Some(written) = value.as_str() else {
-            let named = value.as_table().and_then(|table| table.keys().next());
-            let named = named.map_or("ancestor", String::as_str);
-            let reason = format!(
-                "names one control in quotes, as in `redirect-focus = \"{named}\"`; its conditions \
-                 stand in the match, as in `{named}.role = \"menu\"`"
-            );
-            self.refuse(path, reason);
-            return;
-        };
-        let words: Vec<&str> = written.split('.').collect();
-        self.changes.redirect_focus = self.control(&words, written, path).ok().flatten();
-    }
-
     /// One name of a list, or `None` once it is refused.
     fn name<T: Vocabulary>(&mut self, value: &Value, path: &str, what: &str) -> Option<T> {
         let word = value.as_str().unwrap_or_default();
         let named = T::named(word);
         if named.is_none() {
-            let known = T::names();
-            let mut hint = near(word, &known);
-            if hint.is_empty() && known.len() <= FEW_NAMES {
-                hint = format!("; there are {}", known.join(", "));
-            }
+            let hint = near_or_all(word, &T::names());
             let reason = format!("{} is not {what}{hint}", shown(value));
             self.unknown(path, &reason);
         }
@@ -642,9 +745,4 @@ impl<'a> Changing<'a> {
 /// The action's key of its path.
 fn by(path: &str) -> &str {
     path.strip_prefix("action.").unwrap_or(path)
-}
-
-/// Refuses a table with none of the actions, whose keys are refused by name.
-fn empty(report: &mut Report) -> Refused {
-    report.refuse("action", "has no action")
 }

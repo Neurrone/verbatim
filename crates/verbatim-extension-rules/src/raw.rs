@@ -4,7 +4,7 @@
 use toml::{Table, Value};
 
 use crate::absence::is_only_absence;
-use crate::names::{Fact, Relative, Vocabulary as _};
+use crate::names::{Fact, Relative, RuleKind, Vocabulary as _};
 use crate::refusal::{Refused, Report};
 use crate::rule::Used;
 
@@ -89,8 +89,20 @@ const FINDABLE: &[Fact] = &[
 /// Whether this test says which controls a rule is about.
 pub(crate) fn identifies(key: &str, value: &Value) -> bool {
     Fact::named(key).is_some_and(|fact| IDENTIFYING.contains(&fact))
-        && !is_only_absence(value)
         && value.as_bool() != Some(false)
+        && if Fact::named(key) == Some(Fact::Attributes) {
+            let tests = value.as_table().into_iter().flat_map(Table::values);
+            tests.into_iter().any(|test| !is_true_of_most(test))
+        } else {
+            !is_only_absence(value)
+        }
+}
+
+/// Whether a test of an attribute asks only that it be missing or blank,
+/// which is true of nearly every control.
+fn is_true_of_most(test: &Value) -> bool {
+    let table = test.as_table().filter(|_| is_only_absence(test));
+    table.is_some_and(|table| table.values().all(|each| each.as_bool() == Some(true)))
 }
 
 /// Whether this test makes a rule quick to find.
@@ -112,15 +124,34 @@ pub(crate) fn names_directly(value: &Value, wanted: fn(&str, &Value) -> bool) ->
         || (!any_of.is_empty() && any_of.iter().all(|each| names_directly(each, wanted)))
 }
 
-/// Where TOML put a line meant for the rule, at the top of its match or its
-/// action, or `None` if it is in neither.
+/// Where TOML put a line meant for the rule, in its match or at the top of
+/// its action, or `None` if it is in neither.
 pub(crate) fn misplaced(rule: &Table, key: &str) -> Option<String> {
-    let holds = |part: &str| {
-        let table = rule.get(part).and_then(Value::as_table);
-        table.is_some_and(|table| table.contains_key(key))
-    };
-    let part = ["match", "action"].into_iter().find(|part| holds(part))?;
-    Some(format!("{part}.{key}"))
+    /// Its place in a table of facts at `path`, or one inside it.
+    fn in_facts(facts: &Value, path: &str, key: &str) -> Option<String> {
+        let table = facts.as_table()?;
+        if table.contains_key(key) {
+            return Some(format!("{path}.{key}"));
+        }
+        table.iter().find_map(|(name, inner)| {
+            let path = format!("{path}.{name}");
+            match name.as_str() {
+                "any-of" | "all-of" => (1_usize..)
+                    .zip(items(Some(inner)))
+                    .find_map(|(number, each)| in_facts(each, &format!("{path}[{number}]"), key)),
+                "not" | "current-focus" => in_facts(inner, &path, key),
+                _ if Relative::named(name).is_some() => in_facts(inner, &path, key),
+                _ => None,
+            }
+        })
+    }
+    let in_match = rule
+        .get("match")
+        .and_then(|matched| in_facts(matched, "match", key));
+    in_match.or_else(|| {
+        rule.get("action")?.get(key)?;
+        Some(format!("action.{key}"))
+    })
 }
 
 /// Whether a table gives an event both ids of its window's client object,
@@ -147,12 +178,22 @@ pub(crate) fn has_ids_of_content(value: &Value) -> bool {
 
 /// Refuses a line of the rule that is at `path` in its match or its action.
 /// Whoever meets it says the same, so it is refused once.
-pub(crate) fn refuse_misplaced(report: &mut Report, path: &str, key: &str) -> Refused {
+pub(crate) fn refuse_misplaced(
+    report: &mut Report,
+    kind: RuleKind,
+    path: &str,
+    key: &str,
+) -> Refused {
     let what = if path.starts_with("action.") {
         "an action"
     } else {
         "a fact"
     };
-    let reason = format!("is not {what}; the line `{key} = ...` must stand above `[rules.match]`");
+    let kind = kind.name();
+    let reason = if key == "action" {
+        format!("is not a fact; write `[{kind}.action]` below the match")
+    } else {
+        format!("is not {what}; the line `{key} = ...` must stand above `[{kind}.match]`")
+    };
     report.refuse(path, reason)
 }

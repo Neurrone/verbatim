@@ -8,160 +8,21 @@ use crate::absence::{Absence, Tested, is_only_absence, split};
 use crate::action::Subject;
 use crate::denial::denies_one;
 use crate::file::Origin;
+use crate::level::{Atom, Level};
 use crate::moment::Moment;
-use crate::names::{Fact, FactOf, OneStep, Relative, SpokenText, Text, Vocabulary as _, near};
+use crate::names::{
+    Fact, FactOf, OneStep, Relative, RuleKind, SpokenText, Text, Vocabulary as _, near,
+};
 use crate::raw::{
     IDENTIFYING, has_ids_of_content, identifies, is_on_demand, items, key_path, names_directly,
     plain_names, refuse_misplaced, shown,
 };
 use crate::refusal::{Parsed, Refused, Report};
 use crate::rule::{
-    AttributeFact, AttributeTest, Backends, ChildCount, EventFact, EventRuleFact, FirstStepFact,
-    FocusTest, Matcher, NearFact, ObjectFact, OneOrMore, RenameFact, RuleFact, Step, Used,
-    Uses as _, WindowClass, WindowFact,
+    AttributeFact, AttributeTest, Backends, ChildCount, EventFact, EventRuleFact, FocusTest,
+    Matcher, ObjectFact, OneOrMore, Step, Used, Uses as _, WindowClass, WindowFact,
 };
 use crate::values::{Condition, OneOf, TextTest, tests};
-
-/// A fact as it is read, before its place says whether it may stand there.
-pub(crate) enum Atom {
-    Object(ObjectFact),
-    Event(EventRuleFact),
-    /// The class a part was taken from, which only a rename tests.
-    UnwrappedClass(OneOrMore<TextTest>),
-}
-
-impl From<WindowFact> for Atom {
-    fn from(fact: WindowFact) -> Self {
-        Self::Object(ObjectFact::Window(fact))
-    }
-}
-
-impl From<ObjectFact> for Atom {
-    fn from(fact: ObjectFact) -> Self {
-        Self::Object(fact)
-    }
-}
-
-impl From<EventRuleFact> for Atom {
-    fn from(fact: EventRuleFact) -> Self {
-        Self::Event(fact)
-    }
-}
-
-impl From<EventFact> for Atom {
-    fn from(fact: EventFact) -> Self {
-        Self::Event(EventRuleFact::Event(fact))
-    }
-}
-
-/// The facts one place of a rule can hold. `None` is a fact it cannot.
-pub(crate) trait Level: Sized {
-    /// The facts of a control one step from here.
-    type Near: Level;
-    fn atom(atom: Atom) -> Option<Self>;
-    fn step(step: Step<Self::Near>) -> Option<Self>;
-    fn current_focus(test: FocusTest) -> Option<Self>;
-}
-
-/// A level that holds no relative and no focus.
-macro_rules! flat {
-    ($level:ty, $atom:ident => $body:expr) => {
-        impl Level for $level {
-            type Near = ObjectFact;
-            fn atom($atom: Atom) -> Option<Self> {
-                $body
-            }
-            fn step(_: Step<ObjectFact>) -> Option<Self> {
-                None
-            }
-            fn current_focus(_: FocusTest) -> Option<Self> {
-                None
-            }
-        }
-    };
-}
-
-flat!(ObjectFact, atom => match atom {
-    Atom::Object(fact) => Some(fact),
-    Atom::Event(_) | Atom::UnwrappedClass(_) => None,
-});
-
-flat!(WindowFact, atom => match atom {
-    Atom::Object(ObjectFact::Window(fact)) => Some(fact),
-    Atom::Object(_) | Atom::Event(_) | Atom::UnwrappedClass(_) => None,
-});
-
-flat!(RenameFact, atom => match atom {
-    Atom::UnwrappedClass(tests)
-    | Atom::Object(ObjectFact::Window(WindowFact::Class(WindowClass::Raw, tests))) => {
-        Some(Self::Class(tests))
-    }
-    Atom::Object(ObjectFact::Window(fact)) => match fact {
-        WindowFact::ControlId(tests) => Some(Self::ControlId(tests)),
-        WindowFact::WindowsVersion(tests) => Some(Self::WindowsVersion(tests)),
-        WindowFact::ApplicationVersion(tests) => Some(Self::ApplicationVersion(tests)),
-        WindowFact::MissingApplicationVersion => Some(Self::MissingApplicationVersion),
-        WindowFact::Class(..) | WindowFact::MissingParentClass => None,
-    },
-    Atom::Object(_) | Atom::Event(_) => None,
-});
-
-// The real class, whose part a rule takes.
-flat!(OneOrMore<TextTest>, atom => match atom {
-    Atom::Object(ObjectFact::Window(WindowFact::Class(WindowClass::Raw, tests))) => Some(tests),
-    Atom::Object(_) | Atom::Event(_) | Atom::UnwrappedClass(_) => None,
-});
-
-impl<F: Level> Level for NearFact<F> {
-    type Near = F;
-
-    fn atom(atom: Atom) -> Option<Self> {
-        ObjectFact::atom(atom).map(Self::Object)
-    }
-
-    fn step(step: Step<F>) -> Option<Self> {
-        Some(Self::Step(step))
-    }
-
-    fn current_focus(_: FocusTest) -> Option<Self> {
-        None
-    }
-}
-
-impl Level for RuleFact {
-    type Near = FirstStepFact;
-
-    fn atom(atom: Atom) -> Option<Self> {
-        ObjectFact::atom(atom).map(Self::Object)
-    }
-
-    fn step(step: Step<FirstStepFact>) -> Option<Self> {
-        Some(Self::Step(step))
-    }
-
-    fn current_focus(test: FocusTest) -> Option<Self> {
-        Some(Self::CurrentFocus(test))
-    }
-}
-
-impl Level for EventRuleFact {
-    type Near = FirstStepFact;
-
-    fn atom(atom: Atom) -> Option<Self> {
-        match atom {
-            Atom::Event(fact) => Some(fact),
-            Atom::Object(_) | Atom::UnwrappedClass(_) => RuleFact::atom(atom).map(Self::Control),
-        }
-    }
-
-    fn step(step: Step<FirstStepFact>) -> Option<Self> {
-        RuleFact::step(step).map(Self::Control)
-    }
-
-    fn current_focus(test: FocusTest) -> Option<Self> {
-        RuleFact::current_focus(test).map(Self::Control)
-    }
-}
 
 /// How many of `not` and `any-of` may stand inside each other, relatives
 /// and `all-of` between them or not: what NVDA's corrections need.
@@ -188,10 +49,12 @@ struct Around {
 /// Reads one rule's match.
 pub(crate) struct MatchParser<'a> {
     pub(crate) report: &'a mut Report,
+    /// The rule's kind, which fixes the facts there are.
+    pub(crate) kind: RuleKind,
     pub(crate) subject: Parsed<Subject>,
     pub(crate) backends: Parsed<Backends>,
-    /// Every moment the rule may have to wait for, whose facts are all it
-    /// may name; empty when a mistake elsewhere hides them.
+    /// Every moment an event rule may have to wait for, whose facts are all
+    /// it may name; empty when a mistake elsewhere hides them.
     pub(crate) moments: Vec<Moment>,
     /// Whether the kinds at the top of the match were read.
     pub(crate) kinds: Parsed<()>,
@@ -269,9 +132,9 @@ impl MatchParser<'_> {
                 );
                 found.push(Err(self.report.refuse(&here, reason)));
             }
-            // Read with the action, whose events it says.
+            // Read apart, in `kinds.rs`.
             let is_top_kind = path == "match" && Fact::named(key) == Some(Fact::Kind);
-            if !(is_top_kind && matches!(self.subject, Ok(Subject::Event(_)))) {
+            if !(is_top_kind && self.kind == RuleKind::Event) {
                 found.push(self.entry(key, value, &here, around));
             }
         }
@@ -294,6 +157,16 @@ impl MatchParser<'_> {
                     is,
                 ));
             }
+            if relative == Relative::Child && value.get("not").is_some() {
+                usable?;
+                let outside = here.strip_prefix("match.").unwrap_or(here);
+                let outside = outside.strip_suffix("child").unwrap_or_default();
+                let reason = format!(
+                    "says that some child is not so, not that no child is; write \
+                     `{outside}not.child` for that"
+                );
+                return Err(self.report.refuse(&format!("{here}.not"), reason));
+            }
             let around = Around {
                 steps: around.steps.saturating_add(1),
                 inside: Some(relative.name()),
@@ -307,7 +180,6 @@ impl MatchParser<'_> {
         if let Some(fact) = Fact::named(key) {
             if fact == Fact::Kind {
                 self.usable(Used::Fact(fact), here, around)?;
-                self.subject?;
                 return Err(self.misplaced_kind(here));
             }
             let usable = self.usable(Used::Fact(fact), here, around);
@@ -371,7 +243,7 @@ impl MatchParser<'_> {
                 let test = FocusTest::Is(Box::new(inner?));
                 self.placed(L::current_focus(test), here)
             }
-            "id" | "backend" | "action" => Err(refuse_misplaced(self.report, here, key)),
+            "id" | "backend" | "action" => Err(refuse_misplaced(self.report, self.kind, here, key)),
             _ => {
                 let mut known = known_names();
                 known.extend(["any-of", "all-of", "not"].map(str::to_owned));
@@ -421,19 +293,15 @@ impl MatchParser<'_> {
     /// Whether this read needs a fact that says which controls the rule is
     /// about. A focus has few parents, and there is one focus an event.
     fn is_costly(&self, key: &str, value: &Value, around: Around) -> bool {
-        let is_on_window = matches!(
-            self.subject,
-            Ok(Subject::ReadWith | Subject::ReadClassAs { .. })
-        );
         let is_of_event = Fact::named(key) == Some(Fact::FocusInside) && around.inside.is_some();
         let relative = Relative::named(key);
         let is_misplaced = around.inside == Some("current-focus") && relative.is_some();
-        if is_on_window || is_of_event || is_misplaced {
+        if self.kind == RuleKind::Window || is_of_event || is_misplaced {
             return false; // Refused for another reason.
         }
         // With no moments, the kind was refused, and may have been a focus.
-        let is_focus = self.subject != Ok(Subject::Control)
-            && self.moments.iter().all(|moment| moment.is_of_focus());
+        let is_focus =
+            self.kind == RuleKind::Event && self.moments.iter().all(|moment| moment.is_of_focus());
         let is_few = matches!(
             relative,
             Some(Relative::One(OneStep::Parent) | Relative::Ancestor)
@@ -449,6 +317,7 @@ impl MatchParser<'_> {
         };
         self.names_raw_class |= used == Used::Fact(Fact::RawWindowClass);
         self.names_unwrapped_class |= used == Used::Fact(Fact::UnwrappedWindowClass);
+        self.has(used, path)?;
         let mut result = Ok(());
         if matches!(used, Used::Relative(_)) {
             if let Some(inside) = around.inside.filter(|inside| *inside == "current-focus") {
@@ -477,6 +346,27 @@ impl MatchParser<'_> {
         self.usable_backend(of, path)?;
         self.had(used, path)?;
         result
+    }
+
+    /// Whether a rule of this kind can use this at all.
+    fn has(&mut self, used: Used, path: &str) -> Parsed<()> {
+        let of = match used {
+            Used::Fact(fact) => Some(fact.of()),
+            Used::Pattern(_) | Used::Relative(_) | Used::CurrentFocus => None,
+        };
+        let why = match (self.kind, of) {
+            (RuleKind::Window, Some(FactOf::Window)) => return Ok(()),
+            (RuleKind::Window, _) => "only facts of its window",
+            (
+                RuleKind::Control,
+                Some(FactOf::Event | FactOf::UiaEvent | FactOf::MsaaEvent | FactOf::Focus),
+            ) => "a fact of an event",
+            (RuleKind::Control | RuleKind::Event, _) => return Ok(()),
+        };
+        // The key ends its path, but for the number of an entry.
+        let name = path.rsplit('.').next().unwrap_or(path);
+        let reason = format!("{} cannot use `{name}`, {why}", self.kind.a_rule());
+        Err(self.report.refuse(path, reason))
     }
 
     /// Whether a rule about a window's class may name this fact, and
@@ -508,21 +398,17 @@ impl MatchParser<'_> {
 
     /// Whether the rule's backend has a fact of this kind.
     fn usable_backend(&mut self, of: Option<FactOf>, path: &str) -> Parsed<()> {
-        let is_on_window = matches!(
-            self.subject,
-            Ok(Subject::ReadWith | Subject::ReadClassAs { .. })
-        );
         let needs = match of {
             Some(FactOf::UiaControl | FactOf::UiaEvent) => Backend::Uia,
             Some(FactOf::MsaaControl | FactOf::MsaaEvent | FactOf::Focus) => Backend::Msaa,
             Some(FactOf::Window | FactOf::Control | FactOf::Event) | None => return Ok(()),
         };
         match self.backends {
-            Ok(Backends::Only(backend)) if backend != needs && !is_on_window => {
+            Ok(Backends::Only(backend)) if backend != needs => {
                 let reason = format!("is not known with `backend = \"{}\"`", word(backend));
                 Err(self.report.refuse(path, reason))
             }
-            Ok(Backends::Both) if !is_on_window => {
+            Ok(Backends::Both) => {
                 let reason = format!(
                     "is not a shared fact; it needs `backend = \"{}\"`",
                     word(needs)
@@ -537,13 +423,11 @@ impl MatchParser<'_> {
     fn had(&mut self, used: Used, path: &str) -> Parsed<()> {
         for moment in &self.moments {
             if let Some(why) = moment.lacks(used) {
-                let action = match self.subject? {
-                    Subject::Control => "an action on a control".to_owned(),
-                    Subject::ReadWith => "`read-with`".to_owned(),
-                    Subject::ReadClassAs { .. } => "`read-class-as`".to_owned(),
-                    Subject::Event(word) => format!("`{}`", word.name()),
+                // Only an event rule has moments.
+                let Subject::Event(does) = self.subject? else {
+                    continue;
                 };
-                let reason = format!("cannot be used by {action} {moment}: {why}");
+                let reason = format!("cannot be used by `{}` {moment}: {why}", does.name());
                 return Err(self.report.refuse(path, reason));
             }
         }
@@ -623,10 +507,10 @@ impl MatchParser<'_> {
                 WindowFact::Class(WindowClass::Raw, self.tests(fact, value, path)?).into()
             }
             Fact::UnwrappedWindowClass => Atom::UnwrappedClass(self.tests(fact, value, path)?),
-            Fact::ControlId => WindowFact::ControlId(self.tests(fact, value, path)?).into(),
-            Fact::WindowsVersion => {
-                WindowFact::WindowsVersion(self.tests(fact, value, path)?).into()
+            Fact::WindowControlId => {
+                WindowFact::WindowControlId(self.tests(fact, value, path)?).into()
             }
+            Fact::WindowsBuild => WindowFact::WindowsBuild(self.tests(fact, value, path)?).into(),
             Fact::ApplicationVersion => {
                 WindowFact::ApplicationVersion(self.tests(fact, value, path)?).into()
             }

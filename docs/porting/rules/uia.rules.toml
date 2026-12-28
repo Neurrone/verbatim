@@ -7,108 +7,108 @@
 applications = "any"
 
 # init 1234 to 1241. Without it: Control+Alt+arrows do not move by cell in a WPF list row.
-[[file.rules]]
+[[file.control-rules]]
 id = "wpf-rows-move-by-cell"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 uia-class-name = "ListViewItem"
 framework = "WPF"
 role = "data-item"
-[file.rules.action]
+[file.control-rules.action]
 add-behaviours = "row-navigation"
 
 # init 1369, 2704 to 2705. Without it: each item of an Items View is said twice, as name and as value.
-[[file.rules]]
+[[file.control-rules]]
 id = "items-view-value-uia"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 uia-class-name = "UIItem"
-[file.rules.action]
+[file.control-rules.action]
 clear = "value"
 
 # init 1377 to 1386, 2746 to 2766, 2786 to 2804. Without it: a time picker's wheels have no value, and turning one says nothing.
-[[file.rules]]
+[[file.control-rules]]
 id = "looping-selector-value"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 control-type = "List"
 uia-class-name.contains = "LoopingSelector"
 not.supports = "value"
-[file.rules.action]
+[file.control-rules.action]
 add-behaviours = "value-from-selection"
 
 # init 1387 to 1399, 2734 to 2743, 2770 to 2784. Without it: arrowing in the box says nothing.
-[[file.rules]]
+[[file.control-rules]]
 id = "windows-forms-combo-box"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 control-type = "ComboBox"
 framework = "WinForm"
 window-class = "COMBOBOX"
 provider-description.contains = "System.Windows.Forms, Version=4.0.0.0"
 supports = "value"
 not.supports = "selection"
-[file.rules.action]
+[file.control-rules.action]
 add-behaviours = "value-after-list-selection"
 
 # init 2786 to 2804. Without it: arrowing in a combo box of an older Store app says nothing, when the box sends no change itself.
 # NVDA does this for any focused control with a value whose own list items change; the rule only for combo boxes.
-[[file.rules]]
+[[file.control-rules]]
 id = "core-window-combo-box"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 control-type = "ComboBox"
 window-class.prefix = "Windows.UI.Core"
 supports = "value"
-[file.rules.action]
+[file.control-rules.action]
 add-behaviours = "value-after-list-selection"
 
 # sysListView32.py 23 to 29. Without it: Control+Alt+arrows do not move by cell in a Windows Forms list row.
-[[file.rules]]
+[[file.control-rules]]
 id = "windows-forms-list-rows-move-by-cell"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 window-class = "SysListView32"
 control-type = "ListItem"
 parent.control-type = "List"
 parent.supports = "table"
-[file.rules.action]
+[file.control-rules.action]
 add-behaviours = "row-navigation"
 
 # init 1409 to 1417, 2807 to 2808; the names are in UIAHandler/__init__.py 136 to 143. Without it: such a window
 # is a "window" or "pane" and its text is not read, unless it says itself that it is a dialog, which Core reads.
-[[file.rules]]
+[[file.control-rules]]
 id = "dialogs-known-by-class"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 is-window-content = true
 uia-class-name = ["#32770", "NUIDialog", "Credential Dialog Xaml Host", "Shell_Dialog", "Shell_Flyout", "Shell_SystemDialog"]
-[file.rules.action]
+[file.control-rules.action]
 set.role = "dialog"
 add-behaviours = "dialog"
 
 # init 1282 to 1287, 2815 to 2834. Without it: a toast says nothing.
 # NVDA drops a toast that opens again within a second, as the same element. The behaviour does the same.
-[[file.rules]]
+[[file.control-rules]]
 id = "toasts-are-spoken"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 window-class = "Windows.UI.Core.CoreWindow"
 control-type = "Window"
 automation-id.contains = "ToastView"
-[file.rules.action]
+[file.control-rules.action]
 add-behaviours = "spoken-when-shown"
 
 # init 1242 to 1243, 2895 to 2902. Without it: a drop-down in Office's options has no name.
 # NVDA's comment names Office 2010; the test names no version. A name of only spaces counts as none here, not in NVDA.
-[[file.rules]]
+[[file.control-rules]]
 id = "drop-down-is-named-by-its-label"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 uia-class-name = "NetUIDropdownAnchor"
 name.blank = true
 previous.role = "static-text"
-[file.rules.action]
+[file.control-rules.action]
 set.name = { from = "previous.name" }
 
 # init 1226 to 1233, 2905 to 2919. Without it: a menu of Office with no item selected is "menu item", not the menu.
@@ -116,34 +116,36 @@ set.name = { from = "previous.name" }
 # already (focus_reads, crates/verbatim-reader-rules/src/event/check.rs), since trust-focus cannot name `previous`.
 # NVDA gives up after four parents; the rule looks at every ancestor in the program. A name of only spaces counts as
 # none here, not in NVDA.
-[[file.rules]]
+[[file.event-rules]]
 id = "empty-menu-item-is-its-menu"
 backend = "uia"
-[file.rules.match]
+[file.event-rules.match]
+kind = "focus"
 uia-class-name = "NetUITWMenuItem"
 control-type = "MenuItem"
 name.blank = true
 previous.missing = true
 ancestor.role = "menu"
-[file.rules.action]
+[file.event-rules.action]
 redirect-focus = "ancestor"
 
 # init 1489 to 1490, 2841 to 2852. Without it: the text view's events, one a second and more, slow Verbatim down.
-[[file.rules]]
+[[file.event-rules]]
 id = "wpf-text-view-floods"
 backend = "uia"
-action = "refuse"
-[file.rules.match]
+[file.event-rules.match]
 kind = ["name-change", "state-change"]
 uia-class-name = "WpfTextView"
+[file.event-rules.action]
+event = "refuse"
 
 # init 1420 to 1421, 2855 to 2858. Without it: a search field with no text pattern does not tell of its suggestions.
-[[file.rules]]
+[[file.control-rules]]
 id = "search-fields-are-edit-fields"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 automation-id = ["SearchTextBox", "TextBox"]
-[file.rules.action]
+[file.control-rules.action]
 add-behaviours = "editable-text"
 
 # ---------------------------------------------------------------- web pages
@@ -155,17 +157,17 @@ applications = "any"
 # Without it: a list you cannot focus is not said to be read-only.
 # It reaches the containers of the focus and object navigation; the page's own text needs browse mode.
 # NVDA leaves out Internet Explorer itself, where the rule applies. That program is gone, so nothing is heard.
-[[file.rules]]
+[[file.control-rules]]
 id = "web-lists-are-read-only"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 role = "list"
 not.states = "focusable"
 any-of = [
   { window-class = "Chrome_RenderWidgetHostHWND" },
   { framework = ["Chrome", "MicrosoftEdge", "InternetExplorer"] },
 ]
-[file.rules.action]
+[file.control-rules.action]
 add-states = "read-only"
 
 # ---------------------------------------------------------------- Word's document, in any program
@@ -174,10 +176,10 @@ add-states = "read-only"
 applications = "any"
 
 # init 1265 to 1275, wordDocument.py 1053. Without it: the document's title is said twice on entering it.
-[[file.rules]]
+[[file.control-rules]]
 id = "word-document-has-no-name"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 role = "document"
 supports = "text"
 any-of = [
@@ -185,15 +187,14 @@ any-of = [
   { window-class = "_WwG" },
   { automation-id.prefix = "UIA_AutomationId_Word_Content" },
 ]
-[file.rules.action]
+[file.control-rules.action]
 clear = "name"
 
 # wordDocument.py 1063 to 1073. Without it: "delete back word" and changes of font are announced over the text.
-[[file.rules]]
+[[file.event-rules]]
 id = "word-edit-notifications"
 backend = "uia"
-action = "refuse"
-[file.rules.match]
+[file.event-rules.match]
 kind = "notification"
 activity = ["AccSN1", "AccSN2"]
 role = "document"
@@ -203,14 +204,16 @@ any-of = [
   { window-class = "_WwG" },
   { automation-id.prefix = "UIA_AutomationId_Word_Content" },
 ]
+[file.event-rules.action]
+event = "refuse"
 
 # wordDocument.py 1037 to 1044. Without it: such a part of the document is announced as an unknown control.
 # NVDA says "math" instead when the part holds math; that waits. It also corrects such parts while the document's text is
 # read; the rule reaches only the focus and object navigation.
-[[file.rules]]
+[[file.control-rules]]
 id = "word-unknown-parts-are-text"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 role = "unknown"
 supports = "text"
 any-of = [
@@ -218,7 +221,7 @@ any-of = [
   { window-class = "_WwG" },
   { automation-id.prefix = "UIA_AutomationId_Word_Content" },
 ]
-[file.rules.action]
+[file.control-rules.action]
 set.role = "editable-text"
 
 # ---------------------------------------------------------------- Excel
@@ -228,56 +231,58 @@ set.role = "editable-text"
 applications = ["excel"]
 
 # init 1244 to 1247, excel.py 578 to 587. Without it: a late focus on the old formula bar interrupts editing a cell.
-[[file.rules]]
+[[file.event-rules]]
 id = "excel-old-formula-bar"
 backend = "uia"
-action = "refuse"
-[file.rules.match]
+[file.event-rules.match]
 kind = "focus"
 window-class = "EXCEL6"
 role = "pane"
+[file.event-rules.action]
+event = "refuse"
 
 # init 1248 to 1252, excel.py 113 to 114. Without it: selecting further cells from the same cell can say nothing.
-[[file.rules]]
+[[file.event-rules]]
 id = "excel-cell-focus-repeats"
 backend = "uia"
-action = "allow-repeat"
-[file.rules.match]
+[file.event-rules.match]
 kind = "focus"
 window-class = "EXCEL7"
 role = ["data-item", "header-item"]
+[file.event-rules.action]
+event = "allow-repeat"
 
 # excel.py 116 to 117. Without it: a cell is a "data item" named with quotes, as in "A" 1.
 # Must land with the code that gives the cell's address, or the address is lost.
-[[file.rules]]
+[[file.control-rules]]
 id = "excel-cells"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 window-class = "EXCEL7"
 role = ["data-item", "header-item"]
-[file.rules.action]
+[file.control-rules.action]
 set.role = "cell"
 clear = "name"
 
 # init 1261 to 1264, excel.py 568 to 569. Without it: the field's name is said each time a cell is edited.
-[[file.rules]]
+[[file.control-rules]]
 id = "excel-cell-editor-has-no-name"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 window-class = "EXCEL7"
 role = "editable-text"
-[file.rules.action]
+[file.control-rules.action]
 clear = "name"
 
 # init 1253 to 1256, excel.py 547 to 553. Without it: the sheet's grid is a "data grid", and is announced again
 # each time the sheet scrolls, since its element dies then.
-[[file.rules]]
+[[file.control-rules]]
 id = "excel-grid-is-a-table"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 window-class = "EXCEL7"
 role = "data-grid"
-[file.rules.action]
+[file.control-rules.action]
 set.role = "table"
 set.announced-as-container = false
 
@@ -286,15 +291,15 @@ set.announced-as-container = false
 # of selected controls that are not cells, so that no cell costs a read. Two differences: a sheet that does not say
 # "selected" is announced only if its role and name ask for it; and "selected" goes also when object navigation reaches
 # the sheet from a neighbour, where NVDA may say it.
-[[file.rules]]
+[[file.control-rules]]
 id = "excel-sheet-is-not-selected"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 states = "selected"
 not.role = ["data-item", "header-item"]
 child.window-class = "EXCEL7"
 child.role = "data-grid"
-[file.rules.action]
+[file.control-rules.action]
 set.announced-as-container = true
 remove-states = "selected"
 
@@ -304,56 +309,59 @@ remove-states = "selected"
 applications = "any"
 
 # winConsoleUIA.py 361 to 363. Without it: a name that is never translated is said on entering a console.
-[[file.rules]]
+[[file.control-rules]]
 id = "console-has-no-name"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 window-class = "ConsoleWindowClass"
 automation-id = "Text Area"
-[file.rules.action]
+[file.control-rules.action]
 clear = "name"
 
 # winConsoleUIA.py 356 to 358. Without it: the console's window can take the focus from its text.
-[[file.rules]]
+[[file.event-rules]]
 id = "console-window-focus"
 backend = "uia"
-action = "refuse"
-[file.rules.match]
+[file.event-rules.match]
 kind = "focus"
 window-class = "ConsoleWindowClass"
 automation-id = "Console Window"
+[file.event-rules.action]
+event = "refuse"
 
 # winConsoleUIA.py 431 to 440. Without it: new output is spoken twice.
-[[file.rules]]
+[[file.event-rules]]
 id = "console-notifications"
 backend = "uia"
-action = "refuse"
-[file.rules.match]
+[file.event-rules.match]
 kind = "notification"
 window-class = "ConsoleWindowClass"
 automation-id = "Text Area"
+[file.event-rules.action]
+event = "refuse"
 
 # winConsoleUIA.py 474 to 476. Without it: new output is spoken twice.
 # NVDA's default. With its other setting NVDA speaks from these notifications instead; no rule can ask for a setting,
 # so if Verbatim ever offers that way, this refusal must become Core's.
-[[file.rules]]
+[[file.event-rules]]
 id = "terminal-notifications"
 backend = "uia"
-action = "refuse"
-[file.rules.match]
+[file.event-rules.match]
 kind = "notification"
 uia-class-name = ["TermControl", "WPFTermControl"]
+[file.event-rules.action]
+event = "refuse"
 
 # behaviors.py 511 (Terminal), winConsoleUIA.py 443 to 447, 489. Without it: Windows Terminal is "static text".
-[[file.rules]]
+[[file.control-rules]]
 id = "terminals-are-terminals"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 any-of = [
   { uia-class-name = ["TermControl", "WPFTermControl"] },
   { window-class = "ConsoleWindowClass", automation-id = "Text Area" },
 ]
-[file.rules.action]
+[file.control-rules.action]
 set.role = "terminal"
 
 # ---------------------------------------------------------------- Visual Studio, SQL Server Management Studio
@@ -362,25 +370,26 @@ set.role = "terminal"
 applications = ["devenv", "ssms"]
 
 # VisualStudio.py 18 to 20, 87 to 95. Without it: a completion is spoken by its own name, where NVDA speaks its automation id.
-[[file.rules]]
+[[file.control-rules]]
 id = "completion-names"
 backend = "uia"
-[file.rules.match]
+[file.control-rules.match]
 framework = "WPF"
 uia-class-name = "IntellisenseMenuItem"
 parent.automation-id = ["listBoxCompletions", "CompletionList"]
-[file.rules.action]
+[file.control-rules.action]
 set.name = { from = "automation-id" }
 
 # VisualStudio.py 44 to 52, 96 to 101. Without it: each completion is spoken twice.
 # NVDA looks at the neighbours as the event arrives, the rule at its turn: if the list has closed by then, the text is
 # spoken once more.
-[[file.rules]]
+[[file.event-rules]]
 id = "live-text-repeats-the-selection"
 backend = "uia"
-action = "refuse"
-[file.rules.match]
+[file.event-rules.match]
 kind = "live-region-change"
 framework = "WPF"
 uia-class-name = "LiveTextBlock"
 previous.previous.automation-id = ["listBoxCompletions", "CompletionList"]
+[file.event-rules.action]
+event = "refuse"

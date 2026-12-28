@@ -64,33 +64,27 @@ impl<T> OneOrMore<T> {
     }
 }
 
-/// One rule.
+/// One rule, which is about a window, an event or a control: `R` is its
+/// [`WindowRule`], [`EventRule`] or [`ControlRule`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Rule {
-    /// Its name, once in its file.
+pub struct Rule<R> {
+    /// Its name, once in its file, whatever the kinds of the others.
     pub id: NonEmptyString,
     /// What it is about and does.
-    pub about: About,
+    pub rule: R,
 }
 
-/// What a rule is about, which its action says.
+/// A rule on a control.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum About {
-    /// A window, before anything is read from it.
-    Window(WindowRule),
-    /// An event.
-    Event(EventRule),
-    /// A control.
-    Control {
-        /// The interfaces it is judged for.
-        backends: Backends,
-        /// The controls it changes. It names a fact that only one
-        /// interface has only if `backends` is that one.
-        when: Matcher<RuleFact>,
-        /// What it changes, copying a text that only UI Automation has only
-        /// if `backends` is that one.
-        changes: Box<Changes>,
-    },
+pub struct ControlRule {
+    /// The interfaces it is judged for.
+    pub backends: Backends,
+    /// The controls it changes. It names a fact that only one interface has
+    /// only if `backends` is that one.
+    pub when: Matcher<RuleFact>,
+    /// What it changes, copying a text that only UI Automation has only if
+    /// `backends` is that one.
+    pub changes: Changes,
 }
 
 /// The interfaces a rule covers.
@@ -208,9 +202,9 @@ pub enum WindowFact {
     /// There is no parent window.
     MissingParentClass,
     /// The window's control id, 0 for a window without one.
-    ControlId(OneOrMore<NumberTest>),
+    WindowControlId(OneOrMore<NumberTest>),
     /// Windows' build.
-    WindowsVersion(OneOrMore<NumberTest>),
+    WindowsBuild(OneOrMore<NumberTest>),
     /// The program's version; a program with none matches no test.
     ApplicationVersion(OneOrMore<VersionTest>),
     /// The program has no version.
@@ -222,10 +216,10 @@ pub enum WindowFact {
 pub enum RenameFact {
     /// The name its [`ClassStep`] says.
     Class(OneOrMore<TextTest>),
-    /// See [`WindowFact::ControlId`].
-    ControlId(OneOrMore<NumberTest>),
-    /// See [`WindowFact::WindowsVersion`].
-    WindowsVersion(OneOrMore<NumberTest>),
+    /// See [`WindowFact::WindowControlId`].
+    WindowControlId(OneOrMore<NumberTest>),
+    /// See [`WindowFact::WindowsBuild`].
+    WindowsBuild(OneOrMore<NumberTest>),
     /// See [`WindowFact::ApplicationVersion`].
     ApplicationVersion(OneOrMore<VersionTest>),
     /// See [`WindowFact::MissingApplicationVersion`].
@@ -402,7 +396,7 @@ pub struct EventRule {
     pub action: EventAction,
     /// What must hold of them, or `None` for a rule on every one. It names
     /// only facts every one of those events has when the rule is judged
-    /// ([`Rule::moments`]), so one that only a single backend has only if
+    /// ([`EventRule::moments`]), so one that only a single backend has only if
     /// they are all of that backend.
     pub when: Option<Matcher<EventRuleFact>>,
 }
@@ -413,12 +407,15 @@ pub enum EventAction {
     /// The event never happened.
     Refuse(OneOrMore<Event>),
     /// It is taken although Verbatim leaves out others like it.
-    Accept(OneOrMore<Event>),
+    AllowAnySource(OneOrMore<Event>),
     /// How a new focus is taken.
     Focus(FocusAction, OneOrMore<FocusEvent>),
     /// For an MSAA focus: the content of a window inside the control's
     /// takes its place if that window has the keyboard focus.
     UseInnerWindow,
+    /// For a focus these interfaces report: the control at this path takes
+    /// it instead. It stays if there is none.
+    RedirectFocus(ControlPath, Backends),
 }
 
 /// What a rule does to an event that moves the focus.
@@ -457,8 +454,6 @@ pub struct Changes {
     pub states: BTreeMap<StateName, Change>,
     /// Its behaviours; never both kinds of editable text added.
     pub behaviours: BTreeMap<Behaviour, Change>,
-    /// The control a focus on it goes to instead; it stays if there is none.
-    pub redirect_focus: Option<ControlPath>,
 }
 
 impl Changes {
@@ -473,7 +468,6 @@ impl Changes {
             clears_position: false,
             states: BTreeMap::new(),
             behaviours: BTreeMap::new(),
-            redirect_focus: None,
         }
     }
 }
@@ -567,8 +561,8 @@ impl Uses for WindowFact {
                 Fact::ParentWindowClass
             }
             Self::Class(WindowClass::TopLevel, _) => Fact::TopLevelWindowClass,
-            Self::ControlId(_) => Fact::ControlId,
-            Self::WindowsVersion(_) => Fact::WindowsVersion,
+            Self::WindowControlId(_) => Fact::WindowControlId,
+            Self::WindowsBuild(_) => Fact::WindowsBuild,
             Self::ApplicationVersion(_) | Self::MissingApplicationVersion => {
                 Fact::ApplicationVersion
             }

@@ -74,7 +74,7 @@ cx.say(match copied {
 - Trap: a reader that polls "the last focus" needs a copy of Core's focus.
 
 ```toml
-[[rules]]
+[[control-rules]]
 id = "excel-msaa-focus-waits-for-uia"
 subject = "node"
 backend = "msaa"
@@ -289,11 +289,12 @@ fn merge_key(&self) -> Option<MergeKey>   // a newer event replaces a waiting on
 - Trap: extension code called from the listener's callback puts a host call on the event path and makes the listener a judge.
 
 ```toml
-[[rules]]
+[[event-rules]]
 id = "drop-1password-property-floods"   # appModules/1password.py 11 to 20, issue 10508
 subject = "event"
 match = { kind = ["name-change", "item-status", "is-enabled"] }   # the last two kinds are the extensions phase's to add
-action = "drop"
+[event-rules.action]
+event = "drop"
 ```
 
 ### Requested events
@@ -303,11 +304,12 @@ action = "drop"
 - Trap: a registration made as a side effect of building an object and undone by a clean-up function has two writers and leaks when the clean-up is missed.
 
 ```toml
-[[rules]]
+[[event-rules]]
 id = "outlook-date-picker-focus"   # appModules/outlook.py 129
 subject = "event"
 match = { kind = "focus", window-class = "rctrl_renwnd32" }
-action = "accept"
+[event-rules.action]
+event = "allow-any-source"
 ```
 
 ### Pump flush with a newest-first focus run
