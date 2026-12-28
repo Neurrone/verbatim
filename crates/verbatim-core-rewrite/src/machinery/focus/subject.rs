@@ -11,8 +11,9 @@ use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::object::Control;
 
 /// What an MSAA menu item of the focus ancestry has above it, nearest first, by
-/// the walk that read it: with NVDA it is the item's `parent` and on up, which it
-/// asks again as it judges (`eventHandler.py` 281 to 293).
+/// the walk that read it. NVDA goes up from the item's `parent` as it judges
+/// (`eventHandler.py` 281 to 293), by the parents its own walk kept on the objects
+/// it read (`NVDAObjects/__init__.py` 684 to 691), and asks only above those.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) struct MenuItem {
     above: Box<[Identity]>,

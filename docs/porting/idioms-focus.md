@@ -325,14 +325,13 @@ kind = "speech-text-stage"   # module.toml
 ### Late validity check on queued speech
 
 - NVDA: a speech command checks at speaking time whether the focus it was for is still current. `eventHandler.py:186` and 208 (`FocusLossCancellableSpeechCommand._checkIfValid`).
-- Verbatim: the focus's announcement is said with `cx.say_about(&focus, speech)`, which keeps its subject in the utterance's record ([the state plan](state.md), "Core: the focus"). Core judges it at the `Say`, by `Focus::mark`, which drops and logs speech about a control that is no longer the focus or one of its ancestors, and at each commit, in `Core::commit`, against the ancestry it has just written, not in a `GainFocus` entry and not at a foreground change; the focus job sends the speech reducer a `DropStaleSpeech` of the expired utterances before any list runs. The speech reducer holds only ids and order. NVDA judges a waiting utterance at its turn and Core at each commit, a difference recorded as pending in the parity ledger.
+- Verbatim: the focus's announcement is said with `cx.say_about(&focus, speech)`, which keeps its subject in the utterance's record ([the state plan](state.md), "Core: the focus"). Core judges it at the `Say`, by `Focus::mark`, which drops and logs speech about a control that is no longer the focus, one of its ancestors or an item of the popup menu focused, and at each commit, in `Core::commit`, against the ancestry it has just written, not in a `GainFocus` entry and not at a foreground change; the focus job sends the speech reducer a `DropStaleSpeech` of the expired utterances before any list runs. The speech reducer holds only ids and order. NVDA judges a waiting utterance at its turn and Core at each commit, a difference approved in [the parity ledger](../parity/focus-events.md).
 - Trap: the speech reducer checking the focus itself needs a copy of Core's focus.
 
 ```rust
-// eventHandler.py 208 to 218 and 388 to 400: judged by the commit, which has both ancestries in hand.
-let kept = self.focus.menu_item_under(&commit.focus);
+// eventHandler.py 208 to 218 and 388 to 400: judged by the commit, against the ancestry it has just written.
 let lent = self.focus.commit(next, commit, reach);
-(lent, self.focus.expired(&self.utterances, kept.as_ref()))   // what DropStaleSpeech names
+let expired = self.focus.expired(&self.utterances, &self.foreground);   // what DropStaleSpeech names
 ```
 
 ### Callback at a speech position

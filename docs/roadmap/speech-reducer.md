@@ -41,7 +41,7 @@ The phase is built in two parts, the first before the skeleton is resumed.
 ### Verbatim's own features
 
 - [ ] Status cues: an indication in the theme's Events group plays through key presses, and one in any other group is content and is cut off, a rule of the group and not a setting. Built for sounds, which no cut touches. Missing: an event reported in words, not a sound, outlasts a key. Each cue comes with its event, in that event's phase.
-- [ ] Sound-only announcements: an announcement a theme reports by sound alone is queued, timed, measured and cancelled exactly like a spoken one; the start-up sound is one. Built: queued, timed, measured and cancelled (`an_utterance_with_no_words_is_not_given_to_the_host`, `an_utterance_with_only_a_sound_has_a_start_and_a_line`, `a_part_with_only_a_sound_starts_and_ends_as_its_sound_is_heard`). Missing: the start-up sound, which Core's thread plays outside the reducer, so its start is not told nor its latency measured.
+- [x] Sound-only announcements: an announcement a theme reports by sound alone is queued, timed, measured and cancelled exactly like a spoken one (`an_utterance_with_no_words_is_not_given_to_the_host`, `an_utterance_with_only_a_sound_has_a_start_and_a_line`, `a_part_with_only_a_sound_starts_and_ends_as_its_sound_is_heard`). The start sound, which Core's thread plays outside the reducer, has no latency measured (Dickson, 2026-12-28).
 
 ### Verbatim's work
 
