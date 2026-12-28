@@ -1829,11 +1829,12 @@ wxDialog* DialogOf(DialogKind kind) {
     return nullptr;
 }
 
-// The one way a dialog closes: destroy it, forget it, and tell Rust.
 // Destroys `dialog`, one of those that are not modal. The frame, every
 // dialog's parent, is hidden, so wxWidgets has Windows give a dialog the active
-// window as its owner (wxDialogBase::GetParentForModalDialog), another dialog where
-// one is open. Windows would destroy it with that one, so it is let go first.
+// window as its owner (wxDialogBase::GetParentForModalDialog): another dialog,
+// where that one was active as this one opened. Windows would destroy the owned
+// one with its owner, so it is let go first, and has no owner from then on, as one
+// opened from another program.
 void DestroyDialog(wxDialog* dialog) {
     for (wxDialog* other : {static_cast<wxDialog*>(g_shell->settings),
                             static_cast<wxDialog*>(g_shell->list),
@@ -1845,6 +1846,8 @@ void DestroyDialog(wxDialog* dialog) {
     dialog->Destroy();
 }
 
+// The one way a dialog closes while the GUI runs: forget it, destroy it, and tell
+// Rust.
 void CloseDialog(DialogKind kind) {
     wxDialog* dialog = DialogOf(kind);
     if (dialog == nullptr) {
