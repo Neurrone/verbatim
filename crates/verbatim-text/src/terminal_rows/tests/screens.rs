@@ -87,7 +87,7 @@ fn a_scroll_on_the_alternate_screen_is_no_rotation() {
     // The alternate screen has no history ("Screens"), so a scroll
     // rotates nothing: the rows it moved up are kept, moved, and the row
     // it scrolled off the top is gone. The review position on that row
-    // goes to the caret, since no row above it survived ("The review anchor and following").
+    // goes to the caret, since no row above it survived ("The review anchor").
     let mut watch = Watch::console(10, 3, 20);
     watch.write("\x1b[?1049h\x1b[Ha\r\nb\r\nc");
     let place = watch

@@ -126,8 +126,8 @@ properties! {
     PositionInSet, "position in set", Count, UIA_AND_MSAA;
     /// The size of the containing set.
     SetSize, "set size", Count, UIA_AND_MSAA;
-    /// The nesting level: from 1 in UI Automation, and from 0 in Windows' tree
-    /// view, as NVDA reads each.
+    /// The nesting level: from 1 in UI Automation and `IAccessible2`, and from 0
+    /// in Windows' tree view, as NVDA reads each.
     Level, "level", Count, UIA_AND_MSAA;
     /// The bounding rectangle in screen coordinates.
     Rect, "rectangle", Rect, UIA_AND_MSAA;

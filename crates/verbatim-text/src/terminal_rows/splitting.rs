@@ -123,7 +123,7 @@ pub(super) fn grew_from(
         .then_some(was.len())
 }
 
-/// The screen's width and height ("Rows and the width"). Every line's
+/// The screen's width and height ("Rows"). Every line's
 /// padded length is a whole number of rows, except Windows Terminal's last
 /// row of the buffer, cut one cell short ("The terminals"), so the width
 /// is the narrowest of the screen's lines but its last, in cells. When each

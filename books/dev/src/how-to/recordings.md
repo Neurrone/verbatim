@@ -55,7 +55,7 @@ FROM lines
 WHERE instr(content, '"listener-1.2:285"') > 0;
 ```
 
-When each step of a scenario began and ended, as `t`, to give either query above a step's time. The last row, with no name, is the end of the last step:
+When each step of a scenario began and ended, as `t`, to give either query above a step's time. The last row, with no name, is the end of the last step; a scenario that ends with Verbatim's exit has no such row, and its last step no end:
 
 ```sql
 SELECT json ->> '$.did.step.name' AS step, json ->> '$.did.step.act' AS act,

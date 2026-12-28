@@ -35,7 +35,7 @@ fn the_review_position_stays_on_its_text_through_a_scroll_a_rotation_and_a_redra
 
 #[test]
 fn the_review_position_on_a_gone_row_goes_to_the_nearest_surviving_row_above() {
-    // The row it was on erased ("The review anchor and following"), it moves to the row above.
+    // The row it was on erased ("The review anchor"), it moves to the row above.
     let mut watch = Watch::console(10, 5, 10);
     watch.write("x\r\na\r\nb");
     let place = watch

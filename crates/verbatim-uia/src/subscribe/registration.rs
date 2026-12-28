@@ -167,7 +167,7 @@ impl Registration {
         });
         drop(commands);
         if waits && sent.is_ok() && !REGISTERING.with(std::cell::Cell::get) {
-            // A disconnection means the thread ended, removing everything.
+            // A disconnection means the thread ended, and will remove nothing.
             let _ = done_rx.recv();
         }
     }

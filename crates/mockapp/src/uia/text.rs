@@ -14,8 +14,9 @@
 //! the whole text.
 //! Moving by a unit lands on a unit's start and never goes past the last
 //! unit, so a client sees the text's ends. The caret is the selection's
-//! start, as the edit controls report it, and moves by the commands `caret` and
-//! `select` alone. The language is English
+//! start, as the edit controls report it, or its end where the command that set it
+//! says so, and moves by the commands `caret` and `select` and by a client's
+//! `Select` alone. The language is English
 //! (`en-US`) outside the fixture's `cultures` stretches and theirs within
 //! them, mixed over a range that holds more than one; the annotation types
 //! are the spelling error type for a range within the fixture's spelling

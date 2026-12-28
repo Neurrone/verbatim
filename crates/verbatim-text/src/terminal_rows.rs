@@ -27,7 +27,7 @@
 //! read is unchanged by the trim.
 //!
 //! A name in quotation marks here and in this module's files, such as
-//! ("Lingering"), is a heading of the old product's terminal model,
+//! ("Lingering"), is a rule or a heading of the old product's terminal model,
 //! `legacy:books/dev/src/explanation/design/terminal-model.md`.
 
 mod align;

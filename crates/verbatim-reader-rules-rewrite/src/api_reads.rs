@@ -286,7 +286,7 @@ pub enum PlacePart {
     Index,
     /// How many siblings it has, itself included.
     Total,
-    /// Its level in a tree, from 0, as Windows' tree view counts.
+    /// Its level: from 0 in Windows' tree view, and from 1 in `IAccessible2`.
     Level,
 }
 

@@ -13,7 +13,7 @@
 //! when the timer it asked for comes due.
 //!
 //! A name in quotation marks in this module's files, such as ("Rows the keys
-//! own"), is a heading of the old product's terminal model,
+//! own"), is a rule or a heading of the old product's terminal model,
 //! `legacy:books/dev/src/explanation/design/terminal-model.md`.
 
 mod caret;
@@ -83,7 +83,7 @@ pub struct Settings {
     /// "Report new output": with it off, no output is spoken, and the whole
     /// document is never asked for ("The read"); keys are still answered.
     pub report_new_output: bool,
-    /// "Review follows caret" ("The review anchor and following").
+    /// "Review follows caret" ("The review anchor").
     pub review_follows_caret: bool,
 }
 

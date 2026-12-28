@@ -123,7 +123,7 @@ fn a_held_row_scrolled_above_the_screen_is_spoken_before_the_next_read_loses_it(
     );
 }
 
-// "The review anchor and following": the review cursor.
+// "The review anchor": the review cursor.
 
 #[test]
 fn a_lines_difference_gives_its_shared_ends_and_what_it_gained_or_lost() {

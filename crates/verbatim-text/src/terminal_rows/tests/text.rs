@@ -5,7 +5,7 @@ use crate::terminal_rows::{ReadText, hash};
 #[test]
 fn no_character_takes_more_cells_than_its_bytes_and_none_below_u0800_more_than_one() {
     // A read's rows are split without measuring each character when these
-    // hold ("Rows and the width"): a line of no more bytes than the width,
+    // hold ("Rows"): a line of no more bytes than the width,
     // or of no more characters below U+0800 than the width, is one row.
     let wider: Vec<char> = (0..=u32::from(char::MAX))
         .filter_map(char::from_u32)

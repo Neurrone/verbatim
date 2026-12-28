@@ -5,9 +5,10 @@
 //! Each thread keeps a record of eight slots, each empty or holding the
 //! place a lock was taken. [`CheckedLock::lock`] fills the first empty slot
 //! as it takes the lock ([`hold`]), and its guard empties that slot as it is
-//! dropped, so the record is right whatever order guards drop in. Every call
-//! into an application is counted as it is made (`crate::calls::count`),
-//! and the count calls [`check`]. A check that finds a slot filled writes a
+//! dropped, so the record is right whatever order guards drop in. The
+//! backends count their calls into an application as they make them
+//! (`crate::calls::count`), and the count calls [`check`]; adding and removing
+//! event handlers is not counted, so nothing checks it. A check that finds a slot filled writes a
 //! message naming what was made and every lock held to standard error and
 //! the log, then panics with a payload of its own type ([`LockHeldAcrossCall`]); in
 //! debug builds `verbatim_process::panics` aborts the process when the
