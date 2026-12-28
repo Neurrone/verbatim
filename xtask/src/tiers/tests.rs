@@ -72,8 +72,39 @@ fn a_test_feature_is_turned_on_only_for_tests() {
         );
         assert_eq!(
             on("core", "dev", feature, feature),
-            ["core turns a test feature on by default"]
+            [format!(
+                "core turns the test feature {feature} on by its feature default"
+            )]
         );
+    }
+}
+
+/// A product feature turns no test feature on, its own crate's or another's,
+/// which it names after the crate, with a question mark where the crate is
+/// optional; a test feature may.
+#[test]
+fn a_product_feature_turns_no_test_feature_on() {
+    let lists = |feature: &str, turned_on: &str| {
+        let metadata = serde_json::json!({ "packages": [{
+            "name": "core",
+            "features": { feature: [turned_on] },
+            "dependencies": [],
+        }]});
+        test_feature_offences(&metadata, TEST_TIERS)
+    };
+    for turned_on in ["fixtures", "model/fixtures", "model?/fixtures"] {
+        for feature in ["default", "serde"] {
+            assert_eq!(
+                lists(feature, turned_on),
+                [format!(
+                    "core turns the test feature {turned_on} on by its feature {feature}"
+                )]
+            );
+        }
+        assert_eq!(lists("sim", turned_on), Vec::<String>::new());
+    }
+    for turned_on in ["serde", "dep:model", "model/serde", "model?/serde"] {
+        assert_eq!(lists("default", turned_on), Vec::<String>::new());
     }
 }
 

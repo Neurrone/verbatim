@@ -682,7 +682,8 @@ const TEST_FEATURES: &[&str] = &["fixtures", "replay", "rig", "sim", "test-suppo
 const PRODUCT_FEATURES: &[&str] = &["default", "serde"];
 
 /// Each product crate of `metadata` that turns a test feature on for the
-/// product, by a dependency or by default
+/// product, by a dependency or by a feature of its own that is no test's, its
+/// own test feature or another crate's
 /// (ADR 0007, "The rewrite", "Verification"), and each that declares a feature
 /// neither list has, which would otherwise be turned on unchecked.
 fn test_feature_offences(metadata: &Value, tiers: &[(Tier, &[&str])]) -> Vec<String> {
@@ -699,16 +700,26 @@ fn test_feature_offences(metadata: &Value, tiers: &[(Tier, &[&str])]) -> Vec<Str
             continue;
         }
         let declared = package["features"].as_object();
-        for feature in declared.into_iter().flat_map(serde_json::Map::keys) {
+        for (feature, turned_on) in declared.into_iter().flatten() {
             let feature = feature.as_str();
-            if !TEST_FEATURES.contains(&feature) && !PRODUCT_FEATURES.contains(&feature) {
+            if TEST_FEATURES.contains(&feature) {
+                continue;
+            }
+            for entry in list(turned_on).iter().filter_map(Value::as_str) {
+                // Another crate's is named after it: `crate/feature`, or
+                // `crate?/feature` for an optional one.
+                let named = entry.rsplit_once('/').map_or(entry, |(_, named)| named);
+                if TEST_FEATURES.contains(&named) {
+                    found.push(format!(
+                        "{name} turns the test feature {entry} on by its feature {feature}"
+                    ));
+                }
+            }
+            if !PRODUCT_FEATURES.contains(&feature) {
                 found.push(format!(
                     "{name}'s feature {feature} is in neither TEST_FEATURES nor PRODUCT_FEATURES: add it in xtask/src/tiers.rs"
                 ));
             }
-        }
-        if list(&package["features"]["default"]).iter().any(test) {
-            found.push(format!("{name} turns a test feature on by default"));
         }
         for dependency in list(&package["dependencies"]) {
             if dependency["kind"] != "dev" && list(&dependency["features"]).iter().any(test) {
