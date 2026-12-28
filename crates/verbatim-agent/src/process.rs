@@ -32,7 +32,7 @@ mod launching;
 pub(crate) mod test_child;
 
 use std::collections::BTreeMap;
-use std::io::{self, Write as _};
+use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -61,31 +61,6 @@ pub use ending::{
     child_processes, end_launch, end_launched, end_launched_process, kill, wait_until_job_empty,
 };
 pub use launching::launch;
-
-/// Writes `text` to the standard input of `pid`, a child [`launch`]
-/// started with `stdin_piped`. A child that does not read its input fills
-/// the pipe's buffer and blocks the write, so this is for a few bytes, such
-/// as ffmpeg's `q`.
-///
-/// # Errors
-///
-/// Returns an error if the agent did not launch `pid` with a stdin pipe,
-/// or the write fails, as it does once the child has exited.
-pub fn write_stdin(pid: u32, text: &str) -> io::Result<()> {
-    let mut writer = {
-        let launched = LAUNCHED.lock().unwrap_or_else(PoisonError::into_inner);
-        launched
-            .get(&pid)
-            .ok_or_else(|| io::Error::other(format!("the agent did not launch process {pid}")))?
-            .stdin
-            .as_ref()
-            .ok_or_else(|| {
-                io::Error::other(format!("process {pid} was launched without a stdin pipe"))
-            })?
-            .try_clone()?
-    };
-    writer.write_all(text.as_bytes())
-}
 
 /// Keeps `handles` open with the launch of `pid`, for as long as its entry
 /// is kept.
@@ -185,11 +160,10 @@ struct Launched {
     job: OwnedHandle,
     /// When a later launch first found the child exited and its job empty.
     finished_at: Option<Instant>,
-    /// Processes held open for as long as the entry is kept: the ones the
+    /// What is held open for as long as the entry is kept: the writing end of
+    /// the child's stdin pipe, when it was given one, and the processes the
     /// child was told to ignore, whose pids then name no other process.
     held: Vec<OwnedHandle>,
-    /// The writing end of the child's stdin pipe, when it was given one.
-    stdin: Option<io::PipeWriter>,
 }
 
 /// How long an entry is kept after its child has exited and its job has

@@ -51,9 +51,8 @@ impl AgentClient {
 
     /// Launches `command` with `args`, as [`AgentClient::launch_minimized`]
     /// does, its stdout and stderr captured into `output_to` and its
-    /// standard input a pipe the agent holds, for
-    /// [`AgentClient::write_stdin`]: a program the caller drives by its
-    /// standard input.
+    /// standard input a pipe the agent holds: a program that quits when its
+    /// input closes then quits when the agent ends.
     ///
     /// # Errors
     ///
@@ -76,28 +75,6 @@ impl AgentClient {
             withhold_foreground: false,
             stdin_piped: true,
         })
-    }
-
-    /// Writes `text` to the standard input of `pid`, launched with
-    /// [`AgentClient::launch_minimized_with_stdin`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails, including when the process
-    /// has no stdin pipe or has exited.
-    pub fn write_stdin(&mut self, pid: u32, text: &str) -> io::Result<()> {
-        match self.request(Request::WriteStdin {
-            pid,
-            text: text.to_owned(),
-        })? {
-            Frame::Reply {
-                payload: ReplyPayload::StdinWritten,
-                ..
-            } => Ok(()),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("WriteStdin", &other))
-            }
-        }
     }
 
     /// Launches Verbatim, as [`AgentClient::launch_process`] launches any
@@ -243,16 +220,6 @@ impl AgentClient {
                 Err(unexpected("a launch", &other))
             }
         }
-    }
-
-    /// Terminates `pid` on the agent's machine, with everything in its job when the
-    /// agent launched it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn kill_process(&mut self, pid: u32) -> io::Result<KillOutcome> {
-        self.kill(pid, KillReach::Job)
     }
 
     /// Ends process `pid` alone: a launch's job is left running, for the
@@ -555,8 +522,7 @@ mod tests {
         assert_eq!(verbatim_arguments(None), Vec::<String>::new());
         let run = TempFolder::new("e2e-launch-arguments");
         let run_dir = run.path().to_str().unwrap();
-        let folder =
-            RunFolder::before_launch(&mut agent(), run_dir, "recording", Level::Detailed).unwrap();
+        let folder = RunFolder::before_launch(&mut agent(), run_dir, Level::Detailed).unwrap();
         assert_eq!(
             verbatim_arguments(folder.as_ref()),
             vec![

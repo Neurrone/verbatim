@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use verbatim_agent::protocol::{
     ForegroundInfo, ForegroundOutcome, Frame, MinimizeOutcome, ReplyPayload, Request,
-    TaskbarCommand, UiaRootAnswer, WindowCondition, WindowInfo, minimize_all_limit,
+    TaskbarCommand, WindowCondition, WindowInfo, minimize_all_limit,
 };
 
 use super::{AgentClient, micros, unexpected};
@@ -34,35 +34,6 @@ impl AgentClient {
             } => Ok(outcome),
             other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
                 Err(unexpected("SetForeground", &other))
-            }
-        }
-    }
-
-    /// Asks `window` UI Automation's first question, `WM_GETOBJECT` for
-    /// `UiaRootObjectId`, and waits up to `timeout` for its thread to
-    /// answer; returns the answer or why there was none.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn wait_for_uia_answer(
-        &mut self,
-        window: u64,
-        timeout: Duration,
-    ) -> io::Result<UiaRootAnswer> {
-        match self.request_waiting(
-            Request::WaitForUiaAnswer {
-                window,
-                timeout_us: micros(timeout),
-            },
-            timeout,
-        )? {
-            Frame::Reply {
-                payload: ReplyPayload::UiaRoot(answer),
-                ..
-            } => Ok(answer),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("WaitForUiaAnswer", &other))
             }
         }
     }

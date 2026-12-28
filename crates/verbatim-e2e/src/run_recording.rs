@@ -36,6 +36,9 @@ const FINISH_MARGIN: Duration = Duration::from_secs(120);
 /// The join's time for each second of the run, as a divisor: a twentieth.
 const JOIN_RATE: u32 = 20;
 
+/// The recording folder's name in the run directory.
+pub const RECORDING: &str = "recording";
+
 /// How long the harness waits for `recorder.jsonl` after a run of `run`.
 #[must_use]
 pub fn finish_timeout(run: Duration) -> Duration {
@@ -120,8 +123,8 @@ pub struct RunFolder {
 }
 
 impl RunFolder {
-    /// The folder `name` in the run directory `run_dir`, for a launch about
-    /// to be made at `level`. An earlier run's is deleted, so the guardian's
+    /// The folder [`RECORDING`] in the run directory `run_dir`, for a launch
+    /// about to be made at `level`. An earlier run's is deleted, so the guardian's
     /// check finds none. At `off` there is none, and the agent is asked
     /// nothing.
     ///
@@ -131,13 +134,12 @@ impl RunFolder {
     pub fn before_launch(
         agent: &mut AgentClient,
         run_dir: &str,
-        name: &str,
         level: Level,
     ) -> io::Result<Option<Self>> {
         let Some(level) = level.recorded() else {
             return Ok(None);
         };
-        let path = format!(r"{run_dir}\{name}");
+        let path = format!(r"{run_dir}\{RECORDING}");
         agent.delete_folder(&path)?;
         Ok(Some(Self {
             path,
@@ -388,22 +390,22 @@ pub(crate) mod tests {
         let run = TempFolder::new("e2e-markers");
         let run_dir = run.path().to_str().unwrap();
         let mut agent = agent();
-        let folder = RunFolder::before_launch(&mut agent, run_dir, "recording", Level::Detailed)
+        let folder = RunFolder::before_launch(&mut agent, run_dir, Level::Detailed)
             .unwrap()
             .unwrap();
         assert!(
-            !run.path().join("recording").exists(),
+            !run.path().join(RECORDING).exists(),
             "the guardian's to make"
         );
         let launched = verbatim_process::clock::counter();
-        std::fs::create_dir(run.path().join("recording")).unwrap();
+        std::fs::create_dir(run.path().join(RECORDING)).unwrap();
         for step in &steps {
             folder.mark(&mut agent, Mark::Step(step)).unwrap();
         }
         folder.mark(&mut agent, Mark::End).unwrap();
         let ended = verbatim_process::clock::counter();
 
-        let text = std::fs::read_to_string(run.path().join("recording").join(MARKERS)).unwrap();
+        let text = std::fs::read_to_string(run.path().join(RECORDING).join(MARKERS)).unwrap();
         let markers: Vec<Marker> = text
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
@@ -438,11 +440,10 @@ pub(crate) mod tests {
     fn only_a_recorded_launch_has_a_folder() {
         let run = TempFolder::new("e2e-run-folder");
         let run_dir = run.path().to_str().unwrap();
-        let earlier = run.path().join("recording");
+        let earlier = run.path().join(RECORDING);
         std::fs::create_dir(&earlier).unwrap();
         let mut agent = agent();
-        let mut folder =
-            |level| RunFolder::before_launch(&mut agent, run_dir, "recording", level).unwrap();
+        let mut folder = |level| RunFolder::before_launch(&mut agent, run_dir, level).unwrap();
         assert_eq!(folder(Level::Off), None);
         assert!(earlier.exists());
         assert!(folder(Level::Video).is_some());

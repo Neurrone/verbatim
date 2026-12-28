@@ -1,29 +1,24 @@
-//! The run's own Verbatim: its processes ended, replaced and quit, and whether
-//! each shut down cleanly.
+//! The run's own Verbatim: its processes ended and quit, and whether each shut
+//! down cleanly.
 
 use std::io;
 use std::time::Duration;
 
 use verbatim_agent::protocol::{
-    EventOutcome, LaunchEnd, ProcessExit, ProcessInfo, ProcessState, WindowCondition,
+    LaunchEnd, ProcessExit, ProcessInfo, ProcessState, WindowCondition,
 };
 use verbatim_control::client::Client as ControlClient;
 use verbatim_control::protocol::{Frame, Request};
 
-use verbatim_log::VERBATIM_LOG;
-
 use super::collected::is_exception_code;
 use super::images::{Images, SYNTH_HOST_IMAGE};
-use super::starting::{
-    READY_EVENT_ENV, connect_with, no_verbatim, ready_event_name, ready_timeout, require_ready,
-};
+use super::starting::no_verbatim;
 use super::{
-    JOB_EMPTY_TIMEOUT, QUIT_TIMEOUT, Reader, STDERR_FILE_NAME, ScenarioRun, VerbatimRun,
-    VerbatimState, WINDOW_TIMEOUT,
+    JOB_EMPTY_TIMEOUT, QUIT_TIMEOUT, Reader, ScenarioRun, VerbatimRun, VerbatimState,
+    WINDOW_TIMEOUT,
 };
 use crate::agent_client::AgentClient;
 use crate::run_recording::RunFolder;
-use crate::{ENDPOINT_ENV, endpoint};
 
 impl ScenarioRun {
     /// The processes Verbatim started, such as its synthesizer host.
@@ -36,206 +31,22 @@ impl ScenarioRun {
         self.agent.child_processes(pid)
     }
 
-    /// Ends one of Verbatim's own processes, which the scenario then
-    /// expects to have exited, and waits for it to go.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the process cannot be ended or does not exit
-    /// within `timeout`.
-    pub fn end_verbatim_process(&mut self, pid: u32, timeout: Duration) -> io::Result<()> {
-        self.pid("end a process of (end_verbatim_process)")?;
-        self.expected_exits.push(pid);
-        self.agent.kill_process(pid)?;
-        match self.agent.wait_for_exit(pid, timeout)? {
-            ProcessState::Exited { .. } => Ok(()),
-            ProcessState::Running => Err(io::Error::other(format!(
-                "process {pid} did not exit within {timeout:?}"
-            ))),
-        }
-    }
-
-    /// Waits up to `timeout` for a process of `image`, such as
-    /// `verbatim-listener-rewrite.exe`, other than those in `known`, to be running
-    /// in Verbatim's job, on the job's own messages: the evidence that
-    /// Verbatim replaced one the scenario ended. Returns its process id.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails or none joined in time.
-    pub fn wait_for_verbatim_process(
-        &mut self,
-        image: &str,
-        known: &[u32],
-        timeout: Duration,
-    ) -> io::Result<u32> {
-        let pid = self.pid("wait for a process of (wait_for_verbatim_process)")?;
-        self.agent
-            .wait_for_job_process(pid, image, known, timeout)
-            .map(|(joined, _)| joined)
-    }
-
-    /// Starts a second Verbatim, as a user starting it again does, which
-    /// replaces the running one, and goes on with the second. First, as
-    /// before any input, Verbatim is idle and every utterance it queued
-    /// has been asserted. The running Verbatim must then exit with code 0,
-    /// every outpost and listener of its job shut down cleanly
-    /// ([`ScenarioRun::outposts_shut_down_cleanly`]), and its speech
-    /// connection end with nothing more said; the second must say it is
-    /// ready. Its speech is pushed to the same timeline, and its startup
-    /// speech is the next the scenario asserts. The replaced Verbatim's
-    /// standard error and every log of its folder are collected with the
-    /// run's artifacts.
-    /// Until the second is connected to, the scenario has no control
-    /// connection, so a failure on the way leaves both to
-    /// [`ScenarioRun::quit_verbatim`], which ends each still running by its
-    /// process id.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the second cannot be launched or connected to,
-    /// the first does not exit with code 0 or leaves its processes
-    /// unclean, its speech connection does not end, or the second does not
-    /// become ready.
-    ///
-    /// # Panics
-    ///
-    /// Panics if Verbatim does not become idle or anything said was not
-    /// asserted, before the second start or as the first exits.
-    pub fn replace_verbatim(&mut self) -> io::Result<()> {
-        let replaced = self.pid("replace (replace_verbatim)")?;
-        self.speech.expect_nothing_more(self.last_input);
-        self.timeline.push_action("start a second Verbatim", "");
-        let agent_addr =
-            endpoint().ok_or_else(|| io::Error::other(format!("{ENDPOINT_ENV} is not set")))?;
-        let ready_event = ready_event_name();
-        self.agent.create_event(&ready_event)?;
-        let Reader::Verbatim(run) = &mut self.reader else {
-            return Err(no_verbatim("replace (replace_verbatim)"));
-        };
-        let mut env = vec![(READY_EVENT_ENV.to_owned(), ready_event.clone())];
-        env.extend(run.env.iter().cloned());
-        let stderr_path = replacement_stderr_path(&self.stderr_log_path);
-        // Its own empty folder, which its guardian checks before it asks
-        // the first to replace itself.
-        let folder = if self.run_folders.is_empty() {
-            None
-        } else {
-            RunFolder::before_launch(
-                &mut self.agent,
-                &self.run_dir,
-                &format!("recording-{}", self.run_folders.len() + 1),
-                run.level,
-            )?
-        };
-        let waited = ready_timeout(folder.as_ref());
-        let (launched, ignored) = self.agent.launch_verbatim(
-            &run.exe,
-            folder.as_ref(),
-            &self.run_dir,
-            &env,
-            &stderr_path,
-        )?;
-        if let Some(folder) = folder {
-            self.run_folders.push((launched.pid, folder));
-        }
-        // From here the second is the scenario's Verbatim, for cleanup to
-        // end whatever happens next; the first's artifacts are kept.
-        let replaced_stderr = std::mem::replace(&mut self.stderr_log_path, stderr_path);
-        self.replaced.push((replaced, replaced_stderr));
-        run.pid = launched.pid;
-        run.state = VerbatimState::Unconnected;
-        run.ready_event.clone_from(&ready_event);
-        self.ignored = ignored;
-        self.last_input = None;
-        match self.agent.wait_for_exit(replaced, QUIT_TIMEOUT)? {
-            ProcessState::Exited { exit_code: Some(0) } => {}
-            ProcessState::Exited { exit_code } => {
-                return Err(io::Error::other(format!(
-                    "the replaced Verbatim (pid {replaced}) exited with {exit_code:?}"
-                )));
-            }
-            ProcessState::Running => {
-                return Err(io::Error::other(format!(
-                    "the replaced Verbatim (pid {replaced}) is still running {QUIT_TIMEOUT:?} after the second start"
-                )));
-            }
-        }
-        let problems = self.children_shut_down_cleanly(replaced)?;
-        if !problems.is_empty() {
-            return Err(io::Error::other(format!(
-                "the replaced Verbatim (pid {replaced}) did not shut down cleanly: {}",
-                problems.join("; ")
-            )));
-        }
-        self.speech.take_until_the_end().map_err(io::Error::other)?;
-        self.speech
-            .require_all_asserted("after the replaced Verbatim exited");
-        match self
-            .agent
-            .wait_for_event(&ready_event, launched.pid, waited)?
-        {
-            EventOutcome::Signalled => {}
-            EventOutcome::Exited { exit_code } => {
-                return Err(io::Error::other(format!(
-                    "the second Verbatim exited ({exit_code:?}) before it was ready; see {VERBATIM_LOG} and {STDERR_FILE_NAME} in the scenario's artifacts"
-                )));
-            }
-            EventOutcome::JobProcessFailed(exit) => {
-                return Err(io::Error::other(format!(
-                    "the second Verbatim's {} (pid {}) exited before it was ready, with exit code {:?}{}; see {VERBATIM_LOG} and {STDERR_FILE_NAME} in the scenario's artifacts",
-                    exit.image,
-                    exit.pid,
-                    exit.exit_code,
-                    if exit.abnormal { ", abnormally" } else { "" }
-                )));
-            }
-            EventOutcome::TimedOut => {
-                return Err(io::Error::other(format!(
-                    "the second Verbatim did not say it was ready within {waited:?}"
-                )));
-            }
-        }
-        let (mut control, speech) =
-            connect_with(&agent_addr, self.timeline.clone(), self.images.bound)?;
-        require_ready(&mut control)?;
-        if let Reader::Verbatim(run) = &mut self.reader {
-            run.state = VerbatimState::Connected(control);
-        }
-        self.speech = speech;
-        Ok(())
-    }
-
-    /// Ends, by process id and with everything in its job, each Verbatim
-    /// the scenario started that may still be running: the one it runs
-    /// with and each a second start replaced, one of which a failed
-    /// replacement can leave running ([`end_with_its_recording`]). Each job's
-    /// emptying, on the agent's job handle, is the evidence that none of its
-    /// processes still holds a log open when the logs are collected and
-    /// deleted. Returns each one that could not be ended.
-    pub(super) fn end_by_pid(&mut self) -> Vec<String> {
-        let pids: Vec<u32> = self
-            .replaced
-            .iter()
-            .map(|(pid, _)| *pid)
-            .chain(self.verbatim_pid())
-            .collect();
-        let mut problems = Vec::new();
-        for pid in pids {
-            let folder = self.run_folder(pid);
-            if let Err(error) = end_with_its_recording(&mut self.agent, pid, folder.as_ref()) {
-                problems.push(format!(
-                    "could not end Verbatim (pid {pid}) cleanly: {error}"
-                ));
-            }
-        }
-        problems
+    /// Ends Verbatim by its process id, with everything in its job, if it may
+    /// still be running ([`end_with_its_recording`]). The job's emptying, on
+    /// the agent's job handle, is the evidence that none of its processes
+    /// still holds a log open when the logs are collected and deleted.
+    /// Returns why it could not be ended.
+    pub(super) fn end_by_pid(&mut self) -> Option<String> {
+        let pid = self.verbatim_pid()?;
+        end_with_its_recording(&mut self.agent, pid, self.run_folder.as_ref())
+            .err()
+            .map(|error| format!("could not end Verbatim (pid {pid}) cleanly: {error}"))
     }
 
     /// Asks Verbatim to exit cleanly (`Request::Quit`), and waits on its
-    /// process handle for it to exit with code 0. A second start
-    /// ([`ScenarioRun::replace_verbatim`]) that failed before it was connected
-    /// to leaves no connection to ask: every Verbatim the scenario started
+    /// process handle for it to exit with code 0. A fault whose restart
+    /// failed before the new Core was connected to
+    /// ([`ScenarioRun::inject_fault`]) leaves no connection to ask: Verbatim
     /// is then ended by its process id instead ([`ScenarioRun::end_by_pid`]),
     /// which is a failure.
     ///
@@ -267,7 +78,7 @@ impl ScenarioRun {
             }
             VerbatimState::Unconnected => {
                 let mut problems = vec![format!(
-                    "Verbatim (pid {pid}) has no control connection, since its start as a replacement did not finish, so every Verbatim the scenario started was ended by its process id"
+                    "Verbatim (pid {pid}) has no control connection, since its restart after a fault did not finish, so it was ended by its process id"
                 )];
                 problems.extend(self.end_by_pid());
                 return Err(io::Error::other(problems.join("; ")));
@@ -400,16 +211,10 @@ impl ScenarioRun {
     /// still running once [`JOB_EMPTY_TIMEOUT`] has passed.
     pub fn outposts_shut_down_cleanly(&mut self) -> io::Result<Vec<String>> {
         let pid = self.pid("check the outposts of")?;
-        self.children_shut_down_cleanly(pid)
-    }
-
-    /// [`ScenarioRun::outposts_shut_down_cleanly`] for the Verbatim `pid`,
-    /// once it has exited.
-    fn children_shut_down_cleanly(&mut self, pid: u32) -> io::Result<Vec<String>> {
         // A recorded run's recording process is in the launch's job and
         // outlives the guardian until it has finished the folder.
         let mut problems = Vec::new();
-        if let Some(folder) = self.run_folder(pid)
+        if let Some(folder) = &self.run_folder
             && let Err(error) = folder.await_finished(&mut self.agent)
         {
             problems.push(error.to_string());
@@ -552,16 +357,6 @@ fn quit(control: &mut ControlClient, pid: u32) -> io::Result<()> {
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
             Err(error) => return Err(error),
         }
-    }
-}
-
-/// The path of the stderr log of the Verbatim that replaces the one
-/// writing to `stderr_path`: the same name with `-replacement` before its
-/// extension, so the two do not share one file.
-fn replacement_stderr_path(stderr_path: &str) -> String {
-    match stderr_path.rsplit_once('.') {
-        Some((stem, extension)) => format!("{stem}-replacement.{extension}"),
-        None => format!("{stderr_path}-replacement"),
     }
 }
 

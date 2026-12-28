@@ -97,33 +97,6 @@ impl AgentClient {
         }
     }
 
-    /// Injects `keys` as [`AgentClient::send_keys`] does, one stroke every
-    /// `interval` (`Request::SendKeysPaced`), for a measurement
-    /// workload's rate of key presses. Returns the last stroke's number.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails, including when a key name is
-    /// unknown, in which case nothing was sent.
-    pub fn send_keys_paced(&mut self, keys: &[String], interval: Duration) -> io::Result<u64> {
-        let wait = interval.saturating_mul(u32::try_from(keys.len()).unwrap_or(u32::MAX));
-        match self.request_waiting(
-            Request::SendKeysPaced {
-                keys: keys.to_vec(),
-                interval_us: micros(interval),
-            },
-            wait,
-        )? {
-            Frame::Reply {
-                payload: ReplyPayload::KeysSent { input },
-                ..
-            } => Ok(input),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("SendKeysPaced", &other))
-            }
-        }
-    }
-
     /// Holds `key` down with auto-repeat (`Request::RepeatKey`): its press,
     /// `repeats` more presses, the first `delay` after it and then
     /// `interval` apart, and its release `interval` after the last.
@@ -156,33 +129,6 @@ impl AgentClient {
             } => Ok(input),
             other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
                 Err(unexpected("RepeatKey", &other))
-            }
-        }
-    }
-
-    /// Types `text` as [`AgentClient::type_text`] does, one character
-    /// every `interval` (`Request::TypeTextPaced`), for a measurement
-    /// workload's typing rate. Returns the last character's number.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails, including when a character
-    /// cannot be typed in that layout, in which case nothing was typed.
-    pub fn type_text_paced(&mut self, text: &str, interval: Duration) -> io::Result<u64> {
-        let wait = interval.saturating_mul(u32::try_from(text.chars().count()).unwrap_or(u32::MAX));
-        match self.request_waiting(
-            Request::TypeTextPaced {
-                text: text.to_owned(),
-                interval_us: micros(interval),
-            },
-            wait,
-        )? {
-            Frame::Reply {
-                payload: ReplyPayload::TextTyped { input },
-                ..
-            } => Ok(input),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("TypeTextPaced", &other))
             }
         }
     }

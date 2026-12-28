@@ -28,8 +28,7 @@ pub(super) enum Closing {
     /// The window it opened, by its handle, whatever its title has become:
     /// a window a process shared with windows that are not the scenario's
     /// owns, such as a File Explorer window, which File Explorer retitles
-    /// as it navigates or when its folder is deleted, or a second window of
-    /// the harness's running Windows Terminal.
+    /// as it navigates or when its folder is deleted.
     ByHandle,
     /// Windows 11 Notepad's harness tabs, closed as tabs, which only their
     /// titles tell apart, so Notepad does not keep them for its next
@@ -42,17 +41,6 @@ impl Closing {
     /// close.
     fn owners_exit(self) -> bool {
         matches!(self, Self::ByOwner | Self::NotepadTabs)
-    }
-
-    /// How a launch whose owner exits when `owner_exits` closes: by its
-    /// owners when the scenario started the program, by its window's
-    /// handle when a shared process owns it.
-    pub(super) fn launched(owner_exits: bool) -> Self {
-        if owner_exits {
-            Self::ByOwner
-        } else {
-            Self::ByHandle
-        }
     }
 }
 
@@ -552,10 +540,8 @@ impl Drop for ScenarioRun {
                     false
                 }
             };
-            if !exited {
-                for problem in self.end_by_pid() {
-                    eprintln!("cleanup after a failed run: {problem}");
-                }
+            if !exited && let Some(problem) = self.end_by_pid() {
+                eprintln!("cleanup after a failed run: {problem}");
             }
         }
         if !self.cleaned_up {

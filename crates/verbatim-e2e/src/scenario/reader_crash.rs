@@ -158,7 +158,7 @@ impl ScenarioRun {
                 }
             }
         }
-        let folder = self.run_folders.last().map(|(_, folder)| folder.clone());
+        let folder = self.run_folder.clone();
         let deadline = Instant::now() + ready_timeout(folder.as_ref());
         let mut known = crashed.clone();
         for _ in &crashed {

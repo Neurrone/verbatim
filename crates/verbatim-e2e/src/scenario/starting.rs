@@ -76,22 +76,17 @@ fn launch_filter(given: Result<String, VarError>, unset: Selection) -> io::Resul
     Ok(selection.filter_with_judged())
 }
 
-/// How [`ScenarioRun::launch`] launches a program and brings its window
-/// forward. [`Launch::titled`] gives the defaults; a caller changes a field
+/// How [`ScenarioRun::launch`] launches a program, which had no window open
+/// before, and brings its window forward: at cleanup every window of the
+/// process that owned it is closed, and that process must exit.
+/// [`Launch::titled`] gives the defaults; a caller changes a field
 /// with struct update syntax.
 #[derive(Clone, Copy, Debug)]
 pub struct Launch<'a> {
     /// The text the window's title holds.
     pub title: &'a str,
     /// How the program is started.
-    pub start: Start<'a>,
-    /// Whether the process that owned the window must exit at cleanup,
-    /// every window of it closed by that process: true when the scenario
-    /// started the program, which had no window open before. Otherwise
-    /// the window is closed by its handle, as one of a process that shares
-    /// it with windows that are not the scenario's, such as a second window
-    /// of a running Windows Terminal.
-    pub owner_exits: bool,
+    pub start: Start,
     /// A file the program writes once it has written what it writes as it
     /// starts: the window is brought forward only once it exists, so that
     /// is on screen before the window is announced.
@@ -100,10 +95,6 @@ pub struct Launch<'a> {
     /// the window is titled "<title> settling", after which the window
     /// comes forward titled exactly `title`.
     pub settled: Option<&'a str>,
-    /// Whether the window is brought forward only once its thread has
-    /// answered UI Automation's first question with a provider: for a UI
-    /// Automation window still starting, such as WPF's.
-    pub answers_uia: bool,
     /// Whether the window must be the launched process's own: for a
     /// program that could hand its command line to an instance already
     /// running, such as Windows Terminal.
@@ -118,10 +109,8 @@ impl<'a> Launch<'a> {
         Self {
             title,
             start: Start::Minimized,
-            owner_exits: true,
             ready: None,
             settled: None,
-            answers_uia: false,
             owns_window: false,
         }
     }
@@ -129,17 +118,9 @@ impl<'a> Launch<'a> {
 
 /// How [`ScenarioRun::launch`] starts a program.
 #[derive(Clone, Copy, Debug)]
-pub enum Start<'a> {
+pub enum Start {
     /// Its first window minimized and inactive.
     Minimized,
-    /// As [`Start::Minimized`], its standard input a pipe
-    /// [`ScenarioRun::write_stdin`] writes to and its standard output and error
-    /// captured into `output_to` on the agent's machine, for a program
-    /// driven by its input.
-    WithStdin {
-        /// Where its output goes.
-        output_to: &'a str,
-    },
     /// Its first window as the program opens it, allowed the foreground, for
     /// a program that gives its content the focus only as its window opens
     /// active, as Edge does. It is brought forward all the same.
@@ -173,7 +154,7 @@ struct Started {
     speech: SpeechCollector,
     timeline: Timeline,
     stderr_log_path: String,
-    run_folder: Option<(u32, RunFolder)>,
+    run_folder: Option<RunFolder>,
     dumps_before: Option<Vec<String>>,
     trace_dumps_before: Option<super::trace_dumps::Entries>,
 }
@@ -187,8 +168,8 @@ impl ScenarioRun {
     ///
     /// In order: closes the Notepad harness tabs an earlier run left, as
     /// tabs, and ends every process the agent launched for an earlier run
-    /// that is still running, by its own handle; deletes the recordings
-    /// earlier runs left on the stage, and names the run in `run_lock`
+    /// that is still running, by its own handle; deletes the recording
+    /// an earlier run left on the stage, and names the run in `run_lock`
     /// ([`RunLock::clear_stage`]; both runner-direct mode); stages the binaries and
     /// writes the settings (runner-direct mode); closes any window an
     /// earlier run left open: those of a scenario abandoned before its
@@ -393,7 +374,7 @@ impl ScenarioRun {
                 Keeping::AsAsked => crate::run_recording::level(),
                 Keeping::SmallTrace => Level::Off,
             };
-            let folder = RunFolder::before_launch(&mut agent, &run_dir, "recording", level)?;
+            let folder = RunFolder::before_launch(&mut agent, &run_dir, level)?;
             let mut env: Vec<(String, String)> =
                 vec![(READY_EVENT_ENV.to_owned(), ready_event.clone())];
             if !is_audible() {
@@ -404,7 +385,6 @@ impl ScenarioRun {
             if keeping == Keeping::SmallTrace {
                 env.push((TEST_RING_BYTES.to_owned(), DUMPED_RING_BYTES.to_owned()));
             }
-            let launch_env = env[1..].to_vec();
             let launched =
                 agent.launch_verbatim(&exe_str, folder.as_ref(), &run_dir, &env, &stderr_path);
             let (verbatim_pid, ignored) = match launched {
@@ -476,8 +456,6 @@ impl ScenarioRun {
                 reader: Reader::Verbatim(VerbatimRun {
                     pid: verbatim_pid,
                     state: VerbatimState::Connected(control),
-                    exe: exe_str,
-                    env: launch_env,
                     ready_event,
                     level,
                 }),
@@ -485,7 +463,7 @@ impl ScenarioRun {
                 speech,
                 timeline,
                 stderr_log_path: stderr_path,
-                run_folder: folder.map(|folder| (verbatim_pid, folder)),
+                run_folder: folder,
                 dumps_before,
                 trace_dumps_before: Some(trace_dumps_before),
             })
@@ -510,7 +488,7 @@ impl ScenarioRun {
             stderr_log_path: started.stderr_log_path,
             run_dir,
             _settings_held: settings_held,
-            run_folders: started.run_folder.into_iter().collect(),
+            run_folder: started.run_folder,
             last_input: None,
             expected_exits: Vec::new(),
             dumps_before: started.dumps_before,
@@ -524,7 +502,6 @@ impl ScenarioRun {
             not_responding_dumps: Vec::new(),
             to_dump: ToDump::default(),
             runner_load: None,
-            replaced: Vec::new(),
             restarts: Vec::new(),
             reader_crashes: Vec::new(),
         })
@@ -533,11 +510,11 @@ impl ScenarioRun {
 
 /// The variable naming the event Verbatim sets once it is ready for input;
 /// read by `verbatim-core-shell`.
-pub(super) const READY_EVENT_ENV: &str = "VERBATIM_READY_EVENT";
+const READY_EVENT_ENV: &str = "VERBATIM_READY_EVENT";
 
 /// A name for this launch's readiness event, unique to this test process
 /// and launch.
-pub(super) fn ready_event_name() -> String {
+fn ready_event_name() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     format!(
         r"Local\verbatim-e2e-ready-{}-{}",

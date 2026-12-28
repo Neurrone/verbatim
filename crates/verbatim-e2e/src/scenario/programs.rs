@@ -5,10 +5,7 @@ use std::time::Duration;
 
 use verbatim_agent::protocol::{EventOutcome, ProcessExit, ProcessInfo, WindowInfo};
 
-use verbatim_log::VERBATIM_LOG;
-
 use super::cleanup::{Closing, close_launch};
-use super::images::launch_logs_dir;
 use super::starting::{Launch, Start};
 use super::{Launched, ScenarioRun, harness_marker};
 
@@ -68,23 +65,6 @@ impl ScenarioRun {
         self.agent.write_file(path, contents)
     }
 
-    /// The log of the guardian, Core and the recording process as it stands,
-    /// read from the agent's machine: complete once Verbatim has quit, as it
-    /// has by a scenario's teardown.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails, or in NVDA's reference run,
-    /// which has no Verbatim.
-    pub fn verbatim_log(&mut self) -> io::Result<String> {
-        let pid = self.pid("read its log")?;
-        let folder = launch_logs_dir(&self.run_dir, pid);
-        let bytes = self
-            .agent
-            .read_whole_file(&format!(r"{folder}\{VERBATIM_LOG}"))?;
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
-    }
-
     /// Deletes the folder `path` on the agent's machine, with everything in
     /// it.
     ///
@@ -132,9 +112,8 @@ impl ScenarioRun {
     ///
     /// Returns an error if the agent cannot start `command`, no window
     /// titled with the title opens, a file it waits for is not written in
-    /// time, the window does not answer UI Automation when it must, it does
-    /// not take the foreground, or, when it must be the launched process's
-    /// own, another process owns it.
+    /// time, the window does not take the foreground, or, when it must be the
+    /// launched process's own, another process owns it.
     pub fn launch(
         &mut self,
         command: &str,
@@ -144,9 +123,6 @@ impl ScenarioRun {
         let title = launch.title;
         let started = match launch.start {
             Start::Minimized => self.agent.launch_minimized(command, args)?,
-            Start::WithStdin { output_to } => self
-                .agent
-                .launch_minimized_with_stdin(command, args, output_to)?,
             Start::AsItOpens => self.agent.launch_process(command, args, None, &[], None)?,
             Start::Console => self.agent.launch_console(command, args, title)?,
         };
@@ -154,10 +130,9 @@ impl ScenarioRun {
         let window = self.bring_forward_once(
             started,
             title,
-            Closing::launched(launch.owner_exits),
+            Closing::ByOwner,
             launch.ready,
             launch.settled,
-            launch.answers_uia,
         )?;
         if launch.owns_window && window.pid != launched {
             return Err(io::Error::other(format!(
@@ -168,17 +143,6 @@ impl ScenarioRun {
             )));
         }
         Ok(window)
-    }
-
-    /// Writes `line` and a line feed to the standard input of `pid`,
-    /// launched with [`Start::WithStdin`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails, including when the process
-    /// has no stdin pipe or has exited.
-    pub fn write_stdin(&mut self, pid: u32, line: &str) -> io::Result<()> {
-        self.agent.write_stdin(pid, &format!("{line}\n"))
     }
 
     /// Launches `command` with `args`, a program with no window of the

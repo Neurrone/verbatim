@@ -70,7 +70,6 @@ use crate::agent_client::AgentClient;
 use crate::run_recording::{Mark, RunFolder};
 use crate::speech::SpeechCollector;
 use crate::timeline::Timeline;
-use crate::{ENDPOINT_ENV, endpoint};
 use cleanup::Closing;
 pub(crate) use documents::FOLDER_OPTIONS;
 pub use documents::{Document, Opened, TextBox};
@@ -151,10 +150,6 @@ const MIN_DUMP_TIME: Duration = Duration::from_secs(1);
 /// foreground, or to go: a bound on a hang, far above the few seconds an
 /// application takes.
 pub const WINDOW_TIMEOUT: Duration = Duration::from_secs(20);
-
-/// What a window with a UI Automation provider answers `WM_GETOBJECT` for
-/// `UiaRootObjectId` with ([`Launch::answers_uia`]).
-const UIA_PROVIDER_ANSWER: i64 = 0x1_0000;
 
 /// How long a window the harness asks to close, or the process that owned
 /// it, is given to go.
@@ -281,13 +276,12 @@ pub struct ScenarioRun {
     run_dir: String,
     /// The settings file, held so that no save replaces it, where the scenario says so.
     _settings_held: Option<std::fs::File>,
-    /// Each recorded launch's folder, by the guardian's process id, in
-    /// launch order.
-    run_folders: Vec<(u32, RunFolder)>,
+    /// The launch's recording folder, when it is recorded.
+    run_folder: Option<RunFolder>,
     /// The number of the last key or character the scenario injected.
     last_input: Option<u64>,
     /// Processes of Verbatim's own that the scenario expects to exit, such
-    /// as a synthesizer host it ends on purpose.
+    /// as a reader it crashes on purpose.
     expected_exits: Vec<u32>,
     /// The crash dumps that were already there when the scenario started.
     dumps_before: Option<Vec<String>>,
@@ -327,10 +321,6 @@ pub struct ScenarioRun {
     /// ([`ScenarioRun::record_runner_load`]), one fact a line, for the
     /// scenario's artifacts.
     runner_load: Option<Vec<String>>,
-    /// Each Verbatim a second start replaced, by its process id, with the
-    /// path of its stderr log, whose artifacts are collected with the
-    /// run's.
-    replaced: Vec<(u32, String)>,
     /// Each fault a `fault` step raised, with the restart that answered
     /// it, in order ([`ScenarioRun::inject_fault`]).
     restarts: Vec<restart::Restart>,
@@ -349,22 +339,16 @@ enum Reader {
 
 /// The Verbatim a scenario runs against.
 struct VerbatimRun {
-    /// Its process id: after a second start
-    /// ([`ScenarioRun::replace_verbatim`]), the second's.
+    /// Its process id.
     pid: u32,
     /// Where it is in its life.
     state: VerbatimState,
-    /// The executable it was launched from, for a second start.
-    exe: String,
-    /// The environment it was launched with, but for its readiness event,
-    /// for a second start.
-    env: Vec<(String, String)>,
     /// The name of the readiness event it was launched with, which each
     /// Core its guardian starts sets once it is ready: after a fault, the
     /// evidence that the Core started in the faulted one's place is ready
     /// ([`ScenarioRun::inject_fault`]).
     ready_event: String,
-    /// The level its recording was asked at, for a second start's folder.
+    /// The level its recording was asked at.
     level: crate::run_recording::Level,
 }
 
@@ -372,15 +356,15 @@ struct VerbatimRun {
 enum VerbatimState {
     /// Running, with its command connection.
     Connected(ControlClient),
-    /// A second start whose start has not finished, so with no command
-    /// connection ([`ScenarioRun::replace_verbatim`]).
+    /// Between a fault in its Core and the connection to the Core its
+    /// guardian starts in that one's place ([`ScenarioRun::inject_fault`]),
+    /// so with no command connection.
     Unconnected,
     /// Asked to quit, or ended by its process id: nothing more is asked of
     /// it.
     Quit,
-    /// Exited at a step ([`ScenarioRun::send_keys_exiting`],
-    /// [`ScenarioRun::reader_exit`]), with this exit code: nothing is left to
-    /// ask it.
+    /// Exited at a step ([`ScenarioRun::reader_exit`]), with this exit code:
+    /// nothing is left to ask it.
     Exited {
         /// Its exit code, which the agent reads from its process.
         exit_code: Option<i32>,
@@ -417,7 +401,7 @@ impl ScenarioRun {
                 ..
             }) => Ok(control),
             Reader::Verbatim(_) => Err(io::Error::other(format!(
-                "Verbatim has no command connection, as it quit, exited or did not finish its start, to {what}"
+                "Verbatim has no command connection, as it quit, exited or did not restart after a fault, to {what}"
             ))),
             Reader::Nvda => Err(no_verbatim(what)),
         }
@@ -427,8 +411,8 @@ impl ScenarioRun {
     /// run that records nothing, as NVDA's are, has no folder, and nothing
     /// is done.
     pub(crate) fn mark_step(&mut self, step: &Step) -> io::Result<()> {
-        match self.run_folders.last() {
-            Some((_, folder)) => folder.mark(&mut self.agent, Mark::Step(step)),
+        match &self.run_folder {
+            Some(folder) => folder.mark(&mut self.agent, Mark::Step(step)),
             None => Ok(()),
         }
     }
@@ -436,35 +420,10 @@ impl ScenarioRun {
     /// Marks the end of the last step in the current launch's recording, as
     /// [`Self::mark_step`] marks a step.
     pub(crate) fn mark_end(&mut self) -> io::Result<()> {
-        match self.run_folders.last() {
-            Some((_, folder)) => folder.mark(&mut self.agent, Mark::End),
+        match &self.run_folder {
+            Some(folder) => folder.mark(&mut self.agent, Mark::End),
             None => Ok(()),
         }
-    }
-
-    /// Opens one more connection to Verbatim's control plane, subscribed to
-    /// each entry of Core's queue as its job starts, and to the ends of
-    /// outposts: for a scenario that waits for something no speech shows. Events from before the call are not on it. It reads
-    /// with the poll interval
-    /// ([`crate::agent_client::CONTROL_POLL_INTERVAL`]), so its reader can
-    /// check its own deadline.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the agent cannot be reached, the tunnel cannot
-    /// be opened, the subscription is refused, or the read timeout cannot
-    /// be set.
-    pub fn subscribe_events(&mut self) -> io::Result<ControlClient> {
-        if self.is_nvda_run() {
-            return Err(no_verbatim("subscribe to the events of (subscribe_events)"));
-        }
-        let agent_addr =
-            endpoint().ok_or_else(|| io::Error::other(format!("{ENDPOINT_ENV} is not set")))?;
-        let mut events =
-            AgentClient::connect(&agent_addr).and_then(AgentClient::open_control_tunnel)?;
-        ok_or_error(events.request(Request::SubscribeEvents)?)?;
-        events.set_read_timeout(Some(crate::agent_client::CONTROL_POLL_INTERVAL))?;
-        Ok(events)
     }
 
     /// Verbatim's status: its synthesizer, its outposts, and whether it is

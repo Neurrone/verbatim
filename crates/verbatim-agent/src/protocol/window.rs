@@ -3,29 +3,6 @@
 use serde::{Deserialize, Serialize};
 use verbatim_model::Tenths;
 
-/// Answer to [`Request::WaitForUiaAnswer`]: what the window answered UI
-/// Automation's question, or why it did not.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum UiaRootAnswer {
-    /// The window's thread answered `answer`: `0x10000` for a window with a
-    /// UI Automation provider, as WPF's are, and 0 for one with none.
-    Answered {
-        /// The window's result.
-        answer: i64,
-    },
-    /// The window's thread did not answer within `limit_us`.
-    TimedOut {
-        /// How long the answer was waited for, in microseconds.
-        limit_us: u64,
-    },
-    /// The message failed otherwise, as for a window or thread that is
-    /// gone, with Windows' description of the error.
-    Failed {
-        /// Windows' message for the error.
-        error: String,
-    },
-}
-
 /// Answer to [`Request::SetForeground`]: the window in front, or the
 /// step of bringing it forward that failed, so that a failure names its
 /// cause rather than only that the window is not in front.
@@ -180,22 +157,6 @@ pub enum WindowCondition {
         /// The executable's file name.
         image: String,
     },
-}
-
-/// One item of the Alt+Tab switcher's list, for
-/// [`Request::SwitcherItems`](super::request::Request::SwitcherItems).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SwitcherItem {
-    /// Its name, its window's title.
-    pub name: String,
-    /// Its row, counted from one.
-    pub row: u32,
-    /// Its column, counted from one.
-    pub column: u32,
-    /// Its position in the list, counted from one.
-    pub position: u32,
-    /// How many items the list has.
-    pub set_size: u32,
 }
 
 /// What became of the taskbar's Minimize All command, as

@@ -196,7 +196,6 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
                     return;
                 }
                 Request::LaunchProcess { .. }
-                | Request::WriteStdin { .. }
                 | Request::KillProcess { .. }
                 | Request::CrashProcess { .. }
                 | Request::SuspendProcess { .. }
@@ -206,22 +205,13 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
                 | Request::EndLaunchedProcess { .. }
                 | Request::ChildProcesses { .. }
                 | Request::SetForeground { .. }
-                | Request::WaitForUiaAnswer { .. }
                 | Request::WaitForWindow { .. }
                 | Request::MinimizeAll { .. }
-                | Request::FocusByAutomationId { .. }
-                | Request::ControlledItems { .. }
-                | Request::NameByAutomationId { .. }
                 | Request::KeyToggled { .. }
-                | Request::ScreenReaderFlag
                 | Request::NvdaRunning
                 | Request::LaunchVerbatim { .. }
-                | Request::LocalClock { .. }
                 | Request::ReadCounter
                 | Request::WaitForJobProcess { .. }
-                | Request::EditCharacterPosition { .. }
-                | Request::UiaCharacterPosition { .. }
-                | Request::SwitcherItems { .. }
                 | Request::WaitForLastShownLine { .. }
                 | Request::CaretOffset { .. }
                 | Request::FocusNamed { .. }
@@ -256,9 +246,7 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
                 | Request::PressKey { .. }
                 | Request::ReleaseKey { .. }
                 | Request::TypeText { .. }
-                | Request::SendKeysPaced { .. }
                 | Request::RepeatKey { .. }
-                | Request::TypeTextPaced { .. }
                 | Request::OpenControlTunnel => {
                     let _ = write_message(
                         &mut writer,

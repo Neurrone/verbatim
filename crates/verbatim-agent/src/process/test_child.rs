@@ -3,10 +3,11 @@
 //! It starts at once, where PowerShell's first start took over 8 seconds
 //! on a fresh GitHub runner.
 
-use std::io;
+use std::io::{self, Write as _};
 use std::os::windows::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::{Child, Command};
+use std::sync::PoisonError;
 
 use verbatim_model::pids::IGNORE_PIDS_ENV;
 use windows::Win32::Foundation::CloseHandle;
@@ -99,6 +100,18 @@ pub(crate) fn start(role: Role, ready: Option<&str>, stdin_piped: bool) -> u32 {
     )
     .expect("the child is launched")
     .0
+}
+
+/// Writes `text` to the pipe the agent holds for `pid`, launched with a piped
+/// standard input.
+pub(crate) fn write_stdin(pid: u32, text: &str) -> io::Result<()> {
+    let launched = super::LAUNCHED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let held = launched.get(&pid).and_then(|entry| entry.held.first());
+    let pipe = held.expect("a held stdin pipe").try_clone()?;
+    drop(launched);
+    io::PipeWriter::from(pipe).write_all(text.as_bytes())
 }
 
 /// Sets the test's event, if it waits for one: this child's processes are

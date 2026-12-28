@@ -59,9 +59,10 @@ pub enum Request {
         /// (`AllowSetForegroundWindow`), for a program brought forward by
         /// the caller, as File Explorer's folder window is.
         withhold_foreground: bool,
-        /// Whether the child's standard input is a pipe the agent holds,
-        /// for [`Request::WriteStdin`] to write to; otherwise the child has
-        /// no standard input.
+        /// Whether the child's standard input is a pipe whose writing end the
+        /// agent holds, unwritten, for as long as it keeps the launch: a
+        /// program that quits when its input closes then quits when the agent
+        /// ends. Otherwise the child has no standard input.
         stdin_piped: bool,
     },
     /// Launches Verbatim, as [`Request::LaunchProcess`] launches a program
@@ -98,16 +99,6 @@ pub enum Request {
         env: Vec<(String, String)>,
         /// As [`Request::LaunchProcess`]'s.
         stderr_to: Option<String>,
-    },
-    /// Writes `text` to the standard input of a child launched with
-    /// `stdin_piped`, such as the `q` that has ffmpeg finish its output and
-    /// exit. Answered by [`ReplyPayload::StdinWritten`](super::reply::ReplyPayload::StdinWritten).
-    WriteStdin {
-        /// The OS process id, as returned by a prior
-        /// [`ReplyPayload::Launched`](super::reply::ReplyPayload::Launched).
-        pid: u32,
-        /// What to write, as UTF-8.
-        text: String,
     },
     /// Terminates a process by pid.
     KillProcess {
@@ -202,19 +193,6 @@ pub enum Request {
         #[serde(default)]
         from_minimized: bool,
     },
-    /// Sends `window` the message UI Automation asks a window whether it
-    /// has a provider with, `WM_GETOBJECT` for `UiaRootObjectId`, and
-    /// waits up to `timeout_us` for the window's thread to answer it: the
-    /// evidence that a window still starting answers UI Automation, before
-    /// a test brings it forward for a screen reader to read. Nothing is
-    /// done with the answer but report it; it holds no reference. Answered
-    /// by [`ReplyPayload::UiaRoot`](super::reply::ReplyPayload::UiaRoot).
-    WaitForUiaAnswer {
-        /// The window's handle, as [`WindowInfo::window`](super::window::WindowInfo::window) reports it.
-        window: u64,
-        /// How long to wait, in microseconds.
-        timeout_us: u64,
-    },
     /// Waits up to `timeout_us` for `condition` to hold, checking it again
     /// each time Windows reports a top-level window shown, hidden, created,
     /// destroyed, renamed, cloaked, or brought to the foreground: evidence,
@@ -236,35 +214,6 @@ pub enum Request {
         /// How long to wait, in microseconds.
         timeout_us: u64,
     },
-    /// Focuses the first element of the foreground window whose UI
-    /// Automation identifier is `automation_id`, with UI Automation's
-    /// `SetFocus`, injecting no input, as a script would, and reports how
-    /// many children it has. Answered by [`ReplyPayload::Children`](super::reply::ReplyPayload::Children).
-    FocusByAutomationId {
-        /// The element's UI Automation identifier.
-        automation_id: String,
-    },
-    /// Reports what the focused element controls: of the first element its
-    /// UI Automation `ControllerFor` relation names, the set size its first
-    /// child reports (`SizeOfSet`) and the names of its first `names`
-    /// children, read independently
-    /// of any screen reader, as a search box's suggestion list is counted
-    /// and named before a test fixes what it expects. Answered by
-    /// [`ReplyPayload::ControlledItems`](super::reply::ReplyPayload::ControlledItems).
-    ControlledItems {
-        /// How many of the children's names to report.
-        names: u32,
-    },
-    /// Reports the name of the first element of the foreground window
-    /// whose UI Automation identifier is `automation_id`, read through UI
-    /// Automation independently of any screen reader, without focusing it,
-    /// as a control whose name differs between machines, such as Settings'
-    /// account button, is named before a test fixes what it expects.
-    /// Answered by [`ReplyPayload::Name`](super::reply::ReplyPayload::Name).
-    NameByAutomationId {
-        /// The element's UI Automation identifier.
-        automation_id: String,
-    },
     /// Reports whether the lock key `key` (a key name of the control
     /// plane's vocabulary, such as `scrolllock`) is on, read independently
     /// of any screen reader. Answered by [`ReplyPayload::KeyToggled`](super::reply::ReplyPayload::KeyToggled).
@@ -272,28 +221,11 @@ pub enum Request {
         /// The key's name.
         key: String,
     },
-    /// Reports whether Windows' screen reader flag (`SPI_GETSCREENREADER`)
-    /// is set, read independently of any screen reader. Answered by
-    /// [`ReplyPayload::ScreenReaderFlag`](super::reply::ReplyPayload::ScreenReaderFlag).
-    ScreenReaderFlag,
     /// Reports whether NVDA runs in the agent's session, found as NVDA
     /// finds a running copy of itself: its window of class
     /// `wxWindowClassNR` titled `NVDA` (`nvda/source/nvda.pyw`). Answered by
     /// [`ReplyPayload::NvdaRunning`](super::reply::ReplyPayload::NvdaRunning).
     NvdaRunning,
-    /// Reads the local clock and formats it as a screen reader's time
-    /// command does: the time without seconds and the date in the long
-    /// format, each in the user's own locale formats (`GetTimeFormatEx`
-    /// with `TIME_NOSECONDS` and `GetDateFormatEx` with `DATE_LONGDATE`).
-    /// When the next minute is due within `turn_within_us`, it first waits
-    /// for the minute to turn, on a waitable timer set for that minute, so
-    /// a test that acts at once reads the same minute. Answered by
-    /// [`ReplyPayload::LocalClock`](super::reply::ReplyPayload::LocalClock).
-    LocalClock {
-        /// How close to the next minute a read waits for it to turn, in
-        /// microseconds.
-        turn_within_us: u64,
-    },
     /// Reads the performance counter of the agent's machine, which every
     /// process there reads alike, so that the harness can say when it
     /// acted on that machine. Answered by
@@ -317,39 +249,6 @@ pub enum Request {
         /// How long to wait, in microseconds.
         timeout_us: u64,
     },
-    /// Reports the screen position of the character on line `line`, at
-    /// `column`, both counted from zero, of the focused Win32 edit control
-    /// (the focus of the foreground window's thread), as such a control
-    /// gives it: `EM_LINEINDEX`, then `EM_POSFROMCHAR`, converted to screen
-    /// coordinates. Answered by [`ReplyPayload::Position`](super::reply::ReplyPayload::Position).
-    EditCharacterPosition {
-        /// The line, from zero.
-        line: u32,
-        /// The character on it, from zero.
-        column: u32,
-    },
-    /// Reports the screen position of the character on line `line`, at
-    /// `column`, both counted from zero, of the focused UI Automation
-    /// element's text: the top left of the first bounding rectangle of the
-    /// character range found by moving from the text's start by lines and
-    /// then by characters, each coordinate rounded. Answered by
-    /// [`ReplyPayload::Position`](super::reply::ReplyPayload::Position).
-    UiaCharacterPosition {
-        /// The line, from zero.
-        line: u32,
-        /// The character on it, from zero.
-        column: u32,
-    },
-    /// Reads every item of the Alt+Tab switcher's list ("Running
-    /// applications", UI Automation id `SwitchItemListControl`), while the
-    /// switcher is open, through UI Automation: each item's name, its grid
-    /// row and column and its position in the list, once UI Automation's
-    /// focus events show the keyboard focus on an item of the list, waited
-    /// for up to `timeout_us`. Answered by [`ReplyPayload::SwitcherItems`](super::reply::ReplyPayload::SwitcherItems).
-    SwitcherItems {
-        /// How long to wait for an item of the list to have the focus.
-        timeout_us: u64,
-    },
     /// Waits up to `timeout_us` for the last line the focused UI Automation
     /// element shows (the last line of its text pattern's visible ranges
     /// with anything but white space on it, its trailing white space
@@ -366,11 +265,12 @@ pub enum Request {
     },
     /// Waits up to `timeout_us` for the caret's offset in the focused
     /// element's text, in characters from 0, a line's end as one, to be
-    /// `want`. The focus is taken once: a classic edit control by its own
-    /// messages (`EM_GETSEL`, `WM_GETTEXT`), whichever UI Automation
-    /// provider serves it, and any other focus through UI Automation, where
-    /// one with no text pattern fails the wait at once, naming the element;
-    /// so does a text whose process ends. Answered by [`ReplyPayload::CaretOffset`](super::reply::ReplyPayload::CaretOffset).
+    /// `want`. A classic edit control focused as the wait begins is read
+    /// throughout by its own messages (`EM_GETSEL`, `WM_GETTEXT`), whichever
+    /// UI Automation provider serves it. Any other focus is read through UI
+    /// Automation and followed as it moves; one with no text pattern fails
+    /// the wait at once, naming the element. So does a text whose process
+    /// ends. Answered by [`ReplyPayload::CaretOffset`](super::reply::ReplyPayload::CaretOffset).
     CaretOffset {
         /// The offset waited for.
         want: u32,
@@ -701,25 +601,12 @@ pub enum Request {
         /// The text to type.
         text: String,
     },
-    /// As [`Request::SendKeys`], but each stroke is injected on its own,
-    /// `interval_us` after the one before it, timed by a high-resolution
-    /// waitable timer: a measurement workload's rate of key presses, such
-    /// as auto-repeat's, not a wait for evidence. Every name is validated
-    /// before any key is sent. Answered by [`ReplyPayload::KeysSent`](super::reply::ReplyPayload::KeysSent) once
-    /// the last stroke is sent.
-    SendKeysPaced {
-        /// Key strokes in order, each a plus-joined combination such as
-        /// `shift+tab`.
-        keys: Vec<String>,
-        /// Microseconds from one stroke to the next.
-        interval_us: u64,
-    },
     /// Holds one key down as a keyboard's auto-repeat does: its press, then
     /// `repeats` more presses with no release between them, the first
     /// `delay_us` after the press and each later one `interval_us` after the
     /// one before, then its release `interval_us` after the last, each
-    /// numbered for the harness like a key stroke and paced as
-    /// [`Request::SendKeysPaced`] paces its strokes. Answered by
+    /// numbered for the harness like a key stroke and timed by a
+    /// high-resolution waitable timer. Answered by
     /// [`ReplyPayload::KeysSent`](super::reply::ReplyPayload::KeysSent), with the release's number, once the
     /// release is sent.
     RepeatKey {
@@ -732,16 +619,6 @@ pub enum Request {
         interval_us: u64,
         /// How many presses follow the first before the release.
         repeats: u32,
-    },
-    /// As [`Request::TypeText`], each character typed `interval_us` after
-    /// the one before it, as [`Request::SendKeysPaced`] paces its strokes.
-    /// Every character is checked before any is typed. Answered by
-    /// [`ReplyPayload::TextTyped`](super::reply::ReplyPayload::TextTyped) once the last character is typed.
-    TypeTextPaced {
-        /// The text to type.
-        text: String,
-        /// Microseconds from one character to the next.
-        interval_us: u64,
     },
     /// Asks the agent to stop speaking this protocol on this connection and
     /// instead relay raw bytes to and from Verbatim's control-plane named

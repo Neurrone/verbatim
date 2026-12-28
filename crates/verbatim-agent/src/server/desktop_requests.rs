@@ -30,13 +30,6 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
             to: id,
             payload: ReplyPayload::Foreground(desktop::set_foreground(window, from_minimized)),
         },
-        Request::WaitForUiaAnswer { window, timeout_us } => Frame::Reply {
-            to: id,
-            payload: ReplyPayload::UiaRoot(desktop::uia_root_answer(
-                window,
-                Duration::from_micros(timeout_us),
-            )),
-        },
         Request::WaitForWindow {
             condition,
             timeout_us,
@@ -93,7 +86,6 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
         },
         other @ (Request::Hello { .. }
         | Request::LaunchProcess { .. }
-        | Request::WriteStdin { .. }
         | Request::KillProcess { .. }
         | Request::CrashProcess { .. }
         | Request::SuspendProcess { .. }
@@ -102,19 +94,11 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
         | Request::EndLaunch { .. }
         | Request::EndLaunchedProcess { .. }
         | Request::ChildProcesses { .. }
-        | Request::FocusByAutomationId { .. }
-        | Request::ControlledItems { .. }
-        | Request::NameByAutomationId { .. }
         | Request::KeyToggled { .. }
-        | Request::ScreenReaderFlag
         | Request::NvdaRunning
         | Request::LaunchVerbatim { .. }
-        | Request::LocalClock { .. }
         | Request::ReadCounter
         | Request::WaitForJobProcess { .. }
-        | Request::EditCharacterPosition { .. }
-        | Request::UiaCharacterPosition { .. }
-        | Request::SwitcherItems { .. }
         | Request::WaitForLastShownLine { .. }
         | Request::CaretOffset { .. }
         | Request::FocusNamed { .. }
@@ -143,9 +127,7 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
         | Request::PressKey { .. }
         | Request::ReleaseKey { .. }
         | Request::TypeText { .. }
-        | Request::SendKeysPaced { .. }
         | Request::RepeatKey { .. }
-        | Request::TypeTextPaced { .. }
         | Request::OpenControlTunnel) => Frame::Error {
             to: id,
             message: format!("not a desktop request: {other:?}"),
@@ -187,7 +169,6 @@ pub(super) fn scenario_windows_request(connection: u64, id: u64, request: Reques
         }
         other @ (Request::Hello { .. }
         | Request::LaunchProcess { .. }
-        | Request::WriteStdin { .. }
         | Request::KillProcess { .. }
         | Request::CrashProcess { .. }
         | Request::SuspendProcess { .. }
@@ -197,22 +178,13 @@ pub(super) fn scenario_windows_request(connection: u64, id: u64, request: Reques
         | Request::EndLaunchedProcess { .. }
         | Request::ChildProcesses { .. }
         | Request::SetForeground { .. }
-        | Request::WaitForUiaAnswer { .. }
         | Request::WaitForWindow { .. }
         | Request::MinimizeAll { .. }
-        | Request::FocusByAutomationId { .. }
-        | Request::ControlledItems { .. }
-        | Request::NameByAutomationId { .. }
         | Request::KeyToggled { .. }
-        | Request::ScreenReaderFlag
         | Request::NvdaRunning
         | Request::LaunchVerbatim { .. }
-        | Request::LocalClock { .. }
         | Request::ReadCounter
         | Request::WaitForJobProcess { .. }
-        | Request::EditCharacterPosition { .. }
-        | Request::UiaCharacterPosition { .. }
-        | Request::SwitcherItems { .. }
         | Request::WaitForLastShownLine { .. }
         | Request::CaretOffset { .. }
         | Request::FocusNamed { .. }
@@ -243,9 +215,7 @@ pub(super) fn scenario_windows_request(connection: u64, id: u64, request: Reques
         | Request::PressKey { .. }
         | Request::ReleaseKey { .. }
         | Request::TypeText { .. }
-        | Request::SendKeysPaced { .. }
         | Request::RepeatKey { .. }
-        | Request::TypeTextPaced { .. }
         | Request::OpenControlTunnel) => Err(io::Error::other(format!(
             "not a scenario windows request: {other:?}"
         ))),

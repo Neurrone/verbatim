@@ -67,8 +67,8 @@ use super::{
 /// it forward itself once it is ready. With `withhold_foreground`, the
 /// agent does not allow the process the foreground at all, whatever right
 /// it has itself. With `stdin_piped`, the child's standard input is a
-/// pipe whose writing end the agent keeps with the launch, for
-/// [`write_stdin`](super::write_stdin); otherwise it has none.
+/// pipe whose writing end the agent keeps with the launch, unwritten;
+/// otherwise it has none.
 ///
 /// # Errors
 ///
@@ -199,8 +199,7 @@ pub fn launch(
             child,
             job,
             finished_at: None,
-            held: Vec::new(),
-            stdin,
+            held: stdin.into_iter().map(OwnedHandle::from).collect(),
         },
     );
     Ok((pid, foreground_allowed))
@@ -422,8 +421,9 @@ mod tests {
 
     use super::*;
     use crate::process::ending::kill;
+    use crate::process::test_child::write_stdin;
     use crate::process::tests::{KILLED, WAIT};
-    use crate::process::{wait_for_exit, write_stdin};
+    use crate::process::wait_for_exit;
     use crate::protocol::{KillOutcome, KillReach, ProcessState};
 
     #[test]

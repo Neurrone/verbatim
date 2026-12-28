@@ -1,43 +1,11 @@
-//! The keys and gestures a scenario sends, each a step of its own.
+//! The keys a scenario sends, each a step of its own.
 
 use std::io;
 use std::time::Duration;
 
-use verbatim_agent::protocol::ProcessState;
-use verbatim_control::client::ok_or_error;
-use verbatim_control::protocol::Request;
-
-use super::{QUIT_TIMEOUT, Reader, ScenarioRun, VerbatimRun, VerbatimState};
+use super::{Reader, ScenarioRun, VerbatimRun, VerbatimState};
 
 impl ScenarioRun {
-    /// Presses a keyboard gesture's keys through the agent, as
-    /// [`ScenarioRun::send_keys`] presses keys, once every utterance heard so
-    /// far has been asserted: the Verbatim modifier as Insert, a Verbatim
-    /// modifier by default and NVDA's, so `kb:verbatim+v` as `insert+v`,
-    /// and `kb:numpad8` as `numpad8`
-    /// ([`verbatim_control::send_keys::gesture_keys`]). The keyboard hook
-    /// decides and numbers them as a person's keys, so the same gesture
-    /// pressed twice within the multi-press timeout (500 ms) is a double
-    /// press.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails, or if the gesture is not a
-    /// keyboard gesture.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an utterance no assertion matched is waiting.
-    pub fn send_gesture(&mut self, identifier: &str) -> io::Result<()> {
-        self.speech
-            .require_all_asserted(&format!("before the gesture {identifier}"));
-        self.timeline.push_gesture(identifier);
-        let keys =
-            verbatim_control::send_keys::gesture_keys(identifier).map_err(io::Error::other)?;
-        self.last_input = Some(self.agent.send_keys(&[keys])?);
-        Ok(())
-    }
-
     /// Injects real key strokes through the agent, which numbers each one,
     /// so Verbatim can say when it has handled it; each entry is a
     /// plus-joined combination such as `shift+tab`. Every utterance heard
@@ -118,16 +86,16 @@ impl ScenarioRun {
     /// Panics if anything unasserted was said, or Verbatim does not become
     /// idle.
     pub fn expect_nothing_more(&mut self) {
-        // Once Verbatim has exited by itself, its speech was taken to the
+        // Once Verbatim has exited at a step, its speech was taken to the
         // connection's end and asserted then.
         if !self.exited() {
             self.speech.expect_nothing_more(self.last_input);
         }
     }
 
-    /// Whether Verbatim exited by itself at a step's keys
-    /// ([`ScenarioRun::send_keys_exiting`]), so that neither its focus nor
-    /// a dump can be asked of it and it needs no quit.
+    /// Whether Verbatim exited at a step ([`ScenarioRun::reader_exit`]), so
+    /// that neither its focus nor a dump can be asked of it and it needs no
+    /// quit.
     #[must_use]
     pub fn exited(&self) -> bool {
         matches!(
@@ -137,51 +105,6 @@ impl ScenarioRun {
                 ..
             })
         )
-    }
-
-    /// [`ScenarioRun::send_keys`] for a step that makes Verbatim exit, such as
-    /// the Exit item of its menu: waits on its process handle for it to
-    /// exit with code 0, then takes its speech to the connection's end,
-    /// whose last utterance must be exactly `last`; what was said between
-    /// the keys and it is not asserted. The run then asks Verbatim for nothing more and does
-    /// not quit it ([`ScenarioRun::quit_verbatim`]).
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the keys cannot be sent, or Verbatim does not
-    /// exit within the quit timeout or exits with another code.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an utterance no assertion matched is waiting before the
-    /// keys, the speech connection does not end, or `last` is not the last
-    /// utterance.
-    pub fn send_keys_exiting(&mut self, keys: &[&str], last: &str) -> io::Result<()> {
-        let pid = self.pid("exit (send_keys_exiting)")?;
-        self.send_keys(keys)?;
-        let state = self.agent.wait_for_exit(pid, QUIT_TIMEOUT)?;
-        // Gone, so nothing is left to quit; one still running is quit by
-        // the run as usual.
-        if let ProcessState::Exited { exit_code } = state
-            && let Reader::Verbatim(run) = &mut self.reader
-        {
-            run.state = VerbatimState::Exited { exit_code };
-        }
-        match state {
-            ProcessState::Exited { exit_code: Some(0) } => {}
-            ProcessState::Exited { exit_code } => {
-                return Err(io::Error::other(format!(
-                    "Verbatim (pid {pid}) exited with {exit_code:?} after the keys {keys:?}"
-                )));
-            }
-            ProcessState::Running => {
-                return Err(io::Error::other(format!(
-                    "Verbatim (pid {pid}) is still running {QUIT_TIMEOUT:?} after the keys {keys:?}"
-                )));
-            }
-        }
-        self.speech.expect_last_at_the_end(last);
-        Ok(())
     }
 
     /// Every utterance not yet matched that was queued before Verbatim
@@ -205,37 +128,6 @@ impl ScenarioRun {
     /// Panics if Verbatim does not become idle.
     pub fn take_all_queued(&mut self) -> Vec<crate::speech::Heard> {
         self.speech.take_all_queued(self.last_input)
-    }
-
-    /// [`ScenarioRun::take_all_queued`], letting Verbatim take up to `bound`
-    /// to become idle.
-    ///
-    /// # Panics
-    ///
-    /// Panics if Verbatim does not become idle within `bound`.
-    pub fn take_all_queued_within(&mut self, bound: Duration) -> Vec<crate::speech::Heard> {
-        self.speech.take_all_queued_within(self.last_input, bound)
-    }
-
-    /// [`ScenarioRun::send_keys`], one stroke every `interval`, for a
-    /// measurement workload's rate of key presses, such as auto-repeat's.
-    /// Returns the first and last strokes' numbers.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an utterance no assertion matched is waiting.
-    pub fn send_keys_paced(&mut self, keys: &[&str], interval: Duration) -> io::Result<(u64, u64)> {
-        self.speech
-            .require_all_asserted(&format!("before the keys {keys:?}"));
-        self.timeline.push_keys(keys);
-        let keys: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
-        let last = self.agent.send_keys_paced(&keys, interval)?;
-        self.last_input = Some(last);
-        Ok((last + 1 - keys.len() as u64, last))
     }
 
     /// Holds `key` down with auto-repeat for a measurement workload
@@ -267,49 +159,5 @@ impl ScenarioRun {
         self.timeline.push_keys(&[&format!("released {key}")]);
         self.last_input = Some(last);
         Ok((last - u64::from(repeats) - 1, last))
-    }
-
-    /// [`ScenarioRun::type_text`], one character every `interval`, for a
-    /// measurement workload's typing rate. Returns the first and last
-    /// characters' numbers.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an utterance no assertion matched is waiting.
-    pub fn type_text_paced(&mut self, text: &str, interval: Duration) -> io::Result<(u64, u64)> {
-        self.speech
-            .require_all_asserted(&format!("before typing {text:?}"));
-        self.timeline.push_text(text);
-        let last = self.agent.type_text_paced(text, interval)?;
-        self.last_input = Some(last);
-        Ok((last + 1 - text.chars().count() as u64, last))
-    }
-
-    /// Injects `keys` through Verbatim's own control plane
-    /// (`Request::SendKeys`), from inside `verbatim.exe`, so the time from
-    /// its `SendInput` to its own hook seeing the key is what re-injecting
-    /// a held key would cost. The keys carry no harness number, so the
-    /// scenario's last input stays what it was.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an utterance no assertion matched is waiting.
-    pub fn send_keys_from_verbatim(&mut self, keys: &[&str]) -> io::Result<()> {
-        self.speech
-            .require_all_asserted(&format!("before Verbatim injects the keys {keys:?}"));
-        self.timeline.push_keys(keys);
-        let control = self.control_client("inject keys from (send_keys_from_verbatim)")?;
-        ok_or_error(control.request(Request::SendKeys {
-            keys: keys.iter().map(|key| (*key).to_owned()).collect(),
-        })?)?;
-        Ok(())
     }
 }

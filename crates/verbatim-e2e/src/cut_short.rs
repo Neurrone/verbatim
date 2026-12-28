@@ -3,7 +3,7 @@
 //!
 //! [`RunLock`] is `target/e2e-run.lock`, held by the test process for the
 //! whole of one scenario's run. It holds the scenario's name from when the
-//! run has deleted the recordings earlier runs left on the stage
+//! run has deleted the recording an earlier run left on the stage
 //! ([`RunLock::clear_stage`]) until the run ends, passed or failed. A name
 //! still there once no process holds the lock is therefore of a run cut
 //! short: its test process died, or was ended as the suite's time ran out,
@@ -14,10 +14,11 @@
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read as _, Seek as _, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::artifacts;
+use crate::run_recording::RECORDING;
 use crate::scenario::{stage_directory, workspace_root};
 
 /// The note [`keep`] leaves in the scenario's artifacts.
@@ -52,7 +53,7 @@ impl RunLock {
         Ok(lock)
     }
 
-    /// Deletes the recordings earlier runs left on `stage`, then writes the
+    /// Deletes the recording an earlier run left on `stage`, then writes the
     /// run's scenario in the lock: written before, a run cut short in between
     /// would be given an earlier run's recording as its own.
     ///
@@ -115,51 +116,33 @@ impl Drop for RunLock {
     }
 }
 
-/// The recordings on `stage`, in name order: `recording`, and `recording-2`
-/// for a second Verbatim's.
-fn recordings(stage: &Path) -> io::Result<Vec<PathBuf>> {
-    let mut found = Vec::new();
-    for entry in fs::read_dir(stage)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir()
-            && entry.file_name().to_string_lossy().starts_with("recording")
-        {
-            found.push(entry.path());
-        }
-    }
-    found.sort();
-    Ok(found)
-}
-
-/// Deletes the recordings on `stage`.
+/// Deletes the recording on `stage`.
 ///
 /// # Errors
 ///
-/// One cannot be deleted, as while a process still holds it.
+/// It cannot be deleted, as while a process still holds it.
 fn clear(stage: &Path) -> io::Result<()> {
-    if !stage.exists() {
+    let folder = stage.join(RECORDING);
+    if !folder.exists() {
         return Ok(());
     }
-    for folder in recordings(stage)? {
-        fs::remove_dir_all(&folder).map_err(|error| {
-            io::Error::new(
-                error.kind(),
-                format!("could not delete {}: {error}", folder.display()),
-            )
-        })?;
-    }
-    Ok(())
+    fs::remove_dir_all(&folder).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("could not delete {}: {error}", folder.display()),
+        )
+    })
 }
 
-/// Finalizes the recordings on this workspace's stage and copies them, with
-/// a note, into the artifacts `dir` of the run they are of, which ended as
+/// Finalizes the recording on this workspace's stage and copies it, with a
+/// note, into the artifacts `dir` of the run it is of, which ended as
 /// `why` says. Verbatim has ended by now: a folder that running processes
 /// write is refused.
 ///
 /// # Errors
 ///
-/// A recording could not be finalized, copied or noted. One that could not be
-/// finalized is copied as it is.
+/// The recording could not be finalized, copied or noted. One that could not
+/// be finalized is copied as it is.
 pub(crate) fn keep(dir: &Path, why: &str) -> Result<(), String> {
     let stage = stage_directory();
     let recorder = stage.join("verbatim-recorder.exe");
@@ -173,32 +156,26 @@ fn keep_from(
     why: &str,
     finalize: impl Fn(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
-    let folders = if stage.exists() {
-        recordings(stage).map_err(|error| format!("could not list {}: {error}", stage.display()))?
-    } else {
-        Vec::new()
-    };
+    let folder = stage.join(RECORDING);
     let mut note = vec![why.to_owned()];
     let mut problems = Vec::new();
-    if folders.is_empty() {
-        note.push("It had not begun a recording.".to_owned());
-    }
-    for folder in folders {
-        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+    if folder.is_dir() {
         // The recording process's last act.
         let finished = folder.join("recorder.jsonl").exists();
         match if finished { Ok(()) } else { finalize(&folder) } {
             Ok(()) => note.push(format!(
-                "{name} holds what was recorded until then, finalized."
+                "{RECORDING} holds what was recorded until then, finalized."
             )),
             Err(error) => {
-                note.push(format!("{name} could not be finalized: {error}"));
-                problems.push(format!("{name} could not be finalized: {error}"));
+                note.push(format!("{RECORDING} could not be finalized: {error}"));
+                problems.push(format!("{RECORDING} could not be finalized: {error}"));
             }
         }
-        if let Err(error) = copy_folder(&folder, &dir.join(name.as_ref())) {
+        if let Err(error) = copy_folder(&folder, &dir.join(RECORDING)) {
             problems.push(format!("could not copy {}: {error}", folder.display()));
         }
+    } else {
+        note.push("It had not begun a recording.".to_owned());
     }
     if let Err(error) =
         fs::create_dir_all(dir).and_then(|()| fs::write(dir.join(NOTE), note.join("\n") + "\n"))
@@ -303,7 +280,7 @@ mod tests {
     fn a_run_that_ends_takes_its_name_out_and_one_cut_short_leaves_it() {
         let target = TempFolder::new("e2e-run-lock");
         let stage = target.join("stage");
-        fs::create_dir_all(stage.join("recording")).unwrap();
+        fs::create_dir_all(stage.join(RECORDING)).unwrap();
         let mut lock = RunLock::hold(target.path(), "a_longer_name").unwrap();
         lock.clear_stage(&stage).unwrap();
         assert!(
@@ -323,46 +300,47 @@ mod tests {
         assert!(ended.join().is_err());
         assert_eq!(left(target.path()), "");
 
-        fs::create_dir_all(stage.join("recording")).unwrap();
+        fs::create_dir_all(stage.join(RECORDING)).unwrap();
         cut_short(
             target.path(),
             RunLock::hold(target.path(), "early").unwrap(),
         );
         assert_eq!(left(target.path()), "");
-        assert!(stage.join("recording").exists());
+        assert!(stage.join(RECORDING).exists());
 
         let mut lock = RunLock::hold(target.path(), "short").unwrap();
         lock.clear_stage(&stage).unwrap();
         cut_short(target.path(), lock);
         assert_eq!(left(target.path()), "short");
-        assert_eq!(recordings(&stage).unwrap(), Vec::<PathBuf>::new());
+        assert!(!stage.join(RECORDING).exists());
     }
 
     #[test]
     fn a_left_recording_is_finalized_and_copied_with_a_note() {
         let root = TempFolder::new("e2e-cut-short");
         let (stage, dir) = (root.join("stage"), root.join("demo"));
-        fs::create_dir_all(stage.join("recording").join("logs")).unwrap();
-        fs::write(stage.join("recording").join("logs").join("core-1"), "x").unwrap();
-        // One its own recording process finished.
-        fs::create_dir_all(stage.join("recording-2")).unwrap();
-        fs::write(stage.join("recording-2").join("recorder.jsonl"), "").unwrap();
+        fs::create_dir_all(stage.join(RECORDING).join("logs")).unwrap();
+        fs::write(stage.join(RECORDING).join("logs").join("core-1"), "x").unwrap();
 
         keep_from(&stage, &dir, "Why.", |folder| {
-            assert!(folder.ends_with("recording"), "{}", folder.display());
+            assert!(folder.ends_with(RECORDING), "{}", folder.display());
             fs::write(folder.join("recorder.jsonl"), "").map_err(|error| error.to_string())
         })
         .unwrap();
 
-        assert!(dir.join("recording").join("recorder.jsonl").exists());
-        assert!(dir.join("recording-2").join("recorder.jsonl").exists());
+        assert!(dir.join(RECORDING).join("recorder.jsonl").exists());
         assert_eq!(
             fs::read_to_string(dir.join(NOTE)).unwrap(),
-            "Why.\nrecording holds what was recorded until then, finalized.\nrecording-2 holds what was recorded until then, finalized.\n"
+            "Why.\nrecording holds what was recorded until then, finalized.\n"
         );
 
+        // One its own recording process finished is only copied.
+        fs::remove_dir_all(&dir).unwrap();
+        keep_from(&stage, &dir, "Why.", |_| panic!("finalized again")).unwrap();
+        assert!(dir.join(RECORDING).join("recorder.jsonl").exists());
+
         clear(&stage).unwrap();
-        assert_eq!(recordings(&stage).unwrap(), Vec::<PathBuf>::new());
+        assert!(!stage.join(RECORDING).exists());
     }
 
     /// What could not be finalized is an error, and is copied all the same.
@@ -370,13 +348,13 @@ mod tests {
     fn a_recording_that_cannot_be_finalized_is_copied_as_it_is() {
         let root = TempFolder::new("e2e-cut-short-refused");
         let (stage, dir) = (root.join("stage"), root.join("demo"));
-        fs::create_dir_all(stage.join("recording").join("logs")).unwrap();
-        fs::write(stage.join("recording").join("logs").join("core-1"), "x").unwrap();
+        fs::create_dir_all(stage.join(RECORDING).join("logs")).unwrap();
+        fs::write(stage.join(RECORDING).join("logs").join("core-1"), "x").unwrap();
 
         let error = keep_from(&stage, &dir, "Why.", |_| Err("refused".to_owned())).unwrap_err();
 
         assert_eq!(error, "recording could not be finalized: refused");
-        assert!(dir.join("recording").join("logs").join("core-1").exists());
+        assert!(dir.join(RECORDING).join("logs").join("core-1").exists());
         assert!(
             fs::read_to_string(dir.join(NOTE))
                 .unwrap()

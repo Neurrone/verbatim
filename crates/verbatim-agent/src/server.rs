@@ -18,14 +18,12 @@ use std::time::Duration;
 
 use verbatim_model::pids::IGNORE_PIDS_ENV;
 
-use crate::protocol::{
-    AGENT_PROTOCOL_VERSION, AGENT_SELF, Frame, KillOutcome, ReplyPayload, Request,
-};
+use crate::protocol::{AGENT_PROTOCOL_VERSION, Frame, KillOutcome, ReplyPayload, Request};
 use crate::{desktop, diagnostics, events, files, jobs, process, runner_load, session, wait_chain};
 pub use connection::serve;
 use connection::{Connection, Dispatched};
 use desktop_requests::{desktop_request, scenario_windows_request};
-use input::{key_transition, repeat_key, send_keys, send_keys_paced, type_text, type_text_paced};
+use input::{key_transition, repeat_key, send_keys, type_text};
 use state::{evidence_reply, list_reply, state_request};
 
 /// The number the next key stroke or typed character the agent injects
@@ -55,7 +53,6 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         Request::SuspendProcess { pid } => killed(id, connection.hold_still(pid)),
         Request::ResumeProcess { pid } => killed(id, connection.let_run(pid)),
         request @ (Request::EndLaunched { .. }
-        | Request::WriteStdin { .. }
         | Request::EndLaunch { .. }
         | Request::EndLaunchedProcess { .. }
         | Request::ChildProcesses { .. }
@@ -143,7 +140,6 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         }
         request @ (Request::ForegroundInfo
         | Request::SetForeground { .. }
-        | Request::WaitForUiaAnswer { .. }
         | Request::WaitForWindow { .. }
         | Request::MinimizeAll { .. }
         | Request::TakeForeignTerminalWindows
@@ -164,19 +160,11 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
             }
             scenario_windows_request(connection.id, id, request)
         }
-        request @ (Request::FocusByAutomationId { .. }
-        | Request::ControlledItems { .. }
-        | Request::NameByAutomationId { .. }
-        | Request::KeyToggled { .. }
-        | Request::ScreenReaderFlag
+        request @ (Request::KeyToggled { .. }
         | Request::NvdaRunning
-        | Request::EditCharacterPosition { .. }
-        | Request::UiaCharacterPosition { .. }
-        | Request::SwitcherItems { .. }
         | Request::WaitForLastShownLine { .. }
         | Request::CaretOffset { .. }
         | Request::FocusNamed { .. }
-        | Request::LocalClock { .. }
         | Request::ReadCounter) => state_request(connection, id, request),
         Request::CloseEmptyUntitledTabs {
             window,
@@ -198,8 +186,6 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         Request::PressKey { key } => key_transition(&mut connection.held, id, &key, false),
         Request::ReleaseKey { key } => key_transition(&mut connection.held, id, &key, true),
         Request::TypeText { text } => type_text(id, &text),
-        Request::SendKeysPaced { keys, interval_us } => send_keys_paced(id, &keys, interval_us),
-        Request::TypeTextPaced { text, interval_us } => type_text_paced(id, &text, interval_us),
         Request::RepeatKey {
             key,
             delay_us,
@@ -231,14 +217,6 @@ fn launch(id: u64, request: Request) -> Frame {
     } = request
     else {
         return error_frame(id, &io::Error::other("not a launch request"));
-    };
-    let command = if command == AGENT_SELF {
-        match std::env::current_exe() {
-            Ok(path) => path.to_string_lossy().into_owned(),
-            Err(error) => return error_frame(id, &error),
-        }
-    } else {
-        command
     };
     let launched = process::launch(
         &command,
@@ -346,18 +324,11 @@ fn end_launch(id: u64, pid: u32, wait_us: u64, ended_wait_us: u64) -> Frame {
 }
 
 /// Answers the requests about processes and the evidence they leave:
-/// writing to a launched child's standard input, ending the launched
-/// children, listing a process's children or a job's exits, and waiting
-/// for a process to exit, a file to appear, or an event to be set.
+/// ending the launched children, listing a process's children or a job's
+/// exits, and waiting for a process to exit, a file to appear, or an event
+/// to be set.
 fn process_request(id: u64, request: Request) -> Frame {
     match request {
-        Request::WriteStdin { pid, text } => match process::write_stdin(pid, &text) {
-            Ok(()) => Frame::Reply {
-                to: id,
-                payload: ReplyPayload::StdinWritten,
-            },
-            Err(error) => error_frame(id, &error),
-        },
         Request::EndLaunched { timeout_us } => {
             match process::end_launched(Duration::from_micros(timeout_us)) {
                 Ok(ended) => Frame::Reply {
@@ -476,21 +447,12 @@ fn process_request(id: u64, request: Request) -> Frame {
         | Request::SuspendProcess { .. }
         | Request::ResumeProcess { .. }
         | Request::SetForeground { .. }
-        | Request::WaitForUiaAnswer { .. }
         | Request::WaitForWindow { .. }
         | Request::MinimizeAll { .. }
-        | Request::FocusByAutomationId { .. }
-        | Request::ControlledItems { .. }
-        | Request::NameByAutomationId { .. }
         | Request::KeyToggled { .. }
-        | Request::ScreenReaderFlag
         | Request::NvdaRunning
         | Request::LaunchVerbatim { .. }
-        | Request::LocalClock { .. }
         | Request::ReadCounter
-        | Request::EditCharacterPosition { .. }
-        | Request::UiaCharacterPosition { .. }
-        | Request::SwitcherItems { .. }
         | Request::WaitForLastShownLine { .. }
         | Request::CaretOffset { .. }
         | Request::FocusNamed { .. }
@@ -518,9 +480,7 @@ fn process_request(id: u64, request: Request) -> Frame {
         | Request::PressKey { .. }
         | Request::ReleaseKey { .. }
         | Request::TypeText { .. }
-        | Request::SendKeysPaced { .. }
         | Request::RepeatKey { .. }
-        | Request::TypeTextPaced { .. }
         | Request::OpenControlTunnel) => Frame::Error {
             to: id,
             message: format!("not a process request: {other:?}"),

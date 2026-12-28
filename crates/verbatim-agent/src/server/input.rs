@@ -84,34 +84,6 @@ pub(super) fn type_text(id: u64, text: &str) -> Frame {
     }
 }
 
-/// Answers [`Request::SendKeysPaced`]: every name is parsed first, then
-/// each stroke is injected on its own, numbered as [`send_keys`] numbers
-/// it, paced by [`crate::pace::Pacer`] `interval_us` apart.
-pub(super) fn send_keys_paced(id: u64, keys: &[String], interval_us: u64) -> Frame {
-    let sent = verbatim_control::send_keys::parse_all(keys)
-        .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
-        .and_then(|combos| {
-            let first = NEXT_INPUT.fetch_add(combos.len() as u64, Ordering::Relaxed);
-            let mut pacer = crate::pace::Pacer::new(Duration::from_micros(interval_us))?;
-            let mut last = first.saturating_sub(1);
-            for (index, combo) in combos.iter().enumerate() {
-                pacer.wait_for(index)?;
-                last = verbatim_control::send_keys::inject_numbered(
-                    std::slice::from_ref(combo),
-                    first + index as u64,
-                )?;
-            }
-            Ok(last)
-        });
-    match sent {
-        Ok(input) => Frame::Reply {
-            to: id,
-            payload: ReplyPayload::KeysSent { input },
-        },
-        Err(error) => error_frame(id, &error),
-    }
-}
-
 /// Answers [`Request::RepeatKey`]: the key's press, `repeats` more presses
 /// `delay_us` then `interval_us` apart, and its release `interval_us` after the
 /// last, each numbered, paced by [`crate::pace::Pacer`] from the press. The connection holds the key until its release is sent,
@@ -155,20 +127,6 @@ pub(super) fn repeat_key(
         Ok(input) => Frame::Reply {
             to: id,
             payload: ReplyPayload::KeysSent { input },
-        },
-        Err(error) => error_frame(id, &error),
-    }
-}
-
-/// Answers [`Request::TypeTextPaced`]: every character is checked first,
-/// then each is typed on its own, numbered as [`type_text`] numbers it,
-/// paced by [`crate::pace::Pacer`] `interval_us` apart.
-pub(super) fn type_text_paced(id: u64, text: &str, interval_us: u64) -> Frame {
-    let first = NEXT_INPUT.fetch_add(text.chars().count() as u64, Ordering::Relaxed);
-    match typing::type_text_paced(text, first, Duration::from_micros(interval_us)) {
-        Ok(input) => Frame::Reply {
-            to: id,
-            payload: ReplyPayload::TextTyped { input },
         },
         Err(error) => error_frame(id, &error),
     }

@@ -13,9 +13,6 @@
 //!   would, without injecting anything, and waits for evidence on the
 //!   desktop (windows appearing, closing, taking the foreground; processes
 //!   exiting; files appearing; events set) rather than for time.
-//! - Records the desktop for the scenarios' videos, as `verbatim-agent
-//!   capture-desktop` ([`capture`]), which the agent launches as it launches
-//!   any program.
 //! - Numbers every key it injects, so Verbatim can say when it has handled
 //!   it (`verbatim_input::harness`).
 //! - Tunnels a connection through to Verbatim's own control-plane named
@@ -57,8 +54,6 @@
     reason = "a test tool on the agent's machine, whose log is its console and no process of Verbatim's"
 )]
 
-pub mod capture;
-mod clock;
 pub mod desktop;
 mod diagnostics;
 mod events;

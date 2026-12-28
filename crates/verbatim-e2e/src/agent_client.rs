@@ -42,15 +42,6 @@ use verbatim_control::protocol::{MessageReader, write_message};
 /// one that waits for a dump to be written is.
 pub const CONTROL_REPLY_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Read timeout of a control-plane tunnel once it is subscribed to frames:
-/// how often a reader waiting for speech or events gets the chance to
-/// check its own deadline for what it waits for. A read that times out is
-/// not a failure by itself. Set by `ScenarioRun::subscribe_events` after its
-/// subscribe request, whose reply is read with [`CONTROL_REPLY_TIMEOUT`].
-/// The speech collector sets none: its reader thread's read ends when a
-/// frame arrives or the collector shuts the connection down.
-pub const CONTROL_POLL_INTERVAL: Duration = Duration::from_secs(2);
-
 /// Bounds every reply and write on the agent's own protocol for a request
 /// that does not wait, so an agent that stops answering fails the caller's
 /// request instead of hanging the suite.

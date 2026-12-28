@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_model::{UtteranceEnding, UtteranceId};
 
-use super::{Heard, Mode, SpeechCollector, Utterance};
+use super::{Heard, Mode, SpeechCollector};
 
 impl SpeechCollector {
     /// The utterances queued from now until one whose text is exactly
@@ -163,24 +163,8 @@ impl SpeechCollector {
     ///
     /// Panics if Verbatim does not become idle or the connection fails.
     pub fn take_all_queued(&mut self, after_input: Option<u64>) -> Vec<Heard> {
-        self.take_all_queued_within(after_input, self.step_timeout)
-    }
-
-    /// [`Self::take_all_queued`], letting Verbatim take up to `bound` to
-    /// become idle: for a measurement whose keys Verbatim is known to keep
-    /// waiting longer than the reader's bound ([`Self::bound`]). A bound on a hang.
-    ///
-    /// # Panics
-    ///
-    /// Panics if Verbatim does not become idle within `bound` or the
-    /// connection fails.
-    pub fn take_all_queued_within(
-        &mut self,
-        after_input: Option<u64>,
-        bound: Duration,
-    ) -> Vec<Heard> {
         let mut taken = std::mem::take(&mut self.collected);
-        self.await_idle(after_input, bound);
+        self.await_idle(after_input, self.step_timeout);
         self.read_arrived();
         self.pauses.clear();
         taken.extend(self.pending.drain(..).map(|utterance| Heard {
@@ -252,45 +236,6 @@ impl SpeechCollector {
                     ));
                 }
             }
-        }
-    }
-
-    /// Once Verbatim has exited by itself, at a step that makes it exit:
-    /// takes every frame up to the speech connection's end, waiting at
-    /// most the step timeout, and asserts that the last utterance is
-    /// exactly `last`. The utterances before it, said between the step's
-    /// input and the exit, are taken unasserted: which come depends on when
-    /// the exit overtakes the application's events.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the connection does not end in time, or the last
-    /// utterance is not `last`.
-    pub fn expect_last_at_the_end(&mut self, last: &str) {
-        let deadline = Instant::now() + self.step_timeout;
-        loop {
-            let wait = deadline.saturating_duration_since(Instant::now());
-            match self.frames.recv_timeout(wait) {
-                Ok(Ok(arrived)) => {
-                    let _ = self.take(Ok(arrived));
-                }
-                Ok(Err(io::Error { .. })) | Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) => self.fail(&format!(
-                    "the speech connection did not end within {:?} after Verbatim exited",
-                    self.step_timeout
-                )),
-            }
-        }
-        self.ended = true;
-        let taken: Vec<Utterance> = self.pending.drain(..).collect();
-        if taken.last().is_none_or(|utterance| utterance.text != last) {
-            let texts: Vec<&str> = taken
-                .iter()
-                .map(|utterance| utterance.text.as_str())
-                .collect();
-            self.fail(&format!(
-                "expected {last:?} to be the last thing said before Verbatim exited; after the step came {texts:?}"
-            ));
         }
     }
 

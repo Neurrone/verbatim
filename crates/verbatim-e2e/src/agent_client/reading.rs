@@ -1,79 +1,16 @@
-//! What is read of the desktop without a key: a control's
-//! name and value, a caret, and the machine's state.
+//! What is read of the desktop without a key: a lock key, a terminal's last
+//! line, a caret, a focus's name, and the machine's state.
 
 use std::io;
 use std::time::Duration;
 
 use verbatim_agent::protocol::{
-    Frame, ProcessDiagnostics, ReplyPayload, Request, RunnerLoad, SessionInfo, SwitcherItem,
-    WaitChain,
+    Frame, ProcessDiagnostics, ReplyPayload, Request, RunnerLoad, SessionInfo, WaitChain,
 };
 
 use super::{AgentClient, micros, unexpected};
 
 impl AgentClient {
-    /// Focuses the foreground window's element whose UI Automation
-    /// identifier is `automation_id`, injecting no input, and returns how
-    /// many children it has.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn focus_by_automation_id(&mut self, automation_id: &str) -> io::Result<u32> {
-        match self.request(Request::FocusByAutomationId {
-            automation_id: automation_id.to_owned(),
-        })? {
-            Frame::Reply {
-                payload: ReplyPayload::Children { count },
-                ..
-            } => Ok(count),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("FocusByAutomationId", &other))
-            }
-        }
-    }
-
-    /// The name of the foreground window's element whose UI Automation
-    /// identifier is `automation_id`, as the agent reads it through UI
-    /// Automation, independently of Verbatim, without focusing it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn name_by_automation_id(&mut self, automation_id: &str) -> io::Result<String> {
-        match self.request(Request::NameByAutomationId {
-            automation_id: automation_id.to_owned(),
-        })? {
-            Frame::Reply {
-                payload: ReplyPayload::Name { name },
-                ..
-            } => Ok(name),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("NameByAutomationId", &other))
-            }
-        }
-    }
-
-    /// Of the first element the focused element controls (its UI
-    /// Automation `ControllerFor` relation), the set size its first child
-    /// reports (`SizeOfSet`) and the names of its first `names` children, as the agent reads them through UI
-    /// Automation, independently of Verbatim.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn controlled_items(&mut self, names: u32) -> io::Result<(u32, Vec<String>)> {
-        match self.request(Request::ControlledItems { names })? {
-            Frame::Reply {
-                payload: ReplyPayload::ControlledItems { count, names },
-                ..
-            } => Ok((count, names)),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("ControlledItems", &other))
-            }
-        }
-    }
-
     /// Whether the lock key `key` (such as `scrolllock`) is on, as the
     /// agent reads it, independently of Verbatim.
     ///
@@ -94,24 +31,6 @@ impl AgentClient {
         }
     }
 
-    /// Whether Windows' screen reader flag is set, as the agent reads it,
-    /// independently of Verbatim.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn screen_reader_flag(&mut self) -> io::Result<bool> {
-        match self.request(Request::ScreenReaderFlag)? {
-            Frame::Reply {
-                payload: ReplyPayload::ScreenReaderFlag { on },
-                ..
-            } => Ok(on),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("ScreenReaderFlag", &other))
-            }
-        }
-    }
-
     /// Whether NVDA runs in the agent's session, found as NVDA finds a
     /// running copy of itself ([`Request::NvdaRunning`]).
     ///
@@ -126,91 +45,6 @@ impl AgentClient {
             } => Ok(running),
             other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
                 Err(unexpected("NvdaRunning", &other))
-            }
-        }
-    }
-
-    /// The local time, without seconds, and date, in the long format, each
-    /// in the user's locale formats, read once the minute has turned when
-    /// the next minute is due within `turn_within`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn local_clock(&mut self, turn_within: Duration) -> io::Result<(String, String)> {
-        match self.request_waiting(
-            Request::LocalClock {
-                turn_within_us: micros(turn_within),
-            },
-            turn_within,
-        )? {
-            Frame::Reply {
-                payload: ReplyPayload::LocalClock { time, date },
-                ..
-            } => Ok((time, date)),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("LocalClock", &other))
-            }
-        }
-    }
-
-    /// The screen position of the character on `line` at `column`, both
-    /// from zero, of the focused Win32 edit control, as the control gives
-    /// it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn edit_character_position(&mut self, line: u32, column: u32) -> io::Result<(i32, i32)> {
-        match self.request(Request::EditCharacterPosition { line, column })? {
-            Frame::Reply {
-                payload: ReplyPayload::Position { x, y },
-                ..
-            } => Ok((x, y)),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("EditCharacterPosition", &other))
-            }
-        }
-    }
-
-    /// The screen position of the character on `line` at `column`, both
-    /// from zero, of the focused UI Automation element's text.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn uia_character_position(&mut self, line: u32, column: u32) -> io::Result<(i32, i32)> {
-        match self.request(Request::UiaCharacterPosition { line, column })? {
-            Frame::Reply {
-                payload: ReplyPayload::Position { x, y },
-                ..
-            } => Ok((x, y)),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("UiaCharacterPosition", &other))
-            }
-        }
-    }
-
-    /// Every item of the open Alt+Tab switcher's list, in the list's
-    /// order ([`Request::SwitcherItems`]), once an item of it has the
-    /// focus, waited for up to `timeout`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn switcher_items(&mut self, timeout: Duration) -> io::Result<Vec<SwitcherItem>> {
-        match self.request_waiting(
-            Request::SwitcherItems {
-                timeout_us: micros(timeout),
-            },
-            timeout,
-        )? {
-            Frame::Reply {
-                payload: ReplyPayload::SwitcherItems { items },
-                ..
-            } => Ok(items),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("SwitcherItems", &other))
             }
         }
     }

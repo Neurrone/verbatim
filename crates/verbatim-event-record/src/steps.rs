@@ -143,7 +143,6 @@ impl Agent {
             )),
             other @ (ReplyPayload::Hello { .. }
             | ReplyPayload::Launched { .. }
-            | ReplyPayload::StdinWritten
             | ReplyPayload::Killed(_)
             | ReplyPayload::LaunchEnd(_)
             | ReplyPayload::LaunchedProcessEnd(_)
@@ -154,28 +153,20 @@ impl Agent {
             | ReplyPayload::FileExists { .. }
             | ReplyPayload::ContentsNow { .. }
             | ReplyPayload::EventCreated
-            | ReplyPayload::Children { .. }
             | ReplyPayload::KeyToggled { .. }
-            | ReplyPayload::ScreenReaderFlag { .. }
             | ReplyPayload::NvdaRunning { .. }
-            | ReplyPayload::LocalClock { .. }
             | ReplyPayload::Counter { .. }
             | ReplyPayload::Joined { .. }
-            | ReplyPayload::Position { .. }
-            | ReplyPayload::SwitcherItems { .. }
             | ReplyPayload::LastShownLine { .. }
             | ReplyPayload::CaretOffset { .. }
             | ReplyPayload::FocusNamed { .. }
             | ReplyPayload::TabsClosed { .. }
             | ReplyPayload::ProcessDiagnostics(_)
             | ReplyPayload::RunnerLoad(_)
-            | ReplyPayload::ControlledItems { .. }
-            | ReplyPayload::Name { .. }
             | ReplyPayload::TerminalWindows { .. }
             | ReplyPayload::Exits { .. }
             | ReplyPayload::EventWait(_)
             | ReplyPayload::ProcessStatus(_)
-            | ReplyPayload::UiaRoot(_)
             | ReplyPayload::SessionInfo(_)
             | ReplyPayload::FileContents { .. }
             | ReplyPayload::ForegroundInfo(_)

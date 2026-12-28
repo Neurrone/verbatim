@@ -163,8 +163,8 @@ pub type AfterEvent = Result<u64, Backwards>;
 /// how long it took from the event behind it to the queue and to audio.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LatencyRow {
-    /// The step injected last before the event: keys, typed text, or a
-    /// gesture, as the timeline describes it; `None` when nothing had been
+    /// The step injected last before the event: keys or typed
+    /// text, as the timeline describes it; `None` when nothing had been
     /// injected, such as for the speech during setup.
     pub step: Option<String>,
     /// The utterance's text.

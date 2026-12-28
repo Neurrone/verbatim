@@ -1884,7 +1884,6 @@ dependencies = [
  "verbatim-process",
  "verbatim-test-temp",
  "verbatim-uia",
- "verbatim-win32",
  "verbatim-window-classes",
  "windows",
  "windows-core",

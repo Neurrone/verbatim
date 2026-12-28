@@ -1,5 +1,5 @@
 //! A shared, timestamped record of everything a live scenario did and
-//! heard: gestures and keystrokes injected through [`crate::ScenarioRun`],
+//! heard: keystrokes and text injected through [`crate::ScenarioRun`],
 //! interleaved in time order with utterances collected by
 //! [`crate::speech::SpeechCollector`].
 //!
@@ -16,13 +16,10 @@ use std::time::Instant;
 
 use verbatim_model::{TraceId, UtteranceEnding};
 
-/// One thing that happened during a scenario: a gesture pressed, an
-/// injected key combination, typed text, or a heard utterance.
+/// One thing that happened during a scenario: an injected key
+/// combination, typed text, or a heard utterance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum TimelineKind {
-    /// A gesture identifier whose keys were pressed through the agent (for
-    /// example `kb:verbatim+v`).
-    Gesture(String),
     /// A key combination sent through `Request::SendKeys`, in the order
     /// they were sent to that single request.
     Keys(Vec<String>),
@@ -49,8 +46,8 @@ enum TimelineKind {
     /// not settling.
     Note(String),
     /// An action of the harness's that changes what is in front, such as
-    /// starting a second Verbatim, which starts a step as an input does:
-    /// its kind and its detail, such as an automation id.
+    /// raising a fault, which starts a step as an input does: its kind and
+    /// its detail, such as which fault.
     Action {
         /// What kind of action it was, the same in every run.
         kind: String,
@@ -70,7 +67,7 @@ struct TimelineEntry {
 /// log.
 ///
 /// Every clone reads and writes the same underlying entries: [`ScenarioRun`]
-/// keeps one to record gestures and keys as it injects them, and hands a
+/// keeps one to record keys and text as it injects them, and hands a
 /// clone to [`SpeechCollector`](crate::speech::SpeechCollector) to record
 /// utterances as they arrive, so both sides can push concurrently without
 /// either owning the other.
@@ -86,11 +83,6 @@ impl Timeline {
         Self {
             entries: Arc::new(Mutex::new(Vec::new())),
         }
-    }
-
-    /// Records a gesture identifier at the current instant.
-    pub fn push_gesture(&self, identifier: &str) {
-        self.push(TimelineKind::Gesture(identifier.to_owned()));
     }
 
     /// Records a key combination list at the current instant, in the order
@@ -161,7 +153,7 @@ impl Timeline {
         });
     }
 
-    /// The last gesture, keys, or typed text injected at or before `at`,
+    /// The last keys or typed text injected at or before `at`,
     /// described as the rendered timeline describes it: the step an event at
     /// that moment came in, for the latency report.
     #[must_use]
@@ -169,14 +161,14 @@ impl Timeline {
         self.newest_step(|entry| entry.at <= at)
     }
 
-    /// The last gesture, keys, or typed text injected so far, described as
+    /// The last keys or typed text injected so far, described as
     /// [`step_at`](Self::step_at) describes it.
     #[must_use]
     pub fn last_step(&self) -> Option<String> {
         self.newest_step(|_| true)
     }
 
-    /// The newest gesture, keys, or typed text among the entries `among`
+    /// The newest keys or typed text among the entries `among`
     /// takes.
     fn newest_step(&self, among: impl Fn(&TimelineEntry) -> bool) -> Option<String> {
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
@@ -185,7 +177,6 @@ impl Timeline {
             .rev()
             .filter(|entry| among(entry))
             .find_map(|entry| match &entry.kind {
-                TimelineKind::Gesture(identifier) => Some(format!("gesture {identifier}")),
                 TimelineKind::Keys(keys) => Some(format!("keys {}", keys.join(" "))),
                 TimelineKind::Text(text) => Some(format!("text {text:?}")),
                 TimelineKind::Utterance(..)
@@ -214,7 +205,7 @@ impl Timeline {
         lines.join("\n")
     }
 
-    /// The entries of the step under way: from the last gesture, keys, or
+    /// The entries of the step under way: from the last keys or
     /// typed text injected (or from the start, before any) to the newest
     /// entry. Taken when an assertion fails, it is the step that failed.
     #[must_use]
@@ -238,8 +229,7 @@ impl Timeline {
             .rev()
             .find_map(|entry| match entry.kind {
                 TimelineKind::Utterance(_, trace) => trace,
-                TimelineKind::Gesture(_)
-                | TimelineKind::Keys(_)
+                TimelineKind::Keys(_)
                 | TimelineKind::Text(_)
                 | TimelineKind::AudioStarted(_)
                 | TimelineKind::Ended(..)
@@ -288,17 +278,13 @@ impl TimelineKind {
     /// Whether this is something the scenario injected, or an action that
     /// changes what is in front, which starts a step.
     fn is_input(&self) -> bool {
-        matches!(
-            self,
-            Self::Gesture(_) | Self::Keys(_) | Self::Text(_) | Self::Action { .. }
-        )
+        matches!(self, Self::Keys(_) | Self::Text(_) | Self::Action { .. })
     }
 
     /// What was injected or done, as the rendered timeline describes it;
     /// `None` for speech.
     fn input(&self) -> Option<String> {
         match self {
-            Self::Gesture(identifier) => Some(format!("gesture {identifier}")),
             Self::Keys(keys) => Some(format!("keys [{}]", keys.join(", "))),
             Self::Text(text) => Some(format!("text {text:?}")),
             Self::Action { kind, detail } if detail.is_empty() => Some(kind.clone()),
@@ -334,8 +320,7 @@ impl TimelineEntry {
             TimelineKind::Paused(false) => "speech resumed".to_owned(),
             TimelineKind::NvdaEvent(name) => format!("nvda {name}"),
             TimelineKind::Note(note) => format!("note: {note}"),
-            input @ (TimelineKind::Gesture(_)
-            | TimelineKind::Keys(_)
+            input @ (TimelineKind::Keys(_)
             | TimelineKind::Text(_)
             | TimelineKind::Action { .. }) => input.input().unwrap_or_default(),
         };
@@ -358,8 +343,7 @@ fn summarize_step(step: &[TimelineEntry], start: Instant) -> String {
         .iter()
         .filter_map(|entry| match &entry.kind {
             TimelineKind::Utterance(text, _) => Some(format!("{text:?}")),
-            TimelineKind::Gesture(_)
-            | TimelineKind::Keys(_)
+            TimelineKind::Keys(_)
             | TimelineKind::Text(_)
             | TimelineKind::AudioStarted(_)
             | TimelineKind::Ended(..)
@@ -397,10 +381,10 @@ mod tests {
         timeline.push_keys(&["downarrow"]);
         let between = Instant::now();
         while Instant::now() == between {}
-        timeline.push_gesture("kb:verbatim+v");
+        timeline.push_keys(&["insert+v"]);
         timeline.push_action("bring forward", "Notepad");
         timeline.push_utterance("menu", None);
-        let menu = Some("gesture kb:verbatim+v".to_owned());
+        let menu = Some("keys insert+v".to_owned());
         assert_eq!(timeline.step_at(before), None);
         assert_eq!(timeline.step_at(between), Some("keys downarrow".to_owned()));
         assert_eq!(timeline.step_at(Instant::now()), menu);
@@ -416,23 +400,25 @@ mod tests {
     #[test]
     fn render_interleaves_actions_and_speech_in_time_order_with_elapsed_prefixes() {
         let timeline = Timeline::new();
-        timeline.push_gesture("kb:verbatim+v");
+        timeline.push_keys(&["insert+v"]);
         timeline.push_keys(&["downarrow"]);
         timeline.push_utterance("Settings... menu item", None);
 
         let rendered = timeline.render();
         let lines: Vec<&str> = rendered.lines().collect();
         assert_eq!(lines.len(), 3);
-        assert!(lines[0].starts_with("+0ms gesture kb:verbatim+v"));
+        assert!(lines[0].starts_with("+0ms keys [insert+v]"));
         assert!(lines[1].contains("keys [downarrow]"));
         assert!(lines[2].contains(r#"speech "Settings... menu item""#));
 
-        // Time order: the gesture line precedes the keys line precedes the
-        // speech line in the rendered text itself, not just by index.
-        let gesture_pos = rendered.find("gesture").expect("gesture line present");
-        let keys_pos = rendered.find("keys").expect("keys line present");
+        // Time order: the first keys' line precedes the second's, which precedes
+        // the speech line in the rendered text itself, not just by index.
+        let first_pos = rendered.find("insert+v").expect("first keys' line present");
+        let keys_pos = rendered
+            .find("downarrow")
+            .expect("second keys' line present");
         let speech_pos = rendered.find("speech").expect("speech line present");
-        assert!(gesture_pos < keys_pos);
+        assert!(first_pos < keys_pos);
         assert!(keys_pos < speech_pos);
     }
 
@@ -480,7 +466,7 @@ mod tests {
         );
         timeline.push_audio_started("> banana");
         timeline.push_ended("> banana", &UtteranceEnding::Completed);
-        timeline.push_gesture("kb:verbatim+v");
+        timeline.push_keys(&["insert+v"]);
         timeline.push_keys(&["uparrow"]);
         let failed_trace: TraceId = "listener-1.2:2".parse().expect("a trace id");
         timeline.push_utterance("> apple", Some(failed_trace));
@@ -495,7 +481,7 @@ mod tests {
             vec![
                 r#"start, said "Verbatim started""#,
                 r#"keys [downarrow], said "> banana""#,
-                "gesture kb:verbatim+v, nothing said",
+                "keys [insert+v], nothing said",
                 "keys [uparrow]",
                 r#"speech "> apple""#,
                 r#"cancelled "> apple""#,

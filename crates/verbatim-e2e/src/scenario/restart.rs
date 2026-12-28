@@ -108,7 +108,7 @@ impl ScenarioRun {
             Reader::Verbatim(run) => run.ready_event.clone(),
             Reader::Nvda => return Err(no_verbatim("raise a fault in (fault)")),
         };
-        let folder = self.run_folders.last().map(|(_, folder)| folder.clone());
+        let folder = self.run_folder.clone();
         // Read before the request: an exit recorded already was not the
         // fault's.
         let exited_before: Vec<u32> = self

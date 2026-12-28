@@ -15,18 +15,9 @@ use super::{
 };
 use crate::agent_client::AgentClient;
 use crate::artifacts::{OutpostCrash, latency_csv};
-use crate::run_recording::RunFolder;
+use crate::run_recording::RECORDING;
 
 impl ScenarioRun {
-    /// The recording folder of the launch `pid`, if it was recorded on the
-    /// rewrite.
-    pub(super) fn run_folder(&self, pid: u32) -> Option<RunFolder> {
-        self.run_folders
-            .iter()
-            .find(|(launched, _)| *launched == pid)
-            .map(|(_, folder)| folder.clone())
-    }
-
     /// Collects the run's artifacts into `dir`, once Verbatim has exited:
     /// the timeline, the latency report, the standard error the guardian
     /// was launched with, every log of this launch's folder, Verbatim's
@@ -119,27 +110,6 @@ impl ScenarioRun {
             Ok(pid) => problems.extend(self.collect_launch_logs(pid, dir)),
             Err(error) => problems.push(error.to_string()),
         }
-        for (pid, stderr_path) in self.replaced.clone() {
-            let replaced_dir = dir.join(format!("replaced-{pid}"));
-            if let Err(error) = fs::create_dir_all(&replaced_dir) {
-                problems.push(format!(
-                    "could not create {}: {error}",
-                    replaced_dir.display()
-                ));
-                continue;
-            }
-            if let Err(error) = self
-                .agent
-                .copy_file(&stderr_path, &replaced_dir.join(STDERR_FILE_NAME))
-            {
-                problems.push(format!(
-                    "could not collect the replaced Verbatim's stderr log {stderr_path}: {error}"
-                ));
-            } else {
-                problems.extend(collected_failures(&replaced_dir.join(STDERR_FILE_NAME)));
-            }
-            problems.extend(self.collect_launch_logs(pid, &replaced_dir));
-        }
         problems.extend(self.collect_crash_dumps(dir));
         problems.extend(self.collect_trace_dumps(dir));
         problems
@@ -194,14 +164,13 @@ impl ScenarioRun {
                 None
             }
         };
-        // A fault's restart is the current launch's.
         let log = logs.iter().find(|(path, _)| path.ends_with(VERBATIM_LOG));
-        if let Some((_, log)) = log.filter(|_| self.verbatim_pid() == Some(pid)) {
+        if let Some((_, log)) = log {
             problems.extend(self.report_restarts(dir, log));
             problems.extend(self.missing_crash_lines(log));
             problems.extend(self.missing_minidumps(log));
         }
-        let known = crate::artifacts::known_ends(guardian, self.run_folder(pid).is_some());
+        let known = crate::artifacts::known_ends(guardian, self.run_folder.is_some());
         problems.extend(crate::artifacts::end_problems(&logs, known));
         for pid in &self.ignored {
             let given = logs
@@ -291,26 +260,22 @@ impl ScenarioRun {
             .collect())
     }
 
-    /// Copies each recorded launch's folder into `artifacts` and checks it,
-    /// the current launch's video reaching `body_end_counter`, the
-    /// performance counter when the scenario's body ended. Does nothing
-    /// when the run is not recorded.
+    /// Copies the launch's recording folder into `artifacts` and checks it,
+    /// its video reaching `body_end_counter`, the performance counter when
+    /// the scenario's body ended. Does nothing when the run is not recorded.
     ///
     /// # Errors
     ///
-    /// Returns an error naming each folder that could not be collected, or
-    /// that fails its check.
+    /// Returns an error when the folder could not be collected, or fails its
+    /// check.
     pub fn finish_recording(&mut self, artifacts: &Path, body_end_counter: i64) -> io::Result<()> {
-        let folders = std::mem::take(&mut self.run_folders);
-        let current = self.verbatim_pid();
-        let mut problems = Vec::new();
-        for (pid, folder) in &folders {
-            let name = folder.path.rsplit('\\').next().unwrap_or("recording");
-            // The performance counter is the agent's machine's; a remote
-            // run's harness reads another's, so it checks no body end.
-            let body_end = (Some(*pid) == current && !is_remote()).then_some(body_end_counter);
-            problems.extend(folder.collect(&mut self.agent, &artifacts.join(name), body_end));
-        }
+        let Some(folder) = self.run_folder.take() else {
+            return Ok(());
+        };
+        // The performance counter is the agent's machine's; a remote run's
+        // harness reads another's, so it checks no body end.
+        let body_end = (!is_remote()).then_some(body_end_counter);
+        let problems = folder.collect(&mut self.agent, &artifacts.join(RECORDING), body_end);
         if !problems.is_empty() {
             return Err(io::Error::other(problems.join("; ")));
         }
@@ -351,18 +316,6 @@ fn log_failures(path: &Path, text: &str) -> Vec<String> {
         .into_iter()
         .map(|line| format!("Verbatim logged a user's text at its default level: {line}"));
     defects.chain(content).collect()
-}
-
-/// [`log_failures`] for the log collected as `path`, or the failure to
-/// read it.
-fn collected_failures(path: &Path) -> Vec<String> {
-    match fs::read(path) {
-        Ok(bytes) => log_failures(path, &String::from_utf8_lossy(&bytes)),
-        Err(error) => vec![format!(
-            "could not read {} to check it: {error}",
-            path.display()
-        )],
-    }
 }
 
 /// Every remote-operation fallback the log `text`, collected as `path`,

@@ -348,9 +348,9 @@ pub fn wait_until_job_empty(pid: u32, timeout: Duration) -> io::Result<Vec<Proce
 mod tests {
     use super::*;
     use crate::process::launching::launch;
-    use crate::process::test_child::{self, Role};
+    use crate::process::test_child::{self, Role, write_stdin};
     use crate::process::tests::{KILLED, WAIT, long_running, wait_for_job};
-    use crate::process::{status, wait_for_exit, write_stdin};
+    use crate::process::{status, wait_for_exit};
     use crate::protocol::ProcessState;
 
     /// Killed alone, a launch's process ends and what it started runs on

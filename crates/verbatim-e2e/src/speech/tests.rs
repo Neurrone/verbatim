@@ -584,7 +584,7 @@ fn the_speech_up_to_the_connections_end_is_taken() {
 
 /// Once the connection's end has been taken, the reader's channel
 /// closing after it is not a failure: a check that every utterance was
-/// asserted, as a replaced Verbatim's exit makes, passes.
+/// asserted passes.
 #[test]
 fn the_readers_end_after_the_connections_end_is_not_a_failure() {
     let (mut speech, mut script) = scripted(Timeline::new(), HANG);

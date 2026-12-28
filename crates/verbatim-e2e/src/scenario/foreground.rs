@@ -4,14 +4,12 @@
 use std::io;
 use std::time::Duration;
 
-use verbatim_agent::protocol::{
-    ForegroundInfo, ForegroundOutcome, UiaRootAnswer, WindowCondition, WindowInfo,
-};
+use verbatim_agent::protocol::{ForegroundInfo, ForegroundOutcome, WindowCondition, WindowInfo};
 
 use super::cleanup::Closing;
 use super::launch_evidence::LaunchEvidence;
 use super::{
-    LAUNCHED_PROCESS_FILE_STEM, Launched, RUNNER_LOAD_FILE_STEM, ScenarioRun, UIA_PROVIDER_ANSWER,
+    LAUNCHED_PROCESS_FILE_STEM, Launched, RUNNER_LOAD_FILE_STEM, ScenarioRun,
     WAIT_CHAINS_FILE_NAME, WINDOW_TIMEOUT,
 };
 use crate::agent_client::{AgentClient, Launched as AgentLaunch};
@@ -30,11 +28,11 @@ impl ScenarioRun {
         closing: Closing,
         ready: Option<&str>,
     ) -> io::Result<WindowInfo> {
-        self.bring_forward_once(launch, title, closing, ready, None, false)
+        self.bring_forward_once(launch, title, closing, ready, None)
     }
 
-    /// [`ScenarioRun::bring_forward`], and with `answers_uia`, only once the
-    /// window has answered UI Automation ([`Launch::answers_uia`](super::starting::Launch::answers_uia)).
+    /// [`ScenarioRun::bring_forward`], and with `settled`, only once the shell
+    /// in the window has titled it ([`Launch::settled`](super::starting::Launch::settled)).
     pub(super) fn bring_forward_once(
         &mut self,
         launch: AgentLaunch,
@@ -42,7 +40,6 @@ impl ScenarioRun {
         closing: Closing,
         ready: Option<&str>,
         settled: Option<&str>,
-        answers_uia: bool,
     ) -> io::Result<WindowInfo> {
         self.launched.push(Launched {
             pid: launch.pid,
@@ -103,23 +100,6 @@ impl ScenarioRun {
             );
             self.launch_evidence.push(evidence.clone());
             return Err(WindowWaitFailure::error(message, evidence));
-        }
-        if answers_uia {
-            match self
-                .agent
-                .wait_for_uia_answer(window.window, WINDOW_TIMEOUT)?
-            {
-                UiaRootAnswer::Answered {
-                    answer: UIA_PROVIDER_ANSWER,
-                } => {}
-                other @ (UiaRootAnswer::Answered { .. }
-                | UiaRootAnswer::TimedOut { .. }
-                | UiaRootAnswer::Failed { .. }) => {
-                    return Err(io::Error::other(format!(
-                        "the window titled {title:?} did not answer UI Automation with a provider before it was brought forward: {other:?}"
-                    )));
-                }
-            }
         }
         // A shell that titles its tab shows "<title> settling", which comes
         // after the console host's "Administrator: " prefix on an elevated

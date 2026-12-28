@@ -4,8 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::diagnostics::{ProcessDiagnostics, RunnerLoad, WaitChain};
 use super::window::{
-    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, SwitcherItem, TaskbarCommand,
-    UiaRootAnswer, WindowInfo,
+    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, TaskbarCommand, WindowInfo,
 };
 
 /// One server-to-client frame.
@@ -50,8 +49,6 @@ pub enum ReplyPayload {
         #[serde(default)]
         ignored: Vec<u32>,
     },
-    /// Answer to [`Request::WriteStdin`]: the text was written.
-    StdinWritten,
     /// Answer to [`Request::KillProcess`](super::request::Request::KillProcess).
     Killed(KillOutcome),
     /// Answer to [`Request::EndLaunch`](super::request::Request::EndLaunch).
@@ -101,32 +98,15 @@ pub enum ReplyPayload {
     },
     /// Answer to [`Request::CreateEvent`](super::request::Request::CreateEvent).
     EventCreated,
-    /// Answer to [`Request::FocusByAutomationId`](super::request::Request::FocusByAutomationId).
-    Children {
-        /// How many children the focused element has.
-        count: u32,
-    },
     /// Answer to [`Request::KeyToggled`](super::request::Request::KeyToggled).
     KeyToggled {
         /// Whether the key is on.
-        on: bool,
-    },
-    /// Answer to [`Request::ScreenReaderFlag`](super::request::Request::ScreenReaderFlag).
-    ScreenReaderFlag {
-        /// Whether the flag is set.
         on: bool,
     },
     /// Answer to [`Request::NvdaRunning`](super::request::Request::NvdaRunning).
     NvdaRunning {
         /// Whether NVDA's window was found.
         running: bool,
-    },
-    /// Answer to [`Request::LocalClock`](super::request::Request::LocalClock).
-    LocalClock {
-        /// The time, without seconds, in the locale's format.
-        time: String,
-        /// The date, in the locale's long format.
-        date: String,
     },
     /// Answer to [`Request::ReadCounter`](super::request::Request::ReadCounter).
     Counter {
@@ -141,19 +121,6 @@ pub enum ReplyPayload {
         /// exited, in the order they joined: after a fault, the faulted
         /// Core's generation and its snapshot's clone.
         before: Vec<u32>,
-    },
-    /// Answer to [`Request::EditCharacterPosition`](super::request::Request::EditCharacterPosition) and
-    /// [`Request::UiaCharacterPosition`]: a point on the screen.
-    Position {
-        /// The horizontal coordinate.
-        x: i32,
-        /// The vertical coordinate.
-        y: i32,
-    },
-    /// Answer to [`Request::SwitcherItems`](super::request::Request::SwitcherItems).
-    SwitcherItems {
-        /// The items, in the list's order.
-        items: Vec<SwitcherItem>,
     },
     /// Answer to [`Request::WaitForLastShownLine`](super::request::Request::WaitForLastShownLine).
     LastShownLine {
@@ -190,20 +157,6 @@ pub enum ReplyPayload {
     ProcessDiagnostics(ProcessDiagnostics),
     /// Answer to [`Request::RunnerLoad`](super::request::Request::RunnerLoad).
     RunnerLoad(RunnerLoad),
-    /// Answer to [`Request::ControlledItems`](super::request::Request::ControlledItems).
-    ControlledItems {
-        /// The size of the set the controlled element's first child
-        /// reports (its `SizeOfSet` property).
-        count: u32,
-        /// The names of its first children, as many as asked for, or all
-        /// of them when it has fewer.
-        names: Vec<String>,
-    },
-    /// Answer to [`Request::NameByAutomationId`](super::request::Request::NameByAutomationId).
-    Name {
-        /// The element's name.
-        name: String,
-    },
     /// Answer to [`Request::TakeForeignTerminalWindows`](super::request::Request::TakeForeignTerminalWindows).
     TerminalWindows {
         /// The windows shown, in the order they were shown.
@@ -221,8 +174,6 @@ pub enum ReplyPayload {
     /// Answer to [`Request::SetForeground`]: the window in front, or the
     /// step that failed.
     Foreground(ForegroundOutcome),
-    /// Answer to [`Request::WaitForUiaAnswer`](super::request::Request::WaitForUiaAnswer).
-    UiaRoot(UiaRootAnswer),
     /// Answer to [`Request::SessionInfo`](super::request::Request::SessionInfo).
     SessionInfo(SessionInfo),
     /// Answer to [`Request::ReadFile`]: the file's raw bytes, base64
@@ -284,7 +235,7 @@ pub enum ReplyPayload {
         /// The file names, without the directory.
         names: Vec<String>,
     },
-    /// Answer to [`Request::SendKeys`](super::request::Request::SendKeys) and [`Request::SendKeysPaced`]:
+    /// Answer to [`Request::SendKeys`](super::request::Request::SendKeys):
     /// every key was injected; and to [`Request::PressKey`](super::request::Request::PressKey) and
     /// [`Request::ReleaseKey`]: the key's transition was.
     KeysSent {
@@ -293,7 +244,7 @@ pub enum ReplyPayload {
         /// handled it.
         input: u64,
     },
-    /// Answer to [`Request::TypeText`](super::request::Request::TypeText) and [`Request::TypeTextPaced`]:
+    /// Answer to [`Request::TypeText`](super::request::Request::TypeText):
     /// every character was typed.
     TextTyped {
         /// The number the last character's key events carried.

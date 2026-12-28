@@ -1,12 +1,11 @@
-//! The pacing of [`Request::SendKeysPaced`](crate::protocol::Request::SendKeysPaced)
-//! and [`Request::TypeTextPaced`](crate::protocol::Request::TypeTextPaced),
-//! which inject one stroke every interval, as a typist or keyboard
-//! auto-repeat would, for the end-to-end harness's measurement workloads.
+//! The pacing of [`Request::RepeatKey`](crate::protocol::Request::RepeatKey),
+//! which presses a held key again as keyboard auto-repeat does, and of the
+//! readings [`Request::RunnerLoad`](crate::protocol::Request::RunnerLoad)
+//! samples over an interval.
 //!
-//! The pace is the workload being measured, a rate of key presses, not a
-//! wait for evidence: nothing here waits for Verbatim or an application.
-//! Each stroke is due a whole number of intervals after the first, so a
-//! late stroke does not delay the ones after it. The wait uses a
+//! The pace is a rate, not a wait for evidence: nothing here waits for
+//! Verbatim or an application. Each step is due a whole number of intervals
+//! after the first, so a late one does not delay the ones after it. The wait uses a
 //! high-resolution waitable timer, whose resolution is well under a
 //! millisecond, rather than the system timer's 15.6 ms tick.
 
@@ -20,7 +19,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::PCWSTR;
 
-/// Paces strokes `interval` apart from the moment it was made.
+/// Paces steps `interval` apart from the moment it was made.
 pub struct Pacer {
     timer: HANDLE,
     started: Instant,
@@ -28,7 +27,7 @@ pub struct Pacer {
 }
 
 impl Pacer {
-    /// A pacer with strokes `interval` apart, starting now.
+    /// A pacer with steps `interval` apart, starting now.
     ///
     /// # Errors
     ///
@@ -52,7 +51,7 @@ impl Pacer {
         })
     }
 
-    /// Returns once stroke `index` (from 0) is due: at once when it is
+    /// Returns once step `index` (from 0) is due: at once when it is
     /// already due.
     ///
     /// # Errors
