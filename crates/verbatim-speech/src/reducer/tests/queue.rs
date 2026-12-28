@@ -296,6 +296,49 @@ fn marks_are_told_in_order_and_a_cut_utterance_tells_only_its_end() {
     assert_eq!(to_core(&bench.marked(2, 0)), [], "a mark after its end");
 }
 
+/// What is taken back is given again from the last mark reached, or, with none,
+/// from where the first of its parts that has not played began.
+#[test]
+fn what_is_taken_back_is_given_again_from_the_last_place_reached() {
+    let place = SpeechItem::Mark(IndexMark::Sound(0));
+    let items = vec![
+        text("one "),
+        mark(0),
+        SpeechItem::Sound(sound()),
+        text("two "),
+        mark(1),
+        text("three"),
+    ];
+    let mut whole = items.clone();
+    whole[2] = place;
+    for (reached, from) in [(None, 0), (Some(0), 2), (Some(1), 5)] {
+        let mut bench = Bench::speaking();
+        bench.say_items(1, None, items.clone());
+        bench.read(1, vec![pcm(0, 100, 0)]);
+        if let Some(number) = reached {
+            bench.marked(0, number);
+        }
+        bench.lost(1);
+        let given = whole[from..].to_vec();
+        assert_eq!(spoken(&bench.up(2)), [(1, given)], "{reached:?}");
+    }
+
+    let line = format!("{}{}", "a".repeat(1_000), "b".repeat(500));
+    let mut bench = Bench::speaking();
+    bench.say(1, "stale");
+    bench.say(2, &line);
+    bench.synthesized(1, 0);
+    assert_eq!(words(&bench.synthesized(1, 1)), said(2, &line[1_000..]));
+    assert_eq!(words(&bench.stale(&[1])), said(3, &line[..1_000]));
+
+    let mut bench = Bench::speaking();
+    bench.say(1, &line);
+    bench.synthesized(1, 0);
+    bench.finished(0);
+    bench.lost(1);
+    assert_eq!(words(&bench.up(2)), said(2, &line[1_000..]));
+}
+
 /// A failure ends its own utterance alone, even where the range widens over a
 /// valid one before it.
 #[test]

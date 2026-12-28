@@ -267,21 +267,31 @@ impl Bench {
         items: Vec<SpeechItem>,
         measured: Option<Measured>,
     ) -> Vec<Effect> {
+        let sequence = SpeechSequence {
+            utterance: UtteranceId(id),
+            trace_id: TRACE,
+            language: None,
+            items,
+        };
+        self.say_sequence(key, sequence, measured)
+    }
+
+    fn say_sequence(
+        &mut self,
+        key: Option<u64>,
+        sequence: SpeechSequence,
+        measured: Option<Measured>,
+    ) -> Vec<Effect> {
         let handed = Handed {
             utterance: Utterance {
-                trace_id: TRACE,
+                trace_id: sequence.trace_id,
                 priority: SpeechPriority::Queued,
                 segments: Vec::new(),
                 source: None,
                 say_all: false,
             },
             key: key.map(KeySeq::new),
-            sequence: SpeechSequence {
-                utterance: UtteranceId(id),
-                trace_id: TRACE,
-                language: None,
-                items,
-            },
+            sequence,
         };
         let said = Box::new(Say { handed, measured });
         self.item(ToSpeech::Core(FromCore::Say(said)))

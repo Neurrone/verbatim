@@ -128,6 +128,55 @@ fn whole(items: Vec<SpeechItem>) -> Vec<Vec<SpeechItem>> {
     pieces
 }
 
+/// Each part is of its utterance's language and trace, and names a sound by its
+/// place in the whole utterance, so that the sound placed is that one. The rest of
+/// an utterance comes before the next.
+#[test]
+fn every_part_is_of_its_whole_utterance() {
+    let mut bench = Bench::speaking();
+    let long = "b".repeat(1_000);
+    let second = SoundCue {
+        indication: "link".to_owned(),
+        ..sound()
+    };
+    let sequence = |items| SpeechSequence {
+        utterance: UtteranceId(1),
+        trace_id: TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MAX),
+        language: Some("fr".to_owned()),
+        items,
+    };
+    let whole = sequence(vec![
+        SpeechItem::Sound(sound()),
+        text(&long),
+        SpeechItem::Sound(second.clone()),
+        text("c"),
+    ]);
+    let place = |index| SpeechItem::Mark(IndexMark::Sound(index));
+    let asked = |generation, items| {
+        let (generation, sequence) = (part(generation), sequence(items));
+        let speak = ToHost::Speak {
+            generation,
+            sequence,
+        };
+        Effect::Host(HostNumber(1), speak)
+    };
+    let effects = bench.say_sequence(None, whole, None);
+    assert!(effects.contains(&asked(0, vec![place(0), text(&long)])));
+    bench.say(2, "next");
+    let effects = bench.synthesized(1, 0);
+    assert_eq!(words(&effects), said(1, "c"));
+    assert!(effects.contains(&asked(1, vec![place(1), text("c")])));
+    let frames = vec![FromHost::Mark(part(1), IndexMark::Sound(1)), done(1)];
+    let effects = bench.read(1, frames);
+    let placed = Effect::Lane(Record::Sound {
+        generation: part(1),
+        utterance: UtteranceId(1),
+        cue: second,
+    });
+    assert!(effects.contains(&placed), "{effects:?}");
+    assert_eq!(words(&effects), said(2, "next"));
+}
+
 /// A character counts as one of a piece's characters, and is given whole on
 /// either side of a cut.
 #[test]
