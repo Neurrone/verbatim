@@ -240,10 +240,10 @@ impl SourceState {
                     });
                     let mut taken = at;
                     if let Some(mix) = mix {
-                        self.awaiting_clock.push((part, mix));
                         if let Passing::Passed(Some(heard)) = clock.passing(mix) {
                             taken = taken.min(heard);
                         }
+                        self.awaiting_clock.push((part, mix, taken));
                     }
                     let clocked = mix.is_some();
                     Reached::Started { clocked }.of(part, taken)
@@ -358,7 +358,8 @@ impl SourceState {
     }
 
     /// Reports, while the ring has room, each start the device's `clock` has
-    /// passed, and when. Returns whether it sent any.
+    /// passed, and when: no earlier than its start was told at, which a reading
+    /// older than its pass would otherwise allow. Returns whether it sent any.
     pub(crate) fn heard_by_clock(
         &mut self,
         source: usize,
@@ -367,7 +368,7 @@ impl SourceState {
     ) -> bool {
         let mut sent = false;
         let mut index = 0;
-        while let Some(&(generation, mix)) = self.awaiting_clock.get(index) {
+        while let Some(&(generation, mix, taken)) = self.awaiting_clock.get(index) {
             if out.is_full() {
                 break;
             }
@@ -375,6 +376,7 @@ impl SourceState {
                 index = index.saturating_add(1);
                 continue;
             };
+            let at = at.map(|heard| heard.max(taken));
             let played = crate::Played::Heard { generation, at };
             let _ = out.push(Outbound::Played { source, played });
             self.awaiting_clock.swap_remove(index);
@@ -469,6 +471,14 @@ mod tests {
     fn a_start_learned_late_is_no_later_than_it_was_heard() {
         let (at, was) = told_with_clock((10, 0), (10, 5));
         assert_eq!(was, told(after(at, -10), after(at, -10)));
+    }
+
+    /// A clock's reading older than its pass, which had not passed the first frame,
+    /// does not let a later one tell it as heard before its start was told.
+    #[test]
+    fn a_start_is_heard_no_earlier_than_it_was_told() {
+        let (at, was) = told_with_clock((0, -5), (14, 9));
+        assert_eq!(was, told(at, at));
     }
 
     /// A sound waits for room for the start it may add, as audio does.

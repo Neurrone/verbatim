@@ -27,6 +27,7 @@ mod writing;
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::time::Instant;
 
 use verbatim_model::{SpeechMark, UtteranceId};
 
@@ -196,8 +197,9 @@ pub(crate) struct SourceState {
     /// Rooms of parts dropped or lost, to be told.
     returned: VecDeque<RoomNumber>,
     /// The parts whose start has played, with the mix position of their
-    /// first frame, until the device's clock passes it.
-    awaiting_clock: Vec<(OutputGeneration, u64)>,
+    /// first frame and the time their start was told at, until the device's clock
+    /// passes it.
+    awaiting_clock: Vec<(OutputGeneration, u64, Instant)>,
 }
 
 impl SourceState {
