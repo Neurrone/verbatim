@@ -51,7 +51,7 @@ The recording process saves the logs into the database while Verbatim runs ([rec
 
 - Finishing a recording that was followed takes 0.2 to 0.5 s, however long it ran. Most of it is Windows' first open of a file after a write to it, about 10 ms each.
 - Following takes about 2% of a core at 0.8 MiB of logs a second, 6% to 8% at 3 MiB, and at most about 40 MiB of memory.
-- It runs at normal priority, which costs a key nothing that shows at the median. In the Windows Forms text box the first sound came 7.5 ms after the key, against 7.7 with the recording process below normal; at P99 18.6 against 18.2, and at the longest 44.8 against 19.2, 230 keys each (`text_box_keys` recorded with video, release builds, 2026-12-28).
+- It runs at normal priority, which costs a key nothing that shows at the median. In the Windows Forms text box the first sound came 7.5 ms after the key, against 7.7 with the recording process below normal; at P99 18.6 against 18.2, and at the longest 44.8 against 19.2, 230 keys each (`text_box_keys` recorded with video, release builds, 2026-12-28). The two longest keys, 25.7 and 44.8 ms, were both at normal priority and are not explained.
 - A stop in a flood of 20 MiB a second leaves what one look had not read.
 - A folder that nobody followed is read whole at its end. Loading a sealed recording holds all its lines, and takes a little over a second for each million.
 
