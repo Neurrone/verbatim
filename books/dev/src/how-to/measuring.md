@@ -197,6 +197,9 @@ alike. Start the reader and the window yourself. Give both the same synthesizer 
 set each of its settings, the voice too, since the two readers' defaults differ. `known` proves the capture's times on a sound played at a known
 time, and `overlap` times what starts while something else plays. Read the count and the
 reasons of the keys it left out with every figure. The file's header lists the options.
+`--limit-ms` waits longer for a slow answer, and `--stretches` prints when each sound began and
+ended, for how long a cut took and the silences inside speech. The capture hears every program,
+a terminal's bell among them: a sound of the same few lengths in every run is not a reader's.
 
 Verbatim's own latency line ends when the device's clock has passed the first frame,
 and that clock does not see all of the wait: at times, for some seconds or minutes, the capture

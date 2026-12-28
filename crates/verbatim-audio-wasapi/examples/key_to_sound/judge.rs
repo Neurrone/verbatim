@@ -179,6 +179,15 @@ impl Captured {
         }
     }
 
+    /// The stretches that sounded from `pressed` until `next`, the one that a key at
+    /// `pressed` found playing too.
+    pub(crate) fn since(&self, pressed: u64, next: u64) -> impl Iterator<Item = &Stretch> {
+        self.stretches
+            .iter()
+            .skip_while(move |each| each.to < pressed)
+            .take_while(move |each| each.from < next)
+    }
+
     /// Nothing says what played from `from` until the next [`Captured::known_from`].
     fn unknown_from(&mut self, from: u64) {
         if self.holes.last().is_none_or(|last| last.to.is_some()) {
@@ -211,16 +220,16 @@ impl Captured {
         if hole { Heard::NotTimed } else { answer }
     }
 
-    /// The same, of what was captured. With nothing playing at the key, it is the first
-    /// sound since. Where the key `cuts` speech, that speech goes on for at most
-    /// [`CUT_WITHIN`], and what else sounds only within [`TAKEN`] of the key is still
-    /// that voice after a silence of its own. The first sound after both answers. One
-    /// heard within [`TAKEN`] that goes on past it may be either.
+    /// The same, of what was captured, whatever holes there are. With nothing playing at
+    /// the key, it is the first sound since. Where the key `cuts` speech, that speech goes
+    /// on for at most [`CUT_WITHIN`], and what else sounds only within [`TAKEN`] of the
+    /// key is still that voice after a silence of its own. The first sound after both
+    /// answers. One heard within [`TAKEN`] that goes on past it may be either.
     ///
     /// No length of a silence is weighed, since an answer has silences too. So a voice
     /// that a reader cuts later than [`TAKEN`], and that was silent just then, is taken
     /// for the answer.
-    fn answer(&self, pressed: u64, cuts: bool) -> Heard {
+    pub(crate) fn answer(&self, pressed: u64, cuts: bool) -> Heard {
         let mut since = self
             .stretches
             .iter()
@@ -291,6 +300,18 @@ mod tests {
     }
 
     #[test]
+    fn a_keys_stretches_are_those_until_the_next_key() {
+        let all = loud(&[(0, 90), (100, 210), (220, 300), (320, 400)]);
+        let begin = |from: u64, next: u64| -> Vec<u64> {
+            let since = all.since(from * MS, next * MS);
+            since.map(|each| each.from / MS).collect()
+        };
+        assert_eq!(begin(200, 310), [100, 220]);
+        assert_eq!(begin(310, 500), [320]);
+        assert_eq!(begin(410, 500), [0; 0]);
+    }
+
+    #[test]
     fn with_nothing_playing_the_first_sound_answers() {
         let all = loud(&[(0, 900), (2_050, 2_060), (2_100, 2_400)]);
         assert_eq!(all.heard(2_000 * MS, false), Heard::At(2_050 * MS));
@@ -357,6 +378,8 @@ mod tests {
         all.known_from(2_030 * MS);
         all.frame(2_030 * MS, 0.1);
         assert_eq!(all.heard(2_000 * MS, false), Heard::NotTimed);
+        // It is known all the same to play.
+        assert_eq!(all.answer(2_000 * MS, false), Heard::At(2_030 * MS));
         // A hole before the key or after the answer is nothing to it.
         all.frame(3_050 * MS, 0.1);
         all.unknown_from(3_060 * MS);

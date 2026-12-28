@@ -7,7 +7,7 @@
 //! key_to_sound known [--count 20]
 //! key_to_sound overlap [--count 20]
 //! key_to_sound keys --window <text of its title> --keys down[,tab...] [--count 20]
-//!     [--quiet-ms 1000] [--cut-after-ms <ms>] [--each]
+//!     [--quiet-ms 1000] [--cut-after-ms <ms>] [--limit-ms 3000] [--each] [--stretches]
 //! ```
 //!
 //! - `known` plays a sound of its own at times it knows and says how far from them
@@ -28,13 +28,16 @@
 //! A time is of when the audio engine took the frame, as the capture has it. The
 //! driver's and the speakers' own delay come after, and are the same for any reader.
 //! A key is left out of the figures, and told by its reason, when nothing is heard
-//! within three seconds; when what it cuts is not told apart from the answer, such as
-//! one heard in under 20 ms, so the figures of a reader that is often so quick are too
-//! high; and when the capture has a hole before the answer: a packet that sounds and
-//! whose time Windows says is wrong, or frames that Windows lost. A stop of the engine
-//! between two packets is no hole. With `--cut-after-ms`,
-//! the first key and one after a key left out have nothing to cut, so they are left out
-//! too, whatever came of them. `--each` prints every key.
+//! within `--limit-ms`, three seconds unless it is given; when what it cuts is not told
+//! apart from the answer, such as one heard in under 20 ms, so the figures of a reader
+//! that is often so quick are too high; and when the capture has a hole before the
+//! answer: a packet that sounds and whose time Windows says is wrong, or frames that
+//! Windows lost. A stop of the engine between two packets is no hole. With
+//! `--cut-after-ms`, the first key and one after a key whose answer was not found have
+//! nothing to cut, so they are left out too, whatever came of them. `--each` prints every
+//! key. `--stretches` prints, at the end, when each key was pressed by the counter, in
+//! 100 ns, and each stretch that sounded from it to the next, so that how long a cut
+//! took and the silences inside an answer can be read.
 
 // It calls Windows' interfaces, and a measuring tool may panic and compute freely.
 #![allow(
@@ -62,7 +65,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use capture::Capture;
-use judge::{Captured, Heard, Levels, SPEECH, percentile};
+use judge::{Captured, Heard, Levels, SPEECH, Stretch, percentile};
 use verbatim_audio::MIX;
 use windows::Win32::Media::Audio::{
     IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender,
@@ -82,8 +85,8 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowText
 /// A millisecond, in the 100 ns that Windows times packets in.
 const MS: u64 = 10_000;
 
-/// How long an answer is waited for.
-const LIMIT: u64 = 3_000 * MS;
+/// How long an answer is waited for, unless `--limit-ms` says.
+const LIMIT: u64 = 3_000;
 
 /// What Windows plays, as it is captured.
 struct Listener {
@@ -266,12 +269,23 @@ fn between(from: u64, to: u64) -> f64 {
     (i128::from(to) - i128::from(from)) as f64 / MS as f64
 }
 
+/// When `each` sounded, from the key pressed at `pressed`.
+fn told(each: &Stretch, pressed: u64) -> String {
+    let (from, to) = (between(pressed, each.from), between(pressed, each.to));
+    let heard = each.heard.map_or_else(String::new, |at| {
+        format!(", heard from {:.1}", between(pressed, at))
+    });
+    format!("{from:.1} to {to:.1}{heard}")
+}
+
 fn keys(options: &HashMap<String, String>, count: usize) {
     let number = |name: &str| options.get(name).map(|text| text.parse::<u64>().unwrap());
     let title = &options["window"];
     let names: Vec<&str> = options["keys"].split(',').collect();
     let quiet = number("quiet-ms").unwrap_or(1_000) * MS;
     let cut_after = number("cut-after-ms").map(|ms| ms * MS);
+    let limit = number("limit-ms").unwrap_or(LIMIT) * MS;
+    let mut presses = Vec::new();
     let mut listener = Listener::start(SPEECH);
     let mut answered = Vec::new();
     let (mut first, mut silent, mut not_apart, mut not_timed) = (0, 0, 0, 0);
@@ -279,21 +293,22 @@ fn keys(options: &HashMap<String, String>, count: usize) {
     let mut playing: Option<u64> = None;
     for (index, name) in names.iter().cycle().take(count).enumerate() {
         if let (Some(after), Some(began)) = (cut_after, playing) {
-            wait_until(began + after + part_of(20 * MS));
+            // Taken as it comes, since Windows keeps only so much of it.
+            listener.until(began + after, |_| false);
+            wait_until(now() + part_of(20 * MS));
         } else {
             listener.quiet(quiet);
             wait_until(now() + part_of(20 * MS));
         }
         let cuts = playing.take().is_some();
         let pressed = press(name, title);
-        listener.until(pressed + LIMIT, |captured| {
-            matches!(
-                captured.heard(pressed, cuts),
-                Heard::At(_) | Heard::NotTimed
-            )
+        presses.push((*name, pressed));
+        listener.until(pressed + limit, |captured| {
+            matches!(captured.answer(pressed, cuts), Heard::At(_))
         });
         let heard = listener.captured.heard(pressed, cuts);
-        if let Heard::At(at) = heard {
+        // Past a hole it is not timed, and still plays.
+        if let Heard::At(at) = listener.captured.answer(pressed, cuts) {
             playing = cut_after.map(|_| at);
         }
         let line = if cut_after.is_some() && !cuts {
@@ -322,16 +337,8 @@ fn keys(options: &HashMap<String, String>, count: usize) {
         if options.contains_key("each") {
             let sounds: Vec<String> = listener
                 .captured
-                .stretches
-                .iter()
-                .filter(|each| each.to >= pressed)
-                .map(|each| {
-                    let (from, to) = (between(pressed, each.from), between(pressed, each.to));
-                    let heard = each.heard.map_or_else(String::new, |at| {
-                        format!(", heard from {:.1}", between(pressed, at))
-                    });
-                    format!("{from:.1} to {to:.1}{heard}")
-                })
+                .since(pressed, u64::MAX)
+                .map(|each| told(each, pressed))
                 .collect();
             println!(
                 "{} {name}: {line}; it sounded {}",
@@ -341,7 +348,23 @@ fn keys(options: &HashMap<String, String>, count: usize) {
         }
     }
     if cut_after.is_some() {
-        press("control", title);
+        presses.push(("control", press("control", title)));
+        listener.until(now() + 500 * MS, |_| false);
+    }
+    if options.contains_key("stretches") {
+        for (index, (name, pressed)) in presses.iter().enumerate() {
+            let next = presses.get(index + 1).map_or(u64::MAX, |next| next.1);
+            let sounds: Vec<String> = listener
+                .captured
+                .since(*pressed, next)
+                .map(|each| told(each, *pressed))
+                .collect();
+            println!(
+                "stretches {} {name} at {pressed}: {}",
+                index + 1,
+                sounds.join("; ")
+            );
+        }
     }
     figures("from the key to its sound", answered);
     println!(
