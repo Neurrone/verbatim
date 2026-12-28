@@ -16,7 +16,7 @@ Waiting for Dickson: which process runs symbol processing, dictionaries and lang
 
 - [ ] Automatic language switching with a setting to turn it off; terminal output switches language only where the terminal reports a language per line (decided 2026-10-07).
 - [ ] Full pronunciation and symbol dictionaries and their configuration GUI.
-- [ ] The built-in dictionary's letter-to-digit rule, a space wherever a digit follows a letter, built with the dictionaries once checked whether eSpeak NG and OneCore still need it.
+- [ ] The built-in dictionary's letter-to-digit rule, a space wherever a digit follows a letter (`nvda/source/builtin.dic`), built with the dictionaries (Dickson, 2026-12-29). OneCore needs it: it leaves out much of a long run of letters and digits, such as a key or a hash, giving 17.7 s of audio for 100, 250 and 500 random ones alike. Check that the rule cures that, and whether eSpeak NG needs it.
 - [ ] Terminal output's symbol-only lines (vim's "~" rows, box-drawing rules) follow the user's symbol level, silent at the default level as NVDA's are; at `windows_terminal_commands`'s first prompt Verbatim says "ready greater" at the "some" level, as NVDA does.
 - [ ] Speech history: reviewing recent utterances, moving back and forward through them and copying one.
 - [ ] Other programs can ask Verbatim to speak, to stop speaking and whether speech is in progress, as NVDA's controller interface allows (`nvdaController_speakText`, `nvdaController_cancelSpeech` and `nvdaController_isSpeaking`, `nvda/source/NVDAHelper/__init__.py:80`, 186 and 209). Not a priority, and after browse mode; its interface is a public contract, which Dickson decides with the control protocol.

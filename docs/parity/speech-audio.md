@@ -238,4 +238,6 @@ NVDA processes symbols in everything it speaks, so a classic edit control's mask
 
 Verbatim has no symbol processing in flowing text yet, so a protected field's masked text is spoken as its characters: six stars, and a line of circles; one circle on its own is "circle" in both (`text_box_password` and `wpf_password`).
 
-**Pending**: until symbol processing is built.
+NVDA's built-in dictionary puts a space before a digit that follows a letter (`nvda/source/builtin.dic`). Verbatim does not yet, and OneCore leaves out much of a long run of letters and digits given to it whole.
+
+**Pending**: until symbol processing and the dictionaries are built.
