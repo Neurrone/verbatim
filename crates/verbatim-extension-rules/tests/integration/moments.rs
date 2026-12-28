@@ -1,22 +1,39 @@
 //! When each rule is judged, and what it makes Verbatim read.
 
-use crate::cases::file;
-use verbatim_extension_rules::{Judged as _, Moment, Origin, Read, load};
-use verbatim_model::Backend;
-use verbatim_rule_types::{Event, FocusKind, MsaaKind, OneStep, Pattern, Relative, UiaKind};
+use std::collections::BTreeSet;
 
-/// The moments and reads of a file's one rule, on an event or a control.
-fn judged(backend: &str, matched: &str, action: &str, origin: Origin) -> (Vec<Moment>, Vec<Read>) {
+use verbatim_extension_rules::{Judged, Module, Moment, Origin, load};
+use verbatim_model::Backend;
+use verbatim_rule_types::{Event, FocusKind, MsaaKind, Rule, UiaKind};
+
+use crate::cases::file;
+
+/// The moments of a file's one rule, and what it reads at the first of them.
+fn judged(
+    backend: &str,
+    matched: &str,
+    action: &str,
+    origin: Origin,
+) -> (Vec<Moment>, Vec<String>) {
     let text = file("applications = [\"a\"]", backend, matched, action);
     let module = load(&text, origin, &crate::supported::all())
         .unwrap_or_else(|refusals| panic!("{refusals:#?}\n{text}"));
-    let (moments, reads) = if let Some(event) = module.event_rules.first() {
-        (event.rule.moments(origin), event.rule.reads())
-    } else {
-        let control = module.control_rules.first().unwrap();
-        (control.rule.moments(origin), control.rule.reads())
-    };
-    (moments, reads.into_iter().collect())
+    let rules = judgeable(&module);
+    let (_, rule) = rules.first().unwrap();
+    let moments = rule.moments(origin);
+    let reads = rule.reads(*moments.first().unwrap());
+    (moments, reads.iter().map(ToString::to_string).collect())
+}
+
+/// Every rule of a module, with its id.
+fn judgeable(module: &Module) -> Vec<(&str, &dyn Judged)> {
+    fn with_id<R: Judged>(rule: &Rule<R>) -> (&str, &dyn Judged) {
+        (rule.id.as_str(), &rule.rule)
+    }
+    let windows = module.window_rules.iter().map(with_id);
+    let events = module.event_rules.iter().map(with_id);
+    let controls = module.control_rules.iter().map(with_id);
+    windows.chain(events).chain(controls).collect()
 }
 
 const SHOW: Event = Event::Msaa(MsaaKind::Show);
@@ -28,7 +45,7 @@ const UIA_FOCUS: Event = Event::Uia(UiaKind::Focus);
 fn a_refusal_is_judged_as_early_as_what_it_names_is_there() {
     let moment = |backend, matched, origin| {
         let (moments, reads) = judged(backend, matched, "event = \"refuse\"", origin);
-        assert_eq!(reads, []);
+        assert_eq!(reads, [""; 0]);
         assert_eq!(moments.len(), 1);
         moments.first().copied().unwrap()
     };
@@ -165,79 +182,184 @@ fn any_covers_the_kinds_of_version_1_0() {
 }
 
 #[test]
-fn a_rule_says_what_it_reads_on_demand() {
-    let parent = Read::Relative(Relative::One(OneStep::Parent));
-    let previous = Read::Relative(Relative::One(OneStep::Previous));
-    let cases = [
+fn a_rule_says_what_it_reads() {
+    let cases: &[(&str, &str, &str, &[&str])] = &[
+        // Of the control itself.
         (
             "both",
             "role = \"pane\"\nvalue.blank = true",
             "clear = \"name\"",
-            vec![],
-        ),
-        (
-            "both",
-            "role = \"pane\"\nparent.parent.missing = true",
-            "clear = \"name\"",
-            vec![parent],
-        ),
-        (
-            "both",
-            "role = \"pane\"\nnot.child.role = \"list\"",
-            "clear = \"name\"",
-            vec![Read::Relative(Relative::Child)],
-        ),
-        (
-            "both",
-            "role = \"pane\"",
-            "set.name = { from = \"previous.name\" }",
-            vec![previous],
+            &[],
         ),
         (
             "both",
             "role = \"pane\"\nnot = { child-count = 1 }",
             "clear = \"name\"",
-            vec![Read::ChildCount],
-        ),
-        (
-            "both",
-            "role = \"pane\"\nparent.child-count = 1",
-            "clear = \"name\"",
-            vec![parent, Read::ChildCount],
+            &["child-count"],
         ),
         (
             "uia",
             "role = \"pane\"\nsupports = { any-of = [\"text\", \"table\"] }",
             "clear = \"name\"",
-            vec![Read::Pattern(Pattern::Table)],
+            &["supports.table"],
+        ),
+        ("uia", "is-window-content = true", "clear = \"name\"", &[]),
+        (
+            "msaa",
+            "is-window-content = true",
+            "clear = \"name\"",
+            &["is-window-content"],
+        ),
+        (
+            "msaa",
+            "role = \"pane\"\nattributes.tag = \"p\"\napplication-version.below = \"2\"",
+            "clear = \"name\"",
+            &["application-version", "attributes"],
+        ),
+        // Of others, each on the way too.
+        (
+            "both",
+            "role = \"pane\"\nparent.parent.missing = true",
+            "clear = \"name\"",
+            &["parent", "parent.parent"],
+        ),
+        (
+            "both",
+            "role = \"pane\"\nnot.child.role = \"list\"",
+            "clear = \"name\"",
+            &["child", "child.role"],
+        ),
+        (
+            "both",
+            "role = \"pane\"\nparent.child-count = 1",
+            "clear = \"name\"",
+            &["parent", "parent.child-count"],
+        ),
+        (
+            "both",
+            "role = \"pane\"",
+            "set.name = { from = \"previous.name\" }",
+            &["previous", "previous.name"],
         ),
         (
             "uia",
             "role = \"list-item\"",
             "set.level = { from = \"parent.name\" }",
-            vec![parent],
+            &["parent", "parent.name"],
         ),
+        // Where the focus goes.
         (
             "uia",
             "kind = \"focus\"\nrole = \"list-item\"\nancestor = { role = \"list\", supports = \"selection\" }",
             "redirect-focus = \"ancestor\"",
-            vec![
-                Read::Relative(Relative::Ancestor),
-                Read::Pattern(Pattern::Selection),
+            &[
+                "ancestor",
+                "ancestor.role",
+                "ancestor.supports.selection",
+                "ancestor as the focus",
             ],
         ),
         (
+            "both",
+            "kind = \"focus\"\nrole = \"list\"",
+            "redirect-focus = \"active-child\"",
+            &["active-child", "active-child as the focus"],
+        ),
+        // Before a focus is accepted.
+        (
             "msaa",
-            "kind = \"focus\"\nrole = \"pane\"\nfocus-inside = true",
+            "kind = \"focus\"\nrole = \"pane\"\nstates = \"focused\"\nis-current-focus = true\n\
+             attributes.tag = \"p\"\nfocus-inside = true\nwindow-focused = true",
             "event = \"refuse\"",
-            vec![Read::FocusInside],
+            &["attributes", "focus-inside", "window-focused"],
+        ),
+        (
+            "msaa",
+            "kind = \"focus\"\nwindow-class = \"x\"\n\
+             current-focus = { role = \"menu\", states = \"focused\", attributes.tag = \"p\" }",
+            "event = \"refuse\"",
+            &["current-focus.states"],
+        ),
+        (
+            "uia",
+            "kind = \"focus\"\nname = \"x\"\napplication-version.below = \"2\"",
+            "event = \"refuse\"",
+            &["application-version"],
+        ),
+        (
+            "msaa",
+            "kind = \"focus\"\nstates = \"focused\"",
+            "event = \"use-inner-window\"",
+            &["the inner window as the focus"],
+        ),
+        // The accepted focus has been read with its attributes.
+        (
+            "msaa",
+            "kind = \"focus\"\nattributes.tag = \"p\"",
+            "event = \"silent\"",
+            &[],
+        ),
+        (
+            "both",
+            "window-class = \"x\"\napplication-version.below = \"2\"",
+            "read-with = \"uia\"",
+            &["application-version"],
         ),
     ];
     for (backend, matched, action, reads) in cases {
+        let (_, found) = judged(backend, matched, action, Origin::BuiltIn);
+        let found: BTreeSet<&str> = found.iter().map(String::as_str).collect();
         assert_eq!(
-            judged(backend, matched, action, Origin::BuiltIn).1,
-            reads,
-            "{matched}"
+            found,
+            reads.iter().copied().collect(),
+            "{matched}\n{action}"
         );
+    }
+}
+
+/// Against "What it costs" in the design, and the corrections to try first.
+#[test]
+fn the_ported_rules_read_what_the_design_says() {
+    let expected: &[(&str, &[&str])] = &[
+        ("qt-container-is-trusted", &["active-child"]),
+        ("acrobat-document-before-its-field", &["focus-inside"]),
+        ("acrobat-link-text-focus", &["ancestor", "ancestor.states"]),
+        (
+            "results-not-really-focused",
+            &["ancestor", "ancestor.states", "ancestor.window-class"],
+        ),
+        ("page-turn-focus-is-bogus", &["current-focus.states"]),
+        ("menus-that-only-appear", &["attributes"]),
+        ("list-focus-every-second", &["current-focus.states"]),
+        ("sdm-focus-elsewhere", &["window-focused"]),
+        ("office-dialog-field", &["the inner window as the focus"]),
+        (
+            "qt-container-focus",
+            &["active-child", "active-child as the focus"],
+        ),
+        ("object-tree-level", &["application-version"]),
+        ("rich-edit-uses-uia", &["application-version"]),
+        ("web-block-quote", &["attributes"]),
+        // Judged as the listener hears the event, or by what it carries.
+        ("terminal-notifications", &[]),
+        ("list-view-unfocused-state-change", &[]),
+        ("desktop-background-is-silent", &[]),
+    ];
+    let ported = crate::files::ported().0;
+    let rules: Vec<_> = ported
+        .iter()
+        .flat_map(|(_, module)| judgeable(module))
+        .collect();
+    for (id, reads) in expected {
+        let mut judged = rules.iter().filter(|(of, _)| of == id).peekable();
+        assert!(judged.peek().is_some(), "{id}");
+        for (_, rule) in judged {
+            for moment in rule.moments(Origin::BuiltIn) {
+                let found = rule.reads(moment);
+                let found: BTreeSet<String> = found.iter().map(ToString::to_string).collect();
+                let reads = reads.iter().map(|read| (*read).to_owned()).collect();
+                assert_eq!(found, reads, "{id} {moment}");
+            }
+        }
     }
 }

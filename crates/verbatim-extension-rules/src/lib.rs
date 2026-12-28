@@ -51,6 +51,7 @@ mod names;
 mod not_toml;
 mod path;
 mod raw;
+mod reads;
 mod refusal;
 mod rule_parser;
 mod sections;
@@ -59,6 +60,7 @@ mod values;
 
 pub use early::early_refusal;
 pub use file::{Module, Origin, Supported, load};
-pub use moment::{Judged, Moment, Read};
-pub use names::RuleKind;
+pub use moment::{Judged, Moment};
+pub use names::{Fact, RuleKind};
+pub use reads::{Asked, Place, Read, Start};
 pub use refusal::{Refusal, RuleName, Warning};

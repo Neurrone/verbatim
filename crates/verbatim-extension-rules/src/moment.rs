@@ -1,20 +1,20 @@
-//! When a rule is judged, which facts there are by then, and what the rule
-//! makes Verbatim read ("When each rule is judged" and "What needs
-//! an identifying fact beside it" in the design).
+//! When a rule is judged, and which facts there are by then ("When each rule
+//! is judged" in the design).
 
 use std::collections::BTreeSet;
 use std::fmt;
 
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    ControlRule, Event, EventAction, EventRule, FocusAction, FocusEvent, FocusKind, LevelChange,
-    Pattern, Property, Relative, TextChange, TextSource, UiaKind,
+    ControlRule, Event, EventAction, EventRule, FocusAction, FocusEvent, FocusKind, Pattern,
+    Property, Relative, UiaKind, WindowRule,
 };
 
 use crate::action::{EventWord, OnEvent};
 use crate::early::early_refusal;
 use crate::file::Origin;
 use crate::names::{Fact, FactOf};
+use crate::reads::{self, Place, Read};
 use crate::uses::{Used, Uses};
 
 /// When a rule is judged.
@@ -32,20 +32,6 @@ pub enum Moment {
     Turn(Event),
     /// When a control is read through this interface.
     ControlRead(Backend),
-}
-
-/// A read a rule asks for that Verbatim would not make anyway, made only
-/// once everything else in the rule matches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Read {
-    /// A nearby control, to match it or to copy a text from it.
-    Relative(Relative),
-    /// How many children the control has.
-    ChildCount,
-    /// Whether something inside the control has the focus.
-    FocusInside,
-    /// A pattern that is not read with the control.
-    Pattern(Pattern),
 }
 
 impl fmt::Display for Moment {
@@ -203,21 +189,6 @@ const fn is_carried_by_uia(used: Used) -> bool {
     )
 }
 
-impl Used {
-    /// The read this costs, or `None` if Verbatim has it anyway.
-    pub(crate) const fn on_demand(self) -> Option<Read> {
-        match self {
-            Self::Relative(relative) => Some(Read::Relative(relative)),
-            Self::Fact(Fact::ChildCount) => Some(Read::ChildCount),
-            Self::Fact(Fact::FocusInside) => Some(Read::FocusInside),
-            Self::Pattern(pattern @ (Pattern::Selection | Pattern::Table)) => {
-                Some(Read::Pattern(pattern))
-            }
-            Self::Fact(_) | Self::Pattern(_) | Self::CurrentFocus => None,
-        }
-    }
-}
-
 /// What a rule file writes for this action.
 const fn does(action: &EventAction) -> OnEvent {
     OnEvent::Word(match action {
@@ -236,7 +207,7 @@ const fn does(action: &EventAction) -> OnEvent {
 fn uses(rule: &EventRule) -> Vec<Used> {
     let mut uses = Vec::new();
     if let Some(when) = &rule.when {
-        when.uses(&mut |used| uses.push(used));
+        when.uses(&Place::OWN, &mut |_, used| uses.push(used));
     }
     uses
 }
@@ -266,10 +237,20 @@ pub trait Judged {
     /// `origin` is its module's, since the listener judges only built-in rules.
     fn moments(&self, origin: Origin) -> Vec<Moment>;
 
-    /// What the rule makes Verbatim read that it would not read anyway:
-    /// nothing, for most rules. Where a `redirect-focus` goes is read with
-    /// the control that then has the focus.
-    fn reads(&self) -> BTreeSet<Read>;
+    /// What the rule makes Verbatim read as it is judged at `moment`, one of
+    /// [`Judged::moments`], that it would not have by then anyway: nothing, for
+    /// most rules. Where a `redirect-focus` goes is among them.
+    fn reads(&self, moment: Moment) -> BTreeSet<Read>;
+}
+
+impl Judged for WindowRule {
+    fn moments(&self, _: Origin) -> Vec<Moment> {
+        vec![Moment::BackendChosen]
+    }
+
+    fn reads(&self, moment: Moment) -> BTreeSet<Read> {
+        reads::of_window_rule(self, moment)
+    }
 }
 
 impl Judged for EventRule {
@@ -278,9 +259,8 @@ impl Judged for EventRule {
         events.map(|event| moment(self, event, origin)).collect()
     }
 
-    fn reads(&self) -> BTreeSet<Read> {
-        let uses = uses(self).into_iter();
-        uses.filter_map(Used::on_demand).collect()
+    fn reads(&self, moment: Moment) -> BTreeSet<Read> {
+        reads::of_event_rule(self, moment)
     }
 }
 
@@ -290,24 +270,7 @@ impl Judged for ControlRule {
         each.map(|backend| Moment::ControlRead(*backend)).collect()
     }
 
-    fn reads(&self) -> BTreeSet<Read> {
-        let mut reads = BTreeSet::new();
-        let mut see = |used: Used| reads.extend(used.on_demand());
-        self.when.uses(&mut see);
-        let copied = self.changes.get().texts.values();
-        let copied = copied.filter_map(|change| match change {
-            TextChange::Set(source, _) => Some(source),
-            TextChange::Clear | TextChange::Transform(_) => None,
-        });
-        let level = match &self.changes.get().level {
-            Some(LevelChange::From(source)) => Some(source),
-            Some(LevelChange::To(_)) | None => None,
-        };
-        for source in copied.chain(level) {
-            if let TextSource::Of(path, _) = source {
-                path.steps().for_each(|step| see(Used::Relative(step)));
-            }
-        }
-        reads
+    fn reads(&self, moment: Moment) -> BTreeSet<Read> {
+        reads::of_control_rule(self, moment)
     }
 }
