@@ -2,7 +2,7 @@
 //! given one, whose failure says what was waited for.
 
 use std::process::{Child, Command};
-use std::sync::mpsc::{RecvTimeoutError, SendError, channel};
+use std::sync::mpsc::{RecvTimeoutError, SendError, channel, sync_channel};
 use std::time::Duration;
 
 use verbatim_control::client::Client;
@@ -31,7 +31,9 @@ pub fn within_or<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
     late: impl FnOnce(T) + Send + 'static,
 ) -> T {
-    let (send, done) = channel();
+    // With no room of its own, it takes only what is received: what comes as the
+    // wait gives up is `late`'s too.
+    let (send, done) = sync_channel(0);
     let thread = std::thread::spawn(move || {
         if let Err(SendError(made)) = send.send(work()) {
             late(made);

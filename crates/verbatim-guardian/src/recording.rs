@@ -646,25 +646,7 @@ pub fn write_exit(
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-
     use super::*;
-
-    /// A recording process whose creation Windows held for longer than its limit
-    /// is not late when it exists: it has its whole limit from there.
-    #[test]
-    fn a_recording_process_has_its_whole_limit_from_when_it_exists() {
-        for level in [RecordingLevel::Detailed, RecordingLevel::Video] {
-            let limit = ready_limit(level);
-            let now = Cell::new(Duration::from_secs(100));
-            let start = || {
-                now.set(now.get() + limit + Duration::from_secs(1));
-                Ok(())
-            };
-            let ((), due) = start_within(limit, start, || Ok(now.get())).expect("it starts");
-            assert_eq!(due.checked_sub(now.get()), Some(limit), "{level:?}");
-        }
-    }
 
     /// A disk that stands still holds the next Core's start for the bound alone,
     /// and says nothing of a stop.

@@ -4,7 +4,7 @@
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_process::guardian::pipe::{self, Opened};
-use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken};
+use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken, unbiased_now};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 
 use super::copies::{copied_without_readers, synthesizer_host};
@@ -112,7 +112,8 @@ fn of_two_launches_at_once_one_is_left() {
         Waitable::process(&two_process),
     ];
     let left = loop {
-        match window.wait(&waited, Some(bound())).expect("the wait") {
+        let due = unbiased_now().expect("the clock") + bound();
+        match window.wait(&waited, Some(due)).expect("the wait") {
             Woken::Handle(0) => break &mut two,
             Woken::Handle(1) => break &mut one,
             // A message to this thread's window is dispatched and passed

@@ -284,11 +284,7 @@ impl Guardian<'_> {
             };
             let (wakes, woken) = {
                 let (wakes, waitables, due) = self.wait_set(&instance, &phase);
-                // Read again: the times checked may have started a process, which
-                // Windows can hold for seconds.
-                let now = unbiased_now()?;
-                let timeout = due.map(|due| due.saturating_sub(now));
-                (wakes, self.window.wait(&waitables, timeout)?)
+                (wakes, self.window.wait(&waitables, due)?)
             };
             let now = unbiased_now()?;
             let next = match woken {

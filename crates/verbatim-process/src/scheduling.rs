@@ -30,23 +30,16 @@ use verbatim_log::{self as log, Category};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Threading::{
     AvSetMmThreadCharacteristicsW, GetCurrentThread, GetThreadPriority, SetThreadPriority,
-    THREAD_PRIORITY, THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY_NORMAL,
-    THREAD_PRIORITY_TIME_CRITICAL,
+    THREAD_PRIORITY, THREAD_PRIORITY_HIGHEST,
 };
 use windows::core::{PCWSTR, w};
 
 /// A thread's priority within its process's normal priority class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThreadPriority {
-    /// Base priority 8, as every thread starts.
-    Normal,
-    /// Base priority 9.
-    AboveNormal,
     /// Base priority 10: above the foreground application's boosted
     /// threads.
     Highest,
-    /// Base priority 15, the highest outside the real-time class.
-    TimeCritical,
     /// Registered with the Multimedia Class Scheduler Service as its
     /// "Pro Audio" task, for the thread that renders audio, which the
     /// service schedules ahead of ordinary work so that a small device
@@ -68,10 +61,7 @@ impl ThreadPriority {
     /// How it is set.
     fn setting(self) -> Setting {
         match self {
-            ThreadPriority::Normal => Setting::Priority(THREAD_PRIORITY_NORMAL),
-            ThreadPriority::AboveNormal => Setting::Priority(THREAD_PRIORITY_ABOVE_NORMAL),
             ThreadPriority::Highest => Setting::Priority(THREAD_PRIORITY_HIGHEST),
-            ThreadPriority::TimeCritical => Setting::Priority(THREAD_PRIORITY_TIME_CRITICAL),
             ThreadPriority::ProAudio => Setting::Task(w!("Pro Audio")),
         }
     }

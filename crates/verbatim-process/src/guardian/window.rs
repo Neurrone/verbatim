@@ -164,21 +164,26 @@ impl GuardianWindow {
         })
     }
 
-    /// Waits for one of `handles`, a message, or `timeout`, with
-    /// `MsgWaitForMultipleObjectsEx`.
+    /// Waits for one of `handles`, a message, or the time it is `due` by
+    /// [`unbiased_now`], with `MsgWaitForMultipleObjectsEx`. It works out its own
+    /// length, so that none comes from a time read before something that took long.
     ///
     /// # Errors
     ///
-    /// The wait's error, or more handles than one wait takes; an abandoned
+    /// The wait's or the clock's error, or more handles than one wait takes; an abandoned
     /// result, which only a mutex gives, is an error too.
-    pub fn wait(&self, handles: &[Waitable<'_>], timeout: Option<Duration>) -> io::Result<Woken> {
+    pub fn wait(&self, handles: &[Waitable<'_>], due: Option<Duration>) -> io::Result<Woken> {
         if handles.len() > MOST_WAITED {
             return Err(io::Error::other("more handles than one wait takes"));
         }
         let raw: Vec<HANDLE> = handles.iter().map(|waitable| waitable.handle).collect();
-        let limit = timeout.map_or(u32::MAX, |timeout| {
-            u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX - 1)
-        });
+        let limit = match due {
+            None => u32::MAX,
+            Some(due) => {
+                let left = due.saturating_sub(unbiased_now()?);
+                u32::try_from(left.as_millis()).unwrap_or(u32::MAX - 1)
+            }
+        };
         // SAFETY: handles the caller holds for the wait's length.
         let waited = unsafe {
             MsgWaitForMultipleObjectsEx(Some(&raw), limit, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
