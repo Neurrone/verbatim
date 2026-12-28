@@ -96,12 +96,12 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: outside Verbatim for the two readers the log shows. Their logs had ended 2 s before the bound, and the guardian still found them in the job after Core's exit and saw them exit 2.18 s after their last lines, of which their own code can take 1 s. What held Windows is not shown; it may be what the entry on a guardian's exit seen seconds after its last line describes.
 - Fix: none in Verbatim. A recurrence is matched to this entry by the readers' "the log ends" lines standing well over a second before Core's warning. A reader with no such line was still running, and is not this entry.
 
-## A guardian test's folder kept by an unnamed process
+## A guardian test's folder kept as its processes have just exited
 
-- Test: `verbatim-guardian`'s `logs::the_end_of_the_session_writes_the_guardian_s_last_lines`, once, on GitHub's ARM64 runner (run 51924481993, 2026-12-26, at acadee1e6). Not brought back locally in runs made for it that day, four and eight at once, nor in the runs of the other tests that remove copies of programs.
+- Test: `verbatim-guardian`'s `logs::the_end_of_the_session_writes_the_guardian_s_last_lines`, twice, on GitHub's ARM64 runner (run 51924481993, 2026-12-26, at acadee1e6, and run 52253163033, 2026-12-28, at 7f3f38f0c). Not brought back locally in runs made for it that day, four and eight at once, nor in the runs of the other tests that remove copies of programs.
 - How: its assertions passed, then the removal of its folder failed with "The process cannot access the file because it is being used by another process. (os error 32)". The guardian, Core and the synthesizer's host had by then been seen to exit.
-- Cause: not known. The message then named neither the file nor its holder. It was not a program still running from the folder, whose removal fails with os error 5; something had a file or a folder in it open and did not share its removal.
-- Fix: none yet. The failure now names each path kept and the processes that have it open (`crates/verbatim-test-temp/src/held.rs`), so a recurrence, of this or any test that uses `TempFolder`, is read for them. It also names a read-only file, and one whose holder refuses only writing, neither of which stops a removal. One that says nothing was kept any more means the holder let go within the time that look took.
+- Cause: not shown. The second failure names what was open: the copies of the guardian, Core and the synthesizer's host, each in its own process though its exit had been seen, and Core's also in `provjobd.exe`, which is no program of Verbatim's or of the tests'. That program may keep an ended process's file in use by looking at the process as it ends; nothing seen so far proves it.
+- Fix: none yet. The failure names each path kept and the processes that have it open (`crates/verbatim-test-temp/src/held.rs`). A recurrence, of this or any test that uses `TempFolder`, is read for whether `provjobd.exe` is there again. It also names a read-only file, and one whose holder refuses only writing, neither of which stops a removal. One that says nothing was kept any more means the holder let go within the time that look took.
 
 ## A killed child's exit code missing from the agent's job
 
