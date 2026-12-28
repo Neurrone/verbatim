@@ -9,9 +9,10 @@
 //! ```
 //!
 //! - The first argument is the page to open: `settings`, as the menu's item does,
-//!   `general`, `speech`, `audio` or `keyboard`, or `synthesizer` for Select Synthesizer.
-//!   After a comma, others that are asked for while the program runs, as by their key
-//!   commands, each after so many seconds from its start: `audio,synthesizer@10`.
+//!   `general`, `speech`, `audio` or `keyboard`. After a comma, others that Core shows
+//!   while the program runs, each after so many seconds from its start, `synthesizer`
+//!   among them for Select Synthesizer, which opens over the dialog:
+//!   `audio,synthesizer@10`.
 //! - The second is what each change comes to: `taken`, the default, by which another
 //!   synthesizer runs with its first values, `refused`,
 //!   `unsaved`, or `unstarted`, as of a synthesizer that does not start and an audio
@@ -24,8 +25,7 @@
 //!
 //! The program ends as the settings dialog is cancelled, unless an answer is still
 //! held back: it goes on then, with no window once that is told, and is to be stopped
-//! by its process id. So is one opened at Select Synthesizer, which tells Core nothing
-//! as it closes.
+//! by its process id.
 
 #![allow(
     clippy::print_stderr,
@@ -186,6 +186,9 @@ fn main() {
     let Some(first) = page(first) else {
         return eprintln!("no page is named {first}");
     };
+    if first == PageId::synthesizer() {
+        return eprintln!("Select Synthesizer opens over the settings dialog: name a page first");
+    }
     let mut later = Vec::new();
     for asked in asked {
         let named = asked.split_once('@').and_then(|(name, seconds)| {

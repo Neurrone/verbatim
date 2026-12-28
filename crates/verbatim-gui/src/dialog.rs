@@ -23,8 +23,10 @@
 //!   after [`FromDialog::Cancel`], whatever a control that is being destroyed
 //!   tells.
 //!
-//! Select Synthesizer is a window of its own, open or not beside the settings
-//! dialog's ([`select`]).
+//! Select Synthesizer is modal over the window, as NVDA's is
+//! (`nvda/source/gui/settingsDialogs.py`, `SpeechSettingsPanel.onChangeSynth`), and so
+//! is part of its state ([`select`]). It opens only over an open one, which then stays
+//! open though OK was pressed: the user has gone on in it.
 
 use std::num::NonZeroU64;
 
@@ -54,8 +56,6 @@ pub(crate) struct Dialog {
     sent: u64,
     /// The window's state, while it is open.
     window: Option<Window>,
-    /// Select Synthesizer's, while it is open.
-    select: Option<Select>,
     /// Each page Core asked to show after what a box is to tell of, until that box
     /// is up, under which it is refused as one that came later would be.
     behind: Vec<ToDialog>,
@@ -70,6 +70,9 @@ struct Window {
     /// Those of the running synthesizer's own settings.
     own: Vec<Held<Tried>>,
     stage: Stage,
+    /// Select Synthesizer's state, while it is open over this window, which cannot be
+    /// used meanwhile.
+    select: Option<Select>,
 }
 
 /// Whether a keep of the window is out.
@@ -200,9 +203,9 @@ pub(crate) enum Next {
 /// What the user is told of in a box.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
-    /// Nothing of the open window's keep was taken, because of the controls with
+    /// Nothing of an open window's keep was taken, because of the controls with
     /// these labels.
-    NotTaken(Vec<Words>, Asker),
+    NotTaken(Vec<Words>),
     /// Nothing of the open settings dialog's keep was taken, because what is checked
     /// in a list breaks its rule.
     AgainstRule {
@@ -214,29 +217,18 @@ pub(crate) enum Failure {
         list: Words,
     },
     /// The synthesizer called this did not start.
-    CouldNotStart(Words, Asker),
+    CouldNotStart(Words),
     /// The audio device chosen did not open, and the one before stays.
-    DeviceNotOpened(Asker),
+    DeviceNotOpened,
     /// The open settings dialog's audio device was not taken, since one chosen before
     /// it is still being opened.
     DeviceStillChanging,
     /// The settings file was not written for a keep.
-    NotSaved(Asker),
+    NotSaved,
     /// It was not for the command that saves it.
     ConfigurationNotSaved(SaveFailure),
     /// The settings file could not be used as Verbatim started.
     SettingsFileFailed,
-}
-
-/// Whose keep it was.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Asker {
-    /// The open settings dialog's.
-    Settings,
-    /// The open Select Synthesizer's.
-    Select,
-    /// One that has closed.
-    Closed,
 }
 
 /// The lists that only Core knows, as it shows them.
@@ -530,7 +522,7 @@ impl Window {
                     failures.push(Failure::DeviceStillChanging);
                 }
                 Problem::CouldNotUse(change) if change.setting == SettingAt::output_device() => {
-                    failures.push(Failure::DeviceNotOpened(Asker::Settings));
+                    failures.push(Failure::DeviceNotOpened);
                 }
                 Problem::NoSuchSetting(setting)
                 | Problem::NotAllowed(setting)
@@ -545,7 +537,7 @@ impl Window {
                     ?change,
                     "the settings dialog was refused what no control of it asks for"
                 ),
-                Problem::NotSaved => failures.push(Failure::NotSaved(Asker::Settings)),
+                Problem::NotSaved => failures.push(Failure::NotSaved),
             }
         }
         if named.is_empty() && broken.is_empty() {
@@ -563,7 +555,7 @@ impl Window {
         }
         failures.extend(broken);
         if !named.is_empty() {
-            failures.push(Failure::NotTaken(named, Asker::Settings));
+            failures.push(Failure::NotTaken(named));
         }
         failures
     }
@@ -571,7 +563,10 @@ impl Window {
     /// Takes what Core shows, once it has `answered` every change up to a number:
     /// whether the controls of the synthesizer's own settings were made anew.
     fn show(&mut self, shown: &Shown, answered: Option<ChangeNumber>) -> bool {
-        // A try or another window's keep may be answered before the window's own, which
+        if let Some(select) = &mut self.select {
+            select.show(shown);
+        }
+        // A try or Select Synthesizer's keep may be answered before the window's own, which
         // may wait for an audio device: until then its controls stay as they are.
         let out = match self.stage {
             Stage::Keeping { number, .. } => Some(number),
@@ -617,10 +612,10 @@ impl Window {
 }
 
 /// The synthesizer that `change` names did not start, or the audio device did not
-/// open, told over `asker`'s window. A synthesizer is called as the list calls it.
-fn could_not_use(change: &Change, asker: Asker) -> Failure {
+/// open. A synthesizer is called as the list calls it.
+fn could_not_use(change: &Change) -> Failure {
     if change.setting == SettingAt::output_device() {
-        return Failure::DeviceNotOpened(asker);
+        return Failure::DeviceNotOpened;
     }
     let name = match &change.value {
         ConfigValue::Text(id) => ids::message(id).map_or_else(
@@ -632,7 +627,7 @@ fn could_not_use(change: &Change, asker: Asker) -> Failure {
             Words::Text(change.setting.name.clone())
         }
     };
-    Failure::CouldNotStart(name, asker)
+    Failure::CouldNotStart(name)
 }
 
 impl Dialog {
@@ -641,7 +636,6 @@ impl Dialog {
         Self {
             sent: 0,
             window: None,
-            select: None,
             behind: Vec::new(),
         }
     }
@@ -656,13 +650,13 @@ impl Dialog {
             lists: check_list::of(pages),
             own: shown.synthesizer.as_ref().map_or_else(Vec::new, own::of),
             stage: Stage::Open,
+            select: None,
         });
     }
 
-    /// The GUI shuts down: both windows' states end.
+    /// The GUI shuts down: the window's state ends.
     pub(crate) fn shut_down(&mut self) {
         self.window = None;
-        self.select = None;
         self.behind.clear();
     }
 
@@ -674,6 +668,11 @@ impl Dialog {
     /// What waited for a box to be up.
     pub(crate) fn behind_a_box(&mut self) -> Vec<ToDialog> {
         std::mem::take(&mut self.behind)
+    }
+
+    /// Whether a window is open.
+    pub(crate) const fn is_open(&self) -> bool {
+        self.window.is_some()
     }
 
     /// What each control's widget is to show, in their order; none where no
@@ -848,19 +847,17 @@ impl Dialog {
         if let (Some(window), Some(shown)) = (&mut self.window, newest) {
             taken.own_anew = window.show(shown, answered);
         }
-        if let (Some(select), Some(shown)) = (&mut self.select, newest) {
-            select.show(shown);
-        }
         taken
     }
 
     /// Takes the answer of the change `number` into `taken`.
     fn answered(&mut self, number: ChangeNumber, problems: &[Problem], taken: &mut Taken) {
-        if let Some(select) = &mut self.select
+        if let Some(window) = &mut self.window
+            && let Some(select) = &mut window.select
             && select.switch == Switch::Asked(number)
         {
             if problems.is_empty() {
-                self.select = None;
+                window.select = None;
                 taken.select_closes = true;
             } else {
                 taken.failures.extend(select.refused(problems));
@@ -879,8 +876,8 @@ impl Dialog {
             // Of a window that has closed, only a synthesizer or an audio device that
             // could not be used and a failed save are still news.
             let failures = problems.iter().filter_map(|problem| match problem {
-                Problem::CouldNotUse(change) => Some(could_not_use(change, Asker::Closed)),
-                Problem::NotSaved => Some(Failure::NotSaved(Asker::Closed)),
+                Problem::CouldNotUse(change) => Some(could_not_use(change)),
+                Problem::NotSaved => Some(Failure::NotSaved),
                 Problem::NoSuchSetting(_) | Problem::NotAllowed(_) | Problem::NotRunning(_) => None,
             });
             taken.failures.extend(failures);

@@ -1,14 +1,20 @@
 //! The lifecycle of the GUI's menu and dialogs as one state machine, with
-//! no widget code: whether the menu is up, which dialogs are open, how many
-//! modal message boxes are up, whether shutdown has begun, and what each
+//! no widget code: whether the menu is up, whether the settings dialog is open,
+//! how many modal message boxes are up, whether shutdown has begun, and what each
 //! request or close means for the hidden frame.
 //!
 //! The rules:
 //!
 //! - The menu is popped once at a time: a request while it is up (which
 //!   can arrive in the menu's own nested event loop) is ignored.
-//! - The settings dialog and Select Synthesizer are singletons. A request
-//!   to open one that is already open focuses it instead, as NVDA does.
+//! - The settings dialog is a singleton. A request to open it while it is
+//!   open focuses the front dialog instead: itself, or Select Synthesizer
+//!   while that is over it. NVDA asks for the focus on its settings dialog in
+//!   both cases, which Windows does not give a dialog that another disables
+//!   (`gui/__init__.py`, `popupSettingsDialog`).
+//! - Select Synthesizer is over the settings dialog and closes before it, so
+//!   it is no state here; the settings dialog's own state holds it
+//!   (`dialog/select.rs`).
 //! - The menu's Settings item asks Core, whose answer opens the dialog. The
 //!   frame is kept until then; an answer that comes while a message box is up
 //!   opens nothing and ends the wait.
@@ -29,21 +35,12 @@
 
 use std::rc::Rc;
 
-/// One of the GUI's modeless dialogs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Dialog {
-    /// The settings dialog.
-    Settings,
-    /// Select Synthesizer.
-    Select,
-}
-
-/// What a request to open the settings dialog or Select Synthesizer should do.
+/// What a request to open the settings dialog should do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OpenSettings {
     /// No dialog exists: build and show one.
     Create,
-    /// The dialog is open: raise and focus it.
+    /// The dialog is open: raise and focus the front one.
     FocusExisting,
     /// A modal message box is up: open nothing, and say why.
     Blocked,
@@ -65,7 +62,7 @@ pub(crate) enum Exit {
 pub(crate) enum Frame {
     /// Hide it: nothing needs it as a visible owner any more.
     Hide,
-    /// Keep it shown: a dialog it owns is still open.
+    /// Keep it shown: the dialog it owns is still open.
     Keep,
 }
 
@@ -84,11 +81,7 @@ enum Settings {
 /// runs: shutdown closes everything, and nothing opens after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
-    Running {
-        menu_open: bool,
-        settings: Settings,
-        select_open: bool,
-    },
+    Running { menu_open: bool, settings: Settings },
     ShuttingDown,
 }
 
@@ -121,14 +114,13 @@ impl Lifecycle {
             stage: Stage::Running {
                 menu_open: false,
                 settings: Settings::Closed,
-                select_open: false,
             },
             boxes: Rc::new(()),
         }
     }
 
     /// Whether a modal message box is up.
-    fn box_up(&self) -> bool {
+    pub(crate) fn box_up(&self) -> bool {
         Rc::strong_count(&self.boxes) > 1
     }
 
@@ -174,23 +166,6 @@ impl Lifecycle {
         }
     }
 
-    /// Decides a request to open Select Synthesizer. A `Create` answer records it as
-    /// open.
-    pub(crate) fn request_select(&mut self) -> OpenSettings {
-        let box_up = self.box_up();
-        match &mut self.stage {
-            Stage::ShuttingDown => OpenSettings::Ignore,
-            Stage::Running { .. } if box_up => OpenSettings::Blocked,
-            Stage::Running { select_open, .. } => {
-                if std::mem::replace(select_open, true) {
-                    OpenSettings::FocusExisting
-                } else {
-                    OpenSettings::Create
-                }
-            }
-        }
-    }
-
     /// Records that Core was asked for the settings dialog, which its answer
     /// requests.
     pub(crate) fn settings_asked(&mut self) {
@@ -228,18 +203,10 @@ impl Lifecycle {
         self.frame_after_popup()
     }
 
-    /// Records that `dialog` closed, and says what to do with the frame.
-    pub(crate) fn closed(&mut self, dialog: Dialog) -> Frame {
-        if let Stage::Running {
-            settings,
-            select_open,
-            ..
-        } = &mut self.stage
-        {
-            match dialog {
-                Dialog::Settings => *settings = Settings::Closed,
-                Dialog::Select => *select_open = false,
-            }
+    /// Records that the settings dialog closed, and says what to do with the frame.
+    pub(crate) fn settings_closed(&mut self) -> Frame {
+        if let Stage::Running { settings, .. } = &mut self.stage {
+            *settings = Settings::Closed;
         }
         self.frame_after_popup()
     }
@@ -251,8 +218,7 @@ impl Lifecycle {
             Stage::Running {
                 menu_open,
                 settings,
-                select_open,
-            } => menu_open || settings != Settings::Closed || select_open,
+            } => menu_open || settings != Settings::Closed,
             Stage::ShuttingDown => false,
         };
         if open || self.box_up() {
@@ -285,24 +251,6 @@ impl Default for Lifecycle {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Select Synthesizer opens beside the settings dialog, not twice nor under a
-    /// message box, and the frame stays while either is open.
-    #[test]
-    fn select_synthesizer_opens_beside_the_settings_dialog() {
-        let mut lifecycle = Lifecycle::new();
-        assert_eq!(lifecycle.request_settings(), OpenSettings::Create);
-        let shown = lifecycle.message_box_shown();
-        assert_eq!(lifecycle.request_select(), OpenSettings::Blocked);
-        assert_eq!(lifecycle.message_box_closed(shown), Frame::Keep);
-        assert_eq!(lifecycle.request_select(), OpenSettings::Create);
-        assert_eq!(lifecycle.request_select(), OpenSettings::FocusExisting);
-        assert_eq!(lifecycle.closed(Dialog::Settings), Frame::Keep);
-        assert_eq!(lifecycle.closed(Dialog::Select), Frame::Hide);
-        assert_eq!(lifecycle.request_select(), OpenSettings::Create);
-        lifecycle.shut_down();
-        assert_eq!(lifecycle.request_select(), OpenSettings::Ignore);
-    }
 
     #[test]
     fn the_menu_is_popped_once_at_a_time() {
@@ -339,7 +287,7 @@ mod tests {
         assert_eq!(lifecycle.request_settings(), OpenSettings::Create);
         lifecycle.settings_asked();
         assert_eq!(lifecycle.request_settings(), OpenSettings::FocusExisting);
-        assert_eq!(lifecycle.closed(Dialog::Settings), Frame::Hide);
+        assert_eq!(lifecycle.settings_closed(), Frame::Hide);
         lifecycle.settings_asked();
         let shown = lifecycle.message_box_shown();
         assert_eq!(lifecycle.request_settings(), OpenSettings::Blocked);
@@ -351,7 +299,7 @@ mod tests {
         let mut lifecycle = Lifecycle::new();
         lifecycle.request_settings();
         assert!(lifecycle.request_menu());
-        assert_eq!(lifecycle.closed(Dialog::Settings), Frame::Keep);
+        assert_eq!(lifecycle.settings_closed(), Frame::Keep);
         assert_eq!(lifecycle.menu_closed(), Frame::Hide);
     }
 
@@ -364,7 +312,7 @@ mod tests {
             OpenSettings::FocusExisting,
             "a second request while open focuses the existing dialog"
         );
-        assert_eq!(lifecycle.closed(Dialog::Settings), Frame::Hide);
+        assert_eq!(lifecycle.settings_closed(), Frame::Hide);
         assert_eq!(
             lifecycle.request_settings(),
             OpenSettings::Create,

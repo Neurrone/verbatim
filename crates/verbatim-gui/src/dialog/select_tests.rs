@@ -1,4 +1,4 @@
-//! Select Synthesizer's state, alone and beside the settings dialog's.
+//! Select Synthesizer's state, over the settings dialog's.
 
 use verbatim_config::Settings;
 use verbatim_config::pages::{pages, select_synthesizer};
@@ -25,10 +25,12 @@ fn shown(value: &str, runs: bool) -> Shown {
     }
 }
 
-/// Select Synthesizer opened over eSpeak NG, which runs.
+/// Select Synthesizer opened over the settings dialog while eSpeak NG runs.
 fn open() -> Dialog {
     let mut dialog = Dialog::new();
-    dialog.open_select(&select_synthesizer(), &shown("espeak", true));
+    let runs = shown("espeak", true);
+    dialog.open(&pages(&SynthId::new("espeak")), &runs);
+    assert!(dialog.open_select(&select_synthesizer(), &runs));
     dialog
 }
 
@@ -68,8 +70,8 @@ fn answer(number: ChangeNumber, shown: Shown, problems: &[Problem]) -> ToDialog 
     }
 }
 
-fn failed(asker: Asker) -> Failure {
-    Failure::CouldNotStart(Words::Message("synth-name-onecore".into()), asker)
+fn failed() -> Failure {
+    Failure::CouldNotStart(Words::Message("synth-name-onecore".into()))
 }
 
 /// OK sends the choice and leaves the window open, which says so and takes neither
@@ -111,19 +113,19 @@ fn a_synthesizer_that_did_not_start_leaves_the_window_open() {
     let problems = [Problem::CouldNotUse(choice("onecore"))];
     let taken = dialog.take(&[answer(first, shown("espeak", true), &problems)]);
     assert!(!taken.select_closes);
-    assert_eq!(taken.failures, [failed(Asker::Select)]);
+    assert_eq!(taken.failures, [failed()]);
     assert_eq!(dialog.select_view(), Some(view(1, false)));
     let second = chooses(dialog.select_ok(), "onecore");
     assert!(second > first);
 
     let taken = dialog.take(&[answer(second, shown("onecore", true), &[Problem::NotSaved])]);
-    assert_eq!(taken.failures, [Failure::NotSaved(Asker::Select)]);
+    assert_eq!(taken.failures, [Failure::NotSaved]);
     assert_eq!(dialog.select_view(), Some(view(1, false)));
 }
 
 /// Escape in a switch closes the window and tells Core nothing. Opened again, it
 /// says that one is being switched to until Core shows one that runs. What became
-/// of the first window's choice is told over none.
+/// of the first window's choice is told.
 #[test]
 fn a_window_opened_again_in_a_switch_waits_for_it() {
     let mut dialog = open();
@@ -134,7 +136,7 @@ fn a_window_opened_again_in_a_switch_waits_for_it() {
     dialog.select_edited(0);
     assert_eq!(dialog.select_ok(), None);
 
-    dialog.open_select(&select_synthesizer(), &shown("onecore", false));
+    assert!(dialog.open_select(&select_synthesizer(), &shown("onecore", false)));
     assert_eq!(dialog.select_view(), Some(view(1, true)));
     dialog.select_edited(0);
     assert_eq!(dialog.select_view(), Some(view(1, true)));
@@ -144,29 +146,44 @@ fn a_window_opened_again_in_a_switch_waits_for_it() {
         Problem::NotAllowed(SettingAt::synthesizer()),
     ];
     let taken = dialog.take(&[answer(number, shown("espeak", true), &problems)]);
-    assert_eq!(taken.failures, [failed(Asker::Closed)]);
+    assert_eq!(taken.failures, [failed()]);
     assert_eq!(dialog.select_view(), Some(view(0, false)));
     chooses(dialog.select_ok(), "espeak");
 }
 
-/// Both windows have a keep that waits: each is ended by its own answer, and the
-/// settings dialog's Cancel leaves the other as it is.
+/// OK's keep waits, as for an audio device, and the user goes on to Change...: the
+/// settings dialog stays, as after an Apply, each window's answer ends its own wait
+/// alone, and what was changed since OK waits in the dialog.
 #[test]
-fn both_windows_wait_each_for_its_own_answer() {
-    let mut dialog = open();
-    dialog.open(&pages(&SynthId::new("espeak")), &shown("espeak", true));
-    dialog.select_edited(1);
-    let switch = chooses(dialog.select_ok(), "onecore");
+fn a_dialog_whose_ok_waits_stays_under_select_synthesizer() {
+    let mut dialog = Dialog::new();
+    let runs = shown("espeak", true);
+    dialog.open(&pages(&SynthId::new("espeak")), &runs);
     let Some(Asked::Keep(FromDialog::Change { number, .. })) = dialog.ok() else {
         panic!("not a keep");
     };
-    assert!(number > switch);
-    // The later number is answered first, since a switch takes longer.
+    dialog.edited(ControlAt(0), 0);
+    assert!(dialog.open_select(&select_synthesizer(), &runs));
+    dialog.select_edited(1);
+    let switch = chooses(dialog.select_ok(), "onecore");
     let taken = dialog.take(&[answer(number, shown("onecore", false), &[])]);
-    assert_eq!((taken.next, taken.select_closes), (Next::Close, false));
+    assert_eq!((taken.next, taken.select_closes), (Next::Applied, false));
     assert_eq!(dialog.select_view(), Some(view(1, true)));
-    dialog.open(&pages(&SynthId::new("espeak")), &shown("onecore", false));
-    assert_eq!(dialog.cancel(), Some(FromDialog::Cancel));
     let taken = dialog.take(&[answer(switch, shown("onecore", true), &[])]);
     assert_eq!((taken.next, taken.select_closes), (Next::Stay, true));
+    let Some(Asked::Keep(FromDialog::Change { changes, .. })) = dialog.ok() else {
+        panic!("not a keep");
+    };
+    assert_eq!(changes.len(), 1, "what was changed since OK");
+}
+
+/// One is open at a time, which goes with the settings dialog.
+#[test]
+fn select_synthesizer_is_one_and_needs_the_settings_dialog() {
+    let mut dialog = open();
+    let runs = shown("espeak", true);
+    assert!(!dialog.open_select(&select_synthesizer(), &runs));
+    dialog.shut_down();
+    assert_eq!(dialog.select_view(), None);
+    assert!(!dialog.open_select(&select_synthesizer(), &runs));
 }

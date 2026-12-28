@@ -17,7 +17,6 @@ struct ShellText;
 struct PagesDialog;
 struct SelectDialog;
 struct FailureBox;
-enum class DialogKind : std::uint8_t;
 enum class PopAt : std::uint8_t;
 enum class GuiThrow : std::uint8_t;
 
@@ -34,12 +33,13 @@ void open_select_dialog(const SelectDialog& dialog);
 void refresh_dialog();
 void rebuild_own_controls();
 void focus_categories();
-void close_dialog(DialogKind dialog);
+void close_settings();
+void close_select();
 void show_failure(const FailureBox& failure);
 bool ask_question(rust::Str title, rust::Str text);
-std::size_t dialog_handle(DialogKind dialog);
-void raise_dialog(DialogKind dialog);
-void focus_dialog(DialogKind dialog);
+std::size_t front_dialog_handle();
+void raise_front_dialog();
+void focus_front_dialog();
 std::size_t raise_message_boxes();
 
 void shut_down();

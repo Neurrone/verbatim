@@ -5,7 +5,7 @@ use verbatim_config::dialog::{PageId, SaveFailure, Shown, Words};
 use verbatim_config::pages::{Control, Kind, Page, Part, Question};
 use verbatim_log::{self as log, Category};
 
-use super::{Asker, DevicesShown, Failure, Lists, SelectView, View, options};
+use super::{DevicesShown, Failure, Lists, SelectView, View, options};
 use crate::bridge::ffi;
 use crate::plan::accessible_name;
 
@@ -188,8 +188,8 @@ pub(crate) fn question_box(question: &Question) -> (String, String) {
 pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
     let not_saved = || verbatim_i18n::t!("settings-not-saved-title");
     let device_error = || verbatim_i18n::t!("audio-device-error-title");
-    let (title, text, warning, asker) = match failure {
-        Failure::NotTaken(labels, asker) => {
+    let (title, text, warning) = match failure {
+        Failure::NotTaken(labels) => {
             // Without the colon a label ends in, as NVDA names a control in such
             // a box (`nvda/source/gui/settingsDialogs.py`, `AudioPanel.isValid`).
             let names = labels.iter().map(|label| {
@@ -198,7 +198,7 @@ pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
             });
             let names = names.collect::<Vec<_>>().join(", ");
             let text = verbatim_i18n::t!("settings-not-taken", settings = names);
-            (not_saved(), text, false, asker)
+            (not_saved(), text, false)
         }
         // NVDA's box (`nvda/source/gui/settingsDialogs.py`,
         // `SettingsPanel._validationErrorMessageBox`).
@@ -208,25 +208,25 @@ pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
             let option = verbatim_i18n::t!("settings-invalid-option", option = list);
             let text = format!("{}\n\n{category}\n{option}", text(rule));
             let title = verbatim_i18n::t!("settings-invalid-title");
-            (title, text, false, &Asker::Settings)
+            (title, text, false)
         }
         // NVDA's `_synthWarningDialog` (`nvda/source/gui/settingsDialogs.py`), whose
         // box is a warning.
-        Failure::CouldNotStart(name, asker) => {
+        Failure::CouldNotStart(name) => {
             let text = verbatim_i18n::t!("synth-error", name = text(name));
-            (verbatim_i18n::t!("synth-error-title"), text, true, asker)
+            (verbatim_i18n::t!("synth-error-title"), text, true)
         }
-        Failure::DeviceNotOpened(asker) => {
+        Failure::DeviceNotOpened => {
             let text = verbatim_i18n::t!("audio-device-not-opened");
-            (device_error(), text, false, asker)
+            (device_error(), text, false)
         }
         Failure::DeviceStillChanging => {
             let text = verbatim_i18n::t!("audio-device-still-changing");
-            (device_error(), text, false, &Asker::Settings)
+            (device_error(), text, false)
         }
-        Failure::NotSaved(asker) => {
+        Failure::NotSaved => {
             let text = verbatim_i18n::t!("settings-not-saved");
-            (not_saved(), text, false, asker)
+            (not_saved(), text, false)
         }
         // NVDA's two texts by the cause (`nvda/source/gui/__init__.py` 246 to 262).
         Failure::ConfigurationNotSaved(why) => {
@@ -234,7 +234,7 @@ pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
                 SaveFailure::Denied => verbatim_i18n::t!("settings-not-saved"),
                 SaveFailure::Other => verbatim_i18n::t!("settings-not-saved-see-log"),
             };
-            (not_saved(), text, false, &Asker::Closed)
+            (not_saved(), text, false)
         }
         // NVDA's box, a warning (`nvda/source/core.py` 156 to 169).
         Failure::SettingsFileFailed => {
@@ -244,19 +244,13 @@ pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
                 verbatim_i18n::t!("settings-file-failed-log"),
             ];
             let text = text.join("\n");
-            (title, text, true, &Asker::Closed)
+            (title, text, true)
         }
-    };
-    let over = match asker {
-        Asker::Settings => ffi::BoxOver::Settings,
-        Asker::Select => ffi::BoxOver::Select,
-        Asker::Closed => ffi::BoxOver::Frame,
     };
     ffi::FailureBox {
         title,
         text,
         warning,
-        over,
     }
 }
 
@@ -315,7 +309,6 @@ mod tests {
     fn cores_own_boxes_have_nvdas_words() {
         let box_of = |failure| {
             let shown = failure_box(&failure);
-            assert_eq!(shown.over, ffi::BoxOver::Frame);
             (shown.title, shown.text, shown.warning)
         };
         let text = "Your configuration file contains errors. Your configuration has been \
@@ -328,54 +321,39 @@ mod tests {
         let not_saved = |text: &str| ("Error".to_owned(), text.to_owned(), false);
         let of_command = |why| box_of(Failure::ConfigurationNotSaved(why));
         assert_eq!(of_command(SaveFailure::Denied), not_saved(text));
-        assert_eq!(box_of(Failure::NotSaved(Asker::Closed)), not_saved(text));
+        assert_eq!(box_of(Failure::NotSaved), not_saved(text));
         let text = "Could not save configuration; see the log for more details.";
         assert_eq!(of_command(SaveFailure::Other), not_saved(text));
     }
 
     /// NVDA's words and its warning (`nvda/source/gui/settingsDialogs.py`,
-    /// `_synthWarningDialog`), over the window that asked.
+    /// `_synthWarningDialog`).
     #[test]
     fn a_synthesizer_that_did_not_start_is_told_of_as_nvda_does() {
-        for (asker, over) in [
-            (Asker::Select, ffi::BoxOver::Select),
-            (Asker::Closed, ffi::BoxOver::Frame),
-        ] {
-            let name = Words::Message("synth-name-onecore".into());
-            let told = failure_box(&Failure::CouldNotStart(name, asker));
-            assert_eq!(told.title, "Synthesizer Error");
-            let text = told.text.replace(['\u{2068}', '\u{2069}'], "");
-            assert_eq!(
-                text,
-                "Could not load the Windows OneCore voices synthesizer."
-            );
-            assert!(told.warning);
-            assert_eq!(told.over, over);
-        }
+        let name = Words::Message("synth-name-onecore".into());
+        let told = failure_box(&Failure::CouldNotStart(name));
+        assert_eq!(told.title, "Synthesizer Error");
+        let text = told.text.replace(['\u{2068}', '\u{2069}'], "");
+        assert_eq!(
+            text,
+            "Could not load the Windows OneCore voices synthesizer."
+        );
+        assert!(told.warning);
     }
 
-    /// The box of a device, over the window that asked: an error, in words that say the
-    /// original choice remains (Dickson, 2026-12-28).
+    /// The box of a device: an error, in words that say the original choice remains
+    /// (Dickson, 2026-12-28).
     #[test]
     fn a_device_that_did_not_open_is_told_of_in_an_error_box() {
-        for (asker, over) in [
-            (Asker::Settings, ffi::BoxOver::Settings),
-            (Asker::Closed, ffi::BoxOver::Frame),
-        ] {
-            let told = failure_box(&Failure::DeviceNotOpened(asker));
-            assert_eq!(told.title, "Audio Device Error");
-            let text = "Switching to another output device failed, because the audio device \
-                        could not be opened. The original choice remains.";
-            assert_eq!((told.text.as_str(), told.warning), (text, false));
-            assert_eq!(told.over, over);
-        }
+        let told = failure_box(&Failure::DeviceNotOpened);
+        assert_eq!(told.title, "Audio Device Error");
+        let text = "Switching to another output device failed, because the audio device \
+                    could not be opened. The original choice remains.";
+        assert_eq!((told.text.as_str(), told.warning), (text, false));
         let told = failure_box(&Failure::DeviceStillChanging);
         let text = "The output device could not be changed, because an earlier change of it has \
                     not ended.";
-        assert_eq!(
-            (told.text.as_str(), told.over),
-            (text, ffi::BoxOver::Settings)
-        );
+        assert_eq!((told.text.as_str(), told.warning), (text, false));
     }
 
     /// Each word of each page is a message that exists, or building the dialog
@@ -475,7 +453,7 @@ mod tests {
         let general = espeak_pages().remove(0);
         let labels = general.controls().map(|one| one.label.clone());
         let labels = labels.collect();
-        let told = failure_box(&Failure::NotTaken(labels, Asker::Settings));
+        let told = failure_box(&Failure::NotTaken(labels));
         let (title, text) = (told.title, told.text);
         assert_eq!(title, "Error");
         // Fluent marks what it puts in, for text of either direction.

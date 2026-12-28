@@ -155,10 +155,7 @@ fn a_refused_keep_waits_again_whole_and_the_window_stays() {
     let taken = dialog.take(&[answer(number, shown(&[]), &[refusal])]);
     let label = Words::Message(Cow::Borrowed("audio-sound-volume"));
     assert_eq!(taken.next, Next::Stay);
-    assert_eq!(
-        taken.failures,
-        [Failure::NotTaken(vec![label], Asker::Settings)]
-    );
+    assert_eq!(taken.failures, [Failure::NotTaken(vec![label])]);
     assert_eq!(view(&dialog, SOUNDS).position, Some(0));
     assert_eq!(view(&dialog, VOLUME).position, Some(40));
     let (again, resent) = keep(dialog.ok());
@@ -200,7 +197,7 @@ fn a_failed_save_keeps_the_window_and_the_next_ok_saves_again() {
     let kept = shown(&[(SOUNDS, OFF)]);
     let taken = dialog.take(&[answer(number, kept, &[Problem::NotSaved])]);
     assert_eq!(taken.next, Next::Stay);
-    assert_eq!(taken.failures, [Failure::NotSaved(Asker::Settings)]);
+    assert_eq!(taken.failures, [Failure::NotSaved]);
     assert_eq!(view(&dialog, SOUNDS).position, Some(0));
     let (_, changes) = keep(dialog.ok());
     assert_eq!(changes, []);
@@ -299,7 +296,7 @@ fn the_answer_of_a_closed_window_does_nothing_to_the_next() {
     let late = answer(old, shown(&[]), &[Problem::NotSaved]);
     let taken = dialog.take(&[late]);
     assert_eq!(taken.next, Next::Stay);
-    assert_eq!(taken.failures, [Failure::NotSaved(Asker::Closed)]);
+    assert_eq!(taken.failures, [Failure::NotSaved]);
     assert_eq!(view(&dialog, VOLUME).position, Some(40));
     let good = answer(new, shown(&[]), &[]);
     assert_eq!(dialog.take(&[good]), quiet(Next::Close));

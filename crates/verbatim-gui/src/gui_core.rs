@@ -10,7 +10,7 @@ use verbatim_model::Tenths;
 
 use crate::bridge::ffi;
 use crate::gui_thread::GuiThread;
-use crate::lifecycle::{self, BoxShown, Exit, Frame, Lifecycle};
+use crate::lifecycle::{BoxShown, Exit, Frame, Lifecycle};
 use crate::menu_loop::GuiMessage;
 use crate::of_core::{Acting, OfCore};
 use crate::{Placement, foreground, hidden_frame, keys, plan, tray};
@@ -276,14 +276,14 @@ impl GuiCore {
         self.post_popup(after);
     }
 
-    /// Raises a dialog, takes the foreground for it, and focuses it, so its
+    /// Raises the front dialog, takes the foreground for it, and focuses it, so its
     /// controls are read as they gain focus.
-    pub(super) fn focus_foreground(&self, dialog: ffi::DialogKind) {
-        self.gui.raise_dialog(dialog);
-        if let Some(hwnd) = foreground::hwnd_of(self.gui.dialog_handle(dialog)) {
+    pub(super) fn focus_foreground(&self) {
+        self.gui.raise_front_dialog();
+        if let Some(hwnd) = foreground::hwnd_of(self.gui.front_dialog_handle()) {
             foreground::force_foreground(self.gui, hwnd);
         }
-        self.gui.focus_dialog(dialog);
+        self.gui.focus_front_dialog();
     }
 
     /// Tears down the tray, the dialogs, and the frame, and ends the event
@@ -297,14 +297,9 @@ impl GuiCore {
         self.gui.shut_down();
     }
 
-    /// A dialog closed.
-    pub(super) fn dialog_closed(&self, dialog: ffi::DialogKind) {
-        let which = match dialog {
-            ffi::DialogKind::Settings => lifecycle::Dialog::Settings,
-            ffi::DialogKind::Select => lifecycle::Dialog::Select,
-            _ => return,
-        };
-        let after = self.lifecycle.borrow_mut().closed(which);
+    /// The settings dialog closed.
+    pub(super) fn settings_closed(&self) {
+        let after = self.lifecycle.borrow_mut().settings_closed();
         self.post_popup(after);
     }
 }

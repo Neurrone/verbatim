@@ -1,11 +1,11 @@
-//! Select Synthesizer's state, a window of its own, open or not beside the settings
-//! dialog's.
+//! Select Synthesizer's state, part of the state of the settings dialog's window, which
+//! it is modal over.
 
 use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{Change, ChangeNumber, FromDialog, How, Problem, Shown};
 use verbatim_config::pages::Page;
 
-use super::{Asker, Dialog, Failure, Held, could_not_use, next};
+use super::{Dialog, Failure, Held, Stage, Then, could_not_use, next};
 
 /// What an open Select Synthesizer holds.
 #[derive(Debug)]
@@ -74,10 +74,10 @@ impl Select {
         self.switch = Switch::No;
         let list = &self.list;
         let failure = |problem: &Problem| match problem {
-            Problem::CouldNotUse(change) => could_not_use(change, Asker::Select),
-            Problem::NotSaved => Failure::NotSaved(Asker::Select),
+            Problem::CouldNotUse(change) => could_not_use(change),
+            Problem::NotSaved => Failure::NotSaved,
             Problem::NoSuchSetting(_) | Problem::NotAllowed(_) | Problem::NotRunning(_) => {
-                Failure::NotTaken(vec![list.control.label.clone()], Asker::Select)
+                Failure::NotTaken(vec![list.control.label.clone()])
             }
         };
         problems.iter().map(failure).collect()
@@ -85,14 +85,30 @@ impl Select {
 }
 
 impl Dialog {
-    /// Select Synthesizer opens as `page` describes it, with what Core has `shown`.
-    pub(crate) fn open_select(&mut self, page: &Page, shown: &Shown) {
-        self.select = Select::new(page, shown);
+    /// Select Synthesizer opens as `page` describes it, with what Core has `shown`:
+    /// whether it did, which it does not where it is open, nor over no window.
+    pub(crate) fn open_select(&mut self, page: &Page, shown: &Shown) -> bool {
+        let Some(window) = &mut self.window else {
+            return false;
+        };
+        if window.select.is_some() {
+            return false;
+        }
+        window.select = Select::new(page, shown);
+        if let Stage::Keeping { then, .. } = &mut window.stage {
+            *then = Then::Stay;
+        }
+        window.select.is_some()
+    }
+
+    /// Select Synthesizer's state, where it is open.
+    fn select(&self) -> Option<&Select> {
+        self.window.as_ref()?.select.as_ref()
     }
 
     /// What Select Synthesizer is to show; none where it is not open.
     pub(crate) fn select_view(&self) -> Option<SelectView> {
-        self.select.as_ref().map(|select| SelectView {
+        self.select().map(|select| SelectView {
             position: select.list.position(select.list.value()),
             switching: select.switch != Switch::No,
         })
@@ -101,7 +117,8 @@ impl Dialog {
     /// The user moved Select Synthesizer's list to `position`. In a switch it goes
     /// back to the one chosen, as the view says.
     pub(crate) fn select_edited(&mut self, position: i32) {
-        if let Some(select) = &mut self.select
+        if let Some(window) = &mut self.window
+            && let Some(select) = &mut window.select
             && select.switch == Switch::No
         {
             select.list.edit(position, |value| value);
@@ -111,7 +128,7 @@ impl Dialog {
     /// Select Synthesizer's OK: what to send, though the one that runs is chosen,
     /// since that may be a fallback. Nothing is sent in a switch.
     pub(crate) fn select_ok(&mut self) -> Option<FromDialog> {
-        let select = self.select.as_mut()?;
+        let select = self.window.as_mut()?.select.as_mut()?;
         if select.switch != Switch::No {
             return None;
         }
@@ -131,6 +148,7 @@ impl Dialog {
     /// Core is told nothing, so that the settings dialog's tries stay, and a switch
     /// goes on.
     pub(crate) fn select_cancel(&mut self) -> bool {
-        self.select.take().is_some()
+        let window = self.window.as_mut();
+        window.is_some_and(|window| window.select.take().is_some())
     }
 }

@@ -46,6 +46,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "verbatim-gui/cpp/gui.h"
@@ -103,11 +104,8 @@ struct Shell {
     // The menu Verbatim+V pops from the frame.
     wxMenu* menu = nullptr;
     PagesDialogWindow* settings = nullptr;
+    // Over the settings dialog, which is disabled while it is open; none without it.
     SelectDialogWindow* select = nullptr;
-    // Which of the settings dialog and Select Synthesizer the user was last in, noted
-    // as Windows activates each (NoteWhenActive); none until one has been. It may have
-    // closed since.
-    std::optional<DialogKind> last_in;
     // The question AskYesNo has up, if any.
     const NativeQuestion* question = nullptr;
     // The windows of the message boxes up, oldest first.
@@ -315,8 +313,6 @@ void ClickButton(wxButton* button) {
     click.SetEventObject(button);
     button->Command(click);
 }
-
-void CloseDialog(DialogKind kind);
 
 // Puts `items` in `choice` and selects `selection` (-1 for none), touching
 // the widget only where it differs, so a focused choice keeps its place and
@@ -1165,11 +1161,12 @@ private:
 };
 
 // Select Synthesizer: one list, whose state Rust holds as it does the settings
-// dialog's controls. OK leaves it open until Core has answered.
+// dialog's controls. OK leaves it open until Core has answered. It is over
+// `settings`, the settings dialog (open_select_dialog).
 class SelectDialogWindow : public wxDialog {
 public:
-    SelectDialogWindow(wxWindow* parent, const SelectDialog& model)
-        : wxDialog(parent, wxID_ANY, Text(model.title), wxDefaultPosition, wxDefaultSize,
+    SelectDialogWindow(PagesDialogWindow* settings, const SelectDialog& model)
+        : wxDialog(settings, wxID_ANY, Text(model.title), wxDefaultPosition, wxDefaultSize,
                    wxDEFAULT_DIALOG_STYLE),
           switching_(Text(model.switching)) {
         auto* outer = new wxBoxSizer(wxVERTICAL);
@@ -1227,49 +1224,16 @@ private:
     wxStaticText* status_ = nullptr;
 };
 
-wxDialog* DialogOf(DialogKind kind) {
+// The dialog in front, which is the one the user can be in: Select Synthesizer if it
+// is open, or else the settings dialog; none where neither is.
+wxDialog* FrontDialog() {
     if (g_shell == nullptr) {
         return nullptr;
     }
-    if (kind == DialogKind::Settings) {
-        return g_shell->settings;
-    }
-    if (kind == DialogKind::Select) {
+    if (g_shell->select != nullptr) {
         return g_shell->select;
     }
-    return nullptr;
-}
-
-// Destroys `dialog`, one of those that are not modal. The frame, every
-// dialog's parent, is hidden, so wxWidgets has Windows give a dialog the active
-// window as its owner (wxDialogBase::GetParentForModalDialog): another dialog,
-// where that one was active as this one opened. Windows would destroy the owned
-// one with its owner, so it is let go first, and has no owner from then on, as one
-// opened from another program.
-void DestroyDialog(wxDialog* dialog) {
-    for (wxDialog* other : {static_cast<wxDialog*>(g_shell->settings),
-                            static_cast<wxDialog*>(g_shell->select)}) {
-        if (other != nullptr && ::GetWindow(other->GetHWND(), GW_OWNER) == dialog->GetHWND()) {
-            ::SetWindowLongPtrW(other->GetHWND(), GWLP_HWNDPARENT, 0);
-        }
-    }
-    dialog->Destroy();
-}
-
-// The one way a dialog closes while the GUI runs: forget it, destroy it, and tell
-// Rust.
-void CloseDialog(DialogKind kind) {
-    wxDialog* dialog = DialogOf(kind);
-    if (dialog == nullptr) {
-        return;
-    }
-    if (kind == DialogKind::Settings) {
-        g_shell->settings = nullptr;
-    } else {
-        g_shell->select = nullptr;
-    }
-    DestroyDialog(dialog);
-    g_shell->core.dialog_closed(kind);
+    return g_shell->settings;
 }
 
 // The GUI thread's terminate handler, which run_event_loop sets: what an
@@ -1463,37 +1427,26 @@ bool pop_menu(PopAt at) {
     return g_shell->frame->PopupMenu(g_shell->menu);
 }
 
-namespace {
-
-// Notes `dialog`, one of the two that a box is shown over, as the one the user was
-// last in, whenever Windows activates it.
-void NoteWhenActive(wxDialog* dialog, DialogKind kind) {
-    dialog->Bind(wxEVT_ACTIVATE, [kind](wxActivateEvent& event) {
-        if (event.GetActive()) {
-            g_shell->last_in = kind;
-        }
-        // wxWidgets' own handling gives the focus back to the control that had it.
-        event.Skip();
-    });
-}
-
-} // namespace
-
 void open_pages_dialog(const PagesDialog& dialog) {
     if (g_shell == nullptr || g_shell->settings != nullptr) {
         return;
     }
     g_shell->settings = new PagesDialogWindow(g_shell->frame, dialog);
-    NoteWhenActive(g_shell->settings, DialogKind::Settings);
     g_shell->settings->Show(true);
 }
 
+// Modal as a message box is, by an owner that is disabled, but with no loop of its
+// own (wxDialog::ShowModal). It opens while a drain acts on what Core said, and a loop
+// there would hold back the rest until it closed; and it closes at Core's word, which
+// a loop inside its own, a message box's or the menu's, would hold back in turn.
+// wxWidgets has to know that the owner is disabled, or a message box over this window
+// would enable it as the box closes (wxWindowDisabler).
 void open_select_dialog(const SelectDialog& dialog) {
-    if (g_shell == nullptr || g_shell->select != nullptr) {
+    if (g_shell == nullptr || g_shell->settings == nullptr || g_shell->select != nullptr) {
         return;
     }
-    g_shell->select = new SelectDialogWindow(g_shell->frame, dialog);
-    NoteWhenActive(g_shell->select, DialogKind::Select);
+    g_shell->select = new SelectDialogWindow(g_shell->settings, dialog);
+    g_shell->settings->Disable();
     g_shell->select->Show(true);
 }
 
@@ -1518,28 +1471,32 @@ void focus_categories() {
     }
 }
 
-void close_dialog(DialogKind dialog) {
-    CloseDialog(dialog);
+void close_settings() {
+    if (g_shell == nullptr || g_shell->settings == nullptr) {
+        return;
+    }
+    wxDialog* const closed = std::exchange(g_shell->settings, nullptr);
+    closed->Destroy();
+    g_shell->core.settings_closed();
+}
+
+void close_select() {
+    if (g_shell == nullptr || g_shell->select == nullptr) {
+        return;
+    }
+    wxDialog* const closed = std::exchange(g_shell->select, nullptr);
+    // First, since Windows activates one that is enabled as this one goes.
+    g_shell->settings->Enable();
+    closed->Destroy();
 }
 
 void show_failure(const FailureBox& failure) {
     if (g_shell == nullptr || g_shell->shutting_down) {
         return;
     }
-    wxWindow* parent = g_shell->frame;
-    if (failure.over == BoxOver::Settings && g_shell->settings != nullptr) {
-        parent = g_shell->settings;
-    } else if (failure.over == BoxOver::Select && g_shell->select != nullptr) {
-        parent = g_shell->select;
-    }
-    // Of the two dialogs, over the one the user was last in: Windows focuses the one
-    // under a box as it closes, and an answer can come after the user has gone from the
-    // one that asked to the other. Neither the active window nor the order of the
-    // windows tells it: the hidden frame may have been raised for the box, and Windows
-    // keeps a dialog opened from another one in front of that one.
-    if (failure.over != BoxOver::Frame && g_shell->settings != nullptr &&
-        g_shell->select != nullptr && g_shell->last_in) {
-        parent = DialogOf(*g_shell->last_in);
+    wxWindow* parent = FrontDialog();
+    if (parent == nullptr) {
+        parent = g_shell->frame;
     }
     const wxString caption = Text(failure.title);
     const NativeModal box(caption);
@@ -1557,19 +1514,19 @@ bool ask_question(rust::Str title, rust::Str text) {
     return yes && !g_shell->shutting_down;
 }
 
-std::size_t dialog_handle(DialogKind dialog) {
-    wxDialog* window = DialogOf(dialog);
+std::size_t front_dialog_handle() {
+    wxDialog* window = FrontDialog();
     return window == nullptr ? 0 : reinterpret_cast<std::size_t>(window->GetHWND());
 }
 
-void raise_dialog(DialogKind dialog) {
-    if (wxDialog* window = DialogOf(dialog)) {
+void raise_front_dialog() {
+    if (wxDialog* window = FrontDialog()) {
         window->Raise();
     }
 }
 
-void focus_dialog(DialogKind dialog) {
-    if (wxDialog* window = DialogOf(dialog)) {
+void focus_front_dialog() {
+    if (wxDialog* window = FrontDialog()) {
         window->SetFocus();
     }
 }
@@ -1594,10 +1551,11 @@ void shut_down() {
     if (g_shell->tray != nullptr) {
         g_shell->tray->RemoveIcon();
     }
-    for (wxDialog* dialog : {static_cast<wxDialog*>(g_shell->settings),
-                             static_cast<wxDialog*>(g_shell->select)}) {
+    // An owned window before its owner.
+    for (wxDialog* dialog : {static_cast<wxDialog*>(g_shell->select),
+                             static_cast<wxDialog*>(g_shell->settings)}) {
         if (dialog != nullptr) {
-            DestroyDialog(dialog);
+            dialog->Destroy();
         }
     }
     g_shell->settings = nullptr;

@@ -104,6 +104,6 @@ fn a_refusal_beside_the_rules_is_told_of_too() {
     let refused = [INSERT, LAYOUT].map(|name| Problem::NotAllowed(SettingAt::own(name)));
     let taken = dialog.take(&[answer(number, shown(&[]), &refused)]);
     let label = Words::Message(Cow::Borrowed("keyboard-layout"));
-    let not_taken = Failure::NotTaken(vec![label], Asker::Settings);
+    let not_taken = Failure::NotTaken(vec![label]);
     assert_eq!(taken.failures, [none_checked(), not_taken]);
 }

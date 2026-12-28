@@ -123,16 +123,6 @@ pub(crate) mod ffi {
         Exit,
     }
 
-    /// One of the GUI's modeless dialogs.
-    #[derive(Debug)]
-    #[repr(u8)]
-    enum DialogKind {
-        /// The settings dialog.
-        Settings,
-        /// Select Synthesizer.
-        Select,
-    }
-
     /// The words of a dialog of categories beside its pages.
     struct DialogFrame {
         /// The label above the category list, with its mnemonic.
@@ -251,19 +241,6 @@ pub(crate) mod ffi {
         Apply,
     }
 
-    /// The window that asked for what a box tells of, which it is shown over, unless
-    /// both dialogs are open and the user was last in the other.
-    #[derive(Debug)]
-    #[repr(u8)]
-    enum BoxOver {
-        /// The hidden frame.
-        Frame,
-        /// The settings dialog.
-        Settings,
-        /// Select Synthesizer.
-        Select,
-    }
-
     /// A box that tells of a failure, with OK alone.
     struct FailureBox {
         /// Its title.
@@ -272,8 +249,6 @@ pub(crate) mod ffi {
         text: String,
         /// Whether it is a warning, and not an error.
         warning: bool,
-        /// What it is over.
-        over: BoxOver,
     }
 
     /// Select Synthesizer.
@@ -392,8 +367,8 @@ pub(crate) mod ffi {
         fn tray_clicked(self: &GuiCore);
         /// A menu item was chosen.
         fn menu_chosen(self: &GuiCore, choice: MenuChoice);
-        /// A dialog closed and was destroyed.
-        fn dialog_closed(self: &GuiCore, dialog: DialogKind);
+        /// The settings dialog closed and was destroyed.
+        fn settings_closed(self: &GuiCore);
         /// What each control of the settings dialog is to show; none once its
         /// state has ended.
         fn dialog_views(self: &GuiCore) -> Vec<ControlView>;
@@ -482,7 +457,8 @@ pub(crate) mod ffi {
         /// `dialog_views`, `dialog_edited` and `dialog_button`.
         unsafe fn open_pages_dialog(dialog: &PagesDialog);
         /// Builds and shows Select Synthesizer, which calls the GUI's
-        /// `select_view`, `select_edited` and `select_button`.
+        /// `select_view`, `select_edited` and `select_button`, over the settings
+        /// dialog, which cannot be used until it has closed.
         unsafe fn open_select_dialog(dialog: &SelectDialog);
         /// Has the widgets of the settings dialog show what `dialog_views` says,
         /// and those of Select Synthesizer what `select_view` does, touching only
@@ -495,21 +471,26 @@ pub(crate) mod ffi {
         /// Focuses the settings dialog's list of categories, if the focus is still
         /// where it was as Apply was pressed. Nothing happens when it is not open.
         unsafe fn focus_categories();
-        /// Closes a dialog, which is told to `dialog_closed`. Nothing happens
-        /// when it is not open.
-        unsafe fn close_dialog(dialog: DialogKind);
-        /// Shows a box, returning once it is closed.
+        /// Closes the settings dialog, which is told to `settings_closed`. Nothing
+        /// happens when it is not open.
+        unsafe fn close_settings();
+        /// Closes Select Synthesizer, and the focus goes back to where it was in the
+        /// settings dialog. Nothing happens when it is not open.
+        unsafe fn close_select();
+        /// Shows a box over the front dialog, or over the hidden frame where none is
+        /// open, returning once it is closed.
         unsafe fn show_failure(failure: &FailureBox);
         /// Asks a question in a warning box with Yes, the default, and No,
         /// over the settings dialog, returning once it is answered: true for
         /// Yes. A shutdown answers No.
         unsafe fn ask_question(title: &str, text: &str) -> bool;
-        /// A dialog's native window handle, or 0 when it is not open.
-        unsafe fn dialog_handle(dialog: DialogKind) -> usize;
-        /// Raises a dialog above other windows.
-        unsafe fn raise_dialog(dialog: DialogKind);
-        /// Gives a dialog the keyboard focus.
-        unsafe fn focus_dialog(dialog: DialogKind);
+        /// The native window handle of the front dialog, which is Select Synthesizer
+        /// if it is open and else the settings dialog, or 0 when none is.
+        unsafe fn front_dialog_handle() -> usize;
+        /// Raises the front dialog above other windows.
+        unsafe fn raise_front_dialog();
+        /// Gives the front dialog the keyboard focus.
+        unsafe fn focus_front_dialog();
 
         /// Raises every native modal box up, each shown inside the
         /// `NativeModal` guard, oldest first, and returns the newest's

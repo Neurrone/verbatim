@@ -86,6 +86,7 @@ The menu's Settings item and the button that opens Select Synthesizer both ask C
 - **A control with an edit does not take what Core shows,** so the edit is not lost. One without takes it and is not sent, so a value that a command changed meanwhile stays.
 - **The window's state ends before any control is destroyed.** A control tells of changes as it goes, and none is sent after `Cancel`.
 - **No box is opened inside another's action,** nor before all that Core said has been acted on, since the box's loop runs other events.
+- **Select Synthesizer is modal over the settings dialog,** as NVDA's is: its state is part of that window's, nothing of the settings dialog can be used until it has closed, and it runs no loop of its own.
 - **A failure whose window has closed** is still told, where a synthesizer or a device could not be used or the file was not written.
 - **When another synthesizer runs,** only its own controls are built again, and the settings the file has for each synthesizer become the new one's. Every other control keeps its edit and the focus.
 
@@ -160,7 +161,8 @@ Core asks the audio thread for it directly, and only the answer puts it in effec
 - **A rate tried, stepped by the ring, then OK or Cancel.** The step stays.
 - **Select Synthesizer's OK, Escape, then the menu's Settings item.** The page waits until a synthesizer runs. If the switch failed, its box comes first, and the page is refused under it.
 - **A new audio device does not open, with the sounds' volume changed beside it.** The volume is saved. The box comes over the dialog, which stays open and shows the device before.
-- **A failure is told of while the settings dialog and Select Synthesizer are both open.** The box comes over the one the user was last in, whichever asked, so closing it leaves the user there.
+- **A failure is told of while Select Synthesizer is open over the settings dialog.** The box comes over Select Synthesizer, whichever asked, so closing it leaves the user there. Any box goes over the front dialog, or over the hidden frame where none is open.
+- **OK, then Change... before Core has answered.** Select Synthesizer opens, and the settings dialog stays open under it and after it, as after Apply.
 - **An audio device chosen, and Verbatim quits before it has opened.** The file has the one before.
 - **Core is started again.** A change whose step panics is never posted, and one posted is lost if Core dies before the saver's rename; the old file is then whole. A dead Core's write already in the kernel can land after the new Core has read the file. Its unfinished work can also make a good file unreadable to the new Core, which then starts on the defaults and moves the file to the backup, or saves nothing while it cannot be moved.
 

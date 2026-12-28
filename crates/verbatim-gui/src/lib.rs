@@ -60,7 +60,10 @@
 //!   answer, Verbatim's windows are frozen, and nothing else of it waits for them.
 //! - A modal returns its result, and its action runs afterwards, never from
 //!   inside the modal, as NVDA's message dialogs return a callback to run on
-//!   their result (NVDA's `changes.md`, #17582).
+//!   their result (NVDA's `changes.md`, #17582). Select Synthesizer is modal over the
+//!   settings dialog with no loop at all: that dialog is disabled until it closes, so
+//!   what Core says goes on being taken, and it closes at Core's word whatever loop
+//!   runs then.
 //! - No new modal opens once shutdown starts. Core's shutdown ends the open
 //!   dialogs, then waits for the GUI thread only within a bound
 //!   ([`Ending::wait`]), so an open dialog cannot hold Verbatim's exit.

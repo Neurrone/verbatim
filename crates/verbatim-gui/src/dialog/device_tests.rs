@@ -182,8 +182,7 @@ fn a_device_that_does_not_open_is_told_of_and_the_original_shown() {
         let problems = vec![Problem::CouldNotUse(device), Problem::NotSaved];
         let taken = dialog.take(&[answer(number, shown(original, 40), problems)]);
         assert_eq!(taken.next, Next::Stay);
-        let asker = Asker::Settings;
-        let told = [Failure::DeviceNotOpened(asker), Failure::NotSaved(asker)];
+        let told = [Failure::DeviceNotOpened, Failure::NotSaved];
         assert_eq!(taken.failures, told);
         assert_eq!(view(&dialog, DEVICE), available(position));
         assert_eq!(view(&dialog, VOLUME), available(40));
@@ -210,8 +209,10 @@ fn a_device_chosen_while_one_is_out_is_refused_alone() {
         Problem::NotSaved,
     ];
     let taken = dialog.take(&[answer(number, shown("default", 40), problems)]);
-    let not_saved = Failure::NotSaved(Asker::Settings);
-    assert_eq!(taken.failures, [Failure::DeviceStillChanging, not_saved]);
+    assert_eq!(
+        taken.failures,
+        [Failure::DeviceStillChanging, Failure::NotSaved]
+    );
     assert_eq!(view(&dialog, DEVICE), available(0));
     let taken = dialog.take(&[answer(first, shown("speakers", 40), Vec::new())]);
     assert_eq!((taken.next, taken.failures), (Next::Stay, Vec::new()));
@@ -228,7 +229,7 @@ fn a_device_that_does_not_open_after_escape_is_told_of_with_no_window() {
     dialog.cancel().expect("it was open");
     let problems = vec![Problem::CouldNotUse(device)];
     let taken = dialog.take(&[answer(number, shown("default", 100), problems)]);
-    assert_eq!(taken.failures, [Failure::DeviceNotOpened(Asker::Closed)]);
+    assert_eq!(taken.failures, [Failure::DeviceNotOpened]);
 }
 
 /// The dialog is opened again while the device chosen in place of an absent one is

@@ -77,7 +77,8 @@ impl GuiThread {
         unsafe { ffi::open_pages_dialog(dialog) }
     }
 
-    /// Builds and shows Select Synthesizer, over the state `GuiCore` holds.
+    /// Builds and shows Select Synthesizer over the settings dialog, over the state
+    /// `GuiCore` holds.
     pub(crate) fn open_select_dialog(self, dialog: &ffi::SelectDialog) {
         // SAFETY: `self` shows this is the GUI thread.
         unsafe { ffi::open_select_dialog(dialog) }
@@ -103,13 +104,20 @@ impl GuiThread {
         unsafe { ffi::focus_categories() }
     }
 
-    /// Closes a dialog, if it is open.
-    pub(crate) fn close_dialog(self, dialog: ffi::DialogKind) {
+    /// Closes the settings dialog, if it is open.
+    pub(crate) fn close_settings(self) {
         // SAFETY: `self` shows this is the GUI thread.
-        unsafe { ffi::close_dialog(dialog) }
+        unsafe { ffi::close_settings() }
     }
 
-    /// Shows a box, returning once it is closed.
+    /// Closes Select Synthesizer, if it is open.
+    pub(crate) fn close_select(self) {
+        // SAFETY: `self` shows this is the GUI thread.
+        unsafe { ffi::close_select() }
+    }
+
+    /// Shows a box over the front dialog, or over the hidden frame where none is
+    /// open, returning once it is closed.
     pub(crate) fn show_failure(self, failure: &ffi::FailureBox) {
         // SAFETY: `self` shows this is the GUI thread.
         unsafe { ffi::show_failure(failure) }
@@ -122,22 +130,23 @@ impl GuiThread {
         unsafe { ffi::ask_question(title, text) }
     }
 
-    /// A dialog's native window handle, or 0 when it is not open.
-    pub(crate) fn dialog_handle(self, dialog: ffi::DialogKind) -> usize {
+    /// The native window handle of the front dialog, which is Select Synthesizer if
+    /// it is open and else the settings dialog, or 0 when none is.
+    pub(crate) fn front_dialog_handle(self) -> usize {
         // SAFETY: `self` shows this is the GUI thread.
-        unsafe { ffi::dialog_handle(dialog) }
+        unsafe { ffi::front_dialog_handle() }
     }
 
-    /// Raises a dialog above other windows.
-    pub(crate) fn raise_dialog(self, dialog: ffi::DialogKind) {
+    /// Raises the front dialog above other windows.
+    pub(crate) fn raise_front_dialog(self) {
         // SAFETY: `self` shows this is the GUI thread.
-        unsafe { ffi::raise_dialog(dialog) }
+        unsafe { ffi::raise_front_dialog() }
     }
 
-    /// Gives a dialog the keyboard focus.
-    pub(crate) fn focus_dialog(self, dialog: ffi::DialogKind) {
+    /// Gives the front dialog the keyboard focus.
+    pub(crate) fn focus_front_dialog(self) {
         // SAFETY: `self` shows this is the GUI thread.
-        unsafe { ffi::focus_dialog(dialog) }
+        unsafe { ffi::focus_front_dialog() }
     }
 
     /// Raises every native modal box up, each shown inside the C++ layer's

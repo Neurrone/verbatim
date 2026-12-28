@@ -120,10 +120,10 @@ impl GuiCore {
             Next::Applied => self.gui.focus_categories(),
             Next::Post(said) => of_core.say(Some(said)),
             Next::PressOk => later.push(Later::PressOk),
-            Next::Close => self.gui.close_dialog(ffi::DialogKind::Settings),
+            Next::Close => self.gui.close_settings(),
         }
         if taken.select_closes {
-            self.gui.close_dialog(ffi::DialogKind::Select);
+            self.gui.close_select();
         }
         self.gui.refresh_dialog();
         // An answer after a page was asked for shows the same window.
@@ -142,26 +142,30 @@ impl GuiCore {
         later
     }
 
-    /// Opens Select Synthesizer with what Core has `shown`, or focuses it.
+    /// Opens Select Synthesizer over the settings dialog with what Core has `shown`,
+    /// or focuses it. Nothing opens once that dialog has closed, as it has as the GUI
+    /// shuts down.
     fn show_select(&self, of_core: &OfCore, shown: &Shown) {
-        let action = self.lifecycle.borrow_mut().request_select();
-        match action {
-            OpenSettings::Ignore => {}
-            OpenSettings::Blocked => refuse(&Acting(self)),
-            OpenSettings::FocusExisting => self.focus_foreground(ffi::DialogKind::Select),
-            OpenSettings::Create => {
-                let page = select_synthesizer();
-                of_core.dialog.borrow_mut().open_select(&page, shown);
-                self.pre_popup();
-                self.gui.open_select_dialog(&window::select(&page, shown));
-                self.focus_foreground(ffi::DialogKind::Select);
-            }
+        if !of_core.dialog.borrow().is_open() {
+            return;
         }
+        if self.lifecycle.borrow().box_up() {
+            refuse(&Acting(self));
+            return;
+        }
+        let page = select_synthesizer();
+        let opens = of_core.dialog.borrow_mut().open_select(&page, shown);
+        if opens {
+            self.pre_popup();
+            self.gui.open_select_dialog(&window::select(&page, shown));
+        }
+        self.focus_foreground();
     }
 
     /// Opens the settings dialog at `page`, with what Core has `shown`.
     /// One that is open is focused and keeps its page, as NVDA's is
-    /// (`nvda/source/gui/__init__.py`, `popupSettingsDialog`).
+    /// (`nvda/source/gui/__init__.py`, `popupSettingsDialog`), or Select Synthesizer is
+    /// while it is over it.
     fn show_settings(&self, of_core: &OfCore, page: &PageId, shown: &Shown) {
         let Some(running) = &shown.synthesizer else {
             log::defect!(
@@ -174,7 +178,7 @@ impl GuiCore {
         match action {
             OpenSettings::Ignore => {}
             OpenSettings::Blocked => refuse(&Acting(self)),
-            OpenSettings::FocusExisting => self.focus_foreground(ffi::DialogKind::Settings),
+            OpenSettings::FocusExisting => self.focus_foreground(),
             OpenSettings::Create => {
                 let pages = pages(&running.synthesizer);
                 of_core.dialog.borrow_mut().open(&pages, shown);
@@ -183,7 +187,7 @@ impl GuiCore {
                 self.pre_popup();
                 self.gui
                     .open_pages_dialog(&window::dialog(&pages, page, shown));
-                self.focus_foreground(ffi::DialogKind::Settings);
+                self.focus_foreground();
             }
         }
     }
@@ -281,9 +285,14 @@ impl GuiCore {
     }
 
     /// The user pressed one of the settings dialog's buttons, or did what stands
-    /// for it: whether that sent a keep.
+    /// for it: whether that sent a keep. Under Select
+    /// Synthesizer none is: the user cannot press one there, but [`Later::PressOk`] and
+    /// another program's close can come.
     pub(super) fn dialog_button(&self, button: ffi::DialogButton) -> bool {
         let of_core = &self.of_core;
+        if of_core.dialog.borrow().select_view().is_some() {
+            return false;
+        }
         // No borrow is held while a question is up, whose loop comes back here.
         match button {
             ffi::DialogButton::Ok => {
@@ -299,7 +308,7 @@ impl GuiCore {
                 let closes = said.is_some();
                 of_core.say(said);
                 if closes {
-                    self.gui.close_dialog(ffi::DialogKind::Settings);
+                    self.gui.close_settings();
                 }
                 false
             }
@@ -343,7 +352,7 @@ impl GuiCore {
             ffi::DialogButton::Cancel => {
                 let open = of_core.dialog.borrow_mut().select_cancel();
                 if open {
-                    self.gui.close_dialog(ffi::DialogKind::Select);
+                    self.gui.close_select();
                 }
             }
             // It has no Apply, and `cxx` requires the arm.
@@ -373,7 +382,6 @@ mod tests {
     use verbatim_model::synth::{RunningSynth, SynthId};
 
     use super::*;
-    use crate::dialog::Asker;
     use crate::gui_thread::GuiThread;
     use crate::lifecycle::Lifecycle;
 
@@ -549,7 +557,7 @@ mod tests {
         let later = gui.dialog_told(&[failed, ToDialog::Show { page, shown }]);
         assert!(matches!(
             later[..],
-            [Later::Tell(Failure::CouldNotStart(_, Asker::Closed))]
+            [Later::Tell(Failure::CouldNotStart(_))]
         ));
         let shown = gui.lifecycle.borrow().message_box_shown();
         gui.drain();
@@ -558,6 +566,81 @@ mod tests {
         assert!(heard.try_recv().is_err(), "it is refused once");
         let frame = gui.lifecycle.borrow().message_box_closed(shown);
         assert_eq!(frame, crate::lifecycle::Frame::Hide, "nothing opened");
+    }
+
+    /// A window of Verbatim's pages, open over eSpeak NG, with a synthesizer to choose.
+    fn window_open(gui: &GuiCore) -> Shown {
+        let shown = Shown {
+            values: Settings::default().shown("espeak"),
+            choices: vec![(SettingAt::synthesizer(), Vec::new())],
+            synthesizer: Some(espeak()),
+        };
+        let show = ToDialog::Show {
+            page: PageId::settings(),
+            shown: shown.clone(),
+        };
+        assert_eq!(gui.dialog_told(&[show]), []);
+        shown
+    }
+
+    /// Select Synthesizer is asked for.
+    fn select(shown: &Shown) -> ToDialog {
+        ToDialog::Show {
+            page: PageId::synthesizer(),
+            shown: shown.clone(),
+        }
+    }
+
+    /// NVDA's is modal over the settings dialog (`nvda/source/gui/settingsDialogs.py`,
+    /// `SpeechSettingsPanel.onChangeSynth`): no button of that is pressed under it, by
+    /// Verbatim or another program, until it has closed.
+    #[test]
+    fn the_settings_dialog_cannot_be_used_under_select_synthesizer() {
+        let (gui, heard) = gui();
+        let shown = window_open(&gui);
+        gui.dialog_edited(0, 0);
+        assert_eq!(gui.dialog_told(&[select(&shown)]), []);
+        for button in [
+            ffi::DialogButton::Ok,
+            ffi::DialogButton::Apply,
+            ffi::DialogButton::Cancel,
+        ] {
+            assert!(!gui.dialog_button(button));
+        }
+        assert!(heard.try_recv().is_err(), "nothing is told");
+        gui.select_button(ffi::DialogButton::Cancel);
+        assert!(gui.dialog_button(ffi::DialogButton::Ok));
+    }
+
+    /// The menu's Settings item under Select Synthesizer opens nothing and refuses
+    /// nothing, as NVDA's, whose rule is for message boxes alone
+    /// (`nvda/source/gui/__init__.py`, `onNVDASettingsCommand`).
+    #[test]
+    fn settings_asked_for_under_select_synthesizer_leaves_both_windows() {
+        let (gui, heard) = gui();
+        let shown = window_open(&gui);
+        assert_eq!(gui.dialog_told(&[select(&shown)]), []);
+        window_open(&gui);
+        assert!(heard.try_recv().is_err(), "it is not refused");
+        assert!(gui.of_core.dialog.borrow().select_view().is_some());
+    }
+
+    /// Change... was pressed, and the dialog closed or a box came up before Core showed
+    /// the page: nothing opens, and under a box Verbatim says why.
+    #[test]
+    fn select_synthesizer_opens_only_over_an_open_dialog_with_no_box_up() {
+        let (gui, heard) = gui();
+        let shown = window_open(&gui);
+        let up = gui.lifecycle.borrow().message_box_shown();
+        assert_eq!(gui.dialog_told(&[select(&shown)]), []);
+        assert_eq!(heard.try_recv(), Ok(FromGui::Blocked));
+        assert!(gui.of_core.dialog.borrow().select_view().is_none());
+        let _frame = gui.lifecycle.borrow().message_box_closed(up);
+        assert!(!gui.dialog_button(ffi::DialogButton::Cancel));
+        assert_eq!(heard.try_recv(), Ok(FromGui::Dialog(FromDialog::Cancel)));
+        assert_eq!(gui.dialog_told(&[select(&shown)]), []);
+        assert!(gui.of_core.dialog.borrow().select_view().is_none());
+        assert!(heard.try_recv().is_err(), "it is not refused");
     }
 
     /// Core's own boxes are told of with no window open and over one that is, whose
