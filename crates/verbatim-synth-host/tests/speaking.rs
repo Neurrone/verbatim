@@ -299,7 +299,7 @@ impl Told for Teller {
         let _ = match asked {
             ToHosts::Launch { .. } => self.heard.send(Heard::Launch),
             ToHosts::ClosePipe(_) => self.heard.send(Heard::Closed),
-            _ => Ok(()),
+            ToHosts::EndChild { .. } => Ok(()),
         };
         let _ = self.hosts.send(HostItem::asked(asked));
     }

@@ -273,7 +273,8 @@ fn a_host_that_ends_is_replaced_for_what_is_said_next() {
 /// playback skipped.
 #[test]
 fn a_synthesis_that_fails_plays_what_it_gave_and_is_not_tried_again() {
-    let failures: [(&str, fn(&mut Bench) -> Vec<Effect>); 3] = [
+    type Fails = fn(&mut Bench) -> Vec<Effect>;
+    let failures: [(&str, Fails); 3] = [
         ("an error", |bench| {
             bench.read(1, vec![FromHost::Failed(part(0), "no voice".to_owned())])
         }),
