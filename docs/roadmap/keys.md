@@ -43,6 +43,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 - [x] A held key's evidence has one clock, and a read withdrawn after it started never becomes the next key's baseline.
 - [x] The watchdog: the keyboard hook lets keys through while Core is stalled past one second, since the 150 ms release runs on Core's thread.
 - [ ] A dead key typed behind a held key composes its character as it does with no screen reader running.
+- [ ] Two matrix tests of the keyboard hook, whose lines in `crates/verbatim-protocol/matrix.txt` are planned here: AltGr with the left Control Windows adds to it, first finding out whether a sent right Alt makes that Control, since otherwise it is a check by hand; and a Unicode key held back and sent again whole, a character of two units included.
 - [x] Core's shell reads the foreground window's process integrity level, at its outpost's `Open`, which the guard on held keys judges.
 - [ ] Caps Lock, Num Lock and Scroll Lock announced as on or off after the key, as NVDA's `_reportToggleKey` does (`nvda/source/keyboardHandler.py` 494 and 740 to 752).
 - [ ] NVDA's Caps Lock lowercase beep (`keyboard.beepForLowercaseWithCapslock` above), not built today.
@@ -50,7 +51,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 - [ ] Tab into a protected field followed at once by a character: NVDA captured first, then matched.
 - [ ] Typed characters judged against the focus they were typed in (L9), tested by a password field that closes on its last character.
 - [ ] The caret-move timeout setting as NVDA's: `[reader] caret_move_timeout_ms`, default 100, clamped to 0 to 2000 (`nvda/source/config/configSpec.py:364`), a spin control in the settings dialog's Advanced panel (`nvda/source/gui/settingsDialogs.py:4720`), three times the bound in Windows Terminal (`nvda/source/NVDAObjects/UIA/winConsoleUIA.py:486`); a file without the key loads with 100.
-- [ ] Key holding's cases: a word read in a rich edit control; left and right Shift, Control and Alt kept apart; a key whose release is never seen leaves no key recorded as down.
+- [ ] Key holding's cases: a word read in a rich edit control; left and right Shift, Control and Alt kept apart; a key whose release is never seen leaves no key recorded as down, such as Insert let go while an elevated window is in front, where the hook is given no key (`crates/verbatim-api-matrix/src/system/keyboard_hook.rs`): back in another window, B alone is then taken as Verbatim+B.
 
 ### Documents
 

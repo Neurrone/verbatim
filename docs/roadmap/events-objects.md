@@ -83,7 +83,7 @@ Decided, and not wired into the rewrite:
 
 ### Event intake
 
-- [ ] Two matrix tests of events Verbatim already hears, each large (Dickson, 2026-12-26): a real Alt+Tab, whose end is `EVENT_SYSTEM_SWITCHEND`, heard in the scenario `windows_in_turn`; and a switch to the secure desktop and back, `EVENT_SYSTEM_DESKTOPSWITCH`.
+- [ ] Two matrix tests of events Verbatim already hears, each large (Dickson, 2026-12-26): a real Alt+Tab, whose end is `EVENT_SYSTEM_SWITCHEND`, heard in the scenario `windows_in_turn`; and a switch to the secure desktop and back, `EVENT_SYSTEM_DESKTOPSWITCH`, across which the keyboard hook is given no release of a key held down and the input desktop does not open.
 - [x] A changed property read again where NVDA does, whichever API told it (`read_now` in `crates/verbatim-core-rewrite/src/machinery/events.rs`), so that Verbatim's own menu keeps its name after a change of it, and a dialog's text is read again once its description is empty (`Dialog._get_description`, `nvda/source/NVDAObjects/behaviors.py:189`).
 - [ ] Event `desktopSwitch` from WinEvents: EVENT_SYSTEM_DESKTOPSWITCH raises `event_desktopSwitch`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:35`. Legacy: "The secure desktop and the lock state".
 - [ ] Event `alert` from WinEvents: EVENT_SYSTEM_ALERT raises `event_alert`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:37`. Legacy: "Help balloons and progress bars".

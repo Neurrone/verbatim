@@ -79,7 +79,7 @@ Core's end leaves no key down: after its unsent keys it sends the release of eac
 
 Verbatim has no watcher of its hook and never installs it again (Dickson, 2026-12-15). A removal is a documented limit, as in NVDA, whose hook thread checks nothing while it runs (`nvda/source/winInputHook.py`, `hookThreadFunc`). It is revisited once real use shows removals.
 
-The reason is that no removal could be made to happen, so nothing exists to test a check against. Measured on Windows 11 build 26300 with `LowLevelHooksTimeout` unset (Claude, 2026-12-20), a test program's hook survived a procedure that took 1.6 seconds for each of 40 keys, and a thread that stopped taking messages for 2.5 seconds around each of 40 keys, for 6 seconds around each of 8, and for 12 seconds around 10 keys at a time, 3 times. Each key that waited past the timeout went on without the hook, the next was always given to it, and removing the hook at the end succeeded.
+The reason is that no removal could be made to happen, so nothing exists to test a check against. Measured on Windows 11 build 26300 with `LowLevelHooksTimeout` unset (Claude, 2026-12-20), a test program's hook survived a procedure that took 1.6 seconds for each of 40 keys, and a thread that stopped taking messages for 2.5 seconds around each of 40 keys, for 6 seconds around each of 8, and for 12 seconds around 10 keys at a time, 3 times. Each key that waited past the timeout went on without the hook, the next was always given to it, and removing the hook at the end succeeded. The matrix's test `system::keyboard_hook::a_procedure_past_the_time_limit_loses_that_key_alone` holds this for one such key on every push.
 
 ### Keys another hook skips
 

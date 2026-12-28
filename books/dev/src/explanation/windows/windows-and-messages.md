@@ -66,8 +66,9 @@ message processing. Two flavors matter here:
   in the *installing* process — no injection — called synchronously for
   every key event before the focused app sees it, may swallow events. This
   is how NVDA (and Verbatim) intercept the keyboard. The OS enforces a
-  timeout (`LowLevelHooksTimeout`); a slow hook gets silently unhooked,
-  which surfaces as "my modifier keys stopped being intercepted."
+  timeout (`LowLevelHooksTimeout`): a key that waits past it goes on
+  without the hook. Microsoft documents that a hook that slow is silently
+  removed, but [none was seen to be](../design/containment.md#the-hooks-removal).
 - **In-process hooks** (`WH_GETMESSAGE`, `WH_CALLWNDPROC` on another
   thread): the hook procedure must live in a DLL, and the system *loads
   that DLL into the target process*. This documented side effect is the

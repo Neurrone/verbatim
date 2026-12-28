@@ -72,7 +72,8 @@
 //! `LowLevelHooksTimeout` (a per-user registry value, at most 1 second from
 //! Windows 10 version 1709) to return, and a key that waits that long
 //! goes on without the hook's decision. A removed hook stops firing and
-//! Verbatim goes deaf to the keyboard with no error. Therefore the hook procedure must never block:
+//! Verbatim goes deaf to the keyboard with no error. No removal was seen when
+//! measured (`containment.md`, "The hook's removal"), but the key is lost. Therefore the hook procedure must never block:
 //!
 //! - It runs the pure decision machine, which does no I/O and takes
 //!   microseconds against the table in force, one lock-free load a key.
@@ -555,8 +556,8 @@ impl Drop for InputHook {
 }
 
 /// The hook thread's priority: it decides each key and hands it on, for
-/// microseconds per key, and Windows removes a low-level hook that keeps a
-/// key waiting too long.
+/// microseconds per key, and a key that Windows keeps waiting too long goes on
+/// without the hook.
 const HOOK_PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
 /// The body of the hook thread: install the hook, publish readiness, pump messages until `WM_QUIT`, then

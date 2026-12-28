@@ -24,6 +24,13 @@
 # them programs.
 # The acts are Win32 calls with no accessibility API, so their cells are in
 # the messages column, the column of Windows' own window calls.
+#
+# After the rows, a block "system <area>" for each area of what Verbatim relies
+# on of Windows beside the accessibility APIs, a line for each fact with its
+# state: "supported <crate> <test path>", a test GitHub runs, "by hand <crate>
+# <test path>, <reason>", an ignored one that needs what GitHub lacks, or
+# "planned <phase>". No list in the build names these, so a change that relies
+# on a new behaviour of Windows, which a user would notice, adds its line.
 
 step Read
   uia: supported uia::step_read
@@ -700,3 +707,31 @@ act Open
 
 act MovePointer
   messages: planned mouse-touch
+
+system sound
+  the outputs can be listed, none being an empty list: supported verbatim-audio-wasapi listing::tests::each_output_listed_is_found_by_its_id
+  an output is found by its ID, and one that has gone is not: by hand verbatim-audio-wasapi tests::only_an_output_device_that_is_there_is_found_by_its_id, needs a sound device
+  the default output opens and is heard whole from the first frame: by hand verbatim-audio-wasapi heard::a_sound_after_a_pause_is_heard_from_its_first_frame, needs a sound device
+  a chosen output is the one played on: by hand verbatim-audio-wasapi heard::a_chosen_device_is_the_one_played_on, needs two sound devices
+  with the chosen output not there the default is played on: by hand verbatim-audio-wasapi heard::with_the_chosen_device_not_there_the_default_one_is_played_on, needs a sound device
+  a sound is heard on an output chosen as another plays: by hand verbatim-audio-wasapi heard::a_sound_is_heard_on_a_device_chosen_as_another_plays, needs a sound device
+  an output kept awake loses no first frame: by hand verbatim-audio-wasapi heard::a_sound_on_a_device_kept_awake_is_heard_from_its_first_frame, needs a sound device
+  white noise is heard while an output is kept awake: by hand verbatim-audio-wasapi heard::white_noise_is_heard_while_the_device_is_kept_awake, needs a sound device
+  Windows accepts not being lowered in a call: by hand verbatim-audio-wasapi tests::opening_a_stream_opts_out_of_being_lowered_in_a_call, needs a sound device
+  notices of a new default, a lost output and a returned one: planned speech-reducer
+
+system keyboard hook
+  each press and release is given once, in order, with its flags and extra information: supported verbatim-api-matrix system::keyboard_hook::each_key_is_given_once_and_a_swallowed_one_goes_no_further
+  a swallowed key never reaches the window and a passed one does: supported verbatim-api-matrix system::keyboard_hook::each_key_is_given_once_and_a_swallowed_one_goes_no_further
+  key and lock states in the hook count every earlier key and no swallowed one: supported verbatim-api-matrix system::keyboard_hook::key_states_in_the_hook_count_each_earlier_key_and_no_swallowed_one
+  a held key sent again passes once and leaves the key states right: supported verbatim-api-matrix system::keyboard_hook::a_held_key_sent_again_passes_once_and_leaves_the_key_states_right
+  a procedure past the time limit loses that key alone and the hook stays: supported verbatim-api-matrix system::keyboard_hook::a_procedure_past_the_time_limit_loses_that_key_alone
+  with a window of higher integrity in front the hook is given no key and sent input is dropped as if taken: supported verbatim-api-matrix system::keyboard_hook::with_a_window_of_higher_integrity_in_front_the_hook_is_given_nothing
+  AltGr, with the Control Windows adds: planned keys
+  a Unicode key held back is sent again whole: planned keys
+  another program's layout and input method are read: planned ime
+  no release is given across a switch to the secure desktop: planned events-objects
+
+system session
+  the screen reader flag is seen by another process and put back: planned installed-copy
+  Restart Manager closes the guardian by the messages it handles: planned installed-copy

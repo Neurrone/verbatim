@@ -38,9 +38,11 @@ built on this: command gestures are recognized and swallowed; modifier keys
 used as screen reader modifiers (Insert, Caps Lock) are swallowed and
 replayed when they turn out to be part of a passthrough combination;
 everything else is passed on unmodified. The constraints: the hook thread
-must service the callback fast (the system silently removes hooks that
-exceed `LowLevelHooksTimeout` — do nothing blocking on the hook thread,
-ever), and injected input (`SendInput`) flows through the same hook, so a
+must service the callback fast (a key that waits past
+`LowLevelHooksTimeout` goes on without the hook, and Microsoft documents
+that a hook that slow is silently removed, though
+[none was seen to be](../design/containment.md#the-hooks-removal) — do nothing
+blocking on the hook thread, ever), and injected input (`SendInput`) flows through the same hook, so a
 screen reader must tag its own injections via `dwExtraInfo` to avoid
 reacting to itself.
 

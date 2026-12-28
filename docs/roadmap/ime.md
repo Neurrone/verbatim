@@ -9,6 +9,7 @@ Designs: which source echoes typed characters (`nvda/source/keyboardHandler.py:1
 ### Own work
 
 - [ ] Typed-character echo of composed text from the injection helper, as NVDA speaks a composition's inserted and committed text and suppresses character messages after a composition ends (`nvda/nvdaHelper/remote/ime.cpp:496`, `nvda/nvdaHelper/remote/tsf.cpp:490`) (Windows' text-service keyboards outside Chinese, Japanese and Korean: Vietnamese Telex and VNI, the Indic Phonetic keyboards); until then Verbatim stays silent while such a keyboard is active rather than echoing raw keys (decided 2026-10-08).
+- [ ] A matrix test that another program's keyboard layout and input method are read, which decides whether Enter is held (planned in `crates/verbatim-protocol/matrix.txt`).
 
 ### Input composition and IME candidates
 

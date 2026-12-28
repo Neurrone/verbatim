@@ -19,10 +19,13 @@
 //!   each API the property table reads it by.
 //! - Then any number of `live: <heading>` lines, also indented.
 //!
-//! A line starting with `#` is a comment; blank lines are ignored.
+//! A line starting with `#` is a comment; blank lines are ignored. The rows end
+//! at the first `system` block, whose list [`super::system`] reads.
 
 use verbatim_model::property::PROPERTIES;
 use verbatim_reader_rules_rewrite::api_reads::{self, MsaaRead};
+
+use super::system::WORD;
 
 /// The columns, in their order in each row.
 pub const COLUMNS: [&str; 7] = [
@@ -251,7 +254,8 @@ struct Block<'a> {
 pub fn parse(text: &str) -> (Vec<Row>, Vec<String>) {
     let mut problems = Vec::new();
     let mut blocks: Vec<Block<'_>> = Vec::new();
-    for (number, line) in (1_usize..).zip(text.lines()) {
+    let rows = text.lines().take_while(|line| !line.starts_with(WORD));
+    for (number, line) in (1_usize..).zip(rows) {
         if line.trim().is_empty() || line.starts_with('#') {
             continue;
         }
