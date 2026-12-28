@@ -10,8 +10,8 @@
 //! - The settings dialog is a singleton. A request to open it while it is
 //!   open focuses the front dialog instead: itself, or Select Synthesizer
 //!   while that is over it. NVDA asks for the focus on its settings dialog in
-//!   both cases, which Windows does not give a dialog that another disables
-//!   (`gui/__init__.py`, `popupSettingsDialog`).
+//!   both cases, though it is disabled in the second (`gui/__init__.py`,
+//!   `popupSettingsDialog`).
 //! - Select Synthesizer is over the settings dialog and closes before it, so
 //!   it is no state here; the settings dialog's own state holds it
 //!   (`dialog/select.rs`).
