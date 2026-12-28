@@ -66,9 +66,7 @@ impl Default for GeneralConfig {
     }
 }
 
-/// Keyboard configuration within `settings.toml`. Exposed only in the file;
-/// the settings dialog's controls for it come with the keys phase
-/// (`docs/roadmap/keys.md`).
+/// Keyboard configuration within `settings.toml`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeyboardConfig {

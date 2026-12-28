@@ -75,11 +75,13 @@ fn page(page: &Page, shown: &Shown) -> ffi::DialogPage {
 }
 
 fn part(part: &Part, lists: &Lists) -> ffi::DialogPart {
-    let (kind, title, controls) = match part {
-        Part::Controls(controls) => (ffi::PartKind::Controls, String::new(), controls.as_slice()),
-        Part::Group { title, controls } => (ffi::PartKind::Group, text(title), controls.as_slice()),
-        Part::OfSynthesizer => (ffi::PartKind::OfSynthesizer, String::new(), &[][..]),
+    let (kind, title) = match part {
+        Part::Controls(_) => (ffi::PartKind::Controls, String::new()),
+        Part::Group { title, .. } => (ffi::PartKind::Group, text(title)),
+        Part::CheckList(list) => (ffi::PartKind::CheckList, text(&list.label)),
+        Part::OfSynthesizer => (ffi::PartKind::OfSynthesizer, String::new()),
     };
+    let controls = part.controls();
     ffi::DialogPart {
         kind,
         title,
@@ -197,6 +199,16 @@ pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
             let names = names.collect::<Vec<_>>().join(", ");
             let text = verbatim_i18n::t!("settings-not-taken", settings = names);
             (not_saved(), text, false, asker)
+        }
+        // NVDA's box (`nvda/source/gui/settingsDialogs.py`,
+        // `SettingsPanel._validationErrorMessageBox`).
+        Failure::AgainstRule { rule, page, list } => {
+            let (page, list) = (text(page), accessible_name(&text(list)));
+            let category = verbatim_i18n::t!("settings-invalid-category", category = page);
+            let option = verbatim_i18n::t!("settings-invalid-option", option = list);
+            let text = format!("{}\n\n{category}\n{option}", text(rule));
+            let title = verbatim_i18n::t!("settings-invalid-title");
+            (title, text, false, &Asker::Settings)
         }
         // NVDA's `_synthWarningDialog` (`nvda/source/gui/settingsDialogs.py`), whose
         // box is a warning.
@@ -341,12 +353,43 @@ mod tests {
         assert_eq!((dialog.first, dialog.focus_page), (2, true));
         assert_eq!(dialog.pages[2].title, "Verbatim Settings: Audio");
         let lists = dialog.pages.iter().map(|page| page.lists_devices);
-        assert!(lists.eq([false, false, true]));
+        assert!(lists.eq([false, false, true, false]));
         assert_eq!(dialog.pages[0].parts[0].controls[1].name, "Logging level:");
         let synthesizer = &dialog.pages[1].parts[0];
         assert_eq!(synthesizer.title, "Synthesizer");
         assert_eq!(synthesizer.controls[0].options, ["eSpeak NG"]);
         assert_eq!(synthesizer.controls[0].button, "C&hange...");
+        let keys = &dialog.pages[3].parts[1];
+        assert_eq!(keys.kind, ffi::PartKind::CheckList);
+        assert_eq!(keys.title, "&Select Verbatim Modifier Keys");
+        let names = keys.controls.iter().map(|check| check.name.as_str());
+        assert!(names.eq(["caps lock", "numpad insert", "insert"]));
+    }
+
+    /// NVDA's words for its own key (`nvda/source/gui/settingsDialogs.py`,
+    /// `KeyboardSettingsPanel.isValid`).
+    #[test]
+    fn no_verbatim_key_is_told_of_as_nvda_does() {
+        let page = espeak_pages().remove(3);
+        let Part::CheckList(list) = &page.parts[1] else {
+            panic!("not the list");
+        };
+        let told = failure_box(&Failure::AgainstRule {
+            rule: list.rule.clone(),
+            page: page.title.clone(),
+            list: list.label.clone(),
+        });
+        assert_eq!(
+            (told.title.as_str(), told.warning),
+            ("Invalid configuration", false)
+        );
+        // Fluent marks what it puts in, for text of either direction.
+        let text = told.text.replace(['\u{2068}', '\u{2069}'], "");
+        assert_eq!(
+            text,
+            "At least one key must be used as the Verbatim key.\n\n\
+             Category: \"Keyboard\"\nOption: \"Select Verbatim Modifier Keys\""
+        );
     }
 
     #[test]

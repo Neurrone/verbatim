@@ -13,10 +13,11 @@
 use std::borrow::Cow;
 
 use verbatim_log::Level;
+use verbatim_model::KeyboardLayout;
 use verbatim_model::synth::SynthId;
 
 use crate::dialog::{Choice, Owner, PageId, SettingAt, Words};
-use crate::{AwakeSeconds, ConfigValue, PitchChange, SoundVolume};
+use crate::{AwakeSeconds, ConfigValue, MultiPressMs, PitchChange, SoundVolume};
 
 /// A page of the settings dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,19 +45,46 @@ pub enum Part {
         /// Its controls, in the order Tab reaches them.
         controls: Vec<Control>,
     },
+    /// One list whose items are check boxes.
+    CheckList(CheckList),
     /// The settings of its own that the running synthesizer describes
     /// ([`Shown::synthesizer`](crate::dialog::Shown::synthesizer)), each tried as it
     /// is changed.
     OfSynthesizer,
 }
 
+/// A list of check boxes, each of a setting of its own. They are one choice to the
+/// user, so a change of any is sent with the others as they are shown, and Core
+/// judges them together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckList {
+    /// The list's label, with its mnemonic.
+    pub label: Words,
+    /// Its check boxes, in their order.
+    pub checks: Vec<Control>,
+    /// The rule the user is told where Core does not allow what is checked.
+    pub rule: Words,
+}
+
 impl Page {
     /// Every control it names itself, in the order Tab reaches them.
     pub fn controls(&self) -> impl Iterator<Item = &Control> {
-        self.parts.iter().flat_map(|part| match part {
-            Part::Controls(controls) | Part::Group { controls, .. } => controls.as_slice(),
-            Part::OfSynthesizer => &[],
-        })
+        self.parts.iter().flat_map(Part::controls)
+    }
+}
+
+impl Part {
+    /// The controls it names itself, in the order Tab or the arrows reach them.
+    #[must_use]
+    pub fn controls(&self) -> &[Control] {
+        match self {
+            Self::Controls(controls)
+            | Self::Group { controls, .. }
+            | Self::CheckList(CheckList {
+                checks: controls, ..
+            }) => controls,
+            Self::OfSynthesizer => &[],
+        }
     }
 }
 
@@ -176,6 +204,12 @@ impl PageId {
     #[must_use]
     pub fn audio() -> Self {
         Self::own("audio")
+    }
+
+    /// The Keyboard page.
+    #[must_use]
+    pub fn keyboard() -> Self {
+        Self::own("keyboard")
     }
 
     /// Select Synthesizer, which is a window of its own.
@@ -310,6 +344,71 @@ fn speech(SynthId(running): &SynthId) -> Page {
     }
 }
 
+/// A keyboard layout and its label.
+const fn layout(layout: KeyboardLayout) -> (&'static str, &'static str) {
+    match layout {
+        KeyboardLayout::Desktop => ("desktop", "keyboard-layout-desktop"),
+        KeyboardLayout::Laptop => ("laptop", "keyboard-layout-laptop"),
+    }
+}
+
+/// The Keyboard page, whose controls, their order and their words are NVDA's
+/// (`nvda/source/gui/settingsDialogs.py`, `KeyboardSettingsPanel`), but for sharing
+/// the Verbatim key, which NVDA does not have. NVDA's other controls there come with
+/// their features: typed characters and words, the lowercase beep, command keys, the
+/// sound for spelling errors and keys from other applications (`docs/roadmap/keys.md`),
+/// and skim reading (`docs/roadmap/review.md`).
+fn keyboard() -> Page {
+    let layouts = [KeyboardLayout::Desktop, KeyboardLayout::Laptop];
+    let verbatim_keys = CheckList {
+        label: message("keyboard-verbatim-keys"),
+        checks: vec![
+            check("verbatim_keys.caps_lock", "keyboard-key-caps-lock"),
+            check("verbatim_keys.numpad_insert", "keyboard-key-numpad-insert"),
+            check("verbatim_keys.insert", "keyboard-key-insert"),
+        ],
+        rule: message("keyboard-no-verbatim-key"),
+    };
+    let rest = vec![
+        check(
+            "verbatim_keys.share_modifier",
+            "keyboard-share-verbatim-key",
+        )
+        .explained("keyboard-share-verbatim-key-explained"),
+        check(
+            "keyboard.speech_interrupt_for_characters",
+            "keyboard-interrupt-for-characters",
+        ),
+        check(
+            "keyboard.speech_interrupt_for_enter",
+            "keyboard-interrupt-for-enter",
+        ),
+        Control::new(
+            "keyboard.multi_press_timeout_ms",
+            "keyboard-multi-press-timeout",
+            Kind::Typed {
+                least: MultiPressMs::LEAST.into(),
+                most: MultiPressMs::MOST.into(),
+            },
+        ),
+    ];
+    Page {
+        id: PageId::keyboard(),
+        title: message("settings-category-keyboard"),
+        about: None,
+        parts: vec![
+            Part::Controls(vec![choice(
+                "keyboard.layout",
+                "keyboard-layout",
+                &layouts,
+                layout,
+            )]),
+            Part::CheckList(verbatim_keys),
+            Part::Controls(rest),
+        ],
+    }
+}
+
 /// A log level and its label, in NVDA's words and order
 /// (`nvda/source/config/configFlags.py`, `LoggingLevel`).
 const fn level(level: Level) -> (&'static str, &'static str) {
@@ -397,6 +496,7 @@ pub fn pages(running: &SynthId) -> Vec<Page> {
                 ),
             ])],
         },
+        keyboard(),
     ]
 }
 
@@ -438,7 +538,6 @@ pub enum Without {
 /// [`SETTINGS`](crate::nvda::SETTINGS) has it.
 pub const NO_CONTROL: &[(&str, Without)] = {
     use Without::{Always, Until};
-    const KEYBOARD: Without = Until("the Keyboard page (docs/roadmap/gui.md)");
     const TYPING: Without = Until("typed characters and words (docs/roadmap/keys.md)");
     const SAY_ALL: Without = Until("say-all (docs/roadmap/review.md)");
     const TERMINALS: Without = Until("the Terminal page (docs/roadmap/terminals.md)");
@@ -447,14 +546,6 @@ pub const NO_CONTROL: &[(&str, Without)] = {
     &[
         ("locale", Until("localization")),
         ("windows_crash_dumps", DEVELOPERS),
-        ("verbatim_keys.caps_lock", KEYBOARD),
-        ("verbatim_keys.insert", KEYBOARD),
-        ("verbatim_keys.numpad_insert", KEYBOARD),
-        ("verbatim_keys.share_modifier", KEYBOARD),
-        ("keyboard.layout", KEYBOARD),
-        ("keyboard.speech_interrupt_for_characters", KEYBOARD),
-        ("keyboard.speech_interrupt_for_enter", KEYBOARD),
-        ("keyboard.multi_press_timeout_ms", KEYBOARD),
         ("uia.remote_operations", DEVELOPERS),
         ("speech.drop_stale_focus_speech", EVERYDAY),
         ("speech.trim_leading_silence", EVERYDAY),

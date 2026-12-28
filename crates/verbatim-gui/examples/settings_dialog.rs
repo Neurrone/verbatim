@@ -9,7 +9,7 @@
 //! ```
 //!
 //! - The first argument is the page to open: `settings`, as the menu's item does,
-//!   `general`, `speech` or `audio`, or `synthesizer` for Select Synthesizer.
+//!   `general`, `speech`, `audio` or `keyboard`, or `synthesizer` for Select Synthesizer.
 //! - The second is what each change comes to: `taken`, the default, by which another
 //!   synthesizer runs with its first values, `refused`,
 //!   `unsaved`, or `unstarted`, as of a synthesizer that does not start and an audio
@@ -161,6 +161,7 @@ fn main() {
         Some("general") => PageId::general(),
         Some("speech") => PageId::speech(),
         Some("audio") => PageId::audio(),
+        Some("keyboard") => PageId::keyboard(),
         Some("synthesizer") => PageId::synthesizer(),
         Some(other) => return eprintln!("no page is named {other}"),
     };

@@ -65,4 +65,17 @@ fn a_keep_of_keyboard_settings_gives_the_hook_one_table() {
     assert_eq!(keeps(&mut rig, 4, &refused), [answer]);
     assert_eq!(rig.decided(), [format!("refused change 4: {problem}")]);
     assert_eq!(rig.key_rules, []);
+    // Nor does one that leaves no Verbatim key, whatever else it asks for.
+    let keys = [
+        "verbatim_keys.caps_lock",
+        "verbatim_keys.numpad_insert",
+        "verbatim_keys.insert",
+    ];
+    let mut none = vec![("keyboard.layout", laptop())];
+    none.extend(keys.map(|key| (key, Flag(false))));
+    let problems = keys.map(|key| format!("not allowed {key}")).join(", ");
+    let answer = format!("dialog answer 5, {problems}");
+    assert_eq!(keeps(&mut rig, 5, &none), [answer]);
+    assert_eq!(rig.decided(), [format!("refused change 5: {problems}")]);
+    assert_eq!(rig.key_rules, []);
 }

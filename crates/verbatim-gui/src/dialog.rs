@@ -7,6 +7,8 @@
 //! - A value its control asks about first ([`Question`]) is sent only once the user
 //!   has said yes to it. A no leaves it in the control, neither sent nor in the way
 //!   of closing, and the next OK or Apply asks again.
+//! - The check boxes of one list are one choice: a change of any has them all wait,
+//!   and so go in one keep ([`check_list`]).
 //! - The audio device is judged by itself: a keep of which only that was refused was
 //!   taken, and the control shows the device Core has.
 //! - A setting of the running synthesizer's own is sent as it is changed, to be
@@ -35,6 +37,7 @@ use verbatim_config::pages::{Control, Kind, Page, Question};
 use verbatim_log::{self as log, Category};
 use verbatim_model::synth::ids;
 
+use check_list::Together;
 pub(crate) use devices::DevicesShown;
 use own::Tried;
 pub(crate) use select::SelectView;
@@ -62,6 +65,8 @@ pub(crate) struct Dialog {
 #[derive(Debug)]
 struct Window {
     controls: Vec<Held>,
+    /// The lists of check boxes among them.
+    lists: Vec<Together>,
     /// Those of the running synthesizer's own settings.
     own: Vec<Held<Tried>>,
     stage: Stage,
@@ -198,6 +203,16 @@ pub(crate) enum Failure {
     /// Nothing of the open window's keep was taken, because of the controls with
     /// these labels.
     NotTaken(Vec<Words>, Asker),
+    /// Nothing of the open settings dialog's keep was taken, because what is checked
+    /// in a list breaks its rule.
+    AgainstRule {
+        /// The rule.
+        rule: Words,
+        /// The title of the list's page.
+        page: Words,
+        /// The list's label.
+        list: Words,
+    },
     /// The synthesizer called this did not start.
     CouldNotStart(Words, Asker),
     /// The audio device chosen did not open, and the one before stays.
@@ -493,7 +508,14 @@ impl Window {
     fn refused(&mut self, number: ChangeNumber, problems: &[Problem]) -> Vec<Failure> {
         let mut named = Vec::new();
         let mut failures = Vec::new();
+        let mut broken = Vec::new();
         for problem in problems {
+            if let Some(rule) = self.rule_broken(problem) {
+                if !broken.contains(&rule) {
+                    broken.push(rule);
+                }
+                continue;
+            }
             match problem {
                 Problem::NotRunning(setting) if *setting == SettingAt::output_device() => {
                     failures.push(Failure::DeviceStillChanging);
@@ -517,7 +539,7 @@ impl Window {
                 Problem::NotSaved => failures.push(Failure::NotSaved(Asker::Settings)),
             }
         }
-        if named.is_empty() {
+        if named.is_empty() && broken.is_empty() {
             return failures;
         }
         for held in &mut self.controls {
@@ -530,7 +552,10 @@ impl Window {
                 held.change = Some(Waiting::Edited(value.clone(), Said::Nothing));
             }
         }
-        failures.push(Failure::NotTaken(named, Asker::Settings));
+        failures.extend(broken);
+        if !named.is_empty() {
+            failures.push(Failure::NotTaken(named, Asker::Settings));
+        }
         failures
     }
 
@@ -619,6 +644,7 @@ impl Dialog {
             controls: controls
                 .map(|control| Held::shown(control, shown))
                 .collect(),
+            lists: check_list::of(pages),
             own: shown.synthesizer.as_ref().map_or_else(Vec::new, own::of),
             stage: Stage::Open,
         });
@@ -699,6 +725,7 @@ impl Dialog {
         };
         if let Some(held) = window.controls.get_mut(control) {
             held.edit(position, |value| Waiting::Edited(value, Said::Nothing));
+            window.wait_together(control);
         } else {
             log::defect!(
                 Category::Gui,
@@ -869,11 +896,14 @@ fn next(sent: &mut u64) -> ChangeNumber {
     ChangeNumber(NonZeroU64::new(*sent).unwrap_or(NonZeroU64::MIN))
 }
 
+mod check_list;
 mod devices;
 mod own;
 mod select;
 pub(crate) mod window;
 
+#[cfg(test)]
+mod check_list_tests;
 #[cfg(test)]
 mod device_tests;
 #[cfg(test)]

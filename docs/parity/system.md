@@ -104,6 +104,18 @@ Verbatim's Audio page begins with a paragraph, shown on the page and said once a
 
 **Pending** (Claude, 2026-12-28).
 
+### The Keyboard page
+
+NVDA's Keyboard panel (`KeyboardSettingsPanel`, `gui/settingsDialogs.py` 2044 to 2213) has the layout, the list "Select NVDA Modifier Keys", typed characters and words, two interruptions of speech by typing, skim reading, the lowercase beep, command keys, the sound for spelling errors, keys from other applications and the multiple key press timeout. The keys checked are the same in both layouts. OK or Apply with none checked saves nothing and shows the box "Invalid configuration": "At least one key must be used as the NVDA key.", with the category and the option (`isValid`, 2182 to 2195).
+
+Verbatim's has the layout, "Select Verbatim Modifier Keys", the two interruptions and the timeout in NVDA's order and words, and the same box for the Verbatim key. What differs:
+
+- The other controls are left out until their features are built ([the keys phase](../roadmap/keys.md), [say-all's](../roadmap/review.md)).
+- After the list comes a check box NVDA does not have, "Share the Verbatim key with another screen reader", described each time it is focused as "Check this only while another screen reader is running. Otherwise a Verbatim key also does what it does without Verbatim, so Caps Lock turns on or off each time you use it."
+- Until the user changes the list, the keys are the layout's default ones, so that choosing the laptop layout alone checks Caps Lock too ("Spoken vocabulary and key layouts" in [input](input.md)). Once the user has changed it, the keys are theirs in both layouts.
+
+**Pending** (Claude, 2026-12-28).
+
 ### The logging level's page and when it takes effect
 
 NVDA has "Logging level:" in the "General" group of its Privacy and Security panel (`gui/settingsDialogs.py` 6522 to 6527), and a level saved there is used at once (`onSave`, 6568 to 6588). Choosing a level more detailed than info asks first, as OK or Apply is pressed, in a box titled "Warning": "Setting the logging level above info may record sensitive information such as typed input, speech output, or other private data in the log. Only enable higher logging levels temporarily while troubleshooting. Do you want to continue?" Yes has the focus as it opens, and Escape does nothing. After No, the rest of the page is saved, the level in use stays, and the control still shows the one chosen, so the next OK or Apply asks again (`_confirmLogLevelChange`, 6430 to 6463; `onSave`, 6568 to 6588). NVDA also offers "debug (unredacted)", with a stronger warning.

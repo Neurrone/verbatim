@@ -16,7 +16,7 @@ const FOLLOWS: &str = "audio.sound_volume_follows_voice";
 const VOLUME: &str = "audio.sound_volume";
 
 /// What Core shows of the defaults with `changes`.
-fn shown(changes: &[(&str, ConfigValue)]) -> Shown {
+pub(super) fn shown(changes: &[(&str, ConfigValue)]) -> Shown {
     let changes: Vec<Change> = changes.iter().map(|(name, to)| change(name, to)).collect();
     let settings = Settings::default().with(&changes).expect("each is allowed");
     Shown {
@@ -26,7 +26,7 @@ fn shown(changes: &[(&str, ConfigValue)]) -> Shown {
     }
 }
 
-fn change(name: &str, value: &ConfigValue) -> Change {
+pub(super) fn change(name: &str, value: &ConfigValue) -> Change {
     Change {
         setting: SettingAt::own(name),
         value: value.clone(),
@@ -34,7 +34,7 @@ fn change(name: &str, value: &ConfigValue) -> Change {
 }
 
 /// A control of Verbatim's pages by its setting's name.
-fn at(name: &str) -> ControlAt {
+pub(super) fn at(name: &str) -> ControlAt {
     let pages = pages(&SynthId::new("espeak"));
     let mut controls = pages.iter().flat_map(Page::controls);
     let place = controls.position(|control| control.setting == SettingAt::own(name));
@@ -42,19 +42,19 @@ fn at(name: &str) -> ControlAt {
 }
 
 /// The dialog with a window of Verbatim's pages, showing the defaults.
-fn open() -> Dialog {
+pub(super) fn open() -> Dialog {
     let mut dialog = Dialog::new();
     dialog.open(&pages(&SynthId::new("espeak")), &shown(&[]));
     dialog
 }
 
-fn view(dialog: &Dialog, name: &str) -> View {
+pub(super) fn view(dialog: &Dialog, name: &str) -> View {
     let ControlAt(place) = at(name);
     dialog.views()[place]
 }
 
 /// The number of the keep `said` is, and its changes.
-fn keep(said: Option<Asked>) -> (ChangeNumber, Vec<Change>) {
+pub(super) fn keep(said: Option<Asked>) -> (ChangeNumber, Vec<Change>) {
     match said {
         Some(Asked::Keep(FromDialog::Change {
             number,
@@ -65,7 +65,7 @@ fn keep(said: Option<Asked>) -> (ChangeNumber, Vec<Change>) {
     }
 }
 
-fn answer(number: ChangeNumber, shown: Shown, problems: &[Problem]) -> ToDialog {
+pub(super) fn answer(number: ChangeNumber, shown: Shown, problems: &[Problem]) -> ToDialog {
     ToDialog::Answer {
         number,
         shown,
@@ -92,8 +92,8 @@ fn shows(page: PageId) -> Taken {
     }
 }
 
-const ON: ConfigValue = ConfigValue::Flag(true);
-const OFF: ConfigValue = ConfigValue::Flag(false);
+pub(super) const ON: ConfigValue = ConfigValue::Flag(true);
+pub(super) const OFF: ConfigValue = ConfigValue::Flag(false);
 
 #[test]
 fn a_window_shows_what_core_has() {

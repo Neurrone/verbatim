@@ -185,6 +185,8 @@ pub(crate) mod ffi {
         Controls,
         /// Controls in a box with a title.
         Group,
+        /// Check boxes that are the items of one list, with a label above it.
+        CheckList,
         /// The place of the synthesizer's own settings, whose controls
         /// `own_controls` gives.
         OfSynthesizer,
@@ -194,7 +196,7 @@ pub(crate) mod ffi {
     struct DialogPart {
         /// What it is.
         kind: PartKind,
-        /// A group's title, or empty.
+        /// A group's title or a list's label with its mnemonic, or empty.
         title: String,
         /// Its controls.
         controls: Vec<DialogControl>,

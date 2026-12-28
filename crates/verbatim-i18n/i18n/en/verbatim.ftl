@@ -43,6 +43,13 @@ settings-not-saved = Could not save configuration - probably read only file syst
 # whose setting could not be changed, with a comma between two.
 settings-not-taken = Nothing was saved, since these settings could not be changed: { $settings }
 
+# Shown, with NVDA's title and words, where OK or Apply is refused because the controls
+# of a page break a rule: the rule, an empty line, then these two lines, which name the
+# page and the control.
+settings-invalid-title = Invalid configuration
+settings-invalid-category = Category: "{ $category }"
+settings-invalid-option = Option: "{ $option }"
+
 ## The General settings page, in NVDA's words.
 
 settings-category-general = General
@@ -73,6 +80,24 @@ audio-awake-seconds = Time to &keep audio device awake after speech (seconds)
 audio-device-error-title = Audio Device Error
 audio-device-not-opened = Switching to another output device failed, because the audio device could not be opened. The original choice remains.
 audio-device-still-changing = The output device could not be changed, because an earlier change of it has not ended.
+
+## The Keyboard settings page, in NVDA's words but for sharing the Verbatim key.
+
+settings-category-keyboard = Keyboard
+keyboard-layout = &Keyboard layout:
+keyboard-layout-desktop = desktop
+keyboard-layout-laptop = laptop
+keyboard-verbatim-keys = &Select Verbatim Modifier Keys
+keyboard-key-caps-lock = caps lock
+keyboard-key-numpad-insert = numpad insert
+keyboard-key-insert = insert
+# Said where OK or Apply is pressed with none of the three keys checked.
+keyboard-no-verbatim-key = At least one key must be used as the Verbatim key.
+keyboard-share-verbatim-key = S&hare the Verbatim key with another screen reader
+keyboard-share-verbatim-key-explained = Check this only while another screen reader is running. Otherwise a Verbatim key also does what it does without Verbatim, so Caps Lock turns on or off each time you use it.
+keyboard-interrupt-for-characters = Speech &interrupt for typed characters
+keyboard-interrupt-for-enter = Speech i&nterrupt for Enter key
+keyboard-multi-press-timeout = &Multiple key press timeout (ms):
 
 ## The Speech settings page, its controls in NVDA's words, and Select Synthesizer.
 

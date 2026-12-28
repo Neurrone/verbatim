@@ -874,6 +874,46 @@ private:
     wxSlider* slider_;
 };
 
+// Gives each item of a list of check boxes its role and state, as NVDA's own
+// lists do (nvda/source/gui/nvdaControls.py, ListCtrlAccessible).
+class CheckListAccessible : public wxAccessible {
+public:
+    explicit CheckListAccessible(wxCheckListBox* list) : wxAccessible(list), list_(list) {}
+
+    wxAccStatus GetRole(int childId, wxAccRole* role) override {
+        if (childId == wxACC_SELF) {
+            return wxACC_NOT_IMPLEMENTED;
+        }
+        *role = wxROLE_SYSTEM_CHECKBUTTON;
+        return wxACC_OK;
+    }
+
+    wxAccStatus GetState(int childId, long* state) override {
+        if (childId == wxACC_SELF) {
+            return wxACC_NOT_IMPLEMENTED;
+        }
+        const int item = childId - 1;
+        if (item < 0 || item >= static_cast<int>(list_->GetCount())) {
+            return wxACC_INVALID_ARG;
+        }
+        *state = wxACC_STATE_SYSTEM_SELECTABLE | wxACC_STATE_SYSTEM_FOCUSABLE;
+        if (list_->IsChecked(static_cast<unsigned int>(item))) {
+            *state |= wxACC_STATE_SYSTEM_CHECKED;
+        }
+        if (list_->IsSelected(item)) {
+            *state |= wxACC_STATE_SYSTEM_SELECTED;
+            // The selected item is the focused one while the list has the focus.
+            if (list_->HasFocus()) {
+                *state |= wxACC_STATE_SYSTEM_FOCUSED;
+            }
+        }
+        return wxACC_OK;
+    }
+
+private:
+    wxCheckListBox* list_;
+};
+
 // The Terminal page (docs/parity/system.md, "The
 // terminal settings"): "Report new output", the two line limits as sliders, and
 // speaking passwords typed in terminals, top to bottom, which is also the
@@ -1278,7 +1318,11 @@ public:
     // Has each widget that is built show what Rust says, touching only what
     // differs, so that a focused one is not announced again.
     void Refresh() {
-        ShowViews(widgets_, g_shell->core.dialog_views());
+        const rust::Vec<ControlView> views = g_shell->core.dialog_views();
+        ShowViews(widgets_, views);
+        for (const CheckList& list : check_lists_) {
+            ShowChecks(list, views);
+        }
         if (own_ != nullptr) {
             ShowViews(own_widgets_, g_shell->core.own_views());
         }
@@ -1327,6 +1371,33 @@ private:
         wxButton* button;
         std::vector<wxString> names;
     };
+
+    // A list of check boxes, with the place of its first among all the controls.
+    struct CheckList {
+        wxCheckListBox* box;
+        std::size_t first;
+    };
+
+    // Has each check box of `list` show its view.
+    void ShowChecks(const CheckList& list, const rust::Vec<ControlView>& views) const {
+        const std::size_t count = list.box->GetCount();
+        // No views once the dialog's state has ended.
+        if (views.size() < list.first + count) {
+            return;
+        }
+        bool available = false;
+        for (std::size_t item = 0; item < count; ++item) {
+            const ControlView& view = views[list.first + item];
+            const auto at = static_cast<unsigned int>(item);
+            if (view.has_position && list.box->IsChecked(at) != (view.position != 0)) {
+                list.box->Check(at, view.position != 0);
+            }
+            available = available || view.available;
+        }
+        if (list.box->IsThisEnabled() != available) {
+            EnableKeepingFocus(list.box, available, this->list());
+        }
+    }
 
     // Has each of `widgets` that is built show its view.
     void ShowViews(const std::vector<wxWindow*>& widgets, const rust::Vec<ControlView>& views) {
@@ -1421,6 +1492,11 @@ private:
                 sizer->Add(own_, 0, wxEXPAND);
                 continue;
             }
+            if (part.kind == PartKind::CheckList) {
+                BuildCheckList(panel, sizer, part, at);
+                at += part.controls.size();
+                continue;
+            }
             wxWindow* holder = panel;
             wxSizer* held = sizer;
             if (part.kind == PartKind::Group) {
@@ -1450,6 +1526,26 @@ private:
             sizer->Add(new ShownText(parent, Text(control.explains)), 0, wxEXPAND | wxALL, 3);
         }
         return widget;
+    }
+
+    // Builds the list of check boxes `part`, whose first is at `at` among all.
+    void BuildCheckList(wxWindow* parent, wxSizer* sizer, const DialogPart& part,
+                        std::size_t at) {
+        sizer->Add(new wxStaticText(parent, wxID_ANY, Text(part.title)), 0, wxLEFT | wxTOP, 3);
+        auto* box = new wxCheckListBox(parent, wxID_ANY);
+        for (const DialogControl& check : part.controls) {
+            box->Append(Text(check.name));
+        }
+        if (box->GetCount() > 0) {
+            box->SetSelection(0);
+        }
+        box->SetAccessible(new CheckListAccessible(box));
+        sizer->Add(box, 0, wxEXPAND | wxALL, 3);
+        box->Bind(wxEVT_CHECKLISTBOX, [this, box, at](wxCommandEvent& event) {
+            const auto item = static_cast<unsigned int>(event.GetInt());
+            Edited(at + item, box->IsChecked(item) ? 1 : 0);
+        });
+        check_lists_.push_back(CheckList{box, at});
     }
 
     // Makes the controls of the synthesizer's own settings, in a panel that is
@@ -1593,8 +1689,9 @@ private:
     // The place of each page's first control among all of them.
     std::vector<std::size_t> first_controls_;
     // Each control's widget, by its place among all the pages', once its page
-    // is built.
+    // is built. A check box of a list has none of its own.
     std::vector<wxWindow*> widgets_;
+    std::vector<CheckList> check_lists_;
     std::vector<Named> named_;
     // The names of the audio devices, once the page that lists them is built.
     rust::Vec<rust::String> devices_;
