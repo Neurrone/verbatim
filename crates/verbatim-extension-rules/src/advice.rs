@@ -4,6 +4,7 @@
 use toml::{Table, Value};
 use verbatim_rule_types::{Relative, Vocabulary as _};
 
+use crate::denial::only_denied;
 use crate::names::Fact;
 use crate::raw::{IDENTIFYING, key_path};
 
@@ -45,13 +46,15 @@ pub(crate) fn denial(outside: &str, fact: &str) -> String {
     }
 }
 
-/// Why the `not` right inside a `child` is refused, and what to write.
-/// `path` is the child's.
-pub(crate) fn denied_child(child: &Value, path: &str) -> String {
+/// Why a `child` of which only a `not` is said is refused, and what to write.
+/// `path` is the child's, and `place` where that `not` stands.
+pub(crate) fn denied_child(child: &Value, path: &str, place: &str) -> String {
     let before = outside(path, "child");
     let mut others = child.as_table().cloned().unwrap_or_default();
     let denied = others.remove("not");
-    if !others.is_empty() {
+    // Of facts that are all denials, no list can be made that loads.
+    let is_beside = denied.is_some() && only_denied(child, path).is_none();
+    if is_beside {
         let denied = Table::from_iter(denied.map(|denied| ("not".to_owned(), denied)));
         return format!(
             "stands beside other facts of that child; for one child that has those and not this, \
@@ -60,14 +63,32 @@ pub(crate) fn denied_child(child: &Value, path: &str) -> String {
             lines(&denied).join(", ")
         );
     }
+    let is_false = place.ends_with(".is-window-content");
     let is_denied = |word: &&str| *word == "not";
     if path.split('.').filter(is_denied).count() % 2 == 1 {
-        return "says, inside another `not`, that every child is so, not that no child is; leave \
-                out this `not` for that"
-            .to_owned();
+        let instead = if is_false {
+            "write `is-window-content = true`"
+        } else {
+            "leave out this `not`"
+        };
+        return format!(
+            "says, inside another `not`, that every child is so, not that no child is; {instead} \
+             for that"
+        );
     }
+    let fact = if is_false {
+        ".is-window-content = true"
+    } else {
+        ""
+    };
+    let or = if place.get(path.len()..).unwrap_or_default().contains("-of") {
+        "; for one child that is something else too, say that beside it"
+    } else {
+        ""
+    };
     format!(
-        "says that some child is not so, not that no child is; write `{before}not.child` for that"
+        "says that some child is not so, not that no child is; write `{before}not.child{fact}` \
+         for that{or}"
     )
 }
 
@@ -99,6 +120,18 @@ pub(crate) fn of_two_lines(key: &str) -> String {
     // for a control of its own.
     let controls = words.iter().take_while(|word| is_control(word)).count();
     let (controls, fact) = words.split_at(controls);
+    // A child that is only not so is refused, so its `not` comes first.
+    let is_denied_child = controls.last() == Some(&"child") && fact.first() == Some(&"not");
+    let (controls, fact) = match controls.split_last() {
+        Some((child, before)) if is_denied_child => {
+            let denied = fact.iter().skip(1);
+            (
+                before,
+                ["not", child].into_iter().chain(denied.copied()).collect(),
+            )
+        }
+        _ => (controls, fact.to_vec()),
+    };
     let fact = fact.join(".");
     if fact.is_empty() {
         return format!("write each of its conditions with dots, as in `{key}.role = ...`");

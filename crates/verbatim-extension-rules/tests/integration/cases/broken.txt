@@ -1150,6 +1150,30 @@ match.child.not: says that some child is not so, not that no child is; write `no
 both | role = "list" ; parent.child = { role = "pane", not = { name = "a" } }
 match.parent.child.not: stands beside other facts of that child; for one child that has those and not this, write `parent.child.all-of = [{ role = "pane" }, { not.name = "a" }]`
 
+# some child that is neither
+both | role = "list" ; child.all-of = [{ not.role = "list-item" }, { not.states = "selected" }]
+match.child.all-of: says that some child is not so, not that no child is; write `not.child` for that; for one child that is something else too, say that beside it
+
+# some child that is not so, by one entry of a list in a list
+both | role = "list" ; child.all-of = [{ any-of = [{ role = "list-item" }, { not.name = "a", is-window-content = false }] }]
+match.child.all-of: says that some child is not so, not that no child is; write `not.child` for that; for one child that is something else too, say that beside it
+
+# some child that is not so, by a fact that is false, beside a denial
+both | role = "list" ; child = { is-window-content = false, not.name = "a" }
+match.child.not: says that some child is not so, not that no child is; write `not.child` for that
+
+# some child that is not so, in an entry
+both | role = "list" ; any-of = [{ child.not.name = "a" }, { name = "b" }]
+match.any-of[1].child.not: says that some child is not so, not that no child is; write `not.child` for that
+
+# a redirect with nothing that says of which controls
+both | kind = "focus" ; window-class = "a" | redirect-focus = "active-child"
+action.redirect-focus: moves the focus to another control, so the match must directly say which controls the rule is about, by one of role, states, name, value, is-window-content = true, presentation; one inside a `not` does not count, nor one with only `missing` or `blank`
+
+# a redirect to an ancestor with nothing that says from which controls
+both | kind = "focus" ; ancestor.role = "menu" ; name.blank = true | redirect-focus = "ancestor"
+action.redirect-focus: moves the focus to another control, so the match must directly say which controls the rule is about, by one of role, states, name, value, is-window-content = true, presentation; one inside a `not` does not count, nor one with only `missing` or `blank`
+
 # a redirected focus in a control rule
 file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; redirect-focus = "next"
 action.redirect-focus: a control rule cannot use `redirect-focus`, which is for an event rule, below `[[event-rules]]`
@@ -1171,11 +1195,11 @@ both | kind = "focus" | event = "redirect-focus"
 action.event: needs a control; write `redirect-focus = "parent"` or another path in place of `event`
 
 # a redirect of another kind of event
-both | kind = "foreground" | redirect-focus = "next"
+both | kind = "foreground" ; role = "pane" | redirect-focus = "next"
 match.kind: `redirect-focus` is only for focus, not "foreground"
 
 # a redirect with a fact of a focus not yet accepted
-msaa | kind = "focus" ; is-current-focus = true | redirect-focus = "next"
+msaa | kind = "focus" ; role = "pane" ; is-current-focus = true | redirect-focus = "next"
 match.is-current-focus: cannot be used by `redirect-focus` at the MSAA "focus" event's turn: it describes a focus before it is accepted, so it is not known
 
 # an attribute that is missing, beside a relative

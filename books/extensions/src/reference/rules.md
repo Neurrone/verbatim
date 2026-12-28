@@ -68,9 +68,9 @@ A fact can be tested in these ways:
 - `states` and `supports` can hold several at once, so a list must say which it means: `states.all-of = ["focused", "selected"]`, or `states.any-of`. One state alone is `states = "focused"`.
 - Nothing to say: `name.blank = true`, for a name that is absent, empty or only spaces. `name.missing = true`, in MSAA, is for one absent, only spaces, or whose one reading failed; an empty name is not missing.
 - `not` stands before one fact: `not.role = "list"`, `not.parent.name = "Tools"`. For several, `not.any-of = [{ ... }, { ... }]` says that none may be true, and `not.all-of` that they may not all be. The same after a path: `not.parent.any-of`.
-- For "no child is a button", write `not.child.role = "button"`. `child.not` is refused.
+- For "no child is a button", write `not.child.role = "button"`. `child.not` is refused, and so is a `child.all-of` or `child.any-of` that a `not` alone can satisfy. For a list item that is not selected, write `child.all-of = [{ role = "list-item" }, { not.states = "selected" }]`.
 - `any-of` and `all-of` combine whole groups of facts. At most three of `not` and `any-of` may stand inside each other.
-- `parent`, `previous`, `next`, `first-child`, `last-child`, `ancestor` and `child` describe a nearby control, as in `parent.role = "list"`. The rule must also say directly which controls it is about, as by `role`; a window's class is not enough. A rule on a focus may name `ancestor` without it ([nearby controls](matchers.md#nearby-controls)).
+- `parent`, `previous`, `next`, `first-child`, `last-child`, `ancestor` and `child` describe a nearby control, as in `parent.role = "list"`. The rule must also say directly which controls it is about, as by `role`; a window's class is not enough. A rule on a focus may name `ancestor` without it, unless it is a `redirect-focus` ([nearby controls](matchers.md#nearby-controls)).
 - Five facts, such as `is-current-focus`, describe an MSAA focus before it is accepted.
 
 If a control no longer answers, no test of it matches, so a `not` does.
@@ -96,7 +96,7 @@ With `applications = "any"`, every rule must name a class, framework, automation
 
 Or, in place of `event` and only with `kind = "focus"`:
 
-- `redirect-focus`: the focus goes to the control at a path, such as `"active-child"`, the child focused or selected, `"first-child"`, `"next"` or `"ancestor"`. An ancestor or child is the one your match found, so its conditions stand there: `ancestor.role = "menu"`.
+- `redirect-focus`: the focus goes to the control at a path, such as `"active-child"`, the child focused or selected, `"first-child"`, `"next"` or `"ancestor"`. An ancestor or child is the one your match found, so its conditions stand there: `ancestor.role = "menu"`. The rule must also say directly which controls it is about, as by `role`.
 
 **On a control, one or more:**
 

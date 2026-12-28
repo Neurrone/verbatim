@@ -176,9 +176,19 @@ impl ReadRule for EventRule {
         let kinds = events.all.as_ref().map(|_| ()).map_err(|refused| *refused);
         let when = parser
             .matches(Subject::Event(does), backends, moments, kinds)
-            .top::<EventRuleFact>(value)?;
+            .top::<EventRuleFact>(value);
+        if does == Ok(OnEvent::RedirectFocus) {
+            let (path, does) = (
+                "action.redirect-focus",
+                "moves the focus to another control",
+            );
+            parser.is_identified(path, does, value, backends);
+        }
         let action = event_action(parser.report, action?, events.all?, backends?)?;
-        Ok(Self { action, when })
+        Ok(Self {
+            action,
+            when: when?,
+        })
     }
 }
 
@@ -329,13 +339,27 @@ impl RuleParser<'_> {
                 changes.get().level,
                 Some(LevelChange::From(TextSource::Of(..)))
             );
-        if is_from_near && !names_directly(matched, identifies) {
+        if is_from_near {
+            let does = "copies a text from another control";
+            self.is_identified("action.set", does, matched, backends);
+        }
+    }
+
+    /// Refuses the action at `path`, which does what needs it, unless the
+    /// match says which controls the rule is about.
+    fn is_identified(
+        &mut self,
+        path: &str,
+        does: &str,
+        matched: &Value,
+        backends: Parsed<Backends>,
+    ) {
+        if !names_directly(matched, identifies) {
             let reason = format!(
-                "copies a text from another control, so the match must directly say which \
-                 controls the rule is about, {}",
+                "{does}, so the match must directly say which controls the rule is about, {}",
                 by_one_of_identifying(|fact| is_of(fact.of(), backends))
             );
-            self.report.refuse("action.set", reason);
+            self.report.refuse(path, reason);
         }
     }
 }

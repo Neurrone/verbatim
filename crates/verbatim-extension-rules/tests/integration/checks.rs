@@ -367,7 +367,7 @@ fn an_action_keeps_the_path_it_names() {
     };
     assert_eq!(steps(of), ["previous"]);
     let text = rule(
-        "kind = \"focus\"\nancestor.role = \"menu\"",
+        "kind = \"focus\"\nrole = \"pane\"\nancestor.role = \"menu\"",
         "redirect-focus = \"ancestor.first-child\"",
     );
     let EventAction::RedirectFocus(to, Backends::Both) =

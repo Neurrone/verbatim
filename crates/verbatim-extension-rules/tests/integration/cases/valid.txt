@@ -197,10 +197,10 @@ msaa | attributes.formula.missing = false ; parent.role = "table"
 msaa | attributes.tag = "p" ; attributes.id.missing = true ; parent.role = "table"
 
 # a focus that goes to a control the match finds, in both backends
-both | kind = "focus" ; ancestor.role = "menu" | redirect-focus = "ancestor"
+both | kind = "focus" ; role = "menu-item" ; ancestor.role = "menu" | redirect-focus = "ancestor"
 
 # a focus that goes on, whose parent needs no other fact, as at any turn
-uia | kind = "focus" ; parent.name = "a" ; current-focus.role = "menu" | redirect-focus = "next"
+uia | kind = "focus" ; role = "pane" ; parent.name = "a" ; current-focus.role = "menu" | redirect-focus = "next"
 
 # one rule of each kind
 file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; match.role = "pane" ; action.clear = "name" ; [[window-rules]] ; id = "b" ; match.window-class = "a" ; action.read-with = "uia" ; [[event-rules]] ; id = "c" ; match.kind = "focus" ; action.event = "silent"

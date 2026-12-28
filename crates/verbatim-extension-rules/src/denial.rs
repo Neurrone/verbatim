@@ -1,11 +1,12 @@
-//! What a `not` may hold: one fact, however many steps lead to it.
+//! What a `not` may hold: one fact, however many steps lead to it. And where
+//! nothing but a `not` is said of a child.
 
 use toml::Value;
 use verbatim_rule_types::{Relative, Vocabulary as _};
 
 use crate::advice::outside;
 use crate::names::Fact;
-use crate::raw::key_path;
+use crate::raw::{items, key_path};
 use crate::refusal::{Parsed, Report};
 
 /// Refuses a `not` over several facts, which reads as "none of these" and
@@ -26,6 +27,36 @@ pub(crate) fn denies_one(report: &mut Report, denied: &Value, here: &str) -> Par
          true, or `{not}.all-of = [{{ ... }}, {{ ... }}]` if they may not all be true together"
     );
     Err(report.refuse(&below(here), reason))
+}
+
+/// Where the facts of a child, whose table is at `path`, can hold by saying
+/// only what it is not, or `None` if they always say something that it is.
+/// `is-window-content = false` is one more way to write a `not`.
+pub(crate) fn only_denied(child: &Value, path: &str) -> Option<String> {
+    let mut first = None;
+    for (key, value) in child.as_table()? {
+        let here = key_path(path, key);
+        let place = match key.as_str() {
+            "not" => Some(here),
+            "all-of" => {
+                let entries = items(Some(value));
+                let is_all = entries
+                    .iter()
+                    .all(|each| only_denied(each, &here).is_some());
+                (!entries.is_empty() && is_all).then_some(here)
+            }
+            // Any one entry is enough for the child to be found.
+            "any-of" => (1_usize..)
+                .zip(items(Some(value)))
+                .find_map(|(number, each)| only_denied(each, &format!("{here}[{number}]"))),
+            _ => {
+                let is_content = Fact::named(key) == Some(Fact::IsWindowContent);
+                (is_content && value.as_bool() == Some(false)).then_some(here)
+            }
+        };
+        first = first.or(Some(place?));
+    }
+    first
 }
 
 /// Whether a table of facts holds more than one, itself or at the end of

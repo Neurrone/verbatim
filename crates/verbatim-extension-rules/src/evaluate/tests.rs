@@ -349,8 +349,9 @@ fn on_focus(table: &Table<Id>, matched: &str, action: &str) -> Outcome<Option<Co
 #[test]
 fn a_redirect_needs_its_target() {
     let action = "redirect-focus = \"ancestor.first-child\"";
-    let rule = "ancestor.role = \"menu\"";
+    let rule = "role = \"list\"\nancestor.role = \"menu\"";
     let mut table = table();
+    table.tell(OWN, role(Role::List));
     let ancestors = Way::Many(Many::Ancestors);
     assert_eq!(
         asks(on_focus(&table, rule, action)),

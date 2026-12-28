@@ -12,7 +12,7 @@ use verbatim_rule_types::{
 use crate::absence::{Absence, Tested, is_only_absence, split};
 use crate::action::{OnWindow, Subject, is_event_word, kind_with};
 use crate::advice::{by_one_of_identifying, denial, denied_child, outside};
-use crate::denial::denies_one;
+use crate::denial::{denies_one, only_denied};
 use crate::file::Origin;
 use crate::level::{Atom, Level};
 use crate::moment::Moment;
@@ -153,10 +153,12 @@ impl MatchParser<'_> {
                     is,
                 ));
             }
-            if relative == Relative::Child && value.get("not").is_some() {
+            let denied = value.get("not").map(|_| format!("{here}.not"));
+            let denied = denied.or_else(|| only_denied(value, here));
+            if let Some(place) = denied.filter(|_| relative == Relative::Child) {
                 usable?;
-                let reason = denied_child(value, here);
-                return Err(self.report.refuse(&format!("{here}.not"), reason));
+                let reason = denied_child(value, here, &place);
+                return Err(self.report.refuse(&place, reason));
             }
             let around = Around {
                 steps: around.steps.saturating_add(1),

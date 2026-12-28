@@ -180,7 +180,8 @@ fn every_other_action_has_its_one_moment() {
         );
     }
     let to = "redirect-focus = \"parent\"";
-    assert_eq!(first("uia", focus, to), Moment::Turn(UIA_FOCUS));
+    let identified = format!("{focus}\nrole = \"pane\"");
+    assert_eq!(first("uia", &identified, to), Moment::Turn(UIA_FOCUS));
     let (moments, _) = judged(
         "both",
         "role = \"pane\"",

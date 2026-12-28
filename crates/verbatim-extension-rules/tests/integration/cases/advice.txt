@@ -50,6 +50,51 @@ both | role = "list" ; child.role = "list-item" ; child.not.states = "selected"
 `child.all-of = [{ role = "list-item" }, { not.states = "selected" }]`
 both | role = "list" ; child.all-of = [{ role = "list-item" }, { not.states = "selected" }]
 
+# one child is not so, alone in a list
+both | role = "list" ; child.all-of = [{ not.states = "selected" }]
+`not.child`
+both | role = "list" ; not.child.states = "selected"
+
+# one child is neither, of a parent
+both | role = "list" ; parent.child.all-of = [{ not.role = "button" }, { not.states = "selected" }]
+`parent.not.child`
+both | role = "list" ; parent.not.child.any-of = [{ role = "button" }, { states = "selected" }]
+
+# one child is one thing, or is not another
+both | role = "list" ; child.any-of = [{ role = "button" }, { not.states = "selected" }]
+`not.child`
+both | role = "list" ; any-of = [{ child.role = "button" }, { not.child.states = "selected" }]
+
+# ... of one child that is something else too
+both | role = "list" ; child.any-of = [{ states = "focused" }, { not.states = "selected" }]
+for one child that is something else too, say that beside it
+both | role = "list" ; child.role = "list-item" ; child.any-of = [{ states = "focused" }, { not.states = "selected" }]
+
+# every child is so, in a list
+both | role = "list" ; not.child.all-of = [{ not.role = "list-item" }]
+leave out this `not` for that
+both | role = "list" ; not.child.all-of = [{ role = "list-item" }]
+
+# one child is not what fills its window
+both | role = "list" ; child.is-window-content = false
+`not.child.is-window-content = true`
+both | role = "list" ; not.child.is-window-content = true
+
+# every child fills its window
+both | role = "list" ; not.child.is-window-content = false
+write `is-window-content = true`
+both | role = "list" ; not.child.is-window-content = true
+
+# one fact denied of a child twice
+both | role = "list" ; parent.child.not.name = "a" ; parent.child.not.name = "b"
+`parent.any-of = [{ not.child.name = ... }, { not.child.name = ... }]`
+both | role = "list" ; parent.any-of = [{ not.child.name = "a" }, { not.child.name = "b" }]
+
+# a redirect that does not say of which control
+both | kind = "focus" ; window-class = "a" | redirect-focus = "active-child"
+is-window-content = true
+both | kind = "focus" ; window-class = "a" ; is-window-content = true | redirect-focus = "active-child"
+
 # no such child, in a list, by facts of several steps
 both | role = "list" ; any-of = [{ not.child = { role = "list-item", name.prefix = "a", next.role = "pane", not.states.any-of = ["selected", "busy"] } }]
 `not.child.all-of = [{ name.prefix = "a", next.role = "pane", role = "list-item" }, { not.states.any-of = ["selected", "busy"] }]`
@@ -186,9 +231,9 @@ both | kind = "focus" ; role = "pane" | redirect-focus = { role = "menu" }
 both | kind = "focus" ; role = "pane" ; ancestor.role = "menu" | redirect-focus = "ancestor"
 
 # a redirect as a word of an event
-both | kind = "focus" | event = "redirect-focus"
+both | kind = "focus" ; role = "pane" | event = "redirect-focus"
 `redirect-focus = "parent"`
-both | kind = "focus" | redirect-focus = "parent"
+both | kind = "focus" ; role = "pane" | redirect-focus = "parent"
 
 # a child of a parent that the match does not look for
 both | role = "pane" | set.name = { from = "parent.child.name" }
@@ -226,9 +271,9 @@ is not a fact; it must stand below `[event-rules.action]`
 both | kind = "focus" | event = "refuse"
 
 # a redirect below the match
-file | applications = ["notepad"] ; [[event-rules]] ; id = "a" ; [event-rules.match] ; kind = "focus" ; redirect-focus = "parent"
+file | applications = ["notepad"] ; [[event-rules]] ; id = "a" ; [event-rules.match] ; kind = "focus" ; role = "pane" ; redirect-focus = "parent"
 is not a fact; it must stand below `[event-rules.action]`
-both | kind = "focus" | redirect-focus = "parent"
+both | kind = "focus" ; role = "pane" | redirect-focus = "parent"
 
 # a change below the match
 file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; set.name = "b"
