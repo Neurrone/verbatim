@@ -31,6 +31,7 @@ use std::sync::Arc;
 use verbatim_model::{SpeechMark, UtteranceId};
 
 use self::parts::Live;
+pub(crate) use self::playing::{ClockAt, PassClock};
 use super::part_lane::{OutputGeneration, RoomNumber};
 use super::records::SoundEnd;
 use crate::PcmFormat;

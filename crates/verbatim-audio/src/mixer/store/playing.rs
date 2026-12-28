@@ -1,7 +1,7 @@
 //! What the device has played of a source: its events told, its parts and
 //! sounds ended and their frames released.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rtrb::Producer;
 
@@ -10,6 +10,55 @@ use super::{Behind, Holds, Kind, Owner, SourceState, Tracked, Voice, VoiceState,
 use crate::mixer::part_lane::OutputGeneration;
 use crate::mixer::records::{Outbound, SoundEnd};
 use crate::numbers::u64_to_f64;
+
+/// Where the device's clock was, as a mix position, and when, at `rate` frames a
+/// second.
+#[derive(Clone, Copy)]
+pub(crate) struct ClockAt {
+    pub(crate) mix: u64,
+    pub(crate) at: Instant,
+    pub(crate) rate: f64,
+}
+
+/// The device's clock in one pass, which reads it at most once, as the first start
+/// asks for it.
+pub(crate) enum PassClock<'a> {
+    /// The device has none.
+    Absent,
+    /// None has asked. The reading is none where the device plays nothing.
+    Unread(&'a mut dyn FnMut() -> Option<ClockAt>),
+    Read(Option<ClockAt>),
+}
+
+/// Whether the device's clock has passed a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Passing {
+    NotYet,
+    /// At this time; none where it could not be placed on the run's clock. It is no
+    /// later than this: a clock that stands, its device having run dry, does not
+    /// tell since when.
+    Passed(Option<Instant>),
+}
+
+impl PassClock<'_> {
+    /// Whether it has passed the frame at mix position `mix`.
+    fn passing(&mut self, mix: u64) -> Passing {
+        let read = match self {
+            Self::Absent => None,
+            Self::Unread(read) => {
+                let read = read();
+                *self = Self::Read(read);
+                read
+            }
+            Self::Read(read) => *read,
+        };
+        let Some(clock) = read.filter(|clock| mix < clock.mix) else {
+            return Passing::NotYet;
+        };
+        let since = u64_to_f64(clock.mix.saturating_sub(mix)) / clock.rate;
+        Passing::Passed(clock.at.checked_sub(Duration::from_secs_f64(since)))
+    }
+}
 
 impl SourceState {
     /// The index in `data` of the first sample of source position
@@ -147,16 +196,20 @@ impl SourceState {
     /// room, then lets go of the frames that
     /// have played. `played` is how far the open stream has: with none open,
     /// nothing is reached, however little stands before it, and only what
-    /// ended is reported. A start waits for the device's clock when
-    /// `clocked`, the device having one. Returns whether it sent anything.
+    /// ended is reported. A start waits for the device's clock where it has one.
+    /// It is told at `at`, the pass's time, or at the time the clock passed its
+    /// frame if that was before: a pass that comes late learns of both at once, and
+    /// the device took the frame before it was heard. Returns whether it sent
+    /// anything.
     pub(crate) fn fire(
         &mut self,
         source: usize,
         played: Option<u64>,
-        clocked: bool,
+        clock: &mut PassClock<'_>,
         at: Instant,
         out: &mut Producer<Outbound>,
     ) -> bool {
+        let clocked = !matches!(clock, PassClock::Absent);
         let mut sent = self.tell_dropped(source, out);
         while let Some(pending) = self.events.front() {
             let due = match pending.kind {
@@ -185,11 +238,15 @@ impl SourceState {
                     let mix = self.begins_at(part, pending.position).filter(|_| {
                         clocked && self.awaiting_clock.len() < self.awaiting_clock.capacity()
                     });
+                    let mut taken = at;
                     if let Some(mix) = mix {
                         self.awaiting_clock.push((part, mix));
+                        if let Passing::Passed(Some(heard)) = clock.passing(mix) {
+                            taken = taken.min(heard);
+                        }
                     }
                     let clocked = mix.is_some();
-                    Reached::Started { clocked }.of(part, at)
+                    Reached::Started { clocked }.of(part, taken)
                 }
                 Kind::Mark(mark, _) => Reached::Mark(mark).of(part, at),
                 Kind::End(_) => {
@@ -300,30 +357,25 @@ impl SourceState {
         self.rewind(played);
     }
 
-    /// Reports, while the ring has room, each start the device's clock,
-    /// at mix position `clock`, has passed, and when: `age` before `at`,
-    /// plus the frames since at `rate`. Returns whether it sent any.
+    /// Reports, while the ring has room, each start the device's `clock` has
+    /// passed, and when. Returns whether it sent any.
     pub(crate) fn heard_by_clock(
         &mut self,
         source: usize,
-        clock: u64,
-        rate: f64,
-        age: std::time::Duration,
-        at: Instant,
+        clock: &mut PassClock<'_>,
         out: &mut Producer<Outbound>,
     ) -> bool {
         let mut sent = false;
         let mut index = 0;
-        while let Some(&(part, mix)) = self.awaiting_clock.get(index) {
-            if mix >= clock || out.is_full() {
+        while let Some(&(generation, mix)) = self.awaiting_clock.get(index) {
+            if out.is_full() {
+                break;
+            }
+            let Passing::Passed(at) = clock.passing(mix) else {
                 index = index.saturating_add(1);
                 continue;
-            }
-            // The clock was at `clock` `age` ago, and passed the frame
-            // `clock - mix` frames before that.
-            let behind =
-                std::time::Duration::from_secs_f64(u64_to_f64(clock.saturating_sub(mix)) / rate);
-            let played = Reached::Heard(age.saturating_add(behind)).of(part, at);
+            };
+            let played = crate::Played::Heard { generation, at };
             let _ = out.push(Outbound::Played { source, played });
             self.awaiting_clock.swap_remove(index);
             sent = true;
@@ -349,11 +401,10 @@ mod tests {
     use crate::mixer::records::{Block, Framing};
     use crate::{PcmFormat, Played};
 
-    /// A start is told as heard at the time the device's clock passed it: three
-    /// frames past it, at one a millisecond, read two milliseconds before the
-    /// pass, is five before the pass.
-    #[test]
-    fn a_start_is_heard_when_the_devices_clock_passed_its_first_frame() {
+    /// What is told of a part of 20 frames, at one a millisecond, by a pass at the
+    /// time given and one after it, each with the clock's reading: how far it was
+    /// and how long after the first pass, before it where negative.
+    fn told_with_clock(first: (u64, i64), second: (u64, i64)) -> (Instant, Vec<Played>) {
         let format = PcmFormat::parse(1_000, 1).unwrap();
         let mut store = SourceState::new(true, format);
         let (mut out, mut ring) = RingBuffer::new(8);
@@ -363,24 +414,61 @@ mod tests {
         store.frames(generation, &block);
         store.mix_into(20, 0, &mut [0.0; 20]);
         let at = Instant::now();
-        store.fire(0, Some(1), true, at, &mut out);
-        let mut heard = |clock| {
-            store.heard_by_clock(0, clock, 1_000.0, Duration::from_millis(2), at, &mut out);
-        };
-        heard(0);
-        heard(3);
+        for (mix, ms) in [first, second] {
+            let mut read = || {
+                Some(ClockAt {
+                    mix,
+                    at: after(at, ms),
+                    rate: 1_000.0,
+                })
+            };
+            let clock = &mut PassClock::Unread(&mut read);
+            store.fire(0, Some(1), clock, at, &mut out);
+            store.heard_by_clock(0, clock, &mut out);
+        }
         let mut told = Vec::new();
         while let Ok(Outbound::Played { played, .. }) = ring.pop() {
             told.push(played);
         }
+        (at, told)
+    }
+
+    fn after(at: Instant, ms: i64) -> Instant {
+        let by = Duration::from_millis(ms.unsigned_abs());
+        if ms < 0 {
+            at.checked_sub(by).unwrap()
+        } else {
+            at + by
+        }
+    }
+
+    fn told(started: Instant, heard: Instant) -> [Played; 2] {
+        let generation = OutputGeneration(1);
         let clocked = true;
         let started = Played::Started {
             generation,
-            at,
+            at: started,
             clocked,
         };
-        let at = at.checked_sub(Duration::from_millis(5));
-        assert_eq!(told, [started, Played::Heard { generation, at }]);
+        let at = Some(heard);
+        [started, Played::Heard { generation, at }]
+    }
+
+    /// A start is told as heard at the time the device's clock passed it: three
+    /// frames past it, at one a millisecond, read ten milliseconds after the pass
+    /// that saw it start, is seven after that pass.
+    #[test]
+    fn a_start_is_heard_when_the_devices_clock_passed_its_first_frame() {
+        let (at, was) = told_with_clock((0, 0), (3, 10));
+        assert_eq!(was, told(at, after(at, 7)));
+    }
+
+    /// A pass that comes only once the clock has passed the first frame tells the
+    /// start no later than it was heard.
+    #[test]
+    fn a_start_learned_late_is_no_later_than_it_was_heard() {
+        let (at, was) = told_with_clock((10, 0), (10, 5));
+        assert_eq!(was, told(after(at, -10), after(at, -10)));
     }
 
     /// A sound waits for room for the start it may add, as audio does.

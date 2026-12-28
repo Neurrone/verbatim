@@ -3,9 +3,9 @@
 //! in each of its states: running, awake, and stopped once the awake time is over.
 
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use verbatim_audio::{ClockReading, Played, Until};
+use verbatim_audio::{Played, Until};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
@@ -208,10 +208,7 @@ fn an_awake_device_that_ran_dry_within_a_part_counts_an_underrun() {
 #[test]
 fn an_awake_devices_clock_does_not_count_its_silence() {
     let clock_at = |device: &ManualDevice, frames| {
-        *device.clock.lock().unwrap() = Some(ClockReading {
-            frames,
-            age: Duration::ZERO,
-        });
+        *device.clock.lock().unwrap() = Some(frames);
     };
     let clocked = |number| Played::Started {
         generation: part(number),
@@ -253,6 +250,44 @@ fn an_awake_devices_clock_does_not_count_its_silence() {
     clock_at(&harness.device, 1);
     harness.play(1);
     assert_eq!(harness.next(), heard(3));
+}
+
+/// A pass that comes once the device has run dry finds the whole of what it was given
+/// played, and its clock standing at the end of it. The part's start is told no later
+/// than the clock passed it, the time of its last frame's end less what was given.
+#[test]
+fn a_start_learned_after_a_gap_is_no_later_than_it_was_heard() {
+    let device = ManualDevice::default();
+    *device.clock.lock().unwrap() = Some(0);
+    let mut harness = harness_awake(device, LONG);
+    harness.register(1);
+    harness.audio(1, 10, 1_000);
+    harness
+        .device
+        .wait_written(10, "the part's first frames are written");
+    harness.hold();
+    harness.play(10);
+    *harness.device.clock.lock().unwrap() = Some(10);
+    let late = Instant::now();
+    harness.device.release();
+    harness.nothing_after(2);
+    let told = harness.timed.lock().unwrap().clone();
+    let [
+        Played::Started { at: started, .. },
+        Played::Heard {
+            at: Some(heard), ..
+        },
+    ] = told[..]
+    else {
+        panic!("a start, and when it was heard: {told:?}");
+    };
+    assert_eq!(started, heard);
+    assert!(heard + Duration::from_millis(10) >= late);
+
+    harness.audio(1, 10, 1_000);
+    harness.device.wait_written(20, "the rest is written");
+    harness.device.settle();
+    assert_eq!(harness.mixer.underruns(), 1);
 }
 
 /// A cut takes back what a running device holds, which is then awake; one that is

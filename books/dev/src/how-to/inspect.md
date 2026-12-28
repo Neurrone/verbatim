@@ -165,7 +165,8 @@ milliseconds:
   the host gave no times of its own.
 - Leading silence: the silence before the first sound, which is not played; none
   is counted with `trim_leading_silence` off, since it is then played as sound.
-- Mixer and device: until the audio engine took the first sample.
+- Mixer and device: until the audio engine took the first sample, or, where the
+  audio thread ran too late to see that, until the device's own clock passed it.
 - Device clock: from the engine taking the first sample until the
   device's own clock passed it, read from the audio device's clock; only
   with a real device, so not in the suite's silent audio mode.

@@ -69,7 +69,8 @@ pub enum Played<At = Instant> {
     Started {
         /// The part.
         generation: OutputGeneration,
-        /// When.
+        /// When: the time of the pass that saw it, or that at which the device's
+        /// clock passed the frame, where the pass came only after.
         at: At,
         /// Whether the device's clock is to report the frame too.
         clocked: bool,

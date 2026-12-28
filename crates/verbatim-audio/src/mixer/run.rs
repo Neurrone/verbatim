@@ -22,7 +22,7 @@ use super::Shared;
 use super::part_lane::Controls;
 use super::records::{DeviceChoice, Outbound, Record};
 use super::state::Stream;
-use super::store::SourceState;
+use super::store::{ClockAt, PassClock, SourceState};
 use crate::{AudioDevice, AudioError, AudioTap, LastTry, Signal, Until};
 
 /// How much audio must be ready before a device that plays nothing, stopped or
@@ -230,8 +230,7 @@ impl AudioLoop {
 
         self.read_part_controls(device, &mut queued);
         self.drain();
-        self.fire(device.has_clock(), at);
-        self.heard_by_clock(device, at);
+        self.tell(device, at);
         if let Some(choice) = self.chosen.take() {
             self.end_pass();
             return Pass::Device(choice);
@@ -547,34 +546,40 @@ impl AudioLoop {
     /// Sends every event whose moment has played, and what each source is
     /// done with, voices retired in this pass included, while the ring has
     /// room. With no stream open nothing is reached or
-    /// completed. A start waits for the device's clock when `clocked`, the device
-    /// having one ([`AudioDevice::has_clock`]).
-    pub(crate) fn fire(&mut self, clocked: bool, at: Instant) {
+    /// completed. A start waits for the device's `clock` where it has one.
+    pub(crate) fn fire(&mut self, clock: &mut PassClock<'_>, at: Instant) {
         let played = self.stream.buffer().map(|_| self.queue.played);
         for (index, run) in self.sources.iter_mut().enumerate() {
-            let fired = run.store.fire(index, played, clocked, at, &mut self.out);
+            let fired = run.store.fire(index, played, clock, at, &mut self.out);
             let flushed = run.store.flush_retired(&mut self.out);
             self.sent |= fired || flushed;
         }
     }
 
-    /// Reports, for each part whose start has played, whether the
-    /// device's clock has passed its first frame, and when, from one reading
-    /// of the clock, read only while the device runs.
-    fn heard_by_clock(&mut self, device: &mut dyn AudioDevice, at: Instant) {
-        if !self.queue.device.running() || !self.sources.iter().any(|run| run.store.awaits_clock())
-        {
-            return;
-        }
-        let Some(reading) = device.clock_position() else {
-            return;
-        };
+    /// Sends what the pass at `at` finds reached ([`fire`](Self::fire)), and, for
+    /// each part whose start has played, when the device's clock passed its first
+    /// frame. The clock is read only while the device runs.
+    fn tell(&mut self, device: &mut dyn AudioDevice, at: Instant) {
+        let running = self.queue.device.running();
+        let base = self.clock_base;
         let rate = f64::from(self.shared.format.sample_rate.get());
-        let clock = self.clock_base.saturating_add(reading.frames);
+        let has_clock = device.has_clock();
+        let mut read = || {
+            let reading = running.then(|| device.clock_position()).flatten()?;
+            Some(ClockAt {
+                mix: base.saturating_add(reading.frames),
+                at: reading.at,
+                rate,
+            })
+        };
+        let mut clock = if has_clock {
+            PassClock::Unread(&mut read)
+        } else {
+            PassClock::Absent
+        };
+        self.fire(&mut clock, at);
         for (index, run) in self.sources.iter_mut().enumerate() {
-            self.sent |=
-                run.store
-                    .heard_by_clock(index, clock, rate, reading.age, at, &mut self.out);
+            self.sent |= run.store.heard_by_clock(index, &mut clock, &mut self.out);
         }
     }
 

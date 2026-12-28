@@ -3,7 +3,7 @@
 //! room of it given back at once.
 
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use rtrb::Producer;
 use verbatim_model::SpeechMark;
@@ -228,27 +228,19 @@ impl SourceState {
 
 /// What playback did with a part.
 pub(super) enum Reached {
-    Started {
-        clocked: bool,
-    },
-    /// The device's clock passed its first frame so long before the pass.
-    Heard(Duration),
+    Started { clocked: bool },
     Mark(SpeechMark),
     Finished,
 }
 
 impl Reached {
-    /// What is told of it: `generation`'s, in the pass of `at`.
+    /// What is told of it: `generation`'s, at `at`.
     pub(super) fn of(self, generation: OutputGeneration, at: Instant) -> Played {
         match self {
             Self::Started { clocked } => Played::Started {
                 generation,
                 at,
                 clocked,
-            },
-            Self::Heard(ago) => Played::Heard {
-                generation,
-                at: at.checked_sub(ago),
             },
             Self::Mark(mark) => Played::Mark {
                 generation,

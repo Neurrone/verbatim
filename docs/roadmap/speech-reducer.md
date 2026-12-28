@@ -62,7 +62,7 @@ The phase is built in two parts, the first before the skeleton is resumed.
 - [x] What a host is given next is the reducer's rule alone, held by its own tests (`crates/verbatim-speech/src/reducer/tests/`); the replay, which runs the real reducer, keeps no copy of it.
 - [x] A part with only a sound ends, for the mixer, once the sound was heard or a later part begins over it.
 - [ ] With the features they protect, the tests of the old fixes de8f50cb5 (a refused audio device opened again) and ed6a539a3 (the audio paths kept from hanging).
-- [ ] A gap in the middle of an utterance (Dickson's trial of a debug build, 2026-12-28, once in about four minutes with eSpeak): the audio device ran dry. First it is reproduced, if it can be, and whether the warning can come with nothing audible is checked; then the cause is found, and removed if it is Verbatim's. At the same moment the time the utterance was heard came out exactly 10 ms before the time it was played, so its latency line was lost and a defect logged (`crates/verbatim-speech/src/reducer/latency.rs`): the time heard is right after a gap too.
+- [ ] A gap in the middle of an utterance (Dickson's trial of a debug build, 2026-12-28, once in about four minutes with eSpeak): the audio device ran dry. First it is reproduced, if it can be, and whether the warning can come with nothing audible is checked; then the cause is found, and removed if it is Verbatim's. Built: the utterance's latency line, which was lost at such a moment, since a pass of the audio thread that came late told the start later than the device's clock had passed it (`a_start_learned_after_a_gap_is_no_later_than_it_was_heard`).
 
 ### Moved from the skeleton
 

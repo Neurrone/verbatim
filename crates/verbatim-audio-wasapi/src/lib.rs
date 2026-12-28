@@ -58,7 +58,7 @@ use std::marker::PhantomData;
 use std::num::NonZeroU32;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::Recorder;
@@ -689,12 +689,14 @@ impl AudioDevice for WasapiDevice {
         unsafe { QueryPerformanceCounter(&raw mut counter) }.ok()?;
         // SAFETY: as above.
         unsafe { QueryPerformanceFrequency(&raw mut frequency) }.ok()?;
+        let read = Instant::now();
         // In 100-nanosecond units, as `taken` is.
         let now = u128::try_from(counter)
             .ok()?
             .checked_mul(10_000_000)?
             .checked_div(u128::try_from(frequency).ok()?)?;
         let age_units = now.saturating_sub(u128::from(taken));
+        let age = Duration::from_nanos(u64::try_from(age_units.checked_mul(100)?).ok()?);
         let frames = u128::from(position)
             .checked_mul(u128::from(MIX.sample_rate.get()))?
             .checked_div(u128::from(stream.clock_frequency))?;
@@ -702,7 +704,7 @@ impl AudioDevice for WasapiDevice {
         let frames = frames.saturating_sub(u128::from(LEAD_FRAMES));
         Some(ClockReading {
             frames: u64::try_from(frames).ok()?,
-            age: Duration::from_nanos(u64::try_from(age_units.checked_mul(100)?).ok()?),
+            at: read.checked_sub(age)?,
         })
     }
 

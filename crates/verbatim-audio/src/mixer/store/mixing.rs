@@ -202,9 +202,4 @@ impl SourceState {
             self.mixed_end > tracked.start && (tracked.writing || self.unmixed() > 0)
         })
     }
-
-    /// Whether any start waits for the device's clock.
-    pub(crate) fn awaits_clock(&self) -> bool {
-        !self.awaiting_clock.is_empty()
-    }
 }

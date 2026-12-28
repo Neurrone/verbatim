@@ -10,6 +10,7 @@ use super::choice::Tried;
 use super::records::{DeviceChoice, Record, SoundEnd};
 use super::run::AudioLoop;
 use super::state::{Change, DeviceReport, Stream, Try};
+use super::store::PassClock;
 use super::timed::Timed;
 use crate::{AudioDevice, AudioError, Until};
 
@@ -166,7 +167,7 @@ fn close(audio: &mut AudioLoop, device: &mut Timed) {
     for run in &mut audio.sources {
         run.store.discarded(played, true);
     }
-    audio.fire(false, Instant::now());
+    audio.fire(&mut PassClock::Absent, Instant::now());
     audio.stream = Stream::Closed;
 }
 
@@ -211,7 +212,7 @@ fn lose(audio: &mut AudioLoop, device: &mut Timed, sounds: SoundEnd) {
                 run.store.end_all(sounds);
             }
         }
-        audio.fire(false, Instant::now());
+        audio.fire(&mut PassClock::Absent, Instant::now());
         // What there was no room for until all before it was lost.
         if !audio.more_to_take() {
             break;
@@ -220,7 +221,7 @@ fn lose(audio: &mut AudioLoop, device: &mut Timed, sounds: SoundEnd) {
     for run in &mut audio.sources {
         run.store.loss_over();
     }
-    audio.fire(false, Instant::now());
+    audio.fire(&mut PassClock::Absent, Instant::now());
     audio.end_pass();
 }
 
@@ -267,7 +268,7 @@ pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Timed) {
         }
     }
     loop {
-        audio.fire(device.has_clock(), Instant::now());
+        audio.fire(&mut PassClock::Absent, Instant::now());
         audio.end_pass();
         let done = audio
             .sources

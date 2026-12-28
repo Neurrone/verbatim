@@ -62,7 +62,7 @@ mod wav;
 use std::fmt;
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub use mixer::{
     AudioTap, DeviceAnswer, DeviceOpened, Lane, Mixer, MixerBuilder, NotPushed, OutputGeneration,
@@ -172,15 +172,14 @@ impl fmt::Display for AudioError {
 
 impl std::error::Error for AudioError {}
 
-/// Where a device's own clock had got to: how many frames it had played
-/// since it last started, and how long before the reading was returned
-/// that was so.
+/// Where a device's own clock had got to, and when. One that has run dry stands at
+/// what was written, whenever it is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClockReading {
     /// Frames played by the device's clock since it last started.
     pub frames: u64,
-    /// How long ago the device's clock was at `frames`.
-    pub age: Duration,
+    /// When the device's clock was at `frames`.
+    pub at: Instant,
 }
 
 /// Wakes a device's [`AudioDevice::wait`] early, from any thread.

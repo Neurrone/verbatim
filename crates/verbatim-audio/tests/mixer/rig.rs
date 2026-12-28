@@ -129,8 +129,8 @@ pub(super) struct ManualDevice {
     /// Every wait fails at once, as one on a handle that is no live event
     /// does.
     pub(super) fail_wait: Arc<AtomicBool>,
-    /// What the device's clock reads, if it has one.
-    pub(super) clock: Arc<Mutex<Option<ClockReading>>>,
+    /// The frames the device's clock has counted, if it can be read.
+    pub(super) clock: Arc<Mutex<Option<u64>>>,
     /// How soon more white noise is due while it plays, where the settings have it.
     pub(super) noise_again: Option<Duration>,
     /// The device has no clock, as the silent device has none.
@@ -499,7 +499,9 @@ impl AudioDevice for ManualDevice {
     }
 
     fn clock_position(&mut self) -> Option<ClockReading> {
-        *self.clock.lock().unwrap()
+        let frames = (*self.clock.lock().unwrap())?;
+        let at = Instant::now();
+        Some(ClockReading { frames, at })
     }
 
     fn has_clock(&self) -> bool {
@@ -527,6 +529,8 @@ pub(super) struct Harness {
     pub(super) lane: PartLane,
     pub(super) control: PartControl,
     told: Receiver<Told>,
+    /// Everything told of the parts, with its times.
+    pub(super) timed: Arc<Mutex<Vec<Played>>>,
     /// Everything taken from `told`, for the failure messages.
     taken: RefCell<Vec<Told>>,
     pub(super) sounds: Lane,
@@ -602,9 +606,10 @@ fn untimed(played: Played) -> Told {
     }
 }
 
-fn source(builder: &mut MixerBuilder) -> Source {
+fn source(builder: &mut MixerBuilder, timed: Arc<Mutex<Vec<Played>>>) -> Source {
     let (tell, told) = mpsc::channel();
     let (lane, control) = builder.parts(Box::new(move |played| {
+        timed.lock().unwrap().push(played);
         let _ = tell.send(untimed(played));
     }));
     Source {
@@ -678,18 +683,19 @@ pub(super) fn harness_of(
             .record(recorder, |_| 7)
             .expect("the delivery thread's event")
     });
+    let timed = Arc::default();
     let Source {
         lane,
         control,
         told,
-    } = source(&mut builder);
+    } = source(&mut builder, Arc::clone(&timed));
     let (ended, sounds_ended): (Sender<SoundEnded>, _) = mpsc::channel();
     let sounds = builder.source(Box::new(move |sound| {
         let _ = ended.send(sound);
     }));
     let sounds = builder.lane(sounds);
-    let probe = source(&mut builder);
-    let fence = source(&mut builder);
+    let probe = source(&mut builder, Arc::default());
+    let fence = source(&mut builder, Arc::default());
     let sound = builder
         .record_sound(|_| 7)
         .expect("the sound file's thread");
@@ -701,6 +707,7 @@ pub(super) fn harness_of(
         lane,
         control,
         told,
+        timed,
         taken: RefCell::default(),
         sounds,
         sounds_ended,
@@ -879,6 +886,14 @@ impl Harness {
         self.fence.lane.room(RoomNumber(0)).unwrap();
         let back = self.fence.told.recv_timeout(WAIT);
         assert_eq!(back, Ok(room(0)), "the fence's room is given back");
+    }
+
+    /// Takes the next `count` told of the parts, and asserts that nothing follows.
+    pub(super) fn nothing_after(&mut self, count: usize) {
+        for _ in 0..count {
+            self.next();
+        }
+        self.nothing_more();
     }
 
     /// Asserts that the mixer, having done everything the test asked of it
