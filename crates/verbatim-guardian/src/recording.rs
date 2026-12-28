@@ -36,11 +36,13 @@ use verbatim_recording::ring::RingReader;
 use verbatim_win32::threads::MayBlock;
 
 use crate::lines::Observed;
+use crate::logic::start_within;
 
 /// The recording process's executable, beside the guardian's.
 const RECORDER: &str = "verbatim-recorder.exe";
 
-/// How long the guardian waits for the recording process's `ready`: the token's
+/// How long the guardian waits for the recording process's `ready`, from when
+/// that process exists ([`start_within`]): the token's
 /// creation with its margin at `detailed`, and the first frame's 30 s with 5 s of
 /// margin at `video`.
 const fn ready_limit(level: RecordingLevel) -> Duration {
@@ -86,12 +88,7 @@ enum State {
     /// None does.
     Off,
     /// One is being made, whose recording process is not ready yet.
-    Preparing {
-        recording: Recording,
-        asker: Asker,
-        /// When it is waited for no longer.
-        due: Duration,
-    },
+    Preparing { recording: Recording, asker: Asker },
     /// One runs. Each Core started meanwhile records from its start.
     On(Recording),
 }
@@ -125,6 +122,8 @@ struct RecorderProcess {
     pid: NonZeroU32,
     /// Its events.
     link: RecorderLink,
+    /// When its `ready` is waited for no longer.
+    due: Duration,
 }
 
 /// Tells the recording process that every log's rest is saved, by its drop, so
@@ -141,11 +140,7 @@ impl Drop for Told {
 
 /// Starts the guardian's recorder, and prepares the recording of `record`; a
 /// folder that cannot be taken leaves recording off, logged.
-///
-/// # Errors
-///
-/// The clock its limit is judged by could not be read.
-pub fn start(record: Record, own_folder: &Path) -> io::Result<GuardianRecording> {
+pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
     let exe = own_folder.join(RECORDER);
     let taken = match record {
         Record::Off => None,
@@ -186,24 +181,29 @@ pub fn start(record: Record, own_folder: &Path) -> io::Result<GuardianRecording>
                 copier,
             },
             asker: Asker::Launch,
-            due: unbiased_now()?.saturating_add(ready_limit(level)),
         },
     };
-    Ok(GuardianRecording {
+    GuardianRecording {
         exe,
         log,
         ring,
         state,
-    })
+    }
 }
 
 /// Starts the recording process `exe` over `folder` at `level`; none, logged,
 /// where it cannot be.
 fn start_recorder(exe: &Path, folder: &Path, level: RecordingLevel) -> Option<RecorderProcess> {
     let started = RecorderLink::new().and_then(|link| {
-        let (process, pid) = link.start(exe, folder, level)?;
+        let start = || link.start(exe, folder, level);
+        let ((process, pid), due) = start_within(ready_limit(level), start, unbiased_now)?;
         let pid = NonZeroU32::new(pid).ok_or_else(|| io::Error::other("its id reads as 0"))?;
-        Ok(RecorderProcess { process, pid, link })
+        Ok(RecorderProcess {
+            process,
+            pid,
+            link,
+            due,
+        })
     });
     match started {
         Ok(recorder) => {
@@ -461,9 +461,9 @@ impl GuardianRecording {
     /// when it is waited for no longer.
     pub fn preparing(&self) -> Option<(Duration, &ProcessHandle, &Signal)> {
         match &self.state {
-            State::Preparing { recording, due, .. } => {
+            State::Preparing { recording, .. } => {
                 let recorder = recording.recorder.as_ref()?;
-                Some((*due, &recorder.process, &recorder.link.ready))
+                Some((recorder.due, &recorder.process, &recorder.link.ready))
             }
             State::Off | State::On(_) => None,
         }
@@ -476,14 +476,12 @@ impl GuardianRecording {
         level: RecordingLevel,
         folder: String,
         asked: Asked<Started>,
-        now: Duration,
     ) -> bool {
         match self.make(level, PathBuf::from(folder)) {
             Ok(recording) => {
                 self.state = State::Preparing {
                     recording,
                     asker: Asker::Core(asked),
-                    due: now.saturating_add(ready_limit(level)),
                 };
                 true
             }
@@ -529,12 +527,8 @@ impl GuardianRecording {
     /// still sealed by `--finalize`; refused where Core did. Whether none is being
     /// made any longer.
     pub fn prepared(&mut self, now: Duration) -> bool {
-        let (mut recording, asker, due) = match std::mem::replace(&mut self.state, State::Off) {
-            State::Preparing {
-                recording,
-                asker,
-                due,
-            } => (recording, asker, due),
+        let (mut recording, asker) = match std::mem::replace(&mut self.state, State::Off) {
+            State::Preparing { recording, asker } => (recording, asker),
             state @ (State::Off | State::On(_)) => {
                 self.state = state;
                 return true;
@@ -542,12 +536,9 @@ impl GuardianRecording {
         };
         recording.read_exit(self.log);
         let recorded = recording.recorded();
-        if recorded == Recorded::RecorderFailed && recording.recorder.is_some() && now < due {
-            self.state = State::Preparing {
-                recording,
-                asker,
-                due,
-            };
+        let waits = (recording.recorder.as_ref()).is_some_and(|recorder| now < recorder.due);
+        if recorded == Recorded::RecorderFailed && waits {
+            self.state = State::Preparing { recording, asker };
             return false;
         }
         log::info!(
@@ -655,7 +646,25 @@ pub fn write_exit(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
+
+    /// A recording process whose creation Windows held for longer than its limit
+    /// is not late when it exists: it has its whole limit from there.
+    #[test]
+    fn a_recording_process_has_its_whole_limit_from_when_it_exists() {
+        for level in [RecordingLevel::Detailed, RecordingLevel::Video] {
+            let limit = ready_limit(level);
+            let now = Cell::new(Duration::from_secs(100));
+            let start = || {
+                now.set(now.get() + limit + Duration::from_secs(1));
+                Ok(())
+            };
+            let ((), due) = start_within(limit, start, || Ok(now.get())).expect("it starts");
+            assert_eq!(due.checked_sub(now.get()), Some(limit), "{level:?}");
+        }
+    }
 
     /// A disk that stands still holds the next Core's start for the bound alone,
     /// and says nothing of a stop.

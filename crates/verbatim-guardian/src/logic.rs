@@ -6,6 +6,7 @@
 //! every rule.
 
 use std::collections::BTreeSet;
+use std::io;
 use std::num::NonZeroU64;
 use std::time::Duration;
 
@@ -17,8 +18,8 @@ use verbatim_protocol::peer::end::{CoreEnd, CoreExit, TERMINATED_BOUND};
 /// How long the breaker remembers an abnormal exit: NVDA's window.
 pub const BREAKER_WINDOW: Duration = Duration::from_secs(120);
 
-/// Core not `started` within this of its creation is a hung start, until
-/// the longest start is measured. No synthesizer's start is part of it: Core
+/// Core not `started` within this of when it exists ([`start_within`]) is a
+/// hung start, until the longest start is measured. No synthesizer's start is part of it: Core
 /// waits for none.
 pub const STARTUP_LIMIT: Duration = Duration::from_secs(14);
 
@@ -32,6 +33,23 @@ pub const CONNECTION_DEADLINE: Duration = Duration::from_secs(1);
 /// The most processes of a dead generation in the guardian's wait at once,
 /// leaving the rest of its 63 handles for its own.
 pub const MOST_WATCHED: usize = 56;
+
+/// Starts a process with `start`, and gives with it when it is due to be up:
+/// `limit` after `start` returned, by `clock`. Windows can hold a process's
+/// creation for longer than the limit, as for the scan of a new program file,
+/// and none of that is the process's own time.
+///
+/// # Errors
+///
+/// Those of `start` and of `clock`.
+pub fn start_within<T>(
+    limit: Duration,
+    start: impl FnOnce() -> io::Result<T>,
+    clock: impl FnOnce() -> io::Result<Duration>,
+) -> io::Result<(T, Duration)> {
+    let started = start()?;
+    Ok((started, clock()?.saturating_add(limit)))
+}
 
 /// What the guardian does at a generation's end if no launch is taking
 /// over.

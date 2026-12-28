@@ -182,7 +182,7 @@ impl Guardian<'_> {
                     phase = "starting",
                     "a launch replaces Verbatim"
                 );
-                self.end_core(core, Asked::Stop(Then::Restart), End::Replaced, now)
+                self.end_core(core, Asked::Stop(Then::Restart), End::Replaced)?
             }
             Phase::Running { core } => {
                 log::info!(

@@ -10,6 +10,7 @@ use verbatim_process::arguments::GENERATION;
 use verbatim_process::crash::{Answered, Snapshot};
 use verbatim_process::guardian::job::{Access, GenerationJob, InJob, JobList, ProcessHandle};
 use verbatim_process::guardian::page::CoreLink;
+use verbatim_process::guardian::window::unbiased_now;
 use verbatim_process::log::ProcessName;
 use verbatim_process::recording::args::CoreRecording;
 use verbatim_process::recording::trace::{self, RingOf, Traced};
@@ -26,7 +27,7 @@ use crate::lines::{Ended, Judged, Leaves};
 use crate::logic::{
     After, Asked, CRASH_EXIT_BOUND, Extensions, Generation, GenerationEvent, GenerationGone,
     GenerationWait, Judgement, Judging, Opened, Progress, STARTUP_LIMIT, Then, after_generation,
-    judge_exit,
+    judge_exit, start_within,
 };
 use crate::recording::write_exit;
 
@@ -165,18 +166,20 @@ fn core_ring(ring: Option<Section>, pid: NonZeroU32, generation: NonZeroU32) -> 
 impl Guardian<'_> {
     /// Core's process exited: its code judged ([`Self::judged`]), and its
     /// generation waited out. What it had asked by now is taken: a stop it asked
-    /// for last ends the recording.
-    pub(super) fn core_exited(&mut self, phase: Phase, instance: &Instance, now: Duration) -> Next {
+    /// for last ends the recording. The time it is judged at is read after that,
+    /// which may have started a recording process.
+    pub(super) fn core_exited(&mut self, phase: Phase, instance: &Instance) -> io::Result<Next> {
         let (mut core, asked) = match phase {
             Phase::Stopping { core, then, .. } => (core, Asked::Stop(then)),
             Phase::Starting { core, .. } | Phase::Running { core } => (core, Asked::Unasked),
             phase @ (Phase::Ending { .. }
             | Phase::AwaitingSession { .. }
             | Phase::AwaitingRecorder { .. }) => {
-                return Next::Go(phase);
+                return Ok(Next::Go(phase));
             }
         };
-        self.take_requests(&mut core, now);
+        self.take_requests(&mut core);
+        let now = unbiased_now()?;
         let exit = match core.process.exit() {
             ExitRead::Exited(exit_code) => {
                 write_exit(
@@ -240,17 +243,19 @@ impl Guardian<'_> {
             );
         let ring = core_ring(ring, pid, generation);
         let saves = self.saves_of((minidump, ring), traced, pid, exit_reason(exit));
-        match GenerationWait::after_exit(
-            &JobView(&job, self.options.recording.lines()),
-            now,
-            SHUTDOWN_LIMIT,
-        ) {
-            Progress::Gone(gone) => self.generation_gone(gone, then, saves, instance, now),
-            Progress::Waiting(wait) => Next::Go(Phase::Ending {
-                generation: DeadGeneration { job, wait, saves },
-                then,
-            }),
-        }
+        Ok(
+            match GenerationWait::after_exit(
+                &JobView(&job, self.options.recording.lines()),
+                now,
+                SHUTDOWN_LIMIT,
+            ) {
+                Progress::Gone(gone) => self.generation_gone(gone, then, saves, instance, now),
+                Progress::Waiting(wait) => Next::Go(Phase::Ending {
+                    generation: DeadGeneration { job, wait, saves },
+                    then,
+                }),
+            },
+        )
     }
 
     /// Judges the end of the Core of `generation`, which `ended`, and records
@@ -333,15 +338,15 @@ impl Guardian<'_> {
     /// Ends a Core, hung or replaced as it starts: snapshots a hung one
     /// unless it was, terminates it, judges its end and waits out its
     /// generation, its own exit first. What it had asked by now is taken, as at
-    /// an exit of its own.
+    /// an exit of its own, and the time read after it.
     pub(super) fn end_core(
         &mut self,
         mut core: CoreRun,
         asked: Asked,
         why: End,
-        now: Duration,
-    ) -> Phase {
-        self.take_requests(&mut core, now);
+    ) -> io::Result<Phase> {
+        self.take_requests(&mut core);
+        let now = unbiased_now()?;
         let CoreRun {
             process,
             pid,
@@ -395,10 +400,10 @@ impl Guardian<'_> {
         }
         self.tripped(judged);
         let wait = GenerationWait::after_ending(Process { handle: process }, pid.get(), now);
-        Phase::Ending {
+        Ok(Phase::Ending {
             generation: DeadGeneration { job, wait, saves },
             then,
-        }
+        })
     }
 
     /// Moves a dead generation's wait.
@@ -514,11 +519,11 @@ impl Guardian<'_> {
             }
             arguments.push(recording.arguments());
             arguments.push(trace::dumps_argument(&self.options.dumps));
-            let (process, pid) =
-                job.start(&self.options.core, &arguments, &link.inherited(&end))?;
+            let start = || job.start(&self.options.core, &arguments, &link.inherited(&end));
+            let ((process, pid), deadline) = start_within(STARTUP_LIMIT, start, unbiased_now)?;
             let pid = NonZeroU32::new(pid)
                 .ok_or_else(|| io::Error::other("Core's process id reads as 0"))?;
-            Ok::<_, io::Error>(CoreRun {
+            let core = CoreRun {
                 process,
                 pid,
                 generation,
@@ -526,10 +531,11 @@ impl Guardian<'_> {
                 job,
                 judging: Judging::Off,
                 crash: Crash::Clear,
-            })
+            };
+            Ok::<_, io::Error>((core, deadline))
         })();
         match started {
-            Ok(core) => {
+            Ok((core, deadline)) => {
                 log::info!(
                     Category::Processes,
                     pid = core.pid,
@@ -540,10 +546,7 @@ impl Guardian<'_> {
                 );
                 core.write_start(self.options.recording.lines());
                 let GenerationGone { .. } = gone;
-                Next::Go(Phase::Starting {
-                    core,
-                    deadline: now.saturating_add(STARTUP_LIMIT),
-                })
+                Next::Go(Phase::Starting { core, deadline })
             }
             Err(error) => {
                 log::error!(
@@ -584,7 +587,7 @@ mod tests {
             options: Options {
                 core: folder.clone(),
                 dumps: folder.clone(),
-                recording: recording::start(Record::Off, &folder).expect("no recording"),
+                recording: recording::start(Record::Off, &folder),
             },
             session: Session::Going,
             breaker: Breaker::default(),

@@ -1,7 +1,7 @@
 //! Scripted tests of the guardian's pure rules, each step's postcondition
 //! exact (ADR 0010, "The guardian").
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::num::NonZeroU64;
 use std::time::Duration;
@@ -14,8 +14,8 @@ use verbatim_protocol::peer::end::{
 
 use super::{
     After, Asked, BREAKER_WINDOW, Breaker, Extensions, Generation, GenerationEvent, GenerationWait,
-    Judgement, Judging, MOST_WATCHED, Opened, Progress, Session, StampWatch, Then, Verdict,
-    after_generation, judge_exit,
+    Judgement, Judging, MOST_WATCHED, Opened, Progress, STARTUP_LIMIT, Session, StampWatch, Then,
+    Verdict, after_generation, judge_exit, start_within,
 };
 
 const fn at(seconds: u64) -> Duration {
@@ -28,6 +28,26 @@ const fn stamp(value: u64) -> CoreThread {
 
 fn nz(value: u64) -> NonZeroU64 {
     NonZeroU64::new(value).unwrap()
+}
+
+/// A Core whose creation Windows held for longer than its limit is not due when
+/// it exists, which is when a restart as the last Core exits is first judged,
+/// nor when something else wakes the guardian a second later: it has its whole
+/// limit from there. One held for no time has the same.
+#[test]
+fn a_core_has_its_whole_limit_from_when_it_exists() {
+    for held in [at(0), STARTUP_LIMIT + at(6)] {
+        let now = Cell::new(at(100));
+        let start = || {
+            now.set(now.get() + held);
+            Ok(())
+        };
+        let ((), due) = start_within(STARTUP_LIMIT, start, || Ok(now.get())).unwrap();
+        let exists = now.get();
+        assert!(exists < due, "a restart, held for {held:?}");
+        assert!(exists + at(1) < due, "woken since, held for {held:?}");
+        assert_eq!(due.checked_sub(exists), Some(STARTUP_LIMIT));
+    }
 }
 
 /// A turn a read saw again is told with its stamp and the reads that have seen

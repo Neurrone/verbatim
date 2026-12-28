@@ -192,12 +192,12 @@ fn main() -> ExitCode {
             %error, "the console's close cannot clear the screen reader flag"
         );
     }
-    let options = |recording| Options {
+    let options = Options {
         core: folder.join(CORE),
         dumps: test_setting(TEST_DUMPS).map_or_else(|| folder.join("dumps"), PathBuf::from),
         recording,
     };
-    let ended = recording.and_then(|recording| run::run(pipe, options(recording)));
+    let ended = run::run(pipe, options);
     clear_flag();
     let code = match ended {
         Ok(()) => ExitCode::SUCCESS,
