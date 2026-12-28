@@ -30,10 +30,7 @@ impl OfCache for props::Role {
 }
 
 impl OfObject for props::Role {
-    const SAYS: ObjectSays = ObjectSays {
-        calls_the_object: true,
-        can_miss: true,
-    };
+    const SAYS: ObjectSays = ObjectSays::CALLS_AND_CAN_MISS;
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<Role>> {
         Ok(Some(if from.tree_view_item()? {

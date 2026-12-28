@@ -9,10 +9,7 @@ use verbatim_model::{Role, WindowHandle};
 
 /// A combo box's name is not its edit field's too, whose own name NVDA drops.
 impl OfObject for props::Name {
-    const SAYS: ObjectSays = ObjectSays {
-        calls_the_object: true,
-        can_miss: true,
-    };
+    const SAYS: ObjectSays = ObjectSays::CALLS_AND_CAN_MISS;
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<String>> {
         if from.in_named_combo_box()? {

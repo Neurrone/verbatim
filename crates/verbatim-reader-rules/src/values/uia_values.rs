@@ -42,7 +42,7 @@ pub(crate) fn finite(number: f64) -> Call<Number> {
 
 /// UI Automation's `LiveSetting` of `number`: one it does not define fails the
 /// property's read, as a value of a type no reader reads does.
-pub(crate) const fn live_setting(number: i32) -> Call<LiveSetting> {
+const fn live_setting(number: i32) -> Call<LiveSetting> {
     match number {
         0 => Ok(LiveSetting::Off),
         1 => Ok(LiveSetting::Polite),
@@ -72,7 +72,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     ///
     /// [`CallError::Gone`] when it does not exist, and
     /// [`Self::nearest_window`]'s.
-    pub(crate) fn nearest_facts(&mut self) -> Call<WindowNow> {
+    fn nearest_facts(&mut self) -> Call<WindowNow> {
         let window = self.nearest_window()?;
         facts(&mut WindowReads::new(&mut *self.api), window)
     }
@@ -117,13 +117,13 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     /// none is set: false only when it is clear. NVDA's property getters answer
     /// that default (`NVDAObjects/UIA/__init__.py` 2121 to 2128), and catch no
     /// failure of it; here a value not given reads as absent.
-    pub(crate) fn unless_clear_or_fail(&mut self, property: UiaPropertyId) -> Call<bool> {
+    fn unless_clear_or_fail(&mut self, property: UiaPropertyId) -> Call<bool> {
         Ok(self.ask(property).or_fail().map(|value| flag_of(&value))? != Some(false))
     }
 
     /// `first`'s count, and `second`'s when there is one, NVDA catching the
     /// failure of neither (2245 to 2320).
-    pub(crate) fn counts_or_fail(
+    fn counts_or_fail(
         &mut self,
         first: UiaPropertyId,
         second: Option<UiaPropertyId>,
@@ -402,7 +402,7 @@ pub(crate) fn given_text(value: Value) -> Option<String> {
 }
 
 /// `value`, when it is a count.
-pub(crate) fn count_of(value: &Value) -> Option<u32> {
+fn count_of(value: &Value) -> Option<u32> {
     number_of(value).and_then(|count| u32::try_from(count).ok())
 }
 

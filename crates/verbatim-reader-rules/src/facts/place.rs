@@ -18,10 +18,7 @@ pub(crate) struct Place {
 }
 
 impl OfObject for props::PositionInSet {
-    const SAYS: ObjectSays = ObjectSays {
-        calls_the_object: true,
-        can_miss: true,
-    };
+    const SAYS: ObjectSays = ObjectSays::CALLS_AND_CAN_MISS;
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<u32>> {
         Ok(from.place()?.index)
@@ -29,10 +26,7 @@ impl OfObject for props::PositionInSet {
 }
 
 impl OfObject for props::SetSize {
-    const SAYS: ObjectSays = ObjectSays {
-        calls_the_object: true,
-        can_miss: true,
-    };
+    const SAYS: ObjectSays = ObjectSays::CALLS_AND_CAN_MISS;
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<u32>> {
         Ok(from.place()?.total)
@@ -40,10 +34,7 @@ impl OfObject for props::SetSize {
 }
 
 impl OfObject for props::Level {
-    const SAYS: ObjectSays = ObjectSays {
-        calls_the_object: true,
-        can_miss: true,
-    };
+    const SAYS: ObjectSays = ObjectSays::CALLS_AND_CAN_MISS;
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<u32>> {
         Ok(from.place()?.level)

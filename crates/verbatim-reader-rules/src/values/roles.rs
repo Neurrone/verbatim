@@ -69,7 +69,7 @@ pub(crate) fn transform_role_states(role: Role, mut states: StateSet) -> (Role, 
 /// `role`, which is an MSAA role or one of its own, from `IA2_ROLE_CANVAS`
 /// up. NVDA has none for `IA2_ROLE_COMPLEMENTARY_CONTENT` and
 /// `IA2_ROLE_LEVEL_BAR`.
-pub(crate) fn role_of_ia2(role: i32) -> Option<Role> {
+fn role_of_ia2(role: i32) -> Option<Role> {
     const FIRST: i32 = 0x401;
     const ROLES: [Role; 52] = [
         Role::Canvas,
@@ -256,7 +256,7 @@ pub(crate) fn states_of_ia2(bits: i32) -> StateSet {
 }
 
 /// The states of `table` whose bit is in `bits`.
-pub(crate) fn states_by_bit(table: &[(i32, State)], bits: i32) -> StateSet {
+fn states_by_bit(table: &[(i32, State)], bits: i32) -> StateSet {
     let set = table.iter().filter(|(bit, _)| bits & bit != 0);
     set.fold(StateSet::new(), |states, (_, state)| states.with(*state))
 }

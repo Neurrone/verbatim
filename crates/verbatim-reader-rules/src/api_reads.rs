@@ -1,9 +1,10 @@
 //! How each API reads each property: the readers' half of the property
 //! table (`verbatim_model::property`), a match for each API over the
 //! properties whose read is plain, an id and a conversion, and the rule of each
-//! whose read is not ([`crate::facts`]). They are held by a check made as the crate compiles to agree
-//! with each entry's `apis`: a new property that an API reads names its read
-//! here or does not compile, and one it does not read is not listed.
+//! whose read is not ([`crate::facts`]). They are held by a check made as the crate
+//! compiles to agree with each entry's `apis`: a new property that an API reads
+//! names its read here or does not compile, and one it does not read is not listed.
+//! One with a rule for an API has no row for it.
 //!
 //! A typed property ([`UiaProperty`], [`MsaaProperty`]) is made only from
 //! an id whose entry names its API, so its read here is always there; the
@@ -342,14 +343,19 @@ impl Ia2Read {
 
 /// How the property `id` is read from the cache, `None` when it is not.
 #[must_use]
+pub const fn cached(id: PropertyId) -> Option<CachedRead> {
+    match CacheRule::of(id) {
+        Some(rule) => Some(CachedRead::Rule(rule)),
+        None => cached_row(id),
+    }
+}
+
+/// The rows of the cache.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "the check below holds what is read here to the table's `apis`"
 )]
-pub const fn cached(id: PropertyId) -> Option<CachedRead> {
-    if let Some(rule) = CacheRule::of(id) {
-        return Some(CachedRead::Rule(rule));
-    }
+const fn cached_row(id: PropertyId) -> Option<CachedRead> {
     let (ids, conversion): (&'static [UiaPropertyId], UiaConversion) = match id {
         PropertyId::Name => (&[uia::NAME], UiaConversion::Text),
         PropertyId::Description => (
@@ -433,14 +439,19 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
 
 /// How MSAA reads `id`, `None` when it does not.
 #[must_use]
+pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
+    match ObjectRule::of(id) {
+        Some(rule) => Some(MsaaRead::Rule(rule)),
+        None => msaa_row(id),
+    }
+}
+
+/// The rows of MSAA.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "the check below holds what is read here to the table's `apis`"
 )]
-pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
-    if let Some(rule) = ObjectRule::of(id) {
-        return Some(MsaaRead::Rule(rule));
-    }
+const fn msaa_row(id: PropertyId) -> Option<MsaaRead> {
     Some(match id {
         PropertyId::Description => MsaaRead::Description,
         PropertyId::KeyboardShortcut => MsaaRead::KeyboardShortcut,
@@ -463,23 +474,42 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
 /// How `IAccessible2` reads `id`, `None` when it adds nothing to MSAA's read,
 /// if there is one.
 #[must_use]
+pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
+    match Ia2Rule::of(id) {
+        Some(rule) => Some(Ia2Read::Rule(rule)),
+        None => ia2_row(id),
+    }
+}
+
+/// The rows of `IAccessible2`.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "the check below holds what is read here to the table's `apis`"
 )]
-pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
+const fn ia2_row(id: PropertyId) -> Option<Ia2Read> {
     match id {
         PropertyId::Ia2UniqueId => Some(Ia2Read::UniqueId),
-        _ => match Ia2Rule::of(id) {
-            Some(rule) => Some(Ia2Read::Rule(rule)),
-            None => None,
-        },
+        _ => None,
+    }
+}
+
+/// The fact of its window that a window read plain answers `id` by
+/// ([`crate::values::read_plain`]): MSAA's row, where that is one. `None` when it
+/// does not, as for the class name, which is its window's alone though MSAA
+/// answers both by it. A fact with a rule for it is read by that instead
+/// ([`crate::facts::PlainRule`]).
+#[must_use]
+pub const fn plain_row(id: PropertyId) -> Option<WindowRead> {
+    match msaa_row(id) {
+        Some(MsaaRead::OfWindow(fact)) if !matches!(id, PropertyId::ClassName) => Some(fact),
+        _ => None,
     }
 }
 
 // Each API's reads agree with the table's `apis`: an API reads a property
 // exactly when its entry names it. A property that stops the build here has an
-// API in its entry and no read of it above, or a read and not the API.
+// API in its entry and no read of it above, or a read and not the API. Nor has a
+// property a rule and a row for one API, whose row would never be read.
 const _: () = {
     let mut rest = PROPERTIES;
     while let [entry, after @ ..] = rest {
@@ -489,6 +519,18 @@ const _: () = {
         assert!(matches!(uia(entry.id), Some(UiaRead::Cached(..))) == of_cache);
         assert!(msaa(entry.id).is_some() == entry.apis.msaa);
         assert!(ia2(entry.id).is_some() == entry.apis.ia2);
+        assert!(
+            CacheRule::of(entry.id).is_none() || cached_row(entry.id).is_none(),
+            "a property has a rule and a row for the cache"
+        );
+        assert!(
+            ObjectRule::of(entry.id).is_none() || msaa_row(entry.id).is_none(),
+            "a property has a rule and a row for MSAA"
+        );
+        assert!(
+            Ia2Rule::of(entry.id).is_none() || ia2_row(entry.id).is_none(),
+            "a property has a rule and a row for IAccessible2"
+        );
         rest = after;
     }
 };

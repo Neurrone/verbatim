@@ -348,7 +348,7 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
             asked += 1;
         }
         // Fruit is a simple child, which is not asked what is inside it; an
-        // object that is asked and gone is in `values/tests/msaa_values.rs`.
+        // object that is asked and gone is in `facts/focus_inside/tests.rs`.
         if msaa(entry.id).is_some_and(|read| {
             read.calls_the_object() && read != MsaaRead::Rule(ObjectRule::FocusInside)
         }) {

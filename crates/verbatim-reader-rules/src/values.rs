@@ -9,7 +9,7 @@ pub(crate) mod roles;
 pub(crate) mod uia_values;
 
 use crate::answers::windows::thread_focus;
-use crate::api_reads::{MsaaRead, WindowRead, cached_read, msaa_read, uia_read};
+use crate::api_reads::{MsaaRead, WindowRead, cached_read, msaa_read, plain_row, uia_read};
 use crate::facts::PlainRule;
 use crate::facts::header_text::Headers;
 use crate::platform::{
@@ -294,13 +294,9 @@ pub fn read_plain<P: Apis>(
         if let Some(rule) = PlainRule::of(id) {
             return rule.read(&mut plain);
         }
-        // Its class is its window's alone, though MSAA answers both by it.
-        if id == PropertyId::ClassName {
-            return Ok(None);
-        }
-        match msaa_read(property.into()) {
-            Some(MsaaRead::OfWindow(fact)) => read_window(plain.platform, window, fact),
-            _ => Ok(None),
+        match plain_row(id) {
+            Some(fact) => read_window(plain.platform, window, fact),
+            None => Ok(None),
         }
     });
     read.map_err(CallError::from)

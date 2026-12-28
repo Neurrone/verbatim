@@ -11,10 +11,7 @@ use verbatim_model::property::props;
 /// object whose MSAA role is client, its role read first, and none of any
 /// other, so no other object pays the call.
 impl OfObject for props::ClientChildCount {
-    const SAYS: ObjectSays = ObjectSays {
-        calls_the_object: true,
-        can_miss: true,
-    };
+    const SAYS: ObjectSays = ObjectSays::CALLS_AND_CAN_MISS;
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<u32>> {
         /// `ROLE_SYSTEM_CLIENT`.

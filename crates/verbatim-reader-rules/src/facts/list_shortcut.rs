@@ -26,10 +26,7 @@ impl OfCache for props::ListShortcut {
 }
 
 impl OfObject for props::ListShortcut {
-    const SAYS: ObjectSays = ObjectSays {
-        calls_the_object: true,
-        can_miss: true,
-    };
+    const SAYS: ObjectSays = ObjectSays::CALLS_AND_CAN_MISS;
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<String>> {
         // An entered list's shortcut alone is said (`speech/speech.py`

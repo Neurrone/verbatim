@@ -147,7 +147,7 @@ impl<P: Apis> Msaa<'_, P> {
         read
     }
 
-    pub(crate) fn read_tree_item(&mut self) -> Call<Option<i64>> {
+    fn read_tree_item(&mut self) -> Call<Option<i64>> {
         let child = self.child_id()?;
         if child == 0 {
             return Ok(None);

@@ -54,10 +54,7 @@ impl OfElement for props::Value {
 /// that is a whole number for an outline item, its `OutlineItem`
 /// (`NVDAObjects/IAccessible/__init__.py` 2437 to 2443).
 impl OfObject for props::Value {
-    const SAYS: ObjectSays = ObjectSays {
-        calls_the_object: true,
-        can_miss: true,
-    };
+    const SAYS: ObjectSays = ObjectSays::CALLS_AND_CAN_MISS;
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<String>> {
         if from.tree_view_item()? {

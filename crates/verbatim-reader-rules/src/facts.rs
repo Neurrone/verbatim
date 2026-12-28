@@ -16,9 +16,11 @@
 //!
 //! The line makes each rule's id, a variant of [`CacheRule`], [`ElementRule`],
 //! [`ObjectRule`], [`Ia2Rule`] or [`PlainRule`], and nothing else does. So a rule
-//! with no impl does not compile, and neither does asking an API's rule of a fact
-//! that has none there. A line that disagrees with the property's `apis` stops the
-//! build.
+//! with no impl does not compile, and neither does an impl whose line names no rule
+//! for its API ([`HasRule`]), or asking an API's rule of a fact that has none there.
+//! A line that disagrees with the property's `apis`, or with whether a plain window
+//! is read for it ([`plain_row`]), stops the build, and so does a rule for an API
+//! that has a row too.
 //!
 //! ```
 //! use verbatim_reader_rules::facts::ObjectRule;
@@ -56,9 +58,11 @@ mod value_from_selection;
 mod window_line_count;
 
 use verbatim_model::property::{Property, PropertyId, PropertyValue, props};
+use verbatim_protocol::peer::CommonProperty;
 use verbatim_windows_calls::api::Witnessed;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
+use crate::api_reads::plain_row;
 use crate::platform::{Apis, Call, CallbackApis};
 use crate::values::{Cached, Msaa, Plain, Uia};
 
@@ -98,15 +102,31 @@ pub struct ObjectSays {
     pub can_miss: bool,
 }
 
+impl ObjectSays {
+    /// Of a read that calls the object and can find no value.
+    pub(crate) const CALLS_AND_CAN_MISS: Self = Self {
+        calls_the_object: true,
+        can_miss: true,
+    };
+}
+
+/// A fact whose line names a rule of `Rule`'s API. Only `facts!` implements it, so
+/// that a rule its line leaves out, which nothing would call, does not compile.
+#[diagnostic::on_unimplemented(
+    message = "the line of `{Self}` in `facts!` names no rule for this API",
+    note = "`{Rule}` is made of the lines that name one"
+)]
+pub(crate) trait HasRule<Rule>: Property {}
+
 /// A fact read from an element's cache and Windows' own facts alone, by a rule.
-pub(crate) trait OfCache: Property {
+pub(crate) trait OfCache: HasRule<CacheRule> {
     const READS: Reads;
 
     fn read<A: CallbackApis + Witnessed>(from: &mut Cached<'_, A>) -> Call<Option<Self::Value>>;
 }
 
 /// A fact read from an element by a rule, which may call the application.
-pub(crate) trait OfElement: Property {
+pub(crate) trait OfElement: HasRule<ElementRule> {
     const READS: Reads;
 
     fn read<P: Apis>(from: &mut Uia<'_, P>) -> Call<Option<Self::Value>>;
@@ -114,19 +134,19 @@ pub(crate) trait OfElement: Property {
 
 /// A fact read from an MSAA object by a rule, which asks an `IAccessible2` object
 /// through that too.
-pub(crate) trait OfObject: Property {
+pub(crate) trait OfObject: HasRule<ObjectRule> {
     const SAYS: ObjectSays;
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<Self::Value>>;
 }
 
 /// A fact that only `IAccessible2` has, read by a rule of an object that is one.
-pub(crate) trait OfIa2: Property {
+pub(crate) trait OfIa2: HasRule<Ia2Rule> {
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<Self::Value>>;
 }
 
 /// A fact of a window as NVDA's plain `Window` has it, read by a rule.
-pub(crate) trait OfPlain: Property {
+pub(crate) trait OfPlain: HasRule<PlainRule> {
     fn read<P: Apis>(from: &mut Plain<'_, P>) -> Call<Option<Self::Value>>;
 }
 
@@ -141,6 +161,8 @@ macro_rules! api_rules {
                 $id,
             )*
         }
+
+        $(impl HasRule<$rule> for props::$id {})*
 
         impl $rule {
             /// The rule of `id`, `None` when it has none here.
@@ -264,13 +286,31 @@ macro_rules! facts {
         pick!(ia2 [] $($ia2 $id,)+);
         pick!(plain [] $($plain $id,)+);
 
-        // Each line agrees with its property's `apis`.
+        // Each line agrees with its property's `apis`, and with what a plain window
+        // is read for: of the common properties, which alone it is asked, those with
+        // a rule or a row.
         const _: () = {
             $(
-                let apis = PropertyId::$id.entry().apis;
-                assert!(apis.uia.is_some() == is_read!($uia));
-                assert!(apis.msaa == is_read!($msaa));
-                assert!(apis.ia2 == is_read!($ia2));
+                let id = PropertyId::$id;
+                let apis = id.entry().apis;
+                assert!(
+                    apis.uia.is_some() == is_read!($uia),
+                    concat!("the line of ", stringify!($id), " is wrong of `uia`")
+                );
+                assert!(
+                    apis.msaa == is_read!($msaa),
+                    concat!("the line of ", stringify!($id), " is wrong of `msaa`")
+                );
+                assert!(
+                    apis.ia2 == is_read!($ia2),
+                    concat!("the line of ", stringify!($id), " is wrong of `ia2`")
+                );
+                let asked_plain = CommonProperty::of_const(id).is_some();
+                let read_plain = PlainRule::of(id).is_some() || plain_row(id).is_some();
+                assert!(
+                    (asked_plain && read_plain) == is_read!($plain),
+                    concat!("the line of ", stringify!($id), " is wrong of `plain`")
+                );
             )+
         };
     };

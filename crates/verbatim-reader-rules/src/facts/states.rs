@@ -19,8 +19,9 @@ use verbatim_windows_calls::api::program::{ReadOnly, Shape, StepRead};
 /// failed fails the states of no other control.
 ///
 /// It reads beyond its own ids the role rule's, which it asks, whether it is off
-/// screen, and whether it has the text a worker asks for its read-only state
-/// ([`Uia::document_is_read_only`]).
+/// screen, and whether it has the text a worker asks for its read-only state. A
+/// worker's read of the states is this and that call, which
+/// [`Uia::read`] adds ([`Uia::document_is_read_only`]); an event's is this alone.
 impl OfCache for props::States {
     const READS: Reads = Reads {
         ids: &[
@@ -119,10 +120,7 @@ impl OfCache for props::States {
 /// The states. An `accState` that failed is 0 (1081 to 1086), so what the
 /// window's style and `IAccessible2` add is read all the same.
 impl OfObject for props::States {
-    const SAYS: ObjectSays = ObjectSays {
-        calls_the_object: true,
-        can_miss: true,
-    };
+    const SAYS: ObjectSays = ObjectSays::CALLS_AND_CAN_MISS;
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<StateSet>> {
         let states = beside(from.state_field())?.map_or(StateSet::new(), states_of_msaa);
