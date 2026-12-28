@@ -7,7 +7,6 @@
 //! recorded beside its source.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use serde::{Deserialize, Serialize, Serializer};
 use verbatim_core::{BuiltInModules, Core, GoodModule, ReadModule};
@@ -184,17 +183,17 @@ impl LoadedModules {
         };
         let mut loaded = 0_usize;
         let mut rules = 0_usize;
-        for ReadModule { folder, outcome } in modules {
-            match outcome {
+        for read in modules {
+            match read.outcome() {
                 Ok(good) => {
                     loaded = loaded.saturating_add(1);
-                    rules = rules.saturating_add(good.module.rule_count());
+                    rules = rules.saturating_add(good.module().rule_count());
                 }
                 Err(refusals) => {
                     for refusal in refusals {
                         verbatim_log::warning!(
                             Category::General,
-                            module = folder,
+                            module = read.folder(),
                             %refusal,
                             "a built-in module is refused"
                         );
@@ -248,10 +247,8 @@ impl Listed {
             };
             // Itself is one.
             let is_twice = names.iter().filter(is_same).nth(1).is_some();
-            ReadModule {
-                folder: folder.name.lossy(),
-                outcome: outcome(name.as_ref(), is_twice, &folder.file, supported),
-            }
+            let outcome = outcome(name.as_ref(), is_twice, &folder.file, supported);
+            ReadModule::new(folder.name.lossy(), outcome)
         });
         let modules = modules.collect();
         Self { folders, modules }
@@ -298,11 +295,7 @@ fn outcome(
         ModuleFile::Error(error) => return Err(unread(error.lossy())),
     };
     let (module, warnings) = load(text, Origin::BuiltIn, supported)?.held(Origin::BuiltIn);
-    Ok(GoodModule {
-        name: name.clone(),
-        module: Arc::new(module),
-        warnings,
-    })
+    Ok(GoodModule::new(name.clone(), module, warnings))
 }
 
 #[cfg(test)]

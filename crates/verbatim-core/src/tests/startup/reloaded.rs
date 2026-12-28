@@ -2,7 +2,6 @@
 //! each reader, its one answer once the listener judges by it or has ended,
 //! the focus read again, and what is said.
 
-use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
@@ -50,26 +49,19 @@ fn good(folder: &str, rule: &str) -> ReadModule {
         event_rules: Vec::new(),
         control_rules: Vec::new(),
     };
-    ReadModule {
-        folder: folder.to_owned(),
-        outcome: Ok(GoodModule {
-            name: ModuleName::new(folder).expect("a module's name"),
-            module: Arc::new(module),
-            warnings: Vec::new(),
-        }),
-    }
+    let name = ModuleName::new(folder).expect("a module's name");
+    let good = GoodModule::new(name, module, Vec::new());
+    ReadModule::new(folder.to_owned(), Ok(good))
 }
 
 /// The module `folder`, whose file has a mistake.
 fn bad(folder: &str) -> ReadModule {
-    ReadModule {
-        folder: folder.to_owned(),
-        outcome: Err(vec![Refusal {
-            rule: None,
-            key: "match".to_owned(),
-            reason: "is wrong\nin two lines".to_owned(),
-        }]),
-    }
+    let refusal = Refusal {
+        rule: None,
+        key: "match".to_owned(),
+        reason: "is wrong\nin two lines".to_owned(),
+    };
+    ReadModule::new(folder.to_owned(), Err(vec![refusal]))
 }
 
 /// A reload of `of` is asked for: where its answer arrives, and what Core did.

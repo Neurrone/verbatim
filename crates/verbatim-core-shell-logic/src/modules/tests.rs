@@ -64,12 +64,12 @@ fn read(files: &mut impl FilesApi<Blob = Vec<u8>, Miss = Infallible>, own: &str)
 /// Each module by its folder, with its refusals.
 fn outcomes(loaded: &LoadedModules) -> Vec<(&str, Vec<String>)> {
     let modules = loaded.modules().expect("the folder was listed");
-    let reasons = |module: &ReadModule| match &module.outcome {
+    let reasons = |module: &ReadModule| match module.outcome() {
         Ok(_) => Vec::new(),
         Err(refusals) => refusals.iter().map(ToString::to_string).collect(),
     };
     let each = modules.iter();
-    each.map(|module| (module.folder.as_str(), reasons(module)))
+    each.map(|module| (module.folder(), reasons(module)))
         .collect()
 }
 
@@ -219,8 +219,8 @@ fn a_rule_is_refused_until_core_supports_it() {
     };
     let later = LoadedModules::Listed(Listed::parsed(folders, &supported));
     assert_eq!(outcomes(&later), [("Module", vec![])]);
-    let good = later.modules().expect("listed")[0].outcome.as_ref();
-    assert_eq!(good.expect("good").module.rule_count(), 1);
+    let good = later.modules().expect("listed")[0].outcome();
+    assert_eq!(good.expect("good").module().rule_count(), 1);
 }
 
 /// Every module that ships loads by Core's own loader, with nothing its author
@@ -230,10 +230,11 @@ fn every_module_that_ships_loads() {
     let repository = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let shipped = read(&mut Disk, repository);
     let modules = shipped.modules().expect("extensions/builtin is read");
-    for ReadModule { folder, outcome } in modules {
+    for read in modules {
+        let (folder, outcome) = (read.folder(), read.outcome());
         let good = outcome.as_ref();
         let good = good.unwrap_or_else(|refusals| panic!("{folder}: {refusals:#?}"));
-        assert_eq!(good.warnings, [], "{folder}");
+        assert_eq!(good.warnings(), [], "{folder}");
     }
     // Each folder there is one: a file by another name would load nothing.
     let folder = Path::new(repository).join("extensions/builtin");

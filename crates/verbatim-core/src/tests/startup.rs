@@ -6,7 +6,6 @@ mod reloaded;
 mod replaced;
 mod told;
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -271,22 +270,15 @@ fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
 #[test]
 fn a_module_that_failed_is_said_after_the_recordings_announcement() {
     let word = ModuleName::new("Word").expect("a name");
-    let module = Arc::new(Module {
+    let module = Module {
         applications: Applications::Any,
         window_rules: Vec::new(),
         refusals: Vec::new(),
         event_rules: Vec::new(),
         control_rules: Vec::new(),
-    });
-    let good = GoodModule {
-        name: word,
-        module,
-        warnings: Vec::new(),
     };
-    let read = |folder: &str, outcome| ReadModule {
-        folder: folder.to_owned(),
-        outcome,
-    };
+    let good = GoodModule::new(word, module, Vec::new());
+    let read = |folder: &str, outcome| ReadModule::new(folder.to_owned(), outcome);
     let listed = BuiltInModules::Listed(vec![
         read("Excel", Err(Vec::new())),
         read("Outlook", Err(Vec::new())),

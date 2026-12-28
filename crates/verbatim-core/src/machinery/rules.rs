@@ -41,20 +41,69 @@ pub enum BuiltInModules {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadModule {
     /// The folder's name, as the listing gave it.
-    pub folder: String,
+    folder: String,
     /// The module, or every reason it was refused for.
-    pub outcome: Result<GoodModule, Vec<Refusal>>,
+    outcome: Result<GoodModule, Vec<Refusal>>,
+}
+
+impl ReadModule {
+    /// The folder `folder`, whose file came to `outcome`: the module, or every
+    /// reason it was refused for.
+    #[must_use]
+    pub const fn new(folder: String, outcome: Result<GoodModule, Vec<Refusal>>) -> Self {
+        Self { folder, outcome }
+    }
+
+    /// The folder's name, as the listing gave it.
+    #[must_use]
+    pub fn folder(&self) -> &str {
+        &self.folder
+    }
+
+    /// The module, or every reason it was refused for.
+    ///
+    /// # Errors
+    ///
+    /// Those reasons.
+    pub fn outcome(&self) -> Result<&GoodModule, &[Refusal]> {
+        self.outcome.as_ref().map_err(Vec::as_slice)
+    }
 }
 
 /// A module that loaded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GoodModule {
     /// Its name.
-    pub name: ModuleName,
+    name: ModuleName,
     /// Its rules.
-    pub module: Arc<Module>,
+    module: Arc<Module>,
     /// What its author should change though it works.
-    pub warnings: Vec<Warning>,
+    warnings: Vec<Warning>,
+}
+
+impl GoodModule {
+    /// The module `name` of the rules `module`, with `warnings`, what its
+    /// author should change though it works.
+    #[must_use]
+    pub fn new(name: ModuleName, module: Module, warnings: Vec<Warning>) -> Self {
+        Self {
+            name,
+            module: Arc::new(module),
+            warnings,
+        }
+    }
+
+    /// Its rules.
+    #[must_use]
+    pub fn module(&self) -> &Module {
+        &self.module
+    }
+
+    /// What its author should change though it works.
+    #[must_use]
+    pub fn warnings(&self) -> &[Warning] {
+        &self.warnings
+    }
 }
 
 impl BuiltInModules {
