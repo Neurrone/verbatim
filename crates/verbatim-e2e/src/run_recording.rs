@@ -13,9 +13,11 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use verbatim_recording::account::Account;
+use verbatim_recording::line::Header;
+use verbatim_recording::load::{Folder, Log};
 use verbatim_recording::markers::{Did, MARKERS, Marker};
 use verbatim_recording::video::VideoEnd;
-use verbatim_recording_db::{DATABASE, files, load, video_of};
+use verbatim_recording_db::{DATABASE, Files, LoadDbError, files, load, video_of};
 use verbatim_scenario::held::Level as Recorded;
 use verbatim_scenario::scenario::{Action, Step};
 
@@ -260,26 +262,8 @@ impl RunFolder {
             },
             Err(error) => problems.push(format!("recorder.jsonl could not be read: {error}")),
         }
-        let header = match load(&to.join(DATABASE)) {
-            Ok(folder) => folder
-                .logs
-                .first()
-                .map(|log| (log.header.clone(), guardian_last(&folder.logs))),
-            Err(error) => {
-                problems.push(format!("{DATABASE} does not load: {error}"));
-                None
-            }
-        };
-        // There is no header when the recording did not load, which is said
-        // above, or when it holds no logs, which nothing here says.
-        if header.is_some() {
-            match files(&to.join(DATABASE)) {
-                Ok(files) => problems.extend(files.wrong()),
-                Err(error) => {
-                    problems.push(format!("{DATABASE}'s extra files cannot be read: {error}"));
-                }
-            }
-        }
+        let database = to.join(DATABASE);
+        let header = check_database(load(&database), || files(&database), &mut problems);
         match self.level {
             Recorded::Video => {
                 if let Err(problem) = Self::check_video(to, header.as_ref(), body_end) {
@@ -297,7 +281,7 @@ impl RunFolder {
     /// here.
     fn check_video(
         to: &Path,
-        header: Option<&(verbatim_recording::line::Header, Option<u64>)>,
+        header: Option<&(Header, Option<u64>)>,
         body_end: Option<i64>,
     ) -> Result<(), String> {
         use verbatim_recording::video::VideoLine;
@@ -342,8 +326,35 @@ impl RunFolder {
     }
 }
 
+/// Checks the sealed recording as `loaded` and, once it has loaded, its `extra`
+/// files, adding to `problems`. Gives the header its logs share and the time of
+/// the guardian's last line ([`guardian_last`]), which the video's length is
+/// checked by: none is a problem already said.
+fn check_database(
+    loaded: Result<Folder, LoadDbError>,
+    extra: impl FnOnce() -> Result<Files, LoadDbError>,
+    problems: &mut Vec<String>,
+) -> Option<(Header, Option<u64>)> {
+    let folder = match loaded {
+        Ok(folder) => folder,
+        Err(error) => {
+            problems.push(format!("{DATABASE} does not load: {error}"));
+            return None;
+        }
+    };
+    match extra() {
+        Ok(files) => problems.extend(files.wrong()),
+        Err(error) => problems.push(format!("{DATABASE}'s extra files cannot be read: {error}")),
+    }
+    let Some(first) = folder.logs.first() else {
+        problems.push(format!("{DATABASE} holds no logs"));
+        return None;
+    };
+    Some((first.header.clone(), guardian_last(&folder.logs)))
+}
+
 /// The time of the guardian's last line of its own, before finalizing's.
-fn guardian_last(logs: &[verbatim_recording::load::Log]) -> Option<u64> {
+fn guardian_last(logs: &[Log]) -> Option<u64> {
     use verbatim_recording::ids::LogId;
     use verbatim_recording::line::Origin;
     let guardian = logs.iter().find(|log| log.id == LogId::Guardian)?;
@@ -450,6 +461,26 @@ pub(crate) mod tests {
         assert!(earlier.exists());
         assert!(folder(Level::Video).is_some());
         assert!(!earlier.exists());
+    }
+
+    /// A recording that loads and holds no logs is a problem of the run, and
+    /// its extra files are checked all the same.
+    #[test]
+    fn a_recording_with_no_logs_is_a_problem() {
+        let mut problems = Vec::new();
+        let none = Folder { logs: Vec::new() };
+        let header = check_database(Ok(none), || Err(LoadDbError::Foreign), &mut problems);
+        assert_eq!(header, None);
+        assert_eq!(
+            problems,
+            [
+                format!(
+                    "{DATABASE}'s extra files cannot be read: {}",
+                    LoadDbError::Foreign
+                ),
+                format!("{DATABASE} holds no logs"),
+            ]
+        );
     }
 
     #[test]
