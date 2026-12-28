@@ -201,15 +201,6 @@ impl Terminal {
         self.provider().program_colours()
     }
 
-    /// The text of a range, as `GetText` gives it.
-    ///
-    /// # Errors
-    ///
-    /// [`Refused`] when the range lies beyond the active buffer.
-    pub fn text(&self, range: Range) -> Result<String, Refused> {
-        self.provider().text(range)
-    }
-
     /// The whole document, as `DocumentRange` gives it.
     #[must_use]
     pub fn document_range(&self) -> Range {

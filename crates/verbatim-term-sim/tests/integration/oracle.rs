@@ -1,8 +1,7 @@
 //! The oracle checked against readers whose faults are known, one test for
 //! each kind of fault it finds: readers that miss, miscount or misplace, and
 //! ones that withhold lines for reasons whose premise is false, are caught on
-//! fixed streams, with exactly the violations their faults cause. A reader
-//! that reports from the ground truth by text passes the fixed streams. That
+//! fixed streams, with exactly the violations their faults cause. That
 //! the oracle accepts what is true elsewhere is shown by the terminal reading
 //! rules, which pass it over the corpus, the random streams and every short
 //! stream (`crates/verbatim-text/tests/terminal_oracle.rs`); an accepting
@@ -14,14 +13,13 @@ mod readers;
 mod rig;
 mod volatile;
 
-use verbatim_term_sim::Flavor;
 use verbatim_term_sim::conformance::Stream;
 use verbatim_term_sim::oracle::{Heard, Op, Reason, Size, Violation, stream};
 
 use readers::{ClaimsEveryChange, CountsEveryRow, SameCoordinate, Scripted, Silent};
 use rig::{
-    false_reason, flood, footer, growth, holds, line, missed, reprint, rewritten, says, scroll,
-    truth_violations, violations, violations_in,
+    false_reason, flood, growth, holds, line, missed, rewritten, says, scroll, violations,
+    violations_in,
 };
 
 #[test]
@@ -299,26 +297,4 @@ fn a_review_position_outside_the_document_is_caught() {
             Violation::ReviewOutside { read: 1, row: 5 }
         ]
     );
-}
-
-#[test]
-fn the_ground_truth_reader_passes_the_fixed_streams() {
-    let fixed = [
-        ("scroll", scroll()),
-        ("footer", footer()),
-        ("flood", flood()),
-        ("reprint", reprint()),
-        ("rewritten", rewritten(&["- cat", "| cat", "| dog"])),
-    ];
-    let failures: Vec<(&str, Vec<Violation>)> = fixed
-        .iter()
-        .map(|(name, stream)| {
-            (
-                *name,
-                truth_violations(stream, Flavor::ConsoleHost, Size::SMALL),
-            )
-        })
-        .filter(|(_, violations)| !violations.is_empty())
-        .collect();
-    assert_eq!(failures, []);
 }

@@ -1,14 +1,10 @@
 //! What a check found, the streams it runs on, and what a reader says.
 
-use std::collections::BTreeSet;
-
 use verbatim_term_sim::conformance::Stream;
 use verbatim_term_sim::oracle::{
     Heard, Op, Reader, Reason, Size, Spoken, Violation, Withheld, observe, stream,
 };
 use verbatim_term_sim::{Flavor, Refused, Snapshot};
-
-use crate::oracle::readers::{Truth, Whole};
 
 /// A read's text as rows of `width`, padding left out.
 pub(super) fn rows(snapshot: &Result<Snapshot, Refused>, width: usize) -> Vec<String> {
@@ -40,37 +36,12 @@ pub(super) fn violations(stream: &Stream, reader: &mut dyn Reader) -> Vec<Violat
     violations_in(stream, Size::SMALL, reader)
 }
 
-/// The violations of the ground-truth reader over `stream`.
-pub(super) fn truth_violations(stream: &Stream, flavor: Flavor, size: Size) -> Vec<Violation> {
-    let learned = observe(&mut size.terminal(flavor), stream, &mut Whole);
-    let mut truth = Truth {
-        reads: learned.reads,
-        at: 0,
-        shown: BTreeSet::new(),
-        review: None,
-    };
-    observe(&mut size.terminal(flavor), stream, &mut truth).violations()
-}
-
 /// Five lines on the five-row screen, then two more, which scroll the
 /// screen up two rows.
 pub(super) fn scroll() -> Stream {
     stream(&[
         (Op::Write("a\r\nb\r\nc\r\nd\r\ne"), true),
         (Op::Write("\r\nf\r\n"), true),
-    ])
-}
-
-/// A footer on the screen's last row, drawn with the cursor saved and
-/// restored, below the scroll region the output scrolls in; it shows "dog"
-/// before the program prints "dog" as output, and then "eel".
-pub(super) fn footer() -> Stream {
-    stream(&[
-        (Op::Region { top: 1, bottom: 4 }, false),
-        (Op::Footer("dog"), false),
-        (Op::Write("cat\r\n"), true),
-        (Op::Write("dog\r\n"), false),
-        (Op::Footer("eel"), true),
     ])
 }
 
@@ -91,15 +62,6 @@ pub(super) fn flood() -> Stream {
             },
             true,
         ),
-    ])
-}
-
-/// A line, a clear that a read catches, and the line printed again.
-pub(super) fn reprint() -> Stream {
-    stream(&[
-        (Op::Write("ok\r\n"), true),
-        (Op::Clear, true),
-        (Op::Write("ok\r\n"), true),
     ])
 }
 
