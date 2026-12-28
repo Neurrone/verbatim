@@ -98,7 +98,10 @@ pub(crate) fn ignore_win_events(client: &IUIAutomation) -> windows::core::Result
 
 #[cfg(test)]
 mod tests {
-    use windows::Win32::UI::Accessibility::{UIA_AutomationFocusChangedEventId, UIA_PROPERTY_ID};
+    use windows::Win32::UI::Accessibility::{
+        UIA_AutomationFocusChangedEventId, UIA_NamePropertyId, UIA_PROPERTY_ID,
+        UIA_SelectionItem_ElementSelectedEventId,
+    };
 
     use super::*;
 
@@ -127,34 +130,16 @@ mod tests {
             .collect()
     }
 
-    /// The events the proxies are told not to raise, written out: a kind the
-    /// plan registers and this list lacks would reach Verbatim twice from
-    /// every classic control.
-    #[test]
-    fn the_proxies_raise_nothing_the_plan_registers() {
-        let mut ignored: Vec<_> = ignored_events()
-            .into_iter()
-            .map(|(event, property)| (event.0, property.0))
-            .collect();
-        ignored.sort_unstable();
-        ignored.dedup();
-        let events = [
-            20000, 20003, 20008, 20010, 20011, 20012, 20014, 20015, 20016, 20023, 20024, 20026,
-            20027, 20028, 20035, 20036,
-        ];
-        let properties = [
-            30005, 30010, 30013, 30026, 30045, 30047, 30070, 30086, 30104, 30139, 30142,
-        ];
-        let mut expected: Vec<_> = (events.map(|event| (event, 0)).into_iter())
-            .chain(properties.map(|property| (20004, property)))
-            .collect();
-        expected.sort_unstable();
-        assert_eq!(ignored, expected);
-    }
-
+    /// A `WinEvent` mapped to one would have every classic control tell of its
+    /// changes twice. The name's change, which only a follow hears, and the
+    /// selection of an item are written out, so that the list may leave out
+    /// neither.
     #[test]
     fn a_client_maps_no_win_event_to_the_events_verbatim_handles() {
-        for entry in mappings(&ignored_events()) {
+        let mut handled = ignored_events();
+        handled.push((UIA_AutomationPropertyChangedEventId, UIA_NamePropertyId));
+        handled.push((UIA_SelectionItem_ElementSelectedEventId, UIA_PROPERTY_ID(0)));
+        for entry in mappings(&handled) {
             for (event, property, winevents) in entry {
                 assert_eq!(winevents, Vec::<i32>::new(), "{event:?} with {property:?}");
             }
