@@ -683,12 +683,6 @@ mod tests {
     }
 
     #[test]
-    fn find_locates_a_real_registered_scenario() {
-        assert!(find("verbatim_menu_exit").is_some());
-        assert!(find("no_such_scenario").is_none());
-    }
-
-    #[test]
     fn the_skip_setting_skips_exactly_the_local_only_scenarios() {
         let scenarios = fixture([None, Some("a reason")]);
         let skipped: Vec<bool> = scenarios

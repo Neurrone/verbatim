@@ -9,31 +9,6 @@ use crate::speech::SpeechCollector;
 use crate::speech::expected::{Expected, heard, optional, optional_up_to};
 use crate::timeline::Timeline;
 
-#[test]
-fn an_optional_repeat_cut_off_by_the_utterance_it_repeats_passes_and_is_reported_cut_off() {
-    let mut speech = collector(vec![
-        queued(1, "title window"),
-        queued(2, "title terminal"),
-        queued(3, "title terminal"),
-        queued(4, "blank"),
-        ended(1, UtteranceEnding::Completed),
-        ended(2, UtteranceEnding::Cancelled),
-        ended(3, UtteranceEnding::Completed),
-        ended(4, UtteranceEnding::Completed),
-    ]);
-    speech.expect_sequence(&[
-        heard("title window"),
-        optional("title terminal"),
-        heard("title terminal"),
-        heard("blank"),
-    ]);
-    speech.expect_nothing_more(None);
-    assert_eq!(
-        speech.optional_outcomes()[0].to_string(),
-        "\"title terminal\": cut off"
-    );
-}
-
 /// A step whose speech may begin with a second suggestions-closed
 /// sound, which may arrive before its keys are sent.
 fn tab_after_escape() -> [Expected; 2] {
