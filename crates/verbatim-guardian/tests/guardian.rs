@@ -5,6 +5,9 @@
 //! guardian's and Core's own log lines and process exits, up to a bound.
 //! The programs its manifest declares under `runs` must be built first, as
 //! `cargo xtask ci` and `check` build them.
+//! They run with `cargo nextest run`, whose settings (`.config/nextest.toml`) start
+//! half as many at once as `cargo test`; those on the desktop that is shown run
+//! alone.
 
 // One test calls Windows directly to end Core's GUI loop from outside.
 // Test code may panic, index, cast and compute freely.
