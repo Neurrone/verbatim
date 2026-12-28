@@ -72,7 +72,7 @@ The phase is built in two parts, the first before the skeleton is resumed.
 
 Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency, against the reducer's code:
 
-- [ ] `verbatim-audio`. The mixer has one format for the whole run (`MIX`), so no format is published to other threads. The range of parts dropped is two 32-bit numbers in one atomic value, so that both ends change at once (`Controls::dropped`, `crates/verbatim-audio/src/mixer/part_lane.rs`). Checked whole, 2026-12-29: no other value stands for a miss, and what threads share is locks, atomic values and `rtrb`'s rings. Left: whether a stream is open and whether it plays are two values (`Stream`, `state.rs`, and `Device`, `run.rs`), so a device that plays with no stream can be written; `recover.rs`'s `close` alone keeps them together.
+- [ ] `verbatim-audio`. The mixer has one format for the whole run (`MIX`), so no format is published to other threads. The range of parts dropped is two 32-bit numbers in one atomic value, so that both ends change at once (`Controls::dropped`, `crates/verbatim-audio/src/mixer/part_lane.rs`). Checked whole, 2026-12-29: no other value stands for a miss, and what threads share is locks, atomic values, channels and `rtrb`'s rings. Left: whether a stream is open and whether it plays are two values (`Stream`, `state.rs`, and `Device`, `run.rs`), so a device that plays with no stream can be written; `recover.rs`'s `close` alone keeps them together.
 
 ### NVDA's tests worth porting
 

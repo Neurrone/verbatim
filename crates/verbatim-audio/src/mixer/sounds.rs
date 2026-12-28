@@ -164,12 +164,15 @@ impl Sounds {
             }
         };
         if let (Some(file), Some(began)) = (&self.recording.file, began) {
-            // A stream that failed no longer says what it had queued, so that counts as
-            // heard: at most its buffer.
-            let queued = self.device.queued_frames().unwrap_or(0);
-            let queued = self.samples(queued);
             let given = sound.frames.len().saturating_sub(left.len());
-            let heard = given.saturating_sub(queued);
+            let heard = match self.device.queued_frames() {
+                Ok(queued) => given.saturating_sub(self.samples(queued)),
+                // A stream that failed no longer says what it had queued, so that
+                // counts as heard: at most its buffer.
+                Err(AudioError::Device(_) | AudioError::Stream(_) | AudioError::Missed(..)) => {
+                    given
+                }
+            };
             file.heard(Arc::clone(&sound.frames), heard, began);
         }
         self.device.stop();
