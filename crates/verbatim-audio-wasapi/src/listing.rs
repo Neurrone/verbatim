@@ -124,16 +124,4 @@ mod tests {
             assert!(crate::there(&enumerator, &output.id).is_ok(), "{output:?}");
         }
     }
-
-    /// By hand, for what a list costs the GUI's thread and what this machine has.
-    #[test]
-    #[ignore = "a measurement (Claude, 2026-12-28): cargo nextest run -p verbatim-audio-wasapi --run-ignored only --no-capture list"]
-    #[expect(clippy::print_stderr, reason = "a measurement for a person")]
-    fn a_list_measured() {
-        for _ in 0..20 {
-            let start = std::time::Instant::now();
-            let listed = list_outputs().expect("a list");
-            eprintln!("{:?} for {listed:?}", start.elapsed());
-        }
-    }
 }
