@@ -20,6 +20,8 @@ Designs: the layering, the triggers, and a switch applied in order with speech, 
   - Verbatim is to match this with no new state: the stack stays switched and a fallback writes no synthesizer. A refused or clamped value is logged and the profile keeps the user's, an approved difference ([Speech settings model](../parity/speech-audio.md#speech-settings-model)). NVDA's ring also writes each step into the top profile in memory at once (`nvda/source/synthSettingsRing.py` 63 to 65), which a switch keeps; Verbatim's layers have a value only once its answer's job has run.
 - [ ] Configuration profiles' management: creating, renaming and deleting them, choosing their triggers, and suspending the triggers, with the dialogs and commands below. "Editing profile" and its name are said when the profile that the settings dialog edits changes; without this, the user is not told which one it is (`nvda/source/appModules/nvda.py:173`). Triggers stay suspended while that dialog is open (`nvda/source/appModules/nvda.py:212`).
 - [ ] Generated tests for loading and applying settings over arbitrary files and values: no panic, and every value used, clamped or refused with a warning.
+- [ ] NVDA's five cases of `nvda/tests/unit/test_speechManager/` that switch profiles, as behaviour cases of the speech reducer beside those built (`crates/verbatim-speech/src/reducer/tests/nvda.rs`).
+- [ ] The active profile's name in the settings dialog's title, as NVDA's `NVDASettingsDialog` has it.
 
 ### Profiles and configuration management
 

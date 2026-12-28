@@ -73,7 +73,7 @@ It ends the tries, and speech is asked for what they were laid over. Where there
 
 The menu's Settings item and the button that opens Select Synthesizer both ask Core for a page (`Open`), and Core shows it. Before a synthesizer first runs, and for the settings dialog during a switch, the newest page asked for waits in Core, so no window opens without the synthesizer's controls.
 
-`Notice`, which is provisional, has the GUI tell the user of something in a box that no change of the dialog's asked for:
+`Notice` has the GUI tell the user of something in a box that no change of the dialog's asked for:
 
 - **The settings file could not be used.** The one read of the file gives both what Core starts with and whether there is something to tell (`Loaded::begins`, `crates/verbatim-config/src/store.rs`). It waits in `SpeechSettings::Starting` until a synthesizer runs to say it, so each start of Core tells it once.
 - **The command that saves the settings failed.** It waits for the saver's word as a Keep does, and saves though nothing changed. Where it is written, Core says so instead.

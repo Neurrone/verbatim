@@ -1,6 +1,6 @@
 # Speech reducer
 
-Speech in Core's process on its own thread with its own audio thread: one record per utterance, one form of cancel, the interrupt-and-resume priority, say-all's resumption, stale focus speech dropped at each commit, and the audio device's containment.
+Speech in Core's process on its own thread with its own audio thread: one record per utterance, one form of cancel, stale focus speech dropped at each commit, and the audio device's containment.
 
 Rules: [Speech](../../books/dev/src/explanation/design/speech.md) and [the audio device](../../books/dev/src/explanation/design/audio-device.md), how the first part works; [the settings and their dialog](../../books/dev/src/explanation/design/settings.md), "The synthesizer and its settings"; NVDA's behaviour in [speech](../nvda/speech.md) and [audio](../nvda/audio.md).
 
@@ -29,10 +29,8 @@ The phase is built in two parts, the first before the skeleton is resumed.
 - [x] Setting `speech.synth`, `string(default=auto)`. `nvda/source/config/configSpec.py:36`. port: synthesizer choice; its settings-file key is `synthesizer`, of `[speech]`. Legacy: "Synthesizer switching". Generated.
 - [x] Setting `speech.delayedCharacterDescriptions`, `boolean(default=false)`. `nvda/source/config/configSpec.py:49`. port: the settings package: delayed character descriptions; its settings-file key is `delayed_character_descriptions`, of `[reader]`. Generated.
 - [x] Setting `speech.trimLeadingSilence`, `boolean(default=true)`. `nvda/source/config/configSpec.py:51`. port: speech and audio pipeline; its settings-file key is `trim_leading_silence`, of `[speech]`. Generated.
-- [ ] Setting `speech.sayAllReadingUnit`, `featureFlag(optionsEnum="SayAllReadingUnitFlag", behaviorOfDefault="sentence")`. `nvda/source/config/configSpec.py:53`. port: say all settings. Legacy: "Say all settings". Generated.
 - [x] Setting `speech/__many__.capPitchChange`, `integer(default=30,min=-100,max=100)`. `nvda/source/config/configSpec.py:56`. port: capitals and spelling; its settings-file key is `capital_pitch_change`, of `[speech.spelling.<synthesizer>]`. Generated.
 - [x] Setting `speech/__many__.sayCapForCapitals`, `boolean(default=false)`. `nvda/source/config/configSpec.py:57`. port: capitals and spelling; its settings-file key is `say_cap_for_capitals`, of the same section. Generated.
-- [ ] Setting `speech/__many__.beepForCapitals`, `boolean(default=false)`. `nvda/source/config/configSpec.py:58`. covered: themes' capital indication by word or sound. Legacy: "Themes and sounds". Generated.
 - [x] Setting `speech/__many__.useSpellingFunctionality`, `boolean(default=true)`. `nvda/source/config/configSpec.py:59`. port: capitals and spelling; its settings-file key is `use_spelling_functionality`, of the same section. Legacy: "Spelling, capitals and character descriptions". Generated.
 - [x] Setting `audio.outputDevice`, `string(default=default)`. `nvda/source/config/configSpec.py:63`. port: audio pipeline; its settings-file key is `output_device` of `[audio]`. Generated.
 - [x] Setting `audio.soundVolumeFollowsVoice`, `boolean(default=false)`. `nvda/source/config/configSpec.py:65`. port: audio pipeline; its settings-file key is `sound_volume_follows_voice` of `[audio]`. Generated.
@@ -42,14 +40,14 @@ The phase is built in two parts, the first before the skeleton is resumed.
 
 ### Verbatim's own features
 
-- [ ] Status cues (built for Core's start, exit and error sounds, which no cut touches; missing the rest, and that an event reported in words, not a sound, outlasts a key): every indication in the theme's Events group (start and exit, error, application not responding, browse and focus mode, suggestions opened and closed, progress) plays through key presses; indications in every other group are content and are cut off; built-in behaviour defined by the group, not a setting.
+- [ ] Status cues: an indication in the theme's Events group plays through key presses, and one in any other group is content and is cut off, a rule of the group and not a setting. Built for sounds, which no cut touches. Missing: an event reported in words, not a sound, outlasts a key. Each cue comes with its event, in that event's phase.
 - [ ] Sound-only announcements: an announcement a theme reports by sound alone is queued, timed, measured and cancelled exactly like a spoken one; the start-up sound is one. Built: queued and cancelled (`an_utterance_with_no_words_is_not_given_to_the_host`). Missing: its start told and its latency measured, since a part's start is told at its first frame of speech, and the start-up sound, which Core's thread plays outside the reducer.
 
 ### Verbatim's work
 
 - [x] The speech reducer ([Speech](../../books/dev/src/explanation/design/speech.md)), on its own thread in Core's process with its own audio thread and no shared locks, holding the running synthesizer but neither the settings ring nor the profiles, which are Core's; what it has handed on one value, in order, whose first utterance is the one being heard; what is said and played is already rendered on Core's thread and replayed (`Renderer`, `crates/verbatim-speech/src/render.rs`); one record per utterance from waiting to handed on to stopping, and one form of cancel.
 - [x] Its first build, the audio device's containment: every error contained at the device edge, no busy loop reopening the device after a write fails, and each call that stalls the audio thread measured and logged, never falling back to silence.
-- [ ] An audit of the speech and audio pipeline against NVDA: for each step the rule, the order, what happens on a slow or failed engine and what is heard, across priorities and cancellation, dropping stale focus speech, index marks and say-all's continuation, the synthesizer host and the mixer.
+- [ ] An audit of the speech and audio pipeline against NVDA: for each step the rule, the order, what happens on a slow or failed engine and what is heard, across cancellation, dropping stale focus speech, index marks and say-all's continuation, the synthesizer host and the mixer.
 - [x] When anything handed on has expired, everything handed on stops and the still-valid utterances are handed on again, as NVDA's speech manager does, so a valid say-all chunk never ends cancelled or twice.
 - [ ] The menu-item clause of dropping stale speech judged for every waiting utterance, as NVDA does. Built for the menu item the focus has just left (`Focus::menu_item_under`, `crates/verbatim-core-rewrite/src/machinery/focus/record.rs`); missing for an utterance about an earlier item, and for one said after the focus left its item.
 - [x] Stale focus speech dropped at each focus commit, not judged at each utterance's turn as NVDA does, so the speech reducer asks Core nothing (the difference is in [the focus parity entry](../parity/focus-events.md)).
@@ -68,7 +66,6 @@ The phase is built in two parts, the first before the skeleton is resumed.
 - [x] The settings owner's apply step: Core's one whole request, as it starts, at each change by the ring's commands or the Speech page, saved once it runs, and at a change of synthesizer, from Select Synthesizer.
 - [ ] In the second part, changing and saving speech's settings, and changing the synthesizer while one runs ([the rules](../../books/dev/src/explanation/design/settings.md), "The synthesizer and its settings"). Built: both, by the settings ring, the Speech page and Select Synthesizer, with their tests in `changing.rs` and `switching.rs` of `crates/verbatim-speech/src/reducer/tests/` and in `speech_settings.rs`, `speech_tries.rs` and `switching.rs` of `crates/verbatim-core-rewrite/src/tests/`; what the pages show of the synthesizers and their settings; and the exit's wait for a save. Missing:
   - A value that a restart of the host dropped told to Core as it happens, not with the answer to its next request.
-  - The Theme page's sound played as the user tries it out, once [that page](own-windows.md) is built again. The first part deleted it with the old pipeline (`PreviewLane`, in `crates/verbatim-speech` at commit 7045f3abe), and it had no test.
 - [ ] Audio-driver stalls measured on the reducer's audio thread. Built: a call into the device over 50 ms is logged (`crates/verbatim-audio/src/mixer/timed.rs`). Missing: how often it happens.
 
 Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency, against the reducer's code:
@@ -78,7 +75,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 
 ### NVDA's tests worth porting
 
-- [ ] The 26 cases of `nvda/tests/unit/test_speechManager/` (queue, priorities, index callbacks) as behaviour cases of the reducer, each citing its NVDA test; the reducer is a different mechanism, so each asserts what is spoken and when, not NVDA's calls. Built: those that need neither priorities nor profiles (`crates/verbatim-speech/src/reducer/tests/nvda.rs`, which names the rest). Missing: the six with priorities and the five that switch profiles.
+- [x] The cases of `nvda/tests/unit/test_speechManager/` (queue, index callbacks) that need neither priorities nor profiles, as behaviour cases of the reducer, each citing its NVDA test; the reducer is a different mechanism, so each asserts what is spoken and when, not NVDA's calls (`crates/verbatim-speech/src/reducer/tests/nvda.rs`, which names the rest). The six with priorities are [review's](review.md), the five that switch profiles [the profiles'](profiles.md).
 
 ### The old product's features
 
@@ -87,7 +84,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 ## Verification
 
 - Unit tests of the reducer's decisions, pass by pass on the fake device; threading tests on the real threads, waiting only on evidence.
-- Scenarios: speech cancel, pause, and say-all with an interrupting notification; the WASAPI device by loopback capture, with one local audible scenario family.
+- Scenarios: speech cancel and pause; the WASAPI device by loopback capture, with one local audible scenario family.
 
 ## Exit
 

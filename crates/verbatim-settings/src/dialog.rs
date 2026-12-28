@@ -58,15 +58,12 @@ pub enum ToDialog {
         /// What went wrong: nothing where there is none.
         problems: Vec<Problem>,
     },
-    /// Tell the user of this in a box, whatever windows are open.
-    ///
-    /// **Provisional:** Dickson let it be built (2026-12-28) and has not ruled on it.
+    /// Tell the user of this in a box, whatever windows are open (Dickson,
+    /// 2026-12-28). The GUI has the box's words.
     Notice(Notice),
 }
 
 /// What Core tells the user of in a box and no change of the dialog's asked for.
-///
-/// **Provisional,** with [`ToDialog::Notice`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Notice {
     /// The settings file could not be used as Core started, so the defaults are.
@@ -219,10 +216,9 @@ pub enum Problem {
     NotAllowed(SettingAt),
     /// The setting cannot be changed now.
     NotRunning(SettingAt),
-    /// A synthesizer or an audio device could not be used.
-    ///
-    /// **Provisional:** that it carries the whole change, so that what tells of
-    /// it can name what was chosen after its window has closed.
+    /// A synthesizer or an audio device could not be used. It carries the whole
+    /// change, so that what tells of it can name what was chosen after its window
+    /// has closed (Dickson, 2026-12-28).
     CouldNotUse(Change),
     /// The settings file could not be written. What was kept is in use.
     NotSaved,

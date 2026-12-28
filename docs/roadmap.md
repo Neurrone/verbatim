@@ -387,6 +387,12 @@ NVDA's magnifier views, zoom, filters and tracking.
 - Exit: a live scenario follows the focus through a dialog.
 - [Magnifier](roadmap/magnifier.md).
 
+### Help
+
+F1 help in the settings dialog.
+
+- [Help](roadmap/help.md).
+
 ## Plan
 
 One line of work builds the pieces in order. The loads are the open checklist items of each piece's file on 2026-12-12, at 0.54 to 0.93 effort-hours an item, the average of the method below over the web path's mix of NVDA and own items (Claude, 2026-12-12); each re-add item counts as one.

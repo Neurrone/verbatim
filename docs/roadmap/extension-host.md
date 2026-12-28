@@ -78,6 +78,10 @@ Report title, then File Explorer's tab switch, through everything a call needs. 
 - [ ] Capabilities derived from each component's imports, WASI imports included; the install and Extensions dialogs laid out as lists to tab through (applications, commands with their conflicts, warnings only when there are any), worded as the Extensions guide's capabilities page says.
 - [ ] Load failures: "Built-in modules failed to load" when the built-in folder cannot be read; installed extensions' failures are one sentence, "<n> extensions failed to load", with each marked failed in the Extensions dialog.
 - [ ] The Extensions dialog sits in the Verbatim menu before Preferences.
+- [ ] The general message box, one for extensions and for Verbatim's own windows (Dickson, 2026-12-28): a title, a text, a type (standard, warning or error) and one or more buttons with their labels, so that one with OK alone is the basic box. Its form in the API is Dickson's. Proposed: the answer comes back later, as `on-list-dialog`'s does, so that nothing waits; the box says which extension it is from; it holds no other control. It covers NVDA's three:
+  - [ ] Dialog `MessageDialog` (bases: DpiScalingHelperMixinWithoutInit, ContextHelpMixin, wx.Dialog). `nvda/source/gui/message.py:390`. port: generic message box.
+  - [ ] Dialog `MessageDialog` (bases: gui.message.MessageDialog). `nvda/source/gui/nvdaControls.py:274`. port: generic message box.
+  - [ ] Dialog `_ContinueCancelDialog` (bases: MessageDialog). `nvda/source/gui/nvdaControls.py:331`. port: generic message box.
 - [ ] Allowlisting an extension for secure screens is the user's consent, and the allowlist dialog shows the extension's warnings as the install dialog does.
 - [ ] Authoring tools are on demand, not in every report: `verbatim-inspect matcher`, `dump-tree --properties` and `match '<matcher>'`; Verbatim+F1's record holds no matcher.
 - [ ] The SDK, permissively licensed, and the guide published.
