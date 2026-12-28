@@ -16,7 +16,7 @@ use verbatim_log::Level;
 use verbatim_model::synth::SynthId;
 
 use crate::dialog::{Choice, Owner, PageId, SettingAt, Words};
-use crate::{ConfigValue, PitchChange, SoundVolume};
+use crate::{AwakeSeconds, ConfigValue, PitchChange, SoundVolume};
 
 /// A page of the settings dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,6 +102,17 @@ pub enum Kind {
     /// One of a list that only Core knows, which it shows
     /// ([`Shown::choices`](crate::dialog::Shown::choices)).
     ListOfCore,
+    /// One of the audio output devices, which the window asks the system for once its
+    /// page is shown. A chosen one that is not among them is shown as the first and
+    /// becomes that, as in NVDA (`nvda/source/gui/settingsDialogs.py`,
+    /// `AudioPanel.makeSettings`).
+    AudioDevices {
+        /// What the system's default device is called, the first to choose from.
+        default: Words,
+        /// What the page's paragraph says beside its own words where the system gives
+        /// no list, while the control is unavailable.
+        not_listed: Words,
+    },
     /// The one chosen of a list that only Core knows, by its label, which cannot be
     /// changed here: Enter on it, or the button beside it, opens a page that can.
     Named {
@@ -361,6 +372,14 @@ pub fn pages(running: &SynthId) -> Vec<Page> {
             title: message("settings-category-audio"),
             about: Some(message("audio-about")),
             parts: vec![Part::Controls(vec![
+                Control::new(
+                    "audio.output_device",
+                    "audio-output-device",
+                    Kind::AudioDevices {
+                        default: message("audio-output-device-default"),
+                        not_listed: message("audio-output-devices-not-listed"),
+                    },
+                ),
                 check(FOLLOWS_VOICE, "audio-sound-volume-follows-voice"),
                 number(
                     "audio.sound_volume",
@@ -368,6 +387,14 @@ pub fn pages(running: &SynthId) -> Vec<Page> {
                     (SoundVolume::LEAST, SoundVolume::MOST),
                 )
                 .off_while(FOLLOWS_VOICE),
+                Control::new(
+                    "audio.awake_seconds",
+                    "audio-awake-seconds",
+                    Kind::Typed {
+                        least: AwakeSeconds::LEAST.into(),
+                        most: AwakeSeconds::MOST.into(),
+                    },
+                ),
             ])],
         },
     ]
@@ -412,7 +439,6 @@ pub enum Without {
 pub const NO_CONTROL: &[(&str, Without)] = {
     use Without::{Always, Until};
     const KEYBOARD: Without = Until("the Keyboard page (docs/roadmap/gui.md)");
-    const DEVICE: Without = Until("the Audio page's device (docs/roadmap/gui.md)");
     const TYPING: Without = Until("typed characters and words (docs/roadmap/keys.md)");
     const SAY_ALL: Without = Until("say-all (docs/roadmap/review.md)");
     const TERMINALS: Without = Until("the Terminal page (docs/roadmap/terminals.md)");
@@ -436,8 +462,6 @@ pub const NO_CONTROL: &[(&str, Without)] = {
             "speech.synth_settings",
             Always("the Speech page shows them as the running synthesizer describes them"),
         ),
-        ("audio.output_device", DEVICE),
-        ("audio.awake_seconds", DEVICE),
         (
             "audio.white_noise_volume",
             Always("NVDA's settings dialog does not show it either"),

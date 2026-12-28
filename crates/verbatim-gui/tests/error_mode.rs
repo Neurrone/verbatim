@@ -26,7 +26,9 @@ fn the_guis_start_leaves_the_chosen_error_mode() {
     let (handle, menu_loop) = menu();
     let _ending = handle.end();
     let tell = Box::new(|told| panic!("nothing asks Core for anything: {told:?}"));
-    let ended = menu_loop.run(tell).expect("wxWidgets starts");
+    let ended = menu_loop
+        .run(tell, Box::new(|| Ok(Vec::new())))
+        .expect("wxWidgets starts");
     assert_eq!(ended, LoopEnd::Asked);
     // SAFETY: no arguments; reads this process's error mode.
     let mode = unsafe { GetErrorMode() };

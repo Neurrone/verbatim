@@ -70,7 +70,7 @@ pub use mixer::{
     SoundListener, SourceKey, records_of,
 };
 pub use noise::white_noise;
-pub use output::{LastOpen, LastTry, OpenedOn, OutputNotices};
+pub use output::{LastOpen, LastTry, ListedOutput, OpenedOn, OutputNotices};
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::{Sound, SoundId};
 use verbatim_model::OutputDevice;

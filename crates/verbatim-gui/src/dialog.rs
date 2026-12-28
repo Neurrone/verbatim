@@ -7,6 +7,8 @@
 //! - A value its control asks about first ([`Question`]) is sent only once the user
 //!   has said yes to it. A no leaves it in the control, neither sent nor in the way
 //!   of closing, and the next OK or Apply asks again.
+//! - The audio device is judged by itself: a keep of which only that was refused was
+//!   taken, and the control shows the device Core has.
 //! - A setting of the running synthesizer's own is sent as it is changed, to be
 //!   heard, and never in a keep: Core keeps what was tried ([`own`]). When another
 //!   synthesizer runs, only these controls are made anew, and those whose setting
@@ -33,6 +35,7 @@ use verbatim_config::pages::{Control, Kind, Page, Question};
 use verbatim_log::{self as log, Category};
 use verbatim_model::synth::ids;
 
+pub(crate) use devices::DevicesShown;
 use own::Tried;
 pub(crate) use select::SelectView;
 use select::{Select, Switch};
@@ -91,7 +94,8 @@ enum Then {
 #[derive(Debug)]
 struct Held<C = Waiting> {
     control: Control,
-    /// What there is to choose from, where it is a list.
+    /// What there is to choose from, where it is a list. Of the audio devices there is
+    /// nothing until their page is shown, nor where the system gave no list.
     options: Vec<Choice>,
     /// The value Core showed last; none where Core has no such setting, or no value
     /// this control can show.
@@ -192,6 +196,11 @@ pub(crate) enum Failure {
     NotTaken(Vec<Words>, Asker),
     /// The synthesizer called this did not start.
     CouldNotStart(Words, Asker),
+    /// The audio device chosen did not open, and the one before stays.
+    DeviceNotOpened(Asker),
+    /// The open settings dialog's audio device was not taken, since one chosen before
+    /// it is still being opened.
+    DeviceStillChanging,
     /// The settings file was not written.
     NotSaved(Asker),
 }
@@ -227,12 +236,13 @@ pub(crate) fn options<'a>(control: &'a Control, lists: &'a Lists) -> &'a [Choice
             }
             of.map_or(&[], |(_, options)| options)
         }
-        Kind::Check | Kind::Number { .. } | Kind::Typed { .. } => &[],
+        Kind::Check | Kind::AudioDevices { .. } | Kind::Number { .. } | Kind::Typed { .. } => &[],
     }
 }
 
 /// `value` as a widget of `kind` holds it: 1 or 0 for a check box, its place among
-/// the `options` of a list, or the number; none where the control cannot show it.
+/// the `options` of a list, or the number; none where the control cannot show it. An audio device that is not among
+/// them is shown as the first.
 fn position(kind: &Kind, options: &[Choice], value: &ConfigValue) -> Option<i32> {
     match (kind, value) {
         (Kind::Check, ConfigValue::Flag(on)) => Some(i32::from(*on)),
@@ -241,6 +251,15 @@ fn position(kind: &Kind, options: &[Choice], value: &ConfigValue) -> Option<i32>
                 .iter()
                 .position(|option| option.value == *chosen)
                 .and_then(|place| i32::try_from(place).ok())
+        }
+        (Kind::AudioDevices { .. }, ConfigValue::Text(chosen)) => {
+            (!options.is_empty()).then(|| {
+                let mut options = options.iter();
+                let place = options.position(|option| option.value == *chosen);
+                place
+                    .and_then(|place| i32::try_from(place).ok())
+                    .unwrap_or(0)
+            })
         }
         (
             Kind::Number { least, most, .. } | Kind::Typed { least, most },
@@ -252,6 +271,7 @@ fn position(kind: &Kind, options: &[Choice], value: &ConfigValue) -> Option<i32>
             Kind::Check
             | Kind::Choice(_)
             | Kind::ListOfCore
+            | Kind::AudioDevices { .. }
             | Kind::Named { .. }
             | Kind::Number { .. }
             | Kind::Typed { .. },
@@ -269,7 +289,7 @@ fn value(kind: &Kind, options: &[Choice], position: i32) -> Option<ConfigValue> 
             1 => Some(ConfigValue::Flag(true)),
             _ => None,
         },
-        Kind::Choice(_) | Kind::ListOfCore => options
+        Kind::Choice(_) | Kind::ListOfCore | Kind::AudioDevices { .. } => options
             .get(usize::try_from(position).ok()?)
             .map(|option| ConfigValue::Text(option.value.clone())),
         Kind::Named { .. } => None,
@@ -334,8 +354,13 @@ impl<C> Held<C> {
             .iter()
             .find(|(setting, _)| *setting == control.setting)
             .map(|(_, value)| value);
+        // An audio device is one before the list of them is there, too.
+        let shows = |value: &ConfigValue| match (&control.kind, value) {
+            (Kind::AudioDevices { .. }, ConfigValue::Text(_)) => true,
+            (kind, value) => position(kind, options, value).is_some(),
+        };
         self.core = match value {
-            Some(value) if position(&control.kind, options, value).is_some() => Some(value.clone()),
+            Some(value) if shows(value) => Some(value.clone()),
             other => {
                 log::warning!(
                     Category::Gui,
@@ -408,9 +433,10 @@ impl Window {
         let off = held.control.off_while.as_ref().is_some_and(|check| {
             self.held(check).and_then(|held| held.value()) == Some(&ConfigValue::Flag(true))
         });
+        let position = held.position(held.value());
         View {
-            position: held.position(held.value()),
-            available: held.value().is_some() && !off,
+            position,
+            available: position.is_some() && !off,
         }
     }
 
@@ -451,13 +477,21 @@ impl Window {
         }
     }
 
-    /// Takes the refusal of the keep that is out: its changes wait again, but for
-    /// one of a setting that is no more. The answer is what `problems` come to.
-    fn refused(&mut self, number: ChangeNumber, problems: &[Problem]) -> Option<Failure> {
+    /// Takes the `problems` its keep of `number` ended with: what to tell the user of.
+    /// Core judges the audio device by itself, so with a problem of that, or of the
+    /// save, the changes were taken. With any other nothing was, and they wait again,
+    /// but for one of a setting that is no more.
+    fn refused(&mut self, number: ChangeNumber, problems: &[Problem]) -> Vec<Failure> {
         let mut named = Vec::new();
-        let mut saved = true;
+        let mut failures = Vec::new();
         for problem in problems {
             match problem {
+                Problem::NotRunning(setting) if *setting == SettingAt::output_device() => {
+                    failures.push(Failure::DeviceStillChanging);
+                }
+                Problem::CouldNotUse(change) if change.setting == SettingAt::output_device() => {
+                    failures.push(Failure::DeviceNotOpened(Asker::Settings));
+                }
                 Problem::NoSuchSetting(setting)
                 | Problem::NotAllowed(setting)
                 | Problem::NotRunning(setting) => named.push(
@@ -466,18 +500,16 @@ impl Window {
                             held.control.label.clone()
                         }),
                 ),
-                // TODO(port): with the control that asks for a device
-                // (docs/roadmap/gui.md). No control of it sends one today.
                 Problem::CouldNotUse(change) => log::defect!(
                     Category::Gui,
                     ?change,
                     "the settings dialog was refused what no control of it asks for"
                 ),
-                Problem::NotSaved => saved = false,
+                Problem::NotSaved => failures.push(Failure::NotSaved(Asker::Settings)),
             }
         }
         if named.is_empty() {
-            return (!saved).then_some(Failure::NotSaved(Asker::Settings));
+            return failures;
         }
         for held in &mut self.controls {
             if problems.contains(&Problem::NoSuchSetting(held.control.setting.clone())) {
@@ -489,15 +521,22 @@ impl Window {
                 held.change = Some(Waiting::Edited(value.clone(), Said::Nothing));
             }
         }
-        Some(Failure::NotTaken(named, Asker::Settings))
+        failures.push(Failure::NotTaken(named, Asker::Settings));
+        failures
     }
 
     /// Takes what Core shows, once it has `answered` every change up to a number:
     /// whether the controls of the synthesizer's own settings were made anew.
     fn show(&mut self, shown: &Shown, answered: Option<ChangeNumber>) -> bool {
+        // A try or another window's keep may be answered before the window's own, which
+        // may wait for an audio device: until then its controls stay as they are.
+        let out = match self.stage {
+            Stage::Keeping { number, .. } => Some(number),
+            Stage::Open => None,
+        };
         for held in &mut self.controls {
             if let Some(Waiting::Sent(number, value)) = &held.change
-                && answered >= Some(*number)
+                && out != Some(*number)
             {
                 held.core = Some(value.clone());
                 held.change = None;
@@ -531,9 +570,12 @@ impl Window {
     }
 }
 
-/// The synthesizer that `change` names did not start, told over `asker`'s window.
-/// It is called as the list calls it.
-fn not_started(change: &Change, asker: Asker) -> Failure {
+/// The synthesizer that `change` names did not start, or the audio device did not
+/// open, told over `asker`'s window. A synthesizer is called as the list calls it.
+fn could_not_use(change: &Change, asker: Asker) -> Failure {
+    if change.setting == SettingAt::output_device() {
+        return Failure::DeviceNotOpened(asker);
+    }
     let name = match &change.value {
         ConfigValue::Text(id) => ids::message(id).map_or_else(
             || Words::Text(id.clone()),
@@ -631,6 +673,7 @@ impl Dialog {
             Kind::Check
             | Kind::Choice(_)
             | Kind::ListOfCore
+            | Kind::AudioDevices { .. }
             | Kind::Number { .. }
             | Kind::Typed { .. } => None,
         }
@@ -779,10 +822,10 @@ impl Dialog {
             Stage::Keeping { .. } | Stage::Open => None,
         });
         let Some((window, then, tried_since)) = waiting else {
-            // Of a window that has closed, only a synthesizer that did not start and a
-            // failed save are still news.
+            // Of a window that has closed, only a synthesizer or an audio device that
+            // could not be used and a failed save are still news.
             let failures = problems.iter().filter_map(|problem| match problem {
-                Problem::CouldNotUse(change) => Some(not_started(change, Asker::Closed)),
+                Problem::CouldNotUse(change) => Some(could_not_use(change, Asker::Closed)),
                 Problem::NotSaved => Some(Failure::NotSaved(Asker::Closed)),
                 Problem::NoSuchSetting(_) | Problem::NotAllowed(_) | Problem::NotRunning(_) => None,
             });
@@ -814,10 +857,13 @@ fn next(sent: &mut u64) -> ChangeNumber {
     ChangeNumber(NonZeroU64::new(*sent).unwrap_or(NonZeroU64::MIN))
 }
 
+mod devices;
 mod own;
 mod select;
 pub(crate) mod window;
 
+#[cfg(test)]
+mod device_tests;
 #[cfg(test)]
 mod own_tests;
 #[cfg(test)]

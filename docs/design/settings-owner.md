@@ -1,6 +1,6 @@
 # Who owns the settings, and how a change is applied
 
-Core owns every setting and has the whole file saved at each change. A setting that another part puts to use is applied there first, and only then in effect and saved. Built: the saver, the reader settings Core applies itself, changes to the running synthesizer's settings, and changing the synthesizer, the audio device, how long that is kept awake and the keyboard's settings. No page has a control yet for the last three. Not built: changing the theme while Verbatim runs, and values in profiles.
+Core owns every setting and has the whole file saved at each change. A setting that another part puts to use is applied there first, and only then in effect and saved. Built: the saver, the reader settings Core applies itself, changes to the running synthesizer's settings, and changing the synthesizer, the audio device, how long that is kept awake and the keyboard's settings, which no page has yet ([the GUI phase](../roadmap/gui.md)). Not built: changing the theme while Verbatim runs, and values in profiles.
 
 Terms used here:
 

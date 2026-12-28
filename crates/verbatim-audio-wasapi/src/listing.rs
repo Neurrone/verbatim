@@ -1,0 +1,139 @@
+//! The output devices Windows has, for the user to choose from.
+
+use std::marker::PhantomData;
+
+use verbatim_audio::{AudioError, ListedOutput};
+use verbatim_log::{self as log, Category};
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+use windows::Win32::Media::Audio::{
+    DEVICE_STATE_ACTIVE, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eRender,
+};
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize, STGM_READ,
+};
+use windows::core::BSTR;
+
+use crate::device_error;
+
+/// That this thread is in COM's apartments until this is dropped.
+struct Joined {
+    _this_thread: PhantomData<*const ()>,
+}
+
+impl Joined {
+    /// Joins COM; none where the thread is in an apartment of the other kind, which
+    /// serves as well, and is not this one's to leave.
+    fn join() -> Result<Option<Self>, AudioError> {
+        // SAFETY: no reserved parameter; a success is balanced by the drop.
+        let joined = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        if joined == RPC_E_CHANGED_MODE {
+            return Ok(None);
+        }
+        joined
+            .ok()
+            .map_err(|error| device_error("join COM", &error))?;
+        Ok(Some(Self {
+            _this_thread: PhantomData,
+        }))
+    }
+}
+
+impl Drop for Joined {
+    fn drop(&mut self) {
+        // SAFETY: balances `join`'s success on this thread, which this is bound to.
+        unsafe { CoUninitialize() };
+    }
+}
+
+/// The output devices that can be played on now, in Windows' order, as NVDA lists
+/// them (`nvda/source/utils/mmdevice.py`, `getOutputDevices`). It waits for Windows on
+/// the calling thread, and leaves nothing of COM behind on it.
+///
+/// # Errors
+///
+/// Windows' reason, where it gives no list or no ID of one in it: with one left out,
+/// the device in use could look unplugged.
+pub fn list_outputs() -> Result<Vec<ListedOutput>, AudioError> {
+    // Left once every object below is released.
+    let _joined = Joined::join()?;
+    // SAFETY: standard activation of the system device enumerator.
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+            .map_err(|error| device_error("create device enumerator", &error))?;
+    // SAFETY: a plain COM call on an object this thread owns.
+    let devices = unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }
+        .map_err(|error| device_error("list the output devices", &error))?;
+    // SAFETY: as above.
+    let count = unsafe { devices.GetCount() }
+        .map_err(|error| device_error("count the output devices", &error))?;
+    let listed = (0..count).map(|index| {
+        // SAFETY: as above.
+        let device = unsafe { devices.Item(index) }
+            .map_err(|error| device_error("get an output device", &error))?;
+        let id = id(&device).map_err(|error| device_error("get a device's ID", &error))?;
+        let name = name(&device).unwrap_or_else(|error| {
+            log::warning!(Category::Audio, %id, %error, "an output device's name could not be read");
+            String::new()
+        });
+        let name = Some(name).filter(|name| !name.is_empty());
+        Ok(ListedOutput { id, name })
+    });
+    listed.collect()
+}
+
+fn id(device: &IMMDevice) -> windows::core::Result<String> {
+    // SAFETY: a plain COM call on an object this thread owns.
+    let text = unsafe { device.GetId() }?;
+    // SAFETY: Windows' own text, which ends in a null.
+    let id = unsafe { text.to_string() };
+    // SAFETY: `GetId` gives it to the caller to free, and nothing uses it after.
+    unsafe { CoTaskMemFree(Some(text.as_ptr().cast_const().cast())) };
+    Ok(id?)
+}
+
+fn name(device: &IMMDevice) -> windows::core::Result<String> {
+    // SAFETY: a plain COM call on an object this thread owns.
+    let properties = unsafe { device.OpenPropertyStore(STGM_READ) }?;
+    let key = PKEY_Device_FriendlyName;
+    // SAFETY: as above; the key outlives the call.
+    let name = unsafe { properties.GetValue(&raw const key) }?;
+    Ok(BSTR::try_from(&name)?.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each device listed is one the audio thread finds by its ID, and no two are the
+    /// same. A machine without any, as GitHub's, has an empty list and no error.
+    #[test]
+    fn each_output_listed_is_found_by_its_id() {
+        let listed = list_outputs().expect("a list");
+        // SAFETY: this thread has left COM, and is a test's own.
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
+            .ok()
+            .expect("COM");
+        // SAFETY: standard activation.
+        let enumerator: IMMDeviceEnumerator =
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.expect("made");
+        for (at, output) in listed.iter().enumerate() {
+            let before = &listed[..at];
+            assert!(before.iter().all(|one| one.id != output.id), "{listed:?}");
+            assert!(crate::there(&enumerator, &output.id).is_ok(), "{output:?}");
+        }
+    }
+
+    /// By hand, for what a list costs the GUI's thread and what this machine has.
+    #[test]
+    #[ignore = "a measurement (Claude, 2026-12-28): cargo nextest run -p verbatim-audio-wasapi --run-ignored only --no-capture list"]
+    #[expect(clippy::print_stderr, reason = "a measurement for a person")]
+    fn a_list_measured() {
+        for _ in 0..20 {
+            let start = std::time::Instant::now();
+            let listed = list_outputs().expect("a list");
+            eprintln!("{:?} for {listed:?}", start.elapsed());
+        }
+    }
+}

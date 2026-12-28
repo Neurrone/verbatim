@@ -20,7 +20,9 @@ fn an_end_posted_before_the_gui_runs_ends_it_as_asked() {
     let (handle, menu_loop) = menu();
     let ending = handle.end();
     let tell = Box::new(|told| panic!("nothing asks Core for anything: {told:?}"));
-    let ended = menu_loop.run(tell).expect("wxWidgets starts");
+    let ended = menu_loop
+        .run(tell, Box::new(|| Ok(Vec::new())))
+        .expect("wxWidgets starts");
     assert_eq!(ended, LoopEnd::Asked);
     assert_eq!(ending.wait(Instant::now()), Ended::Gone);
 }

@@ -5,7 +5,7 @@ use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{Change, ChangeNumber, FromDialog, How, Problem, Shown};
 use verbatim_config::pages::Page;
 
-use super::{Asker, Dialog, Failure, Held, next, not_started};
+use super::{Asker, Dialog, Failure, Held, could_not_use, next};
 
 /// What an open Select Synthesizer holds.
 #[derive(Debug)]
@@ -73,7 +73,7 @@ impl Select {
         self.switch = Switch::No;
         let list = &self.list;
         let failure = |problem: &Problem| match problem {
-            Problem::CouldNotUse(change) => not_started(change, Asker::Select),
+            Problem::CouldNotUse(change) => could_not_use(change, Asker::Select),
             Problem::NotSaved => Failure::NotSaved(Asker::Select),
             Problem::NoSuchSetting(_) | Problem::NotAllowed(_) | Problem::NotRunning(_) => {
                 Failure::NotTaken(vec![list.control.label.clone()], Asker::Select)

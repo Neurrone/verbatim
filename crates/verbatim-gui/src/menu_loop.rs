@@ -12,7 +12,7 @@ use verbatim_config::dialog::ToDialog;
 use crate::bridge::ffi;
 use crate::gui_core::{GuiCore, Menu};
 use crate::lifecycle::Lifecycle;
-use crate::of_core::{OfCore, TellCore};
+use crate::of_core::{ListOutputs, OfCore, TellCore};
 use crate::{GuiError, Placement, gui_thread, run_loop, shell_text};
 
 /// A message on the GUI's own channel, which both menus have.
@@ -141,18 +141,19 @@ pub fn menu() -> (MenuHandle, MenuLoop) {
 
 impl MenuLoop {
     /// Runs the GUI on the calling thread until its loop ends, calling `tell`
-    /// on this thread with what the user asks of Core.
+    /// on this thread with what the user asks of Core, and `list_outputs` as the page
+    /// of the audio devices is first shown.
     ///
     /// # Errors
     ///
     /// Returns [`GuiError`] if wxWidgets fails to initialize, or if the GUI
     /// has already run in this process.
-    pub fn run(self, tell: TellCore) -> Result<LoopEnd, GuiError> {
+    pub fn run(self, tell: TellCore, list_outputs: ListOutputs) -> Result<LoopEnd, GuiError> {
         let gui = gui_thread()?;
         let core = GuiCore {
             gui,
             receiver: self.receiver,
-            menu: Menu::OfCore(Box::new(OfCore::new(tell))),
+            menu: Menu::OfCore(Box::new(OfCore::new(tell, list_outputs))),
             lifecycle: RefCell::new(Lifecycle::new()),
         };
         let text = shell_text();

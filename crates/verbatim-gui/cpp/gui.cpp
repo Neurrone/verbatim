@@ -1392,7 +1392,14 @@ private:
         wxString label = Text(page.name);
         label.Replace("&", "&&");
         panel->SetLabel(label);
-        const wxString about = Text(page.about);
+        wxString about = Text(page.about);
+        if (page.lists_devices) {
+            DevicesShown shown = g_shell->core.list_audio_devices();
+            devices_ = std::move(shown.names);
+            if (!shown.not_listed.empty()) {
+                about += (about.empty() ? "" : "\n") + Text(shown.not_listed);
+            }
+        }
         panel->SetAccessible(new Described(panel, about, Described::What::Page));
         auto* sizer = new wxBoxSizer(wxVERTICAL);
         panel->SetSizer(sizer);
@@ -1494,9 +1501,10 @@ private:
             return check;
         }
         sizer->Add(new wxStaticText(parent, wxID_ANY, Text(control.label)), 0, wxLEFT | wxTOP, 3);
-        if (control.kind == ControlKind::Choice) {
+        if (control.kind == ControlKind::Choice || control.kind == ControlKind::AudioDevices) {
             auto* choice = new wxChoice(parent, wxID_ANY);
-            SetChoice(choice, control.options, -1);
+            SetChoice(choice,
+                      control.kind == ControlKind::Choice ? control.options : devices_, -1);
             // Thawing does not resize it to what it was filled with.
             choice->SetSize(choice->GetSize());
             choice->SetAccessible(new Described(choice, explains, Described::What::Control));
@@ -1572,6 +1580,8 @@ private:
     // is built.
     std::vector<wxWindow*> widgets_;
     std::vector<Named> named_;
+    // The names of the audio devices, once the page that lists them is built.
+    rust::Vec<rust::String> devices_;
     // The panel of the synthesizer's own settings once their page is built, and
     // each one's widget.
     wxPanel* own_ = nullptr;

@@ -52,6 +52,11 @@ fn the_settings_take_every_value_of_a_control_and_none_beyond() {
                 let values = all.iter().map(|one| one.value.clone());
                 values.map(ConfigValue::Text).for_each(taken);
             }
+            Kind::AudioDevices { .. } => {
+                let ids = ["default", "{0.0.0.00000000}.{2f3b1c8e}"];
+                let values = ids.map(|id| ConfigValue::Text(id.to_owned()));
+                values.into_iter().for_each(taken);
+            }
             // Core judges what its own list has (its `tests/switching.rs`).
             Kind::ListOfCore | Kind::Named { .. } => {}
             Kind::Number { least, most, .. } | Kind::Typed { least, most } => {

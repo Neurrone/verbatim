@@ -61,9 +61,18 @@ log-level-debug = debug
 ## The Audio settings page, its controls in NVDA's words.
 
 settings-category-audio = Audio
-audio-about = These settings are for the sounds Verbatim plays. The volume of speech is a setting of each synthesizer.
+audio-about = The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer.
+audio-output-device = Audio output &device:
+audio-output-device-default = Default output device
+# Said after the page's paragraph, while the list of devices is unavailable.
+audio-output-devices-not-listed = The audio output devices could not be listed. Open this dialog again to choose one.
 audio-sound-volume-follows-voice = Volume of Verbatim sounds follows voice volume
 audio-sound-volume = Volume of Verbatim sounds
+audio-awake-seconds = Time to &keep audio device awake after speech (seconds)
+# The boxes after a change of the output device.
+audio-device-error-title = Audio Device Error
+audio-device-not-opened = Switching to another output device failed, because the audio device could not be opened. The original choice remains.
+audio-device-still-changing = The output device could not be changed, because an earlier change of it has not ended.
 
 ## The Speech settings page, its controls in NVDA's words, and Select Synthesizer.
 

@@ -170,6 +170,9 @@ pub(crate) mod ffi {
         title: String,
         /// The paragraph that introduces it, or empty.
         about: String,
+        /// Whether it has the control of the audio devices, which are asked for as it
+        /// is built.
+        lists_devices: bool,
         /// What it holds, in the order Tab reaches it.
         parts: Vec<DialogPart>,
     }
@@ -219,6 +222,14 @@ pub(crate) mod ffi {
         step: i32,
         /// A slider's Page Up and Page Down step.
         large_step: i32,
+    }
+
+    /// What the page of the audio devices shows of them.
+    struct DevicesShown {
+        /// Their names; none where Windows could not list them.
+        names: Vec<String>,
+        /// What the page's paragraph then says beside its own words, or empty.
+        not_listed: String,
     }
 
     /// What a control of the settings dialog is to show.
@@ -522,6 +533,8 @@ pub(crate) mod ffi {
         Slider,
         /// A combo box with a label above it.
         Choice,
+        /// A combo box with a label above it, of the audio devices.
+        AudioDevices,
         /// A check box.
         Toggle,
         /// A read-only field that names what is chosen, and a button beside it.
@@ -651,6 +664,8 @@ pub(crate) mod ffi {
         /// The user moved the widget of the settings dialog's `control` to
         /// `position`.
         fn dialog_edited(self: &GuiCore, control: usize, position: i32);
+        /// The page of the audio devices is being built: asks Windows for them.
+        fn list_audio_devices(self: &GuiCore) -> DevicesShown;
         /// The user asks for the page the settings dialog's `control` opens.
         fn dialog_entered(self: &GuiCore, control: usize);
         /// The controls of the running synthesizer's own settings.

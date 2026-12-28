@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 
+use verbatim_audio::{AudioError, ListedOutput};
 use verbatim_config::dialog::{FromDialog, PageId, Shown, ToDialog};
 use verbatim_config::pages::{pages, select_synthesizer};
 use verbatim_log::{self as log, Category};
@@ -27,17 +28,23 @@ pub enum FromGui {
 /// Takes what the GUI tells Core, on the GUI's thread: it only posts it.
 pub type TellCore = Box<dyn Fn(FromGui) + Send>;
 
+/// Asks Windows for the audio output devices, on the GUI's thread, which waits for the
+/// answer.
+pub type ListOutputs = Box<dyn Fn() -> Result<Vec<ListedOutput>, AudioError> + Send>;
+
 /// What only the GUI that runs for Core holds.
 pub(super) struct OfCore {
     tell: TellCore,
+    list_outputs: ListOutputs,
     /// No borrow is held across a call into C++ ([`GuiCore`]).
     dialog: RefCell<Dialog>,
 }
 
 impl OfCore {
-    pub(super) const fn new(tell: TellCore) -> Self {
+    pub(super) const fn new(tell: TellCore, list_outputs: ListOutputs) -> Self {
         Self {
             tell,
+            list_outputs,
             dialog: RefCell::new(Dialog::new()),
         }
     }
@@ -243,6 +250,24 @@ impl GuiCore {
         views.into_iter().map(window::view).collect()
     }
 
+    /// The page of the audio devices is being built, which it is once in the window's
+    /// life: what it shows of those Windows has now.
+    pub(super) fn list_audio_devices(&self) -> ffi::DevicesShown {
+        let shown = self.of_core().and_then(|of_core| {
+            let listed = (of_core.list_outputs)().inspect_err(|error| {
+                log::warning!(
+                    Category::Gui,
+                    %error, "Windows could not list the audio output devices"
+                );
+            });
+            of_core
+                .dialog
+                .borrow_mut()
+                .devices_listed(listed.ok().as_deref())
+        });
+        window::devices(shown)
+    }
+
     /// The user moved the widget of `control` to `position`.
     pub(super) fn dialog_edited(&self, control: usize, position: i32) {
         if let Some(of_core) = self.of_core() {
@@ -389,6 +414,11 @@ mod tests {
 
     /// The GUI with no window, and what it tells Core.
     fn gui() -> (GuiCore, Receiver<FromGui>) {
+        listing(Box::new(|| Ok(Vec::new())))
+    }
+
+    /// The same, whose audio devices `list` gives.
+    fn listing(list: ListOutputs) -> (GuiCore, Receiver<FromGui>) {
         let (said, heard) = channel();
         let tell: TellCore = Box::new(move |told| said.send(told).expect("heard"));
         let (_sender, receiver) = crossbeam_channel::unbounded();
@@ -397,7 +427,7 @@ mod tests {
             // make into the C++ layer returns at once where there is none.
             gui: unsafe { GuiThread::new() },
             receiver,
-            menu: Menu::OfCore(Box::new(OfCore::new(tell))),
+            menu: Menu::OfCore(Box::new(OfCore::new(tell, list))),
             lifecycle: RefCell::new(Lifecycle::new()),
         };
         (gui, heard)
@@ -454,6 +484,39 @@ mod tests {
         assert!(heard.try_recv().is_err(), "nothing is sent unasked");
         gui.do_later(&later[0]);
         assert_eq!(kept().1, 0);
+    }
+
+    /// Windows' error becomes the line beside the page's paragraph and one in the log,
+    /// and its list the names, the default one first.
+    #[test]
+    fn the_audio_page_shows_the_devices_or_that_there_is_no_list() {
+        let shown = Shown {
+            values: Settings::default().shown("espeak"),
+            choices: Vec::new(),
+            synthesizer: None,
+        };
+        let listed = |list: ListOutputs| {
+            let (gui, _heard) = listing(list);
+            let of_core = gui.of_core().expect("it runs for Core");
+            let pages = pages(&SynthId::new("espeak"));
+            of_core.dialog.borrow_mut().open(&pages, &shown);
+            verbatim_test_log::logged(|| gui.list_audio_devices())
+        };
+        let (devices, lines) = listed(Box::new(|| {
+            Ok(vec![ListedOutput {
+                id: "id".to_owned(),
+                name: Some("Speakers".to_owned()),
+            }])
+        }));
+        assert_eq!(devices.names, ["Default output device", "Speakers"]);
+        assert_eq!((devices.not_listed.as_str(), lines.len()), ("", 0));
+        let (devices, lines) = listed(Box::new(|| {
+            Err(AudioError::Device("no enumerator".to_owned()))
+        }));
+        assert_eq!(devices.names, [""; 0]);
+        let line = "The audio output devices could not be listed. Open this dialog again to \
+                    choose one.";
+        assert_eq!((devices.not_listed.as_str(), lines.len()), (line, 1));
     }
 
     /// Core says why Exit and the settings dialog are refused under a message box,

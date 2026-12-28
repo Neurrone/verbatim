@@ -17,6 +17,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use verbatim_model::OutputDevice;
 
+/// An output device that can be played on now, as the user chooses among them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListedOutput {
+    /// The ID that [`OutputDevice::Chosen`] names it by.
+    pub id: String,
+    /// What the system calls it; none where it has no name.
+    pub name: Option<String>,
+}
+
 /// The output device chosen, and how often the system has told of a change that
 /// may move what plays: raised on the system's thread, read on the audio thread.
 #[derive(Debug, Default)]

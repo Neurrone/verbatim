@@ -51,7 +51,7 @@ use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored, system};
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_core_shell_logic::start::Reducing;
-use verbatim_gui::{FromGui, LoopEnd};
+use verbatim_gui::{FromGui, ListOutputs, LoopEnd};
 use verbatim_live::Live;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
 use verbatim_live::core_shell::door::guardian::{GuardianLink, error_reporting};
@@ -272,7 +272,12 @@ fn main() -> ExitCode {
             FromGui::Blocked => Item::BlockedByBox,
         });
     });
-    match menu_loop.run(tell) {
+    // Silent speech goes to none of the machine's devices, so none of them is offered.
+    let list_outputs: ListOutputs = match audio {
+        Audio::Device => Box::new(verbatim_audio_wasapi::list_outputs),
+        Audio::Silent => Box::new(|| Ok(Vec::new())),
+    };
+    match menu_loop.run(tell, list_outputs) {
         // Core's thread is ending the process in its exit.
         Ok(LoopEnd::Asked) => park_forever(),
         Ok(LoopEnd::Unasked) => core_exit::release(Lost::GuiLoopEnded),

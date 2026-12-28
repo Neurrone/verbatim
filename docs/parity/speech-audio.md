@@ -107,6 +107,24 @@ Verbatim plays on the same device in each case, and goes on from where it stoppe
 
 **Approved** (Dickson, 2026-12-27).
 
+### Speech and sounds as the audio device is changed
+
+When the output device is changed in its settings, NVDA loads its synthesizer again, which ends what is being said (`gui/settingsDialogs.py` 3792 to 3798; `synthDriverHandler.py` 529 to 533). A sound that plays ends on the old device, since each sound has a player of its own (`playWaveFile`, `nvwave.py`). In Verbatim both go on on the new device from where they were.
+
+**Approved** (Dickson, 2026-12-28).
+
+### A new audio device that cannot be opened
+
+NVDA saves the choice first. With eSpeak NG it then says that the synthesizer could not be loaded (`gui/settingsDialogs.py` 3795 to 3798; `synthDrivers/_espeak.py` 382), and with OneCore nothing, since that makes its player with its first audio (`synthDrivers/oneCore.py` 272). Verbatim says that the audio device could not be opened, goes on with the device it had, and keeps that in the settings.
+
+**Approved** (Dickson, 2026-12-28).
+
+### Audio devices that Windows cannot list
+
+NVDA handles no error of Windows' as it lists the devices for its Audio page (`getOutputDevices`, `utils/mmdevice.py`; `AudioPanel.makeSettings`, `gui/settingsDialogs.py`). In Verbatim the page opens with that one control unavailable, its paragraph says that the devices could not be listed, and OK leaves the device as it was.
+
+**Pending** (Claude, 2026-12-28).
+
 ### Sounds that follow the voice's volume
 
 With "Volume of NVDA sounds follows voice volume" on, NVDA reads the synthesizer's volume as each sound is played (`_setVolumeFromConfig`, `nvwave.py` 456 to 466). The start sound is played before a synthesizer is loaded and the exit sound of a quit after it is ended, so both keep the sounds' own volume (`core.py` 737 to 741, 1128 and 1138 to 1145).

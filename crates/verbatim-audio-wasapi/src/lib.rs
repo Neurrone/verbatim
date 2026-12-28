@@ -26,6 +26,7 @@
 //! - `WasapiEvents::signal` makes auto-reset events, whose set stays until the next wait takes it, so no wake is lost; a wait Windows answers `WAIT_FAILED` is an `AudioError::Device`, never taken for a wake; when Windows cannot make an event the mixer does not build, so no thread waits on a lock in its place.
 //! - The default device's change and the chosen one's return or loss wake the audio thread, which may be waiting for one with no stream open (`Stream::Reopening`), or to keep the device awake.
 //! - White noise is a second stream on the same device, written by the audio thread too (`noise`), so it goes on through a cut and no speech is queued behind it; its failures are its own.
+//! - [`list_outputs`] is apart from the device: whichever thread asks makes and releases all of it within the call.
 //! - The mixer reopens with its shared state unlocked, so speech is never held up behind the device.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -50,6 +51,7 @@
 // its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
+mod listing;
 mod noise;
 mod notices;
 mod watcher;
@@ -63,6 +65,7 @@ use std::time::Duration;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::Recorder;
 
+pub use listing::list_outputs;
 use noise::Noise;
 use notices::Notices;
 use verbatim_audio::{

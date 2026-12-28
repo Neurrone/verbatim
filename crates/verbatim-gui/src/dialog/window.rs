@@ -5,7 +5,7 @@ use verbatim_config::dialog::{PageId, Shown, Words};
 use verbatim_config::pages::{Control, Kind, Page, Part, Question};
 use verbatim_log::{self as log, Category};
 
-use super::{Asker, Failure, Lists, SelectView, View, options};
+use super::{Asker, DevicesShown, Failure, Lists, SelectView, View, options};
 use crate::bridge::ffi;
 use crate::plan::accessible_name;
 
@@ -67,6 +67,9 @@ fn page(page: &Page, shown: &Shown) -> ffi::DialogPage {
         title: title(&name),
         name,
         about: text_or_none(page.about.as_ref()),
+        lists_devices: page
+            .controls()
+            .any(|one| matches!(one.kind, Kind::AudioDevices { .. })),
         parts: parts.map(|one| part(one, &shown.choices)).collect(),
     }
 }
@@ -130,6 +133,7 @@ pub(crate) fn control(one: &Control, lists: &Lists) -> ffi::DialogControl {
     match &one.kind {
         Kind::Check => made(ffi::ControlKind::Toggle),
         Kind::Choice(_) | Kind::ListOfCore => made(ffi::ControlKind::Choice),
+        Kind::AudioDevices { .. } => made(ffi::ControlKind::AudioDevices),
         Kind::Named { change, enter: _ } => ffi::DialogControl {
             button: text(change),
             ..made(ffi::ControlKind::Named)
@@ -163,6 +167,16 @@ pub(crate) fn view(view: View) -> ffi::ControlView {
     }
 }
 
+/// `shown` as the C++ layer takes it; nothing where the window has ended meanwhile.
+pub(crate) fn devices(shown: Option<DevicesShown>) -> ffi::DevicesShown {
+    let (names, not_listed) = match shown {
+        Some(DevicesShown::Listed(names)) => (names.iter().map(text).collect(), String::new()),
+        Some(DevicesShown::NotListed(why)) => (Vec::new(), text(&why)),
+        None => (Vec::new(), String::new()),
+    };
+    ffi::DevicesShown { names, not_listed }
+}
+
 /// The box that asks `question`: its title and its text.
 pub(crate) fn question_box(question: &Question) -> (String, String) {
     (text(&question.title), text(&question.text))
@@ -171,6 +185,7 @@ pub(crate) fn question_box(question: &Question) -> (String, String) {
 /// The box that tells of `failure`.
 pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
     let not_saved = || verbatim_i18n::t!("settings-not-saved-title");
+    let device_error = || verbatim_i18n::t!("audio-device-error-title");
     let (title, text, warning, asker) = match failure {
         Failure::NotTaken(labels, asker) => {
             // Without the colon a label ends in, as NVDA names a control in such
@@ -188,6 +203,14 @@ pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
         Failure::CouldNotStart(name, asker) => {
             let text = verbatim_i18n::t!("synth-error", name = text(name));
             (verbatim_i18n::t!("synth-error-title"), text, true, asker)
+        }
+        Failure::DeviceNotOpened(asker) => {
+            let text = verbatim_i18n::t!("audio-device-not-opened");
+            (device_error(), text, false, asker)
+        }
+        Failure::DeviceStillChanging => {
+            let text = verbatim_i18n::t!("audio-device-still-changing");
+            (device_error(), text, false, &Asker::Settings)
         }
         Failure::NotSaved(asker) => {
             let text = verbatim_i18n::t!("settings-not-saved");
@@ -277,6 +300,30 @@ mod tests {
         }
     }
 
+    /// The box of a device, over the window that asked: an error, in words that say the
+    /// original choice remains (Dickson, 2026-12-28).
+    #[test]
+    fn a_device_that_did_not_open_is_told_of_in_an_error_box() {
+        for (asker, over) in [
+            (Asker::Settings, ffi::BoxOver::Settings),
+            (Asker::Closed, ffi::BoxOver::Frame),
+        ] {
+            let told = failure_box(&Failure::DeviceNotOpened(asker));
+            assert_eq!(told.title, "Audio Device Error");
+            let text = "Switching to another output device failed, because the audio device \
+                        could not be opened. The original choice remains.";
+            assert_eq!((told.text.as_str(), told.warning), (text, false));
+            assert_eq!(told.over, over);
+        }
+        let told = failure_box(&Failure::DeviceStillChanging);
+        let text = "The output device could not be changed, because an earlier change of it has \
+                    not ended.";
+        assert_eq!(
+            (told.text.as_str(), told.over),
+            (text, ffi::BoxOver::Settings)
+        );
+    }
+
     /// Each word of each page is a message that exists, or building the dialog
     /// would log a defect.
     #[test]
@@ -293,6 +340,8 @@ mod tests {
         assert_eq!(lines.len(), 0, "{lines:?}");
         assert_eq!((dialog.first, dialog.focus_page), (2, true));
         assert_eq!(dialog.pages[2].title, "Verbatim Settings: Audio");
+        let lists = dialog.pages.iter().map(|page| page.lists_devices);
+        assert!(lists.eq([false, false, true]));
         assert_eq!(dialog.pages[0].parts[0].controls[1].name, "Logging level:");
         let synthesizer = &dialog.pages[1].parts[0];
         assert_eq!(synthesizer.title, "Synthesizer");

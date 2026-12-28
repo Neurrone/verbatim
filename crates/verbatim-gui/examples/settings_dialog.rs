@@ -12,7 +12,9 @@
 //!   `general`, `speech` or `audio`, or `synthesizer` for Select Synthesizer.
 //! - The second is what each change comes to: `taken`, the default, by which another
 //!   synthesizer runs with its first values, `refused`,
-//!   `unsaved`, or `unstarted`, as of a synthesizer that does not start.
+//!   `unsaved`, or `unstarted`, as of a synthesizer that does not start and an audio
+//!   device that does not open. With `unlisted` each is taken, and the audio devices
+//!   cannot be listed.
 //!
 //! The program ends as the settings dialog is cancelled. Select Synthesizer tells
 //! Core nothing as it closes, so a program opened at it goes on with no window, and
@@ -27,6 +29,7 @@
 use std::cell::RefCell;
 use std::env;
 
+use verbatim_audio::{AudioError, ListedOutput};
 use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{
     Change, Choice, FromDialog, PageId, Problem, SettingAt, Shown, ToDialog, Words,
@@ -44,6 +47,7 @@ enum Outcome {
     Refused,
     Unsaved,
     Unstarted,
+    Unlisted,
 }
 
 /// Each control's first value while `synthesizer` runs: a check box checked, a list's
@@ -55,6 +59,7 @@ fn shown(synthesizer: &SynthId) -> Shown {
         let value = match &control.kind {
             Kind::Check => ConfigValue::Flag(true),
             Kind::Choice(options) => ConfigValue::Text(options.get(1).unwrap().value.clone()),
+            Kind::AudioDevices { .. } => ConfigValue::Text("default".to_owned()),
             Kind::ListOfCore | Kind::Named { .. } => ConfigValue::Text(synthesizer.0.clone()),
             Kind::Number { most, .. } | Kind::Typed { most, .. } => {
                 ConfigValue::Integer((*most).into())
@@ -121,7 +126,7 @@ fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Pro
             return named.map(Problem::NotAllowed).collect();
         }
         Outcome::Unstarted => return changes.into_iter().map(Problem::CouldNotUse).collect(),
-        Outcome::Taken | Outcome::Unsaved => {}
+        Outcome::Taken | Outcome::Unsaved | Outcome::Unlisted => {}
     }
     for Change { setting, value } in changes {
         if let (true, ConfigValue::Text(chosen)) = (setting == SettingAt::synthesizer(), &value) {
@@ -139,7 +144,7 @@ fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Pro
     }
     match outcome {
         Outcome::Unsaved => vec![Problem::NotSaved],
-        Outcome::Taken | Outcome::Refused | Outcome::Unstarted => Vec::new(),
+        Outcome::Taken | Outcome::Refused | Outcome::Unstarted | Outcome::Unlisted => Vec::new(),
     }
 }
 
@@ -158,6 +163,7 @@ fn main() {
         Some("refused") => Outcome::Refused,
         Some("unsaved") => Outcome::Unsaved,
         Some("unstarted") => Outcome::Unstarted,
+        Some("unlisted") => Outcome::Unlisted,
         Some(other) => return eprintln!("no change comes to {other}"),
     };
     let (core, gui) = menu();
@@ -184,7 +190,18 @@ fn main() {
         }
         FromGui::Blocked => eprintln!("refused, since a message box is up"),
     });
-    match gui.run(tell) {
+    let list = Box::new(move || {
+        if let Outcome::Unlisted = outcome {
+            return Err(AudioError::Device("asked to fail".to_owned()));
+        }
+        let names = ["Speakers", "Headphones"];
+        let outputs = names.map(|name| ListedOutput {
+            id: name.to_lowercase(),
+            name: Some(name.to_owned()),
+        });
+        Ok(outputs.to_vec())
+    });
+    match gui.run(tell, list) {
         Ok(end) => eprintln!("the dialog's program ended: {end:?}"),
         Err(error) => eprintln!("the dialog's program failed: {error}"),
     }

@@ -61,7 +61,10 @@
 //!   NVDA froze on a poor connection until it moved its check for add-on
 //!   updates off (NVDA's `changes.md`, #17036). Not built for the Theme page,
 //!   which reads, saves, imports and exports themes and lists sound files on
-//!   this thread.
+//!   this thread. One call may wait here: the settings dialog asks Windows for the
+//!   audio devices, once in a window's life, as its Audio page is first shown
+//!   ([`ListOutputs`]), as NVDA does (Dickson, 2026-12-28). While Windows is slow to
+//!   answer, Verbatim's windows are frozen, and nothing else of it waits for them.
 //! - A modal returns its result, and its action runs afterwards, never from
 //!   inside the modal, as NVDA's message dialogs return a callback to run on
 //!   their result (NVDA's `changes.md`, #17582).
@@ -139,7 +142,7 @@ pub(crate) use gui_core::GuiCore;
 use gui_core::Menu;
 use menu_loop::{EndToken, GuiMessage, post};
 pub use menu_loop::{Ended, Ending, LoopEnd, MenuHandle, MenuLoop, Posted, menu};
-pub use of_core::{FromGui, TellCore};
+pub use of_core::{FromGui, ListOutputs, TellCore};
 
 /// Where Verbatim's menu pops: NVDA's two ways (`gui/__init__.py` 202 to
 /// 207 and 763 to 775).
