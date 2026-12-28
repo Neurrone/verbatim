@@ -413,7 +413,8 @@ fn a_stopped_device_starts_at_the_first_frame() {
     parts.register(1);
     parts.mark(1, 7);
     parts.device.settle();
-    assert!(!parts.playing(), "started with nothing to play");
+    let ran = (parts.playing(), parts.stops());
+    assert_eq!(ran, (false, 0), "started with nothing to play");
     parts.audio(1, 1, 1_000);
     parts.device.wait_written(1, "one frame is enough");
     parts.device.settle();
