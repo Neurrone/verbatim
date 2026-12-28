@@ -7,7 +7,7 @@ use verbatim_win32::provider::{is_top_level_window, serving};
 use verbatim_win32::window::{
     related, top_level_of, top_level_windows, window_class_name, window_is_visible, window_text,
 };
-use verbatim_win32::window_facts::SystemReads;
+use verbatim_win32::window_facts::{Serving, SystemReads};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -90,18 +90,23 @@ pub(crate) fn resolve(selector: &Selector) -> Result<Target, String> {
                     window_field(*hwnd)
                 ));
             }
-            let pid = serving(&SystemReads, *hwnd)
-                .process()
-                .map(verbatim_model::Pid::get)
-                .ok_or_else(|| {
-                    format!(
-                        "window {} has no process that serves it",
-                        window_field(*hwnd)
-                    )
-                })?;
+            let pid = served_process(serving(&SystemReads, *hwnd), *hwnd)?;
             Ok(Target::Window { hwnd: *hwnd, pid })
         }
         Selector::Process(text) => resolve_process(text),
+    }
+}
+
+/// The process `served` says serves `window`, or a message saying why none is
+/// known.
+fn served_process(served: Serving, window: isize) -> Result<u32, String> {
+    let window = window_field(window);
+    match served {
+        Serving::Process(pid) => Ok(pid.get()),
+        Serving::UnreadConsole => Err(format!(
+            "window {window} is a console window whose console host could not be read; name the console host with --process"
+        )),
+        Serving::NoWindow => Err(format!("window {window} has gone")),
     }
 }
 
@@ -261,6 +266,21 @@ mod tests {
             class: class.to_owned(),
             process: Some(process),
         }
+    }
+
+    #[test]
+    fn a_window_with_no_known_process_says_whether_it_is_gone_or_unread() {
+        assert_eq!(
+            served_process(Serving::UnreadConsole, 0x1A),
+            Err(
+                "window 0x1A is a console window whose console host could not be read; name the console host with --process"
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            served_process(Serving::NoWindow, 0x1A),
+            Err("window 0x1A has gone".to_owned())
+        );
     }
 
     #[test]

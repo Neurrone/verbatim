@@ -4,7 +4,7 @@
 //! host. Also the window UI Automation's raw view goes up to from a window
 //! ([`raw_view_parent_window`]).
 //!
-//! [`serving`] and [`served_by`] are for the tools: the event recorder, and
+//! [`serving`], [`served_by`] and [`is_served_by`] are for the tools: the event recorder, and
 //! what looks for a program's windows. The readers and Core's shell decide
 //! the process by the reader rules' own rule over recorded reads (`serving`
 //! in `crates/verbatim-reader-rules-rewrite/src/answers/windows.rs`), so a
@@ -38,8 +38,15 @@ pub fn serving(reads: &impl WindowReads, hwnd: isize) -> Serving {
     })
 }
 
-/// Whether the process `pid` serves UIA for the window `hwnd`: whether it is
-/// the window's [`serving`] process, or, for a console window whose host
+/// Whether the process `pid` serves UIA for the window `hwnd`: the answer of
+/// [`is_served_by`] to its [`serving`] process read now.
+#[must_use]
+pub fn served_by(hwnd: isize, pid: u32) -> bool {
+    is_served_by(serving(&SystemReads, hwnd), hwnd, pid)
+}
+
+/// Whether the process `pid` serves UIA for the window `hwnd`, whose
+/// [`serving`] process was read as `served`: whether it is that process, or, for a console window whose host
 /// cannot be read, whether the window is one of `pid`'s threads' own, which
 /// `EnumThreadWindows` answers by the thread that created the window where
 /// `GetWindowThreadProcessId` names the client's. So a console host
@@ -47,8 +54,8 @@ pub fn serving(reads: &impl WindowReads, hwnd: isize) -> Serving {
 /// process does. Local calls only; that fallback costs a snapshot of the
 /// system's threads.
 #[must_use]
-pub fn served_by(hwnd: isize, pid: u32) -> bool {
-    match serving(&SystemReads, hwnd) {
+pub fn is_served_by(served: Serving, hwnd: isize, pid: u32) -> bool {
+    match served {
         Serving::Process(process) => process.get() == pid,
         Serving::UnreadConsole => threads_own_window(pid, hwnd),
         Serving::NoWindow => false,

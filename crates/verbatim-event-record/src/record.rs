@@ -16,9 +16,11 @@ use verbatim_ia2::EVENT_THREAD_PRIORITY;
 use verbatim_ia2::event_clock;
 use verbatim_process::report_error;
 use verbatim_uia::{IdRequest, Registration, Scope, UIA_CONNECTION_TIMEOUT, Uia};
+use verbatim_win32::provider::{is_served_by, served_by, serving};
 use verbatim_win32::window::{
     rect, related, top_level_windows, window_class_name, window_exists, window_is_visible,
 };
+use verbatim_win32::window_facts::{Serving, SystemReads};
 use windows::Win32::Foundation::{HANDLE, HWND, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
@@ -420,14 +422,7 @@ fn shows_window(event: u32, window_object: bool) -> bool {
 /// What the desktop's focus hook does with each focus event.
 fn focus_sink(target: Target, arrivals: Arc<Arrivals>) -> EventSink {
     Box::new(move |raw: RawEvent| {
-        let provider =
-            verbatim_win32::provider::serving(&verbatim_win32::window_facts::SystemReads, raw.hwnd)
-                .process()
-                .map(verbatim_model::Pid::get);
-        let in_target = match target {
-            Target::Process(pid) => provider == Some(pid),
-            Target::Window { hwnd, pid } => window_in_target(hwnd, pid, raw.hwnd),
-        };
+        let (provider, in_target) = provider_of(target, serving(&SystemReads, raw.hwnd), raw.hwnd);
         let focus = provider.map(|process| crate::behind::Focus::Msaa {
             process,
             window: raw.hwnd,
@@ -440,6 +435,19 @@ fn focus_sink(target: Target, arrivals: Arc<Arrivals>) -> EventSink {
             raised_ago_us: Some(u64::from(event_clock().wrapping_sub(raw.time)) * 1_000),
         })));
     })
+}
+
+/// The process serving `window`, as far as it is known, and whether `window`
+/// is the target's, `served` being its [`serving`] process as read. For a
+/// process target the window watcher asks the same rule ([`is_served_by`]),
+/// which knows the target's own console window where its host could not be read.
+fn provider_of(target: Target, served: Serving, window: isize) -> (Option<u32>, bool) {
+    let read = served.process().map(verbatim_model::Pid::get);
+    match target {
+        Target::Process(pid) if is_served_by(served, window, pid) => (Some(pid), true),
+        Target::Process(_) => (read, false),
+        Target::Window { hwnd, pid } => (read, window_in_target(hwnd, pid, window)),
+    }
 }
 
 /// An MSAA event's line: local facts only.
@@ -557,7 +565,7 @@ fn watch(
                 WindowChange::Shown(window)
                     if !windows.contains_key(&window)
                         && window_is_visible(window)
-                        && verbatim_win32::provider::served_by(window, pid) =>
+                        && served_by(window, pid) =>
                 {
                     match find_window(&uia, &request, window).as_ref().map(agile) {
                         Some(Ok(element)) => {
@@ -765,10 +773,52 @@ fn windows_build() -> String {
 mod tests {
     use std::path::Path;
 
-    use super::{closing, shows_window};
+    use super::{closing, provider_of, shows_window};
+    use crate::target::Target;
+    use verbatim_win32::window_facts::Serving;
     use windows::Win32::UI::WindowsAndMessaging::{
-        EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
+        CreateWindowExW, DestroyWindow, EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW,
+        EVENT_OBJECT_UNCLOAKED, WINDOW_EX_STYLE, WS_OVERLAPPED,
     };
+    use windows::core::w;
+
+    /// The focus of a console window whose host could not be read is the
+    /// target's when the target's own thread made the window, as a console
+    /// host's did, and no other process's.
+    #[test]
+    fn an_unread_console_windows_focus_is_its_makers() {
+        // SAFETY: a predefined class, no parent, menu, or creation data.
+        let window = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("a window of the test's own"),
+                WS_OVERLAPPED,
+                0,
+                0,
+                10,
+                10,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("a window of the test's own");
+        let own = std::process::id();
+        let of = |pid| {
+            provider_of(
+                Target::Process(pid),
+                Serving::UnreadConsole,
+                window.0 as isize,
+            )
+        };
+        let (makers, others) = (of(own), of(4));
+        // SAFETY: the window this thread created.
+        let _ = unsafe { DestroyWindow(window) };
+        assert_eq!(makers, (Some(own), true));
+        assert_eq!(others, (None, false));
+    }
 
     #[test]
     fn a_window_object_shown_or_uncloaked_is_one_to_register() {
