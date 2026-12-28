@@ -424,9 +424,9 @@ The rules, every size and the script are in [the schedule's rates](../experiment
 
 - **Sizes.** An item is small, medium, large or process-level by the NVDA functions it cites, or by what it asks for; items that one change builds count once. An hour is 60 agent-minutes at that study's rates: 12.5 minutes for a small change, 15, 114 and 190. The large ones are nearly seven tenths of the load.
 - **Pace.** The finished items were sized by the same rules. The likely date takes the five days after recording and replay were finished on 2026-12-23, 10.5 hours a day; the slow one all 17 days from 2026-12-12, two of them idle, 7.6 a day. Both leave out work outside the pieces and the skeleton, 16 percent of the later days' work.
-- **Found on the way.** For each hour finished, 0.19 hours of new items were added to these pieces; the dates include it. That leaves out 2026-12-24 and 25, when 67 hours were added at once, most by the designs of extensions and the web. At the rate since 2026-12-26, 0.49, the likely date of browse mode becomes 2027-03-02, so this is the least certain figure.
+- **Found on the way.** For each hour finished, 0.19 hours of new items were added to these pieces; the dates include it. That leaves out 2026-12-24 and 25, when 67 hours were added at once, most by the designs of extensions and the web. At the rate since 2026-12-26, 0.49, the likely date of browse mode becomes 2027-03-02, and with those two days counted as well, 0.63, about 2027-03-26, so this is the least certain figure.
 - **Waiting for a decision** is not in the dates.
-- **Unfinished items.** A piece stays open until its own items are done, and holds none that needs a later piece (Dickson, 2026-12-28); its unfinished items are never moved into a later piece.
+- **Unfinished items.** A piece stays open until its own items are done, and holds none that needs a later piece; its unfinished items are never moved into a later piece.
 - **Check.** When a piece ends, its finished items and what was added are sized again, and the dates after it are derived again.
 
 ### Decisions the plan waits on
