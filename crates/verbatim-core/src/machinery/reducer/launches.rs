@@ -236,8 +236,8 @@ impl Shared {
     }
 
     /// The child `generation`'s process runs: a listener is told its rules, an
-    /// outpost its program, if it has one, and it is then asked whether it is up. One Core no longer
-    /// holds pending is ended unwritten: its launch's ticket comes back
+    /// outpost its program, if it has one, and it is then asked whether it is
+    /// up. One Core no longer holds pending is ended unwritten: its launch's ticket comes back
     /// once, so a child held is pending, and any other is ended rather than
     /// left running.
     pub(super) fn launched(&mut self, open: Open, pid: Pid) {
