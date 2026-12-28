@@ -47,6 +47,14 @@ fn a_window_names_the_process_serving_it_and_its_owner() {
     let mut programs = Programs::new();
     named_programs(&mut programs, &console, &reads);
     assert_eq!(programs, Programs::from([host, notepad_program()]));
+    // Placed for an earlier answer: this one read no program.
+    let mut programs = Programs::new();
+    let read_none = AnswerPrograms::default();
+    let ((), lines) = verbatim_test_log::logged(|| {
+        named_programs(&mut programs, &console, &read_none);
+    });
+    assert_eq!(programs, Programs::from([notepad_program()]));
+    assert!(lines.is_empty(), "{lines:?}");
     let mut programs = Programs::new();
     let unread = window(ServedBy::Unreadable, ProgramOf::Unreadable);
     named_programs(&mut programs, &unread, &reads);

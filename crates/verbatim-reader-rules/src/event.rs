@@ -213,19 +213,13 @@ pub struct About {
 /// names it, as it does an event's process.
 pub type Programs = BTreeSet<Program>;
 
-/// Adds the programs `window` names to `programs`, each as the answer whose
-/// reads `reads` holds read it.
+/// Adds the programs `window` names to `programs`, the one that serves it as
+/// the answer whose reads `reads` holds read it. An answer that read none names
+/// a window placed for an earlier answer of this reader, whose programs its root
+/// was given with that one.
 pub fn named_programs(programs: &mut Programs, window: &NodeWindow, reads: &AnswerPrograms) {
     if let ServedBy::Process(key) = window.process {
-        if let Some(program) = reads.read(key) {
-            programs.insert(program.clone());
-        } else {
-            log::defect!(
-                Category::Processes,
-                ?key,
-                "a window names a program its answer did not read"
-            );
-        }
+        programs.extend(reads.read(key).cloned());
     }
     if let ProgramOf::Owner(program) = &window.program {
         programs.insert(program.clone());
