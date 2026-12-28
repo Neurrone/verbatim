@@ -348,9 +348,8 @@ jobs:
   # started by hand repeats one scenario, so it is one job.
   # How many groups the e2e job runs the suite in, as its matrix
   # (`{"group":[1,2,...]}`): the fewest whose estimates from
-  # xtask/e2e-durations.txt are each within 9 minutes, since each group's
-  # suite step times out at 11, a minute of which is kept for a failure's
-  # evidence. `cargo xtask e2e-plan` reads the suite from
+  # xtask/e2e-durations.txt are each within the planner's target
+  # (xtask/src/plan.rs). `cargo xtask e2e-plan` reads the suite from
   # the registry's and the test file's source, so this job builds only
   # xtask's portable part, on Linux. A coverage run's groups run an
   # instrumented build, so `--coverage` multiplies every estimate by its
@@ -502,8 +501,8 @@ jobs:
       # to another process since (WindowsKillProcessTree,
       # src/Runner.Sdk/ProcessInvoker.cs in actions/runner). One such cut left
       # a job that neither ended nor could be cancelled (run 51573779115).
-      # A group's scenarios must finish within 11 minutes, which the plan
-      # job's sizing meets by the table, a coverage run's included, with a
+      # A group's scenarios must finish within 11 minutes, which every group
+      # the plan job makes does by the table, a coverage run's included, with a
       # minute's margin and a minute for a failure's evidence: a minidump
       # the agent may wait up to a minute for while the runner stalls
       # (books/dev/src/how-to/e2e.md, "Reading a failure"); a run

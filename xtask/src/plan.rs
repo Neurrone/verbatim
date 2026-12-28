@@ -12,23 +12,23 @@
 //! dropped silently.
 //!
 //! Each scenario's estimate is its median in `xtask/e2e-durations.txt`,
-//! or [`DEFAULT_SECONDS`] when the table lacks it; a table entry naming no
+//! or [`DEFAULT_SECONDS`] when the table lacks it, and the session check's is
+//! [`SESSION_CHECK_SECONDS`]; a table entry naming no
 //! scenario is ignored. The groups are balanced greedily, longest first,
 //! each to the group with the least time so far (the lowest index on a
 //! tie), with names breaking ties of time, so the assignment depends only
-//! on the set of names and the table. The count is the smallest, from the
-//! total over [`BUDGET_SECONDS`] rounded up, whose every group's estimate
-//! is within that budget: the step running a group times out after 11
-//! minutes, and the budget leaves a minute's margin and a minute for a
-//! failure's evidence, such as a minidump the agent may wait a minute
-//! for. The one failure is a
-//! single scenario estimated over the budget, which no count can place.
+//! on the set of names and the table. The count is the smallest whose every
+//! group's estimate is within [`TARGET_SECONDS`], which keeps the suite from
+//! being the longest job of a push. A scenario estimated over the target is a
+//! group of its own. The one failure is a scenario estimated over
+//! [`LIMIT_SECONDS`], which the step running a group has no time for.
 //!
 //! With `--coverage`, for a coverage run's groups, which run an instrumented
 //! build, every estimate is multiplied by
-//! [`COVERAGE_SLOWDOWN`] before it is held against the budget, so the run
-//! gets more groups rather than longer ones. Only the count changes: the
-//! split for a count is the same, so `cargo xtask e2e-group` needs no flag.
+//! [`COVERAGE_SLOWDOWN`] before it is held against the target and the limit,
+//! so the run gets more groups rather than longer ones. Only the count
+//! changes: the split for a count is the same, so `cargo xtask e2e-group`
+//! needs no flag.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -41,10 +41,15 @@ const DURATIONS: &str = include_str!("../e2e-durations.txt");
 /// scenarios take, so a new one is not packed in as if it were free.
 pub const DEFAULT_SECONDS: f64 = 60.0;
 
-/// The most a group's estimate may total: the 11-minute timeout of the
-/// step running it, less a minute's margin and a minute for a failure's
-/// evidence.
-pub const BUDGET_SECONDS: f64 = 540.0;
+/// The most a group of several scenarios is estimated to take. Each group also
+/// pays for a build and a set-up of its own, so a lower target would add
+/// runners for less gain.
+pub const TARGET_SECONDS: f64 = 160.0;
+
+/// The most a single scenario may be estimated to take: the 11-minute timeout
+/// of the step running its group, less a minute's margin and a minute for a
+/// failure's evidence, such as a minidump the agent may wait a minute for.
+pub const LIMIT_SECONDS: f64 = 540.0;
 
 /// How much longer a scenario takes against the instrumented build of a
 /// coverage run than the table says: the instrumented unit tests'
@@ -54,6 +59,10 @@ pub const COVERAGE_SLOWDOWN: f64 = 1.25;
 /// The test the binary adds outside the registry: the agent's session
 /// check, which is in the suite.
 pub const SESSION_CHECK: &str = "agent_reports_an_interactive_window_station";
+
+/// The session check's estimate: it asks the running agent one question, and
+/// the table, made from the scenarios' summary, never has it.
+const SESSION_CHECK_SECONDS: f64 = 1.0;
 
 /// Runs the command with its arguments after `e2e-plan`.
 pub fn run(args: &[String]) -> ExitCode {
@@ -160,8 +169,12 @@ pub fn parse_durations(text: &str) -> Result<HashMap<String, f64>, String> {
     Ok(table)
 }
 
-/// The table's estimate for `name`, or [`DEFAULT_SECONDS`].
+/// The table's estimate for `name`, or [`DEFAULT_SECONDS`];
+/// [`SESSION_CHECK_SECONDS`] for the session check.
 pub fn estimate(table: &HashMap<String, f64>, name: &str) -> f64 {
+    if name == SESSION_CHECK {
+        return SESSION_CHECK_SECONDS;
+    }
     table.get(name).copied().unwrap_or(DEFAULT_SECONDS)
 }
 
@@ -170,14 +183,14 @@ pub fn total(table: &HashMap<String, f64>, names: &[String]) -> f64 {
     names.iter().map(|name| estimate(table, name)).sum()
 }
 
-/// The number of groups: the smallest, from the total over
-/// [`BUDGET_SECONDS`] rounded up, whose every group is within the budget,
-/// each estimate multiplied by `slowdown` (1 for an ordinary run).
+/// The number of groups: the smallest whose every group is within
+/// [`TARGET_SECONDS`] or is a single scenario, each estimate multiplied by
+/// `slowdown` (1 for an ordinary run).
 ///
 /// # Errors
 ///
-/// Returns an error naming each scenario estimated over the budget, since
-/// no count places one.
+/// Returns an error naming each scenario estimated over [`LIMIT_SECONDS`],
+/// since no count gives one the time.
 pub fn group_count(
     suite: &[String],
     table: &HashMap<String, f64>,
@@ -185,7 +198,7 @@ pub fn group_count(
 ) -> Result<usize, String> {
     let over: Vec<String> = suite
         .iter()
-        .filter(|name| estimate(table, name) * slowdown > BUDGET_SECONDS)
+        .filter(|name| estimate(table, name) * slowdown > LIMIT_SECONDS)
         .map(|name| {
             format!(
                 "{name} ({:.1} minutes)",
@@ -195,20 +208,16 @@ pub fn group_count(
         .collect();
     if !over.is_empty() {
         return Err(format!(
-            "{} estimated over a group's budget of {:.0} minutes (the step's 11-minute timeout less a minute's margin and a minute for a failure's evidence), so no group can hold it: make it faster",
+            "{} estimated over the {:.0} minutes a group has (the step's 11-minute timeout less a minute's margin and a minute for a failure's evidence): make it faster",
             over.join(", "),
-            BUDGET_SECONDS / 60.0
+            LIMIT_SECONDS / 60.0
         ));
     }
+    // It ends at one scenario to a group, if not before.
     let mut count = 1;
-    let mut capacity = BUDGET_SECONDS;
-    while total(table, suite) * slowdown > capacity {
-        count += 1;
-        capacity += BUDGET_SECONDS;
-    }
     while assign(suite, table, count)
         .iter()
-        .any(|group| total(table, group) * slowdown > BUDGET_SECONDS)
+        .any(|group| group.len() > 1 && total(table, group) * slowdown > TARGET_SECONDS)
     {
         count += 1;
     }
@@ -302,10 +311,14 @@ mod tests {
     }
 
     #[test]
-    fn the_count_grows_past_the_rounded_up_total_until_every_group_fits() {
-        // 1500 seconds is three budgets rounded up, but five scenarios of
-        // 300 seconds fit only one to a group.
-        let table = parse_durations("300 a\n300 b\n300 c\n300 d\n300 e\n").expect("parses");
+    fn the_count_is_the_fewest_groups_within_the_target() {
+        // 160 seconds fill one group; 161 need two.
+        let table = parse_durations("80 a\n80 b\n81 c\n").expect("parses");
+        assert_eq!(group_count(&names(&["a", "b"]), &table, 1.0), Ok(1));
+        assert_eq!(group_count(&names(&["a", "c"]), &table, 1.0), Ok(2));
+        // 450 seconds are under three targets, but no two of these five
+        // scenarios fit one group.
+        let table = parse_durations("90 a\n90 b\n90 c\n90 d\n90 e\n").expect("parses");
         assert_eq!(
             group_count(&names(&["a", "b", "c", "d", "e"]), &table, 1.0),
             Ok(5)
@@ -313,39 +326,44 @@ mod tests {
     }
 
     #[test]
-    fn the_count_is_the_rounded_up_total_when_its_groups_fit() {
-        let table = parse_durations("200 a\n200 b\n200 c\n200 d\n").expect("parses");
+    fn a_slowdown_multiplies_every_estimate_against_the_target() {
+        // Unscaled, 160 seconds fit one group. Doubled they are 320, two to a
+        // group; at 2.5 times, 100 each, no two fit.
+        let table = parse_durations("40 a\n40 b\n40 c\n40 d\n").expect("parses");
+        let suite = names(&["a", "b", "c", "d"]);
+        assert_eq!(group_count(&suite, &table, 1.0), Ok(1));
+        assert_eq!(group_count(&suite, &table, 2.0), Ok(2));
+        assert_eq!(group_count(&suite, &table, 2.5), Ok(4));
+    }
+
+    #[test]
+    fn a_scenario_over_the_target_is_a_group_of_its_own() {
+        let table = parse_durations("540 slow\n80 a\n80 b\n").expect("parses");
+        let suite = names(&["a", "b", "slow"]);
+        assert_eq!(group_count(&suite, &table, 1.0), Ok(2));
         assert_eq!(
-            group_count(&names(&["a", "b", "c", "d"]), &table, 1.0),
-            Ok(2)
+            assign(&suite, &table, 2),
+            vec![names(&["slow"]), names(&["a", "b"])]
+        );
+        assert_eq!(group_count(&names(&["slow"]), &table, 1.0), Ok(1));
+    }
+
+    #[test]
+    fn the_session_check_is_not_estimated_as_an_unknown_scenario() {
+        // At the default estimate, 60 seconds, these would be over the target.
+        let table = parse_durations("150 a\n").expect("parses");
+        assert_eq!(
+            group_count(&names(&["a", SESSION_CHECK]), &table, 1.0),
+            Ok(1)
         );
     }
 
     #[test]
-    fn a_slowdown_multiplies_every_estimate_against_the_budget() {
-        // Unscaled, 800 seconds fit two groups. Doubled they are 1600,
-        // three budgets rounded up, but three groups leave one holding
-        // 400 seconds, 800 doubled, so each scenario takes a group.
-        let table = parse_durations(
-            "200 a
-200 b
-200 c
-200 d
-",
-        )
-        .expect("parses");
-        assert_eq!(
-            group_count(&names(&["a", "b", "c", "d"]), &table, 2.0),
-            Ok(4)
-        );
-    }
-
-    #[test]
-    fn a_scenario_estimated_over_the_budget_fails() {
+    fn a_scenario_estimated_over_the_limit_fails() {
         let table = parse_durations("541 slow\n10 quick\n").expect("parses");
         assert_eq!(
             group_count(&names(&["quick", "slow"]), &table, 1.0),
-            Err("slow (9.0 minutes) estimated over a group's budget of 9 minutes (the step's 11-minute timeout less a minute's margin and a minute for a failure's evidence), so no group can hold it: make it faster".to_string())
+            Err("slow (9.0 minutes) estimated over the 9 minutes a group has (the step's 11-minute timeout less a minute's margin and a minute for a failure's evidence): make it faster".to_string())
         );
     }
 }
