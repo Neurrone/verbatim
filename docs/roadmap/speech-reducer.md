@@ -6,10 +6,6 @@ Rules: [Speech](../../books/dev/src/explanation/design/speech.md) and [the audio
 
 Designs: the second part's changing and saving of speech's settings, in [the settings and their dialog](../../books/dev/src/explanation/design/settings.md), "The synthesizer and its settings", on Core's side and the reducer's: Core asks the reducer to apply a speech value and takes it in effect at its `SpeechApplied` answer.
 
-Waiting for Dickson:
-
-- The walkthrough of the messages by which the settings dialog asks Core to read and change speech's settings, before the second part builds them.
-
 ## Order of the work
 
 The phase is built in two parts, the first before the skeleton is resumed.

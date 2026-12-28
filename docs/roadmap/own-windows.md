@@ -19,7 +19,7 @@ Rules: [the settings and their dialog](../../books/dev/src/explanation/design/se
 - [ ] Setting `.schemaVersion`, `integer(min=0, default={latestSchemaVersion})`. `nvda/source/config/configSpec.py:22`. covered: Verbatim's settings file has its own format (Dickson's contract). Generated.
 - [ ] Setting `general.saveConfigurationOnExit`, `boolean(default=True)`. `nvda/source/config/configSpec.py:25`. port: general setting. Generated.
 - [ ] Setting `general.askToExit`, `boolean(default=true)`. `nvda/source/config/configSpec.py:26`. port: general setting. Generated.
-- [ ] Setting `general.playStartAndExitSounds`, `boolean(default=true)`. `nvda/source/config/configSpec.py:27`. port: general setting. Legacy: "Starting and exiting". Generated.
+- [x] Setting `general.playStartAndExitSounds`, `boolean(default=true)`. `nvda/source/config/configSpec.py:27`. port: general setting. Legacy: "Starting and exiting". Generated.
 - [ ] Dialog `MainFrame` (bases: wx.Frame). `nvda/source/gui/__init__.py:142`. port: the Verbatim menu.
 - [ ] Dialog `ExitDialog` (bases: wx.Dialog). `nvda/source/gui/exit.py:61`. port: exit.
 - [ ] Dialog `DPIScaledDialog` (bases: wx.Dialog, DpiScalingHelperMixin). `nvda/source/gui/nvdaControls.py:258`. not applicable: wxPython helper; Verbatim's GUI toolkit has its own scaling.
