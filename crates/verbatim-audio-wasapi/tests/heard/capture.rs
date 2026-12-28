@@ -33,7 +33,8 @@ pub(crate) struct Packet {
     pub(crate) begins: usize,
     pub(crate) frames: u32,
     pub(crate) flags: u32,
-    /// The stream's position of its first frame, and when that was captured.
+    /// The stream's position of its first frame, and the performance counter then, in
+    /// 100 ns.
     pub(crate) position: u64,
     pub(crate) at: u64,
 }

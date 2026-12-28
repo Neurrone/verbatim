@@ -17,8 +17,8 @@
 //!   the capture has it: the error of every figure here.
 //! - `overlap` times a sound that starts while speech or another sound plays, and
 //!   speech that starts while a sound does, in Verbatim's mixer, whose sources share
-//!   one stream; and a sound on a stream of its own, beside the mixer's or cutting the
-//!   sound before it there, as NVDA plays one.
+//!   one stream; and a sound on a stream of its own, already open, beside the mixer's
+//!   or cutting the sound before it there.
 //! - `keys` presses the keys in turn, `--count` times in all. A key is pressed only
 //!   while the window in front has the title, once nothing has sounded for
 //!   `--quiet-ms` and a random part of 20 ms more has passed, so that keys do not
@@ -31,7 +31,10 @@
 //! A time is of when the audio engine took the frame, as the capture has it. The
 //! driver's and the speakers' own delay come after, and are the same for any reader.
 //! A key after which nothing sounds within three seconds is told as that, and is in
-//! no figure.
+//! no figure. Nor is a key that cuts speech and is answered in under 20 ms, which is
+//! counted as not told apart from what it cut: the figures of a reader that is often
+//! so quick are too high. The key after either has nothing to cut, so it is in no
+//! figure and no count.
 
 // It calls Windows' interfaces, and a measuring tool may panic and compute freely.
 #![allow(

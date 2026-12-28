@@ -32,8 +32,9 @@ enum Round {
     OwnStreamOverSpeech,
     /// A sound as another plays, by the mixer.
     SoundOverSound,
-    /// The same on one stream of its own, which is stopped and emptied for the second,
-    /// as NVDA does (`nvda/source/nvwave.py` 125 to 147).
+    /// The same on one stream of its own, which is stopped and emptied for the second.
+    /// NVDA stops the first sound too, but opens a stream for the second
+    /// (`nvda/source/nvwave.py` 96 to 133), whose time is not in this.
     OwnStreamCutsItself,
     /// Speech, with nothing playing.
     SpeechAlone,
