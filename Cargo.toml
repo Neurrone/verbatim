@@ -115,7 +115,6 @@ verbatim-core-shell-logic = { path = "crates/verbatim-core-shell-logic" }
 verbatim-recording-line = { path = "crates/verbatim-recording-line" }
 verbatim-recording = { path = "crates/verbatim-recording" }
 verbatim-recording-db = { path = "crates/verbatim-recording-db" }
-verbatim-extension-rules = { path = "crates/verbatim-extension-rules" }
 verbatim-rule-types = { path = "crates/verbatim-rule-types" }
 verbatim-scenario = { path = "crates/verbatim-scenario" }
 verbatim-scenario-replay = { path = "crates/verbatim-scenario-replay" }

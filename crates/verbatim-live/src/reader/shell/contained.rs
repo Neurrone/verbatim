@@ -11,6 +11,7 @@
 //! `AddFocusChangedEventHandler`, the child gives it a window's of its own
 //! ([`focus`]).
 
+use std::collections::BTreeSet;
 use std::io::{BufReader, Read as _, Write as _};
 use std::num::{NonZeroU32, NonZeroU64};
 use std::os::windows::io::OwnedHandle;
@@ -27,7 +28,7 @@ use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
 use verbatim_protocol::peer::batch::{Batch, BatchStep, ListenerBatch, Op, Read, ReadSet, Subject};
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::fixtures::{TRACE, request};
+use verbatim_protocol::peer::fixtures::{self, TRACE, request};
 use verbatim_protocol::peer::{
     Addressed, Ask, FromListener, Handled, HeldView, ListenerAsk, ProcessKey, ToListener,
     ToUnstartedListener,
@@ -385,7 +386,7 @@ fn play_core(
     let send = |core: &mut Option<BlockingWriter>, ask: &ToListener| {
         write(core, serde_json::to_vec(ask).expect("a message"));
     };
-    let rules = ToUnstartedListener::Rules(verbatim_protocol::peer::fixtures::rules());
+    let rules = ToUnstartedListener::Rules(fixtures::rules());
     write(&mut core, serde_json::to_vec(&rules).expect("the rules"));
     if let Some(after) = pacing.after {
         assert!(
@@ -534,9 +535,7 @@ fn child(case: Case, folder: &Path) -> ! {
         Runs::Listener,
     )
     .expect("a shell");
-    shell.serve(ListenerRoot::<Element>::new(
-        std::collections::BTreeSet::new(),
-    ))
+    shell.serve(ListenerRoot::<Element>::new(BTreeSet::new()))
 }
 
 /// What a case's child recorded: its log, its blobs, what its Core read,

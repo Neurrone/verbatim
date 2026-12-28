@@ -6,8 +6,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use verbatim_extension_rules::{Origin, early_refusal};
-use verbatim_rule_types::{ForPrograms, ListenerRules, Module, ModuleName, Named, RulesGeneration};
+use verbatim_rule_types::{
+    ForPrograms, ListenerRules, Module, ModuleName, Named, Rule, RulesGeneration,
+};
+
+use crate::core::NotSend;
 
 /// The rules of every module running at one time. What a reader is sent is
 /// worked out from it at each send, never kept beside it.
@@ -25,36 +28,28 @@ impl Generation {
 
     /// What the listener judges by.
     pub(crate) fn listener_rules(&self) -> ListenerRules {
-        let mut rules = ListenerRules {
+        ListenerRules {
             generation: self.number,
-            windows: Vec::new(),
-            refusals: Vec::new(),
-        };
-        for (name, module) in &self.modules {
-            rules
-                .windows
-                .extend(module.window_rules.iter().map(|rule| ForPrograms {
-                    programs: module.applications.clone(),
-                    rule: Named {
-                        module: name.clone(),
-                        id: rule.id.clone(),
-                        rule: rule.rule.clone(),
-                    },
-                }));
-            let refusals = module.event_rules.iter().filter_map(|rule| {
-                Some(ForPrograms {
-                    programs: module.applications.clone(),
-                    rule: Named {
-                        module: name.clone(),
-                        id: rule.id.clone(),
-                        // TODO(port): an installed module's, once one can run.
-                        rule: early_refusal(&rule.rule, Origin::BuiltIn)?,
-                    },
-                })
-            });
-            rules.refusals.extend(refusals);
+            windows: self.each(|module| &module.window_rules),
+            refusals: self.each(|module| &module.refusals),
         }
-        rules
+    }
+
+    /// Every module's rules of the kind `of` picks, each named and with the
+    /// programs it is for.
+    fn each<R: Clone>(&self, of: impl Fn(&Module) -> &[Rule<R>]) -> Vec<ForPrograms<R>> {
+        let modules = self.modules.iter();
+        let rules = modules.flat_map(|(name, module)| {
+            of(module).iter().map(|rule| ForPrograms {
+                programs: module.applications.clone(),
+                rule: Named {
+                    module: name.clone(),
+                    id: rule.id.clone(),
+                    rule: rule.rule.clone(),
+                },
+            })
+        });
+        rules.collect()
     }
 }
 
@@ -63,6 +58,7 @@ impl Generation {
 /// that waits never loses the rules it is judged by as they leave here.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Generations {
+    _not_send: NotSend,
     #[serde(with = "crate::machinery::saved::held")]
     newest: Arc<Generation>,
     /// By number, each below the newest's.
@@ -74,6 +70,7 @@ impl Generations {
     /// The first, of `modules`.
     pub(crate) fn first(modules: BTreeMap<ModuleName, Arc<Module>>) -> Self {
         Self {
+            _not_send: NotSend::default(),
             newest: Arc::new(Generation {
                 number: RulesGeneration::FIRST,
                 modules,

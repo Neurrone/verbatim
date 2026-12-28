@@ -90,7 +90,7 @@ fn a_waiting_event_is_saved_with_the_rules_it_was_judged_by() {
     let (kept, mut twin) = (make(), make());
     let holds = [
         r#""rules":[{"number":1,"modules":{}},{"number":2,"modules":{}}]"#,
-        r#""rules":{"newest":2,"older":[1]}"#,
+        r#""rules":{"_not_send":null,"newest":2,"older":[1]}"#,
         r#""rules":1,"cause""#,
     ];
     restore_into(&kept, &mut twin, &holds, restoring());

@@ -1,58 +1,45 @@
 //! The generations' own rules, and what the listener is sent of one.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use verbatim_extension_rules::{Origin, Supported, load};
-use verbatim_rule_types::{Event, Module, ModuleName, MsaaKind, RuleId, RulesGeneration, UiaKind};
+use verbatim_rule_types::{
+    Applications, EarlyRefusal, Event, EventAction, EventRule, Module, ModuleName, MsaaKind,
+    OneOrMore, Rule, RuleId, RulesGeneration,
+};
 
 use super::{Generation, Generations};
 use crate::machinery::saved::round_trip;
 
-/// Two window rules and two event rules, of which only the first tests what
-/// the listener has before it tells of an event.
-const MODULE: &str = r#"
-applications = ["winword"]
-
-[[window-rules]]
-id = "forms"
-[window-rules.match]
-raw-window-class.prefix = "WindowsForms"
-[window-rules.action]
-read-class-as = { after = ".", before = ".app." }
-
-[[event-rules]]
-id = "early"
-[event-rules.match]
-kind = "focus"
-window-class = "Early"
-[event-rules.action]
-event = "refuse"
-
-[[event-rules]]
-id = "late"
-backend = "uia"
-[event-rules.match]
-kind = "focus"
-name = "Late"
-[event-rules.action]
-event = "refuse"
-"#;
-
+/// The rules of one module, `name`: a refusal the listener judges, `early`,
+/// beside one that Core does, `late`.
 fn modules(name: &str) -> BTreeMap<ModuleName, Arc<Module>> {
-    let supported = Supported {
-        behaviours: BTreeSet::new(),
-        events: [Event::Msaa(MsaaKind::Focus), Event::Uia(UiaKind::Focus)].into(),
-    };
-    let read = load(MODULE, Origin::BuiltIn, &supported).expect("a good module");
+    let events = OneOrMore::new([Event::Msaa(MsaaKind::Focus)]).expect("one event");
     let module = Module {
-        applications: read.applications,
-        window_rules: read.window_rules,
-        event_rules: read.event_rules,
-        control_rules: read.control_rules,
+        applications: Applications::Any,
+        window_rules: Vec::new(),
+        refusals: vec![Rule {
+            id: id("early"),
+            rule: EarlyRefusal::ByWindow {
+                events: events.clone(),
+                when: None,
+            },
+        }],
+        event_rules: vec![Rule {
+            id: id("late"),
+            rule: EventRule {
+                action: EventAction::AllowAnySource(events),
+                when: None,
+            },
+        }],
+        control_rules: Vec::new(),
     };
     let name = ModuleName::new(name).expect("a module's name");
     BTreeMap::from([(name, Arc::new(module))])
+}
+
+fn id(id: &str) -> RuleId {
+    RuleId::new(id.to_owned()).expect("a rule's name")
 }
 
 /// Each generation is numbered one after the last, and an older one stays
@@ -74,27 +61,22 @@ fn an_older_generation_is_held_until_a_new_listener_starts() {
     assert_eq!(rules.held(first.number()), None);
 }
 
-/// The listener is sent every window rule and the refusals it can judge, each
+/// The listener is sent the refusals it judges, and none that Core does, each
 /// with its module and its module's programs.
 #[test]
 fn the_listener_is_sent_the_rules_it_judges() {
     let mut rules = Generations::first(BTreeMap::new());
     let sent = rules.newest().listener_rules();
     assert_eq!((sent.windows.len(), sent.refusals.len()), (0, 0));
-    let modules = modules("word");
-    let programs = modules.values().map(|module| module.applications.clone());
-    let programs: Vec<_> = programs.collect();
-    let sent = rules.begin(modules).expect("a second").listener_rules();
+    let sent = rules.begin(modules("word")).expect("a second");
+    let sent = sent.listener_rules();
     assert_eq!(sent.generation.get(), 2);
-    let id = |id: &str| RuleId::new(id.to_owned()).expect("a rule's name");
-    let windows = sent.windows.iter().map(|rule| rule.rule.id.clone());
-    assert_eq!(windows.collect::<Vec<_>>(), [id("forms")]);
     let [early] = sent.refusals.as_slice() else {
         panic!("one refusal: {:?}", sent.refusals);
     };
     assert_eq!(early.rule.id, id("early"));
     assert_eq!(Some(&early.rule.module), ModuleName::new("word").as_ref());
-    assert_eq!(Some(&early.programs), programs.first());
+    assert_eq!(early.programs, Applications::Any);
 }
 
 /// Core's record beside an event that waits, as both are saved.

@@ -2008,7 +2008,6 @@ dependencies = [
  "serde_json",
  "verbatim-control-protocol",
  "verbatim-core",
- "verbatim-extension-rules",
  "verbatim-input",
  "verbatim-model",
  "verbatim-protocol",
