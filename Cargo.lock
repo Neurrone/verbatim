@@ -2486,6 +2486,7 @@ dependencies = [
 name = "verbatim-rule-matcher"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "verbatim-extension-rules",
  "verbatim-model",
  "verbatim-rule-types",

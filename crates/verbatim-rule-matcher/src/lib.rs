@@ -40,6 +40,9 @@
 //!   rule.
 //! - **A match gives what its action needs,** its target or its texts. The paths
 //!   it found stay here, since nothing else uses them.
+//! - **Every rule on a window is judged by one function,** [`WindowJudge`], in the
+//!   readers and in Core: the classes seen, then the interface. A [`SeenClass`]
+//!   is made there alone.
 //! - **An installed rule's name of a class is compared with the real one too,**
 //!   so that no later renaming breaks it.
 
@@ -65,6 +68,7 @@ mod table;
 mod tests;
 mod truth;
 mod values;
+mod windows;
 
 use std::collections::BTreeMap;
 
@@ -81,6 +85,7 @@ use truth::{OpenSoFar, Paths, Truth};
 
 pub use question::{ControlNumber, Many, NamedBy, Question, Questions, Way};
 pub use table::{Answer, Ask, Class, End, NamedChild, Table, Told};
+pub use windows::{Near, OpenWindow, RawWindow, SeenClass, WindowJudge, WindowOutcome};
 
 /// What a table says of one rule.
 #[derive(Debug, PartialEq, Eq)]

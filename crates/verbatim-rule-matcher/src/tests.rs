@@ -1,12 +1,13 @@
 use std::collections::BTreeSet;
 
 use verbatim_model::{Backend, ProgramVersion, Role, State};
-use verbatim_rule_types::{Behaviour, ChildCount, OneStep, SpokenText, Text};
+use verbatim_rule_types::{ChildCount, OneStep, SpokenText, Text};
 
 use super::*;
-use verbatim_extension_rules::{Action, Fact, Module, Supported, load};
+use verbatim_extension_rules::{Module, Supported, load};
 
 mod rounds;
+mod windows;
 
 /// A control by its number, or one that nothing tells from another.
 type Id = Option<u64>;
@@ -37,18 +38,8 @@ fn module(kind: &str, backend: &str, matched: &str, action: &str) -> Module {
         "applications = [\"a\"]\n[[{kind}]]\nid = \"a\"\n{backend}\n[{kind}.match]\n{matched}\n\
          [{kind}.action]\n{action}\n"
     );
-    let supported = Supported {
-        behaviours: Behaviour::ALL.iter().copied().collect(),
-        events: [Backend::Uia, Backend::Msaa]
-            .into_iter()
-            .flat_map(Event::sent_by)
-            .collect(),
-        actions: Action::all().collect(),
-        facts: Fact::ALL.iter().copied().collect(),
-        planned_names: true,
-        sleep_mode: false,
-    };
-    load(&text, Origin::BuiltIn, &supported).unwrap_or_else(|refusals| panic!("{refusals:#?}"))
+    load(&text, Origin::BuiltIn, &Supported::whole_format())
+        .unwrap_or_else(|refusals| panic!("{refusals:#?}"))
 }
 
 /// What the table says of an MSAA control rule.

@@ -12,7 +12,7 @@ use verbatim_rule_types::{
 };
 
 use crate::cases::file;
-use crate::supported::{all, moments, relatives};
+use crate::supported::all;
 
 /// Everything that the judging of a rule may have to be able to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -31,11 +31,13 @@ fn things() -> Vec<Thing> {
         // Its own part of what is supported, the events.
         *fact != Fact::Kind
     });
+    let whole = all();
+    let relatives = whole.judged[&Moment::BackendChosen].relatives.clone();
     Action::all()
         .map(Thing::Action)
         .chain(facts.map(Thing::Fact))
         .chain(Pattern::ALL.iter().copied().map(Thing::Pattern))
-        .chain(relatives().into_iter().map(Thing::Relative))
+        .chain(relatives.into_iter().map(Thing::Relative))
         .chain([Thing::CurrentFocus])
         .collect()
 }
@@ -220,7 +222,7 @@ fn a_rule_is_refused_by_the_name_of_what_its_moment_lacks() {
         }
         Moment::BackendChosen | Moment::FocusRead(_) | Moment::ControlRead(_) => true,
     };
-    for moment in moments().into_iter().filter(is_tried) {
+    for moment in all().judged.into_keys().filter(is_tried) {
         let kept = only(all(), &[moment, moment_beside(moment)]);
         for thing in things() {
             let Some(text) = rule_with(thing, moment, &kept) else {

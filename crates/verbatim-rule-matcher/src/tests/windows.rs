@@ -1,0 +1,186 @@
+//! The class a window is seen as, and its interface.
+
+use verbatim_model::class::Class as Name;
+use verbatim_rule_types::WindowRule;
+
+use super::*;
+
+/// A window rule for each match and action.
+fn rules(written: &[(&str, &str)]) -> Vec<WindowRule> {
+    let each = written.iter().map(|(matched, action)| {
+        let module = module("window-rules", "", matched, action);
+        module.window_rules.first().unwrap().rule.clone()
+    });
+    each.collect()
+}
+
+const WRAPPED: [(&str, &str); 4] = [
+    (
+        "raw-window-class.prefix = \"Forms\"",
+        "read-class-as = { after = \".\", before = \".app.\" }",
+    ),
+    (
+        "raw-window-class.prefix = \"T:\"",
+        "read-class-as = { after = \":\" }",
+    ),
+    (
+        "unwrapped-window-class = [\"EDIT\", \"TEdit\"]",
+        "read-class-as = \"Edit\"",
+    ),
+    ("raw-window-class = \"T:Raw\"", "read-class-as = \"Whole\""),
+];
+
+fn judge<'a>(
+    rules: &'a [WindowRule],
+    version: Option<&'a Answer<Option<ProgramVersion>>>,
+) -> WindowJudge<'a, std::slice::Iter<'a, WindowRule>> {
+    WindowJudge {
+        rules: rules.iter(),
+        windows_build: 22_631,
+        version,
+    }
+}
+
+const fn raw(class: &Name, control_id: i32) -> RawWindow<'_> {
+    RawWindow { class, control_id }
+}
+
+fn seen(rules: &[WindowRule], class: &str) -> Option<String> {
+    match judge(rules, None).seen(raw(&Name::of(class), 0)) {
+        WindowOutcome::Judged(seen) => seen.name().map(str::to_owned),
+        WindowOutcome::Open(open) => panic!("{open:?}"),
+    }
+}
+
+/// The real name's own renaming, or else a part of it renamed once.
+#[test]
+fn a_class_is_unwrapped_once_and_then_renamed_once() {
+    let rules = rules(&WRAPPED);
+    for (class, is) in [
+        ("EDIT", "Edit"),
+        ("Edit", "Edit"),
+        ("Forms10.EDIT.app.0.1", "Edit"),
+        ("Forms10.A.app.B.app.0", "A.app.B"),
+        ("T:TEdit", "Edit"),
+        ("T:T:TEdit", "T:TEdit"),
+        ("T:Raw", "Whole"),
+        // A mark that is not there, or nothing between them.
+        ("Forms10.EDIT", "Forms10.EDIT"),
+        ("Forms10..app.0", "Forms10..app.0"),
+        ("T:", "T:"),
+        ("Other", "Other"),
+    ] {
+        assert_eq!(seen(&rules, class).as_deref(), Some(is), "{class}");
+    }
+    assert_eq!(seen(&rules, ""), None);
+    assert_eq!(seen(&[], "EDIT").as_deref(), Some("EDIT"));
+}
+
+#[test]
+fn ui_automation_is_chosen_before_msaa_whichever_rule_is_first() {
+    let mut written = WRAPPED.to_vec();
+    written.extend([
+        ("window-class = \"Edit\"", "read-with = \"msaa\""),
+        ("raw-window-class = \"TEdit\"", "read-with = \"uia\""),
+    ]);
+    let rules = rules(&written);
+    for (class, backend) in [
+        ("EDIT", Some(Backend::Msaa)),
+        ("T:TEdit", Some(Backend::Msaa)),
+        ("TEdit", Some(Backend::Uia)),
+        ("Other", None),
+        ("", None),
+    ] {
+        let chosen =
+            judge(&rules, None).backend(raw(&Name::of(class), 0), Near::NotAsked, Near::NotAsked);
+        assert_eq!(chosen, WindowOutcome::Judged(backend), "{class}");
+    }
+}
+
+/// Another window is asked for only by a rule that is still possible, and its
+/// class is seen by its own control id.
+#[test]
+fn a_window_near_is_asked_for_only_where_a_rule_needs_it() {
+    let rules = rules(&[
+        (
+            "raw-window-class = \"Host\"\nwindow-control-id = 7",
+            "read-class-as = \"Pane\"",
+        ),
+        (
+            "window-class = \"List\"\nparent-window-class = \"Pane\"",
+            "read-with = \"uia\"",
+        ),
+        (
+            "top-level-window-class = \"Bar\"\nnot.raw-window-class = \"Start\"",
+            "read-with = \"msaa\"",
+        ),
+    ]);
+    let judge = judge(&rules, None);
+    let (list, host, bar) = (Name::of("List"), Name::of("Host"), Name::of("Bar"));
+    let start = Name::of("Start");
+    let asked = |parent, top_level| {
+        WindowOutcome::Open(OpenWindow {
+            parent,
+            top_level,
+            version: false,
+        })
+    };
+    let ask = |class, parent, top| judge.backend(raw(class, 0), parent, top);
+    assert_eq!(
+        ask(&start, Near::NotAsked, Near::NotAsked),
+        WindowOutcome::Judged(None)
+    );
+    assert_eq!(
+        ask(&bar, Near::NotAsked, Near::NotAsked),
+        asked(false, true)
+    );
+    assert_eq!(
+        ask(&list, Near::NotAsked, Near::NotAsked),
+        asked(true, false)
+    );
+    let is = |id| Near::Is(raw(&host, id));
+    assert_eq!(
+        ask(&list, is(7), Near::NotAsked),
+        WindowOutcome::Judged(Some(Backend::Uia))
+    );
+    assert_eq!(ask(&list, is(8), Near::NotAsked), asked(false, true));
+    assert_eq!(
+        ask(&list, Near::None, Near::Is(raw(&bar, 0))),
+        WindowOutcome::Judged(Some(Backend::Msaa))
+    );
+    assert_eq!(
+        ask(&list, Near::None, Near::None),
+        WindowOutcome::Judged(None)
+    );
+    // A class without a name is no `Start`.
+    let unnamed = Name::of("");
+    assert_eq!(
+        ask(&unnamed, Near::NotAsked, Near::Is(raw(&bar, 0))),
+        WindowOutcome::Judged(Some(Backend::Msaa))
+    );
+}
+
+#[test]
+fn the_version_is_asked_for_only_where_the_rest_of_a_rule_holds() {
+    let rules = rules(&[
+        (
+            "raw-window-class = \"Host\"\napplication-version.at-least = \"16\"",
+            "read-class-as = \"Pane\"",
+        ),
+        ("window-class = \"Pane\"", "read-with = \"uia\""),
+    ]);
+    let (host, other) = (Name::of("Host"), Name::of("Other"));
+    let ask = |class, version| {
+        judge(&rules, version).backend(raw(class, 0), Near::NotAsked, Near::NotAsked)
+    };
+    assert_eq!(ask(&other, None), WindowOutcome::Judged(None));
+    let version = OpenWindow {
+        version: true,
+        ..OpenWindow::default()
+    };
+    assert_eq!(ask(&host, None), WindowOutcome::Open(version));
+    let unmet = [Answer::Is(None), Answer::Unreadable];
+    for unmet in &unmet {
+        assert_eq!(ask(&host, Some(unmet)), WindowOutcome::Judged(None));
+    }
+}

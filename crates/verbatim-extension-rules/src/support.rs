@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use verbatim_rule_types::{Behaviour, Event, Pattern, Relative};
+use verbatim_model::Backend;
+use verbatim_rule_types::{Behaviour, Event, FocusKind, OneStep, Pattern, Relative};
 
 use crate::action::{Action, OnEvent};
 use crate::moment::Moment;
@@ -43,6 +44,46 @@ pub struct Judges {
     pub relatives: BTreeSet<Relative>,
     /// Whether it may ask of the committed focus.
     pub current_focus: bool,
+}
+
+impl Supported {
+    /// Everything the format has, at every moment: for tests of the format and
+    /// of what judges its rules, since no Verbatim acts on all of it yet.
+    #[must_use]
+    pub fn whole_format() -> Self {
+        let backends = [Backend::Uia, Backend::Msaa];
+        let events = || backends.into_iter().flat_map(Event::sent_by);
+        let of_event = |event| {
+            [
+                Moment::Early(event),
+                Moment::Arrived(event),
+                Moment::Turn(event),
+            ]
+        };
+        let focuses = FocusKind::ALL.iter().copied().map(Moment::FocusRead);
+        let moments = [Moment::BackendChosen]
+            .into_iter()
+            .chain(events().flat_map(of_event))
+            .chain(focuses)
+            .chain(backends.map(Moment::ControlRead));
+        let one = OneStep::ALL.iter().copied().map(Relative::One);
+        let judges = Judges {
+            actions: Action::all().collect(),
+            facts: Fact::ALL.iter().copied().collect(),
+            patterns: Pattern::ALL.iter().copied().collect(),
+            relatives: one
+                .chain([Relative::Ancestor, Relative::Child, Relative::ActiveChild])
+                .collect(),
+            current_focus: true,
+        };
+        Self {
+            judged: moments.map(|moment| (moment, judges.clone())).collect(),
+            behaviours: Behaviour::ALL.iter().copied().collect(),
+            events: events().collect(),
+            planned_names: true,
+            sleep_mode: true,
+        }
+    }
 }
 
 /// Something that the judging of a rule must be able to do.
