@@ -83,13 +83,9 @@ impl Key {
     }
 }
 
-/// The programs whose keyboard hook would be measured in place of the test's.
-const READERS: [&str; 4] = [
-    "nvda.exe",
-    "jfw.exe",
-    "narrator.exe",
-    "verbatim-core-rewrite.exe",
-];
+/// The programs, less their `.exe`, whose keyboard hook would be measured in
+/// place of the test's.
+const READERS: [&str; 4] = ["nvda", "jfw", "narrator", "verbatim-core-rewrite"];
 
 /// The desktop's keyboard for one test, left as it was found.
 pub struct Keyboard {
@@ -117,7 +113,7 @@ impl Keyboard {
             let programs = programs_with_windows();
             let readers: Vec<&String> = programs
                 .iter()
-                .filter(|name| READERS.contains(&name.to_lowercase().as_str()))
+                .filter(|name| READERS.contains(&name.to_lowercase().trim_end_matches(".exe")))
                 .collect();
             if readers.is_empty() {
                 break;

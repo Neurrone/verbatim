@@ -266,16 +266,20 @@ fn a_held_key_sent_again_passes_once_and_leaves_the_key_states_right() {
 /// 1 second.
 const PAST_THE_LIMIT: Duration = Duration::from_millis(1_300);
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a procedure past Windows' limit is what is tested"
+)]
+fn be_slow() {
+    std::thread::sleep(PAST_THE_LIMIT);
+}
+
 /// A hook's procedure that takes longer than Windows waits loses the key it was
 /// given, which goes on to the window though the procedure would swallow it.
 /// The hook stays: it is given the next key, whose swallowing counts, and
 /// Windows removes it when asked.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a procedure past Windows' limit is what is tested"
-)]
 fn a_procedure_past_the_time_limit_loses_that_key_alone() {
     let keyboard = Keyboard::take();
     let own = OwnWindow::show_in_front();
@@ -283,7 +287,7 @@ fn a_procedure_past_the_time_limit_loses_that_key_alone() {
     let hook = OwnHook::start(Box::new(move |key| {
         let slow = key.vk == F13.0 && !key.up;
         if slow {
-            std::thread::sleep(PAST_THE_LIMIT);
+            be_slow();
         }
         // The test may have ended.
         let _ = tell.send((key.vk, key.up));
