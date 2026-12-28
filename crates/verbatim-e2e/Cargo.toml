@@ -17,13 +17,15 @@ verbatim-test-temp.workspace = true
 base64.workspace = true
 # The NVDA transcript add-on's replies (nvda.rs).
 serde.workspace = true
-# The measure set's ground-truth lines (scenarios/measure.rs).
+# The add-on's messages, NVDA's capture lines and the recording's account
+# and markers (nvda.rs, nvda_capture.rs, run_recording.rs).
 serde_json.workspace = true
 verbatim-log.workspace = true
 verbatim-agent.workspace = true
 verbatim-config.workspace = true
 verbatim-control.workspace = true
-# TraceId, which speech.rs's paced waits match utterance completions by.
+# The ids and endings of utterances, and the trace ids a failure's log lines
+# are found by (speech.rs, artifacts.rs).
 verbatim-model.workspace = true
 # The exit code Verbatim kills a child with, which the check
 # that every outpost shut down cleanly names.
@@ -32,9 +34,8 @@ verbatim-process.workspace = true
 verbatim-protocol.workspace = true
 verbatim-recording.workspace = true
 verbatim-recording-db.workspace = true
-# The recorder's clock, which its ready line gives (recorder.rs), and its
-# own parser, which a recording run's lines are held to (nvda_run.rs).
-# Scenario files (scenario_file.rs) and the recorder's lines (recorder.rs).
+# Scenario files and the comparison with a snapshot (scenario_file.rs), and
+# NVDA's speech files (nvda_run.rs).
 verbatim-scenario.workspace = true
 # The pinned Windows Terminal release's SHA-256 (windows_terminal.rs).
 sha2 = "0.11"

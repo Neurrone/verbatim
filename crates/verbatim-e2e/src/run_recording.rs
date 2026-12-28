@@ -48,7 +48,8 @@ pub fn finish_timeout(run: Duration) -> Duration {
 /// The run's recording level, from [`RECORD_ENV`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
-    /// No `--record`: only the measure set runs so.
+    /// No `--record`: when [`RECORD_ENV`] asks it, and for every `check dump`
+    /// scenario ([`crate::scenario`]'s `Keeping::SmallTrace`).
     Off,
     /// `--record detailed`.
     Detailed,
