@@ -228,9 +228,9 @@ impl Renderer {
     /// the theme with its sounds, each read through `files` from `folder`,
     /// where the executable is. What cannot be read is logged and English or
     /// the built-in default theme used in its place, so that speech never
-    /// depends on a file. What else the locale folder holds that is not used is
-    /// one line. The live start and the replay's both make it by this, over the
-    /// same reads.
+    /// depends on a file. What else the locale folder holds that is not used,
+    /// and the language asked for when only others are loaded, are one line. The
+    /// live start and the replay's both make it by this, over the same reads.
     #[must_use]
     pub fn read<F: FilesApi<Blob: AsRef<[u8]>>>(
         files: &mut F,
