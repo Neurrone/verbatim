@@ -17,7 +17,7 @@ pub struct Given<'a> {
     /// The settings that are not a run's own.
     pub settings: &'a [Saved],
     /// The settings file itself.
-    pub file: &'a SettingsFile,
+    pub file: SettingsFile,
 }
 
 /// The settings a run writes: [`Settings::for_e2e`] selecting eSpeak NG
@@ -65,22 +65,6 @@ pub(super) fn stage_theme(dir: &Path, theme: Option<&Path>) -> io::Result<()> {
     Ok(())
 }
 
-/// Writes the settings file `given` in `dir`, with no backup of an earlier run's
-/// beside it.
-pub(super) fn write_given(dir: &Path, given: Given<'_>) -> io::Result<()> {
-    match given.file {
-        SettingsFile::Own | SettingsFile::Unwritable => {
-            write_settings(dir, &run_settings(given.theme, given.settings)?)?;
-        }
-        SettingsFile::Broken(text) => fs::write(dir.join(ConfigStore::SETTINGS_FILE), text)?,
-    }
-    let backup = dir.join(ConfigStore::BACKUP_FILE);
-    if backup.exists() {
-        fs::remove_file(backup)?;
-    }
-    Ok(())
-}
-
 /// `CreateFileW`'s sharing of reads and of writes, which leaves out that of deletion.
 const FILE_SHARE_READ: u32 = 1;
 const FILE_SHARE_WRITE: u32 = 2;
@@ -89,9 +73,9 @@ const FILE_SHARE_WRITE: u32 = 2;
 /// `file` says so: it is held open with no sharing of its deletion, which a rename over it
 /// needs, and is read as ever. Windows lets go of it however the run ends, killed too, so
 /// nothing is left to restore.
-pub(super) fn hold(dir: &Path, file: &SettingsFile) -> io::Result<Option<fs::File>> {
+pub(super) fn hold(dir: &Path, file: SettingsFile) -> io::Result<Option<fs::File>> {
     match file {
-        SettingsFile::Own | SettingsFile::Broken(_) => Ok(None),
+        SettingsFile::Own => Ok(None),
         SettingsFile::Unwritable => fs::OpenOptions::new()
             .read(true)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
@@ -102,27 +86,26 @@ pub(super) fn hold(dir: &Path, file: &SettingsFile) -> io::Result<Option<fs::Fil
 
 /// Writes the settings file `given` for a remote run's Verbatim, and its theme, in
 /// `exe_dir` on the agent's machine: made here exactly as
-/// [`write_given`] writes it, into a directory of this process's own,
+/// [`write_settings`] writes it, into a directory of this process's own,
 /// and sent through the agent.
 pub(super) fn write_remote_settings(
     agent: &mut AgentClient,
     exe_dir: &str,
     given: Given<'_>,
 ) -> io::Result<()> {
-    if *given.file == SettingsFile::Unwritable {
+    if given.file == SettingsFile::Unwritable {
         return Err(io::Error::other(
             "a scenario with settings-file unwritable runs on this machine alone, where the suite can hold the file",
         ));
     }
     let local = verbatim_test_temp::TempFolder::create("e2e-settings")?;
-    write_given(&local, given)?;
+    write_settings(&local, &run_settings(given.theme, given.settings)?)?;
     let contents = fs::read(local.join(ConfigStore::SETTINGS_FILE))?;
     local.remove()?;
     agent.write_file(
         &format!(r"{exe_dir}\{}", ConfigStore::SETTINGS_FILE),
         &contents,
     )?;
-    agent.delete_file(&format!(r"{exe_dir}\{}", ConfigStore::BACKUP_FILE))?;
     agent.delete_folder(&format!(r"{exe_dir}\{}", ConfigStore::THEMES_DIR))?;
     for (path, contents) in theme_files(given.theme)? {
         agent.write_file(&format!(r"{exe_dir}\{}", path.display()), &contents)?;
@@ -163,42 +146,15 @@ mod tests {
     use super::*;
     use crate::scenario::tests::temp_dir;
 
-    /// A broken file is written as it is, and an earlier run's backup is gone.
-    #[test]
-    fn a_broken_file_is_written_whole_with_no_earlier_backup() {
-        let dir = temp_dir("settings-broken");
-        let backup = dir.join(ConfigStore::BACKUP_FILE);
-        fs::write(&backup, "older").expect("an older backup");
-        let file = SettingsFile::Broken("locale = [not valid".to_owned());
-        let given = Given {
-            theme: None,
-            settings: &[],
-            file: &file,
-        };
-        write_given(&dir, given).expect("writes");
-        let written = fs::read_to_string(dir.join(ConfigStore::SETTINGS_FILE)).expect("reads");
-        assert_eq!(written, "locale = [not valid");
-        assert!(!backup.exists());
-        // With no backup there to remove either.
-        write_given(&dir, given).expect("writes again");
-        assert!(hold(&dir, &file).expect("holds nothing").is_none());
-    }
-
     /// While an unwritable file is held it is read as ever and Verbatim's save fails,
     /// leaving it whole; once let go of it is written.
     #[test]
     fn an_unwritable_file_refuses_a_save_until_it_is_let_go() {
         let dir = temp_dir("settings-unwritable");
-        let file = SettingsFile::Unwritable;
-        let given = Given {
-            theme: None,
-            settings: &[],
-            file: &file,
-        };
-        write_given(&dir, given).expect("writes");
+        write_settings(&dir, &Settings::for_e2e(ESPEAK_ID)).expect("writes");
         let path = dir.join(ConfigStore::SETTINGS_FILE);
         let before = fs::read(&path).expect("reads");
-        let held = hold(&dir, &file).expect("holds");
+        let held = hold(&dir, SettingsFile::Unwritable).expect("holds");
         assert!(held.is_some());
         let saves = || verbatim_config::save(&mut RealDisk, &dir, &Settings::default());
         saves().expect_err("the file is held");

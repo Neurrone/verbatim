@@ -77,7 +77,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 ## Verification
 
 - Scenarios: the menu, every settings page and its keys, the theme page, and quitting inside each of Verbatim's dialogs.
-- A settings file that fails to load has no scenario until the harness can start Verbatim over a raw file: today it writes the file from the settings type (`crates/verbatim-e2e/src/scenario/settings.rs`).
+- A settings file that fails to load has no scenario, because what is said around its box as Verbatim starts depends on which of the two comes first. The guardian's test over the real processes (`crates/verbatim-guardian/tests/guardian/settings_file.rs`) holds the backup, the defaults and that the box is asked for, and a unit test the box's words (`crates/verbatim-gui/src/dialog/window.rs`).
 
 ## Exit
 

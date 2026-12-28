@@ -28,7 +28,9 @@ use super::images::{
     stage_binaries, stage_directory, verbatim_exe_path, verbatim_stderr_log_path,
 };
 use super::names::is_harness_window;
-use super::settings::{Given, hold, stage_theme, write_given, write_remote_settings};
+use super::settings::{
+    Given, hold, run_settings, stage_theme, write_remote_settings, write_settings,
+};
 use super::trace_dumps::{DUMPED_RING_BYTES, dumps_folder_entries};
 use super::verbatim_run::end_with_its_recording;
 use super::{
@@ -233,7 +235,7 @@ impl ScenarioRun {
         let given = Given {
             theme: None,
             settings: &[],
-            file: &SettingsFile::Own,
+            file: SettingsFile::Own,
         };
         Self::start(
             given,
@@ -316,7 +318,7 @@ impl ScenarioRun {
                 .parent()
                 .ok_or_else(|| io::Error::other("verbatim.exe path has no parent directory"))?;
             let stage_dir = stage_binaries(source_dir, images)?;
-            write_given(&stage_dir, given)?;
+            write_settings(&stage_dir, &run_settings(given.theme, given.settings)?)?;
             stage_theme(&stage_dir, given.theme)?;
             let held = hold(&stage_dir, given.file)?;
             (stage_dir.join(images.launched), stage_dir, held)

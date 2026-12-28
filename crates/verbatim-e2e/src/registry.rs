@@ -283,7 +283,7 @@ fn run(def: &ScenarioDef) {
             let given = Given {
                 theme: theme.as_deref(),
                 settings: &def.found.scenario.settings,
-                file: &def.found.scenario.settings_file,
+                file: def.found.scenario.settings_file,
             };
             ScenarioRun::launch_with(given, before, def.lines(), def.keeping(), &mut run_lock)
         });

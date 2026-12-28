@@ -26,12 +26,6 @@ impl ScenarioRun {
         let file = settings_file(&self.run_dir);
         wait_for_saved(&mut self.agent, &file, saved, limit)
     }
-
-    /// Refuses a run after which the settings file's backup does not hold `text`.
-    pub(crate) fn require_backup(&mut self, text: &str) -> io::Result<()> {
-        let file = format!(r"{}\{}", self.run_dir, ConfigStore::BACKUP_FILE);
-        require_backup(&mut self.agent, &file, text)
-    }
 }
 
 /// The settings file of the reader launched from `run_dir`.
@@ -66,17 +60,6 @@ fn require_unsaved(agent: &mut AgentClient, file: &str, saved: &Saved) -> io::Re
         )));
     }
     Ok(())
-}
-
-fn require_backup(agent: &mut AgentClient, file: &str, text: &str) -> io::Result<()> {
-    match agent.wait_for_other_contents(file, None, Duration::ZERO)? {
-        Some(kept) if kept == text.as_bytes() => Ok(()),
-        Some(kept) => Err(io::Error::other(format!(
-            "the settings file's backup holds {:?}, not {text:?}",
-            String::from_utf8_lossy(&kept)
-        ))),
-        None => Err(io::Error::other("the settings file has no backup")),
-    }
 }
 
 fn wait_for_saved(
@@ -165,22 +148,6 @@ mod tests {
         save(folder.path(), 95);
         let error = require_unsaved(&mut agent(), &file, &rate(95)).unwrap_err();
         assert!(error.to_string().contains("as the step begins"), "{error}");
-    }
-
-    /// A backup is the broken file's own text, and none or another's is told of.
-    #[test]
-    fn a_backup_holds_the_broken_files_text() {
-        let folder = TempFolder::new("e2e-backup");
-        let file = folder.path().join(ConfigStore::BACKUP_FILE);
-        let name = file.to_str().unwrap();
-        let mut agent = agent();
-        let none = require_backup(&mut agent, name, "bad").unwrap_err();
-        assert!(none.to_string().ends_with("has no backup"), "{none}");
-        std::fs::write(&file, "older").unwrap();
-        let other = require_backup(&mut agent, name, "bad").unwrap_err();
-        assert!(other.to_string().contains("holds \"older\""), "{other}");
-        std::fs::write(&file, "bad").unwrap();
-        require_backup(&mut agent, name, "bad").unwrap();
     }
 
     /// No file, one written in place and read half written, and one without the
