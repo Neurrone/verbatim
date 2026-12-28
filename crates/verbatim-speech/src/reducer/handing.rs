@@ -8,7 +8,7 @@ use verbatim_model::{UtteranceEnding, UtteranceId};
 use super::hosts::{Host, Synth};
 use super::messages::{Control, Effect, Record, ToHost};
 use super::non_empty::NonEmpty;
-use super::utterance::{Place, Started, Utterance, UtteranceEnd};
+use super::utterance::{Place, Utterance, UtteranceEnd};
 use super::{OutputGeneration, Pause, State, Step};
 use crate::driver::{IndexMark, SpeechItem};
 
@@ -59,13 +59,6 @@ impl State {
     pub(super) fn is_live(&self, generation: OutputGeneration) -> bool {
         let dropped = self.dropped.as_ref();
         generation >= self.lowest && !dropped.is_some_and(|range| range.contains(&generation))
-    }
-
-    /// Whether the first utterance held has begun to be heard.
-    pub(super) fn is_heard(&self) -> bool {
-        let first = self.handed.front().map(|on| &on.utterance);
-        let first = first.or_else(|| self.queue.front());
-        first.is_some_and(|utterance| utterance.started == Started::Yes)
     }
 
     /// Whether there is anything to hand on.

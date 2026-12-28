@@ -267,6 +267,63 @@ fn a_pause_holds_speech_until_resumed_and_new_speech_ends_it() {
     );
 }
 
+/// Shift between two utterances holds the second, also while a host starts
+/// again after a line that failed. After a cut, it does nothing until words
+/// begin.
+#[test]
+fn a_pause_between_two_utterances_holds_the_second() {
+    for fails in [false, true] {
+        let mut bench = Bench::speaking();
+        bench.say(1, "first");
+        bench.say(2, "second");
+        if fails {
+            bench.read(1, vec![pcm(0, 100, 0)]);
+            bench.lost(1);
+        } else {
+            bench.synthesized(1, 0);
+        }
+        bench.started(0);
+        bench.finished(0);
+        assert_eq!(bench.ends(), [(1, !fails)]);
+        let paused = bench.item(ToSpeech::TogglePause);
+        assert_eq!(controls(&paused), [Control::Pause(true)], "{fails}");
+        if fails {
+            let second = bench.up(2);
+            assert_eq!(words(&second), said(1, "second"));
+            assert_eq!(controls(&second), [], "still paused");
+        }
+        let resumed = bench.item(ToSpeech::TogglePause);
+        assert_eq!(controls(&resumed), [Control::Pause(false)]);
+        // A cut, by a key or by the drop of stale speech in front.
+        bench.started(1);
+        if fails {
+            bench.key(1);
+            bench.say(3, "third");
+        } else {
+            bench.say(3, "third");
+            bench.stale(&[2]);
+        }
+        let early = bench.item(ToSpeech::TogglePause);
+        assert_eq!(early, [], "words about to begin are said");
+        // A start of what was cut, told late, changes nothing.
+        bench.started(1);
+        assert_eq!(bench.item(ToSpeech::TogglePause), []);
+        bench.key(2);
+        assert_eq!(bench.item(ToSpeech::TogglePause), [], "nothing to hold");
+    }
+}
+
+/// Once the last utterance has ended there is nothing to hold.
+#[test]
+fn a_pause_with_nothing_held_does_nothing() {
+    let mut bench = Bench::speaking();
+    bench.say(1, "only");
+    bench.synthesized(1, 0);
+    bench.started(0);
+    bench.finished(0);
+    assert_eq!(bench.item(ToSpeech::TogglePause), []);
+}
+
 /// A pause is kept by what hands speech back: stale speech dropped in front
 /// of what is held.
 #[test]

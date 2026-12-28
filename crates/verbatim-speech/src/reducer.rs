@@ -233,9 +233,8 @@ impl Step<'_> {
             }
             ToSpeech::TogglePause => match self.state.pause {
                 Pause::On => self.set_pause(Pause::Off),
-                Pause::Off if self.state.is_heard() => self.set_pause(Pause::On),
-                // Words about to begin are said (`nvda/nvdaHelper/local/wasapi.cpp`
-                // 650 to 653).
+                Pause::Off if self.state.can_pause() => self.set_pause(Pause::On),
+                // Words about to begin after a cut are said.
                 Pause::Off => {}
             },
             ToSpeech::Played(played) => self.take_played(played),

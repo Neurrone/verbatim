@@ -109,6 +109,14 @@ impl State {
         audio < AHEAD && self.unreturned.records().saturating_add(LARGEST_READ) <= RING
     }
 
+    /// Whether a pause holds what is held: words have begun since the last cut,
+    /// which raises the lowest live generation past all that had. NVDA's stream
+    /// runs from then on, between utterances too
+    /// (`nvda/nvdaHelper/local/wasapi.cpp` 650 to 659).
+    pub(super) fn can_pause(&self) -> bool {
+        (self.waits() || !self.handed.is_empty()) && self.unreturned.begun >= Some(self.lowest)
+    }
+
     /// Whether a part may be handed on: a read in flight, issued while
     /// [`has_room`](Self::has_room) held, still fits beside it.
     pub(super) fn fits_part(&self) -> bool {
