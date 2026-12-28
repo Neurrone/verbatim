@@ -373,8 +373,8 @@ pub struct EventRule {
     pub action: EventAction,
     /// What must hold of them, or `None` for a rule on every one. It names
     /// only facts every one of those events has when the rule is judged
-    /// ([``EventRule::moments``]), so one that only a single backend has only if
-    /// they are all of that backend.
+    /// (`Judged::moments` in `verbatim-extension-rules`), so one that
+    /// only a single backend has only if they are all of that backend.
     #[serde(deserialize_with = "present")]
     pub when: Option<Matcher<EventRuleFact>>,
 }
