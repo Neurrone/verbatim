@@ -180,7 +180,7 @@ impl Generation {
                 Err(refusals) => {
                     failed.push(Phrase::ModuleReloadFailed {
                         module: folder.clone(),
-                        reason: refusals.first().map(first_line).unwrap_or_default(),
+                        reason: refusals.first().map_or_default(first_line),
                     });
                     ReloadOutcome::Refused {
                         refusals: refusals.iter().map(refused).collect(),
@@ -389,7 +389,7 @@ impl Shared {
                 self.reload_answered(reply, Ok(done));
                 said
             }
-            other => {
+            other @ (Reload::Idle | Reload::Reading { .. } | Reload::Changing { .. }) => {
                 self.core.reducer.reload = other;
                 Vec::new()
             }

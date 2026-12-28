@@ -445,7 +445,7 @@ fn each_modules_outcome_is_told_and_those_that_changed_are_said() {
                     old_still_runs,
                 } => format!("{} refused, runs {old_still_runs}", refusals.len()),
                 ReloadOutcome::Removed => "removed".to_owned(),
-                other => {
+                other @ ReloadOutcome::Loaded { .. } => {
                     assert_eq!(other, loaded());
                     "loaded".to_owned()
                 }

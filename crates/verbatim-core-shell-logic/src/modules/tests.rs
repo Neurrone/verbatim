@@ -161,7 +161,7 @@ fn a_folder_that_cannot_be_listed_is_no_empty_one() {
         let BuiltInModules::Unlisted(reason) = loaded.into_built_in() else {
             panic!("the folder was not listed");
         };
-        assert!(!reason.is_empty());
+        assert_ne!(reason, "");
     }
     let empty = read(FolderRead::Entries(Vec::new()));
     assert_eq!(empty.into_built_in(), BuiltInModules::none());
