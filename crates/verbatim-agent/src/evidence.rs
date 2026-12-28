@@ -209,7 +209,10 @@ pub(crate) fn focus_named(
             // SAFETY: a plain COM call on a live interface.
             let read = unsafe { focus.element().CurrentName() };
             let took = asked.elapsed();
-            let Some(read) = unless_window_gone(read, took, || own_window_went(focus))? else {
+            let Some(read) = unless_cut_short(read, took, follower.least_timeout(), || {
+                own_window_went(focus)
+            })?
+            else {
                 return Ok(None);
             };
             last = read.to_string();
@@ -231,20 +234,25 @@ pub(crate) fn unless_gone<T>(read: windows::core::Result<T>) -> io::Result<Optio
 }
 
 /// As [`unless_gone`], and `None` too of a read that UI Automation answered
-/// with its timeout code when the element's window `went`, which is logged with
-/// the time the read `took`. It answers a read that its window's destruction cuts
-/// short with either code: as Escape closes Notepad's Open dialog, the read of the
-/// dialog's focused control has ended with this one. Whether a timeout of UI
-/// Automation's had passed is for the logged time to tell. Of a window still there
-/// it is a failure, as every other code is.
-fn unless_window_gone<T>(
+/// with its timeout code though it `took` less than `least`, the shorter of the
+/// client's timeouts, or when the element's window `went`; it is logged. UI
+/// Automation answers a read that its window's destruction cuts short with either
+/// code: as Escape closes Notepad's Open dialog, the read of the dialog's focused
+/// control has ended with this one, and so has a read as Enter on an item closes
+/// Verbatim's menu, whose items have no window of their own to ask after. Of a
+/// window still there, after a whole timeout, it is a failure, as every other code
+/// is.
+fn unless_cut_short<T>(
     read: windows::core::Result<T>,
     took: Duration,
+    least: Duration,
     went: impl FnOnce() -> bool,
 ) -> io::Result<Option<T>> {
     match read {
-        Err(error) if error.code() == HRESULT(UIA_E_TIMEOUT.cast_signed()) && went() => {
-            tracing::info!(?took, "the focus's window went as its name was read");
+        Err(error)
+            if error.code() == HRESULT(UIA_E_TIMEOUT.cast_signed()) && (took < least || went()) =>
+        {
+            tracing::info!(?took, "the focus went as its name was read");
             Ok(None)
         }
         read => unless_gone(read),
@@ -281,14 +289,17 @@ mod tests {
     }
 
     #[test]
-    fn a_timeout_is_waited_past_only_when_the_window_went() {
-        let timeout = || Err(HRESULT(UIA_E_TIMEOUT.cast_signed()).into());
-        assert_eq!(
-            unless_window_gone::<u32>(timeout(), Duration::ZERO, || true).expect("gone"),
-            None
-        );
-        assert!(unless_window_gone::<u32>(timeout(), Duration::ZERO, || false).is_err());
-        assert!(unless_window_gone::<u32>(Err(E_FAIL.into()), Duration::ZERO, || true).is_err());
+    fn a_timeout_is_waited_past_only_when_it_came_early_or_the_window_went() {
+        const LEAST: Duration = Duration::from_secs(2);
+        let read = |code: HRESULT, took, went| {
+            unless_cut_short::<u32>(Err(code.into()), took, LEAST, || went)
+        };
+        let timeout = HRESULT(UIA_E_TIMEOUT.cast_signed());
+        assert_eq!(read(timeout, LEAST, true).expect("gone"), None);
+        let early = Duration::from_millis(1_999);
+        assert_eq!(read(timeout, early, false).expect("cut short"), None);
+        assert!(read(timeout, LEAST, false).is_err());
+        assert!(read(E_FAIL, Duration::ZERO, true).is_err());
     }
 
     #[test]

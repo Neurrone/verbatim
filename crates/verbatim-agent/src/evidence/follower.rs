@@ -151,6 +151,17 @@ impl Follower {
         }
     }
 
+    /// The shorter of the client's two timeouts, before which no call of its own
+    /// times out; none where they cannot be read.
+    pub(crate) fn least_timeout(&self) -> Duration {
+        // SAFETY: plain reads of the client's settings, here and below.
+        let connection = unsafe { self.client.ConnectionTimeout() };
+        // SAFETY: as above.
+        let transaction = unsafe { self.client.TransactionTimeout() };
+        let least = connection.and_then(|one| Ok(one.min(transaction?)));
+        least.map_or(Duration::ZERO, |least| Duration::from_millis(least.into()))
+    }
+
     pub(crate) const fn focus(&self) -> Option<&ById> {
         self.focus.as_ref()
     }
