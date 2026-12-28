@@ -401,6 +401,31 @@ fn a_built_in_module_that_failed_is_said_by_its_name() {
     );
 }
 
+/// The words of `docs/design/extensions.md`, "Loading".
+#[test]
+fn a_reload_is_said_by_what_it_came_to() {
+    use verbatim_model::Phrase;
+
+    let (module, reason) = ("Excel".to_owned(), "line 2: no such key".to_owned());
+    for (phrase, said) in [
+        (Phrase::RulesReloaded, "Reloaded"),
+        (Phrase::ModuleReloaded(module.clone()), "Reloaded Excel"),
+        (
+            Phrase::ModuleReloadFailed {
+                module,
+                reason: reason.clone(),
+            },
+            "Reload of Excel failed: line 2: no such key",
+        ),
+        (
+            Phrase::ReloadFailed(reason),
+            "Reload failed: line 2: no such key",
+        ),
+    ] {
+        assert_eq!(phrase_text(loader(), &phrase), said);
+    }
+}
+
 /// NVDA's words: `"%s %s"` of the setting's name in the ring and its value
 /// (`globalCommands.py` 518 to 619).
 #[test]

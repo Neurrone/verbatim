@@ -6,15 +6,14 @@
 //! replay's decoding both parse that, by [`Listed::parsed`], so nothing parsed is
 //! recorded beside its source.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize, Serializer};
-use verbatim_core::{BuiltInModules, Core};
-use verbatim_extension_rules::{Refusal, Supported, Warning, load};
+use verbatim_core::{BuiltInModules, Core, GoodModule, ReadModule};
+use verbatim_extension_rules::{Refusal, Supported, load};
 use verbatim_log::Category;
-use verbatim_rule_types::{Module, ModuleName, Origin};
+use verbatim_rule_types::{ModuleName, Origin};
 use verbatim_windows_calls::api::{EntryKind, FilesApi, FolderRead};
 use verbatim_windows_calls::start::FileRead;
 use verbatim_windows_calls::utf16::Utf16;
@@ -48,27 +47,7 @@ pub struct Listed {
     /// All that is written of it: the rest follows from this.
     folders: Vec<ModuleFolder>,
     /// Each module, in the order of their names.
-    modules: Vec<LoadedModule>,
-}
-
-/// One module's folder, and what its file came to.
-#[derive(Debug, PartialEq, Eq)]
-pub struct LoadedModule {
-    /// The folder's name, as the listing gave it.
-    pub folder: String,
-    /// The module, or every reason it was refused for.
-    pub outcome: Result<Good, Vec<Refusal>>,
-}
-
-/// A module that loaded.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Good {
-    /// Its name.
-    pub name: ModuleName,
-    /// Its rules.
-    pub module: Arc<Module>,
-    /// What its author should change though it works.
-    pub warnings: Vec<Warning>,
+    modules: Vec<ReadModule>,
 }
 
 /// What the disk gave of a module's folder.
@@ -91,6 +70,11 @@ enum ModuleFile {
     Code(i32),
     /// The error's text, for an error with no code.
     Error(Utf16),
+}
+
+/// What Windows says of the error `code`.
+fn of_code(code: i32) -> String {
+    std::io::Error::from_raw_os_error(code).to_string()
 }
 
 impl ModuleFile {
@@ -171,33 +155,36 @@ impl LoadedModules {
 
     /// Each module, or `None` where their folder could not be listed.
     #[must_use]
-    pub fn modules(&self) -> Option<&[LoadedModule]> {
+    pub fn modules(&self) -> Option<&[ReadModule]> {
+        self.listed().ok()
+    }
+
+    /// Each module, or why their folder could not be listed.
+    fn listed(&self) -> Result<&[ReadModule], String> {
         match self {
-            Self::Listed(listed) => Some(&listed.modules),
-            Self::Code(_) | Self::Text(_) => None,
+            Self::Listed(listed) => Ok(&listed.modules),
+            Self::Code(code) => Err(of_code(*code)),
+            Self::Text(text) => Err(text.lossy()),
         }
     }
 
     /// Logs how many modules and rules loaded, and each reason that refused
     /// another.
     pub fn log(&self) {
-        let unlisted = |error: String| {
-            verbatim_log::warning!(
-                Category::General,
-                error,
-                "the folder of the built-in modules could not be read, so none is loaded"
-            );
-        };
-        let modules = match self {
-            Self::Listed(listed) => &listed.modules,
-            Self::Code(code) => {
-                return unlisted(std::io::Error::from_raw_os_error(*code).to_string());
+        let modules = match self.listed() {
+            Ok(modules) => modules,
+            Err(error) => {
+                verbatim_log::warning!(
+                    Category::General,
+                    error,
+                    "the folder of the built-in modules could not be read, so none is loaded"
+                );
+                return;
             }
-            Self::Text(text) => return unlisted(text.lossy()),
         };
         let mut loaded = 0_usize;
         let mut rules = 0_usize;
-        for LoadedModule { folder, outcome } in modules {
+        for ReadModule { folder, outcome } in modules {
             match outcome {
                 Ok(good) => {
                     loaded = loaded.saturating_add(1);
@@ -224,24 +211,14 @@ impl LoadedModules {
         );
     }
 
-    /// What Core starts with of them.
+    /// What Core takes of them, as it starts and at a reload.
     #[must_use]
     pub fn into_built_in(self) -> BuiltInModules {
-        let modules = match self {
-            Self::Listed(listed) => listed.modules,
-            Self::Code(_) | Self::Text(_) => return BuiltInModules::Unlisted,
-        };
-        let mut loaded = BTreeMap::new();
-        let mut refused = Vec::new();
-        for LoadedModule { folder, outcome } in modules {
-            // Why it was refused is in the log.
-            if let Ok(good) = outcome {
-                loaded.insert(good.name, good.module);
-            } else {
-                refused.push(folder);
-            }
+        match self {
+            Self::Listed(listed) => BuiltInModules::Listed(listed.modules),
+            Self::Code(code) => BuiltInModules::Unlisted(of_code(code)),
+            Self::Text(text) => BuiltInModules::Unlisted(text.lossy()),
         }
-        BuiltInModules::Listed { loaded, refused }
     }
 }
 
@@ -271,7 +248,7 @@ impl Listed {
             };
             // Itself is one.
             let is_twice = names.iter().filter(is_same).nth(1).is_some();
-            LoadedModule {
+            ReadModule {
                 folder: folder.name.lossy(),
                 outcome: outcome(name.as_ref(), is_twice, &folder.file, supported),
             }
@@ -293,7 +270,7 @@ fn outcome(
     is_twice: bool,
     file: &ModuleFile,
     supported: &Supported,
-) -> Result<Good, Vec<Refusal>> {
+) -> Result<GoodModule, Vec<Refusal>> {
     let refused = |reason: String| {
         vec![Refusal {
             rule: None,
@@ -316,13 +293,12 @@ fn outcome(
             return Err(refused("the file is not UTF-8 text".to_owned()));
         }
         ModuleFile::Code(code) => {
-            let error = std::io::Error::from_raw_os_error(*code);
-            return Err(unread(error.to_string()));
+            return Err(unread(of_code(*code)));
         }
         ModuleFile::Error(error) => return Err(unread(error.lossy())),
     };
     let (module, warnings) = load(text, Origin::BuiltIn, supported)?.held(Origin::BuiltIn);
-    Ok(Good {
+    Ok(GoodModule {
         name: name.clone(),
         module: Arc::new(module),
         warnings,

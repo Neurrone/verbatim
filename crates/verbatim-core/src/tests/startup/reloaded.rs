@@ -1,0 +1,579 @@
+//! A reload of the rules: its files read, its generation begun and written to
+//! each reader, its one answer once the listener judges by it or has ended,
+//! the focus read again, and what is said.
+
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use verbatim_control_protocol::{ModuleReload, ReloadOutcome};
+use verbatim_extension_rules::Refusal;
+use verbatim_model::WindowHandle;
+use verbatim_protocol::peer::FromListener;
+use verbatim_rule_types::{
+    Applications, Matcher, Module, ModuleName, Rule, RuleId, RulesGeneration, RulesInUse,
+    WindowFact, WindowRule,
+};
+
+use super::super::control::{answered as given, await_idle};
+use super::super::rig::{Did, Rig};
+use super::super::saved::{restoring, saved};
+use super::super::{APP, drain, inputs};
+use super::replaced::{found, ready, relaunched};
+use super::{READS, answered, program, told};
+use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::work::FocusWindowRead;
+use crate::{
+    Answered, BuiltInModules, Busy, ControlInput, GoodModule, Input, Leaving, NotReloaded, Peer,
+    ReadModule, Reducer, ReloadAnswer, ReloadOf, Reply,
+};
+
+type Answers = Receiver<Answered<ReloadAnswer>>;
+
+const READ: &str = "read modules";
+
+const EXCEL: &str = "say ModuleReloaded(\"Excel\")";
+
+/// The module `folder` with one rule, named `rule`.
+fn good(folder: &str, rule: &str) -> ReadModule {
+    let rule = Rule {
+        id: RuleId::new(rule.to_owned()).expect("a rule's name"),
+        rule: WindowRule::ReadWith {
+            backend: verbatim_model::Backend::Msaa,
+            when: Matcher::Fact(WindowFact::MissingApplicationVersion),
+        },
+    };
+    let module = Module {
+        applications: Applications::Any,
+        window_rules: vec![rule],
+        refusals: Vec::new(),
+        event_rules: Vec::new(),
+        control_rules: Vec::new(),
+    };
+    ReadModule {
+        folder: folder.to_owned(),
+        outcome: Ok(GoodModule {
+            name: ModuleName::new(folder).expect("a module's name"),
+            module: Arc::new(module),
+            warnings: Vec::new(),
+        }),
+    }
+}
+
+/// The module `folder`, whose file has a mistake.
+fn bad(folder: &str) -> ReadModule {
+    ReadModule {
+        folder: folder.to_owned(),
+        outcome: Err(vec![Refusal {
+            rule: None,
+            key: "match".to_owned(),
+            reason: "is wrong\nin two lines".to_owned(),
+        }]),
+    }
+}
+
+/// A reload of `of` is asked for: where its answer arrives, and what Core did.
+fn asks_of(rig: &mut Rig, of: ReloadOf) -> (Answers, Did) {
+    let (answers, answered) = std::sync::mpsc::channel();
+    let reply = Reply::new(move |answer| {
+        let _ = answers.send(answer);
+    });
+    let did = rig.step(Input::Control(ControlInput::ReloadRules { of, reply }));
+    (answered, did)
+}
+
+/// A reload of every module, whose files are being read.
+#[track_caller]
+fn asks(rig: &mut Rig) -> Answers {
+    let (answers, did) = asks_of(rig, ReloadOf::All);
+    assert_eq!(did, [READ]);
+    answers
+}
+
+/// A reload of the module `name` alone, whose files are being read.
+#[track_caller]
+fn asks_named(rig: &mut Rig, name: &str) -> Answers {
+    let of = ReloadOf::Module(ModuleName::new(name).expect("a module's name"));
+    let (answers, did) = asks_of(rig, of);
+    assert_eq!(did, [READ]);
+    answers
+}
+
+/// The files were read as `modules`: what Core did.
+#[track_caller]
+fn reads(rig: &mut Rig, modules: BuiltInModules) -> Did {
+    let ticket = rig.modules_read.take().expect("a read was asked");
+    rig.step(Input::ModulesRead(ticket, modules))
+}
+
+fn listed(modules: impl IntoIterator<Item = ReadModule>) -> BuiltInModules {
+    BuiltInModules::Listed(modules.into_iter().collect())
+}
+
+fn number(number: u64) -> RulesGeneration {
+    serde_json::from_str(&number.to_string()).expect("a generation")
+}
+
+/// The listener says that it uses the rules `newest`, and `oldest` in a check.
+fn uses(rig: &mut Rig, newest: u64, oldest: u64) -> Did {
+    let used = RulesInUse::new(number(newest), number(oldest)).expect("in order");
+    rig.tells(FromListener::RulesInUse(used))
+}
+
+/// The generation given and each module's outcome, of the one answer.
+#[track_caller]
+fn done(answers: &Answers) -> (u64, Vec<ModuleReload>) {
+    match given(answers) {
+        Some(Answered::Given(Ok(done))) => (done.generation.get(), done.modules),
+        other => panic!("a reload was carried out: {other:?}"),
+    }
+}
+
+/// What Core did but for giving the reload's answer, which `done` reads, and
+/// whether it gave one, ahead of all else.
+fn past_answer(did: Did) -> (bool, Vec<String>) {
+    let mut did: Vec<String> = did.all();
+    let gave = did.first().is_some_and(|it| it.starts_with("answer Ok("));
+    if gave {
+        did.remove(0);
+    }
+    (gave, did)
+}
+
+/// The listener uses the rules `newest` alone, which ends a reload: its answer
+/// is given, and then the focus read, once the startup's was.
+#[track_caller]
+fn ends(rig: &mut Rig, newest: u64, reads: &[&str]) {
+    let (gave, did) = past_answer(uses(rig, newest, newest));
+    assert!(gave);
+    assert_eq!(did, reads);
+}
+
+fn holds_first(rig: &Rig) -> bool {
+    let core = rig.reducer.core();
+    core.rules.held(RulesGeneration::FIRST).is_some()
+}
+
+/// The generation in force in Core.
+fn newest(rig: &Rig) -> RulesGeneration {
+    rig.reducer.core().rules.newest().number()
+}
+
+/// What was done and what follows once a message, which waits for the pump, has
+/// its turn.
+#[track_caller]
+fn then_said(rig: &mut Rig, did: Did) -> Did {
+    did.and(rig.pass(PUMP_MAX_DELAY))
+}
+
+/// The window with the focus is hung, so there is no focus to find, and what is
+/// said of the reload is said.
+#[track_caller]
+fn finds_hung(rig: &mut Rig) {
+    let did = answered(rig, FocusWindowRead::Hung(WindowHandle::of::<9>()));
+    assert_eq!(then_said(rig, did), [EXCEL]);
+    assert_eq!(
+        rig.decided().last().map(String::as_str),
+        Some("no object Hung")
+    );
+}
+
+/// The ready Core, whose readers were written generation 2 by a reload.
+fn changing(rig: &mut Rig) -> Answers {
+    let answers = asks(rig);
+    let did = reads(rig, listed([good("Excel", "a")]));
+    assert_eq!(did, ["rules 2 7", "rules 2 40", "rules 2 Listener"]);
+    answers
+}
+
+/// A reload writes its generation to each reader, and is answered at the
+/// listener's word, with no outpost's. The focus read then is the one
+/// committed, so only the reload is said. A check under the older rules keeps
+/// them until the listener says it ended, which has the focus read once more.
+#[test]
+fn a_reload_is_answered_once_the_listener_uses_it() {
+    let mut rig = ready();
+    let answers = changing(&mut rig);
+    assert_eq!(given(&answers), None);
+    assert_eq!(newest(&rig), number(2), "in force in Core at once");
+    assert_eq!(
+        past_answer(uses(&mut rig, 2, 1)),
+        (true, vec![READS.to_owned()])
+    );
+    let (generation, modules) = done(&answers);
+    assert_eq!((generation, modules.len()), (2, 1));
+    assert!(holds_first(&rig));
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    let same = drain::ids(9, -4, 5);
+    let did = found(&mut rig, 20, same);
+    assert_eq!(then_said(&mut rig, did), [EXCEL]);
+    assert_eq!(uses(&mut rig, 2, 2), [READS]);
+    assert!(!holds_first(&rig));
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    found(&mut rig, 20, same).nothing();
+    assert_eq!(rig.decided(), ["repeat", "repeat"]);
+}
+
+/// A focus that both sides refused, one by each generation, is found by the
+/// read, and said ahead of the reload, which it would cut off.
+#[test]
+fn a_focus_found_after_a_reload_is_said_before_it() {
+    let mut rig = ready();
+    let _answers = changing(&mut rig);
+    assert_eq!(
+        past_answer(uses(&mut rig, 2, 2)),
+        (true, vec![READS.to_owned()])
+    );
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    let moved = drain::ids(9, -4, 6);
+    assert_eq!(found(&mut rig, 21, moved), ["ask 40 Read Ancestors"]);
+    let said = [
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c21",
+        EXCEL,
+    ];
+    let did = drain::answers_object(&mut rig, 21, moved);
+    assert_eq!(then_said(&mut rig, did), said);
+}
+
+/// The same with the window hung by a check under the older rules as the focus
+/// is read: the reload is said, and the focus once the check has ended.
+#[test]
+fn a_focus_in_a_hung_window_is_found_once_the_check_that_hung_ends() {
+    let mut rig = ready();
+    let _answers = changing(&mut rig);
+    assert_eq!(
+        past_answer(uses(&mut rig, 2, 1)),
+        (true, vec![READS.to_owned()])
+    );
+    finds_hung(&mut rig);
+    assert_eq!(uses(&mut rig, 2, 2), [READS]);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    let moved = drain::ids(9, -4, 6);
+    assert_eq!(found(&mut rig, 21, moved), ["ask 40 Read Ancestors"]);
+    let said = ["work FocusWindow(Foreground)", "stop all speech", "say c21"];
+    assert_eq!(drain::answers_object(&mut rig, 21, moved), said);
+}
+
+/// The focus is said, and a second event on it waits in a check under the older
+/// rules of an application that hangs. The read after the reload finds the
+/// window hung and leaves the last queued focus as it is, so the event, told
+/// once the application recovers and judged by its own rules, is a repeat.
+#[test]
+fn an_event_a_hung_application_held_back_is_still_a_repeat_after_a_reload() {
+    let mut rig = told::read_at_startup();
+    let _answers = changing(&mut rig);
+    assert_eq!(
+        past_answer(uses(&mut rig, 2, 1)),
+        (true, vec![READS.to_owned()])
+    );
+    finds_hung(&mut rig);
+    drop(rig.decided());
+    rig.heard(told::focused(7, 1, "c7")).nothing();
+    assert_eq!(rig.decided(), ["refused Repeat"]);
+}
+
+/// A listener that ends before the rules' turn, is launched and not yet up, or
+/// ends once it was written them leaves one answer.
+#[test]
+fn a_reload_is_answered_once_whatever_becomes_of_its_listener() {
+    let modules = || listed([good("Excel", "a")]);
+    // Ended before: nothing is waited for.
+    let mut rig = ready();
+    let answers = asks(&mut rig);
+    relaunched(&mut rig);
+    let did = reads(&mut rig, modules());
+    let did = then_said(&mut rig, did).all();
+    assert_eq!(did[..2], ["rules 2 7", "rules 2 40"]);
+    assert!(did[2].starts_with("answer Ok("), "{did:?}");
+    assert_eq!(did[3..], [EXCEL]);
+    assert_eq!(done(&answers).0, 2);
+    rig.listening_asking([READS]);
+    let listener = rig.generation(Peer::Listener);
+    assert_eq!(rig.rules.get(&listener), Some(&number(2)));
+    let ended = ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"];
+    assert_eq!(rig.decided(), ended);
+
+    // Launched, not yet up.
+    let mut rig = ready();
+    relaunched(&mut rig);
+    let listener = rig.generation(Peer::Listener);
+    rig.silent.insert(listener);
+    assert_eq!(rig.ready(Peer::Listener), ["ask Listener Ping"]);
+    let answers = changing(&mut rig);
+    assert_eq!(
+        past_answer(uses(&mut rig, 2, 2)),
+        (true, vec![READS.to_owned()])
+    );
+    assert_eq!(done(&answers).0, 2);
+    assert_eq!(rig.decided(), ended);
+
+    // Ended after.
+    let mut rig = ready();
+    let answers = changing(&mut rig);
+    let listener = rig.generation(Peer::Listener);
+    let did = rig.step(Input::PipeEnded(listener));
+    let did = then_said(&mut rig, did).all();
+    assert_eq!(did[0], "close gone");
+    assert!(did[1].starts_with("answer Ok("), "{did:?}");
+    // The focus is read once the next has registered.
+    assert_eq!(did[2..], [EXCEL, "launch Listener"]);
+    let decided = rig.decided();
+    assert!(
+        decided.contains(&"ended Listener 2".to_owned()),
+        "{decided:?}"
+    );
+    assert_eq!(done(&answers).0, 2);
+}
+
+/// No outpost is waited for: one starting is given the newest rules with its
+/// program, and one ending is written nothing.
+#[test]
+fn a_reload_waits_for_no_outpost() {
+    let mut rig = Rig::listening_with(&[]);
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
+    let answers = asks(&mut rig);
+    let did = reads(&mut rig, listed([good("Excel", "a")]));
+    assert_eq!(did, ["rules 2 Listener"]);
+    assert_eq!(rig.ready(APP), ["assign 40 by a"]);
+    ends(&mut rig, 2, &[]);
+    assert_eq!(done(&answers).0, 2);
+
+    let mut rig = Rig::listening_with(&[APP]);
+    let outpost = rig.generation(APP);
+    rig.lingering.insert(outpost);
+    assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
+    let answers = asks(&mut rig);
+    let did = reads(&mut rig, listed([good("Excel", "a")]));
+    assert_eq!(did, ["rules 2 Listener"]);
+    ends(&mut rig, 2, &[]);
+    assert_eq!(done(&answers).0, 2);
+    assert_eq!(rig.decided(), ["ended 40 6"]);
+}
+
+/// A second reload is refused while one is read or waits for the listener, and
+/// the first goes on; one after it is carried out.
+#[test]
+fn a_reload_is_refused_while_another_is_under_way() {
+    let mut rig = ready();
+    let refused = |rig: &mut Rig| {
+        let (answers, did) = asks_of(rig, ReloadOf::All);
+        assert_eq!(did, ["answer Err(UnderWay)"]);
+        let answer = Some(Answered::Given(Err(NotReloaded::UnderWay)));
+        assert_eq!(given(&answers), answer);
+    };
+    let answers = asks(&mut rig);
+    refused(&mut rig);
+    let did = reads(&mut rig, listed([good("Excel", "a")]));
+    assert_eq!(did, ["rules 2 7", "rules 2 40", "rules 2 Listener"]);
+    refused(&mut rig);
+    ends(&mut rig, 2, &[READS]);
+    assert_eq!(done(&answers).0, 2);
+    finds_hung(&mut rig);
+    let answers = asks(&mut rig);
+    let did = reads(&mut rig, listed([good("Excel", "b")]));
+    assert_eq!(did, ["rules 3 7", "rules 3 40", "rules 3 Listener"]);
+    ends(&mut rig, 3, &[READS]);
+    assert_eq!(done(&answers).0, 3);
+}
+
+/// Core's end abandons a reload in either state, once.
+#[test]
+fn a_quit_abandons_a_reload() {
+    let mut rig = ready();
+    let answers = asks(&mut rig);
+    let _ended = rig.step(Input::Quit(Leaving::Quit)).all();
+    assert_eq!(given(&answers), Some(Answered::Abandoned));
+    let _of_the_quit = (rig.decided(), rig.ended());
+    let mut rig = ready();
+    let answers = changing(&mut rig);
+    let _ended = rig.step(Input::Quit(Leaving::Quit)).all();
+    assert_eq!(given(&answers), Some(Answered::Abandoned));
+    let _of_the_quit = (rig.decided(), rig.ended());
+}
+
+/// A reload that changes no rule writes no reader and reads no focus: every
+/// file as it was, every file refused, and a folder that could not be read.
+#[test]
+fn a_reload_that_changes_nothing_begins_no_generation() {
+    let refusal = "say ModuleReloadFailed { module: \"Excel\", reason: \"match: is wrong\" }";
+    let unread = BuiltInModules::Unlisted("gone\nfor good".to_owned());
+    let cases = [
+        (
+            listed([good("Excel", "a")]),
+            "answer Ok(",
+            "say RulesReloaded",
+        ),
+        (listed([bad("Excel")]), "answer Ok(", refusal),
+        (unread, "answer Err(Unread(", "say ReloadFailed(\"gone\")"),
+    ];
+    let mut rig = ready();
+    let _answers = changing(&mut rig);
+    ends(&mut rig, 2, &[READS]);
+    finds_hung(&mut rig);
+    for (modules, answer, said) in cases {
+        let _answers = asks(&mut rig);
+        let did = reads(&mut rig, modules);
+        let did = then_said(&mut rig, did).all();
+        assert!(did[0].starts_with(answer), "{did:?}");
+        assert_eq!(did[1..], [said]);
+        assert_eq!(newest(&rig), number(2));
+    }
+}
+
+/// Of the modules running, one changed, one gone, one with a mistake, which
+/// goes on, and one the same; and one added. Then one asked for by its name in
+/// another case, with the others changed, and one there is not.
+#[test]
+fn each_modules_outcome_is_told_and_those_that_changed_are_said() {
+    let mut rig = Rig::new();
+    let _answers = asks(&mut rig);
+    let first = ["Bad", "Changed", "Gone", "Same"].map(|name| good(name, "a"));
+    let _asserted_by_its_answer = reads(&mut rig, listed(first)).all();
+
+    let loaded = || ReloadOutcome::Loaded {
+        rule_count: 1,
+        warnings: Vec::new(),
+    };
+    let shown = |answers: &Answers| -> Vec<(String, String)> {
+        let (_, modules) = done(answers);
+        let each = modules.into_iter().map(|ModuleReload { module, outcome }| {
+            let outcome = match outcome {
+                ReloadOutcome::Refused {
+                    refusals,
+                    old_still_runs,
+                } => format!("{} refused, runs {old_still_runs}", refusals.len()),
+                ReloadOutcome::Removed => "removed".to_owned(),
+                other => {
+                    assert_eq!(other, loaded());
+                    "loaded".to_owned()
+                }
+            };
+            (module, outcome)
+        });
+        each.collect()
+    };
+    let pairs = |of: &[(&str, &str)]| -> Vec<(String, String)> {
+        let each = of.iter();
+        each.map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+            .collect()
+    };
+    let owed = |rig: &mut Rig| rig.read(|core| format!("{:?}", core.reducer.take_owed()));
+    drop(owed(&mut rig));
+
+    let answers = asks(&mut rig);
+    let second = [
+        good("Added", "a"),
+        bad("Bad"),
+        good("Changed", "b"),
+        good("Same", "a"),
+    ];
+    let _asserted_by_its_answer = reads(&mut rig, listed(second)).all();
+    assert_eq!(
+        shown(&answers),
+        pairs(&[
+            ("Added", "loaded"),
+            ("Bad", "1 refused, runs true"),
+            ("Changed", "loaded"),
+            ("Same", "loaded"),
+            ("Gone", "removed"),
+        ])
+    );
+    // No focus is committed yet, so it is owed to the first.
+    let said = owed(&mut rig);
+    let place = |part: &str| {
+        said.find(part)
+            .unwrap_or_else(|| panic!("{part} in {said}"))
+    };
+    let places = ["(\"Added\")", "(\"Changed\")", "(\"Gone\")", "\"Bad\""].map(place);
+    assert!(places.is_sorted(), "{said}");
+    assert!(!said.contains("Same"), "{said}");
+    assert_eq!(rig.read(|core| core.rules.newest().count()), 4);
+
+    let answers = asks_named(&mut rig, "same");
+    let third = [good("Changed", "c"), good("Same", "a")];
+    let _asserted_by_its_answer = reads(&mut rig, listed(third)).all();
+    assert_eq!(shown(&answers), pairs(&[("Same", "loaded")]));
+    assert!(owed(&mut rig).contains("ModuleReloaded(\"Same\")"));
+    assert_eq!(newest(&rig), number(3));
+
+    let answers = asks_named(&mut rig, "None");
+    let _asserted_by_its_answer = reads(&mut rig, listed([])).all();
+    assert_eq!(shown(&answers), pairs(&[("None", "1 refused, runs false")]));
+    let answers = asks_named(&mut rig, "Added");
+    let _asserted_by_its_answer = reads(&mut rig, listed([])).all();
+    assert_eq!(shown(&answers), pairs(&[("Added", "removed")]));
+    assert_eq!(rig.read(|core| core.rules.newest().count()), 3);
+}
+
+/// Files that arrive while a job waits for a reader change its rules only once
+/// it has ended.
+#[test]
+fn a_job_under_way_ends_under_the_rules_it_began_with() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let answers = asks(&mut rig);
+    let asked = rig.probe(|cx| inputs::ask(cx, APP, 1));
+    assert_eq!(asked, ["ask 40 Activate"]);
+    reads(&mut rig, listed([good("Excel", "a")])).nothing();
+    assert_eq!(newest(&rig), number(1));
+    let did = rig.answer(APP, inputs::activated());
+    assert_eq!(did, ["say Ok(None)", "rules 2 40", "rules 2 Listener"]);
+    assert_eq!(given(&answers), None);
+}
+
+/// Before the startup has read the focus, the listener's word has no focus
+/// read, and the reload is owed to the first focus.
+#[test]
+fn a_reload_before_the_first_focus_leaves_its_read_to_the_startup() {
+    let mut rig = Rig::pooled();
+    rig.listening();
+    let answers = asks(&mut rig);
+    let _asserted_by_its_answer = reads(&mut rig, listed([good("Excel", "a")])).all();
+    let (gave, did) = past_answer(uses(&mut rig, 2, 2));
+    assert!(gave && did.is_empty(), "{did:?}");
+    assert_eq!(done(&answers).0, 2);
+    assert!(!rig.read(|core| core.reducer.owes_nothing()));
+    assert_eq!(rig.step(Input::Hooked), [READS]);
+}
+
+/// A reload under way keeps Core from being saved and from being idle; Core is
+/// saved and restored once it has ended, and takes another.
+#[test]
+fn a_reload_under_way_is_neither_quiet_nor_idle() {
+    let make = || Rig::listening_with(&[APP]);
+    let reloading = |rig: &Rig| {
+        let refused = rig.reducer.quiet().expect_err("not quiet");
+        assert_eq!(refused.busy(), [Busy::Reloading]);
+    };
+    let mut rig = make();
+    let answers = asks(&mut rig);
+    reloading(&rig);
+    let (input, idle) = await_idle(None, Duration::from_secs(1));
+    rig.step(input).nothing();
+    let did = reads(&mut rig, listed([good("Excel", "a")]));
+    assert_eq!(did, ["rules 2 40", "rules 2 Listener"]);
+    reloading(&rig);
+    assert_eq!(given(&idle), None);
+    let (gave, did) = past_answer(uses(&mut rig, 2, 2));
+    assert!(gave);
+    assert_eq!(did, ["ask Listener Barrier", "ask 40 Barrier"]);
+    assert_eq!(done(&answers).0, 2);
+    rig.answer(Peer::Listener, super::super::effects::Reply::Idle)
+        .nothing();
+    let idled = rig.answer(APP, super::super::effects::Reply::Idle);
+    assert_eq!(idled, ["answer Idle"]);
+
+    let saving = saved(&rig);
+    let restored = Reducer::restore(&saving, restoring()).expect("restored");
+    rig.reducer = restored.into_parts().0;
+    assert_eq!(saved(&rig), saving);
+    let answers = asks(&mut rig);
+    let did = reads(&mut rig, listed([good("Excel", "b")]));
+    assert_eq!(did, ["rules 3 40", "rules 3 Listener"]);
+    // The listener's last word was saved: it goes back on none.
+    assert!(past_answer(uses(&mut rig, 3, 2)).0);
+    assert_eq!(done(&answers).0, 3);
+    assert_eq!(uses(&mut rig, 2, 2), ["close gone"]);
+    assert_eq!(rig.decided()[0], "malformed 2 Some(Generation)");
+}

@@ -2,6 +2,7 @@
 //! focus as NVDA's `objectWithFocus`.
 
 mod plain;
+mod reloaded;
 mod replaced;
 mod told;
 
@@ -25,7 +26,7 @@ use super::drain::{SWITCHED, answers_object, under_top};
 use super::rig::{Did, Rig};
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::work::{FocusWindowRead, WorkDone};
-use crate::{BuiltInModules, Input, Peer};
+use crate::{BuiltInModules, GoodModule, Input, Peer, ReadModule};
 
 /// The work that reads the window NVDA's `objectWithFocus` starts from.
 pub(super) const READS: &str = "work FocusWindow(Focus)";
@@ -277,15 +278,25 @@ fn a_module_that_failed_is_said_after_the_recordings_announcement() {
         event_rules: Vec::new(),
         control_rules: Vec::new(),
     });
-    let listed = BuiltInModules::Listed {
-        loaded: [(word, module)].into(),
-        refused: vec!["Excel".to_owned(), "Outlook".to_owned()],
+    let good = GoodModule {
+        name: word,
+        module,
+        warnings: Vec::new(),
     };
+    let read = |folder: &str, outcome| ReadModule {
+        folder: folder.to_owned(),
+        outcome,
+    };
+    let listed = BuiltInModules::Listed(vec![
+        read("Excel", Err(Vec::new())),
+        read("Outlook", Err(Vec::new())),
+        read("Word", Ok(good)),
+    ]);
     let one = |name: &str| format!("say BuiltInModuleFailed(\"{name}\")");
     for (modules, held, said) in [
         (listed, 1, vec![one("Excel"), one("Outlook")]),
         (
-            BuiltInModules::Unlisted,
+            BuiltInModules::Unlisted("no such folder".to_owned()),
             0,
             vec!["say BuiltInModulesFailed".to_owned()],
         ),

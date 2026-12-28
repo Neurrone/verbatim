@@ -20,6 +20,7 @@ use verbatim_protocol::peer::{ListenerAsk, OutpostAsk, PeerGeneration, RequestNu
 use super::dump::DumpAnswer;
 use super::links::{Owner, Pair, Paired};
 use super::reducer::{Effect, Shared};
+use super::rules::reload::{ReloadAnswer, ReloadOf};
 use super::tickets::{Due, Timed, after};
 
 /// The number the harness puts on a key it injects, which the keyboard
@@ -122,6 +123,14 @@ pub enum ControlInput {
         /// The answer.
         reply: Reply<DumpAnswer>,
     },
+    /// Read the rules of extensions again, answered once the listener judges
+    /// by them, or at once where nothing changes.
+    ReloadRules {
+        /// Which modules'.
+        of: ReloadOf,
+        /// The answer.
+        reply: Reply<ReloadAnswer>,
+    },
 }
 
 /// An answer the shell gives as it applies the effect.
@@ -132,6 +141,7 @@ pub struct Answer(Given);
 enum Given {
     Idleness(Reply<Idleness>, Idleness),
     Dump(Reply<DumpAnswer>, DumpAnswer),
+    Reload(Reply<ReloadAnswer>, ReloadAnswer),
 }
 
 impl Answer {
@@ -140,11 +150,17 @@ impl Answer {
         Self(Given::Dump(reply, dump))
     }
 
+    /// A reload's answer.
+    pub(super) const fn reload(reply: Reply<ReloadAnswer>, answer: ReloadAnswer) -> Self {
+        Self(Given::Reload(reply, answer))
+    }
+
     /// Gives it.
     pub fn give(self) {
         match self.0 {
             Given::Idleness(reply, idleness) => reply.answer(idleness),
             Given::Dump(reply, dump) => reply.answer(dump),
+            Given::Reload(reply, answer) => reply.answer(answer),
         }
     }
 
@@ -154,6 +170,7 @@ impl Answer {
         match &self.0 {
             Given::Idleness(_, idleness) => format!("{idleness:?}"),
             Given::Dump(_, dump) => format!("{dump:?}"),
+            Given::Reload(_, answer) => format!("{answer:?}"),
         }
     }
 }
@@ -260,6 +277,7 @@ impl Shared {
                 self.core.harness.waiters.insert(key, waiter);
             }
             ControlInput::DumpTree { locations, reply } => self.dump_tree(locations, reply),
+            ControlInput::ReloadRules { of, reply } => self.reload(of, reply),
         }
     }
 
@@ -398,7 +416,7 @@ impl Shared {
     }
 
     /// Whether Core's own work is done: its queue empty, no request out that
-    /// is work, no job's, held key's or pump's timer, no child starting or ending,
+    /// is work, no reload under way, no job's, held key's or pump's timer, no child starting or ending,
     /// and every utterance it records ended.
     fn quiet(&self) -> bool {
         let outstanding = self.outstanding(None);
@@ -435,7 +453,11 @@ impl Shared {
             front: front
                 .and_then(super::queue::Front::point)
                 .map(|point| point.job().to_owned()),
-            requests: requests.iter().filter(|(_, out)| out.is_work()).count(),
+            requests: requests
+                .iter()
+                .filter(|(_, out)| out.is_work())
+                .count()
+                .saturating_add(usize::from(core.reducer.reload.is_under_way())),
             unsettled: core.links.unsettled(),
             utterances: core.utterances.awaited(),
             dues: core.timers.work(),

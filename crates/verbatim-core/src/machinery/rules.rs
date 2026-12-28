@@ -3,10 +3,12 @@
 //! rules its reader judged it by (`docs/design/extension-rules.md`,
 //! "When the rules change while Verbatim runs").
 
+pub(crate) mod reload;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use verbatim_extension_rules::Supported;
+use verbatim_extension_rules::{Refusal, Supported, Warning};
 use verbatim_model::Phrase;
 use verbatim_rule_types::{
     ForPrograms, ListenerRules, Module, ModuleName, Named, ProgramName, Rule, RulesGeneration,
@@ -25,37 +27,59 @@ impl Core {
     }
 }
 
-/// The built-in modules as Core starts with them, read before its thread is.
+/// The built-in modules as they were read: before Core's thread starts, and
+/// again at each reload.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BuiltInModules {
-    /// Their folder is missing or could not be read.
-    Unlisted,
-    /// What their folder held.
-    Listed {
-        /// Those that loaded, Core's first generation.
-        loaded: BTreeMap<ModuleName, Arc<Module>>,
-        /// The names of those that were refused, in the order they are said in.
-        refused: Vec<String>,
-    },
+    /// Their folder is missing or could not be read, for this reason.
+    Unlisted(String),
+    /// What their folder held, in the order it is said in.
+    Listed(Vec<ReadModule>),
+}
+
+/// One module's folder, and what its file came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadModule {
+    /// The folder's name, as the listing gave it.
+    pub folder: String,
+    /// The module, or every reason it was refused for.
+    pub outcome: Result<GoodModule, Vec<Refusal>>,
+}
+
+/// A module that loaded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GoodModule {
+    /// Its name.
+    pub name: ModuleName,
+    /// Its rules.
+    pub module: Arc<Module>,
+    /// What its author should change though it works.
+    pub warnings: Vec<Warning>,
 }
 
 impl BuiltInModules {
     /// A folder that holds none.
     #[must_use]
     pub const fn none() -> Self {
-        Self::Listed {
-            loaded: BTreeMap::new(),
-            refused: Vec::new(),
-        }
+        Self::Listed(Vec::new())
     }
 
     /// The first generation's modules, and what is said of the others.
     pub(crate) fn into_parts(self) -> (BTreeMap<ModuleName, Arc<Module>>, Vec<Phrase>) {
         match self {
-            Self::Unlisted => (BTreeMap::new(), vec![Phrase::BuiltInModulesFailed]),
-            Self::Listed { loaded, refused } => {
-                let said = refused.into_iter().map(Phrase::BuiltInModuleFailed);
-                (loaded, said.collect())
+            Self::Unlisted(_) => (BTreeMap::new(), vec![Phrase::BuiltInModulesFailed]),
+            Self::Listed(modules) => {
+                let mut loaded = BTreeMap::new();
+                let mut said = Vec::new();
+                for ReadModule { folder, outcome } in modules {
+                    // Why it was refused is in the log.
+                    if let Ok(good) = outcome {
+                        loaded.insert(good.name, good.module);
+                    } else {
+                        said.push(Phrase::BuiltInModuleFailed(folder));
+                    }
+                }
+                (loaded, said)
             }
         }
     }
@@ -138,6 +162,9 @@ pub(crate) struct Generations {
     /// By number, each below the newest's.
     #[serde(with = "older")]
     older: BTreeMap<RulesGeneration, Arc<Generation>>,
+    /// What the listener last said it uses, from the rules it was launched
+    /// with on.
+    used: RulesInUse,
 }
 
 impl Generations {
@@ -150,16 +177,13 @@ impl Generations {
                 modules,
             }),
             older: BTreeMap::new(),
+            used: RulesInUse::only(RulesGeneration::FIRST),
         }
     }
 
     /// Begins the generation of `modules`, which is then the newest, and
     /// keeps the one before. The one way one is made after the first. `None`,
     /// with nothing begun, after the largest number there is.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "only a reload begins one, which is not built yet")
-    )]
     pub(crate) fn begin(
         &mut self,
         modules: BTreeMap<ModuleName, Arc<Module>>,
@@ -187,21 +211,26 @@ impl Generations {
 
     /// The listener uses the generations `used` says: each older one goes, since
     /// no event names it from here on. `false`, with nothing dropped, for one
-    /// that is not held.
+    /// that is not held, and for one older than it said before, since it takes
+    /// the rules in the order they were written.
     pub(crate) fn in_use(&mut self, used: RulesInUse) -> bool {
         let is_held = [used.newest(), used.oldest()]
             .iter()
             .all(|number| self.held(*number).is_some());
-        if is_held {
-            self.older.retain(|number, _| *number >= used.oldest());
+        let goes_on = used.newest() >= self.used.newest() && used.oldest() >= self.used.oldest();
+        if !(is_held && goes_on) {
+            return false;
         }
-        is_held
+        self.used = used;
+        self.older.retain(|number, _| *number >= used.oldest());
+        true
     }
 
     /// The one in force as a new listener starts with it: every older one
     /// goes, since no listener is left that can name it.
     pub(crate) fn for_new_listener(&mut self) -> &Arc<Generation> {
         self.older.clear();
+        self.used = RulesInUse::only(self.newest.number);
         &self.newest
     }
 }

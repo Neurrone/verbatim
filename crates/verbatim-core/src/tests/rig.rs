@@ -90,8 +90,10 @@ pub(super) struct Rig {
     /// The listeners asked that `Barrier` already: every later one is the
     /// harness's.
     pub(super) registering: BTreeSet<PeerGeneration>,
-    /// The generation of the rules each listener was told as it started.
+    /// The generation of the rules each listener and outpost was last told.
     pub(super) rules: BTreeMap<PeerGeneration, RulesGeneration>,
+    /// The ticket of the modules a reload has read, until the test answers.
+    pub(super) modules_read: Option<crate::ModulesTicket>,
     /// What the others have yet to answer.
     pub(super) owed: Vec<(PeerGeneration, Said)>,
     /// What Core's shell has yet to step, the first first.
@@ -373,6 +375,7 @@ impl Rig {
             deaf: BTreeSet::new(),
             registering: BTreeSet::new(),
             rules: BTreeMap::new(),
+            modules_read: None,
             owed: Vec::new(),
             shell: VecDeque::new(),
             unopenable: BTreeSet::new(),
@@ -698,6 +701,12 @@ impl Did {
         self.asserted.set(true);
         let said = self.lines.iter().filter(|line| line.starts_with("say "));
         said.cloned().collect()
+    }
+
+    /// All that the step did, for a test that asserts it in parts.
+    pub(super) fn all(self) -> Vec<String> {
+        self.asserted.set(true);
+        self.lines.clone()
     }
 
     /// This step's effects followed by `then`'s, to be asserted together.

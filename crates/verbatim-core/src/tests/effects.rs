@@ -82,6 +82,11 @@ impl Rig {
             Effect::OpenDevice { request, device } => {
                 format!("open device {} {}", request.0, String::from(device))
             }
+            Effect::ReadModules(ticket) => {
+                let before = self.modules_read.replace(ticket);
+                assert!(before.is_none(), "one read at a time");
+                "read modules".to_owned()
+            }
             Effect::KeepAwake(seconds) => format!("keep awake {}", seconds.get()),
             Effect::Dialog(told) => {
                 let told = match *told {

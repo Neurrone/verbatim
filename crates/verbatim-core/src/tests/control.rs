@@ -43,7 +43,7 @@ pub(super) fn await_idle(
 }
 
 /// The one answer given so far, which must be the only one.
-pub(super) fn answered(answers: &Receiver<Answered<Idleness>>) -> Option<Answered<Idleness>> {
+pub(super) fn answered<T: std::fmt::Debug>(answers: &Receiver<Answered<T>>) -> Option<Answered<T>> {
     let first = answers.try_recv().ok();
     assert!(answers.try_recv().is_err(), "answered once");
     first

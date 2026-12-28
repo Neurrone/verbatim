@@ -223,7 +223,7 @@ impl Shared {
 
     /// The rules in force for the program `run`, which its outpost judges by.
     /// Its name was learned as it was opened, at the latest.
-    fn rules_for(&mut self, run: ProcessRun) -> WindowRules {
+    pub(in crate::machinery) fn rules_for(&mut self, run: ProcessRun) -> WindowRules {
         let rules = self.core.rules.newest();
         if let Some(name) = self.core.names.of(ProcessKey::Run(run)) {
             return rules.window_rules(name.read());
@@ -391,7 +391,7 @@ impl Shared {
     }
 
     /// Ends a peer judged dead.
-    pub(super) fn kill(&mut self, generation: PeerGeneration) {
+    pub(in crate::machinery) fn kill(&mut self, generation: PeerGeneration) {
         self.close(generation, Unanswered::ReaderEnded);
     }
 
@@ -461,12 +461,14 @@ impl Shared {
     }
 
     /// The listener `generation` ended: its token of the last queued focus
-    /// and its unsorted events go, so no record names its ids.
+    /// and its unsorted events go, so no record names its ids, and a reload
+    /// waits for it no more.
     fn listener_ended(&mut self, generation: PeerGeneration) {
         self.core.queue.last_focus.listener_ended(generation);
         for cause in self.core.queue.drop_unsorted_of(generation) {
             self.log_of(cause.trace(), Decision::Dropped(Dropped::ReaderEnded));
         }
+        self.listener_with_rules_ended(generation);
     }
 
     /// Queues the address's half of `peer`'s end, its pipe ended at `ended`.

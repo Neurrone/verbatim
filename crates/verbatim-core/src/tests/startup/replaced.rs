@@ -26,7 +26,7 @@ use crate::{Input, Peer};
 
 /// Core ready, its focus the object 20, child 5 of window 9's client, which the
 /// startup read found through the window's API: MSAA's for an `Edit`.
-fn ready() -> Rig {
+pub(super) fn ready() -> Rig {
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
     assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
@@ -44,7 +44,7 @@ fn ready() -> Rig {
 
 /// The listener ends, and the next is launched.
 #[track_caller]
-fn relaunched(rig: &mut Rig) {
+pub(super) fn relaunched(rig: &mut Rig) {
     let listener = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(listener)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
@@ -127,7 +127,7 @@ const SAID_NEXT: [&str; 5] = [
 /// The application answers the read of the object with the focus with the
 /// object `ids`, as node `number`: what Core then did.
 #[track_caller]
-fn found(rig: &mut Rig, number: u64, ids: verbatim_model::objects::MsaaIds) -> Did {
+pub(super) fn found(rig: &mut Rig, number: u64, ids: verbatim_model::objects::MsaaIds) -> Did {
     rig.read.take().expect("a read was asked");
     msaa::answers(rig, vec![Done::Read(msaa::candidate(number, ids, true))])
 }

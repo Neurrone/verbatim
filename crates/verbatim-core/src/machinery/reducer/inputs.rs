@@ -27,6 +27,8 @@ use crate::machinery::harness::{self, ControlInput, HarnessNumber};
 use crate::machinery::keys::Press;
 use crate::machinery::links::{ChildKind, Integrity, LaunchTicket, Open, Sending};
 use crate::machinery::queue::Unsaid;
+use crate::machinery::rules::BuiltInModules;
+use crate::machinery::rules::reload::ModulesTicket;
 use crate::machinery::speech::Speech;
 use crate::machinery::started::Started;
 #[cfg(test)]
@@ -106,6 +108,10 @@ pub enum Input {
         /// and it was not opened or never tried.
         opened: bool,
     },
+    /// The built-in modules were read again, as [`Effect::ReadModules`] asked:
+    /// its ticket, and what was read, [`BuiltInModules::Unlisted`] too where
+    /// the reading could not be done at all.
+    ModulesRead(ModulesTicket, BuiltInModules),
     /// The harness's key of this number reached Core, after every
     /// transition of its stroke.
     HarnessKey(HarnessNumber),
@@ -232,6 +238,9 @@ pub enum Effect {
         /// The device.
         device: OutputDevice,
     },
+    /// Read the folder of the built-in modules again, off Core's thread, and
+    /// answer with the ticket, once, by an [`Input::ModulesRead`].
+    ReadModules(ModulesTicket),
     /// Have the audio thread keep the device awake this long, which it cannot refuse:
     /// in effect and saved already.
     KeepAwake(AwakeSeconds),
@@ -388,6 +397,7 @@ impl Effect {
             | Self::KeyTable(_)
             | Self::Save { .. }
             | Self::OpenDevice { .. }
+            | Self::ReadModules(_)
             | Self::KeepAwake(_)
             | Self::Dialog(_)
             | Self::Press(_)
@@ -412,7 +422,8 @@ impl Effect {
             // is read, which changes nothing; a child Core starts and ends is one
             // of Verbatim's own processes; a program's exit is waited on, which
             // changes nothing; a popped menu and the settings dialog are
-            // Verbatim's own windows.
+            // Verbatim's own windows; the modules are Verbatim's own files,
+            // which are read.
             Self::Send(..)
             | Self::Watch(_)
             | Self::ClosePipe(_)
@@ -431,6 +442,7 @@ impl Effect {
             | Self::KeyTable(_)
             | Self::Save { .. }
             | Self::OpenDevice { .. }
+            | Self::ReadModules(_)
             | Self::KeepAwake(_)
             | Self::Dialog(_)
             | Self::Reminded

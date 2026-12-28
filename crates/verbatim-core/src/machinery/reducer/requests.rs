@@ -127,7 +127,7 @@ impl Shared {
                     Readiness::Waiting { registered, .. } => *registered = true,
                     // The startup's read is behind: this listener replaced one.
                     Readiness::Focusing | Readiness::Said => {
-                        self.queue(focus::Job::retake().into());
+                        self.queue(focus::Job::retake(focus::RetakenAfter::NewListener).into());
                     }
                 }
             }

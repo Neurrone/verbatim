@@ -15,7 +15,7 @@ use crate::machinery::saved::{Restoring, Saved, Unrestorable};
 
 /// The reducer's word that Core is quiet: between steps, after the last
 /// step's `write` took the notices, with no job queued, at the front or
-/// paused, and no request out that a closure awaits. Only
+/// paused, no request out that a closure awaits, and no reload under way. Only
 /// [`Reducer::quiet`] makes one, and it borrows the reducer, so no step
 /// runs while it is held; [`Core::save`] takes it. Nothing else makes one.
 #[derive(Debug)]
@@ -38,6 +38,8 @@ pub enum Busy {
     AwaitedByCall,
     /// A request out is awaited by a control request's closure.
     AwaitedByControl,
+    /// A reload of the rules is under way, whose reply has no saved form.
+    Reloading,
     /// A watch out is a test's, by a closure.
     #[cfg(test)]
     AwaitedByTestWatch,
@@ -84,6 +86,9 @@ impl Reducer {
             };
             Some(awaiter)
         }));
+        if shared.core.reducer.reload.is_under_way() {
+            busy.push(Busy::Reloading);
+        }
         if busy.is_empty() {
             Ok(Quiet(PhantomData))
         } else {

@@ -1,7 +1,7 @@
 //! NVDA's `objectWithFocus` (`NVDAObjects/__init__.py` 351 to 368), which the
 //! startup focus and the return to the user's desktop read the focus by, and
 //! the startup focus job, NVDA's `_setInitialFocus` (`core.py` 422 to 435),
-//! and the retake, once a listener is replaced. Each reads the object alone;
+//! and the retake, once a listener is replaced or changes its rules. Each reads the object alone;
 //! its ancestors are read at its job's turn.
 
 use verbatim_model::objects::{MsaaIds, objid};
@@ -11,7 +11,7 @@ use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::window::WindowFacts;
 
-use super::{Job, Thing, Unforced, unforced, window_api};
+use super::{Job, RetakenAfter, Thing, Unforced, unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _, WorkFailed};
@@ -90,38 +90,53 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
 
 /// The focus read again once a listener that replaced another is registered,
 /// since a focus that moved while none heard was told by no one (ADR 0003,
-/// "Limits accepted"). The committed object is kept in silence (ADR 0001, "One
+/// "Limits accepted"), or once the listener changed its rules, since a focus
+/// told by both APIs can have been refused once by each side's. The committed object is kept in silence (ADR 0001, "One
 /// ordered focus queue"), and any other is queued as a focus. A focus told
 /// during the read is newer and wins. One queued before it can be older, drawn
 /// by a read begun before the listener ended, so this runs behind it. While a
 /// menu is open the focus is in it, not on the object with the focus. NVDA
 /// has no such read, so a hung window is left unread (ADR 0003, "A frozen
 /// window").
-pub(super) async fn retake(mut cx: Cx) -> Result<(), GaveUp> {
+pub(super) async fn retake(mut cx: Cx, after: RetakenAfter) -> Result<(), GaveUp> {
     if cx.queued(Jobs::focus_waits) {
-        cx.queue(Job::retake());
+        cx.queue(Job::retake(after));
         return Ok(());
     }
-    if in_open_menu(&mut cx).await {
+    read_again(&mut cx, &after).await;
+    if let RetakenAfter::Reload(said) = after {
+        cx.with(true, |shared| shared.say_all_in_turn(said));
+    }
+    Ok(())
+}
+
+/// The read of [`retake`], at its turn. The last queued focus is written only
+/// after a new listener: after a change of rules it is what was last queued
+/// still, and an event a hung application held back is compared with it.
+async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
+    let writes = matches!(after, RetakenAfter::NewListener);
+    if in_open_menu(cx).await {
         cx.note(Decision::Repeat);
-        return Ok(());
+        return;
     }
-    let read = match focus_window(&mut cx).await {
+    let read = match focus_window(cx).await {
         Ok(FocusWindowRead::Hung(_)) => Err(NoObject::Hung),
-        window => object_in(&mut cx, window).await,
+        window => object_in(cx, window).await,
     };
     if cx.queued(Jobs::focus_waits) {
         cx.note(Decision::Skipped);
-        return Ok(());
+        return;
     }
     match read {
         Ok((object, queued, _)) => {
             if cx.with(false, |shared| {
                 shared.core.focus.is_focus(object.identity.as_ref())
             }) {
-                cx.with(false, |shared| {
-                    LastQueuedFocus::retaken(&mut shared.core, Some(queued));
-                });
+                if writes {
+                    cx.with(false, |shared| {
+                        LastQueuedFocus::retaken(&mut shared.core, Some(queued));
+                    });
+                }
                 cx.note(Decision::Repeat);
             } else {
                 cx.queue_focus(queued, object.node);
@@ -129,13 +144,14 @@ pub(super) async fn retake(mut cx: Cx) -> Result<(), GaveUp> {
         }
         // Where the focus is now is not known, so no later one repeats it.
         Err(none) => {
-            cx.with(false, |shared| {
-                LastQueuedFocus::retaken(&mut shared.core, None);
-            });
+            if writes {
+                cx.with(false, |shared| {
+                    LastQueuedFocus::retaken(&mut shared.core, None);
+                });
+            }
             cx.note(Decision::NoObject(none));
         }
     }
-    Ok(())
 }
 
 /// Whether the committed focus is an MSAA menu still open or its selected item.

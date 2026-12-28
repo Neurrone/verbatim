@@ -248,7 +248,8 @@ pub struct Outstanding {
     /// The front entry's job, if any.
     #[serde(deserialize_with = "verbatim_model::required::present")]
     pub front: Option<String>,
-    /// The requests out to readers that are work, not a watch or a ping.
+    /// The requests out to readers that are work, not a watch or a ping, and
+    /// a reload of the rules under way.
     pub requests: usize,
     /// The readers starting or ending.
     pub unsettled: usize,

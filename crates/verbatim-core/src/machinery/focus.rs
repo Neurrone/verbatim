@@ -27,7 +27,7 @@ use std::iter;
 use std::sync::Arc;
 
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{Backend, TraceId, UtteranceId};
+use verbatim_model::{Backend, Phrase, TraceId, UtteranceId};
 use verbatim_protocol::peer::UiaFocusTell;
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{completion, focus_of, of_msaa_event};
@@ -448,7 +448,20 @@ enum Kind {
     Reattach(ProcessRun),
     Initial,
     Fake,
-    Retake,
+    Retake(RetakenAfter),
+}
+
+/// What the focus is read again after ([`Job::retake`]).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery) enum RetakenAfter {
+    /// A listener that replaced another is registered, and an event may have
+    /// been missed meanwhile.
+    NewListener,
+    /// The listener changed the rules it uses, so a pair of events may have
+    /// been refused, half by each side's rules. No event was missed. This is
+    /// said of a reload that has ended, after the focus found, which would cut
+    /// it off.
+    Reload(Vec<Phrase>),
 }
 
 impl KeptElement for EventElement {
@@ -506,9 +519,10 @@ impl Job {
     }
 
     /// The focus read again, which the reducer queues once a listener that
-    /// replaced another is registered (ADR 0003, "Limits accepted").
-    pub(in crate::machinery) const fn retake() -> Self {
-        Self(Kind::Retake)
+    /// replaced another is registered (ADR 0003, "Limits accepted"), and once
+    /// the listener's use of rules changed.
+    pub(in crate::machinery) const fn retake(after: RetakenAfter) -> Self {
+        Self(Kind::Retake(after))
     }
 }
 
@@ -526,7 +540,7 @@ impl Entry for Job {
             Kind::Reattach(_) => "reattach",
             Kind::Initial => "initial focus",
             Kind::Fake => "fake focus",
-            Kind::Retake => "focus retake",
+            Kind::Retake(_) => "focus retake",
         }
     }
 
@@ -540,7 +554,7 @@ impl Entry for Job {
             Kind::Reattach(run) => About::place(JobPlace::Program(ProcessKey::Run(*run))),
             Kind::Searched(searched) => About::place(searched.place()),
             // Each finds the focus at its turn.
-            Kind::Initial | Kind::Fake | Kind::Retake => About::NOTHING,
+            Kind::Initial | Kind::Fake | Kind::Retake(_) => About::NOTHING,
         }
     }
 
@@ -558,7 +572,7 @@ impl Entry for Job {
             Kind::Reattach(run) => Box::pin(reattach(cx, run)),
             Kind::Initial => Box::pin(with_focus::initial(cx)),
             Kind::Fake => Box::pin(with_focus::fake(cx)),
-            Kind::Retake => Box::pin(with_focus::retake(cx)),
+            Kind::Retake(after) => Box::pin(with_focus::retake(cx, after)),
         }
     }
 }

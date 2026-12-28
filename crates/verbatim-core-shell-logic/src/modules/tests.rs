@@ -4,17 +4,16 @@ use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
-use verbatim_core::BuiltInModules;
+use verbatim_core::{BuiltInModules, ReadModule};
 use verbatim_extension_rules::{Action, Fact, Supported};
 use verbatim_recording::files::Disk;
-use verbatim_rule_types::ModuleName;
 use verbatim_windows_calls::api::{
     EntryKind, FilesApi, FilesObjects, FolderEntry, FolderRead, Misses,
 };
 use verbatim_windows_calls::start::FileRead;
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::{Listed, LoadedModule, LoadedModules, ModuleFile, ModuleFolder};
+use super::{Listed, LoadedModules, ModuleFile, ModuleFolder};
 
 /// A module with no rule, which needs nothing of Core.
 const GOOD: &str = "applications = [\"notepad\"]\n";
@@ -65,7 +64,7 @@ fn read(files: &mut impl FilesApi<Blob = Vec<u8>, Miss = Infallible>, own: &str)
 /// Each module by its folder, with its refusals.
 fn outcomes(loaded: &LoadedModules) -> Vec<(&str, Vec<String>)> {
     let modules = loaded.modules().expect("the folder was listed");
-    let reasons = |module: &LoadedModule| match &module.outcome {
+    let reasons = |module: &ReadModule| match &module.outcome {
         Ok(_) => Vec::new(),
         Err(refusals) => refusals.iter().map(ToString::to_string).collect(),
     };
@@ -142,12 +141,8 @@ fn a_module_that_cannot_be_loaded_leaves_the_others() {
     // One line a reason, and the count.
     assert_eq!(log.len(), 5, "{log:?}");
     assert!(format!("{:?}", log[0]).contains("Excel"), "{log:?}");
-    let BuiltInModules::Listed { loaded, refused } = loaded.into_built_in() else {
-        panic!("the folder was listed");
-    };
-    let names: Vec<&str> = loaded.keys().map(ModuleName::as_str).collect();
-    assert_eq!(names, ["Notepad", "Word"]);
-    assert_eq!(refused, ["Excel", "Latin", "Locked"]);
+    let modules = loaded.modules().expect("the folder was listed").to_vec();
+    assert_eq!(loaded.into_built_in(), BuiltInModules::Listed(modules));
 }
 
 /// A folder that cannot be listed is a failed read, never an empty one.
@@ -163,7 +158,10 @@ fn a_folder_that_cannot_be_listed_is_no_empty_one() {
         reads_back(&loaded);
         let ((), log) = verbatim_test_log::logged(|| loaded.log());
         assert_eq!(log.len(), 1, "{log:?}");
-        assert_eq!(loaded.into_built_in(), BuiltInModules::Unlisted);
+        let BuiltInModules::Unlisted(reason) = loaded.into_built_in() else {
+            panic!("the folder was not listed");
+        };
+        assert!(!reason.is_empty());
     }
     let empty = read(FolderRead::Entries(Vec::new()));
     assert_eq!(empty.into_built_in(), BuiltInModules::none());
@@ -232,7 +230,7 @@ fn every_module_that_ships_loads() {
     let repository = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let shipped = read(&mut Disk, repository);
     let modules = shipped.modules().expect("extensions/builtin is read");
-    for LoadedModule { folder, outcome } in modules {
+    for ReadModule { folder, outcome } in modules {
         let good = outcome.as_ref();
         let good = good.unwrap_or_else(|refusals| panic!("{folder}: {refusals:#?}"));
         assert_eq!(good.warnings, [], "{folder}");

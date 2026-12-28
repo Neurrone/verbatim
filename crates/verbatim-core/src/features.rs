@@ -28,7 +28,7 @@ use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus;
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::started::About;
-use crate::machinery::{applications, desktop, drain, events as handling, message, peers};
+use crate::machinery::{applications, desktop, drain, events as handling, message, peers, rules};
 use crate::objects::{behaviours, uia};
 use crate::settings::{dialog, speech};
 
@@ -670,6 +670,10 @@ pub enum Job {
     Desktop(desktop::Job),
     /// A message Core's shell has said.
     Message(message::Job),
+    /// The files of the rules as a reload read them, which have no saved form:
+    /// Core is not quiet while a reload is under way.
+    #[serde(skip)]
+    Rules(rules::reload::Job),
     /// Speech's answer to a changed setting.
     SpeechAnswered(speech::Job),
     /// What the settings dialog says.
@@ -681,7 +685,7 @@ impl Job {
     /// or a focus's, which asks at once as any focus does.
     pub(crate) const fn is_bookkeeping(&self) -> bool {
         match self {
-            Self::Peers(_) | Self::Applications(_) | Self::Focus(_) => true,
+            Self::Peers(_) | Self::Applications(_) | Self::Focus(_) | Self::Rules(_) => true,
             #[cfg(any(test, feature = "sim"))]
             Self::Probe(_) => false,
             Self::Event(_)
@@ -713,6 +717,7 @@ impl Job {
             | Self::Pump(_)
             | Self::Desktop(_)
             | Self::Message(_)
+            | Self::Rules(_)
             | Self::SpeechAnswered(_)
             | Self::Dialog(_) => None,
         }
@@ -822,6 +827,7 @@ entries!(
     EditableText,
     Pump,
     Message,
+    Rules,
     SpeechAnswered,
     Dialog,
     Desktop

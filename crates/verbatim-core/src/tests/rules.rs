@@ -17,7 +17,7 @@ use crate::machinery::links::Peer;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::{Input, WindowRead, WorkDone};
 
-/// Begins a generation in Core, which no reload does yet.
+/// Begins a generation in Core, with no reload.
 fn begin(rig: &mut Rig) -> RulesGeneration {
     rig.read(|core| {
         let begun = core.rules.begin(BTreeMap::new());
@@ -110,6 +110,22 @@ fn the_generations_a_listener_uses_no_more_are_dropped() {
     );
 }
 
+/// A listener takes the rules in the order they were written, so its word that
+/// it uses older ones than it said is malformed, though Core holds them yet,
+/// and it is replaced.
+#[test]
+fn a_listener_that_goes_back_to_older_rules_is_replaced() {
+    let mut rig = Rig::listening_with(&[]);
+    let (second, third) = (begin(&mut rig), begin(&mut rig));
+    let says = |newest| {
+        let used = RulesInUse::new(newest, RulesGeneration::FIRST);
+        FromListener::RulesInUse(used.expect("in order"))
+    };
+    rig.tells(says(third)).nothing();
+    assert_eq!(rig.tells(says(second)), ["close gone"]);
+    assert_eq!(rig.decided()[0], "malformed 2 Some(Generation)");
+}
+
 /// An event waiting unsorted is saved with the rules it was judged by, which
 /// it shares with Core's record of them, each once.
 #[test]
@@ -124,7 +140,7 @@ fn a_waiting_event_is_saved_with_the_rules_it_was_judged_by() {
     let (kept, mut twin) = (make(), make());
     let holds = [
         r#""rules":[{"number":1,"modules":{}},{"number":2,"modules":{}}]"#,
-        r#""rules":{"_not_send":null,"newest":2,"older":[1]}"#,
+        r#""rules":{"_not_send":null,"newest":2,"older":[1],"used":[1,1]}"#,
         r#""rules":1,"cause""#,
     ];
     restore_into(&kept, &mut twin, &holds, restoring());

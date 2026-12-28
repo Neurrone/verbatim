@@ -236,6 +236,19 @@ pub fn phrase_text(loader: &FluentLanguageLoader, phrase: &verbatim_model::Phras
         Phrase::BuiltInModulesFailed => {
             i18n_embed_fl::fl!(loader, "built-in-modules-failed")
         }
+        Phrase::RulesReloaded => i18n_embed_fl::fl!(loader, "rules-reloaded"),
+        Phrase::ModuleReloaded(module) => {
+            i18n_embed_fl::fl!(loader, "module-reloaded", module = module.as_str())
+        }
+        Phrase::ModuleReloadFailed { module, reason } => i18n_embed_fl::fl!(
+            loader,
+            "module-reload-failed",
+            module = module.as_str(),
+            reason = reason.as_str()
+        ),
+        Phrase::ReloadFailed(reason) => {
+            i18n_embed_fl::fl!(loader, "reload-failed", reason = reason.as_str())
+        }
         Phrase::SynthSetting { id, value } => i18n_embed_fl::fl!(
             loader,
             "phrase-synth-setting",

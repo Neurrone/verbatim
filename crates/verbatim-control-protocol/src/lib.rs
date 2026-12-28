@@ -48,6 +48,7 @@
 mod dump;
 mod job;
 mod message;
+mod reload;
 mod state;
 
 use serde::{Deserialize, Serialize};
@@ -59,6 +60,7 @@ use verbatim_protocol::peer::{ProcessRun, Time};
 pub use dump::*;
 pub use job::*;
 pub use message::*;
+pub use reload::*;
 pub use state::*;
 pub use verbatim_protocol::latency::{LatencyRecord, LatencyStage, LatencyStageKind};
 

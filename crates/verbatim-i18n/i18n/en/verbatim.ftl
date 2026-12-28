@@ -134,6 +134,15 @@ synth-not-started = { $chosen } could not be started. Using { $used }.
 built-in-module-failed = Built-in module { $module } failed to load
 # Said when none of them could be found or read.
 built-in-modules-failed = Built-in modules failed to load
+# Said once the modules were read again while Verbatim runs, and none changed.
+rules-reloaded = Reloaded
+# The same, of one that changed, or that was asked for by its name.
+module-reloaded = Reloaded { $module }
+# Of one whose file has a mistake. Its version before goes on working.
+# $reason (String): what is wrong, in English, for the module's author.
+module-reload-failed = Reload of { $module } failed: { $reason }
+# Said when none of them could be read again.
+reload-failed = Reload failed: { $reason }
 
 ## Synthesizer display names.
 

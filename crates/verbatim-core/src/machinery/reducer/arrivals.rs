@@ -69,13 +69,7 @@ impl Shared {
                     self.log_of(tell.trace(), why);
                 }
             }
-            FromListener::RulesInUse(used) => {
-                if !self.core.rules.in_use(used) {
-                    // Its use of rules cannot be known, so it is replaced.
-                    self.log_own(Decision::Malformed(from, Some(Malformed::Generation)));
-                    self.kill(from);
-                }
-            }
+            FromListener::RulesInUse(used) => self.rules_in_use(from, used),
             FromListener::Process(program) => {
                 self.learn(&program);
                 let made = applications::Job(applications::Told::Started(program.key));
@@ -280,11 +274,15 @@ impl Shared {
         }
     }
 
-    /// Has it said that `used` speaks since `chosen` could not be started:
-    /// owed to the first focus, whose commit cuts what was said before it, or
-    /// once one is committed in the queue's turn.
+    /// Has it said that `used` speaks since `chosen` could not be started.
     fn fell_back(&mut self, chosen: SynthId, used: SynthId) {
-        let said = SegmentContent::Phrase(Phrase::SynthesizerNotStarted { chosen, used });
+        let said = Phrase::SynthesizerNotStarted { chosen, used };
+        self.say_in_turn(SegmentContent::Phrase(said));
+    }
+
+    /// Has `said` said: owed to the first focus, whose commit cuts what was
+    /// said before it, or once one is committed in the queue's turn.
+    pub(in crate::machinery) fn say_in_turn(&mut self, said: SegmentContent) {
         if self.core.focus.focused().is_some() {
             self.queue(message::Job(said).into());
         } else {

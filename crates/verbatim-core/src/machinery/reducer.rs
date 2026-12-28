@@ -38,7 +38,8 @@ use super::pump::Urgency;
 use super::queue::Jobs;
 #[cfg(any(test, feature = "sim"))]
 use super::queue::{Arrival, Awaiting};
-use super::rules::BuiltInModules;
+use super::rules::reload::Reload;
+use super::rules::{self, BuiltInModules};
 use super::settings::dialog;
 use super::settings::speech::SpeechSettings;
 use super::tickets::{Notice, Timers, Wake, after};
@@ -232,6 +233,8 @@ pub(crate) struct ReducerFacts {
     /// Whether Core has said it is ready, and the facts of its readiness
     /// that only an input gives.
     pub(super) readiness: Readiness,
+    /// The reload of the rules under way.
+    pub(super) reload: Reload,
     /// The synthesizer that runs, which Core's readiness waits for, with its
     /// settings.
     pub(super) speech_settings: SpeechSettings,
@@ -264,6 +267,7 @@ impl ReducerFacts {
                 hooked: false,
                 registered: false,
             },
+            reload: Reload::Idle,
             speech_settings: SpeechSettings::Starting {
                 request: SPEECH_REQUEST,
                 notice,
@@ -273,6 +277,12 @@ impl ReducerFacts {
             owed,
             _not_send: NotSend::default(),
         }
+    }
+
+    /// Takes what is owed to the first focus, for a test.
+    #[cfg(test)]
+    pub(crate) fn take_owed(&mut self) -> Vec<SegmentContent> {
+        std::mem::take(&mut self.owed)
     }
 
     /// Whether nothing of its start is still owed, for a test.
@@ -300,6 +310,13 @@ pub(crate) enum Readiness {
     Focusing,
     /// It has.
     Said,
+}
+
+impl Readiness {
+    /// Whether the startup's read of the focus is still to be queued.
+    pub(super) const fn waits(self) -> bool {
+        matches!(self, Self::Waiting { .. })
+    }
 }
 
 /// How Core leaves when it quits.
@@ -336,6 +353,8 @@ impl Shared {
             return;
         }
         self.core.reducer.lifetime = Lifetime::Quitting(leaving);
+        // Its reply's drop answers it, as abandoned.
+        self.core.reducer.reload = Reload::Idle;
         for generation in self.core.links.generations() {
             if !self.core.links.launching(generation) {
                 self.close(generation, Unanswered::ReaderEnded);
@@ -607,7 +626,7 @@ impl Shared {
     /// Logs a decision about a peer, or about a request whose record is
     /// gone, which no trace is known for. A job has a trace, so it cannot
     /// call this.
-    fn log_own(&mut self, decision: Decision) {
+    pub(in crate::machinery) fn log_own(&mut self, decision: Decision) {
         self.effects.push(Effect::Log(None, decision));
     }
 
@@ -703,6 +722,7 @@ impl Shared {
             Input::DeviceOpened { request, opened } => {
                 self.queue(dialog::Job::DeviceAnswered { request, opened }.into());
             }
+            Input::ModulesRead(_ticket, read) => self.queue(rules::reload::Job(read).into()),
             Input::Saved { keeps, written } => self.saved(keeps, written),
             Input::HarnessKey(number) => self.harness_key(number),
             Input::Control(input) => self.control(input),

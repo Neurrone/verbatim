@@ -454,6 +454,21 @@ pub enum Phrase {
     /// The folder of the built-in modules could not be read as Verbatim
     /// started: "Built-in modules failed to load". NVDA has none.
     BuiltInModulesFailed,
+    /// The rules of extensions were read again and none changed: "Reloaded".
+    /// NVDA has none for a reload.
+    RulesReloaded,
+    /// The module of this name was read again, or is gone: "Reloaded Excel".
+    ModuleReloaded(String),
+    /// A module's file was refused as it was read again, so its version before
+    /// goes on: "Reload of Excel failed: " and the reason.
+    ModuleReloadFailed {
+        /// The module.
+        module: String,
+        /// The first line of the first reason.
+        reason: String,
+    },
+    /// The modules could not be read again: "Reload failed: " and the reason.
+    ReloadFailed(String),
     /// One of the running synthesizer's settings with its value, as the
     /// commands of the synthesizer settings ring say it: NVDA's "Rate 55".
     SynthSetting {
