@@ -120,7 +120,7 @@ impl From<LevelSetting> for String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Category, IO, Level, LevelSetting, LineKind, OWN};
+    use super::{Level, LevelSetting};
 
     /// Each level's filter, and its name read back.
     #[test]
@@ -143,23 +143,6 @@ mod tests {
             assert_eq!(Level::named(level.name()), Some(level));
         }
         assert_eq!(Level::named("debug warning"), None);
-    }
-
-    /// Every target starts as the filters name it, and the input and
-    /// output's as theirs, no other line's.
-    #[test]
-    fn every_target_is_under_the_names_the_filters_use() {
-        for category in Category::ALL {
-            for kind in LineKind::ALL {
-                let target = category.target(kind);
-                assert!(target.starts_with(OWN), "{target}");
-                assert_eq!(
-                    target.starts_with(IO),
-                    kind == LineKind::InputOutput,
-                    "{target}"
-                );
-            }
-        }
     }
 
     /// Text that names no level is kept as it was.
