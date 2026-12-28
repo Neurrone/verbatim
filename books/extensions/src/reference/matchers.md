@@ -38,7 +38,7 @@ An event does not carry every fact of its control. A rule that names one it lack
 - `current-focus`: a matcher on the control that has the focus now, in the same program.
 - `is-current-focus`, `in-current-focus-window`: this control, or its window, has the focus now.
 - `focus-inside`: the control says that something inside it has the focus.
-- `window-focused`: its window has the keyboard.
+- `window-focused`: its window has the keyboard. While another program is in front, it has not.
 
 ## Nearby controls
 

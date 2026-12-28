@@ -6,12 +6,12 @@ use verbatim_model::property::PropertyId;
 
 use crate::common::{
     Api, Child, MockApp, OwnWindow, after_gone, answer_alone, bring_to_front, flag, msaa_child,
-    read, values,
+    read, until_unfocused, values,
 };
 
 /// mockapp's edit control is given the focus, so its window has it and the
-/// window around it has not; and it still has it once another program's window
-/// is in front.
+/// window around it has not. With another program's window in front neither has
+/// it, once mockapp's thread has handled losing its place.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
@@ -26,7 +26,10 @@ fn value() {
     let edit = app.native("Edit");
     assert_eq!(focused(edit), [flag(true)]);
     assert_eq!(focused(app.window()), [flag(false)]);
-    drop(own);
+    bring_to_front(own.window());
+    until_unfocused(app.window());
+    assert_eq!(focused(edit), [flag(false)]);
+    assert_eq!(focused(app.window()), [flag(false)]);
 }
 
 /// The read makes no call into the application: an object gone where it stands

@@ -328,9 +328,12 @@ properties! {
     /// 259 to 270).
     FocusInside, "focus inside", Flag, MSAA;
     /// Whether an MSAA object's window has the keyboard focus of the thread
-    /// that owns it, another program in front or not: what NVDA asks of
-    /// Office's dialogs
-    /// (`nvda/source/NVDAObjects/IAccessible/msOffice.py` 20 to 25), read from
-    /// Windows with no call into the application.
+    /// that owns it, read from Windows with no call into the application. A
+    /// thread has no focus while another program is in front, once it has
+    /// handled losing its place. NVDA asks this of Outlook's grids
+    /// (`nvda/source/appModules/outlook.py` 290 to 295) and Firefox's embedded
+    /// objects (`nvda/source/NVDAObjects/IAccessible/mozilla.py` 199 to 205),
+    /// and asks the thread in front for Office's dialogs
+    /// (`nvda/source/NVDAObjects/IAccessible/msOffice.py` 20 to 25).
     WindowFocused, "window focused", Flag, MSAA;
 }

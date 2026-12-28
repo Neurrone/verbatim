@@ -423,7 +423,7 @@ NVDA lets a module decide in code, before a focus is queued, whether to take it.
 - `is-current-focus = true`: the object is the committed focus;
 - `in-current-focus-window = true`: the committed focus is in the same window;
 - `focus-inside = true`: the object says that something inside it has the focus (MSAA's `accFocus`);
-- `window-focused = true`: the object's window has the keyboard focus of its own thread, even if another program is in front. Windows answers this without the application. NVDA asks the thread in front for Office's dialogs (`msOffice.py` 23); the speech is the same, since a focus not in front is refused anyway.
+- `window-focused = true`: the object's window has the keyboard focus of its own thread. Windows answers this without the application. While another program is in front no window of the thread has it, once the thread has handled losing its place. NVDA asks the same of Outlook's grids (`outlook.py` 293) and Firefox's embedded objects (`mozilla.py` 200). For Office's dialogs it asks the thread in front (`msOffice.py` 23); the speech is the same, since a focus not in front is refused anyway.
 
 A focus whose role and states could both not be read is refused by Core for every program, so no rule is needed for dying objects (Spotify).
 
