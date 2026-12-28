@@ -54,7 +54,8 @@ env:
 jobs:
   # Whether anything other than documentation changed: a push or pull
   # request that changes only Markdown files, docs/, books/ and uia-facts/
-  # (which its own workflow, uia-facts.yml, builds) runs the docs job
+  # (which its own workflow, uia-facts.yml, builds), and none of the
+  # documents that tests read, runs the docs job
   # alone, since building and testing would test nothing new. A run started
   # by hand, or a push whose base is unknown, counts as a code change.
   changes:
@@ -85,10 +86,11 @@ jobs:
           # quitting early ends `git diff` on a broken pipe, which read a large
           # code change as documentation only.
           changed=$(git diff --name-only "$base" "$GITHUB_SHA")
-          # The roadmap and the port list are read by xtask's checks, so
-          # they count as code.
+          # These documents are read by tests or by checks of `cargo xtask ci`
+          # other than that of the documents' links, so they count as code.
+          read_by_checks='^(docs/(roadmap\.md$|(roadmap|porting|parity|design)/)|books/extensions/src/|books/dev/src/(how-to/recordings|reference/uia-bugs)\.md$)'
           if grep -qvE '(\.md$|^docs/|^books/|^uia-facts/)' <<< "$changed" \
-            || grep -qE '^docs/(roadmap|porting)/' <<< "$changed"; then
+            || grep -qE "$read_by_checks" <<< "$changed"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
