@@ -19,7 +19,7 @@ use verbatim_process::recording::args::Record;
 use verbatim_test_temp::TempFolder;
 use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
-use windows::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
+use windows::Win32::System::IO::{CancelIoEx, DeviceIoControl, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
 use super::{Guardian, Next, Options, Phase};
@@ -71,9 +71,15 @@ fn short_program() -> PathBuf {
 /// Holds the next open of `program`, which `CreateProcess` makes, until the
 /// guardian's clock, which moves in steps, reads later than any time read before
 /// the start: Windows lets no other open through until the one who asked for the oplock has
-/// closed the file. Gives the guardian's time just before that.
-fn hold(program: &Path) -> JoinHandle<Duration> {
+/// closed the file. Gives the guardian's time just before that, or none when no
+/// open came within [`BOUND`].
+///
+/// Any program's open ends the hold. Were a virus scanner to open the file just
+/// before the start, the start would not be held, and the test could pass without
+/// having tried it.
+fn hold(program: &Path) -> JoinHandle<Option<Duration>> {
     let (held, holds) = channel();
+    let bound = u32::try_from(BOUND.as_millis()).expect("a wait of Windows'");
     let program = program.to_owned();
     let holder = std::thread::spawn(move || {
         let mut options = OpenOptions::new();
@@ -104,17 +110,26 @@ fn hold(program: &Path) -> JoinHandle<Duration> {
         assert_eq!(pending.code(), ERROR_IO_PENDING.to_hresult());
         held.send(()).expect("the test waits");
         // SAFETY: the event made above.
-        let waited = unsafe { WaitForSingleObject(opened, 5_000) };
-        if waited != WAIT_OBJECT_0 {
-            // Windows still holds `asked`, which this thread's stack may not outlive.
-            std::process::abort();
-        }
-        let now = || unbiased_now().expect("the clock");
-        let begun = now();
-        while now() == begun {
-            std::thread::yield_now();
-        }
-        let released = now();
+        let waited = unsafe { WaitForSingleObject(opened, bound) };
+        let released = if waited == WAIT_OBJECT_0 {
+            let now = || unbiased_now().expect("the clock");
+            let begun = now();
+            while now() == begun {
+                std::thread::yield_now();
+            }
+            Some(now())
+        } else {
+            let mut written = 0;
+            // SAFETY: the file and `asked` of the request made above.
+            let cancelled = unsafe { CancelIoEx(handle, Some(&raw const asked)) };
+            // SAFETY: as above. Windows writes to `asked` until the request has
+            // ended, which this waits for.
+            let ended =
+                unsafe { GetOverlappedResult(handle, &raw const asked, &raw mut written, true) };
+            cancelled.expect("the request is cancelled");
+            ended.expect_err("it ended with no open");
+            None
+        };
         drop(file);
         // SAFETY: the event made above, which nothing uses any more.
         unsafe { CloseHandle(opened) }.expect("it closes");
@@ -155,8 +170,11 @@ fn a_held_start_takes_nothing_from_the_limits_after_it() {
         messages.extend(closes.then_some(SessionMessage::CloseApp));
         let holder = hold(&program);
         let next = guardian.session_messages(messages, phase, &instance);
-        let released = holder.join().expect("the start was held");
+        let released = holder.join().expect("the holder ends");
         let next = next.expect("the messages are taken");
+        let Some(released) = released else {
+            panic!("no start of Core opened its program within {BOUND:?}: {next:?}");
+        };
         ends(&next);
         let (deadline, limit) = match &next {
             Next::Go(Phase::Starting { deadline, .. }) if !closes => (deadline, STARTUP_LIMIT),
