@@ -25,6 +25,10 @@
 //! from a screen above the next read's start on. Rows keep their places,
 //! counted from the read's first row, so what refers to a row of the last
 //! read is unchanged by the trim.
+//!
+//! A name in quotation marks here and in this module's files, such as
+//! ("Lingering"), is a heading of the old product's terminal model,
+//! `legacy:books/dev/src/explanation/design/terminal-model.md`.
 
 mod align;
 mod anchors;

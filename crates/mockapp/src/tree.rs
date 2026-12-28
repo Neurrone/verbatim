@@ -126,7 +126,7 @@ pub(crate) struct NodeData {
 )]
 pub(crate) struct Formats {
     pub(crate) spelling_errors: Vec<(usize, usize)>,
-    /// See [`crate::fixture::NodeSpec::annotations_of_a_part`].
+    /// See [`crate::fixture::FixtureNode::annotations_of_a_part`].
     pub(crate) annotations_of_a_part: bool,
     /// The text pattern fails to give the element's range.
     pub(crate) range_fails: bool,

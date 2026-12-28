@@ -14,8 +14,8 @@
 //! - Not modelled: wide characters, autowrap turned off (mode 7) and the colon form of true colour.
 
 #![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
-// This crate is deleted in the rewrite's deletion order, so its
-// violations of the panic-free lints are not fixed.
+// A test tool, never shipped, so its violations of the panic-free lints are
+// not fixed.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

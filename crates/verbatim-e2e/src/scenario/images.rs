@@ -92,15 +92,16 @@ impl Images {
 /// Verbatim's job rather than being shut down.
 pub(super) const SYNTH_HOST_IMAGE: &str = "verbatim-synth-host.exe";
 
-/// Environment variable overriding the path to `verbatim.exe`. Defaults to
-/// `target/debug/verbatim.exe` under the workspace root, which a
-/// runner-direct run builds itself before staging it (see
-/// [`build_default_source_binaries`]). Setting this skips that build: the
+/// Environment variable overriding where Verbatim's executables are: a path
+/// whose folder alone is used, the file launched there being
+/// [`Images::launched`]. Defaults to `target/debug` under the workspace root,
+/// whose executables a runner-direct run builds itself before staging them
+/// (see [`build_default_source_binaries`]). Setting this skips that build: the
 /// named binaries are staged as they are.
 pub const VERBATIM_EXE_ENV: &str = "VERBATIM_E2E_VERBATIM_EXE";
 
 /// The workspace root, computed from this crate's own manifest directory
-/// (`<root>/crates/verbatim-e2e`), so the default `verbatim.exe` location
+/// (`<root>/crates/verbatim-e2e`), so the default folder of the executables
 /// does not depend on the caller's working directory. `pub(crate)` because
 /// [`crate::artifacts::artifacts_root`] reuses it for the same reason:
 /// `target/e2e-artifacts` sits next to `target/e2e-stage`, both under the
@@ -113,10 +114,11 @@ pub(crate) fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// The source `verbatim.exe` path: [`VERBATIM_EXE_ENV`] when set, otherwise
-/// `target/debug/verbatim.exe` under the workspace root. In a remote run
-/// this is launched directly; in runner-direct mode it is only the source
-/// [`stage_binaries`] copies from, never launched itself.
+/// A path in the folder of Verbatim's executables: [`VERBATIM_EXE_ENV`] when
+/// set, otherwise one in `target/debug` under the workspace root. The caller
+/// puts the name of the executable it launches in place of the path's own. A
+/// remote run launches from the folder directly; a runner-direct run only
+/// copies from it ([`stage_binaries`]).
 pub(super) fn verbatim_exe_path() -> PathBuf {
     resolve_verbatim_exe_path(std::env::var(VERBATIM_EXE_ENV).ok())
 }
@@ -143,7 +145,7 @@ pub const VERBATIM_STDERR_LOG_NAME: &str = "stderr-e2e.log";
 /// The path a launched Verbatim's stdout and stderr are captured into (see
 /// [`crate::agent_client::AgentClient::launch_process`]'s `stderr_to`),
 /// truncated fresh on every launch so each scenario's log is its own and
-/// never a stale mix of a previous run's crash: beside the `verbatim.exe`
+/// never a stale mix of a previous run's crash: beside the executable
 /// launched, alongside its `settings.toml`, on whichever machine the agent
 /// runs.
 pub(super) fn verbatim_stderr_log_path(exe_dir: &Path) -> io::Result<String> {
@@ -170,8 +172,8 @@ pub const SHARED_PACKAGES: [&str; 1] = ["verbatim-synth-host"];
 ///
 /// `cargo test -p verbatim-e2e` builds only this crate and its library
 /// dependencies, never Verbatim's executables, so without this a
-/// runner-direct run silently staged whatever `target/debug/verbatim.exe`
-/// a past build left behind. Building here is a no-op when nothing changed.
+/// runner-direct run silently staged whatever a past build left in
+/// `target/debug`. Building here is a no-op when nothing changed.
 /// Its output goes straight to the terminal. The outcome is remembered, so
 /// each test process builds at most once.
 ///

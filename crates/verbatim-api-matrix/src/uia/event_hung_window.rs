@@ -74,8 +74,9 @@ fn delivered() {
     assert_eq!(runtime_ids(&focus), ids[..1]);
 }
 
-/// The report of the ghost comes first, and then the focus changes that two
-/// elements raise while their window hangs, in the order they were raised.
+/// The focus changes that two elements raise while their window hangs come in
+/// the order they were raised. Both are raised after the report of the ghost is
+/// heard, so this shows nothing of its order among them.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn order() {

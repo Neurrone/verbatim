@@ -73,8 +73,7 @@ pub const MANIFEST: &str = "theme.toml";
 const MAX_ID_LEN: usize = 64;
 
 /// A theme as loaded: the theme, its directory (`None` for the built-in
-/// default theme), and the problems found loading it, for the theme
-/// panel's description and the log.
+/// default theme), and the problems found loading it, for the log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoadedTheme {
     /// The theme. Its id is its directory's name.

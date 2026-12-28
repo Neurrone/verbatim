@@ -42,8 +42,8 @@ unsafe extern "system" {
 
 /// Common Controls version 6, active on this thread while this lives:
 /// mockapp's manifest (`mockapp.exe.manifest`, resource 2) as an
-/// activation context. The tree view and the list view are made in it,
-/// and the edit control when the fixture asks; the rest of the process
+/// activation context. The tree view, the list view, a slider and a progress bar
+/// are made in it, and the edit control when the fixture asks; the rest of the process
 /// keeps the classic controls.
 pub(crate) struct CommonControls6 {
     context: HANDLE,

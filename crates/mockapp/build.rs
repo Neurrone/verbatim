@@ -14,8 +14,9 @@ fn main() {
     };
     let manifest = std::path::Path::new(&dir).join("mockapp.exe.manifest");
     // Resource 2, not 1: the process keeps the classic common controls,
-    // which its edit control was written against, and the tree view alone
-    // is created in an activation context made from this manifest.
+    // which its edit control was written against, and only the controls that
+    // `common_controls.rs` names are created in an activation context made
+    // from this manifest.
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED,ID=2");
     println!(
         "cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}",

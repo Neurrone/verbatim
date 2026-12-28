@@ -12,7 +12,8 @@
 //!
 //! A node whose fixture gives it an `ia2` has `IAccessible2` too ([`ia2`]).
 //!
-//! Roles and states are the inverse of the tables in `verbatim_ia2::map`.
+//! Roles and states are the inverse of the tables in the reader rules'
+//! `values/roles.rs`.
 
 mod handler;
 mod ia2;
@@ -401,10 +402,7 @@ fn role_to_msaa(role: Role) -> u32 {
     }
 }
 
-// MSAA `STATE_SYSTEM_*` bit values (winuser.h), mirroring the private
-// constants in `verbatim_ia2::map`; redefined here since that module is not
-// public and mockapp intentionally does not depend on `verbatim-ia2` from
-// its shipped binary (only from its tests).
+// MSAA `STATE_SYSTEM_*` bit values (winuser.h).
 const STATE_SYSTEM_UNAVAILABLE: u32 = 0x0000_0001;
 const STATE_SYSTEM_SELECTED: u32 = 0x0000_0002;
 const STATE_SYSTEM_FOCUSED: u32 = 0x0000_0004;
@@ -422,10 +420,10 @@ const STATE_SYSTEM_SELECTABLE: u32 = 0x0020_0000;
 const STATE_SYSTEM_PROTECTED: u32 = 0x2000_0000;
 const STATE_SYSTEM_HASPOPUP: u32 = 0x4000_0000;
 
-/// The inverse of `verbatim_ia2::map::states_from_msaa`: every [`State`]
-/// that table maps has a bit here, so MSAA state fidelity round-trips for
-/// every state MSAA can express (required, invalid entry, and checkable
-/// have no MSAA bit).
+/// The inverse of the reader rules' `states_of_msaa`, but for three states that
+/// it maps and this leaves out, linked, visited and more than one selectable
+/// item: a node with one says nothing of it through MSAA. Required, invalid
+/// entry and checkable have no MSAA bit.
 fn states_to_msaa(states: StateSet) -> u32 {
     let mut bits = 0;
     let mut set = |state: State, bit: u32| {

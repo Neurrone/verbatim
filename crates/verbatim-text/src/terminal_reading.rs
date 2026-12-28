@@ -11,6 +11,10 @@
 //! the quiet-period timer should next fire. The caller reads the terminal,
 //! passes keys as they reach the program, and calls [`TerminalReader::timer`]
 //! when the timer it asked for comes due.
+//!
+//! A name in quotation marks in this module's files, such as ("Rows the keys
+//! own"), is a heading of the old product's terminal model,
+//! `legacy:books/dev/src/explanation/design/terminal-model.md`.
 
 mod caret;
 mod difference;

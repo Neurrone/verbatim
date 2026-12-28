@@ -27,8 +27,8 @@
 //! The recorder that writes the lines is the recording crate's, behind
 //! [`Writes`], so that this module, which the readers' deciding layer on a
 //! reducer's path names, reaches no file, thread or clock. Each of its
-//! methods takes an [`Only`], which only this module makes, so that only
-//! [`Recorded`] and [`Held`] write an input line.
+//! methods takes an [`Only`], which only this module makes, so that no code
+//! outside it writes an input line.
 
 mod call;
 pub mod carrier;

@@ -5,8 +5,8 @@
 ## Sections
 
 - `Settings` — the `settings.toml` schema: `locale`, `log_level`, `windows_crash_dumps`,
-  `general`, `verbatim_keys`, `keyboard`, `uia`, `speech`, `reader`,
-  and `theme` (see "Themes" below).
+  `general`, `verbatim_keys`, `keyboard`, `uia`, `speech`, `audio`,
+  `reader` and `theme` (see "Themes" below).
 
   A number beyond its setting's range, however far, costs only that setting: it
   is used as the nearer end of the range, Core warns in the log with the
@@ -158,6 +158,7 @@
 - `ThemeConfig` — the `[theme]` section (the theme's `id`, `default` for
   the built-in default theme, and the `ThemeOptions` flattened beside it).
 
+## Themes
 
 One model for verbosity, speech, and sounds. A theme decides, for
 everything Verbatim can report (each an indication: a role such as "link", a state such as "checked", a

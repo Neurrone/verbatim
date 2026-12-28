@@ -2,7 +2,7 @@
 
 What Windows raises when the Windows key opens the Start menu, for the rig test of the taskbar's drain ([Core\'s pump, drain and waits](../../books/dev/src/explanation/design/pump.md), "The drain").
 
-Made with `verbatim-event-record` on 2026-12-10, Windows 11 26H2 (10.0.26300.9974), with no screen reader running. Three runs, each with Character Map in front and the steps file `start.steps` (the Windows key after 1.5 s, then 3 s); the recorder takes MSAA focus events and UI Automation focus events from every process, and every other event from its target's process only, so each run has another target. After each, with the Start menu checked to be in front, Escape closed it, after the recording had ended. Print one with `verbatim-event-record print <file>`.
+Made with `verbatim-event-record` on 2026-12-10, Windows 11 26H2 (10.0.26300.9974), with no screen reader running. Three runs, each with Character Map in front and the steps file `start.steps` (the Windows key after 1.5 s, then 3 s); the recorder takes MSAA focus events and UI Automation focus events from every process, and every other event from its target's process only, so each run has another target. After each, with the Start menu checked to be in front, Escape closed it, after the recording had ended. Each is JSON Lines of the recorder's format version 3, which its `print` no longer reads.
 
 | File | Target | MSAA focus | UI Automation focus |
 | --- | --- | --- | --- |

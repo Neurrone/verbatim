@@ -348,7 +348,7 @@ fn bounding_rectangle() -> UiaRect {
 }
 
 /// The `GridItemPattern` provider for a node whose fixture gives it a
-/// `cell`, one row and column wide.
+/// `cell`, with the cell's spans.
 #[implement(IGridItemProvider, Agile = false)]
 struct GridItemProvider {
     tree: SharedTree,
@@ -685,8 +685,6 @@ fn has_state(tree: &SharedTree, index: usize, state: State) -> bool {
     guard.nodes[index].states.contains(state)
 }
 
-/// The `DragPattern` provider of a node in the `dragging` state: grabbed,
-/// moving where it is dropped, with nothing else held.
 /// The drop target's half of a node that is dragged over itself.
 #[implement(windows::Win32::UI::Accessibility::IDropTargetProvider, Agile = false)]
 struct DropTargetProvider;
@@ -700,6 +698,8 @@ impl windows::Win32::UI::Accessibility::IDropTargetProvider_Impl for DropTargetP
     }
 }
 
+/// The `DragPattern` provider of a node in the `dragging` state: grabbed,
+/// moving where it is dropped, with nothing else held.
 #[implement(IDragProvider, Agile = false)]
 struct DragProvider;
 

@@ -23,7 +23,7 @@
 //! `target/e2e-stage` under the workspace root and writes
 //! [`verbatim_config::Settings::for_e2e`]'s fixed settings there, then
 //! launches that staged copy. In remote mode the same settings are written
-//! through the agent beside the `verbatim.exe` [`VERBATIM_EXE_ENV`] names
+//! through the agent in the folder of the path [`VERBATIM_EXE_ENV`] names
 //! on the agent's machine, where the developer copied the stage.
 //!
 //! The harness waits for evidence, never for time: Verbatim sets an event

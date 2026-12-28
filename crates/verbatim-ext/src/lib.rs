@@ -8,8 +8,8 @@
 //! Skeleton only: the extension host phase replaces it
 //! (`docs/roadmap/extension-host.md`).
 
-// This crate is deleted in the rewrite's deletion order, so its
-// violations of the panic-free lints are not fixed.
+// The extension host phase replaces this crate, so its violations of the
+// panic-free lints are not fixed.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

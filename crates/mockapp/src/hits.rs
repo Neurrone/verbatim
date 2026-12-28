@@ -1,5 +1,6 @@
-//! Where every provider call starts: the `slow` command's delay is
-//! applied here, each call answered that much later ([`set_delay`]); and
+//! Where a provider call starts, in each method that calls [`hit`] first, which
+//! not all do: the table, range value and drag providers' are neither slowed
+//! nor held. The `slow` command's delay is applied here, each call answered that much later ([`set_delay`]); and
 //! the `hold` command's hold: the next call, or the next message a client
 //! sends the edit control, announces itself as `held <method>` and waits
 //! until `release` ([`hold_next`], [`release`]); and a `disconnect` that

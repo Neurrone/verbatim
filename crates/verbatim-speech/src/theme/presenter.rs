@@ -408,10 +408,8 @@ fn letter_of(
 }
 
 /// The plain spoken form of one span, or `None` for spans with nothing to
-/// say: empty text, states that are never announced, a bare position
-/// without a set size (which has no useful spoken form), and any future
-/// variant until it is given a spoken form here (`SegmentContent` is
-/// non-exhaustive). `language` is the segment's language, for the
+/// say: empty text, states that are never announced and a bare position
+/// without a set size, which has no useful spoken form. `language` is the segment's language, for the
 /// character table. A line break, or a null character, inside the text is
 /// spoken as a space, as NVDA speaks it (`nvda/source/speech/speech.py`
 /// 189 and 209, `processText`), so the last word of one line never runs into

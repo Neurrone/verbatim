@@ -49,7 +49,7 @@ fn gone() {
 /// the send returns, and sends nothing after it. A step with its character
 /// offset reads the text after `EM_GETSEL`, and that read is refused, which
 /// stops the run there; one with none, as Core's caret steps send it
-/// (`machinery/caret.rs`, `caret_of`), has `EM_GETSEL` as its last call, so
+/// (`machinery/control.rs`, `NodePlan::caret`), has `EM_GETSEL` as its last call, so
 /// it answers its caret once the send returns.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]

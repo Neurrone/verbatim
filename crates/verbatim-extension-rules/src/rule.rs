@@ -57,7 +57,8 @@ impl<T> OneOrMore<T> {
         *self.first
     }
 
-    /// Each of them, in the file's order.
+    /// Each of them: a list's in the file's order, and the facts of one table by
+    /// their names' alphabetical order, since `toml` keeps no other.
     pub fn iter(&self) -> impl Iterator<Item = &T> {
         std::iter::once(&*self.first).chain(&self.rest)
     }

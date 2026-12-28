@@ -311,7 +311,8 @@ const COVERED_ALONE: &[&str] = &["verbatim-core-shell-logic"];
 /// crate's own dependencies they reach, are checked from its source for a
 /// randomly seeded hash map whose order reaches a result; for a clock,
 /// randomness, a thread, the environment or a file; and for global mutable
-/// state that changes a result. The verdict goes into that section with
+/// state that changes a result. The verdict goes into
+/// `books/dev/src/reference/testing.md`, "The crates on a reducer's path", with
 /// its evidence, file and line in the crate's source.
 pub const DETERMINISTIC_THIRD_PARTY: &[&str] = &[
     "serde",

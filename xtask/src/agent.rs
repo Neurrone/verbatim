@@ -1,6 +1,6 @@
 //! The end-to-end agent a command starts for itself and ends when it
-//! ends: `cargo xtask e2e`, `cargo xtask nvda`, `cargo xtask measure`
-//! and `cargo xtask trace scenario` run their scenarios and captures
+//! ends: `cargo xtask e2e`, `cargo xtask nvda` and
+//! `cargo xtask trace scenario` run their scenarios and captures
 //! through one, so no agent started by hand or by a script is left
 //! listening. The agent is the command's child, inside its job
 //! (`crate::contain`), so ending the command by any means ends it.

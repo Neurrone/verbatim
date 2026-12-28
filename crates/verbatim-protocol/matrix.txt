@@ -1,9 +1,10 @@
 # The real-API matrix (books/dev/src/explanation/design/e2e.md, "The real-API matrix").
 #
-# One row per batch step, ask, read, event and act, in the order of their lists
-# in verbatim-model: the steps (OpKind::ALL), the asks beside the batch that
-# call into an application (matrix::ASKS), the property table (PROPERTIES),
-# the event kinds (EVENT_KINDS) and the acts outside the batch (Act::ALL). A row is
+# One row per batch step, ask, read, event and act, in the order of their lists:
+# the steps (verbatim-protocol's OpKind::ALL), the asks beside the batch that
+# call into an application (ASKS, in xtask/src/matrix/file.rs), the property
+# table (verbatim-model's PROPERTIES), the event kinds (verbatim-protocol's
+# EVENT_KINDS) and the acts outside the batch (verbatim-model's Act::ALL). A row is
 # its kind and its name, then its cells in the fixed column order, then
 # a line "live: <heading>" for each quirk of its call in
 # books/dev/src/reference/uia-bugs.md that only live runs can produce.

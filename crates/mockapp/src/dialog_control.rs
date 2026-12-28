@@ -5,8 +5,8 @@
 //! its choices), `list_box` (whose children are its items, several of which can
 //! be selected, a range by Shift with an arrow key), `slider` and
 //! `progress_bar`. Each is at its node's `location`, in the host
-//! window's client coordinates, and starts as its states and value say, a
-//! `disabled` one disabled. A
+//! window's client coordinates, and starts as its states and value say, but
+//! only the buttons take `disabled`. A
 //! client changes one as its user would, by the control's own messages, which
 //! any process may send. A combo box or a slider with a name has a label of
 //! that name made before it, as a dialog template gives one.

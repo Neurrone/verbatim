@@ -2,7 +2,7 @@
 
 What a classic MSAA control raises while a caret key is handled, for the rig tests of the caret job's drain ([Core\'s pump, drain and waits](../../books/dev/src/explanation/design/pump.md), "The drain").
 
-Made with `verbatim-event-record` on 2026-12-10, Windows 11 26H2 (10.0.26300.9974), with no screen reader running, each run through the end-to-end agent with `--window` and the steps file beside its recording. Print either with `verbatim-event-record print <file>`.
+Made with `verbatim-event-record` on 2026-12-10, Windows 11 26H2 (10.0.26300.9974), with no screen reader running, each run through the end-to-end agent with `--window` and the steps file beside its recording. Each is JSON Lines of the recorder's format version 3, which its `print` no longer reads.
 
 ## A plain edit control
 
