@@ -1,7 +1,7 @@
 //! What a log's lines must be in, line by line: their threads, their calls'
 //! answers, their takes, and the objects they name.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 
 use verbatim_windows_calls::api::Call;
@@ -18,21 +18,13 @@ use crate::line::{
     Exit, Header, Kind, Line, Origin, Part, Release, Returned, Take, Typed, WrittenBy,
 };
 
-/// What one thread has said so far, for the checks.
-#[derive(Default)]
-struct ThreadSeen {
-    /// Its calls not yet answered, by line number.
-    open: BTreeSet<NonZeroU64>,
-    /// Its last reading of the clock.
-    clock: Option<u64>,
-}
-
 /// The threads a log has numbered so far, for the checks.
 #[derive(Default)]
 struct Threads {
     /// Each thread seen, by its `thread` line or, after a gap, by a line
-    /// of a thread whose `thread` line was lost.
-    seen: BTreeMap<ThreadNo, ThreadSeen>,
+    /// of a thread whose `thread` line was lost, with its last reading of
+    /// the clock.
+    seen: BTreeMap<ThreadNo, Option<u64>>,
     /// The greatest number seen.
     highest: Option<ThreadNo>,
     /// How many threads the last root part names, which are all there were; none
@@ -43,7 +35,7 @@ struct Threads {
 impl Threads {
     /// Takes `thread`'s reading of the clock, `us`, which never goes back.
     fn reads(&mut self, thread: ThreadNo, gapped: bool, us: u64) -> Result<(), String> {
-        match self.writer(thread, gapped)?.clock.replace(us) {
+        match self.writer(thread, gapped)?.replace(us) {
             Some(last) if us < last => Err(format!(
                 "the clock goes back on its thread, from {last} to {us}"
             )),
@@ -87,15 +79,15 @@ impl Threads {
                 None => format!("thread {} is numbered past the last number", thread.0),
             });
         }
-        self.seen.insert(thread, ThreadSeen::default());
+        self.seen.insert(thread, None);
         self.highest = Some(thread);
         Ok(())
     }
 
-    /// The record of `thread`, which wrote a line; after a gap, a thread
+    /// The last clock reading of `thread`, which wrote a line; after a gap, a thread
     /// with no `thread` line is one whose `thread` line was lost, unless a root
     /// part since the gap does not name it.
-    fn writer(&mut self, thread: ThreadNo, gapped: bool) -> Result<&mut ThreadSeen, String> {
+    fn writer(&mut self, thread: ThreadNo, gapped: bool) -> Result<&mut Option<u64>, String> {
         if !self.seen.contains_key(&thread) {
             if !gapped || self.named.is_some_and(|named| thread.0.get() > named) {
                 return Err(format!("thread {} writes before its thread line", thread.0));
@@ -257,12 +249,12 @@ pub(super) fn check(
             Kind::Typed(Typed(call)) => {
                 refuse_unknown(&call.objects(), &given, gapped).map_err(rule)?;
                 given.receive(call.gives()).map_err(rule)?;
-                threads.writer(thread, gapped).map_err(rule)?.open.insert(n);
+                threads.writer(thread, gapped).map_err(rule)?;
                 typed.insert(n, call.clone());
             }
             Kind::Returned(returned) => {
-                let open = &mut threads.writer(thread, gapped).map_err(rule)?.open;
-                let answered = typed_answer(returned, &mut typed, open, lost_there(returned.call));
+                threads.writer(thread, gapped).map_err(rule)?;
+                let answered = typed_answer(returned, &mut typed);
                 given.receive(answered.map_err(rule)?).map_err(rule)?;
             }
             Kind::Copy(_) | Kind::Delivered(_) | Kind::Release(_) => {
@@ -380,23 +372,14 @@ fn is_process_line(kind: &Kind, n: NonZeroU64, thread: ThreadNo) -> Result<bool,
 
 /// The objects a typed call's answer `returned` gives, its call taken
 /// from `typed`, the typed calls awaiting an answer, so that the answer is
-/// read as its call's answer type: refused when it answers no call of its
-/// thread awaiting one, unless that call's line was `lost`, or when it is
-/// not of its call's answer type.
+/// read as its call's answer type, and refused when it is not of it. `typed`
+/// lacks only a call whose line was lost, since [`Spans::line`] has refused an
+/// answer to any other call its thread is not in.
 fn typed_answer(
     returned: &Returned,
     typed: &mut BTreeMap<NonZeroU64, Call>,
-    open: &mut BTreeSet<NonZeroU64>,
-    lost: bool,
 ) -> Result<Vec<ObjectId>, String> {
-    let call = typed.remove(&returned.call);
-    if !open.remove(&returned.call) && !lost {
-        return Err(format!(
-            "an answer to line {}, which is no call of this thread awaiting one",
-            returned.call
-        ));
-    }
-    let Some(call) = call else {
+    let Some(call) = typed.remove(&returned.call) else {
         return Ok(Vec::new());
     };
     call.answered(&returned.answer)
