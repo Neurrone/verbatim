@@ -89,42 +89,11 @@ pub enum SaveFailure {
 
 /// The saver's word on a write of the settings file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "OutcomeLine", into = "OutcomeLine")]
 pub enum SaveOutcome {
     /// The file holds the settings.
     Written,
     /// It does not.
     Failed(SaveFailure),
-}
-
-/// A [`SaveOutcome`] as a recording's line holds it.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(untagged)]
-enum OutcomeLine {
-    /// Whether it was written: `false` is a write that Windows denied.
-    Written(bool),
-    /// It failed for this.
-    Failed(SaveFailure),
-}
-
-impl From<OutcomeLine> for SaveOutcome {
-    fn from(line: OutcomeLine) -> Self {
-        match line {
-            OutcomeLine::Written(true) => Self::Written,
-            OutcomeLine::Written(false) => Self::Failed(SaveFailure::Denied),
-            OutcomeLine::Failed(why) => Self::Failed(why),
-        }
-    }
-}
-
-impl From<SaveOutcome> for OutcomeLine {
-    fn from(outcome: SaveOutcome) -> Self {
-        match outcome {
-            SaveOutcome::Written => Self::Written(true),
-            SaveOutcome::Failed(SaveFailure::Denied) => Self::Written(false),
-            SaveOutcome::Failed(why @ SaveFailure::Other) => Self::Failed(why),
-        }
-    }
 }
 
 /// The number of one [`FromDialog::Change`], which the GUI's thread counts up

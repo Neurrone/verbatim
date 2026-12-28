@@ -19,6 +19,26 @@ use super::recorded::{ends_recorded, loaded, recording_at, replays};
 const SETTINGS: &str = "settings.toml";
 const BACKUP: &str = "settings.toml.corrupted.bak";
 
+/// What a run waits for before its quit.
+struct Awaits {
+    /// The log's filter, which holds the line.
+    filter: &'static str,
+    /// What the line holds.
+    line: &'static str,
+}
+
+/// Speech runs.
+const SPEECH: Awaits = Awaits {
+    filter: "info",
+    line: "synthesizer started",
+};
+
+/// The GUI is about to show a box, which the level `input_output` tells of.
+const BOX: Awaits = Awaits {
+    filter: "warn,verbatim=debug",
+    line: "a native message box is about to show",
+};
+
 /// What a run whose folder `prepares` left with its settings file came to, by a
 /// recorded start and a clean quit.
 struct Ran {
@@ -31,16 +51,17 @@ struct Ran {
 }
 
 /// Runs a copy of Verbatim beside the settings file at the path `prepares` is
-/// given, holding what that gives until the quit is done. The recording must
-/// replay whole, though it runs no saver and judges none of its lines.
-fn ran<H>(names: &Names, prepares: impl FnOnce(&Path) -> H) -> Ran {
+/// given, holding what that gives until the quit is done, which comes once the log
+/// has what it `awaits`. The recording must replay whole, though it runs no saver and
+/// judges none of its lines.
+fn ran<H>(names: &Names, awaits: &Awaits, prepares: impl FnOnce(&Path) -> H) -> Ran {
     let exe = copied(names, "");
     let file = exe.with_file_name(SETTINGS);
     let held = prepares(&file);
-    let (folder, mut warned) = ends_recorded(names, recording_at(&exe, names, None), |guardian| {
+    let recording = recording_at(&exe, names, None, awaits.filter);
+    let (folder, mut warned) = ends_recorded(names, recording, |guardian| {
         guardian.gui_up(1);
-        // Core tells of a failed file once speech runs, whose answer follows this.
-        guardian.expect_once("synthesizer started");
+        guardian.expect_once(awaits.line);
     });
     drop(held);
     warned.retain(|line| line.contains("settings file"));
@@ -93,7 +114,7 @@ fn is_defaults(text: Option<&str>) -> bool {
 fn a_run_with_no_settings_file_leaves_the_defaults() {
     on_own_desktop!();
     let names = Names::new("settings-none");
-    let ran = ran(&names, |file| {
+    let ran = ran(&names, &SPEECH, |file| {
         std::fs::remove_file(file).expect("no settings file");
     });
     assert_eq!(ran.warned, Vec::<String>::new());
@@ -116,7 +137,7 @@ fn a_run_with_a_broken_settings_file_keeps_it_as_the_backup() {
     const BROKEN: &str = "locale = [not valid\n";
     on_own_desktop!();
     let names = Names::new("settings-broken");
-    let ran = ran(&names, |file| {
+    let ran = ran(&names, &BOX, |file| {
         std::fs::write(file, BROKEN).expect("a broken file");
     });
     let [read, kept] = ran.warned.as_slice() else {
@@ -143,7 +164,7 @@ fn a_run_with_a_held_settings_file_leaves_it_as_it_was() {
     const GOOD: &str = "log_level = \"info\"\n";
     on_own_desktop!();
     let names = Names::new("settings-held");
-    let ran = ran(&names, |file| {
+    let ran = ran(&names, &BOX, |file| {
         std::fs::write(file, GOOD).expect("a good file");
         std::fs::write(file.with_file_name(BACKUP), "older").expect("an older backup");
         let mut options = std::fs::OpenOptions::new();

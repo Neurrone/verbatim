@@ -573,21 +573,6 @@ fn the_command_that_saves_tells_of_the_savers_word() {
     rig.pass(PUMP_MAX_DELAY).nothing();
 }
 
-/// The saver's word reads back from its line: a save that worked, and one that Windows
-/// denied, as the lines of a yes and a no.
-#[test]
-fn the_savers_word_reads_back_from_its_line() {
-    for (word, line) in [
-        (SaveOutcome::Written, "true"),
-        (SaveOutcome::Failed(SaveFailure::Denied), "false"),
-        (SaveOutcome::Failed(SaveFailure::Other), r#""Other""#),
-    ] {
-        assert_eq!(serde_json::to_string(&word).expect("a line"), line);
-        let read: SaveOutcome = serde_json::from_str(line).expect("it reads back");
-        assert_eq!(read, word);
-    }
-}
-
 /// What waits for a save is read back from its line in the recording as what it was,
 /// though no line says which kind it is.
 #[test]

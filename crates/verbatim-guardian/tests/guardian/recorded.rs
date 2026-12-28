@@ -129,21 +129,22 @@ pub fn ends_recorded(
 /// A run recorded as Verbatim runs, its harness given `fault`: its guardian,
 /// its recording process and its folder.
 pub fn recording(names: &Names, fault: Option<&str>) -> (Guardian, ProcessHandle, PathBuf) {
-    recording_at(GUARDIAN.as_ref(), names, fault)
+    recording_at(GUARDIAN.as_ref(), names, fault, "info")
 }
 
-/// [`recording`], by the guardian at `exe`.
+/// [`recording`], by the guardian at `exe`, its `RUST_LOG` `filter`.
 pub fn recording_at(
     exe: &Path,
     names: &Names,
     fault: Option<&str>,
+    filter: &str,
 ) -> (Guardian, ProcessHandle, PathBuf) {
     let copies = names.copies();
     std::fs::create_dir_all(&copies).expect("a folder for the recording");
     let folder = copies.join("recording");
     let path = folder.to_str().expect("a path of text");
     let arguments = ["--record", "detailed", "--record-folder", path];
-    let mut guardian = Guardian::start_at(exe, names, &arguments, fault);
+    let mut guardian = Guardian::filtered(exe, names, (&arguments, fault), filter);
     let recorder = guardian.expect("the recording process started");
     let recorder = ProcessHandle::open(pid_of(&recorder), Access::Watch).expect("it opens");
     (guardian, recorder, folder)
@@ -360,10 +361,14 @@ fn a_start_with_another_synthesizer_is_said_once_and_replays_as_a_whole() {
     on_own_desktop!();
     let names = Names::new("recorded-synth");
     let exe = super::copies::copied(&names, "[speech]\nsynthesizer = \"absent\"\n");
-    let (folder, _) = ends_recorded(&names, recording_at(&exe, &names, None), |guardian| {
-        guardian.core_started();
-        guardian.expect_once("Core is ready");
-    });
+    let (folder, _) = ends_recorded(
+        &names,
+        recording_at(&exe, &names, None, "info"),
+        |guardian| {
+            guardian.core_started();
+            guardian.expect_once("Core is ready");
+        },
+    );
     let whole = loaded(&folder);
     let core = whole.logs.iter().find(|log| is_core(&log.id));
     let said = core.expect("Core's log").lines.iter().filter_map(|line| {
