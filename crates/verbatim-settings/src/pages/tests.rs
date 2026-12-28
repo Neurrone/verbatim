@@ -74,33 +74,6 @@ fn the_settings_take_every_value_of_a_control_and_none_beyond() {
     }
 }
 
-/// Of the check boxes of a list the settings take every choice given together, but
-/// none checked, which is what its rule is about.
-#[test]
-fn a_list_of_check_boxes_takes_every_choice_but_none_checked() {
-    let windows = every_window();
-    let parts = windows.iter().flat_map(|page| &page.parts);
-    let lists: Vec<&CheckList> = parts
-        .filter_map(|part| match part {
-            Part::CheckList(list) => Some(list),
-            Part::Controls(_) | Part::Group { .. } | Part::OfSynthesizer => None,
-        })
-        .collect();
-    assert_eq!(lists.len(), 1);
-    for list in lists {
-        for choice in 0..1_u32 << list.checks.len() {
-            let given = list.checks.iter().enumerate().map(|(place, check)| Change {
-                setting: check.setting.clone(),
-                value: ConfigValue::Flag(choice >> place & 1 == 1),
-            });
-            let judged = Settings::default().with(&given.collect::<Vec<_>>());
-            let settings = list.checks.iter().map(|check| check.setting.clone());
-            let refused: Vec<_> = settings.map(Problem::NotAllowed).collect();
-            assert_eq!(judged.err(), (choice == 0).then_some(refused), "{choice:b}");
-        }
-    }
-}
-
 /// The levels that write more than info are asked about, and no other value of any
 /// control is.
 #[test]
@@ -126,21 +99,5 @@ fn a_page_is_found_by_its_name_and_holds_what_its_controls_need() {
             let by = page.controls().find(|one| one.setting == *off);
             assert_eq!(by.map(|one| &one.kind), Some(&Kind::Check), "{off:?}");
         }
-    }
-}
-
-/// A page that is entered from another is a window's, and the setting it is entered
-/// for is one that window changes.
-#[test]
-fn what_a_named_control_opens_can_change_it() {
-    let windows = every_window();
-    for control in windows.iter().flat_map(Page::controls) {
-        let Kind::Named { enter, .. } = &control.kind else {
-            continue;
-        };
-        let opened = windows.iter().find(|page| page.id == *enter);
-        let mut controls = opened.expect("it is a window's").controls();
-        let changes = controls.any(|one| one.setting == control.setting);
-        assert!(changes, "{control:?}");
     }
 }

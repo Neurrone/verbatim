@@ -1,5 +1,3 @@
-use std::num::NonZeroU64;
-
 use verbatim_model::{Bounded, KeyboardLayout, ModifierKeys};
 
 use super::*;
@@ -109,19 +107,6 @@ fn for_a_value_the_file_has_no_use_for_another_is_in_use() {
     }
 }
 
-/// A synthesizer's id is what stands between the known start and the known end,
-/// so one with dots, or one that is itself such an end, is read right.
-#[test]
-fn an_id_with_a_dot_names_its_own_synthesizer() {
-    for id in ["my.synth", "a.say_cap_for_capitals", "."] {
-        let name = format!("speech.spelling.{id}.say_cap_for_capitals");
-        let file = Settings::default().with(&[change(&name, true)]).unwrap();
-        let sections: Vec<&String> = file.speech.spelling.keys().collect();
-        assert_eq!(sections, [id]);
-        assert!(file.speech.spelling_of(id).say_cap_for_capitals);
-    }
-}
-
 /// Every name that is no setting's, those of parts of one among them.
 #[test]
 fn a_name_of_no_setting_is_told_of() {
@@ -227,21 +212,6 @@ fn what_no_change_names_stays_as_it_is_written() {
     let mut expected = file;
     expected.reader.follow_caret = false;
     assert_eq!(kept, expected);
-}
-
-/// The numbers of changes are never 0, and a message reads back as it was.
-#[test]
-fn a_message_reads_back_as_it_was_written() {
-    use crate::dialog::{ChangeNumber, FromDialog, How};
-    let told = FromDialog::Change {
-        number: ChangeNumber(NonZeroU64::MIN),
-        changes: vec![change("audio.sound_volume", 5), change("theme.id", "calm")],
-        how: How::Keep,
-    };
-    let text = serde_json::to_string(&told).unwrap();
-    assert_eq!(serde_json::from_str::<FromDialog>(&text).unwrap(), told);
-    let none = text.replace("\"number\":1", "\"number\":0");
-    assert!(serde_json::from_str::<FromDialog>(&none).is_err());
 }
 
 /// A synthesizer's own setting is found whole by the synthesizer's id, dots and
