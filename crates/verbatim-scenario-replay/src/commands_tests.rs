@@ -12,14 +12,13 @@ use verbatim_model::{
     Earcon, KeySeq, Role, SegmentContent, TraceId, UtteranceId, UtteranceSegment,
 };
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Json, Kind, Recorded, Sent};
+use verbatim_recording::line::{Kind, Recorded, Sent};
 use verbatim_recording::load::{Lacks, Log};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
-use verbatim_speech::hosting::ToHost;
-use verbatim_speech::reducer::{FromCore, OutputGeneration, Say, ToSpeech};
-use verbatim_speech::{ActiveTheme, IndexMark, Renderer, SpeechItem, SpeechSequence};
+use verbatim_speech::reducer::{FromCore, Say, ToSpeech};
+use verbatim_speech::{ActiveTheme, Renderer};
 use verbatim_windows_calls::api::route::Route;
 
 use crate::judge::Judge;
@@ -31,10 +30,6 @@ use crate::recording::Process;
 enum Step {
     /// Core said a button, whose role is a sound, and a word.
     Said(u64),
-    /// The synthesizer was given it, whole.
-    Given(u64),
-    /// What it was given is to be dropped, and given again.
-    Dropped,
     /// This happened to it.
     Was(&'static str, u64),
     /// Core reported its start, by a sound.
@@ -48,7 +43,7 @@ enum Step {
     /// Speech wrote this of what it did, with this content.
     Wrote(&'static str, &'static str),
 }
-use Step::{Dropped, Given, Handed, Played, Said, Started, Unplayed, Was, Wrote};
+use Step::{Handed, Played, Said, Started, Unplayed, Was, Wrote};
 
 const WORDS: &str = "Save";
 
@@ -82,7 +77,6 @@ fn recorded(steps: &[Step]) -> Log {
     .unwrap();
     let lines = Carrier::<carrier::Speech>::of(memory.recorder);
     let events = Carrier::<carrier::Start>::of(memory.recorder);
-    let mut parts = 0;
     for step in steps {
         match *step {
             Said(id) => {
@@ -101,27 +95,6 @@ fn recorded(steps: &[Step]) -> Log {
                 let _ = memory
                     .recorder
                     .send(Route::ToSpeech, ToSpeech::Core(content));
-            }
-            Given(id) => {
-                parts += 1;
-                let given = ToHost::Speak {
-                    generation: OutputGeneration(parts),
-                    sequence: SpeechSequence {
-                        utterance: UtteranceId(id),
-                        trace_id: trace,
-                        language: None,
-                        items: vec![
-                            SpeechItem::Mark(IndexMark::Sound(0)),
-                            SpeechItem::Text(WORDS.to_owned()),
-                        ],
-                    },
-                };
-                let given = Json::of(&json!({"Host": [1, given]})).unwrap();
-                let _ = memory.recorder.send(Route::SpeechToHost, given);
-            }
-            Dropped => {
-                let lowest = json!({"Control": {"Lowest": parts + 1}});
-                let _ = memory.recorder.send(Route::SpeechToAudio, lowest);
             }
             Was(what, id) => lines
                 .observe(|| Recorded::of(what, &json!({"utterance": id})).map(Observed::Speech)),
@@ -156,39 +129,24 @@ fn recorded(steps: &[Step]) -> Log {
     memory.log().unwrap()
 }
 
-/// An utterance ends before a later one is heard, and one with words is heard only
-/// from a synthesizer.
+/// An utterance ends before a later one is heard.
 #[test]
-fn an_utterance_with_no_end_or_no_synthesizer_is_noticed() {
-    let first = [Said(1), Said(2), Given(1), Was(START, 1)];
+fn an_utterance_with_no_end_is_noticed() {
+    let first = [Said(1), Said(2), Was(START, 1)];
     let after = |then: &[Step]| log(&[&first, then].concat());
-    // The second is given again, as to a host started after the first ended.
     let sound: [&[Step]; 3] = [
-        &[
-            Was(END, 1),
-            Given(2),
-            Dropped,
-            Given(2),
-            Was(START, 2),
-            Was(FAILED, 2),
-        ],
+        &[Was(END, 1), Was(START, 2), Was(FAILED, 2)],
         &[Was(CUT, 1), Was(CUT, 2)],
         &[],
     ];
     for then in sound {
         assert_eq!(after(then), Vec::<String>::new());
     }
-    let differing: [(&str, &[Step]); 2] = [
-        ("1 never ended", &[Given(2), Was(START, 2)]),
-        ("2 was heard, but", &[Was(END, 1), Was(END, 2)]),
-    ];
-    for (what, then) in differing {
-        let found = after(then);
-        assert!(
-            matches!(found.as_slice(), [only] if only.contains(what)),
-            "{what}: {found:?}"
-        );
-    }
+    let found = after(&[Was(START, 2)]);
+    assert!(
+        matches!(found.as_slice(), [only] if only.contains("1 never ended")),
+        "{found:?}"
+    );
 }
 
 /// An event's sound that its line reports is played at once, or a fault says,

@@ -1,10 +1,11 @@
 //! What a recording's speech must hold as a whole, by Core's log alone, which no
 //! replayed code makes again: the replay of speech's thread holds each step
-//! against its lines, and a step that both made wrongly looks right to it. What the
-//! hosts were given is held by [`given`], and the hook's cuts and pauses by [`cuts`].
+//! against its lines, and a step that both made wrongly looks right to it. The hook's
+//! cuts and pauses are held by [`cuts`]. What a host is given of each utterance is
+//! the speech reducer's rule, which its own tests hold
+//! (`crates/verbatim-speech/src/reducer/tests/`).
 
 mod cuts;
-mod given;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -63,8 +64,7 @@ fn unread(number: u64, error: &serde_json::Error) -> String {
 }
 
 /// Each way in which what `process` said is not whole: an utterance that never
-/// ended though one said later was heard; one of which the synthesizers' hosts were
-/// given other than what Core said, or out of its order ([`given::unlike`]); a key's
+/// ended though one said later was heard; a key's
 /// cut or pause that speech never took ([`cuts::lost`]); an event's sound
 /// neither played nor said not to be ([`unplayed`]); and each line read for these
 /// whose content is not what it names. What was handed on before the
@@ -106,12 +106,6 @@ pub(crate) fn unlike(process: &Process) -> Vec<String> {
         found.extend(read.err().map(|error| unread(*number, &error)));
     }
     found.extend(unplayed(process));
-    for what in given::unlike(process) {
-        // It reads some of the same lines, and an unread one is told of once.
-        if !found.contains(&what) {
-            found.push(what);
-        }
-    }
     found.extend(cuts::lost(process));
     for (at, (id, ended)) in handed.iter().enumerate() {
         let later = || heard.range(at.saturating_add(1)..).next().is_some();
