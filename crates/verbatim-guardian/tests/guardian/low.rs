@@ -9,33 +9,21 @@
 // The helper's results are its exit code.
 #![allow(clippy::exit)]
 
-use std::ffi::OsString;
-use std::os::windows::ffi::OsStrExt as _;
 use std::time::Duration;
 
+use verbatim_agent::low::{LOW, LowTest};
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{InjectedFault, Request};
 use verbatim_process::guardian::job::{Access, ProcessHandle};
-use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL, LocalFree,
-    WAIT_OBJECT_0,
-};
-use windows::Win32::Security::Authorization::ConvertStringSidToSidW;
-use windows::Win32::Security::{
-    DuplicateTokenEx, GetLengthSid, PSID, SID_AND_ATTRIBUTES, SecurityImpersonation,
-    SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE,
-    TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenIntegrityLevel, TokenPrimary,
-};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GENERIC_READ, GENERIC_WRITE};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE, OPEN_EXISTING,
 };
 use windows::Win32::System::Threading::{
-    CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, GetCurrentProcess, GetExitCodeProcess,
-    OpenProcess, OpenProcessToken, PROCESS_ACCESS_RIGHTS, PROCESS_INFORMATION,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTUPINFOW,
-    TerminateProcess, WaitForSingleObject,
+    OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE,
 };
-use windows::core::{HSTRING, PWSTR};
+use windows::core::HSTRING;
 
 use super::{Guardian, Names, bound, pid_of, quit};
 
@@ -51,9 +39,6 @@ const BASE: u32 = 0x4C00_0000;
 /// The helper's exit when it is not at Low integrity, so a run that did not
 /// lower it fails rather than passes.
 const NOT_LOW: u32 = 0x4FFF_FFFF;
-
-/// Low integrity's level, `SECURITY_MANDATORY_LOW_RID`.
-const LOW: u32 = 0x1000;
 
 /// The ways at the pipes, first in the exit, in order.
 const PIPE_WAYS: [&str; 4] = [
@@ -290,115 +275,8 @@ fn open_process(pid: u32, right: PROCESS_ACCESS_RIGHTS) -> Tried {
 /// Runs [`low_integrity_helper`] in a child of this test's executable at
 /// Low integrity, given `targets`, and gives its exit code.
 fn run_low(targets: &str) -> u32 {
-    let token = low_token();
-    let exe = std::env::current_exe().expect("this test's executable");
-    let line = format!(
-        "\"{}\" low::low_integrity_helper --exact --test-threads=1",
-        exe.display()
-    );
-    let mut line: Vec<u16> = line.encode_utf16().chain([0]).collect();
-    let mut environment: Vec<(OsString, OsString)> = std::env::vars_os()
-        .filter(|(name, _)| name != HELPER)
-        .collect();
-    environment.push((HELPER.into(), targets.into()));
-    let block: Vec<u16> = environment
-        .iter()
-        .flat_map(|(name, value)| {
-            name.encode_wide()
-                .chain([u16::from(b'=')])
-                .chain(value.encode_wide())
-                .chain([0])
-        })
-        .chain([0])
-        .collect();
-    let startup = STARTUPINFOW {
-        cb: u32::try_from(size_of::<STARTUPINFOW>()).expect("its size"),
-        ..Default::default()
-    };
-    let mut process = PROCESS_INFORMATION::default();
-    // SAFETY: the Low primary token made above; a NUL-terminated, writable
-    // command line; a Unicode environment block ended by two NULs, which
-    // outlives the call; and local in and out structures.
-    unsafe {
-        CreateProcessAsUserW(
-            Some(token),
-            &HSTRING::from(exe.as_os_str()),
-            Some(PWSTR(line.as_mut_ptr())),
-            None,
-            None,
-            false,
-            CREATE_UNICODE_ENVIRONMENT,
-            Some(block.as_ptr().cast()),
-            None,
-            &raw const startup,
-            &raw mut process,
-        )
-    }
-    .expect("the helper starts at Low integrity");
-    let bound = u32::try_from(bound().as_millis()).expect("the bound in milliseconds");
-    // SAFETY: the helper's process handle, which the start returned.
-    let waited = unsafe { WaitForSingleObject(process.hProcess, bound) };
-    if waited != WAIT_OBJECT_0 {
-        // SAFETY: the same handle, opened with every right.
-        let _ = unsafe { TerminateProcess(process.hProcess, 1) };
-    }
-    let mut code = 0;
-    // SAFETY: the same handle and a local out value.
-    unsafe { GetExitCodeProcess(process.hProcess, &raw mut code) }.expect("the helper's exit");
-    for handle in [process.hThread, process.hProcess, token] {
-        // SAFETY: a handle this test owns, closed once.
-        let _ = unsafe { CloseHandle(handle) };
-    }
-    assert_eq!(
-        waited, WAIT_OBJECT_0,
-        "the helper did not end within the bound"
-    );
-    code
-}
-
-/// A primary token of this process's, lowered to Low integrity.
-fn low_token() -> HANDLE {
-    let mut own = HANDLE::default();
-    let rights = TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT | TOKEN_ASSIGN_PRIMARY;
-    // SAFETY: the current process's pseudo-handle, which needs no closing.
-    let current = unsafe { GetCurrentProcess() };
-    // SAFETY: that handle and a local out handle.
-    unsafe { OpenProcessToken(current, rights, &raw mut own) }.expect("this process's token");
-    let mut low = HANDLE::default();
-    // SAFETY: the token opened above, with the right to duplicate; a local
-    // out handle.
-    unsafe {
-        DuplicateTokenEx(
-            own,
-            rights,
-            None,
-            SecurityImpersonation,
-            TokenPrimary,
-            &raw mut low,
-        )
-    }
-    .expect("a copy of the token");
-    // SAFETY: the token opened above, closed once.
-    let _ = unsafe { CloseHandle(own) };
-    let mut sid = PSID::default();
-    // SAFETY: a NUL-terminated SID string and a local out pointer, freed below.
-    unsafe { ConvertStringSidToSidW(&HSTRING::from("S-1-16-4096"), &raw mut sid) }
-        .expect("Low's SID");
-    let label = TOKEN_MANDATORY_LABEL {
-        Label: SID_AND_ATTRIBUTES {
-            Sid: sid,
-            // SE_GROUP_INTEGRITY.
-            Attributes: 0x20,
-        },
-    };
-    // SAFETY: the valid SID converted above.
-    let sid_length = unsafe { GetLengthSid(sid) };
-    let length = u32::try_from(size_of::<TOKEN_MANDATORY_LABEL>()).expect("its size") + sid_length;
-    // SAFETY: the copy, opened with the right to adjust its default; the
-    // label and its SID outlive the call.
-    unsafe { SetTokenInformation(low, TokenIntegrityLevel, (&raw const label).cast(), length) }
-        .expect("the copy lowered to Low");
-    // SAFETY: the SID the conversion allocated, freed once.
-    let _ = unsafe { LocalFree(Some(HLOCAL(sid.0))) };
-    low
+    let helper = LowTest::start("low::low_integrity_helper", (HELPER, targets), None);
+    helper
+        .ended_within(bound())
+        .expect("the helper ends within the bound")
 }

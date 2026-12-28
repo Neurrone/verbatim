@@ -21,6 +21,8 @@ verbatim-agent.workspace = true
 verbatim-log.workspace = true
 verbatim-model.workspace = true
 verbatim-ia2.workspace = true
+verbatim-input = { workspace = true, features = ["fixtures"] }
+verbatim-input-windows.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-reader-rules-rewrite.workspace = true
 verbatim-scenario-replay.workspace = true
@@ -29,6 +31,7 @@ verbatim-test-temp.workspace = true
 verbatim-live.workspace = true
 verbatim-process.workspace = true
 verbatim-recording = { workspace = true, features = ["test-support"] }
+verbatim-speech.workspace = true
 verbatim-uia = { workspace = true, features = ["test-support"] }
 verbatim-uia-rops.workspace = true
 verbatim-win32.workspace = true

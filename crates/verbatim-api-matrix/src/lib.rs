@@ -17,6 +17,7 @@
 //!
 //! - A cell `supported a::b` names the module at `src/a/b.rs` or `src/a/b/mod.rs`, which holds a test function named after each outcome its row's kind requires (`Row::outcomes`).
 //! - Every test is in a module a cell names, but for a column's `facts` module, whose tests are named by what they pin; the `uia-remote` column's is `contract::facts`.
+//! - The file's `system` blocks name their tests one by one: what Verbatim relies on of Windows beside the accessibility APIs, such as the keyboard hook's in `system::keyboard_hook`.
 //! - Each kind of the readers' emitter table has its `uia-remote` cell `supported contract` and a case `contract` in `src/contract/`, so a new kind of program cannot reach the outposts without its case.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -48,5 +49,7 @@ mod ia2;
 mod messages;
 #[cfg(test)]
 mod msaa;
+#[cfg(test)]
+mod system;
 #[cfg(test)]
 mod uia;

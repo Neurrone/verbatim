@@ -15,6 +15,7 @@
 //! they opened with an ordinary close request, waiting for them to go. These
 //! are the same operations for Verbatim's suite.
 
+use std::collections::BTreeSet;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::path::Path;
@@ -30,11 +31,12 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, SendInput};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, FindWindowW, GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE,
-    GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowTextW,
-    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindowVisible, PostMessageW,
-    SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SendMessageTimeoutW,
-    SetForegroundWindow, ShowWindowAsync, WM_CLOSE, WM_COMMAND, WS_EX_NOACTIVATE, WS_MINIMIZEBOX,
+    AllowSetForegroundWindow, EnumWindows, FindWindowExW, FindWindowW, GA_ROOTOWNER, GWL_EXSTYLE,
+    GWL_STYLE, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowTextW,
+    GetWindowThreadProcessId, HWND_MESSAGE, IsHungAppWindow, IsIconic, IsWindowVisible,
+    PostMessageW, SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE,
+    SendMessageTimeoutW, SetForegroundWindow, ShowWindowAsync, WM_CLOSE, WM_COMMAND,
+    WS_EX_NOACTIVATE, WS_MINIMIZEBOX,
 };
 use windows::core::{BOOL, PWSTR, w};
 
@@ -632,6 +634,29 @@ pub(crate) fn all_top_level_windows() -> Vec<HWND> {
         );
     }
     windows
+}
+
+/// The file name of each program with a window on this desktop, shown or not,
+/// message-only ones included. One that runs on another desktop, whose
+/// keyboard hook is given none of this one's keys, is not among them.
+#[must_use]
+pub fn programs_with_windows() -> BTreeSet<String> {
+    let mut windows = all_top_level_windows();
+    let mut last = None;
+    // SAFETY: walks the message-only windows, each found after the last, which
+    // may have closed: the call then fails and the walk ends.
+    while let Ok(window) = unsafe { FindWindowExW(Some(HWND_MESSAGE), last, None, None) } {
+        windows.push(window);
+        last = Some(window);
+    }
+    let pid_of = |window| {
+        let mut pid = 0;
+        // SAFETY: tolerates any handle; writes the local.
+        unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) };
+        pid
+    };
+    let pids: BTreeSet<u32> = windows.into_iter().map(pid_of).collect();
+    pids.into_iter().filter_map(image_name).collect()
 }
 
 fn window_text(window: HWND) -> String {

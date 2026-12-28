@@ -91,7 +91,7 @@ pub const CLIENT: i32 = -4;
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// The matrix's turn, for the length of one test.
-fn turn() -> MutexGuard<'static, ()> {
+pub fn turn() -> MutexGuard<'static, ()> {
     ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
