@@ -8,9 +8,10 @@ const APART: u64 = 30_000;
 /// the reader's cut and the period Windows had taken.
 const CUT_WITHIN: u64 = 300_000;
 
-/// How soon after a key nothing can be its answer, in 100 ns: 10 ms, the period of
-/// sound that the engine had taken before it.
-const TAKEN: u64 = 100_000;
+/// How long after a key a sound may still be the speech it cuts, in 100 ns: 20 ms,
+/// the period of sound that the engine had taken and the next, which it may take
+/// before the cut. An answer that begins sooner is not told apart from it.
+const TAKEN: u64 = 200_000;
 
 /// A stretch that sounds, by the performance counter in 100 ns: from its first
 /// frame above the silence level until its last.

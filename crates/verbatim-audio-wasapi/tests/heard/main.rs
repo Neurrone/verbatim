@@ -10,7 +10,8 @@
 //!
 //! It needs a sound device and is ignored for that (Claude, 2026-12-25); the
 //! crate's unit tests cover the rule itself everywhere. Run it with
-//! `cargo nextest run -p verbatim-audio-wasapi --run-ignored only`.
+//! `cargo nextest run -p verbatim-audio-wasapi --run-ignored only -j1`: two at once
+//! would hear each other on the device.
 
 // It calls the interfaces the crate wraps, and a test may panic and compute
 // freely.
@@ -215,7 +216,7 @@ fn told(name: &str, capture: &mut Capture, given: &[f32], start: u64) -> String 
 /// frame, though Windows fades in a stream that starts on a frame that is not
 /// silent.
 #[test]
-#[ignore = "needs a sound device (Claude, 2026-12-25): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+#[ignore = "needs a sound device (Claude, 2026-12-25): cargo nextest run -p verbatim-audio-wasapi --run-ignored only -j1"]
 fn a_sound_after_a_pause_is_heard_from_its_first_frame() {
     sounds_after_pauses_are_heard_whole(0);
 }
@@ -224,7 +225,7 @@ fn a_sound_after_a_pause_is_heard_from_its_first_frame() {
 /// paused as it played: the stream, stopped for that and started again with nothing
 /// to play, plays what comes next whole.
 #[test]
-#[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+#[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only -j1"]
 fn a_sound_on_a_device_kept_awake_is_heard_from_its_first_frame() {
     sounds_after_pauses_are_heard_whole(30);
 }
@@ -323,7 +324,7 @@ fn a_sound_is_heard_on(output: &str, on: &IMMDevice, not_on: Option<&IMMDevice>)
 /// With a device other than the default one chosen, sound is played on it and not on
 /// the default one.
 #[test]
-#[ignore = "needs two sound devices (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+#[ignore = "needs two sound devices (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only -j1"]
 fn a_chosen_device_is_the_one_played_on() {
     let (outputs, default) = outputs();
     let chosen = outputs.iter().find(|device| id(device) != id(&default));
@@ -333,7 +334,7 @@ fn a_chosen_device_is_the_one_played_on() {
 
 /// An ID that no device has: the default device is played on in its place.
 #[test]
-#[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+#[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only -j1"]
 fn with_the_chosen_device_not_there_the_default_one_is_played_on() {
     let (_, default) = outputs();
     a_sound_is_heard_on(NO_DEVICE, &default, None);
@@ -342,7 +343,7 @@ fn with_the_chosen_device_not_there_the_default_one_is_played_on() {
 /// Another device chosen as a sound plays, the default one by its ID, cuts it, and the
 /// next sound is heard whole there.
 #[test]
-#[ignore = "needs a sound device (Claude, 2026-12-28): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+#[ignore = "needs a sound device (Claude, 2026-12-28): cargo nextest run -p verbatim-audio-wasapi --run-ignored only -j1"]
 fn a_sound_is_heard_on_a_device_chosen_as_another_plays() {
     let calls = Calls::default();
     let mut builder = mixer(&kept_awake(0), &calls);
@@ -464,7 +465,7 @@ fn sounds_after_pauses_are_heard_whole(awake: i64) {
 /// format and level, through a cut too, and silence once the awake time is over; and
 /// silence all along with none set.
 #[test]
-#[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+#[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only -j1"]
 fn white_noise_is_heard_while_the_device_is_kept_awake() {
     /// Half a second.
     const LOOKED_AT: usize = 24_000;
