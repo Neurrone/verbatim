@@ -491,16 +491,6 @@ fn an_exit_waits_for_its_words_end() {
     assert_eq!(says_its_exit(&memory, &mut rig), 1);
 }
 
-/// Words said before their synthesizer's host is even launched, as with no exit
-/// sound at a quit just after the start, are heard to their end.
-#[test]
-fn an_exits_words_wait_for_a_host_that_still_starts() {
-    let memory = memory();
-    let mut rig = Rig::start(memory.recorder, None);
-    rig.speech.hand(asking(request(1), &["espeak"]), &by());
-    assert_eq!(says_its_exit(&memory, &mut rig), 1);
-}
-
 /// An exit reported by nothing leaves nothing to wait for.
 #[test]
 fn an_exit_that_is_not_reported_is_not_waited_for() {

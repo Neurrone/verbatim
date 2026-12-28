@@ -476,8 +476,8 @@ fn an_exit_for_no_closing_child_is_a_defect_alone() {
     );
 }
 
-/// What the settings dialog says, and the saver's word on its changes, are the
-/// reducer's as they came.
+/// What the settings dialog says, and the saver's and the audio thread's words on its
+/// changes, are the reducer's as they came.
 #[test]
 fn the_dialogs_items_are_the_reducers() {
     let taken = |item| Noting::new(ExitRead::Code(0), false).takes(Waking::Item(item));
@@ -505,22 +505,13 @@ fn the_dialogs_items_are_the_reducers() {
         matches!(inputs.as_slice(), [Input::Saved { keeps, written: SaveOutcome::Failed(SaveFailure::Other) }] if *keeps == waited),
         "{inputs:?}"
     );
-}
-
-/// Whether an audio device opened is the reducer's as it came.
-#[test]
-fn an_audio_devices_answer_is_the_reducers() {
-    let asked = verbatim_protocol::peer::fixtures::request(3);
-    for came in [true, false] {
-        let item = Item::DeviceOpened {
-            request: asked,
-            opened: came,
-        };
-        let (inputs, _) = Noting::new(ExitRead::Code(0), false).takes(Waking::Item(item));
+    let request = verbatim_protocol::peer::fixtures::request(3);
+    for opened in [true, false] {
+        let (inputs, _) = taken(Item::DeviceOpened { request, opened });
         assert!(
             matches!(
                 inputs.as_slice(),
-                [Input::DeviceOpened { request, opened }] if (*request, *opened) == (asked, came)
+                [Input::DeviceOpened { request: of, opened: came }] if (*of, *came) == (request, opened)
             ),
             "{inputs:?}"
         );

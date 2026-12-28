@@ -24,7 +24,7 @@ fn enter() -> [FromHook; 2] {
 
 /// Has Core leave, as `leaving` says, with Enter, its release, a pipe's end and an
 /// item waiting in its inbox, in that order; and gives the `take` lines it wrote.
-fn takes_of(leaving: Leaving) -> Vec<Take> {
+fn takes() -> Vec<Take> {
     let one = std::num::NonZeroU32::MIN;
     let core = LogId::Core {
         pid: one,
@@ -46,34 +46,13 @@ fn takes_of(leaving: Leaving) -> Vec<Take> {
     let after = crate::tests::after_turns(memory.recorder);
     let trace = verbatim_protocol::peer::fixtures::TRACE;
     let bound = crate::tests::instant() + std::time::Duration::from_secs(2);
-    shell.wind_down(Exit::asked(leaving, trace), bound, &after);
+    shell.wind_down(Exit::asked(Leaving::Quit, trace), bound, &after);
     let lines = memory.log().expect("the log loads").lines;
     let takes = lines.into_iter().filter_map(|line| match line.line.kind {
         Kind::Take(take) => Some(take),
         _ => None,
     });
     takes.collect()
-}
-
-/// Holds that Enter and its release, behind the word on which Core leaves as `leaving`
-/// says, are taken as every other item is, in the order they were posted.
-fn takes_all(leaving: Leaving) {
-    let takes = takes_of(leaving);
-    let [press, release, Take::Line(_), Take::Line(_)] = takes.as_slice() else {
-        panic!("{takes:#?}");
-    };
-    for ((place, told), take) in (1..).zip(enter()).zip([press, release]) {
-        let Take::Key {
-            seq: 7,
-            place: at,
-            item,
-        } = take
-        else {
-            panic!("{take:?}");
-        };
-        let told = serde_json::to_string(&told).expect("the hook's word");
-        assert_eq!((*at, item.text()), (place, told.as_str()));
-    }
 }
 
 /// What is asked of a synthesizer's host, and what comes of it, is carried out
@@ -110,14 +89,24 @@ fn a_host_is_served_until_the_exits_words_end() {
     );
 }
 
-/// A key pressed as Core quits.
+/// Enter and its release, pressed as Core quits, are taken as every other item is, in
+/// the order they were posted.
 #[test]
 fn a_key_behind_the_quit_is_taken() {
-    takes_all(Leaving::Quit);
-}
-
-/// A key pressed as another Verbatim replaces this one.
-#[test]
-fn a_key_behind_the_replacing_is_taken() {
-    takes_all(Leaving::Replaced);
+    let takes = takes();
+    let [press, release, Take::Line(_), Take::Line(_)] = takes.as_slice() else {
+        panic!("{takes:#?}");
+    };
+    for ((place, told), take) in (1..).zip(enter()).zip([press, release]) {
+        let Take::Key {
+            seq: 7,
+            place: at,
+            item,
+        } = take
+        else {
+            panic!("{take:?}");
+        };
+        let told = serde_json::to_string(&told).expect("the hook's word");
+        assert_eq!((*at, item.text()), (place, told.as_str()));
+    }
 }

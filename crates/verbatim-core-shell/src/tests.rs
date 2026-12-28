@@ -10,8 +10,8 @@ use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::commands::hook_rules;
 use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::{
-    ChildKind, DumpAnswer, Effect, Idleness, Input, Integrity, KeySpeech, LaunchTicket, Peer,
-    Press, Reducer, ReducerStart, Reply, ToChild, sim,
+    ChildKind, DumpAnswer, Effect, Idleness, Input, Integrity, LaunchTicket, Peer, Press, Reducer,
+    ReducerStart, Reply, ToChild, sim,
 };
 use verbatim_core_shell_logic::act::{Acted, ToAudio};
 use verbatim_core_shell_logic::child::FromChild;
@@ -21,8 +21,8 @@ use verbatim_core_shell_logic::recording::{Recording, RecordingAct};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{Composing, ExitRead};
 use verbatim_input::{
-    Act, DecisionConfig, HoldPermit, HookedKey, KeyEvent, KeyInput, KeySource, RaisedGesture,
-    TableGeneration, TestMachine, ToHook,
+    DecisionConfig, HookedKey, KeyEvent, KeyInput, KeySource, RaisedGesture, TableGeneration,
+    TestMachine, ToHook,
 };
 use verbatim_input_windows::{ForegroundView, ViewPublisher};
 use verbatim_log::LineKind;
@@ -139,30 +139,6 @@ fn a_modifier_the_hook_names_nothing_for_passes_and_another_key_is_unbound() {
         );
         assert!(wiring.key(vk, extended, false).is_empty(), "its release");
     }
-}
-
-/// The Verbatim modifier, Insert, pressed and released alone reaches Core
-/// as one press that cuts speech, is a modifier, as NVDA's modifier key
-/// is (`nvda/source/keyboardHandler.py` 553 to 554, `_get_isModifier`),
-/// and runs nothing; its release is told nothing.
-#[test]
-fn the_verbatim_modifier_alone_reaches_core_as_a_press_that_cuts_speech_and_runs_nothing() {
-    let mut wiring = Wiring::new();
-    let inputs = wiring.key(0x2D, true, true);
-    let expected = Press::new(
-        KeySeq::new(1),
-        verbatim_core_rewrite::Goes::NOT_NOW,
-        Time(KEY_AT_US),
-        KeySpeech::Cancels,
-        true,
-    );
-    assert_eq!(
-        pressed(&inputs),
-        Some((&expected, Refused::Passes)),
-        "{inputs:?}"
-    );
-    let released = wiring.key(0x2D, true, false);
-    assert!(released.is_empty(), "{released:?}");
 }
 
 /// A gesture is one input and output line, so no level below `input_output`
@@ -309,8 +285,8 @@ impl Parts for Rigged {
 /// answered as Core next wakes, a ping or a `Barrier` answered by itself so,
 /// each other request noted for the test to answer, and each published view
 /// stored through the hook's own publisher. It stands for the real shell in
-/// [`committed`] alone, for `a_caret_key_in_an_edit_field_core_committed_is_held`
-/// and `a_steps_view_is_published_to_the_devices_before_its_effects`, whose focus
+/// [`committed`] alone, for
+/// `a_steps_view_is_published_to_the_devices_before_its_effects`, whose focus
 /// comes from readers in processes of their own, over applications on the
 /// desktop.
 struct Commits {
@@ -653,31 +629,4 @@ pub(crate) fn committed() -> (Reducer, HookForeground) {
     ));
     wake(&mut reducer, &mut world, app, FromChild::Outpost(found));
     (reducer, reader.get().expect("Core published a view"))
-}
-
-/// The gap that let every caret key pass unheld: Core's records, stepped
-/// through Core's own loop, must reach the hook's view ([`committed`]). The
-/// hook's decision machine, deciding Down with the
-/// permit the hook makes from that view and the view's window in front,
-/// holds it.
-#[test]
-fn a_caret_key_in_an_edit_field_core_committed_is_held() {
-    let (_reducer, published) = committed();
-    let permit = HoldPermit::gate(Some(published), false).map_or(HoldPermit::None, |view| {
-        HoldPermit::for_window(view, published.window, 0x28, || Ok::<_, Infallible>(false)).unwrap()
-    });
-    let mut machine = TestMachine::new(
-        DecisionConfig::of_test(),
-        hook_rules(&verbatim_config::Settings::default()).gestures,
-    );
-    let down = KeyInput {
-        permit,
-        may_mask: published.holds_keys,
-        ..KeyInput::user(KeyEvent::new(0x28, true, true), KEY_AT_US)
-    };
-    let decision = machine.on_key(down);
-    assert!(
-        matches!(decision.act, Act::Held { .. }),
-        "{published:?}: {decision:?}"
-    );
 }

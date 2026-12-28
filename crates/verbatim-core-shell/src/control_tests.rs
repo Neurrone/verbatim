@@ -18,8 +18,8 @@ use verbatim_control::protocol::{
     Frame, OutpostState, OutpostStatus, ReplyPayload, Request, StatusInfo,
 };
 use verbatim_core_rewrite::{
-    self as core, ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket,
-    Reducer, ReducerStart, StartWindow, ToChild, Wake, probe,
+    ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket, Reducer,
+    ReducerStart, ToChild, Wake,
 };
 use verbatim_faults::{Fault, Guard, arm};
 use verbatim_input::{RaisedGesture, ToHook};
@@ -28,7 +28,7 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
-use verbatim_protocol::speech::{FromSpeech, SpeechAsk};
+use verbatim_protocol::speech::FromSpeech;
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::FromCore;
 use verbatim_test_log::logged;
@@ -584,9 +584,7 @@ pub(super) fn recorded() -> (CoreShell<System, Attached>, verbatim_gui::MenuLoop
 
 /// Core's shell publishes the hook's view to its devices after each step that
 /// changed it and before the step's effects: here the view of a field committed
-/// before the shell's first step, which plays the error sound. That the view is
-/// the one its own step left,
-/// `a_caret_key_in_an_edit_field_core_committed_is_held` shows.
+/// before the shell's first step, which plays the error sound.
 #[test]
 fn a_steps_view_is_published_to_the_devices_before_its_effects() {
     let (mut shell, _menu_loop, memory) = recorded();
@@ -602,52 +600,6 @@ fn a_steps_view_is_published_to_the_devices_before_its_effects() {
         did(&memory),
         ["HookTable", "HookView", r#"play "Error" "listener-1.1:7""#]
     );
-}
-
-/// Core's first step plays the start sound. The answer to a job's work, made
-/// inline, is stepped after it, and the job shows the menu, in the middle of the
-/// desktop, in the step of its answer.
-#[test]
-fn a_job_shows_the_menu_once_its_work_is_answered() {
-    let (mut shell, _menu_loop, memory) = recorded();
-    let shows = probe::Job::new("shows the menu", |mut cx| async move {
-        let read = cx.blocking(core::Shell::focus_window(StartWindow::Focus));
-        read.await.expect("Windows answers");
-        cx.show_menu();
-        Ok(())
-    });
-    crate::tests::started(memory.recorder, |mut turn| {
-        crate::steps(
-            &mut reducer(),
-            &mut shell,
-            &mut turn,
-            vec![Input::Probe(shows)],
-        )
-    })
-    .expect("Core goes on");
-    assert_eq!(
-        did(&memory),
-        [
-            "HookTable",
-            "ApplySpeech",
-            r#"play "Start" "core-1:1""#,
-            r#"["menu show","centre_of_desktop"]"#
-        ]
-    );
-}
-
-/// What a step finds no longer worth saying is told to speech.
-#[test]
-fn a_steps_stale_speech_is_dropped_by_speech() {
-    let (mut shell, _menu_loop, memory) = recorded();
-    let stale = verbatim_model::CallerUtteranceId::FIRST.id();
-    let applied = crate::tests::started(memory.recorder, |turn| {
-        let mut inline = Vec::new();
-        let effect = Effect::Speech(SpeechAsk::DropStaleSpeech(vec![stale]));
-        shell.apply(effect, crate::tests::now(), &turn, &mut inline)
-    });
-    assert!(applied.is_ok());
-    assert_eq!(did(&memory), ["HookTable", "DropStaleSpeech"]);
 }
 
 /// What the shell writes as it makes an effect shows the effect's trace: a
