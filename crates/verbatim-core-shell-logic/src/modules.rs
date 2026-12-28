@@ -218,11 +218,11 @@ impl LoadedModules {
         let mut loaded = BTreeMap::new();
         let mut refused = Vec::new();
         for LoadedModule { folder, outcome } in modules {
-            match outcome {
-                Ok(good) => {
-                    loaded.insert(good.name, good.module);
-                }
-                Err(_) => refused.push(folder),
+            // Why it was refused is in the log.
+            if let Ok(good) = outcome {
+                loaded.insert(good.name, good.module);
+            } else {
+                refused.push(folder);
             }
         }
         BuiltInModules::Listed { loaded, refused }
