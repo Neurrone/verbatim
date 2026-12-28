@@ -32,7 +32,7 @@ pub trait Outgoing: NamesIds + std::fmt::Debug {
     fn of(&self) -> Of;
 
     /// What a newer event replaces it by, if it is an event.
-    fn merge_key(&self) -> Option<MergeKey>;
+    fn merge_key(&self) -> Option<MergeKey<'_>>;
 }
 
 impl Outgoing for FromListener {
@@ -52,7 +52,7 @@ impl Outgoing for FromListener {
         }
     }
 
-    fn merge_key(&self) -> Option<MergeKey> {
+    fn merge_key(&self) -> Option<MergeKey<'_>> {
         match self {
             Self::Event(tell) => tell.merge_key(),
             Self::Answer(_) | Self::Process(_) => None,
@@ -77,7 +77,7 @@ impl Outgoing for FromOutpost {
         }
     }
 
-    fn merge_key(&self) -> Option<MergeKey> {
+    fn merge_key(&self) -> Option<MergeKey<'_>> {
         match self {
             Self::Event { tell, .. } => tell.merge_key(),
             Self::Answer(_) => None,

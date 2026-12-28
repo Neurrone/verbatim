@@ -9,6 +9,8 @@
 mod event_kinds;
 mod held;
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
@@ -146,7 +148,7 @@ pub struct WinEventTell {
 impl WinEventTell {
     /// The event's key, `None` for one never merged.
     #[must_use]
-    pub fn merge_key(&self) -> Option<MergeKey> {
+    pub fn merge_key(&self) -> Option<MergeKey<'static>> {
         let of = Merged::Object(self.ids, self.thread);
         MergeKey::of(self.event.kind(), None, of)
     }
@@ -195,8 +197,8 @@ pub struct ReaderUiaTell {
 impl ReaderUiaTell {
     /// The event's key, `None` for one never merged.
     #[must_use]
-    pub fn merge_key(&self) -> Option<MergeKey> {
-        let of = Merged::element(self.element.runtime_id().clone());
+    pub fn merge_key(&self) -> Option<MergeKey<'_>> {
+        let of = Merged::element(self.element.runtime_id());
         MergeKey::of(self.event.kind(), self.event.changed(), of)
     }
 }
@@ -217,7 +219,7 @@ pub struct HungTell {
 impl HungTell {
     /// The event's key: one of the same window.
     #[must_use]
-    pub fn merge_key(&self) -> Option<MergeKey> {
+    pub fn merge_key(&self) -> Option<MergeKey<'static>> {
         let window = Merged::Window(self.window.window.handle);
         MergeKey::of(EventKind::HungWindow, None, window)
     }
@@ -244,7 +246,7 @@ pub struct ReaderTerminalTell {
 impl ReaderTerminalTell {
     /// The event's key: one of the follow's one node.
     #[must_use]
-    pub fn merge_key(&self) -> Option<MergeKey> {
+    pub fn merge_key(&self) -> Option<MergeKey<'static>> {
         MergeKey::of(EventKind::TerminalChanged, None, Merged::Node)
     }
 }
@@ -296,7 +298,7 @@ impl ListenerTell {
 
     /// The event's key, `None` for one never merged.
     #[must_use]
-    pub fn merge_key(&self) -> Option<MergeKey> {
+    pub fn merge_key(&self) -> Option<MergeKey<'_>> {
         match self {
             Self::WinEvent(tell) => tell.merge_key(),
             Self::UiaFocus(_) => None,
@@ -342,7 +344,7 @@ impl ReaderOutpostTell {
 
     /// The event's key, `None` for one never merged.
     #[must_use]
-    pub fn merge_key(&self) -> Option<MergeKey> {
+    pub fn merge_key(&self) -> Option<MergeKey<'_>> {
         match self {
             Self::Uia(tell) => tell.merge_key(),
             Self::Terminal(tell) => tell.merge_key(),
@@ -383,19 +385,20 @@ impl ReaderTold {
 /// Changes of the states by two properties are two, as NVDA's limiter keeps
 /// them by the property's own id
 /// (`nvdaHelper/local/UIAEventLimiter/eventRecord.h`), so each says what it
-/// is of.
+/// is of. A tell's own borrows its element's id, since a reader compares it
+/// with those of all that wait.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MergeKey {
+pub struct MergeKey<'a> {
     kind: EventKind,
     changed: Option<Changed>,
-    of: Merged,
+    of: Merged<'a>,
 }
 
 /// What events are merged by.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Merged {
+pub enum Merged<'a> {
     /// An element, made only by [`Merged::element`].
-    Element(ElementKey),
+    Element(Cow<'a, ElementKey>),
     /// An MSAA object, with the thread that raised its event, both of which
     /// NVDA's limiter keys an event by
     /// (`IAccessibleHandler/orderedWinEventLimiter.py` 89).
@@ -406,19 +409,19 @@ pub enum Merged {
     Window(WindowHandle),
 }
 
-impl Merged {
+impl<'a> Merged<'a> {
     /// The element with `runtime_id`.
     #[must_use]
-    pub const fn element(runtime_id: ElementKey) -> Self {
-        Self::Element(runtime_id)
+    pub const fn element(runtime_id: &'a ElementKey) -> Self {
+        Self::Element(Cow::Borrowed(runtime_id))
     }
 }
 
-impl MergeKey {
+impl<'a> MergeKey<'a> {
     /// The key of an event of kind `kind`, of what `changed` for a
     /// property's change, about `of`; `None` for one never merged.
     #[must_use]
-    pub fn of(kind: EventKind, changed: Option<Changed>, of: Merged) -> Option<Self> {
+    pub fn of(kind: EventKind, changed: Option<Changed>, of: Merged<'a>) -> Option<Self> {
         match kind.entry().merge {
             Merge::Never => None,
             Merge::AtTheReader | Merge::Throughout => Some(Self { kind, changed, of }),
@@ -428,10 +431,17 @@ impl MergeKey {
     /// The key as Core's queue merges by it; `None` for a kind merged at the
     /// reader alone.
     #[must_use]
-    pub fn in_core(self) -> Option<Self> {
-        match self.kind.entry().merge {
+    pub fn in_core(self) -> Option<MergeKey<'static>> {
+        let Self { kind, changed, of } = self;
+        let of = match of {
+            Merged::Element(id) => Merged::Element(Cow::Owned(id.into_owned())),
+            Merged::Object(ids, thread) => Merged::Object(ids, thread),
+            Merged::Node => Merged::Node,
+            Merged::Window(window) => Merged::Window(window),
+        };
+        match kind.entry().merge {
             Merge::Never | Merge::AtTheReader => None,
-            Merge::Throughout => Some(self),
+            Merge::Throughout => Some(MergeKey { kind, changed, of }),
         }
     }
 }

@@ -187,7 +187,7 @@ pub(crate) enum Kind {
     /// `gainFocus`.
     Focus,
     /// Another event's, of this teller and kind, with what it is merged by.
-    Event(Teller, EventKind, Option<MergeKey>),
+    Event(Teller, EventKind, Option<MergeKey<'static>>),
     /// Any other.
     Other,
 }
@@ -204,7 +204,7 @@ pub(crate) enum Stands {
 impl Kind {
     /// The kind of the job of an event of `kind` that `teller` told, whose
     /// key is `merge`, merged by it where Core's queue merges the kind.
-    pub(crate) fn of_event(teller: Teller, kind: EventKind, merge: Option<MergeKey>) -> Self {
+    pub(crate) fn of_event(teller: Teller, kind: EventKind, merge: Option<MergeKey<'_>>) -> Self {
         match Facts::of(kind).job {
             JobKind::Event => Self::Event(teller, kind, merge.and_then(MergeKey::in_core)),
             JobKind::Focus => Self::Focus,
