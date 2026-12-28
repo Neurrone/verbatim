@@ -81,7 +81,7 @@ NVDA's ring writes a changed value into its configuration in memory at once (`sy
 
 Verbatim saves a change once the synthesizer's host has answered that it runs. One made just before a quit is lost where that answer has not been taken: usually a moment, but longer while the host starts or finishes the words it is saying. A change not yet answered when a switch of synthesizer begins is lost in the same way. So is the first of two quick changes of one setting where the synthesizer refuses the second: the first is heard, and the file keeps the older value. A step of the ring not yet answered is lost too where the settings dialog's slider then tries the same setting and Escape undoes that.
 
-**Approved** (Dickson, 2026-12-27 and, for the two quick changes, 2026-12-28); the step lost to a slider is **Pending** (Claude, 2026-12-28).
+**Approved** (Dickson, 2026-12-27 and, for the two quick changes and the step lost to a slider, 2026-12-28).
 
 ### An audio device lost or missing
 
@@ -123,7 +123,7 @@ NVDA saves the choice first. With eSpeak NG it then says that the synthesizer co
 
 NVDA handles no error of Windows' as it lists the devices for its Audio page (`getOutputDevices`, `utils/mmdevice.py`; `AudioPanel.makeSettings`, `gui/settingsDialogs.py`). In Verbatim the page opens with that one control unavailable, its paragraph says that the devices could not be listed, and OK leaves the device as it was.
 
-**Pending** (Claude, 2026-12-28).
+**Approved** (Dickson, 2026-12-28).
 
 ### Sounds that follow the voice's volume
 
@@ -195,7 +195,7 @@ NVDA makes its whole Voice group again from the configuration when the synthesiz
 
 Verbatim: only what is the synthesizer's own changes: the controls of its settings are made again, and the capital pitch, "cap" and spelling settings show the new synthesizer's values. An edit of any other control stays until OK, Apply or Cancel. The focus stays where it is, or goes to the first of the synthesizer's settings where it was on one of those.
 
-**Pending** (Claude, 2026-12-28).
+**Approved** (Dickson, 2026-12-28).
 
 ### Select Synthesizer while it switches
 
@@ -205,7 +205,7 @@ Verbatim: OK leaves the window open with "Switching synthesizer" shown under the
 
 The window is modal over the settings dialog, as NVDA's (`onChangeSynth`, `gui/settingsDialogs.py`). The menu's Settings item, chosen while it is open, opens nothing, and nothing is said of that: the focus goes to Select Synthesizer. NVDA's rule against opening a dialog is for message boxes alone (`gui/blockAction.py`), so it does not refuse either; it asks for the focus on its settings dialog (`popupSettingsDialog`, `gui/__init__.py`), which is disabled then.
 
-**Pending** (Claude, 2026-12-28).
+**Approved** (Dickson, 2026-12-28).
 
 ### Sonification
 

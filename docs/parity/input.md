@@ -16,7 +16,7 @@ NVDA asks its settings whether a key is an NVDA key at every press and for every
 
 In Verbatim a key keeps the part it had as it went down until it comes up: Caps Lock held as the Verbatim key toggles nothing, and a key pressed with it is still a Verbatim gesture, by the new settings' commands. A Caps Lock held as an ordinary key as it becomes a Verbatim key stays ordinary likewise. No key is thus half one thing and half another. What users hear differs in two ways while the key is still held: a command pressed with it runs and speaks in Verbatim, where in NVDA the key goes to the application; and NVDA says Caps Lock's new state as the repeat toggles it, where Verbatim toggles nothing. A tap of a key that is then no Verbatim key hands nothing over, where NVDA still counts it as the first of a double tap. The settings dialog's Keyboard page is what changes them while Verbatim runs.
 
-**Pending** (Claude, 2026-12-28).
+**Approved** (Dickson, 2026-12-28).
 
 ### Typed-character echo
 
