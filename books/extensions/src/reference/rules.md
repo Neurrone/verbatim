@@ -27,7 +27,7 @@ Leave out the announcement of a nameless pane in a `WorkerW` window. A **window 
 
 Rules live in [`module.toml`](manifests.md), in TOML. At the top:
 
-- `applications`: a list of program names without their file's last ending, such as `.exe`, `.bin` or `.tmp`, or `"any"`.
+- `applications`: a list of program names without their file's last ending, such as `.exe`, `.bin` or `.tmp`, or `"any"`. A name that still ends in `.exe` or `.bin` without its last ending, such as that of `setup.exe.tmp`, cannot be written.
 - `sleep-mode`, optional: Verbatim stays silent in those programs.
 - `typing-echo`, optional: typed keys are spoken outside edit fields too.
 

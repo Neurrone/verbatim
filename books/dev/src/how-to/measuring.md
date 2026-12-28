@@ -68,8 +68,10 @@ scenario as `VERBATIM_E2E_VERBATIM_EXE`, cannot be combined with
 everything a run stages: `verbatim-guardian.exe`,
 `verbatim-core.exe`, `verbatim-outpost.exe`,
 `verbatim-listener.exe`, `verbatim-recorder.exe`,
-`verbatim-synth-host.exe`, `text_box_form.exe`, `espeak-ng-data` and
-`sounds`, naming each one missing. It also refuses
+`verbatim-synth-host.exe`, `text_box_form.exe`, `espeak-ng-data`,
+`sounds` and `extensions`, naming each one missing. A build that lacks only
+`extensions`, being older than the built-in modules, is run without them. It
+also refuses
 to start while `VERBATIM_E2E_VERBATIM_EXE` is set in its environment,
 since it sets that variable itself.
 

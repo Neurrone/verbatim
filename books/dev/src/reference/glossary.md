@@ -45,7 +45,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   is refused whole as a reader decodes it.
   [verbatim-protocol](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-protocol/src/lib.rs).
 - **Built-in** — a module folder shipped with Verbatim under
-  `extensions/builtin/` (planned), with the same rules, hooks and API as an
+  `extensions/builtin/`, with the same rules, hooks and API as an
   installed module, but always on: never listed, installed or disabled.
   [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Capability** — a group of host functions a module imports, derived

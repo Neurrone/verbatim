@@ -112,7 +112,7 @@ These global commands stay in Core, because they report or change the extension 
 
 ### Moved from the skeleton
 
-- [ ] Built-ins under `extensions/builtin/<module>/` (planned) with their `locale/` folders.
+- [ ] Built-ins under `extensions/builtin/<module>/` with their `locale/` folders.
 - [ ] `verbatim-ext` and `verbatim-ext-api` replaced, with `books/extensions/` and the extension install dialog's page rewritten.
 
 ## Verification

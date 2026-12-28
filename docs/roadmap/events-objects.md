@@ -25,7 +25,7 @@ So that a new fact read from an application changes few files. [Rules-only exten
 
 The format, its matcher and the corrections in code that have a rule are built before this phase, in [rules-only extensions](rules-only-extensions.md).
 
-- [ ] The rest moved from `docs/porting/rules/` into their modules under `extensions/builtin/` (planned), each as it is tried in its program.
+- [ ] The rest moved from `docs/porting/rules/` into their modules under `extensions/builtin/`, each as it is tried in its program.
 
 Corrections in code that no rule covers yet. Each goes in the change that ships its rule, or stays with its reason:
 
