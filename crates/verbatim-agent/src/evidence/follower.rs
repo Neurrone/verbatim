@@ -152,7 +152,10 @@ impl Follower {
     }
 
     /// The shorter of the client's two timeouts, before which no call of its own
-    /// times out; none where they cannot be read.
+    /// times out; none where they cannot be read. That holds with connection recovery
+    /// off, which is the default and which nothing in this crate changes: with it on, a
+    /// client adjusts its timeouts for a provider that does not respond (Microsoft's
+    /// documentation of `IUIAutomation6::get_ConnectionRecoveryBehavior`).
     pub(crate) fn least_timeout(&self) -> Duration {
         // SAFETY: plain reads of the client's settings, here and below.
         let connection = unsafe { self.client.ConnectionTimeout() };

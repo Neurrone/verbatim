@@ -19,7 +19,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_E_TIMEOUT, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_ProcessIdPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::IsWindow;
-use windows::core::HRESULT;
+use windows::core::{BSTR, HRESULT};
 
 pub(crate) use follower::Follower;
 
@@ -205,14 +205,7 @@ pub(crate) fn focus_named(
             if process.is_some_and(|process| still.contains(&process.cast_unsigned())) {
                 return Ok(None);
             }
-            let asked = Instant::now();
-            // SAFETY: a plain COM call on a live interface.
-            let read = unsafe { focus.element().CurrentName() };
-            let took = asked.elapsed();
-            let Some(read) = unless_cut_short(read, took, follower.least_timeout(), || {
-                own_window_went(focus)
-            })?
-            else {
+            let Some(read) = name_now(focus, follower.least_timeout())? else {
                 return Ok(None);
             };
             last = read.to_string();
@@ -233,45 +226,91 @@ pub(crate) fn unless_gone<T>(read: windows::core::Result<T>) -> io::Result<Optio
     }
 }
 
-/// As [`unless_gone`], and `None` too of a read that UI Automation answered
-/// with its timeout code though it `took` less than `least`, the shorter of the
-/// client's timeouts, or when the element's window `went`; it is logged. UI
-/// Automation answers a read that its window's destruction cuts short with either
-/// code: as Escape closes Notepad's Open dialog, the read of the dialog's focused
-/// control has ended with this one, and so has a read as Enter on an item closes
-/// Verbatim's menu, whose items have no window of their own to ask after. Of a
-/// window still there, after a whole timeout, it is a failure, as every other code
-/// is.
-fn unless_cut_short<T>(
-    read: windows::core::Result<T>,
+/// The name of `focus` as it is now, and `None` of one that went while it was read;
+/// `least` is the shorter of its client's timeouts. A read cut short is logged with
+/// what came with the focus's event, which costs no call.
+fn name_now(focus: &ById, least: Duration) -> io::Result<Option<BSTR>> {
+    let asked = Instant::now();
+    // SAFETY: a plain COM call on a live interface.
+    let read = unsafe { focus.element().CurrentName() };
+    let took = asked.elapsed();
+    let window = own_window(focus);
+    let cut = read.as_ref().err().and_then(|error| {
+        cut_short(error, took, least, || {
+            // SAFETY: a plain query of any window handle.
+            window.is_some_and(|window| !unsafe { IsWindow(Some(window)) }.as_bool())
+        })
+    });
+    let Some(cut) = cut else {
+        return unless_gone(read);
+    };
+    let cached = |id| focus.cached_or_default(id).ok();
+    let name = cached(UIA_NamePropertyId.0).and_then(|name| variant_string(&name));
+    let process = cached(UIA_ProcessIdPropertyId.0).and_then(|id| variant_i32(&id));
+    match cut {
+        CutShort::Early => tracing::info!(
+            ?took,
+            ?least,
+            ?name,
+            ?process,
+            ?window,
+            "the read of the focus's name ended with the timeout code before any timeout had passed"
+        ),
+        CutShort::WindowWent => tracing::info!(
+            ?took,
+            ?least,
+            ?name,
+            ?process,
+            ?window,
+            "the focus's window went as its name was read"
+        ),
+    }
+    Ok(None)
+}
+
+/// What tells that UI Automation's timeout code is of a read cut short.
+#[derive(Debug, PartialEq, Eq)]
+enum CutShort {
+    /// It came before either of the client's timeouts had passed.
+    Early,
+    /// The element's own window is no more.
+    WindowWent,
+}
+
+/// What tells that a read that ended with `error` was cut short, if it was: UI
+/// Automation answered it with its timeout code though it `took` less than `least`,
+/// the shorter of the client's timeouts, or when the element's window `went`. It
+/// answers a read that its window's destruction cuts short with this code or with
+/// that of an element that went ([`unless_gone`]): as Escape closes Notepad's Open
+/// dialog, the read of the dialog's focused control has ended with this one, and so
+/// has a read as Enter on an item closes Verbatim's menu, whose items have no window
+/// of their own to ask after. Of a window still there, after a whole timeout, it is a
+/// failure, as every other code is.
+fn cut_short(
+    error: &windows::core::Error,
     took: Duration,
     least: Duration,
     went: impl FnOnce() -> bool,
-) -> io::Result<Option<T>> {
-    match read {
-        Err(error)
-            if error.code() == HRESULT(UIA_E_TIMEOUT.cast_signed()) && (took < least || went()) =>
-        {
-            tracing::info!(?took, "the focus went as its name was read");
-            Ok(None)
-        }
-        read => unless_gone(read),
+) -> Option<CutShort> {
+    if error.code() != HRESULT(UIA_E_TIMEOUT.cast_signed()) {
+        None
+    } else if took < least {
+        Some(CutShort::Early)
+    } else {
+        went().then_some(CutShort::WindowWent)
     }
 }
 
-/// Whether the window that came with `focus`'s event as its own is no more;
-/// not of an element with no window of its own, which nothing tells.
-fn own_window_went(focus: &ById) -> bool {
+/// The window that came with `focus`'s event as its own; none of an element with
+/// no window of its own.
+fn own_window(focus: &ById) -> Option<HWND> {
     let cached = focus.cached_or_default(UIA_NativeWindowHandlePropertyId.0);
-    let handle = cached.ok().and_then(|handle| variant_i32(&handle));
-    handle.is_some_and(|handle| {
-        // Windows' handles are 32 bits, which UI Automation gives as a number.
-        let window = HWND(std::ptr::with_exposed_provenance_mut(
-            usize::try_from(handle.cast_unsigned()).unwrap_or_default(),
-        ));
-        // SAFETY: a plain query of any window handle.
-        !window.is_invalid() && !unsafe { IsWindow(Some(window)) }.as_bool()
-    })
+    let handle = cached.ok().and_then(|handle| variant_i32(&handle))?;
+    // Windows' handles are 32 bits, which UI Automation gives as a number.
+    let window = HWND(std::ptr::with_exposed_provenance_mut(
+        usize::try_from(handle.cast_unsigned()).unwrap_or_default(),
+    ));
+    (!window.is_invalid()).then_some(window)
 }
 
 #[cfg(test)]
@@ -291,15 +330,13 @@ mod tests {
     #[test]
     fn a_timeout_is_waited_past_only_when_it_came_early_or_the_window_went() {
         const LEAST: Duration = Duration::from_secs(2);
-        let read = |code: HRESULT, took, went| {
-            unless_cut_short::<u32>(Err(code.into()), took, LEAST, || went)
-        };
+        let cut = |code: HRESULT, took, went| cut_short(&code.into(), took, LEAST, || went);
         let timeout = HRESULT(UIA_E_TIMEOUT.cast_signed());
-        assert_eq!(read(timeout, LEAST, true).expect("gone"), None);
+        assert_eq!(cut(timeout, LEAST, true), Some(CutShort::WindowWent));
         let early = Duration::from_millis(1_999);
-        assert_eq!(read(timeout, early, false).expect("cut short"), None);
-        assert!(read(timeout, LEAST, false).is_err());
-        assert!(read(E_FAIL, Duration::ZERO, true).is_err());
+        assert_eq!(cut(timeout, early, false), Some(CutShort::Early));
+        assert_eq!(cut(timeout, LEAST, false), None);
+        assert_eq!(cut(E_FAIL, Duration::ZERO, true), None);
     }
 
     #[test]
