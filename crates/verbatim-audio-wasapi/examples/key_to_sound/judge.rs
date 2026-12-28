@@ -35,11 +35,11 @@ pub(crate) struct Levels {
     pub(crate) heard: f32,
 }
 
-/// The levels for speech. NVDA keeps a sound's faint beginning from 1/1024 up
-/// (`nvda/nvdaHelper/local/silenceDetect.h`), and Verbatim skips it up to 1/512
-/// (`crates/verbatim-speech/src/trim.rs`). So an answer is timed from a level well
-/// above both, or NVDA would be timed from what Verbatim leaves out. Where speech ends
-/// is judged by the lower one, so that its faint end is not taken for silence.
+/// The levels for speech. Both readers keep a sound's faint beginning from about 1/1024
+/// up (`nvda/nvdaHelper/local/silenceDetect.h`, `crates/verbatim-speech/src/trim.rs`).
+/// An answer is timed from a level well above that, from where a person hears it. Where
+/// speech ends is judged by the lower one, so that its faint end is not taken for
+/// silence.
 pub(crate) const SPEECH: Levels = Levels {
     sounds: 0.001,
     heard: 0.01,

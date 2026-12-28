@@ -15,9 +15,12 @@
 
 use verbatim_audio::PcmFormat;
 
-/// A sample this close to zero is silence: about -54 dBFS, well below the
-/// quietest speech sound a synthesizer produces.
-const QUIET: u16 = 64;
+/// A sample this close to zero is silence: 31, the greatest sample over 1,024, as
+/// in NVDA (`nvda/nvdaHelper/local/silenceDetect.h`, `defaultThreshold`). It is no
+/// higher because a word can begin fainter than that: at twice this level NVDA cut
+/// the first "f" and "v" of words that German Eloquence spoke (nvaccess/nvda
+/// #18003).
+const QUIET: u16 = i16::MAX.unsigned_abs() / 1_024;
 
 /// How many frames `samples` begins with that are silence: what is skipped of
 /// an utterance's first audio, and a recording keeps of each chunk.
@@ -39,7 +42,8 @@ mod tests {
         let mono = PcmFormat::mono(rate);
         assert_eq!(quiet_frames(mono, &[0, 3, 500, 0]), 2);
         assert_eq!(quiet_frames(mono, &[0; 100]), 100);
-        assert_eq!(quiet_frames(mono, &[64, -64, -65]), 2);
+        assert_eq!(quiet_frames(mono, &[31, -31, 32]), 2);
+        assert_eq!(quiet_frames(mono, &[31, -31, -32]), 2);
         let two = std::num::NonZeroU16::new(2).unwrap();
         let stereo = PcmFormat {
             channels: two,
