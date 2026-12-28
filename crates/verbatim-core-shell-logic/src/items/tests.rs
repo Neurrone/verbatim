@@ -3,7 +3,9 @@
 
 use std::convert::Infallible;
 
-use verbatim_config::dialog::{ChangeNumber, FromDialog, ToDialog, WaitingKeep};
+use verbatim_config::dialog::{
+    ChangeNumber, FromDialog, SaveFailure, SaveOutcome, ToDialog, WaitingKeep,
+};
 use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, Idleness, Input, LaunchTicket, Leaving, Reply, ToChild,
 };
@@ -497,10 +499,10 @@ fn the_dialogs_items_are_the_reducers() {
     )));
     let (inputs, _) = taken(Item::Saved {
         keeps: waited.clone(),
-        written: false,
+        written: SaveOutcome::Failed(SaveFailure::Other),
     });
     assert!(
-        matches!(inputs.as_slice(), [Input::Saved { keeps, written: false }] if *keeps == waited),
+        matches!(inputs.as_slice(), [Input::Saved { keeps, written: SaveOutcome::Failed(SaveFailure::Other) }] if *keeps == waited),
         "{inputs:?}"
     );
 }

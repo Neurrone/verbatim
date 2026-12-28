@@ -706,7 +706,7 @@ fn a_save_the_dialog_waits_for_comes_back_with_its_change() {
     let [
         verbatim_core_rewrite::Input::Saved {
             keeps,
-            written: true,
+            written: verbatim_config::dialog::SaveOutcome::Written,
         },
     ] = &taken[..]
     else {

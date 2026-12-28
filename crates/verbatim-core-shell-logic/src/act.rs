@@ -99,9 +99,9 @@ impl Act {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 pub enum Saving<S, K = WaitingKeep> {
-    /// A save that answers a change of the settings dialog's.
+    /// A save that a change of the settings dialog's, or a command, waits for.
     ForKeep {
-        /// The change.
+        /// What waits.
         keep: K,
         /// What is saved.
         settings: S,
@@ -117,7 +117,7 @@ impl HandOff for Saving<&Settings, &WaitingKeep> {
 }
 
 /// Writes by `by`, the turn that is to do it, that `settings` are to be saved, and
-/// for which change of the settings dialog's, if any.
+/// for which change of the settings dialog's, or command, if any.
 pub(crate) fn saving(settings: &Settings, keep: Option<&WaitingKeep>, by: &impl Hands) -> Acted {
     let _ = by.send(match keep {
         Some(keep) => Saving::ForKeep { keep, settings },

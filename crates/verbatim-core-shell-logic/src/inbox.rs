@@ -7,7 +7,7 @@ use std::fmt::Debug;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use verbatim_config::dialog::{FromDialog, WaitingKeep};
+use verbatim_config::dialog::{FromDialog, SaveOutcome, WaitingKeep};
 use verbatim_core_rewrite::{ChildKind, HarnessNumber};
 use verbatim_input::FromHook;
 use verbatim_model::TraceId;
@@ -103,13 +103,13 @@ pub enum Item<P: Parts> {
     Dialog(FromDialog),
     /// The GUI refused the settings dialog or Exit, since a message box is up.
     BlockedByBox,
-    /// The saver's word on a write that changes of the settings dialog waited
-    /// for, posted from its thread.
+    /// The saver's word on a write that changes of the settings dialog, or the
+    /// command that saves the settings, waited for, posted from its thread.
     Saved {
-        /// The changes, all that the write covered.
+        /// What waited, all that the write covered.
         keeps: NonEmpty<WaitingKeep>,
-        /// Whether the file was written.
-        written: bool,
+        /// What became of the write.
+        written: SaveOutcome,
     },
     /// Whether the audio device that Core asked for opened, posted from the mixer's
     /// delivery thread; from Core's own where the mixer could not be asked.

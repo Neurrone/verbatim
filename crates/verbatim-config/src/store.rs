@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Serialize, Serializer};
 use verbatim_log::Category;
-use verbatim_settings::dialog::Notice;
+use verbatim_settings::dialog::{Notice, SaveFailure, SaveOutcome};
 use verbatim_settings::{FileRead, Settings};
 
 use crate::ConfigStore;
@@ -314,10 +314,29 @@ pub struct Write {
 }
 
 impl Write {
-    /// Whether the file holds the settings now.
+    /// What it came to for whoever waits for it: whether the file holds the settings
+    /// now, and if not, why.
     #[must_use]
-    pub const fn is_whole(&self) -> bool {
-        matches!(self.came_to, Written::Whole { .. })
+    pub fn outcome(&self) -> SaveOutcome {
+        match &self.came_to {
+            Written::Whole { .. } => SaveOutcome::Written,
+            Written::Failed { error, .. } => SaveOutcome::Failed(match error {
+                SaveError::Io(_, error) => failure(error),
+                SaveError::Serialize(_) => SaveFailure::Other,
+            }),
+            Written::Unkept(error) => SaveOutcome::Failed(failure(error)),
+        }
+    }
+}
+
+/// Which of NVDA's two causes `error` is. Its first is Python's `PermissionError`,
+/// which Python makes of these Windows errors: a denied access (5), a disk that is
+/// write-protected or not ready (19 and 21) and a file another program holds (32 and
+/// 33) among them. Rust's [`io::ErrorKind`] names fewer of them so.
+fn failure(error: &io::Error) -> SaveFailure {
+    match error.raw_os_error() {
+        Some(5 | 16 | 19..=36 | 65 | 82 | 83 | 108 | 132 | 158 | 167) => SaveFailure::Denied,
+        Some(_) | None => SaveFailure::Other,
     }
 }
 

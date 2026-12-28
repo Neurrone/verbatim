@@ -1,7 +1,7 @@
 //! What the C++ layer builds the settings dialog from: its pages with their words
 //! looked up, each control's state, and the words of what went wrong.
 
-use verbatim_config::dialog::{PageId, Shown, Words};
+use verbatim_config::dialog::{PageId, SaveFailure, Shown, Words};
 use verbatim_config::pages::{Control, Kind, Page, Part, Question};
 use verbatim_log::{self as log, Category};
 
@@ -228,6 +228,14 @@ pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
             let text = verbatim_i18n::t!("settings-not-saved");
             (not_saved(), text, false, asker)
         }
+        // NVDA's two texts by the cause (`nvda/source/gui/__init__.py` 246 to 262).
+        Failure::ConfigurationNotSaved(why) => {
+            let text = match why {
+                SaveFailure::Denied => verbatim_i18n::t!("settings-not-saved"),
+                SaveFailure::Other => verbatim_i18n::t!("settings-not-saved-see-log"),
+            };
+            (not_saved(), text, false, &Asker::Closed)
+        }
         // NVDA's box, a warning (`nvda/source/core.py` 156 to 169).
         Failure::SettingsFileFailed => {
             let title = verbatim_i18n::t!("settings-file-failed-title");
@@ -301,8 +309,8 @@ mod tests {
         assert_eq!(verbatim_test_log::kinds(&lines), defect);
     }
 
-    /// NVDA's words (`nvda/source/core.py` 156 to 169, `nvda/source/gui/__init__.py` 249
-    /// to 254), on two lines and as a warning where the file failed to load.
+    /// NVDA's words (`nvda/source/core.py` 156 to 169, `nvda/source/gui/__init__.py` 246
+    /// to 262), on two lines and as a warning where the file failed to load.
     #[test]
     fn cores_own_boxes_have_nvdas_words() {
         let box_of = |failure| {
@@ -317,8 +325,12 @@ mod tests {
         let failed = (title.to_owned(), text.to_owned(), true);
         assert_eq!(box_of(Failure::SettingsFileFailed), failed);
         let text = "Could not save configuration - probably read only file system";
-        let not_saved = ("Error".to_owned(), text.to_owned(), false);
-        assert_eq!(box_of(Failure::NotSaved(Asker::Closed)), not_saved);
+        let not_saved = |text: &str| ("Error".to_owned(), text.to_owned(), false);
+        let of_command = |why| box_of(Failure::ConfigurationNotSaved(why));
+        assert_eq!(of_command(SaveFailure::Denied), not_saved(text));
+        assert_eq!(box_of(Failure::NotSaved(Asker::Closed)), not_saved(text));
+        let text = "Could not save configuration; see the log for more details.";
+        assert_eq!(of_command(SaveFailure::Other), not_saved(text));
     }
 
     /// NVDA's words and its warning (`nvda/source/gui/settingsDialogs.py`,

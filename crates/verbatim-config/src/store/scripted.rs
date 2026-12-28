@@ -1,7 +1,7 @@
 //! A disk in memory for the settings' writer: every call is noted, any can be
 //! failed, and one can be held until it is released.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -20,7 +20,8 @@ type Call = String;
 struct Script {
     files: BTreeMap<PathBuf, Vec<u8>>,
     calls: Vec<Call>,
-    failing: BTreeSet<Call>,
+    /// Each call that fails, with the Windows error it gives.
+    failing: BTreeMap<Call, i32>,
     held: Option<Call>,
 }
 
@@ -48,8 +49,8 @@ impl ScriptedDisk {
         let held = |script: &mut Script| script.held.as_deref() == Some(call);
         let waited = self.0.1.wait_while(script, held);
         let script = waited.unwrap_or_else(PoisonError::into_inner);
-        if script.failing.contains(call) {
-            return Err(io::ErrorKind::PermissionDenied.into());
+        if let Some(code) = script.failing.get(call) {
+            return Err(io::Error::from_raw_os_error(*code));
         }
         Ok(script)
     }
@@ -74,9 +75,14 @@ impl ScriptedDisk {
         self.script().calls.clone()
     }
 
-    /// Fails `call` whenever it is made, from now.
+    /// Fails `call` whenever it is made, from now, as access denied.
     pub fn fail(&self, call: &str) {
-        self.script().failing.insert(call.to_owned());
+        self.fail_with(call, 5);
+    }
+
+    /// Fails `call` whenever it is made, from now, with the Windows error `code`.
+    pub fn fail_with(&self, call: &str, code: i32) {
+        self.script().failing.insert(call.to_owned(), code);
     }
 
     /// Fails no call, from now.

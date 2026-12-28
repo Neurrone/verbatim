@@ -74,7 +74,57 @@ pub enum Notice {
     /// The settings file could not be used as Core started, so the defaults are.
     SettingsFileFailed,
     /// The command that saves the settings could not write their file.
-    NotSaved,
+    NotSaved(SaveFailure),
+}
+
+/// Why the settings file was not written, as far as NVDA's words tell it apart
+/// (`nvda/source/gui/__init__.py` 246 to 262).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SaveFailure {
+    /// Windows denied the write, as on a disk that is only read.
+    Denied,
+    /// Anything else, such as a full disk.
+    Other,
+}
+
+/// The saver's word on a write of the settings file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "OutcomeLine", into = "OutcomeLine")]
+pub enum SaveOutcome {
+    /// The file holds the settings.
+    Written,
+    /// It does not.
+    Failed(SaveFailure),
+}
+
+/// A [`SaveOutcome`] as a recording's line holds it.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+enum OutcomeLine {
+    /// Whether it was written: `false` is a write that Windows denied.
+    Written(bool),
+    /// It failed for this.
+    Failed(SaveFailure),
+}
+
+impl From<OutcomeLine> for SaveOutcome {
+    fn from(line: OutcomeLine) -> Self {
+        match line {
+            OutcomeLine::Written(true) => Self::Written,
+            OutcomeLine::Written(false) => Self::Failed(SaveFailure::Denied),
+            OutcomeLine::Failed(why) => Self::Failed(why),
+        }
+    }
+}
+
+impl From<SaveOutcome> for OutcomeLine {
+    fn from(outcome: SaveOutcome) -> Self {
+        match outcome {
+            SaveOutcome::Written => Self::Written(true),
+            SaveOutcome::Failed(SaveFailure::Denied) => Self::Written(false),
+            SaveOutcome::Failed(why @ SaveFailure::Other) => Self::Failed(why),
+        }
+    }
 }
 
 /// The number of one [`FromDialog::Change`], which the GUI's thread counts up

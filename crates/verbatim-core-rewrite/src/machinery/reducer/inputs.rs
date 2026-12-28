@@ -14,7 +14,7 @@ use verbatim_protocol::peer::{
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
-use verbatim_settings::dialog::{FromDialog, ToDialog, WaitingKeep};
+use verbatim_settings::dialog::{FromDialog, SaveOutcome, ToDialog, WaitingKeep};
 use verbatim_settings::{AwakeSeconds, Rendering};
 
 use super::Leaving;
@@ -90,12 +90,13 @@ pub enum Input {
     /// What the settings dialog says.
     Dialog(FromDialog),
     /// The saver's word on a write that changes of the dialog, or the command that
-    /// saves the settings, waited for: all of them, by [`Effect::Save`]'s `keep`, and whether the file was written.
+    /// saves the settings, waited for: all of them, by [`Effect::Save`]'s `keep`, and
+    /// what became of it.
     Saved {
         /// What waited, each told of it now.
         keeps: NonEmpty<WaitingKeep>,
-        /// Whether the file holds them.
-        written: bool,
+        /// Whether the file holds the settings, and if not, why.
+        written: SaveOutcome,
     },
     /// The audio thread's one answer to an [`Effect::OpenDevice`].
     DeviceOpened {

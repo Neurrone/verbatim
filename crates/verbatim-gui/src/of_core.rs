@@ -584,7 +584,7 @@ mod tests {
     /// what comes while it is up has a box of its own.
     #[test]
     fn a_notice_is_a_box_that_leaves_the_windows_as_they_are() {
-        use verbatim_config::dialog::Notice;
+        use verbatim_config::dialog::{Notice, SaveFailure};
         let (gui, heard) = gui();
         let shown = Shown {
             values: Settings::default().shown("espeak"),
@@ -602,8 +602,10 @@ mod tests {
         let up = gui.lifecycle.borrow().message_box_shown();
         gui.drain();
         assert_eq!(heard.try_recv(), Ok(FromGui::Blocked));
-        let not_saved = [ToDialog::Notice(Notice::NotSaved)];
-        let tells = [Later::Tell(Failure::NotSaved(Asker::Closed))];
+        let not_saved = [ToDialog::Notice(Notice::NotSaved(SaveFailure::Other))];
+        let tells = [Later::Tell(Failure::ConfigurationNotSaved(
+            SaveFailure::Other,
+        ))];
         assert_eq!(gui.dialog_told(&not_saved), tells);
         assert_eq!(gui.dialog_told(&not_saved), tells);
         let _frame = gui.lifecycle.borrow().message_box_closed(up);

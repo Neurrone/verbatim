@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use verbatim_settings::ConfigValue::{self, Integer};
-use verbatim_settings::dialog::FromDialog;
+use verbatim_settings::dialog::{FromDialog, SaveOutcome};
 use verbatim_settings::{PitchChange, SpeechConfig, SpellingConfig};
 
 use super::rig::{Did, Rig, Synthesizer};
@@ -79,7 +79,10 @@ fn switching_synth_starts_it_with_its_saved_settings() {
     assert_eq!(now_runs(&mut rig, "onecore", &values), ["save for 1"]);
     assert_eq!(chosen(&mut rig).as_deref(), Some("onecore"));
     assert_eq!(rig.saved.len(), 1);
-    assert_eq!(saver_says(&mut rig, &[1], true), ["dialog answer 1"]);
+    assert_eq!(
+        saver_says(&mut rig, &[1], SaveOutcome::Written),
+        ["dialog answer 1"]
+    );
     assert_eq!(told(&rig), (Some("onecore".to_owned()), text("onecore")));
     assert_eq!(ring(&mut rig), rung(&values));
 }
@@ -166,7 +169,10 @@ fn a_switch_writes_no_step_and_no_try() {
     let own = file(&mut rig).speech.synth_settings;
     let as_before = BTreeMap::from([("espeak".to_owned(), section(&[("rate", "50")]))]);
     assert_eq!(own, as_before);
-    assert_eq!(saver_says(&mut rig, &[3], true), ["dialog answer 3"]);
+    assert_eq!(
+        saver_says(&mut rig, &[3], SaveOutcome::Written),
+        ["dialog answer 3"]
+    );
 }
 
 /// While it lasts nothing is tried, no second switch begins and the ring has no

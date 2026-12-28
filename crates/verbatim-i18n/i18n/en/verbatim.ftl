@@ -40,6 +40,8 @@ button-apply = &Apply
 # file, in NVDA's words.
 settings-not-saved-title = Error
 settings-not-saved = Could not save configuration - probably read only file system
+# The same box, for the command alone, where Windows gave another error than a denied write.
+settings-not-saved-see-log = Could not save configuration; see the log for more details.
 # Shown where OK or Apply could not take a change; $settings names each control
 # whose setting could not be changed, with a comma between two.
 settings-not-taken = Nothing was saved, since these settings could not be changed: { $settings }

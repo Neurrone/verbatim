@@ -30,8 +30,8 @@ use std::num::NonZeroU64;
 
 use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{
-    Change, ChangeNumber, Choice, FromDialog, How, Notice, PageId, Problem, SettingAt, Shown,
-    ToDialog, Words,
+    Change, ChangeNumber, Choice, FromDialog, How, Notice, PageId, Problem, SaveFailure, SettingAt,
+    Shown, ToDialog, Words,
 };
 use verbatim_config::pages::{Control, Kind, Page, Question};
 use verbatim_log::{self as log, Category};
@@ -220,20 +220,22 @@ pub(crate) enum Failure {
     /// The open settings dialog's audio device was not taken, since one chosen before
     /// it is still being opened.
     DeviceStillChanging,
-    /// The settings file was not written.
+    /// The settings file was not written for a keep.
     NotSaved(Asker),
+    /// It was not for the command that saves it.
+    ConfigurationNotSaved(SaveFailure),
     /// The settings file could not be used as Verbatim started.
     SettingsFileFailed,
 }
 
-/// Whose save it was.
+/// Whose keep it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Asker {
     /// The open settings dialog's.
     Settings,
     /// The open Select Synthesizer's.
     Select,
-    /// That of a window that has closed, or of a command, which has none.
+    /// One that has closed.
     Closed,
 }
 
@@ -833,8 +835,8 @@ impl Dialog {
                 ToDialog::Notice(Notice::SettingsFileFailed) => {
                     taken.failures.push(Failure::SettingsFileFailed);
                 }
-                ToDialog::Notice(Notice::NotSaved) => {
-                    taken.failures.push(Failure::NotSaved(Asker::Closed));
+                ToDialog::Notice(Notice::NotSaved(why)) => {
+                    taken.failures.push(Failure::ConfigurationNotSaved(*why));
                 }
             }
         }

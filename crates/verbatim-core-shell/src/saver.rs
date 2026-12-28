@@ -5,8 +5,8 @@
 //! post, and all it keeps of it is what stands as the file ([`Standing`](verbatim_config::Standing)): one
 //! Verbatim never read is moved to the backup before anything is written there.
 //! Then it takes everything waiting, writes the newest settings once, tells Core
-//! what became of that where a change of the settings dialog waits for it, and
-//! answers each `Finish` it took. What each act on the disk came to is written
+//! what became of that where a change of the settings dialog, or the command that
+//! saves them, waits for it, and answers each `Finish` it took. What each act on the disk came to is written
 //! in the recording as the thread learns it ([`FileAct`]), before that answer, so
 //! that Core's clean exit, which waits for the answer, has every line in its log. Core's thread alone posts to it and never waits
 //! for a write, but at Core's exit, for [`Finishing::within`]'s bound. It holds
@@ -18,7 +18,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use crate::shell::{Item, OutsideInbox};
-use verbatim_config::dialog::WaitingKeep;
+use verbatim_config::dialog::{SaveOutcome, WaitingKeep};
 use verbatim_config::{Disk, FirstAct, Loaded, Settings, Write, first_act};
 use verbatim_log::Category;
 use verbatim_protocol::peer::NonEmpty;
@@ -37,8 +37,8 @@ enum Message {
     Finish(Sender<()>),
 }
 
-/// A change of the settings dialog, or a command, that waits for its save, and Core's inbox, where
-/// [`Item::Saved`] tells what became of it.
+/// A change of the settings dialog, or a command, that waits for its save, and Core's
+/// inbox, where [`Item::Saved`] tells what became of it.
 #[derive(Debug)]
 pub struct Waits {
     keep: WaitingKeep,
@@ -103,7 +103,7 @@ impl Saver {
     }
 
     /// Hands it the whole settings file to write, for `waits` if a change of the
-    /// settings dialog waits for that.
+    /// settings dialog, or a command, waits for that.
     pub fn save(&self, settings: Settings, waits: Option<Waits>) {
         self.post(Message::Save(Box::new(settings), waits));
     }
@@ -162,7 +162,7 @@ fn run<D: Disk>(
         // Not tried again: the next change writes the whole file.
         if let Some(settings) = newest {
             let write = standing.write(&mut disk, root, *settings);
-            let written = write.is_whole();
+            let written = write.outcome();
             let _ = lines.send(FileAct::Save(write));
             tell(waiting, written);
         }
@@ -175,7 +175,7 @@ fn run<D: Disk>(
 
 /// Tells Core in one item what became of the write that all of `waiting` waited
 /// for.
-fn tell(waiting: Vec<Waits>, written: bool) {
+fn tell(waiting: Vec<Waits>, written: SaveOutcome) {
     let mut waiting = waiting.into_iter();
     let Some(Waits { keep, core }) = waiting.next() else {
         return;
@@ -186,7 +186,7 @@ fn tell(waiting: Vec<Waits>, written: bool) {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use verbatim_config::dialog::ChangeNumber;
+    use verbatim_config::dialog::{ChangeNumber, SaveFailure};
     use verbatim_config::{ConfigStore, ScriptedDisk};
     use verbatim_live::core_shell::door::link::{RootPort, Woke};
     use verbatim_recording::line::{Kind, Sent};
@@ -347,9 +347,8 @@ pub(crate) mod tests {
             Waits::new(WaitingKeep::Whole(keep), self.inbox.clone())
         }
 
-        /// The next word of the saver's: which changes, and whether they are
-        /// written.
-        fn told(&mut self) -> (Vec<u64>, bool) {
+        /// The next word of the saver's: which changes, and what became of them.
+        fn told(&mut self) -> (Vec<u64>, SaveOutcome) {
             let Woke::Item(ToCore::Item(item)) = self.port.wait(Some(WAIT)).expect("a wait") else {
                 panic!("no word of the saver's came");
             };
@@ -381,15 +380,16 @@ pub(crate) mod tests {
         saver.save(named("four"), None);
         saver.save(named("five"), Some(core.waits(8)));
         disk.release();
-        assert_eq!(core.told(), (vec![7, 9, 8], true));
+        assert_eq!(core.told(), (vec![7, 9, 8], SaveOutcome::Written));
         assert_eq!(writes(&disk), 2);
         assert_eq!(written(&disk), named("five"));
         saver.save(named("six"), Some(core.waits(10)));
-        assert_eq!(core.told(), (vec![10], true));
+        assert_eq!(core.told(), (vec![10], SaveOutcome::Written));
     }
 
     /// Each step of a write, once refused, is told as not written, and so is a
-    /// save that a file never read stands in the way of; the next is written.
+    /// save that a file never read stands in the way of, each with its cause; the
+    /// next is written.
     #[test]
     fn a_save_refused_at_any_step_is_told_as_not_written() {
         const KEEP: &str = "rename settings.toml settings.toml.corrupted.bak";
@@ -405,17 +405,21 @@ pub(crate) mod tests {
         let known = steps
             .iter()
             .map(|step| (step.as_str(), file as fn() -> Loaded));
-        for (step, loaded) in known.chain([(KEEP, unread)]) {
+        let steps = known.chain([(KEEP, unread)]);
+        // A file another program holds, and a full disk.
+        let causes = [(32, SaveFailure::Denied), (112, SaveFailure::Other)];
+        let each = steps.flat_map(|step| causes.map(|cause| (step, cause)));
+        for ((step, loaded), (code, cause)) in each {
             let disk = ScriptedDisk::default();
             disk.put(&root().join(ConfigStore::SETTINGS_FILE), "held");
-            disk.fail(step);
+            disk.fail_with(step, code);
             let mut core = Core::new();
             let saver = started(&disk, loaded());
             saver.save(named("one"), Some(core.waits(1)));
-            assert_eq!(core.told(), (vec![1], false), "{step}");
+            assert_eq!(core.told(), (vec![1], SaveOutcome::Failed(cause)), "{step}");
             disk.mend();
             saver.save(named("two"), Some(core.waits(2)));
-            assert_eq!(core.told(), (vec![2], true), "{step}");
+            assert_eq!(core.told(), (vec![2], SaveOutcome::Written), "{step}");
             assert_eq!(written(&disk), named("two"));
         }
     }
@@ -491,7 +495,7 @@ pub(crate) mod tests {
     fn what_each_file_act_came_to_is_recorded() {
         use serde_json::json;
         const KEEP: &str = "rename settings.toml settings.toml.corrupted.bak";
-        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied).to_string();
+        let denied = std::io::Error::from_raw_os_error(5).to_string();
         let defaults = Settings::default();
         let first = |defaults: serde_json::Value, themes: serde_json::Value| json!({"First": {"defaults": defaults, "themes": themes}});
         let whole = |settings: &Settings, backup: Option<&str>| json!({"settings": settings, "came_to": {"Whole": {"backup": backup}}});

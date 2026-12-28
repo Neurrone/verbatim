@@ -8,8 +8,8 @@ use verbatim_model::{GestureId, KeySeq};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::ConfigValue::{self, Flag, Integer};
 use verbatim_settings::dialog::{
-    Change, ChangeNumber, FromDialog, How, Notice, Owner, PageId, Problem, SavingCommand,
-    SettingAt, WaitingKeep, Words,
+    Change, ChangeNumber, FromDialog, How, Notice, Owner, PageId, Problem, SaveFailure,
+    SaveOutcome, SavingCommand, SettingAt, WaitingKeep, Words,
 };
 use verbatim_settings::{Settings, SpeechConfig};
 
@@ -57,14 +57,14 @@ pub(super) fn keeps(rig: &mut Rig, of: u64, named: &[(&str, ConfigValue)]) -> Di
 }
 
 /// The saver's word on what `keeps` waited for.
-pub(super) fn saver_says(rig: &mut Rig, keeps: &[u64], written: bool) -> Did {
+pub(super) fn saver_says(rig: &mut Rig, keeps: &[u64], written: SaveOutcome) -> Did {
     let keeps = keeps.iter().map(|keep| WaitingKeep::Whole(number(*keep)));
     let keeps = NonEmpty::new(keeps.collect()).expect("one waited");
     rig.step(Input::Saved { keeps, written })
 }
 
 /// The saver's word on the keep `of`, whose device could not be used.
-fn saver_says_of_device(rig: &mut Rig, of: u64, written: bool) -> Did {
+fn saver_says_of_device(rig: &mut Rig, of: u64, written: SaveOutcome) -> Did {
     let (setting, value) = (SettingAt::output_device(), text("speakers"));
     let kept = WaitingKeep::ButDevice {
         number: number(of),
@@ -187,7 +187,10 @@ fn a_keep_is_answered_once_its_save_is_written() {
     expected.reader.follow_caret = false;
     assert_eq!(rig.saved, [expected.clone()]);
     assert_eq!(file(&mut rig), expected);
-    assert_eq!(saver_says(&mut rig, &[1], true), ["dialog answer 1"]);
+    assert_eq!(
+        saver_says(&mut rig, &[1], SaveOutcome::Written),
+        ["dialog answer 1"]
+    );
     assert_eq!(shown(&rig, "audio.sound_volume"), Some(Integer(40)));
 }
 
@@ -198,7 +201,7 @@ fn a_keep_whose_save_failed_is_told_so_and_the_next_tries_again() {
     let mut rig = runs(None, &[], &AT_START);
     let named = [("audio.sound_volume", Integer(40))];
     assert_eq!(keeps(&mut rig, 1, &named), ["save for 1"]);
-    let failed = saver_says(&mut rig, &[1], false);
+    let failed = saver_says(&mut rig, &[1], SaveOutcome::Failed(SaveFailure::Denied));
     assert_eq!(failed, ["dialog answer 1, not saved"]);
     assert_eq!(shown(&rig, "audio.sound_volume"), Some(Integer(40)));
     assert_eq!(keeps(&mut rig, 2, &[]), ["save for 2"]);
@@ -217,7 +220,10 @@ fn every_keep_that_one_write_covers_is_answered() {
         assert_eq!(keeps(&mut rig, of, &named), [format!("save for {of}")]);
     }
     let answers = ["dialog answer 1", "dialog answer 2", "dialog answer 3"];
-    assert_eq!(saver_says(&mut rig, &[1, 2, 3], true), answers);
+    assert_eq!(
+        saver_says(&mut rig, &[1, 2, 3], SaveOutcome::Written),
+        answers
+    );
 }
 
 /// With one bad value nothing is taken or saved, and the answer comes at once and
@@ -326,7 +332,10 @@ fn a_device_is_written_only_once_it_opened() {
     assert_eq!(device(&mut rig), "default");
     assert_eq!(device_answered(&mut rig, 9, true), ["save for 1"]);
     assert_eq!(devices_saved(&rig), ["default", "speakers"]);
-    assert_eq!(saver_says(&mut rig, &[1], true), ["dialog answer 1"]);
+    assert_eq!(
+        saver_says(&mut rig, &[1], SaveOutcome::Written),
+        ["dialog answer 1"]
+    );
     assert_eq!(device(&mut rig), "speakers");
     // It is the one in effect now, so a keep that names it asks for nothing.
     let did = keeps(&mut rig, 2, &[(DEVICE, text("speakers"))]);
@@ -339,7 +348,10 @@ fn a_device_is_written_only_once_it_opened() {
 #[test]
 fn a_device_that_does_not_open_is_never_written() {
     let could_not = "could not use audio.output_device Text(\"speakers\")";
-    for (written, not_saved) in [(true, ""), (false, ", not saved")] {
+    for (written, not_saved) in [
+        (SaveOutcome::Written, ""),
+        (SaveOutcome::Failed(SaveFailure::Denied), ", not saved"),
+    ] {
         let mut rig = a_device_is_out();
         let did = device_answered(&mut rig, 9, false);
         assert_eq!(did, [format!("save for 1, {could_not}")]);
@@ -533,7 +545,7 @@ fn saves_by_key(rig: &mut Rig) -> Did {
 
 /// The saver's word on a write that the command waited for, twice, and the keep `of`
 /// between.
-fn saver_says_of_command(rig: &mut Rig, of: u64, written: bool) -> Did {
+fn saver_says_of_command(rig: &mut Rig, of: u64, written: SaveOutcome) -> Did {
     let command = WaitingKeep::Command(SavingCommand::SaveConfiguration);
     let others = [WaitingKeep::Whole(number(of)), command.clone()];
     let keeps = NonEmpty::of(command, others);
@@ -542,21 +554,38 @@ fn saver_says_of_command(rig: &mut Rig, of: u64, written: bool) -> Did {
 
 /// The command saves the file though nothing changed, and says nothing until the
 /// saver has written it: then NVDA's words for each press, or a box for each where the
-/// write failed. A keep that the same write covered has its own answer.
+/// write failed, by its cause. A keep that the same write covered has its own answer.
 #[test]
 fn the_command_that_saves_tells_of_the_savers_word() {
     let mut rig = runs(None, &[], &AT_START);
     let asked = file(&mut rig);
     assert_eq!(saves_by_key(&mut rig), ["save for SaveConfiguration"]);
     assert_eq!(rig.saved, [asked]);
-    let did = saver_says_of_command(&mut rig, 3, true);
+    let did = saver_says_of_command(&mut rig, 3, SaveOutcome::Written);
     assert_eq!(did, ["dialog answer 3"]);
     let said = ["say ConfigurationSaved"; 2];
     assert_eq!(rig.pass(PUMP_MAX_DELAY), said);
-    let did = saver_says_of_command(&mut rig, 4, false);
-    let notice = "dialog notice NotSaved";
-    assert_eq!(did, [notice, "dialog answer 4, not saved", notice]);
+    for why in [SaveFailure::Denied, SaveFailure::Other] {
+        let did = saver_says_of_command(&mut rig, 4, SaveOutcome::Failed(why));
+        let notice = format!("dialog notice NotSaved({why:?})");
+        assert_eq!(did, [&*notice, "dialog answer 4, not saved", &notice]);
+    }
     rig.pass(PUMP_MAX_DELAY).nothing();
+}
+
+/// The saver's word reads back from its line: a save that worked, and one that Windows
+/// denied, as the lines of a yes and a no.
+#[test]
+fn the_savers_word_reads_back_from_its_line() {
+    for (word, line) in [
+        (SaveOutcome::Written, "true"),
+        (SaveOutcome::Failed(SaveFailure::Denied), "false"),
+        (SaveOutcome::Failed(SaveFailure::Other), r#""Other""#),
+    ] {
+        assert_eq!(serde_json::to_string(&word).expect("a line"), line);
+        let read: SaveOutcome = serde_json::from_str(line).expect("it reads back");
+        assert_eq!(read, word);
+    }
 }
 
 /// What waits for a save is read back from its line in the recording as what it was,

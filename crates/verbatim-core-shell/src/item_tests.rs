@@ -133,7 +133,7 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
                     device: Box::new(Problem::NotRunning(SettingAt::output_device())),
                 }],
             ),
-            written: true,
+            written: verbatim_config::dialog::SaveOutcome::Written,
         },
         Item::DeviceOpened {
             request: verbatim_protocol::peer::fixtures::request(2),

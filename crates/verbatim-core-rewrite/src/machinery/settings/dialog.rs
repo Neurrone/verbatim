@@ -35,8 +35,8 @@ use verbatim_model::synth::{SettingId, SettingValue, SynthId, ids};
 use verbatim_model::{Message, SegmentContent, TraceId};
 use verbatim_protocol::peer::{NonEmpty, RequestNumber};
 use verbatim_settings::dialog::{
-    Change, ChangeNumber, Choice, FromDialog, How, Notice, PageId, Problem, SavingCommand,
-    SettingAt, Shown, ToDialog, WaitingKeep, Words,
+    Change, ChangeNumber, Choice, FromDialog, How, Notice, PageId, Problem, SaveOutcome,
+    SavingCommand, SettingAt, Shown, ToDialog, WaitingKeep, Words,
 };
 use verbatim_settings::{ConfigValue, Judge};
 
@@ -242,7 +242,11 @@ impl Shared {
 
     /// The saver's word on the write that `keeps` waited for: each is answered,
     /// a keep with what went wrong with its device, if anything did.
-    pub(in crate::machinery) fn saved(&mut self, keeps: NonEmpty<WaitingKeep>, written: bool) {
+    pub(in crate::machinery) fn saved(
+        &mut self,
+        keeps: NonEmpty<WaitingKeep>,
+        written: SaveOutcome,
+    ) {
         for kept in Vec::from(keeps) {
             let (number, mut problems) = match kept {
                 WaitingKeep::Whole(number) => (number, Vec::new()),
@@ -252,8 +256,9 @@ impl Shared {
                     continue;
                 }
             };
-            if !written {
-                problems.push(Problem::NotSaved);
+            match written {
+                SaveOutcome::Written => {}
+                SaveOutcome::Failed(_) => problems.push(Problem::NotSaved),
             }
             self.answer_dialog(number, problems);
         }
@@ -261,13 +266,14 @@ impl Shared {
 
     /// What NVDA's `onSaveConfigurationCommand` tells of its save
     /// (`nvda/source/gui/__init__.py` 241 to 262): a message in the queue's turn, or a
-    /// box.
-    fn configuration_saved(&mut self, written: bool) {
-        if written {
-            let said = SegmentContent::Message(Message::ConfigurationSaved);
-            self.queue(message::Job(said).into());
-        } else {
-            self.tell_dialog(ToDialog::Notice(Notice::NotSaved));
+    /// box, whose words are by the cause.
+    fn configuration_saved(&mut self, written: SaveOutcome) {
+        match written {
+            SaveOutcome::Written => {
+                let said = SegmentContent::Message(Message::ConfigurationSaved);
+                self.queue(message::Job(said).into());
+            }
+            SaveOutcome::Failed(why) => self.tell_dialog(ToDialog::Notice(Notice::NotSaved(why))),
         }
     }
 }
