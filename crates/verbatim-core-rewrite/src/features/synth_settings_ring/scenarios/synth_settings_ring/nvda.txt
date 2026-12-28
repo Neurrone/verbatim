@@ -41,3 +41,6 @@ say Pitch 40
 
 step 14: press verbatim+control+downarrow
 say Pitch 35
+
+step 15: press verbatim+control+c
+say Configuration saved

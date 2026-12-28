@@ -45,3 +45,6 @@ say Pitch 50
 step 14: press verbatim+control+downarrow
 differs docs/parity/speech-audio.md#espeak-ngs-default-rate-pitch-and-inflection
 say Pitch 45
+
+step 15: press verbatim+control+c
+say Configuration saved
