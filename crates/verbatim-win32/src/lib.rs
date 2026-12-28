@@ -23,6 +23,7 @@
 //! - [`section`]: a section a parent shares with its child: the Core
 //!   page and each process's ring.
 //! - [`token`]: a recording's token of a finalizer.
+//! - [`version`]: the version of a process's program, and of a file.
 //! - [`threads`]: proofs of what a thread is: that work that may block is
 //!   allowed on it, or that it is in COM's multithreaded apartment.
 //! - [`cancel`]: a thread's outgoing COM call cancelled from another, and
@@ -65,5 +66,6 @@ pub mod rename;
 pub mod section;
 pub mod threads;
 pub mod token;
+pub mod version;
 pub mod window;
 pub mod window_facts;

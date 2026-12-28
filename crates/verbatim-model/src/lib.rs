@@ -63,6 +63,7 @@ mod terminal;
 mod text;
 mod trace;
 mod tree;
+mod version;
 pub mod window;
 
 pub use calls::*;
@@ -79,6 +80,7 @@ pub use terminal::*;
 pub use text::*;
 pub use trace::*;
 pub use tree::*;
+pub use version::*;
 
 /// Name of the window property `verbatim-gui` stamps on Core's hidden 1x1
 /// main frame: set (`SetPropW`) at the frame's creation and cleared

@@ -5,14 +5,13 @@
 
 use std::ffi::c_void;
 
-use windows::Win32::Storage::FileSystem::{
-    GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
-};
 use windows::Win32::System::Registry::{
     HKEY_LOCAL_MACHINE, REG_ROUTINE_FLAGS, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
 };
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::core::{HSTRING, PCWSTR, w};
+
+use crate::version::Resource;
 
 /// The Windows this process runs on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,35 +111,12 @@ fn uia_core() -> Result<String, String> {
         String::from_utf16_lossy(folder)
     ));
     let failed = |what: &str| format!("{} {what}", path.to_string_lossy());
-    // SAFETY: a name that outlives the call.
-    let size = unsafe { GetFileVersionInfoSizeW(&path, None) };
-    if size == 0 {
-        return Err(failed("has no version information"));
-    }
-    let mut block = vec![0_u8; usize::try_from(size).map_err(|error| error.to_string())?];
-    // SAFETY: as above, with a buffer of the size given.
-    unsafe { GetFileVersionInfoW(&path, None, size, block.as_mut_ptr().cast()) }
-        .map_err(|error| failed(&format!("version could not be read: {error}")))?;
-    let (mut value, mut length) = (std::ptr::null_mut(), 0_u32);
-    // SAFETY: the version resource just read, the root's name, and two
-    // local out-parameters.
-    let found = unsafe {
-        VerQueryValueW(
-            block.as_ptr().cast(),
-            w!(r"\"),
-            &raw mut value,
-            &raw mut length,
-        )
-    };
-    if !found.as_bool()
-        || value.is_null()
-        || usize::try_from(length).is_ok_and(|length| length < size_of::<VS_FIXEDFILEINFO>())
-    {
-        return Err(failed("has no fixed version"));
-    }
-    // SAFETY: a `VS_FIXEDFILEINFO` inside `block`, which outlives the read;
-    // read unaligned, since the resource sets no alignment.
-    let fixed = unsafe { value.cast::<VS_FIXEDFILEINFO>().read_unaligned() };
+    let resource = Resource::of(&path)
+        .map_err(|error| failed(&format!("version could not be read: {error}")))?
+        .ok_or_else(|| failed("has no version information"))?;
+    let fixed = resource
+        .fixed()
+        .ok_or_else(|| failed("has no fixed version"))?;
     let high = fixed.dwFileVersionMS;
     let low = fixed.dwFileVersionLS;
     Ok(format!(
