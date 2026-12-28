@@ -321,3 +321,61 @@ fn a_folder_whose_tags_spelling_is_another_tag_is_left_out() {
         assert_eq!(load(&mut beside(), bad), asked, "{bad} beside de");
     }
 }
+
+/// A file whose text would end the process in Fluent's parser is left out,
+/// whichever language is asked for.
+#[test]
+fn a_file_fluents_parser_panics_at_is_left_out() {
+    let base = Path::new("locale");
+    for escape in [
+        r"\u20é",
+        r"\ué",
+        r"\U01F60é",
+        r"\\\u20é",
+        r#"\"\{\u00e9\u20é"#,
+    ] {
+        let ftl = format!("menu-exit = Ende\nmessage-no-caret = {{ \"{escape}\" }}\n");
+        assert_eq!(
+            load(&mut Folders::one_language(base, "de", &ftl), "de"),
+            english(),
+            "{escape}"
+        );
+        let mut beside = Folders::one_language(base, "de-CH", &ftl);
+        let good = german(base);
+        beside.lists.extend(good.lists);
+        beside.reads.extend(good.reads);
+        let mut beside = beside.folder(
+            base,
+            &[("de", EntryKind::Folder), ("de-CH", EntryKind::Folder)],
+        );
+        for asked in ["de", "de-CH"] {
+            assert_eq!(load(&mut beside, asked), keine(), "{asked}: {escape}");
+        }
+    }
+}
+
+/// Text near that fault, which Fluent reads or refuses without a panic, is
+/// loaded.
+#[test]
+fn a_file_fluents_parser_survives_is_loaded() {
+    let base = Path::new("locale");
+    for near in [
+        // Escapes that are whole, before a character that is not ASCII.
+        r#"menu-exit = { "\u20ACé" }{ "\U01F60Aé" }"#,
+        // An escaped backslash, then text.
+        r#"menu-exit = { "\\u20é" }"#,
+        // Short before an ASCII character, or at the end: an error, no panic.
+        r#"menu-exit = { "\u20" }é"#,
+        r#"menu-exit = { "\u20"#,
+        // Outside a string literal, a backslash is text.
+        r"menu-exit = C:\u20é",
+        r#"# "\u20é""#,
+    ] {
+        let ftl = format!("message-no-caret = Translated\n{near}\n");
+        assert_eq!(
+            load(&mut Folders::one_language(base, "de", &ftl), "de"),
+            (vec![tag("de"), tag("en")], "Translated".to_owned()),
+            "{near}"
+        );
+    }
+}

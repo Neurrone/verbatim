@@ -214,7 +214,8 @@ impl std::error::Error for LocaleError {
 struct LocaleDirAssets {
     /// Each file read, as `language/file` with the language in its tag's own
     /// spelling, each path once, with its text. A file whose list or read
-    /// failed, or that is not UTF-8, is left out, as if it were not there.
+    /// failed, that is not UTF-8 or that ends the process in Fluent's parser
+    /// ([`panics_fluent`]) is left out, as if it were not there.
     files: Vec<(String, String)>,
 }
 
@@ -277,7 +278,9 @@ impl LocaleDirAssets {
                     .read(&units)
                     .map_err(|miss| missed(&path, miss))?
                     .read();
-                if let Some(text) = bytes.ok().and_then(|bytes| String::from_utf8(bytes).ok()) {
+                if let Some(text) = bytes.ok().and_then(|bytes| String::from_utf8(bytes).ok())
+                    && !panics_fluent(&text)
+                {
                     read.push((kept, text));
                 }
             }
@@ -297,6 +300,42 @@ fn kept_name(name: &str) -> Option<String> {
     tag(&spelling)
         .is_ok_and(|read| read == named)
         .then_some(spelling)
+}
+
+/// Whether `text` holds what fluent-syntax 0.12, the newest release, panics at:
+/// a string literal's `\u` or `\U` escape with fewer than its four or six
+/// hexdigits, cut short by a character that is not ASCII, as in `"\u20é"`. Its
+/// `skip_unicode_escape_sequence` quotes the escape in its error up to one byte
+/// past the digits, which is inside that character.
+///
+/// Every such file is found. A string literal lies on one line, and backslashes
+/// pair within it as they do here. So no more of the grammar is read, a line of
+/// a message's plain text that has a quotation mark before such an escape is
+/// found too, which nobody needs to write.
+fn panics_fluent(text: &str) -> bool {
+    text.split('\n')
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_once('"'))
+        .any(|(_, rest)| {
+            let mut rest = rest.chars().peekable();
+            while let Some(character) = rest.next() {
+                if character != '\\' {
+                    continue;
+                }
+                let length = match rest.next() {
+                    Some('u') => 4,
+                    Some('U') => 6,
+                    _ => continue,
+                };
+                let digits = (0..length)
+                    .map_while(|_| rest.next_if(char::is_ascii_hexdigit))
+                    .count();
+                if digits < length && rest.peek().is_some_and(|next| !next.is_ascii()) {
+                    return true;
+                }
+            }
+            false
+        })
 }
 
 /// A name as Rust text, none when it is not text: the loader names its
