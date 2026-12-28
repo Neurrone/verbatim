@@ -488,14 +488,15 @@ mod tests {
 
     #[test]
     fn a_program_is_named_by_its_file_without_its_last_ending() {
-        let named = |image, name: &str| assert_eq!(app_name(image), AppName::of(name), "{image}");
+        let named =
+            |image: &str, name: &str| assert_eq!(app_name(image), AppName::of(name), "{image}");
         named("C:\\Windows\\Notepad.EXE", "notepad");
         named(r"C:\Office\WINWORD.EXE", "winword");
         named(r"C:\LibreOffice\program\soffice.bin", "soffice");
         named(r"C:\Temp\Setup.tmp", "setup");
         named(r"C:\Tools\My.Tool.exe", "my.tool");
         named(r"C:\Tools\plain", "plain");
-        named(r"C:\Verbatim\verbatim-core.exe", "verbatim");
+        named(&format!(r"C:\Verbatim\{CORE}.exe"), "verbatim");
         // Each of these names no program a rule could name.
         for unnamed in ["", r"C:\Tools\.exe", r"C:\Tools\any.exe"] {
             assert_eq!(app_name(unnamed), AppName::NotRead, "{unnamed}");
