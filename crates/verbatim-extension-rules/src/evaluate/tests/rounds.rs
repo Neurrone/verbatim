@@ -38,6 +38,12 @@ fn a_rule_is_judged_by_the_answer_it_asked_for() {
         assert_eq!(matched(&table, one) == Outcome::Matched(()), is_one);
         assert_eq!(matched(&table, not_one) == Outcome::Not, is_one);
     }
+
+    // A rule judged after the list failed still asks for its own.
+    let mut table = listed;
+    table.list(OWN, Many::Children, [Some(1)], End::Unread);
+    let count = way(OWN, Way::Many(past), &[]);
+    assert_eq!(asks(matched(&table, one)), count);
 }
 
 #[test]
@@ -75,6 +81,28 @@ fn an_active_child_is_not_judged_by_another_rules_list() {
         table.tell(four, states(&[State::Selected]));
         assert_eq!(matched(&table, last), Outcome::Matched(()));
     }
+}
+
+#[test]
+fn a_list_that_serves_another_rule_is_asked_what_that_needs() {
+    let named = "role = \"list\"\nchild.name = \"b\"";
+    let mut table = table();
+    table.tell(OWN, role(Role::List));
+    table.name(OWN, NamedBy::Focus, None);
+    table.name(OWN, NamedBy::Selection, None);
+    let questions = open(active(&table)).and(open(matched(&table, named)));
+    let mut child = None;
+    table.round(questions, |table, _| {
+        let children = table.list(OWN, Many::Children, [Some(1)], End::Whole);
+        table.tell(children[0], name("a"));
+        child = Some(children[0]);
+    });
+    // Its states were asked only of the shorter list, which has no answer.
+    let child = child.unwrap();
+    let is_active = Question::Fact(child, Ask::States);
+    assert_eq!(asks(active(&table)), [is_active].into());
+    table.tell(child, states(&[State::Focused]));
+    assert_eq!(active(&table), Outcome::Matched(Some(child)));
 }
 
 #[test]
@@ -167,6 +195,24 @@ fn counted_children_are_in_the_limit() {
 }
 
 #[test]
+fn the_limit_leaves_out_the_control_judged_and_no_other() {
+    let rule = "role = \"list-item\"\nparent.child.role = \"button\"";
+    // Its parent, the 999 beside it, and itself; then one more.
+    for (count, end) in [(1000, Outcome::Not), (1001, Outcome::OverLimit)] {
+        let mut table = table();
+        let row = table.control(Some(1));
+        let parent = table.reach(row, OneStep::Parent, Some(Some(5000)));
+        let children = (1..=count).map(Some);
+        let children = table.list(parent.unwrap(), Many::Children, children, End::Whole);
+        for child in children {
+            table.tell(child, role(Role::ListItem));
+        }
+        let (verdicts, rounds) = together(&mut table, &[row], rule, |_, _| {});
+        assert_eq!((verdicts, rounds.len()), (vec![end], 0), "{count}");
+    }
+}
+
+#[test]
 fn a_list_of_ancestors_that_goes_on_has_no_top() {
     let top = "role = \"list\"\nparent.parent.parent.missing = true";
     for end in [End::More, End::Unread] {
@@ -182,9 +228,11 @@ fn a_list_of_ancestors_that_goes_on_has_no_top() {
 fn the_version_of_a_relative_waits_for_the_rest() {
     let rule = "role = \"list\"\nparent.role = \"window\"\n\
                 parent.application-version.below = \"2\"";
+    let alone = "role = \"list\"\nparent.application-version.below = \"2\"";
     let mut table = table();
     table.tell(OWN, role(Role::List));
     let parent = Way::One(OneStep::Parent);
+    assert_eq!(asks(matched(&table, alone)), way(OWN, parent, &[]));
     assert_eq!(asks(matched(&table, rule)), way(OWN, parent, &[Ask::Role]));
     let above = table.reach(OWN, OneStep::Parent, Some(Some(1))).unwrap();
     table.tell(above, role(Role::Window));
