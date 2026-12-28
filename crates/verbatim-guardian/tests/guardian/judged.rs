@@ -7,12 +7,9 @@
 use std::num::NonZeroU32;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::Path;
-use std::time::Instant;
 
 use serde_json::Value;
-use verbatim_model::CORE_ACTIVITY_LIMIT;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
-use verbatim_process::guardian::pipe::{self, Opened};
 use verbatim_recording::copying::LOGS;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{GenerationLine, Kind};
@@ -20,8 +17,8 @@ use verbatim_recording::load::{FramesLog, Log, load_recorded};
 use verbatim_windows_calls::start::Start;
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::held::Held;
-use super::recorded::{copied, loaded, recording};
+use super::held::{Held, exits};
+use super::recorded::{KILLED, copied, loaded, recording};
 use super::{Guardian, InjectedFault, Names, inject, quit, window_of};
 
 /// The guardian's lines of its judging in the recording sealed in `folder` by
@@ -112,47 +109,31 @@ fn a_third_crash_is_recorded_with_its_count() {
     );
 }
 
-/// A Core that says it is quitting in the turn that the guardian's next read finds
-/// stuck is ended, and does not come back. The guardian's thread is held from its
-/// third read of the turn until its fourth is due. Core's word comes meanwhile, and
-/// so does a program on the instance pipe, which the guardian's wait gives first:
-/// so it reads the stamp again, and judges Core, before it is woken for that word.
-/// Core's thread is parked in the turn, so its word is given for it, by its own
-/// event.
-///
-/// The hold has the second between two reads to come in, which nothing here can
-/// make certain: every read is due a second after the one before, and in between
-/// the guardian waits for nothing a test could keep from it. A hold that came too
-/// late fails as that, its log's times showing whether the fourth read was early.
+/// A Core that said it is quitting, and has ended before the guardian heard it,
+/// does not come back. The guardian's thread is held while both happen, so that
+/// its wait, which gives Core's process before Core's word, wakes for the process
+/// first: only its look at the word as it judges tells the quit. A Core it ends
+/// itself, as stuck, is judged by the same look. Core's word is given for it, by its
+/// own event, and it is killed, so that its exit code tells no quit.
 #[test]
-fn a_core_stuck_as_it_says_it_is_quitting_does_not_come_back() {
+fn a_core_that_ends_before_its_quit_is_heard_does_not_come_back() {
     on_own_desktop!();
-    let names = Names::new("recorded-stuck-quit");
+    let names = Names::new("recorded-unheard-quit");
     let (mut guardian, recorder, folder) = recording(&names, None);
     let pid = guardian.core_started();
     let exiting = exiting_of(pid, &folder);
-    let core = ProcessHandle::open(pid, Access::Watch).expect("Core opens");
-    inject(&names, InjectedFault::Hang);
-    guardian.expect("reads: 3");
-    let third = Instant::now();
+    let core = ProcessHandle::open(pid, Access::WatchAndEnd).expect("Core opens");
     let held = Held::thread(guardian.child.id(), "verbatim-guardian");
-    let after = third.elapsed();
-    let ended = core.wait_exit(CORE_ACTIVITY_LIMIT).expect("the wait");
-    assert!(
-        !ended,
-        "the fourth read came before the guardian was held, {after:.2?} after the third's line was read; the log:\n{}",
-        guardian.log_now()
-    );
     set(&exiting);
-    let Opened::Connected(_program) = pipe::open(&names.instance_pipe()) else {
-        panic!("the instance pipe opens");
-    };
+    core.terminate(KILLED).expect("Core ends");
+    exits("Core", &core);
     drop(held);
     assert_eq!(guardian.exited(), 0);
-    let lines = sealed(&guardian, &recorder, &folder);
-    turn_of(&lines, 1);
-    let ended = r#"end 1 {"ended":{"hung":"in_a_turn"},"asked":{"stop":"exit"},"session":"going","counted":null,"then":"exit"}"#;
-    assert_eq!(lines[3..], [ended, r#"leaves "core_ended""#, "stopped"]);
+    let unheard = r#"end 1 {"ended":{"exited":{"unknown":57005}},"asked":{"stop":"exit"},"session":"going","counted":null,"then":"exit"}"#;
+    assert_eq!(
+        sealed(&guardian, &recorder, &folder),
+        [unheard, r#"leaves "core_ended""#, "stopped"]
+    );
 }
 
 /// Core `pid`'s own event that it is quitting, by the handle its arguments name

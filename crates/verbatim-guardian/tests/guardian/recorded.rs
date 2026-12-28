@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_process::guardian::job::{Access, Child, ProcessHandle, children};
+use verbatim_recording::account::{ACCOUNT, Account};
 use verbatim_recording::closes::closes;
 use verbatim_recording::copying::{LOGS, frames_file};
 use verbatim_recording::ids::{LogId, ReaderRole};
@@ -151,15 +152,22 @@ pub fn recording_at(
 }
 
 /// The recording sealed in `folder`, loaded.
-pub fn loaded(folder: &std::path::Path) -> Folder {
+pub fn loaded(folder: &Path) -> Folder {
     load(&folder.join(DATABASE)).unwrap_or_else(|error| {
-        let account = std::fs::read_to_string(folder.join("recorder.jsonl"));
-        panic!("{error}; its account: {account:?}")
+        let account = std::fs::read_to_string(folder.join(ACCOUNT));
+        let sealing = account.as_ref().map(|account| {
+            let account = serde_json::from_str::<Account>(account);
+            account.map(|account| account.unsealed(folder))
+        });
+        // Logs whose headers differ are those of programs of two builds.
+        panic!(
+            "why it is not sealed: {sealing:?}; {error}; its account: {account:?}. Where a header differs, a program beside the guardian is of another build: build every program its manifest declares under `runs`"
+        )
     })
 }
 
 /// The exit code a test ends a reader with, which no reader ends with itself.
-const KILLED: u32 = 0xDEAD;
+pub const KILLED: u32 = 0xDEAD;
 
 /// The exit code of an access violation.
 const CRASHED: u32 = 0xC000_0005;
@@ -433,8 +441,7 @@ fn a_recording_whose_core_was_killed_just_after_its_readers_messages_is_whole() 
 }
 
 /// `DumpRecorder` in a recorded run is answered with a dump as in any run, which
-/// changes nothing of the recording. It has a run of its own, since a dump is
-/// written below normal priority, and takes seconds where every processor is busy.
+/// changes nothing of the recording.
 #[test]
 fn a_dump_asked_of_a_core_that_records_is_an_ordinary_one() {
     on_own_desktop!();
