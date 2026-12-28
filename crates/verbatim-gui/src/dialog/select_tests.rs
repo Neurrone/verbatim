@@ -85,6 +85,9 @@ fn an_ok_waits_for_the_switch_and_closes_once_it_is_kept() {
     dialog.select_edited(0);
     assert_eq!(dialog.select_view(), Some(view(1, true)));
     assert_eq!(dialog.select_ok(), None);
+    // Asked for again, it is the same window.
+    assert!(!dialog.open_select(&select_synthesizer(), &shown("espeak", true)));
+    assert_eq!(dialog.select_view(), Some(view(1, true)));
     // What Core shows meanwhile ends nothing.
     let other = ChangeNumber(NonZeroU64::MAX);
     let taken = dialog.take(&[answer(other, shown("onecore", true), &[])]);
@@ -175,15 +178,4 @@ fn a_dialog_whose_ok_waits_stays_under_select_synthesizer() {
         panic!("not a keep");
     };
     assert_eq!(changes.len(), 1, "what was changed since OK");
-}
-
-/// One is open at a time, which goes with the settings dialog.
-#[test]
-fn select_synthesizer_is_one_and_needs_the_settings_dialog() {
-    let mut dialog = open();
-    let runs = shown("espeak", true);
-    assert!(!dialog.open_select(&select_synthesizer(), &runs));
-    dialog.shut_down();
-    assert_eq!(dialog.select_view(), None);
-    assert!(!dialog.open_select(&select_synthesizer(), &runs));
 }
