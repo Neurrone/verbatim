@@ -2122,6 +2122,21 @@ void close_dialog(DialogKind dialog) {
     CloseDialog(dialog);
 }
 
+namespace {
+
+// Whether `window` is in front of `other`, of two dialogs that are open.
+bool InFrontOf(const wxDialog* window, const wxDialog* other) {
+    for (HWND above = other->GetHWND(); above != nullptr;
+         above = ::GetWindow(above, GW_HWNDPREV)) {
+        if (above == window->GetHWND()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 void show_failure(const FailureBox& failure) {
     if (g_shell == nullptr || g_shell->shutting_down) {
         return;
@@ -2131,6 +2146,15 @@ void show_failure(const FailureBox& failure) {
         parent = g_shell->settings;
     } else if (failure.over == BoxOver::Select && g_shell->select != nullptr) {
         parent = g_shell->select;
+    }
+    // Of the two dialogs, over the one in front, where the user is: Windows focuses
+    // the one under a box as it closes, and an answer can come after the user has gone
+    // from the one that asked to the other.
+    if (failure.over != BoxOver::Frame && g_shell->settings != nullptr &&
+        g_shell->select != nullptr) {
+        parent = InFrontOf(g_shell->select, g_shell->settings)
+                     ? static_cast<wxWindow*>(g_shell->select)
+                     : g_shell->settings;
     }
     const wxString caption = Text(failure.title);
     const NativeModal box(caption);

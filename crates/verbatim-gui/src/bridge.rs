@@ -253,7 +253,8 @@ pub(crate) mod ffi {
         Apply,
     }
 
-    /// The window a box is shown over.
+    /// The window that asked for what a box tells of, which it is shown over, unless
+    /// the other of the two dialogs is in front of it.
     #[derive(Debug)]
     #[repr(u8)]
     enum BoxOver {

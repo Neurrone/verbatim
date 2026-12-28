@@ -18,9 +18,10 @@
 //! - The third is how many seconds pass before a keep that names the audio device is
 //!   answered, as one that is slow to open has it; none without it.
 //!
-//! The program ends as the settings dialog is cancelled. Select Synthesizer tells
-//! Core nothing as it closes, so a program opened at it goes on with no window, and
-//! is to be stopped by its process id.
+//! The program ends as the settings dialog is cancelled, unless an answer is still
+//! held back: it goes on then, with no window once that is told, and is to be stopped
+//! by its process id. So is one opened at Select Synthesizer, which tells Core nothing
+//! as it closes.
 
 #![allow(
     clippy::print_stderr,
@@ -30,6 +31,7 @@
 
 use std::cell::RefCell;
 use std::env;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -176,6 +178,8 @@ fn main() {
     let values = RefCell::new(shown(&SynthId::new(ids::ESPEAK)));
     let shown = values.borrow().clone();
     let _ = core.tell(Box::new(ToDialog::Show { page, shown }));
+    // Each answer held back has a share of it.
+    let held = Arc::new(());
     let tell = Box::new(move |said| match said {
         FromGui::Dialog(FromDialog::Change {
             number, changes, ..
@@ -191,7 +195,7 @@ fn main() {
                 problems,
             });
             if opens && !slow.is_zero() {
-                let core = core.clone();
+                let (core, held) = (core.clone(), Arc::clone(&held));
                 thread::spawn(move || {
                     #[expect(
                         clippy::disallowed_methods,
@@ -199,11 +203,13 @@ fn main() {
                     )]
                     thread::sleep(slow);
                     let _ = core.tell(answer);
+                    drop(held);
                 });
             } else {
                 let _ = core.tell(answer);
             }
         }
+        FromGui::Dialog(FromDialog::Cancel) if Arc::strong_count(&held) > 1 => {}
         FromGui::Quit | FromGui::Dialog(FromDialog::Cancel) => drop(core.end()),
         FromGui::Dialog(FromDialog::Open { page }) => {
             let shown = values.borrow().clone();
