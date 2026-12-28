@@ -351,7 +351,42 @@ impl PartControl {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
+    use rtrb::RingBuffer;
+
     use super::*;
+    use crate::Waker;
+
+    fn shared(waker: Waker) -> Arc<Shared> {
+        Arc::new(Shared {
+            waker,
+            shutdown: AtomicBool::new(false),
+            format: MIX,
+            underruns: AtomicU64::new(0),
+        })
+    }
+
+    /// The audio thread is woken once for the records pushed together, after the last
+    /// that went, so none waits unseen: with a ring of three, by three and by four.
+    #[test]
+    fn the_wake_follows_the_last_record_that_went() {
+        let (records, mut ring) = RingBuffer::new(3);
+        let found = Arc::new(Mutex::new(Vec::new()));
+        let wakes = Arc::clone(&found);
+        let ring = Mutex::new(move || {
+            let waiting = ring.slots();
+            while ring.pop().is_ok() {}
+            waiting
+        });
+        let waker = Arc::new(move || wakes.lock().unwrap().push((ring.lock().unwrap())()));
+        let shared = shared(waker);
+        let mut lane = Lane { shared, records };
+        let mut push = |rooms| lane.push_all((0..rooms).map(|room| Record::Room(RoomNumber(room))));
+        assert!(matches!(push(3), Ok(())));
+        assert!(matches!(push(4), Err(NotPushed::Full)));
+        assert_eq!(*found.lock().unwrap(), [3, 3]);
+    }
 
     /// Both ends of the dropped range survive their one atomic value, the
     /// largest among them, and none is dropped at the start.
@@ -360,12 +395,7 @@ mod tests {
         let controls = Arc::new(Controls::default());
         assert!(controls.read().dropped.is_empty());
         let control = PartControl {
-            shared: Arc::new(Shared {
-                waker: Arc::new(|| {}),
-                shutdown: AtomicBool::new(false),
-                format: MIX,
-                underruns: AtomicU64::new(0),
-            }),
+            shared: shared(Arc::new(|| {})),
             controls: Arc::clone(&controls),
         };
         for range in [3..9, 0..1, 7..u32::MAX] {
