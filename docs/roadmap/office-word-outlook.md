@@ -20,6 +20,8 @@ Designs: the Office object-model bridge: how a module reaches Word's object mode
 - [ ] Office's NetUI placeholder menu item, whose focus goes to its menu, as the rule `empty-menu-item-is-its-menu` says (NVDA looks at most 4 parents up), and its unnamed drop-down anchors, named from the control before them (`nvda/source/NVDAObjects/UIA/__init__.py:2895`, `nvda/source/NVDAObjects/UIA/__init__.py:2905`).
 - [ ] A link's text in the command that reports a link's destination depends on Office's type of the link, which is never spoken: a link on text or on a cell gives its text to display, one on a picture in a line of Word's text gives the picture's alternative text, and any other, such as one on a shape, gives no text (`nvda/source/NVDAObjects/window/_msOffice.py:9`, `nvda/source/NVDAObjects/window/winword.py:981`, `nvda/source/NVDAObjects/window/excel.py:1755`).
 
+- [ ] Two rules tried in their programs, moved from [rules-only extensions](rules-only-extensions.md) because they need Office (Dickson, 2026-12-29): `office-dialog-field` with `sdm-focus-elsewhere`, in Word's Font dialog, and `drop-down-is-named-by-its-label`, in Office's Options.
+
 ### Microsoft Word
 
 The module `winword` (`nvda/source/appModules/winword.py:1`, `nvda/source/appModules/winword.py:57`, `nvda/source/appModules/winword.py:58`); built-in, by the object-model bridge design.

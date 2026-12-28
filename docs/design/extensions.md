@@ -405,13 +405,28 @@ Staying (Dickson, 2026-12-25) serves the first focus of an application that has 
 
 - **One loader for a module's folder,** whoever's it is. The built-in and developer folders are searched for modules; an installed extension's manifest is checked first and names them.
 - **The built-in folder is beside the program,** installed, portable or in development, as `sounds` is, and Core reads it as it starts. So a changed rule needs no build (Dickson, 2026-12-28).
-- **A reload is asked for by the control protocol,** for one module or all (Dickson, 2026-12-28), and the answer gives what was loaded or every refusal. The watched folders and the reload key, which come with the extension host, use the same reload. How Core and the readers change over is in [the rules](extension-rules.md), "When the rules change while Verbatim runs".
+- **A reload is asked for by the control protocol,** for one module or all (Dickson, 2026-12-28), and the answer gives what was loaded or every refusal. The messages, in version 11 (Dickson, 2026-12-29):
+
+  ```rust
+  Request::ReloadRules { of: ReloadOf }
+  enum ReloadOf { All, Module(String) }
+  ReplyPayload::RulesReloaded { generation: u64, modules: Vec<ModuleReload> }
+  struct ModuleReload { module: String, outcome: ReloadOutcome }
+  enum ReloadOutcome {
+      Loaded { rule_count: u32, warnings: Vec<RuleMessage> },
+      Refused { refusals: Vec<RuleMessage>, old_still_runs: bool },
+      Removed,
+  }
+  struct RuleMessage { rule: Option<String>, key: String, reason: String }
+  ```
+
+  The request carries no path and no rule, so a client can only have Verbatim read its own folder again. The answer comes once the listener and the front application's outpost use the new generation, so a key pressed after it meets the new rules. The watched folders and the reload key, which come with the extension host, use the same reload. How Core and the readers change over is in [the rules](extension-rules.md), "When the rules change while Verbatim runs".
 - A loader thread of Core's reads folders and packages, checks manifests and rules, derives what each component may do from its imports, and has the extension's own host compile it. Conflicts are judged from everything a scan found, never by which came first. The checks run again at every load, so a folder changed after its install fails instead of loading.
 - **Installing** unpacks into a hidden staging folder beside the destination, renamed into place once every file is written and checked, because a package that writes outside its folder would undo the sandbox.
 - **At most one installed extension claims an application,** above the built-in, and no two modules of one extension claim the same one; a second is refused at install. So installed extensions need no order among themselves there. While the developer folder has a module for an application, it takes the installed one's place, as NVDA's scratchpad does.
 - **Which application a process is** has one resolver, in the listener, told to Core before the first event that names the process. It sees through a console to its client, `wwahost.exe` to the application it hosts, and `msedgewebview2.exe` to its parent.
 - **The developer folder** is watched, and a change is checked whole before it replaces what runs.
-- **What is spoken:** "Loaded", "Reloaded" and the module's name in the developer folder; "Reload of" the module "failed" with the reason's first line; and "Built-in module" its name "failed to load", at once.
+- **What is spoken:** "Loaded" and the module's name in the developer folder; "Reloaded" and the module's name, or "Reload of" the module "failed" with the reason's first line, for any reload, one asked for by the control protocol included (Dickson, 2026-12-29); and "Built-in module" its name "failed to load", at once. A reload of all names only the modules that changed or failed, and says "Reloaded" alone if none did.
 
 ## Trust, and what is refused
 
@@ -484,10 +499,11 @@ Rules and guests run again in a replay, and DLL calls are recorded like calls to
 
 - A replay takes only what came from outside: each import's answer, clock, random numbers, files, network, and each DLL call with its answer.
 - **A recording that no built-in hook matches still replays** after the host is built. One holding a hook's trigger, such as a File Explorer tab switch, is recorded again when that built-in lands.
-- **Moving a correction into a rule** leaves every recording unchanged where the calls stay the same, which is the best test of the move. Core judges the two that need the parent's automation id, the task switcher's items and search suggestions, by the focus ancestry, so a rule for them changes no call. `LoopingSelector`'s value, which the reader works out, is in no recording.
-- **The rules' generation** adds a number to every event told. A one-way converter (ADR 0009) writes it into the recordings, which lack no answer of Windows, so no scenario is recorded again for it.
+- **Moving a correction into a rule** leaves the calls the same, but a recording made before it holds no rule file, so it is made again and its speech compared with the old one's (Dickson, 2026-12-29). Core judges the two that need the parent's automation id, the task switcher's items and search suggestions, by the focus ancestry, so a rule for them changes no call. `LoopingSelector`'s value, which the reader works out, is in no recording.
+- **A replay runs the module files its recording holds,** built-in ones too, so it is exact and an edited rule breaks no recording (Dickson, 2026-12-29). To try a changed rule on an old run, the rule is edited in a copy of the recording's database. For a window rule or an early refusal, each message that carries it, to the listener and to the outposts, is edited to match, or the replay fails on it; any other rule is in no message. A rule that needs a read or a message the run did not make needs a new recording.
+- **The rules' generations** add messages at the start and a number to every event told, so every recording is made again once for them.
 - With no extension loaded, Verbatim makes no call and sends no message it would not make otherwise.
-- A read the recording does not hold is a miss, never invented. A scenario runs a built-in's current source, so a changed one shows as a departure; a user's recording runs the module files it holds. A guest stopped at a limit ends at its last import, and a reload is a recorded event.
+- A read the recording does not hold is a miss, never invented. A guest stopped at a limit ends at its last import, and a reload is a recorded event.
 
 **In every replay:** an instance holds no handle Core's records do not name; every call, read and instance ends once; no effect applies after its call has ended; nothing below the lock screen reaches a guest while Windows is locked.
 

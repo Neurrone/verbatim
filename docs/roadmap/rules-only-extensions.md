@@ -4,15 +4,19 @@ Extensions that hold only rules, read from a folder beside Verbatim and reloaded
 
 Rules: [the rules of extensions](../design/extension-rules.md), the format and its meaning; [the extension system](../design/extensions.md), "Loading" and "What is built when"; [the typed protocol](../design/typed-protocol.md) and [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md). NVDA's corrections written in the format, none of them tried in its program, are in [their own folder](../porting/rules/readme.md).
 
-Designs: owed before the build, a short one of the generations of rules and the reload, with `REVIEW.md`'s tables, reviewed once. Its model and its messages are in [the rules of extensions](../design/extension-rules.md), "When the rules change while Verbatim runs".
+Designs: owed before the build, a short one of the generations of rules and the reload, with `REVIEW.md`'s tables, reviewed once. If its review only adds or renames a field of a message, the build goes on and the report says so; if it changes what a message means, that part waits for Dickson (Dickson, 2026-12-29). Its model and its messages, which he approved, are in [the rules of extensions](../design/extension-rules.md), "When the rules change while Verbatim runs".
 
 [The extension host](extension-host.md) keeps extensions with code, installing one, watching the folders and the reload key.
 
 ## The work
 
+### The crates' names
+
+- [ ] The four crates that end in `-rewrite` lose the ending, since the code they replaced is deleted (Dickson, 2026-12-29): `verbatim-core`, `verbatim-reader-rules`, `verbatim-listener-logic` and `verbatim-outpost-logic`, with every document that names them. A landing of its own, before anything else here and while no other work is open in them.
+
 ### The format
 
-- [ ] A heading for each kind of rule, one form of `action`, and the names, refusals and messages that an adversarial review of the format changed ([the rules of extensions](../design/extension-rules.md), "The form to build"), before anything else here. In one change, since tests load every example and every ported rule: the parser (`crates/verbatim-extension-rules`) and its cases, `check_rules.py` and its tests, the 274 rules under `docs/porting/rules/`, by a script, and the examples of the design, of the Extensions guide and of the porting guide.
+- [ ] A heading for each kind of rule, one form of `action`, and the names, refusals and messages that an adversarial review of the format changed ([the rules of extensions](../design/extension-rules.md), "The form to build"), before the items below. In one change, since tests load every example and every ported rule: the parser (`crates/verbatim-extension-rules`) and its cases, the 274 rules under `docs/porting/rules/`, by a script, and the examples of the design, of the Extensions guide and of the porting guide. `check_rules.py` and its tests go, since the parser makes the same checks: what only they check, such as how Verbatim's own rules are written, becomes a test in Rust first (Claude, 2026-12-29).
 - [x] The rule types and the parser of `module.toml` with its load checks (`crates/verbatim-extension-rules`), which say when each rule is judged and what it reads. Its tests hold the cases of `docs/porting/rules/check_rules.py` and load every rule under `docs/porting/rules/`.
 - [ ] What Windows answers for `window-focused` when another program is in front, tested before the matcher uses it. The matrix's test does not bring one in front, and another test suggests that the claim in the rules of extensions, that the fact stays true, is wrong; the three texts that say so are then corrected.
 - [ ] `Rule::reads` names every read a rule costs before a focus is accepted, `attributes`, `window-focused`, `current-focus` states and `application-version` among them, and a new fact does not compile until it is placed. A program's version is read from the numbers its text starts with.
@@ -28,8 +32,8 @@ Before the corrections in code are moved:
 ### Loading and reloading
 
 - [ ] The built-in modules' folder, `extensions/builtin/` (planned), beside the program in every copy, as `sounds` is, put there by the build. Core reads it as it starts, by the loader that later reads the developer folder and an installed extension's modules. A file with a mistake is refused whole, logged and spoken, and the other modules load. A test loads every file that ships. The reads are recorded, so a recording holds the files it ran with.
-- [ ] Rules sent to the readers by generation, with the messages in the design: the listener has its rules before it listens, and an outpost with its program. Every event of the listener names the generation it was judged by, and Core judges it by the same one. A converter gives the committed recordings their generation.
-- [ ] A reload by a request of the control protocol, for one module or all: the files are checked whole, a file with a mistake leaves its running version in place, and the answer says which modules were loaded or gives each refusal. A `cargo xtask` command copies the edited files beside the running Verbatim, asks for the reload and prints the answer.
+- [ ] Rules sent to the readers by generation, with the messages in the design: the listener has its rules before it listens, and an outpost with its program. Every event of the listener names the generation it was judged by, and Core judges it by the same one. The rules' types move to a small vocabulary crate of their own, since the protocol may not reach the logic crate that holds the parser (Claude, 2026-12-29).
+- [ ] A reload by a request of the control protocol, for one module or all: the files are checked whole, a file with a mistake leaves its running version in place, and the answer says which modules were loaded or gives each refusal. The result is spoken too ([the extension system](../design/extensions.md), "Loading"). A `cargo xtask` command copies the edited files beside the running Verbatim, asks for the reload and prints the answer.
 
 ### Matching
 
@@ -50,29 +54,29 @@ Before the corrections in code are moved:
   - *Not read yet:* the child that a UI Automation element names as selected. `Relation::Names` answers "not there" for an element.
   - *Not reachable yet:* an ancestor in another program, which Start's results need; it waits for the walk past the edge of the program, above.
   - *To show in the tests:* that a control no rule names costs no further call, by the counts of a focus's calls, and the calls of each kind of rule against "What it costs" in the rules of extensions.
+- [ ] Every committed recording made again, once loading, the reload and the matcher have landed, since they change the messages and the reads (Dickson, 2026-12-29). Each scenario's speech is compared with its old recording's, and any difference is reported.
 
 ### What a rule's author sees
 
 Before the first corrections are tried, since each is written from it (Dickson, 2026-12-28).
 
-- [ ] `verbatim-inspect focus` prints, of the focus and each ancestor, the facts a rule can name, under the names rules use, so that a line can be copied into one: its states, which the control protocol sends and the command leaves out; its window's classes, real and corrected, and control id; its automation id, UI Automation class name and framework, or its IAccessible2 attributes; and each property a rule changed, with the rule's module and id and what the application had said. The control protocol gains the fields. A fact Core does not hold is read for the command alone, never with every focus.
+- [ ] `verbatim-inspect focus` prints, of the focus and each ancestor, the facts a rule can name, under the names rules use, so that a line can be copied into one: its states, which the control protocol sends and the command leaves out; its window's classes, real and corrected, and control id; its automation id, UI Automation class name and framework, or its IAccessible2 attributes; and each property a rule changed, with the rule's module and id and what the application had said. The control protocol gains the fields, on every entry of the ancestry (Dickson, 2026-12-29): `window_class`, seen and real; `control_id`; `identity`, which is UI Automation's automation id, class name, framework and control type, or MSAA's attributes, or a plain window's none; and `changed_by`, a list of the module, the rule, the property and what it was. A fact Core does not hold is read for the command alone, never with every focus.
 - [ ] The log names the module and the rule that refused a focus or another event, or left its announcement out, with the control as far as it was read. A refused focus never becomes Core's, so `verbatim-inspect focus` cannot show it.
 
 ### The first corrections
 
-- [ ] The ten rules to try first, each in its program, since each rests on a different part of the format:
-  - `office-dialog-field` with `sdm-focus-elsewhere`, in Word's Font dialog;
+- [ ] The rules to try first, each in its program, since each rests on a different part of the format:
   - `list-view-unfocused-state-change`, Select All in a long list view, which must cause no read;
-  - `qt-application-focus-proves-nothing`, `qt-container-is-trusted` and `qt-container-focus`, in a Qt 5 list, with their time behind a key;
-  - `acrobat-document-before-its-field`, tabbing through a form;
+  - `qt-application-focus-proves-nothing`, `qt-container-is-trusted` and `qt-container-focus`, in a Qt 5 list, with their time behind a key: VLC 3, which Dickson installs;
+  - `acrobat-document-before-its-field`, tabbing through a form in Acrobat Reader, which Dickson installs;
   - `results-not-really-focused`, in Start's search;
   - `desktop-background-is-silent`, by Windows+D;
-  - `list-focus-every-second`, in uTorrent;
-  - `drop-down-is-named-by-its-label`, in Office's Options;
   - `help-keyword-list-focus`, in HTML Help's index;
   - `web-block-quote`, in Firefox and Chrome, and `chromium-figure`, in Chrome and Visual Studio Code. In a dialog's text both read IAccessible2's attributes, which the walk does not ask of its controls: a request of their own, of its sections and groups, brings them.
 
-Corrections in code today that have a rule. The code goes in the change that ships its rule, or one fact has two owners; every recording replays unchanged.
+  Two that need Office are tried with [Word and Outlook](office-word-outlook.md). uTorrent's `list-focus-every-second` is not tried in its program: it has its unit tests, and its comment says so (Dickson, 2026-12-29).
+
+Corrections in code today that have a rule. The code goes in the change that ships its rule, or one fact has two owners. The old recordings hold no rule files, so the moves are made as one batch, after which every recording is made again and its speech compared with the old one's (Dickson, 2026-12-29); any difference is reported.
 
 - [ ] `crates/verbatim-window-classes/src/lib.rs`:
   - `CLASS_MAP`, `inner_name` and `normalize`: `windows-forms-class`, `atl-class`, `toolkit-edit-class`, `toolkit-rich-edit-class`, `toolkit-rich-edit-20-class`, `rich-edit-50-class` and `scintilla-class`;
@@ -96,4 +100,4 @@ Corrections in code today that have a rule. The code goes in the change that shi
 ## Exit
 
 - A rule is edited and reloaded with no build and no restart, and no focus is lost during a reload.
-- Every item checked or ruled, and the committed recordings replay unchanged, but for the number of the generation.
+- Every item checked or ruled, and the committed recordings, made again, say what they said before, or each difference is reported.

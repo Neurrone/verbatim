@@ -61,6 +61,7 @@ event = "refuse"
 - *`kind = "any"`* covers the kinds that version 1.0 has, and none added later, as a rule with no `backend` covers no later interface. Otherwise an old file that refuses any event could silence the caret once caret events have a kind.
 - *`set`, `clear` and `transform` of one text* work in the order of the rules, lowest layer first, each on what the one before it left. So a later `transform` tidies the name an earlier rule gave, and a later `set` is never altered by an earlier `transform`: a built-in rule that removes every `&` leaves alone the name an installed extension gives. Matches and copies still see the raw text.
 - *`trim`* goes, since no correction of NVDA's uses it.
+- *`range-value`* goes (Dickson, 2026-12-29), and `property = "value"` covers a text and a number in a range alike: NVDA raises one event for both (`UIAHandler/__init__.py` 233 and 234), Verbatim does not tell them apart, and no ported rule names it.
 
 **What a mistake says:** a section written twice names the rule that has it; a fact written twice names `any-of` and `all-of`; and `[control-rules]` in single brackets, or a section with no heading above it, says to write `[[control-rules]]`. TOML accepts the last two, so the parser itself must refuse them.
 
@@ -544,12 +545,20 @@ Rules are reloaded while Verbatim runs, and Core and the readers change over at 
 - A control action, judged at an event's turn or when a control is read, uses the generation in force then.
 - An outpost's read that is running as the rules change ends under the generation it began with (Dickson, 2026-12-28).
 
-**What is sent,** already parsed and checked, each rule with its id, for the log, and the programs it covers:
+**What is sent** (Dickson, 2026-12-29), already parsed and checked, each rule with its module and id, for the log:
 
-- *Core to the listener:* the generation, every window rule, and the early refusals: the built-in `refuse` rules judged as the listener hears an event ("When each rule is judged"). It is sent before the listener starts listening, a replaced listener's included, and at each reload.
-- *Core to an outpost:* the generation, and the window rules for its program. It goes with the outpost's program, and at each reload. An outpost with no program holds no rules.
-- *The listener to Core:* the generation it now uses, and the oldest that an unfinished check still uses, when either changes.
-- *An outpost to Core:* the generation it now uses, once it has changed over.
+```rust
+struct WindowRules   { generation: RulesGeneration, rules: Vec<Named<WindowRule>> }
+struct ListenerRules { generation: RulesGeneration,
+                       windows: Vec<ForPrograms<WindowRule>>, refusals: Vec<ForPrograms<EarlyRefusal>> }
+struct Named<R>       { module: ModuleName, id: RuleId, rule: R }
+struct ForPrograms<R> { programs: Applications, rule: Named<R> }
+```
+
+- *Core to the listener:* `ListenerRules`, every window rule and the early refusals: the built-in `refuse` rules judged as the listener hears an event ("When each rule is judged"). A listener that has not started, a replaced one included, has a type of message of its own, `ToUnstartedListener`, with `Rules` and `Recording` alone, so that it cannot listen before it has rules. `ToListener::Rules` brings them at each reload.
+- *Core to an outpost:* `WindowRules`, those for its program. It goes in the `Assignment` that gives the outpost its program, and as `ToAssignedOutpost::Rules` at each reload. An outpost with no program holds no rules.
+- *The listener to Core:* `Event { rules: RulesGeneration, tell }`, the generation each event was judged by; `RulesInUse { newest, oldest }`, the generation it now uses and the oldest that an unfinished check still uses, when either changes; and `Process(Program)`, which gains the program's name, so that Core can choose an outpost's rules before it has a program.
+- *An outpost to Core:* `RulesTaken(RulesGeneration)`: every read that begins from now on uses it.
 
 Everything else stays in Core: names, roles, states, silence, and every other judgement of a focus.
 
