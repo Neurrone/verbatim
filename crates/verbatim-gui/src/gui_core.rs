@@ -141,11 +141,6 @@ impl GuiCore {
         let after =
             native_modal_returned(&self.lifecycle.borrow(), *shown, title, returned_after_us);
         self.post_popup(after);
-        self.wake_for_waiting();
-    }
-
-    /// Asks for a drain where a popup that has closed kept something waiting.
-    fn wake_for_waiting(&self) {
         if self.of_core.has_waiting() {
             ffi::wake_event_loop();
         }
@@ -275,11 +270,13 @@ impl GuiCore {
             held_ms = %Tenths::of(popped.elapsed()),
             "popped the Verbatim menu"
         );
-        let after = self.lifecycle.borrow_mut().menu_closed();
+        let _frame = self.lifecycle.borrow_mut().menu_closed();
+        // What waited for the menu is done before the frame hides, or the program
+        // before the menu would be in front, and heard, until a waiting box opens.
+        self.take_told();
+        self.do_waiting();
+        let after = self.lifecycle.borrow().frame_after_popup();
         self.post_popup(after);
-        // A drain in the menu's loop left it, and the tray's click pops the menu
-        // outside any drain.
-        self.wake_for_waiting();
     }
 
     /// Raises the front dialog, takes the foreground for it, and focuses it, so its

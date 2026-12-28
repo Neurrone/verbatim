@@ -560,6 +560,17 @@ mod tests {
         assert!(!gui.of_core.has_waiting(), "all was told");
     }
 
+    /// The menu's close does what waited for it, with no drain after it: the tray
+    /// icon's click pops it outside any.
+    #[test]
+    fn what_waited_is_done_as_the_menu_closes() {
+        let (gui, _heard) = gui();
+        let notice = ToDialog::Notice(Notice::SettingsFileFailed);
+        gui.of_core.told(notice);
+        gui.tray_clicked();
+        assert!(!gui.of_core.has_waiting());
+    }
+
     /// A quit does not wait for the menu, and drops what does.
     #[test]
     fn a_shutdown_under_the_menu_is_carried_out_at_once() {
