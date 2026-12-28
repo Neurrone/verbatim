@@ -555,3 +555,66 @@ impl Guardian<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use verbatim_process::crash::DumpWriter;
+    use verbatim_process::guardian::pipe::{self, Created};
+    use verbatim_process::guardian::window::GuardianWindow;
+    use verbatim_process::recording::args::Record;
+
+    use super::super::{Hung, Options};
+    use super::*;
+    use crate::logic::{Breaker, Session};
+    use crate::recording;
+
+    /// A Core ended as hung once it said it is quitting does not come back, and
+    /// one that said nothing does: its word is read as its end is judged, however
+    /// the guardian came to end it.
+    #[test]
+    fn a_hung_core_that_said_it_is_quitting_does_not_come_back() {
+        let name = format!(r"\\.\pipe\verbatim-judged-{}", std::process::id());
+        let Created::Instance(pipe) = pipe::create(&name) else {
+            panic!("no pipe");
+        };
+        let folder = std::env::temp_dir();
+        let mut guardian = Guardian {
+            pipe: &pipe,
+            window: GuardianWindow::create(super::super::session_ended).expect("a window"),
+            options: Options {
+                core: folder.clone(),
+                dumps: folder.clone(),
+                recording: recording::start(Record::Off, &folder).expect("no recording"),
+            },
+            session: Session::Going,
+            breaker: Breaker::default(),
+            dumps: DumpWriter::default(),
+            dumping: None,
+            generations: 1,
+        };
+        let (link, _end) = CoreLink::new(None).expect("a link");
+        let mut judged = |hung| {
+            let ended = Ended::Hung(hung);
+            guardian.judged(
+                NonZeroU32::MIN,
+                &link,
+                Asked::Unasked,
+                ended,
+                Duration::ZERO,
+            )
+        };
+        for (counted, hung) in [(1, Hung::InATurn), (2, Hung::AtStart)] {
+            let restarts = Judgement {
+                then: Then::Restart,
+                counted: Some(counted),
+            };
+            assert_eq!(judged(hung), restarts);
+        }
+        link.exiting.set().expect("it says so");
+        let exits = Judgement {
+            then: Then::Exit,
+            counted: None,
+        };
+        assert_eq!(judged(Hung::InATurn), exits);
+    }
+}
