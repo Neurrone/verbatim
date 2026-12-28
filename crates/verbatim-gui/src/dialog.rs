@@ -20,7 +20,7 @@
 //!   tells.
 //!
 //! Select Synthesizer is a window of its own, open or not beside the settings
-//! dialog's ([`Select`]).
+//! dialog's ([`select`]).
 
 use std::num::NonZeroU64;
 
@@ -34,6 +34,8 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::synth::ids;
 
 use own::Tried;
+pub(crate) use select::SelectView;
+use select::{Select, Switch};
 
 /// A control's place among all of the dialog's, the pages' one after the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,37 +53,6 @@ pub(crate) struct Dialog {
     /// Each page Core asked to show after what a box is to tell of, until that box
     /// is up, under which it is refused as one that came later would be.
     behind: Vec<ToDialog>,
-}
-
-/// What an open Select Synthesizer holds.
-#[derive(Debug)]
-struct Select {
-    /// The list, whose change is what the user chose last, sent or not, which is
-    /// for `switch` to say. It stays where that could not be used, as NVDA's does.
-    list: Held<ConfigValue>,
-    switch: Switch,
-}
-
-/// Whether a synthesizer is being switched to, while Select Synthesizer neither
-/// takes a choice nor sends one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Switch {
-    /// None is.
-    No,
-    /// The window asked for it in the keep of this number.
-    Asked(ChangeNumber),
-    /// One is that a window closed since asked for. It has ended once Core shows a
-    /// synthesizer that runs.
-    AskedBefore,
-}
-
-/// What Select Synthesizer is to show.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SelectView {
-    /// The place of the synthesizer chosen in the list; none leaves the widget's.
-    pub(crate) position: Option<i32>,
-    /// Whether it says that a synthesizer is being switched to.
-    pub(crate) switching: bool,
 }
 
 /// What an open window holds.
@@ -404,13 +375,6 @@ impl Held {
     }
 }
 
-impl Held<ConfigValue> {
-    /// The value the control shows.
-    fn value(&self) -> Option<&ConfigValue> {
-        self.change.as_ref().or(self.core.as_ref())
-    }
-}
-
 impl Window {
     /// The user moved the control at `place` among the synthesizer's own settings.
     fn tries(&mut self, place: usize, position: i32, sent: &mut u64) -> Option<FromDialog> {
@@ -567,44 +531,6 @@ impl Window {
     }
 }
 
-impl Select {
-    /// The window opens with what Core has `shown`: at the synthesizer that runs, or
-    /// at the one on its way.
-    fn new(page: &Page, shown: &Shown) -> Option<Self> {
-        let list = page.controls().next()?;
-        let switch = match shown.synthesizer {
-            Some(_) => Switch::No,
-            None => Switch::AskedBefore,
-        };
-        Some(Self {
-            list: Held::shown(list, shown),
-            switch,
-        })
-    }
-
-    /// Takes what Core shows.
-    fn show(&mut self, shown: &Shown) {
-        self.list.show(&shown.values);
-        if self.switch == Switch::AskedBefore && shown.synthesizer.is_some() {
-            self.switch = Switch::No;
-        }
-    }
-
-    /// Takes the `problems` its keep ended with: what to tell the user of.
-    fn refused(&mut self, problems: &[Problem]) -> Vec<Failure> {
-        self.switch = Switch::No;
-        let list = &self.list;
-        let failure = |problem: &Problem| match problem {
-            Problem::CouldNotUse(change) => not_started(change, Asker::Select),
-            Problem::NotSaved => Failure::NotSaved(Asker::Select),
-            Problem::NoSuchSetting(_) | Problem::NotAllowed(_) | Problem::NotRunning(_) => {
-                Failure::NotTaken(vec![list.control.label.clone()], Asker::Select)
-            }
-        };
-        problems.iter().map(failure).collect()
-    }
-}
-
 /// The synthesizer that `change` names did not start, told over `asker`'s window.
 /// It is called as the list calls it.
 fn not_started(change: &Change, asker: Asker) -> Failure {
@@ -642,55 +568,6 @@ impl Dialog {
             own: shown.synthesizer.as_ref().map_or_else(Vec::new, own::of),
             stage: Stage::Open,
         });
-    }
-
-    /// Select Synthesizer opens as `page` describes it, with what Core has `shown`.
-    pub(crate) fn open_select(&mut self, page: &Page, shown: &Shown) {
-        self.select = Select::new(page, shown);
-    }
-
-    /// What Select Synthesizer is to show; none where it is not open.
-    pub(crate) fn select_view(&self) -> Option<SelectView> {
-        self.select.as_ref().map(|select| SelectView {
-            position: select.list.position(select.list.value()),
-            switching: select.switch != Switch::No,
-        })
-    }
-
-    /// The user moved Select Synthesizer's list to `position`. In a switch it goes
-    /// back to the one chosen, as the view says.
-    pub(crate) fn select_edited(&mut self, position: i32) {
-        if let Some(select) = &mut self.select
-            && select.switch == Switch::No
-        {
-            select.list.edit(position, |value| value);
-        }
-    }
-
-    /// Select Synthesizer's OK: what to send, though the one that runs is chosen,
-    /// since that may be a fallback. Nothing is sent in a switch.
-    pub(crate) fn select_ok(&mut self) -> Option<FromDialog> {
-        let select = self.select.as_mut()?;
-        if select.switch != Switch::No {
-            return None;
-        }
-        let value = select.list.value()?.clone();
-        let number = next(&mut self.sent);
-        select.list.change = Some(value.clone());
-        select.switch = Switch::Asked(number);
-        let setting = select.list.control.setting.clone();
-        Some(FromDialog::Change {
-            number,
-            changes: vec![Change { setting, value }],
-            how: How::Keep,
-        })
-    }
-
-    /// Select Synthesizer's Cancel, Escape or close button: whether it was open.
-    /// Core is told nothing, so that the settings dialog's tries stay, and a switch
-    /// goes on.
-    pub(crate) fn select_cancel(&mut self) -> bool {
-        self.select.take().is_some()
     }
 
     /// The GUI shuts down: both windows' states end.
@@ -938,6 +815,7 @@ fn next(sent: &mut u64) -> ChangeNumber {
 }
 
 mod own;
+mod select;
 pub(crate) mod window;
 
 #[cfg(test)]
