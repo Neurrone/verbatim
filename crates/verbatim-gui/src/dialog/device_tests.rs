@@ -232,6 +232,22 @@ fn a_device_that_does_not_open_after_escape_is_told_of_with_no_window() {
     assert_eq!(taken.failures, [Failure::DeviceNotOpened(Asker::Closed)]);
 }
 
+/// The dialog is opened again while the device chosen in place of an absent one is
+/// still being opened: once it is in use, OK asks for no other.
+#[test]
+fn a_device_that_opens_ends_the_fallback_to_the_default() {
+    let mut dialog = open("gone");
+    dialog.edited(at(DEVICE), 1);
+    let first = keeps(dialog.apply(), &[to(DEVICE, text("speakers"))]);
+    dialog.cancel().expect("it was open");
+    dialog.open(&pages(&SynthId::new("espeak")), &shown("gone", 100));
+    listed(&mut dialog).expect("the page has the devices");
+    assert_eq!(view(&dialog, DEVICE), available(0));
+    dialog.take(&[answer(first, shown("speakers", 100), Vec::new())]);
+    assert_eq!(view(&dialog, DEVICE), available(1));
+    a_second_ok_closes(&mut dialog, shown("speakers", 100));
+}
+
 /// Select Synthesizer's keep, the later one, is answered while the device of the
 /// settings dialog's is still being opened.
 #[test]

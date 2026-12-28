@@ -90,11 +90,17 @@ Verbatim: Enter on a focused button activates that button, so Enter on Cancel ca
 
 **Approved**.
 
+### The focus after Apply
+
+NVDA's Apply keeps the user waiting until every page is saved, then focuses the list of categories (`gui/settingsDialogs.py`, `postInit`, 687 to 695). Verbatim's does not, and its answer comes later where an audio device is slow to open. The focus then goes to the list too, unless the user has moved it since pressing Apply: it stays where they are, and they hear nothing.
+
+**Pending** (Claude, 2026-12-28).
+
 ### The Audio page's introduction
 
 NVDA's Audio panel has no text before its controls: the focus entering it is said as "Audio  property page" and then the control (captured, 2026-12-28; `AudioPanel`, `gui/settingsDialogs.py` 3688 to 3760). Nothing there says that the volume of speech is on another panel.
 
-Verbatim's Audio page begins with a paragraph, shown on the page and said once as the focus enters it, by Tab, Control+Tab, Alt+Tab or the page's key: "Audio property page These settings are for the sounds Verbatim plays. The volume of speech is a setting of each synthesizer." It is the page's accessible description, so NVDA, which was heard with this dialog entering by Tab, Control+Tab and the page's key, says it in the same words, and Tab does not stop on it. Dickson asked for such explanations (2026-12-27); that this page has one, and its words, are Claude's.
+Verbatim's Audio page begins with a paragraph, shown on the page and said once as the focus enters it, by Tab, Control+Tab, Alt+Tab or the page's key: "Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer." It is the page's accessible description, so NVDA says it too, and Tab does not stop on it. Dickson asked for such explanations (2026-12-27); that this page has one, and its words, are Claude's.
 
 **Pending** (Claude, 2026-12-28).
 

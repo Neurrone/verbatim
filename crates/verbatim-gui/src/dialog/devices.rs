@@ -7,7 +7,7 @@ use verbatim_config::dialog::{Choice, Words};
 use verbatim_config::pages::Kind;
 use verbatim_model::OutputDevice;
 
-use super::{Dialog, Held, Said, Waiting};
+use super::{Dialog, Held, Waiting};
 
 /// What the page of the audio devices shows of them.
 #[derive(Debug, PartialEq, Eq)]
@@ -20,8 +20,8 @@ pub(crate) enum DevicesShown {
 
 impl Held {
     /// Has the control offer the system's default device, called `default`, and those
-    /// `listed`. One Core has that is not there now becomes the default one, with a
-    /// change that waits as if the user had made it
+    /// `listed`. One Core has that is not there now becomes the default one, and
+    /// OK or Apply asks for that
     /// (`nvda/source/gui/settingsDialogs.py`, `AudioPanel.makeSettings` and `onSave`).
     fn list(&mut self, default: Words, listed: &[ListedOutput]) {
         let of_default = String::from(OutputDevice::Default);
@@ -33,12 +33,16 @@ impl Held {
             label: Words::Text(output.name.as_ref().unwrap_or(&output.id).clone()),
             value: output.id.clone(),
         }));
-        if let Some(ConfigValue::Text(chosen)) = &self.core
-            && !self.options.iter().any(|one| one.value == *chosen)
-        {
-            let default = ConfigValue::Text(of_default);
-            self.change = Some(Waiting::Edited(default, Said::Nothing));
+        if self.core.is_some() && !self.has_listed() {
+            self.change = Some(Waiting::Fallback(ConfigValue::Text(of_default)));
         }
+    }
+
+    /// Whether the device Core has is among those listed.
+    pub(super) fn has_listed(&self) -> bool {
+        let mut options = self.options.iter();
+        matches!(&self.core, Some(ConfigValue::Text(chosen))
+            if options.any(|one| one.value == *chosen))
     }
 }
 

@@ -15,6 +15,8 @@
 //!   `unsaved`, or `unstarted`, as of a synthesizer that does not start and an audio
 //!   device that does not open. With `unlisted` each is taken, and the audio devices
 //!   cannot be listed.
+//! - The third is how many seconds pass before a keep that names the audio device is
+//!   answered, as one that is slow to open has it; none without it.
 //!
 //! The program ends as the settings dialog is cancelled. Select Synthesizer tells
 //! Core nothing as it closes, so a program opened at it goes on with no window, and
@@ -28,6 +30,8 @@
 
 use std::cell::RefCell;
 use std::env;
+use std::thread;
+use std::time::Duration;
 
 use verbatim_audio::{AudioError, ListedOutput};
 use verbatim_config::ConfigValue;
@@ -166,6 +170,8 @@ fn main() {
         Some("unlisted") => Outcome::Unlisted,
         Some(other) => return eprintln!("no change comes to {other}"),
     };
+    let slow = arguments.next().map(|seconds| seconds.parse().unwrap());
+    let slow = Duration::from_secs(slow.unwrap_or(0));
     let (core, gui) = menu();
     let values = RefCell::new(shown(&SynthId::new(ids::ESPEAK)));
     let shown = values.borrow().clone();
@@ -175,13 +181,28 @@ fn main() {
             number, changes, ..
         }) => {
             let mut values = values.borrow_mut();
+            let mut settings = changes.iter().map(|change| &change.setting);
+            let opens = settings.any(|setting| *setting == SettingAt::output_device());
             let problems = answer(outcome, changes, &mut values);
             let shown = values.clone();
-            let _ = core.tell(Box::new(ToDialog::Answer {
+            let answer = Box::new(ToDialog::Answer {
                 number,
                 shown,
                 problems,
-            }));
+            });
+            if opens && !slow.is_zero() {
+                let core = core.clone();
+                thread::spawn(move || {
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "the time a slow device takes, which the user chose"
+                    )]
+                    thread::sleep(slow);
+                    let _ = core.tell(answer);
+                });
+            } else {
+                let _ = core.tell(answer);
+            }
         }
         FromGui::Quit | FromGui::Dialog(FromDialog::Cancel) => drop(core.end()),
         FromGui::Dialog(FromDialog::Open { page }) => {

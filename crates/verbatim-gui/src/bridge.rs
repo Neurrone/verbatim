@@ -834,8 +834,8 @@ pub(crate) mod ffi {
         /// settings anew from `own_controls`, with the focus on the first where it
         /// was on one of them. Nothing happens where their page is not built.
         unsafe fn rebuild_own_controls();
-        /// Focuses the settings dialog's list of categories. Nothing happens
-        /// when it is not open.
+        /// Focuses the settings dialog's list of categories, if the focus is still
+        /// where it was as Apply was pressed. Nothing happens when it is not open.
         unsafe fn focus_categories();
         /// Closes a dialog, which is told to `dialog_closed`. Nothing happens
         /// when it is not open.

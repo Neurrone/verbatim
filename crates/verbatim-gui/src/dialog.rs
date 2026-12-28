@@ -109,6 +109,9 @@ struct Held<C = Waiting> {
 enum Waiting {
     /// Not yet sent.
     Edited(ConfigValue, Said),
+    /// Not yet sent, and not the user's: the audio device Core has is not among those
+    /// listed, so this one is asked for. It ends once Core has one that is.
+    Fallback(ConfigValue),
     /// Sent in the keep of this number.
     Sent(ChangeNumber, ConfigValue),
 }
@@ -177,7 +180,8 @@ pub(crate) enum Next {
     Stay,
     /// It stays, and what Apply asked for is kept, so the focus goes to the list
     /// of categories, as NVDA's does (`nvda/source/gui/settingsDialogs.py`,
-    /// `onApply` of both dialogs and `postInit`).
+    /// `onApply` of both dialogs and `postInit`), unless the user has moved it since
+    /// Apply: NVDA's Apply keeps the user waiting, and this one does not.
     Applied,
     /// It stays until this too is answered.
     Post(FromDialog),
@@ -241,8 +245,8 @@ pub(crate) fn options<'a>(control: &'a Control, lists: &'a Lists) -> &'a [Choice
 }
 
 /// `value` as a widget of `kind` holds it: 1 or 0 for a check box, its place among
-/// the `options` of a list, or the number; none where the control cannot show it. An audio device that is not among
-/// them is shown as the first.
+/// the `options` of a list, or the number; none where the control cannot show it. An
+/// audio device that is not among them is shown as the first.
 fn position(kind: &Kind, options: &[Choice], value: &ConfigValue) -> Option<i32> {
     match (kind, value) {
         (Kind::Check, ConfigValue::Flag(on)) => Some(i32::from(*on)),
@@ -377,7 +381,9 @@ impl Held {
     /// The value the control shows.
     const fn value(&self) -> Option<&ConfigValue> {
         match &self.change {
-            Some(Waiting::Edited(value, _) | Waiting::Sent(_, value)) => Some(value),
+            Some(
+                Waiting::Edited(value, _) | Waiting::Fallback(value) | Waiting::Sent(_, value),
+            ) => Some(value),
             None => self.core.as_ref(),
         }
     }
@@ -395,7 +401,7 @@ impl Held {
     const fn to_send(&self) -> bool {
         matches!(
             self.change,
-            Some(Waiting::Edited(_, Said::Nothing | Said::Yes))
+            Some(Waiting::Edited(_, Said::Nothing | Said::Yes) | Waiting::Fallback(_))
         )
     }
 }
@@ -457,7 +463,10 @@ impl Window {
     fn keep(&mut self, number: ChangeNumber, then: Then) -> FromDialog {
         let mut changes = Vec::new();
         for held in &mut self.controls {
-            if let Some(Waiting::Edited(value, Said::Nothing | Said::Yes)) = &held.change {
+            if let Some(
+                Waiting::Edited(value, Said::Nothing | Said::Yes) | Waiting::Fallback(value),
+            ) = &held.change
+            {
                 changes.push(Change {
                     setting: held.control.setting.clone(),
                     value: value.clone(),
@@ -559,6 +568,9 @@ impl Window {
                 }
             }
             held.show(&shown.values);
+            if matches!(held.change, Some(Waiting::Fallback(_))) && held.has_listed() {
+                held.change = None;
+            }
         }
         if let Some(running) = &shown.synthesizer {
             return own::show(&mut self.own, running, answered);

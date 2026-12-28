@@ -96,7 +96,8 @@ impl GuiThread {
         unsafe { ffi::rebuild_own_controls() }
     }
 
-    /// Focuses the settings dialog's list of categories.
+    /// Focuses the settings dialog's list of categories, if the focus is still
+    /// where it was as Apply was pressed.
     pub(crate) fn focus_categories(self) {
         // SAFETY: `self` shows this is the GUI thread.
         unsafe { ffi::focus_categories() }

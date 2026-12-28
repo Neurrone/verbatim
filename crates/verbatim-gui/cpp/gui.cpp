@@ -35,6 +35,7 @@
 #include <wx/taskbar.h>
 #include <wx/textdlg.h>
 #include <wx/treectrl.h>
+#include <wx/weakref.h>
 #include <wx/msw/private.h>
 #include <wx/msw/wrapcctl.h>
 
@@ -1264,8 +1265,15 @@ public:
         Start(model.first, model.focus_page);
     }
 
-    // Moves the focus to the list of categories.
-    void FocusCategories() { list()->SetFocus(); }
+    // What Apply asked for is kept: moves the focus to the list of categories,
+    // where it is still where it was at Apply. An answer can come long after, once
+    // the user has gone to another control or window, whose keys it would take.
+    void FocusCategories() {
+        if (applied_from_ != nullptr && wxWindow::FindFocus() == applied_from_) {
+            list()->SetFocus();
+        }
+        applied_from_ = nullptr;
+    }
 
     // Has each widget that is built show what Rust says, touching only what
     // differs, so that a focused one is not announced again.
@@ -1571,8 +1579,16 @@ private:
         Refresh();
     }
 
-    void OnButton(DialogButton button) override { g_shell->core.dialog_button(button); }
+    void OnButton(DialogButton button) override {
+        if (button == DialogButton::Apply) {
+            applied_from_ = wxWindow::FindFocus();
+        }
+        g_shell->core.dialog_button(button);
+    }
 
+    // What had the focus as Apply was pressed, until its answer; none once that
+    // window is gone.
+    wxWeakRef<wxWindow> applied_from_;
     rust::Vec<DialogPage> pages_;
     // The place of each page's first control among all of them.
     std::vector<std::size_t> first_controls_;
