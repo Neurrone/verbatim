@@ -228,8 +228,9 @@ impl Renderer {
     /// the theme with its sounds, each read through `files` from `folder`,
     /// where the executable is. What cannot be read is logged and English or
     /// the built-in default theme used in its place, so that speech never
-    /// depends on a file. The live start and the replay's both make it by
-    /// this, over the same reads.
+    /// depends on a file. What else the locale folder holds that is not used is
+    /// one line. The live start and the replay's both make it by this, over the
+    /// same reads.
     #[must_use]
     pub fn read<F: FilesApi<Blob: AsRef<[u8]>>>(
         files: &mut F,
@@ -237,7 +238,7 @@ impl Renderer {
         settings: &Settings,
     ) -> Self {
         let locale = under(folder, LOCALE_DIR);
-        let language = settings.locale.as_deref().and_then(|requested| {
+        let read = settings.locale.as_deref().and_then(|requested| {
             Language::read(files, &locale, requested)
                 .inspect_err(|error| {
                     log::warning!(
@@ -247,6 +248,7 @@ impl Renderer {
                 })
                 .ok()
         });
+        let (language, left_out) = read.unzip();
         let id = &settings.theme.id;
         let themes = under(folder, ConfigStore::THEMES_DIR);
         let loaded = themes::find_theme(files, &themes, id).unwrap_or_else(|error| {
@@ -261,7 +263,22 @@ impl Renderer {
         }
         let sounds = under(folder, ConfigStore::SOUNDS_DIR);
         let theme = ActiveTheme::load(files, &loaded, &sounds);
-        Self::new(theme, language)
+        let renderer = Self::new(theme, language);
+        let loaded = renderer.loader.current_languages();
+        let asked = renderer.language().and_then(|it| it.unless_among(&loaded));
+        let left_out: Vec<String> = left_out
+            .iter()
+            .flatten()
+            .chain(&asked)
+            .map(ToString::to_string)
+            .collect();
+        if !left_out.is_empty() {
+            log::warning!(
+                Category::General,
+                left_out = %left_out.join("; "), "part of what was asked of the locale folder is not used"
+            );
+        }
+        renderer
     }
 
     /// The language it was given beside English, for the process's own loader.

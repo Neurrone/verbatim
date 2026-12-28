@@ -208,6 +208,40 @@ fn what_cannot_be_read_leaves_english_and_the_default_theme() {
     }
 }
 
+/// What the locale folder holds that is not used, and a language asked for
+/// that is not loaded, are one warning; a folder used whole has none, and
+/// neither has a renderer read back.
+#[test]
+fn what_the_locale_folder_holds_unused_is_one_warning() {
+    let folder = folder("left-out", "message-no-caret = Kein\n");
+    let read = |locale: &str| {
+        let mut settings = settings();
+        settings.locale = Some(locale.to_owned());
+        verbatim_test_log::logged(|| Renderer::read(&mut Disk, &folder, &settings))
+    };
+    let warnings = |lines: Vec<verbatim_test_log::Line>| -> Vec<_> {
+        lines
+            .into_iter()
+            .filter(|line| line.kind == log::LineKind::Warning && line.category == "general")
+            .map(|line| line.fields)
+            .collect()
+    };
+    assert_eq!(warnings(read("de").1), Vec::<Vec<_>>::new());
+    fs::create_dir(folder.join(LOCALE_DIR).join("backup of de")).expect("a folder of no tag");
+    let backup = "backup of de: its name is not a language tag";
+    let (german, lines) = read("de");
+    assert_eq!(warnings(lines), [[("left_out", backup.to_owned())]]);
+    let french = "fr: no translation of this language is loaded, only en";
+    assert_eq!(
+        warnings(read("fr").1),
+        [[("left_out", format!("{backup}; {french}"))]]
+    );
+    let saved = serde_json::to_string(&german).expect("plain data");
+    let (back, lines) = verbatim_test_log::logged(|| serde_json::from_str::<Renderer>(&saved));
+    assert!(back.is_ok());
+    assert_eq!(warnings(lines), Vec::<Vec<_>>::new());
+}
+
 /// A renderer read back from its saved form hands on what the first would, in
 /// the same language, of the same sounds and with the next number.
 #[test]

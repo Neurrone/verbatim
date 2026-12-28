@@ -16,7 +16,7 @@ fn locale_dir_overrides_language_and_keeps_fallback() {
     let loader = new_loader();
     let german: LanguageIdentifier = "de".parse().expect("valid language id");
     Language::read(&mut files, dir, &german.to_string())
-        .and_then(|language| language.load_into(&loader))
+        .and_then(|(language, _)| language.load_into(&loader))
         .expect("locale dir loads");
 
     assert_eq!(
@@ -86,7 +86,7 @@ fn pseudo_locale_covers_every_message() {
     let loader = new_loader();
     let pseudo_locale: LanguageIdentifier = "en-XA".parse().expect("valid language id");
     Language::read(&mut files, dir, &pseudo_locale.to_string())
-        .and_then(|language| language.load_into(&loader))
+        .and_then(|(language, _)| language.load_into(&loader))
         .expect("pseudo locale loads");
 
     let english = new_loader();

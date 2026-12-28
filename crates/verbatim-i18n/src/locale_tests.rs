@@ -109,7 +109,7 @@ fn a_language_is_found_by_the_folders_lists_and_loaded_from_its_read() {
     let base = Path::new("locale");
     let loader = new_loader();
     let languages = Language::read(&mut german(base), base, "de")
-        .and_then(|language| language.load_into(&loader))
+        .and_then(|(language, _)| language.load_into(&loader))
         .expect("German loads");
     assert_eq!(languages, [tag("de"), tag("en")]);
     assert_eq!(loader.get("message-no-caret"), "Keine Einfügemarke");
@@ -142,7 +142,7 @@ fn a_read_the_recording_lacks_fails_the_load_naming_it() {
     files.reads.remove(&file);
     let loader = new_loader();
     let error = Language::read(&mut files, base, "de")
-        .and_then(|language| language.load_into(&loader))
+        .and_then(|(language, _)| language.load_into(&loader))
         .expect_err("missed");
     assert!(
         matches!(&error, LocaleError::Missed(path, _) if *path == file),
@@ -158,7 +158,7 @@ fn a_listed_file_that_cannot_be_read_is_left_out() {
     let mut files = german(base).file(&base.join("de").join("verbatim.ftl"), FileRead::Code(5));
     let loader = new_loader();
     let languages = Language::read(&mut files, base, "de")
-        .and_then(|language| language.load_into(&loader))
+        .and_then(|(language, _)| language.load_into(&loader))
         .expect("English loads");
     assert_eq!(languages, [tag("en")]);
     assert_eq!(loader.get("message-no-caret"), "No caret");
@@ -169,7 +169,7 @@ fn a_listed_file_that_cannot_be_read_is_left_out() {
 fn load(files: &mut Folders, asked: &str) -> (Vec<LanguageIdentifier>, String) {
     let loader = new_loader();
     let languages = Language::read(files, Path::new("locale"), asked)
-        .and_then(|language| language.load_into(&loader))
+        .and_then(|(language, _)| language.load_into(&loader))
         .expect("it loads");
     (languages, loader.get("message-no-caret"))
 }
@@ -378,4 +378,67 @@ fn a_file_fluents_parser_survives_is_loaded() {
             "{near}"
         );
     }
+}
+
+/// What is not used is told of by its own name, with the reason, and so is a
+/// language asked for that is not loaded; a file the loader has no use for is
+/// not.
+#[test]
+fn what_is_left_out_is_named() {
+    let base = Path::new("locale");
+    let de = base.join("de");
+    let folders = [
+        ("backup of de", EntryKind::Folder),
+        ("de", EntryKind::Folder),
+        ("de-saved-copy", EntryKind::Folder),
+        ("fr", EntryKind::Folder),
+        ("notes.txt", EntryKind::File),
+    ];
+    let mut files = Folders::default()
+        .folder(base, &folders)
+        .folder(
+            &de,
+            &["busy.ftl", "latin.ftl", "short.ftl", "verbatim.ftl"]
+                .map(|name| (name, EntryKind::File)),
+        )
+        // ERROR_SHARING_VIOLATION and ERROR_ACCESS_DENIED.
+        .file(&de.join("busy.ftl"), FileRead::Code(32))
+        .file(
+            &de.join("latin.ftl"),
+            FileRead::Blob(b"a = \xfc\n".to_vec()),
+        )
+        .file(
+            &de.join("short.ftl"),
+            FileRead::Blob("a = { \"\\u20é\" }\n".as_bytes().to_vec()),
+        )
+        .file(
+            &de.join("verbatim.ftl"),
+            FileRead::Blob(b"message-no-caret = Kein\n".to_vec()),
+        );
+    files.lists.insert(base.join("fr"), FolderRead::Code(5));
+    let (language, left_out) = Language::read(&mut files, base, "fr").expect("it is read");
+    let error = std::io::Error::from_raw_os_error;
+    let said: Vec<_> = left_out.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        said,
+        [
+            "backup of de: its name is not a language tag".to_owned(),
+            "de-saved-copy: its language tag is written de-copy-saved, which is not read as the same tag".to_owned(),
+            format!("de/busy.ftl: it cannot be read: {}", error(32)),
+            "de/latin.ftl: it is not UTF-8".to_owned(),
+            "de/short.ftl: a \\u or \\U escape in it is cut short by a character that is not ASCII".to_owned(),
+            format!("fr: it cannot be read: {}", error(5)),
+        ]
+    );
+    let loaded = language.load_into(&new_loader()).expect("English loads");
+    assert_eq!(
+        language
+            .unless_among(&loaded)
+            .expect("not loaded")
+            .to_string(),
+        "fr: no translation of this language is loaded, only en"
+    );
+    let (language, left_out) = Language::read(&mut german(base), base, "DE").expect("it is read");
+    let loaded = language.load_into(&new_loader()).expect("German loads");
+    assert_eq!((left_out, language.unless_among(&loaded)), (vec![], None));
 }

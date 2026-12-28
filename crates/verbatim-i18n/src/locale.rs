@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use unic_langid::LanguageIdentifier;
 use verbatim_recording::utf16::{Utf16, under};
 use verbatim_windows_calls::api::{EntryKind, FilesApi, FolderRead, Missed};
+use verbatim_windows_calls::start::FileRead;
 
 /// English Fluent resources compiled into the binary.
 #[derive(RustEmbed)]
@@ -71,7 +72,7 @@ pub struct Language {
 
 impl Language {
     /// `requested`, with the files of the folder `locale_dir`, read through
-    /// `files`.
+    /// `files`, and what of that folder is not used, for the caller to log.
     ///
     /// # Errors
     ///
@@ -81,11 +82,21 @@ impl Language {
         files: &mut F,
         locale_dir: &Path,
         requested: &str,
-    ) -> Result<Self, LocaleError> {
+    ) -> Result<(Self, Vec<LeftOut>), LocaleError> {
         tag(requested)?;
-        Ok(Self {
-            requested: requested.to_owned(),
-            files: LocaleDirAssets::read(files, locale_dir)?,
+        let (files, left_out) = LocaleDirAssets::read(files, locale_dir)?;
+        let requested = requested.to_owned();
+        Ok((Self { requested, files }, left_out))
+    }
+
+    /// The language asked for, for the log, when it is not among `loaded`, the
+    /// languages a loader has.
+    #[must_use]
+    pub fn unless_among(&self, loaded: &[LanguageIdentifier]) -> Option<LeftOut> {
+        let among = tag(&self.requested).is_ok_and(|asked| loaded.contains(&asked));
+        (!among).then(|| LeftOut {
+            name: self.requested.clone(),
+            why: Why::NotLoaded(loaded.to_vec()),
         })
     }
 
@@ -213,9 +224,8 @@ impl std::error::Error for LocaleError {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct LocaleDirAssets {
     /// Each file read, as `language/file` with the language in its tag's own
-    /// spelling, each path once, with its text. A file whose list or read
-    /// failed, that is not UTF-8 or that ends the process in Fluent's parser
-    /// ([`panics_fluent`]) is left out, as if it were not there.
+    /// spelling, each path once, with its text. A file that is not used
+    /// ([`LeftOut`]) is absent, as if it were not in the folder.
     files: Vec<(String, String)>,
 }
 
@@ -223,7 +233,7 @@ impl LocaleDirAssets {
     fn read<F: FilesApi<Blob: AsRef<[u8]>>>(
         files: &mut F,
         base_dir: &Path,
-    ) -> Result<Self, LocaleError> {
+    ) -> Result<(Self, Vec<LeftOut>), LocaleError> {
         let missed =
             |path: &Path, miss: F::Miss| LocaleError::Missed(path.to_path_buf(), miss.into());
         let units =
@@ -240,66 +250,156 @@ impl LocaleDirAssets {
         };
         // Each folder that names a language, with its tag's own spelling, in
         // the order its files are taken.
-        let mut folders: Vec<(String, String)> = languages
-            .iter()
-            .filter(|entry| entry.kind == EntryKind::Folder)
-            .filter_map(|entry| {
-                let name = text(&entry.name)?;
-                Some((kept_name(&name)?, name))
-            })
-            .collect();
+        let mut left_out = Vec::new();
+        let mut folders: Vec<(String, String)> = Vec::new();
+        for entry in languages.iter().filter(|it| it.kind == EntryKind::Folder) {
+            match text(&entry.name)
+                .ok_or(Why::NoTag)
+                .and_then(|name| Ok((kept_name(&name)?, name)))
+            {
+                Ok(folder) => folders.push(folder),
+                Err(why) => left_out.push(LeftOut {
+                    name: entry.name.lossy(),
+                    why,
+                }),
+            }
+        }
         folders.sort_by_cached_key(|(language, name)| {
             (language.clone(), name != language, name.clone())
         });
         let mut read: Vec<(String, String)> = Vec::new();
-        for (language, folder) in folders {
-            let folder = under(base_dir, &folder);
+        for (language, name) in folders {
+            let folder = under(base_dir, &name);
+            let mut unlisted = |error: String| {
+                left_out.push(LeftOut {
+                    name: name.clone(),
+                    why: Why::Unread(error),
+                });
+            };
             let Some(units) = Utf16::of_path(&folder) else {
+                unlisted(NOT_TEXT.to_owned());
                 continue;
             };
-            let FolderRead::Entries(entries) =
-                files.list(&units).map_err(|miss| missed(&folder, miss))?
-            else {
-                continue;
+            let entries = match files.list(&units).map_err(|miss| missed(&folder, miss))? {
+                FolderRead::Entries(entries) => entries,
+                FolderRead::Code(code) => {
+                    unlisted(std::io::Error::from_raw_os_error(code).to_string());
+                    continue;
+                }
+                FolderRead::Text(text) => {
+                    unlisted(text.lossy());
+                    continue;
+                }
             };
             for file in entries.iter().filter(|entry| entry.kind == EntryKind::File) {
-                let Some(name) = text(&file.name) else {
-                    continue;
-                };
-                let kept = format!("{language}/{name}");
+                let kept = format!("{language}/{}", file.name.lossy());
                 if read.iter().any(|(path, _)| *path == kept) {
                     continue;
                 }
-                let path = under(&folder, &name);
-                let Some(units) = Utf16::of_path(&path) else {
-                    continue;
+                let path = text(&file.name).map(|name| under(&folder, &name));
+                let units = path.as_deref().and_then(Utf16::of_path);
+                let held = match path.zip(units) {
+                    Some((path, units)) => {
+                        fluent_text(&files.read(&units).map_err(|miss| missed(&path, miss))?)
+                    }
+                    None => Err(Why::Unread(NOT_TEXT.to_owned())),
                 };
-                let bytes = files
-                    .read(&units)
-                    .map_err(|miss| missed(&path, miss))?
-                    .read();
-                if let Some(text) = bytes.ok().and_then(|bytes| String::from_utf8(bytes).ok())
-                    && !panics_fluent(&text)
-                {
-                    read.push((kept, text));
+                match held {
+                    Ok(text) => read.push((kept, text)),
+                    Err(why) => left_out.push(LeftOut {
+                        name: format!("{name}/{}", file.name.lossy()),
+                        why,
+                    }),
                 }
             }
         }
-        Ok(Self { files: read })
+        Ok((Self { files: read }, left_out))
+    }
+}
+
+/// Why a path that is not text is not read.
+const NOT_TEXT: &str = "its name is not text";
+
+/// Something of a locale folder that is not used, or the language asked for
+/// when it was not loaded, and why, for the log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeftOut {
+    /// The folder's name, the file's after its folder's, or the language as
+    /// the setting gives it.
+    name: String,
+    why: Why,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Why {
+    /// A folder whose name is no language tag.
+    NoTag,
+    /// A folder whose tag's own spelling, which this is, is not read as the
+    /// same tag ([`kept_name`]).
+    OtherTag(String),
+    /// A folder or a file that could not be read, with the error.
+    Unread(String),
+    /// A file that is not UTF-8.
+    NotUtf8,
+    /// A file that ends the process in Fluent's parser ([`panics_fluent`]).
+    PanicsFluent,
+    /// The language asked for is not among those loaded, which these are.
+    NotLoaded(Vec<LanguageIdentifier>),
+}
+
+impl fmt::Display for LeftOut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: ", self.name)?;
+        match &self.why {
+            Why::NoTag => f.write_str("its name is not a language tag"),
+            Why::OtherTag(spelling) => {
+                write!(
+                    f,
+                    "its language tag is written {spelling}, which is not read as the same tag"
+                )
+            }
+            Why::Unread(error) => write!(f, "it cannot be read: {error}"),
+            Why::NotUtf8 => f.write_str("it is not UTF-8"),
+            Why::PanicsFluent => f.write_str(
+                "a \\u or \\U escape in it is cut short by a character that is not ASCII",
+            ),
+            Why::NotLoaded(loaded) => {
+                f.write_str("no translation of this language is loaded, only")?;
+                for (at, language) in loaded.iter().enumerate() {
+                    write!(f, "{} {language}", if at == 0 { "" } else { "," })?;
+                }
+                Ok(())
+            }
+        }
     }
 }
 
 /// The name the files of the folder `name` are kept under, its tag's own
-/// spelling; none when `name` is no tag, or when that spelling is not read as
-/// the same tag. unic-langid writes a tag's variants in order, and reads four
-/// letters after the language as a script: the variants of `de-saved-copy` are
-/// written `de-copy-saved`, which is read with the script `Copy`.
-fn kept_name(name: &str) -> Option<String> {
-    let named = tag(name).ok()?;
+/// spelling, or why it has none: `name` is no tag, or that spelling is not read
+/// as the same tag. unic-langid writes a tag's variants in order, and reads
+/// four letters after the language as a script: the variants of
+/// `de-saved-copy` are written `de-copy-saved`, which is read with the script
+/// `Copy`.
+fn kept_name(name: &str) -> Result<String, Why> {
+    let named = tag(name).map_err(|_no_tag| Why::NoTag)?;
     let spelling = named.to_string();
-    tag(&spelling)
-        .is_ok_and(|read| read == named)
-        .then_some(spelling)
+    if tag(&spelling).is_ok_and(|read| read == named) {
+        Ok(spelling)
+    } else {
+        Err(Why::OtherTag(spelling))
+    }
+}
+
+/// The text of a file as `read` gave it, or why Fluent is not given it.
+fn fluent_text(read: &FileRead<impl AsRef<[u8]>>) -> Result<String, Why> {
+    let bytes = read
+        .read()
+        .map_err(|error| Why::Unread(error.to_string()))?;
+    let text = String::from_utf8(bytes).map_err(|_not_utf8| Why::NotUtf8)?;
+    if panics_fluent(&text) {
+        return Err(Why::PanicsFluent);
+    }
+    Ok(text)
 }
 
 /// Whether `text` holds what fluent-syntax 0.12, the newest release, panics at:
