@@ -42,10 +42,27 @@ event = "refuse"
 - **The heading says what a rule is about,** and so which facts and actions it may use. Matches of all three kinds are written alike, so without it a reader learns what a match is about only from the action after it. A refusal can say "a window rule cannot use `role`".
 - **`action` is always a table below the match,** so there is one form to learn, and no line of it can fall into the match by its place.
   - *A window rule* has exactly one of `read-with` and `read-class-as`.
-  - *An event rule* has `event`, with exactly one word: `refuse`, `silent`, `silent-in-speech`, `accept`, `trust-focus`, `allow-repeat` or `use-inner-window`.
+  - *An event rule* has exactly one of `event`, with one word, and `redirect-focus`, with a path. The words are `refuse`, `silent`, `silent-in-speech`, `allow-any-source`, `trust-focus`, `allow-repeat` and `use-inner-window`.
   - *A control rule* has one or more of the rest.
-- **An `id` is used once in a file,** whatever the kinds of the rules. The later rule of two that conflict wins, as today: only rules of one kind can conflict, so the order between kinds means nothing.
-- **Numbers and versions keep `at-least` and `below`.** TOML has no comparison, and an operator inside a text, as in `">=16"`, would be a second small language.
+- **An `id` is used once in a file,** whatever the kinds of the rules. Only rules of one kind can conflict, so the order between kinds means nothing. Of two control rules in a file that conflict, the later wins. Event and window rules do not go by order: `refuse` always wins, `silent` beats `silent-in-speech`, and `read-with = "uia"` beats `"msaa"` ("How rules combine").
+- **`redirect-focus` is an event rule's,** with `kind = "focus"` (Dickson, 2026-12-28). NVDA redirects that event alone (`eventHandler.py` 330 to 331). It is judged at the event's turn, with every fact of the control, once the focus is accepted: a `refuse` is judged on the control that reported the focus, and `silent` and `silent-in-speech` on the one it goes to.
+- **Numbers and versions keep `at-least` and `below`.** TOML has no comparison, and an operator inside a text, as in `">=16"`, would be a second small language. Neither takes a list, which would mean only its lowest or highest number.
+
+**Names that change** (Dickson, 2026-12-28), since the old ones load and mislead:
+
+- `accept` becomes `allow-any-source`. It lifts the tests of where an event comes from and nothing else, but reads as the opposite of `refuse`, which it cannot undo, and as the answer for a control that does not say it is focused, which is `trust-focus`.
+- `windows-version` becomes `windows-build`, since it is the build: `windows-version.at-least = 11` is always true.
+- `control-id` becomes `window-control-id`, since every control in that window has it. In a control rule it seemed to name one control.
+
+**What is refused or settled besides** (Dickson, 2026-12-28):
+
+- *`application-version` equal to a text, or to one of a list,* is refused, with the advice to write `at-least` or `below`: `"16"` would match version 16.0 alone.
+- *`child.not`* is refused, with the advice to write `not.child`. It says that some child is not so, where nearly every author means that no child is. `ancestor.not` stays, since two of NVDA's corrections need it.
+- *`kind = "any"`* covers the kinds that version 1.0 has, and none added later, as a rule with no `backend` covers no later interface. Otherwise an old file that refuses any event could silence the caret once caret events have a kind.
+- *`set`, `clear` and `transform` of one text* work in the order of the rules, lowest layer first, each on what the one before it left. So a later `transform` tidies the name an earlier rule gave, and a later `set` is never altered by an earlier `transform`: a built-in rule that removes every `&` leaves alone the name an installed extension gives. Matches and copies still see the raw text.
+- *`trim`* goes, since no correction of NVDA's uses it.
+
+**What a mistake says:** a section written twice names the rule that has it; a fact written twice names `any-of` and `all-of`; and `[control-rules]` in single brackets, or a section with no heading above it, says to write `[[control-rules]]`. TOML accepts the last two, so the parser itself must refuse them.
 
 ## Three corrections
 
