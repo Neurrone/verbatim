@@ -63,7 +63,7 @@ The phase is built in two parts, the first before the skeleton is resumed.
 - [ ] A part with only a sound has ended, for the mixer, once it is handed over, before it is heard.
 - [ ] The synthesizer host's state as it reads held as one value, not loose flags.
 - [ ] With the features they protect, the tests of the old fixes de8f50cb5 (a refused audio device opened again) and ed6a539a3 (the audio paths kept from hanging).
-- [ ] A gap in the middle of an utterance (Dickson's trial of a debug build, 2026-12-28, once in about four minutes with eSpeak): the audio device ran dry. The cause found, and removed if it is Verbatim's. At the same moment the time the utterance was heard came out exactly 10 ms before the time it was played, so its latency line was lost and a defect logged (`crates/verbatim-speech/src/reducer/latency.rs`): the time heard is right after a gap too.
+- [ ] A gap in the middle of an utterance (Dickson's trial of a debug build, 2026-12-28, once in about four minutes with eSpeak): the audio device ran dry. First it is reproduced, if it can be, and whether the warning can come with nothing audible is checked; then the cause is found, and removed if it is Verbatim's. At the same moment the time the utterance was heard came out exactly 10 ms before the time it was played, so its latency line was lost and a defect logged (`crates/verbatim-speech/src/reducer/latency.rs`): the time heard is right after a gap too.
 
 ### Moved from the skeleton
 
