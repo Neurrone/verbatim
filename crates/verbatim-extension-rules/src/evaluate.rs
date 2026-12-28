@@ -4,8 +4,9 @@
 //! still open are asked together and their answers put into the table; then
 //! those rules are judged again. Each round answers all it asked, a failed one
 //! by [`Table::settle`], so the rounds end: a path of a rule takes one for each
-//! of its steps, or two for an `active-child`, and the control's own facts, the
-//! action and a program's version each add theirs.
+//! of its steps, or two for an `active-child`, and one for a `child-count` at its
+//! end; the control's own facts, the action and a program's version each add
+//! theirs.
 //!
 //! - **An open fact decides nothing.** `all-of` is false if one part is,
 //!   `any-of` true if one is, and otherwise either is open if a part is; `not`
