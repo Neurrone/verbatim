@@ -1,49 +1,18 @@
-//! Speech taken without expecting its words: until it is idle, until a text, or
-//! to the end.
+//! Speech taken without expecting its words, for the caller to hold to a
+//! scenario's snapshot: the next utterance, all until Verbatim is idle, or all
+//! to the connection's end.
 
 use std::io;
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
-use verbatim_model::{UtteranceEnding, UtteranceId};
+use verbatim_model::UtteranceEnding;
 
-use super::{Heard, Mode, SpeechCollector};
+use super::{Heard, SpeechCollector};
 
 impl SpeechCollector {
-    /// The utterances queued from now until one whose text is exactly
-    /// `until`, inclusive, each waited for up to `timeout`, for a step whose
-    /// speech cannot be known before it runs. The caller asserts on every
-    /// one returned; none of them is matched otherwise.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `until` is not queued, or a gap between utterances is
-    /// longer than `timeout`.
-    pub fn take_until(&mut self, until: &str, timeout: Duration) -> Vec<Heard> {
-        let mut taken = Vec::new();
-        loop {
-            let deadline = Instant::now() + timeout;
-            let Some(got) = self.next_utterance(deadline) else {
-                self.fail_waited_out(&format!(
-                    "{until:?} was not queued; nothing was queued for {timeout:?} after {} utterances",
-                    taken.len()
-                ));
-            };
-            let last = got.text == until;
-            taken.push(Heard {
-                text: got.text,
-                utterance: got.utterance,
-            });
-            if last {
-                return taken;
-            }
-        }
-    }
-
     /// The next utterance queued, whatever its text, waited for up to
-    /// `timeout`, for a measurement step whose speech cannot be known
-    /// before it runs. The caller asserts on it; it is matched otherwise
-    /// by nothing.
+    /// `timeout`. It counts as taken, and the caller judges it.
     ///
     /// # Panics
     ///
@@ -55,26 +24,6 @@ impl SpeechCollector {
         Heard {
             text: got.text,
             utterance: got.utterance,
-        }
-    }
-
-    /// Waits up to the reader's bound ([`Self::bound`]) until an utterance no assertion has
-    /// matched yet is queued, without matching it: evidence that Verbatim
-    /// has spoken for a change, after which the scenario reads state it
-    /// fixes its expectation from, then asserts the utterance exactly.
-    ///
-    /// # Panics
-    ///
-    /// Panics if nothing is queued in time.
-    pub fn await_next_queued(&mut self) {
-        let deadline = Instant::now() + self.step_timeout;
-        while self.pending.is_empty() {
-            if Instant::now() >= deadline {
-                self.fail_waited_out(&format!("nothing was queued for {:?}", self.step_timeout));
-            }
-            if let Err(error) = self.read_by(deadline) {
-                self.fail(&format!("the speech connection failed: {error}"));
-            }
         }
     }
 
@@ -96,44 +45,34 @@ impl SpeechCollector {
     /// connection, to answer once it has handled the input numbered
     /// `after_input` (the last key or character the scenario injected, if
     /// any) and everything before it, and is idle; every utterance queued
-    /// before the answer arrives first, and every one must already have
-    /// been matched. Every matched utterance must also have ended.
+    /// before the answer arrives first, and every one, with any that has
+    /// reached the harness since, must already have been taken.
     ///
     /// # Panics
     ///
     /// Panics, naming the unexpected utterances, if anything was queued
-    /// that no assertion matched, or if Verbatim does not become idle.
+    /// that was not taken, if Verbatim does not become idle, or if the
+    /// connection fails.
     pub fn expect_nothing_more(&mut self, after_input: Option<u64>) {
         self.await_idle(after_input, self.step_timeout);
-        if self.mode == Mode::CollectOnly {
-            // Collected, never failed on: the timeline keeps every
-            // utterance with its time, and Verbatim's log its latency.
-            self.require_all_asserted("after the scenario's last step");
-            return;
+        self.collect_arrived();
+        if let Some(first) = self.collected.first() {
+            let late: Vec<&str> = self
+                .collected
+                .iter()
+                .map(|heard| heard.text.as_str())
+                .collect();
+            self.fail_at(
+                &format!("said after the last step: {late:?}"),
+                first.utterance,
+            );
         }
-        self.require_all_asserted("after the scenario's last assertion");
-        let unended: Vec<UtteranceId> = self.unended.iter().copied().collect();
-        for utterance in unended {
-            let deadline = Instant::now() + self.step_timeout;
-            if self.ending_by(utterance, deadline).is_none() {
-                self.fail_at(
-                    &format!(
-                        "{:?} had not ended {:?} after the scenario's last assertion",
-                        self.text_of(utterance),
-                        self.step_timeout
-                    ),
-                    utterance,
-                );
-            }
-        }
-        self.require_all_asserted("while the last utterances ended");
     }
 
-    /// Every utterance not yet matched that was queued before Verbatim
-    /// reports it has handled the input numbered `after_input` and
-    /// everything before it, and is idle, in order: for the one step whose
-    /// speech cannot be known before it runs. The caller asserts on every one returned; each counts
-    /// as matched.
+    /// Every utterance not yet taken or collected that was queued before
+    /// Verbatim reports it has handled the input numbered `after_input` and
+    /// everything before it, and is idle, in order. Each counts as taken,
+    /// and the caller judges it.
     ///
     /// # Panics
     ///
@@ -151,41 +90,8 @@ impl SpeechCollector {
         taken
     }
 
-    /// For the measurement workloads, which assert no speech: every
-    /// utterance collected or not yet matched once Verbatim is idle after
-    /// the input numbered `after_input`, and every frame that has reached
-    /// the harness since, each counted as matched without its content
-    /// being asserted. Taken just before an input, it leaves nothing for
-    /// that input's own check, including speech that comes after Verbatim
-    /// reports itself idle, such as an application's event after a key.
-    ///
-    /// # Panics
-    ///
-    /// Panics if Verbatim does not become idle or the connection fails.
-    pub fn take_all_queued(&mut self, after_input: Option<u64>) -> Vec<Heard> {
-        let mut taken = std::mem::take(&mut self.collected);
-        self.await_idle(after_input, self.step_timeout);
-        self.read_arrived();
-        self.pauses.clear();
-        taken.extend(self.pending.drain(..).map(|utterance| Heard {
-            text: utterance.text,
-            utterance: utterance.utterance,
-        }));
-        taken
-    }
-
-    /// From now on this scenario asserts no speech, as the measurement
-    /// workloads do. Every utterance is still read, timed and kept on the
-    /// timeline, and unmatched ones are collected for
-    /// [`Self::take_all_queued`] rather than failing the scenario, before
-    /// an input or at its end. Only a scenario file's live run sets it,
-    /// which holds all it heard to its snapshot ([`Self::take_collected`]).
-    pub fn collect_only(&mut self) {
-        self.mode = Mode::CollectOnly;
-    }
-
-    /// What was said before the last input and is not yet taken, once this
-    /// scenario asserts no speech ([`Self::collect_only`]).
+    /// What was said before the last input and is not yet taken
+    /// ([`Self::collect_arrived`]).
     pub(crate) fn take_collected(&mut self) -> Vec<Heard> {
         std::mem::take(&mut self.collected)
     }
@@ -207,9 +113,8 @@ impl SpeechCollector {
     /// every frame it read, so the end, or the reader's channel closing
     /// after it, is the evidence that every frame has been absorbed. The
     /// latency rows then cover every utterance that started to play, the
-    /// last one included, which a run that asserts no endings (the measure
-    /// set) or that failed has not waited for. The reader records each
-    /// frame on the timeline and then passes it on, so the timeline can
+    /// last one included, which a run that failed has not waited for. The
+    /// reader records each frame on the timeline and then passes it on, so the timeline can
     /// hold a frame the collector has not yet absorbed; the end covers
     /// both.
     ///
@@ -241,8 +146,8 @@ impl SpeechCollector {
 
     /// Once the reader has exited at a scenario file's step, which holds
     /// all it heard to its snapshot: every utterance collected or not yet
-    /// matched, up to the speech connection's end, waiting at most the step
-    /// timeout, each counted as matched.
+    /// taken, up to the speech connection's end, waiting at most the step
+    /// timeout, each counted as taken.
     ///
     /// # Errors
     ///

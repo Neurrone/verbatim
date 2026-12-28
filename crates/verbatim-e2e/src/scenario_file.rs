@@ -579,7 +579,6 @@ impl Live {
             level: scenario.recorded(),
         };
         let held = Held::new(&found.scenario, snapshot, run);
-        scenario.speech().collect_only();
         // The reader's start is the body's first step, whose speech it is.
         // Such a scenario's fixture opened before the reader started
         // ([`opened`]), for the startup focus: its input goes to the
@@ -674,8 +673,7 @@ impl Live {
         // Once the reader has exited, its speech was taken to the
         // connection's end at the last step.
         if !scenario.exited() {
-            let late = scenario.take_all_queued();
-            assert!(late.is_empty(), "said after the last step: {late:?}");
+            scenario.expect_nothing_more();
             // What Verbatim says from here on, as the run's windows close, is
             // no step's.
             if let Err(error) = scenario.mark_end() {

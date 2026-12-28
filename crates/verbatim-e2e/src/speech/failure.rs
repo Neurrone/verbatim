@@ -3,10 +3,10 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use verbatim_model::{TraceId, UtteranceEnding};
+use verbatim_model::TraceId;
 
 use super::Utterance;
-use super::expected::{Expected, Said};
+use super::expected::Expected;
 use crate::timeline::Timeline;
 
 /// A failed speech assertion: the payload a [`SpeechCollector`](super::SpeechCollector)
@@ -100,45 +100,15 @@ impl FailurePoint {
     }
 }
 
-/// Why one reading of an expected sequence, each optional utterance said
-/// a given number of times, does not match the speech.
-#[derive(Clone, Debug)]
-pub(super) enum RuledOut {
-    /// Its utterance at this index differs from the one said there.
-    Differs(usize),
-    /// Its utterance at `at` ended otherwise than expected, or, `None`,
-    /// had not ended by the deadline.
-    Ending {
-        at: usize,
-        ending: Option<UtteranceEnding>,
-    },
-    /// Its utterance at this index was not queued by the deadline.
-    Missing(usize),
-}
-
-/// The expected sequence as `declared`, and the actual one, `{:?}`
-/// escaped, with the index of the first utterance that differs between
-/// `resolved`, the expected sequence as matched so far, each optional
-/// utterance as many times as it was said, and `actual`, and, when both
-/// have one there, the first character that differs in it.
-pub(super) fn describe_mismatch(
-    resolved: &[Expected],
-    actual: &[Utterance],
-    declared: &[Expected],
-) -> String {
-    let declared_texts: Vec<String> = declared
-        .iter()
-        .map(|item| match item.said {
-            Said::Once => format!("{:?}", item.text),
-            Said::UpTo(1) => format!("{:?} (optional)", item.text),
-            Said::UpTo(times) => format!("{:?} (optional, up to {times} times)", item.text),
-        })
-        .collect();
-    let expected_texts: Vec<&str> = resolved.iter().map(|item| item.text.as_str()).collect();
+/// The `expected` sequence and the `actual` one so far, `{:?}` escaped,
+/// with the index of the first utterance that differs and, when both have
+/// one there, the first character that differs in it.
+pub(super) fn describe_mismatch(expected: &[Expected], actual: &[Utterance]) -> String {
+    let expected_texts: Vec<&str> = expected.iter().map(|item| item.text.as_str()).collect();
     let actual_texts: Vec<&str> = actual.iter().map(|item| item.text.as_str()).collect();
     let mut out = String::new();
     let _ = writeln!(out, "speech did not match");
-    let _ = writeln!(out, "expected: [{}]", declared_texts.join(", "));
+    let _ = writeln!(out, "expected: {expected_texts:?}");
     let _ = writeln!(out, "actual:   {actual_texts:?}");
     let first = expected_texts
         .iter()

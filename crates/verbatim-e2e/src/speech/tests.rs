@@ -1,7 +1,5 @@
 //! The collector over a scripted connection.
 
-mod optional;
-
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use verbatim_model::TraceId;
@@ -182,6 +180,14 @@ fn without_times(report: &str) -> String {
         .join("\n")
 }
 
+impl SpeechCollector {
+    /// [`Self::expect_sequence`] of `texts`, each heard in full.
+    fn expect(&mut self, texts: &[&str]) {
+        let expected: Vec<Expected> = texts.iter().map(|text| heard(text)).collect();
+        self.expect_sequence(&expected);
+    }
+}
+
 fn failure(run: impl FnOnce()) -> SpeechFailure {
     let payload = catch_unwind(AssertUnwindSafe(run)).expect_err("the assertion fails");
     *payload
@@ -211,37 +217,11 @@ fn every_wait_that_runs_out_is_marked_waited_out() {
             Box::new(|speech| speech.expect(&["a"])),
         ),
         (
-            "expect_started",
-            vec![],
-            Box::new(|speech| {
-                speech.expect_started("a");
-            }),
-        ),
-        (
-            "expect_queued",
-            vec![],
-            Box::new(|speech| {
-                speech.expect_queued(&["a"]);
-            }),
-        ),
-        (
-            "take_until",
-            vec![],
-            Box::new(|speech| {
-                speech.take_until("a", SHORT);
-            }),
-        ),
-        (
             "take_next",
             vec![],
             Box::new(|speech| {
                 speech.take_next(SHORT);
             }),
-        ),
-        (
-            "await_next_queued",
-            vec![],
-            Box::new(SpeechCollector::await_next_queued),
         ),
         (
             "a mismatch",
@@ -266,11 +246,7 @@ fn every_wait_that_runs_out_is_marked_waited_out() {
         [
             ("expect, not queued", true),
             ("expect, not ended", true),
-            ("expect_started", true),
-            ("expect_queued", true),
-            ("take_until", true),
             ("take_next", true),
-            ("await_next_queued", true),
             ("a mismatch", false),
             ("an ending otherwise than expected", false),
         ]
@@ -286,16 +262,6 @@ fn an_exact_sequence_heard_in_full_passes() {
         ended(2, UtteranceEnding::Completed),
     ]);
     speech.expect(&["first", ""]);
-    speech.expect_nothing_more(None);
-}
-
-#[test]
-fn waiting_for_the_next_utterance_leaves_it_to_be_matched() {
-    let (mut speech, mut script) = scripted(Timeline::new(), HANG);
-    script.feed(vec![queued(1, "first")]);
-    speech.await_next_queued();
-    script.feed(vec![ended(1, UtteranceEnding::Completed)]);
-    speech.expect(&["first"]);
     speech.expect_nothing_more(None);
 }
 
@@ -340,19 +306,22 @@ fn every_utterance_must_end_as_expected_not_only_the_last() {
 }
 
 #[test]
-fn an_utterance_interrupted_once_it_has_started_is_asserted_in_two_steps() {
-    let mut speech = collector(vec![
-        queued(1, "long line"),
-        started(1),
-        ended(1, UtteranceEnding::Cancelled),
-    ]);
-    let playing = speech.expect_started("long line");
-    speech.expect_ended(&playing, Ending::Cancelled);
+fn an_utterance_is_waited_for_until_it_plays_and_until_it_ends() {
+    let (mut speech, mut script) = scripted(Timeline::new(), HANG);
+    script.feed(vec![queued(1, "long line")]);
+    let playing = speech.take_next(HANG);
+    script.feed(vec![started(1)]);
+    speech.await_started(&playing);
+    script.feed(vec![ended(1, UtteranceEnding::Cancelled)]);
+    assert_eq!(
+        speech.ending_of(&playing, HANG),
+        Some(UtteranceEnding::Cancelled)
+    );
     speech.expect_nothing_more(None);
 }
 
 #[test]
-fn anything_said_after_the_last_assertion_fails_the_scenario() {
+fn anything_said_after_the_last_step_fails_the_scenario() {
     let mut speech = collector(vec![
         queued(1, "expected"),
         ended(1, UtteranceEnding::Completed),
@@ -361,56 +330,25 @@ fn anything_said_after_the_last_assertion_fails_the_scenario() {
     ]);
     speech.expect(&["expected"]);
     let message = fails(move || speech.expect_nothing_more(Some(7)));
-    assert!(message.contains("\"extra\""), "{message}");
+    assert_eq!(message, "said after the last step: [\"extra\"]");
 }
 
 #[test]
-fn collect_only_collects_unasserted_speech_for_the_measure_set_instead_of_failing() {
+fn speech_not_taken_before_an_input_is_collected_for_its_step_and_fails_the_end_if_left() {
     let mut speech = collector(vec![queued(1, "first"), queued(2, "second")]);
-    speech.collect_only();
-    speech.require_all_asserted("before keys tab");
+    speech.collect_arrived();
     let taken: Vec<String> = speech
-        .take_all_queued(Some(3))
+        .take_collected()
         .into_iter()
         .map(|heard| heard.text)
         .collect();
-    assert_eq!(taken, vec!["first", "second"]);
+    assert_eq!(taken, ["first", "second"]);
     speech.expect_nothing_more(Some(3));
-}
 
-#[test]
-fn an_input_injected_past_unmatched_speech_is_a_harness_error() {
-    let mut speech = collector(vec![queued(1, "unread")]);
-    let message = fails(move || speech.require_all_asserted("before keys tab"));
-    assert!(message.contains("harness error"), "{message}");
-}
-
-#[test]
-fn an_utterance_heard_in_full_before_the_step_meant_to_cut_it_off_is_a_harness_error() {
-    let mut speech = collector(vec![
-        queued(1, "long line"),
-        started(1),
-        ended(1, UtteranceEnding::Cancelled),
-    ]);
-    let playing = speech.expect_started("long line");
-    speech.require_not_completed(&playing, "when the window was in front");
-    speech.expect_ended(&playing, Ending::Cancelled);
-
-    let mut speech = collector(vec![
-        queued(1, "long line"),
-        started(1),
-        ended(1, UtteranceEnding::Completed),
-    ]);
-    let playing = speech.expect_started("long line");
-    let message = fails(move || {
-        speech.require_not_completed(&playing, "when the window was in front");
-    });
-    assert!(
-        message.starts_with(
-            "harness error: \"long line\" had been heard in full when the window was in front"
-        ),
-        "{message}"
-    );
+    let mut speech = collector(vec![queued(1, "left")]);
+    speech.collect_arrived();
+    let message = fails(move || speech.expect_nothing_more(Some(3)));
+    assert_eq!(message, "said after the last step: [\"left\"]");
 }
 
 #[test]
@@ -428,7 +366,7 @@ fn a_pause_and_a_resume_are_asserted_in_order_apart_from_speech() {
     speech.expect_paused();
     speech.expect_resumed();
     speech.expect(&["held"]);
-    speech.require_all_asserted("after the resume");
+    speech.expect_nothing_more(None);
     let mut speech = collector(vec![paused(false)]);
     let message = fails(move || speech.expect_paused());
     assert!(message.contains("expected to be paused"), "{message}");
@@ -440,7 +378,7 @@ fn a_pause_no_step_asserted_is_left_behind_at_the_next_input() {
         paused: true,
         at: Time(0),
     }]);
-    speech.require_all_asserted("before keys tab");
+    speech.collect_arrived();
     let message = fails(move || speech.expect_paused());
     assert!(message.contains("was not paused"), "{message}");
 }
@@ -583,8 +521,7 @@ fn the_speech_up_to_the_connections_end_is_taken() {
 }
 
 /// Once the connection's end has been taken, the reader's channel
-/// closing after it is not a failure: a check that every utterance was
-/// asserted passes.
+/// closing after it is not a failure: collecting what has arrived passes.
 #[test]
 fn the_readers_end_after_the_connections_end_is_not_a_failure() {
     let (mut speech, mut script) = scripted(Timeline::new(), HANG);
@@ -601,7 +538,7 @@ fn the_readers_end_after_the_connections_end_is_not_a_failure() {
         .expect("the reader is running")
         .join()
         .expect("the reader ends cleanly");
-    speech.require_all_asserted("after the connection ended");
+    speech.collect_arrived();
 }
 
 /// A connection that does not end within the step timeout is reported

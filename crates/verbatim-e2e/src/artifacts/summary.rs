@@ -113,11 +113,6 @@ pub struct ScenarioSummary {
     /// when they could not be read. [`ScenarioSummary::new`] leaves it
     /// `None`; the run sets it once Verbatim has exited.
     pub outpost_crashes: Option<Vec<OutpostCrash>>,
-    /// What became of each optional utterance the run asserted, in order,
-    /// as [`crate::speech::OptionalOutcome`] displays it, such as
-    /// `"Working on it..." after keys enter: cut off`.
-    /// [`ScenarioSummary::new`] leaves it empty; the run sets it.
-    pub optional_utterances: Vec<String>,
 }
 
 /// One outpost (a `verbatim-outpost-rewrite.exe` or `verbatim-listener-rewrite.exe`
@@ -208,7 +203,6 @@ impl ScenarioSummary {
                     .count()
             }),
             outpost_crashes: None,
-            optional_utterances: Vec::new(),
         }
     }
 
@@ -263,9 +257,6 @@ impl ScenarioSummary {
                 let _ = writeln!(text, "outpost_crashes: unknown");
             }
         }
-        for outcome in &self.optional_utterances {
-            let _ = writeln!(text, "optional_utterance: {outcome}");
-        }
         fs::write(dir.join(SUMMARY_FILE_NAME), text)
     }
 }
@@ -309,23 +300,6 @@ mod tests {
             "outpost_crashes: 2\n",
             r"outpost_crash: pid 1234, code 0xC0000005, dump C:\artifacts\verbatim-outpost.exe.1234.dmp",
             "\noutpost_crash: pid 5678, code unknown, dump none\n",
-        )));
-    }
-
-    #[test]
-    fn summary_round_trips_its_optional_utterances() {
-        let dir = TempFolder::new("e2e-artifacts-round-trip-optional");
-        let mut summary = ScenarioSummary::new("explorer_folder_window", RunResult::Pass, None);
-        summary.optional_utterances = vec![
-            "\"Working on it...\" after keys enter: cut off".to_owned(),
-            "\"Working on it...\" after keys enter: absent".to_owned(),
-        ];
-        summary.write(&dir).expect("writes the summary");
-
-        let text = fs::read_to_string(dir.join(SUMMARY_FILE_NAME)).expect("reads the file");
-        assert!(text.ends_with(concat!(
-            "optional_utterance: \"Working on it...\" after keys enter: cut off\n",
-            "optional_utterance: \"Working on it...\" after keys enter: absent\n",
         )));
     }
 

@@ -269,7 +269,8 @@ impl RunFolder {
                 None
             }
         };
-        // A recording that did not load has said so.
+        // There is no header when the recording did not load, which is said
+        // above, or when it holds no logs, which nothing here says.
         if header.is_some() {
             match files(&to.join(DATABASE)) {
                 Ok(files) => problems.extend(files.wrong()),

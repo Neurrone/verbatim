@@ -26,7 +26,7 @@ enum TimelineKind {
     /// Text typed as real key presses through the agent's `TypeText`.
     Text(String),
     /// An utterance's full rendered text, as heard on the speech
-    /// connection at queue time — the frame assertions match against —
+    /// connection at queue time — the frame a step's speech is taken from —
     /// and the trace ID of the event or key behind it, when it has one (a
     /// sound played at once has none).
     Utterance(String, Option<TraceId>),
@@ -42,9 +42,6 @@ enum TimelineKind {
     /// An event NVDA's transcript recorded other than speech, such as a
     /// cancel, by its name, in NVDA's reference run ([`crate::nvda_run`]).
     NvdaEvent(String),
-    /// A remark of the harness's own about the step, such as NVDA's speech
-    /// not settling.
-    Note(String),
     /// An action of the harness's that changes what is in front, such as
     /// raising a fault, which starts a step as an input does: its kind and
     /// its detail, such as which fault.
@@ -130,11 +127,6 @@ impl Timeline {
         self.push(TimelineKind::NvdaEvent(name.to_owned()));
     }
 
-    /// Records a remark of the harness's own about the step under way.
-    pub fn push_note(&self, note: &str) {
-        self.push(TimelineKind::Note(note.to_owned()));
-    }
-
     /// Records an action of the harness's that changes what is in front,
     /// of `kind`, acting on `detail`, at the start of the step the action
     /// begins.
@@ -158,24 +150,11 @@ impl Timeline {
     /// that moment came in, for the latency report.
     #[must_use]
     pub fn step_at(&self, at: Instant) -> Option<String> {
-        self.newest_step(|entry| entry.at <= at)
-    }
-
-    /// The last keys or typed text injected so far, described as
-    /// [`step_at`](Self::step_at) describes it.
-    #[must_use]
-    pub fn last_step(&self) -> Option<String> {
-        self.newest_step(|_| true)
-    }
-
-    /// The newest keys or typed text among the entries `among`
-    /// takes.
-    fn newest_step(&self, among: impl Fn(&TimelineEntry) -> bool) -> Option<String> {
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         entries
             .iter()
             .rev()
-            .filter(|entry| among(entry))
+            .filter(|entry| entry.at <= at)
             .find_map(|entry| match &entry.kind {
                 TimelineKind::Keys(keys) => Some(format!("keys {}", keys.join(" "))),
                 TimelineKind::Text(text) => Some(format!("text {text:?}")),
@@ -184,7 +163,6 @@ impl Timeline {
                 | TimelineKind::Ended(..)
                 | TimelineKind::Paused(_)
                 | TimelineKind::NvdaEvent(_)
-                | TimelineKind::Note(_)
                 | TimelineKind::Action { .. } => None,
             })
     }
@@ -235,7 +213,6 @@ impl Timeline {
                 | TimelineKind::Ended(..)
                 | TimelineKind::Paused(_)
                 | TimelineKind::NvdaEvent(_)
-                | TimelineKind::Note(_)
                 | TimelineKind::Action { .. } => None,
             })
     }
@@ -293,8 +270,7 @@ impl TimelineKind {
             | Self::AudioStarted(_)
             | Self::Ended(..)
             | Self::Paused(_)
-            | Self::NvdaEvent(_)
-            | Self::Note(_) => None,
+            | Self::NvdaEvent(_) => None,
         }
     }
 }
@@ -319,7 +295,6 @@ impl TimelineEntry {
             TimelineKind::Paused(true) => "speech paused".to_owned(),
             TimelineKind::Paused(false) => "speech resumed".to_owned(),
             TimelineKind::NvdaEvent(name) => format!("nvda {name}"),
-            TimelineKind::Note(note) => format!("note: {note}"),
             input @ (TimelineKind::Keys(_)
             | TimelineKind::Text(_)
             | TimelineKind::Action { .. }) => input.input().unwrap_or_default(),
@@ -349,7 +324,6 @@ fn summarize_step(step: &[TimelineEntry], start: Instant) -> String {
             | TimelineKind::Ended(..)
             | TimelineKind::Paused(_)
             | TimelineKind::NvdaEvent(_)
-            | TimelineKind::Note(_)
             | TimelineKind::Action { .. } => None,
         })
         .collect();
@@ -370,12 +344,11 @@ impl Default for Timeline {
 mod tests {
     use super::*;
 
-    /// The step at a moment is the newest input made by then, and the last
-    /// step the newest made; an action of the harness's is neither.
+    /// The step at a moment is the newest input made by then; an action of
+    /// the harness's is none.
     #[test]
     fn the_step_at_a_moment_is_the_newest_input_by_then() {
         let timeline = Timeline::new();
-        assert_eq!(timeline.last_step(), None);
         let before = Instant::now();
         while Instant::now() == before {}
         timeline.push_keys(&["downarrow"]);
@@ -388,7 +361,6 @@ mod tests {
         assert_eq!(timeline.step_at(before), None);
         assert_eq!(timeline.step_at(between), Some("keys downarrow".to_owned()));
         assert_eq!(timeline.step_at(Instant::now()), menu);
-        assert_eq!(timeline.last_step(), menu);
     }
 
     #[test]

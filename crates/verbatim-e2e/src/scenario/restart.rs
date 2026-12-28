@@ -170,12 +170,9 @@ impl ScenarioRun {
                 )));
             }
         }
-        let (mut control, mut speech) =
+        let (mut control, speech) =
             connect_with(&agent_addr, self.timeline.clone(), self.images.bound)?;
         require_ready(&mut control)?;
-        // As the scenario file's run set the faulted Core's
-        // (`scenario_file::Live::set_up`).
-        speech.collect_only();
         self.speech = speech;
         if let Reader::Verbatim(run) = &mut self.reader {
             run.state = VerbatimState::Connected(control);

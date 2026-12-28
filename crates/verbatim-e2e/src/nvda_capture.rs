@@ -29,8 +29,9 @@ const EXIT: Duration = Duration::from_secs(20);
 /// NVDA's image, which joins its slave's job.
 pub(crate) const IMAGE: &str = "nvda.exe";
 
-/// How long NVDA may take to join its slave's job once the slave starts:
-/// kept above the other hang bounds, since it covers NVDA's own start.
+/// How long NVDA's process may take to be in its slave's job once the slave
+/// starts: a bound on a hang. It joins as it is created, before it is ready,
+/// which [`LIMIT`] bounds.
 pub(crate) const JOIN: Duration = Duration::from_secs(30);
 
 /// What NVDA did, as the capture tells it.

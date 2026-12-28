@@ -81,39 +81,6 @@ pub(super) fn catch_all_error_arm(code: &str) -> Option<String> {
     None
 }
 
-/// The literal text of each string on a line of code, cut at format
-/// placeholders, each piece of at least three characters with a letter.
-pub(super) fn string_fragments(code: &str) -> Vec<&str> {
-    let mut fragments = Vec::new();
-    let mut rest = code;
-    while let Some(open) = rest.find('"') {
-        let body = &rest[open + 1..];
-        let mut escaped = false;
-        let mut close = None;
-        for (at, character) in body.char_indices() {
-            if escaped {
-                escaped = false;
-            } else if character == '\\' {
-                escaped = true;
-            } else if character == '"' {
-                close = Some(at);
-                break;
-            }
-        }
-        let Some(close) = close else {
-            break;
-        };
-        for piece in body[..close].split(['{', '}']).step_by(2) {
-            let piece = piece.trim();
-            if piece.chars().count() >= 3 && piece.chars().any(char::is_alphabetic) {
-                fragments.push(piece);
-            }
-        }
-        rest = &body[close + 1..];
-    }
-    fragments
-}
-
 /// The last part of a code span shaped as a symbol: a Rust path, a
 /// dotted name that is not a file's, a call, or a snake-case or camel-case
 /// name; `None` for any other span.

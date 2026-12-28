@@ -17,10 +17,9 @@ impl ScenarioRun {
     ///
     /// # Panics
     ///
-    /// Panics if an utterance no assertion matched is waiting.
+    /// Panics if the speech connection has failed.
     pub fn send_keys(&mut self, keys: &[&str]) -> io::Result<()> {
-        self.speech
-            .require_all_asserted(&format!("before the keys {keys:?}"));
+        self.speech.collect_arrived();
         self.timeline.push_keys(keys);
         let keys: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
         self.last_input = Some(self.agent.send_keys(&keys)?);
@@ -66,10 +65,9 @@ impl ScenarioRun {
     ///
     /// # Panics
     ///
-    /// Panics if an utterance no assertion matched is waiting.
+    /// Panics if the speech connection has failed.
     pub fn type_text(&mut self, text: &str) -> io::Result<()> {
-        self.speech
-            .require_all_asserted(&format!("before typing {text:?}"));
+        self.speech.collect_arrived();
         self.timeline.push_text(text);
         self.last_input = Some(self.agent.type_text(text)?);
         Ok(())
@@ -77,20 +75,16 @@ impl ScenarioRun {
 
     /// Asserts that nothing more was said: once Verbatim has handled the
     /// scenario's last injected input and is idle, every utterance it
-    /// queued has been matched by an assertion
-    /// ([`SpeechCollector::expect_nothing_more`](crate::speech::SpeechCollector::expect_nothing_more)). Every scenario ends with
-    /// this.
+    /// queued has been taken
+    /// ([`SpeechCollector::expect_nothing_more`](crate::speech::SpeechCollector::expect_nothing_more)).
+    /// Every scenario's steps end with this, unless Verbatim exited at one.
     ///
     /// # Panics
     ///
-    /// Panics if anything unasserted was said, or Verbatim does not become
+    /// Panics if anything not taken was said, or Verbatim does not become
     /// idle.
-    pub fn expect_nothing_more(&mut self) {
-        // Once Verbatim has exited at a step, its speech was taken to the
-        // connection's end and asserted then.
-        if !self.exited() {
-            self.speech.expect_nothing_more(self.last_input);
-        }
+    pub(crate) fn expect_nothing_more(&mut self) {
+        self.speech.expect_nothing_more(self.last_input);
     }
 
     /// Whether Verbatim exited at a step ([`ScenarioRun::reader_exit`]), so
@@ -107,9 +101,9 @@ impl ScenarioRun {
         )
     }
 
-    /// Every utterance not yet matched that was queued before Verbatim
+    /// Every utterance not yet taken that was queued before Verbatim
     /// has handled the scenario's last input and is idle
-    /// ([`SpeechCollector::take_until_idle`](crate::speech::SpeechCollector::take_until_idle)), for the caller to assert on.
+    /// ([`SpeechCollector::take_until_idle`](crate::speech::SpeechCollector::take_until_idle)), for the caller to judge.
     ///
     /// # Panics
     ///
@@ -118,19 +112,7 @@ impl ScenarioRun {
         self.speech.take_until_idle(self.last_input)
     }
 
-    /// For the measurement workloads, which assert no speech: everything
-    /// Verbatim queued that no assertion matched, once it is idle after the
-    /// scenario's last input, and every frame that has reached the speech
-    /// connection since ([`SpeechCollector::take_all_queued`](crate::speech::SpeechCollector::take_all_queued)).
-    ///
-    /// # Panics
-    ///
-    /// Panics if Verbatim does not become idle.
-    pub fn take_all_queued(&mut self) -> Vec<crate::speech::Heard> {
-        self.speech.take_all_queued(self.last_input)
-    }
-
-    /// Holds `key` down with auto-repeat for a measurement workload
+    /// Holds `key` down with auto-repeat
     /// ([`AgentClient::repeat_key`](crate::agent_client::AgentClient::repeat_key)):
     /// its press, `repeats` more presses, the first `delay` after it and
     /// then `interval` apart, and its release `interval` after the
@@ -143,7 +125,7 @@ impl ScenarioRun {
     ///
     /// # Panics
     ///
-    /// Panics if an utterance no assertion matched is waiting.
+    /// Panics if the speech connection has failed.
     pub fn repeat_key(
         &mut self,
         key: &str,
@@ -151,8 +133,7 @@ impl ScenarioRun {
         interval: Duration,
         repeats: u32,
     ) -> io::Result<(u64, u64)> {
-        self.speech
-            .require_all_asserted(&format!("before holding {key:?} with auto-repeat"));
+        self.speech.collect_arrived();
         self.timeline
             .push_keys(&[&format!("hold {key} with {repeats} repeats")]);
         let last = self.agent.repeat_key(key, delay, interval, repeats)?;

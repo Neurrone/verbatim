@@ -382,27 +382,6 @@ fn lines_where(file: &str, text: &str, wanted: impl Fn(&str) -> bool) -> Vec<Str
         .collect()
 }
 
-/// What Verbatim's log `text` says of the native message box titled
-/// `title`, in order: "shown" for each line saying it is about to show and
-/// "returned" for each saying it returned (`verbatim_gui`'s
-/// `log_native_modal`).
-#[must_use]
-pub fn native_modal_lines(text: &str, title: &str) -> Vec<&'static str> {
-    let titled = format!("title=\"{title}\"");
-    text.lines()
-        .filter(|line| line.contains(&titled))
-        .filter_map(|line| {
-            if line.contains("a native message box is about to show") {
-                Some("shown")
-            } else if line.contains("a native message box returned") {
-                Some("returned")
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 /// `2026-10-09T10:42:19.268605Z` as microseconds since the Unix epoch.
 pub(crate) fn parse_utc_us(stamp: &str) -> Option<u64> {
     let stamp = stamp.strip_suffix('Z')?;
@@ -439,20 +418,6 @@ mod tests {
     use verbatim_test_temp::TempFolder;
 
     use super::*;
-
-    /// The lines Verbatim's GUI logs around a native message box are read
-    /// by title, in order.
-    #[test]
-    fn a_native_message_boxs_lines_are_read_by_its_title() {
-        let log = "2026-11-21T08:20:25.507447Z core-1 input-output gui [-] a native message box is about to show title=\"Remove Theme\"\n\
-                   2026-11-21T08:20:26.000000Z core-1 input-output gui [-] a native message box is about to show title=\"Error\"\n\
-                   2026-11-21T08:20:30.675135Z core-1 input-output gui [-] a native message box returned title=\"Remove Theme\" returned_after_ms=5168.0\n";
-        assert_eq!(
-            native_modal_lines(log, "Remove Theme"),
-            ["shown", "returned"]
-        );
-        assert_eq!(native_modal_lines(log, "Error"), ["shown"]);
-    }
 
     #[test]
     fn a_failure_shows_its_trace_s_lines_in_time_order() {

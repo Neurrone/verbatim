@@ -1,6 +1,6 @@
 //! The rules on a line of Rust.
 
-use super::prose::{Reads, catch_all_error_arm, prose_hits, string_fragments};
+use super::prose::{Reads, catch_all_error_arm, prose_hits};
 use super::{Corpus, DEFAULTS, Pattern};
 use crate::{docs, waits};
 
@@ -12,8 +12,6 @@ const POISONED: &str = "PoisonError::into_inner)";
 pub(super) struct LineFacts {
     /// It is test code.
     pub(super) in_test: bool,
-    /// It is part of an end-to-end scenario's `speech().expect(` call.
-    pub(super) speech_call: bool,
     /// Its comment is prose, outside a fenced code block of the comments.
     pub(super) prose: bool,
 }
@@ -63,40 +61,6 @@ pub(super) fn comment_prose(text: &str) -> Vec<bool> {
         .collect()
 }
 
-/// For each line of Rust `text`, whether it is part of a
-/// `speech().expect(` call, from that text to the bracket that closes it.
-pub(super) fn speech_calls(text: &str) -> Vec<bool> {
-    const CALL: &str = "speech().expect(";
-    let mut marks = Vec::new();
-    let mut depth = 0_i64;
-    for raw in text.lines() {
-        let bare = waits::strip_strings(&waits::strip_comments(raw));
-        let mut rest = bare.as_str();
-        let mut marked = depth > 0;
-        if depth == 0
-            && let Some(at) = bare.find(CALL)
-        {
-            rest = &bare[at + CALL.len() - 1..];
-            marked = true;
-        }
-        if marked {
-            for character in rest.chars() {
-                match character {
-                    '(' | '[' => depth += 1,
-                    ')' | ']' => depth -= 1,
-                    _ => {}
-                }
-                if depth <= 0 {
-                    depth = 0;
-                    break;
-                }
-            }
-        }
-        marks.push(marked);
-    }
-    marks
-}
-
 /// The hits of one line of Rust, as `facts` describe it.
 pub(super) fn rust_line(raw: &str, facts: LineFacts, corpus: &Corpus) -> Vec<(Pattern, String)> {
     let in_test = facts.in_test;
@@ -121,13 +85,6 @@ pub(super) fn rust_line(raw: &str, facts: LineFacts, corpus: &Corpus) -> Vec<(Pa
             Pattern::UnsafeSendSync,
             format!("`unsafe impl {marker}`: answer why no owned type that is already {marker} can carry the value"),
         ));
-    }
-    if facts.speech_call {
-        for fragment in string_fragments(&code) {
-            if !corpus.captures.contains(fragment) {
-                hits.push((Pattern::UncapturedSpeech, format!("{fragment:?}")));
-            }
-        }
     }
     if facts.prose && code.len() < raw.len() {
         let reads = Reads {

@@ -209,14 +209,6 @@ fn expected_speech_is_a_prompt_unless_a_capture_holds_it() {
         ),
         [(3, Pattern::UncapturedSpeech)]
     );
-    let scenario = "fn s() {\n    scenario.speech().expect(&[\"alpha 2 of 4\"]);\n    scenario.speech().expect(&[&format!(\"{title} window gone\")]);\n    scenario.speech().expect(&[\n        \"zebra on its own line\",\n    ]);\n    keys.send(&[\"tab\"]).expect(\"opens the second text box\");\n}\n";
-    assert_eq!(
-        patterns("crates/verbatim-e2e/src/scenarios/x.rs", scenario, &corpus),
-        [
-            (3, Pattern::UncapturedSpeech),
-            (5, Pattern::UncapturedSpeech)
-        ]
-    );
 }
 
 #[test]

@@ -61,13 +61,8 @@
 //!   (`PoisonError::into_inner`). Whether the value came from another process
 //!   is the builder's answer.
 //! - Expected speech found in no NVDA capture: a `say` or `cut` line added
-//!   to a scenario's `snapshot.txt`, and each literal text of at least
-//!   three characters in a string on an added line of a `speech().expect(`
-//!   call, to its closing bracket, in an end-to-end scenario
-//!   (`crates/verbatim-e2e/src/scenarios/`),
-//!   looked for as written in every `nvda.txt` and every file under
-//!   `experiments/`. Speech built from values or by helpers, and the
-//!   message identifiers the rewrite's Core tests assert, are not read.
+//!   to a scenario's `snapshot.txt`, looked for as written in every
+//!   `nvda.txt` and every file under `experiments/`.
 //! - A backticked symbol that exists nowhere: a span shaped as a Rust path,
 //!   a snake-case or camel-case name, a call or a dotted name, whose last
 //!   part is no identifier of any tracked Rust or Python file, nor of
@@ -98,7 +93,7 @@ use crate::waits;
 
 use change::{changed_lines, diff_arguments, merge_markers, read_tracked};
 use prose::{Reads, identifiers, prose_hits};
-use rust::{LineFacts, comment_prose, rust_line, snapshot_line, speech_calls};
+use rust::{LineFacts, comment_prose, rust_line, snapshot_line};
 
 /// The builder's checklist, printed at the end of every run: the classes of
 /// fault that reached review repeatedly on 2026-12-18 and that no pattern
@@ -111,9 +106,6 @@ pub const CHECKLIST: &[&str] = &[
     "Every field of a pinned or serialized type is named in its pin.",
     "Each test named in a brief or a document can run and pass on the code as it is.",
 ];
-
-/// The folder of the end-to-end scenarios whose expectations are read.
-const E2E_SCENARIOS: &str = "crates/verbatim-e2e/src/scenarios/";
 
 /// The file of a scenario holding NVDA's speech.
 const NVDA_SPEECH: &str = "nvda.txt";
@@ -425,17 +417,11 @@ fn file_hits(
         Some("rs") => {
             let test_lines = waits::cfg_test_lines(text);
             let prose = comment_prose(text);
-            let speech = if file.starts_with(E2E_SCENARIOS) {
-                speech_calls(text)
-            } else {
-                Vec::new()
-            };
             (
                 text.to_owned(),
                 Box::new(move |index, raw| {
                     let facts = LineFacts {
                         in_test: whole_test || test_lines.get(index).copied().unwrap_or(true),
-                        speech_call: speech.get(index).copied().unwrap_or(false),
                         prose: prose.get(index).copied().unwrap_or(false),
                     };
                     rust_line(raw, facts, corpus)

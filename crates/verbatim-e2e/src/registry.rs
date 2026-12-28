@@ -25,7 +25,6 @@
 //! reported as a pass. The skip comes from that setting alone, never from
 //! detecting the machine.
 
-use std::fmt::Write as _;
 use std::io::{self, Write as _};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Mutex, PoisonError};
@@ -311,9 +310,7 @@ fn run(def: &ScenarioDef) {
         let mut created = def
             .set_up(&mut scenario)
             .unwrap_or_else(|error| panic!("scenario {:?}: setup failed: {error}", def.name));
-        let walked = created.walk(&mut scenario);
-        scenario.expect_nothing_more();
-        walked
+        created.walk(&mut scenario)
     });
     // When the body ended, so the recording's check can tell that the video
     // reaches it: on the performance counter, which the run's recording
@@ -368,12 +365,6 @@ fn run(def: &ScenarioDef) {
     }
     let outpost_crashes = verbatim_artifacts(&mut scenario, &dir, body_end, &mut problems);
     foreground.push(format!("after cleanup: {}", scenario.cleanup_report()));
-    let optional_utterances: Vec<String> = scenario
-        .speech()
-        .optional_outcomes()
-        .iter()
-        .map(ToString::to_string)
-        .collect();
     // Every utterance of the run with its event's time, the rows
     // `latency.csv` holds.
     let latency = Some(scenario.speech().latency_rows());
@@ -399,10 +390,8 @@ fn run(def: &ScenarioDef) {
         (None, None) => RunResult::failed("the body failed"),
     };
     report_outpost_crashes(def.name, outpost_crashes.as_deref());
-    report_optional_utterances(def.name, &optional_utterances);
     let mut summary = ScenarioSummary::new(def.name, result.clone(), latency.as_deref());
     summary.outpost_crashes = outpost_crashes;
-    summary.optional_utterances = optional_utterances;
     if let Err(error) = summary.write(&dir) {
         problems.push(format!("could not write the run summary: {error}"));
     }
@@ -598,20 +587,6 @@ fn report_outpost_crashes(name: &str, crashes: Option<&[OutpostCrash]>) {
         "scenario {name:?}: outpost crashes: {seen}; in this test run so far: {total} in {scenarios} scenario(s)\n"
     );
     let _ = io::stderr().write_all(line.as_bytes());
-}
-
-/// Writes one line to stderr for each optional utterance the scenario
-/// asserted (`crate::speech::optional`), saying what became of it: absent,
-/// heard in full, or cut off, and how many times when repeated, so a
-/// change in how often the application causes it stays visible. Like
-/// [`report_outpost_crashes`], it writes to the stderr handle itself, so
-/// the lines appear for a passing scenario too.
-fn report_optional_utterances(name: &str, outcomes: &[String]) {
-    let mut lines = String::new();
-    for outcome in outcomes {
-        let _ = writeln!(lines, "scenario {name:?}: optional utterance {outcome}");
-    }
-    let _ = io::stderr().write_all(lines.as_bytes());
 }
 
 /// The message a panic carried, for reporting it beside other problems:

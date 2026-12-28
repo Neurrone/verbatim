@@ -1,10 +1,10 @@
-//! The setup the terminal scenarios share, so their results depend neither on the user's
-//! own terminals and settings nor on timing.
+//! The terminal a `windows-terminal` fixture opens ([`crate::scenario_file`]),
+//! set up so a scenario's results depend neither on the user's own terminals
+//! and settings nor on timing.
 //!
-//! A scenario in Windows Terminal and its twin in the console host are
-//! separate code, each with its own expectations: the
-//! helpers here open a terminal and drive the shell, and every expectation
-//! is the caller's.
+//! The helpers here open a terminal and its shell, and expect no speech: the
+//! fixture waits for what is said of them, and each step's speech is held to
+//! the scenario's snapshot.
 //!
 //! Each scenario opens a window of its own, titled with a marker unique to
 //! the run ([`harness_marker`]), brings it forward once its shell has
@@ -46,29 +46,18 @@
 //! (`docs/parity/terminals.md`, "New terminal output"). So every shell,
 //! in both terminals, runs with `-NonInteractive` ([`shell_command`]),
 //! which prints no notice. No scenario needs more of the interactive host
-//! than its prompt, which
-//! `-NoExit` keeps; the password prompt is a script's own
-//! ([`super::terminal_commands`]), and the footer scripts read keys with
-//! `[Console]::ReadKey`, which a shell that is not interactive still
-//! allows.
+//! than its prompt, which `-NoExit` keeps.
 //! The start script removes `PSReadLine`, so a line is neither re-rendered
 //! nor given predictions, moves to the run's folder, and sets a one-word
 //! prompt, `ready> `, spoken as "ready>". It writes the shell's process id
 //! to a file, so cleanup can wait for the shell to exit before deleting the
 //! folder it ran in. The script then waits, on the folder's change
-//! notifications, for a file the scenario writes once Verbatim's
-//! announcement of the focused terminal has been asserted, so the first prompt appears only after the outpost
-//! has read where the terminal's text ends, and is spoken as new output,
-//! which the scenario hears in full before it goes on: the evidence that
-//! Verbatim follows this terminal's text. It then waits for Core to receive
-//! the caret on the prompt line (an event, through a subscription of its
-//! own), since the review cursor follows the caret and the console host
-//! reports its caret some time after its text. The prompt also writes a file the
-//! first time it runs, the evidence that the shell is waiting for input.
-//! Everything a scenario runs is a small script written into that
-//! folder before the window opens, so the typed command is short (such as
-//! `.\flood.ps1 1`) and the output is exactly known. Commands are typed
-//! with the agent's `TypeText`, and Enter is pressed with `SendKeys`.
+//! notifications, for a file the harness writes once the reader has said the
+//! terminal's title ([`show_first_prompt`]), so the first prompt appears only
+//! after the terminal has been announced, and is spoken as new output, which
+//! the fixture waits to hear: the evidence that the reader follows this
+//! terminal's text. The prompt also writes a file the first time it runs,
+//! the evidence that the shell is waiting for input.
 
 use std::io;
 use std::time::Duration;
@@ -99,8 +88,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const READY_FILE: &str = "prompt-ready";
 
 /// The file the start script waits for before the shell shows its first
-/// prompt, written once Verbatim's announcement of the terminal's focus
-/// has been asserted.
+/// prompt, written once the reader has said the terminal's title.
 const GO_FILE: &str = "prompt-go";
 
 /// The file the start script writes the shell's process id into.
@@ -169,7 +157,7 @@ pub(crate) fn open_windows_terminal(
 /// terminals' runs of a scenario never share a title or a folder), waits
 /// for its window to take the foreground, and
 /// asserts the program that owns it. The shell shows its first prompt once
-/// [`expect_prompt_read`] lets it. The window is closed at cleanup.
+/// [`show_first_prompt`] lets it. The window is closed at cleanup.
 ///
 /// # Errors
 ///
@@ -188,7 +176,7 @@ fn open(
 /// [`open`], with Windows Terminal's `settings.json` written as
 /// `windows_terminal_settings` when given, instead of starting from the
 /// release's defaults, and its tab titled by the shell when
-/// `shell_titles` ([`open_windows_terminal_titled_by_its_shell`]).
+/// `shell_titles`.
 fn open_with(
     scenario: &mut ScenarioRun,
     name: &str,

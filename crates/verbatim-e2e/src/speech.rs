@@ -1,32 +1,30 @@
-//! Speech assertions: collects speech frames from a dedicated, never-shared
-//! control-plane connection and checks them against exact expectations.
+//! The speech of a live run: collects speech frames from a dedicated,
+//! never-shared control-plane connection.
 //!
-//! There is one assertion: the next utterances are exactly this list. Each
-//! has its exact text, comes in the order given, ends as expected (heard
-//! in full unless the step interrupts it, when it must be cancelled), and
-//! nothing else comes in between. An utterance is anything Verbatim queued,
-//! an empty one included, and a sound played at once for an event, which
-//! reads as `sound:` and its indication. A step that interrupts speech
-//! still playing first asserts, with [`SpeechCollector::expect_started`],
-//! that the utterance it interrupts has started to play. A pause or resume
-//! of speech, which Verbatim reports apart from utterances, is asserted
-//! with [`SpeechCollector::expect_paused`] and
+//! An utterance is anything Verbatim queued, an empty one included, and a
+//! sound played at once for an event, which reads as `sound:` and its
+//! indication. The reader's start is asserted here, with
+//! [`SpeechCollector::expect_sequence`]: the next utterances are exactly a
+//! list, each with its exact text, in the order given, ending as expected,
+//! and nothing else in between. Every step's speech is taken whole, and
+//! [`crate::scenario_file`] holds it to the scenario's snapshot. A pause or
+//! resume of speech, which Verbatim reports apart from utterances, is
+//! asserted with [`SpeechCollector::expect_paused`] and
 //! [`SpeechCollector::expect_resumed`] after the input that caused it.
 //! Every Shift pressed with another key, such as Shift+Tab, pauses speech
 //! and the key after it resumes it, as in NVDA, so a pause or resume no
 //! step asserted is left behind, on the timeline, at the next input.
 //!
-//! A scenario ends with [`SpeechCollector::expect_nothing_more`]: Verbatim
-//! is asked, on this same connection, to answer once it has handled the
-//! scenario's last injected key and is idle (`Request::AwaitIdle`), so
+//! A scenario's steps end with [`SpeechCollector::expect_nothing_more`]:
+//! Verbatim is asked, on this same connection, to answer once it has handled
+//! the scenario's last injected key and is idle (`Request::AwaitIdle`), so
 //! every utterance it queued before then reaches the collector before the
-//! answer does, and none may be left that no assertion matched. That is
-//! evidence, never a period of silence.
+//! answer does, and none may be left that was not taken. That is evidence,
+//! never a period of silence.
 //!
-//! Nothing is ever skipped or discarded: an utterance an assertion did not
-//! expect fails it, and an input injected while an utterance is waiting
-//! that no assertion has matched is a harness error
-//! ([`SpeechCollector::require_all_asserted`]).
+//! Nothing is ever skipped or discarded: an utterance that has arrived when
+//! the next input is injected is collected, for that input's step to take
+//! first ([`SpeechCollector::take_collected`]).
 //!
 //! The dedicated connection matters. [`ControlClient::request`] discards
 //! any frame that is not the reply it is waiting for, so the collector
@@ -61,9 +59,7 @@ use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::{Backwards, Time};
 
 use crate::timeline::Timeline;
-pub use expected::{
-    Ending, Expected, OptionalOutcome, Said, cut_off, heard, optional, optional_up_to,
-};
+pub use expected::{Ending, Expected, cut_off, heard};
 pub use failure::{FailurePoint, SpeechFailure};
 
 /// How long a run waits for each expected utterance to be queued, then for each
@@ -133,8 +129,8 @@ struct Utterance {
     text: String,
 }
 
-/// An utterance an assertion matched, for a later assertion about how it
-/// ended ([`SpeechCollector::expect_started`] returns one).
+/// An utterance taken from the collector, for the caller to judge, with its
+/// ending asked for by it ([`SpeechCollector::ending_of`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Heard {
     /// The utterance's full text at queue time.
@@ -208,13 +204,11 @@ pub struct SpeechCollector {
     /// How long an assertion or the idle wait waits outside unit tests:
     /// [`REWRITE_BOUND`].
     step_timeout: Duration,
-    /// Utterances read and not yet matched by an assertion, oldest first.
+    /// Utterances read and not yet matched, taken or collected, oldest first.
     pending: VecDeque<Utterance>,
-    texts: HashMap<UtteranceId, String>,
     /// The trace ID behind each utterance that has one.
     traces: HashMap<UtteranceId, TraceId>,
     endings: HashMap<UtteranceId, UtteranceEnding>,
-    unended: BTreeSet<UtteranceId>,
     started: BTreeSet<UtteranceId>,
     /// Every utterance's timing, by id, and the order they came in.
     timings: HashMap<UtteranceId, Timing>,
@@ -230,28 +224,13 @@ pub struct SpeechCollector {
     /// failed run's record of what the windows not responding wait on
     /// ([`Self::not_responding_heard`]).
     not_responding_heard: bool,
-    /// How the collector treats what it reads: assert it or collect it.
-    mode: Mode,
-    /// Utterances collected in collect-only mode and not yet taken, oldest
-    /// first.
+    /// Utterances not taken when an input was injected, oldest first
+    /// ([`Self::collect_arrived`]).
     collected: Vec<Heard>,
-    /// What became of each optional utterance asserted so far, in order.
-    optional_outcomes: Vec<OptionalOutcome>,
     /// Whether [`Self::take_until_the_end`] has seen the connection end:
     /// every frame has been absorbed, and the reader's channel closing
     /// after that is not a failure.
     ended: bool,
-}
-
-/// How a [`SpeechCollector`] treats what it reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mode {
-    /// Every utterance must be matched by an assertion.
-    Assert,
-    /// The scenario asserts no speech, as the measurement workloads do
-    /// ([`SpeechCollector::collect_only`]): unmatched utterances are
-    /// collected in [`SpeechCollector::collected`] instead of failing it.
-    CollectOnly,
 }
 
 impl SpeechCollector {
@@ -286,9 +265,8 @@ impl SpeechCollector {
         self.step_timeout
     }
 
-    /// A collector reading `source` and sending on `sink` that asserts no
-    /// speech ([`Self::collect_only`]): NVDA's reference run's, which
-    /// hears nothing from Verbatim ([`crate::nvda_run`]).
+    /// A collector reading `source` and sending on `sink`: NVDA's reference
+    /// run's, which hears nothing from Verbatim ([`crate::nvda_run`]).
     ///
     /// # Errors
     ///
@@ -298,9 +276,7 @@ impl SpeechCollector {
         sink: Box<dyn RequestSink>,
         timeline: Timeline,
     ) -> io::Result<Self> {
-        let mut collector = Self::from_source(source, sink, timeline, REWRITE_BOUND)?;
-        collector.collect_only();
-        Ok(collector)
+        Self::from_source(source, sink, timeline, REWRITE_BOUND)
     }
 
     /// A collector reading `source` on a thread it starts, and sending on
@@ -325,19 +301,15 @@ impl SpeechCollector {
             timeline,
             step_timeout,
             pending: VecDeque::new(),
-            texts: HashMap::new(),
             traces: HashMap::new(),
             endings: HashMap::new(),
-            unended: BTreeSet::new(),
             started: BTreeSet::new(),
             timings: HashMap::new(),
             order: Vec::new(),
             next_sound: u64::MAX,
             pauses: VecDeque::new(),
             not_responding_heard: false,
-            mode: Mode::Assert,
             collected: Vec::new(),
-            optional_outcomes: Vec::new(),
             ended: false,
         })
     }
@@ -353,11 +325,7 @@ impl SpeechCollector {
                 event_observed_at,
                 queued_at,
             } => {
-                self.texts.insert(utterance, text.clone());
                 self.traces.insert(utterance, trace_id);
-                if !self.endings.contains_key(&utterance) {
-                    self.unended.insert(utterance);
-                }
                 self.timings.insert(
                     utterance,
                     Timing {
@@ -379,7 +347,6 @@ impl SpeechCollector {
                 Absorbed::Other
             }
             Frame::SpeechEnded { utterance, ending } => {
-                self.unended.remove(&utterance);
                 self.endings.insert(utterance, ending);
                 Absorbed::Other
             }
@@ -394,7 +361,6 @@ impl SpeechCollector {
                 let text = format!("sound: {indication}");
                 let utterance = UtteranceId(self.next_sound);
                 self.next_sound -= 1;
-                self.texts.insert(utterance, text.clone());
                 self.started.insert(utterance);
                 self.endings.insert(utterance, UtteranceEnding::Completed);
                 Absorbed::Utterance(Utterance { utterance, text })
@@ -430,12 +396,6 @@ impl SpeechCollector {
         self.not_responding_heard
     }
 
-    fn text_of(&self, utterance: UtteranceId) -> &str {
-        self.texts
-            .get(&utterance)
-            .map_or("(unknown utterance)", String::as_str)
-    }
-
     /// Takes the next frame from the reader thread, waiting until
     /// `deadline` for one, and keeps any utterance it announces in
     /// [`Self::pending`]. No frame by then is `Ok(None)`.
@@ -462,7 +422,7 @@ impl SpeechCollector {
     /// thread passes on as soon as it arrives, without waiting for any:
     /// what has arrived is the evidence the caller checks. A frame still
     /// on the wire is not yet evidence of anything, and whatever it
-    /// carries is checked by a later assertion, at the latest by
+    /// carries is taken later, at the latest by
     /// [`Self::expect_nothing_more`].
     fn read_arrived(&mut self) {
         if self.ended {
@@ -483,7 +443,8 @@ impl SpeechCollector {
         }
     }
 
-    /// The next unmatched utterance, waiting until `deadline` for one.
+    /// The next utterance not yet matched, taken or collected, waiting until
+    /// `deadline` for one.
     fn next_utterance(&mut self, deadline: Instant) -> Option<Utterance> {
         loop {
             if let Some(utterance) = self.pending.pop_front() {
@@ -550,37 +511,16 @@ impl SpeechCollector {
         }))
     }
 
-    /// Reads every frame already on its way, without waiting for any to
-    /// happen, and fails if any utterance read so far is unmatched: a
-    /// scenario never moves on past speech it has not asserted. Pauses and
-    /// resumes no step asserted are left behind. Called before every input
-    /// the harness injects.
+    /// Reads every frame that has reached the harness, without waiting for
+    /// any, and collects each utterance not yet taken, for the step under way
+    /// to take first ([`Self::take_collected`]). Pauses and resumes no step
+    /// asserted are left behind. Called before every input the harness
+    /// injects.
     ///
     /// # Panics
     ///
-    /// Panics, naming the unmatched utterances, if there are any.
-    pub fn require_all_asserted(&mut self, when: &str) {
-        self.require_asserted_before(when, &[]);
-    }
-
-    /// [`require_all_asserted`](Self::require_all_asserted) before the input
-    /// of a step whose speech is `expected`, whose leading optional
-    /// utterances ([`optional`]) may have arrived before the input: the
-    /// unmatched utterances may be exactly those, in order, each up to the
-    /// times it declares, and are then left for the step's assertion of
-    /// `expected` to match.
-    /// Any other unmatched utterance fails as it does there.
-    ///
-    /// The testing standard's "Optional utterances" approves one use that
-    /// needs this: Settings' second "sound: suggestions-closed", accepted
-    /// before the Tab is sent, in `settings_search_suggestions_reentered`.
-    /// That scenario is on the `legacy` branch and is to return, so until
-    /// then only tests pass any speech here.
-    ///
-    /// # Panics
-    ///
-    /// As [`require_all_asserted`](Self::require_all_asserted).
-    pub fn require_asserted_before(&mut self, when: &str, expected: &[Expected]) {
+    /// Panics if the connection has failed.
+    pub(crate) fn collect_arrived(&mut self) {
         self.read_arrived();
         // A pause or resume no step asserted is left behind here, on the
         // timeline: every Shift pressed with another key while something
@@ -591,38 +531,11 @@ impl SpeechCollector {
         // arrive after this: a step that asserts a pause must first have
         // taken the one before it.
         self.pauses.clear();
-        if self.mode == Mode::CollectOnly {
-            let pending = self.pending.drain(..).map(|utterance| Heard {
-                text: utterance.text,
-                utterance: utterance.utterance,
-            });
-            self.collected.extend(pending);
-            return;
-        }
-        let mut admitted = 0;
-        for want in expected {
-            let Said::UpTo(times) = want.said else {
-                break;
-            };
-            admitted += self
-                .pending
-                .iter()
-                .skip(admitted)
-                .take(times)
-                .take_while(|got| got.text == want.text)
-                .count();
-        }
-        if admitted < self.pending.len()
-            && let Some(first) = self.pending.front()
-        {
-            let unmatched: Vec<&str> = self.pending.iter().map(|u| u.text.as_str()).collect();
-            self.fail_at(
-                &format!(
-                    "harness error: utterances no assertion matched were waiting {when}: {unmatched:?}"
-                ),
-                first.utterance,
-            );
-        }
+        let pending = self.pending.drain(..).map(|utterance| Heard {
+            text: utterance.text,
+            utterance: utterance.utterance,
+        });
+        self.collected.extend(pending);
     }
 
     /// When `heard` began to play, on the run's clock, once its audio has
