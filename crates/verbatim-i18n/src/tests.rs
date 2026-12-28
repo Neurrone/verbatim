@@ -201,121 +201,7 @@ fn role_and_state_names_resolve() {
 }
 
 #[test]
-fn every_indication_and_category_has_a_name() {
-    use verbatim_config::{Indication, IndicationCategory, Presentation};
-    use verbatim_model::{Role, State};
-    // A role or state is named as it is spoken, never by the id it would
-    // fall back to; every other indication has a name of its own.
-    let own_names = [
-        (Indication::Description, "description"),
-        (Indication::Shortcut, "shortcut key"),
-        (Indication::Position, "position"),
-        (Indication::Level, "level"),
-        (Indication::CellCoordinates, "cell coordinates"),
-        (Indication::SpellingError, "spelling error"),
-        (Indication::GrammarError, "grammar error"),
-        (Indication::FontName, "font name"),
-        (Indication::FontSize, "font size"),
-        (Indication::Color, "color"),
-        (Indication::BackgroundColor, "background color"),
-        (Indication::FontAttributes, "font attributes"),
-        (Indication::Strikethrough, "strikethrough"),
-        (Indication::UnderlineStyle, "underline style"),
-        (Indication::BulletStyle, "bullet style"),
-        (Indication::Link, "link in text"),
-        (Indication::Capital, "capital letter"),
-        (Indication::Blank, "blank"),
-        (Indication::SkippedLines, "skipped lines"),
-        (Indication::AppNotResponding, "application not responding"),
-        (Indication::Start, "start"),
-        (Indication::Exit, "exit"),
-        (Indication::Error, "error"),
-        (Indication::BrowseMode, "browse mode"),
-        (Indication::FocusMode, "focus mode"),
-        (Indication::SuggestionsOpened, "suggestions opened"),
-        (Indication::SuggestionsClosed, "suggestions closed"),
-        (Indication::Progress, "progress bar"),
-    ];
-    let mut named_own = Vec::new();
-    for indication in Indication::catalogue() {
-        let expected = match indication {
-            Indication::Role(role) => role_name(loader(), role),
-            Indication::State(state) => state_name(loader(), state).expect("a spoken state"),
-            Indication::NegatedState(state) => {
-                negated_state_name(loader(), state).expect("a negated state")
-            }
-            other @ (Indication::Description
-            | Indication::Shortcut
-            | Indication::Position
-            | Indication::Level
-            | Indication::CellCoordinates
-            | Indication::SpellingError
-            | Indication::GrammarError
-            | Indication::FontName
-            | Indication::FontSize
-            | Indication::Color
-            | Indication::BackgroundColor
-            | Indication::FontAttributes
-            | Indication::Strikethrough
-            | Indication::UnderlineStyle
-            | Indication::BulletStyle
-            | Indication::Link
-            | Indication::Capital
-            | Indication::Blank
-            | Indication::SkippedLines
-            | Indication::AppNotResponding
-            | Indication::Start
-            | Indication::Exit
-            | Indication::Error
-            | Indication::BrowseMode
-            | Indication::FocusMode
-            | Indication::SuggestionsOpened
-            | Indication::SuggestionsClosed
-            | Indication::Progress) => {
-                named_own.push(other);
-                own_names
-                    .iter()
-                    .find(|(own, _)| *own == other)
-                    .unwrap_or_else(|| panic!("{other} has a name in this test"))
-                    .1
-                    .to_owned()
-            }
-        };
-        assert_eq!(indication_name(indication), expected, "{indication}");
-    }
-    assert_eq!(
-        named_own,
-        own_names.map(|(indication, _)| indication),
-        "each of the catalogue's own indications once"
-    );
-    let categories: Vec<String> = IndicationCategory::ALL
-        .into_iter()
-        .map(indication_category_name)
-        .collect();
-    assert_eq!(
-        categories,
-        [
-            "Roles",
-            "States",
-            "Properties",
-            "Text formatting",
-            "Structure",
-            "Events"
-        ]
-    );
-    assert_eq!(
-        presentation_name(Presentation::SpeechAndSound),
-        "speech and sound"
-    );
-    assert_eq!(indication_name(Indication::Role(Role::Link)), "link");
-    assert_eq!(
-        indication_name(Indication::NegatedState(State::Checked)),
-        "not checked"
-    );
-}
-
-#[test]
-fn theme_words_are_worded() {
+fn format_and_sound_words_are_worded() {
     use verbatim_model::{Earcon, TextFormat};
     assert_eq!(
         format_text(loader(), &TextFormat::SpellingError),
@@ -491,18 +377,6 @@ fn shell_phrases_are_worded() {
         message_text(loader(), Message::CaretDoesNotMoveReview),
         "caret moves review cursor off"
     );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::ShellItemGone("Clock".to_owned())),
-        "Clock is no longer there"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::ShellItemUnclickable("Clock".to_owned())),
-        "Clock cannot be clicked"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::ShellItemClickFailed("Clock".to_owned())),
-        "Could not click Clock, try again"
-    );
     for (chosen, used, said) in [
         (
             "onecore",
@@ -575,8 +449,7 @@ fn the_settings_rings_words_are_nvdas() {
 }
 
 #[test]
-fn theme_phrases_are_worded() {
-    use verbatim_config::{Indication, ThemeProblem};
+fn count_phrases_are_worded() {
     use verbatim_model::Phrase;
     assert_eq!(
         phrase_text(loader(), &Phrase::SkippedLines(1)),
@@ -642,13 +515,6 @@ fn theme_phrases_are_worded() {
     assert_eq!(
         message_text(loader(), verbatim_model::Message::TerminalLineCut),
         "line cut"
-    );
-    assert_eq!(
-        theme_problem_text(&ThemeProblem::MissingSound {
-            indication: Indication::SpellingError,
-            file: "x.wav".to_owned()
-        }),
-        "spelling error: the sound x.wav is missing"
     );
 }
 

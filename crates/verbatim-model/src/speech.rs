@@ -438,15 +438,6 @@ pub enum Phrase {
     /// Text copied to the clipboard: NVDA's "Copied to clipboard: hello",
     /// or the number of characters for 1,024 or more.
     CopiedToClipboard(String),
-    /// The shell item list dialog's chosen item was gone: "Clock is no
-    /// longer there".
-    ShellItemGone(String),
-    /// The shell item list dialog's chosen item was there with no point to
-    /// click: "Clock cannot be clicked".
-    ShellItemUnclickable(String),
-    /// The request for where the shell item list dialog's chosen item is
-    /// failed: "Could not click Clock, try again".
-    ShellItemClickFailed(String),
     /// Verbatim started with another synthesizer than the one chosen: "eSpeak
     /// NG could not be started. Using Windows `OneCore` voices.". NVDA has
     /// none.

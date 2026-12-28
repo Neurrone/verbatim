@@ -1,6 +1,5 @@
-//! Widget-free helpers for the settings GUI: accessible names, category
-//! cycling and the list dialog's first selection, which are easy to get
-//! wrong and worth testing without a display.
+//! Widget-free helpers for the settings GUI: accessible names and category
+//! cycling, which are easy to get wrong and worth testing without a display.
 
 /// Strips wxWidgets accelerator markers from a label so it can serve as an
 /// accessible name.
@@ -49,14 +48,6 @@ pub fn cycle_index(current: usize, len: usize, forward: bool) -> usize {
     }
 }
 
-/// The list selection a freshly opened list dialog starts with: the first
-/// item when the list is non-empty, so keyboard users land on a selected
-/// item rather than an unselected list (mirroring NVDA's systrayList).
-#[must_use]
-pub fn initial_list_selection(item_count: usize) -> Option<usize> {
-    (item_count > 0).then_some(0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,10 +79,5 @@ mod tests {
             0,
             "a single category maps to itself"
         );
-    }
-
-    #[test]
-    fn a_list_of_one_item_starts_on_it() {
-        assert_eq!(initial_list_selection(1), Some(0));
     }
 }

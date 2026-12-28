@@ -10,12 +10,12 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, SendError, Sender, bounded, 
 use verbatim_config::dialog::ToDialog;
 
 use crate::bridge::ffi;
-use crate::gui_core::{GuiCore, Menu};
+use crate::gui_core::GuiCore;
 use crate::lifecycle::Lifecycle;
 use crate::of_core::{ListOutputs, OfCore, TellCore};
 use crate::{GuiError, Placement, gui_thread, run_loop, shell_text};
 
-/// A message on the GUI's own channel, which both menus have.
+/// A message on the GUI's channel.
 #[derive(Debug)]
 pub(super) enum GuiMessage {
     /// Pop the menu, as this says.
@@ -30,14 +30,12 @@ pub(super) enum GuiMessage {
 /// Held by a shutdown message until the GUI has carried it out, then
 /// dropped, which ends its [`Ending`]'s wait.
 #[derive(Debug)]
-pub(super) struct EndToken(
-    #[expect(dead_code, reason = "held for its drop")] pub(super) Sender<Infallible>,
-);
+pub(super) struct EndToken(#[expect(dead_code, reason = "held for its drop")] Sender<Infallible>);
 
 /// Sends `message` down `sender` and wakes the GUI thread to drain it: the
 /// one way anything is posted to the GUI. Once the GUI's loop has returned
 /// and dropped its receiver, the message is dropped and nothing is woken.
-pub(super) fn post<M>(sender: &Sender<M>, message: M) -> Posted {
+fn post(sender: &Sender<GuiMessage>, message: GuiMessage) -> Posted {
     match sender.send(message) {
         Ok(()) => {
             ffi::wake_event_loop();
@@ -153,7 +151,7 @@ impl MenuLoop {
         let core = GuiCore {
             gui,
             receiver: self.receiver,
-            menu: Menu::OfCore(Box::new(OfCore::new(tell, list_outputs))),
+            of_core: OfCore::new(tell, list_outputs),
             lifecycle: RefCell::new(Lifecycle::new()),
         };
         let text = shell_text();

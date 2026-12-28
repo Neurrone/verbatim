@@ -1,5 +1,6 @@
 //! Exit under each menu, message boxes over the frame, and the menu's end.
 
+use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::time::Instant;
 
@@ -9,8 +10,7 @@ use verbatim_test_log::{Line, logged};
 use crate::gui_core::{
     Act, ModalPhase, exit_chosen, log_native_modal, native_modal_returned, native_modal_shown,
 };
-use crate::lifecycle::OpenSettings;
-use crate::lifecycle::{Exit, Frame};
+use crate::lifecycle::{Exit, Frame, Lifecycle, OpenSettings};
 use crate::*;
 
 /// `lines`, each as its message and its fields, `name=value`, in order, a
@@ -34,9 +34,9 @@ fn written(lines: &[Line]) -> Vec<String> {
 #[test]
 fn native_modal_logs_the_title_and_the_time() {
     let ((), lines) = logged(|| {
-        log_native_modal("Remove Theme", ModalPhase::Shown);
+        log_native_modal("Synthesizer Error", ModalPhase::Shown);
         log_native_modal(
-            "Remove Theme",
+            "Synthesizer Error",
             ModalPhase::Returned {
                 after_us: 5_168_049,
             },
@@ -45,8 +45,8 @@ fn native_modal_logs_the_title_and_the_time() {
     assert_eq!(
         written(&lines),
         [
-            "a native message box is about to show title=\"Remove Theme\"",
-            "a native message box returned title=\"Remove Theme\" returned_after_ms=5168.0",
+            "a native message box is about to show title=\"Synthesizer Error\"",
+            "a native message box returned title=\"Synthesizer Error\" returned_after_ms=5168.0",
         ]
     );
 }
@@ -112,7 +112,7 @@ fn a_native_message_box_blocks_exit_and_settings_while_it_is_up() {
 }
 
 /// A box shown over the bare frame with another shown inside its loop,
-/// as a `ShowMessage` box can be over a Synthesizer Error box once the
+/// as another failure's box can be over a Synthesizer Error box once the
 /// settings dialog has closed: the inner box's return keeps the frame,
 /// which the outer box still needs, and the outer box's return hides
 /// it.

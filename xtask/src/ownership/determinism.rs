@@ -130,8 +130,8 @@ const DISK_CALLS: [&str; 10] = [
 ];
 
 /// The one file of [`READ_THROUGH_FILES`] that reads the disk itself: a
-/// package the user chose in the theme page, unpacked within its limits
-/// without being held whole, on the GUI's thread, which is not replayed.
+/// theme's package, unpacked within its limits without being held whole, which
+/// nothing that is replayed does.
 const READS_ITSELF: &str = "crates/verbatim-config/src/package.rs";
 
 /// The lint flags `.cargo/config.toml` may not pass.

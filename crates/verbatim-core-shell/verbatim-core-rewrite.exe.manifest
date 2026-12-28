@@ -5,10 +5,8 @@
   <!--
     Common Controls v6. wxWidgets refuses to start without this declaration:
     it puts up a modal warning dialog before any window exists, which hangs
-    GUI startup. It is also what gives Verbatim's menu and the old app's
-    settings dialog themed, modern native controls. Both executables whose
-    main thread runs the GUI embed it: the rewrite's Core, and the old app
-    until it is deleted.
+    GUI startup. It is also what gives Verbatim's menu and dialogs
+    themed, modern native controls. Core embeds it, and the GUI's example.
   -->
   <dependency>
     <dependentAssembly>

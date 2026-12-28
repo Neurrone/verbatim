@@ -11,7 +11,7 @@ use verbatim_log::{self as log, Category};
 use crate::bridge::ffi;
 use crate::dialog::{Asked, ControlAt, Dialog, Failure, Next, SelectView, window};
 use crate::foreground;
-use crate::gui_core::{Act, GuiCore, Menu, refuse};
+use crate::gui_core::{Act, GuiCore, refuse};
 use crate::lifecycle::OpenSettings;
 
 /// What the GUI's thread tells Core.
@@ -83,48 +83,31 @@ pub(super) enum Later {
     PressOk,
 }
 
-/// Refusals and Exit, as the GUI that runs for Core carries them out.
-pub(super) struct Acting<'a> {
-    pub(super) core: &'a GuiCore,
-    pub(super) of_core: &'a OfCore,
-}
+/// Refusals and Exit, as the GUI carries them out.
+pub(super) struct Acting<'a>(pub(super) &'a GuiCore);
 
 impl Act for Acting<'_> {
     fn focus_message_boxes(&self) {
-        self.core.focus_message_boxes();
+        self.0.focus_message_boxes();
     }
 
     fn quit(&self) {
-        (self.of_core.tell)(FromGui::Quit);
+        (self.0.of_core.tell)(FromGui::Quit);
     }
 
     fn blocked(&self) {
-        (self.of_core.tell)(FromGui::Blocked);
+        (self.0.of_core.tell)(FromGui::Blocked);
     }
 }
 
 impl GuiCore {
-    /// What only the GUI that runs for Core has. The old app's GUI opens another
-    /// window, which calls none of what needs it.
-    fn of_core(&self) -> Option<&OfCore> {
-        match &self.menu {
-            Menu::OfCore(of_core) => Some(of_core),
-            Menu::Full(_) => {
-                log::defect!(Category::Gui, "the old app's GUI has no dialog of Core's");
-                None
-            }
-        }
-    }
-
     /// Takes all Core has `told` the settings dialog, in order, and says what is
     /// to be done once nothing else waits.
     pub(super) fn dialog_told(&self, told: &[ToDialog]) -> Vec<Later> {
         if told.is_empty() {
             return Vec::new();
         }
-        let Some(of_core) = self.of_core() else {
-            return Vec::new();
-        };
+        let of_core = &self.of_core;
         let taken = of_core.dialog.borrow_mut().take(told);
         let mut later: Vec<Later> = taken.failures.into_iter().map(Later::Tell).collect();
         // First, so that the focus goes to no control of the old synthesizer's, and
@@ -164,10 +147,7 @@ impl GuiCore {
         let action = self.lifecycle.borrow_mut().request_select();
         match action {
             OpenSettings::Ignore => {}
-            OpenSettings::Blocked => refuse(&Acting {
-                core: self,
-                of_core,
-            }),
+            OpenSettings::Blocked => refuse(&Acting(self)),
             OpenSettings::FocusExisting => self.focus_foreground(ffi::DialogKind::Select),
             OpenSettings::Create => {
                 let page = select_synthesizer();
@@ -193,10 +173,7 @@ impl GuiCore {
         let action = self.lifecycle.borrow_mut().request_settings();
         match action {
             OpenSettings::Ignore => {}
-            OpenSettings::Blocked => refuse(&Acting {
-                core: self,
-                of_core,
-            }),
+            OpenSettings::Blocked => refuse(&Acting(self)),
             OpenSettings::FocusExisting => self.focus_foreground(ffi::DialogKind::Settings),
             OpenSettings::Create => {
                 let pages = pages(&running.synthesizer);
@@ -216,8 +193,7 @@ impl GuiCore {
         match later {
             Later::Tell(failure) => {
                 self.pre_popup();
-                let of_core = self.of_core();
-                if of_core.is_some_and(|of_core| of_core.dialog.borrow().has_behind()) {
+                if self.of_core.dialog.borrow().has_behind() {
                     // The box's loop takes what waits for it to be up.
                     ffi::wake_event_loop();
                 }
@@ -248,47 +224,37 @@ impl GuiCore {
 
     /// What each control of the settings dialog is to show.
     pub(super) fn dialog_views(&self) -> Vec<ffi::ControlView> {
-        let views = self
-            .of_core()
-            .map(|of_core| of_core.dialog.borrow().views());
-        let views = views.unwrap_or_default();
+        let views = self.of_core.dialog.borrow().views();
         views.into_iter().map(window::view).collect()
     }
 
     /// The page of the audio devices is being built, which it is once in the window's
     /// life: what it shows of those Windows has now.
     pub(super) fn list_audio_devices(&self) -> ffi::DevicesShown {
-        let shown = self.of_core().and_then(|of_core| {
-            let listed = (of_core.list_outputs)().inspect_err(|error| {
-                log::warning!(
-                    Category::Gui,
-                    %error, "Windows could not list the audio output devices"
-                );
-            });
-            of_core
-                .dialog
-                .borrow_mut()
-                .devices_listed(listed.ok().as_deref())
+        let listed = (self.of_core.list_outputs)().inspect_err(|error| {
+            log::warning!(
+                Category::Gui,
+                %error, "Windows could not list the audio output devices"
+            );
         });
+        let mut dialog = self.of_core.dialog.borrow_mut();
+        let shown = dialog.devices_listed(listed.ok().as_deref());
         window::devices(shown)
     }
 
     /// The user moved the widget of `control` to `position`.
     pub(super) fn dialog_edited(&self, control: usize, position: i32) {
-        if let Some(of_core) = self.of_core() {
-            of_core
-                .dialog
-                .borrow_mut()
-                .edited(ControlAt(control), position);
-        }
+        let of_core = &self.of_core;
+        of_core
+            .dialog
+            .borrow_mut()
+            .edited(ControlAt(control), position);
     }
 
     /// The controls of the synthesizer's own settings, for a page that is built or
     /// whose synthesizer changed.
     pub(super) fn own_controls(&self) -> Vec<ffi::DialogControl> {
-        let Some(of_core) = self.of_core() else {
-            return Vec::new();
-        };
+        let of_core = &self.of_core;
         let dialog = of_core.dialog.borrow();
         let controls = dialog.own_controls();
         controls.map(|one| window::control(one, &[])).collect()
@@ -296,34 +262,28 @@ impl GuiCore {
 
     /// What each of them is to show.
     pub(super) fn own_views(&self) -> Vec<ffi::ControlView> {
-        let of_core = self.of_core();
-        let views = of_core.map(|of_core| of_core.dialog.borrow().own_views());
-        let views = views.unwrap_or_default();
+        let views = self.of_core.dialog.borrow().own_views();
         views.into_iter().map(window::view).collect()
     }
 
     /// The user moved the widget at `place` among them to `position`.
     pub(super) fn own_edited(&self, place: usize, position: i32) {
-        if let Some(of_core) = self.of_core() {
-            let said = of_core.dialog.borrow_mut().tried(place, position);
-            of_core.say(said);
-        }
+        let of_core = &self.of_core;
+        let said = of_core.dialog.borrow_mut().tried(place, position);
+        of_core.say(said);
     }
 
     /// The user asks for the page that `control` opens.
     pub(super) fn dialog_entered(&self, control: usize) {
-        if let Some(of_core) = self.of_core() {
-            let said = of_core.dialog.borrow().enters(ControlAt(control));
-            of_core.say(said);
-        }
+        let of_core = &self.of_core;
+        let said = of_core.dialog.borrow().enters(ControlAt(control));
+        of_core.say(said);
     }
 
     /// The user pressed one of the settings dialog's buttons, or did what stands
     /// for it: whether that sent a keep.
     pub(super) fn dialog_button(&self, button: ffi::DialogButton) -> bool {
-        let Some(of_core) = self.of_core() else {
-            return false;
-        };
+        let of_core = &self.of_core;
         // No borrow is held while a question is up, whose loop comes back here.
         match button {
             ffi::DialogButton::Ok => {
@@ -357,8 +317,7 @@ impl GuiCore {
 
     /// What Select Synthesizer is to show. One that is not open is not asked for.
     pub(super) fn select_view(&self) -> ffi::SelectView {
-        let of_core = self.of_core();
-        let view = of_core.and_then(|of_core| of_core.dialog.borrow().select_view());
+        let view = self.of_core.dialog.borrow().select_view();
         window::select_view(view.unwrap_or(SelectView {
             position: None,
             switching: false,
@@ -367,17 +326,14 @@ impl GuiCore {
 
     /// The user moved Select Synthesizer's list to `position`.
     pub(super) fn select_edited(&self, position: i32) {
-        if let Some(of_core) = self.of_core() {
-            of_core.dialog.borrow_mut().select_edited(position);
-        }
+        let of_core = &self.of_core;
+        of_core.dialog.borrow_mut().select_edited(position);
     }
 
     /// The user pressed OK or Cancel in Select Synthesizer, or did what stands for
     /// it. It stays open until Core answers an OK.
     pub(super) fn select_button(&self, button: ffi::DialogButton) {
-        let Some(of_core) = self.of_core() else {
-            return;
-        };
+        let of_core = &self.of_core;
         match button {
             ffi::DialogButton::Ok => {
                 let said = of_core.dialog.borrow_mut().select_ok();
@@ -436,7 +392,7 @@ mod tests {
             // make into the C++ layer returns at once where there is none.
             gui: unsafe { GuiThread::new() },
             receiver,
-            menu: Menu::OfCore(Box::new(OfCore::new(tell, list))),
+            of_core: OfCore::new(tell, list),
             lifecycle: RefCell::new(Lifecycle::new()),
         };
         (gui, heard)
@@ -461,9 +417,7 @@ mod tests {
             choices: Vec::new(),
             synthesizer: None,
         };
-        let Menu::OfCore(of_core) = &gui.menu else {
-            panic!("it runs for Core");
-        };
+        let of_core = &gui.of_core;
         of_core
             .dialog
             .borrow_mut()
@@ -504,7 +458,7 @@ mod tests {
             choices: Vec::new(),
             synthesizer: None,
         };
-        let of_core = gui.of_core().expect("it runs for Core");
+        let of_core = &gui.of_core;
         let pages = pages(&SynthId::new("espeak"));
         of_core.dialog.borrow_mut().open(&pages, &shown);
         for sends in [true, false] {
@@ -525,7 +479,7 @@ mod tests {
         };
         let listed = |list: ListOutputs| {
             let (gui, _heard) = listing(list);
-            let of_core = gui.of_core().expect("it runs for Core");
+            let of_core = &gui.of_core;
             let pages = pages(&SynthId::new("espeak"));
             of_core.dialog.borrow_mut().open(&pages, &shown);
             verbatim_test_log::logged(|| gui.list_audio_devices())
@@ -636,7 +590,7 @@ mod tests {
         assert_eq!(gui.dialog_told(&not_saved), tells);
         assert_eq!(gui.dialog_told(&not_saved), tells);
         let _frame = gui.lifecycle.borrow().message_box_closed(up);
-        let of_core = gui.of_core().expect("it runs for Core");
+        let of_core = &gui.of_core;
         let pages = pages(&SynthId::new("espeak"));
         of_core.dialog.borrow_mut().open(&pages, &shown);
         gui.dialog_edited(0, 0);

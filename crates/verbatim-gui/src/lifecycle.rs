@@ -1,24 +1,19 @@
 //! The lifecycle of the GUI's menu and dialogs as one state machine, with
-//! no widget code: whether the menu is up, which dialogs are open, whether
-//! a shell item enumeration is in flight, how many modal message boxes are
-//! up, whether shutdown has begun, and what each request or close means for
-//! the hidden frame.
+//! no widget code: whether the menu is up, which dialogs are open, how many
+//! modal message boxes are up, whether shutdown has begun, and what each
+//! request or close means for the hidden frame.
 //!
 //! The rules:
 //!
 //! - The menu is popped once at a time: a request while it is up (which
 //!   can arrive in the menu's own nested event loop) is ignored.
-//! - The settings dialog and the shell item list are singletons. A request
+//! - The settings dialog and Select Synthesizer are singletons. A request
 //!   to open one that is already open focuses it instead, as NVDA does.
 //! - The menu's Settings item asks Core, whose answer opens the dialog. The
 //!   frame is kept until then; an answer that comes while a message box is up
 //!   opens nothing and ends the wait.
-//! - A shell item list request while an enumeration is in flight is
-//!   dropped rather than queued; one that arrives after shutdown began is
-//!   ignored, as are enumeration results that arrive after it.
 //! - While a modal message box is up (the Configuration File Error box, a
-//!   Synthesizer Error, a theme error, the Remove Theme confirmation, a
-//!   file dialog, or any other: each is counted as the C++ layer's
+//!   Synthesizer Error, or any other: each is counted as the C++ layer's
 //!   `NativeModal` guard shows and returns it), opening the settings
 //!   dialog and the menu's Exit are refused, and
 //!   Verbatim says "Action unavailable while a dialog requires a response";
@@ -39,8 +34,6 @@ use std::rc::Rc;
 pub(crate) enum Dialog {
     /// The settings dialog.
     Settings,
-    /// The system tray or taskbar item list.
-    ShellList,
     /// Select Synthesizer.
     Select,
 }
@@ -67,18 +60,6 @@ pub(crate) enum Exit {
     Blocked,
 }
 
-/// What a request for the shell item list should do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum OpenShellList {
-    /// Start an enumeration; the list is presented when it finishes.
-    Enumerate,
-    /// The list is open: raise and focus it.
-    FocusExisting,
-    /// An enumeration is already in flight, or shutdown has begun: do
-    /// nothing.
-    Ignore,
-}
-
 /// Whether the hidden frame should be hidden now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Frame {
@@ -86,14 +67,6 @@ pub(crate) enum Frame {
     Hide,
     /// Keep it shown: a dialog it owns is still open.
     Keep,
-}
-
-/// The state of the shell item list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ShellList {
-    Closed,
-    Enumerating,
-    Open,
 }
 
 /// The state of the settings dialog.
@@ -114,7 +87,6 @@ enum Stage {
     Running {
         menu_open: bool,
         settings: Settings,
-        shell_list: ShellList,
         select_open: bool,
     },
     ShuttingDown,
@@ -149,7 +121,6 @@ impl Lifecycle {
             stage: Stage::Running {
                 menu_open: false,
                 settings: Settings::Closed,
-                shell_list: ShellList::Closed,
                 select_open: false,
             },
             boxes: Rc::new(()),
@@ -257,51 +228,16 @@ impl Lifecycle {
         self.frame_after_popup()
     }
 
-    /// Decides a request for the shell item list. An `Enumerate` answer
-    /// records the enumeration as in flight.
-    pub(crate) fn request_shell_list(&mut self) -> OpenShellList {
-        match &mut self.stage {
-            Stage::ShuttingDown => OpenShellList::Ignore,
-            Stage::Running { shell_list, .. } => match shell_list {
-                ShellList::Open => OpenShellList::FocusExisting,
-                ShellList::Enumerating => OpenShellList::Ignore,
-                ShellList::Closed => {
-                    *shell_list = ShellList::Enumerating;
-                    OpenShellList::Enumerate
-                }
-            },
-        }
-    }
-
-    /// Records that an enumeration finished, `found` saying whether it
-    /// produced a list. Returns whether to present it; presenting records
-    /// the list as open.
-    pub(crate) fn shell_items_arrived(&mut self, found: bool) -> bool {
-        match &mut self.stage {
-            Stage::Running { shell_list, .. } if *shell_list == ShellList::Enumerating => {
-                *shell_list = if found {
-                    ShellList::Open
-                } else {
-                    ShellList::Closed
-                };
-                found
-            }
-            Stage::Running { .. } | Stage::ShuttingDown => false,
-        }
-    }
-
     /// Records that `dialog` closed, and says what to do with the frame.
     pub(crate) fn closed(&mut self, dialog: Dialog) -> Frame {
         if let Stage::Running {
             settings,
-            shell_list,
             select_open,
             ..
         } = &mut self.stage
         {
             match dialog {
                 Dialog::Settings => *settings = Settings::Closed,
-                Dialog::ShellList => *shell_list = ShellList::Closed,
                 Dialog::Select => *select_open = false,
             }
         }
@@ -315,14 +251,8 @@ impl Lifecycle {
             Stage::Running {
                 menu_open,
                 settings,
-                shell_list,
                 select_open,
-            } => {
-                menu_open
-                    || settings != Settings::Closed
-                    || shell_list == ShellList::Open
-                    || select_open
-            }
+            } => menu_open || settings != Settings::Closed || select_open,
             Stage::ShuttingDown => false,
         };
         if open || self.box_up() {
@@ -442,51 +372,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_shell_list_request_during_enumeration_is_dropped() {
-        let mut lifecycle = Lifecycle::new();
-        assert_eq!(lifecycle.request_shell_list(), OpenShellList::Enumerate);
-        assert_eq!(lifecycle.request_shell_list(), OpenShellList::Ignore);
-        assert!(lifecycle.shell_items_arrived(true));
-        assert_eq!(lifecycle.request_shell_list(), OpenShellList::FocusExisting);
-    }
-
-    #[test]
-    fn a_failed_enumeration_presents_nothing_and_allows_a_retry() {
-        let mut lifecycle = Lifecycle::new();
-        assert_eq!(lifecycle.request_shell_list(), OpenShellList::Enumerate);
-        assert!(!lifecycle.shell_items_arrived(false));
-        assert_eq!(lifecycle.request_shell_list(), OpenShellList::Enumerate);
-    }
-
-    #[test]
-    fn unrequested_results_are_not_presented() {
-        let mut lifecycle = Lifecycle::new();
-        assert!(!lifecycle.shell_items_arrived(true));
-    }
-
-    #[test]
-    fn the_frame_stays_while_any_dialog_needs_it() {
-        let mut lifecycle = Lifecycle::new();
-        lifecycle.request_settings();
-        lifecycle.request_shell_list();
-        assert!(lifecycle.shell_items_arrived(true));
-        assert_eq!(
-            lifecycle.closed(Dialog::Settings),
-            Frame::Keep,
-            "the shell list still needs the frame"
-        );
-        assert_eq!(lifecycle.closed(Dialog::ShellList), Frame::Hide);
-    }
-
-    #[test]
-    fn an_enumeration_in_flight_does_not_keep_the_frame() {
-        let mut lifecycle = Lifecycle::new();
-        lifecycle.request_shell_list();
-        assert!(lifecycle.request_menu());
-        assert_eq!(lifecycle.menu_closed(), Frame::Hide);
-    }
-
     /// Derived from NVDA's source, not a capture: NVDA's own start-up
     /// Configuration File Error box takes no input at all, so the rule
     /// cannot be captured. While a modal message box
@@ -554,13 +439,10 @@ mod tests {
     }
 
     #[test]
-    fn shutdown_ignores_later_requests_and_results() {
+    fn shutdown_ignores_later_requests() {
         let mut lifecycle = Lifecycle::new();
-        lifecycle.request_shell_list();
         lifecycle.shut_down();
-        assert!(!lifecycle.shell_items_arrived(true));
         assert_eq!(lifecycle.request_settings(), OpenSettings::Ignore);
-        assert_eq!(lifecycle.request_shell_list(), OpenShellList::Ignore);
         assert!(!lifecycle.request_menu());
     }
 }

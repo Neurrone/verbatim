@@ -12,7 +12,6 @@ i18n-embed-fl.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
 unic-langid.workspace = true
-verbatim-config.workspace = true
 verbatim-model.workspace = true
 verbatim-windows-calls.workspace = true
 verbatim-recording.workspace = true

@@ -20,9 +20,6 @@ pub enum Presentation {
 }
 
 impl Presentation {
-    /// Every choice, in the order the theme panel lists them.
-    pub const ALL: [Self; 4] = [Self::Off, Self::Speech, Self::Sound, Self::SpeechAndSound];
-
     /// Whether this reports in words.
     #[must_use]
     pub const fn speaks(self) -> bool {

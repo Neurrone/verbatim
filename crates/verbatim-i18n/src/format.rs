@@ -1,8 +1,5 @@
-//! The words for formatting: a font, an underline, a bullet, an earcon and a
-//! theme's problem.
+//! The words for formatting: a font, an underline, a bullet and an earcon.
 
-use crate::locale::loader;
-use crate::names::indication_name;
 use i18n_embed::fluent::FluentLanguageLoader;
 
 /// The spoken words for a formatting span (`SegmentContent::Format`):
@@ -119,63 +116,6 @@ pub fn earcon_text(loader: &FluentLanguageLoader, earcon: verbatim_model::Earcon
         Earcon::SuggestionsClosed => i18n_embed_fl::fl!(loader, "earcon-suggestions-closed"),
         Earcon::Progress(percent) => {
             i18n_embed_fl::fl!(loader, "earcon-progress", percent = percent.to_string())
-        }
-    }
-}
-
-/// A problem found loading a theme, worded for the theme panel's
-/// description.
-#[must_use]
-pub fn theme_problem_text(problem: &verbatim_config::ThemeProblem) -> String {
-    use verbatim_config::ThemeProblem;
-    let loader = loader();
-    match problem {
-        ThemeProblem::UnknownIndication { id } => {
-            i18n_embed_fl::fl!(loader, "theme-problem-unknown-indication", id = id.as_str())
-        }
-        ThemeProblem::SoundOnlyWithoutSound { indication } => i18n_embed_fl::fl!(
-            loader,
-            "theme-problem-sound-only-without-sound",
-            indication = indication_name(*indication)
-        ),
-        ThemeProblem::MissingSound { indication, file } => i18n_embed_fl::fl!(
-            loader,
-            "theme-problem-missing-sound",
-            indication = indication_name(*indication),
-            file = file.as_str()
-        ),
-        ThemeProblem::UnreadableSound {
-            indication,
-            file,
-            reason,
-        } => i18n_embed_fl::fl!(
-            loader,
-            "theme-problem-unreadable-sound",
-            indication = indication_name(*indication),
-            file = file.as_str(),
-            reason = reason.as_str()
-        ),
-        ThemeProblem::InvalidSoundName { indication, file } => i18n_embed_fl::fl!(
-            loader,
-            "theme-problem-invalid-sound-name",
-            indication = indication_name(*indication),
-            file = file.as_str()
-        ),
-        ThemeProblem::UnknownVoiceStyle { indication, style } => i18n_embed_fl::fl!(
-            loader,
-            "theme-problem-unknown-voice-style",
-            indication = indication_name(*indication),
-            style = style.as_str()
-        ),
-        ThemeProblem::GainTooHigh {
-            indication: Some(indication),
-        } => i18n_embed_fl::fl!(
-            loader,
-            "theme-problem-gain-too-high",
-            indication = indication_name(*indication)
-        ),
-        ThemeProblem::GainTooHigh { indication: None } => {
-            i18n_embed_fl::fl!(loader, "theme-problem-theme-gain-too-high")
         }
     }
 }

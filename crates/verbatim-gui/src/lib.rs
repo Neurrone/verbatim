@@ -4,20 +4,15 @@
 //! wxWidgets through a small C++ layer (`cpp/gui.cpp`) that this crate's
 //! build script compiles and links against static wxWidgets. Rust keeps all
 //! the logic; the C++ layer only builds and wires widgets (see the `bridge`
-//! module). It runs on the process's main thread, with two entries:
+//! module). It runs on the process's main thread.
 //!
-//! - [`menu`], Core's, whose [`MenuHandle`] is made before the GUI runs and can only
-//!   show the menu, tell the settings dialog what Core says or end the GUI, and
-//!   whose [`MenuLoop::run`] runs the loop, telling Core through the closure it is
-//!   given what the user asks for ([`FromGui`]; ADR 0007, "The rewrite"). The
-//!   settings dialog and Select Synthesizer are built from
-//!   `verbatim_settings::pages`; the `dialog` module holds their state
-//!   (`books/dev/src/explanation/design/settings.md`).
-//! - [`run_gui`], the old app's: the same menu over its own settings dialog, whose
-//!   Theme and Terminal pages wait here for the steps that rebuild them
-//!   (docs/roadmap/own-windows.md, docs/roadmap/terminals.md), with the list
-//!   dialogs, handing the app a [`GuiHandle`] (through the `on_ready` callback) for posting commands back in. No
-//!   product code calls it.
+//! Its entry is [`menu`], whose [`MenuHandle`] is made before the GUI runs and can
+//! only show the menu, tell the settings dialog what Core says or end the GUI, and
+//! whose [`MenuLoop::run`] runs the loop, telling Core through the closure it is
+//! given what the user asks for ([`FromGui`]; ADR 0007, "The rewrite"). The
+//! settings dialog and Select Synthesizer are built from
+//! `verbatim_settings::pages`; the `dialog` module holds their state
+//! (`books/dev/src/explanation/design/settings.md`).
 //!
 //! wxWidgets accessibility is proven in exactly this role — NVDA's own GUI
 //! is wxPython — and Verbatim reads this GUI through a real outpost over
@@ -29,24 +24,23 @@
 //! channel and acts on each message. What a request means for the menu, the
 //! dialogs, and the hidden frame is decided by the pure `lifecycle` state
 //! machine. Outbound, the Exit menu item does not tear down the process
-//! itself: Core is told [`FromGui::Quit`], and the old app is sent [`GuiEvent::QuitRequested`]; the app orchestrates shutdown, which
-//! comes back as [`MenuHandle::end`] or [`GuiCommand::Shutdown`].
+//! itself: Core is told [`FromGui::Quit`] and orchestrates the shutdown, which
+//! comes back as [`MenuHandle::end`].
 //!
 //! Tier: Windows-specific. The GUI runs on the process's main thread: wxWidgets objects live only there, and any thread posts to it through a handle. Start reading at `lib.rs`'s module list, then `lifecycle`, whose pure state machine decides what a request means for the menu, the dialogs and the hidden frame.
 //!
-//! - The Exit menu item does not tear the process down itself; the app orchestrates shutdown, which comes back as `MenuHandle::end` or `GuiCommand::Shutdown`.
+//! - The Exit menu item does not tear the process down itself; Core orchestrates the shutdown, which comes back as `MenuHandle::end`.
 //! - Verbatim reads this GUI through a real outpost over ordinary UIA, with no self-voicing side channel.
 //! - The GUI thread catches nothing: a Rust panic on it, or a C++ exception, which its terminate handler turns into one, ends Core through the process's panic hook, as on any thread that does not catch (`bridge`). Its fault point, `faults`, is built only into the unit tests.
 //!
 //! # The GUI thread's rules
 //!
-//! The GUI is a thread of Core's process (Dickson), with the system's file
-//! dialog in it, so Core loads what Windows brings with them: a file dialog's
-//! shell extensions, text fields' input methods and other programs' global
-//! hook DLLs (`docs/design/security-model.md`, "Verbatim's own GUI"). These
-//! rules bind everything built on it. Three are not wholly built, as each
-//! says; the Theme page that one of them names is the old app's, which nothing
-//! in the product opens.
+//! The GUI is a thread of Core's process (Dickson), and the system's file
+//! dialog will be in it, so Core loads what Windows brings with them: a file
+//! dialog's shell extensions, text fields' input methods and other programs'
+//! global hook DLLs (`docs/design/security-model.md`, "Verbatim's own GUI").
+//! These rules bind everything built on it. Two are not wholly built, as each
+//! says.
 //!
 //! - wxWidgets is touched only on its own thread, because it is not
 //!   thread-safe: the `gui_thread` module's token holds every call
@@ -60,9 +54,7 @@
 //!   need one and a re-entered loop runs callbacks inside callbacks.
 //! - No network or file work on the GUI thread, since either can freeze it:
 //!   NVDA froze on a poor connection until it moved its check for add-on
-//!   updates off (NVDA's `changes.md`, #17036). Not built for the Theme page,
-//!   which reads, saves, imports and exports themes and lists sound files on
-//!   this thread. One call may wait here: the settings dialog asks Windows for the
+//!   updates off (NVDA's `changes.md`, #17036). One call may wait here: the settings dialog asks Windows for the
 //!   audio devices, once in a window's life, as its Audio page is first shown
 //!   ([`ListOutputs`]), as NVDA does (Dickson, 2026-12-28). While Windows is slow to
 //!   answer, Verbatim's windows are frozen, and nothing else of it waits for them.
@@ -110,38 +102,17 @@ mod gui_thread;
 mod hidden_frame;
 mod keys;
 mod lifecycle;
-mod list_dialog;
 mod menu_loop;
 mod of_core;
-mod pages;
 mod plan;
-mod settings;
-pub mod shell_items;
-mod terminal_panel;
-mod theme_panel;
 mod tray;
-mod tray_list;
 
-use std::cell::RefCell;
 use std::fmt;
-use std::sync::Arc;
-
-use crossbeam_channel::{Sender, bounded, unbounded};
-
-pub use shell_items::{
-    ShellAsk, ShellCandidate, ShellCandidates, ShellItem, ShellItemKind, ShellItemsHost,
-};
-pub use terminal_panel::{TerminalChange, TerminalHost};
-pub use theme_panel::{PageSettings, ThemeHost};
 
 use bridge::ffi;
 use gui_thread::GuiThread;
-use lifecycle::Lifecycle;
-use pages::{Hosts, PageCommand, PageMessage, Pages};
 
 pub(crate) use gui_core::GuiCore;
-use gui_core::Menu;
-use menu_loop::{EndToken, GuiMessage, post};
 pub use menu_loop::{Ended, Ending, LoopEnd, MenuHandle, MenuLoop, Posted, menu};
 pub use of_core::{FromGui, ListOutputs, TellCore};
 
@@ -163,98 +134,6 @@ impl Placement {
             Self::CentreOfDesktop => ffi::PopAt::CentreOfDesktop,
             Self::Pointer => ffi::PopAt::Pointer,
         }
-    }
-}
-
-/// A command posted to the old app's GUI thread from anywhere in the app.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum GuiCommand {
-    /// Show an OK-only warning box with this title and text.
-    ShowMessage {
-        /// The box's title.
-        title: String,
-        /// Its text.
-        text: String,
-    },
-    /// Pop the Verbatim menu, as this says.
-    ShowMenu(Placement),
-    /// Open the settings dialog, or focus it if it is already open.
-    OpenSettings,
-    /// Open the system tray or taskbar items list dialog (the systrayList
-    /// replica): enumerate the shell items on a worker thread, then present
-    /// the list. Focuses the existing dialog if one is already open.
-    OpenShellItemList(ShellItemKind),
-    /// Tear down the tray and exit the GUI event loop.
-    Shutdown,
-}
-
-/// An event the old app's GUI raises for the app to handle.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum GuiEvent {
-    /// The user chose Exit. The GUI does not exit the process; the app decides
-    /// how to shut down and then sends [`GuiCommand::Shutdown`] back.
-    QuitRequested,
-    /// The tray icon or taskbar button with this name, chosen in the list
-    /// dialog, was not there to click when the click was made, or had
-    /// gone off the screen since the list was made, so nothing was
-    /// clicked; the app says so.
-    ShellItemGone(String),
-    /// The tray icon or taskbar button with this name, chosen in the list
-    /// dialog, was there when the click was made but with no rectangle or
-    /// an empty one, which the list cannot leave out since it reads no
-    /// rectangles, so nothing was clicked; the app says so.
-    ShellItemUnclickable(String),
-    /// The tray icon or taskbar button with this name, chosen in the list
-    /// dialog, was not clicked because the request for where it is failed
-    /// (File Explorer's outpost timed out, ended or dropped it); the app
-    /// says so, and that it can be tried again.
-    ShellItemClickFailed(String),
-    /// The settings dialog or Exit was asked for while a modal message box
-    /// is up, and refused; the app says so.
-    BlockedByMessageBox,
-}
-
-/// A thread-safe handle for posting [`GuiCommand`]s to the old app's GUI
-/// thread.
-///
-/// Cloneable and `Send`/`Sync`: hand copies to whatever threads need to drive
-/// the GUI. Every [`send`](GuiHandle::send) sends the command down one of the
-/// GUI's channels and wakes the GUI thread.
-#[derive(Clone)]
-pub struct GuiHandle {
-    /// The channel both menus have.
-    sender: Sender<GuiMessage>,
-    /// The channel of the old app's own commands and its pages' answers.
-    pages: Sender<PageMessage>,
-}
-
-impl GuiHandle {
-    /// Posts a command to the GUI thread. Safe to call from any thread.
-    pub fn send(&self, command: GuiCommand) {
-        let _ = match command {
-            GuiCommand::ShowMenu(at) => post(&self.sender, GuiMessage::ShowMenu(at)),
-            // The old app waits for no shutdown's end.
-            GuiCommand::Shutdown => {
-                let (token, _ending) = bounded(0);
-                post(&self.sender, GuiMessage::Shutdown(EndToken(token)))
-            }
-            GuiCommand::ShowMessage { title, text } => post(
-                &self.pages,
-                PageMessage::Command(PageCommand::ShowMessage { title, text }),
-            ),
-            GuiCommand::OpenSettings => {
-                post(&self.pages, PageMessage::Command(PageCommand::OpenSettings))
-            }
-            GuiCommand::OpenShellItemList(kind) => post(
-                &self.pages,
-                PageMessage::Command(PageCommand::OpenShellItemList(kind)),
-            ),
-        };
-    }
-
-    /// Posts a page's message.
-    fn post_page(&self, message: PageMessage) {
-        let _ = post(&self.pages, message);
     }
 }
 
@@ -286,8 +165,7 @@ fn gui_thread() -> Result<GuiThread, GuiError> {
 }
 
 /// The strings of the hidden frame, the tray icon and the menu.
-/// The hidden main frame doubles as the dialog parent and the old app's
-/// single-instance rendezvous window, found by this title. It is never
+/// The hidden main frame is the dialogs' parent. It is never
 /// shown except around popups and never appears in the taskbar.
 fn shell_text() -> ffi::ShellText {
     ffi::ShellText {
@@ -317,51 +195,6 @@ fn run_loop(core: &GuiCore, text: &ffi::ShellText) -> Result<(), GuiError> {
         -1 => Err(GuiError("wxWidgets could not start".to_owned())),
         _ => Ok(()),
     }
-}
-
-/// Runs the old app's GUI on the calling thread, blocking until the event
-/// loop exits.
-///
-/// The app calls this from the process main thread. Once the hidden main frame
-/// and tray icon exist, `on_ready` is invoked with a [`GuiHandle`] so the app
-/// can begin posting commands; `on_ready` runs on the GUI thread during
-/// initialization, so it should hand the handle off rather than block.
-///
-/// `theme_host` backs the settings dialog's Theme page, and `terminal_host` its Terminal page;
-/// `shell_host` enumerates the shell's items for the tray and taskbar list
-/// dialogs; `events` carries [`GuiEvent`]s out to the app.
-///
-/// # Errors
-///
-/// Returns [`GuiError`] if wxWidgets fails to initialize, or if the GUI has
-/// already run in this process.
-pub fn run_gui(
-    theme_host: Arc<dyn ThemeHost>,
-    terminal_host: Arc<dyn TerminalHost>,
-    shell_host: Arc<dyn ShellItemsHost>,
-    events: Sender<GuiEvent>,
-    on_ready: impl FnOnce(GuiHandle) + Send + 'static,
-) -> Result<(), GuiError> {
-    let gui = gui_thread()?;
-    let (sender, receiver) = unbounded();
-    let (pages_sender, pages_receiver) = unbounded();
-    let handle = GuiHandle {
-        sender,
-        pages: pages_sender,
-    };
-    let hosts = Hosts {
-        theme: theme_host,
-        terminal: terminal_host,
-        shell: shell_host,
-    };
-    let pages = Pages::new(hosts, events, (handle, pages_receiver), Box::new(on_ready));
-    let core = GuiCore {
-        gui,
-        receiver,
-        menu: Menu::Full(Box::new(pages)),
-        lifecycle: RefCell::new(Lifecycle::new()),
-    };
-    run_loop(&core, &shell_text())
 }
 
 #[cfg(test)]

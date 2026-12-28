@@ -1,4 +1,4 @@
-//! What a theme can present: each indication, its category, its id, and the
+//! What a theme can present: each indication, its id, and the
 //! segment or earcon it stands for.
 
 use std::fmt;
@@ -7,38 +7,6 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::presentation::{IndicationSetting, Presentation, SoundSource, Tone};
 use verbatim_model::{Earcon, Message, Phrase, Role, SegmentContent, State, TextFormat};
-
-/// The categories of the catalogue, in the order the theme panel lists
-/// them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum IndicationCategory {
-    /// Roles: "link", "button".
-    Roles,
-    /// States and their negations: "checked", "not checked".
-    States,
-    /// Properties: description, position, keyboard shortcut, level.
-    Properties,
-    /// Text formatting: spelling and grammar errors, font, color, capitals.
-    TextFormatting,
-    /// Structure: blank lines, skipped terminal lines.
-    Structure,
-    /// Events: start and exit, errors, modes, suggestions, progress, an
-    /// application not responding.
-    Events,
-}
-
-impl IndicationCategory {
-    /// Every category, in display order.
-    pub const ALL: [Self; 6] = [
-        Self::Roles,
-        Self::States,
-        Self::Properties,
-        Self::TextFormatting,
-        Self::Structure,
-        Self::Events,
-    ];
-}
 
 /// The states that are indications, which a theme can sound, reword or
 /// silence. The reducer never speaks focusable, selectable or checkable, so
@@ -183,8 +151,7 @@ const FIXED: [(Indication, &str); 28] = [
 ];
 
 impl Indication {
-    /// The whole catalogue, in display order: by category, and within a
-    /// category in the order the theme panel lists it.
+    /// The whole catalogue: the roles, the states, then the rest.
     #[must_use]
     pub fn catalogue() -> Vec<Self> {
         let mut all = Vec::with_capacity(Role::ALL.len().saturating_add(40));
@@ -197,42 +164,6 @@ impl Indication {
         }
         all.extend(FIXED.iter().map(|(indication, _)| *indication));
         all
-    }
-
-    /// The category the indication is listed under.
-    #[must_use]
-    pub const fn category(self) -> IndicationCategory {
-        match self {
-            Self::Role(_) => IndicationCategory::Roles,
-            Self::State(_) | Self::NegatedState(_) => IndicationCategory::States,
-            Self::Description
-            | Self::Shortcut
-            | Self::Position
-            | Self::Level
-            | Self::CellCoordinates => IndicationCategory::Properties,
-            Self::SpellingError
-            | Self::GrammarError
-            | Self::FontName
-            | Self::FontSize
-            | Self::Color
-            | Self::BackgroundColor
-            | Self::FontAttributes
-            | Self::Strikethrough
-            | Self::UnderlineStyle
-            | Self::BulletStyle
-            | Self::Link
-            | Self::Capital => IndicationCategory::TextFormatting,
-            Self::Blank | Self::SkippedLines => IndicationCategory::Structure,
-            Self::AppNotResponding
-            | Self::Start
-            | Self::Exit
-            | Self::Error
-            | Self::BrowseMode
-            | Self::FocusMode
-            | Self::SuggestionsOpened
-            | Self::SuggestionsClosed
-            | Self::Progress => IndicationCategory::Events,
-        }
     }
 
     /// The stable id theme files name the indication by: `role-` and
@@ -500,18 +431,8 @@ mod tests {
     }
 
     #[test]
-    fn the_catalogue_lists_categories_in_order() {
+    fn the_catalogue_holds_every_role_state_and_fixed_indication() {
         let catalogue = Indication::catalogue();
-        let categories: Vec<IndicationCategory> = catalogue
-            .iter()
-            .map(|indication| indication.category())
-            .collect();
-        let mut sorted = categories.clone();
-        sorted.sort();
-        assert_eq!(categories, sorted);
-        for category in IndicationCategory::ALL {
-            assert!(categories.contains(&category), "{category:?} has entries");
-        }
         assert_eq!(
             catalogue.len(),
             Role::ALL.len() + SPOKEN_STATES.len() + NEGATED_STATES.len() + 28

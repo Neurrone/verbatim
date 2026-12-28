@@ -224,13 +224,6 @@ pub fn phrase_text(loader: &FluentLanguageLoader, phrase: &verbatim_model::Phras
         }
         Phrase::LockKeyState { key, on } => messages::toggle_key_state(loader, *key, *on),
         Phrase::CopiedToClipboard(text) => messages::clipboard_copied(loader, text),
-        Phrase::ShellItemGone(name) => i18n_embed_fl::fl!(loader, "tray-list-gone", name = name),
-        Phrase::ShellItemUnclickable(name) => {
-            i18n_embed_fl::fl!(loader, "tray-list-unclickable", name = name)
-        }
-        Phrase::ShellItemClickFailed(name) => {
-            i18n_embed_fl::fl!(loader, "tray-list-failed", name = name)
-        }
         Phrase::SynthesizerNotStarted { chosen, used } => i18n_embed_fl::fl!(
             loader,
             "synth-not-started",

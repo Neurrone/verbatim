@@ -229,8 +229,8 @@ Implementation notes: the settings file and a theme's manifest are
 written through one atomic write (a temporary file, flushed, then renamed
 over the target; `std::fs::rename` replaces on Windows).
 Core's saver thread does every write of `settings.toml`
-(`crates/verbatim-core-shell/src/saver.rs`); a theme's manifest is written by
-the GUI thread, as its theme page saves it.
+(`crates/verbatim-core-shell/src/saver.rs`); nothing in the product writes a
+theme's manifest yet.
 Its first act at start (`first_act`) writes a missing `settings.toml` with the
 defaults and makes an empty `themes` folder, so that
 they are discoverable and hand-editable, but never touches a file that loaded.

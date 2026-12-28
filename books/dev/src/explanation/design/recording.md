@@ -121,7 +121,7 @@ A scenario with no recording is listed in `awaiting-recording.txt` with why. Wha
 - **Windows' side.** Applications, COM and Windows-only code are seen only from the recorded calls. A call's thread and apartment are recorded, but no check finds one made on the wrong thread.
 - **Remote programs.** A program is recorded as its steps, so one built or read differently from the same steps is not noticed.
 - **Shared memory.** Threads that meet through it are seen only by the values each decision read.
-- **Sound.** The mixer is not run again, and what was heard is known only from its reports. A sound previewed in the settings dialog's theme page has no line.
+- **Sound.** The mixer is not run again, and what was heard is known only from its reports.
 - **What a crash loses.** Nothing, where the process's parent lives to save its ring. Where it does not, about the last 100 ms, and at a machine's crash about the last second.
 - **Keys and audio passes at a crash of Core.** Those that Core's threads had not yet written are lost, and so is the line of a run of dropped audio that had not ended. An utterance of about two minutes with no mark in it fills the passes' ring, and ends Core's log.
 - **A full or stuck disk.** It ends a process's log once the ring overruns, with only a warning in the text log while Verbatim runs, unless the log is Core's. A Core or reader that dies during a stuck write can delay speech until the disk answers, for a bounded time ([Copying the ring to files](copying-the-ring.md)).

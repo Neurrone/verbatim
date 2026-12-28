@@ -10,12 +10,9 @@
 //! file name; a file the theme's directory does not have is looked for in
 //! the shared sounds.
 //!
-//! The theme panel's buttons are file operations here: [`new_theme`]
-//! ("New theme based on this"), [`rename_theme`], [`remove_theme`],
-//! [`add_sound`] (the Sound list's "Browse..."), [`import_theme`], and
-//! [`export_theme`], which read and write a theme package, the directory
-//! zipped. [`save_theme`] writes an edited theme; the built-in default
-//! theme is never written, since editing it makes a new theme.
+//! [`import_theme`] and [`export_theme`] read and write a theme package, the
+//! directory zipped. [`save_theme`] writes a theme; the built-in default theme
+//! is never written.
 //!
 //! The manifest:
 //!
@@ -66,7 +63,7 @@ use serde::{Deserialize, Serialize};
 use verbatim_windows_calls::api::FilesApi;
 use verbatim_windows_calls::utf16::under;
 
-pub use edit::{add_sound, new_theme, remove_theme, rename_theme, save_theme, theme_id_for_name};
+pub use edit::save_theme;
 pub use package::{export_theme, import_theme};
 
 /// The manifest's file name inside a theme's directory.
@@ -127,15 +124,12 @@ pub enum ThemeError {
     /// A theme id that is not 1 to 64 lowercase letters, digits, hyphens,
     /// and underscores.
     InvalidId(String),
-    /// The built-in default theme cannot be written, renamed, removed,
-    /// given sounds, or exported.
+    /// The built-in default theme cannot be written or exported.
     Builtin,
     /// A theme with this id is already installed.
     AlreadyExists(String),
     /// No theme with this id is installed.
     NotFound(String),
-    /// A sound to add is not a WAV file.
-    NotAWav(PathBuf),
     /// A theme package could not be read or written.
     Package(PathBuf, String),
 }
@@ -157,7 +151,6 @@ impl fmt::Display for ThemeError {
             Self::Builtin => write!(f, "the built-in default theme cannot be changed"),
             Self::AlreadyExists(id) => write!(f, "a theme with the id `{id}` is installed"),
             Self::NotFound(id) => write!(f, "no theme with the id `{id}` is installed"),
-            Self::NotAWav(path) => write!(f, "{} is not a WAV file", path.display()),
             Self::Package(path, error) => {
                 write!(f, "theme package {}: {error}", path.display())
             }
@@ -175,7 +168,6 @@ impl std::error::Error for ThemeError {
             | Self::Builtin
             | Self::AlreadyExists(_)
             | Self::NotFound(_)
-            | Self::NotAWav(_)
             | Self::Package(..) => None,
         }
     }
@@ -381,7 +373,7 @@ pub fn find_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
     load_theme(files, themes_dir, id)
 }
 
-/// Every installed theme, for the theme panel's list: the built-in default
+/// Every installed theme: the built-in default
 /// theme first, then the themes folder's by name. A directory that cannot
 /// be loaded is returned as an error beside the list, not left out
 /// silently; a missing themes folder is no themes. Each theme's problems

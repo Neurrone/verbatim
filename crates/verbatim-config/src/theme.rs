@@ -121,15 +121,6 @@ impl Theme {
             .unwrap_or_else(|| indication.default_setting())
     }
 
-    /// Whether the theme reports `indication` differently from the default
-    /// theme, which the theme panel marks "changed".
-    #[must_use]
-    pub fn differs(&self, indication: Indication) -> bool {
-        self.indications
-            .get(&indication)
-            .is_some_and(|setting| *setting != indication.default_setting())
-    }
-
     /// The details this theme reports, each unless its indication is off,
     /// from which Core chooses each read's details.
     #[must_use]
@@ -245,8 +236,8 @@ pub fn is_plain_file_name(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 
-/// Something wrong with a theme, found when it is loaded: listed in the
-/// theme panel and the log. A theme with problems still loads; an
+/// Something wrong with a theme, found when it is loaded and listed in the
+/// log. A theme with problems still loads; an
 /// indication whose sound is unavailable is spoken instead.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ThemeProblem {
@@ -355,8 +346,6 @@ mod tests {
             theme.setting(Indication::SpellingError),
             Indication::SpellingError.default_setting()
         );
-        assert!(theme.differs(Indication::Description));
-        assert!(!theme.differs(Indication::Level));
         assert!(!theme.reported().node.contains(NodeDetail::Description));
         assert!(theme.reported().node.contains(NodeDetail::KeyboardShortcut));
     }
@@ -367,7 +356,7 @@ mod tests {
         assert!(theme.is_builtin());
         for indication in Indication::catalogue() {
             assert!(theme.indications.contains_key(&indication), "{indication}");
-            assert!(!theme.differs(indication));
+            assert_eq!(theme.setting(indication), indication.default_setting());
         }
         assert_eq!(theme.problems(), Vec::new());
         assert_eq!(

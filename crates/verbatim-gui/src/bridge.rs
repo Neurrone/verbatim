@@ -5,10 +5,9 @@
 //! event loop, wake it, pop the menu, open, raise, and focus a dialog, show
 //! and hide the hidden frame, and shut down. C++ calls methods of the
 //! opaque [`GuiCore`](crate::GuiCore) when the user acts on the menu, the
-//! tray icon or the frame, and of the opaque [`Pages`](crate::pages::Pages),
-//! which only the old app's GUI holds, when the user acts in the settings or
-//! list dialog: a setting change, a dialog button. Pages are described by
-//! the shared structs below, which Rust fills and C++ only reads.
+//! tray icon, the frame or a dialog: a setting change, a dialog button. Pages
+//! are described by the shared structs below, which Rust fills and C++ only
+//! reads.
 //!
 //! Every string crosses already resolved: Rust looks it up through the
 //! typed message functions in `verbatim-i18n`, so C++ never sees a Fluent
@@ -20,10 +19,10 @@
 //! call into C++.
 //!
 //! The thread rule: wxWidgets and the C++ layer's state live on the GUI
-//! thread, the thread [`run_gui`](crate::run_gui) runs the event loop on.
+//! thread, the thread [`MenuLoop::run`](crate::MenuLoop::run) runs the event loop on.
 //! The C++ functions that drive them are declared `unsafe fn`, and Rust
 //! calls them only through the methods of [`GuiThread`](crate::gui_thread::GuiThread), a token that is
-//! neither `Send` nor `Sync`, made once by `run_gui` on the GUI thread and
+//! neither `Send` nor `Sync`, made once by `MenuLoop::run` on the GUI thread and
 //! kept by `GuiCore`. Only `wake_event_loop`, which any thread may call,
 //! is called directly.
 //!
@@ -41,7 +40,6 @@
 use crate::GuiCore;
 use crate::gui_core::{next_category, route_settings_key};
 use crate::lifecycle::BoxShown;
-use crate::pages::Pages;
 
 /// The GUI thread's terminate handler's way into Rust: `what` is the C++
 /// exception's text. It panics, so the process's panic hook takes it as it
@@ -131,8 +129,6 @@ pub(crate) mod ffi {
     enum DialogKind {
         /// The settings dialog.
         Settings,
-        /// The system tray or taskbar item list.
-        ShellList,
         /// Select Synthesizer.
         Select,
     }
@@ -306,229 +302,6 @@ pub(crate) mod ffi {
         switching: bool,
     }
 
-    /// The old app's settings dialog: its categories and buttons.
-    struct SettingsDialog {
-        /// The categories, in list order; the first is shown on opening.
-        categories: Vec<Category>,
-        /// Its words beside the pages.
-        frame: DialogFrame,
-    }
-
-    /// One settings category.
-    struct Category {
-        /// The name shown in the category list.
-        name: String,
-        /// The dialog's title while this category is shown.
-        title: String,
-        /// Which page the category shows.
-        kind: CategoryKind,
-    }
-
-    /// The pages a settings category can show.
-    #[derive(Debug)]
-    enum CategoryKind {
-        /// The Theme page: the theme in use and its indications.
-        Theme,
-        /// The Terminal page: new output and its limits, and passwords.
-        Terminal,
-    }
-
-    /// The Terminal page: its labels and the settings as they are now.
-    struct TerminalPage {
-        /// The "Report new output" check box's label, with its mnemonic.
-        report_output_label: String,
-        /// Its accessible name, the label without its mnemonic.
-        report_output_name: String,
-        /// Whether it is checked.
-        report_output: bool,
-        /// The "Lines spoken in full" slider's label.
-        full_lines_label: String,
-        /// Its value.
-        full_lines: i32,
-        /// The "Last lines to speak" slider's label.
-        last_lines_label: String,
-        /// Its value.
-        last_lines: i32,
-        /// Both sliders' minimum.
-        min_lines: i32,
-        /// Both sliders' maximum.
-        max_lines: i32,
-        /// The check box for speaking passwords typed in terminals.
-        speak_passwords_label: String,
-        /// Its accessible name.
-        speak_passwords_name: String,
-        /// Whether it is checked.
-        speak_passwords: bool,
-    }
-
-    /// The Theme page: its labels, the themes, the selected theme's
-    /// description, and the settings that go with it. Rebuilt after every
-    /// change; C++ updates only the widgets whose contents differ.
-    struct ThemePage {
-        /// The theme list's label, with its mnemonic.
-        theme_label: String,
-        /// The installed themes' names, the built-in default first.
-        themes: Vec<String>,
-        /// The selected theme's index.
-        selected: i32,
-        /// The description field's label.
-        description_label: String,
-        /// The selected theme's description, author, and problems.
-        description: String,
-        /// The sound volume slider's label.
-        volume_label: String,
-        /// The sound volume, 0 to 100.
-        volume: i32,
-        /// The "play sounds during say all" check box's label.
-        say_all_label: String,
-        /// Its accessible name, the label without its mnemonic.
-        say_all_name: String,
-        /// Whether it is checked.
-        say_all: bool,
-        /// The "also speak indications that play a sound" check box's label.
-        speak_sounded_label: String,
-        /// Its accessible name.
-        speak_sounded_name: String,
-        /// Whether it is checked.
-        speak_sounded: bool,
-        /// The find field's label.
-        find_label: String,
-        /// The indications tree's label.
-        indications_label: String,
-        /// The labels of the selected indication's controls: report as,
-        /// sound, words, voice.
-        report_label: String,
-        /// The sound choice's label.
-        sound_label: String,
-        /// The words field's label.
-        words_label: String,
-        /// The voice choice's label.
-        voice_label: String,
-        /// The Preview button.
-        preview: String,
-        /// The Reset button.
-        reset: String,
-        /// The New Theme button.
-        new_theme: String,
-        /// The Rename button.
-        rename: String,
-        /// The Import button.
-        import_label: String,
-        /// The Export button.
-        export_label: String,
-        /// The Remove button.
-        remove: String,
-        /// Whether the selected theme can be renamed and exported: not the
-        /// built-in one.
-        can_rename: bool,
-        /// Whether the selected theme can be removed: not the built-in
-        /// one, and not the one the configuration uses.
-        can_remove: bool,
-        /// The prompts and file dialogs the page's buttons open.
-        prompts: ThemePrompts,
-    }
-
-    /// The titles, prompts, and filters of the dialogs the Theme page
-    /// opens, resolved for the selected theme.
-    struct ThemePrompts {
-        /// The New Theme prompt's title.
-        new_title: String,
-        /// The New Theme prompt.
-        new_prompt: String,
-        /// The name it suggests.
-        new_name: String,
-        /// The Rename prompt's title.
-        rename_title: String,
-        /// The Rename prompt.
-        rename_prompt: String,
-        /// The selected theme's name, which the Rename prompt starts with.
-        name: String,
-        /// The Import file dialog's title.
-        import_title: String,
-        /// The Export file dialog's title.
-        export_title: String,
-        /// The file name the Export file dialog suggests.
-        export_file: String,
-        /// The wildcard for theme packages.
-        package_filter: String,
-        /// The Browse sound file dialog's title.
-        sound_title: String,
-        /// The wildcard for sound files.
-        sound_filter: String,
-        /// The Remove confirmation's title.
-        remove_title: String,
-        /// The Remove confirmation's question.
-        remove_question: String,
-        /// The title of a message reporting a failed operation.
-        error_title: String,
-    }
-
-    /// One category of the indications tree.
-    struct ThemeTreeCategory {
-        /// The category's name.
-        label: String,
-        /// Its indications that match the find field, in catalogue order.
-        items: Vec<ThemeTreeItem>,
-    }
-
-    /// One indication in the tree.
-    struct ThemeTreeItem {
-        /// Its name and setting: "link: speech and sound", and ", changed"
-        /// when it differs from the default theme.
-        label: String,
-        /// Its index in the catalogue, which identifies it to Rust.
-        indication: usize,
-    }
-
-    /// The selected indication's controls.
-    struct IndicationControls {
-        /// The "report as" options: off, speech, sound, speech and sound.
-        report_options: Vec<String>,
-        /// The selected option, or -1 with no indication selected.
-        report: i32,
-        /// Whether the choice is enabled.
-        report_enabled: bool,
-        /// The sound options: none, a tone, each sound file, Browse.
-        sound_options: Vec<String>,
-        /// The selected sound, or -1.
-        sound: i32,
-        /// The index of "Browse...", which asks for a file instead of
-        /// choosing one.
-        sound_browse: i32,
-        /// Whether the sound choice is enabled.
-        sound_enabled: bool,
-        /// The replacement words, empty for the default.
-        words: String,
-        /// Whether the words field is enabled.
-        words_enabled: bool,
-        /// The voice options: default, then each voice style.
-        voice_options: Vec<String>,
-        /// The selected voice, or -1.
-        voice: i32,
-        /// Whether the voice choice is enabled.
-        voice_enabled: bool,
-        /// Whether Preview is enabled.
-        preview_enabled: bool,
-        /// Whether Reset is enabled.
-        reset_enabled: bool,
-    }
-
-    /// What became of a change to an indication.
-    struct ThemeEdit {
-        /// The selected theme is built in, so the change waits for a name
-        /// for a new theme to make it in: C++ asks for one and answers with
-        /// `theme_named`.
-        needs_name: bool,
-        /// The name prompt's title.
-        prompt_title: String,
-        /// The name prompt.
-        prompt: String,
-        /// The name it suggests.
-        suggested_name: String,
-        /// Why the change failed, or empty.
-        error: String,
-    }
-
     /// The kind of a control of a page.
     #[derive(Debug)]
     enum ControlKind {
@@ -546,37 +319,6 @@ pub(crate) mod ffi {
         Typed,
     }
 
-    /// How OK or Apply ended.
-    struct SettingsCommit {
-        /// Empty when everything was saved, and OK closes the dialog. When
-        /// a theme could not be saved, the message saying so, and the title
-        /// of the message box that shows it; the dialog stays open with the
-        /// changes that were not saved.
-        error: String,
-        error_title: String,
-    }
-
-    /// A list dialog: a label over a single-selection list, a row of
-    /// buttons, and Cancel.
-    struct ListDialog {
-        /// The dialog's title.
-        title: String,
-        /// The label above the list, with its mnemonic.
-        label: String,
-        /// The list's accessible name: the label without its mnemonic.
-        list_name: String,
-        /// The list's items, in order.
-        items: Vec<String>,
-        /// The buttons' labels, in row order; Cancel follows them.
-        buttons: Vec<String>,
-        /// The Cancel button's label.
-        cancel: String,
-        /// The button Enter or a double click on an item activates.
-        default_button: usize,
-        /// The item selected on opening, or -1 for none.
-        selection: i32,
-    }
-
     /// A key the settings dialog routes.
     #[derive(Debug)]
     enum SettingsKey {
@@ -586,8 +328,6 @@ pub(crate) mod ffi {
         Tab,
         /// The S key.
         S,
-        /// The space bar.
-        Space,
         /// Any other key.
         Other,
     }
@@ -605,9 +345,7 @@ pub(crate) mod ffi {
         ChangeSynthesizer,
         /// The read-only field naming the synthesizer.
         SynthesizerName,
-        /// The Theme page's sound choice.
-        SoundChoice,
-        /// Any other button, such as the Theme page's.
+        /// Any other button.
         OtherButton,
         /// Any other control.
         Other,
@@ -632,8 +370,6 @@ pub(crate) mod ffi {
         ChangeSynthesizer,
         /// Activate the focused button.
         ActivateFocused,
-        /// Play the sound the Theme page's sound choice shows.
-        PlaySound,
     }
 
     extern "Rust" {
@@ -658,9 +394,6 @@ pub(crate) mod ffi {
         fn menu_chosen(self: &GuiCore, choice: MenuChoice);
         /// A dialog closed and was destroyed.
         fn dialog_closed(self: &GuiCore, dialog: DialogKind);
-        /// The old app's pages, which only its settings and list dialogs
-        /// call; the GUI that runs for Core, which opens neither, aborts.
-        fn pages(self: &GuiCore) -> &Pages;
         /// What each control of the settings dialog is to show; none once its
         /// state has ended.
         fn dialog_views(self: &GuiCore) -> Vec<ControlView>;
@@ -704,85 +437,6 @@ pub(crate) mod ffi {
             title: &str,
             returned_after_us: u64,
         );
-
-        /// The settings pages' and list dialog's state, which only the old
-        /// app's GUI holds, and which their dialogs call.
-        type Pages;
-
-        /// OK or Apply: keep the live changes, and say whether a theme
-        /// could not be saved.
-        fn commit_settings(self: &Pages) -> SettingsCommit;
-        /// Cancel: undo the live changes.
-        fn revert_settings(self: &Pages);
-        /// The Theme page, built afresh from the theme panel's state.
-        fn theme_page(self: &Pages) -> ThemePage;
-        /// The indications tree, filtered by the find field.
-        fn theme_tree(self: &Pages) -> Vec<ThemeTreeCategory>;
-        /// The selected indication's controls.
-        fn indication_controls(self: &Pages) -> IndicationControls;
-        /// A theme was chosen in the list: it applies at once.
-        fn theme_chosen(self: &Pages, index: usize);
-        /// The find field changed.
-        fn theme_filter_changed(self: &Pages, text: &str);
-        /// An indication was selected in the tree, by its catalogue index,
-        /// or a category or nothing (-1).
-        fn indication_selected(self: &Pages, indication: i64);
-        /// "Report as" changed.
-        fn report_changed(self: &Pages, option: usize) -> ThemeEdit;
-        /// The sound choice changed to an option other than Browse.
-        fn sound_changed(self: &Pages, option: usize) -> ThemeEdit;
-        /// A sound file was chosen through Browse.
-        fn sound_browsed(self: &Pages, path: &str) -> ThemeEdit;
-        /// The words field changed.
-        fn words_changed(self: &Pages, text: &str) -> ThemeEdit;
-        /// The voice choice changed.
-        fn voice_changed(self: &Pages, option: usize) -> ThemeEdit;
-        /// Reset: the indication goes back to the default theme's setting.
-        fn reset_indication(self: &Pages) -> ThemeEdit;
-        /// The answer to a `ThemeEdit`'s name prompt: the change waiting
-        /// for it is made in a new theme of that name, or dropped when the
-        /// prompt was cancelled.
-        fn theme_named(self: &Pages, name: &str, accepted: bool) -> ThemeEdit;
-        /// Preview: a sample of the indication, through the theme.
-        fn preview_indication(self: &Pages);
-        /// Space on the sound choice: plays the sound it shows.
-        fn play_indication_sound(self: &Pages);
-        /// The sound volume slider moved.
-        fn volume_changed(self: &Pages, volume: i32);
-        /// The "play sounds during say all" check box was toggled.
-        fn say_all_changed(self: &Pages, checked: bool);
-        /// The "also speak indications that play a sound" check box was
-        /// toggled.
-        fn speak_sounded_changed(self: &Pages, checked: bool);
-        /// New theme based on the selected one, named `name`. Returns why
-        /// it failed, or an empty string.
-        fn new_theme(self: &Pages, name: &str) -> String;
-        /// Renames the selected theme. Returns why it failed, or empty.
-        fn rename_theme(self: &Pages, name: &str) -> String;
-        /// Installs the theme package at `path`. Returns why it failed, or
-        /// empty.
-        fn import_theme(self: &Pages, path: &str) -> String;
-        /// Writes the selected theme as a package at `path`. Returns why it
-        /// failed, or empty.
-        fn export_theme(self: &Pages, path: &str) -> String;
-        /// Removes the selected theme. Returns why it failed, or empty.
-        fn remove_theme(self: &Pages) -> String;
-
-        /// The Terminal page, as its state has it.
-        fn terminal_page(self: &Pages) -> TerminalPage;
-        /// "Report new output" was toggled.
-        fn terminal_report_output_changed(self: &Pages, checked: bool);
-        /// "Lines spoken in full" moved.
-        fn terminal_full_lines_changed(self: &Pages, value: i32);
-        /// "Last lines to speak" moved.
-        fn terminal_last_lines_changed(self: &Pages, value: i32);
-        /// The check box for speaking passwords typed in terminals was
-        /// toggled.
-        fn terminal_speak_passwords_changed(self: &Pages, checked: bool);
-
-        /// A list dialog button was activated with an item selected; true
-        /// when the dialog should close.
-        fn list_button(self: &Pages, button: usize, item: usize) -> bool;
 
         /// What a key does in the settings dialog.
         fn route_settings_key(
@@ -850,22 +504,12 @@ pub(crate) mod ffi {
         /// over the settings dialog, returning once it is answered: true for
         /// Yes. A shutdown answers No.
         unsafe fn ask_question(title: &str, text: &str) -> bool;
-        /// Builds and shows the old app's settings dialog, whose pages call
-        /// the GUI's `pages` while it is open.
-        unsafe fn open_settings_dialog(dialog: &SettingsDialog);
-        /// Builds and shows a list dialog, whose buttons call the GUI's
-        /// `pages` while it is open.
-        unsafe fn open_list_dialog(dialog: &ListDialog);
         /// A dialog's native window handle, or 0 when it is not open.
         unsafe fn dialog_handle(dialog: DialogKind) -> usize;
         /// Raises a dialog above other windows.
         unsafe fn raise_dialog(dialog: DialogKind);
         /// Gives a dialog the keyboard focus.
         unsafe fn focus_dialog(dialog: DialogKind);
-
-        /// Shows an OK-only warning box over the frame, returning once it
-        /// is closed.
-        unsafe fn show_message(title: &str, text: &str);
 
         /// Raises every native modal box up, each shown inside the
         /// `NativeModal` guard, oldest first, and returns the newest's

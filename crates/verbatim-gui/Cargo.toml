@@ -17,14 +17,11 @@ verbatim-i18n.workspace = true
 verbatim-input-windows.workspace = true
 verbatim-model.workspace = true
 verbatim-process.workspace = true
-verbatim-recording.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 verbatim-faults.workspace = true
 verbatim-test-log.workspace = true
-verbatim-test-temp.workspace = true
-hound.workspace = true
 
 [build-dependencies]
 cmake = "0.1"

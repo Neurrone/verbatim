@@ -1,10 +1,8 @@
-//! The names of what is read: characters, roles, states, places in a list or a
-//! table, and the theme's indications.
+//! The names of what is read: characters, roles, states, and places in a list or a
+//! table.
 
 use i18n_embed::fluent::FluentLanguageLoader;
 use unic_langid::LanguageIdentifier;
-
-use crate::locale::loader;
 
 /// The name a character is spoken by on its own, from the character table
 /// of `language` (a BCP 47 tag; `None`, or a language with no table loaded,
@@ -351,105 +349,4 @@ pub fn cell_row(loader: &FluentLanguageLoader, row: u32) -> String {
 #[must_use]
 pub fn cell_column(loader: &FluentLanguageLoader, column: u32) -> String {
     i18n_embed_fl::fl!(loader, "object-column", column = column.to_string())
-}
-
-/// The localized name of the built-in default theme, which has no name of
-/// its own in the theme model.
-#[must_use]
-pub fn theme_default_name() -> String {
-    i18n_embed_fl::fl!(loader(), "theme-default-name")
-}
-
-/// The localized description of the built-in default theme.
-#[must_use]
-pub fn theme_default_description() -> String {
-    i18n_embed_fl::fl!(loader(), "theme-default-description")
-}
-
-/// The localized name of an indication category, as the theme panel lists
-/// it ("Text formatting").
-#[must_use]
-pub fn indication_category_name(category: verbatim_config::IndicationCategory) -> String {
-    use verbatim_config::IndicationCategory;
-    let loader = loader();
-    match category {
-        IndicationCategory::Roles => i18n_embed_fl::fl!(loader, "indication-category-roles"),
-        IndicationCategory::States => i18n_embed_fl::fl!(loader, "indication-category-states"),
-        IndicationCategory::Properties => {
-            i18n_embed_fl::fl!(loader, "indication-category-properties")
-        }
-        IndicationCategory::TextFormatting => {
-            i18n_embed_fl::fl!(loader, "indication-category-text-formatting")
-        }
-        IndicationCategory::Structure => {
-            i18n_embed_fl::fl!(loader, "indication-category-structure")
-        }
-        IndicationCategory::Events => i18n_embed_fl::fl!(loader, "indication-category-events"),
-    }
-}
-
-/// The localized name of an indication, as the theme panel lists it: a
-/// role's or state's spoken name ("link", "not checked"), and the
-/// indication's own name otherwise ("spelling error").
-#[must_use]
-pub fn indication_name(indication: verbatim_config::Indication) -> String {
-    use verbatim_config::Indication;
-    let loader = loader();
-    match indication {
-        Indication::Role(role) => role_name(loader, role),
-        Indication::State(state) => state_name(loader, state).unwrap_or_else(|| indication.id()),
-        Indication::NegatedState(state) => {
-            negated_state_name(loader, state).unwrap_or_else(|| indication.id())
-        }
-        Indication::Description => i18n_embed_fl::fl!(loader, "indication-description"),
-        Indication::Shortcut => i18n_embed_fl::fl!(loader, "indication-shortcut"),
-        Indication::Position => i18n_embed_fl::fl!(loader, "indication-position"),
-        Indication::Level => i18n_embed_fl::fl!(loader, "indication-level"),
-        Indication::CellCoordinates => i18n_embed_fl::fl!(loader, "indication-cell-coordinates"),
-        Indication::SpellingError => i18n_embed_fl::fl!(loader, "indication-spelling-error"),
-        Indication::GrammarError => i18n_embed_fl::fl!(loader, "indication-grammar-error"),
-        Indication::FontName => i18n_embed_fl::fl!(loader, "indication-font-name"),
-        Indication::FontSize => i18n_embed_fl::fl!(loader, "indication-font-size"),
-        Indication::Color => i18n_embed_fl::fl!(loader, "indication-color"),
-        Indication::BackgroundColor => i18n_embed_fl::fl!(loader, "indication-background-color"),
-        Indication::FontAttributes => i18n_embed_fl::fl!(loader, "indication-font-attributes"),
-        Indication::Strikethrough => i18n_embed_fl::fl!(loader, "indication-strikethrough"),
-        Indication::UnderlineStyle => i18n_embed_fl::fl!(loader, "indication-underline-style"),
-        Indication::BulletStyle => i18n_embed_fl::fl!(loader, "indication-bullet-style"),
-        Indication::Link => i18n_embed_fl::fl!(loader, "indication-link"),
-        Indication::Capital => i18n_embed_fl::fl!(loader, "indication-capital"),
-        Indication::Blank => i18n_embed_fl::fl!(loader, "indication-blank"),
-        Indication::SkippedLines => i18n_embed_fl::fl!(loader, "indication-skipped-lines"),
-        Indication::AppNotResponding => {
-            i18n_embed_fl::fl!(loader, "indication-app-not-responding")
-        }
-        Indication::Start => i18n_embed_fl::fl!(loader, "indication-start"),
-        Indication::Exit => i18n_embed_fl::fl!(loader, "indication-exit"),
-        Indication::Error => i18n_embed_fl::fl!(loader, "indication-error"),
-        Indication::BrowseMode => i18n_embed_fl::fl!(loader, "indication-browse-mode"),
-        Indication::FocusMode => i18n_embed_fl::fl!(loader, "indication-focus-mode"),
-        Indication::SuggestionsOpened => {
-            i18n_embed_fl::fl!(loader, "indication-suggestions-opened")
-        }
-        Indication::SuggestionsClosed => {
-            i18n_embed_fl::fl!(loader, "indication-suggestions-closed")
-        }
-        Indication::Progress => i18n_embed_fl::fl!(loader, "indication-progress"),
-    }
-}
-
-/// The localized name of a way of reporting an indication ("speech and
-/// sound").
-#[must_use]
-pub fn presentation_name(presentation: verbatim_config::Presentation) -> String {
-    use verbatim_config::Presentation;
-    let loader = loader();
-    match presentation {
-        Presentation::Off => i18n_embed_fl::fl!(loader, "presentation-off"),
-        Presentation::Speech => i18n_embed_fl::fl!(loader, "presentation-speech"),
-        Presentation::Sound => i18n_embed_fl::fl!(loader, "presentation-sound"),
-        Presentation::SpeechAndSound => {
-            i18n_embed_fl::fl!(loader, "presentation-speech-and-sound")
-        }
-    }
 }

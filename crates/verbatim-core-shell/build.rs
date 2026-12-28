@@ -4,12 +4,10 @@
 //! wxWidgets checks at startup that the process declares Common Controls v6
 //! and puts up a modal warning dialog when it does not, before any window
 //! exists, which hangs the GUI's start. The manifest also selects
-//! per-monitor DPI awareness and the unelevated execution level, as the old
-//! app's does.
+//! per-monitor DPI awareness and the unelevated execution level.
 //!
-//! Done through the linker, as the old app's build script does, so the
-//! workspace gains no build dependency and the ARM64 build works the same
-//! way.
+//! Done through the linker, so the workspace gains no build dependency and
+//! the ARM64 build works the same way.
 //!
 //! It puts the shared sounds beside the executables too, since Core's shell
 //! loads the theme's sounds from its folder, and records the commit Core

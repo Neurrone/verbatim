@@ -117,83 +117,6 @@ speech-capital-pitch-change = Capital pitch change percentage
 speech-say-cap = Say &cap before capitals
 speech-use-spelling = Use &spelling functionality if supported
 
-## The Theme settings page. The
-## dialog's own Categories and Apply take C and A, so the page avoids them.
-
-settings-category-theme = Theme
-theme-label = &Theme:
-theme-description-label = &Description:
-theme-sound-volume = Sound vol&ume:
-theme-sounds-during-say-all = Play sounds during say a&ll
-theme-speak-sounded = Also &speak indications that play a sound
-theme-find = &Find:
-theme-indications = &Indications:
-theme-report-as = &Report as:
-theme-sound = S&ound:
-theme-words = &Words:
-theme-voice = &Voice:
-theme-preview = &Preview
-theme-reset = R&eset
-theme-new = &New theme based on this...
-theme-rename = Rena&me...
-theme-import = Import...
-theme-export = E&xport...
-theme-remove = Remove
-theme-sound-none = none
-theme-sound-browse = Browse...
-theme-sound-tone = tone, { $frequency } hertz, { $duration } milliseconds
-theme-voice-default = default
-theme-setting-with-sound = { $presentation } ({ $sound })
-theme-indication-summary = { $indication }: { $setting }
-theme-indication-changed = { $summary }, changed
-theme-author = Author: { $author }
-theme-problems = Problems:
-theme-no-problems = No problems found.
-theme-preview-sample = Sample
-theme-preview-description = a sample description
-theme-preview-font = Arial
-theme-preview-font-size = 12 point
-theme-preview-color = dark red
-theme-new-title = New Theme
-theme-new-prompt = Name of the new theme, based on { $name }:
-theme-copy-prompt = { $name } is built in and cannot be changed. Name of the new theme, based on it, to make the change in:
-theme-copy-name = { $name } copy
-theme-rename-title = Rename Theme
-theme-rename-prompt = New name for { $name }:
-theme-import-title = Import a Theme
-theme-export-title = Export { $name }
-theme-package-filter = Theme packages (*.zip)|*.zip
-theme-sound-file-title = Add a Sound
-theme-sound-file-filter = Sound files (*.wav)|*.wav
-theme-remove-title = Remove Theme
-theme-remove-question = Remove the theme { $name }? This cannot be undone.
-theme-error-title = Theme
-# A theme file operation's failure, shown under the error title.
-theme-error-io = theme I/O error at { $path }: { $error }
-theme-error-parse = theme parse error in { $path }: { $error }
-theme-error-serialize = theme serialize error: { $error }
-theme-error-invalid-id = `{ $id }` is not a valid theme id
-theme-error-builtin = the built-in default theme cannot be changed
-theme-error-already-exists = a theme with the id `{ $id }` is installed
-theme-error-not-found = no theme with the id `{ $id }` is installed
-theme-error-not-a-wav = { $path } is not a WAV file
-theme-error-package = theme package { $path }: { $error }
-theme-in-use = The configuration uses { $name }, so it cannot be removed.
-# OK or Apply could not save a theme; each reason follows on its own line.
-theme-save-failed = Failed to save theme
-# The theme list's entry for the configured theme when it is not installed,
-# and the first line of the description while it is selected.
-theme-not-installed = { $id } (not installed)
-theme-not-installed-description = The configured theme { $id } is not installed, so the default theme is used in its place.
-
-## The Terminal settings page. The dialog's own
-## Categories and Apply take C and A.
-
-settings-category-terminal = Terminal
-terminal-report-output = Report &new output
-terminal-full-lines = &Lines spoken in full:
-terminal-last-lines = Last lines to s&peak:
-terminal-speak-passwords = Speak passwords typed in &terminals
 select-synth-title = Select Synthesizer
 select-synth-label = &Synthesizer:
 # Shown in the Select Synthesizer dialog while the chosen synthesizer starts.
@@ -205,25 +128,6 @@ synth-error-title = Synthesizer Error
 # Spoken once as Verbatim starts when the synthesizer chosen in the settings,
 # $chosen, failed or took too long to start, so another, $used, speaks.
 synth-not-started = { $chosen } could not be started. Using { $used }.
-
-## The system tray and taskbar list dialogs (the systrayList replica).
-
-tray-list-title = System Tray Icons
-tray-list-label = &Icons
-taskbar-list-title = Taskbar Buttons
-taskbar-list-label = &Buttons
-tray-list-left-click = &Left Click
-tray-list-left-double-click = Left &Double Click
-tray-list-right-click = &Right Click
-# Spoken when the chosen item is not there any more as the click is made,
-# or has gone off the screen since the list was made.
-tray-list-gone = { $name } is no longer there
-# Spoken when the chosen item is there as the click is made but has no
-# rectangle or an empty one, so there is no point to click.
-tray-list-unclickable = { $name } cannot be clicked
-# Spoken when the request for where the chosen item is failed, so whether
-# it is there is not known.
-tray-list-failed = Could not click { $name }, try again
 
 ## Synthesizer display names.
 
@@ -498,51 +402,8 @@ toggle-scroll-lock = scroll lock
 toggle-state-on = { $key } on
 toggle-state-off = { $key } off
 
-## Themes (books/dev/src/reference/settings-format.md, "Themes"): the indication catalogue's
-## categories and entries as the theme
-## panel lists them, how each is reported, the words for formatting and
-## events, and the problems found loading a theme.
+## The words for formatting and events.
 
-theme-default-name = Default
-theme-default-description = Matches NVDA's speech and sounds.
-indication-category-roles = Roles
-indication-category-states = States
-indication-category-properties = Properties
-indication-category-text-formatting = Text formatting
-indication-category-structure = Structure
-indication-category-events = Events
-presentation-off = off
-presentation-speech = speech
-presentation-sound = sound
-presentation-speech-and-sound = speech and sound
-indication-description = description
-indication-shortcut = shortcut key
-indication-position = position
-indication-level = level
-indication-cell-coordinates = cell coordinates
-indication-spelling-error = spelling error
-indication-grammar-error = grammar error
-indication-font-name = font name
-indication-font-size = font size
-indication-color = color
-indication-background-color = background color
-indication-font-attributes = font attributes
-indication-strikethrough = strikethrough
-indication-underline-style = underline style
-indication-bullet-style = bullet style
-indication-link = link in text
-indication-capital = capital letter
-indication-blank = blank
-indication-skipped-lines = skipped lines
-indication-app-not-responding = application not responding
-indication-start = start
-indication-exit = exit
-indication-error = error
-indication-browse-mode = browse mode
-indication-focus-mode = focus mode
-indication-suggestions-opened = suggestions opened
-indication-suggestions-closed = suggestions closed
-indication-progress = progress bar
 format-spelling-error = spelling error
 format-not-spelling-error = out of spelling error
 format-grammar-error = grammar error
@@ -590,14 +451,6 @@ earcon-focus-mode = focus mode
 earcon-suggestions-opened = suggestions
 earcon-suggestions-closed = suggestions closed
 earcon-progress = { $percent } percent
-theme-problem-unknown-indication = Unknown indication { $id }
-theme-problem-sound-only-without-sound = { $indication } is reported by sound, but has no sound
-theme-problem-missing-sound = { $indication }: the sound { $file } is missing
-theme-problem-unreadable-sound = { $indication }: the sound { $file } cannot be played: { $reason }
-theme-problem-invalid-sound-name = { $indication }: { $file } is not a sound file name
-theme-problem-unknown-voice-style = { $indication }: there is no voice style named { $style }
-theme-problem-gain-too-high = { $indication }: the gain is above the most allowed
-theme-problem-theme-gain-too-high = The theme's gain is above the most allowed
 
 ## Spoken state names.
 

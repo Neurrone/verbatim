@@ -57,7 +57,7 @@ pub use names::*;
 pub use phrases::*;
 
 /// The message `id` from the shared [`loader`], with Fluent arguments after
-/// it (`t!("tray-list-gone", name = name)`). It expands to `fl!`, which
+/// it (`t!("settings-title-with-category", category = name)`). It expands to `fl!`, which
 /// checks at compile time that the message exists with those arguments,
 /// against the `i18n.toml` of the crate it is used in; each crate that uses
 /// it has one naming this crate's `i18n` folder and the `verbatim` domain.

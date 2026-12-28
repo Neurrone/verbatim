@@ -9,7 +9,7 @@ use crate::bridge::ffi;
 /// into the C++ layer: each method calls the C++ function of the same name.
 ///
 /// It is neither `Send` nor `Sync`, so it never leaves the thread it was
-/// made on. [`run_gui`](crate::run_gui) makes it once, on the thread that
+/// made on. [`MenuLoop::run`](crate::MenuLoop::run) makes it once, on the thread that
 /// then runs the event loop, and `GuiCore`, which only that thread uses,
 /// keeps a copy for its methods.
 #[derive(Clone, Copy)]
@@ -122,20 +122,6 @@ impl GuiThread {
         unsafe { ffi::ask_question(title, text) }
     }
 
-    /// Builds and shows the old app's settings dialog, whose pages call
-    /// [`GuiCore::pages`].
-    pub(crate) fn open_settings_dialog(self, dialog: &ffi::SettingsDialog) {
-        // SAFETY: `self` shows this is the GUI thread.
-        unsafe { ffi::open_settings_dialog(dialog) }
-    }
-
-    /// Builds and shows a list dialog, whose buttons call
-    /// [`GuiCore::pages`].
-    pub(crate) fn open_list_dialog(self, dialog: &ffi::ListDialog) {
-        // SAFETY: `self` shows this is the GUI thread.
-        unsafe { ffi::open_list_dialog(dialog) }
-    }
-
     /// A dialog's native window handle, or 0 when it is not open.
     pub(crate) fn dialog_handle(self, dialog: ffi::DialogKind) -> usize {
         // SAFETY: `self` shows this is the GUI thread.
@@ -152,12 +138,6 @@ impl GuiThread {
     pub(crate) fn focus_dialog(self, dialog: ffi::DialogKind) {
         // SAFETY: `self` shows this is the GUI thread.
         unsafe { ffi::focus_dialog(dialog) }
-    }
-
-    /// Shows an OK-only warning box, returning once it is closed.
-    pub(crate) fn show_message(self, title: &str, text: &str) {
-        // SAFETY: `self` shows this is the GUI thread.
-        unsafe { ffi::show_message(title, text) }
     }
 
     /// Raises every native modal box up, each shown inside the C++ layer's
