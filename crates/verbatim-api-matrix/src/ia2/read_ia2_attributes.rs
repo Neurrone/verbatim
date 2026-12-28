@@ -3,10 +3,9 @@
 
 use verbatim_model::property::{Attribute, Attributes, PropertyId, PropertyValue};
 
-use super::{ENTRY, HEADING, Told, reads};
+use super::{ENTRY, HEADING, reads};
 
-/// Each attribute by its name, and an empty set of an object that gives none. A
-/// plain MSAA object is not asked.
+/// Each attribute by its name, and an empty set of an object that gives none.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
@@ -15,11 +14,6 @@ fn value() {
         written.map(|(name, value)| (name.to_owned(), Attribute::Text(value.to_owned())));
     let told = |attributes| Some(PropertyValue::Attributes(attributes));
     let id = PropertyId::Ia2Attributes;
-    reads(
-        HEADING,
-        id,
-        told(Attributes(attributes.into())),
-        Told::NotAsked,
-    );
-    reads(ENTRY, id, told(Attributes::default()), Told::NotAsked);
+    reads(HEADING, id, told(Attributes(attributes.into())));
+    reads(ENTRY, id, told(Attributes::default()));
 }

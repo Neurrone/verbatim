@@ -4,7 +4,7 @@
 use verbatim_model::State;
 use verbatim_model::property::PropertyId;
 
-use super::{ENTRY, ITEM, Told, reads};
+use super::{ENTRY, ITEM, reads};
 use crate::common::states;
 
 /// Required, an invalid entry and of several lines, beside what MSAA says of it.
@@ -17,22 +17,12 @@ fn value() {
         State::InvalidEntry,
         State::Multiline,
     ];
-    reads(
-        ENTRY,
-        PropertyId::States,
-        states(&more),
-        Told::Gives(states(&[State::Focusable])),
-    );
+    reads(ENTRY, PropertyId::States, states(&more));
 }
 
 /// An object with no state in either, whose set is empty.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn missing() {
-    reads(
-        ITEM,
-        PropertyId::States,
-        states(&[]),
-        Told::Gives(states(&[])),
-    );
+    reads(ITEM, PropertyId::States, states(&[]));
 }

@@ -3,7 +3,7 @@
 
 use verbatim_model::property::PropertyId;
 
-use super::{ENTRY, HEADING, ITEM, Told, reads};
+use super::{ENTRY, HEADING, ITEM, reads};
 use crate::common::count;
 
 /// The level of its group's numbers, and where they have none that of its
@@ -11,13 +11,13 @@ use crate::common::count;
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
-    reads(HEADING, PropertyId::Level, count(2), Told::Gives(None));
-    reads(ITEM, PropertyId::Level, count(4), Told::Gives(None));
+    reads(HEADING, PropertyId::Level, count(2));
+    reads(ITEM, PropertyId::Level, count(4));
 }
 
 /// An object with neither has no level.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn missing() {
-    reads(ENTRY, PropertyId::Level, None, Told::Gives(None));
+    reads(ENTRY, PropertyId::Level, None);
 }

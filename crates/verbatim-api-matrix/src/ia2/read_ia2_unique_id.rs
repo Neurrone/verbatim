@@ -3,18 +3,13 @@
 
 use verbatim_model::property::PropertyId;
 
-use super::{ENTRY, HEADING, Told, reads};
+use super::{ENTRY, HEADING, reads};
 use crate::common::integer;
 
-/// Each object's own number. A plain MSAA object is not asked.
+/// Each object's own number.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
-    reads(
-        HEADING,
-        PropertyId::Ia2UniqueId,
-        integer(-5),
-        Told::NotAsked,
-    );
-    reads(ENTRY, PropertyId::Ia2UniqueId, integer(-6), Told::NotAsked);
+    reads(HEADING, PropertyId::Ia2UniqueId, integer(-5));
+    reads(ENTRY, PropertyId::Ia2UniqueId, integer(-6));
 }

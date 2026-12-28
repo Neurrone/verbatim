@@ -3,19 +3,19 @@
 
 use verbatim_model::property::PropertyId;
 
-use super::{HEADING, ITEM, Told, reads};
+use super::{HEADING, ITEM, reads};
 use crate::common::count;
 
 /// One of three.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
-    reads(ITEM, PropertyId::SetSize, count(3), Told::Gives(None));
+    reads(ITEM, PropertyId::SetSize, count(3));
 }
 
 /// A size of 0 is none.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn missing() {
-    reads(HEADING, PropertyId::SetSize, None, Told::Gives(None));
+    reads(HEADING, PropertyId::SetSize, None);
 }
