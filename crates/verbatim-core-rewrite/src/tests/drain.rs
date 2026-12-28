@@ -30,7 +30,7 @@ use crate::probe::Job;
 use crate::{Cx, Drain, Input};
 
 /// The top-level window the tests' windows are in.
-const TOP: u64 = 8;
+pub(super) const TOP: u64 = 8;
 
 /// The facts of window `handle`, of the MSAA class `Edit`, under the
 /// top-level window [`TOP`], which is in front and active.
@@ -202,7 +202,7 @@ fn another_msaa_event_waits_the_pumps_delay_while_nothing_runs() {
 
 /// The shell answers the read of the window in front: `window`.
 #[track_caller]
-fn front_is(rig: &mut Rig, window: u64) -> Did {
+pub(super) fn front_is(rig: &mut Rig, window: u64) -> Did {
     let work = rig.work.expect("a work was begun");
     let done = crate::WorkDone::Foreground(Some(WindowHandle::try_from(window).expect("a window")));
     rig.step(Input::worked(work, Some(done)))

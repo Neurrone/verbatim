@@ -2,19 +2,23 @@
 //! as the focus: said where the user may have been elsewhere, and once where
 //! what was tried says nothing of it (ADR 0004, "MSAA candidates").
 
+use verbatim_model::class::Class;
+use verbatim_model::objects::objid;
 use verbatim_model::property::PropertyId;
 use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    AppFailure, EventKind, ListenerTell, Outcome, ProcessKey, ReaderUiaFocusTell, fixtures,
+    AppFailure, EventKind, ListenerTell, Outcome, ProcessKey, ReaderTold, ReaderUiaFocusTell,
+    fixtures,
 };
 
 use super::items::{SAID, focused_as, item};
 use super::{UNDECIDED, WINDOW, answers, candidate, client, provider, uia_focus, unread};
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::work::FocusWindowRead;
-use crate::tests::drain::{SWITCHED, accepts, reads, switch, win};
+use crate::tests::drain::{SWITCHED, TOP, accepts, front_is, ids, reads, switch, win};
 use crate::tests::inputs::{checked, focus_of, walk};
 use crate::tests::rig::{Did, Rig};
 use crate::tests::startup::{FAKE, READS, RETURN, answered, back, menu_ends, program};
@@ -45,7 +49,13 @@ fn found(class: &str, program: crate::AppOutpost) -> WindowRead {
 /// acceptance facts the shell answers with `read`, or not at all: what Core did.
 #[track_caller]
 fn told(rig: &mut Rig, kind: EventKind, read: Option<WindowRead>) -> Did {
-    let heard = rig.heard(win(kind, client(4)));
+    told_on(rig, win(kind, client(4)), read)
+}
+
+/// The same, of the event `tell`.
+#[track_caller]
+fn told_on(rig: &mut Rig, tell: ListenerTell, read: Option<WindowRead>) -> Did {
+    let heard = rig.heard(tell);
     let asked = rig.pumped(heard);
     assert_eq!(asked, [reads(&[WINDOW])]);
     let work = rig.work.expect("the window's acceptance was asked");
@@ -109,8 +119,9 @@ fn put_behind(window: &mut WindowFacts) {
 
 /// Each try of each kind, with how it is logged. The rows are those of the
 /// ruling of 2026-11-18, "a read tried and found gone or not focused, or whose
-/// reader ended, ends it", and each refusal made before the object is asked for.
-const TRIES: [(&str, Tried, &str, Return); 25] = [
+/// reader ended, ends it", and the refusals made before the object is asked for that a
+/// user can most easily meet.
+const TRIES: [(&str, Tried, &str, Return); 29] = [
     (
         "a focus on an object gone",
         |rig| {
@@ -217,6 +228,44 @@ const TRIES: [(&str, Tried, &str, Return); 25] = [
         },
         "refused Unserved",
         Return::Unsaid,
+    ),
+    (
+        "a focus in a window of an ignored process",
+        |rig| {
+            told(rig, EventKind::MsaaFocus, Some(WindowRead::Ignored)).nothing();
+        },
+        "refused Ignored",
+        Return::Unsaid,
+    ),
+    (
+        "a focus in a child window of an SDM window",
+        |rig| {
+            let mut facts = fixtures::window_of_class(WINDOW, "Edit");
+            facts.parent_class = Some(Class::of("bosa_sdm_msword"));
+            let program = ProcessKey::Run(APP.run());
+            let inside = WindowRead::Found { facts, program };
+            let itself = win(EventKind::MsaaFocus, client(0));
+            told_on(rig, itself, Some(inside)).nothing();
+        },
+        "refused Sdm",
+        Return::Unsaid,
+    ),
+    (
+        "a foreground of the item's window, which is not in front",
+        |rig| {
+            let window = ids(WINDOW, objid::CLIENT, 0);
+            rig.heard(win(EventKind::Foreground, window)).nothing();
+            // Twice the window in front is asked for again, as NVDA waits for it.
+            for _ in 0..2 {
+                assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+                front_is(rig, TOP).nothing();
+            }
+            assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+            assert_eq!(front_is(rig, TOP), [reads(&[WINDOW])]);
+            accepts(rig, &[WINDOW]).nothing();
+        },
+        "refused NotInFront",
+        Return::Said,
     ),
     (
         "a menu start on no menu",
@@ -336,6 +385,20 @@ const TRIES: [(&str, Tried, &str, Return); 25] = [
             uia_focus(rig, 4, undecided, Some(false));
         },
         "refused NotNative",
+        Return::Unsaid,
+    ),
+    (
+        "a UI Automation focus of a watch's",
+        |rig| {
+            uia_told(rig, |tell| {
+                let ReaderTold::Element { runtime_id, .. } = &tell.element else {
+                    panic!("an element the listener keeps");
+                };
+                let runtime_id = runtime_id.clone();
+                tell.element = ReaderTold::Followed { runtime_id };
+            });
+        },
+        "refused Followed",
         Return::Unsaid,
     ),
     (
