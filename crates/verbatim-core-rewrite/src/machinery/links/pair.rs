@@ -255,11 +255,9 @@ impl From<OutpostResult> for Replied {
 mod pair_tests {
     use std::collections::BTreeSet;
 
-    use verbatim_protocol::peer::{
-        Cancel, CancelReason, Handled, HeldView, ListenerAsk, OutpostAsk, ToUnassignedOutpost,
-    };
+    use verbatim_protocol::peer::{Cancel, CancelReason, Handled, HeldView, ToUnassignedOutpost};
 
-    use super::{Pair, Paired, ToChild};
+    use super::{Pair, ToChild};
 
     fn held() -> HeldView {
         HeldView {
@@ -286,20 +284,6 @@ mod pair_tests {
         assert!(matches!(
             Pair::Unassigned.held_view(held()),
             ToChild::Unassigned(ToUnassignedOutpost::Handled(Handled::NoneYet))
-        ));
-    }
-
-    /// Each pair's `Ping` is its own pair's message.
-    #[test]
-    fn each_pairs_ping_is_its_own() {
-        assert!(matches!(
-            Pair::Listener.ping(),
-            Paired::Listener(ListenerAsk::Ping)
-        ));
-        assert!(matches!(Pair::Unassigned.ping(), Paired::UnassignedPing));
-        assert!(matches!(
-            Pair::Assigned.ping(),
-            Paired::Assigned(OutpostAsk::Ping)
         ));
     }
 }

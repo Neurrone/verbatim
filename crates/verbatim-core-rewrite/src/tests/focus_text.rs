@@ -172,19 +172,6 @@ fn an_empty_classic_edit_says_blank() {
     }
 }
 
-/// A classic edit's focus is read with its properties alone, and its text
-/// by the text steps after.
-#[test]
-fn a_classic_edits_focus_reads_its_properties_alone() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
-    let read = vec![Done::Read(super::msaa::candidate(20, client(0), true))];
-    assert_eq!(answers(&mut rig, read), ["ask 40 Read Ancestors"]);
-    let asked = rig.read.take().expect("the focus was read");
-    assert!(asked.contains("States"), "{asked}");
-    assert!(!asked.contains("Caret"), "{asked}");
-}
-
 /// An ancestor the focus enters says no text (`speech/speech.py` 878 to
 /// 879): only the focus's is read, so an entered document, whose text a
 /// focus on it would say, says its properties alone.

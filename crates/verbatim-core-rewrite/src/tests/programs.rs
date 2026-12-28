@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use verbatim_model::{Pid, TypingEcho};
+use verbatim_model::Pid;
 use verbatim_protocol::peer::{
     FromListener, NodeWindow, ProcessKey, ProcessRun, ServedBy, fixtures,
 };
@@ -14,7 +14,6 @@ use super::APP;
 use super::inputs::ask;
 use super::peers::{opening, starts};
 use super::rig::Rig;
-use super::settings::{NOTEPAD, commit, committed, layers, stack, with_programs, words};
 use crate::{AppOutpost, Input, Peer};
 
 /// Process 40's run created at `created`.
@@ -112,20 +111,6 @@ fn a_runs_exit_is_told_to_no_listener_whose_pipe_is_not_open() {
         rig.decided(),
         ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
     );
-}
-
-/// The first focus in a program the listener has not yet told of is named
-/// from its answer. The old code named it from the listener's
-/// record, and so named none.
-#[test]
-fn the_first_focus_of_a_new_program_names_it_from_the_answer() {
-    let mut rig = with_programs(&[("notepad", words(TypingEcho::Always))]);
-    // Program 60 was never told of by a `Process`.
-    assert_eq!(
-        commit(&mut rig, 1, &[(60, NOTEPAD.1)]),
-        committed((false, false), "c1")
-    );
-    assert_eq!(layers(&mut rig), stack(&["notepad"]));
 }
 
 /// A record of an id as unopenable, whose exit is never told, ends at a

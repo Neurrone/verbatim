@@ -19,7 +19,8 @@ use super::{UNDECIDED, WINDOW, answers, candidate, client, provider, uia_focus, 
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::work::FocusWindowRead;
 use crate::tests::drain::{SWITCHED, TOP, accepts, front_is, ids, reads, switch, win};
-use crate::tests::inputs::{checked, focus_of, walk};
+use crate::tests::inputs::{checked, focus_of, says, walk};
+use crate::tests::keys::press;
 use crate::tests::rig::{Did, Rig};
 use crate::tests::startup::{FAKE, READS, RETURN, answered, back, menu_ends, program};
 use crate::tests::{APP, OTHER};
@@ -121,7 +122,38 @@ fn put_behind(window: &mut WindowFacts) {
 /// ruling of 2026-11-18, "a read tried and found gone or not focused, or whose
 /// reader ended, ends it", and the refusals made before the object is asked for that a
 /// user can most easily meet.
-const TRIES: [(&str, Tried, &str, Return); 29] = [
+const TRIES: [(&str, Tried, &str, Return); 32] = [
+    (
+        "a key",
+        |rig| assert_eq!(press(rig, 1, says("key")).said(), ["say key"]),
+        "",
+        Return::Said,
+    ),
+    (
+        "a focus on another control, committed",
+        |rig| {
+            assert_eq!(
+                super::repeats::takes(rig, client(4), 21).said(),
+                ["say c21"]
+            );
+        },
+        "",
+        Return::Said,
+    ),
+    (
+        "the end of the item's own reader, whose next does not find it focused",
+        |rig| {
+            let ended = rig.step(Input::PipeEnded(rig.generation(APP)));
+            assert_eq!(ended, ["close gone"]);
+            let runs = rig.pass(std::time::Duration::ZERO);
+            assert_eq!(runs, ["open 40", "launch Outpost"]);
+            assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+            rig.answer(APP, Outcome::NotThere).nothing();
+            assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+        },
+        "exited 6 Deliberate(PipeClosed)",
+        Return::Said,
+    ),
     (
         "a focus on an object gone",
         |rig| {

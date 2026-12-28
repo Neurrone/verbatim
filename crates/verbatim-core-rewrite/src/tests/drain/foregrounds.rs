@@ -331,8 +331,8 @@ fn refuses_foreground(rig: &mut Rig, window: u64, read: Option<crate::WindowRead
 }
 
 /// The user went to another window and back to the item with the mouse: it is
-/// said again though that window's foreground was refused, hung, gone, no more
-/// in front or not read as it is.
+/// said again though that window's foreground was refused, as hung or no more in
+/// front (one gone or not read is in `msaa/returns.rs`).
 #[test]
 fn an_item_focused_again_after_another_windows_refused_foreground_is_said_again() {
     let program = ProcessKey::Run(fixtures::RUN);
@@ -345,15 +345,13 @@ fn an_item_focused_again_after_another_windows_refused_foreground_is_said_again(
         program,
     };
     for (read, refused) in [
-        (Some(hung), "refused Hung"),
-        (Some(behind), "refused Acceptance(Unrelated)"),
-        (Some(crate::WindowRead::Gone), "dropped WindowGone"),
-        (None, "dropped Unread"),
+        (hung, "refused Hung"),
+        (behind, "refused Acceptance(Unrelated)"),
     ] {
         let mut rig = Rig::listening_with(&[APP]);
         let said = item_focused(&mut rig, 20);
         assert_eq!(said, ["say Bin Selected 3 of 5"]);
-        refuses_foreground(&mut rig, 12, read, refused);
+        refuses_foreground(&mut rig, 12, Some(read), refused);
         assert_eq!(item_focused(&mut rig, 21), said, "{refused}");
     }
 }

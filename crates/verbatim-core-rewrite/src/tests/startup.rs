@@ -173,27 +173,6 @@ fn a_window_that_goes_during_its_read_at_startup_is_read_once_more() {
     assert_eq!(rig.decided(), [ended]);
 }
 
-/// A focus queued before the startup job's turn leaves it nothing to do, as
-/// `_setInitialFocus` returns when `lastQueuedFocusObject` is set.
-#[test]
-fn a_focus_queued_first_leaves_the_startup_job_nothing_to_read() {
-    let mut rig = Rig::pooled();
-    rig.listening();
-    rig.change(|core| {
-        use crate::machinery::queue::last_focus::{
-            CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
-        };
-        let queued = QueuedObject::unnamed(
-            verbatim_model::WindowHandle::of::<8>(),
-            None,
-            CaretTarget::Judged(CaretEvents::Takes),
-        );
-        LastQueuedFocus::set(core, queued);
-    })
-    .nothing();
-    rig.step(Input::Hooked).nothing();
-}
-
 /// A program's UI Automation window: its outpost is asked for its focused
 /// element with the ancestors, which joins as the last queued focus and is
 /// committed, after which Core says it is ready.

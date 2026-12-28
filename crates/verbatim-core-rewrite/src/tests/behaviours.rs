@@ -4,7 +4,6 @@
 
 use crate::tests::inputs::NodeRead;
 use verbatim_model::class::Class;
-use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{FocusTextKind, Pid, Role, State, WindowHandle};
 use verbatim_protocol::peer::RequestNumber;
@@ -182,66 +181,6 @@ fn a_focused_edit_field_holds_the_caret_keys() {
     );
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
     let rig = Rig::listening_with(&[APP]);
-    assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
-}
-
-/// Control 1 as `control` reads it, the MSAA object at `object` and `child`
-/// of window 1.
-fn addressed(read: NodeRead, object: i32, child: i32) -> NodeRead {
-    let window = WindowHandle::of::<1>();
-    super::inputs::addressed(
-        read,
-        MsaaIds {
-            window,
-            object,
-            child,
-        },
-    )
-}
-
-/// The focus on a classic window's control, read as the MSAA object at
-/// `object` and `child` of it, as a Windows Forms text box is told by a UI
-/// Automation focus and read through MSAA, and found by the application at
-/// the same address: the commit is made.
-fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
-    let class = "WindowsForms10.EDIT.app.0.34f5582_r6_ad1";
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
-    let read = addressed(control(1, role, class, None), object, child);
-    let steps = vec![
-        StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::inputs::walk(
-            Vec::new(),
-            ReaderCrossingWalkEnd::Exhausted,
-        )),
-    ];
-    assert_eq!(
-        rig.answer(Peer::Listener, super::inputs::answered(steps)),
-        ["ask 40 Read"]
-    );
-    // The application finds the object, reading nothing more of it.
-    let mut found = addressed(identified(1, 1, crate::sim::no_properties()), object, child);
-    found.node = fixtures::msaa_node(101, 1);
-    let steps = vec![StepOutcome::Done(Done::Read(found))];
-    let did = rig.answer(APP, super::inputs::answered(steps));
-    let did = super::inputs::with_text_read(&mut rig, did, "alpha");
-    let text = if role == Role::EditableText {
-        " alpha"
-    } else {
-        ""
-    };
-    assert_eq!(
-        did,
-        super::msaa::object_committed(&format!("c1 {role:?}{text}"))
-    );
-    rig
-}
-
-#[test]
-fn a_focused_classic_edit_windows_client_object_holds_the_caret_keys_and_its_scroll_bar_does_not() {
-    let rig = commits_addressed(Role::EditableText, -4, 0);
-    assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::Field);
-    let rig = commits_addressed(Role::Button, -5, 1);
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
 }
 

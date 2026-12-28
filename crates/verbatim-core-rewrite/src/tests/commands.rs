@@ -788,48 +788,6 @@ pub(super) static LAYOUTS: std::sync::LazyLock<[SettingsFile; 2]> =
         })
     });
 
-/// Each field of the hook's configuration is a setting's: a change of that setting
-/// alone changes that field, and no field is left over.
-#[test]
-fn each_field_of_the_hooks_configuration_is_a_settings() {
-    type Change = fn(&mut SettingsFile);
-    let config = |file: &SettingsFile| {
-        let rules = crate::machinery::commands::hook_rules(file);
-        let config = serde_json::to_value(rules.config).unwrap();
-        config.as_object().unwrap().clone()
-    };
-    let changes: [(&str, Change); 5] = [
-        ("keys", |file| {
-            let caps_lock = verbatim_model::ModifierKeys::new(true, false, false).unwrap();
-            file.verbatim_keys.keys = verbatim_settings::KeysChoice::Chosen(caps_lock);
-        }),
-        ("share_modifier", |file| {
-            file.verbatim_keys.share_modifier = true;
-        }),
-        ("multi_press_timeout_us", |file| {
-            file.keyboard.multi_press_timeout_ms = verbatim_settings::MultiPressMs::new(900);
-        }),
-        ("interrupt_for_characters", |file| {
-            file.keyboard.speech_interrupt_for_characters = false;
-        }),
-        ("interrupt_for_enter", |file| {
-            file.keyboard.speech_interrupt_for_enter = false;
-        }),
-    ];
-    let before = config(&SettingsFile::default());
-    let mut fields = std::collections::BTreeSet::new();
-    for (field, change) in changes {
-        let mut file = SettingsFile::default();
-        change(&mut file);
-        let after = config(&file);
-        let changed = before.keys().filter(|name| before[*name] != after[*name]);
-        assert_eq!(changed.collect::<Vec<_>>(), [field]);
-        fields.insert(field);
-    }
-    let all: std::collections::BTreeSet<_> = before.keys().map(String::as_str).collect();
-    assert_eq!(fields, all);
-}
-
 /// In each keyboard layout every command's gesture has the use its command
 /// states, so no gesture has two; the hook's table holds those and no other,
 /// and swallows no key of an edit field's; and keys the old product had

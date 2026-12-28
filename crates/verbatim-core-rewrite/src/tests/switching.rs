@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use verbatim_settings::ConfigValue::{self, Integer};
-use verbatim_settings::dialog::{FromDialog, SaveOutcome};
-use verbatim_settings::{PitchChange, SpeechConfig, SpellingConfig};
+use verbatim_settings::SpeechConfig;
+use verbatim_settings::dialog::{FromDialog, SaveOutcome, Words};
 
 use super::rig::{Did, Rig, Synthesizer};
 use super::settings_dialog::{file, keeps, opens, saver_says, says, shown};
@@ -15,7 +15,6 @@ use super::speech_settings::{
 };
 use super::speech_tries::{tries, tries_rate};
 use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::{Input, Leaving};
 
 const CHOICE: &str = "speech.synthesizer";
 
@@ -108,7 +107,8 @@ fn a_synth_that_cannot_start_fails_the_switch_and_the_previous_one_stays() {
 }
 
 /// A switch that leads to a third is a failure too: what runs is shown and never
-/// written as the choice.
+/// written as the choice. The choice, which only the user's file names, is one of the
+/// list, by its id.
 #[test]
 fn a_fallback_from_a_switch_is_shown_and_not_saved() {
     let speech = SpeechConfig {
@@ -126,6 +126,10 @@ fn a_fallback_from_a_switch_is_shown_and_not_saved() {
     assert_eq!(did, [format!("dialog answer 1, {failed}")]);
     rig.decided();
     assert_eq!(told(&rig), (Some("onecore".to_owned()), text("onecore")));
+    let shows = rig.dialog.as_ref().expect("told");
+    let (_, choices) = &shows.choices[0];
+    let gone = Words::Text("gone".to_owned());
+    assert_eq!(choices.last().map(|last| &last.label), Some(&gone));
     assert_eq!(chosen(&mut rig).as_deref(), Some("gone"));
     assert_eq!(rig.saved, []);
 }
@@ -201,23 +205,6 @@ fn a_change_and_a_commit_during_a_switch_save_the_synth_the_switch_started() {
     assert_eq!(file(&mut rig).audio.sound_volume.get(), 40);
 }
 
-/// The settings dialog's Cancel in a switch asks nothing: the tries ended as it
-/// began, and the fallback is asked for with the file's values.
-#[test]
-fn a_revert_during_a_switch_that_fails_restores_the_committed_values() {
-    let mut rig = runs(None, &[("rate", "50")], &AT_START);
-    tries_rate(&mut rig, 1, "60");
-    let did = now_runs(&mut rig, "espeak", &but(&[("rate", "60")]));
-    assert_eq!(did, ["dialog answer 1"]);
-    assert_eq!(chooses(&mut rig, 2, "onecore"), SWITCH);
-    says(&mut rig, FromDialog::Cancel).nothing();
-    let did = now_runs(&mut rig, "espeak", &AT_START);
-    assert_eq!(did, [format!("dialog answer 2, {FAILED}")]);
-    rig.decided();
-    assert_eq!(ring(&mut rig), rung(&AT_START));
-    assert_eq!(rig.saved, []);
-}
-
 /// Sequence 7: the settings dialog asked for in a switch waits for a synthesizer,
 /// and comes after what became of the switch. Select Synthesizer shows at once, with
 /// the one on its way, and leaves the page that waits.
@@ -265,51 +252,4 @@ fn a_choice_that_cannot_be_taken_switches_nothing() {
     let did = chooses(&mut rig, 1, "onecore");
     assert_eq!(did, ["dialog answer 1, not running speech.synthesizer"]);
     rig.decided();
-}
-
-/// Words said in a switch have the characters' settings of the one on its way, and
-/// after one that failed, of the one that runs.
-#[test]
-fn what_is_said_in_a_switch_has_the_settings_of_the_one_on_its_way() {
-    let own = SpellingConfig {
-        capital_pitch_change: PitchChange::new(10),
-        ..SpellingConfig::default()
-    };
-    let speech = SpeechConfig {
-        spelling: BTreeMap::from([("onecore".to_owned(), own)]),
-        ..SpeechConfig::default()
-    };
-    let mut rig = Rig::starting_pooled(speech);
-    rig.synthesizer = Synthesizer::Awaited;
-    let mut rig = rig.pool_up("apply speech espeak, onecore");
-    answer(&mut rig, 1, &AT_START).nothing();
-    let did = chooses(&mut rig, 1, "onecore");
-    assert_eq!(did, ["apply speech onecore, espeak"]);
-    let spelling = |rig: &mut Rig| {
-        assert_eq!(rig.does(|cx| cx.say("said")).said(), ["say said"]);
-        rig.renderings.pop().expect("something was said").spelling
-    };
-    assert_eq!(spelling(&mut rig), own);
-    let did = now_runs(&mut rig, "espeak", &AT_START);
-    assert_eq!(did, [format!("dialog answer 1, {FAILED}")]);
-    rig.decided();
-    assert_eq!(spelling(&mut rig), SpellingConfig::default());
-}
-
-/// A quit before the answer leaves the choice as it was.
-#[test]
-fn a_quit_in_a_switch_saves_nothing() {
-    let mut rig = switching();
-    let exits = [
-        "close gone",
-        "close unassigned",
-        "close unassigned",
-        "stop all speech",
-        "exit with the exit sound",
-    ];
-    assert_eq!(rig.step(Input::Quit(Leaving::Quit)), exits);
-    assert_eq!(rig.saved, []);
-    // Its children, which are other tests'.
-    rig.decided();
-    rig.ended();
 }

@@ -152,22 +152,6 @@ fn an_item_that_reads_otherwise_or_was_not_read_is_said_again() {
     }
 }
 
-#[test]
-fn an_item_focused_again_after_a_key_is_said_again() {
-    let mut rig = on_item();
-    assert_eq!(press(&mut rig, 1, says("key")).said(), ["say key"]);
-    said_again(&mut rig);
-}
-
-/// The return to an item after another control, which an MSAA focus committed.
-#[test]
-fn an_item_focused_again_after_another_control_is_said_again() {
-    let mut rig = on_item();
-    let other = super::repeats::takes(&mut rig, client(4), 21);
-    assert_eq!(other.said(), ["say c21"]);
-    said_again(&mut rig);
-}
-
 /// The first focus's own read failed, so nothing was said of it.
 #[test]
 fn an_item_whose_first_focus_gave_up_is_said() {
@@ -293,23 +277,5 @@ fn an_item_whose_first_focus_ran_out_of_time_is_said() {
     let past = StepOutcome::Failed(Failure::PastDue);
     let did = rig.answer(APP, inputs::answered([read, past]));
     did.nothing();
-    said_again(&mut rig);
-}
-
-/// The item whose reader ended has no node, which a new commit gives it, so it is
-/// said.
-#[test]
-fn an_item_focused_again_once_its_reader_ended_is_said_again() {
-    let mut rig = on_item();
-    let ended = rig.step(Input::PipeEnded(rig.generation(APP)));
-    assert_eq!(ended, ["close gone"]);
-    let runs = rig.pass(std::time::Duration::ZERO);
-    assert_eq!(runs, ["open 40", "launch Outpost"]);
-    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
-    // The new outpost does not find it focused.
-    rig.answer(APP, Outcome::NotThere).nothing();
-    let ends = ["ended 40 6", "exited 6 Deliberate(PipeClosed)"];
-    assert_eq!(rig.decided(), ends);
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
     said_again(&mut rig);
 }

@@ -25,7 +25,8 @@ fn table_of(rig: &mut Rig, of: u64, named: &[Named]) -> verbatim_input::HookRule
 }
 
 /// Each setting the hook's rules come from gives the hook its new rules as it is kept,
-/// and several of both the file's sections in one keep give it one table with them all.
+/// changing its own field of the hook's configuration and no other, with no field left
+/// over; and several of both the file's sections in one keep give it one table with them all.
 #[test]
 fn a_keep_of_keyboard_settings_gives_the_hook_one_table() {
     let laptop = || ConfigValue::Text("laptop".to_owned());
@@ -37,12 +38,33 @@ fn a_keep_of_keyboard_settings_gives_the_hook_one_table() {
         ("keyboard.speech_interrupt_for_characters", Flag(false)),
         ("keyboard.speech_interrupt_for_enter", Flag(false)),
     ];
-    let at_start = hook_rules(&Settings::for_e2e("espeak"));
+    let fields = |rules: &verbatim_input::HookRules| {
+        let config = serde_json::to_value(rules.config).unwrap();
+        config.as_object().unwrap().clone()
+    };
+    let at_start = fields(&hook_rules(&Settings::for_e2e("espeak")));
+    let mut changed = Vec::new();
     for named in &every {
         let mut rig = runs(None, &[], &AT_START);
-        let rules = table_of(&mut rig, 1, std::slice::from_ref(named));
-        assert_ne!(rules, at_start, "{named:?}");
+        let now = fields(&table_of(&mut rig, 1, std::slice::from_ref(named)));
+        let differ = at_start.keys().filter(|name| at_start[*name] != now[*name]);
+        changed.push(differ.map(String::as_str).collect::<Vec<_>>());
     }
+    assert_eq!(
+        changed,
+        [
+            ["keys"],
+            ["keys"],
+            ["share_modifier"],
+            ["multi_press_timeout_us"],
+            ["interrupt_for_characters"],
+            ["interrupt_for_enter"]
+        ]
+    );
+    changed.sort();
+    changed.dedup();
+    let all: Vec<_> = at_start.keys().map(String::as_str).collect();
+    assert_eq!(changed.concat(), all, "no field is left over");
 
     let mut rig = runs(None, &[], &AT_START);
     let rules = table_of(&mut rig, 1, &every);

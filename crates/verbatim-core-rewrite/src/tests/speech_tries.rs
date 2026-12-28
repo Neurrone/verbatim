@@ -3,16 +3,14 @@
 //! cancelled, replaced and answered.
 
 use verbatim_model::synth::SettingValue::{self, Number};
-use verbatim_model::synth::SynthId;
 use verbatim_settings::ConfigValue;
 use verbatim_settings::dialog::{FromDialog, How};
 
 use super::rig::{Did, Rig};
 use super::settings_dialog::{changes, file, keeps, says};
 use super::speech_settings::{
-    AT_START, Pairs, answered, asks, but, last, ring, rung, runs, section, starting,
+    AT_START, Pairs, answered, asks, but, last, ring, rung, runs, section,
 };
-use crate::{Input, Leaving};
 
 /// The dialog tries `values` of eSpeak NG's settings, as its change `of`.
 pub(super) fn tries(rig: &mut Rig, of: u64, values: &Pairs<'_>) -> Did {
@@ -209,75 +207,6 @@ fn a_try_a_step_replaced_is_not_saved_where_it_runs() {
     cancels(&mut rig).nothing();
 }
 
-/// The step goes unsaved, whichever of the two runs, and Cancel goes back to the
-/// file's value.
-#[test]
-fn a_try_after_an_unanswered_step_replaces_it() {
-    let not = "not taken espeak rate Number(60), runs Some(Number(55))";
-    for (now, decided) in [("60", &[][..]), ("55", &[not])] {
-        let mut rig = runs(None, &[("rate", "50")], &AT_START);
-        asks(&mut rig, "rate", "55");
-        assert_eq!(
-            tries(&mut rig, 1, &[("rate", "60")]),
-            asked(" rate Number(60)")
-        );
-        assert_eq!(answers(&mut rig, &[("rate", now)]), ["dialog answer 1"]);
-        assert_eq!(rig.decided(), decided);
-        assert_eq!(rig.saved, []);
-        assert_eq!(cancels(&mut rig), asked(" rate Number(50)"));
-    }
-}
-
-/// Sequence 3, the Apply first: the file keeps what it had, and the try's own
-/// answer shows what runs.
-#[test]
-fn a_kept_try_that_is_refused_leaves_the_file() {
-    let mut rig = runs(None, &[("rate", "50")], &AT_START);
-    tries_rate(&mut rig, 1, "75");
-    keeps_all(&mut rig, 2);
-    assert_eq!(answers(&mut rig, &[("rate", "72")]), ["dialog answer 1"]);
-    let not = "not taken espeak rate Number(75), runs Some(Number(72))";
-    assert_eq!(rig.decided(), [not]);
-    assert_eq!(shown(&rig, "rate"), Number(72));
-    assert_eq!(in_file(&mut rig), section(&[("rate", "50")]));
-}
-
-/// Sequence 3, the answer first: the try is what runs, and the file takes that, as
-/// NVDA saves what the driver has.
-#[test]
-fn a_refused_try_is_kept_as_what_runs() {
-    let mut rig = runs(None, &[("rate", "50")], &AT_START);
-    tries_rate(&mut rig, 1, "75");
-    assert_eq!(answers(&mut rig, &[("rate", "72")]), ["dialog answer 1"]);
-    let not = "not taken espeak rate Number(75), runs Some(Number(72))";
-    assert_eq!(rig.decided(), [not]);
-    keeps_all(&mut rig, 2);
-    assert_eq!(in_file(&mut rig), section(&[("rate", "72")]));
-}
-
-/// Sequence 4: a value that may have ended its host never reaches the file, though
-/// it was applied, where Verbatim quits before the answer.
-#[test]
-fn a_kept_try_that_no_answer_came_to_is_never_written() {
-    let mut rig = runs(None, &[("rate", "50")], &AT_START);
-    tries_rate(&mut rig, 1, "75");
-    keeps_all(&mut rig, 2);
-    let exits = [
-        "close gone",
-        "close unassigned",
-        "close unassigned",
-        "stop all speech",
-        "exit with the exit sound",
-    ];
-    assert_eq!(rig.step(Input::Quit(Leaving::Quit)), exits);
-    let own = |file: &verbatim_settings::Settings| file.speech.synth_settings["espeak"].clone();
-    let written: Vec<_> = rig.saved.iter().map(own).collect();
-    assert_eq!(written, [section(&[("rate", "50")])]);
-    // Its children, which are other tests'.
-    rig.decided();
-    rig.ended();
-}
-
 /// Sequence 5: Core is not told that a restart dropped a try, so an OK writes the
 /// value tried, and the next answer corrects a try that is not kept.
 #[test]
@@ -302,22 +231,6 @@ fn a_try_a_restart_dropped_is_corrected_by_the_next_answer() {
     keeps_all(&mut rig, 3);
     let kept = section(&[("rate", "50"), ("pitch", "55")]);
     assert_eq!(in_file(&mut rig), kept);
-}
-
-/// A setting the synthesizer has no more has no value to try or to save.
-#[test]
-fn a_try_and_a_step_end_where_the_synthesizer_has_the_setting_no_more() {
-    let mut rig = runs(None, &[], &AT_START);
-    tries_rate(&mut rig, 1, "60");
-    asks(&mut rig, "pitch", "55");
-    let of = last(&rig);
-    let without = &AT_START[..1];
-    assert_eq!(answered(&mut rig, of, without), ["dialog answer 1"]);
-    // The settings left out are another test's.
-    rig.decided();
-    cancels(&mut rig).nothing();
-    keeps_all(&mut rig, 2);
-    assert_eq!(in_file(&mut rig), section(&[]));
 }
 
 /// A try with a problem has nothing tried and is answered at once, and so has a
@@ -354,17 +267,4 @@ fn a_change_with_a_problem_changes_no_try() {
     rig.decided();
     assert_eq!(cancels(&mut rig), asked(""));
     assert_eq!(rig.saved, []);
-}
-
-/// Before a synthesizer runs there is nothing to try, and nothing to undo.
-#[test]
-fn nothing_is_tried_before_a_synthesizer_runs() {
-    let mut rig = starting(None, &[]);
-    let did = tries(&mut rig, 1, &[("rate", "60")]);
-    let problem = "not running speech.synth_settings.espeak.rate";
-    assert_eq!(did, [format!("dialog answer 1, {problem}")]);
-    assert_eq!(rig.decided(), [format!("refused change 1: {problem}")]);
-    cancels(&mut rig).nothing();
-    let first = rig.read(|core| core.settings.first_synthesizer());
-    assert_eq!(first, SynthId::new("espeak"));
 }

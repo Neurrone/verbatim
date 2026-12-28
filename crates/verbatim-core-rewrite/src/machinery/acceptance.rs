@@ -272,6 +272,7 @@ mod tests {
     use verbatim_model::window::ServingProcess;
     use verbatim_model::{Pid, WindowHandle};
     use verbatim_protocol::peer::EventKind;
+    use verbatim_protocol::peer::tell::EVENT_KINDS;
     use verbatim_protocol::peer::window::{Active, Facet, InFront, Topmost, WindowFacts};
 
     use super::{
@@ -477,8 +478,14 @@ mod tests {
 
     #[test]
     fn a_menu_end_popup_end_switch_end_and_desktop_switch_are_accepted_from_any_window() {
-        assert_eq!(Named::of(EventKind::PopupEnd, None), Named::MenuEnd);
-        for event in [Named::MenuEnd, Named::SwitchEnd, Named::DesktopSwitch] {
+        for (kind, named) in [
+            (EventKind::MenuEnd, Named::MenuEnd),
+            (EventKind::PopupEnd, Named::MenuEnd),
+            (EventKind::SwitchEnd, Named::SwitchEnd),
+            (EventKind::DesktopSwitch, Named::DesktopSwitch),
+        ] {
+            let event = Named::of(kind, None);
+            assert_eq!(event, named);
             assert_eq!(
                 accept(event, Some(&background("#32768")), false),
                 Acceptance::Accepted(Why::AnyWindow)
@@ -640,14 +647,22 @@ mod tests {
     #[test]
     fn an_untested_kind_is_accepted_from_a_background_window() {
         let none = Requested::default();
-        for kind in [
-            EventKind::UiaNotification,
-            EventKind::UiaActiveTextPosition,
+        let mut untested = EVENT_KINDS.to_vec();
+        untested.retain(|kind| Named::tested(*kind, None).is_none());
+        let expected = [
             EventKind::Destroy,
             EventKind::ConsoleCaret,
+            EventKind::ConsoleUpdateRegion,
+            EventKind::ConsoleUpdateSimple,
+            EventKind::ConsoleUpdateScroll,
+            EventKind::ConsoleLayout,
+            EventKind::UiaNotification,
+            EventKind::UiaActiveTextPosition,
             EventKind::TerminalChanged,
             EventKind::HungWindow,
-        ] {
+        ];
+        assert_eq!(untested, expected);
+        for kind in expected {
             let event = Named::tested(kind, None);
             assert_eq!(
                 accept(event, Some(&background("Button")), false),

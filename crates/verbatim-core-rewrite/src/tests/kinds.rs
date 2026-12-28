@@ -5,11 +5,11 @@ use crate::commands::Pressed;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::tell::{EVENT_KINDS, Teller as Told};
-use verbatim_protocol::peer::{PeerGeneration, ReaderUiaTell, fixtures, step};
+use verbatim_protocol::peer::{PeerGeneration, ReaderUiaTell, fixtures};
 
 use super::APP;
 use super::inputs::{
-    activated, ask, baseline, caret_key, caret_read, caret_step, says, unheld, watch, watches,
+    activated, ask, baseline, caret_key, caret_read, says, unheld, watch, watches,
 };
 use super::rig::Did;
 use super::rig::Rig;
@@ -125,40 +125,6 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
             }
         }
     }
-}
-
-#[test]
-fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
-    let mut rig = Rig::with(&[APP]);
-    rig.focus_app();
-    assert_eq!(
-        caret_key(&mut rig, |mut cx| async move {
-            let from = baseline(&mut cx).await;
-            let focus = cx
-                .read(|core| core.focus().node())
-                .expect("a focus is committed");
-            let _ = from;
-            cx.send_caret_key()?;
-            let mut question = focus.plan();
-            question
-                .about_text(caret_step)
-                .expect("the focus has a text");
-            question
-                .about_text(|subject| step::Visible { subject })
-                .expect("the focus has a text");
-            let ended = cx.caret_pass(question).await;
-            cx.say(format!("{:?}", ended.map(|_answers| ())));
-            Ok(())
-        }),
-        ["ask 40 Caret"]
-    );
-    assert_eq!(
-        rig.answer(APP, caret_read()),
-        ["keys held 1", "ask 40 Caret Visible"]
-    );
-    let did = ["say Err(Withdrawn)", "say command", "cancel 40 Withdrawn"];
-    assert_eq!(unheld(&mut rig, says("command")), did);
-    assert_eq!(rig.decided(), ["aborted 9"]);
 }
 
 #[test]

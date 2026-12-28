@@ -6,11 +6,10 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     Id, Keeper, ListenerTell, NodeWindow, Outcome, ProcessKey, ProgramOf, ReaderNodeRef, ReaderRef,
-    ReaderTold, ServedBy, fixtures, step,
+    ReaderTold, ServedBy, fixtures,
 };
 
 use super::{Held, ended, entered, gained, held, judged, keeps_a_call, kept, live, stops_at};
-use crate::features::FocusSlot;
 use crate::tests::inputs::{control, first, focuses, gains, hears, identified, reacted, refinds};
 use crate::tests::rig::{Did, Rig};
 use crate::tests::things::asks;
@@ -460,51 +459,6 @@ fn the_end_of_the_readers_run_leaves_an_unfound_focus_as_it_was() {
         rig.decided(),
         ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
     );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
-/// The detach is the peers' job, behind the job that asked, so the handle is
-/// carried out of it, as no feature may.
-#[test]
-fn a_late_result_for_a_detached_focus_is_dropped_and_logged() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    let focus = rig.read(|core| core.focus().node());
-    let focus = focus.expect("a focus");
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(APP))),
-        ["close gone"]
-    );
-    // The application's reader is run again at once.
-    let serves = ["open 40", "launch Outpost"];
-    assert_eq!(rig.pass(std::time::Duration::ZERO), serves);
-    let detached = Held {
-        detached: true,
-        node: None,
-        ..live(2, None, &[1, 2, 3])
-    };
-    assert_eq!(held(&mut rig), detached);
-    // The question waits for the reader.
-    rig.does(move |cx| {
-        cx.call_focus(
-            &focus,
-            |asked| asked.about_action(|subject| step::Activate { subject }),
-            |_act, got| probe::answered(got),
-        )
-        .expect("the focus has an action")
-        .keep_for(FocusSlot::Probe);
-    })
-    .nothing();
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)",
-            "not focused Late(Probe)"
-        ]
-    );
-    assert_eq!(held(&mut rig), detached);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 

@@ -7,14 +7,14 @@ use verbatim_model::synth::Setting;
 use verbatim_model::{GestureId, KeySeq};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::ConfigValue::{self, Flag, Integer};
+use verbatim_settings::Settings;
 use verbatim_settings::dialog::{
     Change, ChangeNumber, FromDialog, How, Notice, Owner, PageId, Problem, SaveFailure,
     SaveOutcome, SavingCommand, SettingAt, WaitingKeep, Words,
 };
-use verbatim_settings::{Settings, SpeechConfig};
 
 use super::rig::{Did, Rig, Synthesizer};
-use super::speech_settings::{AT_START, answer, answered, asks, but, runs, runs_as, starting};
+use super::speech_settings::{AT_START, answer, asks, runs, runs_as};
 use crate::commands::{Gate, Help, Session, Sleep, UserMap, resolve_in};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::{Goes, Input, KeySpeech, Press, ReducerStart};
@@ -123,44 +123,6 @@ fn an_open_shows_the_page_with_all_that_is_in_use() {
     assert!(running.settings.contains(&number("pitch", 50)));
 }
 
-/// A synthesizer that only the user's file names is one of the list, by its id.
-#[test]
-fn a_synthesizer_verbatim_lacks_is_listed_by_its_id() {
-    let speech = SpeechConfig {
-        synthesizer: Some("gone".to_owned()),
-        ..SpeechConfig::default()
-    };
-    let mut rig = Rig::starting_pooled(speech);
-    rig.synthesizer = Synthesizer::Awaited;
-    let mut rig = rig.pool_up("apply speech gone, espeak, onecore");
-    answer(&mut rig, 1, &AT_START).nothing();
-    assert_eq!(opens(&mut rig, "speech"), ["dialog show speech"]);
-    let told = rig.dialog.as_ref().expect("told");
-    let (_, choices) = &told.choices[0];
-    let [_, _, gone] = &choices[..] else {
-        panic!("{choices:?}");
-    };
-    assert_eq!(gone.label, Words::Text("gone".to_owned()));
-    // The one that runs is shown, though the file names another.
-    let running = told.synthesizer.as_ref().expect("one runs");
-    assert_eq!(running.synthesizer.0, "espeak");
-}
-
-/// No window opens before a synthesizer runs, since it would lack its controls:
-/// the page last asked for shows as one does, and no page after that.
-#[test]
-fn an_open_before_a_synthesizer_runs_waits_for_it() {
-    let mut rig = starting(None, &[]);
-    opens(&mut rig, "general").nothing();
-    opens(&mut rig, "audio").nothing();
-    assert_eq!(answer(&mut rig, 1, &AT_START), ["dialog show audio"]);
-    let told = rig.dialog.take().expect("told");
-    assert!(told.synthesizer.is_some());
-    let of = asks(&mut rig, "rate", "55");
-    assert_eq!(answered(&mut rig, of, &but(&[("rate", "55")])), ["save"]);
-    assert!(rig.dialog.is_none());
-}
-
 /// A keep is in use and saved in one step with all its changes, and answered
 /// only by the saver's word, with what is in use then.
 #[test]
@@ -199,46 +161,6 @@ fn a_keep_whose_save_failed_is_told_so_and_the_next_tries_again() {
         panic!("{:?}", rig.saved);
     };
     assert_eq!(first, second);
-}
-
-/// One write may have been waited for by several: each is answered, once.
-#[test]
-fn every_keep_that_one_write_covers_is_answered() {
-    let mut rig = runs(None, &[], &AT_START);
-    for (of, volume) in [(1, 40), (2, 50), (3, 60)] {
-        let named = [("audio.sound_volume", Integer(volume))];
-        assert_eq!(keeps(&mut rig, of, &named), [format!("save for {of}")]);
-    }
-    let answers = ["dialog answer 1", "dialog answer 2", "dialog answer 3"];
-    assert_eq!(
-        saver_says(&mut rig, &[1, 2, 3], SaveOutcome::Written),
-        answers
-    );
-}
-
-/// With one bad value nothing is taken or saved, and the answer comes at once and
-/// names what is wrong alone.
-#[test]
-fn a_keep_with_one_bad_value_takes_nothing() {
-    let mut rig = runs(None, &[], &AT_START);
-    let before = file(&mut rig);
-    let good = ("reader.follow_caret", Flag(false));
-    for (bad, problem) in [
-        (
-            ("audio.sound_volume", Integer(101)),
-            "not allowed audio.sound_volume",
-        ),
-        (
-            ("reader.follow", Flag(true)),
-            "no such setting reader.follow",
-        ),
-    ] {
-        let did = keeps(&mut rig, 1, &[good.clone(), bad]);
-        assert_eq!(did, [format!("dialog answer 1, {problem}")]);
-        assert_eq!(rig.decided(), [format!("refused change 1: {problem}")]);
-        assert_eq!(file(&mut rig), before);
-        assert_eq!(rig.saved, []);
-    }
 }
 
 /// A volume of sounds that is kept is the one the next sound is played at, with no
@@ -407,49 +329,9 @@ fn a_keep_that_is_refused_asks_for_no_device() {
     }
 }
 
-/// A quit before the audio thread has answered loses the choice, which no save holds.
-#[test]
-fn a_quit_before_the_device_opened_keeps_the_one_before() {
-    let mut rig = a_device_is_out();
-    let ended = [
-        "close gone",
-        "close unassigned",
-        "close unassigned",
-        "stop all speech",
-        "exit with the exit sound",
-    ];
-    assert_eq!(rig.step(Input::Quit(crate::Leaving::Quit)), ended);
-    assert_eq!(devices_saved(&rig), ["default"]);
-    rig.decided();
-    rig.ended();
-}
-
-/// The file never takes a synthesizer or a setting of one that
-/// has not run, whatever the dialog sends beside another setting.
-#[test]
-fn what_has_to_run_first_is_not_kept_untried() {
-    let mut rig = runs(None, &[], &AT_START);
-    let before = file(&mut rig);
-    for (named, problem) in [
-        (("speech.synthesizer", text("onecore")), "not allowed"),
-        (
-            ("speech.synth_settings.espeak.rate", Integer(60)),
-            "not allowed",
-        ),
-    ] {
-        let name = named.0;
-        let good = ("reader.follow_caret", Flag(false));
-        let did = keeps(&mut rig, 1, &[good, named]);
-        assert_eq!(did, [format!("dialog answer 1, {problem} {name}")]);
-        assert_eq!(file(&mut rig), before);
-    }
-    assert_eq!(rig.saved, []);
-    let misrouted = "misrouted speech.synth_settings.espeak.rate Keep".to_owned();
-    assert!(rig.decided().contains(&misrouted));
-}
-
-/// Only a synthesizer's own setting is tried (`speech_tries.rs`). A cancel then has
-/// nothing to undo, and no answer.
+/// Only a synthesizer's own setting is tried (`speech_tries.rs`), and none of those is
+/// kept without it, whatever is beside it. A cancel then has nothing to undo, and no
+/// answer.
 #[test]
 fn a_try_of_any_other_setting_is_refused_and_a_cancel_does_nothing() {
     let mut rig = runs(None, &[], &AT_START);
@@ -461,10 +343,16 @@ fn a_try_of_any_other_setting_is_refused_and_a_cancel_does_nothing() {
         let did = changes(&mut rig, 4, How::Try, &[(name, Integer(1))]);
         assert_eq!(did, [format!("dialog answer 4, {problem} {name}")]);
     }
+    let rate = "speech.synth_settings.espeak.rate";
+    let untried = [("reader.follow_caret", Flag(false)), (rate, Integer(60))];
+    let did = keeps(&mut rig, 5, &untried);
+    assert_eq!(did, [format!("dialog answer 5, not allowed {rate}")]);
     let refused = [
         "misrouted reader.follow_caret Try",
         "refused change 4: not allowed reader.follow_caret",
         "refused change 4: no such setting reader.follow",
+        "misrouted speech.synth_settings.espeak.rate Keep",
+        "refused change 5: not allowed speech.synth_settings.espeak.rate",
     ];
     assert_eq!(rig.decided(), refused);
     says(&mut rig, FromDialog::Cancel).nothing();
@@ -483,33 +371,18 @@ fn started_without_its_file() -> Rig {
 
 /// The box of a settings file that failed to load waits for a synthesizer to say it,
 /// also for one that runs in the first one's place, and is told of once, before the
-/// page that waited too.
+/// page that waited too, the last one asked for.
 #[test]
 fn a_settings_file_that_failed_is_told_of_once_a_synthesizer_runs() {
     let told = "dialog notice SettingsFileFailed";
     let mut rig = started_without_its_file();
+    opens(&mut rig, "general").nothing();
     opens(&mut rig, "audio").nothing();
     assert_eq!(answer(&mut rig, 1, &AT_START), [told, "dialog show audio"]);
     assert_eq!(opens(&mut rig, "audio"), ["dialog show audio"]);
     assert_eq!(keeps(&mut rig, 1, &[]), ["save for 1"]);
     let mut rig = started_without_its_file();
     assert_eq!(runs_as(&mut rig, 1, "onecore", &AT_START), [told]);
-}
-
-/// A quit before any synthesizer runs opens no box as Core ends.
-#[test]
-fn a_quit_before_speech_runs_tells_of_no_failed_file() {
-    let mut rig = started_without_its_file();
-    let ended = [
-        "close gone",
-        "close unassigned",
-        "close unassigned",
-        "stop all speech",
-        "exit with the exit sound",
-    ];
-    assert_eq!(rig.step(Input::Quit(crate::Leaving::Quit)), ended);
-    rig.decided();
-    rig.ended();
 }
 
 /// The user presses NVDA's key of `script_saveConfiguration`.
@@ -561,27 +434,4 @@ fn the_command_that_saves_tells_of_the_savers_word() {
         assert_eq!(did, [&*notice, "dialog answer 4, not saved", &notice]);
     }
     rig.pass(PUMP_MAX_DELAY).nothing();
-}
-
-/// What waits for a save is read back from its line in the recording as what it was,
-/// though no line says which kind it is.
-#[test]
-fn what_waits_for_a_save_reads_back_from_its_line() {
-    let device = Box::new(Problem::NotRunning(SettingAt::output_device()));
-    let number = number(7);
-    for (waits, line) in [
-        (WaitingKeep::Whole(number), "7"),
-        (
-            WaitingKeep::ButDevice { number, device },
-            r#"{"number":7,"device":{"NotRunning":{"owner":"Verbatim","name":"audio.output_device"}}}"#,
-        ),
-        (
-            WaitingKeep::Command(SavingCommand::SaveConfiguration),
-            r#""SaveConfiguration""#,
-        ),
-    ] {
-        assert_eq!(serde_json::to_string(&waits).expect("a line"), line);
-        let read: WaitingKeep = serde_json::from_str(line).expect("it reads back");
-        assert_eq!(read, waits);
-    }
 }

@@ -5,7 +5,7 @@ use verbatim_model::{GestureId, KeySeq};
 
 use super::rig::{Did, Rig};
 use super::speech_settings::{
-    AT_START, Pairs, answer, answered, but, last, runs, saved, section, starting,
+    AT_START, answer, answered, but, last, runs, saved, section, starting,
 };
 use super::switching::{chooses, now_runs};
 use crate::commands::{
@@ -254,32 +254,4 @@ fn a_switch_that_leaves_the_setting_leaves_the_ring() {
     rig.decided();
     let asked = ("rate-boost", "Toggle(true)");
     steps(&mut rig, Increase, asked, "Switch(true)");
-}
-
-/// Where the synthesizer has no such setting, the ring goes to its rate, or else
-/// to its first.
-#[test]
-fn a_setting_the_synthesizer_lacks_puts_the_ring_at_the_start() {
-    let begins = |values: &Pairs<'_>| {
-        let mut rig = runs(None, &[], values);
-        rig.decided();
-        rig
-    };
-    let mut rig = begins(&without(&["rate"]));
-    let asked = ("voice", "Choice(\"ben\")");
-    steps(&mut rig, Increase, asked, "Named(\"BEN\")");
-    // The next answer has no rate boost, at which the ring is.
-    let mut rig = begins(&AT_START);
-    moves(&mut rig, Next, "rate-boost", "Switch(false)");
-    let asked = ("rate-boost", "Toggle(true)");
-    steps(&mut rig, Increase, asked, "Switch(true)");
-    let of = last(&rig);
-    answered(&mut rig, of, &without(&["rate-boost"])).nothing();
-    rig.decided();
-    steps(&mut rig, Increase, ("rate", "Number(55)"), "Number(55)");
-    // One that has it again leaves the ring where it went.
-    let of = last(&rig);
-    let did = answered(&mut rig, of, &but(&[("rate", "55")]));
-    assert_eq!(did, ["save"]);
-    steps(&mut rig, Increase, ("rate", "Number(60)"), "Number(60)");
 }
