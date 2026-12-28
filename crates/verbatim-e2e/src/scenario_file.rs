@@ -14,7 +14,7 @@ use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::held::{Held, Run, Said, spoken};
 use verbatim_scenario::scenario::{
-    Action, After, Browser, Check, Evidence, Fault, Fixture, Keys, Start, Step, Text,
+    Action, After, Browser, Check, Evidence, Fault, Fixture, Keys, SettingsFile, Start, Step, Text,
 };
 use verbatim_scenario::speech;
 
@@ -678,6 +678,14 @@ impl Live {
             Some(Check::Dump) => {
                 if let Err(error) = scenario.ask_dump() {
                     panic!("check dump: {error}");
+                }
+            }
+            Some(Check::SettingsBackup) => {
+                let SettingsFile::Broken(text) = &self.found.scenario.settings_file else {
+                    unreachable!("the parser has the check with a broken file alone");
+                };
+                if let Err(error) = scenario.require_backup(text) {
+                    panic!("check settings-backup: {error}");
                 }
             }
             // Checked once the run's logs are collected (`crate::registry`).

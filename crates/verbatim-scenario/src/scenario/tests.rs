@@ -618,3 +618,81 @@ fn a_setting_is_one_of_the_files_and_of_nvdas_where_nvda_runs() {
         assert_eq!(parsed(head), Err(why.to_owned()), "{head}");
     }
 }
+
+/// The settings file a reader finds is its run's own, one nothing writes over, or a
+/// text that fails to load, whose box alone lets the start end on a focus.
+#[test]
+fn a_settings_file_is_broken_or_unwritable_and_in_its_place() {
+    const NONE: &str = "reference none Verbatim's file\nstart body";
+    const BROKEN: &str = r#"settings-file text="locale = [not valid\n""#;
+    let parsed = |head: &str, until: &str, check: &str| {
+        let body = format!("body\nstart-reader\n  until {until}\n{check}");
+        Scenario::parse("x", &format!("{head}\n{body}"))
+    };
+    let found = parsed(
+        &format!("{NONE}\n{BROKEN}"),
+        "focus OK",
+        "check settings-backup",
+    )
+    .expect("parses");
+    assert_eq!(
+        found.settings_file,
+        SettingsFile::Broken("locale = [not valid\n".to_owned())
+    );
+    assert_eq!(found.check, Some(Check::SettingsBackup));
+    let found = parsed(
+        &format!("{NONE}\nsettings-file unwritable\nsetting audio.sound_volume 40"),
+        "handled",
+        "",
+    )
+    .expect("parses");
+    assert_eq!(found.settings_file, SettingsFile::Unwritable);
+    let own = parsed(NONE, "handled", "").expect("parses");
+    assert_eq!(own.settings_file, SettingsFile::Own);
+    for (head, until, check, why) in [
+        (
+            format!("{NONE}\nsettings-file missing"),
+            "handled",
+            "",
+            "line 3: \"missing\" is not unwritable or text= with a JSON string",
+        ),
+        (
+            format!("{NONE}\nsettings-file text=\"[audio]\""),
+            "handled",
+            "",
+            "line 3: \"[audio]\" loads: what a file that loads holds is given by the field setting",
+        ),
+        (
+            format!("{NONE}\n{BROKEN}\n{BROKEN}"),
+            "handled",
+            "",
+            "line 4: this field comes once",
+        ),
+        (
+            BROKEN.to_owned(),
+            "handled",
+            "",
+            "NVDA has a settings file of its own, so a scenario with a settings-file says reference none",
+        ),
+        (
+            format!("{NONE}\n{BROKEN}\nsetting audio.sound_volume 40"),
+            "handled",
+            "",
+            "a settings-file with a text holds no setting and no theme",
+        ),
+        (
+            format!("{NONE}\nsettings-file unwritable"),
+            "handled",
+            "check settings-backup",
+            "check settings-backup is of a settings-file with a text",
+        ),
+        (
+            format!("{NONE}\nsettings-file unwritable"),
+            "focus OK",
+            "",
+            "step 1: start-reader: start-reader sends no input, so it ends until handled alone",
+        ),
+    ] {
+        assert_eq!(parsed(&head, until, check), Err(why.to_owned()), "{head}");
+    }
+}

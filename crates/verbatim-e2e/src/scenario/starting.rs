@@ -15,7 +15,7 @@ use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_log::{NoSelection, Selection, VERBATIM_LOG};
 use verbatim_process::recording::trace::TEST_RING_BYTES;
-use verbatim_scenario::scenario::Saved;
+use verbatim_scenario::scenario::SettingsFile;
 
 use super::collected::crash_dumps;
 use super::documents::{
@@ -28,7 +28,7 @@ use super::images::{
     stage_binaries, stage_directory, verbatim_exe_path, verbatim_stderr_log_path,
 };
 use super::names::is_harness_window;
-use super::settings::{run_settings, stage_theme, write_remote_settings, write_settings};
+use super::settings::{Given, hold, stage_theme, write_given, write_remote_settings};
 use super::trace_dumps::{DUMPED_RING_BYTES, dumps_folder_entries};
 use super::verbatim_run::end_with_its_recording;
 use super::{
@@ -210,20 +210,13 @@ impl ScenarioRun {
     /// its starting state, an earlier run's leftovers cannot be cleaned up,
     /// the recording cannot start, or Verbatim does not become ready.
     pub fn launch_with(
-        (theme, set): (Option<&Path>, &[Saved]),
+        given: Given<'_>,
         before: Option<Opened>,
         lines: Option<Selection>,
         keeping: Keeping,
         run_lock: &mut RunLock,
     ) -> io::Result<Self> {
-        Self::start(
-            (theme, set),
-            before,
-            &REWRITE,
-            (lines, keeping),
-            None,
-            run_lock,
-        )
+        Self::start(given, before, &REWRITE, (lines, keeping), None, run_lock)
     }
 
     /// [`ScenarioRun::launch_with`] for NVDA's reference run ([`crate::nvda_run`]),
@@ -237,8 +230,13 @@ impl ScenarioRun {
         before: Option<Opened>,
         run_lock: &mut RunLock,
     ) -> io::Result<Self> {
+        let given = Given {
+            theme: None,
+            settings: &[],
+            file: &SettingsFile::Own,
+        };
         Self::start(
-            (None, &[]),
+            given,
             before,
             &REWRITE,
             (None, Keeping::AsAsked),
@@ -255,7 +253,7 @@ impl ScenarioRun {
     /// [`ScenarioRun::launch_with`], or a run against another reader when
     /// `other` connects to its speech.
     fn start(
-        (theme, set): (Option<&Path>, &[Saved]),
+        given: Given<'_>,
         before: Option<Opened>,
         images: &'static Images,
         (lines, keeping): (Option<Selection>, Keeping),
@@ -307,20 +305,21 @@ impl ScenarioRun {
                 verbatim_exe.display()
             )));
         }
-        let (launch_exe, launch_dir) = if remote {
+        let (launch_exe, launch_dir, settings_held) = if remote {
             let exe_dir = verbatim_exe
                 .parent()
                 .ok_or_else(|| io::Error::other("verbatim.exe path has no parent directory"))?
                 .to_path_buf();
-            (verbatim_exe, exe_dir)
+            (verbatim_exe, exe_dir, None)
         } else {
             let source_dir = verbatim_exe
                 .parent()
                 .ok_or_else(|| io::Error::other("verbatim.exe path has no parent directory"))?;
             let stage_dir = stage_binaries(source_dir, images)?;
-            write_settings(&stage_dir, &run_settings(theme, set)?)?;
-            stage_theme(&stage_dir, theme)?;
-            (stage_dir.join(images.launched), stage_dir)
+            write_given(&stage_dir, given)?;
+            stage_theme(&stage_dir, given.theme)?;
+            let held = hold(&stage_dir, given.file)?;
+            (stage_dir.join(images.launched), stage_dir, held)
         };
         let exe_str = launch_exe
             .to_str()
@@ -333,7 +332,7 @@ impl ScenarioRun {
         let stderr_path = verbatim_stderr_log_path(&launch_dir)?;
 
         if remote {
-            write_remote_settings(&mut agent, &run_dir, theme, set)?;
+            write_remote_settings(&mut agent, &run_dir, given)?;
         }
         // Leftovers are closed first, while a window of theirs is still where
         // it was, not minimized.
@@ -508,6 +507,7 @@ impl ScenarioRun {
             folders: in_front.into_iter().map(|(_, folder)| folder).collect(),
             stderr_log_path: started.stderr_log_path,
             run_dir,
+            _settings_held: settings_held,
             run_folders: started.run_folder.into_iter().collect(),
             last_input: None,
             expected_exits: Vec::new(),

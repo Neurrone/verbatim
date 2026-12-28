@@ -29,6 +29,15 @@ A scenario runs with the default theme unless its file says `theme <name>`, abov
 
 `setting <path> <value>`, above the fixtures, has the reader start with a setting other than a run's own, as `setting reader.delayed_character_descriptions true`: the names in [the settings file](../reference/settings-format.md) with dots between, and its value. NVDA starts with its own setting and value for the same, by `nvda::SETTINGS` (`crates/verbatim-settings/src/nvda.rs`), and a scenario with a setting NVDA lacks says `reference none <reason>`.
 
+### Running a scenario with a settings file that fails
+
+`settings-file`, above the fixtures and with `reference none <reason>`, has Verbatim find a settings file that is not a run's own:
+
+- `settings-file text="<text>"`: this text, a JSON string, which must fail to load. The scenario then has no `setting` and no `theme`, and Verbatim starts on the defaults, at a slower rate of speech than a run's. `start-reader` may end `until focus <name>`, since a box opens, and `check settings-backup` after the last step holds that the backup has the text.
+- `settings-file unwritable`: each save fails. The suite holds the file open so that nothing can replace it, and Windows lets go of it however the run ends. It runs only against an agent on this machine.
+
+Every run writes its settings file afresh and removes an earlier run's backup as it starts.
+
 To run against an agent of your own:
 
 ```

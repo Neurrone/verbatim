@@ -3,6 +3,7 @@
 
 mod action;
 mod saved;
+mod settings_file;
 
 use std::fmt;
 
@@ -12,6 +13,7 @@ use verbatim_input::keys::vk_from_name;
 
 pub use action::{Action, CoreFault, Fault, ReaderCrash};
 pub use saved::Saved;
+pub use settings_file::SettingsFile;
 
 use crate::text;
 
@@ -39,6 +41,8 @@ pub struct Scenario {
     /// <path> <value>`, by Verbatim's name and value, which NVDA is given by its
     /// own.
     pub settings: Vec<Saved>,
+    /// The settings file the reader finds: `settings-file`.
+    pub settings_file: SettingsFile,
     /// Its fixtures, in the order they run.
     pub fixtures: Vec<Fixture>,
     /// Its steps, of which there is at least one.
@@ -84,6 +88,9 @@ pub enum Check {
     /// the run said (`books/dev/src/explanation/design/dumps.md`, "Replaying a
     /// dump"). The reader must still run then, so no step ends `until exit`.
     Dump,
+    /// `check settings-backup`: beside the settings file is its backup, holding
+    /// the text of the scenario's `settings-file`.
+    SettingsBackup,
 }
 
 impl Check {
@@ -95,6 +102,7 @@ impl Check {
                 .map_err(|error| format!("{code:?} is no exit code: {error}")),
             ("traced", "") => Ok(Self::Traced),
             ("dump", "") => Ok(Self::Dump),
+            ("settings-backup", "") => Ok(Self::SettingsBackup),
             _ => Err(format!("{line:?} is no fact the runner checks")),
         }
     }
@@ -106,6 +114,7 @@ impl fmt::Display for Check {
             Self::ExitCode(code) => write!(formatter, "check exit-code {code}"),
             Self::Traced => formatter.write_str("check traced"),
             Self::Dump => formatter.write_str("check dump"),
+            Self::SettingsBackup => formatter.write_str("check settings-backup"),
         }
     }
 }
@@ -453,6 +462,7 @@ impl Scenario {
             start: Start::BeforeBody,
             theme: None,
             settings: Vec::new(),
+            settings_file: SettingsFile::Own,
             fixtures: Vec::new(),
             steps: Vec::new(),
             check: None,
@@ -509,6 +519,7 @@ impl Scenario {
         {
             return Err(format!("{why}, so its scenario says reference none"));
         }
+        scenario.finds_one_settings_file()?;
         scenario.closes_no_notepad()?;
         scenario.starts_and_quits_in_its_place()?;
         scenario.caret_keys_wait_for_the_caret()?;
@@ -518,9 +529,27 @@ impl Scenario {
         Ok(scenario)
     }
 
+    /// Refuses a `settings-file` in a scenario NVDA runs, whose settings are in a
+    /// file of its own, a broken one with a setting or a theme, which that file would
+    /// hold, and a check of the backup where no broken file is to be kept.
+    fn finds_one_settings_file(&self) -> Result<(), String> {
+        let broken = matches!(self.settings_file, SettingsFile::Broken(_));
+        let why = if self.settings_file != SettingsFile::Own && self.reference == Reference::Nvda {
+            "NVDA has a settings file of its own, so a scenario with a settings-file says reference none"
+        } else if broken && (self.theme.is_some() || !self.settings.is_empty()) {
+            "a settings-file with a text holds no setting and no theme"
+        } else if !broken && self.check == Some(Check::SettingsBackup) {
+            "check settings-backup is of a settings-file with a text"
+        } else {
+            return Ok(());
+        };
+        Err(why.to_owned())
+    }
+
     /// Refuses the reader's own verbs and evidence out of their place: a
     /// `start body` scenario's first step, and its only, is `start-reader`,
-    /// which sends no input and so ends `until handled` alone; such a scenario
+    /// which sends no input and so ends `until handled` alone, or `until focus`
+    /// where a broken settings file has the reader show a box; such a scenario
     /// has no NVDA run and opens at most
     /// one fixture, a text box, before the reader starts, in front for the
     /// reader to start on, since the text box is the one target whose
@@ -558,7 +587,16 @@ impl Scenario {
                 }
             }
             let starting = step.action == Action::StartReader;
-            if starting && (step.until != Evidence::Handled || !step.then.is_empty()) {
+            let shows_box = matches!(self.settings_file, SettingsFile::Broken(_));
+            let ends = match step.until {
+                Evidence::Handled => true,
+                Evidence::Focus(_) => shows_box,
+                Evidence::Caret(_)
+                | Evidence::LastLine(_)
+                | Evidence::Saved(_)
+                | Evidence::Exit => false,
+            };
+            if starting && (!ends || !step.then.is_empty()) {
                 return Err(format!(
                     "{}: start-reader sends no input, so it ends until handled alone",
                     step.heading()
@@ -864,6 +902,10 @@ impl Scenario {
                 }
                 self.settings.push(set);
             }
+            "settings-file" if self.settings_file != SettingsFile::Own => {
+                return Err("this field comes once".to_owned());
+            }
+            "settings-file" => self.settings_file = SettingsFile::parse(rest)?,
             "fixture" => {
                 let fixture = Fixture::parse(rest)?;
                 if self.fixtures.iter().any(|old| old.name() == fixture.name()) {

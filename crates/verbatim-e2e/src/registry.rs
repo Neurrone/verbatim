@@ -37,7 +37,7 @@ use verbatim_scenario::scenario::{Check, Start};
 use crate::artifacts::{self, OutpostCrash, RunResult, ScenarioSummary};
 use crate::cut_short::{self, RunLock};
 use crate::scenario::{
-    Keeping, Opened, ScenarioRun, build_dump_replay, is_remote, launch_evidence_of,
+    Given, Keeping, Opened, ScenarioRun, build_dump_replay, is_remote, launch_evidence_of,
     launched_verbatim, write_launch_evidence, write_start_failure,
 };
 use crate::scenario_file::Walked;
@@ -280,15 +280,12 @@ fn run(def: &ScenarioDef) {
         .and_then(|()| def.opened())
         .and_then(|before| {
             let theme = def.found.theme();
-            let theme = theme.as_deref();
-            let set = &def.found.scenario.settings;
-            ScenarioRun::launch_with(
-                (theme, set),
-                before,
-                def.lines(),
-                def.keeping(),
-                &mut run_lock,
-            )
+            let given = Given {
+                theme: theme.as_deref(),
+                settings: &def.found.scenario.settings,
+                file: &def.found.scenario.settings_file,
+            };
+            ScenarioRun::launch_with(given, before, def.lines(), def.keeping(), &mut run_lock)
         });
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);

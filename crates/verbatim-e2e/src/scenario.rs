@@ -85,6 +85,7 @@ pub(crate) use launch_evidence::{
     write_start_failure,
 };
 pub use names::{DOCUMENT_MARKER, harness_marker, run_token};
+pub use settings::Given;
 use starting::no_verbatim;
 pub use starting::{Keeping, Launch, Start};
 
@@ -278,6 +279,8 @@ pub struct ScenarioRun {
     folders: Vec<String>,
     stderr_log_path: String,
     run_dir: String,
+    /// The settings file, held so that no save replaces it, where the scenario says so.
+    _settings_held: Option<std::fs::File>,
     /// Each recorded launch's folder, by the guardian's process id, in
     /// launch order.
     run_folders: Vec<(u32, RunFolder)>,
