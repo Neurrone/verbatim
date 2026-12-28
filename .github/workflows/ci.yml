@@ -84,8 +84,9 @@ jobs:
           fi
           # Read the whole list before matching: with pipefail, `grep -q`
           # quitting early ends `git diff` on a broken pipe, which read a large
-          # code change as documentation only.
-          changed=$(git diff --name-only "$base" "$GITHUB_SHA")
+          # code change as documentation only. A moved document is listed by both
+          # names, since a test may read the old one.
+          changed=$(git diff --name-only --no-renames "$base" "$GITHUB_SHA")
           # These documents are read by tests or by checks of `cargo xtask ci`
           # other than that of the documents' links, and these files of
           # uia-facts/ by its checks of that folder's settings and of its
