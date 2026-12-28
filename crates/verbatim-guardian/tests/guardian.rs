@@ -141,11 +141,8 @@ fn bound() -> Duration {
 /// The guardian's executable, which cargo builds for this test.
 const GUARDIAN: &str = env!("CARGO_BIN_EXE_verbatim-guardian");
 
-/// The folder each test's own is made in, on the build's drive. In the system's
-/// temp folder, on a drive where Windows Defender looks at each new file before
-/// it is run, the first run of each copied program waited for that, up to 4
-/// seconds on a busy machine, and a test of copies took 3.4 to 5.7 seconds alone;
-/// on the build's Dev Drive it takes 2.7 (Claude, 2026-12-24).
+/// The folder each test's own is made in, on the build's drive, where the
+/// build's programs can be linked into it ([`copies`]).
 const TEMP: &str = env!("CARGO_TARGET_TMPDIR");
 
 /// The folder beside the guardian that holds each test's logs, which
