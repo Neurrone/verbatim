@@ -232,8 +232,14 @@ fn a_caret_not_yet_moved_keeps_its_key_waiting() {
 /// speech answers it: another value in either line is noticed.
 #[test]
 fn another_value_of_a_changed_speech_setting_is_noticed() {
-    let (is, was) = (r#"["rate",{"Number":95}]"#, r#"["rate",{"Number":90}]"#);
-    for message in ["ApplySpeech", "SpeechApplied"] {
+    for (message, is, was) in [
+        (
+            "ApplySpeech",
+            r#"["rate",{"Number":95}]"#,
+            r#"["rate",{"Number":90}]"#,
+        ),
+        ("SpeechApplied", r#""value":95}"#, r#""value":90}"#),
+    ] {
         let named = format!(r#"{{"{message}":"#);
         noticed(
             "synth_settings_ring/scenarios/synth_settings_ring",
