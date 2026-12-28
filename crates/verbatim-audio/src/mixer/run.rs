@@ -594,7 +594,7 @@ impl AudioLoop {
     /// some source has, except that a device that plays nothing waits for
     /// [`START_MS`] of audio unless the part whose audio plays next is
     /// complete (zero then
-    /// means wait; each record wakes the audio thread).
+    /// means wait; each push wakes the audio thread).
     fn frames_to_mix(&self, queued: u64) -> u64 {
         // Nothing is mixed while no stream is open.
         let Some(buffer) = self.stream.buffer() else {
