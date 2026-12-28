@@ -149,9 +149,10 @@ impl GuiCore {
     /// Acts on every message waiting in the GUI's channel.
     ///
     /// All that Core has told the settings dialog is taken together, so that
-    /// its window draws only the newest, and waits while the menu is up. What shows a box is done last, since
-    /// its loop would keep whatever was read and not yet acted on, a
-    /// shutdown above all ([`Later`](crate::of_core::Later)).
+    /// its window draws only the newest, and waits while the menu is up. What shows
+    /// a box is done once all that was read is acted on, since its loop would keep
+    /// the rest, a shutdown above all ([`Later`](crate::of_core::Later)). What is
+    /// still unread has a wake of its own, which the box's loop answers.
     pub(super) fn drain(&self) {
         loop {
             match self.receiver.try_recv() {

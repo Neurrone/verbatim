@@ -85,7 +85,7 @@ The menu's Settings item and the button that opens Select Synthesizer both ask C
 - **One Keep is out at a time.** An edit made meanwhile stays an edit, and OK sends one more Keep before it closes. A Keep of which nothing was taken makes its controls edits again.
 - **A control with an edit does not take what Core shows,** so the edit is not lost. One without takes it and is not sent, so a value that a command changed meanwhile stays.
 - **The window's state ends before any control is destroyed.** A control tells of changes as it goes, and none is sent after `Cancel`.
-- **No box is opened inside another's action,** nor before all that Core said has been acted on, since the box's loop runs other events.
+- **No box is opened inside another's action,** nor before all that was read of what Core said has been acted on, since the box's loop runs other events.
 - **Select Synthesizer is modal over the settings dialog,** as NVDA's is: its state is part of that window's, nothing of the settings dialog can be used until it has closed, and it runs no loop of its own.
 - **A failure whose window has closed** is still told, where a synthesizer or a device could not be used or the file was not written.
 - **When another synthesizer runs,** only its own controls are built again, and the settings the file has for each synthesizer become the new one's. Every other control keeps its edit and the focus.
