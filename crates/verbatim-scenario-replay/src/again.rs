@@ -77,12 +77,11 @@ impl Again {
     /// `core` read, which alone holds what they said.
     pub(crate) fn of_reader(reader: &Process, core: &Process, root: usize) -> Option<Self> {
         let idle = |sent| {
-            core.lines.iter().find_map(|line| {
-                let Kind::Receive(receive) = &line.kind else {
-                    return None;
-                };
-                (receive.at == sent).then(|| idle_answer(receive))?
-            })
+            let line = core.lines.get(core.received(sent)?)?;
+            let Kind::Receive(receive) = &line.kind else {
+                return None;
+            };
+            idle_answer(receive)
         };
         let (mut before, mut after) = (BTreeSet::new(), false);
         for (place, line) in reader.lines.iter().enumerate() {

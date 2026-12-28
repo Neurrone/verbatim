@@ -33,7 +33,7 @@
 use std::num::NonZeroU64;
 
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::load::start_points;
+use verbatim_recording::load::{Log, start_points};
 use verbatim_recording::threads;
 
 use crate::core::Spoken;
@@ -301,15 +301,21 @@ pub fn breaks(part: &Part, base: Option<NonZeroU64>, side: Side) -> Vec<Break> {
                 })
                 .collect()
         }
-        Side::Readers(role) => reader_points(part)
-            .into_iter()
-            .filter(|(id, _)| reader_role(*id) == Some(role))
-            .filter_map(|(id, point)| {
-                let reader = Process::of(part.logs().find(|log| log.id == id)?.clone());
-                let again = Again::of_reader(&reader, &core, reader.place(point.get())?)?;
-                Some(Break { point, again })
-            })
-            .collect(),
+        Side::Readers(role) => {
+            let mut breaks = Vec::new();
+            for log in part.logs().filter(|log| reader_role(log.id) == Some(role)) {
+                let points = points_after_base(log);
+                if points.is_empty() {
+                    continue;
+                }
+                let reader = Process::of(log.clone());
+                breaks.extend(points.into_iter().filter_map(|point| {
+                    let again = Again::of_reader(&reader, &core, reader.place(point.get())?)?;
+                    Some(Break { point, again })
+                }));
+            }
+            breaks
+        }
     }
 }
 
@@ -348,11 +354,17 @@ pub fn reader_points(part: &Part) -> Vec<(LogId, NonZeroU64)> {
         if !crate::is_reader(log.id) {
             continue;
         }
-        let mut each = start_points(log);
-        if log.lacks.is_some() && !each.is_empty() {
-            each.remove(0);
-        }
-        points.extend(each.into_iter().map(|point| (log.id, point)));
+        let each = points_after_base(log).into_iter();
+        points.extend(each.map(|point| (log.id, point)));
+    }
+    points
+}
+
+/// The root parts of a reader's log, `log`, that [`reader_points`] has.
+fn points_after_base(log: &Log) -> Vec<NonZeroU64> {
+    let mut points = start_points(log);
+    if log.lacks.is_some() && !points.is_empty() {
+        points.remove(0);
     }
     points
 }

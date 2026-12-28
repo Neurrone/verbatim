@@ -134,10 +134,7 @@ pub fn load_video(bytes: &[u8]) -> Result<Video, VideoError> {
         let line: VideoLine =
             serde_json::from_slice(text).map_err(|error| bad(error.to_string()))?;
         let started = matches!(lines.first(), Some(VideoLine::VideoStart { .. }));
-        let ended = lines
-            .iter()
-            .any(|line| matches!(line, VideoLine::VideoEnd { .. }));
-        if ended {
+        if matches!(lines.last(), Some(VideoLine::VideoEnd { .. })) {
             return Err(bad("a line after the video's end".to_owned()));
         }
         match &line {

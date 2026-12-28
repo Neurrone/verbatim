@@ -12,9 +12,10 @@
 //! log is loaded (`verbatim_recording::load`) or as a part is (`passed_over`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 use std::rc::Rc;
 
-use verbatim_recording::ids::{Dir, LogId, PipePlace};
+use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace};
 use verbatim_recording::line::{Kind, Sent, Take};
 
 use crate::recording::Process;
@@ -28,15 +29,19 @@ pub(crate) fn untaken(
     made: &BTreeMap<PipePlace, String>,
 ) -> Vec<(LogId, String)> {
     let mut found = Vec::new();
+    let receivers: Vec<_> = processes
+        .iter()
+        .map(|process| (process, last_read(process)))
+        .collect();
     for (index, process) in processes.iter().enumerate() {
         for (place, line) in process.lines.iter().enumerate() {
             let Kind::Send(Sent::Pipe(at)) = &line.kind else {
                 continue;
             };
-            let mut receivers = processes.iter().filter(|other| receives(other.id, *at));
-            if let Some(receiver) = receivers.next()
+            let mut of_it = receivers.iter().filter(|(to, _)| receives(to.id, *at));
+            if let Some((receiver, last_read)) = of_it.next()
                 && runs(index, place)
-                && never_read(receiver, *at)
+                && never_read(receiver, last_read, *at)
             {
                 let wrote = made.get(at).map_or("content unknown", String::as_str);
                 found.push((receiver.id, format!("{}, {wrote}", named(*at))));
@@ -66,18 +71,26 @@ fn receives(id: LogId, at: PipePlace) -> bool {
     }
 }
 
-/// Whether `receiver` never read the message at `at`: its pipe keeps its order, so
-/// it is past the last one read. Where the log lacks lines and holds no read of
-/// that pipe, nothing says so.
-fn never_read(receiver: &Process, at: PipePlace) -> bool {
-    let read = receiver.lines.iter().filter_map(|line| {
-        let Kind::Receive(receive) = &line.kind else {
-            return None;
-        };
-        (receive.at.pipe == at.pipe).then_some(receive.at.place)
-    });
-    read.max()
-        .map_or(receiver.window_start().is_none(), |last| at.place > last)
+/// The furthest place `receiver`'s log says it read on each pipe it read of.
+fn last_read(receiver: &Process) -> BTreeMap<PipeId, NonZeroU32> {
+    let mut last = BTreeMap::new();
+    for line in &receiver.lines {
+        if let Kind::Receive(receive) = &line.kind {
+            let PipePlace { pipe, place } = receive.at;
+            let furthest = last.entry(pipe).or_insert(place);
+            *furthest = place.max(*furthest);
+        }
+    }
+    last
+}
+
+/// Whether `receiver`, which read as far as `last_read` on each pipe, never read
+/// the message at `at`: its pipe keeps its order, so it is past the last one read.
+/// Where the log lacks lines and holds no read of that pipe, nothing says so.
+fn never_read(receiver: &Process, last_read: &BTreeMap<PipeId, NonZeroU32>, at: PipePlace) -> bool {
+    last_read
+        .get(&at.pipe)
+        .map_or(receiver.window_start().is_none(), |last| at.place > *last)
 }
 
 /// The messages that Core's log, `core`, says were read and not taken.
