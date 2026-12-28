@@ -95,7 +95,9 @@ fn a_registration_answered_just_in_time_ends_nothing() {
 /// watch it.
 #[track_caller]
 fn tells_of(rig: &mut Rig, pid: u32) {
-    let item = FromListener::Process(ProcessKey::Run(crate::tests::rig::run(pid)));
+    let item = FromListener::Process(crate::tests::rig::named(ProcessKey::Run(
+        crate::tests::rig::run(pid),
+    )));
     assert_eq!(rig.tells(item), [format!("watch {pid} created 1")]);
 }
 
@@ -139,7 +141,9 @@ fn a_new_listener_is_asked_no_watch_of_the_programs_core_holds() {
 fn a_program_told_of_as_its_listener_ends_is_watched_as_its_record_is_made() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let item = FromListener::Process(ProcessKey::Run(crate::tests::rig::run(60)));
+    let item = FromListener::Process(crate::tests::rig::named(ProcessKey::Run(
+        crate::tests::rig::run(60),
+    )));
     rig.tells(item).nothing();
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
@@ -165,7 +169,9 @@ fn a_starting_listeners_process_is_taken_and_counted() {
     let listener = rig.generation(Peer::Listener);
     rig.silent.insert(listener);
     assert_eq!(rig.ready(Peer::Listener), ["ask Listener Ping"]);
-    let told = FromListener::Process(ProcessKey::Run(crate::tests::rig::run(60)));
+    let told = FromListener::Process(crate::tests::rig::named(ProcessKey::Run(
+        crate::tests::rig::run(60),
+    )));
     assert_eq!(rig.tells(told), ["watch 60 created 1"]);
     rig.answer(Peer::Listener, vitals(0)).nothing();
     let held = &rig.peers[&listener].held;

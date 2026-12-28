@@ -42,7 +42,7 @@ enum Return {
 fn found(class: &str, program: crate::AppOutpost) -> WindowRead {
     WindowRead::Found {
         facts: fixtures::window_of_class(WINDOW, class),
-        program: ProcessKey::Run(program.run()),
+        program: crate::tests::rig::named(ProcessKey::Run(program.run())),
     }
 }
 
@@ -234,7 +234,7 @@ const TRIES: [(&str, Tried, &str, Return); 32] = [
         "a focus in a hung window",
         |rig| {
             let facts = fixtures::window_of_class(WINDOW, "Edit");
-            let program = ProcessKey::Run(APP.run());
+            let program = crate::tests::rig::named(ProcessKey::Run(APP.run()));
             let hung = WindowRead::Hung { facts, program };
             told(rig, EventKind::MsaaFocus, Some(hung)).nothing();
         },
@@ -246,7 +246,7 @@ const TRIES: [(&str, Tried, &str, Return); 32] = [
         |rig| {
             let mut facts = fixtures::window_of_class(WINDOW, "Edit");
             put_behind(&mut facts);
-            let program = ProcessKey::Run(APP.run());
+            let program = crate::tests::rig::named(ProcessKey::Run(APP.run()));
             let behind = WindowRead::Found { facts, program };
             told(rig, EventKind::MsaaFocus, Some(behind)).nothing();
         },
@@ -274,7 +274,7 @@ const TRIES: [(&str, Tried, &str, Return); 32] = [
         |rig| {
             let mut facts = fixtures::window_of_class(WINDOW, "Edit");
             facts.parent_class = Some(Class::of("bosa_sdm_msword"));
-            let program = ProcessKey::Run(APP.run());
+            let program = crate::tests::rig::named(ProcessKey::Run(APP.run()));
             let inside = WindowRead::Found { facts, program };
             let itself = win(EventKind::MsaaFocus, client(0));
             told_on(rig, itself, Some(inside)).nothing();

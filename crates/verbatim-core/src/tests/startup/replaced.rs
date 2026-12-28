@@ -180,8 +180,7 @@ fn an_msaa_caret_event_runs_on_a_focus_found_again() {
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
     found(&mut rig, 21, drain::ids(9, -4, 5)).nothing();
     assert_eq!(rig.decided(), ["repeat"]);
-    let drained = drain::carets::caret_drained(&mut rig);
-    assert_eq!(drained, ["watch 40 created 1"]);
+    drain::carets::caret_drained(&mut rig).nothing();
     assert_eq!(rig.decided(), [""; 0]);
     assert_eq!(
         super::super::pump::watched(&mut rig),
@@ -318,7 +317,7 @@ fn a_focus_drawn_by_an_older_read_does_not_stand_for_the_focus_now() {
     let mut rig = ready();
     let end = drain::win(EventKind::MenuEnd, drain::ids(9, -4, 0));
     assert_eq!(rig.heard_pumped(end), [drain::reads(&[9])]);
-    assert_eq!(drain::accepts(&mut rig, &[9]), ["watch 40 created 1"]);
+    drain::accepts(&mut rig, &[9]).nothing();
     relaunched(&mut rig);
     rig.doing(|cx| cx.serve(Peer::Listener));
     let next = rig.generation(Peer::Listener);
@@ -398,8 +397,7 @@ fn the_control_behind_an_open_menu_is_not_said() {
         let menu = drain::ids(5, -4, child);
         let heard = rig.heard(drain::win(EventKind::MsaaFocus, menu));
         assert_eq!(heard, [drain::reads(&[5])]);
-        let asked = ["watch 40 created 1", "ask 40 Read"];
-        assert_eq!(drain::accepts(&mut rig, &[5]), asked);
+        assert_eq!(drain::accepts(&mut rig, &[5]), ["ask 40 Read"]);
         let candidate = menu_read(30, menu, role, &selected);
         assert_eq!(
             msaa::answers(&mut rig, candidate),

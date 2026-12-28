@@ -180,7 +180,7 @@ impl<E: Clone> EventCheck<E> {
         let mut reads = AnswerPrograms::seeded(about.process, about.program.clone());
         let placed = place(platform, &mut reads, window).ok();
         if let Some((place, _)) = placed {
-            named_programs(&mut found.programs, &place);
+            named_programs(&mut found.programs, &place, &reads);
             let element = found.element.into_element();
             found.element = CheckedElement::Placed(Lent::new(element, place));
         }

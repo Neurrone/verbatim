@@ -26,10 +26,10 @@ use verbatim_protocol::peer::fixtures::{self, request};
 use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
 use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
-    Answer, Cached, FromListener, Id, Keeper, ListenerResult, ListenerTell, NodeWindow, Outcome,
-    ProcessKey, ProcessRun, ProgramOf, PropertyReads, ReaderChecked, ReaderKept, ReaderNodeRef,
-    ReaderRef, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, ServedBy, Spent, Time, Token, Worked,
-    WorkerId,
+    Answer, AppName, Cached, FromListener, Id, Keeper, ListenerResult, ListenerTell, NodeWindow,
+    Outcome, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads, ReaderChecked, ReaderKept,
+    ReaderNodeRef, ReaderRef, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, ServedBy, Spent, Time,
+    Token, Worked, WorkerId,
 };
 use verbatim_reader_rules::arena::Lent;
 use verbatim_reader_rules::event::{About, CheckedElement, CheckedEvent, Foreground, Front, Said};
@@ -196,7 +196,7 @@ fn focus_found(about: &About, element: &'static str) -> CheckedEvent<Element> {
         about: about.clone(),
         runtime_id: runtime_id(),
         element: CheckedElement::Placed(Lent::placed(unopened(element), node_window(EDIT))),
-        programs: BTreeSet::from([KEY]),
+        programs: BTreeSet::from([named(KEY)]),
         window: Ok(Some(edit_facts())),
         probe: Some(probe(EDIT, 0)),
         keyboard_focus: Some(Ok(true)),
@@ -288,8 +288,22 @@ fn event(tell: impl Into<ListenerTell>) -> Did {
     })
 }
 
+/// The program `key`, by the name its reader read with it.
+fn named(key: ProcessKey) -> Program {
+    let name = match key {
+        ProcessKey::Run(run) if run.pid == PROCESS => "notepad",
+        HOST => "conhost",
+        ProcessKey::Run(_) => "other",
+        ProcessKey::Unopenable(_) => "",
+    };
+    Program {
+        key,
+        name: AppName::of(name),
+    }
+}
+
 fn process(key: ProcessKey) -> Did {
-    Did::Sent(FromListener::Process(key))
+    Did::Sent(FromListener::Process(named(key)))
 }
 
 /// Every worker job's figures, as the tests' workers give them.

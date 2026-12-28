@@ -221,7 +221,9 @@ fn each_input_that_queues_begins_its_own_trace() {
 fn an_item_stepped_while_a_job_awaits_begins_its_own_trace() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let item = FromListener::Process(ProcessKey::Run(super::rig::run(60)));
+    let item = FromListener::Process(crate::tests::rig::named(ProcessKey::Run(super::rig::run(
+        60,
+    ))));
     rig.tells(item).nothing();
     let did = answered_with(&mut rig, Spent::NoWorker);
     assert_eq!(did, ["say Ok(None)", "watch 60 created 1"]);

@@ -9,6 +9,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::{Programs, named_programs};
+use crate::node::AnswerPrograms;
 
 fn notepad_program() -> Program {
     Program {
@@ -31,21 +32,24 @@ fn a_window_names_the_process_serving_it_and_its_owner() {
         program,
         thread,
     };
-    let host = ProcessKey::Run(ProcessRun {
-        pid: Pid::of::<600>(),
-        created: 2,
-    });
-    let mut programs = Programs::new();
-    named_programs(
-        &mut programs,
-        &window(ServedBy::Process(host), ProgramOf::Owner(notepad_program())),
+    let host = Program {
+        key: ProcessKey::Run(ProcessRun {
+            pid: Pid::of::<600>(),
+            created: 2,
+        }),
+        name: AppName::of("conhost"),
+    };
+    let reads = AnswerPrograms::seeded(Pid::of::<600>(), Some(host.clone()));
+    let console = window(
+        ServedBy::Process(host.key),
+        ProgramOf::Owner(notepad_program()),
     );
-    assert_eq!(programs, Programs::from([host, notepad_program().key]));
     let mut programs = Programs::new();
-    named_programs(
-        &mut programs,
-        &window(ServedBy::Unreadable, ProgramOf::Unreadable),
-    );
+    named_programs(&mut programs, &console, &reads);
+    assert_eq!(programs, Programs::from([host, notepad_program()]));
+    let mut programs = Programs::new();
+    let unread = window(ServedBy::Unreadable, ProgramOf::Unreadable);
+    named_programs(&mut programs, &unread, &reads);
     assert!(programs.is_empty());
 }
 

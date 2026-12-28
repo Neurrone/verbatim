@@ -73,6 +73,7 @@ fn hang() {
             None,
             first,
             verbatim_protocol::peer::fixtures::TRACE,
+            verbatim_protocol::peer::fixtures::held_rules(),
         ))) else {
             panic!("the first part did not run");
         };

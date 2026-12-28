@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 use verbatim_model::act::Act;
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{ProcessKey, RequestNumber, Time};
+use verbatim_protocol::peer::{Program, RequestNumber, Time};
 
 /// Work a job waits for with [`Cx::blocking`](crate::Cx::blocking).
 pub trait Blocking: Send + 'static {
@@ -273,7 +273,7 @@ pub enum FocusWindowRead {
         /// Its facts.
         facts: Box<WindowFacts>,
         /// The program serving it.
-        program: ProcessKey,
+        program: Program,
     },
     /// The window found went before its facts were read.
     Gone,
@@ -294,7 +294,7 @@ pub enum WindowRead {
         /// Its facts.
         facts: Box<WindowFacts>,
         /// The program that serves it.
-        program: ProcessKey,
+        program: Program,
     },
     /// A window Windows reports hung, or that a ghost stands in for, whose
     /// events NVDA drops as it makes their objects
@@ -303,7 +303,7 @@ pub enum WindowRead {
         /// Its facts.
         facts: Box<WindowFacts>,
         /// The program that serves it.
-        program: ProcessKey,
+        program: Program,
     },
     /// A window served by a process Core ignores, or under a top-level
     /// window of one.
@@ -313,6 +313,34 @@ pub enum WindowRead {
     Unserved,
     /// It no longer exists.
     Gone,
+}
+
+impl WorkDone {
+    /// The programs it names, which Core learns as it arrives.
+    pub(crate) fn programs(&self) -> Vec<&Program> {
+        match self {
+            Self::Acceptance(windows) => {
+                let named = windows.iter().filter_map(|(_, read)| match read {
+                    WindowRead::Found { program, .. } | WindowRead::Hung { program, .. } => {
+                        Some(program)
+                    }
+                    WindowRead::Ignored | WindowRead::Unserved | WindowRead::Gone => None,
+                });
+                named.collect()
+            }
+            Self::FocusWindow(FocusWindowRead::Program { program, .. }) => vec![program],
+            Self::FocusWindow(_)
+            | Self::Failed
+            | Self::NotBuilt
+            | Self::Read(_)
+            | Self::Written(())
+            | Self::Opened(())
+            | Self::Foreground(_)
+            | Self::KeyState(_)
+            | Self::Hung(_)
+            | Self::Pointer(_) => Vec::new(),
+        }
+    }
 }
 
 /// A move of the mouse pointer, as NVDA's Explorer module moves it off the

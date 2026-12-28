@@ -254,7 +254,7 @@ fn each_count_of_what_was_outstanding_is_its_own() {
         assert_eq!(said, ["say text"]);
     }
     for pid in [50, 60, 70] {
-        let served = rig.does(move |cx| cx.serve(AppOutpost::of(super::run(pid)).peer()));
+        let served = rig.serve(AppOutpost::of(super::run(pid)));
         assert_eq!(served, [format!("open {pid}"), "launch Outpost".to_owned()]);
     }
     // One timer is this feature's, the other the held key's.

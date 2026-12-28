@@ -13,6 +13,7 @@ use verbatim_protocol::peer::{
     CancelReason, Counted, Handled, HeldObjects, Id, NodeWindow, PeerGeneration, ProcessKey,
     ProcessRun, RequestNumber, Time,
 };
+use verbatim_rule_types::WindowRules;
 
 use super::reducer::Effect;
 use super::tickets::Due;
@@ -473,18 +474,19 @@ impl Links {
         found
     }
 
-    /// Gives the outpost `pooled` the program `run`, whose address the
-    /// caller has found empty: the assignment is written now, before any
-    /// request, and it becomes the child at that program's address, so the
-    /// program written and the address it is kept at are one. Gives its
+    /// Gives the outpost `pooled` the program `run`, whose address the caller
+    /// has found empty, with the rules for it: the assignment is written now,
+    /// before any request, and it becomes the child at that program's address,
+    /// so the program written and the address it is kept at are one. Gives its
     /// generation.
     pub(super) fn assign(
         &mut self,
         pooled: Pooled,
-        run: ProcessRun,
+        (run, rules): (ProcessRun, WindowRules),
         effects: &mut Vec<Effect>,
     ) -> PeerGeneration {
-        pooled.open.send(effects, ToChild::assignment(run), None);
+        let assignment = ToChild::assignment(run, rules);
+        pooled.open.send(effects, assignment, None);
         let child = pooled.into_child();
         let generation = child.generation;
         self.outposts.insert(run, child);

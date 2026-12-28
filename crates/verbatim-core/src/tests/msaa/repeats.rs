@@ -77,7 +77,7 @@ fn a_focus_event_on_the_page_object_read_at_startup_is_a_repeat() {
         assert_eq!(did, committed);
         let ids = client(unique_id);
         let did = msaa_focus(&mut rig, ids, "MozillaWindowClass");
-        assert_eq!(did, ["watch 40 created 1", "ask 40 Read"]);
+        assert_eq!(did, ["ask 40 Read"]);
         let did = answers(&mut rig, candidate(21, Some(ids), unique_id));
         let (expected, decided): (&[&str], &[&str]) = if repeated {
             (&[], &["repeat"])

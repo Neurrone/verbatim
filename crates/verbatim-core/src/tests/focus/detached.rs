@@ -216,6 +216,7 @@ fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
 #[test]
 fn a_first_focus_whose_outpost_ends_before_it_is_ready_is_attached_at_the_next() {
     let mut rig = Rig::listening_with(&[]);
+    rig.knows(APP);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let walked = hears(&mut rig, 1, 1, &[2, 3], ReaderCrossingWalkEnd::Exhausted);
     assert_eq!(walked, ["open 40", "launch Outpost"]);

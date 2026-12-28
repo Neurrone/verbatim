@@ -49,7 +49,7 @@ use crate::platform::Apis;
 use crate::platform::{
     Abandoned, CallError, PlainFacts, PlainRead, Platform, UnopenedElement, Windows as _,
 };
-use crate::run::{FollowedElement, Found, Opened, Owners, Run};
+use crate::run::{FollowedElement, Found, Of, Opened, Run};
 use verbatim_windows_calls::api::Missed;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -394,10 +394,11 @@ impl<P: Apis> Segment<'_, P> {
                 "a step failed"
             );
         }
-        if let Owners::Read(programs) = &mut self.run.owners {
+        if let Of::Listener(programs) = &mut self.run.of {
+            let reads = &self.run.reads;
             outcome.names_ids(&mut |named| {
                 if let Some(window) = named.window() {
-                    named_programs(programs, &window);
+                    named_programs(programs, &window, reads);
                 }
             });
         }

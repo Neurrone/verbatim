@@ -18,7 +18,8 @@ use verbatim_model::FormatAttribute;
 use verbatim_model::FormatSet;
 use verbatim_model::synth::{SettingId, SettingValue, SynthId, SynthRequest, Wanted, ids};
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
-pub(crate) use verbatim_protocol::peer::{AppName, Executable};
+pub(crate) use verbatim_protocol::peer::AppName;
+use verbatim_rule_types::ProgramName;
 use verbatim_settings::Settings as SettingsFile;
 use verbatim_settings::dialog::WaitingKeep;
 #[cfg(test)]
@@ -355,7 +356,7 @@ pub struct Settings {
     profiles: Profiles,
     /// Each program name's profile, one per name, as NVDA's one profile
     /// per trigger.
-    apps: BTreeMap<Executable, Key>,
+    apps: BTreeMap<ProgramName, Key>,
     /// Say-all's profile.
     say_all: Option<Key>,
     /// The profile the user chose.
@@ -441,7 +442,7 @@ enum Enters<'a> {
     /// Say-all.
     SayAll,
     /// A program's name.
-    App(&'a Executable),
+    App(&'a ProgramName),
 }
 
 /// A trigger for a profile, as the test or the future settings file gives
@@ -450,7 +451,7 @@ enum Enters<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Trigger {
     /// A program's name (NVDA's `app:` trigger).
-    App(Executable),
+    App(ProgramName),
     /// Say-all (NVDA's `sayAll` trigger).
     SayAll,
 }

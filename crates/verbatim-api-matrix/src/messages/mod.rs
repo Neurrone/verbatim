@@ -84,7 +84,13 @@ pub(crate) fn classic_edit() -> (MockApp, WindowHandle) {
 pub(crate) fn held(op: impl Fn(Subject<TextNodeRef>) -> Op) -> (String, Option<StepOutcome>) {
     let (mut app, edit) = classic_edit();
     hung_after(&mut app, Child::Notes, |run, _| {
-        let job = Job::Steps(Run::new(request(1), None, batch(vec![client(edit)]), TRACE));
+        let job = Job::Steps(Run::new(
+            request(1),
+            None,
+            batch(vec![client(edit)]),
+            TRACE,
+            verbatim_protocol::peer::fixtures::held_rules(),
+        ));
         let Outcome::Ran(kept) = run(job) else {
             panic!("the edit's object was not read");
         };

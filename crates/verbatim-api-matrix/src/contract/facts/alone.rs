@@ -40,7 +40,13 @@ fn way(
             platform.run_as(Runs::Outpost(ReadsBy::Calls));
             ran
         });
-        let run = Run::new(request(1), None, batch(vec![step]), TRACE);
+        let run = Run::new(
+            request(1),
+            None,
+            batch(vec![step]),
+            TRACE,
+            verbatim_protocol::peer::fixtures::held_rules(),
+        );
         let Outcome::Ran(run) = reader.worker.run_uncounted(run, drive) else {
             panic!("the step did not run");
         };
@@ -119,7 +125,13 @@ fn cost(
             platform.run_as(Runs::Outpost(ReadsBy::Calls));
             ran
         });
-        let run = Run::new(request(1), None, batch(vec![step]), TRACE);
+        let run = Run::new(
+            request(1),
+            None,
+            batch(vec![step]),
+            TRACE,
+            verbatim_protocol::peer::fixtures::held_rules(),
+        );
         let Outcome::Ran(run) = reader.worker.run_uncounted(run, drive) else {
             panic!("the step did not run");
         };

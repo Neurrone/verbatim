@@ -213,7 +213,7 @@ mod tests {
     };
     use verbatim_model::{Pid, Rect, StateSet, WindowHandle};
     use verbatim_protocol::peer::{
-        AppFailure, Executable, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Unanswered,
+        AppFailure, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Unanswered,
     };
 
     use super::*;
@@ -246,7 +246,7 @@ mod tests {
             states: Ok(None),
             window: WindowHandle::of::<9>(),
             served_by: ServedBy::Process(ProcessKey::Run(RUN)),
-            app: AppName::Read(Executable::new("explorer.exe").expect("a name")),
+            app: AppName::of("explorer"),
         }
     }
 
@@ -262,7 +262,7 @@ mod tests {
             },
             ancestors: vec![entry(NodeApi::Msaa, "pane"), entry(NodeApi::Ia2, "doc")],
         };
-        let program = "window 9 of program pid 40 created at 133000000000000001 (explorer.exe)";
+        let program = "window 9 of program pid 40 created at 133000000000000001 (explorer)";
         assert_eq!(
             focus_lines(&CommittedFocus::Detached {
                 commit: 3,

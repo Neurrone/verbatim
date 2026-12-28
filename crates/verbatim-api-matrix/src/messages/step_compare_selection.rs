@@ -120,7 +120,15 @@ fn gone() {
 #[expect(unsafe_code, reason = "a message sent to the control is a raw call")]
 fn hang() {
     let (mut app, edit) = classic_edit();
-    let steps = |number, steps| Job::Steps(Run::new(request(number), None, batch(steps), TRACE));
+    let steps = |number, steps| {
+        Job::Steps(Run::new(
+            request(number),
+            None,
+            batch(steps),
+            TRACE,
+            verbatim_protocol::peer::fixtures::held_rules(),
+        ))
+    };
     let (held, outcome) = abandoned(&mut app, Child::Notes, |run, _| {
         let Outcome::Ran(kept) = run(steps(1, vec![client(edit), caret(first())])) else {
             panic!("the edit's object and caret were not read");

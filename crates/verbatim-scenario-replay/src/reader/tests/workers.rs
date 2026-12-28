@@ -112,6 +112,7 @@ fn a_workers_end_is_the_one_its_root_sent() {
             None,
             Batch::new(vec![read], Vec::new()).unwrap(),
             TRACE,
+            verbatim_protocol::peer::fixtures::held_rules(),
         ))
     };
     // What the root sent it, and how many misses and departures that lists:

@@ -3,12 +3,19 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_protocol::peer::{EventKind, FromListener, fixtures};
-use verbatim_rule_types::RulesGeneration;
+use verbatim_protocol::peer::{AppName, EventKind, FromListener, ProcessKey, Program, fixtures};
+use verbatim_rule_types::{
+    Applications, Matcher, Module, ModuleName, OneOrMore, ProgramName, Rule, RuleId,
+    RulesGeneration, WindowFact, WindowRule,
+};
 
+use super::inputs::{activated, ask};
+use super::rig::{Rig, named};
 use super::saved::{restore_into, restoring};
-use super::{APP, drain::win, rig::Rig};
+use super::{APP, drain::win};
 use crate::machinery::links::Peer;
+use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::{Input, WindowRead, WorkDone};
 
 /// Begins a generation in Core, which no reload does yet.
 fn begin(rig: &mut Rig) -> RulesGeneration {
@@ -42,7 +49,7 @@ fn a_new_listener_is_told_the_newest_rules_first() {
     let first = rig.read(|core| core.rules.held(RulesGeneration::FIRST).is_some());
     assert!(first, "held while its listener runs");
     let old = rig.generation(Peer::Listener);
-    assert_eq!(rig.step(crate::Input::PipeEnded(old)), ["close gone"]);
+    assert_eq!(rig.step(Input::PipeEnded(old)), ["close gone"]);
     assert_eq!(rig.pass(std::time::Duration::ZERO), ["launch Listener"]);
     let new = rig.generation(Peer::Listener);
     drop(rig.ready(Peer::Listener));
@@ -66,12 +73,12 @@ fn an_event_of_rules_core_does_not_hold_is_dropped() {
     rig.tells(told(unknown)).nothing();
     let decided = rig.decided();
     assert_eq!(decided, ["malformed 2 Some(Generation)"]);
-    rig.pass(crate::machinery::pump::PUMP_MAX_DELAY).nothing();
+    rig.pass(PUMP_MAX_DELAY).nothing();
     assert_eq!(events(&mut rig), 0);
     assert_eq!(begin(&mut rig), unknown);
     for (taken, rules) in [RulesGeneration::FIRST, unknown].into_iter().enumerate() {
         drop(rig.tells(told(rules)));
-        drop(rig.pass(crate::machinery::pump::PUMP_MAX_DELAY));
+        drop(rig.pass(PUMP_MAX_DELAY));
         assert_eq!(events(&mut rig), taken + 1);
     }
 }
@@ -94,4 +101,151 @@ fn a_waiting_event_is_saved_with_the_rules_it_was_judged_by() {
         r#""rules":1,"cause""#,
     ];
     restore_into(&kept, &mut twin, &holds, restoring());
+}
+
+/// Begins a generation of a module for every program and one for each of the
+/// programs `app40` and `app50`, each with one rule on windows, named for it.
+fn begin_for_programs(rig: &mut Rig) {
+    let module = |name: &str, applications| {
+        let rule = WindowRule::ReadWith {
+            backend: verbatim_model::Backend::Msaa,
+            when: Matcher::Fact(WindowFact::MissingApplicationVersion),
+        };
+        let module = Module {
+            applications,
+            window_rules: vec![Rule {
+                id: RuleId::new(format!("in-{name}")).expect("a rule's name"),
+                rule,
+            }],
+            refusals: Vec::new(),
+            event_rules: Vec::new(),
+            control_rules: Vec::new(),
+        };
+        let name = ModuleName::new(name).expect("a module's name");
+        (name, std::sync::Arc::new(module))
+    };
+    let of = |name| Applications::Programs {
+        names: OneOrMore::new([ProgramName::new(name).expect("a program's name")])
+            .expect("one name"),
+        sleep_mode: false,
+    };
+    let modules = BTreeMap::from([
+        module("any", Applications::Any),
+        module("app40", of("app40")),
+        module("app50", of("app50")),
+    ]);
+    rig.read(|core| {
+        core.rules.begin(modules).expect("a generation");
+    });
+}
+
+/// A program heard of by a `WinEvent` alone is named by the read of its window,
+/// so its outpost starts with its rules, launched for it or taken from those
+/// kept ready; one Core knows by its key alone, as an outpost's answer names it,
+/// is named as it is opened, before the job that records it has its turn.
+#[test]
+fn an_outpost_is_given_its_programs_rules_with_its_program() {
+    let assigned = "assign 40 by in-any, in-app40";
+    let cases: [(bool, bool, &[&str]); 4] = [
+        (
+            false,
+            true,
+            &[
+                "watch 40 created 1",
+                "open 40",
+                "launch Outpost",
+                assigned,
+                "ask 40 Read",
+            ],
+        ),
+        (
+            true,
+            true,
+            &[
+                "watch 40 created 1",
+                "open 40",
+                assigned,
+                "ask 40 Read",
+                "launch Outpost",
+            ],
+        ),
+        (
+            false,
+            false,
+            &["open 40", "launch Outpost", assigned, "ask 40 Activate"],
+        ),
+        (
+            true,
+            false,
+            &["open 40", assigned, "ask 40 Activate", "launch Outpost"],
+        ),
+    ];
+    for (pooled, heard, expected) in cases {
+        let mut rig = if pooled { Rig::pooled() } else { Rig::new() };
+        rig.listening();
+        begin_for_programs(&mut rig);
+        let mut did = if heard {
+            let focus = win(EventKind::MsaaFocus, super::msaa::client(0));
+            assert_eq!(rig.heard(focus), [super::drain::reads(&[9])]);
+            let read = WindowRead::Found {
+                facts: super::drain::under_top(9),
+                program: named(ProcessKey::Run(APP.run())),
+            };
+            let window = verbatim_model::WindowHandle::of::<9>();
+            let work = rig.work.expect("a work was begun");
+            let done = WorkDone::Acceptance(vec![(window, read)]);
+            rig.step(Input::worked(work, Some(done)))
+        } else {
+            rig.probe(|cx| ask(cx, APP, 1))
+        };
+        if !pooled {
+            did = did.and(rig.ready(APP));
+        }
+        assert_eq!(did, expected, "pooled {pooled}, heard {heard}");
+        let names = rig.reducer.core().names.names();
+        assert!(
+            names.contains(&"40 created 1 app40".to_owned()),
+            "{names:?}"
+        );
+    }
+}
+
+/// An outpost launched for its program is given the rules in force as its
+/// process runs, not those of when it was asked for.
+#[test]
+fn an_outpost_is_given_the_newest_rules_as_it_is_told_its_program() {
+    let mut rig = Rig::new();
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
+    begin_for_programs(&mut rig);
+    assert_eq!(rig.ready(APP), ["assign 40 by in-any, in-app40"]);
+}
+
+/// A program whose name no read gave is told of once in the log, and its
+/// outpost is given only the rules for every program; a later read that gives
+/// its name names it.
+#[test]
+fn a_program_with_no_name_has_only_the_rules_for_every_program() {
+    let unnamed = || {
+        FromListener::Process(Program {
+            key: ProcessKey::Run(APP.run()),
+            name: AppName::NotRead,
+        })
+    };
+    for (nameless, assigned) in [
+        (true, "assign 40 by in-any"),
+        (false, "assign 40 by in-any, in-app40"),
+    ] {
+        let mut rig = Rig::listening_with(&[]);
+        begin_for_programs(&mut rig);
+        assert_eq!(rig.tells(unnamed()), ["watch 40 created 1"]);
+        rig.tells(unnamed()).nothing();
+        if nameless {
+            rig.nameless.insert(40);
+        }
+        let asked = rig.probe(|cx| ask(cx, APP, 1));
+        assert_eq!(asked, ["open 40", "launch Outpost"]);
+        assert_eq!(rig.ready(APP), [assigned, "ask 40 Activate"]);
+        assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
+        assert_eq!(rig.decided(), ["unnamed 40"]);
+    }
 }

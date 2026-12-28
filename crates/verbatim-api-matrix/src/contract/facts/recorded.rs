@@ -38,7 +38,13 @@ where
 {
     worker.platform.lend_at_most(1_000);
     let mut ran = |steps| {
-        let run = Run::new(request(1), None, batch(steps), TRACE);
+        let run = Run::new(
+            request(1),
+            None,
+            batch(steps),
+            TRACE,
+            verbatim_protocol::peer::fixtures::held_rules(),
+        );
         match worker.run(Job::<_, FromOutpost>::Steps(run), Names::new()) {
             Outcome::Ran(run) => run.finish(),
             outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {

@@ -19,7 +19,7 @@ use verbatim_model::{HookForeground, Pid};
 use verbatim_protocol::peer::batch::Vitals;
 use verbatim_protocol::peer::message::OutpostResult;
 use verbatim_protocol::peer::step::Activate;
-use verbatim_protocol::peer::{Plan, Time, fixtures};
+use verbatim_protocol::peer::{AppName, Plan, Time, fixtures};
 
 use verbatim_recording::recorder::{Carrier, Recorder};
 use verbatim_windows_calls::api::{
@@ -251,7 +251,12 @@ fn with_an_outpost() -> Reducer {
     let mut stepped = |input| reducer.step(input, now).into_effects();
     let opens = stepped(Input::Time).into_iter().find_map(|effect| {
         if let Effect::Open(generation, run) = effect {
-            Some(Input::Opened(generation, run, Integrity::Unreadable))
+            Some(Input::Opened(
+                generation,
+                run,
+                AppName::NotRead,
+                Integrity::Unreadable,
+            ))
         } else {
             None
         }

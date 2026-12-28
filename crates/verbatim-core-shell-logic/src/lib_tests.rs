@@ -6,7 +6,7 @@ use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_protocol::peer::{PeerGeneration, ProcessKey, ProcessRun};
+use verbatim_protocol::peer::{AppName, PeerGeneration, ProcessKey, ProcessRun, Program};
 use verbatim_recording::recorder::unrecorded;
 use verbatim_windows_calls::api::desk::{DESKTOP, Desk, NO_PROCESS, Process, Window};
 use verbatim_windows_calls::api::{Recorded, WindowOwner};
@@ -159,6 +159,22 @@ fn run(created: u64) -> ProcessRun {
     }
 }
 
+/// The desk's program of process 7, by its file's name.
+fn app() -> Program {
+    Program {
+        key: ProcessKey::Run(run(70)),
+        name: AppName::of("app7"),
+    }
+}
+
+/// An opening of process 7 that found it running at this level.
+fn running(integrity: Option<u32>) -> RunOpened {
+    RunOpened::Running {
+        integrity,
+        name: AppName::of("app7"),
+    }
+}
+
 /// An opening finds the run asked for running with its level, and tells
 /// apart a run that ended, a process another run holds, a refusal and a
 /// failure.
@@ -169,15 +185,12 @@ fn an_opening_tells_each_way_a_run_stands() {
         let desk = Desk::new().running(Pid::of::<7>(), process);
         live(composing(desk).open_run(run(created)))
     };
-    assert_eq!(
-        open(Some(Process::runs(70)), 70),
-        RunOpened::Running(Some(0x2000))
-    );
+    assert_eq!(open(Some(Process::runs(70)), 70), running(Some(0x2000)));
     let unreadable = Process {
         integrity: None,
         ..Process::runs(70)
     };
-    assert_eq!(open(Some(unreadable), 70), RunOpened::Running(None));
+    assert_eq!(open(Some(unreadable), 70), running(None));
     // The id is held by a later run.
     assert_eq!(open(Some(Process::runs(71)), 70), RunOpened::Gone);
     let exited = Process {
@@ -207,8 +220,8 @@ fn an_opening_is_the_reducers_input() {
     assert_eq!(
         [
             RunOpened::Ignored,
-            RunOpened::Running(Some(0x2000)),
-            RunOpened::Running(None),
+            running(Some(0x2000)),
+            running(None),
             RunOpened::Gone,
             RunOpened::Refused,
             RunOpened::Failed(GEN_FAILURE),
@@ -216,8 +229,18 @@ fn an_opening_is_the_reducers_input() {
         .map(input),
         [
             Input::Unopened(generation, Unopened::Ignored),
-            Input::Opened(generation, run(70), Integrity::Level(0x2000)),
-            Input::Opened(generation, run(70), Integrity::Unreadable),
+            Input::Opened(
+                generation,
+                run(70),
+                AppName::of("app7"),
+                Integrity::Level(0x2000)
+            ),
+            Input::Opened(
+                generation,
+                run(70),
+                AppName::of("app7"),
+                Integrity::Unreadable
+            ),
             Input::Unopened(generation, Unopened::Gone),
             Input::Unopened(generation, Unopened::Refused),
             Input::Unopened(generation, Unopened::Failed),
@@ -283,7 +306,7 @@ fn the_focus_window_is_the_front_threads_focus_with_its_program() {
         "{:?}",
         facts.window.process
     );
-    assert_eq!(program, ProcessKey::Run(run(70)));
+    assert_eq!(program, app());
 }
 
 /// Asked for the foreground window, the read starts from the window in
@@ -366,7 +389,7 @@ fn an_event_window_reads_its_facts_and_program_or_its_end() {
         (facts.window.handle, facts.root.handle, facts.desktop),
         (DIALOG, DIALOG, false)
     );
-    assert!(matches!(program, ProcessKey::Run(_)), "{program:?}");
+    assert_eq!(program, app());
     let gone = live(windows.event_window(GONE, &none));
     assert!(matches!(gone, WindowRead::Gone), "{gone:?}");
     let all = |_| true;
@@ -386,7 +409,7 @@ fn an_event_window_hung_or_of_no_program_is_told_so() {
         panic!("{read:?}");
     };
     assert_eq!(facts.window.handle, DIALOG);
-    assert!(matches!(program, ProcessKey::Run(_)), "{program:?}");
+    assert_eq!(program, app());
     let ended = editor_with_dialog().running(Pid::of::<7>(), Process::refused(NO_PROCESS));
     let unserved = live(composing(ended).event_window(DIALOG, &none));
     assert!(matches!(unserved, WindowRead::Unserved), "{unserved:?}");

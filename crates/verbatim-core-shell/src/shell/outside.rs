@@ -259,7 +259,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             Told::Started(started) => {
                 let _ = self.frames.post(crate::control::job_frame(started));
             }
-            Told::Opened(generation, run, opened) => log_opened(generation, run, opened),
+            Told::Opened(generation, run, opened) => log_opened(generation, run, &opened),
             Told::Ready => verbatim_log::info!(Category::Processes, "Core is ready"),
             Told::ReadySet(name, set) => log_ready_set(&name.lossy(), &set),
             Told::MenuShown(MenuPosted::Taken) | Told::DialogTold(MenuPosted::Taken) => {}
@@ -330,7 +330,7 @@ fn log_stop(stop: Stop) {
 
 /// Logs what the opening of a program for the outpost of `generation` came
 /// to, when it was not opened.
-fn log_opened(generation: PeerGeneration, run: ProcessRun, opened: RunOpened) {
+fn log_opened(generation: PeerGeneration, run: ProcessRun, opened: &RunOpened) {
     match opened {
         RunOpened::Ignored => verbatim_log::debug!(
             Category::Processes,
@@ -348,10 +348,10 @@ fn log_opened(generation: PeerGeneration, run: ProcessRun, opened: RunOpened) {
             Category::Processes,
             ?generation,
             ?run,
-            code,
+            code = *code,
             "a program could not be opened"
         ),
-        RunOpened::Running(_) | RunOpened::Gone => {}
+        RunOpened::Running { .. } | RunOpened::Gone => {}
     }
 }
 

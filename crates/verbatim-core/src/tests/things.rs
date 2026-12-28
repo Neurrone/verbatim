@@ -271,6 +271,7 @@ fn an_exit_told_before_its_readers_end_or_after_it_leaves_the_same() {
 #[test]
 fn a_program_with_a_closed_ones_number_gets_its_own_reader() {
     let mut rig = closes(0);
+    rig.knows(APP);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), RUNS_APP);
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Activate"]);
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);

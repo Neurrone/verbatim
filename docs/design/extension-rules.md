@@ -68,7 +68,7 @@ Leaving it out always means these two, whatever Verbatim adds later. A third int
 
 A module says where its rules apply with `applications = ["notepad"]`, or `applications = "any"`.
 
-- A program name is the executable's, without its `.exe` or `.bin`, in any case of letters. LibreOffice, which runs as `soffice.bin`, is `soffice`. For a program that only hosts others, it is the name of the program it hosts (`wwahost`) or the one it works for (WebView2, a console window).
+- A program name is the executable's, without its last ending, in any case of letters, as NVDA names one (`nvda/source/appModuleHandler.py`, `getAppNameFromProcessID`). LibreOffice, which runs as `soffice.bin`, is `soffice`. Verbatim itself is `verbatim`. A program whose name cannot be read, or that has none a rule could name, has only the rules for every program. For a program that only hosts others, it is the name of the program it hosts (`wwahost`) or the one it works for (WebView2, a console window).
 - In an any-application module every rule must directly name what makes it quick to find: its window's class (`window-class`, `raw-window-class` or `unwrapped-window-class`), its parent or top-level window's class, `uia-class-name`, `framework`, `automation-id` or `activity`. Any one is enough, by a whole name, `prefix` or `contains`. "Directly" means outside `not`, `missing` and any relative; inside an `any-of`, every entry must name one. Whole names are looked up in a table; the few rules with only a part of a name are tested one by one.
 
 A file has no key for its kind. Whether global modules need one, or `applications = "any"` with commands says it, is judged with the first of them.
@@ -507,7 +507,7 @@ struct ForPrograms<R> { programs: Applications, rule: Named<R> }
 
 - *Core to the listener:* `ListenerRules`, every window rule and the early refusals: the built-in `refuse` rules judged before Core is told of an event ("When each rule is judged"). A listener that has not started, a replaced one included, has a type of message of its own, `ToUnstartedListener`, with `Rules` and `Recording` alone, so that it cannot listen before it has rules. `ToListener::Rules` brings them at each reload.
 - *Core to an outpost:* `WindowRules`, those for its program. It goes in the `Assignment` that gives the outpost its program, and as `ToAssignedOutpost::Rules` at each reload. An outpost with no program holds no rules.
-- *The listener to Core:* `Event { rules: RulesGeneration, tell }`, the generation each event was judged by; `RulesInUse { newest, oldest }`, the generation it now uses and the oldest that an unfinished check still uses, when either changes; and `Process(Program)`, which gains the program's name, so that Core can choose an outpost's rules before it has a program.
+- *The listener to Core:* `Event { rules: RulesGeneration, tell }`, the generation each event was judged by; `RulesInUse { newest, oldest }`, the generation it now uses and the oldest that an unfinished check still uses, when either changes; and `Process(Program)`, which gains the program's name, so that Core can choose an outpost's rules before it has a program. The reads of Core's own shell bring the name too, and so does its opening of a program for an outpost, since a program that only an outpost's answer named has brought none.
 - *An outpost to Core:* `RulesTaken(RulesGeneration)`: every read that begins from now on uses it.
 
 Everything else stays in Core: names, roles, states, silence, and every other judgement of a focus.

@@ -78,6 +78,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
     let unassigned = [
         ToUnassignedOutpost::Assign(Assignment {
             program: fixtures::RUN,
+            rules: fixtures::window_rules(),
         }),
         ToUnassignedOutpost::Ping {
             number,
@@ -156,6 +157,7 @@ fn a_message_an_outposts_state_cannot_take_does_not_decode() {
     }
     let assign = encoded(&ToUnassignedOutpost::Assign(Assignment {
         program: fixtures::RUN,
+        rules: fixtures::window_rules(),
     }));
     let again = serde_json::from_str::<ToAssignedOutpost>(&assign);
     assert!(again.is_err(), "{assign}: {again:?}");
@@ -228,7 +230,7 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
     }
     let told = [
         encoded(&told(event())),
-        encoded(&FromListener::Process(ProcessKey::Run(fixtures::RUN))),
+        encoded(&FromListener::Process(fixtures::program(fixtures::RUN))),
         encoded(&FromListener::Answer(Answer {
             number,
             outcome: Outcome::Result(ListenerResult::Idle),
@@ -290,7 +292,7 @@ fn no_message_reads_as_a_frame_that_did_not_decode() {
         next = match message {
             FromListener::Answer(_) => Some(told(Box::new(tell(EventKind::UiaFocus, 5)))),
             FromListener::Event { .. } => {
-                Some(FromListener::Process(ProcessKey::Run(fixtures::RUN)))
+                Some(FromListener::Process(fixtures::program(fixtures::RUN)))
             }
             FromListener::Process(_) => None,
         };

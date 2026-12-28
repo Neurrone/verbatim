@@ -30,6 +30,7 @@ use crate::{Decision, Input, Peer};
 #[test]
 fn what_waited_for_a_starting_peer_is_sent_in_the_order_it_was_asked() {
     let mut rig = Rig::new();
+    rig.knows(APP);
     assert_eq!(
         rig.does(|cx| {
             cx.call(&at(APP, 1), plan().0, probe::answered)
@@ -98,6 +99,7 @@ fn a_peer_that_fails_before_its_ready_ends_what_waited_and_is_run_again() {
 #[test]
 fn a_peer_served_twice_is_run_once_and_answers_both_who_asked() {
     let mut rig = Rig::new();
+    rig.knows(APP);
     // The first asks for the outpost, which the second waits for too.
     let serve: &[&str] = &["open 40", "launch Outpost"];
     for asked in [serve, &[]] {
@@ -617,7 +619,9 @@ fn a_message_its_pair_or_request_does_not_carry_is_refused() {
     super::inputs::first(&mut rig);
     assert_eq!(rig.decided(), [""; 0]);
     let outpost = rig.generation(super::APP);
-    let process = FromListener::Process(ProcessKey::Run(super::rig::run(77)));
+    let process = FromListener::Process(crate::tests::rig::named(ProcessKey::Run(
+        super::rig::run(77),
+    )));
     rig.step(Input::Listener(outpost, process)).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let call = rig.last(APP);

@@ -11,7 +11,8 @@ use verbatim_model::{KeySeq, SpeechMark, UtteranceId};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::step::Caret;
-use verbatim_protocol::peer::{EventKind, Executable, Time, fixtures};
+use verbatim_protocol::peer::{EventKind, Time, fixtures};
+use verbatim_rule_types::ProgramName;
 use verbatim_settings::SpeechConfig;
 
 use super::{alike, ends_alike, restore_into, restoring};
@@ -202,7 +203,7 @@ fn the_newest_press_with_its_time() {
 fn reading(rig: &mut Rig) {
     rig.change(|core| {
         let name = ProfileName::new("reading".to_owned());
-        let app = Trigger::App(Executable::new("notepad").expect("a name"));
+        let app = Trigger::App(ProgramName::new("notepad").expect("a name"));
         core.add_profile(name, Profile::default(), vec![Trigger::SayAll, app]);
     })
     .nothing();

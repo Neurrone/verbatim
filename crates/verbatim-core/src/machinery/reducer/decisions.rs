@@ -8,7 +8,8 @@ use verbatim_protocol::peer::batch::Malformed;
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::walk_answers::StopWhy;
 use verbatim_protocol::peer::{
-    Backwards, NoPlace, NotRead, PeerGeneration, ProgramOf, RequestNumber, StepFailed, Unanswered,
+    Backwards, NoPlace, NotRead, PeerGeneration, ProcessKey, ProcessRun, ProgramOf, RequestNumber,
+    StepFailed, Unanswered,
 };
 
 use super::inputs::Unopened;
@@ -55,6 +56,9 @@ pub enum Decision {
     /// An outpost's generation never started, since its program could not
     /// be opened, for this reason.
     NotOpened(Peer, PeerGeneration, Unopened),
+    /// This program was first named with no name read, so only the rules for
+    /// every program are for it.
+    Unnamed(ProcessKey),
     /// A child's process exited, for this reason.
     Exited(PeerGeneration, ChildEnd),
     /// Core holds this many of a reader's objects, more than it should ever
@@ -190,6 +194,7 @@ impl Decision {
             Self::ManyHeld(..) => Severity::Warning,
             Self::Ended(..) | Self::Exited(..) => Severity::Info,
             Self::NotOpened(..)
+            | Self::Unnamed(_)
             | Self::NoObject(_)
             // NVDA's `debugWarning` (`eventHandler.py` 405 to 406).
             | Self::NoForeground(_)
@@ -501,6 +506,9 @@ pub enum Defect {
     /// This child's message was taken with no record of what Core holds of
     /// its objects; it was dropped.
     NoLink(PeerGeneration),
+    /// An outpost was given this program, whose name Core never learned: it was
+    /// given the rules for every program alone.
+    Nameless(ProcessRun),
     /// This child found a message of Core's malformed.
     WroteMalformed(PeerGeneration),
     /// This child did not exit within the bound after it was ended.
@@ -550,6 +558,7 @@ impl Defect {
             | Self::Misread(_)
             | Self::Unheld(_)
             | Self::NoLink(_)
+            | Self::Nameless(_)
             | Self::TooDeep
             | Self::Backwards(_)
             | Self::AcceptanceFailed

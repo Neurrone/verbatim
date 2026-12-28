@@ -16,6 +16,7 @@ use verbatim_protocol::peer::{
     FormattedTextNodeRef, FromListener, NonEmpty, ProcessKey, Program, ProgramOf, ServedBy,
     fixtures,
 };
+use verbatim_rule_types::ProgramName;
 use verbatim_settings::{ConfigValue, Settings as SettingsFile, SpeechConfig};
 
 use super::APP;
@@ -26,8 +27,8 @@ use super::rig::Rig;
 use crate::commands::{Pressed, Resolved, SayAllAtPress, SayAllMode, SkimReading};
 use crate::features::editable_text;
 use crate::machinery::settings::{
-    AllowSkimReadingInSayAll, AppName, Executable, FollowCaret, Hold, Profile, ProfileName,
-    Settings, SpeakTypedWords, Trigger,
+    AllowSkimReadingInSayAll, AppName, FollowCaret, Hold, Profile, ProfileName, Settings,
+    SpeakTypedWords, Trigger,
 };
 use crate::{Core, Input, Peer};
 
@@ -36,7 +37,7 @@ fn name(name: &str) -> ProfileName {
 }
 
 fn app(name: &str) -> Trigger {
-    Trigger::App(Executable::new(name).expect("a name"))
+    Trigger::App(ProgramName::new(name).expect("a name"))
 }
 
 fn told(name: &str) -> AppName {
@@ -73,7 +74,9 @@ pub(super) fn words(echo: TypingEcho) -> Profile {
 /// The listener tells of process `pid`'s run, which Core has it watch.
 #[track_caller]
 fn process(rig: &mut Rig, pid: u32) {
-    let told = rig.tells(FromListener::Process(ProcessKey::Run(super::rig::run(pid))));
+    let told = rig.tells(FromListener::Process(crate::tests::rig::named(
+        ProcessKey::Run(super::rig::run(pid)),
+    )));
     assert_eq!(told, [format!("watch {pid} created 1")]);
 }
 

@@ -83,7 +83,7 @@ fn hold<A: ProcessApi + Witnessed>(
         if unheld != Unheld::Gone {
             log::handled!(
                 Category::Processes,
-                ?assignment,
+                ?program,
                 ?unheld,
                 "the program could not be held"
             );

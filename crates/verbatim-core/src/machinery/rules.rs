@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use verbatim_rule_types::{
-    ForPrograms, ListenerRules, Module, ModuleName, Named, Rule, RulesGeneration,
+    ForPrograms, ListenerRules, Module, ModuleName, Named, ProgramName, Rule, RulesGeneration,
+    WindowRules,
 };
 
 use crate::core::NotSend;
@@ -32,6 +33,25 @@ impl Generation {
             generation: self.number,
             windows: self.each(|module| &module.window_rules),
             refusals: self.each(|module| &module.refusals),
+        }
+    }
+
+    /// What the outpost of the program `name` judges by: the window rules of
+    /// each module that is for it, those for every program alone where its name
+    /// was not read.
+    pub(crate) fn window_rules(&self, name: Option<&ProgramName>) -> WindowRules {
+        let modules = self.modules.iter();
+        let modules = modules.filter(|(_, module)| module.applications.include(name));
+        let rules = modules.flat_map(|(name, module)| {
+            module.window_rules.iter().map(|rule| Named {
+                module: name.clone(),
+                id: rule.id.clone(),
+                rule: rule.rule.clone(),
+            })
+        });
+        WindowRules {
+            generation: self.number,
+            rules: rules.collect(),
         }
     }
 

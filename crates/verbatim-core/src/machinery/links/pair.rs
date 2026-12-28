@@ -9,6 +9,7 @@ use verbatim_protocol::peer::{
     OutpostResult, PeerGeneration, ProcessRun, RequestNumber, Taken, Time, ToAssignedOutpost,
     ToListener, ToUnassignedOutpost, ToUnstartedListener,
 };
+use verbatim_rule_types::WindowRules;
 
 use super::Peer;
 
@@ -219,10 +220,11 @@ impl ToChild {
         }
     }
 
-    /// The assignment of `program` to an outpost, which it takes in its
-    /// unassigned state, before any request.
-    pub(in crate::machinery) const fn assignment(program: ProcessRun) -> Self {
-        Self::Unassigned(ToUnassignedOutpost::Assign(Assignment { program }))
+    /// The assignment of `program` to an outpost, with the rules `rules` for
+    /// it, which it takes in its unassigned state, before any request.
+    pub(in crate::machinery) const fn assignment(program: ProcessRun, rules: WindowRules) -> Self {
+        let assignment = Assignment { program, rules };
+        Self::Unassigned(ToUnassignedOutpost::Assign(assignment))
     }
 }
 

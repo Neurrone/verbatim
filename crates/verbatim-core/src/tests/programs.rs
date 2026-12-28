@@ -13,7 +13,7 @@ use verbatim_protocol::peer::{
 use super::APP;
 use super::inputs::ask;
 use super::peers::{opening, starts};
-use super::rig::Rig;
+use super::rig::{Rig, named};
 use crate::{AppOutpost, Input, Peer};
 
 /// Process 40's run created at `created`.
@@ -28,12 +28,24 @@ fn run(created: u64) -> ProcessRun {
 /// watched, whoever listens.
 #[track_caller]
 fn told_run(rig: &mut Rig, created: u64) {
-    let item = FromListener::Process(ProcessKey::Run(run(created)));
+    let item = FromListener::Process(named(ProcessKey::Run(run(created))));
     assert_eq!(rig.tells(item), [format!("watch 40 created {created}")]);
 }
 
+/// Core's records, each of which has its program's name and no other has one,
+/// but for Verbatim's own, which these tests' shell never opens.
+#[track_caller]
 fn records(rig: &mut Rig) -> Vec<String> {
-    rig.read(|core| core.applications.records())
+    let names = |record: &String| match record.split_once(' ') {
+        Some((pid, "unopenable")) => format!("{pid} unopenable unnamed"),
+        Some((pid, _)) => format!("{record} app{pid}"),
+        None => unreachable!("a record's id and its run"),
+    };
+    let records = rig.read(|core| core.applications.records());
+    let others = records.iter().filter(|record| *record != "7 created 1");
+    let named: Vec<_> = others.map(names).collect();
+    assert_eq!(rig.read(|core| core.names.names()), named);
+    records
 }
 
 /// A job's request about run 1 after it exited, and its id went to run 2,
@@ -118,9 +130,11 @@ fn a_runs_exit_is_told_to_no_listener_whose_pipe_is_not_open() {
 #[test]
 fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
     let mut rig = Rig::listening_with(&[]);
-    let unopenable = FromListener::Process(ProcessKey::Unopenable(Pid::of::<40>()));
+    let unopenable = named(ProcessKey::Unopenable(Pid::of::<40>()));
+    let unopenable = FromListener::Process(unopenable);
     // It is never watched.
     rig.tells(unopenable).nothing();
+    assert_eq!(rig.decided(), ["unnamed 40"]);
     assert_eq!(records(&mut rig), ["7 created 1", "40 unopenable"]);
     told_run(&mut rig, 2);
     assert_eq!(records(&mut rig), ["7 created 1", "40 created 2"]);

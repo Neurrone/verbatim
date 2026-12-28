@@ -16,8 +16,8 @@ use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::fixtures::{self, Of, Side, focus_subject};
 use verbatim_protocol::peer::step::{self, Found};
 use verbatim_protocol::peer::{
-    FromListener, FromOutpost, Id, ListenerTell, PeerGeneration, ProcessKey, ProcessRun,
-    ReaderOutpostTell, RequestNumber, Time,
+    AppName, FromListener, FromOutpost, Id, ListenerTell, PeerGeneration, ProcessKey, ProcessRun,
+    Program, ReaderOutpostTell, RequestNumber, Time,
 };
 use verbatim_rule_types::RulesGeneration;
 use verbatim_settings::SpeechConfig;
@@ -98,6 +98,8 @@ pub(super) struct Rig {
     pub(super) shell: VecDeque<Input>,
     /// The programs whose opening the shell finds gone.
     pub(super) unopenable: BTreeSet<u32>,
+    /// The programs whose name the shell cannot read as it opens them.
+    pub(super) nameless: BTreeSet<u32>,
     /// The integrity level the shell reads of a program as it opens it, by
     /// its id, where it is not [`INTEGRITY`](super::INTEGRITY).
     pub(super) levels: BTreeMap<u32, crate::Integrity>,
@@ -200,6 +202,16 @@ fn file_with(speech: SpeechConfig) -> verbatim_settings::Settings {
     }
 }
 
+/// The program `key` with the name the tests' readers read with it: `app` and
+/// its id, and none for one no one can open.
+pub(super) fn named(key: ProcessKey) -> Program {
+    let name = match key {
+        ProcessKey::Run(run) => AppName::of(&format!("app{}", run.pid.get())),
+        ProcessKey::Unopenable(_) => AppName::NotRead,
+    };
+    Program { key, name }
+}
+
 impl Rig {
     /// Core as it starts, whose shell finds its own program gone as it
     /// opens it, so that no outpost of its own runs and it keeps no outposts
@@ -262,8 +274,8 @@ impl Rig {
         let mut rig = Self::speaking_at(crate::Integrity::Level(super::INTEGRITY), speech);
         rig.listening();
         for app in apps {
-            rig.up(*app);
             rig.records(*app);
+            rig.up(*app);
         }
         rig
     }
@@ -279,8 +291,8 @@ impl Rig {
         let mut rig = Self::at_level(own);
         rig.levels.insert(app.run().pid.get(), level);
         rig.listening();
-        rig.up(app);
         rig.records(app);
+        rig.up(app);
         rig
     }
 
@@ -289,7 +301,7 @@ impl Rig {
     /// watched.
     #[track_caller]
     fn records(&mut self, app: AppOutpost) {
-        let process = FromListener::Process(ProcessKey::Run(app.run()));
+        let process = FromListener::Process(crate::tests::rig::named(ProcessKey::Run(app.run())));
         let watched = format!(
             "watch {} created {}",
             app.run().pid.get(),
@@ -364,6 +376,7 @@ impl Rig {
             owed: Vec::new(),
             shell: VecDeque::new(),
             unopenable: BTreeSet::new(),
+            nameless: BTreeSet::new(),
             levels: BTreeMap::new(),
             lingering: BTreeSet::new(),
             pooled: BTreeSet::new(),

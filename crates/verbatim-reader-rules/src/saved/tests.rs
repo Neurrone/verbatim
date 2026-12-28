@@ -42,7 +42,13 @@ fn run(number: u64) -> Run {
         set: ReadSet::new(),
     };
     let batch = Batch::new(vec![Op::Read(BatchStep::boxed(read))], Vec::new()).expect("one step");
-    Run::new(request(number), None, batch, TRACE)
+    Run::new(
+        request(number),
+        None,
+        batch,
+        TRACE,
+        verbatim_protocol::peer::fixtures::held_rules(),
+    )
 }
 
 fn saved_reader(reader: &Outpost) -> Saved {

@@ -132,7 +132,7 @@ fn applied<O: Outside>(
         Effect::Open(generation, run) => {
             let (windows, ignored) = outside.windows();
             let opened = ignored.open_run(windows, run)?;
-            outside.tell(Told::Opened(generation, run, opened));
+            outside.tell(Told::Opened(generation, run, opened.clone()));
             inline.push(opened.input(generation, run));
         }
         Effect::EndChild(generation, why) => end_child(outside, generation, why, by),

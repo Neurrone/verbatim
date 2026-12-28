@@ -21,6 +21,7 @@ use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::rig::Element;
 use verbatim_reader_rules::saved::{NotQuiet, Quiets, Saves};
 use verbatim_reader_rules::shell::{Root, ShellInput, Stop, Unstepped};
+use verbatim_rule_types::RulesGeneration;
 use verbatim_windows_calls::api::others::ProcessCall;
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{Asked, At, Call, Replayed, ReplayedSink, Source, WinEventSink};
@@ -151,7 +152,13 @@ fn ping(number: u64) -> Vec<u8> {
 }
 
 fn assign() -> Vec<u8> {
-    frame(&ToUnassignedOutpost::Assign(Assignment { program: RUN }))
+    frame(&ToUnassignedOutpost::Assign(Assignment {
+        program: RUN,
+        rules: verbatim_rule_types::WindowRules {
+            generation: RulesGeneration::FIRST.next().expect("a second"),
+            rules: Vec::new(),
+        },
+    }))
 }
 
 fn asked(number: u64) -> Vec<u8> {
@@ -282,6 +289,8 @@ fn a_quiet_outposts_part_restores_and_goes_on_alike() {
             .unwrap();
     }
     let saved = outpost.saved().unwrap().unwrap();
+    let held = text(outpost.outpost());
+    assert!(held.contains("RulesGeneration(2)"), "its rules: {held}");
     let mut restored = Saving::restore(&saved, Replayed::new(RUNNING), |_| {}).unwrap();
     assert_eq!(restored.saved().unwrap().unwrap(), saved);
     assert_eq!(text(restored.outpost()), text(outpost.outpost()));

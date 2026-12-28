@@ -168,6 +168,7 @@ fn core_is_not_ready_while_the_pool_has_fewer_than_two_up() {
 #[test]
 fn a_ping_unanswered_at_assign_is_taken_after_it() {
     let mut rig = Rig::pooled();
+    rig.knows(APP);
     let oldest = pooled(&rig)[0];
     rig.silent.insert(oldest);
     let pinged = rig.pass(crate::machinery::reducer::SILENT_FOR);

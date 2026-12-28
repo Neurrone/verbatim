@@ -13,7 +13,7 @@ use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::serve::Shell;
 use verbatim_model::Pid;
 use verbatim_protocol::peer::{
-    FromListener, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Time, UndecodedFrame,
+    FromListener, PeerGeneration, ProcessRun, RequestNumber, Time, UndecodedFrame,
 };
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Apartment, Kind};
@@ -148,10 +148,12 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
     let thread = *process.threads.keys().next().unwrap();
     let process = Rc::new(process);
     let message = || {
-        FromChild::from(FromListener::Process(ProcessKey::Run(ProcessRun {
-            pid: Pid::of::<7>(),
-            created: 1,
-        })))
+        FromChild::from(FromListener::Process(
+            verbatim_protocol::peer::fixtures::program(ProcessRun {
+                pid: Pid::of::<7>(),
+                created: 1,
+            }),
+        ))
     };
     for written in [None, Some(message())] {
         let judge = Rc::new(RefCell::new(Judge::default()));
@@ -211,10 +213,12 @@ fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
         place: one,
     };
     let message = |created| {
-        FromChild::from(FromListener::Process(ProcessKey::Run(ProcessRun {
-            pid: Pid::of::<7>(),
-            created,
-        })))
+        FromChild::from(FromListener::Process(
+            verbatim_protocol::peer::fixtures::program(ProcessRun {
+                pid: Pid::of::<7>(),
+                created,
+            }),
+        ))
     };
     let memory = Memory::start(id).unwrap();
     first_table(memory.recorder);

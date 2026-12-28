@@ -14,17 +14,17 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
 use verbatim_protocol::peer::walk::Ancestors;
 use verbatim_protocol::peer::{
-    Ask, FromListener, FromOutpost, HeldView, ListenerAsk, ListenerResult, NamesIds, NodeRef,
-    NodeWindow, Outcome, OutpostAsk, OutpostResult, PeerGeneration, Plan, ProcessKey, ProcessRun,
-    ProgramOf, PropertySet as _, RequestNumber, ServedBy, ToAssignedOutpost, ToListener,
-    ToUnassignedOutpost, ToUnstartedListener,
+    AppName, Ask, FromListener, FromOutpost, HeldView, ListenerAsk, ListenerResult, NamesIds,
+    NodeRef, NodeWindow, Outcome, OutpostAsk, OutpostResult, PeerGeneration, Plan, ProcessKey,
+    ProcessRun, ProgramOf, PropertySet as _, RequestNumber, ServedBy, ToAssignedOutpost,
+    ToListener, ToUnassignedOutpost, ToUnstartedListener,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
 use verbatim_settings::dialog::{ChangeNumber, Problem, ToDialog, WaitingKeep};
 
 use super::inputs::{reasons, vitals, watched};
-use super::rig::{Did, Rig, Synthesizer, number, stray};
+use super::rig::{Did, Rig, Synthesizer, named, number, stray};
 use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
 use crate::probe::{self, Job};
 use crate::{
@@ -284,7 +284,14 @@ impl Rig {
             | ToChild::Assigned(ToAssignedOutpost::HeldView(_))
             | ToChild::Unassigned(ToUnassignedOutpost::Handled(_)) => format!("held view {peer}"),
             ToChild::Unassigned(ToUnassignedOutpost::Assign(assigned)) => {
-                format!("assign {}", assigned.program.pid.get())
+                let rules = assigned.rules.rules.iter();
+                let rules: Vec<_> = rules.map(|rule| rule.id.as_str()).collect();
+                let program = assigned.program.pid.get();
+                if rules.is_empty() {
+                    format!("assign {program}")
+                } else {
+                    format!("assign {program} by {}", rules.join(", "))
+                }
             }
             ToChild::Listener(ToListener::Exited(run)) => {
                 format!("exited {peer} {}", run.pid.get())
@@ -435,7 +442,12 @@ impl Rig {
         } else {
             let level = self.levels.get(&run.pid.get());
             let level = level.copied().unwrap_or(Integrity::Level(INTEGRITY));
-            Input::Opened(generation, run, level)
+            let name = if self.nameless.contains(&run.pid.get()) {
+                AppName::NotRead
+            } else {
+                named(ProcessKey::Run(run)).name
+            };
+            Input::Opened(generation, run, name, level)
         };
         self.shell.push_back(opened);
         format!("open {}", run.pid.get())
@@ -539,6 +551,7 @@ pub(super) fn decision(decision: &Decision) -> String {
         Decision::NotOpened(peer, by, why) => {
             format!("not opened {} {} {why:?}", peer_name(peer), generation(by))
         }
+        Decision::Unnamed(program) => format!("unnamed {}", program.pid().get()),
         Decision::Exited(by, end) => format!("exited {} {end:?}", generation(by)),
         Decision::ManyHeld(by, count) => format!("many held {} {count}", generation(by)),
         Decision::Refused(why) => format!("refused {why:?}"),

@@ -335,10 +335,10 @@ fn refuses_foreground(rig: &mut Rig, window: u64, read: Option<crate::WindowRead
 /// front (one gone or not read is in `msaa/returns.rs`).
 #[test]
 fn an_item_focused_again_after_another_windows_refused_foreground_is_said_again() {
-    let program = ProcessKey::Run(fixtures::RUN);
+    let program = crate::tests::rig::named(ProcessKey::Run(fixtures::RUN));
     let hung = crate::WindowRead::Hung {
         facts: window(12, 12, 12),
-        program,
+        program: program.clone(),
     };
     let behind = crate::WindowRead::Found {
         facts: window(12, 12, TOP),
@@ -365,7 +365,7 @@ fn an_item_focused_again_after_its_own_windows_foreground_is_said_once() {
     assert_eq!(said, ["say Bin Selected 3 of 5"]);
     let own = crate::WindowRead::Found {
         facts: under_top(TOP),
-        program: ProcessKey::Run(fixtures::RUN),
+        program: crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
     };
     refuses_foreground(&mut rig, TOP, Some(own), "refused FocusWithin");
     assert_eq!(item_focused(&mut rig, 21), [""; 0]);

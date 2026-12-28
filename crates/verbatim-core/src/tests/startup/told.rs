@@ -94,6 +94,7 @@ fn a_focus_told_before_the_startups_window_proves_gone_is_said_once() {
 
     // The shell's read finds it gone.
     let (mut rig, did) = started();
+    rig.knows(APP);
     assert_eq!(did, [READS]);
     inputs::focuses(&mut rig, TOLD, WINDOW).nothing();
     assert_eq!(answered(&mut rig, FocusWindowRead::Gone), [LISTENER_READ]);
@@ -121,6 +122,7 @@ fn a_focus_told_before_the_startups_window_proves_gone_is_said_once() {
 #[test]
 fn a_focus_told_before_the_startup_read_is_said_with_no_read_of_the_focus() {
     let mut rig = Rig::pooled();
+    rig.knows(APP);
     rig.listening();
     let asked = inputs::focuses(&mut rig, TOLD, WINDOW);
     assert_eq!(asked, [LISTENER_READ]);

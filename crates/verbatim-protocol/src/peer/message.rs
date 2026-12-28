@@ -11,13 +11,13 @@ use verbatim_names_ids::NamesIds;
 use super::batch::{Batch, ListenerBatch, Results, Vitals};
 use super::ids::{Id, NamesIds, SeenRef, names_no_ids};
 use super::position::Position;
-use super::program::{ProcessKey, ProcessRun};
+use super::program::{ProcessKey, ProcessRun, Program};
 use super::recording::ToReader;
 use super::reference::{Addressed, CoreRef, ReaderRef, UiaNode};
 use super::tell::{ListenerTell, ReaderOutpostTell};
 use verbatim_model::TraceId;
 use verbatim_model::objects::FollowGroup;
-use verbatim_rule_types::{ListenerRules, RulesGeneration};
+use verbatim_rule_types::{ListenerRules, RulesGeneration, WindowRules};
 
 /// A time on the run's shared clock, in microseconds.
 #[derive(
@@ -307,9 +307,9 @@ pub enum FromListener {
         /// What it tells.
         tell: Box<ListenerTell>,
     },
-    /// A program, before the first message naming it, as the listener's
-    /// record of its process is made or changes to a later run.
-    Process(ProcessKey),
+    /// A program with its name, before the first message naming it, as the
+    /// listener's record of its process is made or changes to a later run.
+    Process(Program),
 }
 
 /// What Core writes an outpost with no program, which may only be asked how
@@ -427,11 +427,13 @@ impl Follow {
     }
 }
 
-/// An outpost's program, the run it reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// An outpost's program, the run it reads, and what it judges by.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Assignment {
     /// The run, which the outpost opens and checks.
     pub program: ProcessRun,
+    /// The rules for that program, those in force as Core writes this.
+    pub rules: WindowRules,
 }
 
 /// Requests Core no longer awaits, a batch's naming every standing request
@@ -485,4 +487,4 @@ pub enum Handled {
     Through(Position),
 }
 
-names_no_ids!(ProcessKey, ProcessRun, RulesGeneration);
+names_no_ids!(ProcessKey, ProcessRun, Program, RulesGeneration);

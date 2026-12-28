@@ -332,7 +332,10 @@ fn own_run() -> ProcessRun {
 
 /// The assignment of `program` to an outpost.
 fn assign(program: ProcessRun) -> ToUnassignedOutpost {
-    ToUnassignedOutpost::Assign(verbatim_protocol::peer::Assignment { program })
+    ToUnassignedOutpost::Assign(verbatim_protocol::peer::Assignment {
+        program,
+        rules: verbatim_protocol::peer::fixtures::window_rules(),
+    })
 }
 
 /// A request written to an outpost before its program, which its state

@@ -10,7 +10,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
-use verbatim_protocol::peer::fixtures::{request, text, window_of_class};
+use verbatim_protocol::peer::fixtures::{self, request, text, window_of_class};
 use verbatim_protocol::peer::{
     Answer, AppFailure, CancelReason, Failure, FromOutpost, Outcome, OutpostAsk, OutpostResult,
     ReaderRef, UiaNode,
@@ -18,6 +18,8 @@ use verbatim_protocol::peer::{
 use verbatim_reader_rules::execute::Unanswered;
 use verbatim_reader_rules::platform::{CallError, GoneBy};
 use verbatim_reader_rules::rig::Element;
+use verbatim_reader_rules::worker::Job;
+use verbatim_rule_types::RulesGeneration;
 
 /// The focus, read by request 1 as the reading worker's first object,
 /// followed as request 20.
@@ -89,6 +91,26 @@ fn a_failed_step_is_answered_with_its_kind() {
     assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
     let why = Failure::Call(AppFailure::TimedOut);
     served.steps(1, vec![failed(why)]);
+    assert_eq!(served.did(), [answered(1, vec![StepOutcome::Failed(why)])]);
+}
+
+/// A run judges by the rules its outpost was given with its program.
+#[test]
+fn a_run_takes_its_outposts_rules() {
+    let rules = verbatim_rule_types::WindowRules {
+        generation: RulesGeneration::FIRST.next().expect("a second"),
+        ..fixtures::window_rules()
+    };
+    let mut served = Served::with_rules(0, rules.clone());
+    served.send(1, vec![focus()]);
+    assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
+    let taken = served.job();
+    let Job::Steps(run) = &taken.job else {
+        panic!("not a run: {:?}", taken.job);
+    };
+    assert_eq!(run.rules().map(|held| &**held), Some(&rules));
+    let why = Failure::Call(AppFailure::TimedOut);
+    served.ran(taken, 1, vec![failed(why)]);
     assert_eq!(served.did(), [answered(1, vec![StepOutcome::Failed(why)])]);
 }
 
@@ -641,7 +663,12 @@ fn an_outpost_takes_only_what_its_state_can() {
     };
     let replies = outpost.unassigned(&unassigned, hold_nothing);
     assert_eq!(text(&replies.expect("it takes a ping")), vitals(2));
-    let assign = || ToUnassignedOutpost::Assign(Assignment { program: RUN });
+    let assign = || {
+        ToUnassignedOutpost::Assign(Assignment {
+            program: RUN,
+            rules: verbatim_protocol::peer::fixtures::window_rules(),
+        })
+    };
     let assigned = outpost.unassigned(&assign(), hold_nothing);
     assert_eq!(text(&assigned.expect("it takes its program")), "[]");
     assert_eq!(outpost.stage(), Stage::Assigned);

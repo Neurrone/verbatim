@@ -31,6 +31,7 @@ fn outposts(rig: &Rig) -> Vec<(ProcessRun, OutpostState)> {
 #[test]
 fn the_status_lists_a_programs_outpost_in_each_state() {
     let mut rig = Rig::new();
+    rig.knows(APP);
     assert_eq!(outposts(&rig), []);
     // Its program's opening is the shell's next input.
     let serve = Job::new("probe", |mut cx: Cx| async move {

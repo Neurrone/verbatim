@@ -325,6 +325,12 @@ impl Drop for Served {
 impl Served {
     /// An outpost given its program at `now`, its reading worker started.
     pub fn new(now: u64) -> Self {
+        Self::with_rules(now, verbatim_protocol::peer::fixtures::window_rules())
+    }
+
+    /// The same, its program's rules `rules`.
+    #[track_caller]
+    pub fn with_rules(now: u64, rules: verbatim_rule_types::WindowRules) -> Self {
         let mut served = Self {
             outpost: Outpost::default(),
             desk: Desk::default(),
@@ -339,7 +345,10 @@ impl Served {
         let started = stepping(|| served.outpost.start());
         served.take(started);
         assert_eq!(served.did(), [Did::Started(READING)]);
-        let assign = ToUnassignedOutpost::Assign(Assignment { program: RUN });
+        let assign = ToUnassignedOutpost::Assign(Assignment {
+            program: RUN,
+            rules,
+        });
         let effects = stepping(|| served.outpost.unassigned(&assign, hold_nothing));
         served.take(effects.expect("it takes its program"));
         assert_eq!(served.did(), []);

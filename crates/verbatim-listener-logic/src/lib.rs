@@ -6,7 +6,7 @@
 //!
 //! - The desktop's follow is one value, `Desktop`; a second is refused.
 //! - Each application heard from through UI Automation has two workers, so a stuck one holds up no other: one makes the calls for its events, the other reads its elements for Core. A plain-slot worker, tied to no application and never closed, runs every batch that reads a window as NVDA's plain `Window`, with calls to Windows alone, so a hung application cannot hold it.
-//! - Core is told of a process, by its key, before its first event, and of a window's owner before the first event or answer that names the window. The listener keeps one record per process id and is never told an exit by a read; Core tells it a run's exit, and it forgets the record only if it is that run.
+//! - Core is told of a process, by its key and its name, before its first event, and of a window's owner before the first event or answer that names the window. The listener keeps one record per process id and is never told an exit by a read; Core tells it a run's exit, and it forgets the record only if it is that run.
 //! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window: Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
 //! - It reads only elements it was told of: a batch that names none is refused. A UI Automation event from a hung window is dropped and reported as `HungWindow`.
 //! - Its root has a stage before its rules, which takes them and a recording's messages alone, and one after: it hears nothing without rules, since setting the desktop's hooks, and then registering for UI Automation, is what it does as they come. Each event is told with the generation of the rules the root had as it took the event, and an event's check holds those rules itself, so one that waits behind a stuck check keeps them.
@@ -45,8 +45,9 @@ use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
     Answer, Ask, CancelReason, EventKind, FromListener, HungTell, ListenerAsk, ListenerResult,
-    ListenerTell, Outcome as Ending, ProcessKey, ReaderChecked, ReaderTold, ReaderUiaFocusTell,
-    ReaderUiaTell, RequestNumber, Spent, Time, ToListener, WinEventTell, Worked,
+    ListenerTell, Outcome as Ending, ProcessKey, Program, ReaderChecked, ReaderTold,
+    ReaderUiaFocusTell, ReaderUiaTell, RequestNumber, Spent, Time, ToListener, WinEventTell,
+    Worked,
 };
 use verbatim_reader_rules::arena::Lent;
 use verbatim_reader_rules::crew::{Retired, Slot, WorkerId};
@@ -471,7 +472,7 @@ impl<E: Clone + Debug> Listener<E> {
             return None;
         }
         match &about.program {
-            Some(program) => self.learn(program.key),
+            Some(program) => self.learn(program),
             None => self.apps.get(&about.process).map(|app| app.key),
         }
     }
@@ -482,10 +483,10 @@ impl<E: Clone + Debug> Listener<E> {
     fn know_programs(&mut self, programs: Programs) {
         let new: Vec<_> = programs
             .into_iter()
-            .filter(|key| !self.ignored.contains(&key.pid()))
+            .filter(|program| !self.ignored.contains(&program.key.pid()))
             .collect();
-        for key in new {
-            self.learn(key);
+        for program in new {
+            self.learn(&program);
         }
     }
 
@@ -493,9 +494,11 @@ impl<E: Clone + Debug> Listener<E> {
     /// since: the key that names what was read, `None` for a run older
     /// than the one recorded, which has exited. The record of its id changes
     /// only to a run created later, or from an unopenable run to an opened
-    /// one, and Core is told of the change before what names it. No exit is
+    /// one, and Core is told of the change, with the program's name, before
+    /// what names it. No exit is
     /// told from a read: Core's shell's wait on the replaced run tells it.
-    fn learn(&mut self, read: ProcessKey) -> Option<ProcessKey> {
+    fn learn(&mut self, program: &Program) -> Option<ProcessKey> {
+        let read = program.key;
         let pid = read.pid();
         let held = self.apps.get(&pid).map(|app| app.key);
         match (held, read) {
@@ -510,7 +513,7 @@ impl<E: Clone + Debug> Listener<E> {
         }
         let workers = None;
         self.apps.insert(pid, ListenedApp { key: read, workers });
-        self.reader.send(FromListener::Process(read));
+        self.reader.send(FromListener::Process(program.clone()));
         Some(read)
     }
 

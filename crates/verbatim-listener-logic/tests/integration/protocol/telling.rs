@@ -15,7 +15,7 @@ use verbatim_rule_types::RulesGeneration;
 use crate::protocol::rig::{Listening, conhost, running};
 use crate::protocol::{
     CHECK, Did, HOST, KEY, NEXT, NOTEPAD, PROCESS, READING, RUN, TERMINAL, ended, event,
-    first_event, focus_found, focus_told, focused, idle, none_kept, process, read, read_by,
+    first_event, focus_found, focus_told, focused, idle, named, none_kept, process, read, read_by,
     results, root, token,
 };
 
@@ -87,8 +87,8 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
         pid: Pid::of::<7000>(),
         created: 1,
     });
-    assert_eq!(run.read_owner(KEY), Ok(()));
-    assert_eq!(run.read_owner(other), Ok(()));
+    assert_eq!(run.read_owner(named(KEY)), Ok(()));
+    assert_eq!(run.read_owner(named(other)), Ok(()));
     listening.ran(READING, run);
     assert_eq!(listening.did(), [process(other), results(3, vec![done])]);
 }

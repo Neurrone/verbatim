@@ -18,8 +18,7 @@ use verbatim_protocol::peer::message::{
     Ask, Handled, HeldView, ListenerAsk, ToListener, ToUnassignedOutpost, ToUnstartedListener,
 };
 use verbatim_protocol::peer::{
-    Assignment, FromListener, Id, Keeper, ProcessKey, ProcessRun, RequestNumber, WinEvent,
-    WinEventTell,
+    Assignment, FromListener, Id, Keeper, ProcessRun, RequestNumber, WinEvent, WinEventTell,
 };
 use verbatim_reader_rules::bench::{Bench, Did, Element};
 use verbatim_reader_rules::crew::WorkerId;
@@ -183,7 +182,7 @@ fn bench(world: &Rc<RefCell<World>>) -> Bench<FromListener, Turns> {
 
 /// What the listener tells Core of a program.
 fn told() -> FromListener {
-    FromListener::Process(ProcessKey::Run(ProcessRun {
+    FromListener::Process(verbatim_protocol::peer::fixtures::program(ProcessRun {
         pid: Pid::of::<7>(),
         created: 1,
     }))
@@ -546,6 +545,7 @@ fn given_the_first_message(
 fn a_message_whose_calls_the_log_lacks_is_judged_once() {
     let assign = ToChild::Unassigned(ToUnassignedOutpost::Assign(Assignment {
         program: fixtures::RUN,
+        rules: fixtures::window_rules(),
     }));
     let start = Start::Outpost {
         windows_crash_dumps: true,

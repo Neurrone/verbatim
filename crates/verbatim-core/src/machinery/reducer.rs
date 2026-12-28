@@ -510,6 +510,14 @@ impl Reducer {
         self.core().links.pooled(generation)
     }
 
+    /// Core knows the program `program`, whose exit is watched.
+    #[cfg(test)]
+    pub(crate) fn knows(&self, program: &verbatim_protocol::peer::Program) {
+        let core = &mut self.shared.borrow_mut().core;
+        core.applications.knows(program.key);
+        core.names.learn(program);
+    }
+
     /// How many outposts with no program Core holds, in any state, and how
     /// many of them are up.
     #[must_use]
@@ -660,7 +668,9 @@ impl Shared {
             Input::ProgramExited(run) => self.run_exited(run),
             // Its ticket comes back once, so a child it names is still pending.
             Input::LaunchFailed(ticket) => self.close(ticket.generation(), Unanswered::ReaderEnded),
-            Input::Opened(generation, run, integrity) => self.opened(generation, run, integrity),
+            Input::Opened(generation, run, name, integrity) => {
+                self.opened(generation, run, name, integrity);
+            }
             Input::Unopened(generation, why) => self.unopened(generation, why),
             Input::Exited(generation, end) => self.exited(generation, end),
             Input::Hooked => {

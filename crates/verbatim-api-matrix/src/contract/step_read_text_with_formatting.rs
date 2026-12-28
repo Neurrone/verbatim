@@ -109,7 +109,13 @@ fn timed(reader: &Reader, step: Op, mut way: Driver) -> Way {
         *seen.lock().expect("held by no other") = (calls::peek().uia - before.uia, began.elapsed());
         ran
     });
-    let run = Run::new(request(1), None, batch(vec![step]), TRACE);
+    let run = Run::new(
+        request(1),
+        None,
+        batch(vec![step]),
+        TRACE,
+        verbatim_protocol::peer::fixtures::held_rules(),
+    );
     let Outcome::Ran(run) = reader.worker.run_uncounted(run, drive) else {
         panic!("the step did not run");
     };

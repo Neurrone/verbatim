@@ -19,7 +19,7 @@ use crate::machinery::work::FocusWindowRead;
 fn in_front() -> FocusWindowRead {
     FocusWindowRead::Program {
         facts: fixtures::window_of_class(1, "RAIL_WINDOW"),
-        program: ProcessKey::Run(fixtures::RUN),
+        program: crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
     }
 }
 

@@ -423,7 +423,7 @@ fn in_containers() -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
     rig.in_front = Some(FocusWindowRead::Program {
         facts: fixtures::window_of_class(WINDOW, "#32770"),
-        program: ProcessKey::Run(fixtures::RUN),
+        program: crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
     });
     let end = ReaderCrossingWalkEnd::Exhausted;
     commits(&mut rig, button(1, 20), containers(), end);

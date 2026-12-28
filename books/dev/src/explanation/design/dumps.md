@@ -54,7 +54,7 @@ Core's state is one value, `Core`, and its records derive their saved form, so a
 Beside a reducer's own state, a part holds what the replay could otherwise rebuild only from lines before the checkpoint:
 
 - Core's root part: each child the shell holds, with its log and the place its pipe has reached, whether Core records, the ignored processes, what Core's words are rendered with, the generation of the hook's key table (`verbatim_core_shell_logic::checkpoint`), and the process's threads.
-- A reader's root part: its pipe's places, the listener's rules, its probes of the last half second, its desktop hooks and the process's threads.
+- A reader's root part: its pipe's places, its rules (an outpost's come with its program), its probes of the last half second, its desktop hooks and the process's threads.
 - A worker's part: its arena and its call caches, among them the windows whose providers run no remote program. A worker restored without them would make other calls than the live one did.
 - The registration thread's part: each live registration, from which the replay knows where a later callback goes.
 

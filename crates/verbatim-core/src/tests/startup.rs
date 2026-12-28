@@ -29,8 +29,15 @@ use crate::{Input, Peer};
 pub(super) const READS: &str = "work FocusWindow(Focus)";
 
 /// The application's outpost taken from the pool, asked for the focus
-/// alone, and the pool filled again.
-pub(super) const FOCUS_READ: [&str; 4] = ["open 40", "assign 40", "ask 40 Read", "launch Outpost"];
+/// alone, and the pool filled again, once the read of the window has had the
+/// application recorded.
+pub(super) const FOCUS_READ: [&str; 5] = [
+    "watch 40 created 1",
+    "open 40",
+    "assign 40",
+    "ask 40 Read",
+    "launch Outpost",
+];
 
 /// The application answers the read of the object with the focus with
 /// the object of `ids`, focused, as node `number`: its job then reads that
@@ -87,7 +94,7 @@ pub(super) fn program(class: &str) -> FocusWindowRead {
     facts.window.class = verbatim_model::class::Class::of(class);
     FocusWindowRead::Program {
         facts,
-        program: ProcessKey::Run(fixtures::RUN),
+        program: crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
     }
 }
 

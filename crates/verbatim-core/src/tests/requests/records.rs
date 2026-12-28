@@ -173,6 +173,7 @@ fn a_watch_that_cannot_be_opened_ends_and_is_logged() {
 fn a_call_waiting_for_its_reader_is_sent_at_its_ready_unless_dropped() {
     for dropped in [false, true] {
         let mut rig = Rig::new();
+        rig.knows(APP);
         let serves = ["open 40", "launch Outpost"];
         assert_eq!(call(&mut rig), serves, "{dropped}");
         assert_eq!(rig.woke(), []);

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::ids::{NamesIds, SeenRef, names_no_ids};
 use verbatim_model::window::Same;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
+use verbatim_rule_types::ProgramName;
 
 /// One run of a process: its id and its creation time, which tells it from a
 /// later process Windows gives the same id.
@@ -49,60 +50,36 @@ impl ProcessKey {
     }
 }
 
-/// An executable's name without its folder or extension, lower-cased, never
-/// empty, as an application profile's trigger names a program.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct Executable(String);
-
-impl Executable {
-    /// `name` lower-cased, `None` when it is empty.
-    #[must_use]
-    pub fn new(name: &str) -> Option<Self> {
-        (!name.is_empty()).then(|| Self(name.to_lowercase()))
-    }
-
-    /// The name.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for Executable {
-    type Error = &'static str;
-
-    fn try_from(name: String) -> Result<Self, Self::Error> {
-        Self::new(&name).ok_or("an executable's name is never empty")
-    }
-}
-
-impl From<Executable> for String {
-    fn from(name: Executable) -> Self {
-        name.0
-    }
-}
-
 /// A program's name, as its reader read it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum AppName {
-    /// Its executable's.
-    Read(Executable),
+    /// Its executable's, as a rule and a profile's trigger name a program.
+    Read(ProgramName),
     /// None was read: its process is one Windows lets no one open, its name
-    /// was empty, or the window it names was made by Core and not read.
+    /// is one that names no program, such as an empty one or `any`, or the
+    /// window it names was made by Core and not read.
     NotRead,
 }
 
 impl AppName {
-    /// The name of the executable `identity`, `NotRead` for an empty one.
+    /// `name`, whatever its case, `NotRead` for one that names no program.
     #[must_use]
-    pub fn of(identity: &str) -> Self {
-        Executable::new(identity).map_or(Self::NotRead, Self::Read)
+    pub fn of(name: &str) -> Self {
+        ProgramName::new(name).map_or(Self::NotRead, Self::Read)
+    }
+
+    /// The name, `None` for one not read.
+    #[must_use]
+    pub const fn read(&self) -> Option<&ProgramName> {
+        match self {
+            Self::Read(name) => Some(name),
+            Self::NotRead => None,
+        }
     }
 }
 
 /// A program as an answer names it: its key and its name, read together.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Program {
     /// Which run it is.
     pub key: ProcessKey,

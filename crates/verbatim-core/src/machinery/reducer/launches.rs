@@ -8,14 +8,15 @@ use verbatim_protocol::peer::end::{
     ChildEnd, EndWhy, ReaderEnd, SHUTDOWN_LIMIT, SNAPSHOT_LIMIT, TERMINATED_BOUND,
 };
 use verbatim_protocol::peer::{
-    CancelReason, Counted, Handled, HeldObjects, Outcome, PeerGeneration, ProcessRun,
-    RequestNumber, Spent, Time, ToUnstartedListener, Unanswered,
+    AppName, CancelReason, Counted, Handled, HeldObjects, Outcome, PeerGeneration, ProcessKey,
+    ProcessRun, Program, RequestNumber, Spent, Time, ToUnstartedListener, Unanswered,
 };
 
 use super::decisions::{Decision, Defect, Dropped};
 use super::inputs::{Effect, Unopened};
 use super::requests::unsent;
 use super::{POOL, Readiness, SILENT_FOR, Shared};
+use crate::machinery::applications;
 use crate::machinery::focus;
 use crate::machinery::links::{
     Bound, Child, ChildKind, ChildState, Closing, Deadline, Ending, GenerationRecord, Halt,
@@ -24,6 +25,7 @@ use crate::machinery::links::{
 };
 use crate::machinery::peers::{self, Became};
 use crate::machinery::tickets::{Timed, after};
+use verbatim_rule_types::WindowRules;
 
 impl Shared {
     // Peers.
@@ -142,6 +144,7 @@ impl Shared {
         &mut self,
         generation: PeerGeneration,
         run: ProcessRun,
+        name: AppName,
         integrity: Integrity,
     ) {
         let opening = |child: &Child| {
@@ -158,6 +161,13 @@ impl Shared {
             return;
         }
         self.core.peers.opened(run, integrity);
+        // A program that only an outpost's answer named is told of here first:
+        // it is recorded as any, so that its exit is watched.
+        let key = ProcessKey::Run(run);
+        self.learn(&Program { key, name });
+        if !self.core.applications.holds(key) {
+            self.queue(applications::Job(applications::Told::Started(key)).into());
+        }
         if let Some(taken) = self.core.links.take_unassigned() {
             return self.assign(generation, run, taken);
         }
@@ -202,11 +212,25 @@ impl Shared {
         else {
             return self.core.links.put_back(taken);
         };
-        let generation = self.core.links.assign(taken, run, &mut self.effects);
+        let rules = self.rules_for(run);
+        let links = &mut self.core.links;
+        let generation = links.assign(taken, (run, rules), &mut self.effects);
         for unsent in requests {
             self.post(generation, unsent);
         }
         self.queue(focus::Job::reattach(run).into());
+    }
+
+    /// The rules in force for the program `run`, which its outpost judges by.
+    /// Its name was learned as it was opened, at the latest.
+    fn rules_for(&mut self, run: ProcessRun) -> WindowRules {
+        let rules = self.core.rules.newest();
+        if let Some(name) = self.core.names.of(ProcessKey::Run(run)) {
+            return rules.window_rules(name.read());
+        }
+        let rules = rules.window_rules(None);
+        self.log_own(Decision::Defect(Defect::Nameless(run)));
+        rules
     }
 
     /// The program of the outpost `generation` could not be opened: it is
@@ -236,10 +260,10 @@ impl Shared {
     }
 
     /// The child `generation`'s process runs: a listener is told its rules, an
-    /// outpost its program, if it has one, and it is then asked whether it is
-    /// up. One Core no longer holds pending is ended unwritten: its launch's ticket comes back
-    /// once, so a child held is pending, and any other is ended rather than
-    /// left running.
+    /// outpost its program with the rules for it, if it has one, and it is then
+    /// asked whether it is up. One Core no longer holds pending is ended
+    /// unwritten: its launch's ticket comes back once, so a child held is
+    /// pending, and any other is ended rather than left running.
     pub(super) fn launched(&mut self, open: Open, pid: Pid) {
         let generation = open.generation();
         let held = self.core.links.remove(generation);
@@ -288,7 +312,10 @@ impl Shared {
                 let rules = ToUnstartedListener::Rules(rules);
                 Some(ToChild::UnstartedListener(rules))
             }
-            Peer::Outpost(program) => Some(ToChild::assignment(program)),
+            Peer::Outpost(program) => {
+                let rules = self.rules_for(program);
+                Some(ToChild::assignment(program, rules))
+            }
             Peer::UnassignedOutpost => None,
         };
         if let Some(first) = first {

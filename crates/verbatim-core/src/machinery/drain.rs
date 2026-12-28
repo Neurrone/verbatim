@@ -12,7 +12,7 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::of_msaa_event;
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{NotRead, ProcessKey, Time, Unanswered, WinEvent};
+use verbatim_protocol::peer::{NotRead, ProcessKey, Program, Time, Unanswered, WinEvent};
 
 use super::acceptance::{Acceptance, Background, Requested, WhyNot, accept_read};
 use super::cx::Cx;
@@ -313,7 +313,7 @@ impl Seen {
         };
         Some(Self {
             facts: facts.clone(),
-            program: *program,
+            program: program.key,
             hung,
         })
     }
@@ -372,15 +372,19 @@ async fn read_windows(
         Ok(read) => {
             // Each program a window names is recorded as the listener's
             // `Process` is.
+            let recorded = |Program { key, name }| Program {
+                key: cx.with(true, |shared| shared.program_read(key)),
+                name,
+            };
             let named = |read| match read {
-                WindowRead::Found { facts, program } => {
-                    let program = cx.with(true, |shared| shared.program_read(program));
-                    WindowRead::Found { facts, program }
-                }
-                WindowRead::Hung { facts, program } => {
-                    let program = cx.with(true, |shared| shared.program_read(program));
-                    WindowRead::Hung { facts, program }
-                }
+                WindowRead::Found { facts, program } => WindowRead::Found {
+                    facts,
+                    program: recorded(program),
+                },
+                WindowRead::Hung { facts, program } => WindowRead::Hung {
+                    facts,
+                    program: recorded(program),
+                },
                 read @ (WindowRead::Ignored | WindowRead::Unserved | WindowRead::Gone) => read,
             };
             let read = read.into_iter().map(|(window, read)| (window, named(read)));

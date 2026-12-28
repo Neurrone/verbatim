@@ -26,7 +26,7 @@
 //! - `table` is each launched child's lifecycle, its pipe open, closed or its exit taken, kept by one type live and replayed, so that an exit is taken only of a closing child on both sides.
 //! - `Windows` is the reads Core's thread makes of windows inline, at the moment the reducer asks; each is a local call that sends no application a message. Its `Miss` is `Infallible` for the live shell and the replay's `Missed`, which stops the replayed Core there, never a default that looks valid.
 //! - `work` names each kind of inline work, so a new kind fails to compile until the shell answers it.
-//! - `RunOpened` and `ExitRead` give what opening a run and reading a child's exit code came to, over the recorded process calls by the one rule for "ended", live and in the replay alike.
+//! - `RunOpened` and `ExitRead` give what opening a run, with its integrity level and its name, and reading a child's exit code came to, over the recorded process calls by the one rule for "ended", live and in the replay alike.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -66,7 +66,7 @@ use verbatim_core::{
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
+use verbatim_protocol::peer::{AppName, PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_reader_rules::answers::windows::{self as compose, Readability};
 use verbatim_reader_rules::platform::{Ancestor, PlainRead, ThreadWindows, WindowNow};
 use verbatim_windows_calls::api::{Missed, ProcessApi, WindowsApi, Witnessed};
@@ -129,7 +129,7 @@ pub trait Windows {
     fn foreground_window(&mut self) -> Result<Option<WindowHandle>, Self::Miss>;
 
     /// Opens a program's run for its outpost: by the one rule for "ended", then its integrity
-    /// level read on the same process.
+    /// level and its name read on the same process.
     ///
     /// # Errors
     ///
@@ -221,7 +221,6 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
         let Some(program) = compose::program(&mut self.0, pid)? else {
             return Ok(WindowRead::Unserved);
         };
-        let program = program.key;
         Ok(if hung {
             WindowRead::Hung { facts, program }
         } else {
@@ -235,7 +234,10 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
 
     fn open_run(&mut self, run: ProcessRun) -> Result<RunOpened, A::Miss> {
         Ok(match run_state(&mut self.0, run.pid, run.created)? {
-            RunState::Runs(process) => RunOpened::Running(self.0.integrity(&process)?),
+            RunState::Runs(process) => RunOpened::Running {
+                integrity: self.0.integrity(&process)?,
+                name: compose::held_name(&mut self.0, &process)?,
+            },
             RunState::Ended => RunOpened::Gone,
             RunState::Refused => RunOpened::Refused,
             RunState::Failed(code) => RunOpened::Failed(code),
@@ -306,10 +308,7 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
         let Some(program) = compose::program(&mut self.0, pid)? else {
             return Ok(FocusWindowRead::Gone);
         };
-        Ok(FocusWindowRead::Program {
-            facts,
-            program: program.key,
-        })
+        Ok(FocusWindowRead::Program { facts, program })
     }
 }
 
@@ -349,13 +348,18 @@ impl<A: WindowsApi + Witnessed> verbatim_reader_rules::platform::Windows for Com
 
 /// What Core's shell found of a program's run it was asked to open for an
 /// outpost.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunOpened {
     /// The harness names its process to be ignored, and it was not opened.
     Ignored,
-    /// It is the run asked for and runs, with its integrity level: `None`
-    /// when its token cannot be read.
-    Running(Option<u32>),
+    /// It is the run asked for and runs.
+    Running {
+        /// Its integrity level: `None` when its token cannot be read.
+        integrity: Option<u32>,
+        /// Its name, read here too, since a program that only an outpost's
+        /// answer named has brought Core none.
+        name: AppName,
+    },
     /// Its run has ended, or its process is another run.
     Gone,
     /// Windows refused the opening.
@@ -368,12 +372,13 @@ impl RunOpened {
     /// The reducer's input for an opening of `run`, of the outpost of
     /// `generation`.
     #[must_use]
-    pub const fn input(self, generation: PeerGeneration, run: ProcessRun) -> Input {
+    pub fn input(self, generation: PeerGeneration, run: ProcessRun) -> Input {
         match self {
             Self::Ignored => Input::Unopened(generation, Unopened::Ignored),
-            Self::Running(integrity) => Input::Opened(
+            Self::Running { integrity, name } => Input::Opened(
                 generation,
                 run,
+                name,
                 match integrity {
                     Some(level) => Integrity::Level(level),
                     None => Integrity::Unreadable,

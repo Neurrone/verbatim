@@ -82,7 +82,7 @@ impl Rig {
         let work = self.work.expect("a work was begun");
         let reads = windows.into_iter().map(|facts| {
             let handle = facts.window.handle;
-            let program = ProcessKey::Run(fixtures::RUN);
+            let program = crate::tests::rig::named(ProcessKey::Run(fixtures::RUN));
             (handle, crate::WindowRead::Found { facts, program })
         });
         let done = crate::WorkDone::Acceptance(reads.collect());
@@ -223,6 +223,7 @@ impl Rig {
     /// replaced.
     #[track_caller]
     pub(super) fn up(&mut self, app: AppOutpost) {
+        self.knows(app);
         self.doing(move |cx| cx.serve(app.peer()));
         let generation = self.generation(app);
         let pid = app.run().pid.get();
@@ -249,7 +250,15 @@ impl Rig {
     /// would.
     #[track_caller]
     pub(super) fn serve(&mut self, app: AppOutpost) -> Did {
+        self.knows(app);
         self.does(move |cx| cx.serve(app.peer()))
+    }
+
+    /// Core knows `app`'s program, as from a read before that a test of its
+    /// outpost need not make.
+    pub(super) fn knows(&mut self, app: AppOutpost) {
+        let program = crate::tests::rig::named(ProcessKey::Run(app.run()));
+        self.reducer.knows(&program);
     }
 
     /// Core's shell says `peer`'s process runs, and it answers its first

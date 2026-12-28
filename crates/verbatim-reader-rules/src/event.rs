@@ -25,7 +25,7 @@ use verbatim_protocol::peer::{
     ProgramOf, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaProperty,
 };
 
-use crate::node::top;
+use crate::node::{AnswerPrograms, top};
 use crate::platform::{Access, Ancestor, CallErrorExt, UnopenedElement, Value, WindowNow, Windows};
 use crate::platform::{CallError, CallbackApis, WindowReads, cached};
 use crate::values::{self, Nearest, Unread, uia};
@@ -211,15 +211,24 @@ pub struct About {
 /// The programs the windows a message names are served by and of, as their
 /// reader read them, so that its root knows each before Core is told what
 /// names it, as it does an event's process.
-pub type Programs = BTreeSet<ProcessKey>;
+pub type Programs = BTreeSet<Program>;
 
-/// Adds the programs `window` names to `programs`.
-pub fn named_programs(programs: &mut Programs, window: &NodeWindow) {
+/// Adds the programs `window` names to `programs`, each as the answer whose
+/// reads `reads` holds read it.
+pub fn named_programs(programs: &mut Programs, window: &NodeWindow, reads: &AnswerPrograms) {
     if let ServedBy::Process(key) = window.process {
-        programs.insert(key);
+        if let Some(program) = reads.read(key) {
+            programs.insert(program.clone());
+        } else {
+            log::defect!(
+                Category::Processes,
+                ?key,
+                "a window names a program its answer did not read"
+            );
+        }
     }
     if let ProgramOf::Owner(program) = &window.program {
-        programs.insert(program.key);
+        programs.insert(program.clone());
     }
 }
 

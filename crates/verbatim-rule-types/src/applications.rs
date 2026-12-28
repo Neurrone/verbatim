@@ -21,7 +21,21 @@ pub enum Applications {
     },
 }
 
-/// A program's name without `.exe` or `.bin`, in lower case, since letters'
+impl Applications {
+    /// Whether the program `name` is one of them: one with no name is only of
+    /// [`Any`](Self::Any).
+    #[must_use]
+    pub fn include(&self, name: Option<&ProgramName>) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Programs { names, .. } => {
+                name.is_some_and(|name| names.iter().any(|each| each == name))
+            }
+        }
+    }
+}
+
+/// A program's name without its file's ending, in lower case, since letters'
 /// case does not count.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "NonEmptyString")]
@@ -84,5 +98,25 @@ impl fmt::Display for NoProgramName {
             Self::HasEnding => "a program name with its file's ending",
             Self::IsAny => "`any` where one program is required",
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program with no name is only of the modules for every program.
+    #[test]
+    fn a_module_is_for_the_programs_it_names() {
+        let name = |name| ProgramName::new(name).expect("a program's name");
+        let programs = Applications::Programs {
+            names: OneOrMore::new([name("word"), name("excel")]).expect("two names"),
+            sleep_mode: false,
+        };
+        let included = |of: &Applications| {
+            [Some(name("excel")), Some(name("exce")), None].map(|name| of.include(name.as_ref()))
+        };
+        assert_eq!(included(&programs), [true, false, false]);
+        assert_eq!(included(&Applications::Any), [true; 3]);
     }
 }

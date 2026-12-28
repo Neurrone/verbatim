@@ -346,11 +346,13 @@ fn a_programs_start_names_it() {
     let mut rig = Rig::listening_with(&[]);
     rig.starts();
     let key = ProcessKey::Unopenable(Pid::of::<50>());
-    rig.tells(FromListener::Process(key)).nothing();
+    rig.tells(FromListener::Process(crate::tests::rig::named(key)))
+        .nothing();
     assert_eq!(
         rig.starts(),
         ["applications, no event, program unopenable 50"]
     );
+    assert_eq!(rig.decided(), ["unnamed 50"]);
 }
 
 /// A new outpost's reattach names the program it serves.

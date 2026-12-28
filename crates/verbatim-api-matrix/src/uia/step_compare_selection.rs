@@ -99,8 +99,15 @@ fn gone() {
 fn hang() {
     let mut app = MockApp::start(Api::Uia);
     let (held, outcome) = abandoned(&mut app, Child::Notes, |run, subject| {
-        let steps =
-            |number, steps| Job::Steps(Run::new(request(number), None, batch(steps), TRACE));
+        let steps = |number, steps| {
+            Job::Steps(Run::new(
+                request(number),
+                None,
+                batch(steps),
+                TRACE,
+                verbatim_protocol::peer::fixtures::held_rules(),
+            ))
+        };
         let at = match run(steps(1, vec![caret(subject.clone())])) {
             Outcome::Ran(run) => run.finish(),
             other @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {

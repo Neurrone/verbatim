@@ -11,6 +11,7 @@ use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::Named;
 use verbatim_protocol::peer::batch::{Batch, Done, Op, PointOf, StepOutcome, StepPlace};
 use verbatim_protocol::peer::{Failure, Id, NamesIds, RequestNumber, Time};
+use verbatim_rule_types::WindowRules;
 
 use crate::event::Programs;
 use crate::node::AnswerPrograms;
@@ -70,31 +71,44 @@ pub struct Run {
     /// Every object kept for it. As it finishes, those its outcomes name are
     /// Core's, and the others are released ([`Self::unnamed`]).
     pub(crate) kept: Vec<Id>,
-    /// The owners of the windows its outcomes name, read only by the
-    /// listener, which alone tells Core of programs.
-    pub(crate) owners: Owners,
+    /// Which reader's it is.
+    pub(crate) of: Of,
     /// The programs it has read, so that it reads each process once: its own
     /// scratch, dropped with it.
     pub(crate) reads: AnswerPrograms,
 }
 
-/// Whether a run reads the owners of the windows its outcomes name.
+/// Which reader's a run is, with what only that reader's has.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
-pub(crate) enum Owners {
-    /// It does, into these.
-    Read(Programs),
-    /// It does not: an outpost's, which tells Core of no program.
-    Unread,
+pub(crate) enum Of {
+    /// The listener's, which alone tells Core of programs: those the windows
+    /// its outcomes name are served by and of.
+    Listener(Programs),
+    /// An outpost's: the rules its outpost used as it took the run's message,
+    /// which it judges by to its end, whatever its outpost is given since.
+    Outpost(Arc<WindowRules>),
 }
 
 impl Run {
-    /// A batch with every step still to run.
+    /// An outpost's batch with every step still to run, which judges by
+    /// `rules`.
     #[must_use]
     pub fn new(
         number: RequestNumber,
         deadline: Option<Time>,
+        batch: Batch,
+        trace: TraceId,
+        rules: Arc<WindowRules>,
+    ) -> Self {
+        Self::begun(number, deadline, batch, trace, Of::Outpost(rules))
+    }
+
+    fn begun(
+        number: RequestNumber,
+        deadline: Option<Time>,
         mut batch: Batch,
         trace: TraceId,
+        of: Of,
     ) -> Self {
         let mut ids = Vec::new();
         batch.names_ids(&mut |named| ids.push(named.id()));
@@ -106,13 +120,14 @@ impl Run {
             deadline,
             answered: Vec::new(),
             kept: Vec::new(),
-            owners: Owners::Unread,
+            of,
             reads: AnswerPrograms::default(),
         }
     }
 
-    /// The same, reading the owners of the windows its outcomes name: the
-    /// listener's, which tells Core of each before the answer that names it.
+    /// The listener's batch, with every step still to run: it reads the
+    /// programs of the windows its outcomes name, each of which the listener
+    /// tells Core of before the answer that names it.
     #[must_use]
     pub fn reading_owners(
         number: RequestNumber,
@@ -120,9 +135,16 @@ impl Run {
         batch: Batch,
         trace: TraceId,
     ) -> Self {
-        Self {
-            owners: Owners::Read(Programs::new()),
-            ..Self::new(number, deadline, batch, trace)
+        let of = Of::Listener(Programs::new());
+        Self::begun(number, deadline, batch, trace, of)
+    }
+
+    /// The rules it judges by, `None` for the listener's.
+    #[must_use]
+    pub const fn rules(&self) -> Option<&Arc<WindowRules>> {
+        match &self.of {
+            Of::Listener(_) => None,
+            Of::Outpost(rules) => Some(rules),
         }
     }
 
@@ -130,9 +152,9 @@ impl Run {
     /// owners, which its root knows before it is answered; none for a run
     /// that reads none.
     pub fn take_programs(&mut self) -> Programs {
-        match &mut self.owners {
-            Owners::Read(programs) => std::mem::take(programs),
-            Owners::Unread => Programs::new(),
+        match &mut self.of {
+            Of::Listener(programs) => std::mem::take(programs),
+            Of::Outpost(_) => Programs::new(),
         }
     }
 
@@ -140,7 +162,7 @@ impl Run {
     /// do, the run that reads owners, since an outpost completes the walk
     /// (ADR 0003, "A UI Automation focus read").
     pub(crate) const fn stops_at_msaa(&self) -> bool {
-        matches!(self.owners, Owners::Read(_))
+        matches!(self.of, Of::Listener(_))
     }
 
     /// The ids its steps name.
@@ -223,7 +245,7 @@ impl Run {
         self.answer_with(outcome, found);
     }
 
-    /// Notes `key` as the owner of a window an outcome names, as a worker
+    /// Notes `program` as the owner of a window an outcome names, as a worker
     /// reads it for a run that reads owners: what a test's message from a
     /// worker carries ([`crate::rig`]).
     ///
@@ -234,14 +256,14 @@ impl Run {
     #[cfg(feature = "rig")]
     pub fn read_owner(
         &mut self,
-        key: verbatim_protocol::peer::ProcessKey,
+        program: verbatim_protocol::peer::Program,
     ) -> Result<(), ReadsNoOwners> {
-        match &mut self.owners {
-            Owners::Read(programs) => {
-                programs.insert(key);
+        match &mut self.of {
+            Of::Listener(programs) => {
+                programs.insert(program);
                 Ok(())
             }
-            Owners::Unread => Err(ReadsNoOwners),
+            Of::Outpost(_) => Err(ReadsNoOwners),
         }
     }
 
@@ -371,18 +393,14 @@ mod tests {
     #[cfg(feature = "rig")]
     #[test]
     fn an_owner_is_noted_only_for_a_run_that_reads_owners() {
-        use verbatim_model::Pid;
         use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
+        use verbatim_protocol::peer::fixtures;
         use verbatim_protocol::peer::fixtures::focus_subject;
         use verbatim_protocol::peer::fixtures::{TRACE, request};
-        use verbatim_protocol::peer::{ProcessKey, ProcessRun};
 
         use super::{ReadsNoOwners, Run};
 
-        let key = ProcessKey::Run(ProcessRun {
-            pid: Pid::of::<8120>(),
-            created: 1,
-        });
+        let program = fixtures::program(fixtures::RUN);
         let focus = || {
             Op::Read(BatchStep::boxed(Read {
                 subject: focus_subject(),
@@ -390,9 +408,15 @@ mod tests {
             }))
         };
         let batch = || Batch::new(vec![focus()], Vec::new()).expect("a well-formed batch");
-        let mut outposts = Run::new(request(1), None, batch(), TRACE);
-        assert_eq!(outposts.read_owner(key), Err(ReadsNoOwners));
+        let mut outposts = Run::new(
+            request(1),
+            None,
+            batch(),
+            TRACE,
+            verbatim_protocol::peer::fixtures::held_rules(),
+        );
+        assert_eq!(outposts.read_owner(program.clone()), Err(ReadsNoOwners));
         let mut listeners = Run::reading_owners(request(2), None, batch(), TRACE);
-        assert_eq!(listeners.read_owner(key), Ok(()));
+        assert_eq!(listeners.read_owner(program), Ok(()));
     }
 }

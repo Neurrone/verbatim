@@ -11,7 +11,7 @@ use verbatim_protocol::peer::batch::Verdict;
 use verbatim_protocol::peer::{ProcessRun, RequestNumber, Time};
 
 use crate::features::Features;
-use crate::machinery::applications::Applications;
+use crate::machinery::applications::{Applications, ProgramNames};
 use crate::machinery::commands::Presses;
 use crate::machinery::desktop::DesktopReturn;
 use crate::machinery::focus::Focus;
@@ -53,6 +53,8 @@ pub struct Core {
     pub(crate) desktop: DesktopReturn,
     /// The applications' records, the machinery's own.
     pub(crate) applications: Applications,
+    /// The programs' names, the reducer's own: written as each is told.
+    pub(crate) names: ProgramNames,
     /// The press count, the machinery's own.
     pub(crate) presses: Presses,
     /// The settings and profiles, read through the stack.
@@ -104,6 +106,7 @@ impl Core {
             foreground: Foreground::default(),
             desktop: DesktopReturn::default(),
             applications: Applications::default(),
+            names: ProgramNames::default(),
             presses: Presses::default(),
             settings: Settings::new(settings),
             // TODO(port): the built-in modules, once their files are read

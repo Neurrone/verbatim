@@ -244,6 +244,8 @@ impl AskedAs {
             FocusWindowRead::Gone => return Err(NoObject::Gone),
             FocusWindowRead::ConsoleHostUnread(_) => return Err(NoObject::ConsoleHostUnread),
         };
+        // Recorded as the drain records the program of an event's window.
+        let program = cx.with(true, |shared| shared.program_read(program.key));
         let about = Thing::in_window(&Ok(Some(facts.clone())), program);
         let of = (facts.window.handle, Some(facts.as_ref()));
         let api = window_api(cx, &about, of).await.map_err(NoObject::Unread)?;

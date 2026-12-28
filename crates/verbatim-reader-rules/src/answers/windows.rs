@@ -78,15 +78,46 @@ fn file_name(image: &str) -> &str {
     image.rsplit('\\').next().unwrap_or(image)
 }
 
-/// The name an executable's path gives its program: the file's name,
-/// lowercase, without `.exe`.
-#[must_use]
-pub fn identity(image: &str) -> String {
+/// Core's executable without its ending.
+const CORE: &str = "verbatim-core";
+
+/// The name the path `image` of an executable gives its program, as every
+/// reader and Core's shell name it: the file's name without its last ending,
+/// whatever that is, in lower case, and `verbatim` for Verbatim itself
+/// (`appModuleHandler.py` 145 to 176, `getAppNameFromProcessID`).
+// TODO(port): a program that hosts others is named by the one it hosts, as
+// NVDA's `getAppNameFromHost` names it (`docs/roadmap/windows-builtins.md`).
+fn app_name(image: &str) -> AppName {
     let file = file_name(image).to_lowercase();
-    match file.strip_suffix(".exe") {
-        Some(stem) => stem.to_owned(),
-        None => file,
-    }
+    // Python's `splitext` takes no ending from the dots a name begins with.
+    let ending = file.trim_start_matches('.').rsplit_once('.');
+    let stem = ending
+        .and_then(|(_, ending)| file.strip_suffix(ending)?.strip_suffix('.'))
+        .unwrap_or(&file);
+    AppName::of(if stem == CORE { "verbatim" } else { stem })
+}
+
+/// The name of the program `process`, held open, runs: `NotRead` where
+/// Windows does not give its image. A local call that asks no other process.
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn held_name<A: ProcessApi + Witnessed>(
+    api: &mut A,
+    process: &A::Process,
+) -> Result<AppName, A::Miss> {
+    Ok(match api.image(process)? {
+        Ok(image) => app_name(&image.lossy()),
+        Err(code) => {
+            log::handled!(
+                Category::Processes,
+                code,
+                "a program's image could not be read"
+            );
+            AppName::NotRead
+        }
+    })
 }
 
 /// The program process `pid` runs, as Core and the readers name it: its
@@ -108,7 +139,7 @@ pub fn program<A: ProcessApi + Witnessed>(
     Ok(match process_state(api, pid)? {
         ProcessState::Running { created, image } => Some(Program {
             key: ProcessKey::Run(ProcessRun { pid, created }),
-            name: AppName::of(&identity(&image)),
+            name: app_name(&image),
         }),
         ProcessState::Refused => Some(unopenable),
         ProcessState::Failed(code) => {
@@ -456,11 +487,19 @@ mod tests {
     use verbatim_test_log::{kinds, logged};
 
     #[test]
-    fn a_program_is_identified_by_its_file_without_exe() {
-        assert_eq!(identity("C:\\Windows\\Notepad.EXE"), "notepad");
-        assert_eq!(identity(r"C:\Office\WINWORD.EXE"), "winword");
-        assert_eq!(identity(r"C:\Tools\Run.Exe"), "run");
-        assert_eq!(identity(r"C:\Tools\script.cmd"), "script.cmd");
+    fn a_program_is_named_by_its_file_without_its_last_ending() {
+        let named = |image, name: &str| assert_eq!(app_name(image), AppName::of(name), "{image}");
+        named("C:\\Windows\\Notepad.EXE", "notepad");
+        named(r"C:\Office\WINWORD.EXE", "winword");
+        named(r"C:\LibreOffice\program\soffice.bin", "soffice");
+        named(r"C:\Temp\Setup.tmp", "setup");
+        named(r"C:\Tools\My.Tool.exe", "my.tool");
+        named(r"C:\Tools\plain", "plain");
+        named(r"C:\Verbatim\verbatim-core.exe", "verbatim");
+        // Each of these names no program a rule could name.
+        for unnamed in ["", r"C:\Tools\.exe", r"C:\Tools\any.exe"] {
+            assert_eq!(app_name(unnamed), AppName::NotRead, "{unnamed}");
+        }
     }
 
     #[test]

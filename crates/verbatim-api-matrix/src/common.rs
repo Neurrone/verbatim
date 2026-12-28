@@ -313,6 +313,7 @@ pub fn hung_after(
             None,
             batch(all),
             verbatim_protocol::peer::fixtures::TRACE,
+            verbatim_protocol::peer::fixtures::held_rules(),
         ))
     });
     let Outcome::Abandoned(run) = outcome else {
@@ -387,6 +388,7 @@ pub fn abandoned(
         None,
         batch(steps),
         verbatim_protocol::peer::fixtures::TRACE,
+        verbatim_protocol::peer::fixtures::held_rules(),
     ))) {
         Outcome::Ran(run) => run.finish(),
         other @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {

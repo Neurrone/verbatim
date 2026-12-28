@@ -32,7 +32,7 @@ use verbatim_model::objects::{MsaaIds, Probe, objid};
 use verbatim_model::window::Same;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Backend, Pid, WindowHandle};
-use verbatim_protocol::peer::{AppFailure, NodeWindow, Program, ProgramOf, ServedBy};
+use verbatim_protocol::peer::{AppFailure, NodeWindow, ProcessKey, Program, ProgramOf, ServedBy};
 use verbatim_window_classes::UiaLists;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -217,6 +217,13 @@ impl AnswerPrograms {
     #[must_use]
     pub fn seeded(process: Pid, program: Option<Program>) -> Self {
         Self(BTreeMap::from([(process, program)]))
+    }
+
+    /// The program `key` names, as this answer read it; `None` for one it did
+    /// not read.
+    pub(crate) fn read(&self, key: ProcessKey) -> Option<&Program> {
+        let read = self.0.get(&key.pid())?.as_ref();
+        read.filter(|program| program.key == key)
     }
 
     /// Process `process`'s program, read from `platform` unless this answer

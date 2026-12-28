@@ -103,7 +103,7 @@ fn a_hung_windows_events_are_refused() {
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
     let hung = crate::WindowRead::Hung {
         facts: under_top(9),
-        program: ProcessKey::Run(fixtures::RUN),
+        program: crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
     };
     read_as(&mut rig, hung).nothing();
     assert_eq!(rig.decided(), ["refused Hung", "refused Hung"]);
@@ -129,10 +129,10 @@ fn a_program_first_seen_by_the_drains_read_is_recorded() {
     assert_eq!(did, [reads(&[9])]);
     let read = crate::WindowRead::Found {
         facts: under_top(9),
-        program: ProcessKey::Run(ProcessRun {
+        program: crate::tests::rig::named(ProcessKey::Run(ProcessRun {
             pid: Pid::of::<7000>(),
             created: 3,
-        }),
+        })),
     };
     assert_eq!(
         read_as(&mut rig, read),
