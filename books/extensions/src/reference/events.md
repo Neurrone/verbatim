@@ -32,4 +32,4 @@ Others are added as modules need them. A rule may name more kinds than these. [T
 
 - Terminal and console output, which can come faster than any call.
 - Typed characters.
-- An event that a rule refuses, or that Verbatim leaves out for where it comes from. A rule with `accept` lets such an event in.
+- An event that a rule refuses, or that Verbatim leaves out for where it comes from. A rule with `allow-any-source` lets such an event in.

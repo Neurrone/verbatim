@@ -115,7 +115,7 @@ applications = ["microsoftedge"]
 
 # microsoftedge.py 15 to 20. The first Edge, retired in 2021. Heard: its notifications, such as
 # a finished download, though the focus is in another process of the browser. A hook must drop
-# them when the focus is in another program. Differs: accept also lets in a notification from an
+# them when the focus is in another program. Differs: allow-any-source also lets in a notification from an
 # element without a window, which NVDA drops; no program is known where that happens.
 [[file.event-rules]]
 id = "edge-notifications"

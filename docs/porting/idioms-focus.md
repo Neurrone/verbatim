@@ -23,7 +23,7 @@ let repeated = kept.of(token) == Some(Ok(true));
 ### Focus redirect property before the commit
 
 - NVDA: an object names another as the real focus, followed in `executeEvent` before the pre-gain-focus work. `eventHandler.py:330` to 332; `appModules/mmc.py:17`; `NVDAObjects/IAccessible/qt.py:56`; `NVDAObjects/IAccessible/__init__.py:2344`; `NVDAObjects/window/excel.py:893`.
-- Verbatim: a stage of the focus job reads the target and commits it in place of the told node. For an extension, a `redirect-focus` node rule applied to Core's focus read before the commit.
+- Verbatim: a stage of the focus job reads the target and commits it in place of the told node. For an extension, an event rule with `redirect-focus`, applied to Core's focus read before the commit.
 - Trap: a reader that redirects before telling Core hides the told node from Core's judgement.
 - Trap: giving up when there is no target. The told node is then the focus, as in NVDA. The read is the one under ["Property computed by reading when asked"](#property-computed-by-reading-when-asked).
 
@@ -78,7 +78,7 @@ cx.queue(FocusJob::retake());
 
 - NVDA: a class or app module forces, refuses or conditionally allows a focus event, sometimes reading the current focus or the system; duplicates are judged by a method of the previous focus's class. `IAccessibleHandler/__init__.py:767` to 782; `NVDAObjects/IAccessible/__init__.py:874`; `NVDAObjects/IAccessible/msOffice.py:20`; `NVDAObjects/IAccessible/winword.py:561`; `UIAHandler/__init__.py:911`; `NVDAObjects/UIA/__init__.py:1632`; `appModules/calc.py:26`; `appModules/outlook.py:209`; `appModules/explorer.py:51`; `appModules/searchui.py:32` to 43; `appModules/instantbird.py:15`; `appModules/utorrent.py:21` to 26.
 - NVDA drops a UI Automation focus in this order (`UIAHandler/__init__.py` 873): its window isn't read through UI Automation (`class::by_class`, or else `Checked::probe`); it repeats the last one; its window isn't accepted; `Checked::keyboard_focus` is `Some(Read::Answered(false))`. A read that failed drops nothing (`NVDAObjects/UIA/__init__.py` 1632).
-- Verbatim: a rule that names only the event's cached properties is a `veto-focus` or `drop` that Core judges as the tell arrives, from what the tell carries. A rule that needs a live read is a property that `cx.read_event` reads, or for an MSAA focus a `Test` step in its batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from the last focus accepted (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
+- Verbatim: a rule that names only the event's cached properties is a `refuse` that Core judges as the tell arrives, from what the tell carries. A rule that needs a live read is a property that `cx.read_event` reads, or for an MSAA focus a `Test` step in its batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from the last focus accepted (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
 - Trap: a veto in the listener that reads the focus needs Core's focus there; a veto in Core that asks the reader again after the tell is the "Core corrects a reader by asking again" shape the design principles forbid (`books/dev/src/explanation/principles-in-code.md`).
 
 ```rust
@@ -180,16 +180,17 @@ cx.change(move |core| core.features.say_all.commit_line_reached(mark));
 ### Overlay as a static property patch
 
 - NVDA: an overlay class or `event_NVDAObject_init` sets a role, name, state or flag by window class, control id and role. `appModules/explorer.py:158`; `appModules/notepad.py:81`; `appModules/mplayerc.py:12`; `appModules/audacity.py:12`.
-- Verbatim: a node rule in the module's `module.toml` (`set`, `clear`, `transform`, the states), applied by Core to answers with its provenance; `on-node` only where code is needed.
+- Verbatim: a control rule in the module's `module.toml` (`set`, `clear`, `transform`, the states), applied by Core to answers with its provenance; `on-node` only where code is needed.
 - Trap: patching in the outpost makes the outpost class-aware and gives Core's announcement a second source.
 
 ```toml
 [[control-rules]]
 id = "line-number-box-is-an-edit"   # appModules/notepad.py
-subject = "node"
 backend = "uia"
-match = { automation-id = "LineNumberBox" }
-action = { set = { role = "edit" } }
+[control-rules.match]
+automation-id = "LineNumberBox"
+[control-rules.action]
+set.role = "editable-text"
 ```
 
 ### Overlay chosen by predicates
@@ -254,9 +255,8 @@ when-focus = { window-class = "CListControl" }   # the scope key's name is the e
 ### Default behaviour switched off for a class
 
 - NVDA: an app module removes a behaviour class, here the progress bar, from an object's classes. `appModules/systemsettings.py:26`.
-- Verbatim: a node rule dropping the events that behaviour reacts to, with the parity entry saying which behaviour is off.
+- Verbatim: a control rule with `remove-behaviours`, as in `output-volume-meter` ([the rules for NVDA's corrections](rules/readme.md)), whose match finds the meter by the control beside it.
 - Trap: switching it off in the outpost hides events from Core instead of Core deciding not to act.
-- Not yet possible for NVDA's own example: it knows a volume meter by the automation id of the control beside it, and a matcher names only the control itself.
 
 ### Module hook run as a stage of a Core loop or command
 

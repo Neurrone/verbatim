@@ -70,16 +70,19 @@ cx.say(match copied {
 ### Wait loop on NVDA's own state
 
 - NVDA: sleeps and re-reads its own last-seen UI Automation focus until a value appears, up to ten 50 ms tries. `appModules/excel.py:31` to 48.
-- Verbatim: no form, because Core's own facts are never polled. A node rule vetoes the unknown-role MSAA focus, so the later UI Automation focus is judged on its own; NVDA's redirect within 500 ms is a parity difference recorded as pending.
+- Verbatim: no form, because Core's own facts are never polled. An event rule refuses the unknown-role MSAA focus, so the later UI Automation focus is judged on its own; NVDA's redirect within 500 ms is a parity difference recorded as pending.
 - Trap: a reader that polls "the last focus" needs a copy of Core's focus.
 
 ```toml
-[[control-rules]]
+[[event-rules]]
 id = "excel-msaa-focus-waits-for-uia"
-subject = "node"
 backend = "msaa"
-match = { window-class = "EXCEL6", role = "unknown" }
-action = { veto-focus = true }
+[event-rules.match]
+kind = "focus"
+window-class = "EXCEL6"
+role = "unknown"
+[event-rules.action]
+event = "refuse"
 ```
 
 ### Unbounded wait ended only by a pending focus
@@ -290,24 +293,27 @@ fn merge_key(&self) -> Option<MergeKey>   // a newer event replaces a waiting on
 
 ```toml
 [[event-rules]]
-id = "drop-1password-property-floods"   # appModules/1password.py 11 to 20, issue 10508
-subject = "event"
-match = { kind = ["name-change", "item-status", "is-enabled"] }   # the last two kinds are the extensions phase's to add
+id = "property-floods"   # appModules/1password.py 11 to 21
+backend = "uia"
+[event-rules.match]
+kind = ["name-change", "state-change", "item-status-change"]
+property = ["name", "is-enabled", "item-status"]
 [event-rules.action]
-event = "drop"
+event = "refuse"
 ```
 
 ### Requested events
 
 - NVDA: an app module or overlay asks for background events of a kind from its process, removed when the process ends. `appModules/outlook.py:129`; `appModules/zoom.py:12`; `eventHandler.py:451`; `NVDAObjects/UIA/__init__.py:2737`.
-- Verbatim: an `accept` rule in the listener's filters, computed by Core's reducer from the registrations its records hold (the module's instance in `Application`), so the next change it sends leaves it out once its owner ends (Claude, 2026-12-03, joining the audits' two forms: the filter is the listener's data, its owner a Core record).
+- Verbatim: an `allow-any-source` rule in the listener's filters, computed by Core's reducer from the registrations its records hold (the module's instance in `Application`), so the next change it sends leaves it out once its owner ends (Claude, 2026-12-03, joining the audits' two forms: the filter is the listener's data, its owner a Core record).
 - Trap: a registration made as a side effect of building an object and undone by a clean-up function has two writers and leaks when the clean-up is missed.
 
 ```toml
 [[event-rules]]
-id = "outlook-date-picker-focus"   # appModules/outlook.py 129
-subject = "event"
-match = { kind = "focus", window-class = "rctrl_renwnd32" }
+id = "date-picker-window-is-heard"   # appModules/outlook.py 125 to 129
+[event-rules.match]
+kind = "focus"
+window-class = "rctrl_renwnd32"
 [event-rules.action]
 event = "allow-any-source"
 ```

@@ -71,7 +71,7 @@ app module	appModules/totalcmd.py	totalcmd	third-party-builtins	extension	an `on
 app module	appModules/ttermpro.py	ttermpro	display-model	extension	terminal read through the display model
 app module	appModules/utorrent.py	utorrent	third-party-builtins	extension	a focus veto
 app module	appModules/vipmud.py	vipmud	third-party-builtins	extension	a following `on-event` and commands
-app module	appModules/voiceaccess.py	voiceaccess	windows-builtins	extension	a `backend` rule and a notification `accept` rule
+app module	appModules/voiceaccess.py	voiceaccess	windows-builtins	extension	a `backend` rule and a notification `allow-any-source` rule
 app module	appModules/webconferenceplugin.py	webconferenceplugin	third-party-builtins	extension	a node rule
 app module	appModules/whatsapp_root.py	whatsapp_root	browse-documents	extension	browse mode off by default; a manifest declaration
 app module	appModules/winamp.py	winamp	office-second-set	extension	
@@ -1560,7 +1560,7 @@ event handler	appModules/eclipse.py	EclipseTextArea.event_valueChange	third-part
 event handler	appModules/egui.py	AppModule.event_NVDAObject_init	third-party-builtins	extension	node rules
 event handler	appModules/explorer.py	AppModule.event_NVDAObject_init	windows-builtins	extension	node rules, `on-node` where one needs a relation
 event handler	appModules/explorer.py	AppModule.event_UIA_elementSelected	windows-builtins	extension	a holding `on-event` on `selection` with one read; the first built-in built, once Dickson has reviewed the extension API
-event handler	appModules/explorer.py	AppModule.event_UIA_notification	windows-builtins	extension	an event `accept` rule
+event handler	appModules/explorer.py	AppModule.event_UIA_notification	windows-builtins	extension	an event `allow-any-source` rule
 event handler	appModules/explorer.py	AppModule.event_UIA_window_windowOpen	windows-builtins		
 event handler	appModules/explorer.py	AppModule.event_gainFocus	windows-builtins	extension	a `silent` window rule and a holding `on-focus` hook reading `pending.focus`
 event handler	appModules/explorer.py	ExplorerToolTip.event_show	office-second-set		
@@ -1618,7 +1618,7 @@ event handler	appModules/thunderbird.py	AppModule.event_nameChange	browse-docume
 event handler	appModules/totalcmd.py	TCList.event_gainFocus	third-party-builtins	extension	an `on-focus` hook
 event handler	appModules/ttermpro.py	AppModule.event_nameChange	display-model	extension	terminal read through the display model
 event handler	appModules/vipmud.py	MudText.event_valueChange	third-party-builtins	extension	a following `on-event` and commands
-event handler	appModules/voiceaccess.py	AppModule.event_UIA_notification	windows-builtins	extension	a `backend` rule and a notification `accept` rule
+event handler	appModules/voiceaccess.py	AppModule.event_UIA_notification	windows-builtins	extension	a `backend` rule and a notification `allow-any-source` rule
 event handler	appModules/winamp.py	AppModule.event_NVDAObject_init	office-second-set	extension	
 event handler	appModules/winamp.py	winampMainWindow.event_nameChange	office-second-set	extension	
 event handler	appModules/winamp.py	winampPlaylistEditor.event_nameChange	office-second-set	extension	

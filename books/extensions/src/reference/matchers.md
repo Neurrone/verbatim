@@ -8,8 +8,8 @@ Any rule may use these; none costs a call to the application.
 
 - `window-class`, `parent-window-class`, `top-level-window-class`: after any `read-class-as` rule. `raw-window-class` is always the real name.
 - `unwrapped-window-class`: only for a rule that gives a class a fixed name.
-- `control-id`: a whole number, 0 for a window without one.
-- `windows-version`: the build, as in `windows-version.at-least = 22000`.
+- `window-control-id`: a whole number, 0 for a window without one. Every control in the window has it.
+- `windows-build`: a whole number, as in `windows-build.at-least = 22000`.
 - `application-version`: as in `application-version.at-least = "16.0.15000"`, compared part by part.
 
 ## Facts of a control

@@ -106,7 +106,7 @@ A module is called for nothing it did not register.
 
 - *Terminal and console output.* One command can print thousands of lines, more than a call for each could keep up with, and Core reads the terminal's text, not its events.
 - *Typed characters,* which are the hot path and would show an extension all that is typed. They are planned with Office's second set.
-- *An event that does not happen for Verbatim:* one that a rule refuses, or that Core leaves out for where it comes from and no `accept` lets in.
+- *An event that does not happen for Verbatim:* one that a rule refuses, or that Core leaves out for where it comes from and no `allow-any-source` lets in.
 
 *What it costs:* a call of the module holds up speech by about 0.13 ms and each read by 1 to 1.5 ms more, so a hook on 1,000 changes a second that reads for each never catches up; name in the `match` what you need, and read many controls in one call.
 
@@ -311,11 +311,11 @@ Its name-change hook may not be needed: on Windows 11 22H2 and later NVDA by def
 - `chooseNVDAObjectOverlayClasses`: a rule that changes the control or its behaviours, or `on-node`.
 - `event_NVDAObject_init`: a rule on the control, or `on-node`.
 - `event_x` with `nextHandler()`: `on-event`, answering `pass`; without it, `handled`. In a rule: `silent` for `event_gainFocus`, `silent-in-speech` for `reportFocus`, `refuse` for any other event.
-- `shouldProcessUIAPropertyChangedEvent`: `refuse` with `property`. `shouldProcessUIANotificationEvent`: `accept`.
+- `shouldProcessUIAPropertyChangedEvent`: `refuse` with `property`. `shouldProcessUIANotificationEvent`: `allow-any-source`.
 - `shouldAllow...FocusEvent`: `refuse` or `trust-focus`. `isDuplicateIAccessibleEvent`: `allow-repeat`.
 - `isPresentableFocusAncestor`: `set.announced-as-container`. `presentationType`: `set.presentation`. `positionInfo`: `set.level`, `clear = "position"`.
 - `obj.name is None`: `missing`, with `backend = "msaa"`. `not obj.name`: `blank`. `event_objectID` and `event_childID` compared with the client: `is-window-content`.
-- `isGoodUIAWindow`, `isBadUIAWindow`: `read-with`. `windowClassMap`: `read-class-as`. `requestEvents`: `accept`.
+- `isGoodUIAWindow`, `isBadUIAWindow`: `read-with`. `windowClassMap`: `read-class-as`. `requestEvents`: `allow-any-source`.
 - `script_x`: a command. `getLastScriptRepeatCount`: `presses`.
 - `sleepMode`, `disableBrowseModeByDefault`: declarations. `productVersion`: `cx.application()`.
 - `api.getStatusBar()`: `cx.status_bar()`. `_get_statusBar`: the `status-bar` hook.
@@ -557,7 +557,7 @@ Sizes are estimated product lines.
    To settle in this step's build:
 
    - *Rules that change a control never reach Core's focus test.* A test holds that. Qt's application, whose focused state NVDA removes so that false focuses fail the test (`qt.py` 127 to 135), is therefore a `refuse` that restates the test: `qt-application-focus-proves-nothing`, in `docs/porting/rules/msaa.rules.toml`.
-   - *The loader says what each rule costs, and what its text does not show.* For each rule it logs the moment it is judged and whether it adds a read, and for a `refuse` with a `not`, that it also refuses when what stands in the `not` cannot be read, as of a control that is closing. One more fact can turn a `refuse` that costs nothing into a read for every event of a flood. Its message for an unknown fact named `id`, `backend` or `action` says that the line must stand above `[rules.match]`.
+   - *The loader says what each rule costs, and what its text does not show.* For each rule it logs the moment it is judged and whether it adds a read, and for a `refuse` with a `not`, that it also refuses when what stands in the `not` cannot be read, as of a control that is closing. One more fact can turn a `refuse` that costs nothing into a read for every event of a flood. Its message for an unknown fact named `id` or `backend` says that the line must stand above the match.
    - *`value-from-selection` takes a second request only where a rule gives it.* A combo box with no value pattern, and a list whose class names a `LoopingSelector`, have their selected item's name read as their value, by the read of the control (`crates/verbatim-reader-rules/src/facts/value.rs`). For any other control Core asks the first selected item's name after a rule has given it the behaviour, together with any relatives: Core holds the rules, and a reader that always asked would call the application for every list. The price is 1 to 1.5 ms by an old figure, on these controls only. The reader's `ValueFromSelection` flag, which says that a control is one of the first two, goes; the plain `HasValuePattern` stays.
    - *`value-after-list-selection` takes no request when the box is focused,* since its value is read as usual. When a list item's selection arrives from the box's process with window class `ComboLBox`, and the box is the focus, Core makes one request: which window is the box's own list, and the box's value now. It speaks the value only if that window is the event's. The reader keeps the mechanism (`GetComboBoxInfo`) and loses the test for Windows Forms, which becomes the rule. The rule's own `supports = "selection"` is asked for only when its other facts match.
    - *Rows of siblings by a remote program.* From two or three steps a program is quicker than calls ([when a program is worth it](../../experiments/when-a-program-is-worth-it/readme.md)), but it can [end early at a child window](../../experiments/a-program-ends-its-walk-at-another-threads-child-window/readme.md) with no error, so children would go missing. Two rules make its walk whole: at every end the program meets, one call asks for the next again, and a program goes on from what that finds; and the first step down from a window that a program is given is a call. A row that stops at the number wanted meets no such end, and gains most. A dialog's text stays with calls: every container in it has an end to ask about, so it gains nothing. Built with the first feature that reads long rows, the matcher's `child` or browse mode.

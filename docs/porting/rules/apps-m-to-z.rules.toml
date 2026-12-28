@@ -620,7 +620,7 @@ automation-id = "TEMPLATE_PART_ClipboardItemIndex"
 event = "refuse"
 
 # The same file, 372 to 389. Heard: voice typing's messages. Suggested actions need a hook.
-# Differs: accept also lets in a notification from an element without a window, which NVDA drops.
+# Differs: allow-any-source also lets in a notification from an element without a window, which NVDA drops.
 [[file.event-rules]]
 id = "keyboard-notifications"
 backend = "uia"

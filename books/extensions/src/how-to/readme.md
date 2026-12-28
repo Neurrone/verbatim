@@ -13,7 +13,7 @@ Each guide gives the steps for one task. They are written as each topic's toolin
 - Rename a control, or change its role or states, with a rule.
 - Choose UI Automation or MSAA for a window with `read-with`.
 - Refuse a repeated or false focus, or keep it silent.
-- Hear an application's notification when it is not in front, with `accept`.
+- Hear an application's notification when it is not in front, with `allow-any-source`.
 - Take a control's name from the one beside it, with a rule, and join two texts, with `on-node`.
 - Provide the status bar.
 - Apply a rule only on some versions of Windows or of the program.

@@ -16,11 +16,11 @@ Designs: owed before the build, a short one of the generations of rules and the 
 
 ### The format
 
-- [ ] A heading for each kind of rule, one form of `action`, and the names, refusals and messages that an adversarial review of the format changed ([the rules of extensions](../design/extension-rules.md), "The form to build"), before the items below. In one change, since tests load every example and every ported rule: the parser (`crates/verbatim-extension-rules`) and its cases, the 274 rules under `docs/porting/rules/`, by a script, and the examples of the design, of the Extensions guide and of the porting guide. `check_rules.py` and its tests go, since the parser makes the same checks: what only they check, such as how Verbatim's own rules are written, becomes a test in Rust first (Claude, 2026-12-29).
-- [x] The rule types and the parser of `module.toml` with its load checks (`crates/verbatim-extension-rules`), which say when each rule is judged and what it reads. Its tests hold the cases of `docs/porting/rules/check_rules.py` and load every rule under `docs/porting/rules/`.
+- [x] A heading for each kind of rule and one form of `action` ([the rules of extensions](../design/extension-rules.md), "A rule's parts"). Each kind is a type and a list of its own in a parsed module.
+- [x] The rule types and the parser of `module.toml` with its load checks (`crates/verbatim-extension-rules`), which say when each rule is judged and what it reads. Its tests load every rule under `docs/porting/rules/`.
 - [x] What Windows answers for `window-focused` when another program is in front: no, once the window's thread has handled losing its place. The real-API matrix's test (`crates/verbatim-api-matrix/src/msaa/read_window_focused.rs`) brings one in front, and the rules of extensions, the Extensions guide and the property say so.
 - [ ] `Rule::reads` names every read a rule costs before a focus is accepted, `attributes`, `window-focused`, `current-focus` states and `application-version` among them, and a new fact does not compile until it is placed. A program's version is read from the numbers its text starts with.
-- [ ] An attribute's `missing = true` or `blank = true` does not count as the identifying fact that some rules need beside them ([the rules of extensions](../design/extension-rules.md), "What can be matched"; Dickson, 2026-12-28); the loader counts it today (`crates/verbatim-extension-rules/src/raw.rs`).
+- [x] An attribute's `missing = true` or `blank = true` does not count as the identifying fact that some rules need beside them ([the rules of extensions](../design/extension-rules.md), "What can be matched"; Dickson, 2026-12-28).
 
 ### One place for each fact
 

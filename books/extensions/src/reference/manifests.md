@@ -15,7 +15,7 @@ A package is a zip file ending in `.vext`, made by hand: this file, a `locale/` 
 - `applications`: program names without `.exe` or `.bin`, or `"any"`.
 - `sleep-mode`: Verbatim stays silent in those programs. Refused with `"any"`.
 - `typing-echo = true`: typed keys are spoken outside edit fields too.
-- `[[rules]]`: [Rules](rules.md).
+- `[[window-rules]]`, `[[event-rules]]` and `[[control-rules]]`: [Rules](rules.md).
 
 A module with code also has:
 

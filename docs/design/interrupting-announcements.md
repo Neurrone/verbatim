@@ -191,7 +191,7 @@ Each is shown failing once on a case broken on purpose.
 - With no say-all it cut speech, which stays.
 - One for File Explorer's snap results was queued and said from any program. NVDA does that in its module for File Explorer, and it stays an item of the Windows built-ins (`docs/roadmap/windows-builtins.md`).
 
-One point is left for the handler's build. `docs/parity/alerts.md` says a notification let in by an extension's `accept` rule, as Voice access's is, will be said as any other. The handler's test of the focus's program would silence it, so the build must either let a rule's acceptance pass that test or correct the entry.
+One point is left for the handler's build. `docs/parity/alerts.md` says a notification let in by an extension's `allow-any-source` rule, as Voice access's is, will be said as any other. The handler's test of the focus's program would silence it, so the build must either let a rule's acceptance pass that test or correct the entry.
 
 ## Size
 

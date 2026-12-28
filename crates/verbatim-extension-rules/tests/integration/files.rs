@@ -1,6 +1,6 @@
 //! The committed rules load: NVDA's corrections under
-//! `docs/porting/rules/`, and every example of the design and the
-//! Extensions guide.
+//! `docs/porting/rules/`, and every example of the design, the
+//! porting guide and the Extensions guide.
 //!
 //! What a file needs of a later step is refused as not supported yet. Those
 //! refusals must be its only ones, and without what they name it must load,
@@ -223,6 +223,7 @@ fn examples(page: &str) -> Vec<(usize, String, bool)> {
 fn every_documented_example_loads() {
     let mut pages = files(&repository().join("books/extensions/src"), ".md");
     pages.extend(files(&repository().join("docs/design"), ".md"));
+    pages.extend(files(&repository().join("docs/porting"), ".md"));
     let mut count = 0;
     for path in pages {
         let page = fs::read_to_string(&path).unwrap();

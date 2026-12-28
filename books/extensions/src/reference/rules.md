@@ -31,14 +31,20 @@ Rules live in [`module.toml`](manifests.md), in TOML. At the top:
 - `sleep-mode`, optional: Verbatim stays silent in those programs.
 - `typing-echo`, optional: typed keys are spoken outside edit fields too.
 
-Each rule starts with `[[rules]]` and has:
+Each rule starts with a heading that says what it is about:
 
-- `id`: its name.
+- `[[window-rules]]`: a window.
+- `[[event-rules]]`: an event, such as a focus.
+- `[[control-rules]]`: a control.
+
+It has:
+
+- `id`: its name, once in the file.
 - `match`: the facts that must all be true.
 - `action`: what to do.
-- `backend`, optional: `uia` or `msaa`. Left out, the rule covers both, and uses only facts both have. A rule on a window never has it.
+- `backend`, optional: `uia` or `msaa`. Left out, the rule covers both, and uses only facts both have. A window rule never has it.
 
-Write `id`, `backend` and a one-word `action` above `[rules.match]`: TOML takes every line below that heading as part of the match.
+Write `id` and `backend` directly below the heading, then the match, then the action, as in `[control-rules.match]` and `[control-rules.action]`. TOML takes every line below one of these as part of it.
 
 Verbatim reads TOML 1.1, so you may spread an inline table, `{ ... }`, over several lines, with a comma after its last entry. An editor or tool that knows only TOML 1.0 reports such a file as an error, though Verbatim loads it.
 
@@ -50,17 +56,19 @@ About a window: its class, its parent's and top-level window's classes, its cont
 
 About a control: `role`, `states`, `name`, `value` and `description`, `is-window-content`, true for the control that fills its window, and `child-count`, exactly how many children it has. `uia` adds others, such as `automation-id` (the developer's name for it) and `framework` (the toolkit the program is built with). `msaa` adds `attributes`, from web browsers.
 
-About an event: `kind`, such as `focus` or `name-change`. A rule on an event must write it; `"any"` means all, and then the rule may name only facts that every kind has.
+About an event: `kind`, such as `focus` or `name-change`. An event rule must write it; `"any"` means every kind in version 1.0 of the format, and then the rule may name only facts that every kind has.
 
 A fact can be tested in these ways:
 
 - Equal: `role = "pane"`.
 - Any of several: `role = ["cell", "row-header"]`.
 - Part of a text: `name.prefix = "Search"` for its start, `name.contains` for anywhere, `name.has-word` for a whole word. A `*` in a text is only a star.
-- A number: `control-id.at-least = 10`, `control-id.below = 20`. A program's version is written as text, `"16.0"`.
+- A number: `window-control-id.at-least = 10`, `window-control-id.below = 20`. Each takes one number.
+- A program's version, a text, only with these two: `application-version.at-least = "16"`.
 - `states` and `supports` can hold several at once, so a list must say which it means: `states.all-of = ["focused", "selected"]`, or `states.any-of`. One state alone is `states = "focused"`.
 - Nothing to say: `name.blank = true`, for a name that is absent, empty or only spaces. `name.missing = true`, in MSAA, is for one absent, only spaces, or whose one reading failed; an empty name is not missing.
 - `not` stands before one fact: `not.role = "list"`, `not.parent.name = "Tools"`. For several, `not.any-of = [{ ... }, { ... }]` says that none may be true, and `not.all-of` that they may not all be. The same after a path: `not.parent.any-of`.
+- For "no child is a button", write `not.child.role = "button"`. `child.not` is refused.
 - `any-of` and `all-of` combine whole groups of facts. At most three of `not` and `any-of` may stand inside each other.
 - `parent`, `previous`, `next`, `first-child`, `last-child`, `ancestor` and `child` describe a nearby control, as in `parent.role = "list"`. The rule must also say directly which controls it is about, as by `role`; a window's class is not enough. A rule on a focus may name `ancestor` without it ([nearby controls](matchers.md#nearby-controls)).
 - Five facts, such as `is-current-focus`, describe an MSAA focus before it is accepted.
@@ -78,13 +86,17 @@ With `applications = "any"`, every rule must name a class, framework, automation
 - `read-with`: which interface reads it.
 - `read-class-as`: treat its class as another, `"Edit"`, or as part of its own name. Windows Forms calls an edit field `WindowsForms10.EDIT.app.0`; `{ after = ".", before = ".app." }` gives `EDIT`. If a mark is absent, nothing changes.
 
-**On an event, one of:**
+**On an event, one word,** as in `event = "refuse"`:
 
 - `refuse`: it never happened.
 - `silent`, only when the focus moves: it moves, and new containers are announced, but not the control itself. `silent-in-speech` still shows it in braille.
-- `accept`: take it although Verbatim would leave it out for where it comes from, such as a program not in front.
+- `allow-any-source`: take it although Verbatim would leave it out for where it comes from, such as a program not in front.
 - `trust-focus`: skip checking that the control says it is focused.
 - `allow-repeat`: the same control reported again is never a repeat.
+
+Or, in place of `event` and only with `kind = "focus"`:
+
+- `redirect-focus`: the focus goes to the control at a path, such as `"active-child"`, the child focused or selected, `"first-child"`, `"next"` or `"ancestor"`. An ancestor or child is the one your match found, so its conditions stand there: `ancestor.role = "menu"`.
 
 **On a control, one or more:**
 
@@ -93,10 +105,9 @@ With `applications = "any"`, every rule must name a class, framework, automation
 - `set.announced-as-container`: whether you hear it when the focus enters it.
 - `set.presentation`: `"layout"`, which is skipped, or `"content"`.
 - `clear`: empty its `name`, `value`, `description` or `position` ("2 of 5"), one or a list, and nothing else.
-- `transform`: tidy a text: remove every ampersand, or the spaces at both ends.
+- `transform`: tidy a text. `transform.name = "strip-ampersand"` removes every ampersand.
 - `add-states`, `remove-states`.
 - `add-behaviours`, `remove-behaviours`: something Verbatim does for a type of control, such as `dialog`: reading its text as you enter. A new role brings none and takes none away. So if you change a role that one of Verbatim's own rules had changed too, also remove the behaviours that came with it.
-- `redirect-focus`: to the control at a path, such as `"active-child"`, the child focused or selected, `"first-child"`, `"next"` or `"ancestor"`. An ancestor or child is the one your match found, so its conditions stand there: `ancestor.role = "menu"`.
 
 Roles and states have the names theme files use. [The design of the rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md) has the lists of names and behaviours, and says exactly when each rule is judged.
 

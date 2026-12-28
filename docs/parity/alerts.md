@@ -27,7 +27,7 @@ Verbatim, with no application known that reaches this path:
 
 NVDA speaks both through its application modules, which never stop earlier speech (`appModules/voiceaccess.py` 37 to 50, `appModules/explorer.py` 519 to 550). For other programs a notification marked "most recent" does stop it (`NVDAObjects/UIA/__init__.py` 2528).
 
-Verbatim: not built. A rule, `accept`, only lets the notification in, so it will be spoken as any other.
+Verbatim: not built. A rule, `allow-any-source`, only lets the notification in, so it will be spoken as any other.
 
 What users hear: when one marked "most recent" arrives during speech, NVDA finishes what it was saying and then says it; Verbatim stops and says it at once.
 
