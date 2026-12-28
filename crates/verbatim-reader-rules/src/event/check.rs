@@ -7,7 +7,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{ElementKey, Probe, probe_stands};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
-use verbatim_protocol::peer::window::{Facet, TellWindow};
+use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{AppFailure, EventKind, Id, MergeKey, Merged, NoAnswer};
 use verbatim_windows_calls::api::uia::TreeStep;
 
@@ -16,7 +16,7 @@ use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe};
 use crate::platform::{
     Access, Apis, CallError, CallErrorExt as _, Condition, Opens, Platform, Read, UnopenedElement,
-    Value, Windows,
+    Value,
 };
 use crate::values::uia;
 
@@ -252,11 +252,4 @@ pub(super) fn has_focus<P: Apis>(
         }
         Err(error) => Err(error.into_message("a keyboard focus read")),
     }
-}
-
-pub(super) fn facet<P: Windows>(
-    platform: &mut P,
-    handle: WindowHandle,
-) -> Result<Option<Facet>, P::Miss> {
-    Ok(platform.window(handle)?.map(|now| now.facet(handle)))
 }

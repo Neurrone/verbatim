@@ -5,7 +5,7 @@
 
 mod check;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use verbatim_log::{self as log, Category};
@@ -26,14 +26,13 @@ use verbatim_protocol::peer::{
 };
 
 use crate::node::top;
-use crate::platform::{Access, Ancestor, CallErrorExt, UnopenedElement, Value, Windows};
+use crate::platform::{Access, Ancestor, CallErrorExt, UnopenedElement, Value, WindowNow, Windows};
 use crate::platform::{CallError, CallbackApis, WindowReads, cached};
 use crate::values::{self, Nearest, Unread, uia};
 use verbatim_windows_calls::api::{
     ClockApi, EventNumbers, Missed, Misses, ProcessApi, WindowsApi, Witnessed,
 };
 
-use check::facet;
 pub use check::{CheckedElement, CheckedEvent, EventCheck};
 
 /// The traces a reader's events begin: `origin`'s, each numbered as its
@@ -286,17 +285,24 @@ impl Front {
     ///
     /// `P`'s miss, a replay's alone.
     pub fn read<P: Windows>(platform: &mut P) -> Result<Self, P::Miss> {
+        Self::read_with(platform, &mut ReadOnce::default())
+    }
+
+    /// What is in front now, each window it is of read as `windows` holds it.
+    fn read_with<P: Windows>(platform: &mut P, windows: &mut ReadOnce) -> Result<Self, P::Miss> {
         let foreground = match platform.foreground()? {
-            Some(handle) => platform
-                .window(handle)?
-                .map(|facts| -> Result<Foreground, P::Miss> {
-                    Ok(Foreground {
-                        handle,
-                        class: facts.class,
-                        process: facts.process,
-                        root_owner: platform.ancestor(handle, Ancestor::RootOwner)?,
+            Some(handle) => {
+                windows
+                    .window(platform, handle)?
+                    .map(|facts| -> Result<Foreground, P::Miss> {
+                        Ok(Foreground {
+                            handle,
+                            class: facts.class,
+                            process: facts.process,
+                            root_owner: platform.ancestor(handle, Ancestor::RootOwner)?,
+                        })
                     })
-                }),
+            }
             None => None,
         };
         let thread = platform.foreground_thread()?;
@@ -697,8 +703,31 @@ fn stamped<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Misses>::Miss> +
     }))
 }
 
+/// The windows one message is judged by, each read once however many of its
+/// places the window has, so that the message holds one moment of each. It is
+/// made for one message and dropped with it.
+#[derive(Default)]
+struct ReadOnce(BTreeMap<WindowHandle, Option<WindowNow>>);
+
+impl ReadOnce {
+    /// `window` as it was when this first read it, `None` if it did not exist.
+    fn window<P: Windows>(
+        &mut self,
+        platform: &mut P,
+        window: WindowHandle,
+    ) -> Result<Option<WindowNow>, P::Miss> {
+        if let Some(read) = self.0.get(&window) {
+            return Ok(read.clone());
+        }
+        let read = platform.window(window)?;
+        self.0.insert(window, read.clone());
+        Ok(read)
+    }
+}
+
 /// The facts Core's acceptance test judges a window by, from calls to
-/// Windows alone. A window that does not exist is none.
+/// Windows alone, each window read once. A window that does not exist is
+/// none.
 ///
 /// # Errors
 ///
@@ -714,7 +743,8 @@ fn facts<P: Windows>(
     platform: &mut P,
     window: WindowHandle,
 ) -> Result<Option<WindowFacts>, P::Miss> {
-    let Some(own) = platform.window(window)? else {
+    let mut windows = ReadOnce::default();
+    let Some(own) = windows.window(platform, window)? else {
         return Ok(None);
     };
     let Some(root) = top(platform, window, Ancestor::Root)? else {
@@ -724,33 +754,27 @@ fn facts<P: Windows>(
         return Ok(None);
     };
     let parent = platform.ancestor(window, Ancestor::Parent)?;
-    let front = Front::read(platform)?;
+    let front = Front::read_with(platform, &mut windows)?;
     let parent_class = match parent {
-        Some(parent) => platform.window(parent)?.map(|parent| parent.class),
+        Some(parent) => windows.window(platform, parent)?.map(|parent| parent.class),
         None => None,
     };
-    let Some(root_facts) = platform.window(root)? else {
+    let Some(root_now) = windows.window(platform, root)? else {
         return Ok(None);
     };
     let desktop = platform.desktop()? == Some(window);
-    let Some(own_facet) = facet(platform, window)? else {
-        return Ok(None);
-    };
-    let Some(root_facet) = facet(platform, root)? else {
-        return Ok(None);
-    };
-    let Some(root_owner_facet) = facet(platform, root_owner)? else {
+    let Some(root_owner_now) = windows.window(platform, root_owner)? else {
         return Ok(None);
     };
     let mut facts = WindowFacts {
         parent_class,
-        topmost: Topmost::of(own.topmost, root_facts.topmost),
+        topmost: Topmost::of(own.topmost, root_now.topmost),
         foreground: None,
         active: None,
         desktop,
-        window: own_facet,
-        root: root_facet,
-        root_owner: root_owner_facet,
+        window: own.facet(window),
+        root: root_now.facet(root),
+        root_owner: root_owner_now.facet(root_owner),
     };
     front.judge(&mut facts);
     Ok(Some(facts))
