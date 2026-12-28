@@ -2,7 +2,7 @@
 
 The settings dialog and what every later window stands on, built before the features whose settings it shows, so that each new setting arrives with its control and is tested with it (Dickson, 2026-12-27). [Verbatim's own windows and everyday settings](own-windows.md) keeps the themes, the old product's other windows and the pages of settings that no feature reads yet.
 
-Rules: [the GUI thread's](../../crates/verbatim-gui/src/lib.rs) ("The GUI thread's rules"), three of which are not wholly built; [the settings and their dialog](../../books/dev/src/explanation/design/settings.md) and [the parity ledger's system entries](../parity/system.md); NVDA's behaviour in [its GUI and settings](../nvda/gui-and-settings.md). Core alone holds the settings; the dialog shows them and asks. Every new settings-file key is Dickson's.
+Rules: [the GUI thread's](../../crates/verbatim-gui/src/lib.rs) ("The GUI thread's rules"), two of which are not wholly built; [the settings and their dialog](../../books/dev/src/explanation/design/settings.md) and [the parity ledger's system entries](../parity/system.md); NVDA's behaviour in [its GUI and settings](../nvda/gui-and-settings.md). Core alone holds the settings; the dialog shows them and asks. Every new settings-file key is Dickson's.
 
 How the messages, the pages and the dialog's state work, and how a setting, a control or a page is added, is in [the settings and their dialog](../../books/dev/src/explanation/design/settings.md).
 
@@ -20,7 +20,7 @@ How the messages, the pages and the dialog's state work, and how a setting, a co
 - [x] An error box when saving fails on the user's command.
 - [x] The settings file that fails to load: kept as a backup, the defaults used, and NVDA's Configuration File Error box shown.
 - [x] After a voice change the other speech controls refresh from the driver, as NVDA's (`nvda/source/gui/settingsDialogs.py:1601`).
-- [ ] Protocol change 14, the GUI's rewiring: it talks to other reducers only by posted messages of plain serializable types. Built for all that the product opens. Missing: the old app's Theme and Terminal pages, which still call their hosts (`ThemeHost`, `TerminalHost`) and which nothing opens.
+- [x] Protocol change 14, the GUI's rewiring: it talks to other reducers only by posted messages of plain serializable types.
 
 ### NVDA's settings dialog
 
