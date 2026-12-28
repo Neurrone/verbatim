@@ -74,7 +74,7 @@ Moved in from the security fixes (the security model's U2 to U4), because a size
 
 - **Walks** are bounded as [the security model](security-model.md)'s U2 says.
 - **Lists are capped before they are fetched**, since the provider decides how much it returns and the cost is paid on fetching.
-- **Strings are capped where they are read, and a cut is known**: each property at the outpost, and grapheme clusters in length during segmentation. How a cut is spoken is [the speech reducer phase](../roadmap/speech-reducer.md)'s.
+- **Strings are capped where they are read, and a cut is known**: each property at the outpost, and grapheme clusters in length during segmentation. How a cut is spoken is [the resilience phase](../roadmap/resilience.md)'s.
 
 Test: a hostile `mockapp` mode (a self-parent, a parent cycle, a very deep chain, a million children, a 30 MB name), each asserting the exact speech and that another application keeps speaking within a stated time.
 

@@ -55,7 +55,7 @@ What an audit of the recording and its replay found missing: decisions the repla
 
 Speech in Core's process on its own thread: one record per utterance, stale focus speech dropped at each commit, and audio containment. Its first part, the synthesizer settings ring, changing the synthesizer while one runs, and the settings dialog's Speech page are built.
 
-- Depends on: the skeleton's shells, and Dickson's walkthrough of the protocol's change 11.
+- Depends on: the skeleton's shells.
 - Exit: the old speech lanes and locks are gone, and the speech scenarios pass.
 - [Speech reducer](roadmap/speech-reducer.md).
 
@@ -435,7 +435,7 @@ Each is Dickson's, asked before the piece it blocks (Claude, 2026-12-12).
 
 | Decision | Kind | Blocks |
 |---|---|---|
-| The walkthrough of the protocol's change 11; a long utterance's piece size and OneCore's first activation | A new kind of request; a budget | The speech reducer |
+| A long utterance's piece size and OneCore's first activation | A budget | The speech reducer |
 | The extension API's gaps | Public contracts | The extension host and its built-ins |
 | The wait of a holding call ([the extension host phase](roadmap/extension-host.md), "Waiting for Dickson") | A new kind of waiting request | Core's side of an extension call |
 | The terminal rebuild study's questions | What users hear | Terminals |

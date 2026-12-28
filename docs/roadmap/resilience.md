@@ -77,7 +77,7 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 - [ ] The compile-time hardening ([lints and unsafe](../design/lints-and-unsafe.md), section 3).
  - [ ] Every other bug-only path removed, the audio mixer's fallbacks among them.
 - [ ] The shared safe wrappers for the calls still made under a crate-level `unsafe` allow (design, section 5).
-- [ ] Bounds on walks, lists and strings applications control (U2 to U4), tested against a hostile provider.
+- [ ] Bounds on walks, lists and strings applications control (U2 to U4), tested against a hostile provider. A cut string is known to speech, and said as NVDA says one, once checked in its source.
 - [ ] Generated tests and a fuzz target in CI for each parser (X12).
 
 ### The old product's features

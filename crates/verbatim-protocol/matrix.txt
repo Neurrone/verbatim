@@ -719,7 +719,6 @@ system sound
   an output kept awake loses no first frame: by hand verbatim-audio-wasapi heard::a_sound_on_a_device_kept_awake_is_heard_from_its_first_frame, needs a sound device
   white noise is heard while an output is kept awake: by hand verbatim-audio-wasapi heard::white_noise_is_heard_while_the_device_is_kept_awake, needs a sound device
   Windows accepts not being lowered in a call: by hand verbatim-audio-wasapi tests::opening_a_stream_opts_out_of_being_lowered_in_a_call, needs a sound device
-  notices of a new default, a lost output and a returned one: planned speech-reducer
 
 system keyboard hook
   each press and release is given once, in order, with its flags and extra information: supported verbatim-api-matrix system::keyboard_hook::each_key_is_given_once_and_a_swallowed_one_goes_no_further

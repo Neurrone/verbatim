@@ -15,6 +15,8 @@ Designs: the contract suite and host, restated against the speech reducer: what 
 - [x] Verbatim's audio stream tells Windows, as it opens, not to lower it during calls; without this, the reader's own voice drops to a fraction of its volume in a call by Discord, Signal or Phone Link (`nvda/nvdaHelper/local/wasapi.cpp:309` and 694). Built in `crates/verbatim-audio-wasapi` ([the audio device](../../books/dev/src/explanation/design/audio-device.md)).
 - [x] The first sound after a pause is heard whole: one silent frame is played first after each stop, as in NVDA (`nvda/nvdaHelper/local/wasapi.cpp:361`), since Windows fades in a stream that starts on a frame that is not silent. Built in `crates/verbatim-audio-wasapi`, whose test `heard` captures what Windows plays.
 - [ ] A OneCore voice that Windows refuses is found as it is set or the synthesizer starts, as eSpeak NG's driver does, not as each utterance fails in silence (`crates/verbatim-synth-onecore/src/lib.rs`).
+- [ ] A value that a restart of the host dropped is told to Core as it happens, not with the answer to its next request; so are the values that move with another, as where a driver changes other settings with the voice.
+- [ ] The synthesizer host's state as it reads held as one value, not loose flags: its current, cancelled, ended and clean-end flags. With it, `verbatim-synth-host` is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency.
 - [ ] With its feature, the test of the old fix 3ebb7be05 (a cancel that wakes a synthesizer's driver).
 
 ### The synthesizers
