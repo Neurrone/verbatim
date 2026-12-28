@@ -2422,6 +2422,7 @@ dependencies = [
  "verbatim-log",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-protocol",
  "verbatim-recording",
  "verbatim-recording-db",
  "verbatim-test-log",

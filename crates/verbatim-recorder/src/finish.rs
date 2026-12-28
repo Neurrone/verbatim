@@ -9,13 +9,16 @@
 //! `recorder.jsonl`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Error;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use verbatim_log::{self as log, Category};
 use verbatim_process::ExitRead;
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::guardian::job::ProcessHandle;
+use verbatim_process::run::{RunState, run_state};
+use verbatim_protocol::peer::ProcessRun;
 use verbatim_recording::account::{
     ACCOUNT, Account, By, Join, LeftOver, LogOutcome, Logs, Outcome, Seal, Sealed,
 };
@@ -27,10 +30,6 @@ use verbatim_recording::line::Exit;
 use verbatim_recording::load::{FramesLog, LogReader, Piece, frames_logs, process_of};
 use verbatim_recording_db::{FolderState, SealFolderError, SealedFolder, Sealing, Unsealed};
 use verbatim_win32::token::Token;
-
-/// `ERROR_INVALID_PARAMETER`, which `OpenProcess` gives for an id no
-/// process has.
-const INVALID_PARAMETER: i32 = 87;
 
 /// A log's process, as an open by its id finds it.
 #[derive(Debug)]
@@ -45,23 +44,20 @@ enum ProcessState {
     Unknown(String),
 }
 
-/// Parses the state of the process `pid`, created at `created`.
+/// Parses the state of the process `pid`, created at `created`, by the one
+/// rule for "ended" ([`run_state`]).
 fn probe(pid: NonZeroU32, created: u64) -> ProcessState {
-    match ProcessHandle::open(pid.get(), Access::Watch) {
-        Ok(process) => match process.created() {
-            Err(error) => ProcessState::Unknown(format!("its creation time is unread: {error}")),
-            // The id was reused by another process.
-            Ok(made) if made != created => ProcessState::Ended,
-            Ok(_) => match process.exit() {
-                ExitRead::Running => ProcessState::Running(process),
-                ExitRead::Exited(_) | ExitRead::Unread(_) => ProcessState::Ended,
-                ExitRead::WaitFailed(error) => {
-                    ProcessState::Unknown(format!("whether it has exited is unread: {error}"))
-                }
-            },
-        },
-        Err(error) if error.raw_os_error() == Some(INVALID_PARAMETER) => ProcessState::Ended,
-        Err(error) => ProcessState::Unknown(error.to_string()),
+    let pid = pid.into();
+    match run_state(ProcessRun { pid, created }) {
+        RunState::Runs(process) => ProcessState::Running(process.into()),
+        RunState::Ended => ProcessState::Ended,
+        RunState::Refused => {
+            ProcessState::Unknown("Windows does not let this program open its process".to_owned())
+        }
+        RunState::Failed(code) => ProcessState::Unknown(format!(
+            "whether it has ended is unread: {}",
+            Error::from_raw_os_error(code)
+        )),
     }
 }
 

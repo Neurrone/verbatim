@@ -1,7 +1,7 @@
 //! What Windows says of a process by its id, and whether a run has ended,
 //! by the one rule for "ended" (`verbatim_windows_calls::ended`) over
 //! `verbatim_win32::process::Live`'s local calls, unrecorded:
-//! for the guardian's held processes, Core's shell and the readers' exit
+//! for the guardian's held processes, the recording process, Core's shell and the readers' exit
 //! waits.
 
 use verbatim_model::Pid;
