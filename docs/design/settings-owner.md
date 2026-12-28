@@ -62,11 +62,11 @@ The theme's is not built, the others are.
 - **The theme** will be loaded by blocking work on a worker of Core's shell, whose one answer is the apply's. A theme that loads commits the choice and saves it. One that fails leaves the last choice, is logged, and saves nothing.
 - **The audio settings.** The sounds' volume needs no applier: once Core's step has changed it, `Core::rendering` gives it. The awake time cannot be refused, so a Keep that changes it puts it in effect and saves it in its step, and tells the audio thread. Where that takes no more, a warning in the log says that the time holds from the next start. The white noise's volume is only read at the start, as no page changes it.
 - **Another output device** is Core's to ask the audio thread for directly (Dickson, 2026-12-28), and only the one answer to that puts it in effect ([`settings/device.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings/device.rs)). How the audio thread changes over is in [The audio device](../../books/dev/src/explanation/design/audio-device.md), "Its settings".
-  - A Keep that names another device than the file's has all else it names kept and saved at once, with no number, since the dialog is not answered yet. The device waits in Core (`DeviceAsked`).
+  - A Keep that names another device than the file's has all else it names kept and saved at once, with no number, since the dialog is not answered yet. The device waits in Core (`DeviceAsked`). If that save fails, the one after the answer writes the same settings again, and the dialog is told of that one.
   - If it opens, it is written, and the save that follows carries the Keep's number. If not, it is never written, the one before stays in use, and the file is saved once more, so that the dialog is told both that the device could not be used and whether the rest was saved (Claude, 2026-12-28).
   - While one is out, a Keep that names any device, the file's own among them, is refused for the device alone, as `NotRunning`: the one on its way would replace it unasked. The rest of that Keep is taken, and its save carries the refusal (Claude, 2026-12-28).
   - A value that is no name of a device refuses the whole Keep, since only a defect sends one (Claude, 2026-12-28).
-  - A choice that finds the audio thread's lane full, or the mixer stopped, has not opened: its token's drop answers it, so no Keep waits for ever.
+  - A choice that finds the audio thread's lane full, or the mixer stopped, has not opened: its token's drop answers it, so that Keep does not wait.
 
 ## Sequences
 

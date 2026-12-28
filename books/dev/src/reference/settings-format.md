@@ -133,8 +133,9 @@
   played on, as NVDA's "Audio output device": `default`, or the ID Windows gives
   an output device, such as
   `{0.0.0.00000000}.{2f3b1c8e-0d4a-4b7e-9a61-5c0e7d1f2a34}`. While the ID names
-  no device that is there, the default one is played on, with no warning. It is
-  read as Verbatim starts.
+  no device that is there, the default one is played on, with no warning. The
+  file is read as Verbatim starts; a change in the settings dialog holds at once,
+  if the device opens.
   `sound_volume`, a `SoundVolume`, is the sounds' volume, from 0 to 100
   percent of how loud each is recorded, 100 by default. Speech has no volume
   here: each synthesizer has its own, among its settings, and no volume is over
@@ -147,8 +148,8 @@
   for the exit sound.
   `awake_seconds`, an `AwakeSeconds`, is how long the audio device is kept
   awake after the last sound, from 0 to 3600 seconds, 30 by default, as NVDA's
-  "Time to keep audio device awake after speech"; with 0 it never is. It is
-  read as Verbatim starts.
+  "Time to keep audio device awake after speech"; with 0 it never is. The
+  file is read as Verbatim starts; a change in the settings dialog holds at once.
   `white_noise_volume`, a `WhiteNoiseVolume`, is how loud white noise is, from 0
   to 100, as NVDA's `whiteNoiseVolume`, which its settings dialog does not show.
   Above 0, the noise is played from speech or a sound to the end of

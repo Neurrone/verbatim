@@ -7,8 +7,10 @@
 //! the save that follows the audio thread's answer. The device in effect is always
 //! the file's, so one that does not open leaves nothing to undo.
 //!
-//! The audio thread answers each request once, however it ends, so none is out for
-//! ever; a quit, or Core's end, loses the choice with Core's records.
+//! The audio thread answers each request at most once, and a choice it cannot take or
+//! never tries is answered by its token's drop. Only a driver that never returns from
+//! the open leaves one out, until Verbatim starts again. A quit, or Core's end, loses
+//! the choice with Core's records.
 
 use verbatim_model::{OutputDevice, TraceId};
 use verbatim_protocol::peer::RequestNumber;
