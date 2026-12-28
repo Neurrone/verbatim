@@ -676,11 +676,15 @@ pub fn check(metadata: &Value) -> Result<(BTreeSet<String>, Vec<String>), String
 }
 
 /// The features only tests and the replay turn on.
-const TEST_FEATURES: &[&str] = &["sim", "fixtures"];
+const TEST_FEATURES: &[&str] = &["fixtures", "replay", "rig", "sim", "test-support"];
+
+/// The features the product may turn on.
+const PRODUCT_FEATURES: &[&str] = &["default", "serde"];
 
 /// Each product crate of `metadata` that turns a test feature on for the
 /// product, by a dependency or by default
-/// (ADR 0007, "The rewrite", "Verification").
+/// (ADR 0007, "The rewrite", "Verification"), and each that declares a feature
+/// neither list has, which would otherwise be turned on unchecked.
 fn test_feature_offences(metadata: &Value, tiers: &[(Tier, &[&str])]) -> Vec<String> {
     let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
     let test = |value: &Value| {
@@ -693,6 +697,15 @@ fn test_feature_offences(metadata: &Value, tiers: &[(Tier, &[&str])]) -> Vec<Str
         let name = package["name"].as_str().unwrap_or_default();
         if tier_of(tiers, name).is_none_or(|tier| tier == Tier::Tool) {
             continue;
+        }
+        let declared = package["features"].as_object();
+        for feature in declared.into_iter().flat_map(serde_json::Map::keys) {
+            let feature = feature.as_str();
+            if !TEST_FEATURES.contains(&feature) && !PRODUCT_FEATURES.contains(&feature) {
+                found.push(format!(
+                    "{name}'s feature {feature} is in neither TEST_FEATURES nor PRODUCT_FEATURES: add it in xtask/src/tiers.rs"
+                ));
+            }
         }
         if list(&package["features"]["default"]).iter().any(test) {
             found.push(format!("{name} turns a test feature on by default"));
@@ -710,286 +723,4 @@ fn test_feature_offences(metadata: &Value, tiers: &[(Tier, &[&str])]) -> Vec<Str
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A graph of `members` and third-party `others`, with `edges` between
-    /// them by name, each package's id its name.
-    fn graph(members: &[&str], others: &[&str], edges: &[(&str, &str)]) -> Graph {
-        let mut graph = Graph::default();
-        for (names, member) in [(members, true), (others, false)] {
-            for name in names {
-                graph
-                    .packages
-                    .insert((*name).to_owned(), ((*name).to_owned(), member));
-                graph.edges.insert((*name).to_owned(), Vec::new());
-                graph.dev_edges.insert((*name).to_owned(), Vec::new());
-            }
-        }
-        for (from, to) in edges {
-            graph
-                .edges
-                .get_mut(*from)
-                .expect("a package of the graph")
-                .push((*to).to_owned());
-        }
-        graph
-    }
-
-    const TEST_TIERS: &[(Tier, &[&str])] = &[
-        (Tier::Vocabulary, &["model", "core", WORKSPACE_HACK]),
-        (Tier::Logic, &["outpost-logic", "listener-logic"]),
-        (Tier::Windows, &["outpost", "listener", "win32"]),
-        (Tier::Tool, &["xtask"]),
-    ];
-
-    const TEST_ROLES: &[&[&str]] = &[
-        &["outpost", "outpost-logic"],
-        &["listener", "listener-logic"],
-    ];
-
-    const ALL: &[&str] = &[
-        "model",
-        "core",
-        WORKSPACE_HACK,
-        "outpost-logic",
-        "listener-logic",
-        "outpost",
-        "listener",
-        "win32",
-        "xtask",
-    ];
-
-    #[test]
-    fn a_test_feature_is_turned_on_only_for_tests() {
-        let on = |name: &str, kind: &str, default: &str| {
-            let metadata = serde_json::json!({ "packages": [{
-                "name": name,
-                "features": { "default": [default] },
-                "dependencies": [{ "name": "model", "kind": kind, "features": ["fixtures"] }],
-            }]});
-            test_feature_offences(&metadata, TEST_TIERS)
-        };
-        assert_eq!(on("core", "dev", "other"), Vec::<String>::new());
-        assert_eq!(on("xtask", "normal", "sim"), Vec::<String>::new());
-        assert_eq!(
-            on("core", "normal", "other"),
-            ["core turns a test feature of model on for the product"]
-        );
-        assert_eq!(
-            on("core", "dev", "sim"),
-            ["core turns a test feature on by default"]
-        );
-    }
-
-    /// A door depends on Windows only through the live crate and what it
-    /// names, and no other crate depends on the live crate.
-    #[test]
-    fn a_door_reaches_windows_only_through_the_live_crate() {
-        const DOOR: &[Door] = &[Door {
-            name: "listener",
-            named: &[("outpost", "a reason")],
-        }];
-        let mut members = ALL.to_vec();
-        members.push(LIVE);
-        let tiers: &[(Tier, &[&str])] = &[
-            (Tier::Vocabulary, &["model", "core", WORKSPACE_HACK]),
-            (Tier::Logic, &["outpost-logic", "listener-logic"]),
-            (Tier::Windows, &["outpost", "listener", "win32", LIVE]),
-            (Tier::Tool, &["xtask"]),
-        ];
-        let tested_by = &[("outpost", "a test tool")];
-        let kept = graph(
-            &members,
-            &["windows"],
-            &[
-                ("outpost", LIVE),
-                ("listener", LIVE),
-                ("listener", "outpost"),
-                ("listener", "model"),
-                (LIVE, "win32"),
-                (LIVE, "windows"),
-            ],
-        );
-        assert_eq!(
-            door_offences(&kept, tiers, DOOR, tested_by),
-            Vec::<String>::new()
-        );
-        let broken = graph(
-            &members,
-            &["windows"],
-            &[
-                ("listener", LIVE),
-                ("listener", "win32"),
-                ("listener", "windows"),
-                ("outpost", LIVE),
-            ],
-        );
-        assert_eq!(
-            door_offences(&broken, tiers, DOOR, &[]),
-            [
-                "listener depends on win32: its calls into Windows go through verbatim-live",
-                "listener depends on windows: its calls into Windows go through verbatim-live",
-                "outpost depends on verbatim-live, which only listener may",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_member_in_no_tier_is_an_offence() {
-        let mut members = ALL.to_vec();
-        members.push("gui");
-        assert_eq!(
-            offences(&graph(&members, &[], &[]), TEST_TIERS, TEST_ROLES),
-            ["gui is in no tier: class it in xtask/src/tiers.rs"]
-        );
-    }
-
-    #[test]
-    fn a_vocabulary_crate_may_reach_no_logic_crate() {
-        let graph = graph(ALL, &[], &[("core", "model"), ("model", "outpost-logic")]);
-        assert_eq!(
-            offences(&graph, TEST_TIERS, TEST_ROLES),
-            [
-                "core, a vocabulary crate, reaches outpost-logic: core -> model -> outpost-logic",
-                "model, a vocabulary crate, reaches outpost-logic: model -> outpost-logic",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_logic_crate_may_reach_no_windows_crate() {
-        let graph = graph(
-            ALL,
-            &[],
-            &[("outpost-logic", "core"), ("outpost-logic", "win32")],
-        );
-        assert_eq!(
-            offences(&graph, TEST_TIERS, TEST_ROLES),
-            ["outpost-logic, a logic crate, reaches win32: outpost-logic -> win32"]
-        );
-    }
-
-    #[test]
-    fn no_logic_or_vocabulary_crate_reaches_the_windows_bindings_by_any_path() {
-        let graph = graph(
-            ALL,
-            &["chrono", "windows-core", "windows-sys", "anstream"],
-            &[
-                ("model", "chrono"),
-                ("chrono", "windows-core"),
-                ("listener-logic", "windows-sys"),
-                ("core", "anstream"),
-                ("anstream", "windows-sys"),
-                (WORKSPACE_HACK, "windows-sys"),
-            ],
-        );
-        assert_eq!(
-            offences(&graph, TEST_TIERS, TEST_ROLES),
-            [
-                "listener-logic, a logic crate, reaches windows-sys through listener-logic, a workspace crate: listener-logic -> windows-sys",
-                "model, a vocabulary crate, reaches windows-core: model -> chrono -> windows-core",
-            ]
-        );
-    }
-
-    #[test]
-    fn every_raw_windows_binding_is_named_by_its_prefix() {
-        let graph = graph(
-            ALL,
-            &["windows-link", "windows-targets", "winapi", "windows-core"],
-            &[
-                ("model", "windows-link"),
-                ("outpost-logic", "windows-targets"),
-                ("core", "winapi"),
-                (WORKSPACE_HACK, "windows-link"),
-            ],
-        );
-        assert_eq!(
-            offences(&graph, TEST_TIERS, TEST_ROLES),
-            [
-                "core, a vocabulary crate, reaches winapi through core, a workspace crate: core -> winapi",
-                "model, a vocabulary crate, reaches windows-link through model, a workspace crate: model -> windows-link",
-                "outpost-logic, a logic crate, reaches windows-targets through outpost-logic, a workspace crate: outpost-logic -> windows-targets",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_roles_crate_may_reach_no_other_roles() {
-        let graph = graph(
-            ALL,
-            &[],
-            &[
-                ("outpost", "outpost-logic"),
-                ("outpost", "win32"),
-                ("listener", "outpost-logic"),
-            ],
-        );
-        assert_eq!(
-            offences(&graph, TEST_TIERS, TEST_ROLES),
-            ["listener reaches another role's crate, outpost-logic: listener -> outpost-logic"]
-        );
-    }
-
-    /// The covered crates are the reducers, what they reach, and the
-    /// workspace crates their development dependencies name, with what
-    /// those reach; nothing a covered crate is only reached by, and not
-    /// the workspace-hack crate. One covered alone brings nothing it
-    /// reaches.
-    #[test]
-    fn the_covered_crates_are_derived_from_the_reducers_and_their_development_edges() {
-        let mut graph = graph(
-            &[
-                "core",
-                "model",
-                "oracle",
-                "oracle-data",
-                "shell",
-                "speech",
-                WORKSPACE_HACK,
-            ],
-            &["serde"],
-            &[
-                ("core", "model"),
-                ("core", WORKSPACE_HACK),
-                ("model", "serde"),
-                ("speech", "core"),
-                ("shell", "core"),
-                ("shell", "speech"),
-                ("oracle", "oracle-data"),
-            ],
-        );
-        graph
-            .dev_edges
-            .insert("core".to_owned(), vec!["oracle".to_owned()]);
-        let covered: Vec<String> = covered(&graph, &["core"], &["shell"]).into_iter().collect();
-        assert_eq!(covered, ["core", "model", "oracle", "oracle-data", "shell"]);
-    }
-
-    /// A covered crate's direct third-party dependency off the allow-list
-    /// is an offence, by a development edge too; one beneath an allowed
-    /// crate, or a crate that is not covered, is not.
-    #[test]
-    fn a_covered_crates_third_party_dependency_must_be_allowed() {
-        let mut graph = graph(
-            &["core", "speech"],
-            &["serde", "serde_derive", "rand", "hashbrown"],
-            &[
-                ("core", "serde"),
-                ("serde", "serde_derive"),
-                ("speech", "hashbrown"),
-            ],
-        );
-        graph
-            .dev_edges
-            .insert("core".to_owned(), vec!["rand".to_owned()]);
-        let covered = covered(&graph, &["core"], &[]);
-        assert_eq!(
-            third_party_offences(&graph, &covered, &["serde"]),
-            [
-                "core, a crate on a reducer's path, depends on rand, which is not on the third-party allow-list: check it from its source as xtask/src/tiers.rs says before adding it"
-            ]
-        );
-    }
-}
+mod tests;
