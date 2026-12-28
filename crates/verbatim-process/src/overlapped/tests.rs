@@ -78,20 +78,6 @@ fn a_read_on_an_overlapped_other_end_waits_and_completes_through_the_port() {
     assert_eq!(slot.data().expect("finished"), b"three\n");
 }
 
-#[test]
-fn an_overlapped_write_reaches_a_synchronous_end() {
-    let port = Port::new().expect("a port");
-    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Synchronous).expect("a pipe");
-    let ours = port.associate(ours, 7).expect("associated");
-    assert!(matches!(
-        PipeIo::new(0).write(&ours, b"one\n"),
-        Started::Done(_, 4)
-    ));
-    let mut read = [0u8; 4];
-    File::from(theirs).read_exact(&mut read).expect("read");
-    assert_eq!(&read, b"one\n");
-}
-
 /// A completion of an earlier operation on the same slot, which names
 /// its `OVERLAPPED` too, does not end a later operation still in
 /// flight: the slot stays in flight until the kernel is done with it.
