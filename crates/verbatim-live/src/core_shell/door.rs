@@ -83,10 +83,10 @@ pub mod process {
     pub use verbatim_process::child::end_without_detach;
     pub use verbatim_process::run::{ProcessRead, read_process, run_state, this_process};
     pub use verbatim_process::start_fault;
-    pub use verbatim_reader_rules_rewrite::answers::windows::RunState;
     pub use verbatim_win32::integrity::own_integrity;
     pub use verbatim_win32::machine::windows_build;
     pub use verbatim_win32::process::{ExitWait, Exiting};
+    pub use verbatim_windows_calls::ended::RunState;
 }
 
 /// Core's side of its guardian's page, its crash handshake, and whether

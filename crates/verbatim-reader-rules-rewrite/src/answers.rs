@@ -10,6 +10,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_windows_calls::api::{ProcessApi, Witnessed};
+use verbatim_windows_calls::ended::{RunState, run_state};
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
 
 pub use verbatim_windows_calls::failure::{Api, failure};
@@ -205,11 +206,11 @@ pub fn hold_run<A: ProcessApi + Witnessed>(
     api: &mut A,
     run: verbatim_protocol::peer::ProcessRun,
 ) -> Result<A::Process, Unheld> {
-    match windows::run_state(api, run) {
-        Ok(windows::RunState::Runs(process)) => Ok(process),
-        Ok(windows::RunState::Ended) => Err(Unheld::Gone),
-        Ok(windows::RunState::Refused) => Err(Unheld::Refused),
-        Ok(windows::RunState::Failed(code)) => Err(Unheld::Failed(code)),
+    match run_state(api, run.pid, run.created) {
+        Ok(RunState::Runs(process)) => Ok(process),
+        Ok(RunState::Ended) => Err(Unheld::Gone),
+        Ok(RunState::Refused) => Err(Unheld::Refused),
+        Ok(RunState::Failed(code)) => Err(Unheld::Failed(code)),
         Err(miss) => Err(Unheld::Missed(miss.into())),
     }
 }

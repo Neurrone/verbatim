@@ -67,9 +67,10 @@ use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
-use verbatim_reader_rules_rewrite::answers::windows::{self as compose, Readability, RunState};
+use verbatim_reader_rules_rewrite::answers::windows::{self as compose, Readability};
 use verbatim_reader_rules_rewrite::platform::{Ancestor, PlainRead, ThreadWindows, WindowFacts};
 use verbatim_windows_calls::api::{Missed, ProcessApi, WindowsApi, Witnessed};
+use verbatim_windows_calls::ended::{RunState, run_state};
 
 /// The reads, each failing only with its miss ([`Self::Miss`]).
 pub trait Windows {
@@ -233,7 +234,7 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
     }
 
     fn open_run(&mut self, run: ProcessRun) -> Result<RunOpened, A::Miss> {
-        Ok(match compose::run_state(&mut self.0, run)? {
+        Ok(match run_state(&mut self.0, run.pid, run.created)? {
             RunState::Runs(process) => RunOpened::Running(self.0.integrity(&process)?),
             RunState::Ended => RunOpened::Gone,
             RunState::Refused => RunOpened::Refused,

@@ -2361,7 +2361,6 @@ dependencies = [
  "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",
- "verbatim-reader-rules-rewrite",
  "verbatim-recording",
  "verbatim-test-temp",
  "verbatim-win32",

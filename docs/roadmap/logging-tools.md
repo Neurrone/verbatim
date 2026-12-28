@@ -75,7 +75,7 @@ The rewrite's own tests, checks, test tooling and cleanup, which no feature depe
   - *The three that open a folder in File Explorer* fail on Windows Server for a cause not found ([flaky tests](../flaky-tests.md)).
 - [ ] The phase-end architecture review of what changed since the layout audit, which is held and decided ([architecture](../../books/dev/src/explanation/architecture.md)).
 - [x] The VM's crash-dump script (`vm/scripts/Enable-VerbatimCrashDumps.ps1`) rerun as administrator on the VM, now that it names the rewrite's processes.
-- [ ] `verbatim-process` no longer depends on the reader rules, so a change to them no longer rebuilds and retests the 12 crates that reach them only through it. Its one use is the rule for whether a run has ended (`crates/verbatim-process/src/run.rs`), which moves whole, with `Exit`, `Opening` and `RunState`, to a crate both use. Nothing a user hears changes.
+- [x] `verbatim-process` no longer depends on the reader rules, so a change to them no longer rebuilds and retests the ten crates that reached them only through it. The rule for whether a run has ended, which both use, is `crates/verbatim-windows-calls/src/ended.rs`.
 - [ ] The end-to-end end-of-run check failing on a read error. Missing: the listing of the crash dumps made before the run, where an error counts as "not configured" and turns the dump check off in silence (`crash_dumps`, `crates/verbatim-e2e/src/scenario/collected.rs`).
 - [ ] No scenario deleted without Dickson's approval, naming what still covers it. A standing rule.
 

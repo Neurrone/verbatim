@@ -1,13 +1,14 @@
 //! What Windows says of a process by its id, and whether a run has ended,
-//! by the readers' one rule for "ended" over `verbatim_win32::process::Live`'s local calls, unrecorded:
+//! by the one rule for "ended" (`verbatim_windows_calls::ended`) over
+//! `verbatim_win32::process::Live`'s local calls, unrecorded:
 //! for the guardian's held processes, Core's shell and the readers' exit
 //! waits.
 
 use verbatim_model::Pid;
 use verbatim_protocol::peer::ProcessRun;
-use verbatim_reader_rules_rewrite::answers::windows as rules;
-pub use verbatim_reader_rules_rewrite::answers::windows::{Exit, RunState};
 use verbatim_win32::process::{Live, QueryHandle};
+use verbatim_windows_calls::ended as rule;
+pub use verbatim_windows_calls::ended::{Exit, RunState};
 
 /// What Windows says of a process.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,7 +34,7 @@ pub enum ProcessRead {
 /// calls, unrecorded: the process, opened, while it runs.
 #[must_use]
 pub fn run_state(run: ProcessRun) -> RunState<QueryHandle> {
-    match rules::run_state(&mut Live, run) {
+    match rule::run_state(&mut Live, run.pid, run.created) {
         Ok(state) => state,
         Err(never) => match never {},
     }
@@ -43,7 +44,7 @@ pub fn run_state(run: ProcessRun) -> RunState<QueryHandle> {
 /// "ended" over `Live`'s calls, unrecorded. Local.
 #[must_use]
 pub fn exit(process: &QueryHandle) -> Exit {
-    match rules::exit(&mut Live, process) {
+    match rule::exit(&mut Live, process) {
         Ok(exit) => exit,
         Err(never) => match never {},
     }
@@ -66,7 +67,7 @@ pub fn this_process() -> Pid {
 /// What Windows says of process `pid`. Local calls.
 #[must_use]
 pub fn read_process(pid: Pid) -> ProcessRead {
-    use rules::{ProcessState, process_state};
+    use rule::{ProcessState, process_state};
     let state = match process_state(&mut Live, pid) {
         Ok(state) => state,
         Err(never) => match never {},

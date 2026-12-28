@@ -3,7 +3,7 @@
 //! ([`api`]), and the values the calls carry and a recording keeps of them:
 //! raw values ([`raw`]), strings from outside ([`utf16`]), an object's
 //! recording id ([`object`]), the names of its processes and pipes ([`ids`]), blobs ([`blob`]), an answer's JSON text
-//! ([`json`]), why a call has no answer ([`failure`]) and a process's start ([`start`]). Split out of
+//! ([`json`]), why a call has no answer ([`failure`]) and a process's start ([`start`]), with the one rule for whether a process has ended ([`ended`]). Split out of
 //! `verbatim-protocol` so that a change to the messages does not rebuild
 //! what only makes calls. It holds no Windows code: the wrapper crates
 //! implement its traits.
@@ -11,7 +11,7 @@
 //! Tier: vocabulary; among the workspace's crates it depends on `verbatim-model`, and on `verbatim-settings` for the settings dialog's calls. It has no thread of its own. `verbatim-live`'s `Live` implements its traits over the wrapper crates, and `verbatim-recording-line`'s `line` frames its calls and values in a recording's lines. Start reading at `api.rs`: each API is declared once by the `api!` list there.
 //!
 //! - `api!` writes each trait, its call enum and its `Recorded` and `Replayed` implementations from one list, so no method can exist unrecorded or unreplayed.
-//! - A body that the live process and the replay share takes its API as `Witnessed`, which only `Recorded`, `Replayed` and the gate over one of them are, so Windows' own API does not compile there. Only the rule for a process's end is also asked with no recording (`verbatim_process::run`).
+//! - A body that the live process and the replay share takes its API as `Witnessed`, which only `Recorded`, `Replayed` and the gate over one of them are, so Windows' own API does not compile there. Only the rule for a process's end ([`ended`]) is also asked with no recording (`verbatim_process::run`).
 //! - The `api` module lives apart from the recorder because the readers' deciding layer, on a reducer's path, names it, and so it may reach no file, thread or clock.
 //! - Each `Writes` method takes an `Only`, which only the `api` module makes, so no other code writes a call's lines.
 //! - A thread's loop takes its inputs through its one `Turns` (`api/turn.rs`): a wait gives an `Untaken`, or in a reader also `Frames` or a `FailedWrite`, and opening it writes an input's line and lends the `Turn` whose times the steps are made at.
@@ -46,6 +46,7 @@
 
 pub mod api;
 pub mod blob;
+pub mod ended;
 pub mod failure;
 pub mod gone;
 pub mod ids;
