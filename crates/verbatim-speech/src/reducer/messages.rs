@@ -64,7 +64,8 @@ pub enum ToSpeech {
     KeyPressed(KeySeq),
     /// The hook saw Shift alone.
     TogglePause,
-    /// The delivery thread reports what the audio thread did.
+    /// The mixer reports what was done with a part, or the end of a sound tied to no
+    /// utterance.
     Played(Played),
     /// A read of a host's pipe completed with these whole frames, none
     /// where it brought only part of one. No other read is issued until

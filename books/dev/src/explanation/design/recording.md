@@ -80,7 +80,7 @@ Each Core of a recording, as after a restart, is replayed by itself with its rea
 - Core's exit, and whether Windows ended a child. That Core asked for the child's end is compared.
 - The control plane's answers, the text log, and the making of a recording.
 - The settings' saver. What Core gave it to save is compared, as settings, so one added later counts as its default.
-- The audio thread and the synthesizers' hosts. What they were given is compared, and what they did is an input.
+- The threads that play audio and the synthesizers' hosts. What they were given is compared, and what they did is an input.
 - The keyboard hook's posts, and its answers with its state out of reach. Its decision of every other key is compared.
 
 ### What a changed build is tested on

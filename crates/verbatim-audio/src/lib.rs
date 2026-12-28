@@ -26,7 +26,7 @@
 //! - Speech and the sounds in it go through the one mixer. Beside it Windows mixes the sounds tied to no utterance, so that one starts at once whatever is queued of speech, and the white noise that may keep a device awake ([`AudioDevice::noise`]). So each part and index mark is reported as heard whichever synthesizer made it.
 //! - Nothing is ever told as heard that was not: a stream is opened for what wants to play only once, and what one that does not open leaves unheard ends as failed, with no mark reached (`mixer`, "The device").
 //! - Only the thread that made a device waits for it, and nothing waits for one of those threads without a bound but the drop of the [`Mixer`], which Core never drops before its process ends. No push into a lane waits: one that finds it full is refused.
-//! - A failed wait of any of these threads panics, which has Core started again. A call into the device that takes over 50 ms is logged.
+//! - A failed wait of any of these threads panics, which has Core started again. A call of the audio thread's into its device that takes over 50 ms is logged, and so is a sound tied to no utterance that begins over 50 ms after it was given.
 //! - What is played is recorded to a file by a tap that a [`SoundRecorder`] turns on and off while the audio thread runs, for a recording's video. Off, it costs the audio thread an atomic load or two a pass; the file is opened, written and closed on a thread of its own.
 //! - `PcmFormat` refuses a zero sample rate or channel count where it is parsed, so no later code checks either.
 

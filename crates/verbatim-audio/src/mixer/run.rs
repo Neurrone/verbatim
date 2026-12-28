@@ -307,8 +307,8 @@ impl AudioLoop {
 
     /// Takes what is asked of the device, up to the choice of another, which is given
     /// back: what stands behind it is taken once that was tried. A pass alone takes it,
-    /// never a loss (`recover.rs`, `lose`), where a sound told of would replace the state
-    /// that a failed open had just set, and a third try follow at once.
+    /// never a loss (`recover.rs`, `lose`): a sound given behind a choice would be taken
+    /// before the device chosen is open, and that would not be kept awake for it.
     fn take_asked(
         &mut self,
         device: &mut dyn AudioDevice,

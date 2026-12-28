@@ -38,11 +38,11 @@ Speech, the mixer's one source, **wants to play** when it is not paused and hold
 
 **What bounds the opens.** A failed open leaves nothing that wants to play, so there is one for each thing said. A choice adds its own try. To keep the device awake there is one for each notice, and one for the loss of a stream that had played. After any of these fails, at most one more follows by itself, and a stream lost before anything played on it is such a failure. A stream that fails again and again must have played something new each time, with a wait between unless a notice came too.
 
-**What an open holds up** is the audio thread alone. A key's cut waits for an open under way; Core, the hook and speech's thread wait for none.
+**What an open of the mixer's holds up** is the audio thread alone. A key's cut waits for an open under way; Core, the hook and speech's thread wait for none.
 
 **Three notices** are taken from Windows: that the default output device changed, that the chosen one can be played on again, and that it no longer can. Each raises a count, which each open and pass compares, and wakes the audio thread, which may be waiting to open again with no stream to bring a pass (Claude, 2026-12-23). The third is a failure of the stream on the chosen device, which nothing else tells of while nothing plays (Claude, 2026-12-27). Any other device that arrives needs no notice, since the next open finds it.
 
-A failed wait of the audio thread or the delivery thread, which only a broken handle causes, panics, so that Core is started again. A call into the device that takes too long is logged, and nothing watches for one that never returns ([ADR 0010](../../reference/adr/0010-the-guardian.md)).
+A failed wait of the audio thread, the delivery thread or the sounds' thread, which only a broken handle causes, panics, so that Core is started again. A call of the audio thread's into its device that takes too long is logged, as is a sound that begins late, and nothing watches for one that never returns ([ADR 0010](../../reference/adr/0010-the-guardian.md)).
 
 ## The sounds tied to no utterance
 
@@ -77,7 +77,7 @@ The audio thread is made with three values: the device, the awake time and the w
 **Another device** cuts speech and starts afresh, while a sound tied to no utterance goes on, on the new device, between two passes (`recover.rs`, `change_over`) (Dickson, 2026-12-28):
 
 - **What speech plays and what waits of it is lost**, as by an open that fails, so say-all stops. Speech is told before the device is opened, so nothing waits for it. Paused speech is kept, as through any loss, and its resume plays on the device then in use (Dickson, 2026-12-28).
-- **The new device is opened at once, as at the start**: with nothing to play too, so that one that cannot open is told of, and left stopped. The awake time ends with the old stream, and runs again after the next sound (Claude, 2026-12-28).
+- **The new device is opened at once, as at the start**: with nothing to play too, so that one that cannot open is told of, and left stopped. The awake time ends with the old stream, and runs again after the next thing said or sound given, not after a sound that goes on from the old device (Claude, 2026-12-28).
 - **If it does not open**, the old one is chosen again, and opened for the next thing said.
 - **What is said while it opens** waits, and is heard on whichever device is then in use.
 - **Each choice has one answer**, opened or not, by a token whose drop is the second. The delivery thread gives it, after it has written what became of the streams. A choice that finds its lane full or the mixer stopped is answered at once. Only a failed open is a failure: a device that opens and gives no sound is not looked for.

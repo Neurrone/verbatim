@@ -32,7 +32,7 @@ The replay runs none of these:
 - **The carrying out of an effect**: writing to a pipe, starting or ending a process, giving the keyboard hook its view, playing a sound. That it was asked for is a line, and is compared.
 - **On Core's thread**: writing checkpoints and the hook's records between turns, and what the thread that starts Core hands it.
 - **On the keyboard hook's thread**: everything but the decision of a key.
-- **The threads that only bring something in**: Core's pipe reads, control requests and waits for exits, the synthesizers' hosts, the audio thread, and Windows' delivery of a callback.
+- **The threads that only bring something in**: Core's pipe reads, control requests and waits for exits, the synthesizers' hosts, the threads that play audio, and Windows' delivery of a callback.
 - **On a reader's main thread**: cancelling an abandoned worker's calls, whose answers are recorded, and reading Core's pipe to its end once the root steps no more.
 - **A worker's failure to start**, which is Windows' and is recorded as its one word, and its end as a reader ends cleanly. Nothing asks it to end there, since its channel only closes, so only its `over` line tells of it.
 - **The guardian**, which takes no recorded input.
