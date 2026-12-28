@@ -10,7 +10,7 @@ use verbatim_settings::PlayerConfig;
 use windows::Win32::Media::Audio::IAudioRenderClient;
 
 use super::known::{opened, write, write_silent_frame};
-use super::{Heard, Listener, MIX, MS, between, figures, heard, now, part_of, wait_until};
+use super::{Heard, Levels, Listener, MIX, MS, between, figures, now, part_of, wait_until};
 
 /// How loud what plays first is, of the 16-bit range.
 const QUIET: i16 = 300;
@@ -18,8 +18,11 @@ const QUIET: i16 = 300;
 /// How loud what starts is.
 const LOUD: i16 = 6_000;
 
-/// A level between the two.
-const TOLD: f32 = 0.05;
+/// A level between the two, by which only what starts sounds.
+const TOLD: Levels = Levels {
+    sounds: 0.05,
+    heard: 0.05,
+};
 
 /// What a round starts, and what plays by then.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,8 +83,7 @@ pub(super) fn overlap(count: usize) {
                 .unwrap();
             parts.finish(generation).unwrap();
         };
-        let mut listener = Listener::start();
-        listener.sounds = TOLD;
+        let mut listener = Listener::start(TOLD);
         let own = opened(false);
         // SAFETY: a plain COM call on this thread.
         let render: IAudioRenderClient = unsafe { own.GetService() }.unwrap();
@@ -123,12 +125,12 @@ pub(super) fn overlap(count: usize) {
                 }
                 Round::SpeechAlone | Round::SpeechOverSound => speak(50, LOUD),
             }
-            listener.until(at + 1_000 * MS, |stretches| {
-                matches!(heard(stretches, at, false), Heard::At(_))
+            listener.until(at + 1_000 * MS, |captured| {
+                captured.heard(at, false) != Heard::Nothing
             });
-            match heard(&listener.stretches, at, false) {
+            match listener.captured.heard(at, false) {
                 Heard::At(found) => taken.push(between(at, found)),
-                other @ (Heard::Nothing | Heard::NotApart) => {
+                other @ (Heard::Nothing | Heard::NotApart | Heard::NotTimed) => {
                     panic!("what started was not told apart: {other:?}")
                 }
             }

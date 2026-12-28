@@ -7,7 +7,7 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CoTaskMemFree};
 
-use super::{Heard, Listener, MIX, MS, between, figures, heard, now, output, part_of, wait_until};
+use super::{Heard, Listener, MIX, MS, SPEECH, between, figures, now, output, part_of, wait_until};
 
 /// The sound's length in frames, 50 ms, on a stream that holds as much.
 const SOUND: u32 = 2_400;
@@ -19,24 +19,17 @@ enum On {
     Usual,
     /// One of the least period the device offers, which holds about two of them.
     Least,
-    /// One of the usual period, while another of the least one is kept started with
-    /// nothing written to it.
-    UsualBesideLeast,
 }
 
 /// Plays the sound `count` times on each kind of stream, kept started and started for
 /// it, and prints how far the capture has its first frame from the time it was given
 /// to Windows and from the time the device's own clock has for it.
 pub(super) fn known(count: usize) {
-    let rounds = [On::Usual, On::Least, On::UsualBesideLeast];
+    let rounds = [On::Usual, On::Least];
     for (on, kept) in rounds.into_iter().flat_map(|on| [(on, true), (on, false)]) {
-        let beside = (on == On::UsualBesideLeast).then(|| opened(true));
-        if let Some(beside) = &beside {
-            // SAFETY: a plain COM call on this thread.
-            unsafe { beside.Start() }.unwrap();
-        }
-        let mut listener = Listener::start();
+        let mut listener = Listener::start(SPEECH);
         let (mut given, mut played, mut told) = (Vec::new(), Vec::new(), Vec::new());
+        let mut not_timed = 0;
         // SAFETY: plain COM calls on this thread; what each is given outlives it, and
         // each buffer is released with the frames it was asked for.
         unsafe {
@@ -76,15 +69,20 @@ pub(super) fn known(count: usize) {
                     assert!(now() < at + 1_000 * MS, "the sound was not played");
                     std::hint::spin_loop();
                 };
-                listener.until(at + 1_000 * MS, |stretches| {
-                    matches!(heard(stretches, at, false), Heard::At(_))
+                listener.until(at + 1_000 * MS, |captured| {
+                    captured.heard(at, false) != Heard::Nothing
                 });
-                let Heard::At(found) = heard(&listener.stretches, at, false) else {
-                    panic!("the sound was not captured");
-                };
-                given.push(between(at, found));
-                told.push((by_clock - at as f64) / MS as f64);
-                played.push((found as f64 - by_clock) / MS as f64);
+                match listener.captured.heard(at, false) {
+                    Heard::At(found) => {
+                        given.push(between(at, found));
+                        told.push((by_clock - at as f64) / MS as f64);
+                        played.push((found as f64 - by_clock) / MS as f64);
+                    }
+                    Heard::NotTimed => not_timed += 1,
+                    other @ (Heard::Nothing | Heard::NotApart) => {
+                        panic!("the sound was not captured: {other:?}")
+                    }
+                }
                 if !kept {
                     listener.quiet(100 * MS);
                     client.Stop().unwrap();
@@ -98,7 +96,7 @@ pub(super) fn known(count: usize) {
         } else {
             "started for it"
         };
-        println!("{on:?}, on a stream {how}:");
+        println!("{on:?}, on a stream {how}, {not_timed} left out after a hole in the capture:");
         figures("  captured, after it was given to Windows", given);
         figures("  by the device's clock, after it was given", told);
         figures("  captured, after the time of the device's clock", played);

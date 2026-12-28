@@ -191,12 +191,12 @@ Git Bash, set `MSYS_NO_PATHCONV=1`, or the times are rewritten as paths.
 
 `cargo run --release -p verbatim-audio-wasapi --example key_to_sound -- keys
 --window <text of its title> --keys down --count 20` presses a key in the window in
-front and times it until Windows has the first frame of the answer, by a capture of
-what the device plays. It asks nothing of the reader, so Verbatim and NVDA are timed
+front and times it until Windows has the first frame of the answer that is loud
+enough to be heard, by a capture of what the device plays. It asks nothing of the reader, so Verbatim and NVDA are timed
 alike. Start the reader and the window yourself. Give both the same synthesizer and
 set each of its settings, the voice too, since the two readers' defaults differ. `known` proves the capture's times on a sound played at a known
-time, `device` says which periods the device offers, and `overlap` times what starts
-while something else plays. The file's header lists the options.
+time, and `overlap` times what starts while something else plays. Read the count and the
+reasons of the keys it left out with every figure. The file's header lists the options.
 
 Verbatim's own latency line ends when the device's clock has passed the first frame,
 and that clock does not see all of the wait: at times, for some seconds or minutes, the capture
