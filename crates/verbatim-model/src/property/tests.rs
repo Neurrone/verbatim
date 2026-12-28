@@ -59,38 +59,3 @@ fn a_number_equals_itself() {
     assert_eq!(half(), half());
     assert_ne!(Number::finite(0.5), Number::finite(0.25));
 }
-
-/// A property set names each detail one of whose properties it holds,
-/// and the settings' details choose a set that keeps every property
-/// no setting switches.
-#[test]
-fn node_details_are_named_by_a_set_and_choose_one() {
-    assert_eq!(
-        NodeDetailSet::named_by(&[PropertyId::Name, PropertyId::SetSize, PropertyId::Cell]),
-        NodeDetailSet::of(&[NodeDetail::Position, NodeDetail::Cell])
-    );
-    assert_eq!(
-        NodeDetailSet::named_by(&[PropertyId::Name, PropertyId::Value]),
-        NodeDetailSet::NONE
-    );
-    let base = [
-        PropertyId::Name,
-        PropertyId::Description,
-        PropertyId::PositionInSet,
-        PropertyId::SetSize,
-        PropertyId::Level,
-    ];
-    assert_eq!(
-        NodeDetailSet::of(&[NodeDetail::Level]).choose(&base),
-        [PropertyId::Name, PropertyId::Level]
-    );
-    assert_eq!(NodeDetailSet::ALL.choose(&base), base);
-    assert_eq!(
-        NodeDetailSet::named_by(&NodeDetailSet::ALL.choose(&base)),
-        NodeDetailSet::of(&[
-            NodeDetail::Description,
-            NodeDetail::Position,
-            NodeDetail::Level
-        ])
-    );
-}

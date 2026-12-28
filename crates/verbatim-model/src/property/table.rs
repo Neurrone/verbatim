@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{NodeDetail, PropertyApis, PropertyEntry, ValueKind};
+use super::{PropertyApis, PropertyEntry, ValueKind};
 
 /// The type of the values of a [`ValueKind`], [`PropertyValue`](super::PropertyValue)'s
 /// of that name.
@@ -31,16 +31,6 @@ macro_rules! value_type {
     (Attributes) => { crate::property::Attributes };
 }
 
-/// The detail a line names, if it does.
-macro_rules! detail {
-    () => {
-        None
-    };
-    ($detail:ident) => {
-        Some(NodeDetail::$detail)
-    };
-}
-
 /// Marks a property whose reader the table says is UI Automation's cache.
 macro_rules! cached {
     (UIA, $id:ident) => {
@@ -53,13 +43,12 @@ macro_rules! cached {
 }
 
 /// Declares the properties. A line is a property's docs, its id, its name as
-/// an extension names it, its [`ValueKind`], which of [`PropertyApis`]'
-/// constants says what reads it, and the [`NodeDetail`] whose setting switches
-/// it, if one does.
+/// an extension names it, its [`ValueKind`], and which of [`PropertyApis`]'
+/// constants says what reads it.
 macro_rules! properties {
     ($(
         $(#[$doc:meta])*
-        $id:ident, $name:literal, $kind:ident, $apis:ident $(, $detail:ident)?;
+        $id:ident, $name:literal, $kind:ident, $apis:ident;
     )+) => {
         /// One property of the table, as a request names it and an answer carries
         /// it.
@@ -80,7 +69,6 @@ macro_rules! properties {
                         name: $name,
                         kind: ValueKind::$kind,
                         apis: PropertyApis::$apis,
-                        detail: detail!($($detail)?),
                     }, )+
                 }
             }
@@ -131,15 +119,15 @@ properties! {
     /// The normalized states.
     States, "states", States, UIA_AND_MSAA;
     /// The description, when it adds to the name.
-    Description, "description", Text, UIA_AND_MSAA, Description;
+    Description, "description", Text, UIA_AND_MSAA;
     /// The keyboard shortcut the object advertises.
-    KeyboardShortcut, "keyboard shortcut", Text, UIA_AND_MSAA, KeyboardShortcut;
+    KeyboardShortcut, "keyboard shortcut", Text, UIA_AND_MSAA;
     /// The one-based position in the containing set.
-    PositionInSet, "position in set", Count, UIA_AND_MSAA, Position;
+    PositionInSet, "position in set", Count, UIA_AND_MSAA;
     /// The size of the containing set.
-    SetSize, "set size", Count, UIA_AND_MSAA, Position;
+    SetSize, "set size", Count, UIA_AND_MSAA;
     /// The one-based nesting level.
-    Level, "level", Count, UIA_AND_MSAA, Level;
+    Level, "level", Count, UIA_AND_MSAA;
     /// The bounding rectangle in screen coordinates.
     Rect, "rectangle", Rect, UIA_AND_MSAA;
     /// The object's own class name: UI Automation's `ClassName`.
@@ -159,7 +147,7 @@ properties! {
     /// A range value's current value.
     RangeValue, "range value", Number, UIA;
     /// Where the object is in a grid, when it is a grid's cell.
-    Cell, "cell", Cell, UIA, Cell;
+    Cell, "cell", Cell, UIA;
     /// A table's row and column counts.
     TableCounts, "table counts", TableCounts, UIA;
     /// Whether the object's value is its first selected item's name: a
@@ -242,9 +230,9 @@ properties! {
     ControlType, "control type", Integer, UIA;
     /// How many rows a grid's cell spans: none when the cell gives none, which
     /// NVDA takes as one (`nvda/source/NVDAObjects/UIA/__init__.py` 2252).
-    RowSpan, "row span", Count, UIA, Cell;
+    RowSpan, "row span", Count, UIA;
     /// How many columns a grid's cell spans, as [`Self::RowSpan`] (2289).
-    ColumnSpan, "column span", Count, UIA, Cell;
+    ColumnSpan, "column span", Count, UIA;
     /// The control type's name in the application's own words, as UI
     /// Automation's `LocalizedControlType` gives it: empty when none.
     LocalizedControlType, "localized control type", Text, UIA;
@@ -326,7 +314,7 @@ properties! {
     /// makes one itself for an element with no such pattern.
     LegacyState, "legacy state", Integer, UIA;
     /// The description its legacy MSAA pattern gives (2645 to 2663).
-    LegacyDescription, "legacy description", Text, UIA, Description;
+    LegacyDescription, "legacy description", Text, UIA;
     /// The attributes an `IAccessible2` object gives of itself, NVDA's
     /// `IA2Attributes` (`NVDAObjects/IAccessible/__init__.py` 1447 to 1457).
     Ia2Attributes, "IAccessible2 attributes", Attributes, IA2;

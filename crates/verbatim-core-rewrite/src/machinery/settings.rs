@@ -146,7 +146,7 @@ settings! {
         /// (`keyboard.allowSkimReadingInSayAll`, `config/configSpec.py` 211: off).
         AllowSkimReadingInSayAll, allow_skim_reading: SkimReading = SkimReading::Off;
         /// The formatting read of a text that is spoken (`documentFormatting`).
-        // TODO(port): the theme's own choice (`Theme::reported`), with the text
+        // TODO(port): the theme's own choice (`Theme::reported_formats`), with the text
         // phase's settings of formatting.
         ReportFormats, report_formats: FormatSet = FormatSet::BY_DEFAULT;
     }

@@ -29,7 +29,6 @@ menu-exit = E&xit
 
 ## The settings dialog.
 
-settings-title = Verbatim Settings
 settings-title-with-category = Verbatim Settings: { $category }
 settings-categories-label = &Categories:
 settings-category-speech = Speech

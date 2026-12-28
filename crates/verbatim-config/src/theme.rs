@@ -13,9 +13,8 @@
 //! The reducer keeps putting every fact into utterances as typed spans
 //! (decision D12); the presentation stage at the end of the speech pipeline
 //! turns each span into words, a sound, both, or nothing, as the active
-//! theme says ([`Indication::of_segment`] finds the span's indication). The
-//! reducer consults the theme in one case, to choose the details each read
-//! fetches ([`ReportedDetails`]), so a detail set to off is not read.
+//! theme says ([`Indication::of_segment`] finds the span's indication). No
+//! theme changes what a read fetches.
 
 mod indication;
 mod options;
@@ -26,7 +25,6 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use verbatim_model::property::{NodeDetail, NodeDetailSet};
 use verbatim_model::{FormatAttribute, FormatSet};
 use verbatim_settings::ThemeConfig;
 
@@ -121,23 +119,12 @@ impl Theme {
             .unwrap_or_else(|| indication.default_setting())
     }
 
-    /// The details this theme reports, each unless its indication is off,
-    /// from which Core chooses each read's details.
+    /// The formatting this theme reports, each attribute unless its indication
+    /// is off. Nothing reads it yet: it is for the formatting settings, as the
+    /// note on `ReportFormats` in Core's `machinery/settings.rs` says.
     #[must_use]
-    pub fn reported(&self) -> ReportedDetails {
+    pub fn reported_formats(&self) -> FormatSet {
         let on = |indication| self.setting(indication).report != Presentation::Off;
-        let node = NodeDetail::ALL
-            .into_iter()
-            .filter(|detail| {
-                on(match detail {
-                    NodeDetail::Description => Indication::Description,
-                    NodeDetail::KeyboardShortcut => Indication::Shortcut,
-                    NodeDetail::Position => Indication::Position,
-                    NodeDetail::Level => Indication::Level,
-                    NodeDetail::Cell => Indication::CellCoordinates,
-                })
-            })
-            .collect::<Vec<_>>();
         let formats = FormatAttribute::ALL
             .into_iter()
             .filter(|attribute| {
@@ -177,10 +164,7 @@ impl Theme {
                 on(indication)
             })
             .collect::<Vec<_>>();
-        ReportedDetails {
-            node: NodeDetailSet::of(&node),
-            text: FormatSet::of(&formats),
-        }
+        FormatSet::of(&formats)
     }
 
     /// The problems with this theme that can be found without reading its
@@ -346,8 +330,6 @@ mod tests {
             theme.setting(Indication::SpellingError),
             Indication::SpellingError.default_setting()
         );
-        assert!(!theme.reported().node.contains(NodeDetail::Description));
-        assert!(theme.reported().node.contains(NodeDetail::KeyboardShortcut));
     }
 
     #[test]
@@ -359,14 +341,8 @@ mod tests {
             assert_eq!(theme.setting(indication), indication.default_setting());
         }
         assert_eq!(theme.problems(), Vec::new());
-        assert_eq!(
-            theme.reported(),
-            ReportedDetails {
-                node: NodeDetailSet::ALL,
-                // The theme's switches, and NVDA's defaults where it has none.
-                text: FormatSet::BY_DEFAULT,
-            }
-        );
+        // The theme's switches, and NVDA's defaults where it has none.
+        assert_eq!(theme.reported_formats(), FormatSet::BY_DEFAULT);
     }
 
     #[test]

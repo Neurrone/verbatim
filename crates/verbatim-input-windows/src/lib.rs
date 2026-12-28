@@ -378,7 +378,7 @@ pub(crate) enum KeyReport {
     },
     /// Any other key passed to the application, typing no text, that is not
     /// a modifier or a lock key: the source of a caret key judged by where
-    /// the caret landed (`CaretMotion::Other`).
+    /// the caret landed.
     Passed {
         /// The key's number.
         key_seq: KeySeq,

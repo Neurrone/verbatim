@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Presentation {
-    /// Not at all, and where the reducer can tell, not even fetched.
+    /// Not at all: Core still reads it, and the presentation leaves it out.
     Off,
     /// In words.
     #[default]

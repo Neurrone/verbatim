@@ -1,41 +1,8 @@
-//! What goes with the theme: the details it reports, and the gain its sounds
-//! play at.
-
-use serde::{Deserialize, Serialize};
+//! What goes with the theme: the gain its sounds play at.
 
 use super::Theme;
 use super::presentation::{IndicationSetting, MAX_GAIN};
-use verbatim_model::FormatSet;
-use verbatim_model::property::NodeDetailSet;
 use verbatim_settings::SoundVolume;
-
-/// The details the active theme reports ([`Theme::reported`]): Core's
-/// settings for what its reads fetch beyond what each always takes. The
-/// shell gives it to the reducer at startup and whenever the theme in use
-/// changes, and Core chooses from it, per request, the property set of a
-/// node read and the formatting of a text read; no reader holds a copy.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct ReportedDetails {
-    /// The node details reported.
-    pub node: NodeDetailSet,
-    /// The formatting reported.
-    pub text: FormatSet,
-}
-
-impl ReportedDetails {
-    /// Everything.
-    pub const ALL: Self = Self {
-        node: NodeDetailSet::ALL,
-        text: FormatSet::ALL,
-    };
-}
-
-impl Default for ReportedDetails {
-    /// Everything, until the shell gives Core the theme's.
-    fn default() -> Self {
-        Self::ALL
-    }
-}
 
 /// The gain a sound of `setting` plays at in `theme`, 1.0 for as recorded: the
 /// theme's gain, the indication's, and `loudness`, the volume the user's settings
