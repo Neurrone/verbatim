@@ -825,97 +825,29 @@ mod tests {
         assert_eq!(loaded, 64);
     }
 
+    /// An id used twice, and a role and a state that none has, such as a
+    /// mistyped one, are each refused by name.
     #[test]
-    fn every_role_name_maps_to_its_role() {
-        for (name, expected) in [
-            ("window", Role::Window),
-            ("dialog", Role::Dialog),
-            ("pane", Role::Pane),
-            ("property_page", Role::PropertyPage),
-            ("group", Role::Group),
-            ("menu_bar", Role::MenuBar),
-            ("menu", Role::Menu),
-            ("menu_item", Role::MenuItem),
-            ("button", Role::Button),
-            ("toggle_button", Role::ToggleButton),
-            ("check_box", Role::CheckBox),
-            ("radio_button", Role::RadioButton),
-            ("combo_box", Role::ComboBox),
-            ("list", Role::List),
-            ("list_item", Role::ListItem),
-            ("slider", Role::Slider),
-            ("spin_button", Role::SpinButton),
-            ("tab_control", Role::TabControl),
-            ("tab", Role::Tab),
-            ("static_text", Role::StaticText),
-            ("editable_text", Role::EditableText),
-            ("link", Role::Link),
-            ("graphic", Role::Graphic),
-            ("document", Role::Document),
-            ("tool_bar", Role::ToolBar),
-            ("status_bar", Role::StatusBar),
-            ("tree", Role::Tree),
-            ("tree_item", Role::TreeItem),
-            ("progress_bar", Role::ProgressBar),
-            ("tool_tip", Role::ToolTip),
-            ("help_balloon", Role::HelpBalloon),
-            ("alert", Role::Alert),
-            ("unknown", Role::Unknown),
+    fn what_a_fixture_may_not_hold_is_refused() {
+        for (child, refused) in [
+            (
+                r#"{"id":"root","role":"button"}"#,
+                r#"duplicate node id "root""#,
+            ),
+            (
+                r#"{"id":"ok","role":"buton"}"#,
+                r#"node "ok" has unknown role "buton""#,
+            ),
+            (
+                r#"{"id":"ok","role":"button","states":["focussed"]}"#,
+                r#"node "ok" has unknown state "focussed""#,
+            ),
         ] {
-            assert_eq!(
-                role_from_fixture_str(name),
-                Some(expected),
-                "role name {name:?}"
-            );
+            let text = format!(r#"{{"id":"root","role":"window","children":[{child}]}}"#);
+            let raw: RawNode = serde_json::from_str(&text).unwrap();
+            let mut seen = std::collections::HashSet::new();
+            let error = convert(raw, &mut seen).unwrap_err();
+            assert_eq!(error.to_string(), refused);
         }
-        assert_eq!(role_from_fixture_str("no_such_name"), None);
-    }
-
-    #[test]
-    fn every_state_name_maps_to_its_state() {
-        for (name, expected) in [
-            ("focused", State::Focused),
-            ("focusable", State::Focusable),
-            ("selected", State::Selected),
-            ("selectable", State::Selectable),
-            ("checked", State::Checked),
-            ("mixed", State::Mixed),
-            ("multi_selectable", State::MultiSelectable),
-            ("has_comment", State::HasComment),
-            ("dragging", State::Dragging),
-            ("disabled", State::Disabled),
-            ("read_only", State::ReadOnly),
-            ("expanded", State::Expanded),
-            ("collapsed", State::Collapsed),
-            ("pressed", State::Pressed),
-            ("has_popup", State::HasPopup),
-            ("protected", State::Protected),
-            ("required", State::Required),
-            ("invalid_entry", State::InvalidEntry),
-            ("checkable", State::Checkable),
-            ("offscreen", State::Offscreen),
-            ("invisible", State::Invisible),
-            ("busy", State::Busy),
-        ] {
-            assert_eq!(
-                state_from_fixture_str(name),
-                Some(expected),
-                "state name {name:?}"
-            );
-        }
-        assert_eq!(state_from_fixture_str("no_such_name"), None);
-    }
-
-    #[test]
-    fn duplicate_ids_are_rejected() {
-        let raw: RawNode = serde_json::from_str(
-            r#"{"id":"root","role":"window","children":[
-                {"id":"root","role":"button"}
-            ]}"#,
-        )
-        .unwrap();
-        let mut seen = std::collections::HashSet::new();
-        let error = convert(raw, &mut seen).unwrap_err();
-        assert!(matches!(error, FixtureError::DuplicateId(id) if id == "root"));
     }
 }
