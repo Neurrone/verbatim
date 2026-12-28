@@ -53,7 +53,7 @@ What an audit of the recording and its replay found missing: decisions the repla
 
 ### Speech reducer
 
-Speech in Core's process on its own thread: one record per utterance, stale focus speech dropped at each commit, and audio containment. Its first part, the synthesizer settings ring, changing the synthesizer while one runs, and the settings dialog's Speech page are built.
+Speech in Core's process on its own thread: one record per utterance, stale focus speech dropped at each commit, and audio containment. Built (2026-12-29).
 
 - Depends on: the skeleton's shells.
 - Exit: the old speech lanes and locks are gone, and the speech scenarios pass.
@@ -407,7 +407,6 @@ One line of work builds the pieces in order. The items are the open ones of each
 
 | Piece | Open items | Small | Medium | Large | Process | Hours | Ends, likely | Ends, slow |
 |---|---|---|---|---|---|---|---|---|
-| Speech reducer | 15 | 6 | 8 | 1 | 0 | 5.2 | 2026-12-29 | 2026-12-29 |
 | Rules-only extensions | 26 | 6 | 11 | 5 | 0 | 13.5 | 2026-12-31 | 2027-01-01 |
 | The GUI | 3 | 1 | 1 | 0 | 0 | 0.5 | 2026-12-31 | 2027-01-01 |
 | Events and objects | 107 | 35 | 21 | 11 | 0 | 33.4 | 2027-01-04 | 2027-01-06 |
@@ -445,7 +444,7 @@ Each is Dickson's, asked before the piece it blocks (Claude, 2026-12-12).
 
 | Decision | Kind | Blocks |
 |---|---|---|
-| A long utterance's piece size and OneCore's first activation | A budget | The speech reducer |
+| OneCore's first activation | A budget | The synthesizers |
 | The extension API's gaps | Public contracts | The extension host and its built-ins |
 | The wait of a holding call ([the extension host phase](roadmap/extension-host.md), "Waiting for Dickson") | A new kind of waiting request | Core's side of an extension call |
 | The terminal rebuild study's questions | What users hear | Terminals |
