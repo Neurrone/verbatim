@@ -325,17 +325,6 @@ pub enum Readability {
 }
 
 impl Readability {
-    /// Why a window of this answer cannot be read, `None` when it can.
-    #[must_use]
-    pub const fn reason(self) -> Option<&'static str> {
-        match self {
-            Self::Readable => None,
-            Self::Gone => Some("no window"),
-            Self::Ghosted => Some("a ghost window stands in for it"),
-            Self::Hung => Some("its application is not responding"),
-        }
-    }
-
     /// Whether the window counts as hung: hung or ghosted.
     #[must_use]
     pub const fn is_hung(self) -> bool {
@@ -383,16 +372,6 @@ pub fn ghost_of(handle: isize) -> Option<isize> {
     // ghost window stands in for it.
     let ghost = handle_value(unsafe { ghost_window_from_hung_window()?(hwnd(handle)) });
     (ghost != 0).then_some(ghost)
-}
-
-/// Why an event's own window, `handle`, cannot be read, or `None` when it
-/// can ([`readability`]). NVDA drops such an event after accepting it and
-/// before it creates its object, in that order (`winEventToNVDAEvent`,
-/// `source/IAccessibleHandler/__init__.py`), since creating it would call
-/// into an application that does not answer. Local calls.
-#[must_use]
-pub fn event_window_unreadable(handle: isize) -> Option<&'static str> {
-    readability(handle).reason()
 }
 
 /// `GhostWindowFromHungWindow`, an undocumented export of user32 that NVDA
@@ -641,6 +620,7 @@ mod tests {
         destroy_window(window);
         assert_eq!(readability(window), Readability::Gone);
         assert!(!readability(window).is_hung());
+        assert_eq!(readability(0), Readability::Gone);
     }
 
     /// A window's class is read as long as it lives, and none after.
@@ -689,15 +669,6 @@ mod tests {
         assert_eq!(text_read(window).as_ref(), Ok(&read));
         assert_eq!(window_text(window), Some(read));
         destroy_window(window);
-    }
-
-    #[test]
-    fn only_a_live_window_can_be_read_for_an_event() {
-        let window = create_window();
-        assert_eq!(event_window_unreadable(window), None);
-        destroy_window(window);
-        assert_eq!(event_window_unreadable(window), Some("no window"));
-        assert_eq!(event_window_unreadable(0), Some("no window"));
     }
 
     #[test]
