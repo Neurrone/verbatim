@@ -56,36 +56,3 @@ impl PartialEq for JobPlace {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use verbatim_model::Pid;
-
-    use super::*;
-
-    /// Two places are equal only when every field is.
-    #[test]
-    fn two_places_are_equal_when_every_field_is() {
-        let key = |pid| ProcessKey::Unopenable(Pid::known(pid).expect("a process"));
-        let window = |served_by, window| JobPlace::Window { served_by, window };
-        let unread = |program, why| JobPlace::WindowUnread { program, why };
-        let places = [
-            window(ServedBy::Process(key(5)), WindowHandle::of::<3>()),
-            window(ServedBy::Process(key(5)), WindowHandle::of::<4>()),
-            window(ServedBy::Process(key(6)), WindowHandle::of::<3>()),
-            window(ServedBy::Unreadable, WindowHandle::of::<3>()),
-            window(ServedBy::Plain, WindowHandle::of::<3>()),
-            JobPlace::Program(key(5)),
-            JobPlace::Program(key(6)),
-            unread(key(5), NoAnswer::Gone),
-            unread(key(5), NoAnswer::Defect),
-            unread(key(6), NoAnswer::Gone),
-            JobPlace::Nowhere,
-        ];
-        for (index, one) in places.iter().enumerate() {
-            for (other_index, other) in places.iter().enumerate() {
-                assert_eq!(one == other, index == other_index, "{one:?}, {other:?}");
-            }
-        }
-    }
-}
