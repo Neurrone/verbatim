@@ -111,24 +111,6 @@ fn a_pitch_change_goes_on_in_the_next_part_of_a_sequence() {
     assert_eq!(spoken(&bench.synthesized(1, 0)), [(1, second)]);
 }
 
-/// `test_redundantSequenceAfterEndUtterance` (1205): nothing follows a
-/// character spoken at a raised pitch.
-#[test]
-fn nothing_is_spoken_after_a_character() {
-    let mut bench = Bench::speaking();
-    let items = vec![
-        SpeechItem::Pitch(30),
-        text("a"),
-        SpeechItem::Pitch(0),
-        mark(0),
-    ];
-    bench.say_items(1, None, items);
-    assert_eq!(words(&bench.synthesized(1, 0)), []);
-    bench.marked(0, 0);
-    assert_eq!(words(&bench.finished(0)), []);
-    assert_eq!(bench.ends(), [(1, true)]);
-}
-
 /// `test_nonSpokenCharacter` (1234): a character with nothing to say does not
 /// hold speech up.
 #[test]

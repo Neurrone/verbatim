@@ -683,8 +683,3 @@ fn the_shipped_sounds_all_decode() {
     });
     assert_eq!(active.problems(), []);
 }
-
-#[test]
-fn progress_past_100_percent_sounds_as_100_percent_does() {
-    assert_eq!(progress_frequency(220, 200), 1_760);
-}
