@@ -640,3 +640,40 @@ fn speech_about_a_menu_item_the_focus_left_is_said_while_its_menu_is_focused() {
         super::effects::lines(&[Decision::NotFocused(NotKept::Speech)])
     );
 }
+
+/// What is above an item takes in the ancestors its walk met in the ancestry
+/// already held: its menu, read when a control beside the item was focused.
+#[test]
+fn a_menu_item_knows_the_menu_its_walk_met_in_the_ancestry_held() {
+    let mut rig = rig();
+    let mut did = focuses(&mut rig, 5, 1);
+    let element = |number| menu_control(number, Role::Button, false);
+    let ancestors = vec![element(6), menu_control(2, MENU.0, MENU.1), control(3, 1)];
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    did.push(hears_read(&mut rig, element(5), ancestors, end));
+    did.push(finds(&mut rig, 5, 1));
+    let said = [
+        "ask Listener Read Ancestors",
+        "ask 40 Read",
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c3",
+        "stop all speech",
+        "say c2",
+        "say c6",
+        "say c5 Button",
+    ];
+    assert_eq!(did, said);
+    // The item's walk meets control 6, and the menu's the window.
+    let item = ["drop stale 4", "say c1", "cancel 40 Withdrawn"];
+    let menu = ["drop stale 4", "say c2 Menu"];
+    for (number, read, said) in [(1, ITEM, &item[..]), (2, MENU, &menu)] {
+        let mut did = focuses(&mut rig, number, 1);
+        let read = menu_control(number, read.0, read.1);
+        let end = ReaderCrossingWalkEnd::Before(1);
+        did.push(hears_read(&mut rig, read, Vec::new(), end));
+        did.push(finds(&mut rig, number, 1));
+        assert_eq!(did, unfound(said), "{number}");
+    }
+}

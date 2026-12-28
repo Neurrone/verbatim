@@ -64,7 +64,7 @@ The lane to the audio thread never answers and never makes the reducer wait. Wha
 - **The ring is therefore never full.** If it is, the count is wrong, and speech's thread panics, which restarts Core.
 - **Silence before a part's first sound** is not played, as in NVDA (`nvda/nvdaHelper/local/wasapi.cpp` 343 to 365), unless the setting `trim_leading_silence` is off or the part has a break before its first words, whose silence was asked for (`nvda/source/nvwave.py` 336 to 339 and 526 to 535).
 - **A delayed character description** is an utterance of its own behind the character's, on the same key, and begins with a break of a second. So no timer waits for it, and what cuts the character cuts it.
-- **A device from which nothing comes back** for some seconds (`STALLED`) while speech is not paused is logged once as a defect. A host that stalls is not blamed on the device, since its last stretch is still open. Nothing else is done (Claude, 2026-12-23).
+- **A device from which nothing comes back** for some seconds (`STALLED`) while speech is not paused is logged once as a defect. A host that stalls is not blamed on the device, since its last stretch is still open. Nor is a sound alone in its part, once it has begun, since nothing comes back before it ends; words behind it are still judged. Nothing else is done (Claude, 2026-12-23).
 
 ## The synthesizer's hosts
 

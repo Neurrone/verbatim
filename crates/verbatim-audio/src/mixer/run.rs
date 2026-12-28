@@ -675,9 +675,39 @@ fn admits(store: &SourceState, ring: bool, tried: bool, record: &Record) -> bool
         Record::Room(_) => store.admits_room(),
         Record::Frames { block, .. } => store.admits_frames(block.samples().len()),
         Record::Mark { .. } | Record::Finish { .. } => store.admits_event(),
-        Record::Sound { .. } => ring && store.admits_voice(),
+        Record::Sound { .. } => ring && store.admits_voice() && store.admits_event(),
         Record::Play { .. } => store.admits_play(),
         Record::Device(_) => tried,
         Record::Awake(_) => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::SpeechMark;
+
+    use super::*;
+    use crate::PcmFormat;
+    use crate::mixer::part_lane::OutputGeneration;
+    use crate::mixer::records::NewVoice;
+
+    /// A sound waits for room for the start it may queue, as audio does.
+    #[test]
+    fn a_sound_is_taken_only_with_room_for_its_start() {
+        let mut store = SourceState::new(true, PcmFormat::parse(1_000, 1).unwrap());
+        let part = OutputGeneration(1);
+        store.register(part);
+        let sound = Record::Sound {
+            part,
+            voice: NewVoice {
+                frames: Arc::from([0.5; 4]),
+                gain: 1.0,
+            },
+        };
+        assert!(admits(&store, true, true, &sound));
+        while store.admits_event() {
+            store.mark(part, SpeechMark(0));
+        }
+        assert!(!admits(&store, true, true, &sound));
     }
 }

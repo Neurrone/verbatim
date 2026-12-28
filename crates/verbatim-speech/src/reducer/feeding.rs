@@ -41,6 +41,8 @@ pub(super) struct Unreturned {
     /// Not closed yet: of the part being synthesized.
     open: Option<Stretch>,
     next: RoomNumber,
+    /// The last part whose start was told: parts start in order.
+    begun: Option<OutputGeneration>,
     watch: Watch,
 }
 
@@ -73,6 +75,7 @@ impl Unreturned {
             stretches: BTreeMap::new(),
             open: None,
             next: RoomNumber(1),
+            begun: None,
             watch: Watch::Since(Time(0)),
         }
     }
@@ -114,13 +117,27 @@ impl State {
 
     /// When the device is judged to have stalled: something live, or
     /// anything at all where what waits is held back for it, has not come back.
+    /// A sound alone in its part comes back only as it ends, so once such a part has
+    /// begun it is not judged, nor is what has no audio behind it, which waits
+    /// for that end. Audio behind it is, since it is mixed over the sound at once.
     pub(super) fn stalled_at(&self) -> Option<Time> {
         let (Pause::Off, Watch::Since(moved)) = (self.pause, self.unreturned.watch) else {
             return None;
         };
         let held_back = self.waits() && !self.fits_part();
+        let begun = self.unreturned.begun;
+        let mut behind_sound = false;
         let mut closed = self.unreturned.stretches.values();
-        let oldest = closed.find(|closed| held_back || self.is_live(closed.stretch.generation))?;
+        let oldest = closed.find(|closed| {
+            let Stretch {
+                generation, audio, ..
+            } = closed.stretch;
+            if !self.is_live(generation) {
+                return held_back;
+            }
+            behind_sound = audio.is_zero() && (behind_sound || begun >= Some(generation));
+            !behind_sound
+        })?;
         Some(after(oldest.at.max(moved), STALLED))
     }
 }
@@ -265,6 +282,7 @@ impl Step<'_> {
     }
 
     fn started(&mut self, generation: OutputGeneration, at: Time, clocked: bool) {
+        self.state.unreturned.begun = Some(generation);
         let Some(on) = self.state.holds(generation) else {
             return;
         };

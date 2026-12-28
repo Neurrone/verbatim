@@ -228,6 +228,14 @@ fn a_part_with_only_a_sound_is_measured_and_lost_as_one_with_words() {
     };
     assert_eq!(harness.next(), clocked);
 
+    // So does that of one heard whole by the time its start is told.
+    let mut harness = harness_on(ManualDevice::default(), None);
+    sound_alone(&mut harness, 1, 5);
+    assert_eq!(harness.next(), marked(1, 1));
+    harness.device.wait_written(5, "the sound is written");
+    harness.play(5);
+    assert_eq!(harness.next(), clocked);
+
     let device = ManualDevice {
         clockless: true,
         ..ManualDevice::held_opening()

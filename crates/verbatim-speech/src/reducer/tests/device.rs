@@ -185,3 +185,24 @@ fn a_device_that_plays_nothing_is_logged_once() {
     bench.all_back();
     assert_eq!(bench.reducer.wake(), None);
 }
+
+/// A sound alone in its part may play for longer than a device may give nothing
+/// back: once it has begun, neither it nor a mark behind it is a stall. One that
+/// does not begin is, and so are words behind one, which are mixed over it.
+#[test]
+fn a_long_sound_alone_is_no_stall_once_it_has_begun() {
+    let due = |bench: &Bench| Some(Time(bench.now.0 + 5 * SECOND));
+    let mut bench = Bench::speaking();
+    bench.say_items(1, None, vec![SpeechItem::Sound(sound())]);
+    assert_eq!(bench.reducer.wake(), due(&bench), "it has not begun");
+    bench.started(0);
+    assert_eq!(bench.reducer.wake(), None, "it plays");
+    bench.say_items(2, None, vec![mark(0)]);
+    assert_eq!(bench.reducer.wake(), None, "the mark waits for its end");
+    bench.later(60 * SECOND);
+    bench.say(3, "words");
+    bench.synthesized(1, 2);
+    assert_eq!(bench.reducer.wake(), due(&bench), "words begin over it");
+    let (_, lines) = verbatim_test_log::logged(|| bench.timer());
+    assert_eq!(lines.len(), 1);
+}
