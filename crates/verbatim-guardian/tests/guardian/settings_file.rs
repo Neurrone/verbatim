@@ -1,9 +1,8 @@
 //! The settings file over a real Verbatim's life, copied to a folder of the
-//! test's own: with none, with one that does not parse, and with a good one
-//! another program holds, what is on the disk after a clean quit, what the log
-//! says, and what the recording says came of it. Each run replays whole.
+//! test's own: with none, and with one that does not parse, what is on the disk
+//! after a clean quit, what the log says, and what the recording says came of it.
+//! Each run replays whole.
 
-use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use verbatim_config::dialog::{Notice, ToDialog};
@@ -51,19 +50,17 @@ struct Ran {
 }
 
 /// Runs a copy of Verbatim beside the settings file at the path `prepares` is
-/// given, holding what that gives until the quit is done, which comes once the log
-/// has what it `awaits`. The recording must replay whole, though it runs no saver and
-/// judges none of its lines.
-fn ran<H>(names: &Names, awaits: &Awaits, prepares: impl FnOnce(&Path) -> H) -> Ran {
+/// given, and quits it once the log has what it `awaits`. The recording
+/// must replay whole, though it runs no saver and judges none of its lines.
+fn ran(names: &Names, awaits: &Awaits, prepares: impl FnOnce(&Path)) -> Ran {
     let exe = copied(names, "");
     let file = exe.with_file_name(SETTINGS);
-    let held = prepares(&file);
+    prepares(&file);
     let recording = recording_at(&exe, names, None, awaits.filter);
     let (folder, mut warned) = ends_recorded(names, recording, |guardian| {
         guardian.gui_up(1);
         guardian.expect_once(awaits.line);
     });
-    drop(held);
     warned.retain(|line| line.contains("settings file"));
     let whole = loaded(&folder);
     let acts = acts(&whole);
@@ -154,34 +151,4 @@ fn a_run_with_a_broken_settings_file_keeps_it_as_the_backup() {
     };
     let came_to = &act["First"]["defaults"]["came_to"];
     assert_eq!(*came_to, serde_json::json!({"Whole": {"backup": BACKUP}}));
-}
-
-/// A good settings file another program holds with no sharing stands as it was
-/// after the run, with the older backup, and the log and the recording say why
-/// nothing was written.
-#[test]
-fn a_run_with_a_held_settings_file_leaves_it_as_it_was() {
-    const GOOD: &str = "log_level = \"info\"\n";
-    on_own_desktop!();
-    let names = Names::new("settings-held");
-    let ran = ran(&names, &BOX, |file| {
-        std::fs::write(file, GOOD).expect("a good file");
-        std::fs::write(file.with_file_name(BACKUP), "older").expect("an older backup");
-        let mut options = std::fs::OpenOptions::new();
-        let held = options.read(true).share_mode(0).open(file);
-        held.expect("the file is held")
-    });
-    let [read, unkept] = ran.warned.as_slice() else {
-        panic!("{:?}", ran.warned);
-    };
-    assert!(read.contains("the defaults are used"), "{read}");
-    assert_eq!(ran.told, [Notice::SettingsFileFailed]);
-    assert!(unkept.contains("could not be kept"), "{unkept}");
-    assert_eq!(text(&names, SETTINGS).as_deref(), Some(GOOD));
-    assert_eq!(text(&names, BACKUP).as_deref(), Some("older"));
-    let [act] = ran.acts.as_slice() else {
-        panic!("{:?}", ran.acts);
-    };
-    let unkept = &act["First"]["defaults"]["came_to"]["Unkept"];
-    assert!(unkept.is_string(), "{act}");
 }

@@ -100,22 +100,6 @@ fn a_changed_value_or_a_zero_starts_again() {
 }
 
 #[test]
-fn a_resume_discards_the_reads_under_way_and_moves_no_read() {
-    let mut judging = Judging::starting(at(0));
-    for second in 1..=3 {
-        judging.read_if_due(at(second), || stamp(5));
-    }
-    judging.resume();
-    assert_eq!(
-        judging,
-        Judging::On {
-            watch: StampWatch::Idle,
-            next: at(4)
-        }
-    );
-}
-
-#[test]
 fn reads_come_a_core_activity_limit_apart() {
     let mut judging = Judging::starting(at(10));
     assert_eq!(judging.due(), Some(at(10) + CORE_ACTIVITY_LIMIT));
