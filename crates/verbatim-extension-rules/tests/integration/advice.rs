@@ -1,8 +1,8 @@
 //! What a refusal tells its author to write loads, and means what the author
 //! meant.
 
-use verbatim_extension_rules::{Module, Origin, load};
-use verbatim_rule_types::{Matcher, NearFact, ObjectFact, Relative, RuleFact, Step};
+use verbatim_extension_rules::{Module, load};
+use verbatim_rule_types::{Matcher, NearFact, ObjectFact, Origin, Relative, RuleFact, Step};
 
 use crate::cases::{advice, broken, rule};
 use crate::supported::all;

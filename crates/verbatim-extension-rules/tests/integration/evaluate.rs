@@ -5,19 +5,20 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
-use verbatim_extension_rules::{
-    Answer, Ask, Class, ControlNumber, End, Happened, Judge, Many, Module, NamedBy, NamedChild,
-    Origin, Outcome, Question, Questions, Told, Way,
-};
+use verbatim_extension_rules::Module;
 use verbatim_model::{ProgramVersion, Role, State, StateSet};
+use verbatim_rule_matcher::{
+    Answer, Ask, Class, ControlNumber, End, Happened, Judge, Many, NamedBy, NamedChild, Outcome,
+    Question, Questions, Told, Way,
+};
 use verbatim_rule_types::{
-    ControlRule, ControlType, Event, EventRule, OneStep, Pattern, Presentation, Rule, StateName,
-    Text, UiaKind, UiaPlainKind, Vocabulary as _, WindowRule,
+    ControlRule, ControlType, Event, EventRule, OneStep, Origin, Pattern, Presentation, Rule,
+    StateName, Text, UiaKind, UiaPlainKind, Vocabulary as _, WindowRule,
 };
 
 use crate::files::ported;
 
-type Table = verbatim_extension_rules::Table<u64, u64>;
+type Table = verbatim_rule_matcher::Table<u64, u64>;
 
 const WINDOWS_BUILD: u32 = 22_631;
 

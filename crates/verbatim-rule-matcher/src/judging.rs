@@ -3,7 +3,8 @@
 
 use verbatim_model::{ProgramVersion, State};
 use verbatim_rule_types::{
-    ChildCount, ControlPath, MOST_CONTROLS_SEEN, NumberTest, OneOrMore, Relative, Text, TextTest,
+    ChildCount, ControlPath, MOST_CONTROLS_SEEN, NumberTest, OneOrMore, Origin, Relative, Text,
+    TextTest,
 };
 
 use super::holds::Holds;
@@ -11,7 +12,6 @@ use super::question::{ControlNumber, Many, NamedBy, Price, Question, Questions, 
 use super::table::{Answer, Ask, End, Facts, Known, Led, Listed};
 use super::truth::{Open, OpenSoFar, Paths, Truth, every};
 use super::values::Passes as _;
-use crate::file::Origin;
 
 /// The control a fact is of.
 #[derive(Clone, Copy, Debug)]

@@ -3,9 +3,9 @@
 
 use crate::cases::{file, rule};
 use crate::supported::{all, core_of_today};
-use verbatim_extension_rules::{Module, Origin, load};
+use verbatim_extension_rules::{Module, load};
 use verbatim_rule_types::{
-    Backends, Behaviour, ControlPath, EventAction, Relative, SpokenText, Text, TextChange,
+    Backends, Behaviour, ControlPath, EventAction, Origin, Relative, SpokenText, Text, TextChange,
     TextSource,
 };
 

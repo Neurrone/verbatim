@@ -3,8 +3,9 @@
 //! `docs/design/extension-rules.md`.
 //!
 //! `verbatim-extension-rules` makes them from a `module.toml` and says when
-//! each rule is judged and what it reads. They are apart from it because the
-//! protocol may reach only vocabulary.
+//! each rule is judged and what it reads, and `verbatim-rule-matcher` judges
+//! them. They are apart from both because the protocol may reach only
+//! vocabulary.
 //!
 //! Tier: vocabulary. It has no thread, no I/O and nothing Windows-specific.
 //! Start reading at [`Rule`], and for what a reader is sent at
@@ -58,7 +59,7 @@ pub use early::{EarlyRefusal, MsaaEarlyFact, UiaEarlyFact, UiaElementKind};
 pub use event::{Event, FocusEvent};
 pub use ids::{ModuleName, RuleId};
 pub use list::OneOrMore;
-pub use module::Module;
+pub use module::{Module, Origin};
 pub use names::{
     Behaviour, ControlType, EarlyText, FocusKind, MsaaKind, OneStep, Pattern, Presentation,
     Property, Relative, SpokenText, Text, Transform, UiaKind, UiaPlainKind,

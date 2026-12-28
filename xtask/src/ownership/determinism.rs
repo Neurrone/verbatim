@@ -13,14 +13,16 @@ use crate::waits::{collect_rust_files, strip_comments, strip_strings};
 /// `clippy::disallowed_methods`, with a reason, and no other file of a
 /// covered crate may: the
 /// cost measurement, which times with `Instant`; the mint's own test;
-/// and the conformance corpus's reader and its test. The rule of whole
+/// the conformance corpus's reader and its test; and the test that loads the
+/// committed rules. The rule of whole
 /// modules excepts them too, but for the mint's test, which names no module.
 /// [`RIGS`] may `expect` the two lints as well.
-const EXCEPTIONS: [&str; 4] = [
+const EXCEPTIONS: [&str; 5] = [
     "crates/verbatim-text/tests/terminal_cost.rs",
     MINT_TEST,
     "crates/verbatim-term-sim/src/conformance.rs",
     "crates/verbatim-term-sim/tests/integration/conformance.rs",
+    "crates/verbatim-extension-rules/tests/integration/files.rs",
 ];
 
 /// The reducer rigs of Core, the outpost and the listener, and the reader

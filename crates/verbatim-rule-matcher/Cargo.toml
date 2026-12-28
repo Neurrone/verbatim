@@ -1,0 +1,18 @@
+[package]
+name = "verbatim-rule-matcher"
+description = "Judges a parsed rule of an extension against a window, an event or a control"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+verbatim-model.workspace = true
+verbatim-rule-types.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[dev-dependencies]
+verbatim-extension-rules.workspace = true
+
+[lints]
+workspace = true

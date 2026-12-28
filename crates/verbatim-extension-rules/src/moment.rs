@@ -6,13 +6,12 @@ use std::fmt;
 
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    ControlRule, Event, EventAction, EventRule, FocusAction, FocusEvent, FocusKind, Pattern,
-    Property, Relative, UiaKind, WindowRule,
+    ControlRule, Event, EventAction, EventRule, FocusAction, FocusEvent, FocusKind, Origin,
+    Pattern, Property, Relative, UiaKind, WindowRule,
 };
 
 use crate::action::{EventWord, OnEvent};
 use crate::early::early_refusal;
-use crate::file::Origin;
 use crate::names::{Fact, FactOf};
 use crate::reads::{self, Place, Read};
 use crate::uses::{Used, Uses};

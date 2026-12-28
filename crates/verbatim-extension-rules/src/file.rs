@@ -5,27 +5,17 @@ use std::collections::BTreeSet;
 use toml::de::DeTable;
 use toml::{Table, Value};
 use verbatim_rule_types::{
-    Applications, Behaviour, ControlRule, Event, EventRule, NoProgramName, OneOrMore, ProgramName,
-    Rule, RuleId, WindowRule,
+    Applications, Behaviour, ControlRule, Event, EventRule, NoProgramName, OneOrMore, Origin,
+    ProgramName, Rule, RuleId, WindowRule,
 };
 
+use crate::early::early_refusal;
 use crate::names::{RuleKind, near};
 use crate::not_toml::refuse_not_toml;
 use crate::raw::shown;
 use crate::refusal::{NOT_YET, Parsed, Refusal, Refused, Report, RuleName, Warning};
 use crate::rule_parser::{ReadRule, RuleParser, not_written, section_in_match};
 use crate::sections::{Heading, headings};
-
-/// Whose file it is, which decides what it may use.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Origin {
-    /// One of Verbatim's own.
-    BuiltIn,
-    /// A package's, whose manifest says which Verbatim it needs.
-    Installed,
-    /// The developer folder's, which has no manifest.
-    DeveloperFolder,
-}
 
 /// What the Verbatim that loads a file can act on yet. A rule that names
 /// another behaviour or kind of event is refused by that name, so that it
@@ -39,7 +29,7 @@ pub struct Supported {
     pub events: BTreeSet<Event>,
 }
 
-/// A good `module.toml`.
+/// A good `module.toml`, as its author wrote it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Module {
     /// The programs it is for.
@@ -52,6 +42,34 @@ pub struct Module {
     pub control_rules: Vec<Rule<ControlRule>>,
     /// What its author should change though it works.
     pub warnings: Vec<Warning>,
+}
+
+impl Module {
+    /// Its rules as Core holds them, those of `origin` that the listener judges
+    /// apart from Core's own ([`early_refusal`]), and what its author should
+    /// change.
+    #[must_use]
+    pub fn held(self, origin: Origin) -> (verbatim_rule_types::Module, Vec<Warning>) {
+        let mut refusals = Vec::new();
+        let mut event_rules = Vec::new();
+        for written in self.event_rules {
+            match early_refusal(&written.rule, origin) {
+                Some(rule) => refusals.push(Rule {
+                    id: written.id,
+                    rule,
+                }),
+                None => event_rules.push(written),
+            }
+        }
+        let held = verbatim_rule_types::Module {
+            applications: self.applications,
+            window_rules: self.window_rules,
+            refusals,
+            event_rules,
+            control_rules: self.control_rules,
+        };
+        (held, self.warnings)
+    }
 }
 
 /// The keys of the design that this version does not support yet.

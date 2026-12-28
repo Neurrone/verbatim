@@ -10,13 +10,19 @@
 //! only an entry of a list. TOML reads dots and braces as one, so the parser
 //! takes both from anyone else.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the rules are the repository's own files"
+)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::supported::{all, inline};
 use toml::de::{DeTable, DeValue};
 use toml::{Spanned, Table, Value};
-use verbatim_extension_rules::{Module, Origin, load};
+use verbatim_extension_rules::{Module, load};
+use verbatim_rule_types::Origin;
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

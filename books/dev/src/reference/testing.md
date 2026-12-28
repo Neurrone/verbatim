@@ -131,6 +131,7 @@ A third-party crate the covered crates call gets the same check when it is added
 - `serde` 1.0.228: deterministic; its hash map impls are reached only by hash maps, which the covered crates have none of.
 - `serde_json` 1.0.150: deterministic while its `preserve_order` feature is off, which nothing enables.
 - `vte` 0.15.0: deterministic while its `ansi` feature, the one with a clock read, is off, which nothing enables.
+- `toml` 1.1.2, with `toml_parser` 1.1.2, `toml_datetime` 1.1.1, `toml_writer` 1.1.3, `serde_spanned` 1.1.1 and `winnow` 1.0.4: deterministic. Its table is a `BTreeMap` (`toml`'s `src/map.rs`), and with the `preserve_order` feature, which nothing enables, would keep the order of the file. Their atomics (`src/de/parser/debug.rs`, `toml_parser`'s `src/debug.rs`) and `winnow`'s read of the environment (`src/combinator/debug/internals.rs` 295) belong to their `debug` features, which nothing enables.
 - `tracing` 0.1.44: its dispatcher is global state that decides only whether an event is written, so the scan forbids asking it whether one is enabled.
 - `proptest` 1.12.0: deterministic as called, from `random_config()`, which fixes the seed and turns off failure files; its default configuration reads the environment, so the scan forbids it.
 

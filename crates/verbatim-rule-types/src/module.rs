@@ -6,6 +6,17 @@ use crate::applications::Applications;
 use crate::early::EarlyRefusal;
 use crate::rule::{ControlRule, EventRule, Rule, WindowRule};
 
+/// Whose file it is, which decides what it may use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Origin {
+    /// One of Verbatim's own.
+    BuiltIn,
+    /// A package's, whose manifest says which Verbatim it needs.
+    Installed,
+    /// The developer folder's, which has no manifest.
+    DeveloperFolder,
+}
+
 /// A module's rules as Core holds them: what its file says, without what its
 /// author is told of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -109,9 +109,11 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // NVDA's window-class rules that Core and the readers both
             // apply.
             "verbatim-window-classes",
-            // The rules of extensions, which Core and the readers both
-            // apply.
+            // The rules of extensions' parser, which Core reads their
+            // files by.
             "verbatim-extension-rules",
+            // The judging of those rules, by Core and the readers.
+            "verbatim-rule-matcher",
         ],
     ),
     (
@@ -326,6 +328,9 @@ pub const DETERMINISTIC_THIRD_PARTY: &[&str] = &[
     "tracing",
     "proptest",
     "vte",
+    // Core reads the modules' files on its start, and a replay reads them
+    // again from the recorded text by the same parser.
+    "toml",
 ];
 
 /// The generated crate that unifies third-party features across the

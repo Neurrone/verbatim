@@ -2,8 +2,8 @@
 
 use verbatim_rule_types::{
     AttributeFact, AttributeTest, ClassFact, ClassStep, EventFact, EventRuleFact, FocusTest,
-    Matcher, ModelName, NearFact, ObjectFact, OneOrMore, RenameFact, RuleFact, SetTest, Step,
-    TextTest, WindowClass, WindowFact,
+    Matcher, ModelName, NearFact, ObjectFact, OneOrMore, Origin, RenameFact, RuleFact, SetTest,
+    Step, TextTest, WindowClass, WindowFact,
 };
 
 use super::Happened;
@@ -12,7 +12,6 @@ use super::question::Price;
 use super::table::Ask;
 use super::truth::{Truth, every, some};
 use super::values::{Passes as _, is_blank};
-use crate::file::Origin;
 
 /// Something that holds or not of an `S`.
 pub(super) trait Holds<S> {

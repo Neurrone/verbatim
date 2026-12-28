@@ -1,4 +1,10 @@
-//! Judges rules by the answers in a [`Table`], each for one control in it.
+//! Judges the rules of extensions by the answers in a [`Table`], each for one
+//! control in it. [`Judge`] says whether a rule applies, and gives the
+//! questions that are still open; it calls nothing.
+//!
+//! Tier: logic, since Core and the readers both apply rules. It has no thread,
+//! no I/O and nothing Windows-specific, and it knows the types of a parsed rule
+//! (`verbatim-rule-types`) and not the parser, which its tests alone use.
 //!
 //! A judgement goes in rounds. Every rule is judged for every control read
 //! together; the questions of those still open are asked together and answered by
@@ -37,6 +43,20 @@
 //! - **An installed rule's name of a class is compared with the real one too,**
 //!   so that no later renaming breaks it.
 
+#![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::unwrap_used,
+        clippy::wildcard_enum_match_arm
+    )
+)]
+
 mod holds;
 mod judging;
 mod question;
@@ -47,15 +67,13 @@ mod truth;
 mod values;
 
 use std::collections::BTreeMap;
-use std::hash::Hash;
 
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    ControlRule, Event, EventAction, EventRule, LevelChange, MsaaKind, Property, SpokenText,
-    TextChange, TextSource, UiaKind, UiaPlainKind, WindowRule,
+    ControlRule, Event, EventAction, EventRule, LevelChange, MsaaKind, Origin, Property,
+    SpokenText, TextChange, TextSource, UiaKind, UiaPlainKind, WindowRule,
 };
 
-use crate::file::Origin;
 use holds::Holds as _;
 use judging::Judging;
 use table::Known;
@@ -145,7 +163,7 @@ impl<'a> Judge<'a> {
     /// also compared with the real class ("Wrapped class names" in
     /// `docs/design/extension-rules.md`).
     #[must_use]
-    pub const fn new<I, K: Eq + Hash>(table: &'a Table<I, K>, origin: Origin) -> Self {
+    pub const fn new<I, K: Ord>(table: &'a Table<I, K>, origin: Origin) -> Self {
         let known = table.known();
         Self { known, origin }
     }

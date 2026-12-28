@@ -4,7 +4,7 @@ use verbatim_model::{Backend, ProgramVersion, Role, State};
 use verbatim_rule_types::{Behaviour, ChildCount, OneStep, SpokenText, Text};
 
 use super::*;
-use crate::{Module, Supported, load};
+use verbatim_extension_rules::{Module, Supported, load};
 
 mod rounds;
 

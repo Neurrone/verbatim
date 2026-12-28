@@ -1,7 +1,6 @@
 //! The answers one judgement has.
 
-use std::collections::{BTreeMap, HashMap};
-use std::hash::Hash;
+use std::collections::BTreeMap;
 
 use verbatim_model::{ProgramVersion, Role, StateSet};
 use verbatim_rule_types::{ControlType, OneStep, Pattern, Presentation, Text};
@@ -38,7 +37,7 @@ macro_rules! facts {
         $($(#[doc = $keyed_doc:literal])+ $keyed:ident($key:ty), $keyed_field:ident: $value:ty;)+
     ) => {
         /// A fact of one control.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
         pub enum Ask {
             $($(#[doc = $doc])+ $ask,)+
             $($(#[doc = $keyed_doc])+ $keyed($key),)+
@@ -263,12 +262,12 @@ pub struct Table<I, K> {
     /// Of each control, by its number.
     identities: Vec<I>,
     /// Those with each key, in the order of their numbers.
-    by_key: HashMap<K, Vec<ControlNumber>>,
+    by_key: BTreeMap<K, Vec<ControlNumber>>,
     keys: fn(&I) -> Vec<K>,
     same: fn(&I, &I) -> bool,
 }
 
-impl<I, K: Eq + Hash> Table<I, K> {
+impl<I, K: Ord> Table<I, K> {
     /// A table with no control but the one that has the focus now, if there is
     /// one. `same` is false for a control that nothing tells from another, itself
     /// included. Two that are the same share one of their `keys` at least.
@@ -286,7 +285,7 @@ impl<I, K: Eq + Hash> Table<I, K> {
                 nothing: Control::default(),
             },
             identities: Vec::new(),
-            by_key: HashMap::new(),
+            by_key: BTreeMap::new(),
             keys,
             same,
         };

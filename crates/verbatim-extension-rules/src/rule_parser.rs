@@ -4,15 +4,14 @@ use toml::{Table, Value};
 use verbatim_model::Backend;
 use verbatim_rule_types::{
     Backends, Changes, ClassStep, ControlRule, Event, EventAction, EventRule, EventRuleFact,
-    FocusAction, LevelChange, OneOrMore, RenameFact, RuleFact, TextChange, TextSource, TextTest,
-    Vocabulary as _, WindowFact, WindowRule,
+    FocusAction, LevelChange, OneOrMore, Origin, RenameFact, RuleFact, TextChange, TextSource,
+    TextTest, Vocabulary as _, WindowFact, WindowRule,
 };
 
 use crate::action::{
     self, EventAct, EventWord, OnEvent, Subject, WindowAction, backend, kind_with,
 };
 use crate::advice::{NOT_COUNTED, by_one_of_identifying, is_control};
-use crate::file::Origin;
 use crate::kinds::KindParser;
 use crate::matcher::{MatchParser, is_of};
 use crate::moment::Moment;

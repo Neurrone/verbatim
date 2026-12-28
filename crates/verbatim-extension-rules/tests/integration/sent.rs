@@ -5,9 +5,10 @@ use std::fmt::Debug;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use verbatim_extension_rules::{Judged as _, Moment, Origin, early_refusal};
+use verbatim_extension_rules::{Judged as _, Moment, early_refusal};
 use verbatim_rule_types::{
-    EarlyRefusal, ForPrograms, ListenerRules, ModuleName, Named, Rule, RulesGeneration, WindowRules,
+    EarlyRefusal, EventRule, ForPrograms, ListenerRules, ModuleName, Named, Origin, Rule, RuleId,
+    RulesGeneration, WindowRules,
 };
 
 use crate::files::ported;
@@ -31,26 +32,27 @@ fn named<R: Clone>(rule: &Rule<R>) -> Named<R> {
 fn every_ported_rule_is_the_same_written_and_read_back() {
     let mut windows = Vec::new();
     let mut refusals = Vec::new();
-    for (_, module) in ported().0 {
-        is_the_same_read_back(&module.applications);
-        module.window_rules.iter().for_each(is_the_same_read_back);
-        module.event_rules.iter().for_each(is_the_same_read_back);
-        module.control_rules.iter().for_each(is_the_same_read_back);
+    for (_, written) in ported().0 {
+        let ids = |rules: &[Rule<EventRule>]| -> Vec<RuleId> {
+            rules.iter().map(|rule| rule.id.clone()).collect()
+        };
+        let mut all = ids(&written.event_rules);
+        let (module, _) = written.held(Origin::BuiltIn);
+        is_the_same_read_back(&module);
+        // Each rule on an event is the listener's or Core's, and never both's.
+        let mut parted = ids(&module.event_rules);
+        parted.extend(module.refusals.iter().map(|rule| rule.id.clone()));
+        parted.sort();
+        all.sort();
+        assert_eq!(parted, all);
         windows.extend(module.window_rules.iter().map(|rule| ForPrograms {
             programs: module.applications.clone(),
             rule: named(rule),
         }));
-        for rule in &module.event_rules {
-            let early = early_refusal(&rule.rule, Origin::BuiltIn);
-            refusals.extend(early.map(|early| ForPrograms {
-                programs: module.applications.clone(),
-                rule: Named {
-                    module: ModuleName::new("a module").unwrap(),
-                    id: rule.id.clone(),
-                    rule: early,
-                },
-            }));
-        }
+        refusals.extend(module.refusals.iter().map(|rule| ForPrograms {
+            programs: module.applications.clone(),
+            rule: named(rule),
+        }));
     }
     let generation = RulesGeneration::FIRST;
     is_the_same_read_back(&WindowRules {

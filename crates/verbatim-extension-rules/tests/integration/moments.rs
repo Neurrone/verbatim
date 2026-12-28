@@ -2,9 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use verbatim_extension_rules::{Judged, Module, Moment, Origin, load};
+use verbatim_extension_rules::{Judged, Module, Moment, load};
 use verbatim_model::Backend;
-use verbatim_rule_types::{Event, FocusKind, MsaaKind, Rule, UiaKind};
+use verbatim_rule_types::{Event, FocusKind, MsaaKind, Origin, Rule, UiaKind};
 
 use crate::cases::file;
 

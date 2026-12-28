@@ -5,15 +5,14 @@ use toml::Value;
 use verbatim_model::Backend;
 use verbatim_rule_types::{
     AttributeFact, AttributeTest, Backends, ChildCount, ClassFact, EventFact, EventRuleFact,
-    FocusTest, MOST_STEPS, Matcher, ObjectFact, OneOrMore, OneStep, Relative, SpokenText, Step,
-    Text, TextTest, Vocabulary as _, WindowClass, WindowFact,
+    FocusTest, MOST_STEPS, Matcher, ObjectFact, OneOrMore, OneStep, Origin, Relative, SpokenText,
+    Step, Text, TextTest, Vocabulary as _, WindowClass, WindowFact,
 };
 
 use crate::absence::{Absence, Tested, is_only_absence, split};
 use crate::action::{OnWindow, Subject, is_event_word, kind_with};
 use crate::advice::{by_one_of_identifying, denial, denied_child, outside};
 use crate::denial::{denies_one, only_denied};
-use crate::file::Origin;
 use crate::level::{Atom, Level};
 use crate::moment::Moment;
 use crate::names::{Fact, FactOf, RuleKind, near};

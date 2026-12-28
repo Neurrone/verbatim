@@ -2,8 +2,9 @@
 
 use std::fmt;
 
-use crate::file::{Origin, Supported};
+use crate::file::Supported;
 use crate::names::RuleKind;
+use verbatim_rule_types::Origin;
 
 /// What a refusal says of a name in the format that this Verbatim cannot act
 /// on yet.

@@ -3,11 +3,9 @@
 
 use verbatim_rule_types::{
     ClassFact, EarlyRefusal, EarlyText, Event, EventAction, EventFact, EventRule, EventRuleFact,
-    Matcher, MsaaEarlyFact, ObjectFact, OneOrMore, RuleFact, Text, UiaEarlyFact, UiaElementKind,
-    WindowFact,
+    Matcher, MsaaEarlyFact, ObjectFact, OneOrMore, Origin, RuleFact, Text, UiaEarlyFact,
+    UiaElementKind, WindowFact,
 };
-
-use crate::file::Origin;
 
 /// The rule as the listener judges it, or `None` for one that Core judges: any
 /// but a built-in refusal, and one that tests more than the listener has for
