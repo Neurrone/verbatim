@@ -98,20 +98,6 @@ enum Step {
     Pause,
 }
 
-impl Step {
-    /// The step as the Rust expression that makes it, as a found sequence
-    /// lists it.
-    fn code(self) -> String {
-        match self {
-            Step::Press(key) => format!("Step::Press(K::{key:?})"),
-            Step::Release(key) => format!("Step::Release(K::{key:?})"),
-            other @ (Step::PassOn | Step::NextPermit | Step::Pause) => {
-                format!("Step::{other:?}")
-            }
-        }
-    }
-}
-
 const STEPS: [Step; 20] = [
     Step::Press(K::Right),
     Step::Release(K::Right),
@@ -381,22 +367,19 @@ impl World {
 }
 
 /// Walks every sequence of up to `depth` steps after `world`, collecting
-/// failures, each with its sequence.
-fn walk(world: &World, depth: usize, failures: &mut Vec<(Vec<Step>, String)>) {
+/// failures, each naming its sequence.
+fn walk(world: &World, depth: usize, failures: &mut Vec<String>) {
     for step in STEPS {
         if !world.allows(step) {
             continue;
         }
         let mut next = world.clone();
         if let Err(error) = next.apply(step) {
-            failures.push((next.trail.clone(), format!("{:?}: {error}", next.trail)));
+            failures.push(format!("{:?}: {error}", next.trail));
             continue;
         }
         if let Err(error) = next.clone().finish() {
-            failures.push((
-                next.trail.clone(),
-                format!("{:?}, then let go: {error}", next.trail),
-            ));
+            failures.push(format!("{:?}, then let go: {error}", next.trail));
         }
         if depth > 1 {
             walk(&next, depth - 1, failures);
@@ -501,35 +484,7 @@ fn every_sequence_of_up_to_four_steps_keeps_the_invariants() {
     let mut failures = Vec::new();
     let world = World::new(map(), HoldPermit::HoldAndDefer);
     walk(&world, DEPTH, &mut failures);
-    if let Some((shortest, _)) = failures.iter().min_by_key(|(trail, _)| trail.len()) {
-        let steps: Vec<String> = shortest.iter().map(|step| step.code()).collect();
-        eprintln!(
-            "the shortest failing sequence, as a line for `found()` in crates/verbatim-input/tests/hold_sequences.rs:\n        vec![{}],\n\
-             the found sequences alone: cargo test -p verbatim-input --test hold_sequences -- --exact found_sequences_keep_the_invariants",
-            steps.join(", ")
-        );
-    }
-    let failures: Vec<String> = failures.into_iter().map(|(_, failure)| failure).collect();
     assert_eq!(failures, Vec::<String>::new());
-}
-
-/// The sequences the walk failed on, each kept as its steps from the walk's start, as the failure's report gives them.
-fn found() -> Vec<Vec<Step>> {
-    Vec::new()
-}
-
-/// Every found sequence, from the walk's start, keeps the invariants at
-/// each step and once every key is let go.
-#[test]
-fn found_sequences_keep_the_invariants() {
-    for steps in found() {
-        let mut world = World::new(map(), HoldPermit::HoldAndDefer);
-        for step in steps {
-            assert!(world.allows(step), "{step:?} after {:?}", world.trail);
-            world.apply(step).expect("the step keeps the invariants");
-        }
-        world.finish().expect("every key ends up");
-    }
 }
 
 /// How many steps a walked sequence has, at most: four, since five took

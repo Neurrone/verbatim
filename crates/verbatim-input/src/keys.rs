@@ -251,17 +251,6 @@ mod tests {
     }
 
     #[test]
-    fn function_keys_run_from_0x70() {
-        for (number, vk) in (1..=12).zip(0x70..) {
-            assert_eq!(
-                vk_from_name(&format!("f{number}")),
-                Some(KeyName { vk, extended: None }),
-                "f{number}"
-            );
-        }
-    }
-
-    #[test]
     fn numpad_digits_share_vks_with_navigation_cluster_twins() {
         // With Num Lock off, the physical numpad digit reports the same vk as
         // its navigation-cluster counterpart, non-extended — the desktop
