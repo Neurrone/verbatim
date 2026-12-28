@@ -112,6 +112,12 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] The selection keys in a control with no automatic selection detection, speaking the selection as NVDA's script does (`EditableTextWithoutAutoSelectDetection`, `nvda/source/editableText.py:468`).
 - [ ] [The text parity entries](../parity/text.md) brought in line as each feature lands.
 - [ ] [NVDA's speech](../nvda/speech.md) corrected where it says say-all detects a changed document.
+- [ ] Before list views and rich edit: memory in another process, allocated, written and read back as NVDA does, as one owned value freed when dropped, with its recording and its matrix test. The readers may write into other programs' memory (Dickson, 2026-12-28).
+- [ ] Before the second source of text: which source reads a text is chosen once, by the kind of its reference; today it is a yes or no test in two places (`crates/verbatim-reader-rules-rewrite/src/execute/text.rs`).
+- [ ] A slice of a long classic edit no longer decodes the whole text each time, and reading a line's headers is held to the read's time bound.
+- [ ] One text attribute that fails no longer loses all the run's formatting, if Windows gives the others: tested first, with mockapp's `italic_fails`.
+- [ ] What the Chinese dictionary costs as each application's outpost loads it at a word key, measured.
+- [ ] The agent answers the same end of a selection as its caret in a classic edit and through UI Automation.
 
 ### Text with controls and formatting
 

@@ -22,6 +22,7 @@ Designs: the layering, the triggers, and a switch applied in order with speech, 
 - [ ] Generated tests for loading and applying settings over arbitrary files and values: no panic, and every value used, clamped or refused with a warning.
 - [ ] NVDA's five cases of `nvda/tests/unit/test_speechManager/` that switch profiles, as behaviour cases of the speech reducer beside those built (`crates/verbatim-speech/src/reducer/tests/nvda.rs`).
 - [ ] The active profile's name in the settings dialog's title, as NVDA's `NVDASettingsDialog` has it.
+- [ ] Before the first profile loads: the hold of the user's profile while the focus is in Verbatim's own window knows that window by its process, or by the GUI's word that it opened and closed. Today it looks for a program named `verbatim`, which has no windows (`VERBATIM`, `crates/verbatim-core-rewrite/src/machinery/settings.rs`).
 
 ### Profiles and configuration management
 

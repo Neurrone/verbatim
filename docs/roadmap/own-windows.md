@@ -28,6 +28,9 @@ Rules: [the settings and their dialog](../../books/dev/src/explanation/design/se
 - [ ] Settings panel `AdvancedPanel` (Advanced). `nvda/source/gui/settingsDialogs.py:4969`. port: settings panel.
 - [ ] Menu item `Tools`. `nvda/source/gui/__init__.py:728`. port: the Verbatim menu.
 - [ ] Menu item `Exit` (Exit NVDA). `nvda/source/gui/__init__.py:743`. port: the Verbatim menu.
+- [ ] With its feature, the test of the old fix c60ae1e35 (settings and Exit refused while the Configuration File Error box is up).
+- [ ] The first command that uses the clipboard or opens something, in whichever phase it comes: a hung program can hold such a call, so it needs a thread other than Core's, which Dickson decides first.
+- [ ] Before the Theme page lets users set words: an indication with several kinds, such as a link and the end of one, keeps them apart when a theme gives it words of its own, which it does not today (`crates/verbatim-speech/src/theme/presenter.rs`).
 
 ### Not applicable: NVDA's own windows
 

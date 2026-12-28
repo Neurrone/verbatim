@@ -23,6 +23,7 @@ Waiting for Dickson: which process runs symbol processing, dictionaries and lang
 - [ ] Pattern matching in dictionaries runs in linear time: only the `regex` crate, rules needing lookaround rewritten as two passes, patterns from users and extensions compiled with a size limit ([security model](../design/security-model.md), J2).
 - [ ] Direction override and isolate characters in names, file names and link text are spoken (security model, S2).
 - [ ] Speech copied to the clipboard from a protected field is marked to stay out of clipboard history and cloud sync (security model, L7).
+- [ ] Before any text is marked with its language: a character's name is looked for in the text's own language first, then the user's, then English, and one that is nowhere is never spoken as an error text (`crates/verbatim-i18n/src/names.rs`).
 
 ### Speech options, symbols, dictionaries and languages
 

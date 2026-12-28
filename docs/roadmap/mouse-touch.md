@@ -33,6 +33,7 @@ Waiting for Dickson: where mouse input is taken in.
 - [ ] **Setting `mouse.ignoreInjectedMouseInput`**: default boolean(default=false). `nvda/source/config/configSpec.py:165`. Generated.
 - [ ] **Setting `reviewCursor.followMouse`**: default boolean(default=False). `nvda/source/config/configSpec.py:298`. Generated.
 - [ ] **Settings panel `MouseSettingsPanel`**: the "Mouse" category of the settings dialog. `nvda/source/gui/settingsDialogs.py:2216`.
+- [ ] The end-to-end agent moves and clicks the mouse.
 
 ### Touch
 

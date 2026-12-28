@@ -59,6 +59,10 @@ The phase is built in two parts, the first before the skeleton is resumed.
 - [ ] The earcon re-mix: speech that starts while an earcon plays is mixed into audio not yet played, so an indication's sound and its speech start together and cancelling an utterance cancels both; the latency ledger stops counting earlier speech's tail as "mixer and device". Tried by a stop, a reset and a refill of the device (2026-12-24, with no new state): the sound is mixed in at once however long the queue, but in 4 of 236 the engine took a period in between, which is heard as 10 ms lost, repeated or silent.
 - [x] The device running dry in the middle of an utterance explained: with every processor busy, Windows at times does not run the audio thread, or any thread at its priority, for longer than the 40 ms the device held. It now holds 80 ([the audio device](../../books/dev/src/explanation/design/audio-device.md), "The queue").
 - [ ] A cut string known to speech (U4).
+- [ ] First of what is left: the replay's own copy of the rule for what a host is given next goes (`crates/verbatim-scenario-replay/src/commands/given.rs` and its tests, about 800 lines), since the replay runs the real reducer. Each rule its tests name is broken in the reducer first; where no reducer test or replay fails, a reducer test is added.
+- [ ] A part with only a sound has ended, for the mixer, once it is handed over, before it is heard.
+- [ ] The synthesizer host's state as it reads held as one value, not loose flags.
+- [ ] With the features they protect, the tests of the old fixes de8f50cb5 (a refused audio device opened again) and ed6a539a3 (the audio paths kept from hanging).
 
 ### Moved from the skeleton
 

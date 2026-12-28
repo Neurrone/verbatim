@@ -21,6 +21,9 @@ How the messages, the pages and the dialog's state work, and how a setting, a co
 - [x] The settings file that fails to load: kept as a backup, the defaults used, and NVDA's Configuration File Error box shown.
 - [x] After a voice change the other speech controls refresh from the driver, as NVDA's (`nvda/source/gui/settingsDialogs.py:1601`).
 - [x] Protocol change 14, the GUI's rewiring: it talks to other reducers only by posted messages of plain serializable types.
+- [ ] A menu item is one row of a table; today one is written in seven places.
+- [ ] What `verbatim-windows-calls`' dependency on `verbatim-settings` costs is measured, and the dependency removed if it is worth it: by it 40 of 59 packages rebuild when a setting changes, not 17.
+- [ ] The hidden frame's window property, which nothing reads, goes (`crates/verbatim-gui/src/hidden_frame.rs`).
 
 ### NVDA's settings dialog
 

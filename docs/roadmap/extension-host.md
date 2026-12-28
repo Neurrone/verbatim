@@ -66,6 +66,7 @@ Report title, then File Explorer's tab switch, through everything a call needs. 
 - [ ] A developer-folder DLL is loaded from a copy in the compiled-code cache, named by its content, never from the folder, so a build can overwrite it; since a DLL cannot be unloaded safely, a changed DLL restarts the developer folder's host with the new copy; the developer folder's modules are counted by the breaker per module, as built-ins are.
 - [ ] A reload clears the breaker's turned-off set.
 - [ ] Objects an extension supplies: today an instance names only nodes a reader made and it holds (`hand-on`, its kept handles), and a recogniser returns data to Core, so no extension makes an object. One whose facts the extension owns (NVDA's recognition results and maths objects, made as a `Window` of the focus's window) takes the same shape as Verbatim's own: a reader's node, the window's plain node for these, with a behaviour whose facts the instance supplies on each read, through one new hook in the API, not a second way to hold an object ([Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md), "Objects no application serves").
+- [ ] The user's identity and a pipe's access rules, built twice today, have one owner in `verbatim-win32` before the host adds pipes and folders.
 
 ### For authors
 

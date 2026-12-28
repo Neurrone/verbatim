@@ -108,6 +108,8 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 - [ ] Caret keys stay silent after a hung edit field recovers, since a hung window's focus is a plain window, which Verbatim gives no edit field's behaviours, so that no key looks for its control ([focus events](../parity/focus-events.md), "Once the application of such an edit field answers again"). NVDA's speech for the same steps is heard before any change.
 - [ ] A second menu that closes while a hung window's title is being said: what Verbatim says, checked against NVDA.
 - [ ] Switching virtual desktops speaks the new desktop's name, as NVDA does. A scenario must first keep the harness's own windows from moving with the desktop.
+- [ ] Before the first `loseFocus` handler: a commit hands back the controls the focus left, so that a feature can be told of them, as NVDA's `loseFocus` and `focusExited` tell (`nvda/source/api.py` 94 and 191 to 193). Today the commit drops them.
+- [ ] With its feature, the test of the old fix f2ff96d86 (a suggestions change that carries its automation id).
 
 ### Documents
 

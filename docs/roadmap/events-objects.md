@@ -17,6 +17,10 @@ So that a new fact read from an application changes few files. The first two com
 - [ ] A table of plain property reads for each API in the real-API matrix, in place of a file for each, and mockapp's plain answers from its fixture, typed by the property's row. Each cell keeps a named test. Tests of the matrix that repeat another's check merge then.
 - [ ] One macro writes what `verbatim-live` only passes on to Windows' APIs.
 - [ ] What every event carries (its time and trace) is one value, and so is the head of every request (its number, trace and deadline).
+- [ ] NVDA's states that Verbatim lacks, 20 of them, added in one change, with their order, labels and rules of silence, before the first control that needs one, so that a feature then only has its reader answer the state.
+- [ ] A UI Automation focus and every other focus share one ending, from where the walk met the held ancestry to the commit; today it is written twice (`gain_element` and `read_and_commit`). Before the first step that judges a focus. With it goes the handling of `PastDue` in reads, which never give it.
+- [ ] Whether a control is presented is a table of behaviours, as its name, role and states are, before the first class that overrides it. The set of behaviours, 64 at most, says so at compile time.
+- [ ] A fact read once for each program has one owner in the readers. Integer window messages are declared once.
 
 ### Rules for corrections
 
@@ -80,6 +84,9 @@ Decided, and not wired into the rewrite:
 
 - [ ] A terminal's notifications, which repeat its output, are dropped in the listener (ADR 0003). `console-notifications` and `terminal-notifications` are the one place.
 - [ ] Direction marks are removed from every name, value and description ([the parity ledger](../parity/text.md#direction-marks-in-names-and-values)). No reader does it today; they must, by `verbatim_text::strip_bidi_controls`, since no rule does.
+- [ ] What Windows answers for `window-focused` when another program is in front, tested before the matcher uses it. The matrix's test does not bring one in front, and another test suggests that the claim in the rules of extensions, that the fact stays true, is wrong; the three texts that say so are then corrected.
+- [ ] `Rule::reads` names every read a rule costs before a focus is accepted, `attributes`, `window-focused`, `current-focus` states and `application-version` among them, and a new fact does not compile until it is placed. A program's version is read from the numbers its text starts with.
+- [ ] An attribute's `missing = true` or `blank = true` does not count as the identifying fact that some rules need beside them ([the rules of extensions](../design/extension-rules.md), "What can be matched"; Dickson, 2026-12-28); the loader counts it today (`crates/verbatim-extension-rules/src/raw.rs`).
 
 ### Event intake
 
@@ -124,6 +131,9 @@ Decided, and not wired into the rewrite:
 - [ ] Setting `UIA.winConsoleImplementation`, `option("auto", "legacy", "UIA", default="auto")`. `nvda/source/config/configSpec.py:303`. covered: Verbatim chooses the backend per window. Legacy: "Console windows". Generated.
 - [ ] Setting `UIA.eventRegistration`, `option("auto", "selective", "global", default="auto")`. `nvda/source/config/configSpec.py:304`. port: UI Automation event subscription choice. Generated.
 - [ ] Setting `UIA.enhancedEventProcessing`, `featureFlag(optionsEnum="BoolFlag", behaviorOfDefault="enabled")`. `nvda/source/config/configSpec.py:309`. covered: Verbatim chooses the backend per window. Legacy: "A window's backend". Generated.
+- [ ] Before the first capture, the event recorder (`verbatim-event-record`) keeps what the phase needs: the drag and drop effects, a notification's kind, processing and activity, and the elements a `ControllerFor` change names. A how-to says how to use it.
+- [ ] Text that Windows gives with an unpaired surrogate is kept whole, as the other reads keep it: MSAA text, a window's text and class, a notification's text and a program's path.
+- [ ] With the features they protect, the tests of the old fixes b85340dfb (a menu item's checked state from its older interface) and 08252555d (text changes followed only in Word's document and terminals).
 
 ### MSAA objects
 

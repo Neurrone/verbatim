@@ -16,8 +16,10 @@ Designs: [logging and latency](../../books/dev/src/reference/adr/0011-logging-an
 - [ ] The log viewer readable with Verbatim at every level and category.
 - [ ] Commands to open the log viewer, report the most recent error and cycle the log level at run time.
 - [ ] The in-memory log ring and a minimal log viewer window, built during the extension host piece so that module failures and rule provenance can be read; the Verbatim+F1 focus report is `navigatorObject_devInfo` below.
-- [ ] The installer carries the recorder, so a user can record what an application raises while Verbatim runs.
+- [ ] The installer carries the event recorder, `verbatim-event-record`, so a user can record what an application raises while Verbatim runs (Dickson, 2026-12-28). `verbatim-recorder`, which records a run's screen and sound, is another program.
 - [ ] No content in logs at default levels ([security model](../design/security-model.md), L3), tested by scanning a full suite run's logs for planted text. Built: every scenario fails on its own random document text at the default level; a full suite run has not been scanned.
+- [ ] A run's video goes on after a UAC prompt, a lock or a change of resolution, at the first of which it ends today.
+- [ ] The clean-up of old launches' logs leaves a folder whose name is no process id, such as one kept by hand, which it deletes today (`crates/verbatim-process/src/launch_logs.rs`).
 
 ### Logging, the log viewer and support tools
 
@@ -72,34 +74,16 @@ The rewrite's own tests, checks, test tooling and cleanup, which no feature depe
   - *`folder_options` on Windows Server:* its controls listed there and on Windows 11 and compared. If the General page's radio buttons, the check boxes and enough of the View page's tree are the same, the scenario uses only those and loses its mark. That they differ is so far a claim that nobody checked.
   - *The three that open a folder in File Explorer* fail on Windows Server for a cause not found ([flaky tests](../flaky-tests.md)).
 - [ ] The phase-end architecture review of what changed since the layout audit, which is held and decided ([architecture](../../books/dev/src/explanation/architecture.md)).
-- [ ] The VM's crash-dump script (`vm/scripts/Enable-VerbatimCrashDumps.ps1`) rerun as administrator on the VM, now that it names the rewrite's processes.
-- [ ] Prose that still names mockapp or the deleted crates outside backticks rewritten, `verbatim-model`'s guide among it, which still describes batches.
+- [x] The VM's crash-dump script (`vm/scripts/Enable-VerbatimCrashDumps.ps1`) rerun as administrator on the VM, now that it names the rewrite's processes.
 - [ ] `verbatim-process` no longer depends on the reader rules, so a change to them no longer rebuilds and retests the 12 crates that reach them only through it. Its one use is the rule for whether a run has ended (`crates/verbatim-process/src/run.rs`), which moves whole, with `Exit`, `Opening` and `RunState`, to a crate both use. Nothing a user hears changes.
-- [ ] The shared-state ratchet (`xtask/src/shared_state.rs`) at zero for Core and the logic crates.
-- [ ] `xtask`'s checks run against a tree broken on purpose, and the inline copy in `waits.rs` removed.
 - [ ] The end-to-end end-of-run check failing on a read error. Missing: the listing of the crash dumps made before the run, where an error counts as "not configured" and turns the dump check off in silence (`crash_dumps`, `crates/verbatim-e2e/src/scenario/collected.rs`).
-- [ ] The inexact assertions made exact; the swallowed cleanup errors, the agent's polled start and the elapsed-time bound replaced.
-- [ ] A script that regenerates the known-differences list; the snapshot and its parity citations are built.
-- [ ] Failures grouped by where speech first differs.
-- [ ] The checks print one greppable line per failure.
-- [ ] A missing application window diagnosed from `wait-chains.txt` before any rerun.
-- [ ] `cargo xtask nvda capture` deleted, superseded by each scenario's live NVDA run. The transcript add-on stays, as an exploration tool; compare mode is removed, superseded by `cargo xtask scenario nvda`.
-- [ ] The recording's cases no test reaches, each tested or ruled out with its reason:
-  - `cargo xtask recording open` printing its list of files, and a heading for each Core of a recording of several.
-  - Each of a live run's markers coming before the key it causes.
-  - `cargo xtask e2e --keep-recording` through to the copied file.
-  - A real keyboard hook's records filling half their ring.
-  - A disk that stands still under a whole Verbatim.
-  - An application that closed before a dump is taken, and the dump replayed: Core took its outpost's exit, and the dump holds no ring of that outpost. `a_dump_cut_as_core_takes_an_exit_replays` has this for a listener that was ended, and no dump has it for an application.
-  - A child whose pipe Core closed and whose exit it took, both before a root part, with a write to it still unfinished, and whose exit then comes a second time. The part does not say that the exit was taken, so a Core restored from it takes the second as the one awaited. The replay then lists a missing read of the exit code, where the live Core logged a defect. Ruled out, not tested, since it is very rare and costs only a false miss in a replay (Dickson, 2026-12-27).
-  - An `AwaitIdle` still owed its answer as Core exits normally. If the replay counted the dropped reply, it would list an `Abandoned` that Core did not answer. By the code it does not: it keeps Core's records after the exit, as the live Core does, and discards what is told from then on (`crates/verbatim-scenario-replay/src/core.rs`).
-  - The dumps that the checkpoint tests wait for, set up on purpose if they can be. `until_whole` (`crates/verbatim-guardian/tests/guardian/dumps.rs`) dumps Core in rounds, for up to 5 seconds, until a dump holds what the test needs.
 - [ ] No scenario deleted without Dickson's approval, naming what still covers it. A standing rule.
 
 Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency:
 
-- [ ] `verbatim-agent`, `verbatim-term-sim`, `verbatim-test-console` and `verbatim-faults`.
-- [ ] The tools: `verbatim-trace-waits`, `verbatim-inspect`, `workspace-hack` and the `cargo xtask` commands.
+- [x] `verbatim-agent`, `verbatim-term-sim`, `verbatim-test-console` and `verbatim-faults`.
+- [x] The tools: `verbatim-inspect`, `workspace-hack` and the `cargo xtask` commands.
+- [ ] `verbatim-trace-waits`, which reads a missing event field or an unknown thread as process or thread 0, Windows' idle process (`crates/verbatim-trace-waits/src/collect.rs`), and has no symbols of the system's DLLs in a trace made on ARM64 (`src/server.rs`).
 
 ## Exit
 

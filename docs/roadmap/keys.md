@@ -52,6 +52,9 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 - [ ] Typed characters judged against the focus they were typed in (L9), tested by a password field that closes on its last character.
 - [ ] The caret-move timeout setting as NVDA's: `[reader] caret_move_timeout_ms`, default 100, clamped to 0 to 2000 (`nvda/source/config/configSpec.py:364`), a spin control in the settings dialog's Advanced panel (`nvda/source/gui/settingsDialogs.py:4720`), three times the bound in Windows Terminal (`nvda/source/NVDAObjects/UIA/winConsoleUIA.py:486`); a file without the key loads with 100.
 - [ ] Key holding's cases: a word read in a rich edit control; left and right Shift, Control and Alt kept apart; a key whose release is never seen leaves no key recorded as down, such as Insert let go while an elevated window is in front, where the hook is given no key (`crates/verbatim-api-matrix/src/system/keyboard_hook.rs`): back in another window, B alone is then taken as Verbatim+B.
+- [ ] The hook's eight kinds of report that nothing reads go (`KeyReport`, `crates/verbatim-input-windows/src/lib.rs`), and whether a key is a modifier is decided in one place.
+- [ ] Every modifier, not only Alt, is compared with what Windows says is down.
+- [ ] A real keyboard hook's records filling half their ring, tested.
 
 ### Documents
 
