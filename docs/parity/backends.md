@@ -38,11 +38,11 @@ What users hear: a hang longer than that due time right after a focus loses the 
 
 NVDA builds the focus object from the event's sender, in its own process, and never looks for it.
 
-Verbatim: the event's element is in the focus listener's process and cannot cross to the outpost, so the outpost finds its own copy by the runtime ids of the chain the listener read, from the nearest window, for its subscriptions, text and navigation ([ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), "The outpost's own element").
+Verbatim: the event's element is in the focus listener's process and cannot cross to the outpost, so the outpost finds its own copy for its subscriptions, text and navigation. It takes the application's focused element, or else the element of the event's own window, when its runtime id is the event's. The search below the nearest window by the runtime ids the listener read is not built ([ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), "The outpost's own element").
 
-What users hear: an element that path does not reach, such as a Windows Terminal tab's focus element, which is in no tree, is announced from the listener's read, its changes are followed from its window until its own event brings the element, and review and navigation start from the nearest ancestor found, where NVDA's start from the element.
+What users hear: an element inside a larger window that neither read gives, as when the focus has moved on before the first, is announced from the listener's read without its text, and its caret keys are not spoken. Review and navigation start from the nearest ancestor found, where NVDA's start from the element.
 
-**Pending**: follows from the decisions of record for one outpost per application and the focus listener, in [Architecture](../../books/dev/src/explanation/architecture.md), D9 and D13; no ruling on the speech is recorded.
+**Approved** (Dickson, 2026-12-28) until [the focus phase](../roadmap/focus.md) builds that search. An element a real program still hides from it, being in no tree, comes back to Dickson as an entry of its own.
 
 ### A focus whose ancestors take longer than 11 seconds
 

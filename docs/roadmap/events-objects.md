@@ -6,7 +6,7 @@ Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md),
 
 ## The work
 
-- [ ] Before any other work here starts: Dickson rules on the one difference from NVDA still marked **Pending** in [backends](../parity/backends.md), "Focus elements an outpost cannot find". He has ruled on the other eleven of it, [alerts](../parity/alerts.md) and [changes-and-selection](../parity/changes-and-selection.md) (2026-12-28).
+- [x] Dickson has ruled on every difference from NVDA that was pending in [alerts](../parity/alerts.md), [backends](../parity/backends.md) and [changes-and-selection](../parity/changes-and-selection.md) (2026-12-28).
 
 ### One place for each fact
 
