@@ -19,6 +19,7 @@ use verbatim_window_classes as class;
 use super::iaccessible::web;
 use super::{iaccessible, uia, window};
 use crate::features::announcement::{Presented, Rewrite};
+use crate::features::own_program;
 
 /// A behaviour, by its number in Core's saved form. A new one is placed in
 /// [`Is::ALL`], in [`Is::needs`], in [`Composed::has`] and in [`choose`].
@@ -77,11 +78,15 @@ pub enum Is {
     /// `SuggestionListItem` (`NVDAObjects/UIA/__init__.py` 2885 to 2891):
     /// a list item, whatever its control type.
     SuggestionItem = 9,
+    /// A popup menu of Verbatim's own program, its tray menu, which NVDA names
+    /// as it makes the object (`event_NVDAObject_init`, `appModules/nvda.py` 198
+    /// to 202; [`own_program`]).
+    OwnMenu = 13,
 }
 
 impl Is {
     /// Every behaviour.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::EditableText,
         Self::SelectionDetected,
         Self::TreeViewItem,
@@ -95,6 +100,7 @@ impl Is {
         Self::Region,
         Self::Switch,
         Self::SuggestionItem,
+        Self::OwnMenu,
     ];
 
     /// The behaviours this one brings, as an NVDA class brings its bases.
@@ -109,7 +115,8 @@ impl Is {
             | Self::Dialog
             | Self::GenericClient
             | Self::PageObject
-            | Self::SuggestionItem => &[],
+            | Self::SuggestionItem
+            | Self::OwnMenu => &[],
             Self::SelectionDetected => &[Self::EditableText],
             Self::ChromiumToggleButton | Self::Region | Self::Switch => &[Self::PageObject],
         }
@@ -208,7 +215,8 @@ impl Composed {
             | Is::PageObject
             | Is::Region
             | Is::Switch
-            | Is::SuggestionItem => self.plain.has(is),
+            | Is::SuggestionItem
+            | Is::OwnMenu => self.plain.has(is),
         }
     }
 
@@ -230,7 +238,8 @@ impl Composed {
 /// from the values cached with a tell. Each field but the API is `None` when
 /// the control has none. A new fact is a field here and an argument of
 /// [`ClassRead::new`], so each place that makes one says where it reads the
-/// fact.
+/// fact, or, for one known only after the read, has a function of its own, as
+/// [`ClassRead::under`].
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ClassRead {
     /// The API its node was read through: an `IAccessible2` object takes no
@@ -253,6 +262,10 @@ pub struct ClassRead {
     /// The first of the ARIA roles its page gives it, `IAccessible2`'s
     /// attribute `xml-roles`: `None` for a control with none.
     aria_role: Option<String>,
+    /// Whether Core's own process serves its window
+    /// ([`ClassRead::in_own_program`]): `None` for a control whose process was
+    /// not compared.
+    own_program: Option<bool>,
 }
 
 /// What only UI Automation answers of a control, each `None` when it was not
@@ -317,6 +330,7 @@ impl ClassRead {
             msaa,
             client_children,
             aria_role,
+            own_program: None,
         }
     }
 
@@ -331,6 +345,13 @@ impl ClassRead {
         if self.api == NodeApi::Uia {
             self.uia.parent_automation_id = parent.map(str::to_owned);
         }
+        self
+    }
+
+    /// The same control, in a window that Core's own process serves when `own`,
+    /// which its read tells with the control's window, not of the control.
+    pub(crate) const fn in_own_program(mut self, own: bool) -> Self {
+        self.own_program = Some(own);
         self
     }
 
@@ -491,6 +512,10 @@ pub fn choose(read: &ClassRead) -> Behaviours {
     if read.role == Some(Role::ProgressBar) {
         chosen.add(Is::ProgressBar);
     }
+    // Verbatim's own module's (`appModules/nvda.py` 184 to 202).
+    if read.own_program == Some(true) && read.role == Some(Role::Menu) {
+        chosen.add(Is::OwnMenu);
+    }
     window::choose(window_class, &mut chosen);
     iaccessible::choose(read, window_class, &mut chosen);
     chosen
@@ -606,6 +631,8 @@ pub const PRESENT: &[(Is, Override)] = &[
     (Is::Region, web::region),
     (Is::Switch, web::switch),
     (Is::SuggestionItem, uia::suggestion_item),
+    // A program's module changes an object after its classes made it.
+    (Is::OwnMenu, own_program::menu),
 ];
 
 /// NVDA's `Dialog.value = None` (`NVDAObjects/behaviors.py` 193).

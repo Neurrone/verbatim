@@ -69,16 +69,24 @@ fn enters_a_dialog() -> Rig {
     rig
 }
 
-/// What the focus's record holds as the dialog's description.
+/// What the focus's record holds as the text of the dialog entered, which is
+/// never written into what the application said of it.
 #[track_caller]
 fn description(rig: &mut Rig) -> Option<String> {
-    let read = super::focus::held(rig).ancestry[1].read.clone();
-    if read.contains("description: Ok(None)") {
-        return None;
-    }
-    let (_, after) = read.split_once("description: Ok(Some(\"").expect("read");
-    let (text, _) = after.split_once("\"))").expect("whole");
-    Some(text.to_owned())
+    let dialog = super::focus::held(rig).ancestry.swap_remove(1);
+    let read = dialog.read;
+    assert!(read.contains("description: Ok(None)"), "{read}");
+    dialog.text
+}
+
+/// What the committed focus, a dialog, is presented as described by, from the
+/// record.
+fn kept_description(rig: &mut Rig) -> Option<String> {
+    rig.read(|core| {
+        let focus = core.focus().focus_handle().expect("a focus");
+        let presented = crate::machinery::object::presented_at(core, &focus.at());
+        presented.and_then(|it| it.description().map(str::to_owned))
+    })
 }
 
 fn done(steps: impl IntoIterator<Item = Done>) -> Outcome<Results> {
@@ -375,15 +383,48 @@ fn a_dialog_whose_description_becomes_empty_is_described_by_its_text() {
     let described = |rig: &mut Rig, now: &str| {
         super::events::property_now(rig, watch, PropertyId::Description, text(now))
     };
+    assert_eq!(kept_description(&mut rig).as_deref(), Some("Saving"));
     assert_eq!(described(&mut rig, "Own"), ["say Own"]);
+    assert_eq!(kept_description(&mut rig).as_deref(), Some("Own"));
     assert_eq!(described(&mut rig, ""), ["ask 40 Subtree"]);
     assert_eq!(one_text(&mut rig, "Saved"), ["say Saved"]);
+    assert_eq!(kept_description(&mut rig).as_deref(), Some("Saved"));
     // One that cannot be read is empty too.
     assert_eq!(described(&mut rig, "Own"), ["say Own"]);
     let failed = Err(AppFailure::TimedOut);
     let did = super::events::property_read(&mut rig, watch, PropertyId::Description, failed);
     assert_eq!(did, ["ask 40 Subtree"]);
     assert_eq!(one_text(&mut rig, "Saved"), ["say Saved"]);
+    assert_eq!(kept_description(&mut rig).as_deref(), Some("Saved"));
+    // Nor is the old text kept by one that has none any more.
+    assert_eq!(described(&mut rig, ""), ["ask 40 Subtree"]);
+    one_text(&mut rig, "").nothing();
+    assert_eq!(kept_description(&mut rig), None);
+}
+
+/// A dialog with a description of its own is said with it, and its text is
+/// never read (`NVDAObjects/behaviors.py` 184 to 189).
+#[test]
+fn a_dialog_with_a_description_of_its_own_is_said_with_it() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
+    let given = [
+        has(PropertyId::Role, PropertyValue::Role(Role::Dialog)),
+        has(PropertyId::Description, text("Own")),
+    ];
+    let steps = [
+        Done::Read(identified(1, 1, control_of(1, given))),
+        inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
+    ];
+    assert_eq!(rig.answer(Peer::Listener, done(steps)), ["ask 40 Read"]);
+    let committed = [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c1 Dialog Own",
+    ];
+    assert_eq!(finds(&mut rig, 1, 1), committed);
+    assert_eq!(super::focus::held(&mut rig).ancestry[0].text, None);
 }
 
 /// The dialog of an event outside the focus ancestry, which the listener
@@ -447,7 +488,7 @@ fn a_dialogs_walk_goes_on_through_each_pause() {
         ["ask 40 Read ReadRange Read ReadRange Read ReadRange"]
     );
     assert_eq!(rig.answer(APP, only_named(3)), SAID);
-    assert_eq!(description(&mut rig).as_deref(), Some("One\\nTwo\\nThree"));
+    assert_eq!(description(&mut rig).as_deref(), Some("One\nTwo\nThree"));
 }
 
 /// The focus in a property page of the dialog ends the whole text with none
@@ -604,7 +645,7 @@ fn a_dialogs_texts_are_the_objects_own() {
     assert_eq!(rig.answer(APP, answered(texts)), SAID);
     assert_eq!(
         description(&mut rig).as_deref(),
-        Some("its text\\nLink\\nthe link's\\nBlank v3 described\\nEdit v4 described")
+        Some("its text\nLink\nthe link's\nBlank v3 described\nEdit v4 described")
     );
 }
 
@@ -630,7 +671,7 @@ fn a_dialogs_text_without_a_text_pattern_is_asked_for_none() {
     let basic = || StepOutcome::Done(Done::Read(read_of::<BasicRead>(Vec::new())));
     let own = [basic(), basic(), own_text("one"), basic(), own_text("two")];
     assert_eq!(rig.answer(APP, answered(own)), SAID);
-    assert_eq!(description(&mut rig).as_deref(), Some("Pick\\none\\ntwo"));
+    assert_eq!(description(&mut rig).as_deref(), Some("Pick\none\ntwo"));
 }
 
 /// A dialog of more texts than one request's steps is read by several.
@@ -646,7 +687,7 @@ fn a_dialogs_texts_past_one_request_are_read_by_several() {
     assert_eq!(rig.answer(APP, only_named(8)), asks("Read ReadRange", 8));
     assert_eq!(rig.answer(APP, only_named(8)), asks("Read ReadRange", 1));
     assert_eq!(rig.answer(APP, only_named(1)), SAID);
-    let said = format!("{}last", "n\\n".repeat(16));
+    let said = format!("{}last", "n\n".repeat(16));
     assert_eq!(description(&mut rig), Some(said));
 }
 

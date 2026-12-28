@@ -4,7 +4,8 @@
 //! kind's corrections need, as a property of NVDA's overlay classes reads
 //! another object (`Dialog._get_description`, `NVDAObjects/behaviors.py` 184
 //! to 189). So a control costs one request, and more only when its kind has a
-//! correction that reads.
+//! correction that reads. What one makes is kept beside what was read, never
+//! written into it ([`Control`]).
 //!
 //! A correction that reads nothing is a behaviour's override
 //! ([`PRESENT`](crate::objects::behaviours::PRESENT)), applied as the object
@@ -35,7 +36,7 @@ use crate::core::Core;
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{
     AncestryRead, ControlRead, DescriptionRead, FocusRead, FocusReadFields, NameRead, ParentRead,
-    Placed, StatesRead, ValueRead, own_program,
+    Placed, StatesRead, ValueRead,
 };
 use crate::objects::behaviours::{self, Behaviours, ClassRead, Composed, Is, Judged, Rules};
 use crate::objects::uia;
@@ -49,10 +50,17 @@ use crate::objects::uia;
 pub(crate) struct Control {
     pub(in crate::machinery) identity: Option<Identity>,
     pub(in crate::machinery) window: NodeWindow,
-    /// What it reads as, as last read: one of the focus ancestry by its commit,
-    /// and each property since by the last change that told it whose read did
-    /// not fail ([`Focus::read_again`]).
+    /// What it reads as, as last read, raw: only what the application said, so
+    /// reads alone write it. One of the focus ancestry is read by its commit, and
+    /// each property since by the last change that told it whose read did not fail
+    /// ([`Focus::read_again`]).
     pub(in crate::machinery) read: FocusRead,
+    /// Its text, for a dialog with no description of its own: what it is
+    /// described by in place of the one in `read`
+    /// ([`Undescribed`]). `None` for any other control, and until the text is
+    /// read; an answered read of the description drops it
+    /// ([`Focus::write_text`]).
+    pub(in crate::machinery) text: Option<String>,
     /// What its place alone reads.
     pub(in crate::machinery) placed: Placed,
     /// Whether it is a table's cell.
@@ -90,15 +98,14 @@ impl OfApi for NodeApi {
 
 impl Control {
     /// What was `found`, with its kind chosen as far as it does not depend on
-    /// its parent ([`Control::under`]), and named as the module of
-    /// Core's own program, whose process is `own`, names it.
+    /// its parent ([`Control::under`]). Core's own process is `own`.
     pub(in crate::machinery) fn of<S: AncestryRead, N: OfApi>(
         found: Found<S, N>,
         own: ProcessRun,
     ) -> Self {
         let api = found.node.api();
         let (read, placed, class) = found.read.split(found.identity.as_ref(), api);
-        let read = own_program::named(read, &found.window, own);
+        let class = class.in_own_program(found.window.process.is(ProcessKey::Run(own)));
         let behaviours = behaviours::of(&class, &Rules::loaded());
         Self {
             cell: found.read.is_cell(),
@@ -106,6 +113,7 @@ impl Control {
             window: found.window,
             unported_text: is_unported_text(api, &read, behaviours),
             read,
+            text: None,
             placed,
             composed: Composed::new(behaviours),
             class,
@@ -214,13 +222,14 @@ impl Control {
 
     /// What it is presented as.
     pub(in crate::machinery) fn presented(&self) -> Presented {
-        self.presented_as(&self.read)
+        self.presented_as(&self.read, self.text.as_deref())
     }
 
-    /// What it is presented as when it reads as `read`.
-    pub(in crate::machinery) fn presented_as(&self, read: &FocusRead) -> Presented {
+    /// What it is presented as when it reads as `read` and its text, if it is a
+    /// dialog described by one, is `text`.
+    fn presented_as(&self, read: &FocusRead, text: Option<&str>) -> Presented {
         let behaviours = Judged::chosen(self.behaviours());
-        Presented::of(read, &self.placed, behaviours, &Rules::loaded())
+        Presented::of(read, text, &self.placed, behaviours, &Rules::loaded())
     }
 }
 
@@ -249,15 +258,13 @@ pub(in crate::machinery) const fn own(core: &Core) -> ProcessRun {
 }
 
 /// Makes the reads that the corrections of `control` need, whose node is `node`
-/// when a job holds it, and writes what they answer into it. A correction
-/// whose reads fail leaves the control as it was read.
+/// when a job holds it, and writes what they answer beside what was read of it.
+/// A correction whose reads fail leaves the control as it was read.
 async fn correct(cx: &mut Cx, control: &mut Control, node: Option<NodeRef>) -> Result<(), GaveUp> {
     let held = control.held(node.into());
     let dialog = Undescribed::of((&control.read, control.behaviours()), held);
-    if let Some(dialog) = dialog
-        && let Some(text) = dialogs::text(cx, &dialog).await?
-    {
-        control.read = control.read.described(text);
+    if let Some(dialog) = dialog {
+        control.text = dialogs::text(cx, &dialog).await?;
     }
     Ok(())
 }
@@ -324,7 +331,7 @@ pub(in crate::machinery) async fn presented_after(
         },
         On::Ancestor(_) | On::Element(_) => kept.if_found().ok_or(Unanswered::NotThere)?,
     };
-    let mut told = match changed {
+    let told = match changed {
         ChangedProperty::States => {
             let now = cx
                 .one_of(&node, Read::<StatesRead>::of)
@@ -357,22 +364,37 @@ pub(in crate::machinery) async fn presented_after(
                 .one_of(&node, Read::<DescriptionRead>::of)
                 .await?
                 .into_fields();
-            write(cx, &at, |read| read.description = now.description)?
+            let answered = now.description.is_ok();
+            let told = write(cx, &at, |read| read.description = now.description)?;
+            if answered {
+                write_text(cx, &at, None)?;
+            }
+            told
         }
     };
+    let mut walked = None;
     if changed == ChangedProperty::Description {
         let dialog = cx.with(false, |shared| {
             Undescribed::at(&shared.core.focus, &at, Some(&told))
         });
-        if let Some(dialog) = dialog
-            && let Some(text) = dialogs::text(cx, &dialog).await?
-        {
-            told = write(cx, &at, |read| read.description = Ok(Some(text)))?;
+        if let Some(dialog) = dialog {
+            walked = dialogs::text(cx, &dialog).await?;
+        }
+        if walked.is_some() {
+            write_text(cx, &at, walked.clone())?;
         }
     }
     let presented = cx.with(false, |shared| {
         let control = shared.core.focus.entry(&at)?.control();
-        Some((control.presented_as(&told), control.behaviours()))
+        // A description that could not be read is none, whatever the record
+        // keeps, unless the text was read now.
+        let text = match changed {
+            ChangedProperty::Description => walked.as_deref(),
+            ChangedProperty::States | ChangedProperty::Name | ChangedProperty::Value => {
+                control.text.as_deref()
+            }
+        };
+        Some((control.presented_as(&told, text), control.behaviours()))
     });
     let (presented, behaviours) = presented.ok_or(Unanswered::NotThere)?;
     Ok(Some((presented, Judged::chosen(behaviours))))
@@ -380,7 +402,7 @@ pub(in crate::machinery) async fn presented_after(
 
 /// Writes what the ancestry entry `at` names reads as now, `now` changing what
 /// it last read as, into the focus's record, its one owner, and answers it
-/// ([`Focus::read_again`]), named as the module of Core's own program names it.
+/// ([`Focus::read_again`]).
 ///
 /// # Errors
 ///
@@ -390,13 +412,22 @@ fn write(
     at: &AsOf<Focus, Place>,
     now: impl FnOnce(&mut FocusReadFields),
 ) -> Result<FocusRead, Unanswered> {
-    let own = cx.read(own);
-    let read_now = |read: &FocusRead, window: &NodeWindow| {
-        let mut fields = read.copied();
-        now(&mut fields);
-        own_program::named(FocusRead::new(fields), window, own)
-    };
-    cx.with(true, |shared| shared.core.focus.read_again(at, read_now))
+    cx.with(true, |shared| shared.core.focus.read_again(at, now))
+        .ok_or(Unanswered::NotThere)
+}
+
+/// Writes `text` as the text of the dialog the ancestry entry `at` names
+/// ([`Focus::write_text`]).
+///
+/// # Errors
+///
+/// [`Unanswered::NotThere`] once its commit is no longer held.
+fn write_text(
+    cx: &mut Cx,
+    at: &AsOf<Focus, Place>,
+    text: Option<String>,
+) -> Result<(), Unanswered> {
+    cx.with(true, |shared| shared.core.focus.write_text(at, text))
         .ok_or(Unanswered::NotThere)
 }
 

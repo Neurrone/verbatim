@@ -14,17 +14,17 @@ use std::iter;
 
 use verbatim_control_protocol::{CommittedFocus, FocusAncestry};
 use verbatim_model::{UtteranceId, WindowHandle};
-use verbatim_protocol::peer::{NodeWindow, PeerGeneration};
+use verbatim_protocol::peer::PeerGeneration;
 
 use super::WatchPump;
 use super::finding::CaretFocus;
 use super::instance::{Instance, Instances, WhichControl};
 use super::subject::Subject;
 use crate::core::{Core, NotSend};
-use crate::features::FocusRead;
 #[cfg(any(test, feature = "sim"))]
 use crate::features::FocusSlot;
 use crate::features::announcement::Reported;
+use crate::features::{FocusRead, FocusReadFields};
 use crate::machinery::as_of::{AsOf, FactOwner, Generation};
 use crate::machinery::commands::AncestryNode;
 use crate::machinery::control::{ControlRef, Reached};
@@ -297,20 +297,34 @@ impl Focus {
         nodes.zip(composed).collect()
     }
 
-    /// Writes what the ancestry entry `at` names reads as now: `now` of what it
-    /// last read as and its window. `None` once its commit is no longer held.
+    /// Writes what the ancestry entry `at` names reads as now, `now` changing what
+    /// it last read as. `None` once its commit is no longer held.
     /// This is the one write of it after the commit. A property whose read
     /// failed keeps what it was last read as; the answer has the failure, which
     /// the change is said by.
     pub(in crate::machinery) fn read_again(
         &mut self,
         at: &AsOf<Self, Place>,
-        now: impl FnOnce(&FocusRead, &NodeWindow) -> FocusRead,
+        now: impl FnOnce(&mut FocusReadFields),
     ) -> Option<FocusRead> {
         let control = &mut self.entry_mut(at)?.control;
-        let now = now(&control.read, &control.window);
+        let mut fields = control.read.copied();
+        now(&mut fields);
+        let now = FocusRead::new(fields);
         control.read = now.or_held(&control.read);
         Some(now)
+    }
+
+    /// Writes the text of the dialog the ancestry entry `at` names, which
+    /// describes it: `text`, or `None` once its own description was read, until
+    /// its text is read again. `None` once its commit is no longer held.
+    pub(in crate::machinery) fn write_text(
+        &mut self,
+        at: &AsOf<Self, Place>,
+        text: Option<String>,
+    ) -> Option<()> {
+        self.entry_mut(at)?.control.text = text;
+        Some(())
     }
 
     /// What was last said of the ancestry entry `at` names, for the announcement
@@ -328,9 +342,9 @@ impl Focus {
     }
 
     /// Each ancestry entry's every field, focus first, as the tests compare the
-    /// record whole: its identity, window, program, read, what its place
-    /// read, behaviours and what was said of it, the last four as their
-    /// `Debug` text.
+    /// record whole: its identity, window, program, read, a dialog's text, what
+    /// its place read, behaviours and what was said of it, the read and the last
+    /// three as their `Debug` text.
     #[cfg(test)]
     pub(crate) fn ancestry_fields(&self) -> Vec<EntryFields> {
         self.entries()
@@ -339,6 +353,7 @@ impl Focus {
                 window: entry.control.window.handle.get(),
                 app: format!("{:?}", entry.control.app()),
                 read: format!("{:?}", entry.control.read),
+                text: entry.control.text.clone(),
                 placed: format!("{:?}", entry.control.placed),
                 composed: format!("{:?}", entry.control.composed),
                 reported: format!("{:?}", entry.reported),

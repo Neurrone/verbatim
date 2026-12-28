@@ -292,6 +292,7 @@ pub(crate) struct EntryFields {
     pub(crate) window: u64,
     pub(crate) app: String,
     pub(crate) read: String,
+    pub(crate) text: Option<String>,
     pub(crate) placed: String,
     pub(crate) composed: String,
     pub(crate) reported: String,

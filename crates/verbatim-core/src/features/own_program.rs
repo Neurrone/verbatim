@@ -5,9 +5,8 @@
 // takes this file as its first module.
 
 use verbatim_model::{Role, State};
-use verbatim_protocol::peer::{NodeWindow, ProcessKey, ProcessRun};
 
-use super::FocusRead;
+use crate::features::announcement::{Name, Presented};
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Because, Ended, Verdict};
 use crate::machinery::what::{Gained, On, StateChange};
@@ -17,23 +16,14 @@ use crate::machinery::what::{Gained, On, StateChange};
 const NAME: &str = "Verbatim";
 
 /// `event_NVDAObject_init` (198 to 202): a popup menu of Verbatim's own
-/// program is named "Verbatim", as NVDA names its tray menu at the object's
+/// program ([`Is::OwnMenu`](crate::objects::behaviours::Is::OwnMenu)) is named
+/// "Verbatim", as NVDA names its tray menu at the object's
 /// creation. Its one popup menu is its tray menu, so every one of its popup
 /// menus is that menu (Claude, 2026-12-10).
 // TODO(port): `isNvdaMenu` (184 to 196) judges the menu by its identity,
 // once Verbatim's own windows have a second popup menu.
-pub(crate) fn named(read: FocusRead, window: &NodeWindow, own: ProcessRun) -> FocusRead {
-    if !is_own(window, own) || !matches!(read.role(), Ok(Some(Role::Menu))) {
-        return read;
-    }
-    let mut fields = read.into_fields();
-    fields.name = Ok(Some(NAME.to_owned()));
-    FocusRead::new(fields)
-}
-
-/// Whether `window` is served by Core's own process.
-fn is_own(window: &NodeWindow, own: ProcessRun) -> bool {
-    window.process.is(ProcessKey::Run(own))
+pub(crate) fn menu(presented: &mut Presented) {
+    presented.set_name(Some(Name::read(NAME.to_owned())));
 }
 
 /// `event_gainFocus` (204 to 207): a focus on an invisible object of

@@ -93,11 +93,15 @@ fn an_invisible_control_of_unknown_role_is_silent_only_in_verbatims_own_program(
 }
 
 /// `event_NVDAObject_init` (198 to 202): a popup menu of Verbatim's own
-/// program is named "Verbatim"; another program's keeps its own name.
+/// program is named "Verbatim"; another program's keeps its own name. The
+/// record keeps the name the application gave.
 #[test]
 fn a_popup_menu_of_verbatims_own_program_is_named_verbatim() {
-    let own = commits(in_process(OWN, Role::Menu, StateSet::new()));
+    let mut rig = Rig::listening_with(&[APP]);
+    let own = commits_in(&mut rig, in_process(OWN, Role::Menu, StateSet::new()));
     assert_eq!(own, committed(&["say Verbatim Menu"]));
+    let read = &super::focus::held(&mut rig).ancestry[0].read;
+    assert!(read.contains(r#"name: Ok(Some("c1"))"#), "{read}");
     let other = commits(in_process(super::rig::run(50), Role::Menu, StateSet::new()));
     assert_eq!(other, committed(&["say c1 Menu"]));
 }

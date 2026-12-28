@@ -51,14 +51,19 @@ impl Undescribed {
 
 impl Undescribed {
     /// The ancestry entry `at` as one, while its commit is held, when it reads as
-    /// `read`, or as it was last read.
+    /// `read`, or as it was last read; `None` for the second when its text is
+    /// already kept.
     pub(super) fn at(
         focus: &Focus,
         at: &AsOf<Focus, Place>,
         read: Option<&FocusRead>,
     ) -> Option<Self> {
         let control = focus.entry(at)?.control();
-        let read = read.unwrap_or(&control.read);
+        let read = match read {
+            Some(read) => read,
+            None if control.text.is_some() => return None,
+            None => &control.read,
+        };
         Self::of((read, control.behaviours()), focus.node_at(at)?)
     }
 }
@@ -136,8 +141,7 @@ pub(in crate::machinery) enum Described {
 }
 
 /// What the ancestry entry `on` is presented as, its text read now and written
-/// as its description in the focus's record, when it is a dialog with no
-/// description of its own. Why a text could not be read is logged, and the
+/// in the focus's record, when it is a dialog with no description of its own. Why a text could not be read is logged, and the
 /// dialog is said without it.
 pub(in crate::machinery) async fn described(cx: &mut Cx, on: &On) -> Described {
     let Some(at) = on.ancestry_entry() else {
@@ -155,7 +159,7 @@ pub(in crate::machinery) async fn described(cx: &mut Cx, on: &On) -> Described {
             // An ancestry held no longer takes no text.
             return Described::Read(cx.with(true, |shared| {
                 let focus = &mut shared.core.focus;
-                focus.read_again(&at, |read, _| read.described(text))?;
+                focus.write_text(&at, Some(text))?;
                 Some(focus.entry(&at)?.control().presented())
             }));
         }

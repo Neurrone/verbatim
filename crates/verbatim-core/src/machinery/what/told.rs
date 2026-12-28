@@ -92,7 +92,7 @@ fn told_presented(cx: &Cx, event: &Event<On>) -> Option<(Presented, Judged)> {
     let rules = Rules::loaded();
     let behaviours = chosen_told(event.window(), event.cached(), &rules)?;
     let read = role_told(event.cached());
-    let presented = Presented::of(&read, &Placed::TOLD, behaviours, &rules);
+    let presented = Presented::of(&read, None, &Placed::TOLD, behaviours, &rules);
     Some((presented, behaviours))
 }
 

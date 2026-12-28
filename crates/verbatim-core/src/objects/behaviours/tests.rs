@@ -120,6 +120,7 @@ fn a_base_a_rule_removed_comes_back_with_a_behaviour_that_needs_it() {
             | Is::Region
             | Is::Switch
             | Is::SuggestionItem
+            | Is::OwnMenu
             | Is::SelectionDetected => &[],
         }
     }
@@ -280,7 +281,7 @@ fn a_later_override_wins_and_the_node_rules_apply_last() {
     // The desktop's own override names it; a node rule, applied after
     // it, sets the value.
     let desktop = Judged::chosen(set(&[Is::Desktop]));
-    let presented = Presented::of(&read, &Placed::TOLD, desktop, &Rules::NONE);
+    let presented = Presented::of(&read, None, &Placed::TOLD, desktop, &Rules::NONE);
     let name = crate::features::announcement::Name::message(verbatim_model::Message::Desktop);
     assert_eq!(
         (presented.name(), presented.value()),
@@ -289,11 +290,17 @@ fn a_later_override_wins_and_the_node_rules_apply_last() {
     let named = Change::To(Some("level 2".to_owned()));
     let rule = Rewrite::new(Change::Keep, named, Change::Keep, Change::Keep);
     let rules = [rule];
-    let presented = Presented::of(&read, &Placed::TOLD, desktop, &Rules::new(&[], &rules));
+    let presented = Presented::of(
+        &read,
+        None,
+        &Placed::TOLD,
+        desktop,
+        &Rules::new(&[], &rules),
+    );
     assert_eq!(presented.name(), Some(&name));
     assert_eq!(presented.value(), Some("level 2"));
     // A control whose behaviours are unread is presented as read.
-    let presented = Presented::of(&read, &Placed::TOLD, Judged::UNREAD, &Rules::NONE);
+    let presented = Presented::of(&read, None, &Placed::TOLD, Judged::UNREAD, &Rules::NONE);
     assert_eq!(
         (presented.role(), presented.value()),
         (Some(Role::MenuItem), Some("2"))
@@ -307,6 +314,20 @@ fn page(role: Role, aria: &str, window_class: &str) -> ClassRead {
         aria_role: Some(aria.to_owned()),
         ..msaa_of(NodeApi::Ia2, role, window_class, -4, -7)
     }
+}
+
+/// A popup menu is Verbatim's own tray menu in its own process alone, and no
+/// other control there is one.
+#[test]
+fn a_popup_menu_is_the_tray_menu_in_the_own_process_alone() {
+    let menu = |role| ClassRead::of_role(NodeApi::Msaa, Some(role));
+    let own = set(&[Is::OwnMenu]);
+    let none = Behaviours::NONE;
+    assert_eq!(super::choose(&menu(Role::Menu).in_own_program(true)), own);
+    assert_eq!(super::choose(&menu(Role::Menu).in_own_program(false)), none);
+    assert_eq!(super::choose(&menu(Role::Menu)), none);
+    let item = menu(Role::MenuItem).in_own_program(true);
+    assert_eq!(super::choose(&item), none);
 }
 
 /// NVDA's `ToggleButton` and `Switch` are chosen in a browser's window

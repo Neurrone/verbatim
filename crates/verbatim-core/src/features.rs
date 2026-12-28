@@ -70,16 +70,6 @@ impl FocusRead {
         }
     }
 
-    /// The same read, described as `description`: a dialog's text, which
-    /// is its description (`features::announcement::dialog`).
-    #[must_use]
-    pub fn described(&self, description: String) -> Self {
-        Self::new(FocusReadFields {
-            description: Ok(Some(description)),
-            ..self.copied()
-        })
-    }
-
     /// The same read, with `held` in place of each property a change reads
     /// whose read failed.
     #[must_use]

@@ -193,12 +193,22 @@ fn landmark(role: Option<Role>, attributes: &Attributes) -> Option<Landmark> {
 
 impl Presented {
     /// What `read`, with what its place `placed` read, presents of a
-    /// control with `behaviours`: what was read, with each behaviour's
+    /// control with `behaviours`: what was read, described by `text` when it is
+    /// a dialog whose text is its description, with each behaviour's
     /// overrides ([`PRESENT`]), then the node rules. A control whose
     /// behaviours are unread is presented with no override.
     #[must_use]
-    pub fn of(read: &FocusRead, placed: &Placed, behaviours: Judged, rules: &Rules<'_>) -> Self {
+    pub fn of(
+        read: &FocusRead,
+        text: Option<&str>,
+        placed: &Placed,
+        behaviours: Judged,
+        rules: &Rules<'_>,
+    ) -> Self {
         let mut presented = Self::read(read, placed);
+        if let Some(text) = text {
+            presented.description = Some(text.to_owned());
+        }
         if let Some(behaviours) = behaviours.known() {
             behaviours::present_by(&mut presented, behaviours, PRESENT);
         }
