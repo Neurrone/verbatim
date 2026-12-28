@@ -17,9 +17,9 @@
 
 use std::env::VarError;
 use std::fmt;
-use std::num::{NonZeroU64, ParseIntError};
+use std::num::{NonZeroU64, NonZeroU128, ParseIntError};
 use std::sync::OnceLock;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use verbatim_log::{self as log, Category};
 pub use verbatim_recording::line::placed;
@@ -36,6 +36,65 @@ struct Clock {
     /// The offset from the performance counter's microseconds to the Unix
     /// epoch's.
     offset: u64,
+    /// One moment by both of the clocks this process reads.
+    met: Meeting,
+}
+
+/// One moment as an [`Instant`] and on the performance counter, by which every
+/// instant is placed ([`at_us`]). Read once: on Windows an `Instant` is the same
+/// counter, in whole nanoseconds since the system's start
+/// (`library/std/src/sys/time/windows.rs` of Rust's source), so the two never drift
+/// apart, over a sleep neither.
+struct Meeting {
+    at: Instant,
+    /// The time from the counter's zero, in whole nanoseconds.
+    since_start: Duration,
+}
+
+/// The most readings a [`Meeting`] is chosen from.
+const MEETINGS: u32 = 64;
+
+impl Clock {
+    fn new(frequency: NonZeroU64, offset: u64) -> Self {
+        let met = Meeting::read(frequency);
+        Self {
+            frequency,
+            offset,
+            met,
+        }
+    }
+}
+
+impl Meeting {
+    /// Reads the counter, the instant and the counter again until the counter has
+    /// not moved, so that the two are one count; or else takes the closest of
+    /// [`MEETINGS`], since the thread can lose its processor between them. Every
+    /// instant is then placed early by at most what the counter moved.
+    fn read(frequency: NonZeroU64) -> Self {
+        let read = || {
+            let count = counter();
+            let at = Instant::now();
+            (counter().saturating_sub(count), count, at)
+        };
+        let mut closest = read();
+        for _ in 1..MEETINGS {
+            if closest.0 == 0 {
+                break;
+            }
+            let next = read();
+            if next.0 < closest.0 {
+                closest = next;
+            }
+        }
+        let (_, count, at) = closest;
+        // The counter counts from the system's start, so it is never negative.
+        let nanos = u128::try_from(count)
+            .unwrap_or(0)
+            .saturating_mul(1_000_000_000)
+            / NonZeroU128::from(frequency);
+        let since_start = Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX));
+        Self { at, since_start }
+    }
 }
 
 /// The run's clock, read once.
@@ -101,7 +160,7 @@ fn read(handed: Option<u64>) -> Result<Clock, OffsetError> {
         let wall = u64::try_from(since.as_micros()).unwrap_or(u64::MAX);
         wall.saturating_sub(counter_us(frequency))
     };
-    Ok(Clock { frequency, offset })
+    Ok(Clock::new(frequency, offset))
 }
 
 /// Reads the run's clock, so that a process Verbatim launches fails its
@@ -139,10 +198,7 @@ fn clock() -> &'static Clock {
                 %error,
                 "the run's clock was not read at the process's start; it counts from 1970"
             );
-            Clock {
-                frequency: read_frequency(),
-                offset: 0,
-            }
+            Clock::new(read_frequency(), 0)
         })
     })
 }
@@ -243,22 +299,30 @@ pub enum Unplaced {
 }
 
 /// When `at` was, in microseconds since the Unix epoch on this run's
-/// clock: now on the run's clock, less how long ago `at` was. It is
-/// within a microsecond of `at`, and later by at most the time between
-/// its two readings of the counter.
+/// clock. An [`Instant`] is a reading of the performance counter too, so one
+/// pair of readings places every one ([`Meeting`]): the same instant is always
+/// the same time, two are in the order they were taken, and one is no later than
+/// what [`now_us`] reads after it.
 ///
 /// # Errors
 ///
 /// [`Unplaced`], for an instant later than now or before the clock's first
 /// value, which only a defect gives.
-pub fn at_us(at: std::time::Instant) -> Result<u64, Unplaced> {
-    let now = std::time::Instant::now();
-    let us = now_us();
-    let ago = now.checked_duration_since(at).ok_or(Unplaced::Later)?;
-    let ago = u64::try_from(ago.as_micros())
-        .ok()
-        .ok_or(Unplaced::BeforeTheClock)?;
-    us.checked_sub(ago).ok_or(Unplaced::BeforeTheClock)
+pub fn at_us(at: Instant) -> Result<u64, Unplaced> {
+    Instant::now()
+        .checked_duration_since(at)
+        .ok_or(Unplaced::Later)?;
+    let clock = clock();
+    let met = &clock.met;
+    let since_start = if at >= met.at {
+        met.since_start.checked_add(at.duration_since(met.at))
+    } else {
+        met.since_start.checked_sub(met.at.duration_since(at))
+    };
+    since_start
+        .and_then(|since_start| u64::try_from(since_start.as_micros()).ok())
+        .and_then(|us| clock.offset.checked_add(us))
+        .ok_or(Unplaced::BeforeTheClock)
 }
 
 /// Hands this run's offset on to every process launched from now on.
@@ -318,5 +382,32 @@ mod tests {
         assert_eq!(super::placed(30, ten, 1_000), Some(3_001_000));
         assert_eq!(super::placed(-1, ten, 1_000), None);
         assert_eq!(super::placed(30, ten, u64::MAX), None);
+    }
+
+    /// One instant is one time, however often and whenever it is placed, and one
+    /// from before the clock was read is as far from it as it was taken.
+    #[test]
+    fn an_instant_placed_many_times_is_one_time() {
+        let at = Instant::now();
+        let first = at_us(at).unwrap();
+        for _ in 0..10_000 {
+            assert_eq!(at_us(at), Ok(first));
+        }
+        let earlier = at.checked_sub(Duration::from_secs(10)).unwrap();
+        assert_eq!(at_us(earlier), Ok(first - 10_000_000));
+    }
+
+    /// An instant is no later than the clock's next reading. It may be before the
+    /// one in front of it, by what the counter moved as the two clocks were read
+    /// together ([`Meeting::read`]): nothing on most machines.
+    #[test]
+    fn an_instant_is_placed_in_order_among_the_clocks_readings() {
+        for _ in 0..10_000 {
+            let before = now_us();
+            let at = at_us(Instant::now()).unwrap();
+            let after = now_us();
+            assert!(at <= after, "{before} {at} {after}");
+            assert!(before <= at + 1, "{before} {at} {after}");
+        }
     }
 }
