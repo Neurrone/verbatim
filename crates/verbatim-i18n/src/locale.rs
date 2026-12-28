@@ -196,7 +196,9 @@ impl std::error::Error for LocaleError {
 /// NVDA's `pt_BR` or `PT-br`; one whose name is no tag is left out. Its files
 /// are kept under the tag's own spelling, because i18n-embed finds a language
 /// by parsing a kept folder's name, and asks for the language's file under the
-/// parsed tag's spelling. So each language it finds has the file it asks for.
+/// parsed tag's spelling. A folder is left out too when its tag's spelling is
+/// read as another tag ([`kept_name`]). So each language it finds has the file
+/// it asks for.
 ///
 /// When several folders name one tag, a file that more than one of them holds
 /// is taken from the folder spelled as the tag is, or else from the first by
@@ -242,7 +244,7 @@ impl LocaleDirAssets {
             .filter(|entry| entry.kind == EntryKind::Folder)
             .filter_map(|entry| {
                 let name = text(&entry.name)?;
-                Some((tag(&name).ok()?.to_string(), name))
+                Some((kept_name(&name)?, name))
             })
             .collect();
         folders.sort_by_cached_key(|(language, name)| {
@@ -282,6 +284,19 @@ impl LocaleDirAssets {
         }
         Ok(Self { files: read })
     }
+}
+
+/// The name the files of the folder `name` are kept under, its tag's own
+/// spelling; none when `name` is no tag, or when that spelling is not read as
+/// the same tag. unic-langid writes a tag's variants in order, and reads four
+/// letters after the language as a script: the variants of `de-saved-copy` are
+/// written `de-copy-saved`, which is read with the script `Copy`.
+fn kept_name(name: &str) -> Option<String> {
+    let named = tag(name).ok()?;
+    let spelling = named.to_string();
+    tag(&spelling)
+        .is_ok_and(|read| read == named)
+        .then_some(spelling)
 }
 
 /// A name as Rust text, none when it is not text: the loader names its

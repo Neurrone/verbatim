@@ -281,3 +281,43 @@ fn one_folder_of_several_of_one_tag_is_chosen() {
         );
     }
 }
+
+/// What English says where no translation was loaded.
+fn english() -> (Vec<LanguageIdentifier>, String) {
+    (vec![tag("en")], "No caret".to_owned())
+}
+
+/// What [`german`] says.
+fn keine() -> (Vec<LanguageIdentifier>, String) {
+    (vec![tag("de"), tag("en")], "Keine Einfügemarke".to_owned())
+}
+
+/// A folder's name can be a tag whose own spelling is read as another tag, or
+/// as none: the variants of `de-saved-copy` are written in order, and `copy`
+/// is then a script. No such folder is a language, whether the good one
+/// beside it, one missing or the folder itself is asked for.
+#[test]
+fn a_folder_whose_tags_spelling_is_another_tag_is_left_out() {
+    let base = Path::new("locale");
+    let entries = |name| [("de", EntryKind::Folder), (name, EntryKind::Folder)];
+    for bad in ["de-saved-copy", "de_Saved_Copy", "en-saved-copy"] {
+        let alone = || Folders::one_language(base, bad, "message-no-caret = Copy\n");
+        let beside = || {
+            let mut files = german(base);
+            let copy = alone();
+            files.lists.extend(copy.lists);
+            files.reads.extend(copy.reads);
+            files.folder(base, &entries(bad))
+        };
+        for asked in ["de", bad] {
+            assert_eq!(load(&mut alone(), asked), english(), "{asked} from {bad}");
+        }
+        assert_eq!(load(&mut beside(), "de"), keine(), "de beside {bad}");
+        let asked = if bad.starts_with("de") {
+            keine()
+        } else {
+            english()
+        };
+        assert_eq!(load(&mut beside(), bad), asked, "{bad} beside de");
+    }
+}
