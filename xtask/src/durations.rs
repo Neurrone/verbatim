@@ -9,11 +9,8 @@
 //! A job's log ends with the suite's end-of-run summary, a heading then
 //! `summary: <name> <pass|fail> <seconds>s` for each scenario that ran,
 //! and a scenario's
-//! duration is its summary line's. A log from before the summary has none,
-//! and there, since the scenarios run one at a time (`--test-threads=1`),
-//! a scenario's duration is the time between its `test <name> ... ok` or
-//! `FAILED` line and the line before it, `running <n> tests` for the
-//! first. Each scenario's figure is the median of its durations, the
+//! duration is its summary line's; a job that failed before the summary gives
+//! none. Each scenario's figure is the median of its durations, the
 //! middle two's mean for an even count.
 
 use std::collections::BTreeMap;
@@ -163,26 +160,17 @@ fn median(values: &[f64]) -> f64 {
 /// since it builds on Linux).
 const SUMMARY_HEADING: &str = "end-of-run summary, one line per scenario that ran:";
 
-/// Each scenario's duration in one job's log: its summary line's, or, in a
-/// log with no summary, [`gap_durations`]'.
+/// Each scenario's duration in one job's log: each
+/// `summary: <name> <pass|fail> <seconds>s` line after the heading.
 fn durations(log: &str) -> Vec<(String, f64)> {
-    summary_durations(log).unwrap_or_else(|| gap_durations(log))
-}
-
-/// The summary's durations: each `summary: <name> <pass|fail> <seconds>s`
-/// line after the heading, or `None` when the log has no heading.
-fn summary_durations(log: &str) -> Option<Vec<(String, f64)>> {
-    let mut found = None;
+    let mut headed = false;
+    let mut found = Vec::new();
     for line in log.lines() {
-        let line = line.rsplit('\t').next().unwrap_or(line);
-        // The text after the line's time, when it has one.
-        let text = strip_escapes(timestamped(line).map_or(line, |(_, text)| text));
+        let text = strip_escapes(untimed(line));
         let text = text.trim();
         if text == SUMMARY_HEADING {
-            found = Some(Vec::new());
-        } else if let Some(found) = found.as_mut()
-            && let Some(rest) = text.strip_prefix("summary: ")
-        {
+            headed = true;
+        } else if headed && let Some(rest) = text.strip_prefix("summary: ") {
             let mut words = rest.split_whitespace();
             if let (Some(name), Some("pass" | "fail"), Some(seconds), None) =
                 (words.next(), words.next(), words.next(), words.next())
@@ -195,72 +183,21 @@ fn summary_durations(log: &str) -> Option<Vec<(String, f64)>> {
     found
 }
 
-/// Each scenario's duration in one job's log with no summary: the time
-/// from the line before its result line, `running <n> tests` or the
-/// previous result.
-fn gap_durations(log: &str) -> Vec<(String, f64)> {
-    let mut found = Vec::new();
-    let mut previous: Option<f64> = None;
-    for line in log.lines() {
-        let Some((time, text)) = timestamped(line) else {
-            continue;
-        };
-        let text = strip_escapes(text);
-        if text.starts_with("running ") && text.ends_with(" tests") {
-            previous = Some(time);
-        } else if let Some(rest) = text.strip_prefix("test ")
-            && let Some((name, outcome)) = rest.split_once(" ... ")
-            && matches!(outcome.trim(), "ok" | "FAILED")
-        {
-            if let Some(start) = previous {
-                found.push((name.to_string(), time - start));
-            }
-            previous = Some(time);
-        }
-    }
-    found
-}
-
-/// Splits a log line into its time, in seconds since the Unix epoch, and
-/// its text. GitHub's job logs start each line with an RFC 3339 time in
-/// UTC, such as `2026-11-03T01:27:03.1234567Z `; `gh run view --log`
-/// puts the job's and step's names and a tab before it.
-fn timestamped(line: &str) -> Option<(f64, &str)> {
+/// A log line's text, after what is put before it: by GitHub, an RFC 3339
+/// time in UTC, such as `2026-11-03T01:27:03.1234567Z `, and by
+/// `gh run view --log` the job's and step's names and a tab before that.
+fn untimed(line: &str) -> &str {
     let line = line.rsplit('\t').next().unwrap_or(line);
-    let (stamp, text) = line.split_once("Z ")?;
-    let (date, clock) = stamp.split_once('T')?;
-    let mut date = date.split('-').map(str::parse::<i64>);
-    let (Some(Ok(year)), Some(Ok(month)), Some(Ok(day)), None) =
-        (date.next(), date.next(), date.next(), date.next())
-    else {
-        return None;
+    let is_time = |stamp: &str| {
+        stamp.starts_with(|c: char| c.is_ascii_digit())
+            && stamp
+                .chars()
+                .all(|c| c.is_ascii_digit() || "-T:.".contains(c))
     };
-    let mut clock = clock.split(':');
-    let (Some(hour), Some(minute), Some(second), None) =
-        (clock.next(), clock.next(), clock.next(), clock.next())
-    else {
-        return None;
-    };
-    let hour: f64 = hour.parse().ok()?;
-    let minute: f64 = minute.parse().ok()?;
-    let second: f64 = second.parse().ok()?;
-    // Whole days since 1970-01-01, by the proleptic Gregorian calendar
-    // (Howard Hinnant's days_from_civil).
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let day_of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    let days = era * 146_097 + day_of_era - 719_468;
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "days since 1970 are far below 2^52"
-    )]
-    let days = days as f64;
-    Some((
-        days * 86_400.0 + hour * 3_600.0 + minute * 60.0 + second,
-        text,
-    ))
+    match line.split_once("Z ") {
+        Some((stamp, text)) if is_time(stamp) => text,
+        _ => line,
+    }
 }
 
 /// The text without its ANSI colour sequences (`ESC [ ... m`).
@@ -286,25 +223,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_scenario_lasts_from_the_line_before_its_result() {
-        let log = "2026-11-03T01:27:00.0000000Z Compiling e2e\n\
-                   2026-11-03T01:27:10.0000000Z running 3 tests\n\
-                   2026-11-03T01:27:40.5000000Z test conhost_typing ... \u{1b}[32mok\u{1b}[0m\n\
-                   2026-11-03T01:27:41.0000000Z a line the harness printed\n\
-                   2026-11-03T01:28:40.5000000Z test text_box_editing ... FAILED\n\
-                   2026-11-03T01:28:45.0000000Z test demo_say_all ... ignored\n\
-                   2026-11-04T00:00:00.5000000Z test theme_panel ... ok\n";
-        assert_eq!(
-            durations(log),
-            vec![
-                ("conhost_typing".to_string(), 30.5),
-                ("text_box_editing".to_string(), 60.0),
-                ("theme_panel".to_string(), 81_080.0),
-            ]
-        );
-    }
-
-    #[test]
     fn a_log_with_the_summary_takes_each_duration_from_its_line() {
         let log = "2026-11-03T01:27:10.0000000Z running 2 tests\n\
                    2026-11-03T01:27:40.5000000Z test conhost_typing ... ok\n\
@@ -324,7 +242,7 @@ mod tests {
     #[test]
     fn a_line_from_gh_run_view_has_its_names_before_a_tab() {
         let line = "e2e (2)\tRun the E2E suite\t1970-01-02T00:00:01.5000000Z running 1 tests";
-        assert_eq!(timestamped(line), Some((86_401.5, "running 1 tests")));
+        assert_eq!(untimed(line), "running 1 tests");
     }
 
     #[test]

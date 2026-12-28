@@ -47,8 +47,8 @@ use std::time::Instant;
 
 use crate::ci::{
     SERIAL_TESTS, Step, args, cargo, ci_after_metadata, has_serial_tests, logs_folder,
-    nextest_step, programs_step, repository_checks, run_steps, selection, unit_test_filter,
-    without_the_sim_feature,
+    nextest_step, programs_step, repository_checks, run_steps, rustfmt_and_clippy, selection,
+    unit_test_filter, without_the_sim_feature,
 };
 use crate::parts::{Part, replay_step};
 use crate::reach::{self, Plan, Reach, Whole, Workspace};
@@ -351,20 +351,7 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
     let code_changed = !reach.changed.is_empty()
         || read.any(|file| Path::new(file).extension() == Some("rs".as_ref()));
     if code_changed {
-        steps.extend([
-            ("rustfmt", args(&["fmt", "--all", "--check"])),
-            (
-                "clippy",
-                args(&[
-                    "clippy",
-                    "--workspace",
-                    "--all-targets",
-                    "--",
-                    "-D",
-                    "warnings",
-                ]),
-            ),
-        ]);
+        steps.extend(rustfmt_and_clippy());
         if tested.contains("verbatim-core-rewrite") {
             steps.push(without_the_sim_feature());
         }
@@ -408,7 +395,6 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ci::lint_steps;
     use std::collections::BTreeMap;
 
     /// The steps for a change to `tested`, in a workspace of a library
@@ -459,26 +445,6 @@ mod tests {
             .iter()
             .map(|(name, cargo_args)| format!("{name}: {}", cargo_args.join(" ")))
             .collect()
-    }
-
-    fn named<'a>(steps: &'a [Step], name: &str) -> Vec<&'a [String]> {
-        steps
-            .iter()
-            .filter(|(step, _)| *step == name)
-            .map(|(_, cargo_args)| cargo_args.as_slice())
-            .collect()
-    }
-
-    /// rustfmt, Clippy and Clippy without `sim` run exactly as `ci` runs
-    /// them, over the workspace.
-    #[test]
-    fn the_lints_are_cis() {
-        let ci = lint_steps();
-        let core = steps_for(&["verbatim-core-rewrite"], true);
-        for same in ["rustfmt", "clippy", "clippy without the sim feature"] {
-            assert_eq!(named(&core, same).len(), 1, "{same}");
-            assert_eq!(named(&core, same), named(&ci, same), "{same}");
-        }
     }
 
     /// Core's change runs Core's tests and doctests alone, with the features

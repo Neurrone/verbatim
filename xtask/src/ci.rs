@@ -594,12 +594,21 @@ pub(super) fn nextest_step(
 /// cargo-hakari would generate, and every package must depend on it, or
 /// commands that select different packages build dependencies apart again.
 pub(super) fn lint_steps() -> Vec<Step> {
-    vec![
+    let mut steps = vec![
         ("workspace-hack", args(&["hakari", "generate", "--diff"])),
         (
             "workspace-hack dependencies",
             args(&["hakari", "manage-deps", "--dry-run"]),
         ),
+    ];
+    steps.extend(rustfmt_and_clippy());
+    steps.push(without_the_sim_feature());
+    steps
+}
+
+/// rustfmt and Clippy over the workspace, which `check` runs as well.
+pub(super) fn rustfmt_and_clippy() -> [Step; 2] {
+    [
         ("rustfmt", args(&["fmt", "--all", "--check"])),
         (
             "clippy",
@@ -612,7 +621,6 @@ pub(super) fn lint_steps() -> Vec<Step> {
                 "warnings",
             ]),
         ),
-        without_the_sim_feature(),
     ]
 }
 
