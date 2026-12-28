@@ -14,7 +14,7 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::start::FileRead;
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::{LoadedModule, LoadedModules, ModuleFile, ModuleFolder, OnDisk, parsed};
+use super::{Listed, LoadedModule, LoadedModules, ModuleFile, ModuleFolder};
 
 /// A module with no rule, which needs nothing of Core.
 const GOOD: &str = "applications = [\"notepad\"]\n";
@@ -83,7 +83,7 @@ fn reads_back(loaded: &LoadedModules) {
 
 /// A bad file, one that is not text and one that cannot be read each refuse
 /// their own module alone. A file beside the folders is no module, and neither
-/// is a folder without a module's file.
+/// is a link or a folder without a module's file, which the log says.
 #[test]
 fn a_module_that_cannot_be_loaded_leaves_the_others() {
     let text = |text: &str| FileRead::Blob(text.as_bytes().to_vec());
@@ -93,10 +93,12 @@ fn a_module_that_cannot_be_loaded_leaves_the_others() {
         ("Latin", FileRead::Blob(b"# caf\xe9\n".to_vec())),
         ("Locked", FileRead::Code(5)),
         ("Notepad", text(GOOD)),
-        // Listed as a file, so never opened.
+        // Listed as a link and as a file, so never opened.
+        ("Linked", text(GOOD)),
         ("readme.md", text("applications = 3")),
     ]);
     let kinds = files.keys().map(|name| match *name {
+        "Linked" => (*name, EntryKind::Other),
         "readme.md" => (*name, EntryKind::File),
         _ => (*name, EntryKind::Folder),
     });
@@ -106,7 +108,14 @@ fn a_module_that_cannot_be_loaded_leaves_the_others() {
         kind,
     });
     let listing = FolderRead::Entries(entries.collect());
-    let loaded = read(&mut Scripted { listing, files }, OWN);
+    let (loaded, log) = verbatim_test_log::logged(|| read(&mut Scripted { listing, files }, OWN));
+    let log: Vec<_> = log.iter().map(|line| format!("{line:?}")).collect();
+    assert_eq!(log.len(), 2, "{log:?}");
+    assert!(
+        log[0].contains("Linked") && log[0].contains("a link"),
+        "{log:?}"
+    );
+    assert!(log[1].contains("Empty"), "{log:?}");
     let denied = std::io::Error::from_raw_os_error(5);
     assert_eq!(
         outcomes(&loaded),
@@ -161,19 +170,20 @@ fn a_folder_that_cannot_be_listed_is_no_empty_one() {
 }
 
 /// The folders `names`, each with a good file.
-fn listed(names: &[&str]) -> OnDisk {
+fn listed(names: &[&str]) -> LoadedModules {
     let folder = |name: &&str| ModuleFolder {
         name: Utf16::from(*name),
         file: ModuleFile::Text(GOOD.to_owned()),
     };
-    OnDisk::Listed(names.iter().map(folder).collect())
+    let folders: Vec<_> = names.iter().map(folder).collect();
+    LoadedModules::Listed(folders.into())
 }
 
 /// A folder may hold two names that differ by case alone, where it was made to
 /// tell them apart. Which of them would win is nobody's to guess.
 #[test]
 fn names_that_differ_by_case_are_both_refused() {
-    let loaded = LoadedModules::from(listed(&["excel", "Word", "Excel", "bad."]));
+    let loaded = listed(&["excel", "Word", "Excel", "bad."]);
     let twice = "another module's folder has the same name but for its case, so neither is loaded";
     assert_eq!(
         outcomes(&loaded),
@@ -195,12 +205,12 @@ fn names_that_differ_by_case_are_both_refused() {
 fn a_rule_is_refused_until_core_supports_it() {
     let text = "applications = \"any\"\n[[window-rules]]\nid = \"a\"\n[window-rules.match]\n\
                 window-class = \"b\"\n[window-rules.action]\nread-with = \"uia\"\n";
-    let disk = OnDisk::Listed(vec![ModuleFolder {
+    let folders = vec![ModuleFolder {
         name: Utf16::from("Module"),
         file: ModuleFile::Text(text.to_owned()),
-    }]);
+    }];
     let not_yet = "is not supported by this version of Verbatim yet";
-    let today = LoadedModules::from(disk.clone());
+    let today = LoadedModules::Listed(folders.clone().into());
     let reasons = ["action.read-with", "match.window-class"];
     let reasons = reasons.map(|key| format!("rule \"a\": {key}: {not_yet}"));
     assert_eq!(outcomes(&today), [("Module", reasons.to_vec())]);
@@ -209,7 +219,7 @@ fn a_rule_is_refused_until_core_supports_it() {
         facts: [Fact::WindowClass].into(),
         ..Supported::default()
     };
-    let later = parsed(disk, &supported);
+    let later = LoadedModules::Listed(Listed::parsed(folders, &supported));
     assert_eq!(outcomes(&later), [("Module", vec![])]);
     let good = later.modules().expect("listed")[0].outcome.as_ref();
     assert_eq!(good.expect("good").module.rule_count(), 1);

@@ -28,6 +28,8 @@ use std::path::PathBuf;
 mod artifact_dir;
 #[path = "../../build-support/beside.rs"]
 mod beside;
+#[path = "../../build-support/copied_folder.rs"]
+mod copied_folder;
 #[path = "../../build-support/source_commit.rs"]
 mod source_commit;
 

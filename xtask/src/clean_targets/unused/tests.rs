@@ -275,7 +275,7 @@ fn a_linked_folder_in_target_is_refused() {
         };
         let elsewhere = target.temp.path().join("elsewhere");
         fs::rename(&link, &elsewhere).expect("move the folder");
-        super::super::tests::junction(&link, &elsewhere);
+        verbatim_test_temp::junction(&link, &elsewhere);
         let refused = target.clean(false);
         assert!(Target::has(&target.unused), "behind {}", link.display());
         assert!(refused.expect_err("a link").contains("is a link"));
@@ -287,7 +287,7 @@ fn a_linked_folder_in_target_is_refused() {
 fn a_linked_target_is_refused() {
     let target = Target::new();
     let link = target.temp.path().join("link");
-    super::super::tests::junction(&link, &target.target());
+    verbatim_test_temp::junction(&link, &target.target());
     let refused = clean(&link, &target.running, false, |_| Ok(target.answer()));
     assert!(refused.expect_err("a link").contains("is a link"));
     assert!(Target::has(&target.unused));

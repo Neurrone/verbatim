@@ -113,6 +113,24 @@ fn remove_whole(folder: &Path) -> io::Result<()> {
     })
 }
 
+/// Makes `link` a directory junction to `folder`, for a test of what is done
+/// with a link: it needs no privilege, as a symbolic link does. A test removes
+/// it by `std::fs::remove_dir`, which leaves the folder.
+///
+/// # Panics
+///
+/// When it cannot be made.
+#[cfg(windows)]
+pub fn junction(link: &Path, folder: &Path) {
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .args([link, folder])
+        .stdout(std::process::Stdio::null())
+        .status()
+        .expect("run mklink");
+    assert!(status.success(), "mklink /J {}", link.display());
+}
+
 /// A folder of one test's own, created empty and removed when it is dropped.
 /// A failure to remove it panics, failing the test, unless the thread is
 /// already panicking, when the folder is left for inspection and its path

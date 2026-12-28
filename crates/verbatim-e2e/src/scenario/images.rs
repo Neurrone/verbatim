@@ -10,6 +10,9 @@ use verbatim_log::Level;
 
 use super::REMOTE_ENV;
 
+#[path = "../../../../build-support/copied_folder.rs"]
+mod copied_folder;
+
 /// The executables of the reader the harness launches, [`REWRITE`].
 #[derive(Debug, PartialEq, Eq)]
 pub struct Images {
@@ -302,9 +305,28 @@ fn copy_into_stage(source_dir: &Path, stage_dir: &Path, images: &Images) -> io::
             stage_copy(&source, &destination)?;
         }
     }
-    copy_dir_into_stage(&source_dir.join(ESPEAK_DATA), &stage_dir.join(ESPEAK_DATA))?;
-    copy_dir_into_stage(&source_dir.join(SOUNDS), &stage_dir.join(SOUNDS))?;
-    copy_dir_into_stage(&source_dir.join(EXTENSIONS), &stage_dir.join(EXTENSIONS))
+    for name in [ESPEAK_DATA, SOUNDS] {
+        let source = source_dir.join(name);
+        if !source.is_dir() {
+            return Err(io::Error::other(format!(
+                "{} not found; building verbatim-synth-host builds eSpeak NG's data, and building verbatim-core-shell copies the sounds",
+                source.display()
+            )));
+        }
+        copied_folder::make_same(&source, &stage_dir.join(name))?;
+    }
+    let modules = source_dir.join(EXTENSIONS);
+    let staged = stage_dir.join(EXTENSIONS);
+    if modules.is_dir() {
+        return copied_folder::make_same(&modules, &staged);
+    }
+    // A build older than the built-in modules, staged to compare against, is
+    // run as it was, without another build's.
+    copied_folder::refuse_links(&staged)?;
+    if staged.is_dir() {
+        fs::remove_dir_all(&staged)?;
+    }
+    Ok(())
 }
 
 /// eSpeak NG's data directory, which the synthesizer host reads next to
@@ -318,43 +340,9 @@ const ESPEAK_DATA: &str = "espeak-ng-data";
 const SOUNDS: &str = "sounds";
 
 /// The built-in modules, which Core reads next to itself as it starts;
-/// `verbatim-core-shell`'s build puts them there too. A run without them would
-/// say that they failed to load.
+/// `verbatim-core-shell`'s build puts them there too. A build without them,
+/// older than they are, is staged without them.
 const EXTENSIONS: &str = "extensions";
-
-/// Makes a directory of the stage the same as `source`, file by file: skips
-/// files that already match, and removes what `source` lacks, since Core would
-/// load a module that is there no more.
-fn copy_dir_into_stage(source: &Path, destination: &Path) -> io::Result<()> {
-    if !source.is_dir() {
-        return Err(io::Error::other(format!(
-            "{} not found; building verbatim-synth-host builds eSpeak NG's data, and building verbatim-core-shell copies the sounds and the built-in modules",
-            source.display()
-        )));
-    }
-    fs::create_dir_all(destination)?;
-    for entry in fs::read_dir(destination)? {
-        let entry = entry?;
-        let kept = source.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            if !kept.is_dir() {
-                fs::remove_dir_all(entry.path())?;
-            }
-        } else if !kept.is_file() {
-            fs::remove_file(entry.path())?;
-        }
-    }
-    for entry in fs::read_dir(source)? {
-        let entry = entry?;
-        let target = destination.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_dir_into_stage(&entry.path(), &target)?;
-        } else if !files_match(&entry.path(), &target)? {
-            stage_copy(&entry.path(), &target)?;
-        }
-    }
-    Ok(())
-}
 
 /// Copies `source` to `destination` in the stage, naming both on failure,
 /// as when a process still running from the stage holds `destination`.
@@ -500,6 +488,36 @@ mod tests {
             REWRITE.launched.as_bytes(),
             "a changed destination must be copied over again, not left stale"
         );
+    }
+
+    /// A build older than the built-in modules is staged as it is, and not
+    /// with those of the build staged before it. Where the stage's are a link,
+    /// it is refused, and what it leads to is kept.
+    #[test]
+    fn copy_into_stage_stages_a_build_without_modules_without_them() {
+        let source_dir = temp_dir("stage-older-source");
+        let stage_dir = temp_dir("stage-older-destination");
+        for name in REWRITE.staged() {
+            fs::write(source_dir.join(name), name).expect("seed a staged program");
+        }
+        for name in [ESPEAK_DATA, SOUNDS] {
+            fs::create_dir(source_dir.join(name)).expect("seed a folder");
+        }
+        let staged = stage_dir.join(EXTENSIONS);
+        copy_into_stage(&source_dir, &stage_dir, &REWRITE).expect("with none staged before");
+        assert!(!staged.exists());
+
+        fs::create_dir_all(staged.join("builtin").join("Word")).expect("a newer build's module");
+        copy_into_stage(&source_dir, &stage_dir, &REWRITE).expect("with a newer build's");
+        assert!(!staged.exists());
+
+        let elsewhere = temp_dir("stage-older-elsewhere");
+        fs::write(elsewhere.join("module.toml"), b"mine").expect("a file behind a link");
+        verbatim_test_temp::junction(&staged, &elsewhere);
+        let error = copy_into_stage(&source_dir, &stage_dir, &REWRITE).expect_err("a link");
+        assert!(error.to_string().contains("is a link"), "{error}");
+        assert!(elsewhere.join("module.toml").is_file());
+        fs::remove_dir(&staged).expect("remove the link");
     }
 
     #[test]

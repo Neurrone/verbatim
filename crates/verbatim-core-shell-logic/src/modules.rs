@@ -3,7 +3,7 @@
 //! `module.toml` a module, named as its folder is.
 //!
 //! What came from the disk is what is written of it; the live read and the
-//! replay's decoding both parse that, by [`parsed`], so nothing parsed is
+//! replay's decoding both parse that, by [`Listed::parsed`], so nothing parsed is
 //! recorded beside its source.
 
 use std::collections::BTreeMap;
@@ -28,15 +28,27 @@ const MODULE_FILE: &str = "module.toml";
 /// Why a path cannot be read off Windows, where some names are no text.
 const NOT_TEXT: &str = "the path is not text on this system";
 
-/// What was read of the folder of built-in modules, with what it came to.
+/// What was read of the folder of built-in modules: its listing with each
+/// file's text and what it came to, or the listing's error.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum LoadedModules {
+    /// The folders in it that hold a module's file.
+    Listed(Listed),
+    /// The Win32 error code Windows gave.
+    Code(i32),
+    /// The error's text, for an error with no code.
+    Text(Utf16),
+}
+
+/// The modules' folders, with what they came to.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
-#[serde(from = "OnDisk")]
-pub struct LoadedModules {
+#[serde(from = "Vec<ModuleFolder>")]
+pub struct Listed {
     /// All that is written of it: the rest follows from this.
-    disk: OnDisk,
-    /// Each module, in the order of their names; `None` where the folder could
-    /// not be listed.
-    modules: Option<Vec<LoadedModule>>,
+    folders: Vec<ModuleFolder>,
+    /// Each module, in the order of their names.
+    modules: Vec<LoadedModule>,
 }
 
 /// One module's folder, and what its file came to.
@@ -59,19 +71,7 @@ pub struct Good {
     pub warnings: Vec<Warning>,
 }
 
-/// What the disk gave: the folder's listing with each file's text, or its
-/// error.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-enum OnDisk {
-    /// The folders in it that hold a module's file.
-    Listed(Vec<ModuleFolder>),
-    /// The Win32 error code Windows gave.
-    Code(i32),
-    /// The error's text, for an error with no code.
-    Text(Utf16),
-}
-
+/// What the disk gave of a module's folder.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ModuleFolder {
@@ -107,7 +107,8 @@ impl ModuleFile {
 impl LoadedModules {
     /// Reads and parses the built-in modules in `folder`, Core's own. Opens
     /// only what the listing names; a file directly in the folder is no module,
-    /// and neither is a folder without a module's file.
+    /// and neither is a link, nor a folder without a module's file, which the log
+    /// says.
     ///
     /// # Errors
     ///
@@ -118,17 +119,27 @@ impl LoadedModules {
     ) -> Result<Self, F::Miss> {
         let folder = folder.join(BUILT_IN[0]).join(BUILT_IN[1]);
         let Some(path) = Utf16::of_path(&folder) else {
-            return Ok(OnDisk::Text(NOT_TEXT.into()).into());
+            return Ok(Self::Text(NOT_TEXT.into()));
         };
         let entries = match files.list(&path)? {
             FolderRead::Entries(entries) => entries,
-            FolderRead::Code(code) => return Ok(OnDisk::Code(code).into()),
-            FolderRead::Text(text) => return Ok(OnDisk::Text(text).into()),
+            FolderRead::Code(code) => return Ok(Self::Code(code)),
+            FolderRead::Text(text) => return Ok(Self::Text(text)),
         };
         let mut folders = Vec::new();
         for entry in entries {
-            if entry.kind != EntryKind::Folder {
-                continue;
+            match entry.kind {
+                EntryKind::Folder => {}
+                EntryKind::File => continue,
+                EntryKind::Other => {
+                    verbatim_log::warning!(
+                        Category::General,
+                        entry = entry.name.lossy(),
+                        "an entry among the built-in modules is a link, not a folder, so it is no \
+                         module"
+                    );
+                    continue;
+                }
             }
             let path = entry.name.path();
             let path = path.map(|name| folder.join(name).join(MODULE_FILE));
@@ -149,36 +160,40 @@ impl LoadedModules {
                 file: ModuleFile::of(&read),
             });
         }
-        Ok(OnDisk::Listed(folders).into())
+        Ok(Self::Listed(folders.into()))
     }
 
     /// An empty folder, for a test.
     #[cfg(test)]
     pub(crate) fn none() -> Self {
-        OnDisk::Listed(Vec::new()).into()
+        Self::Listed(Vec::new().into())
     }
 
     /// Each module, or `None` where their folder could not be listed.
     #[must_use]
     pub fn modules(&self) -> Option<&[LoadedModule]> {
-        self.modules.as_deref()
+        match self {
+            Self::Listed(listed) => Some(&listed.modules),
+            Self::Code(_) | Self::Text(_) => None,
+        }
     }
 
     /// Logs how many modules and rules loaded, and each reason that refused
     /// another.
     pub fn log(&self) {
-        let Some(modules) = &self.modules else {
-            let error = match &self.disk {
-                OnDisk::Code(code) => std::io::Error::from_raw_os_error(*code).to_string(),
-                OnDisk::Text(text) => text.lossy(),
-                OnDisk::Listed(_) => String::new(),
-            };
+        let unlisted = |error: String| {
             verbatim_log::warning!(
                 Category::General,
                 error,
                 "the folder of the built-in modules could not be read, so none is loaded"
             );
-            return;
+        };
+        let modules = match self {
+            Self::Listed(listed) => &listed.modules,
+            Self::Code(code) => {
+                return unlisted(std::io::Error::from_raw_os_error(*code).to_string());
+            }
+            Self::Text(text) => return unlisted(text.lossy()),
         };
         let mut loaded = 0_usize;
         let mut rules = 0_usize;
@@ -212,8 +227,9 @@ impl LoadedModules {
     /// What Core starts with of them.
     #[must_use]
     pub fn into_built_in(self) -> BuiltInModules {
-        let Some(modules) = self.modules else {
-            return BuiltInModules::Unlisted;
+        let modules = match self {
+            Self::Listed(listed) => listed.modules,
+            Self::Code(_) | Self::Text(_) => return BuiltInModules::Unlisted,
         };
         let mut loaded = BTreeMap::new();
         let mut refused = Vec::new();
@@ -230,42 +246,39 @@ impl LoadedModules {
 }
 
 /// Written as what the disk gave.
-impl Serialize for LoadedModules {
+impl Serialize for Listed {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.disk.serialize(serializer)
+        self.folders.serialize(serializer)
     }
 }
 
-impl From<OnDisk> for LoadedModules {
-    fn from(disk: OnDisk) -> Self {
-        parsed(disk, &Core::supported())
+impl From<Vec<ModuleFolder>> for Listed {
+    fn from(folders: Vec<ModuleFolder>) -> Self {
+        Self::parsed(folders, &Core::supported())
     }
 }
 
-/// What `disk` comes to in a Verbatim that has what `supported` says.
-fn parsed(disk: OnDisk, supported: &Supported) -> LoadedModules {
-    let modules = match &disk {
-        OnDisk::Code(_) | OnDisk::Text(_) => None,
-        OnDisk::Listed(folders) => {
-            let mut folders: Vec<_> = folders.iter().collect();
-            folders.sort_by(|a, b| a.name.cmp(&b.name));
-            let names: Vec<_> = folders.iter().map(|each| name(each)).collect();
-            let modules = folders.iter().zip(&names).map(|(folder, name)| {
-                let is_same = |other: &&Option<ModuleName>| match (name, other) {
-                    (Some(name), Some(other)) => name.is_same_folder(other),
-                    (None, _) | (_, None) => false,
-                };
-                // Itself is one.
-                let is_twice = names.iter().filter(is_same).nth(1).is_some();
-                LoadedModule {
-                    folder: folder.name.lossy(),
-                    outcome: outcome(name.as_ref(), is_twice, &folder.file, supported),
-                }
-            });
-            Some(modules.collect())
-        }
-    };
-    LoadedModules { disk, modules }
+impl Listed {
+    /// What `folders` come to in a Verbatim that has what `supported` says.
+    fn parsed(folders: Vec<ModuleFolder>, supported: &Supported) -> Self {
+        let mut sorted: Vec<_> = folders.iter().collect();
+        sorted.sort_by(|a, b| a.name.cmp(&b.name));
+        let names: Vec<_> = sorted.iter().map(|each| name(each)).collect();
+        let modules = sorted.iter().zip(&names).map(|(folder, name)| {
+            let is_same = |other: &&Option<ModuleName>| match (name, other) {
+                (Some(name), Some(other)) => name.is_same_folder(other),
+                (None, _) | (_, None) => false,
+            };
+            // Itself is one.
+            let is_twice = names.iter().filter(is_same).nth(1).is_some();
+            LoadedModule {
+                folder: folder.name.lossy(),
+                outcome: outcome(name.as_ref(), is_twice, &folder.file, supported),
+            }
+        });
+        let modules = modules.collect();
+        Self { folders, modules }
+    }
 }
 
 /// The name of the module in `folder`, if it can be one's.

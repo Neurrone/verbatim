@@ -46,12 +46,16 @@ struct RunOptions {
     verbatim_exe: Option<PathBuf>,
 }
 
+/// The built-in modules' folder, the one thing a run stages that a build may
+/// lack: one older than they are is staged without it.
+const EXTENSIONS: &str = "extensions";
+
 /// What a run stages that is missing from `folder`: the rewrite's images,
 /// then the folders.
 fn missing_from(folder: &Path) -> Vec<&'static str> {
     REWRITE
         .staged()
-        .chain(["espeak-ng-data", "sounds"])
+        .chain(["espeak-ng-data", "sounds", EXTENSIONS])
         .filter(|name| !folder.join(name).exists())
         .collect()
 }
@@ -236,7 +240,7 @@ fn run_trace_scenario(args: &[String]) -> Result<(), String> {
 /// `VERBATIM_E2E_VERBATIM_EXE` was set (`variable_set`), since the command
 /// chooses the build itself; when `--verbatim-exe` is combined with
 /// `--release`; or when the named build's folder lacks anything a run
-/// stages.
+/// stages but [`EXTENSIONS`].
 fn run_options(args: &[String], variable_set: bool) -> Result<RunOptions, String> {
     if variable_set {
         return Err(VARIABLE_SET.to_owned());
@@ -254,7 +258,7 @@ fn run_options(args: &[String], variable_set: bool) -> Result<RunOptions, String
         }
         let folder = exe.parent().unwrap_or(Path::new(""));
         let missing = missing_from(folder);
-        if !missing.is_empty() {
+        if missing.iter().any(|name| *name != EXTENSIONS) {
             return Err(format!(
                 "{} lacks what a run stages: {}",
                 folder.display(),
@@ -389,10 +393,25 @@ mod tests {
         assert_eq!(
             run_options(&args, false).err(),
             Some(format!(
-                "{} lacks what a run stages: verbatim-guardian.exe, verbatim-core.exe, verbatim-outpost.exe, verbatim-listener.exe, verbatim-recorder.exe, verbatim-synth-host.exe, text_box_form.exe, espeak-ng-data, sounds",
+                "{} lacks what a run stages: verbatim-guardian.exe, verbatim-core.exe, verbatim-outpost.exe, verbatim-listener.exe, verbatim-recorder.exe, verbatim-synth-host.exe, text_box_form.exe, espeak-ng-data, sounds, extensions",
                 folder.display()
             ))
         );
+    }
+
+    /// A worktree of a commit before the built-in modules can still be compared
+    /// against.
+    #[test]
+    fn a_build_older_than_the_built_in_modules_is_run() {
+        let folder = verbatim_test_temp::TempFolder::new("xtask-perf-older");
+        for name in REWRITE.staged().chain(["espeak-ng-data", "sounds"]) {
+            fs::write(folder.join(name), b"").expect("write what is staged");
+        }
+        assert_eq!(missing_from(&folder), [EXTENSIONS]);
+        let exe = folder.join("verbatim-guardian.exe");
+        let args = arguments(&["review_word", "--verbatim-exe", &exe.display().to_string()]);
+        let options = run_options(&args, false).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(options.verbatim_exe, Some(exe));
     }
 
     #[test]
@@ -407,7 +426,7 @@ mod tests {
         assert_eq!(
             result.err(),
             Some(format!(
-                "{} lacks what a run stages: verbatim-core.exe, verbatim-outpost.exe, verbatim-listener.exe, verbatim-recorder.exe, verbatim-synth-host.exe, espeak-ng-data",
+                "{} lacks what a run stages: verbatim-core.exe, verbatim-outpost.exe, verbatim-listener.exe, verbatim-recorder.exe, verbatim-synth-host.exe, espeak-ng-data, extensions",
                 folder.display()
             ))
         );

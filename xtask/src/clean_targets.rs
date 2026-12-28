@@ -562,7 +562,7 @@ prunable gitdir file points to non-existent location
         let elsewhere = temp.path().join("elsewhere");
         fs::create_dir_all(&elsewhere).expect("make the junction's folder");
         fs::write(elsewhere.join("built"), "1234").expect("write a build");
-        junction(&tree("linked").join("target"), &elsewhere);
+        verbatim_test_temp::junction(&tree("linked").join("target"), &elsewhere);
         assert!(clean(&root, true).expect("the dry run runs"));
         for name in names {
             assert!(tree(name).join("target").exists(), "{name}");
@@ -589,21 +589,6 @@ prunable gitdir file points to non-existent location
         );
     }
 
-    /// Makes `link` a directory junction to `folder`, which needs no
-    /// privilege.
-    pub(super) fn junction(link: &Path, folder: &Path) {
-        let status = Command::new("cmd")
-            .arg("/C")
-            .arg("mklink")
-            .arg("/J")
-            .arg(link)
-            .arg(folder)
-            .stdout(std::process::Stdio::null())
-            .status()
-            .expect("run mklink");
-        assert!(status.success(), "mklink /J {}", link.display());
-    }
-
     /// A worktree whose folder is a link to the main worktree's, or to the
     /// current one's, is kept; any other is judged.
     #[test]
@@ -615,8 +600,8 @@ prunable gitdir file points to non-existent location
         for folder in [&main, &here, &other] {
             fs::create_dir_all(folder).expect("make a folder");
         }
-        junction(&temp.path().join("to-main"), &main);
-        junction(&temp.path().join("to-here"), &here);
+        verbatim_test_temp::junction(&temp.path().join("to-main"), &main);
+        verbatim_test_temp::junction(&temp.path().join("to-here"), &here);
         let main = fs::canonicalize(&main).expect("canonical main");
         let here = fs::canonicalize(&here).expect("canonical here");
         assert_eq!(

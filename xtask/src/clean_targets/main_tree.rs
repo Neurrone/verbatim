@@ -646,7 +646,7 @@ mod tests {
         make_target(&elsewhere);
         let main = temp.path().join("main");
         fs::create_dir_all(&main).expect("make the main checkout");
-        super::super::tests::junction(&main.join("target"), &elsewhere);
+        verbatim_test_temp::junction(&main.join("target"), &elsewhere);
         assert_eq!(clean(&main, false), Ok((0, true)));
         assert!(fs::symlink_metadata(main.join("target")).is_ok());
         assert!(!cleared(&elsewhere));
