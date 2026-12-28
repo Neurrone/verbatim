@@ -64,7 +64,7 @@ fn shown(rig: &Rig, id: &str) -> SettingValue {
         .expect("one runs")
         .settings
         .iter();
-    let of = settings.find(|setting| setting.id().0 == id);
+    let of = settings.find(|setting| setting.which().0 == id);
     of.expect("it has one").value()
 }
 

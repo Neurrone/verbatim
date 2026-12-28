@@ -116,7 +116,7 @@ fn an_open_shows_the_page_with_all_that_is_in_use() {
     let ids = running
         .settings
         .iter()
-        .map(|setting| setting.id().0.as_str());
+        .map(|setting| setting.which().0.as_str());
     assert_eq!(ids.collect::<Vec<_>>(), AT_START.map(|(id, _)| id));
     let number = |id, value| Setting::standard_number(id, "setting-number", value);
     assert!(running.settings.contains(&number("rate", 55)));

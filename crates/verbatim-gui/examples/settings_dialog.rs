@@ -164,7 +164,7 @@ fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Pro
         let running = values.synthesizer.as_mut().unwrap();
         if let Some(id) = setting.among(&running.synthesizer) {
             let mut own = running.settings.iter_mut();
-            let own = own.find(|own| own.id().0 == id).unwrap();
+            let own = own.find(|own| own.which().0 == id).unwrap();
             *own = own.clone().holding(&value.taken().unwrap()).unwrap();
             continue;
         }

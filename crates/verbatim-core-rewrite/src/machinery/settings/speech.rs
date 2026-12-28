@@ -199,7 +199,7 @@ const VOLUME: &str = "volume";
 impl Runs {
     fn answered(&self, id: &SettingId) -> Option<&Setting> {
         let mut settings = self.answered.settings.iter();
-        settings.find(|setting| setting.id() == id)
+        settings.find(|setting| setting.which() == id)
     }
 
     /// The synthesizer that runs.
@@ -215,7 +215,7 @@ impl Runs {
     /// `setting` at the value asked of it or tried, if one is.
     fn as_wanted(&self, setting: &Setting) -> Setting {
         let over = self.over.wanted().into_iter();
-        let mut of = over.filter(|(id, _)| *id == setting.id());
+        let mut of = over.filter(|(id, _)| *id == setting.which());
         let wanted = of
             .next()
             .and_then(|(_, value)| setting.clone().holding(value).ok());
@@ -312,12 +312,12 @@ impl crate::Core {
         let own = own.ok_or_else(not_running)?;
         let mut settings = runs.answered.settings.iter();
         let setting = settings
-            .find(|setting| setting.id().0 == own)
+            .find(|setting| setting.which().0 == own)
             .ok_or_else(|| Problem::NoSuchSetting(change.setting.clone()))?;
         let value = change.value.taken();
         let value = value.and_then(|value| setting.clone().holding(&value).ok());
         let tried = value.ok_or_else(|| Problem::NotAllowed(change.setting.clone()))?;
-        Ok((tried.id().clone(), tried.value()))
+        Ok((tried.which().clone(), tried.value()))
     }
 
     /// The running synthesizer's volume, which sounds may follow
@@ -338,7 +338,7 @@ impl crate::Core {
             return None;
         };
         let mut settings = runs.answered.settings.iter();
-        let volume = settings.find(|it| it.id().0 == VOLUME)?;
+        let volume = settings.find(|it| it.which().0 == VOLUME)?;
         match runs.as_wanted(volume) {
             Setting::Number { value, .. } => Some(SoundVolume::new(value.into())),
             Setting::Choice { .. } | Setting::Toggle { .. } => None,
@@ -372,7 +372,7 @@ impl Shared {
         let found = found
             .into_iter()
             .flatten()
-            .find(|setting| setting.id() == id);
+            .find(|setting| setting.which() == id);
         if found.is_none_or(|setting| setting.holding(value).is_err()) {
             let unusable = Decision::UnusableSetting(id.clone(), value.clone());
             return self.log_of(trace, unusable);

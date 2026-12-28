@@ -161,7 +161,7 @@ impl<'de> Deserialize<'de> for Setting {
         if has {
             Ok(setting)
         } else {
-            let id = setting.id();
+            let id = setting.which();
             let why = format!("the setting {id} is at a value it cannot have");
             Err(serde::de::Error::custom(why))
         }
@@ -249,7 +249,7 @@ impl Setting {
 
     /// Which setting it is.
     #[must_use]
-    pub const fn id(&self) -> &SettingId {
+    pub const fn which(&self) -> &SettingId {
         match self {
             Self::Number { id, .. } | Self::Choice { id, .. } | Self::Toggle { id, .. } => id,
         }
@@ -295,7 +295,7 @@ pub type Values = Vec<(SettingId, SettingValue)>;
 /// The value of each of `settings`.
 #[must_use]
 pub fn values_of(settings: &[Setting]) -> Values {
-    let value = |setting: &Setting| (setting.id().clone(), setting.value());
+    let value = |setting: &Setting| (setting.which().clone(), setting.value());
     settings.iter().map(value).collect()
 }
 

@@ -166,7 +166,7 @@ impl Running {
     /// The value of its `own` setting its next host will have: the one held, or
     /// else that.
     fn will_have(&self, own: &Setting) -> SettingValue {
-        let held = self.values.value_of(own.id()).cloned();
+        let held = self.values.value_of(own.which()).cloned();
         held.unwrap_or_else(|| own.value())
     }
 
@@ -230,7 +230,7 @@ impl Step<'_> {
         running.asked = Some(request);
         running.whole = whole;
         for own in running.own.clone() {
-            let value = value_of(own.id(), named).unwrap_or_else(|| own.value());
+            let value = value_of(own.which(), named).unwrap_or_else(|| own.value());
             self.change_one(&own, &value);
         }
         self.answer();
@@ -239,7 +239,7 @@ impl Step<'_> {
     /// Holds `value`, unless the setting has it already or it was left out, and
     /// gives it to the host.
     fn change_one(&mut self, own: &Setting, value: &SettingValue) {
-        let id = own.id();
+        let id = own.which();
         let Synth::Running(running) = &mut self.state.synth else {
             return;
         };

@@ -294,7 +294,7 @@ impl Step<'_> {
         self.answered();
         let mut given = Vec::new();
         for setting in &own {
-            let id = setting.id();
+            let id = setting.which();
             while let Some(value) = self.to_give(id) {
                 let Err(why) = setting.clone().holding(&value) else {
                     given.push((id.clone(), value));

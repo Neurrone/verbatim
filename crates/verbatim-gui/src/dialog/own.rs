@@ -22,7 +22,7 @@ pub(super) struct Tried {
 /// a check box's does not (`nvda/source/gui/settingsDialogs.py`, `AutoSettingsMixin`).
 fn label(own: &Setting) -> Words {
     let words = verbatim_i18n::message(own.label_key());
-    let words = words.unwrap_or_else(|| own.id().to_string());
+    let words = words.unwrap_or_else(|| own.which().to_string());
     Words::Text(match own {
         Setting::Number { .. } | Setting::Choice { .. } => format!("{words}:"),
         Setting::Toggle { .. } => words,
@@ -55,7 +55,7 @@ fn controls(running: &RunningSynth) -> impl Iterator<Item = (Control, ConfigValu
             Setting::Toggle { .. } => Kind::Check,
         };
         let control = Control {
-            setting: SettingAt::of_synthesizer(&running.synthesizer, own.id()),
+            setting: SettingAt::of_synthesizer(&running.synthesizer, own.which()),
             label: label(own),
             explains: None,
             off_while: None,
@@ -73,7 +73,7 @@ pub(super) fn of(running: &RunningSynth) -> Vec<Held<Tried>> {
         if !verbatim_i18n::loader().has(key) {
             log::warning!(
                 Category::Synthesizers,
-                setting = %own.id(),
+                setting = %own.which(),
                 key,
                 "a synthesizer's setting names no label message; it is shown by its id"
             );

@@ -181,8 +181,8 @@ impl SynthSettingsRing {
     /// change says that this one is gone.
     pub(crate) fn runs_with(&mut self, settings: &[Setting]) {
         if self.place(settings).is_none() {
-            let has = |id: &SettingId| settings.iter().any(|setting| setting.id() == id);
-            let first = settings.first().map(|setting| setting.id().clone());
+            let has = |id: &SettingId| settings.iter().any(|setting| setting.which() == id);
+            let first = settings.first().map(|setting| setting.which().clone());
             let start = Some(rate()).filter(has).or(first);
             self.at = start.unwrap_or_else(rate);
         }
@@ -192,7 +192,7 @@ impl SynthSettingsRing {
     /// there are none.
     fn place(&self, settings: &[Setting]) -> Option<usize> {
         let mut settings = settings.iter();
-        settings.position(|setting| *setting.id() == self.at)
+        settings.position(|setting| *setting.which() == self.at)
     }
 }
 
@@ -293,7 +293,7 @@ fn change(mut cx: Cx, press: Pressed, to: To) -> Running {
             unchanged @ (At::Loading | At::NoSettings) => unchanged,
         };
         if let At::Setting(setting) = &changed {
-            cx.ask_speech_setting(setting.id(), &setting.value(), &press);
+            cx.ask_speech_setting(setting.which(), &setting.value(), &press);
         }
         say(&mut cx, &changed);
         Ok(())
@@ -309,7 +309,7 @@ fn turn(mut cx: Cx, to: fn(usize, usize) -> usize) -> Running {
             let ring = &mut core.features.synth_settings_ring;
             let to = |at| to(at, settings.len());
             if let Some(setting) = ring.place(&settings).and_then(|at| settings.get(to(at))) {
-                ring.at = setting.id().clone();
+                ring.at = setting.which().clone();
             }
         });
         let at = at(&cx);
@@ -324,7 +324,7 @@ fn say(cx: &mut Cx, at: &At) {
         At::Loading => return,
         At::NoSettings => Span::message(Message::NoSettings),
         At::Setting(setting) => Span::phrase(Phrase::SynthSetting {
-            id: setting.id().clone(),
+            id: setting.which().clone(),
             value: setting.shown(),
         }),
     }]);
