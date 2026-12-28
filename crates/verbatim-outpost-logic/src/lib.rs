@@ -459,7 +459,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             Completed::Own(opened) => self.opened(opened, worked),
             Completed::Ran(run, rules) => {
                 let spent = Spent::Worker(worked);
-                if let Some(run) = self.reader.goes_on(self.reading, run, rules, spent) {
+                if let Some(run) = self.reader.goes_on(self.reading, *run, rules, spent) {
                     self.advance(run, spent);
                 }
             }

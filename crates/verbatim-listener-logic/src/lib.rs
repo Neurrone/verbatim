@@ -334,7 +334,13 @@ impl<E: Clone + Debug> Listener<E> {
                 self.reader.held(&held);
                 match ask {
                     ListenerAsk::Steps(batch) => {
-                        let run = Run::reading_owners(number, deadline, batch.into_batch(), trace);
+                        let run = Run::reading_owners(
+                            number,
+                            deadline,
+                            batch.into_batch(),
+                            trace,
+                            Arc::clone(&self.rules),
+                        );
                         self.start(run);
                     }
                     ListenerAsk::Ping => {
@@ -469,7 +475,10 @@ impl<E: Clone + Debug> Listener<E> {
     ) {
         match outcome {
             Completed::Ran(run, rules) => {
-                if let Some(run) = self.reader.goes_on(slot, run, rules, Spent::Worker(worked)) {
+                if let Some(run) = self
+                    .reader
+                    .goes_on(slot, *run, rules, Spent::Worker(worked))
+                {
                     self.advance(slot, run, worked);
                 }
             }

@@ -19,6 +19,7 @@ use verbatim_protocol::peer::{
 use verbatim_reader_rules::execute::Unanswered;
 use verbatim_reader_rules::platform::{CallError, GoneBy};
 use verbatim_reader_rules::rig::Element;
+use verbatim_reader_rules::run::HeldRules;
 use verbatim_reader_rules::worker::{Job, Outcome};
 use verbatim_rule_types::{
     Matcher, ModuleName, Named, RuleId, RulesGeneration, WindowFact, WindowRule, WindowRules,
@@ -111,7 +112,10 @@ fn a_run_takes_its_outposts_rules() {
     let Job::Steps(run) = &taken.job else {
         panic!("not a run: {:?}", taken.job);
     };
-    assert_eq!(run.rules().map(|held| &**held), Some(&rules));
+    assert_eq!(
+        run.rules(),
+        &HeldRules::Outpost(std::sync::Arc::new(rules.clone()))
+    );
     let why = Failure::Call(AppFailure::TimedOut);
     served.ran(taken, 1, vec![failed(why)]);
     assert_eq!(served.did(), [answered(1, vec![StepOutcome::Failed(why)])]);
@@ -186,14 +190,17 @@ fn a_run_given_back_goes_on_by_the_rules_of_its_generation() {
     let Job::Steps(run) = &taken.job else {
         panic!("not a run: {:?}", taken.job);
     };
-    assert_eq!(run.rules().map(|held| &**held), Some(&one_rule()));
+    assert_eq!(
+        run.rules(),
+        &HeldRules::Outpost(std::sync::Arc::new(one_rule()))
+    );
     served.ran(taken, 1, vec![failed(Failure::Defect)]);
     let failures = || [Failure::Defect; 2].map(StepOutcome::Failed).into();
     assert_eq!(served.did(), [answered(1, failures())]);
 
     let (mut served, worker, mut run) = begun();
     let first = serde_json::to_value(RulesGeneration::FIRST).expect("a generation is written");
-    *run.pointer_mut("/of/Outpost").expect("an outpost's run") = first;
+    *run.pointer_mut("/rules").expect("a run.s rules") = first;
     served.complete(worker, Outcome::Ran(read(run)));
     let unheld = "a run came back judged by other rules than its worker was given";
     assert_eq!(served.did(), [Did::Defect(unheld), answered(1, failures())]);
@@ -224,7 +231,10 @@ fn a_run_keeps_its_rules_when_its_outpost_is_given_others() {
         let Job::Steps(run) = &taken.job else {
             panic!("not a run: {:?}", taken.job);
         };
-        assert_eq!(run.rules().map(|held| &**held), Some(&rules));
+        assert_eq!(
+            run.rules(),
+            &HeldRules::Outpost(std::sync::Arc::new(rules.clone()))
+        );
         served.ran(taken, number, vec![failed(Failure::Defect)]);
         let failures = (0..outcomes).map(|_| StepOutcome::Failed(Failure::Defect));
         let next = (number == 1).then(|| gave(READING, Given::Steps(2)));

@@ -2,7 +2,6 @@
 //! holds ids of, and their messages to Core.
 
 use std::fmt::Debug;
-use std::sync::Arc;
 
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::batch::{Results, Vitals};
@@ -11,7 +10,7 @@ use verbatim_protocol::peer::{
     CancelReason, Failure, Handled, HeldView, Id, NamesIds, Outcome as Ending, ReaderRef,
     RequestNumber, Spent, Token,
 };
-use verbatim_rule_types::{RulesGeneration, WindowRules};
+use verbatim_rule_types::RulesGeneration;
 
 use crate::arena::Names;
 use crate::crew::{Crew, Posted, Retired, Retirement, Slot, WorkerId};
@@ -19,7 +18,7 @@ use crate::ids::{Ids, Kept, Released};
 use crate::outbox::Outbox;
 use crate::platform::UnopenedElement;
 use crate::role::Role;
-use crate::run::Run;
+use crate::run::{HeldRules, Run};
 use crate::worker::{Job, Outcome};
 
 /// What a root asks of its process, which writes Core messages `M`, its
@@ -126,7 +125,7 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
         &mut self,
         slot: Slot,
         run: Run<RulesGeneration>,
-        rules: Option<Arc<WindowRules>>,
+        rules: Option<HeldRules>,
         spent: Spent,
     ) -> Option<Run> {
         match run.judged_by(rules) {

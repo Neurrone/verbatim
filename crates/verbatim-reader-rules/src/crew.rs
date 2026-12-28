@@ -4,17 +4,16 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Debug;
 
-use std::sync::Arc;
 use verbatim_protocol::peer::batch::MOST_ABANDONED;
 use verbatim_protocol::peer::{CancelReason, Failure, FromListener, RequestNumber};
-use verbatim_rule_types::{RulesGeneration, WindowRules};
+use verbatim_rule_types::RulesGeneration;
 
 use crate::arena::Names;
 use crate::event::EventCheck;
 use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::role::Role;
-use crate::run::Run;
+use crate::run::{HeldRules, Run};
 use crate::saved::{NotQuiet, Quiet};
 use crate::worker::{Completed, Job, Outcome};
 
@@ -75,10 +74,10 @@ enum Stage {
     /// Its job is no request's. An event's check judges by the rules of this
     /// generation.
     Busy(Option<RulesGeneration>),
-    /// Its job is this request's, and judges by these rules if it is an
-    /// outpost's run, which gives back only their number: held here, they last
-    /// until the run comes back, whatever its root is given meanwhile.
-    Running(RequestNumber, Option<Arc<WindowRules>>),
+    /// Its job is this request's, and judges by these rules if it is a
+    /// run, which gives back only their number: held here, they last until the
+    /// run comes back, whatever its root is given meanwhile.
+    Running(RequestNumber, Option<HeldRules>),
     /// Its job is this request's, which Core awaits no more.
     Withdrawn(RequestNumber),
 }
@@ -435,7 +434,7 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
             // No worker gives back a batch it was not given.
             Stage::Idle | Stage::Busy(_) => None,
         };
-        Some((slot, Completed::Ran(run, rules)))
+        Some((slot, Completed::Ran(Box::new(run), rules)))
     }
 
     /// Gives each idle worker its next job, with what `names` says it is
@@ -448,7 +447,7 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
             }
             if let Some(job) = post.jobs.pop_front() {
                 post.stage = match (&job, request(&job)) {
-                    (Job::Steps(run), _) => Stage::Running(run.number, run.rules().cloned()),
+                    (Job::Steps(run), _) => Stage::Running(run.number, Some(run.rules().clone())),
                     (_, Some(number)) => Stage::Running(number, None),
                     (Job::Own(own), None) => Stage::Busy(M::judged_by(own)),
                     (Job::Release(..), None) => Stage::Busy(None),

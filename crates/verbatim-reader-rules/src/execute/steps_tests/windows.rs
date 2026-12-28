@@ -224,7 +224,13 @@ fn the_listeners_path_says_the_msaa_window_it_ends_at() {
     script.ancestor(INNER, Ancestor::Root, Some(INNER));
     let relations = [StepMove::FirstChild, StepMove::Next].map(Relation::Move);
     let batch = Batch::new(vec![path_from(start, &relations)], Vec::new()).expect("a batch");
-    let run = Run::reading_owners(request(1), None, batch, TRACE);
+    let run = Run::reading_owners(
+        request(1),
+        None,
+        batch,
+        TRACE,
+        std::sync::Arc::new(verbatim_protocol::peer::fixtures::rules()),
+    );
     let outcome = worker.run(
         Job::<_, verbatim_protocol::peer::FromListener>::Steps(run),
         Names::new(),

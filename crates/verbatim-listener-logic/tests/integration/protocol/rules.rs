@@ -3,12 +3,15 @@
 
 use verbatim_listener_logic::Input;
 use verbatim_protocol::peer::fixtures::rules;
-use verbatim_protocol::peer::{EventKind, FromListener, ToListener, WinEvent};
+use verbatim_protocol::peer::{CancelReason, EventKind, FromListener, ToListener, WinEvent};
 use verbatim_reader_rules::event::CheckedEvent;
+use verbatim_reader_rules::run::HeldRules;
 use verbatim_rule_types::{ListenerRules, RulesGeneration};
 
 use crate::protocol::rig::Listening;
-use crate::protocol::{CHECK, Did, NEXT, TERMINAL, focus_found};
+use crate::protocol::{
+    CHECK, Did, NEXT, READING, TERMINAL, focus_found, focused, read, root, token,
+};
 
 /// Gives the listener the rules of generation `number`.
 fn given_rules(listening: &mut Listening, number: u64) {
@@ -35,6 +38,25 @@ fn told_of_rules(listening: &mut Listening) -> Vec<String> {
         _ => None,
     });
     told.collect()
+}
+
+/// Core's steps are judged by the rules the listener had as it was asked, though
+/// it is given others before their worker takes them, and at each later hand-off.
+#[test]
+fn a_run_keeps_the_rules_it_was_asked_under() {
+    let mut listening = focused();
+    listening.steps(2, vec![read(&token(0))]);
+    given_rules(&mut listening, 2);
+    for last in [false, true] {
+        let run = listening.steps_job(READING, 2, &[root(0)]);
+        assert!(matches!(run.rules(), HeldRules::Listener(_)));
+        assert_eq!(run.rules().generation(), generation(1));
+        if last {
+            listening.cancel(2, CancelReason::Withdrawn);
+        }
+        listening.ran(READING, run);
+    }
+    assert_eq!(told_of_rules(&mut listening), ["uses 2 2"]);
 }
 
 /// An event waiting behind a stuck check keeps the rules it was heard under, and
