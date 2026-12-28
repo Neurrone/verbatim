@@ -29,7 +29,6 @@
 //!   row's `uia-remote` cell `supported contract`, and each such cell's
 //!   kind is in the table; and each has the case `contract` in the
 //!   module `contract::step_<kind>` of the matrix crate.
-//!
 //! - Each line of the file's `system` blocks, what Verbatim relies on of
 //!   Windows beside the accessibility APIs, names its test or its phase
 //!   ([`system`]).
@@ -247,8 +246,9 @@ fn tests(source: &str) -> (Vec<Test>, Vec<usize>) {
 }
 
 /// Every problem, one line each, given the rows, the paths of the matrix
-/// crate's tests that the `system` blocks name, the crate's modules by path with their sources, the headings of the faults
-/// document and the kinds of the emitter table.
+/// crate's tests that the `system` blocks name, the crate's modules by path
+/// with their sources, the headings of the faults document and the kinds of
+/// the emitter table.
 fn scan(
     rows: &[Row],
     system: &[&str],
