@@ -46,7 +46,8 @@ impl QueryHandle {
     }
 
     /// The full name of the process's package, none for a process without a
-    /// package identity.
+    /// package identity. Any other failure is an error, where NVDA reads the
+    /// file instead, which can say another version.
     fn package(&self) -> Result<Option<String>> {
         let mut name = Vec::new();
         loop {
@@ -90,10 +91,12 @@ impl Resource {
     /// Reads the version resource of the file `path`, none for a file without
     /// one.
     ///
-    /// It is the file's own (`FILE_VER_GET_NEUTRAL`). `GetFileVersionInfoW`,
-    /// which NVDA calls, takes the texts from the file of translations beside a
-    /// program of Windows' own, which can keep an older version; NVDA mends that
-    /// for File Explorer alone (`_setProductInfo` of
+    /// It is the file's own (`FILE_VER_GET_NEUTRAL`). Microsoft's page says that
+    /// this flag takes the texts from the file of translations; Windows takes
+    /// them from the file itself, which this module's test of `cmd.exe` pins.
+    /// `GetFileVersionInfoW`, which NVDA calls, does take them from the file of
+    /// translations beside a program of Windows' own, which can keep another
+    /// version; NVDA mends that for File Explorer alone (`_setProductInfo` of
     /// `nvda/source/appModules/explorer.py`).
     pub(crate) fn of(path: &HSTRING) -> Result<Option<Self>> {
         let mut unused = 0_u32;
@@ -163,7 +166,21 @@ impl Resource {
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW};
+
     use super::*;
+
+    /// The version resource by the call NVDA makes, whose texts can be the
+    /// translations' and whose fixed part is always the file's own.
+    fn as_nvda_reads(path: &HSTRING) -> Resource {
+        // SAFETY: a name that outlives the call.
+        let size = unsafe { GetFileVersionInfoSizeW(path, None) };
+        let mut block = vec![0_u8; usize::try_from(size).unwrap()];
+        let to = block.as_mut_ptr().cast();
+        // SAFETY: as above, with a buffer of the size given.
+        unsafe { GetFileVersionInfoW(path, None, size, to) }.expect("its version resource");
+        Resource(block)
+    }
 
     /// A program of Windows' own has the version of its own file, which is that
     /// of its fixed part, not the one its file of translations keeps.
@@ -179,7 +196,7 @@ mod tests {
         drop(child.stdin.take());
         child.wait().expect("the child ends");
         let path = HSTRING::from(read.1.expect("its path"));
-        let fixed = Resource::of(&path).unwrap().unwrap().fixed().unwrap();
+        let fixed = as_nvda_reads(&path).fixed().unwrap();
         let (high, low) = (fixed.dwProductVersionMS, fixed.dwProductVersionLS);
         let parts =
             [high >> 16, high & 0xFFFF, low >> 16, low & 0xFFFF].map(|part| part.to_string());
