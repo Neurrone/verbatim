@@ -100,7 +100,7 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] Where NVDA's say-all starts, settled from NVDA's speech log before any say-all expectation changes.
 - [ ] Notepad's Find box (Control+F) matched to NVDA's capture: "Popup window", then "Find edit selected beta" as one utterance, then the notification; settled with a capture that does not depend on the text Notepad remembers.
 - [x] A selection change spoken as NVDA orders it: every text selected, then every text unselected (`nvda/source/speech/speech.py:1367`).
-- [x] A classic edit control's caret event whose selection offsets equal the last one's dropped, as NVDA's (`nvda/source/NVDAObjects/window/edit.py:1068`).
+- [ ] A classic edit control's caret event whose selection offsets equal the last one's dropped, as NVDA's (`nvda/source/NVDAObjects/window/edit.py:1068`).
 - [ ] Scintilla's rule that a caret being shown or hidden is not a caret event (`shouldAcceptShowHideCaretEvent`, `nvda/source/NVDAObjects/IAccessible/scintilla.py:15`).
 - [ ] A UI Automation text field's selection change told again while the first waits keeps the first one's place in Core's queue, as a property change does (`Kind::stands`), so what is said keeps NVDA's order ([changes and selection](../parity/changes-and-selection.md), "A selection change told again after another change"). With a unit test.
 - [ ] The remote caret program leaves out its two comparisons of the old and new selections' ends when the old selection is known at build time to hold nothing.
