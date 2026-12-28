@@ -141,8 +141,8 @@ pub(in crate::machinery) enum Described {
 }
 
 /// What the ancestry entry `on` is presented as, its text read now and written
-/// in the focus's record, when it is a dialog with no description of its own. Why a text could not be read is logged, and the
-/// dialog is said without it.
+/// in the focus's record, when it is a dialog with no description of its own.
+/// Why a text could not be read is logged, and the dialog is said without it.
 pub(in crate::machinery) async fn described(cx: &mut Cx, on: &On) -> Described {
     let Some(at) = on.ancestry_entry() else {
         return Described::NothingToRead;
