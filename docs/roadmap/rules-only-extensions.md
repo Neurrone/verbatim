@@ -4,7 +4,7 @@ Extensions that hold only rules, read from a folder beside Verbatim and reloaded
 
 Rules: [the rules of extensions](../design/extension-rules.md), the format and its meaning; [the extension system](../design/extensions.md), "Loading" and "What is built when"; [the typed protocol](../design/typed-protocol.md) and [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md). NVDA's corrections written in the format, none of them tried in its program, are in [their own folder](../porting/rules/readme.md).
 
-Designs: owed before the build, a short one of the generations of rules and the reload, with `REVIEW.md`'s tables, reviewed once. If its review only adds or renames a field of a message, the build goes on and the report says so; if it changes what a message means, that part waits for Dickson (Dickson, 2026-12-29). Its model and its messages, which he approved, are in [the rules of extensions](../design/extension-rules.md), "When the rules change while Verbatim runs".
+Designs: owed before the build, a short one of the generations of rules and the reload, with `REVIEW.md`'s tables, reviewed once. If its review changes a message, in its fields or its meaning, the build goes on with the change and the report says what changed and why (Dickson, 2026-12-29). Its model and its messages, which he approved, are in [the rules of extensions](../design/extension-rules.md), "When the rules change while Verbatim runs".
 
 [The extension host](extension-host.md) keeps extensions with code, installing one, watching the folders and the reload key.
 
