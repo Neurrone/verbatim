@@ -72,6 +72,8 @@ A thread that misses is run no further, while the others go on. At the end of a 
 
 Each Core of a recording, as after a restart, is replayed by itself with its readers. A recording begun in mid-run, or a dump, starts at a checkpoint. [How a recording is replayed](replay.md) has the detail.
 
+**Extensions' rules** are in a recording as the text of their files, which the replay parses again: in Core's start values, and in the item that hands Core what a reload read. To try an edited rule on a copy of a recording, edit that text, and, for a rule the readers judge, the messages that gave them the rules. Where the replay starts at a checkpoint, the rules in force are in the saved states instead: edit them in Core's, and in the readers' that hold the rule.
+
 ### What is compared, and what is not
 
 **What replayed code decides is compared. What other code did is recorded for debugging and never fails a replay**, since a replay could only judge the old run by it (Dickson, 2026-12-27). It is tested where it runs, and `cargo xtask recording open` lists what it tells of a fault. Beside Windows, the applications and Verbatim's Windows-only code, these are not run again:

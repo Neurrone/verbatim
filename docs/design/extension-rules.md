@@ -489,9 +489,9 @@ Kindle's own refusal matches on the `attributes` of the current focus, which Cor
 
 Rules are reloaded while Verbatim runs, and Core and the readers change over at different times. A focus judged by both sides under different rules could be refused by both and never spoken. So every change of the rules is a new **generation**, from the first build on (Dickson, 2026-12-28).
 
-- Core alone reads the files, and owns every generation. It sends the readers only what they must judge before Core sees anything. A reader holds a labelled copy, and "which generation I used" is the event's own fact, so no fact has two owners.
+- Core alone reads the files, on a thread of its own at a reload since a disk may not answer, and owns every generation. A reload begins one only if the running rules differ, as one job of Core's queue, so no job sees its rules change under it. It sends the readers only what they must judge before Core sees anything. A reader holds a labelled copy, and "which generation I used" is the event's own fact, so no fact has two owners.
 - An event names the generation its reader used, and Core judges that event's refusals by it.
-- Core keeps an old generation until the listener says every check begun under it has ended. If the listener ends, Core drops all but the newest. A hung application's check can hold one longer, which costs only memory.
+- Core keeps an old generation until the listener says every check begun under it has ended. As a listener that replaces another is given its first rules, Core drops all but the newest. A hung application's check can hold one longer, which costs only memory.
 - A control rule, a `redirect-focus`, a `silent` and a `silent-in-speech`, judged at an event's turn or when a control is read, use the generation in force then.
 - An outpost's read that is running as the rules change ends under the generation it began with (Dickson, 2026-12-28).
 
@@ -507,12 +507,18 @@ struct ForPrograms<R> { programs: Applications, rule: Named<R> }
 
 - *Core to the listener:* `ListenerRules`, every window rule and the early refusals: the built-in `refuse` rules judged before Core is told of an event ("When each rule is judged"). A listener that has not started, a replaced one included, has a type of message of its own, `ToUnstartedListener`, with `Rules` and `Recording` alone, so that it cannot listen before it has rules. `ToListener::Rules` brings them at each reload.
 - *Core to an outpost:* `WindowRules`, those for its program. It goes in the `Assignment` that gives the outpost its program, and as `ToAssignedOutpost::Rules` at each reload. An outpost with no program holds no rules.
-- *The listener to Core:* `Event { rules: RulesGeneration, tell }`, the generation each event was judged by; `RulesInUse { newest, oldest }`, the generation it now uses and the oldest that an unfinished check still uses, when either changes; and `Process(Program)`, which gains the program's name, so that Core can choose an outpost's rules before it has a program. The reads of Core's own shell bring the name too, and so does its opening of a program for an outpost, since a program that only an outpost's answer named has brought none.
-- *An outpost to Core:* `RulesTaken(RulesGeneration)`: every read that begins from now on uses it.
+- *The listener to Core:* `Event { rules: RulesGeneration, tell }`, the generation each event was judged by; `RulesInUse { newest, oldest }`, the generation it now uses and the oldest that an unfinished check still uses, when either changes, but not for its first rules, which Core chose; and `Process(Program)`, which gains the program's name, so that Core can choose an outpost's rules before it has a program. The reads of Core's own shell bring the name too, and so does its opening of a program for an outpost, since a program that only an outpost's answer named has brought none.
+- *An outpost to Core:* nothing. A pipe keeps order, so whatever Core asks an outpost after its `Rules` is read under them.
 
 Everything else stays in Core: names, roles, states, silence, and every other judgement of a focus.
 
-**After a change** Core reads the focus once, which covers a window that reports a focus by both APIs, one on each side of the change. It waits until the listener and the front application's outpost have each said they use the new generation; earlier, such a pair could still arrive. It is the queued job that already runs after a listener is replaced (`retake`): it goes behind any focus already waiting, gives way to one told during its read, and is silent if the focus is the committed one. So a focus that moved meanwhile is not spoken twice.
+**When a reload is over.** Once the new generation is in force in Core, every outpost that has a program was written it, and the listener says it uses it or has ended. Core waits for the listener alone, whose silence it bounds already by ending one that does not answer. It waits for no outpost, so a hung application delays no reload. Where the rules do not differ, or no listener runs, the reload is over at once. A second reload while one is under way is refused, and nothing is said of it.
+
+**After a change** Core reads the focus again each time the listener says its use of generations changed, which covers a window that reports a focus by both APIs, one on each side of the change, and both refused. That is once, and once more where a check begun under an older generation was still running: the application it waited for may have been hung at the first read. It is the queued job that already runs after a listener is replaced (`retake`): it goes behind any focus already waiting, gives way to one told during its read, and is silent if the focus is the committed one. So a focus that moved meanwhile is not spoken twice. During Core's start no such read is queued, since the start's own is still to come.
+
+**What the reload came to is said by that same job,** after the focus it finds. Queued apart, the message would run first, and the focus would cut it off.
+
+**Limits,** both only where a reload changes which API reads the window: where a focus's two events fall on each side of the change and the application hangs just then, with no check of an older generation in it, the control is unspoken until the next focus; and a control accepted from both APIs, or in focus as its window's API changes, can be spoken twice.
 
 **Why not change over only when neither side has an event in flight:** each application's events are checked on its own worker, so one hung application would delay the change without end, and stopping the listener to make a gap would lose events.
 
