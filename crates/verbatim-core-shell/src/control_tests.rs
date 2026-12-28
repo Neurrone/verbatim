@@ -285,8 +285,8 @@ fn an_outposts_end_reaches_an_event_subscriber() {
 /// What Core's shell asked of the devices, in order.
 pub(super) type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
-/// The keyboard hook and speech, of which the hook's key records, its stop and the
-/// start of an utterance alone are told; anything else asked of them panics, but for a
+/// The keyboard hook and speech, of which the hook's key records, its stop, the
+/// start of an utterance and what the audio thread is told alone are told; anything else asked of them panics, but for a
 /// recording's passes, of which there are none. With a channel a dump's answer is
 /// told on, the drain of the key records waits a second for it, and notes whether
 /// it came; with the plane's inbox, each utterance starts as they are handed it.
@@ -304,7 +304,9 @@ pub(super) type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 ///
 /// An utterance really starts in a synthesizer's host, a process of its own, and
 /// never as it is handed on, which is the case of
-/// `an_utterances_frame_comes_before_its_start_with_its_keys_time`.
+/// `an_utterances_frame_comes_before_its_start_with_its_keys_time`. What the audio
+/// thread is told is
+/// `what_core_has_the_audio_thread_do_reaches_its_devices`'.
 pub(super) struct Noting {
     noted: Noted,
     dumped: Option<std::sync::mpsc::Receiver<()>>,
@@ -361,7 +363,7 @@ impl Devices for Noting {
     }
 
     fn audio(&mut self, told: ToAudio) {
-        panic!("no test has the audio thread do this: {told:?}");
+        self.note(format!("{told:?}"));
     }
 
     fn parts(&self) -> Vec<verbatim_recording::line::PartName> {

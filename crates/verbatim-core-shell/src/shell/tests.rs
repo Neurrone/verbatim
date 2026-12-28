@@ -16,6 +16,7 @@ use super::{CoreShell, Detached, ShellStart, ToCore};
 use crate::launch::Launcher;
 use crate::tests::Brought;
 use crate::windows::{System, Windows, system};
+use verbatim_core_shell_logic::act::ToAudio;
 use verbatim_core_shell_logic::table::Settles;
 
 /// A child's pipe that breaks: the first write fails, and every later
@@ -712,6 +713,37 @@ fn a_save_the_dialog_waits_for_comes_back_with_its_change() {
         panic!("{taken:?}");
     };
     assert_eq!(*keeps, verbatim_protocol::peer::NonEmpty::one(keep));
+}
+
+/// Both things Core has the audio thread do reach its devices, in order.
+#[test]
+fn what_core_has_the_audio_thread_do_reaches_its_devices() {
+    let (mut shell, noted) = super::control_tests::noted_shell();
+    let request = verbatim_protocol::peer::fixtures::request(4);
+    let device = verbatim_model::OutputDevice::Default;
+    let seconds = verbatim_config::AwakeSeconds::new(5);
+    let effects = [
+        verbatim_core_rewrite::Effect::OpenDevice {
+            request,
+            device: device.clone(),
+        },
+        verbatim_core_rewrite::Effect::KeepAwake(seconds),
+    ];
+    let now = verbatim_protocol::peer::Time(0);
+    crate::tests::started(shell.recorder, |turn| {
+        for effect in effects {
+            let done = &mut Vec::new();
+            let applied =
+                verbatim_core_shell_logic::effects::apply(&mut shell, effect, now, &turn, done);
+            assert!(applied.is_ok(), "it ends nothing");
+        }
+    });
+    let told = [
+        ToAudio::OpenDevice { request, device },
+        ToAudio::KeepAwake(seconds),
+    ]
+    .map(|told| format!("{told:?}"));
+    assert_eq!(*noted.lock().expect("noted"), told);
 }
 
 /// A recording's stop has the hook's keys and the audio passes so far written.
