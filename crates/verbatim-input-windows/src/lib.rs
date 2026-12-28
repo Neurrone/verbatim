@@ -47,8 +47,8 @@
 //! setting it comes from asks for, is written and then stored the same way, by
 //! Core's one [`TablePublisher`], and the hook uses it from its next key on:
 //! it loads the table once, at the start of a key, and decides the whole key by
-//! it. Neither thread waits for the other. The publisher keeps a table it replaced
-//! until the hook has let go of it, so the hook never frees one. What a table
+//! it. Neither thread waits for the other. A table replaced is freed by the last to
+//! let go of it, the hook included ([`TablePublisher::set`]). What a table
 //! replaced while a key is down changes of that key is in
 //! `books/dev/src/explanation/design/key-holding.md`, "Keys held as the rules
 //! change". A key
@@ -243,14 +243,12 @@ impl TableInForce {
         let table = Arc::new(Self(ArcSwap::from_pointee(first)));
         let publisher = TablePublisher {
             table: Arc::clone(&table),
-            replaced: Vec::new(),
             _confined: PhantomData,
         };
         (publisher, table)
     }
 
-    /// The table published last, which its taker holds until it lets go. It is
-    /// never the last holder of one replaced ([`TablePublisher::set`]).
+    /// The table published last, which its taker holds until it lets go.
     #[must_use]
     pub fn get(&self) -> Arc<HookTable> {
         self.0.load_full()
@@ -262,8 +260,6 @@ impl TableInForce {
 #[derive(Debug)]
 pub struct TablePublisher {
     table: Arc<TableInForce>,
-    /// The tables replaced that a reader may still hold.
-    replaced: Vec<Arc<HookTable>>,
     /// Keeps it on its thread.
     _confined: PhantomData<*const ()>,
 }
@@ -275,17 +271,15 @@ impl TablePublisher {
         self.table.get().generation
     }
 
-    /// Puts `table` in force from the hook's next key on, keeps the one it
-    /// replaces, and frees those kept that no reader holds any more, here on Core's
-    /// thread.
+    /// Puts `table` in force from the hook's next key on.
     ///
-    /// While one is kept the hook's is never its last holder, so the hook frees none
-    /// within Windows' time limit. A count of 1 says that no reader holds it: a swap
-    /// returns only once each reader still loading what it replaced has a count of its
-    /// own, and after it none can load that table again.
-    pub fn set(&mut self, table: HookTable) {
-        self.replaced.push(self.table.0.swap(Arc::new(table)));
-        self.replaced.retain(|table| Arc::strong_count(table) > 1);
+    /// The hook frees the one it replaces if it was deciding a key by it. Nothing
+    /// keeps the table to spare the hook that, since freeing one of every command's
+    /// gestures took 1 to 4 microseconds at the median and 1.5 ms at the longest,
+    /// with every processor busy too (180,000 frees, 2026-12-28), against a limit
+    /// of hundreds of milliseconds.
+    pub fn set(&self, table: HookTable) {
+        self.table.0.store(Arc::new(table));
     }
 }
 
