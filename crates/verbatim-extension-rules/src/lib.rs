@@ -19,7 +19,8 @@
 //!   steps, and an action has a `ControlPath`, which `path.rs` reads and
 //!   finds in the match.
 //! - What the format has and this Verbatim does not yet is the caller's to
-//!   say ([`Supported`]): Core owns both lists.
+//!   say ([`Supported`]), and nothing is supported unless it is said:
+//!   Core holds the one table.
 //! - A mistake is a `Refused`, which only recording a refusal makes, so
 //!   the parser cannot drop part of a file without saying why.
 //! - When a rule is judged, and what it reads, is worked out from the rule
@@ -61,6 +62,7 @@ mod sections;
 mod uses;
 mod values;
 
+pub use action::{Action, ControlKey, EventWord, OnEvent, WindowKey};
 pub use early::early_refusal;
 pub use file::{Module, Supported, load};
 pub use moment::{Judged, Moment};

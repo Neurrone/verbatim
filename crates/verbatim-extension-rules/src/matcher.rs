@@ -21,7 +21,7 @@ use crate::raw::{
     plain_names, refuse_misplaced, shown,
 };
 use crate::reads::Place;
-use crate::refusal::{Parsed, Refused, Report};
+use crate::refusal::{NOT_YET, Parsed, Refused, Report};
 use crate::uses::{Used, Uses as _};
 use crate::values::{Condition, OneOf, tests};
 
@@ -340,6 +340,9 @@ impl MatchParser<'_> {
             return Err(self.report.refuse(path, reason));
         }
         if let Used::Fact(fact) = used {
+            if !self.report.supported.facts.contains(&fact) {
+                result = Err(self.report.refuse(path, NOT_YET));
+            }
             self.usable_class(fact, path)?;
         }
         self.usable_backend(of, path)?;

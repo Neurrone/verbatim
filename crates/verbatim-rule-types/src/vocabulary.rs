@@ -8,6 +8,10 @@ pub trait Vocabulary: Copy + Debug + PartialEq {
     fn named(name: &str) -> Option<Self>;
     /// Every name, for a suggestion.
     fn names() -> Vec<String>;
+    /// Whether it is of the design alone: nothing in Verbatim has it yet.
+    fn is_planned(self) -> bool {
+        false
+    }
 }
 
 /// Declares closed lists of names, each an enum with its names in a rule file

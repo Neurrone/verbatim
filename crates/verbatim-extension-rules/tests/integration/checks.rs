@@ -3,7 +3,7 @@
 
 use crate::cases::{file, rule};
 use crate::supported::{all, core_of_today};
-use verbatim_extension_rules::{Module, load};
+use verbatim_extension_rules::{Module, Supported, load};
 use verbatim_rule_types::{
     Backends, Behaviour, ControlPath, EventAction, Origin, Relative, SpokenText, Text, TextChange,
     TextSource,
@@ -103,6 +103,65 @@ fn what_core_does_not_have_yet_is_refused_by_name() {
         ["UI Automation", "MSAA"].map(|backend| format!(
             "rule \"a\": match.kind: {backend} \"alert\" is not supported by this version of \
              Verbatim yet"
+        ))
+    );
+}
+
+/// Of nothing supported, every kind of rule is refused by its action and by
+/// each fact it names, and a module's silence too; what needs nothing loads.
+#[test]
+fn a_verbatim_that_supports_nothing_refuses_every_rule() {
+    let refused = |text: &str| {
+        let refusals = load(text, Origin::BuiltIn, &Supported::default()).err();
+        let refusals = refusals.unwrap_or_default().into_iter();
+        refusals.map(|each| each.to_string()).collect::<Vec<_>>()
+    };
+    let not_yet = "is not supported by this version of Verbatim yet";
+    let of = |kind: &str, matched: &str, action: &str| {
+        let head = "applications = [\"notepad\"]\n";
+        refused(&format!(
+            "{head}[[{kind}]]\nid = \"a\"\n[{kind}.match]\n{matched}\n[{kind}.action]\n{action}\n"
+        ))
+    };
+    let class = "window-class = \"a\"";
+    for (kind, action, named) in [
+        ("window-rules", "read-with = \"uia\"", "read-with:"),
+        ("control-rules", "set.name = \"b\"", "set:"),
+        ("control-rules", "add-states = \"clickable\"", "add-states:"),
+    ] {
+        let found = of(kind, class, action);
+        let first = format!("rule \"a\": action.{named} {not_yet}");
+        assert_eq!(found.first(), Some(&first));
+        let fact = format!("rule \"a\": match.window-class: {not_yet}");
+        assert_eq!(found.last(), Some(&fact));
+    }
+    let event = format!("kind = \"focus\"\n{class}");
+    assert_eq!(
+        of("event-rules", &event, "event = \"refuse\""),
+        [
+            format!("rule \"a\": action.event: `refuse` {not_yet}"),
+            format!("rule \"a\": match.kind: UI Automation \"focus\" {not_yet}"),
+            format!("rule \"a\": match.kind: MSAA \"focus\" {not_yet}"),
+            format!("rule \"a\": match.window-class: {not_yet}"),
+        ]
+    );
+    let sleeps = |sleeps| refused(&format!("applications = [\"a\"]\nsleep-mode = {sleeps}"));
+    assert_eq!(sleeps(true), [format!("sleep-mode: {not_yet}")]);
+    assert_eq!(sleeps(false), [""; 0]);
+}
+
+/// A role or a state of the design that the model lacks is refused by name, in
+/// a match and in an action: no control has it.
+#[test]
+fn a_name_the_model_lacks_is_refused() {
+    let text = rule("states = \"clickable\"", "add-states = \"clickable\"");
+    good(&text);
+    let refusals = load(&text, Origin::BuiltIn, &core_of_today()).unwrap_err();
+    let refusals: Vec<String> = refusals.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        refusals,
+        ["action.add-states", "match.states"].map(|key| format!(
+            "rule \"a\": {key}: `clickable` is not supported by this version of Verbatim yet"
         ))
     );
 }

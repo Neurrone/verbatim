@@ -114,8 +114,8 @@ pub(crate) enum OnWindow {
 }
 
 /// What an action does to an event.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum OnEvent {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OnEvent {
     /// What this word of `event` says.
     Word(EventWord),
     /// The focus goes to another control.
@@ -128,6 +128,56 @@ impl OnEvent {
             Self::Word(word) => word.name(),
             Self::RedirectFocus => EventKey::RedirectFocus.name(),
         }
+    }
+}
+
+/// One thing a rule can do, by the word that says it in its action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Action {
+    /// To a window.
+    Window(WindowKey),
+    /// To an event.
+    Event(OnEvent),
+    /// To a control.
+    Control(ControlKey),
+}
+
+impl Action {
+    /// Everything the format has.
+    pub fn all() -> impl Iterator<Item = Self> {
+        let words = EventWord::ALL.iter().copied().map(OnEvent::Word);
+        let window = WindowKey::ALL.iter().copied().map(Self::Window);
+        let event = words.chain([OnEvent::RedirectFocus]).map(Self::Event);
+        window
+            .chain(event)
+            .chain(ControlKey::ALL.iter().copied().map(Self::Control))
+    }
+}
+
+/// A key of an action, as [`Keys`] reads it.
+trait ActionKey: Vocabulary {
+    /// What it does, or `None` where only its value says so.
+    fn does(self) -> Option<Action>;
+}
+
+impl ActionKey for WindowKey {
+    fn does(self) -> Option<Action> {
+        Some(Action::Window(self))
+    }
+}
+
+impl ActionKey for EventKey {
+    fn does(self) -> Option<Action> {
+        match self {
+            Self::Event => None,
+            Self::RedirectFocus => Some(Action::Event(OnEvent::RedirectFocus)),
+        }
+    }
+}
+
+impl ActionKey for ControlKey {
+    fn does(self) -> Option<Action> {
+        Some(Action::Control(self))
     }
 }
 
@@ -181,7 +231,7 @@ struct Keys<'a, K> {
 }
 
 /// Reads the keys of the action of a rule of this kind.
-fn keys<'a, K: Vocabulary>(
+fn keys<'a, K: ActionKey>(
     report: &mut Report,
     kind: RuleKind,
     value: &'a Value,
@@ -200,11 +250,16 @@ fn keys<'a, K: Vocabulary>(
     let mut good = Vec::new();
     let mut all = Ok(());
     for key in table.keys() {
+        let path = key_path("action", key);
         if let Some(word) = K::named(key) {
             good.push(word);
+            // Read on, for its other mistakes.
+            let does = word.does();
+            if does.is_some_and(|does| !report.supported.actions.contains(&does)) {
+                all = Err(report.refuse(&path, NOT_YET));
+            }
             continue;
         }
-        let path = key_path("action", key);
         all = Err(if let Some(other) = kind_with(key) {
             let reason = format!(
                 "{} cannot use `{key}`, which is for {}, below `[[{}]]`",
@@ -240,7 +295,7 @@ fn near_or_all(word: &str, known: &[String]) -> String {
     }
 }
 
-impl<K: Vocabulary> Keys<'_, K> {
+impl<K: ActionKey> Keys<'_, K> {
     /// The one key of an action that has only one.
     fn only(&self, report: &mut Report) -> Parsed<K> {
         match self.good.as_slice() {
@@ -303,7 +358,18 @@ pub(crate) fn event(
     let to = to.map(|value| redirect(report, value, matched));
     let (subject, action) = match (key, word, to) {
         (Err(refused), ..) => (Err(refused), Err(refused)),
-        (Ok(_), Some(word), _) => (word.map(OnEvent::Word), word.map(EventAct::Word)),
+        (Ok(_), Some(word), _) => {
+            let act = word.and_then(|word| {
+                let does = Action::Event(OnEvent::Word(word));
+                if report.supported.actions.contains(&does) {
+                    Ok(EventAct::Word(word))
+                } else {
+                    let reason = format!("`{}` {NOT_YET}", word.name());
+                    Err(report.refuse("action.event", reason))
+                }
+            });
+            (word.map(OnEvent::Word), act)
+        }
         (Ok(_), None, Some(to)) => (Ok(OnEvent::RedirectFocus), to.map(EventAct::RedirectFocus)),
         (Ok(_), None, None) => {
             let refused = report.refuse("action", "says nothing to do");
@@ -753,6 +819,9 @@ impl<'a> Changing<'a> {
     fn name<T: Vocabulary>(&mut self, value: &Value, path: &str, what: &str) -> Option<T> {
         let word = value.as_str().unwrap_or_default();
         let named = T::named(word);
+        if named.is_some_and(T::is_planned) && !self.report.supported.planned_names {
+            self.refuse(path, format!("`{word}` {NOT_YET}"));
+        }
         if named.is_none() {
             let hint = near_or_all(word, &T::names());
             let reason = format!("{} is not {what}{hint}", shown(value));

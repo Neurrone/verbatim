@@ -9,24 +9,35 @@ use verbatim_rule_types::{
     RuleId, WindowRule,
 };
 
+use crate::action::Action;
 use crate::early::early_refusal;
-use crate::names::{RuleKind, near};
+use crate::names::{Fact, RuleKind, near};
 use crate::not_toml::refuse_not_toml;
 use crate::raw::shown;
 use crate::refusal::{NOT_YET, Parsed, Refusal, Refused, Report, RuleName, Warning};
 use crate::rule_parser::{ReadRule, RuleParser, not_written, section_in_match};
 use crate::sections::{Heading, headings};
 
-/// What the Verbatim that loads a file can act on yet. A rule that names
-/// another behaviour or kind of event is refused by that name, so that it
+/// What the Verbatim that loads a file can act on yet, of the default nothing.
+/// A rule that needs more is refused by the name of what it needs, so that it
 /// never seems to work. `kind = "any"` names no kind, so it loads though some
 /// of what it covers never comes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Supported {
+    /// What a rule may do. A kind of rule is supported once one of its actions
+    /// is.
+    pub actions: BTreeSet<Action>,
+    /// The facts a match may name.
+    pub facts: BTreeSet<Fact>,
     /// The behaviours Core has.
     pub behaviours: BTreeSet<Behaviour>,
     /// The events it hears.
     pub events: BTreeSet<Event>,
+    /// Whether a rule may name a role or a state that the model lacks, which no
+    /// control has: never but in a test of the format itself.
+    pub planned_names: bool,
+    /// Whether a module may silence Verbatim in its programs, `sleep-mode`.
+    pub sleep_mode: bool,
 }
 
 /// A good `module.toml`, as its author wrote it.
@@ -155,9 +166,11 @@ fn applications(report: &mut Report, table: &Table) -> Parsed<Applications> {
     let key = "applications";
     let sleep_mode = match table.get("sleep-mode") {
         None => Ok(false),
-        Some(value) => value
-            .as_bool()
-            .ok_or_else(|| report.refuse("sleep-mode", "must be true or false")),
+        Some(value) => match value.as_bool() {
+            Some(true) if !report.supported.sleep_mode => Err(report.refuse("sleep-mode", NOT_YET)),
+            Some(sleeps) => Ok(sleeps),
+            None => Err(report.refuse("sleep-mode", "must be true or false")),
+        },
     };
     let Some(value) = table.get(key) else {
         return Err(report.refuse(key, "is not written"));

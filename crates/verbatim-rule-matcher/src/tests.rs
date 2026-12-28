@@ -4,7 +4,7 @@ use verbatim_model::{Backend, ProgramVersion, Role, State};
 use verbatim_rule_types::{Behaviour, ChildCount, OneStep, SpokenText, Text};
 
 use super::*;
-use verbatim_extension_rules::{Module, Supported, load};
+use verbatim_extension_rules::{Action, Fact, Module, Supported, load};
 
 mod rounds;
 
@@ -43,6 +43,10 @@ fn module(kind: &str, backend: &str, matched: &str, action: &str) -> Module {
             .into_iter()
             .flat_map(Event::sent_by)
             .collect(),
+        actions: Action::all().collect(),
+        facts: Fact::ALL.iter().copied().collect(),
+        planned_names: true,
+        sleep_mode: false,
     };
     load(&text, Origin::BuiltIn, &supported).unwrap_or_else(|refusals| panic!("{refusals:#?}"))
 }

@@ -132,6 +132,10 @@ impl<T: OfModel> Vocabulary for ModelName<T> {
             .chain(T::PLANNED.split_whitespace().map(str::to_owned))
             .collect()
     }
+
+    fn is_planned(self) -> bool {
+        matches!(self, Self::Planned(_))
+    }
 }
 
 #[cfg(test)]
