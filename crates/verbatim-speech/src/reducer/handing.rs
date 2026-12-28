@@ -122,7 +122,12 @@ impl Step<'_> {
         }
         for item in piece.sequence.items {
             match item {
-                SpeechItem::Mark(mark) => self.place(generation, mark),
+                SpeechItem::Mark(mark) => {
+                    if matches!(mark, IndexMark::Sound(_)) {
+                        self.state.latency.sound(id, self.now);
+                    }
+                    self.place(generation, mark);
+                }
                 SpeechItem::Text(_)
                 | SpeechItem::Character(_)
                 | SpeechItem::Break { .. }

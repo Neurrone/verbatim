@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use rtrb::Producer;
 use verbatim_model::SpeechMark;
 
-use super::{EVENTS, Kind, Owner, Pending, SourceState, Tracked, Voice, VoiceState};
+use super::{EVENTS, Holds, Kind, Owner, Pending, SourceState, Tracked, Voice, VoiceState};
 use crate::mixer::part_lane::{OutputGeneration, Played, Read, RoomNumber};
 use crate::mixer::records::{Outbound, SoundEnd};
 
@@ -82,7 +82,7 @@ impl SourceState {
                 part,
                 start: self.write_end,
                 writing: true,
-                started: false,
+                holds: Holds::Nothing,
             });
         }
     }

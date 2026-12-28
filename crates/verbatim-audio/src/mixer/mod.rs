@@ -65,7 +65,8 @@
 //! Sounds. A source also mixes sounds over
 //! its own audio, each a *voice*: one placed in a part
 //! ([`PartLane::sound`]) starts when the source's audio reaches its place
-//! and plays on over what follows, and one played at once ([`Lane::play`]), on a
+//! and plays on over what follows, one in a part with no audio of its own being
+//! that part's audio; and one played at once ([`Lane::play`]), on a
 //! source of its own, starts with the next frames mixed and has its end told once
 //! ([`SoundEnded`]). A voice is counted in mix positions
 //! from the frame it started at, so it rewinds with everything else when

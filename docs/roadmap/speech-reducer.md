@@ -41,7 +41,7 @@ The phase is built in two parts, the first before the skeleton is resumed.
 ### Verbatim's own features
 
 - [ ] Status cues: an indication in the theme's Events group plays through key presses, and one in any other group is content and is cut off, a rule of the group and not a setting. Built for sounds, which no cut touches. Missing: an event reported in words, not a sound, outlasts a key. Each cue comes with its event, in that event's phase.
-- [ ] Sound-only announcements: an announcement a theme reports by sound alone is queued, timed, measured and cancelled exactly like a spoken one; the start-up sound is one. Built: queued and cancelled (`an_utterance_with_no_words_is_not_given_to_the_host`). Missing: its start told and its latency measured, since a part's start is told at its first frame of speech, and the start-up sound, which Core's thread plays outside the reducer.
+- [ ] Sound-only announcements: an announcement a theme reports by sound alone is queued, timed, measured and cancelled exactly like a spoken one; the start-up sound is one. Built: queued, timed, measured and cancelled (`an_utterance_with_no_words_is_not_given_to_the_host`, `an_utterance_with_only_a_sound_has_a_start_and_a_line`, `a_part_with_only_a_sound_starts_and_ends_as_its_sound_is_heard`). Missing: the start-up sound, which Core's thread plays outside the reducer, so its start is not told nor its latency measured.
 
 ### Verbatim's work
 
@@ -60,7 +60,7 @@ The phase is built in two parts, the first before the skeleton is resumed.
 - [ ] The earcon re-mix: speech that starts while an earcon plays is mixed into audio not yet played, so an indication's sound and its speech start together and cancelling an utterance cancels both; the latency ledger stops counting earlier speech's tail as "mixer and device". Tried by a stop, a reset and a refill of the device (2026-12-24, with no new state): the sound is mixed in at once however long the queue, but in 4 of 236 the engine took a period in between, which is heard as 10 ms lost, repeated or silent.
 - [x] The device running dry in the middle of an utterance explained: with every processor busy, Windows at times does not run the audio thread, or any thread at its priority, for longer than the 40 ms the device held. It now holds 80 ([the audio device](../../books/dev/src/explanation/design/audio-device.md), "The queue").
 - [x] What a host is given next is the reducer's rule alone, held by its own tests (`crates/verbatim-speech/src/reducer/tests/`); the replay, which runs the real reducer, keeps no copy of it.
-- [ ] A part with only a sound has ended, for the mixer, once it is handed over, before it is heard.
+- [x] A part with only a sound ends, for the mixer, once the sound was heard or a later part begins over it.
 - [ ] With the features they protect, the tests of the old fixes de8f50cb5 (a refused audio device opened again) and ed6a539a3 (the audio paths kept from hanging).
 - [ ] A gap in the middle of an utterance (Dickson's trial of a debug build, 2026-12-28, once in about four minutes with eSpeak): the audio device ran dry. First it is reproduced, if it can be, and whether the warning can come with nothing audible is checked; then the cause is found, and removed if it is Verbatim's. At the same moment the time the utterance was heard came out exactly 10 ms before the time it was played, so its latency line was lost and a defect logged (`crates/verbatim-speech/src/reducer/latency.rs`): the time heard is right after a gap too.
 

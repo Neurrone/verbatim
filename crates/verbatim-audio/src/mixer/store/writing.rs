@@ -4,7 +4,9 @@
 use rtrb::Producer;
 use verbatim_model::{SpeechMark, UtteranceId};
 
-use super::{Kind, Owner, Pending, SourceState, Tracked, Voice, VoiceState};
+use super::{
+    Behind, Holds, Kind, Owner, Pending, SourceState, Tracked, Voice, VoiceState, voice_len,
+};
 use crate::mixer::part_lane::OutputGeneration;
 use crate::mixer::records::{Block, NewVoice, Outbound, SoundEnd};
 
@@ -16,20 +18,42 @@ impl SourceState {
             .find(|tracked| tracked.part == part && tracked.writing)
     }
 
-    /// Takes `block`'s frames of `part`, or lets them go when it no longer
-    /// accepts frames.
-    pub(crate) fn frames(&mut self, part: OutputGeneration, block: &Block) {
-        let write_end = self.write_end;
+    /// `part`, if it still accepts frames, is given audio or a sound, as `more`
+    /// says: whether it is. Its start is queued with the first of either, which
+    /// plays at one place, since a sound before any audio is mixed only with the
+    /// audio that follows.
+    fn holds(&mut self, part: OutputGeneration, more: Holds) -> bool {
+        let position = self.write_end;
         let Some(tracked) = self.writing(part) else {
-            return;
+            return false;
         };
-        if !tracked.started {
-            tracked.started = true;
+        let held = tracked.holds;
+        if held != Holds::Audio {
+            tracked.holds = more;
+        }
+        if held == Holds::Nothing {
             self.events.push_back(Pending {
-                position: write_end,
+                position,
                 part,
                 kind: Kind::Start,
             });
+        }
+        true
+    }
+
+    /// What of `part` stands before what comes next, if it still accepts frames.
+    fn behind(&mut self, part: OutputGeneration) -> Option<Behind> {
+        Some(match self.writing(part)?.holds {
+            Holds::Nothing | Holds::Audio => Behind::Frames,
+            Holds::Sounds => Behind::Sounds,
+        })
+    }
+
+    /// Takes `block`'s frames of `part`, or lets them go when it no longer
+    /// accepts frames.
+    pub(crate) fn frames(&mut self, part: OutputGeneration, block: &Block) {
+        if !self.holds(part, Holds::Audio) {
+            return;
         }
         self.data.extend(block.samples().iter().copied());
         self.write_end = self.write_end.saturating_add(block.frames());
@@ -38,11 +62,11 @@ impl SourceState {
     /// Records index mark `mark` at the current end of `part`'s audio.
     pub(crate) fn mark(&mut self, part: OutputGeneration, mark: SpeechMark) {
         let position = self.write_end;
-        if self.writing(part).is_some() {
+        if let Some(behind) = self.behind(part) {
             self.events.push_back(Pending {
                 position,
                 part,
-                kind: Kind::Mark(mark),
+                kind: Kind::Mark(mark, behind),
             });
         }
     }
@@ -55,7 +79,7 @@ impl SourceState {
         voice: NewVoice,
         out: &mut Producer<Outbound>,
     ) {
-        if self.writing(part).is_some() {
+        if self.holds(part, Holds::Sounds) {
             self.add(Owner::Part(part), voice);
         } else {
             let _ = out.push(Outbound::Sound(voice.frames));
@@ -67,28 +91,36 @@ impl SourceState {
         self.add(Owner::Sound(sound), voice);
     }
 
+    /// One with nothing to play is over at once.
     fn add(&mut self, owner: Owner, voice: NewVoice) {
-        self.voices.push(Voice {
+        let mut voice = Voice {
             owner,
             trigger: self.write_end,
             frames: voice.frames,
             gain: voice.gain,
             state: VoiceState::Waiting,
-        });
+        };
+        if voice_len(&voice, self.channels) == 0 {
+            voice.retire(SoundEnd::Completed, &mut self.ended);
+        }
+        self.voices.push(voice);
     }
 
-    /// Ends `part`'s audio: it completes once the device has played
-    /// its last frame.
+    /// Ends what `part` holds: it completes once the device has played the last
+    /// frame of its audio, or of its sounds where it has none.
     pub(crate) fn finish(&mut self, part: OutputGeneration) {
         let position = self.write_end;
+        let Some(behind) = self.behind(part) else {
+            return;
+        };
         if let Some(tracked) = self.writing(part) {
             tracked.writing = false;
-            self.events.push_back(Pending {
-                position,
-                part,
-                kind: Kind::End,
-            });
         }
+        self.events.push_back(Pending {
+            position,
+            part,
+            kind: Kind::End(behind),
+        });
     }
 
     /// Lets go of all that is held, each sound ending as `how` says: once its

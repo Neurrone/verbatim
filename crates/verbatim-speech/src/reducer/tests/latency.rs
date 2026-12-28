@@ -252,6 +252,39 @@ fn every_wait_and_the_hosts_parts_are_stages() {
     );
 }
 
+/// An utterance with only a sound is measured from its cause to the sound's first
+/// frame, with no synthesis: a start is told of it, and its line has the mixer's
+/// and the device's time.
+#[test]
+fn an_utterance_with_only_a_sound_has_a_start_and_a_line() {
+    let mut bench = waiting();
+    bench.now = Time(9_900);
+    let measured = Some(Measured {
+        path: key_path(17),
+        last_key: SeenKey::NoneYet,
+    });
+    let items = vec![mark(0), SpeechItem::Sound(sound())];
+    bench.say_measured(1, None, items, measured);
+    bench.now = Time(10_000);
+    bench.read(1, vec![done(0)]);
+    bench.now = Time(12_000);
+    let (effects, lines) = verbatim_test_log::logged(|| bench.started(1));
+    let start = Effect::Plane(ToPlane::Started {
+        utterance: UtteranceId(1),
+        trace: TRACE,
+        at: Time(12_000),
+    });
+    assert!(effects.contains(&start), "{effects:?}");
+    let record = record(&effects).expect("a record");
+    assert_eq!(record.audio_started_at, Time(12_000));
+    let (line, _) = line(&lines).expect("a line");
+    assert!(
+        line.starts_with("10.9 ms for \"sound: spelling-error\": 8.9 ms to speech and 2.0 ms to sound"),
+        "{line}"
+    );
+    assert!(line.ends_with("Speech: mixer and device 2.0."), "{line}");
+}
+
 /// Each other cause begins with its own stage, and one of Core's own inputs
 /// with none.
 #[test]

@@ -63,17 +63,38 @@ pub(crate) struct Pending {
 }
 
 pub(crate) enum Kind {
-    /// Fires when the frame at the position has played.
+    /// Fires when the first frame of the part has played, on an open stream: of
+    /// its audio, or of its sounds where it has none
+    /// ([`SourceState::has_begun`]).
     Start,
-    /// Fires when every frame before the position has played, on an open
-    /// stream.
-    Mark(SpeechMark),
-    /// Fires when every frame before the position has played, on an open
-    /// stream.
-    End,
+    /// Fires when all of the part before the place has played, on an open stream
+    /// ([`SourceState::is_over`]).
+    Mark(SpeechMark, Behind),
+    /// The same.
+    End(Behind),
     /// Fires when every frame before the position has played, on an open
     /// stream, or once its part has ended.
     Room(RoomNumber),
+}
+
+/// What of its part stands before a mark or an end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Behind {
+    /// Audio, or nothing: what stands before has played once its frames have.
+    Frames,
+    /// A sound, and no audio.
+    Sounds,
+}
+
+/// What a part has had so far that is heard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Holds {
+    Nothing,
+    /// Sounds alone. They are the part's audio unless frames follow, which they
+    /// are then mixed over.
+    Sounds,
+    /// Audio of its own, whatever sounds are mixed over it.
+    Audio,
 }
 
 /// One part registered and not yet ended.
@@ -83,8 +104,8 @@ struct Tracked {
     start: u64,
     /// Still accepting frames.
     writing: bool,
-    /// Its start event has been queued.
-    started: bool,
+    /// Its start event is queued with the first of it.
+    holds: Holds,
 }
 
 /// Source positions `source_start..source_start + len` were written to the

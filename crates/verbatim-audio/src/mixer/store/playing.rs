@@ -6,7 +6,8 @@ use std::time::Instant;
 use rtrb::Producer;
 
 use super::parts::Reached;
-use super::{Kind, SourceState, VoiceState, voice_len};
+use super::{Behind, Holds, Kind, Owner, SourceState, Tracked, Voice, VoiceState, voice_len};
+use crate::mixer::part_lane::OutputGeneration;
 use crate::mixer::records::{Outbound, SoundEnd};
 use crate::numbers::u64_to_f64;
 
@@ -79,9 +80,70 @@ impl SourceState {
         position <= self.data_start || self.frame_played(position.saturating_sub(1), played)
     }
 
-    /// Retires the voices that have played to their end, then reports each
-    /// sound that ended and every event whose moment
-    /// has played, while the ring has room, then lets go of the frames that
+    /// The sounds of `part` that have not ended.
+    fn sounds_of(&self, part: OutputGeneration) -> impl Iterator<Item = &Voice> {
+        let voices = self.voices.iter();
+        voices.filter(move |voice| voice.owner == Owner::Part(part))
+    }
+
+    /// Whether the first frame of `tracked` has played: of its audio, or of its
+    /// sounds, which start together, where it has none.
+    pub(super) fn has_begun(&self, tracked: &Tracked, played: u64) -> bool {
+        match tracked.holds {
+            Holds::Nothing => false,
+            Holds::Audio => self.frame_played(tracked.start, played),
+            Holds::Sounds => self.sounds_of(tracked.part).all(|voice| match voice.state {
+                VoiceState::Waiting => false,
+                VoiceState::Playing { start } => start < played,
+                VoiceState::Resume { .. } | VoiceState::Retired => true,
+            }),
+        }
+    }
+
+    /// Whether what of `part` stands before the place `position`, as `behind`
+    /// says, has played: every frame before it, and, in a part with no audio of
+    /// its own, its sounds. They are waited for no longer than until a later part
+    /// has begun, since that is mixed over them. The sounds of a part with audio
+    /// are not waited for: they play on over what follows.
+    pub(super) fn is_over(
+        &self,
+        (part, position): (OutputGeneration, u64),
+        behind: Behind,
+        played: u64,
+    ) -> bool {
+        if !self.played_up_to(position, played) {
+            return false;
+        }
+        let at = self.tracked.iter().position(|tracked| tracked.part == part);
+        let mut from = self.tracked.iter().skip(at.unwrap_or(usize::MAX));
+        if behind == Behind::Frames || from.next().is_none_or(|it| it.holds == Holds::Audio) {
+            return true;
+        }
+        let channels = self.channels;
+        let ended = |voice: &Voice| match voice.state {
+            VoiceState::Waiting | VoiceState::Resume { .. } => false,
+            VoiceState::Playing { start } => {
+                start.saturating_add(voice_len(voice, channels)) <= played
+            }
+            VoiceState::Retired => true,
+        };
+        self.sounds_of(part).all(ended) || from.any(|later| self.has_begun(later, played))
+    }
+
+    /// The mix position of the first frame of `part`, whose place in the source is
+    /// `position`, where the device still has what tells it.
+    fn begins_at(&self, part: OutputGeneration, position: u64) -> Option<u64> {
+        let sound = |voice: &Voice| match voice.state {
+            VoiceState::Playing { start } => Some(start),
+            VoiceState::Waiting | VoiceState::Resume { .. } | VoiceState::Retired => None,
+        };
+        let audio = self.mix_position(position);
+        audio.or_else(|| self.sounds_of(part).find_map(sound))
+    }
+
+    /// Reports every event whose moment has played, retires the voices that have
+    /// played to their end and reports each sound that ended, while the ring has
+    /// room, then lets go of the frames that
     /// have played. `played` is how far the open stream has: with none open,
     /// nothing is reached, however little stands before it, and only what
     /// ended is reported. A start waits for the device's clock when
@@ -94,24 +156,17 @@ impl SourceState {
         at: Instant,
         out: &mut Producer<Outbound>,
     ) -> bool {
-        if let Some(played) = played {
-            self.release_voices(played);
-        }
         let mut sent = self.tell_dropped(source, out);
-        while !out.is_full()
-            && let Some((sound, how)) = self.ended.pop_front()
-        {
-            let _ = out.push(Outbound::Ended { source, sound, how });
-            sent = true;
-        }
         while let Some(pending) = self.events.front() {
             let due = match pending.kind {
-                Kind::Start => {
-                    played.is_some_and(|played| self.frame_played(pending.position, played))
-                }
-                Kind::Mark(_) | Kind::End => {
-                    played.is_some_and(|played| self.played_up_to(pending.position, played))
-                }
+                Kind::Start => played.is_some_and(|played| {
+                    let mut tracked = self.tracked.iter();
+                    let part = tracked.find(|tracked| tracked.part == pending.part);
+                    part.is_some_and(|part| self.has_begun(part, played))
+                }),
+                Kind::Mark(_, behind) | Kind::End(behind) => played.is_some_and(|played| {
+                    self.is_over((pending.part, pending.position), behind, played)
+                }),
                 Kind::Room(_) => {
                     let reached = |played| self.played_up_to(pending.position, played);
                     played.is_some_and(reached) || !self.tracks(pending.part)
@@ -126,7 +181,7 @@ impl SourceState {
             let part = pending.part;
             let told = match pending.kind {
                 Kind::Start => {
-                    let mix = self.mix_position(pending.position).filter(|_| {
+                    let mix = self.begins_at(part, pending.position).filter(|_| {
                         clocked && self.awaiting_clock.len() < self.awaiting_clock.capacity()
                     });
                     if let Some(mix) = mix {
@@ -135,8 +190,8 @@ impl SourceState {
                     let clocked = mix.is_some();
                     Reached::Started { clocked }.of(part, at)
                 }
-                Kind::Mark(mark) => Reached::Mark(mark).of(part, at),
-                Kind::End => {
+                Kind::Mark(mark, _) => Reached::Mark(mark).of(part, at),
+                Kind::End(_) => {
                     self.tracked.retain(|tracked| tracked.part != part);
                     Reached::Finished.of(part, at)
                 }
@@ -146,6 +201,16 @@ impl SourceState {
                 source,
                 played: told,
             });
+            sent = true;
+        }
+        // Only now, since a start is told by where its sound was mixed.
+        if let Some(played) = played {
+            self.release_voices(played);
+        }
+        while !out.is_full()
+            && let Some((sound, how)) = self.ended.pop_front()
+        {
+            let _ = out.push(Outbound::Ended { source, sound, how });
             sent = true;
         }
         if let Some(played) = played {

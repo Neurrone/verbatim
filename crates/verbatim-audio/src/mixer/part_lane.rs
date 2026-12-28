@@ -64,7 +64,8 @@ pub struct RoomNumber(pub u64);
 /// the clock `At`: the mixer's is [`Instant`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Played<At = Instant> {
-    /// The device took a part's first frame.
+    /// The device took a part's first frame: of its audio, or of its sounds where
+    /// it has none.
     Started {
         /// The part.
         generation: OutputGeneration,
@@ -89,7 +90,7 @@ pub enum Played<At = Instant> {
         /// When.
         at: At,
     },
-    /// A part played to its end.
+    /// A part played to its end, by the rule of [`PartLane::sound`].
     Finished {
         /// The part.
         generation: OutputGeneration,
@@ -240,7 +241,8 @@ impl PartLane {
 
     /// Places `sound` there, at `gain`: it starts as playback reaches the
     /// place, plays on over what follows, and is dropped with its part. It does
-    /// not delay the part's end.
+    /// not delay the end of a part with audio of its own. A part with none begins
+    /// and ends with its sounds, or ends as a later part begins over them.
     ///
     /// # Errors
     ///

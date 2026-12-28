@@ -172,6 +172,14 @@ impl Records {
         }
     }
 
+    /// A part of `utterance` that no host is asked for gave the mixer a sound at
+    /// `at`: the first of the utterance counts.
+    pub(super) fn sound(&mut self, utterance: UtteranceId, at: Time) {
+        if let Some(speech) = self.synthesis(utterance) {
+            speech.to_mixer.get_or_insert(at);
+        }
+    }
+
     /// The device took `utterance`'s first frame at `played`: with no clock,
     /// its record is finished.
     pub(super) fn started(
