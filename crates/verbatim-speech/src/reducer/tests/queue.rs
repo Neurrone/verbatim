@@ -233,6 +233,9 @@ fn a_pause_holds_speech_until_resumed_and_new_speech_ends_it() {
     let mut bench = Bench::speaking();
     assert_eq!(bench.item(ToSpeech::TogglePause), [], "nothing to hold");
     bench.say(1, "held");
+    let early = bench.item(ToSpeech::TogglePause);
+    assert_eq!(early, [], "words about to begin are said");
+    bench.started(0);
     let paused = |effects: &[Effect]| {
         let mut plane = effects.iter().filter_map(|effect| match effect {
             Effect::Plane(ToPlane::Paused { paused, .. }) => Some(*paused),
@@ -252,9 +255,11 @@ fn a_pause_holds_speech_until_resumed_and_new_speech_ends_it() {
     assert_eq!(words(&effects), said(1, "next"));
     assert_eq!(bench.ends(), [(1, false)]);
     // A key ends a pause, and so does its last utterance's end.
+    bench.started(1);
     bench.item(ToSpeech::TogglePause);
     assert_eq!(controls(&bench.key(1)), [lowest(2), Control::Pause(false)]);
     bench.say(3, "stale");
+    bench.started(2);
     bench.item(ToSpeech::TogglePause);
     assert_eq!(
         controls(&bench.stale(&[3])),
@@ -269,7 +274,9 @@ fn a_pause_outlives_stale_speech_dropped() {
     let mut bench = Bench::speaking();
     bench.say(1, "stale");
     bench.say(2, "valid");
-    bench.item(ToSpeech::TogglePause);
+    bench.started(0);
+    let paused = bench.item(ToSpeech::TogglePause);
+    assert_eq!(controls(&paused), [Control::Pause(true)]);
     assert_eq!(controls(&bench.stale(&[1])), [lowest(1)]);
 }
 

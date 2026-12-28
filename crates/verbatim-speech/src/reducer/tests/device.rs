@@ -17,6 +17,7 @@ fn a_loss_ends_everything_held() {
         bench.synthesized(1, 0);
         bench.say(2, "handed on");
         bench.say(3, "waiting");
+        bench.started(0);
         bench.item(ToSpeech::TogglePause);
         let effects = bench.output_lost(through);
         assert_eq!(controls(&effects), [lowest(2), Control::Pause(false)]);
@@ -171,6 +172,7 @@ fn a_device_that_plays_nothing_is_logged_once() {
     let hung = Some(Time(bench.now.0 + 10 * SECOND));
     assert_eq!(bench.reducer.wake(), hung, "only the host is judged");
     bench.read(1, vec![done(0)]);
+    bench.started(0);
     // A pause is no stall, nor is the time before a resume.
     bench.item(ToSpeech::TogglePause);
     assert_eq!(bench.reducer.wake(), None);
@@ -180,7 +182,7 @@ fn a_device_that_plays_nothing_is_logged_once() {
     let (effects, lines) = verbatim_test_log::logged(|| bench.timer());
     assert_eq!((effects, lines.len()), (vec![], 1));
     assert_eq!(bench.reducer.wake(), None, "once");
-    bench.started(0);
+    bench.marked(0, 0);
     assert_eq!(bench.reducer.wake(), Some(Time(bench.now.0 + 5 * SECOND)));
     bench.all_back();
     assert_eq!(bench.reducer.wake(), None);

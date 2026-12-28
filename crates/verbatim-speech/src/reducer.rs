@@ -233,8 +233,10 @@ impl Step<'_> {
             }
             ToSpeech::TogglePause => match self.state.pause {
                 Pause::On => self.set_pause(Pause::Off),
-                Pause::Off if self.state.queue.is_empty() && self.state.handed.is_empty() => {}
-                Pause::Off => self.set_pause(Pause::On),
+                Pause::Off if self.state.is_heard() => self.set_pause(Pause::On),
+                // Words about to begin are said (`nvda/nvdaHelper/local/wasapi.cpp`
+                // 650 to 653).
+                Pause::Off => {}
             },
             ToSpeech::Played(played) => self.take_played(played),
             ToSpeech::Read { host, frames } => self.take_read(host, frames),

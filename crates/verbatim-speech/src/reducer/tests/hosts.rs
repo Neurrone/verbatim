@@ -246,7 +246,9 @@ fn a_host_that_ends_is_replaced_for_what_is_said_next() {
     bench.synthesized(1, 0);
     bench.synthesized(1, 1);
     bench.read(1, vec![pcm(2, 100, 0)]);
-    bench.item(ToSpeech::TogglePause);
+    bench.started(0);
+    let paused = bench.item(ToSpeech::TogglePause);
+    assert_eq!(controls(&paused), [Control::Pause(true)]);
     let effects = bench.lost(1);
     assert_eq!(controls(&effects), []);
     let closed = ToHosts::ClosePipe(HostNumber(1));
@@ -607,6 +609,7 @@ fn a_host_is_hung_only_while_a_read_is_in_flight() {
     while bench.reading.contains(&HostNumber(1)) {
         bench.read(1, vec![pcm(0, 60, 0)]);
     }
+    bench.started(0);
     bench.item(ToSpeech::TogglePause);
     assert_eq!(bench.reducer.wake(), None, "held back");
     bench.later(60 * SECOND);
@@ -644,6 +647,7 @@ fn a_host_starts_again_though_no_audio_may_be_read() {
     let messages = (0..17).map(|_| pcm(0, 60, 0)).chain([done(0)]);
     assert_eq!(words(&bench.read(1, messages.collect())), said(1, "two"));
     assert!(!bench.reading.contains(&HostNumber(1)), "held back");
+    bench.started(0);
     bench.item(ToSpeech::TogglePause);
     assert_eq!(to_hosts(&bench.lost(1))[1], launch(2, "espeak"));
     assert_eq!(words(&bench.up(2)), said(2, "three"));
