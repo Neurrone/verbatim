@@ -31,7 +31,6 @@ use serde::{Deserialize, Serialize, Serializer};
 use verbatim_windows_calls::api::route::{HandOff, Route};
 pub use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::{as_text, from_text};
-use verbatim_windows_calls::raw::Raw;
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::ids::{LogId, ObjectId, PipePlace, RefId, ThreadNo};
@@ -478,26 +477,6 @@ pub enum ThreadRole {
     /// did not start, such as UI Automation's or COM's, releasing an
     /// object. Its name is the system's.
     Unnamed,
-}
-
-/// A call, before it is made.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Call {
-    /// What is called, such as `IUIAutomationElement::GetCurrentPropertyValue`.
-    pub kind: String,
-    /// Its arguments, raw; objects by recording id.
-    pub args: Vec<Raw>,
-}
-
-/// A call's answer.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Answer {
-    /// The line number of its call.
-    pub call: NonZeroU64,
-    /// What came back, raw.
-    pub result: Raw,
 }
 
 /// A reference released: which of its object's, and the object, so that

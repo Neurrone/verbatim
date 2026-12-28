@@ -42,8 +42,6 @@ pub(super) fn named(
             None => Ok(Vec::new()),
         },
         Kind::Thread(_)
-        | Kind::Call(_)
-        | Kind::Answer(_)
         | Kind::Release(_)
         | Kind::Send(_)
         | Kind::Take(_)

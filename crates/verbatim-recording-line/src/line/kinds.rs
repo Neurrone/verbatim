@@ -4,9 +4,9 @@
 use serde::de::{self, MapAccess};
 
 use super::{
-    Answer, Call, Checkpoint, Clock, Copied, Cut, Delivered, Due, End, Ended, ExitLine, Gap,
-    GenerationLine, Halt, KeyRecord, Over, Panic, Pass, ProcessStart, Receive, Recorded, Refused,
-    Release, Returned, Sent, Stopped, Take, ThreadStart, Typed, Unwritten, VERSION,
+    Checkpoint, Clock, Copied, Cut, Delivered, Due, End, Ended, ExitLine, Gap, GenerationLine,
+    Halt, KeyRecord, Over, Panic, Pass, ProcessStart, Receive, Recorded, Refused, Release,
+    Returned, Sent, Stopped, Take, ThreadStart, Typed, Unwritten, VERSION,
 };
 
 /// Who writes a line.
@@ -129,10 +129,6 @@ kinds! {
     Process(Box<ProcessStart>) = "process", "pr", AnyProcess, never;
     /// A thread's first line.
     Thread(ThreadStart) = "thread", "th", AnyProcess, never;
-    /// A call across Verbatim's boundary, written before it is made.
-    Call(Call) = "call", "call", AnyProcess, never;
-    /// A call's raw answer, written after it returned.
-    Answer(Answer) = "answer", "answer", AnyProcess, never;
     /// A reference to an object released.
     Release(Release) = "release", "rl", AnyProcess, never;
     /// A hand-off given, or a pipe message about to be written.

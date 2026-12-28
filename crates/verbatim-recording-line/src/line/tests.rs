@@ -106,14 +106,6 @@ fn every_kind_reads_back_as_written() {
             role: ThreadRole::Unnamed,
             apartment: Apartment::None,
         }),
-        Kind::Call(Call {
-            kind: "IUIAutomationElement::GetCurrentPropertyValue".to_owned(),
-            args: vec![Raw::Object("o1.1".parse().unwrap()), Raw::Int(30005)],
-        }),
-        Kind::Answer(Answer {
-            call: NonZeroU64::new(4).unwrap(),
-            result: Raw::Hresult(-2_147_220_991),
-        }),
         Kind::Copy(Copied {
             reference: "r2.1".parse().unwrap(),
             object: "o1.1".parse().unwrap(),

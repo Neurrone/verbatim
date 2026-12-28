@@ -119,7 +119,6 @@ fn answers(log: &Process) -> Answers {
     let answers = lines.filter_map(|(place, line)| {
         let call = match &line.kind {
             Kind::Returned(returned) => returned.call,
-            Kind::Answer(answer) => answer.call,
             _ => return None,
         };
         Some((log.place(call.get())?, place))

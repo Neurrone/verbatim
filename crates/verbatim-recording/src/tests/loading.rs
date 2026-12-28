@@ -9,11 +9,10 @@ use super::{
 };
 use crate::ids::{LogId, ReaderRole};
 use crate::line::{
-    Answer, Call, Clock, Cut, End, Exit, Gap, GenerationLine, Header, Kind, Sent, StopWhy, Stopped,
+    Clock, Cut, End, Exit, Gap, GenerationLine, Header, Kind, Returned, Sent, StopWhy, Stopped,
     Take, VERSION,
 };
 use crate::load::{LoadError, frames_logs, load_log};
-use crate::raw::Raw;
 use crate::recorder::testing::TestLines as _;
 use crate::recorder::{Carrier, GuardianLines as _};
 
@@ -50,26 +49,17 @@ fn an_answer_to_no_call_and_an_object_never_given_are_refused() {
             core,
             1,
             1,
-            Kind::Answer(Answer {
+            Kind::Returned(Returned {
                 call: NonZeroU64::new(2).unwrap(),
-                result: Raw::Null,
+                answer: json(&serde_json::Value::Null),
             }),
         )],
     );
-    assert!(refused(core, &answered).contains("no call"));
+    let why = "an answer to line 2, which is not the call its thread is in";
+    assert!(refused(core, &answered).contains(why));
 
-    let called = opened_with(
-        core,
-        vec![line(
-            core,
-            1,
-            1,
-            Kind::Call(Call {
-                kind: "Get".to_owned(),
-                args: vec![Raw::Object("o1.1".parse().unwrap())],
-            }),
-        )],
-    );
+    let call = serde_json::from_str(r#"["process image","o1.1"]"#).unwrap();
+    let called = opened_with(core, vec![line(core, 1, 1, Kind::Typed(call))]);
     assert!(refused(core, &called).contains("no answer or callback gave"));
 }
 

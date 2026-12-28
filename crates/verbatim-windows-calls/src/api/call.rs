@@ -17,7 +17,7 @@ use crate::blob::Hash;
 use crate::json::Json;
 use crate::object::ObjectId;
 
-/// A call of any API, as its `call` line holds it: `[kind, args...]`,
+/// A call of any API, as its `typed` line holds it: `[kind, args...]`,
 /// the kind its API's name and its method's, such as `"uia focused"`, and
 /// the arguments in the method's order.
 #[derive(Clone, Debug, PartialEq)]

@@ -10,20 +10,21 @@ use std::sync::{Arc, Mutex};
 
 use super::{
     Buffer, Recorded, Step, WRITTEN, core_id, header, json, kinds, load, main_thread, opened,
-    outpost_id, pipe, process_start, recorder,
+    outpost_id, pipe, process_start, recorder, typed,
 };
 use crate::ids::{Dir, LogId, ThreadNo};
 use crate::line::{
-    Answer, Apartment, Backtrace, Gap, Kind, Origin, Over, PanicCatch, Sent, StopWhy, Stopped,
+    Apartment, Backtrace, Gap, Kind, Origin, Over, PanicCatch, Returned, Sent, StopWhy, Stopped,
     Take, ThreadRole,
 };
 use crate::load::Ending;
 use crate::memory::MemoryStore;
-use crate::raw::Raw;
 use crate::recorder::testing::TestLines as _;
 use crate::recorder::{
     Appended, Carrier, ObjectRef, Recorder, Registered, SpeechLines as _, Stamp, Stamped, Waits,
 };
+use verbatim_model::Pid;
+use verbatim_windows_calls::api::ProcessApi as _;
 
 #[test]
 fn a_recorded_process_reads_back_whole_and_in_order() {
@@ -43,17 +44,8 @@ fn a_recorded_process_reads_back_whole_and_in_order() {
                 recorder.thread("worker", "worker", Apartment::Mta),
                 Registered::Before
             );
-            let element = recorder.mint();
-            let answer = recorder.call(
-                "IUIAutomation::GetFocusedElement",
-                Vec::new,
-                || 7_u32,
-                |_| match element {
-                    ObjectRef::Id { object, .. } => Raw::Object(object),
-                    ObjectRef::Off => Raw::Null,
-                },
-            );
-            assert_eq!(answer, 7);
+            // Released as this thread ends, after its hand-off.
+            let _process = typed(&recorder).open(&Pid::of::<1>()).unwrap().unwrap();
             recorder.send(Route::WorkerToRoot, "done".to_owned())
         })
     };
@@ -77,33 +69,34 @@ fn a_recorded_process_reads_back_whole_and_in_order() {
             (1, "process"),
             (2, "thread"),
             (3, "thread"),
-            (4, "call"),
-            (5, "answer"),
+            (4, "typed"),
+            (5, "returned"),
             (6, "send"),
-            (7, "take"),
-            (8, "send"),
-            (9, "receive"),
-            (10, "clock"),
-            (11, "take"),
-            (12, "over"),
-            (13, "stopped"),
+            (7, "release"),
+            (8, "take"),
+            (9, "send"),
+            (10, "receive"),
+            (11, "clock"),
+            (12, "take"),
+            (13, "over"),
+            (14, "stopped"),
         ]
     );
     assert_eq!(log.ending, Ending::Unfinalized);
     let line = |n: usize| &log.lines[n - 1].line;
     assert_eq!(
-        line(7).kind,
+        line(8).kind,
         Kind::Take(Take::Line(NonZeroU64::new(6).unwrap()))
     );
     assert_eq!(
-        line(11).kind,
-        Kind::Take(Take::Line(NonZeroU64::new(9).unwrap()))
+        line(12).kind,
+        Kind::Take(Take::Line(NonZeroU64::new(10).unwrap()))
     );
     assert_eq!(
         line(5).kind,
-        Kind::Answer(Answer {
+        Kind::Returned(Returned {
             call: NonZeroU64::new(4).unwrap(),
-            result: Raw::Object("o2.1".parse().unwrap()),
+            answer: json(&serde_json::json!({"Ok": "o2.1"})),
         })
     );
     let done = Sent::Hand {
@@ -130,15 +123,8 @@ fn a_recorder_that_is_off_writes_nothing_and_stamps_off() {
     assert_eq!(recorder.mint(), ObjectRef::Off);
     let item = recorder.send(Route::CoreInbox, 1_u8);
     assert_eq!(item.stamp(), Stamp::Off);
-    assert_eq!(
-        recorder.call(
-            "x",
-            || panic!("arguments read"),
-            || 3,
-            |_| panic!("answer read")
-        ),
-        3
-    );
+    let process = typed(&recorder).open(&Pid::of::<1>()).unwrap().unwrap();
+    assert_eq!(process.id(), None);
     assert_eq!(recorder.take(item), 1);
 }
 
@@ -171,7 +157,7 @@ fn a_lost_thread_line_leaves_the_thread_loadable_after_its_gap() {
             worker.thread("worker", "worker", Apartment::Mta),
             Registered::Now
         );
-        worker.call("Get", Vec::new, || (), |()| Raw::Null);
+        typed(&worker).open(&Pid::of::<2>()).unwrap().unwrap_err();
     })
     .join()
     .unwrap();
@@ -182,8 +168,8 @@ fn a_lost_thread_line_leaves_the_thread_loadable_after_its_gap() {
             (1, "process"),
             (2, "thread"),
             (4, "gap"),
-            (5, "call"),
-            (6, "answer")
+            (5, "typed"),
+            (6, "returned")
         ]
     );
     let worker = Origin::Thread(ThreadNo(NonZeroU32::new(2).unwrap()));
@@ -196,17 +182,17 @@ fn an_answer_to_a_lost_call_is_accepted_after_its_gap() {
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, opened(vec![Appended::Lost]), 0);
-    recorder.call("Get", Vec::new, || (), |()| Raw::Null);
+    typed(&recorder).open(&Pid::of::<2>()).unwrap().unwrap_err();
     let log = load(core, &bytes).unwrap();
     assert_eq!(
         kinds(&log),
-        [(1, "process"), (2, "thread"), (4, "gap"), (5, "answer")]
+        [(1, "process"), (2, "thread"), (4, "gap"), (5, "returned")]
     );
     assert_eq!(
         log.lines[3].line.kind,
-        Kind::Answer(Answer {
+        Kind::Returned(Returned {
             call: NonZeroU64::new(3).unwrap(),
-            result: Raw::Null,
+            answer: json(&serde_json::json!({"Err": -1})),
         })
     );
 }
@@ -544,20 +530,10 @@ fn a_thread_that_records_unnamed_gets_its_line_first() {
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, Vec::new(), 0);
-    let object = recorder.mint();
-    recorder.call(
-        "Get",
-        Vec::new,
-        || (),
-        |()| match object {
-            ObjectRef::Id { object, .. } => Raw::Object(object),
-            ObjectRef::Off => Raw::Null,
-        },
-    );
-    let releaser = recorder.clone();
+    let process = typed(&recorder).open(&Pid::of::<1>()).unwrap().unwrap();
     std::thread::Builder::new()
         .name("uia-callback".to_owned())
-        .spawn(move || releaser.release(object))
+        .spawn(move || drop(process))
         .unwrap()
         .join()
         .unwrap();
@@ -567,8 +543,8 @@ fn a_thread_that_records_unnamed_gets_its_line_first() {
         [
             (1, "process"),
             (2, "thread"),
-            (3, "call"),
-            (4, "answer"),
+            (3, "typed"),
+            (4, "returned"),
             (5, "thread"),
             (6, "release")
         ]
@@ -627,13 +603,10 @@ fn a_clock_read_and_a_call_are_written() {
     })
     .unwrap();
     memory.recorder.clock(42);
-    let dead = memory.recorder.call(
-        "gate",
-        Vec::new,
-        || true,
-        |dead| crate::raw::Raw::Bool(*dead),
-    );
-    assert!(dead);
+    typed(memory.recorder)
+        .open(&Pid::of::<2>())
+        .unwrap()
+        .unwrap_err();
     let written = memory.written().unwrap();
     assert_eq!(written[0], ("clock", r#"{"us":42}"#.to_owned()));
     assert_eq!(
@@ -641,12 +614,9 @@ fn a_clock_read_and_a_call_are_written() {
             .iter()
             .map(|(kind, _)| *kind)
             .collect::<Vec<_>>(),
-        ["call", "answer"]
+        ["typed", "returned"]
     );
-    assert!(
-        written[2].1.contains(r#""result":{"bool":true}"#),
-        "{written:?}"
-    );
+    assert_eq!(written[2].1, r#"[4,{"Err":-1}]"#);
 }
 
 /// Lines lost before they reached the recorder are counted in a `gap` before

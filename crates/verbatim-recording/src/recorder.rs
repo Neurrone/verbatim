@@ -460,36 +460,6 @@ impl Recorder {
         }
     }
 
-    /// Makes a call through `make`, writing a `call` line with `kind` and
-    /// the arguments `args` gives before it, and an `answer` line with the
-    /// raw answer `raw` reads from its result after it. The arguments and
-    /// the answer are read only when the process records.
-    #[cfg(test)]
-    pub(crate) fn call<R>(
-        &self,
-        kind: &str,
-        args: impl FnOnce() -> Vec<crate::raw::Raw>,
-        make: impl FnOnce() -> R,
-        raw: impl FnOnce(&R) -> crate::raw::Raw,
-    ) -> R {
-        use crate::line::{Answer, Call};
-        let Self::On(log) = self else {
-            return make();
-        };
-        let number = log.write(&Kind::Call(Call {
-            kind: kind.to_owned(),
-            args: args(),
-        }));
-        let result = make();
-        if let Some(call) = number {
-            log.write(&Kind::Answer(Answer {
-                call,
-                result: raw(&result),
-            }));
-        }
-        result
-    }
-
     /// The next recording id of an object the calling thread received.
     #[must_use]
     pub(crate) fn mint(&self) -> ObjectRef {

@@ -261,7 +261,7 @@ impl Variant {
     }
 }
 
-/// `value` as Windows gave it, for a recording's `answer` line: its type
+/// `value` as Windows gave it, for a recording's `returned` line: its type
 /// tag and its payload, a string as its UTF-16 code units, UI
 /// Automation's two sentinels named apart from another object, and an
 /// object or a type the readers do not read as its tag alone.

@@ -248,7 +248,6 @@ fn without(log: &Log, place: usize) -> Vec<Line> {
         let named = match &mut line.kind {
             Kind::Take(Take::Line(sent)) => Some(sent),
             Kind::Returned(returned) => Some(&mut returned.call),
-            Kind::Answer(answer) => Some(&mut answer.call),
             Kind::Ended(ended) => Some(&mut ended.delivered),
             Kind::Delivered(delivered) => delivered.inside.as_mut(),
             Kind::Panic(panic) => panic.input.as_mut(),

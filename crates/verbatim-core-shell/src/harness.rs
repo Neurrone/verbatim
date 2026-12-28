@@ -224,7 +224,7 @@ impl Fault {
     }
 }
 
-/// Acts `fault` through `acts`, its `call` line written first.
+/// Acts `fault` through `acts`, its `typed` line written first.
 fn act(acts: &mut Acts, fault: TestFault) {
     let Ok(()) = acts.fault(&fault);
 }

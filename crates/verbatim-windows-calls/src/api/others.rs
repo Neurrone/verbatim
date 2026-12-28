@@ -323,7 +323,7 @@ api! {
     pub trait ShellApi, calls ShellCall, kinds ShellKind, in Shell, open, over Misses {
         /// Sets the harness's ready event named `name`.
         Ready => fn ready(name: P<Utf16>) -> P<Signalled>, acts;
-        /// Acts a test's fault on the calling thread: its `call` line is
+        /// Acts a test's fault on the calling thread: its `typed` line is
         /// written before the act, which may end the process, so the log
         /// names why it ended. It reads, since it acts on Core's own process,
         /// whose end its log holds.

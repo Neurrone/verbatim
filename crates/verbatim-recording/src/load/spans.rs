@@ -136,8 +136,6 @@ impl Thread {
             Kind::Typed(_) | Kind::Returned(_) | Kind::Speech(_) => over.goes_on(),
             Kind::Process(_)
             | Kind::Thread(_)
-            | Kind::Call(_)
-            | Kind::Answer(_)
             | Kind::Send(Sent::Pipe(_))
             | Kind::Receive(_)
             | Kind::Clock(_)
@@ -225,8 +223,6 @@ impl Thread {
             | Kind::Take(_)
             | Kind::Receive(_)
             | Kind::Halt(_)
-            | Kind::Call(_)
-            | Kind::Answer(_)
             | Kind::Send(_)
             | Kind::Release(_)
             | Kind::Refused(_)

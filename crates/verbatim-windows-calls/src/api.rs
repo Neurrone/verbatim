@@ -338,7 +338,7 @@ impl<T: Debug> Debug for Held<T> {
 }
 
 /// An API whose calls are recorded: each call made through `api`, with its
-/// `call` and `answer` lines written around it.
+/// `typed` and `returned` lines written around it.
 #[derive(Debug)]
 pub struct Recorded<A> {
     api: A,

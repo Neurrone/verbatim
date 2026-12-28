@@ -17,7 +17,6 @@ use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{
     Exit, Header, Kind, Line, Origin, Part, Release, Returned, Take, Typed, WrittenBy,
 };
-use crate::raw::Raw;
 
 /// What one thread has said so far, for the checks.
 #[derive(Default)]
@@ -255,23 +254,8 @@ pub(super) fn check(
                 }
                 stopped = matches!(line.kind, Kind::Stopped(_));
             }
-            Kind::Call(call) => {
-                let seen = threads.writer(thread, gapped).map_err(rule)?;
-                refuse_unknown(&call.args, &given, gapped).map_err(rule)?;
-                seen.open.insert(n);
-            }
-            Kind::Answer(answer) => {
-                let seen = threads.writer(thread, gapped).map_err(rule)?;
-                if !seen.open.remove(&answer.call) && !lost_there(answer.call) {
-                    return Err(rule(format!(
-                        "an answer to line {}, which is no call of this thread awaiting one",
-                        answer.call
-                    )));
-                }
-                given.receive(objects_in(&answer.result)).map_err(rule)?;
-            }
             Kind::Typed(Typed(call)) => {
-                refuse_unknown_ids(&call.objects(), &given, gapped).map_err(rule)?;
+                refuse_unknown(&call.objects(), &given, gapped).map_err(rule)?;
                 given.receive(call.gives()).map_err(rule)?;
                 threads.writer(thread, gapped).map_err(rule)?.open.insert(n);
                 typed.insert(n, call.clone());
@@ -425,13 +409,6 @@ pub(super) fn unread_answer(call: NonZeroU64, error: &serde_json::Error) -> Stri
     format!("an answer to line {call} that its call's answer type does not read: {error}")
 }
 
-/// Refuses an object in `args` that no earlier answer or callback gave,
-/// unless lines were lost before.
-fn refuse_unknown(args: &[Raw], given: &Given, gapped: bool) -> Result<(), String> {
-    let used: Vec<ObjectId> = args.iter().flat_map(objects_in).collect();
-    refuse_unknown_ids(&used, given, gapped)
-}
-
 /// A `release` line, refused when it releases a reference no line gave to
 /// its object; a `copy` line, refused when it copies an object no line gave
 /// or is numbered as another reference, and giving its own; or
@@ -440,7 +417,7 @@ fn refuse_unknown(args: &[Raw], given: &Given, gapped: bool) -> Result<(), Strin
 /// such as a UI Automation sender.
 fn object_line(kind: &Kind, given: &mut Given, gapped: bool) -> Result<(), String> {
     if let Kind::Copy(copied) = kind {
-        refuse_unknown_ids(&[copied.object], given, gapped)?;
+        refuse_unknown(&[copied.object], given, gapped)?;
         if given.copy(*copied) {
             Ok(())
         } else {
@@ -473,7 +450,7 @@ fn object_line(kind: &Kind, given: &mut Given, gapped: bool) -> Result<(), Strin
 }
 
 /// Refuses an object of `used` that no earlier answer or callback gave, unless lines were lost before.
-fn refuse_unknown_ids(used: &[ObjectId], given: &Given, gapped: bool) -> Result<(), String> {
+fn refuse_unknown(used: &[ObjectId], given: &Given, gapped: bool) -> Result<(), String> {
     if gapped {
         return Ok(());
     }
@@ -484,24 +461,4 @@ fn refuse_unknown_ids(used: &[ObjectId], given: &Given, gapped: bool) -> Result<
                 "a call on {object}, which no answer or callback gave"
             ))
         })
-}
-
-/// Every object `raw` names.
-fn objects_in(raw: &Raw) -> Vec<ObjectId> {
-    match raw {
-        Raw::Object(object) => vec![*object],
-        Raw::Variant(answer) => objects_in(&answer.v),
-        Raw::Operand(operand) => objects_in(&operand.v),
-        Raw::List(items) => items.iter().flat_map(objects_in).collect(),
-        Raw::Int(_)
-        | Raw::Uint(_)
-        | Raw::Float(_)
-        | Raw::Bool(_)
-        | Raw::Str(_)
-        | Raw::Hresult(_)
-        | Raw::Null
-        | Raw::NotSupported
-        | Raw::Mixed
-        | Raw::Unrecognized => Vec::new(),
-    }
 }

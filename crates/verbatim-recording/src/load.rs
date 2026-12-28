@@ -5,8 +5,8 @@
 //!
 //! What it refuses, once, so the replay sees only loaded types: a line
 //! of another process; a thread's line before its `thread` line; a thread
-//! numbered out of order or twice; an `answer` to no call of its thread, or
-//! a second answer to one; a `take` of a stamp no `send` or `receive` line
+//! numbered out of order or twice; a `returned` to no call of its thread, or
+//! a second one to one; a `take` of a stamp no `send` or `receive` line
 //! holds; a reference to an object no answer or callback gave; a `copy`
 //! numbered as another reference; an object given under a clone's number;
 //! a `release` of a reference no line gave;
@@ -14,7 +14,7 @@
 //! after the `stopped` line but finalizing's; and any line after
 //! finalizing's `end`. Every line, written or lost, took a number, so after
 //! a `gap` it accepts what refers to a line lost in it: a `take` of a lost
-//! stamp, an `answer` to a lost call, a reference to an object a lost line
+//! stamp, a `returned` to a lost call, a reference to an object a lost line
 //! gave, and the lines of a thread whose `thread` line was lost. A `gap` or
 //! `stopped` line may be written by a thread before its `thread` line,
 //! since it is written by whichever thread writes next.

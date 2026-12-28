@@ -201,8 +201,6 @@ impl Cursor {
             | Kind::Send(Sent::Pipe(_))
             | Kind::Typed(_)
             | Kind::Returned(_)
-            | Kind::Call(_)
-            | Kind::Answer(_)
             | Kind::Clock(_)
             | Kind::Due(_)
             | Kind::Refused(_)

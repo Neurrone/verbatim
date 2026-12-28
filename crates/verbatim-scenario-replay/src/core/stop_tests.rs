@@ -518,7 +518,7 @@ fn a_fault_ends_core_where_its_call_has_no_answer() {
     }
 }
 
-/// Writes the `call` line of `fault`, and its answer when it `returns`.
+/// Writes the `typed` line of `fault`, and its answer when it `returns`.
 fn fault_line(recorder: &'static Recorder, fault: TestFault, returns: bool) {
     use verbatim_windows_calls::api::{Recorded, ShellApi as _};
     let mut acts = Recorded::new(FaultActs { returns }, recorder);

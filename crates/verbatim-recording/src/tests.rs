@@ -199,6 +199,13 @@ fn pipe(child: LogId, dir: Dir, place: u32) -> PipePlace {
     }
 }
 
+/// A process API recorded into `recorder`, whose calls a test makes: process 1
+/// opens, as an object, and any other is refused with -1.
+fn typed(recorder: &Recorder) -> verbatim_windows_calls::api::Recorded<crate::api_tests::Fake> {
+    let recorder: &'static Recorder = Box::leak(Box::new(recorder.clone()));
+    verbatim_windows_calls::api::Recorded::new(crate::api_tests::Fake, recorder)
+}
+
 fn json(item: &serde_json::Value) -> Json {
     Json::of(item).unwrap()
 }
