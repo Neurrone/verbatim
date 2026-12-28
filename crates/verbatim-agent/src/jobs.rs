@@ -328,7 +328,7 @@ pub(crate) fn exits(pid: u32) -> io::Result<Vec<ProcessExit>> {
     JOBS.lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get(&pid)
-        .map(|record| record.exited_processes())
+        .map(JobRecord::exited_processes)
         .ok_or_else(|| io::Error::other(format!("the agent did not launch process {pid}")))
 }
 
@@ -450,7 +450,9 @@ mod tests {
         let launched = u32::MAX - 7;
         let record = |exits: Vec<ProcessExit>| {
             let mut record = JobRecord::default();
-            exits.into_iter().for_each(|exit| record.record(exit));
+            for exit in exits {
+                record.record(exit);
+            }
             record
         };
         let set = |exits| {
