@@ -44,7 +44,7 @@ slow-timeout = { period = "10s", terminate-after = 3 }
 # as two of the tests nextest runs at once, one for each processor, since a
 # Verbatim is a guardian, a Core and several readers: two at once on GitHub's
 # four processors, six on twelve. As one each, four shared those four
-# processors, a hung Core's dump, written below normal priority, and the next
+# processors, a hung Core's dump, then written below normal priority, and the next
 # Core's start took seconds, and tests ended at 8 to 9.8 of their 10 seconds, one
 # past its last wait (Claude, 2026-12-24). As two each the whole step takes about
 # a quarter longer there, and as three each nearly twice as long. A test counts as
