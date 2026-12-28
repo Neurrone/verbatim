@@ -498,23 +498,25 @@ impl Guardian<'_> {
     /// One a debugger is attached to has the limit again, but for a crash's; any
     /// other is ended as hung.
     fn limit_passed(&mut self, phase: Phase, hung: Hung, instance: &Instance) -> io::Result<Next> {
-        let Some(core) = phase.core() else {
-            return Ok(Next::Go(phase));
-        };
-        match core.process.exit() {
-            ExitRead::Exited(_) | ExitRead::Unread(_) => return self.core_exited(phase, instance),
-            ExitRead::Running | ExitRead::WaitFailed(_) => {}
+        let exited = phase.core().is_some_and(|core| match core.process.exit() {
+            ExitRead::Exited(_) | ExitRead::Unread(_) => true,
+            ExitRead::Running | ExitRead::WaitFailed(_) => false,
+        });
+        if exited {
+            return self.core_exited(phase, instance);
         }
-        let again = hung != Hung::AfterItsCrash && debugged(core);
+        let again = |core: &CoreRun| hung != Hung::AfterItsCrash && debugged(core);
         let (core, asked) = match phase {
-            Phase::Starting { core, .. } if again => {
+            Phase::Starting { core, .. } if again(&core) => {
                 let deadline = unbiased_now()?.saturating_add(STARTUP_LIMIT);
                 return Ok(Next::Go(Phase::Starting { core, deadline }));
             }
-            Phase::Stopping { core, then, .. } if again => {
+            Phase::Stopping { core, then, .. } if again(&core) => {
                 return Ok(Next::Go(stopping(core, then)?));
             }
-            Phase::Running { core } if again => return Ok(Next::Go(Phase::Running { core })),
+            Phase::Running { core } if again(&core) => {
+                return Ok(Next::Go(Phase::Running { core }));
+            }
             Phase::Starting { core, .. } | Phase::Running { core } => (core, Asked::Unasked),
             Phase::Stopping { core, then, .. } => (core, Asked::Stop(then)),
             phase @ (Phase::Ending { .. }
