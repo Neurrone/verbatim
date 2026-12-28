@@ -7,20 +7,31 @@
 
 use std::collections::BTreeSet;
 
-/// The statuses cargo-nextest gives a test that did not pass, at the start
-/// of its line: `FAIL [   0.004s] (12/300) <binary> <test>`.
-const NEXTEST_FAILURES: &[&str] = &[
-    "FAIL",
-    "TIMEOUT",
-    "ABORT",
-    "SIGSEGV",
-    "SIGABRT",
-    "SIGILL",
-    "SIGBUS",
-    "SIGKILL",
-    "SIGTERM",
-    "LEAK-FAIL",
-];
+/// Whether `status`, which cargo-nextest gives a test at the start of its line
+/// (`FAIL [   0.004s] (12/300) <binary> <test>`), says that it did not pass.
+///
+/// These are all the statuses of cargo-nextest 0.9.151, the version
+/// `.config/nextest.toml` pins (`status_str`, `short_status_str` and
+/// `write_status_line_prefix` in its
+/// `nextest-runner/src/reporter/displayer/imp.rs`), but for a setup script's,
+/// of which the workspace has none.
+fn is_failure(status: &str) -> bool {
+    // A retry's words are shorter, and a signal's name among them loses its
+    // `SIG`, so there every word but the one a passed try has is a failure.
+    if let Some((_, word)) = status
+        .strip_prefix("TRY ")
+        .and_then(|counted| counted.split_once(' '))
+    {
+        return word != "PASS";
+    }
+    matches!(
+        status,
+        "FAIL" | "FAIL + LEAK" | "XFAIL" | "LEAK-FAIL" | "TIMEOUT" | "ABORT"
+    ) || status.starts_with("SIG")
+        || status.starts_with("ABORT SIG ")
+        // Passed on a retry, where that is set to fail.
+        || status.starts_with("FLKY-FL ")
+}
 
 /// A test a run reports as failed.
 #[derive(Debug, PartialEq, Eq)]
@@ -123,8 +134,12 @@ struct NextestLine<'a> {
 /// time is `[> 10.000s]`, has none yet.
 fn nextest_line(line: &str) -> Option<NextestLine<'_>> {
     let (status, rest) = line.trim_start().split_once(" [")?;
-    // The run's own `Summary [  59.220s]` is no test's.
-    if !status.chars().all(|c| c.is_ascii_uppercase() || c == '-') {
+    // The run's own `Summary [  59.220s]` is no test's. A test's can hold more
+    // than one word, such as `FAIL + LEAK` and `TRY 2 FAIL`.
+    if !status
+        .chars()
+        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || " +-/".contains(c))
+    {
         return None;
     }
     let (time, rest) = rest.split_once(']')?;
@@ -148,7 +163,7 @@ fn nextest_line(line: &str) -> Option<NextestLine<'_>> {
 /// The test a cargo-nextest line reports as failed.
 fn nextest_failure(line: &str) -> Option<FailedTest> {
     let line = nextest_line(line)?;
-    (NEXTEST_FAILURES.contains(&line.status)).then(|| FailedTest::Nextest {
+    is_failure(line.status).then(|| FailedTest::Nextest {
         binary: line.binary.to_owned(),
         test: line.test.to_owned(),
     })
@@ -254,6 +269,47 @@ error: test run failed
                 },
             ]
         );
+    }
+
+    /// Each status of the pinned cargo-nextest that says a test did not pass
+    /// names it, and none of a test that passed does. The lines are those of
+    /// its own snapshot (`status_line_all_variants`).
+    #[test]
+    fn every_failing_status_of_nextest_names_its_test() {
+        let failing = [
+            "        FAIL",
+            " FAIL + LEAK",
+            "       XFAIL",
+            "   LEAK-FAIL",
+            "     TIMEOUT",
+            "       ABORT",
+            "     SIGSEGV",
+            "ABORT SIG 40",
+            "  TRY 2 FAIL",
+            " TRY 2 FL+LK",
+            "TRY 2 LKFAIL",
+            "   TRY 2 TMT",
+            "  TRY 2 SEGV",
+            " FLKY-FL 2/2",
+        ];
+        let passing = [
+            "        PASS",
+            "        LEAK",
+            "TIMEOUT-PASS",
+            "        SLOW",
+            " SLOW + LEAK",
+            " SLOW+TMPASS",
+            "  TRY 2 PASS",
+            "   FLAKY 2/2",
+        ];
+        let named = |status: &&str| {
+            let line = format!("{status} [   1.000s] ( 10/100) my-binary-id test_name");
+            !failed_tests(&line).is_empty()
+        };
+        let missed: Vec<_> = failing.iter().filter(|status| !named(status)).collect();
+        assert_eq!(missed, Vec::<&&str>::new(), "failures not named");
+        let wrong: Vec<_> = passing.iter().filter(|status| named(status)).collect();
+        assert_eq!(wrong, Vec::<&&str>::new(), "passes named as failures");
     }
 
     /// The longest come first, passed or failed, each once however often it is
