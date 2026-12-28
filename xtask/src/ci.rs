@@ -438,7 +438,8 @@ fn replay_times(log: &Path) -> Vec<String> {
 }
 
 /// Runs cargo with `cargo_args`, its output and errors both written to
-/// `log`, failing when it cannot start or exits with failure.
+/// `log`, failing when it cannot start or exits with failure. Each program that
+/// a `cargo build` names with `--bin` is then started once ([`first_start`]).
 pub(super) fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
     let file =
         File::create(log).map_err(|error| format!("could not write {}: {error}", log.display()))?;
@@ -451,11 +452,45 @@ pub(super) fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
         .stderr(errors)
         .status()
         .map_err(|error| format!("could not run cargo: {error}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(status.to_string())
+    if !status.success() {
+        return Err(status.to_string());
     }
+    #[cfg(windows)]
+    for program in built(cargo_args) {
+        let folder =
+            crate::agent::target_dir(workspace_root(), env::var_os("CARGO_TARGET_DIR").as_deref());
+        first_start(&folder.join("debug").join(format!("{program}.exe")))?;
+    }
+    Ok(())
+}
+
+/// The programs that `cargo_args` builds by name; none for another command.
+#[cfg(windows)]
+fn built(cargo_args: &[String]) -> impl Iterator<Item = &String> {
+    let named = cargo_args.windows(2).filter(|pair| pair[0] == "--bin");
+    let builds = cargo_args.first().is_some_and(|command| command == "build");
+    named.map(|pair| &pair[1]).filter(move |_| builds)
+}
+
+/// Starts `program` and ends it before any of its code runs. Windows holds the
+/// first start of a new program file inside `CreateProcess`, a second or more on a
+/// busy machine, and a test of Verbatim's processes would spend its few seconds on
+/// it (Claude, 2026-12-28; `docs/flaky-tests.md`).
+#[cfg(windows)]
+fn first_start(program: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt as _;
+
+    /// Windows' `CREATE_SUSPENDED`.
+    const CREATE_SUSPENDED: u32 = 4;
+    let failed = |error: std::io::Error| format!("could not start {}: {error}", program.display());
+    let mut command = Command::new(program);
+    let mut started = command
+        .creation_flags(CREATE_SUSPENDED)
+        .spawn()
+        .map_err(failed)?;
+    started.kill().map_err(failed)?;
+    started.wait().map_err(failed)?;
+    Ok(())
 }
 
 /// One cargo invocation of `ci`: the step's name and cargo's arguments.
@@ -706,6 +741,22 @@ mod tests {
             replay_times(&temp.path().join("none")),
             Vec::<String>::new()
         );
+    }
+
+    /// Of cargo's commands, only a build's named programs are started once, none
+    /// of whose code runs, and one that is not there fails the step.
+    #[cfg(windows)]
+    #[test]
+    fn the_programs_a_build_names_are_started_once() {
+        let names = |list: &[&str]| built(&args(list)).cloned().collect::<Vec<_>>();
+        let build = ["build", "-p", "a", "--bin", "one", "--bin", "two"];
+        assert_eq!(names(&build), ["one", "two"]);
+        assert_eq!(names(&["run", "--quiet", "--bin", "one"]), [""; 0]);
+
+        let temp = verbatim_test_temp::TempFolder::new("xtask-first-start");
+        assert!(first_start(&temp.path().join("none.exe")).is_err());
+        let own = env::current_exe().expect("this test's program");
+        assert_eq!(first_start(&own), Ok(()));
     }
 
     /// A log's name is its step's, lower case, with one `-` for each run of

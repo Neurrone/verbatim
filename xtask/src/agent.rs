@@ -88,7 +88,7 @@ impl Drop for Agent {
 /// The directory cargo builds into: `target_env`, the `CARGO_TARGET_DIR`
 /// value, when set, resolved against the workspace root as cargo resolves
 /// a relative one from the root it runs in, else `target` under the root.
-fn target_dir(root: &Path, target_env: Option<&OsStr>) -> PathBuf {
+pub fn target_dir(root: &Path, target_env: Option<&OsStr>) -> PathBuf {
     target_env.map_or_else(|| root.join("target"), |dir| root.join(dir))
 }
 
