@@ -2883,19 +2883,19 @@ gesture	editableText.py	EditableText.script_caret_nextParagraph: kb:control+down
 gesture	editableText.py	EditableText.script_caret_nextSentence: kb:alt+downArrow	text	core	caret and editing (hot path)
 gesture	editableText.py	EditableText.script_caret_previousParagraph: kb:control+upArrow	text	core	caret and editing (hot path)
 gesture	editableText.py	EditableText.script_caret_previousSentence: kb:alt+upArrow	text	core	caret and editing (hot path)
-gesture	globalCommands.py	GlobalCommands.script_activateAudioSettingsDialog: kb:NVDA+control+u	gui		
+gesture	globalCommands.py	GlobalCommands.script_activateAudioSettingsDialog: kb:NVDA+control+u	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
 gesture	globalCommands.py	GlobalCommands.script_activateBrailleDisplayDialog: kb:NVDA+control+a	braille-core	core	's braille feature; braille
 gesture	globalCommands.py	GlobalCommands.script_activateBrowseModeDialog: kb:NVDA+control+b	browse	core	opens a settings panel
 gesture	globalCommands.py	GlobalCommands.script_activateConfigProfilesDialog: kb:NVDA+control+p	profiles	core	opens a configurability dialog
 gesture	globalCommands.py	GlobalCommands.script_activateDocumentFormattingDialog: kb:NVDA+control+d	document-formatting	core	opens a configurability dialog
-gesture	globalCommands.py	GlobalCommands.script_activateGeneralSettingsDialog: kb:NVDA+control+g	gui		
-gesture	globalCommands.py	GlobalCommands.script_activateKeyboardSettingsDialog: kb:NVDA+control+k	gui		
+gesture	globalCommands.py	GlobalCommands.script_activateGeneralSettingsDialog: kb:NVDA+control+g	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
+gesture	globalCommands.py	GlobalCommands.script_activateKeyboardSettingsDialog: kb:NVDA+control+k	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
 gesture	globalCommands.py	GlobalCommands.script_activateMagnifierSettingsDialog: kb:NVDA+control+w	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_activateMouseSettingsDialog: kb:NVDA+control+m	mouse-touch	core	opens a configurability dialog
 gesture	globalCommands.py	GlobalCommands.script_activateObjectPresentationDialog: kb:NVDA+control+o	own-windows		
 gesture	globalCommands.py	GlobalCommands.script_activatePythonConsole: kb:NVDA+control+z	console	extension	opens the extension console, which takes the Python console's place
 gesture	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog: kb:NVDA+control+s	gui		
-gesture	globalCommands.py	GlobalCommands.script_activateVoiceDialog: kb:NVDA+control+v	gui		
+gesture	globalCommands.py	GlobalCommands.script_activateVoiceDialog: kb:NVDA+control+v	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
 gesture	globalCommands.py	GlobalCommands.script_braille_dots: bk:dots	braille-core	core	braille
 gesture	globalCommands.py	GlobalCommands.script_braille_enter: bk:dot8	braille-core	core	braille
 gesture	globalCommands.py	GlobalCommands.script_braille_eraseLastCell: bk:dot7	braille-core	core	braille
@@ -3673,17 +3673,17 @@ script	editableText.py	EditableText.script_caret_previousParagraph	text	core	car
 script	editableText.py	EditableText.script_caret_previousSentence	text	core	caret and editing (hot path)
 script	editableText.py	EditableTextWithoutAutoSelectDetection.script_caret_changeSelection	text	core	caret and editing (hot path)
 script	globalCommands.py	GlobalCommands.script_activateAdvancedSettings	own-windows		
-script	globalCommands.py	GlobalCommands.script_activateAudioSettingsDialog	gui		
+script	globalCommands.py	GlobalCommands.script_activateAudioSettingsDialog	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
 script	globalCommands.py	GlobalCommands.script_activateBrailleDisplayDialog	braille-core	core	's braille feature; braille
 script	globalCommands.py	GlobalCommands.script_activateBrailleSettingsDialog	braille-core	core	's braille feature; braille
 script	globalCommands.py	GlobalCommands.script_activateBrowseModeDialog	browse	core	opens a settings panel
 script	globalCommands.py	GlobalCommands.script_activateConfigProfilesDialog	profiles	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateDefaultDictionaryDialog	speech-text	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateDocumentFormattingDialog	document-formatting	core	opens a configurability dialog
-script	globalCommands.py	GlobalCommands.script_activateGeneralSettingsDialog	gui		
+script	globalCommands.py	GlobalCommands.script_activateGeneralSettingsDialog	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
 script	globalCommands.py	GlobalCommands.script_activateInputCompositionDialog	ime	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateInputGesturesDialog	input-help	core	opens a configurability dialog
-script	globalCommands.py	GlobalCommands.script_activateKeyboardSettingsDialog	gui		
+script	globalCommands.py	GlobalCommands.script_activateKeyboardSettingsDialog	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
 script	globalCommands.py	GlobalCommands.script_activateMagnifierSettingsDialog	magnifier		
 script	globalCommands.py	GlobalCommands.script_activateMouseSettingsDialog	mouse-touch	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateObjectPresentationDialog	own-windows		
@@ -3695,7 +3695,7 @@ script	globalCommands.py	GlobalCommands.script_activateSpeechSymbolsDialog	speec
 script	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog	gui		
 script	globalCommands.py	GlobalCommands.script_activateTemporaryDictionaryDialog	speech-text	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateVisionSettingsDialog	curtain	core	screen curtain and vision
-script	globalCommands.py	GlobalCommands.script_activateVoiceDialog	gui		
+script	globalCommands.py	GlobalCommands.script_activateVoiceDialog	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
 script	globalCommands.py	GlobalCommands.script_activateVoiceDictionaryDialog	speech-text	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateWindowsOCRSettings	ocr		
 script	globalCommands.py	GlobalCommands.script_braille_cycleCursorShape	braille-core	core	braille

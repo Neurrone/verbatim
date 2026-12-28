@@ -71,7 +71,7 @@ It ends the tries, and speech is asked for what they were laid over. Where there
 
 ### Opening, and boxes with no question
 
-A key command and the menu both ask Core for a page (`Open`), and Core shows it. Before a synthesizer first runs, and for the settings dialog during a switch, the newest page asked for waits in Core, so no window opens without the synthesizer's controls.
+The menu's Settings item, the key of Select Synthesizer and the button that opens it all ask Core for a page (`Open`), and Core shows it. Before a synthesizer first runs, and for the settings dialog during a switch, the newest page asked for waits in Core, so no window opens without the synthesizer's controls.
 
 `Notice`, which is provisional, has the GUI tell the user of something in a box that no change of the dialog's asked for:
 
@@ -105,7 +105,7 @@ The GUI builds its windows from [`crates/verbatim-settings/src/pages.rs`](https:
 
 **A new kind of control** is a variant of `Kind`. Then the compiler asks for its value in `dialog.rs` and its form in `dialog/window.rs`, a variant of `ControlKind` (`bridge.rs`). It asks for nothing in `cpp/gui.cpp`, where `Build` makes the widget and `Show` gives it its value: `Build` ends Verbatim at a kind it does not know, and `Show` passes over a widget it does not know.
 
-**A page** is an entry of `pages`, its name in `PageId`, its title's message and, if NVDA has one, its key command in `crates/verbatim-core-rewrite/src/features/gui.rs`.
+**A page** is an entry of `pages`, its name in `PageId` and its title's message. It gets no key of its own ([the parity entry](https://github.com/Neurrone/verbatim/blob/main/docs/parity/system.md#keys-that-open-one-page-of-the-settings)).
 
 **An explanation** is shown on the screen and heard too: a page's once as the focus enters the page, a control's each time the control is focused. The shown text is a multi-line field outside the Tab order, and the page or the control has the same words as its accessible description. Of the controls, only a check box, a choice and a slider have one so far: the explanation of a typed number would be shown and not heard, and that of a check box in a list or of a name with its button not even shown. A static text or a single-line field would be said twice, since both readers take those as the dialog's own text.
 
@@ -157,7 +157,7 @@ Core asks the audio thread for it directly, and only the answer puts it in effec
 - **A rate tried, applied, and refused by speech.** The file keeps what it had, and the control shows what runs.
 - **A value tried ends the host, and the user applies it and quits before the answer.** It never reaches the file, so the next start is unharmed.
 - **A rate tried, stepped by the ring, then OK or Cancel.** The step stays.
-- **Select Synthesizer's OK, Escape, then the settings dialog's key.** The page waits until a synthesizer runs. If the switch failed, its box comes first, and the page is refused under it.
+- **Select Synthesizer's OK, Escape, then the menu's Settings item.** The page waits until a synthesizer runs. If the switch failed, its box comes first, and the page is refused under it.
 - **A new audio device does not open, with the sounds' volume changed beside it.** The volume is saved. The box comes over the dialog, which stays open and shows the device before.
 - **A failure is told of while the settings dialog and Select Synthesizer are both open.** The box comes over the one the user was last in, whichever asked, so closing it leaves the user there.
 - **An audio device chosen, and Verbatim quits before it has opened.** The file has the one before.

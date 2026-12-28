@@ -1,8 +1,7 @@
 //! Verbatim's own windows opened by a command: NVDA's `script_showGui`
-//! (`globalCommands.py` 2630 to 2637), which opens NVDA's menu, and the
-//! scripts that open a page of its settings (3468 to 3525), and the one that
-//! saves the settings (3725 to 3732). They live
-//! here until the extensions phase places NVDA's global commands.
+//! (`globalCommands.py` 2630 to 2637), which opens NVDA's menu, the one that opens
+//! Select Synthesizer (3478 to 3486), and the one that saves the settings (3725 to
+//! 3732). They live here until the extensions phase places NVDA's global commands.
 
 use verbatim_input::KeyUse;
 use verbatim_settings::dialog::PageId;
@@ -23,14 +22,6 @@ pub const SHOW_GUI: &str = "kb:v+verbatim";
 pub enum Script {
     /// `script_showGui`.
     ShowGui,
-    /// `script_activateGeneralSettingsDialog`.
-    ActivateGeneralSettingsDialog,
-    /// `script_activateVoiceDialog`.
-    ActivateVoiceDialog,
-    /// `script_activateAudioSettingsDialog`.
-    ActivateAudioSettingsDialog,
-    /// `script_activateKeyboardSettingsDialog`.
-    ActivateKeyboardSettingsDialog,
     /// `script_activateSynthesizerDialog`.
     ActivateSynthesizerDialog,
     /// `script_saveConfiguration`.
@@ -46,18 +37,6 @@ impl Script {
                 "docs/parity/input.md#spoken-vocabulary-and-key-layouts",
                 &[Ours::Keys(&["kb:v+verbatim"])],
             )),
-            Self::ActivateGeneralSettingsDialog => Against::Nvda(Nvda::same(
-                "GlobalCommands.script_activateGeneralSettingsDialog",
-            )),
-            Self::ActivateVoiceDialog => {
-                Against::Nvda(Nvda::same("GlobalCommands.script_activateVoiceDialog"))
-            }
-            Self::ActivateAudioSettingsDialog => Against::Nvda(Nvda::same(
-                "GlobalCommands.script_activateAudioSettingsDialog",
-            )),
-            Self::ActivateKeyboardSettingsDialog => Against::Nvda(Nvda::same(
-                "GlobalCommands.script_activateKeyboardSettingsDialog",
-            )),
             Self::ActivateSynthesizerDialog => Against::Nvda(Nvda::same(
                 "GlobalCommands.script_activateSynthesizerDialog",
             )),
@@ -68,6 +47,28 @@ impl Script {
     }
 }
 
+/// NVDA's commands that Verbatim leaves out, each by its script, with the parity entry that
+/// says why.
+#[cfg(test)]
+pub(crate) const LEFT_OUT: &[(&str, &str)] = &[
+    (
+        "GlobalCommands.script_activateGeneralSettingsDialog",
+        PAGE_KEYS,
+    ),
+    ("GlobalCommands.script_activateVoiceDialog", PAGE_KEYS),
+    (
+        "GlobalCommands.script_activateAudioSettingsDialog",
+        PAGE_KEYS,
+    ),
+    (
+        "GlobalCommands.script_activateKeyboardSettingsDialog",
+        PAGE_KEYS,
+    ),
+];
+
+#[cfg(test)]
+const PAGE_KEYS: &str = "docs/parity/system.md#keys-that-open-one-page-of-the-settings";
+
 /// The commands that open Verbatim's own windows, and the one that saves the settings.
 pub const COMMANDS: &[Command] = &[
     Command::new(
@@ -77,42 +78,8 @@ pub const COMMANDS: &[Command] = &[
         Flags::DEFAULT,
     ),
     Command::new(
-        CommandName::Gui(Script::ActivateGeneralSettingsDialog),
-        Scope::Global("activate general settings dialog", |cx, _press| {
-            open_page(cx, PageId::general())
-        }),
-        (&["kb:control+g+verbatim"], KeyUse::Swallowed),
-        Flags::DEFAULT,
-    ),
-    Command::new(
-        CommandName::Gui(Script::ActivateVoiceDialog),
-        Scope::Global("activate speech settings dialog", |cx, _press| {
-            open_page(cx, PageId::speech())
-        }),
-        (&["kb:control+v+verbatim"], KeyUse::Swallowed),
-        Flags::DEFAULT,
-    ),
-    Command::new(
-        CommandName::Gui(Script::ActivateAudioSettingsDialog),
-        Scope::Global("activate audio settings dialog", |cx, _press| {
-            open_page(cx, PageId::audio())
-        }),
-        (&["kb:control+u+verbatim"], KeyUse::Swallowed),
-        Flags::DEFAULT,
-    ),
-    Command::new(
-        CommandName::Gui(Script::ActivateKeyboardSettingsDialog),
-        Scope::Global("activate keyboard settings dialog", |cx, _press| {
-            open_page(cx, PageId::keyboard())
-        }),
-        (&["kb:control+k+verbatim"], KeyUse::Swallowed),
-        Flags::DEFAULT,
-    ),
-    Command::new(
         CommandName::Gui(Script::ActivateSynthesizerDialog),
-        Scope::Global("activate synthesizer dialog", |cx, _press| {
-            open_page(cx, PageId::synthesizer())
-        }),
+        Scope::Global("activate synthesizer dialog", select_synthesizer),
         (&["kb:control+s+verbatim"], KeyUse::Swallowed),
         Flags::DEFAULT,
     ),
@@ -135,11 +102,11 @@ fn show_gui(mut cx: Cx, _press: Pressed) -> Running {
     })
 }
 
-/// NVDA's script of one page of its settings: the dialog is opened at `page`.
-/// NVDA's block while a modal dialog is open is the GUI's own.
-fn open_page(mut cx: Cx, page: PageId) -> Running {
+/// `script_activateSynthesizerDialog`. NVDA's block while a modal dialog is open is the
+/// GUI's own.
+fn select_synthesizer(mut cx: Cx, _press: Pressed) -> Running {
     Box::pin(async move {
-        cx.open_settings(page);
+        cx.open_settings(PageId::synthesizer());
         Ok(())
     })
 }

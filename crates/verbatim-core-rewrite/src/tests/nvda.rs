@@ -495,6 +495,26 @@ fn wrong_command(name: &str, gestures: [&[&str]; 2], against: Against, items: &s
     }
 }
 
+/// What fails of the commands of NVDA's said to be left out, `left_out`, against `items`
+/// and the scripts Verbatim's commands are.
+fn wrong_left_out(left_out: &[(&str, &str)], ours: &[Against], items: &str) -> Vec<String> {
+    let scripts = of_kind(items, "script");
+    let mut wrong = Vec::new();
+    for (left, entry) in left_out {
+        if !scripts.iter().any(|(script, ..)| script == left) {
+            wrong.push(format!("{left}: NVDA has no such command"));
+        }
+        let is_it = |one: &Against| matches!(one, Against::Nvda(nvda) if nvda.name == *left);
+        if ours.iter().any(is_it) {
+            wrong.push(format!(
+                "{left}: Verbatim has it, and it is said to be left out"
+            ));
+        }
+        wrong.extend(is_an_entry(entry).err());
+    }
+    wrong
+}
+
 /// What fails of the settings no file holds yet.
 fn wrong_unfiled(items: &str) -> Vec<String> {
     let mut wrong = Vec::new();
@@ -543,6 +563,43 @@ fn the_commands_keys_are_nvdas_or_differ_by_a_parity_entry() {
     }
     assert!(checked > 0);
     assert_eq!(wrong, NONE);
+}
+
+/// How each of Verbatim's commands stands to NVDA's.
+fn commands() -> Vec<Against> {
+    let every = features::COMMANDS.iter().flat_map(|feature| feature.iter());
+    every.map(|command| command.name().nvda()).collect()
+}
+
+#[test]
+fn the_commands_left_out_are_nvdas_and_have_a_parity_entry() {
+    let left_out = features::gui::LEFT_OUT;
+    assert_eq!(wrong_left_out(left_out, &commands(), ITEMS), NONE);
+}
+
+#[test]
+fn a_command_wrongly_left_out_fails_the_check() {
+    const ENTRY: &str = "docs/parity/system.md#keys-that-open-one-page-of-the-settings";
+    let save = "GlobalCommands.script_saveConfiguration";
+    for (left, entry, why) in [
+        (
+            save,
+            ENTRY,
+            "GlobalCommands.script_saveConfiguration: Verbatim has it, and it is said to be left out",
+        ),
+        (
+            "GlobalCommands.script_none",
+            ENTRY,
+            "GlobalCommands.script_none: NVDA has no such command",
+        ),
+        (
+            "GlobalCommands.script_activateVoiceDialog",
+            "docs/parity/system.md#none",
+            "docs/parity/system.md#none is no parity entry",
+        ),
+    ] {
+        assert_eq!(wrong_left_out(&[(left, entry)], &commands(), ITEMS), [why]);
+    }
 }
 
 /// NVDA's list with one line's text changed.

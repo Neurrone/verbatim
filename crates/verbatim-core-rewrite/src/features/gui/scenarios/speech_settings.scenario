@@ -19,17 +19,21 @@ start-reader
   until handled
 press verbatim+control+s
   until focus Synthesizer:
-press verbatim+control+v
-  until handled
-press alt+r
+press verbatim+v
+  then press s
+  until focus General
+press downarrow
+  then press alt+r
   until focus Rate:
 press downarrow
   until handled
 press escape
   until focus Synthesizer:
-press verbatim+control+v
-  until handled
-press alt+r
+press verbatim+v
+  then press s
+  until focus General
+press downarrow
+  then press alt+r
   until focus Rate:
 press downarrow
   until handled
@@ -41,7 +45,11 @@ type 50
   until handled
 press enter
   until saved speech.spelling.espeak.capital_pitch_change 50
-press verbatim+control+v
+press verbatim+v
+  then press s
+  until focus General
+press downarrow
+  then press tab
   until handled
 press tab
   then press enter

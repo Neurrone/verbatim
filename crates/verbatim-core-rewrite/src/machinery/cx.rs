@@ -406,8 +406,8 @@ impl Cx {
         self.with(true, |shared| shared.effects.push(Effect::ShowMenu));
     }
 
-    /// Opens the settings dialog at `page`, as NVDA's `popupSettingsDialog` does
-    /// (`gui/__init__.py` 265 to 281).
+    /// Opens the window of settings that `page` names, as NVDA's `popupSettingsDialog`
+    /// does (`gui/__init__.py` 265 to 281).
     pub fn open_settings(&mut self, page: PageId) {
         self.with_turn(true, |shared, turn| {
             let trace = turn.borrow().trace();

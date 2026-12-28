@@ -11,7 +11,11 @@ fixture text-box text="alpha"
 body
 start-reader
   until handled
-press verbatim+control+u
+press verbatim+v
+  then press s
+  until focus General
+press a
+  then press tab
   until focus Audio output device:
 press tab
   until focus Volume of Verbatim sounds follows voice volume

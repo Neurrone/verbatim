@@ -1,4 +1,4 @@
-# The settings dialog's Keyboard page, by its key: in the list of the Verbatim keys the two
+# The settings dialog's Keyboard page, which Control+Shift+Tab reaches from the first: in the list of the Verbatim keys the two
 # checked by default are unchecked, Apply is refused with none checked, and Insert is
 # checked again. Then the laptop layout is kept by Apply with no restart. The laptop
 # layout's key for the settings ring then runs there and then, which the keyboard hook
@@ -14,7 +14,11 @@ fixture text-box text="alpha"
 body
 start-reader
   until handled
-press verbatim+control+k
+press verbatim+v
+  then press s
+  until focus General
+press control+shift+tab
+  then press tab
   until focus Keyboard layout:
 press tab
   until focus caps lock

@@ -8,16 +8,17 @@ fixture text-box text="alpha"
 body
 start-reader
   until handled
-press verbatim+control+g
-  until focus Play sounds when starting or exiting Verbatim
+press verbatim+v
+  then press s
+  until focus General
 press verbatim+control+s
   until focus Synthesizer:
 press downarrow
   until handled
 press enter
-  until focus Play sounds when starting or exiting Verbatim
+  until focus General
 press tab
-  until focus Logging level:
+  until focus Play sounds when starting or exiting Verbatim
 quit-reader
   until exit
 check exit-code 0

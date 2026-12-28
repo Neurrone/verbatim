@@ -745,36 +745,38 @@ fn verbatim_v_runs_show_gui_and_shows_the_menu() {
     assert!(rig.idle());
 }
 
-/// NVDA's key for each page of the settings that has one opens the dialog at that page,
-/// and its key for Select Synthesizer opens that window.
+/// NVDA's key for Select Synthesizer opens that window, and its keys for one page of the
+/// settings are bound to nothing, so they go to the application.
 #[test]
-fn the_keys_of_a_settings_page_open_the_dialog_at_it() {
-    for (keys, page) in [
-        ("kb:control+g+verbatim", "general"),
-        ("kb:control+v+verbatim", "speech"),
-        ("kb:control+u+verbatim", "audio"),
-        ("kb:control+k+verbatim", "keyboard"),
-        ("kb:control+s+verbatim", "synthesizer"),
+fn a_key_opens_select_synthesizer_and_none_a_page_of_the_settings() {
+    let mut rig = super::speech_settings::runs(None, &[], &super::speech_settings::AT_START);
+    let none = UserMap::default();
+    let resolved = |rig: &Rig, keys| {
+        let core = rig.reducer.core();
+        resolve_in(&core, &gesture(keys), features::COMMANDS, &none, OPEN)
+    };
+    for keys in [
+        "kb:control+g+verbatim",
+        "kb:control+v+verbatim",
+        "kb:control+u+verbatim",
+        "kb:control+k+verbatim",
     ] {
-        let mut rig = super::speech_settings::runs(None, &[], &super::speech_settings::AT_START);
-        let none = UserMap::default();
-        let runs = resolve_in(
-            &rig.reducer.core(),
-            &gesture(keys),
-            features::COMMANDS,
-            &none,
-            OPEN,
-        );
-        let press = Press::new(
-            KeySeq::new(1),
-            crate::Goes::NOT_NOW,
-            rig.now,
-            KeySpeech::Cancels,
-            false,
-        );
-        let did = rig.step(Input::Pressed(press, runs));
-        assert_eq!(did, [format!("dialog show {page}")], "{keys}");
+        assert_eq!(named(resolved(&rig, keys)), "Unbound", "{keys}");
+        for file in &*LAYOUTS {
+            let mut every = features::COMMANDS.iter().flat_map(|feature| feature.iter());
+            assert!(!every.any(|command| command.gestures(file).any(|bound| bound == keys)));
+        }
     }
+    let runs = resolved(&rig, "kb:control+s+verbatim");
+    let press = Press::new(
+        KeySeq::new(1),
+        crate::Goes::NOT_NOW,
+        rig.now,
+        KeySpeech::Cancels,
+        false,
+    );
+    let did = rig.step(Input::Pressed(press, runs));
+    assert_eq!(did, ["dialog show synthesizer"]);
 }
 
 #[test]

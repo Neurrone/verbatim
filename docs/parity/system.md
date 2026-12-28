@@ -75,6 +75,14 @@ Verbatim uses English until `locale` in the settings file names a language, what
 
 **Approved** (Dickson, 2026-12-27), until Verbatim's translations ship; it then follows Windows' language, as NVDA does.
 
+### Keys that open one page of the settings
+
+NVDA has a key for each of several panels of its settings, among them NVDA+Control+G (General), NVDA+Control+V (Speech), NVDA+Control+U (Audio) and NVDA+Control+K (Keyboard) (`globalCommands.py` 3468 to 3552).
+
+Verbatim has no key for one page: its settings are easy enough to reach by the menu's Settings item, and the keys are free for other commands. Until one takes them they go to the application, as any key with the Verbatim key that no command has. Select Synthesizer keeps its key, Verbatim+Control+S.
+
+**Approved** (Dickson, 2026-12-28).
+
 ### The settings dialog's speech controls
 
 NVDA leaves a speech setting's control as the user set it when the driver refuses or clamps the value.
@@ -101,7 +109,7 @@ NVDA's Apply keeps the user waiting until every page is saved, then focuses the 
 
 NVDA's Audio panel has no text before its controls: the focus entering it is said as "Audio  property page" and then the control (captured, 2026-12-28; `AudioPanel`, `gui/settingsDialogs.py` 3688 to 3760). Nothing there says that the volume of speech is on another panel.
 
-Verbatim's Audio page begins with a paragraph, shown on the page and said once as the focus enters it, by Tab, Control+Tab, Alt+Tab or the page's key: "Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer." It is the page's accessible description, so NVDA, which was heard with this dialog entering by Tab, by Control+Shift+Tab and as the dialog opens at the page, says it in the same words, and Tab does not stop on it. Dickson asked for such explanations (2026-12-27); that this page has one, and its words, are Claude's.
+Verbatim's Audio page begins with a paragraph, shown on the page and said once as the focus enters it, by Tab, Control+Tab or Alt+Tab: "Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer." It is the page's accessible description, so NVDA, which was heard with this dialog entering by Tab, by Control+Shift+Tab and as the dialog opens at the page, says it in the same words, and Tab does not stop on it. Dickson asked for such explanations (2026-12-27); that this page has one, and its words, are Claude's.
 
 **Pending** (Claude, 2026-12-28).
 
