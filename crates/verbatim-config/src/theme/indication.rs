@@ -304,10 +304,11 @@ impl Indication {
 
     /// How the built-in default theme reports the indication: everything
     /// spoken as NVDA speaks it, and sounds where NVDA plays them by
-    /// default (the mode switches, suggestions, errors, start and exit,
-    /// and the spelling error sound alongside its words), plus Verbatim's
-    /// own cues for an application not responding and skipped terminal
-    /// lines, and tones for progress bars. Font name, size, color,
+    /// default (the mode switches, suggestions, errors, start and exit),
+    /// plus Verbatim's own: NVDA's spelling error sound alongside the words,
+    /// where NVDA's default is speech alone (`reportSpellingErrors2`,
+    /// `nvda/source/config/configSpec.py` 258), cues for an application not
+    /// responding and skipped terminal lines, and tones for progress bars. Font name, size, color,
     /// background color, the font attributes, strikethrough, and the kind
     /// of underline are off, as NVDA's font and color reporting is by
     /// default; links are spoken, as NVDA reports them by default
