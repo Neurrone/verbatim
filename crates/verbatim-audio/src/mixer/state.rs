@@ -170,11 +170,9 @@ impl DeviceReport {
                 on = on.name(),
                 "the audio device opened"
             ),
-            Self::Changed(Change::Closed(why)) => log::info!(
-                Category::Audio,
-                why,
-                "the audio stream was closed; another is opened for what is to play or to keep the device awake"
-            ),
+            Self::Changed(Change::Closed(why)) => {
+                log::info!(Category::Audio, why, "the audio stream was closed");
+            }
             Self::Changed(Change::Unplayed(why)) => log::warning!(
                 Category::Audio,
                 why,

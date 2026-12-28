@@ -1,13 +1,13 @@
 //! Another output device chosen while the mixer runs: what is held is cut, the device is
 //! opened as at a start, and the choice has one answer, whether it opens or not.
 
-use std::collections::BTreeSet;
-use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use verbatim_audio::{AudioDevice as _, DeviceOpened, NotPushed, OpenedOn, Until};
+use verbatim_audio::{AudioDevice as _, DeviceOpened, Lane, NotPushed, OpenedOn, Until};
 use verbatim_model::{OutputDevice, UtteranceEnding};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
@@ -15,15 +15,15 @@ use verbatim_settings::AwakeSeconds;
 
 use crate::awake::{LONG, awake_on, running_on, the_rest_is_heard};
 use crate::rig::{
-    CHOSEN, Harness, ManualDevice, Noise, WAIT, answer, chosen, clockless, finished, harness_on,
+    Bounded, Harness, ManualDevice, Noise, WAIT, answer, chosen, clockless, finished, harness_on,
     harness_recorded, lost, room, started,
 };
 use crate::sounds::sound;
 
-/// A default device, beside which [`CHOSEN`] is there.
+/// A default device, beside which [`chosen`] is there.
 fn beside() -> ManualDevice {
     ManualDevice {
-        there: Arc::new(Mutex::new(BTreeSet::from([CHOSEN]))),
+        there: Arc::new(AtomicBool::new(true)),
         ..clockless()
     }
 }
@@ -36,12 +36,12 @@ fn told(answered: &Receiver<DeviceOpened>) -> DeviceOpened {
     told
 }
 
-/// [`CHOSEN`] is chosen on `harness`, and opens or not, as it is answered.
+/// [`chosen`] is chosen on `harness`, and opens or not, as it is answered.
 fn choose(harness: &mut Harness, opens: bool) {
     if !opens {
         harness.device.refuse_opens(1);
     }
-    let answered = harness.choose(chosen(CHOSEN));
+    let answered = harness.choose(chosen());
     is_answered(&answered, opens);
 }
 
@@ -63,7 +63,7 @@ fn stays(opens: bool) -> OpenedOn {
     }
 }
 
-/// [`CHOSEN`] is chosen on `harness`, and its open, which succeeds if it `opens`, has
+/// [`chosen`] is chosen on `harness`, and its open, which succeeds if it `opens`, has
 /// begun and stands.
 fn held_in_its_open(harness: &mut Harness, opens: bool) -> Receiver<DeviceOpened> {
     let before = harness.device.opens();
@@ -71,7 +71,7 @@ fn held_in_its_open(harness: &mut Harness, opens: bool) -> Receiver<DeviceOpened
     if !opens {
         harness.device.refuse_opens(1);
     }
-    let answered = harness.choose(chosen(CHOSEN));
+    let answered = harness.choose(chosen());
     harness.device.wait_opened(before + 1, "the open begins");
     answered
 }
@@ -81,6 +81,19 @@ fn held_in_its_open(harness: &mut Harness, opens: bool) -> Receiver<DeviceOpened
 /// not open, on the device before.
 #[test]
 fn what_is_held_is_cut_and_what_is_said_next_is_heard() {
+    // With no stream to close, whose report would have the loss told too.
+    let mut harness = harness_on(beside(), None);
+    harness.nothing_more();
+    harness.hold();
+    harness.say(1, 10);
+    harness.device.hold_open();
+    let answered = harness.choose(chosen());
+    harness.device.release();
+    harness.device.wait_opened(1, "the open begins");
+    assert_eq!(harness.next(), lost(1));
+    harness.device.let_open();
+    is_answered(&answered, true);
+
     for opens in [true, false] {
         let mut harness = running_on(beside());
         harness.say(2, 200);
@@ -102,12 +115,24 @@ fn what_is_held_is_cut_and_what_is_said_next_is_heard() {
     }
 }
 
+/// A device that was kept awake, and none could be opened since its loss: the awake time
+/// still runs.
+fn missing() -> Harness {
+    let harness = awake_on(beside());
+    harness.device.refuse_opens(2);
+    harness.device.unplug();
+    harness.device.wait_opened(2, "the first try");
+    harness.device.change_default();
+    harness.device.wait_opened(3, "the second");
+    harness
+}
+
 /// With nothing to play it is opened all the same, so that one that cannot open is told
-/// of, and left stopped.
+/// of, and left stopped, whatever was left of an awake time.
 #[test]
 fn it_is_tried_with_nothing_to_play() {
     for opens in [true, false] {
-        for mut harness in [awake_on(beside()), harness_on(beside(), None)] {
+        for mut harness in [awake_on(beside()), harness_on(beside(), None), missing()] {
             choose(&mut harness, opens);
             harness.nothing_more();
             assert!(!harness.playing());
@@ -143,7 +168,7 @@ fn a_choice_ends_the_wait_for_a_lost_device() {
         if !opens {
             harness.device.refuse_opens(1);
         }
-        let answered = harness.choose(chosen(CHOSEN));
+        let answered = harness.choose(chosen());
         harness.device.release();
         is_answered(&answered, opens);
         assert_eq!(harness.next(), lost(1));
@@ -154,51 +179,27 @@ fn a_choice_ends_the_wait_for_a_lost_device() {
     }
 }
 
-/// An open for a part fails with a choice in the lane: the part is lost as ever, and the
-/// device is still tried and answered.
-#[test]
-fn a_choice_that_stands_as_an_open_fails_is_tried() {
+/// An open for part 1, which is to fail, stands with a choice in the lane.
+fn chosen_in_an_open_that_fails() -> (Harness, Receiver<DeviceOpened>) {
     let device = beside();
     device.hold_open();
     let mut harness = harness_on(device, None);
     harness.say(1, 10);
     harness.device.wait_opened(1, "an open for the part");
     harness.device.refuse_opens(1);
-    let answered = harness.choose(chosen(CHOSEN));
+    let answered = harness.choose(chosen());
+    (harness, answered)
+}
+
+/// The part is lost as ever, and the device is still tried and answered.
+#[test]
+fn a_choice_that_stands_as_an_open_fails_is_tried() {
+    let (mut harness, answered) = chosen_in_an_open_that_fails();
     harness.device.let_open();
     is_answered(&answered, true);
     assert_eq!(harness.next(), lost(1));
     harness.is_heard(2);
     assert_eq!(harness.device.opened_on(), OpenedOn::Chosen);
-}
-
-/// The notices of the device in use are followed: once the new one has opened its loss
-/// is, and where it has not the old one's still is.
-#[test]
-fn the_notices_of_the_device_in_use_are_followed() {
-    const OTHER: &str = "speakers";
-    for opens in [true, false] {
-        let device = ManualDevice::choosing(true);
-        device.there.lock().unwrap().insert(OTHER);
-        let mut harness = awake_on(device);
-        if !opens {
-            harness.device.refuse_opens(1);
-        }
-        let answered = harness.choose(chosen(OTHER));
-        is_answered(&answered, opens);
-        harness.is_heard(2);
-        let (used, unused) = if opens {
-            (OTHER, CHOSEN)
-        } else {
-            (CHOSEN, OTHER)
-        };
-        assert!(!harness.device.take(unused));
-        harness.is_heard(3);
-        assert_eq!(harness.device.opened_on(), OpenedOn::Chosen);
-        assert!(harness.device.take(used));
-        harness.is_heard(4);
-        assert_eq!(harness.device.opened_on(), OpenedOn::InPlaceOfChosen);
-    }
 }
 
 /// A choice that finds its lane full is answered at once, as one that did not open.
@@ -212,12 +213,41 @@ fn a_choice_that_finds_its_lane_full_is_answered_at_once() {
         .find_map(Result::err);
     assert_eq!(refused, Some(NotPushed::Full));
     let (answer, answered) = answer();
-    let pushed = harness.sounds.change_device(chosen(CHOSEN), answer);
+    let pushed = harness.sounds.change_device(chosen(), answer);
     assert_eq!(pushed, Err(NotPushed::Full));
     assert_eq!(answered.try_recv(), Ok(DeviceOpened::NotOpened));
     harness.device.release();
     harness.device.settle();
     assert_eq!(harness.device.opens(), 0);
+}
+
+/// Has `mixer` end, and returns once it was told to stop, which `sounds` finds.
+fn told_to_stop(mixer: Bounded, sounds: &mut Lane) -> JoinHandle<()> {
+    let ends = std::thread::spawn(move || drop(mixer));
+    let deadline = Instant::now() + WAIT;
+    while sounds.keep_awake(AwakeSeconds::new(1)) != Err(NotPushed::Stopped) {
+        assert!(Instant::now() < deadline, "the mixer is told to stop");
+        std::thread::yield_now();
+    }
+    ends
+}
+
+/// The mixer ends as an open fails, whose loss has taken the choice from its lane: it
+/// is not tried, and is told so.
+#[test]
+fn the_mixer_ends_with_a_choice_taken() {
+    let (harness, answered) = chosen_in_an_open_that_fails();
+    let Harness {
+        device,
+        mut sounds,
+        mixer,
+        ..
+    } = harness;
+    let ends = told_to_stop(mixer, &mut sounds);
+    device.let_open();
+    is_answered(&answered, false);
+    ends.join().expect("the mixer ends");
+    assert_eq!(device.opens(), 1);
 }
 
 /// The mixer ends while one choice is tried and another stands in the lane: the first
@@ -234,13 +264,8 @@ fn the_mixer_ends_with_choices_out() {
     } = harness;
     let (second, not_tried) = answer();
     sounds.change_device(OutputDevice::Default, second).unwrap();
-    let ends = std::thread::spawn(move || drop(mixer));
-    let deadline = Instant::now() + WAIT;
+    let ends = told_to_stop(mixer, &mut sounds);
     let (late, refused) = answer();
-    while sounds.keep_awake(AwakeSeconds::new(1)) != Err(NotPushed::Stopped) {
-        assert!(Instant::now() < deadline, "the mixer is told to stop");
-        std::thread::yield_now();
-    }
     let pushed = sounds.change_device(OutputDevice::Default, late);
     assert_eq!(pushed, Err(NotPushed::Stopped));
     assert_eq!(told(&refused), DeviceOpened::NotOpened);

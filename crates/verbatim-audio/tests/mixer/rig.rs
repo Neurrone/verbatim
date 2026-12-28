@@ -2,7 +2,7 @@
 //! mixer told.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -29,12 +29,12 @@ const BUFFER: NonZeroU32 = NonZeroU32::new(10).unwrap();
 
 pub(super) const WAIT: Duration = Duration::from_secs(5);
 
-/// The ID of the device that [`ManualDevice::choosing`] chooses.
-pub(super) const CHOSEN: &str = "headphones";
+/// The ID of the device that is chosen.
+const CHOSEN: &str = "headphones";
 
-/// The device of the ID `id`, chosen.
-pub(super) fn chosen(id: &str) -> OutputDevice {
-    OutputDevice::Chosen(id.to_owned())
+/// The one device a test chooses.
+pub(super) fn chosen() -> OutputDevice {
+    OutputDevice::Chosen(CHOSEN.to_owned())
 }
 
 /// What an open that has begun does.
@@ -117,8 +117,8 @@ pub(super) struct ManualDevice {
     pub(super) output: OutputDevice,
     /// What the system has told of the output device in use.
     pub(super) notices: Arc<Mutex<Arc<OutputNotices>>>,
-    /// The devices that are there beside the default one.
-    pub(super) there: Arc<Mutex<BTreeSet<&'static str>>>,
+    /// Whether the [`chosen`] device is there, beside the default one.
+    pub(super) there: Arc<AtomicBool>,
     pub(super) last_open: Arc<Mutex<LastOpen>>,
     /// The next poll fails, as a device that was unplugged does.
     pub(super) fail: Arc<AtomicBool>,
@@ -168,12 +168,12 @@ impl ManualDevice {
         self.play(0);
     }
 
-    /// A device for the chosen one, [`CHOSEN`], which is there or not.
+    /// A device for the [`chosen`] one, which is there or not.
     pub(super) fn choosing(there: bool) -> Self {
         Self {
-            notices: Arc::new(Mutex::new(Arc::new(OutputNotices::new(chosen(CHOSEN))))),
-            output: chosen(CHOSEN),
-            there: Arc::new(Mutex::new(there.then_some(CHOSEN).into_iter().collect())),
+            notices: Arc::new(Mutex::new(Arc::new(OutputNotices::new(chosen())))),
+            output: chosen(),
+            there: Arc::new(AtomicBool::new(there)),
             clockless: true,
             ..Self::default()
         }
@@ -182,31 +182,17 @@ impl ManualDevice {
     /// The chosen device is unplugged, and Windows' callback tells of it, waking the
     /// mixer: a stream on it has failed.
     pub(super) fn take_chosen(&self) {
-        assert!(self.take(CHOSEN));
-    }
-
-    /// The device `id` is unplugged, as [`take_chosen`](Self::take_chosen) has it.
-    /// Returns whether it is one the mixer chose.
-    pub(super) fn take(&self, id: &'static str) -> bool {
-        self.there.lock().unwrap().remove(id);
-        let told = self.in_use().unavailable(id);
+        self.there.store(false, Ordering::SeqCst);
+        assert!(self.in_use().unavailable(CHOSEN));
         self.play(0);
-        told
     }
 
     /// The chosen device is plugged in, and Windows' callback tells of it, waking
     /// the mixer.
     pub(super) fn return_chosen(&self) {
-        assert!(self.plug_in(CHOSEN));
-    }
-
-    /// The device `id` is plugged in, as [`return_chosen`](Self::return_chosen) has it.
-    /// Returns whether it is one the mixer chose.
-    pub(super) fn plug_in(&self, id: &'static str) -> bool {
-        self.there.lock().unwrap().insert(id);
-        let told = self.in_use().available(id);
+        self.there.store(true, Ordering::SeqCst);
+        assert!(self.in_use().available(CHOSEN));
         self.play(0);
-        told
     }
 
     /// The notices of the output device in use.
@@ -216,7 +202,7 @@ impl ManualDevice {
 
     /// Which device `of` has opened now.
     fn look(&self, of: &OutputNotices) -> LastOpen {
-        of.choose(|id| self.there.lock().unwrap().contains(id).then_some(()))
+        of.choose(|_| self.there.load(Ordering::SeqCst).then_some(()))
             .0
     }
 

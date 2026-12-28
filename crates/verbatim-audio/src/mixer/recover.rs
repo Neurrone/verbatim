@@ -65,9 +65,9 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
 }
 
 /// Plays from here on on the output device of `choice`, and answers it. All that is held
-/// and not paused is lost, as where none opened, and told before the device is opened as at the start,
-/// so that what is said meanwhile is kept for it. Where it does not open, the one before
-/// is chosen again, which opens for what is said next.
+/// and not paused is lost, as where none opened, and told before the device is opened as
+/// at the start, so that what is said meanwhile is kept for it. Where it does not open,
+/// the one before is chosen again, which opens for what is said next.
 pub(crate) fn change_over(audio: &mut AudioLoop, device: &mut Timed, choice: DeviceChoice) {
     let DeviceChoice { output, answer } = choice;
     if audio.stream.buffer().is_some() {
@@ -75,9 +75,9 @@ pub(crate) fn change_over(audio: &mut AudioLoop, device: &mut Timed, choice: Dev
         let why = "another output device was chosen".to_owned();
         changed(audio, device, Change::Closed(why));
     }
+    // With none open either: an awake time still running ends with the device before.
     audio.stream = Stream::Closed;
     lose(audio, device, SoundEnd::Cancelled);
-    audio.end_pass();
     let before = device.choose(output);
     open(audio, device);
     let tried = if audio.stream.buffer().is_some() {
@@ -190,7 +190,8 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32, this: T
 /// cut ends by the key and what is paused is kept.
 ///
 /// The loss is told once, when the lanes hold no more of it: speech says more as soon
-/// as it knows, and that is to have a try of its own. The rooms are given back in
+/// as it knows, and that is to have a try of its own. The delivery thread is woken to it
+/// here, so that it waits for no open that follows. The rooms are given back in
 /// each round, since the ring may need the space. With the outbound ring full the
 /// rounds end early: what still stands in the lanes has its own try, and if that fails
 /// before this loss was told, one telling is for both.
@@ -220,6 +221,7 @@ fn lose(audio: &mut AudioLoop, device: &mut Timed, sounds: SoundEnd) {
         run.store.loss_over();
     }
     audio.fire(false, Instant::now());
+    audio.end_pass();
 }
 
 /// Has the delivery thread log `change`, and writes it to the recording.
