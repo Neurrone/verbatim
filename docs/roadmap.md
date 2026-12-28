@@ -67,11 +67,19 @@ The settings dialog and what every later window stands on, ready for windows of 
 - Exit: every setting Verbatim reads can be changed in the dialog, or has a stated reason, and a check holds that.
 - [The GUI](roadmap/gui.md).
 
+### Rules-only extensions
+
+Extensions that hold only rules, which correct what applications report wrongly: read from a folder beside Verbatim, sent to the readers by generation, and reloaded while Verbatim runs.
+
+- Depends on: the skeleton's typed protocol and common reads.
+- Exit: a rule is edited and reloaded with no build and no restart, and no focus is lost during a reload.
+- [Rules-only extensions](roadmap/rules-only-extensions.md).
+
 ### Events and objects
 
-Event intake as NVDA queues it, and MSAA, UI Automation and window objects with sleep mode, built on the skeleton's roles and common reads: states generated from NVDA's list, overlay tables from NVDA's maps, and NVDA's object speech with the phrase macro.
+Event intake as NVDA queues it, and MSAA, UI Automation and window objects with sleep mode, built on the skeleton's roles and common reads: states generated from NVDA's list, overlay tables from NVDA's maps, and NVDA's object speech.
 
-- Depends on: the skeleton's live focus, walk kinds, event queueing and common reads.
+- Depends on: rules-only extensions, and the skeleton's live focus, walk kinds, event queueing and common reads.
 - Exit: every event kind is queued and judged as NVDA's, and each object class is chosen as NVDA chooses it.
 - [Events and objects](roadmap/events-objects.md).
 
@@ -103,8 +111,8 @@ Every caret and editing key sent by Core from its unsent keys, and typed echo.
 
 The host on Wasmtime, the interface, Core's side of a call, rules as data, hooks, commands, reload, the breaker, boundary enforcement, security and the install dialogs. Dickson decides the API's gaps during this work.
 
-- Depends on: the speech reducer and the focus.
-- Exit: a module is hot-reloaded, an import a module lacks is unreachable, and File Explorer's first built-in works.
+- Depends on: rules-only extensions, the speech reducer and the focus.
+- Exit: a module with code is hot-reloaded, an import a module lacks is unreachable, and File Explorer's first built-in works.
 - [Extension host and API](roadmap/extension-host.md).
 
 ### Review, navigation and say-all
@@ -401,20 +409,21 @@ One line of work builds the pieces in order. The items are the open ones of each
 |---|---|---|---|---|---|---|---|---|
 | Speech reducer | 15 | 6 | 8 | 1 | 0 | 5.2 | 2026-12-29 | 2026-12-29 |
 | The GUI | 3 | 1 | 1 | 0 | 0 | 0.5 | 2026-12-29 | 2026-12-29 |
-| Events and objects | 124 | 36 | 27 | 15 | 0 | 42.8 | 2027-01-03 | 2027-01-05 |
-| Text, editing and native lists | 91 | 17 | 21 | 13 | 0 | 33.5 | 2027-01-07 | 2027-01-11 |
-| Focus and announcements | 84 | 20 | 22 | 9 | 0 | 26.8 | 2027-01-10 | 2027-01-15 |
-| Keys and commands | 27 | 9 | 10 | 2 | 0 | 8.2 | 2027-01-11 | 2027-01-16 |
-| Extension host and API | 59 | 5 | 24 | 22 | 1 | 52.0 | 2027-01-17 | 2027-01-25 |
-| Review, navigation and say-all | 62 | 6 | 16 | 5 | 0 | 14.8 | 2027-01-19 | 2027-01-27 |
+| Rules-only extensions | 24 | 5 | 10 | 5 | 0 | 13.0 | 2026-12-31 | 2027-01-01 |
+| Events and objects | 107 | 35 | 21 | 11 | 0 | 33.4 | 2027-01-04 | 2027-01-06 |
+| Text, editing and native lists | 91 | 17 | 21 | 13 | 0 | 33.5 | 2027-01-08 | 2027-01-11 |
+| Focus and announcements | 84 | 20 | 22 | 9 | 0 | 26.8 | 2027-01-11 | 2027-01-16 |
+| Keys and commands | 27 | 9 | 10 | 2 | 0 | 8.2 | 2027-01-12 | 2027-01-17 |
+| Extension host and API | 59 | 5 | 24 | 22 | 1 | 52.0 | 2027-01-18 | 2027-01-26 |
+| Review, navigation and say-all | 62 | 6 | 16 | 5 | 0 | 14.8 | 2027-01-20 | 2027-01-28 |
 | Synthesizers | 22 | 2 | 11 | 9 | 0 | 20.3 | 2027-01-22 | 2027-01-31 |
-| Windows built-ins | 63 | 11 | 25 | 4 | 0 | 16.1 | 2027-01-24 | 2027-02-02 |
+| Windows built-ins | 63 | 11 | 25 | 4 | 0 | 16.1 | 2027-01-24 | 2027-02-03 |
 | Terminals | 64 | 13 | 13 | 11 | 0 | 26.9 | 2027-01-27 | 2027-02-07 |
-| Resilience and security | 41 | 7 | 27 | 7 | 0 | 21.5 | 2027-01-29 | 2027-02-10 |
+| Resilience and security | 41 | 7 | 27 | 7 | 0 | 21.5 | 2027-01-30 | 2027-02-11 |
 | Verbatim's own windows | 38 | 8 | 7 | 4 | 0 | 11.0 | 2027-01-31 | 2027-02-12 |
-| IAccessible2 and the helper | 62 | 5 | 9 | 7 | 2 | 22.9 | 2027-02-02 | 2027-02-16 |
+| IAccessible2 and the helper | 62 | 5 | 9 | 7 | 2 | 22.9 | 2027-02-03 | 2027-02-16 |
 | Browse mode | 173 | 13 | 26 | 15 | 0 | 37.7 | 2027-02-07 | 2027-02-22 |
-| All | 928 | 159 | 247 | 124 | 3 | 340 | | |
+| All | 935 | 163 | 251 | 125 | 3 | 344 | | |
 
 Browse mode does not end by 2027-01-31 at either pace: 7 days after it at the likely one, 22 at the slow one.
 
@@ -426,6 +435,7 @@ The rules, every size and the script are in [the schedule's rates](../experiment
 - **Pace.** The finished items were sized by the same rules. The likely date takes the five days after recording and replay were finished on 2026-12-23, 10.5 hours a day; the slow one all 17 days from 2026-12-12, two of them idle, 7.6 a day. Both leave out work outside the pieces and the skeleton, 16 percent of the later days' work.
 - **Found on the way.** For each hour finished, 0.19 hours of new items were added to these pieces; the dates include it. That leaves out 2026-12-24 and 25, when 67 hours were added at once, most by the designs of extensions and the web. At the rate since 2026-12-26, 0.49, the likely date of browse mode becomes 2027-03-02, and with those two days counted as well, 0.63, about 2027-03-26, so this is the least certain figure.
 - **Waiting for a decision** is not in the dates.
+- **Rules-only extensions** was split out of events and objects on 2026-12-28, after the count: 17 of its items keep their sizes, and what is new was sized by the same rules, which adds 3.7 hours.
 - **Unfinished items.** A piece stays open until its own items are done, and holds none that needs a later piece; its unfinished items are never moved into a later piece.
 - **Check.** When a piece ends, its finished items and what was added are sized again, and the dates after it are derived again.
 

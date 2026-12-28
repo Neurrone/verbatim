@@ -227,7 +227,7 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `api.processPendingEvents()` | `cx.drain(Drain::Flush(press.may_flush()))`; `processPendingEvents(False)` is `cx.drain(Drain::Only)` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
 | `queueHandler.queueFunction(..)` | `cx.queue(job)`; a callback from a reader or the speech reducer is already a job in the queue |
 | `core.callLater(..)`, `wx.CallLater(..)` | `cx.queue_after(delay, job)`, its ticket inside the variant that waits; `cx.run_ahead_after(delay, job)` for `wx.CallLater` ([idioms](idioms-flow.md#one-shot-delayed-call)) |
-| `ui.message(..)`, `speech.speakMessage(..)` | `cx.say(msg!(..))`, with "blank" for text that may be blank, as NVDA says (`speech/speech.py` 243 to 256), since `cx.say` of empty text says nothing; and an object's own parts `cx.say([Span::label(name), Span::lacks(State::Selected), Span::position(1, Some(4))])` |
+| `ui.message(..)`, `speech.speakMessage(..)` | `cx.say(Span::message(..))`, or `Span::phrase` with a value, with "blank" for text that may be blank, as NVDA says (`speech/speech.py` 243 to 256), since `cx.say` of empty text says nothing; and an object's own parts `cx.say([Span::label(name), Span::lacks(State::Selected), Span::position(1, Some(4))])` |
 | `speech.cancelSpeech()` on a key | the key's speech cut, not built yet |
 | `speech.speakObject(..)`, `speakObjectProperties(..)` | the announcement feature's functions, in `features/announcement/` |
 | `obj.name`, `obj.role`, `obj.states`, `obj.value` and other property reads | a `Read` step for the properties of the feature's per-read type, every read a decision needs gathered into one batch |

@@ -62,8 +62,8 @@ if text.is_empty() {
 }
 let copied = cx.blocking(Clipboard::write(text.clone())).await;
 cx.say(match copied {
-    Ok(()) => msg!("copied", "Copied to clipboard: {text}", text),   // "{n} characters" in place of a text of 1,024 or more
-    Err(_) => msg!("copy-failed", "Unable to copy"),   // the clipboard refused, the work had not started by its not_after, or the user left the focus's window
+    Ok(()) => Span::phrase(Phrase::Copied(text)),   // "Copied to clipboard: {text}", and "{n} characters" in place of a text of 1,024 or more
+    Err(_) => Span::message(Message::CopyFailed),   // "Unable to copy": the clipboard refused, the work had not started by its not_after, or the user left the focus's window
 });
 ```
 
@@ -112,7 +112,7 @@ let moved = match cx.ask(node, by_text_pattern).await {
     Err(_) => match cx.ask(node, by_object_model).await {
         Ok(moved) => moved,
         Err(NotRead::Step(StepFailed::Refused(StepRefusal::Unsupported))) => {
-            cx.say(msg!("no-sentences", "Navigating by sentence not supported in this document"));
+            cx.say(Span::message(Message::NoSentences));   // "Navigating by sentence not supported in this document"
             cx.send_key()?;
             return Ok(());
         }

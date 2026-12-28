@@ -31,7 +31,7 @@ Waiting for Dickson:
 
 ### The first proof
 
-Report title, then File Explorer's tab switch, through everything a call needs. The rules themselves, their parser and the built-in files are built before this phase, in [events and objects](events-objects.md), "Rules for corrections". Each item's behaviour is in [the extension system](../design/extensions.md), under the heading named.
+Report title, then File Explorer's tab switch, through everything a call needs. The rules themselves, their loader, their generations and the reload by the control protocol are built before this phase, in [rules-only extensions](rules-only-extensions.md). Each item's behaviour is in [the extension system](../design/extensions.md), under the heading named.
 
 - [ ] The API crate ("Shape" and "One source"): WIT files as the single source of the host's and guests' bindings and of the Extensions guide's API reference, checked current by `cargo xtask ci`. The event, the focus and any object are handles with functions; roles, states, properties and event kinds are text.
 - [ ] Hosts as children Core's shell launches, holds and ends, each in an AppContainer: one for the built-ins, one for each installed extension, one for the developer folder. When each starts and ends waits for Dickson, above.
@@ -61,7 +61,7 @@ Report title, then File Explorer's tab switch, through everything a call needs. 
 - [ ] `pass-through` commands, a module's settings with a page of their own, `reads-settings`, and the `typing-echo` declaration ("Settings and declarations"). For a page: how its description reaches the GUI ([the GUI phase](gui.md) has the dialog and its messages ready), and the kinds of control Verbatim's own pages have no use for, a text and a button that stands by itself.
 - [ ] Windows of an extension's own, described as a page is (Dickson, 2026-12-27): it has only the kinds of control Verbatim offers and makes no window calls.
 - [ ] The breaker, and starting with every installed extension off ("Extensions off, or failing repeatedly"). Resource figures for each extension in developer mode.
-- [ ] Reload of the built-in and developer folders in developer mode: a change checked whole before it replaces what runs, a failed one leaving the old version running. The folder watch from the `notify` crate with `notify-debouncer-full`, adopted once its source and idle wake-ups are checked.
+- [ ] The built-in and developer folders watched in developer mode, over the reload that [rules-only extensions](rules-only-extensions.md) builds, and a module's code reloaded with its rules. The folder watch from the `notify` crate with `notify-debouncer-full`, adopted once its source and idle wake-ups are checked.
 - [ ] The developer folder as one extension in a host of its own; its module replaces an installed extension's module for the application it claims while present.
 - [ ] A developer-folder DLL is loaded from a copy in the compiled-code cache, named by its content, never from the folder, so a build can overwrite it; since a DLL cannot be unloaded safely, a changed DLL restarts the developer folder's host with the new copy; the developer folder's modules are counted by the breaker per module, as built-ins are.
 - [ ] A reload clears the breaker's turned-off set.
@@ -71,7 +71,7 @@ Report title, then File Explorer's tab switch, through everything a call needs. 
 ### For authors
 
 - [ ] The loader thread: installed folders and packages read, their manifests and rules checked by the same parser as the built-ins', and their code compiled once, at install or update, by the extension's own host ("Loading").
-- [ ] Installed rules: sent to the readers and Core as numbered sets, judged in Core where a built-in rule may be judged in the listener, and never applied to Verbatim's own windows and menu, nor any hook called for them ("Trust, and what is refused"; "When the rules change while Verbatim runs" in [the rules](../design/extension-rules.md)).
+- [ ] Installed rules: part of the generations that Core and the readers already have, judged in Core where a built-in rule may be judged in the listener, and never applied to Verbatim's own windows and menu, nor any hook called for them ("Trust, and what is refused"; "When the rules change while Verbatim runs" in [the rules](../design/extension-rules.md)).
 - [ ] The rule sets' numbers written into every recording by a one-way converter when the sets get them, since each event told then carries one ("Recording and replay"). No answer of Windows is missing, so no scenario is recorded again for it.
 - [ ] Packaging: a `.vext` zip made by hand, installed through a small helper executable and the control plane, never by a flag on `verbatim.exe`; or from the Extensions dialog's Install from file button. Extraction through a hidden staging folder renamed into place once every file is checked; the checks run again at every load.
 - [ ] Claims: at most one installed extension claims an application, above the built-in, and no two modules of one extension claim the same one; a second is refused at install.

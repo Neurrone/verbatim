@@ -133,7 +133,7 @@ pub async fn script_review_next_line(mut cx: Cx) -> Result<(), GaveUp> {
         moved => moved?,
     };
     if res == 0 || back != Order::After {
-        cx.say(msg!("review-bottom", "Bottom"));
+        cx.say(Span::message(Message::ReviewBottom));                    // "Bottom"
     } else {
         let column = got.get(column)?;
         let landed = got.at_column(&new_line_text, &column);             // uses no answer up; the kept column, not the line's start

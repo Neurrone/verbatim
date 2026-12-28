@@ -35,7 +35,7 @@ The guide and the documents beside it cite the old product's code two ways. `leg
   - [State, caches, lifecycles and reads](idioms-state.md): 34 patterns.
 - [Asking the readers](readers.md): the batch, per-read types, named misses, record-owned requests, and the held caret key.
 - [Text](text.md): how NVDA's `TextInfo` code is ported over [the text interface](../design/rewrite/text-interface.md).
-- [Speech and phrases](speech.md): composing speech in Core, `msg!`, and what the speech reducer owns.
+- [Speech and phrases](speech.md): composing speech in Core, phrases, and what the speech reducer owns.
 - [Extensions and built-ins](extensions.md): what is an extension, how a built-in module is laid out and written.
 - [Tests, scenarios and recordings](verification.md): what a ported behaviour carries to prove it, and how to replay a recording.
 - [Don't translate](dont-translate.md): NVDA mechanisms replaced rather than ported.
@@ -51,7 +51,7 @@ The code sketches use only names the code or a design defines, each where its fo
 - Batches, in [`plan.rs`](../../crates/verbatim-protocol/src/peer/plan.rs) and [`set.rs`](../../crates/verbatim-protocol/src/peer/set.rs): steps as `step::<Name>` types named after the `Op` variants in `crates/verbatim-protocol/src/peer/batch.rs`, a batch being a `Plan` of them, or one lone step, with each step's answer read through its handle as `Result<_, StepFailed>`, and per-read types declared with `property_set!`.
 - [`features.rs`](../../crates/verbatim-core-rewrite/src/features.rs): the `Job` enum, the `Features` record and the `COMMANDS` registration, written by hand.
 - The text interface's `TextInfo`, its operations over a `Plan`, and `HeldRange` ([its design](../design/rewrite/text-interface.md)).
-- `Due`, `Ticket`, the references (`NodeRef` and the others), `#[derive(NamesIds)]`, `msg!`, and the records of [the state plan](state.md).
+- `Due`, `Ticket`, the references (`NodeRef` and the others), `#[derive(NamesIds)]`, and the records of [the state plan](state.md).
 
 Where a sketch needs an operation the design has not named, it writes a stand-in or describes the gap, listed under "Undecided" until the design names it.
 
@@ -59,7 +59,7 @@ A record's methods in a sketch (`core.features.navigator.caret_moved()`) are the
 
 Citations of NVDA are to the pinned commit `732d1ce2f`; a path is under `nvda/source/` unless it starts with `nvdaHelper/`, which is under `nvda/`.
 
-Not built, so a sketch that uses one shows only the shape: `TextInfo`, `make_text_info`, `speak_text_info` and `msg!`. Until they are: a `Plan` of text steps, `cx.say` with `Span`s, and your feature's own record. Whether a focus or a command waits is `Jobs::focus_waits` and `Jobs::command_waits`, read as `cx.queued(Jobs::command_waits)`; a caret key's wait reads both at each pass.
+Not built, so a sketch that uses one shows only the shape: `TextInfo`, `make_text_info` and `speak_text_info`. Until they are: a `Plan` of text steps, `cx.say` with `Span`s, and your feature's own record. Whether a focus or a command waits is `Jobs::focus_waits` and `Jobs::command_waits`, read as `cx.queued(Jobs::command_waits)`; a caret key's wait reads both at each pass.
 
 ## Undecided
 

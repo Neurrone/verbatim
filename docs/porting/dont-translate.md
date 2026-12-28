@@ -19,7 +19,7 @@ Part of [the porting guide](readme.md). NVDA mechanisms that are replaced rather
 | `config.conf` read anywhere, `globalVars` | the `Settings` record read at the job's turn, settings travelling in requests ([idioms](idioms-state.md#setting-gated-behaviour)) |
 | `globalVars.appArgs.secure` checked at each site | the instance mode parsed once into a type ([idioms](idioms-state.md#process-wide-mode-flag-or-guard-repeated-at-every-site)) |
 | Module globals and class attributes holding state | a field of the owning record ([idioms](idioms-state.md#module-or-class-level-mutable-state)) |
-| `_()`, `pgettext` and NVDA's translation catalogues | `msg!` with NVDA's English text; NVDA's translations never imported ([speech](speech.md#phrases)) |
+| `_()`, `pgettext` and NVDA's translation catalogues | a message of `verbatim-i18n` with NVDA's English text; NVDA's translations never imported ([speech](speech.md#phrases)) |
 | `wx` dialogs and helpers in feature code, `gui.message` | the GUI shell, told by and telling Core through inputs |
 | The add-on loader: `addonHandler`, `appModuleHandler`'s module loading, `globalPluginHandler` | the extension host, `module.toml` and the loader ([extensions](extensions.md)) |
 | `scriptHandler`'s script lookup and `__gestures` tables | the command table in `features.rs` and the hook's published gesture map |

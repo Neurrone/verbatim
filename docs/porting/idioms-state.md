@@ -218,7 +218,7 @@ fn may_run(flags: Flags, gate: Gate) -> Result<(), Refused> { /* the lock screen
 /// globalCommands.py 3166, script_toggleMouseAudioCoordinates
 let on = !cx.read(Core::setting::<MouseAudioCoordinates>);
 cx.set_setting::<MouseAudioCoordinates>(on, &press);
-cx.say(if on { msg!("mouse-audio-on", "Mouse audio coordinates on") } else { msg!("mouse-audio-off", "Mouse audio coordinates off") });
+cx.say(Span::message(if on { Message::MouseAudioOn } else { Message::MouseAudioOff }));   // "Mouse audio coordinates on", "Mouse audio coordinates off"
 ```
 
 ### Setting-gated behaviour

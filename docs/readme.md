@@ -68,7 +68,8 @@ captures and troubleshooting.
   [compile times](roadmap/compile-times.md), [commands' keys and saved
   settings](roadmap/command-keys-settings.md),
   [recording fixes](roadmap/recording-fixes.md), [speech
-  reducer](roadmap/speech-reducer.md), [the GUI](roadmap/gui.md),
+  reducer](roadmap/speech-reducer.md), [the GUI](roadmap/gui.md), [rules-only
+  extensions](roadmap/rules-only-extensions.md),
   [events and objects](roadmap/events-objects.md), [text, editing and native
   lists](roadmap/text.md), [focus and announcements](roadmap/focus.md),
   [keys and commands](roadmap/keys.md), [extension host and

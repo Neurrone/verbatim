@@ -6,6 +6,47 @@ One mistake refuses the whole file, by name, and an earlier version keeps runnin
 
 The file is read as TOML 1.1 (Dickson, 2026-12-25). So an author may spread an inline table, `{ ... }`, over several lines, with comments in it and a comma after its last entry. An editor or tool that knows only TOML 1.0 reports such a file as an error, though Verbatim loads it.
 
+## The form to build
+
+The form was changed (Dickson, 2026-12-28), and the parser, the ported rules, the examples on this page and the Extensions guide still have the earlier one: `[[rules]]` for every kind, and a one-word `action` above the match. They change together, as the first item of [rules-only extensions](../roadmap/rules-only-extensions.md), since tests load every example. This section then replaces what differs below.
+
+```toml
+[[window-rules]]
+id = "frame-window-uses-uia"
+[window-rules.match]
+raw-window-class = "ApplicationFrameWindow"
+[window-rules.action]
+read-with = "uia"
+
+[[control-rules]]
+id = "start-is-a-button"
+backend = "msaa"
+[control-rules.match]
+window-class = "Start"
+role = ["list", "button"]
+[control-rules.action]
+set.role = "button"
+remove-states = "selected"
+
+[[event-rules]]
+id = "search-pane-repeats-the-box"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = ["Search Box", "UniversalSearchBand"]
+role = "pane"
+[event-rules.action]
+event = "refuse"
+```
+
+- **The heading says what a rule is about,** and so which facts and actions it may use. Matches of all three kinds are written alike, so without it a reader learns what a match is about only from the action after it. A refusal can say "a window rule cannot use `role`".
+- **`action` is always a table below the match,** so there is one form to learn, and no line of it can fall into the match by its place.
+  - *A window rule* has exactly one of `read-with` and `read-class-as`.
+  - *An event rule* has `event`, with exactly one word: `refuse`, `silent`, `silent-in-speech`, `accept`, `trust-focus`, `allow-repeat` or `use-inner-window`.
+  - *A control rule* has one or more of the rest.
+- **An `id` is used once in a file,** whatever the kinds of the rules. The later rule of two that conflict wins, as today: only rules of one kind can conflict, so the order between kinds means nothing.
+- **Numbers and versions keep `at-least` and `below`.** TOML has no comparison, and an operator inside a text, as in `">=16"`, would be a second small language.
+
 ## Three corrections
 
 A button has no name. The two facts say which button, and that it has none; the action gives it one:
@@ -478,13 +519,24 @@ Kindle's own refusal matches on the `attributes` of the current focus, which Cor
 
 ## When the rules change while Verbatim runs
 
-While rules are only built-in, readers and Core have the same files compiled in. Once an extension can be installed, reloaded or turned off, the two sides change at different times. A focus judged by both sides under different rules can then be refused by both and never spoken.
+Rules are reloaded while Verbatim runs, and Core and the readers change over at different times. A focus judged by both sides under different rules could be refused by both and never spoken. So every change of the rules is a new **generation**, from the first build on (Dickson, 2026-12-28).
 
-- Core numbers each set and sends it to every reader. An event names the set its reader used, and Core judges that event by that set.
-- Core owns every set. A reader holds a labelled copy, and "which set I used" is the event's own fact, so no fact has two owners.
-- Core keeps an old set until the listener says every check begun under it has ended. If the listener ends, Core drops them all. A hung application's check can hold a set longer, which costs only memory.
-- A control action, judged at an event's turn or when a control is read, uses the set in force then.
-- After a change, Core reads the focus once, which covers a window that reports a focus by both APIs, one on each side of the change. It waits until the listener and the front application's outpost have each said they use the new set; earlier, such a pair could still arrive. It is the queued job that already runs after a listener is replaced (`retake`): it goes behind any focus already waiting, gives way to one told during its read, and is silent if the focus is the committed one. So a focus that moved meanwhile is not spoken twice.
+- Core alone reads the files, and owns every generation. It sends the readers only what they must judge before Core sees anything. A reader holds a labelled copy, and "which generation I used" is the event's own fact, so no fact has two owners.
+- An event names the generation its reader used, and Core judges that event by it.
+- Core keeps an old generation until the listener says every check begun under it has ended. If the listener ends, Core drops all but the newest. A hung application's check can hold one longer, which costs only memory.
+- A control action, judged at an event's turn or when a control is read, uses the generation in force then.
+- An outpost's read that is running as the rules change ends under the generation it began with (Dickson, 2026-12-28).
+
+**What is sent,** already parsed and checked, each rule with its id, for the log, and the programs it covers:
+
+- *Core to the listener:* the generation, every window rule, and the early refusals: the built-in `refuse` rules judged as the listener hears an event ("When each rule is judged"). It is sent before the listener starts listening, a replaced listener's included, and at each reload.
+- *Core to an outpost:* the generation, and the window rules for its program. It goes with the outpost's program, and at each reload. An outpost with no program holds no rules.
+- *The listener to Core:* the generation it now uses, and the oldest that an unfinished check still uses, when either changes.
+- *An outpost to Core:* the generation it now uses, once it has changed over.
+
+Everything else stays in Core: names, roles, states, silence, and every other judgement of a focus.
+
+**After a change** Core reads the focus once, which covers a window that reports a focus by both APIs, one on each side of the change. It waits until the listener and the front application's outpost have each said they use the new generation; earlier, such a pair could still arrive. It is the queued job that already runs after a listener is replaced (`retake`): it goes behind any focus already waiting, gives way to one told during its read, and is silent if the focus is the committed one. So a focus that moved meanwhile is not spoken twice.
 
 **Why not change over only when neither side has an event in flight:** each application's events are checked on its own worker, so one hung application would delay the change without end, and stopping the listener to make a gap would lose events.
 
