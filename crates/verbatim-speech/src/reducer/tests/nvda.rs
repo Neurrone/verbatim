@@ -11,7 +11,9 @@
 //!
 //! - `test_validSpeechSpoken`, `test_simpleSpeech`, `test_invalidSpeechNotSpoken`,
 //!   `test_validSpeechAfterInvalid` and both `test_invalidated_newSpeech` are
-//!   cases of the tests in `queue` and `pieces`.
+//!   cases of the tests in `queue` and `pieces`, and
+//!   `test_redundantSequenceAfterEndUtterance` is held in `pieces` by
+//!   `a_part_holds_its_marks_pitch_changes_and_the_places_of_its_sounds`.
 //! - `test_6_SPRI` to `test_9_SPRI` and both `test_13_SPRI` need priorities,
 //!   which wait for the notifications' item.
 //! - `test_4_profiles`, `test_5_profiles` and `test_10_SPRI_profiles` to

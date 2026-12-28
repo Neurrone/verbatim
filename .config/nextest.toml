@@ -67,5 +67,9 @@ slow-timeout = { period = "10s", terminate-after = 5 }
 # The real-API matrix (`crates/verbatim-api-matrix`), run by GitHub's `api-matrix`
 # job and by hand with `cargo nextest run --profile matrix -p verbatim-api-matrix
 # --run-ignored only`: one test at a time, since they share the desktop.
+#
+# One test is left out, `msaa::facts::enabling_cancellation_costs_each_call_little`,
+# a measurement with no limit, which is run by hand as its docs say.
 [profile.matrix]
 test-threads = 1
+default-filter = 'not test(=msaa::facts::enabling_cancellation_costs_each_call_little)'

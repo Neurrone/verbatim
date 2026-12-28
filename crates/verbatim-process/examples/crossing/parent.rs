@@ -252,8 +252,8 @@ fn relay_core(
     from_child: OwnedHandle,
 ) {
     let bytes = settings.bytes;
-    let mut port =
-        RootPort::<Relayed>::new().unwrap_or_else(|error| fail(&format!("Core's port: {error}")));
+    let mut port = RootPort::<Option<Relayed>>::new()
+        .unwrap_or_else(|error| fail(&format!("Core's port: {error}")));
     let mut writer = PipeWriter::new(joined(&mut port, to_child));
     let inbox = port.inbox();
     let relay = named("crossing-relay", move || relay(from_child, &inbox));
@@ -262,7 +262,8 @@ fn relay_core(
             .wait(None)
             .unwrap_or_else(|error| fail(&format!("waiting: {error}")))
         {
-            Woke::Item(relayed) => {
+            Woke::Item(None) => fail("the child's pipe ended before the last round"),
+            Woke::Item(Some(relayed)) => {
                 let message = Message::parse(&relayed.body, bytes);
                 if let Some(request) = core.take(message, relayed.at) {
                     send(&mut writer, &request, bytes);
@@ -278,9 +279,9 @@ fn relay_core(
     relay.join().unwrap_or_else(|_| fail("the relay panicked"));
 }
 
-/// Core's I/O thread: posts each frame of the child's pipe to `inbox`, until
-/// the pipe ends.
-fn relay(from_child: OwnedHandle, inbox: &Poster<Relayed>) {
+/// Core's I/O thread: posts each frame of the child's pipe to `inbox`, then
+/// none as the pipe ends.
+fn relay(from_child: OwnedHandle, inbox: &Poster<Option<Relayed>>) {
     set_priority(ThreadPriority::Highest);
     let mut port = RootPort::<Infallible>::new()
         .unwrap_or_else(|error| fail(&format!("the relay's port: {error}")));
@@ -301,11 +302,13 @@ fn relay(from_child: OwnedHandle, inbox: &Poster<Relayed>) {
             let at = ticks();
             let body = parts.without_raw()?.to_vec();
             inbox
-                .post(Relayed { body, at })
+                .post(Some(Relayed { body, at }))
                 .map_err(|_gone| io::Error::other("Core has gone"))
         });
         if let Reading::Ended(ended) = taken {
             ended.unwrap_or_else(|error| fail(&format!("reading the child: {error}")));
+            // Core has gone where the last round was over.
+            let _core_has_gone = inbox.post(None);
             return;
         }
     }
