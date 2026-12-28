@@ -177,7 +177,8 @@ fn place_of(log: &Log, n: NonZeroU64) -> usize {
 fn open(log: &Log) -> Vec<BTreeSet<&'static str>> {
     let process = Process::of(log.clone());
     let mut spans = vec![BTreeSet::new(); log.lines.len()];
-    let mut opened: BTreeMap<ThreadNo, Vec<usize>> = BTreeMap::new();
+    // Of each thread, how many are open on it, and the place of its line before.
+    let mut opened: BTreeMap<ThreadNo, (usize, usize)> = BTreeMap::new();
     for (place, line) in log.lines.iter().enumerate() {
         let Origin::Thread(thread) = line.line.th else {
             continue;
@@ -189,19 +190,20 @@ fn open(log: &Log) -> Vec<BTreeSet<&'static str>> {
             Role::Reader(ReaderThread::Callbacks) => "callback",
             Role::Core | Role::Speech | Role::World => "other",
         };
-        let opened = opened.entry(thread).or_default();
+        let (depth, before) = opened.entry(thread).or_insert((0, place));
         if process.begins_turn_at(place) {
-            opened.clear();
+            *depth = 0;
         }
         // Each line inside what is open closes or goes on with it.
-        if let Some(from) = opened.first() {
-            spans[from + 1..=place].iter_mut().for_each(|open| {
+        if *depth > 0 {
+            spans[*before + 1..=place].iter_mut().for_each(|open| {
                 open.insert(of);
             });
         }
+        *before = place;
         match &line.line.kind {
-            Kind::Typed(_) | Kind::Delivered(_) => opened.push(place),
-            Kind::Returned(_) | Kind::Ended(_) => drop(opened.pop()),
+            Kind::Typed(_) | Kind::Delivered(_) => *depth += 1,
+            Kind::Returned(_) | Kind::Ended(_) => *depth = depth.saturating_sub(1),
             _ => {}
         }
     }

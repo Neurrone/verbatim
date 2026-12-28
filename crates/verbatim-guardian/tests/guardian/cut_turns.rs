@@ -72,7 +72,7 @@ struct Turn {
 impl Turn {
     /// The cut that takes away its first clock read or call later than it
     /// began; none where it makes none.
-    fn cut(&self, core: &Process) -> Option<Cut> {
+    fn cut(&self, core: &Process, answers: &Answers) -> Option<Cut> {
         let mut times = self.reads.iter().map(|read| core.lines[*read].t);
         let at = times.find(|at| *at > self.began)?;
         Some(Cut {
@@ -80,7 +80,7 @@ impl Turn {
             at,
             owing: self.owing,
             exit: self.exit,
-            stepped: !self.exit || self.stepped_by(core, at),
+            stepped: !self.exit || self.stepped_by(core, answers, at),
         })
     }
 
@@ -93,14 +93,15 @@ impl Turn {
     /// follows a step only where Core's timer was due as the turn began and
     /// its step came first: the exit's step, the turn's second, then reads
     /// the clock as its next line.
-    fn stepped_by(&self, core: &Process, at: u64) -> bool {
+    fn stepped_by(&self, core: &Process, answers: &Answers, at: u64) -> bool {
         let reads_code = |read: &usize| {
             matches!(&core.lines[*read].kind, Kind::Typed(typed)
                 if matches!(typed.0, Call::Process(ProcessCall::ExitCode { .. })))
         };
         let last = self.reads.iter().position(reads_code);
         let last = last.expect("the read of the exit's code");
-        let answer = answer_of(core, self.reads[last]).expect("the exit's code");
+        let answer = answers.get(&self.reads[last]).copied();
+        let answer = answer.expect("the exit's code");
         let next = self.reads.get(last + 1);
         core.lines[answer].t < at
             || last > 2
@@ -108,14 +109,22 @@ impl Turn {
     }
 }
 
-/// The place of the answer to the call at `place` of `log`, where it has one.
-fn answer_of(log: &Process, place: usize) -> Option<usize> {
-    let call = log.numbers[place];
-    log.lines.iter().position(|line| match &line.kind {
-        Kind::Returned(returned) => returned.call.get() == call,
-        Kind::Answer(answer) => answer.call.get() == call,
-        _ => false,
-    })
+/// The place of the answer to each call of a log that has one, by the call's
+/// place.
+type Answers = BTreeMap<usize, usize>;
+
+/// `log`'s [`Answers`], in one pass.
+fn answers(log: &Process) -> Answers {
+    let lines = log.lines.iter().enumerate();
+    let answers = lines.filter_map(|(place, line)| {
+        let call = match &line.kind {
+            Kind::Returned(returned) => returned.call,
+            Kind::Answer(answer) => answer.call,
+            _ => return None,
+        };
+        Some((log.place(call.get())?, place))
+    });
+    answers.collect()
 }
 
 /// Each log of the dump `whole`, indexed.
@@ -136,6 +145,7 @@ fn cuts(processes: &[Process], answered: &[u64]) -> Vec<Cut> {
     let mut logs = processes.iter();
     let core = logs.find(|log| matches!(log.id, LogId::Core { .. }));
     let core = core.expect("Core's log");
+    let answers = answers(core);
     let mut found = Vec::new();
     let threads = core.threads.values();
     let mut threads = threads.filter(|thread| thread.role == Role::Core);
@@ -146,7 +156,7 @@ fn cuts(processes: &[Process], answered: &[u64]) -> Vec<Cut> {
         let line = &core.lines[place];
         match &line.kind {
             Kind::Take(take) => {
-                found.extend(turn.take().and_then(|turn| turn.cut(core)));
+                found.extend(turn.take().and_then(|turn| turn.cut(core, &answers)));
                 let number = NonZeroU64::new(core.numbers[place]).expect("a line's number");
                 let before = answered.iter().filter(|at| **at < number.get()).count();
                 let item = match take {
@@ -471,10 +481,11 @@ fn jobs(reader: &Process) -> Vec<(String, u64)> {
     let workers =
         threads.filter(|thread| matches!(thread.role, Role::Reader(ReaderThread::Worker(_))));
     let places = workers.flat_map(|thread| &thread.lines);
-    let answers: Vec<usize> = places
-        .filter_map(|place| answer_of(reader, *place))
+    let answers = answers(reader);
+    let answered: Vec<usize> = places
+        .filter_map(|place| answers.get(place).copied())
         .collect();
-    chosen(&answers)
+    chosen(&answered)
         .map(|(which, place)| (format!("{which} job's call"), reader.lines[place].t))
         .collect()
 }
@@ -487,10 +498,11 @@ fn hooks(listener: &Process) -> Vec<(String, u64)> {
             if matches!(typed.0, Call::Registration(Registration::Sink { asked: Asked::WinEvent { .. }, .. })))
     });
     let hooks: Vec<usize> = hooks.map(|(place, _)| place).collect();
+    let answers = answers(listener);
     let mut found = Vec::new();
     for (which, place) in chosen(&hooks) {
         found.push((format!("{which} hook's call"), listener.lines[place].t));
-        let answer = answer_of(listener, place).map(|answer| listener.lines[answer].t);
+        let answer = answers.get(&place).map(|answer| listener.lines[*answer].t);
         found.extend(answer.map(|at| (format!("{which} hook's answer"), at)));
     }
     found
@@ -499,6 +511,7 @@ fn hooks(listener: &Process) -> Vec<(String, u64)> {
 /// Each call `outpost` made as it took its program, by which it holds it, and
 /// each answer, each cut away.
 fn programs(outpost: &Process) -> Vec<(String, u64)> {
+    let answers = answers(outpost);
     let mut found = Vec::new();
     let threads = outpost.threads.values();
     for thread in threads.filter(|thread| thread.role == Role::Reader(ReaderThread::Root)) {
@@ -513,7 +526,7 @@ fn programs(outpost: &Process) -> Vec<(String, u64)> {
                 && let Some(call) = call_of(&line.kind)
             {
                 found.push((format!("the program's {call} call"), line.t));
-                let answer = answer_of(outpost, place).map(|answer| outpost.lines[answer].t);
+                let answer = answers.get(&place).map(|answer| outpost.lines[*answer].t);
                 found.extend(answer.map(|at| (format!("the program's {call} answer"), at)));
             }
         }
@@ -565,6 +578,7 @@ const KINDS: [&str; 20] = [
 /// The time of each line `reader` wrote inside a registration call that had a callback
 /// delivered in it, after the first callback's, and of the call's answer: the cut log holds a callback inside a call that never returned.
 fn deliveries(reader: &Process) -> Vec<u64> {
+    let answers = answers(reader);
     let mut found = Vec::new();
     for thread in reader.threads.values() {
         let mut firsts = BTreeMap::new();
@@ -579,7 +593,7 @@ fn deliveries(reader: &Process) -> Vec<u64> {
             let Some(first) = firsts.get(&reader.numbers[*place]).copied() else {
                 continue;
             };
-            let answer = answer_of(reader, *place).expect("the call's answer");
+            let answer = answers.get(place).copied().expect("the call's answer");
             let mut inside = thread.lines.iter().copied();
             found.extend(
                 inside

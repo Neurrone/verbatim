@@ -303,6 +303,8 @@ fn replayed(whole: Folder, core_from: Option<NonZeroU64>) -> Result<Listed, Stri
 struct Run<'a> {
     whole: &'a Folder,
     core_from: Option<NonZeroU64>,
+    /// How many parts of each of its logs a replay may start at.
+    starts: Vec<usize>,
     notes: Vec<String>,
 }
 
@@ -319,7 +321,7 @@ impl Run<'_> {
         };
         // A part that its root part names is needed where a replay starts there,
         // which refuses one whose checkpoint is not whole.
-        if start_points(&log).len() < start_points(&self.whole.logs[at]).len() {
+        if start_points(&log).len() < self.starts[at] {
             return true;
         }
         let mut whole = self.whole.clone();
@@ -369,6 +371,11 @@ fn hold(whole: &Folder, core_from: Option<NonZeroU64>, places: &[(usize, usize)]
     let run = Run {
         whole,
         core_from,
+        starts: whole
+            .logs
+            .iter()
+            .map(|log| start_points(log).len())
+            .collect(),
         notes: sound.notes,
     };
     let unnoticed = run.unnoticed(&tried);
