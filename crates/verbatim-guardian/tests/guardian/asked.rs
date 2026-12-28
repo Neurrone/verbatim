@@ -20,7 +20,7 @@ use super::low::launched_after;
 use super::mid_run::{COPIED_RING, passes};
 use super::recorded::{LISTENER, copied, cuts, loaded, readers_copied, waits};
 use super::removed::each_form_is_missed_after_its_start;
-use super::{Guardian, Names, bound, pid_of, quit, subscribe};
+use super::{Guardian, Names, bound, connected, pid_of, quit, subscribe, within};
 
 /// Recordings asked for with a video.
 #[path = "asked_video.rs"]
@@ -41,7 +41,8 @@ const RECORDER: &str = "the recording process started";
 
 /// A client of one Core's control pipe, which asks it for recordings.
 struct Asker {
-    client: Client,
+    /// None while a request's answer is waited for.
+    client: Option<Client>,
     folders: PathBuf,
 }
 
@@ -54,8 +55,8 @@ impl Asker {
         ));
         let folders = names.copies();
         std::fs::create_dir_all(&folders).expect("a folder for the recordings");
-        let client = Client::connect_pipe_named(&names.control);
-        let client = client.expect("Core's control pipe");
+        let client = connected(&names.control);
+        let client = Some(client);
         (Self { client, folders }, pid)
     }
 
@@ -73,9 +74,38 @@ impl Asker {
         Request::StartRecording { folder, video }
     }
 
+    /// What `with` gives, which waits for Core's answer to `what`.
+    fn waits_for<T: Send + 'static>(
+        &mut self,
+        what: &str,
+        with: impl FnOnce(&mut Client) -> T + Send + 'static,
+    ) -> T {
+        let mut client = self.client.take().expect("one request at a time");
+        let what = format!("Core's answer to {what}");
+        let (client, answer) = within(&what, move || {
+            let answer = with(&mut client);
+            (client, answer)
+        });
+        self.client = Some(client);
+        answer
+    }
+
+    /// The answer to `request`, whatever it is.
+    fn answer(&mut self, request: Request) -> Frame {
+        let what = format!("{request:?}");
+        let answer = self.waits_for(&what, |client| client.request(request));
+        answer.expect("the reply")
+    }
+
+    /// Sends `request` and waits for no answer.
+    fn sends(&mut self, request: Request) -> u64 {
+        let client = self.client.as_mut().expect("one request at a time");
+        client.send(request).expect("the request is sent")
+    }
+
     /// The answer to `request`.
     fn asks(&mut self, request: Request) -> ReplyPayload {
-        match self.client.request(request).expect("the reply") {
+        match self.answer(request) {
             Frame::Reply { payload, .. } => payload,
             other => panic!("it is not done: {other:?}"),
         }
@@ -83,7 +113,7 @@ impl Asker {
 
     /// Why `request` is refused.
     fn refused(&mut self, request: Request) -> String {
-        match self.client.request(request).expect("the reply") {
+        match self.answer(request) {
             Frame::Error { message, .. } => message,
             other => panic!("it is not refused: {other:?}"),
         }
@@ -110,7 +140,10 @@ impl Asker {
 
     /// Has Core and its readers pass messages both ways, `times` times.
     fn works(&mut self, times: usize) {
-        ask(&mut self.client, times, Instant::now() + bound());
+        let until = Instant::now() + bound();
+        self.waits_for("whether it is idle", move |client| {
+            ask(client, times, until);
+        });
     }
 }
 
@@ -370,8 +403,7 @@ fn a_crash_leaves_a_recording_running_and_a_stop_begun_ends_it() {
     let (mut asker, second) = Asker::of(&mut guardian, &names, 2);
     assert_eq!(asker.refused(Asker::start_of(&folder)), RECORDING_ALREADY);
     let held = Held::hold(guardian.child.id());
-    let stop = asker.client.send(Request::StopRecording);
-    stop.expect("the stop is sent");
+    asker.sends(Request::StopRecording);
     let rest = folder.join(LOGS).join(format!("core-{second}-2.stop"));
     waits("Core's rest", || rest.exists());
     kill(second);
@@ -540,11 +572,10 @@ fn a_start_is_withdrawn_with_the_core_that_asked_for_it() {
     let (mut asker, core) = Asker::of(&mut guardian, &names, 1);
     let first = asker.folder("first");
     let start = Asker::start_of(&first);
-    asker.client.send(start).expect("the start is sent");
+    asker.sends(start);
     let made = recorder(&mut guardian);
     // A connection is served one request at a time.
-    let client = Client::connect_pipe_named(&names.control);
-    asker.client = client.expect("another connection");
+    asker.client = Some(connected(&names.control));
     let second = asker.folder("second");
     assert_eq!(asker.refused(Asker::start_of(&second)), RECORDING_STARTS);
     assert_eq!(asker.refused(Request::StopRecording), RECORDING_STARTS);

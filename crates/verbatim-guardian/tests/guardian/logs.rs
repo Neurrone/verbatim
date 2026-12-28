@@ -18,7 +18,8 @@ use super::copies::{copied_alone, copied_without_readers, synthesizer_host};
 use super::held::{self, Held};
 use super::recorded::recording;
 use super::{
-    GUARDIAN, Guardian, Names, bound, core, find_window, given_to, judged, pid_of, quit, window_of,
+    GUARDIAN, Guardian, Names, bound, core, end, find_window, given_to, judged, pid_of, quit,
+    started, window_of,
 };
 
 /// The launch's folder holds the guardian's and Core's lines in one file,
@@ -70,19 +71,21 @@ fn a_launch_s_folder_holds_every_log() {
 /// error it was given, and makes no folder.
 #[test]
 fn a_refused_launch_says_why_on_its_own_standard_error() {
-    let mut child = Command::new(GUARDIAN)
+    let mut command = Command::new(GUARDIAN);
+    command
         .args(["--record", "loud", "--record-folder", r"C:\verbatim-none"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the guardian starts");
+        .stderr(Stdio::piped());
+    let mut child = started("the guardian", command);
+    let process = ProcessHandle::open(child.id(), Access::Watch).expect("it opens");
     let logs = Path::new(GUARDIAN)
         .with_file_name("logs")
         .join(child.id().to_string());
     let _ = std::fs::remove_dir_all(&logs);
     let given = given_to(&mut child);
-    assert!(!child.wait().expect("it exits").success());
+    held::exits("the launch", &process);
+    assert!(!child.wait().expect("its exit").success());
     assert!(given.contains("Verbatim cannot start"), "{given}");
     assert!(!logs.exists(), "{}", logs.display());
 }
@@ -107,14 +110,13 @@ impl Boxed {
 
     /// `command`, a guardian's, started on `instance`.
     fn started(mut command: Command, instance: &str) -> Self {
-        let child = command
+        command
             .env("VERBATIM_GUARDIAN_LEAVE_FLAG", "1")
             .env("VERBATIM_GUARDIAN_TEST_INSTANCE", instance)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("the guardian starts");
+            .stderr(Stdio::piped());
+        let child = started("the guardian", command);
         let process = ProcessHandle::open(child.id(), Access::Watch).expect("it opens");
         Self(child, process)
     }
@@ -124,7 +126,7 @@ impl Boxed {
     fn told(&mut self) -> (String, String) {
         use windows::Win32::Foundation::{LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{
-            GetDlgItem, PostMessageW, SendMessageW, WM_CLOSE, WM_GETTEXT,
+            GetDlgItem, PostMessageW, SMTO_NORMAL, SendMessageTimeoutW, WM_CLOSE, WM_GETTEXT,
         };
         /// The id a message box gives its text.
         const TEXT: i32 = 0xFFFF;
@@ -144,9 +146,22 @@ impl Boxed {
         let mut text = [0u16; 2048];
         let room = WPARAM(text.len());
         let into = LPARAM(text.as_mut_ptr().expose_provenance().cast_signed());
-        // SAFETY: the text's window, and a buffer of the size given.
-        let length = unsafe { SendMessageW(label, WM_GETTEXT, Some(room), Some(into)) };
-        let text = String::from_utf16_lossy(&text[..length.0.cast_unsigned()]);
+        let mut length = 0;
+        let limit = u32::try_from(bound().as_millis()).expect("the bound in milliseconds");
+        // SAFETY: the text's window, a buffer of the size given and a local.
+        let answered = unsafe {
+            SendMessageTimeoutW(
+                label,
+                WM_GETTEXT,
+                room,
+                into,
+                SMTO_NORMAL,
+                limit,
+                Some(&raw mut length),
+            )
+        };
+        assert_ne!(answered.0, 0, "its box gave no text within the bound");
+        let text = String::from_utf16_lossy(&text[..length]);
         // SAFETY: a message with no pointer to the box.
         unsafe { PostMessageW(Some(shown), WM_CLOSE, WPARAM(0), LPARAM(0)) }.expect("it is closed");
         held::exits("the launch", process);
@@ -156,8 +171,7 @@ impl Boxed {
 
 impl Drop for Boxed {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        end(&mut self.0);
     }
 }
 

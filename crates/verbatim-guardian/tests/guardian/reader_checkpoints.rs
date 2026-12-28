@@ -21,7 +21,6 @@
 use std::cell::RefCell;
 use std::num::NonZeroU64;
 
-use verbatim_control::client::Client;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Checkpoint, Kind, Part, PartName};
 use verbatim_recording::load::{Log, usable};
@@ -31,7 +30,7 @@ use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 
 use super::dumps::{Loaded, READERS_RINGS, until_whole};
 use super::removed::each_form_is_missed;
-use super::{Guardian, Names};
+use super::{Guardian, Names, connected};
 
 /// How many times Core is asked whether it is idle before the first dump: few,
 /// so that the listener's ring, which has a checkpoint of its own by then, still
@@ -312,7 +311,7 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
     guardian.expect_once("Core is ready");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let mut client = connected(&names.control);
     let kept = RefCell::new(Kept::default());
     let lacks = |loaded: &Loaded| kept.borrow_mut().takes(loaded);
     let last = until_whole(&mut client, (ASKS, ROUND), lacks);

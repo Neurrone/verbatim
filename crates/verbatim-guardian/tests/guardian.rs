@@ -29,7 +29,6 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
-use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, InjectedFault, Request};
 use verbatim_log::VERBATIM_LOG;
 use verbatim_process::ExitRead;
@@ -51,6 +50,11 @@ mod logs;
 /// Verbatim copied to a test's own folder.
 #[path = "guardian/copies.rs"]
 mod copies;
+
+/// Waits given a limit.
+#[path = "guardian/bounded.rs"]
+mod bounded;
+use bounded::{connected, end, started, within};
 
 /// A launch that meets another process on its instance pipe.
 #[path = "guardian/launches.rs"]
@@ -356,7 +360,7 @@ impl Guardian {
             None => command.env_remove("VERBATIM_TEST_FAULT"),
         };
         let launched = file_clock();
-        let child = command.spawn().expect("the guardian starts");
+        let child = started("the guardian", command);
         let logs = parent.join("logs").join(child.id().to_string());
         let process = ProcessHandle::open(child.id(), Access::Watch).expect("the guardian opens");
         let (send, lines) = channel();
@@ -506,8 +510,7 @@ impl Guardian {
 impl Drop for Guardian {
     fn drop(&mut self) {
         // Its kill-on-close job ends its Core with it.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        end(&mut self.child);
     }
 }
 
@@ -528,7 +531,7 @@ fn pid_of(line: &str) -> u32 {
 
 /// Asks Core on `names`' control pipe to quit.
 fn quit(names: &Names) {
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let mut client = connected(&names.control);
     client.send(Request::Quit).expect("the quit is sent");
 }
 
@@ -538,7 +541,7 @@ fn quit(names: &Names) {
 /// takes; the channel closes as Core's pipe does. The first subscriber is
 /// given what was played before it.
 fn subscribe(names: &Names, keep: fn(&str) -> bool) -> Receiver<String> {
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let mut client = connected(&names.control);
     let asked = client.send(Request::SubscribeSpeech).expect("subscribed");
     let (send, frames) = channel();
     std::thread::spawn(move || {
@@ -768,7 +771,7 @@ fn a_gui_loop_that_ends_unasked_restarts_core_with_its_line() {
 /// Asks Core on `names`' control pipe to raise `fault`, which has no reply:
 /// the connection's end as Core ends answers it.
 fn inject(names: &Names, fault: InjectedFault) {
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let mut client = connected(&names.control);
     client
         .send(Request::InjectFault { fault })
         .expect("the fault is sent");
@@ -909,10 +912,13 @@ fn a_hung_core_is_judged_ended_and_dumped() {
 
 /// What the ended process `child` wrote to the standard error it was given.
 fn given_to(child: &mut Child) -> String {
-    let mut given = String::new();
     let mut error = child.stderr.take().expect("its standard error");
-    error.read_to_string(&mut given).expect("it is read");
-    given
+    let read = move || {
+        let mut given = String::new();
+        error.read_to_string(&mut given).map(|_| given)
+    };
+    // Its end comes once every process that has it has ended.
+    within("the end of its standard error", read).expect("it is read")
 }
 
 /// A Core that crashes after it told its guardian it is exiting ended as

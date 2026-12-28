@@ -8,7 +8,6 @@ use std::num::NonZeroU64;
 use std::path::Path;
 use std::sync::mpsc::channel;
 
-use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::clock::counter;
 use verbatim_recording::ids::{LogId, ReaderRole};
@@ -26,7 +25,7 @@ use verbatim_scenario_replay::whole::{Checks, Of, check};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::recorded::recorded;
-use super::{Names, bound};
+use super::{Names, bound, connected};
 
 /// The token the test's markers say its run had.
 const TOKEN: &str = "mwp1l";
@@ -50,7 +49,7 @@ press a
 /// what Verbatim says of it after the announcement, and how long the wait for
 /// idle takes, is the same on every machine.
 fn heard(names: &Names) -> impl Iterator<Item = Frame> + use<> {
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let mut client = connected(&names.control);
     client.send(Request::SubscribeSpeech).expect("subscribed");
     let asked = client
         .send(Request::AwaitIdle {

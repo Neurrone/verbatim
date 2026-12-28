@@ -53,12 +53,12 @@ impl Asker {
         made: impl FnOnce(&Path),
     ) -> (PathBuf, VideoOf) {
         let folder = self.folder(name);
-        let asked = self.client.send(Self::start_with(&folder, true));
-        let asked = asked.expect("the start is sent");
+        let asked = self.sends(Self::start_with(&folder, true));
         let held = Held::hold(pid_of(&guardian.expect(RECORDER)));
         made(&folder);
         drop(held);
-        match self.client.next_frame().expect("the reply") {
+        let answer = self.waits_for("the start of a video", Client::next_frame);
+        match answer.expect("the reply") {
             Frame::Reply {
                 to,
                 payload: ReplyPayload::RecordingStarted { video, .. },
@@ -115,13 +115,14 @@ impl Seen {
             VideoLine::VideoLate { slot, late } if slot + 1 == frames => Some(*late),
             _ => None,
         });
-        let decoded = Command::new("ffmpeg")
+        let mut decoding = Command::new("ffmpeg");
+        decoding
             .args(["-loglevel", "error", "-i"])
             .arg(folder.join("video.mp4"))
             .args(["-map", "0:a", "-ac", "1", "-ar", &RATE.to_string()])
-            .args(["-f", "s16le", "-"])
-            .output()
-            .expect("ffmpeg runs");
+            .args(["-f", "s16le", "-"]);
+        let decoded = within("the sound ffmpeg decodes", move || decoding.output());
+        let decoded = decoded.expect("ffmpeg runs");
         assert!(decoded.status.success(), "{decoded:?}");
         let sound = decoded.stdout.as_chunks().0.iter();
         Self {

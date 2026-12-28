@@ -13,7 +13,6 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::time::{Duration, Instant};
 
-use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_recording::ids::{Dir, LogId, PipePlace};
 use verbatim_recording::line::{Kind, Sent, Take};
@@ -24,7 +23,7 @@ use verbatim_scenario_replay::{Options, dump as replay_dump, replay_with};
 
 use super::dumps::{Loaded, RING, ask, dump, load, mixed, spoil, until_whole};
 use super::removed::each_form_is_missed;
-use super::{Guardian, Names, bound};
+use super::{Guardian, Names, bound, connected};
 
 /// How many times Core is asked whether it is idle before the first dump,
 /// which wraps its ring.
@@ -73,7 +72,7 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
     guardian.expect_once("Core is ready");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let mut client = connected(&names.control);
     // Root parts fall due half a window apart and are written at a later
     // quiet turn, so how many a window holds depends on where the dump
     // falls.
@@ -144,7 +143,7 @@ fn the_steps_of_cores_timer_replay() {
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
     guardian.expect_once("Core is ready");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let mut client = connected(&names.control);
     let answer = client.request(Request::AwaitIdle {
         after_input: Some(NEVER),
         timeout_us: u64::try_from(SILENCE.as_micros()).expect("the silence"),
@@ -203,7 +202,7 @@ fn a_dump_with_messages_across_its_copies_replays() {
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
     guardian.expect_once("Core is ready");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let mut client = connected(&names.control);
     let until = Instant::now() + bound();
     ask(&mut client, 1, until);
     let first = dump(&mut client);
@@ -256,7 +255,7 @@ fn a_dump_with_two_readers_sections_unusable_replays_the_rest() {
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
     guardian.expect_once("Core is ready");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let mut client = connected(&names.control);
     // Until Core has taken a message of two readers; the next dump's ring,
     // which has not wrapped, holds all that one's did.
     let found = until_whole(&mut client, (1, 1), |loaded| {

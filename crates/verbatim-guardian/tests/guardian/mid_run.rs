@@ -14,7 +14,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::Instant;
 
-use verbatim_control::client::Client;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::copying::{Copying, LOGS, copy, frames_file};
 use verbatim_recording::finalize::{Recorded, finalize};
@@ -42,7 +41,7 @@ use super::copies::copy_folder;
 use super::desktop::replaying;
 use super::dumps::ask;
 use super::recorded::{loaded, recorded};
-use super::{GUARDIAN, Names, bound};
+use super::{GUARDIAN, Names, bound, connected};
 
 /// The section's size, whose ring, 512 KiB of it, holds all that Core writes as it
 /// starts, about half of that, and falls due a checkpoint for each half.
@@ -512,8 +511,7 @@ fn run_of_many_asks(names: &Names) -> PathBuf {
     recorded(names, None, |guardian| {
         guardian.core_started();
         guardian.expect_once("Core is ready");
-        let client = Client::connect_pipe_named(&names.control);
-        let mut client = client.expect("Core's control pipe");
+        let mut client = connected(&names.control);
         let until = Instant::now() + bound();
         ask(&mut client, 1, until);
         // Each reader hears events by now, as Core has asked it.

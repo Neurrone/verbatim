@@ -7,7 +7,6 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use verbatim_control::client::Client;
 use verbatim_process::guardian::job::{Access, Child, ProcessHandle, children};
 use verbatim_recording::account::{ACCOUNT, Account};
 use verbatim_recording::closes::closes;
@@ -27,7 +26,9 @@ use super::dumps::ask;
 use super::low::launched_after;
 use super::removed::each_line_is_missed;
 use super::traces::dumps_all;
-use super::{BOUND, GUARDIAN, Guardian, InjectedFault, Names, bound, inject, pid_of, quit};
+use super::{
+    BOUND, GUARDIAN, Guardian, InjectedFault, Names, bound, connected, inject, pid_of, quit,
+};
 
 /// The executable of a listener.
 pub const LISTENER: &str = "verbatim-listener-rewrite.exe";
@@ -428,12 +429,7 @@ fn a_recording_whose_core_was_killed_just_after_its_readers_messages_is_whole() 
         copied(&names.copies().join("recording"), "core-");
         readers_copied(&names.copies().join("recording"), pid);
         let core = ProcessHandle::open(pid, Access::WatchAndEnd).expect("it opens");
-        let client = Client::connect_pipe_named(&names.control);
-        ask(
-            &mut client.expect("Core's control pipe"),
-            1,
-            Instant::now() + bound(),
-        );
+        ask(&mut connected(&names.control), 1, Instant::now() + bound());
         let logs = names.copies().join("recording").join(LOGS);
         let file = logs.join(frames_file(LogId::Core {
             pid: NonZeroU32::new(pid).expect("a process id"),
@@ -466,8 +462,7 @@ fn a_dump_asked_of_a_core_that_records_is_an_ordinary_one() {
     let folder = recorded(&names, None, |guardian| {
         let pid = guardian.core_started();
         guardian.expect_once("Core is ready");
-        let client = Client::connect_pipe_named(&names.control);
-        dumps_all(&names, &mut client.expect("Core's control pipe"), pid);
+        dumps_all(&names, &mut connected(&names.control), pid);
     });
     let whole = loaded(&folder);
     assert_eq!(cuts(&whole), Vec::<String>::new());

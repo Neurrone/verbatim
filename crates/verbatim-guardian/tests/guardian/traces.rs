@@ -22,7 +22,7 @@ use verbatim_recording::threads;
 use verbatim_recording::utf16::Utf16;
 use windows::Win32::System::Threading::THREAD_PRIORITY_HIGHEST;
 
-use super::{Guardian, Names, quit};
+use super::{Guardian, Names, connected, quit};
 
 impl Names {
     /// The minidumps written so far.
@@ -350,8 +350,7 @@ fn two_dumps_asked_at_once_each_hold_core_and_its_readers() {
     // reader's ring has begun; a launch alone left the listener's section
     // unbegun at the copy.
     guardian.expect_once("Core is ready");
-    let mut clients =
-        [(); 2].map(|()| Client::connect_pipe_named(&names.control).expect("Core's control pipe"));
+    let mut clients = [(); 2].map(|()| connected(&names.control));
     for client in &mut clients {
         client
             .send(Request::DumpRecorder)
@@ -447,7 +446,7 @@ const LEFT_AT_THE_BOUND: &str = "a dump was still being written at Core's exit b
 fn a_dump_held(names: &Names, guardian: &mut Guardian) -> Client {
     guardian.core_started();
     guardian.expect_once("Core is ready");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let mut client = connected(&names.control);
     client
         .send(Request::DumpRecorder)
         .expect("the dump is asked");
