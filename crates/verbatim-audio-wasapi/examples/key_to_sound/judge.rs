@@ -21,6 +21,11 @@ const CUT_WITHIN: u64 = 300_000;
 /// may take before the cut.
 const TAKEN: u64 = 200_000;
 
+/// How much longer than the frames lost before it a packet must take to come, in 100 ns,
+/// for the engine to have stopped meanwhile: 50 ms, more than a running one's times
+/// stray by.
+const STOPPED: u64 = 500_000;
+
 /// Two levels of loudness, each of the loudest there is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Levels {
@@ -77,12 +82,23 @@ pub(crate) struct Captured {
     levels: Levels,
     pub(crate) stretches: Vec<Stretch>,
     holes: Vec<Hole>,
+    pub(crate) packets: usize,
     /// Packets whose time Windows said was wrong.
     pub(crate) untimed: usize,
-    /// Frames Windows says it did not give, by the packets' positions.
+    /// Frames Windows says it did not give, by the packets' positions, but for those of
+    /// `starts`.
     pub(crate) lost: u64,
+    /// How often the engine started again after it had stopped, as it does with no
+    /// stream to play, and gave no packet meanwhile. It then counts a period or two that
+    /// it does not give, but they come before the first frame of the stream that started
+    /// it: `known` hears every frame of that. So they are no hole.
+    pub(crate) starts: usize,
+    /// Frames loud enough to be heard.
+    pub(crate) loud: usize,
     /// The position that the next packet begins at, if none is lost.
     next: Option<u64>,
+    /// When the packet before ended, if its time is known.
+    ended: Option<u64>,
     /// When the last packet whose time is known ended.
     known: u64,
 }
@@ -93,30 +109,40 @@ impl Captured {
             levels,
             stretches: Vec::new(),
             holes: Vec::new(),
+            packets: 0,
             untimed: 0,
             lost: 0,
+            starts: 0,
+            loud: 0,
             next: None,
+            ended: None,
             known: 0,
         }
     }
 
     /// Takes the next packet, which holds `samples`.
     pub(crate) fn packet(&mut self, packet: &Packet, samples: &[f32]) {
-        let after = |frames: usize| {
-            let frames = u64::try_from(frames).expect("a packet's frames");
-            packet.at + frames * 10_000_000 / u64::from(MIX.sample_rate.get())
-        };
+        let lasting = |frames: u64| frames * 10_000_000 / u64::from(MIX.sample_rate.get());
+        let after =
+            |frames: usize| packet.at + lasting(u64::try_from(frames).expect("a packet's frames"));
         let flagged = |flag: i32| packet.flags & flag.cast_unsigned() != 0;
+        let untimed = flagged(AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0);
         let expected = self.next.unwrap_or(packet.position);
         let lost = packet.position.saturating_sub(expected);
         self.next = Some(packet.position + u64::from(packet.frames));
-        if lost > 0 {
+        self.packets += 1;
+        let ended = self.ended.take();
+        let stopped =
+            !untimed && ended.is_some_and(|ended| packet.at >= ended + lasting(lost) + STOPPED);
+        if stopped {
+            self.starts += 1;
+        } else if lost > 0 {
             self.lost += lost;
             self.unknown_from(self.known);
         }
         // What the packet holds is not to be read then.
         let silent = flagged(AUDCLNT_BUFFERFLAGS_SILENT.0);
-        if flagged(AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0) {
+        if untimed {
             self.untimed += 1;
             if !silent && samples.iter().any(|sample| *sample != 0.0) {
                 self.unknown_from(self.known);
@@ -130,6 +156,7 @@ impl Captured {
             }
         }
         self.known = after(samples.len());
+        self.ended = Some(self.known);
     }
 
     /// Takes the frame played at `at`.
@@ -138,6 +165,7 @@ impl Captured {
             return;
         }
         let heard = (sample.abs() >= self.levels.heard).then_some(at);
+        self.loud += usize::from(heard.is_some());
         match self.stretches.last_mut() {
             Some(last) if at.saturating_sub(last.to) < APART => {
                 last.to = at.max(last.to);
@@ -368,6 +396,34 @@ mod tests {
         assert_eq!(heard(&all, 480), Heard::NotTimed);
         // What a silent packet holds is no sound.
         assert_eq!(heard(&[(0, 0.0), (SILENT, 0.1), (0, 0.1)], 0), answer);
+    }
+
+    #[test]
+    fn frames_not_given_as_a_stopped_engine_starts_are_no_hole() {
+        const TIME_WRONG: u32 = 4;
+        // A silent packet from 0 ms, the key at 100 ms, then the answer in a packet that
+        // comes at `at` ms, with 960 frames lost before it.
+        let after = |first: u32, second: u32, at: u64| {
+            let mut all = Captured::new(SPEECH);
+            for (flags, position, at, sample) in [(first, 0, 0, 0.0), (second, 1_440, at, 0.1)] {
+                let packet = Packet {
+                    begins: 0,
+                    frames: 480,
+                    flags,
+                    position,
+                    at: at * MS,
+                };
+                all.packet(&packet, &[sample; 480]);
+            }
+            (all.heard(20 * MS, false), all.starts, all.lost)
+        };
+        // Nothing else came for a second.
+        assert_eq!(after(0, 0, 1_000), (Heard::At(1_000 * MS), 1, 0));
+        // An engine that ran on, by the packets' times, or may have.
+        assert_eq!(after(0, 0, 30), (Heard::NotTimed, 0, 960));
+        assert_eq!(after(0, 0, 79), (Heard::NotTimed, 0, 960));
+        assert_eq!(after(TIME_WRONG, 0, 1_000), (Heard::NotTimed, 0, 960));
+        assert_eq!(after(0, TIME_WRONG, 1_000), (Heard::NotTimed, 0, 960));
     }
 
     #[test]

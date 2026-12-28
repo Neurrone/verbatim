@@ -11,7 +11,8 @@
 //! ```
 //!
 //! - `known` plays a sound of its own at times it knows and says how far from them
-//!   the capture has it: the error of every figure here.
+//!   the capture has it: the error of every figure here. It does so with the audio
+//!   engine running and stopped, and fails if a frame of the sound is missing.
 //! - `overlap` times a sound that starts while speech or another sound plays, and
 //!   speech that starts while a sound does, in Verbatim's mixer, whose sources share
 //!   one stream; and a sound on a stream of its own, already open, beside the mixer's
@@ -30,7 +31,8 @@
 //! within three seconds; when what it cuts is not told apart from the answer, such as
 //! one heard in under 20 ms, so the figures of a reader that is often so quick are too
 //! high; and when the capture has a hole before the answer: a packet that sounds and
-//! whose time Windows says is wrong, or frames that Windows lost. With `--cut-after-ms`,
+//! whose time Windows says is wrong, or frames that Windows lost. A stop of the engine
+//! between two packets is no hole. With `--cut-after-ms`,
 //! the first key and one after a key left out have nothing to cut, so they are left out
 //! too, whatever came of them. `--each` prints every key.
 
@@ -114,6 +116,20 @@ impl Listener {
             let left = u32::try_from((end - now).div_ceil(MS)).unwrap();
             // SAFETY: an event that is never closed.
             unsafe { WaitForSingleObject(self.capture.arrived, left) };
+        }
+    }
+
+    /// Waits until no packet has come for 200 ms, since the engine has stopped, at most
+    /// 20 seconds.
+    fn stopped(&mut self) {
+        let limit = now() + 20_000 * MS;
+        loop {
+            let came = self.captured.packets;
+            self.until(now() + 200 * MS, |_| false);
+            if self.captured.packets == came {
+                return;
+            }
+            assert!(now() < limit, "the audio engine ran on for 20 seconds");
         }
     }
 
@@ -333,8 +349,8 @@ fn keys(options: &HashMap<String, String>, count: usize) {
         SPEECH.heard, SPEECH.sounds
     );
     println!(
-        "left out: {first} with nothing to cut, {silent} with nothing heard, {not_apart} not told apart, {not_timed} after a hole; packets with no time {}, frames lost {}",
-        listener.captured.untimed, listener.captured.lost
+        "left out: {first} with nothing to cut, {silent} with nothing heard, {not_apart} not told apart, {not_timed} after a hole; packets with no time {}, frames lost {}, starts of a stopped engine {}",
+        listener.captured.untimed, listener.captured.lost, listener.captured.starts
     );
 }
 

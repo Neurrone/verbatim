@@ -21,12 +21,29 @@ enum On {
     Least,
 }
 
-/// Plays the sound `count` times on each kind of stream, kept started and started for
-/// it, and prints how far the capture has its first frame from the time it was given
-/// to Windows and from the time the device's own clock has for it.
+/// When a stream is started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Started {
+    /// Once, for all the sounds.
+    Once,
+    /// For each sound, soon after the last.
+    ForEach,
+    /// For each sound, after the audio engine has stopped, as it does with no stream to
+    /// play.
+    Asleep,
+}
+
+/// Plays the sound `count` times on each kind of stream, started in each way, and prints how far the capture has its first frame from the time it was given
+/// to Windows and from the time the device's own clock has for it. Every frame of it must
+/// be captured, or [`super::judge::Captured::starts`] would hide a hole.
 pub(super) fn known(count: usize) {
     let rounds = [On::Usual, On::Least];
-    for (on, kept) in rounds.into_iter().flat_map(|on| [(on, true), (on, false)]) {
+    let starts = [Started::Once, Started::ForEach, Started::Asleep];
+    for (on, start) in rounds
+        .into_iter()
+        .flat_map(|on| starts.map(|start| (on, start)))
+    {
+        let kept = start == Started::Once;
         let mut listener = Listener::start(SPEECH);
         let (mut given, mut played, mut told) = (Vec::new(), Vec::new(), Vec::new());
         let mut not_timed = 0;
@@ -45,7 +62,11 @@ pub(super) fn known(count: usize) {
                 client.Start().unwrap();
             }
             for _ in 0..count {
+                if start == Started::Asleep {
+                    listener.stopped();
+                }
                 listener.quiet(100 * MS);
+                let loud = listener.captured.loud;
                 wait_until(now() + part_of(20 * MS));
                 let at = now();
                 write_silent_frame(&render);
@@ -74,6 +95,12 @@ pub(super) fn known(count: usize) {
                 });
                 match listener.captured.heard(at, false) {
                     Heard::At(found) => {
+                        listener.quiet(100 * MS);
+                        assert_eq!(
+                            listener.captured.loud - loud,
+                            usize::try_from(sound).unwrap(),
+                            "loud frames captured, and those played: fewer are missing, more are another program's"
+                        );
                         given.push(between(at, found));
                         told.push((by_clock - at as f64) / MS as f64);
                         played.push((found as f64 - by_clock) / MS as f64);
@@ -91,12 +118,15 @@ pub(super) fn known(count: usize) {
                 }
             }
         }
-        let how = if kept {
-            "kept started"
-        } else {
-            "started for it"
+        let how = match start {
+            Started::Once => "kept started",
+            Started::ForEach => "started for it",
+            Started::Asleep => "started for it with the engine stopped",
         };
-        println!("{on:?}, on a stream {how}, {not_timed} left out after a hole in the capture:");
+        println!(
+            "{on:?}, on a stream {how}, {not_timed} left out after a hole in the capture, {} starts of a stopped engine:",
+            listener.captured.starts
+        );
         figures("  captured, after it was given to Windows", given);
         figures("  by the device's clock, after it was given", told);
         figures("  captured, after the time of the device's clock", played);

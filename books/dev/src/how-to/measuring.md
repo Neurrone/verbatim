@@ -205,6 +205,17 @@ kept started and on one just started alike. So take turns between the readers, a
 keys each, with nothing else running, and keep other programs silent, since the
 capture hears them too.
 
+With no stream to play, the audio engine stops, and the capture gets no packets. The
+frames it counts but does not give as it starts again come before the first
+of the stream that started it, as `known` proves, so a key is timed after them. To time both
+readers from a stopped engine, set both to keep the device awake for 1 second and give
+`--quiet-ms 16500`: NVDA leaves its speech stream running for 10 to 15 seconds after it
+last spoke (`_IDLE_TIMEOUT` and `_IDLE_CHECK_INTERVAL` in `nvda/source/nvwave.py`), so
+after a shorter quiet only Verbatim starts the engine. An answer that starts it is not to be
+compared to the millisecond with one on a running engine: as it starts, the engine takes
+frames faster than they play, by about 12 ms in the first 50, by the capture and by the
+stream's own clock.
+
 ### One crossing between processes: the crossing example
 
 `cargo run --release -p verbatim-process --example crossing -- --shape
