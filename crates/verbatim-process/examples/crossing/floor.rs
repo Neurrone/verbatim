@@ -1,5 +1,5 @@
-//! The platform alone: fixed-size messages over `PipeIo`, with no framing, no
-//! sender and no relay.
+//! The platform alone: fixed-size messages over `PipeIo`, with no framing
+//! and no relay.
 
 use std::convert::Infallible;
 use std::io;

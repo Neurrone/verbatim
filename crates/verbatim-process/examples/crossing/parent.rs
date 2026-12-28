@@ -1,25 +1,30 @@
 //! The parent: Core.
 
+use std::convert::Infallible;
 use std::io;
 use std::os::windows::io::OwnedHandle;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
-use verbatim_process::overlapped::{Completions, End, Flow, Port, pipe};
-use verbatim_process::port_queue::{Received, port_queue};
+use verbatim_process::link::{PipeWriter, RootPort, Woke};
+use verbatim_process::overlapped::{Completions, End, Flow, Port, Wakes as _, pipe};
+use verbatim_process::port_queue::Poster;
 use verbatim_process::scheduling::ThreadPriority;
-use verbatim_process::transport::{EVENT_PIPE_BUFFER, PortReader, Reading, Sender};
+use verbatim_process::transport::{EVENT_PIPE_BUFFER, PortReader, Reading};
 use verbatim_process::{ChildEnds, ChildSpec, launch_with_ends};
 
 use crate::child::{named, set_priority};
 use crate::floor::{FloorReader, FloorWriter, READ_KEY, WRITE_KEY};
 use crate::report::report;
-use crate::{Kind, Message, Queue, Settings, Shape, fail, ticks};
+use crate::{Kind, Message, Settings, Shape, end_writer, fail, joined, send, ticks};
 
 /// One round's stamps, in ticks.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Round {
+    /// When the producer had the event to tell of.
+    pub(super) tell_made: i64,
+    /// Just before the tell's write: `tell_made` in the floor shape, whose
+    /// producer writes it itself.
     pub(super) tell_write: i64,
     /// When the relay had the tell; 0 in the shapes with no relay.
     pub(super) tell_relay: i64,
@@ -58,7 +63,8 @@ impl Core {
         match message.kind {
             Kind::Tell => {
                 assert_eq!(round, self.answered, "tells come one round at a time");
-                record.tell_write = message.stamps[0];
+                record.tell_made = message.stamps[0];
+                record.tell_write = message.stamps[1];
                 record.tell_relay = relayed;
                 record.tell_take = taken;
                 record.request_write = ticks();
@@ -114,7 +120,7 @@ pub(super) fn parent(settings: &Settings) {
         ChildEnds { commands, messages },
     )
     .unwrap_or_else(|error| fail(&format!("launching the child: {error}")));
-    if settings.core_highest {
+    if !settings.core_normal {
         set_priority(ThreadPriority::Highest);
     }
     let mut core = Core::new(total);
@@ -191,43 +197,44 @@ fn direct_core(
     from_child: OwnedHandle,
 ) {
     let bytes = settings.bytes;
-    let port = Arc::new(Port::new().unwrap_or_else(|error| fail(&format!("a port: {error}"))));
-    let mut reader = PortReader::new(
-        port.associate(from_child, READ_KEY)
-            .unwrap_or_else(|error| fail(&format!("associating: {error}"))),
-    );
-    let sender = Sender::on_port(to_child, Queue::new(bytes), Arc::clone(&port), WRITE_KEY)
-        .unwrap_or_else(|error| fail(&format!("the sender: {error}")));
-    port.post(READ_KEY)
+    let mut port =
+        RootPort::<Infallible>::new().unwrap_or_else(|error| fail(&format!("a port: {error}")));
+    let mut reader = PortReader::new(joined(&mut port, from_child));
+    let mut writer = PipeWriter::new(joined(&mut port, to_child));
+    port.queue()
+        .wake(reader.file())
         .unwrap_or_else(|error| fail(&format!("starting the read: {error}")));
-    let mut completions = Completions::with_capacity(8);
     loop {
-        port.wait(&mut completions, None)
-            .unwrap_or_else(|error| fail(&format!("waiting: {error}")));
-        for completion in completions.iter() {
-            if completion.key == WRITE_KEY {
-                sender.complete(&completion);
-                continue;
+        let completion = match port
+            .wait(None)
+            .unwrap_or_else(|error| fail(&format!("waiting: {error}")))
+        {
+            Woke::Io(completion) => completion,
+            Woke::Item(never) => match never {},
+            Woke::Due => fail("a wait with no timeout ran out"),
+        };
+        if writer.owns(&completion) {
+            writer
+                .complete(&completion)
+                .unwrap_or_else(|error| fail(&format!("a write: {error}")));
+            continue;
+        }
+        let reading = reader.take(&completion, port.queue(), |parts| {
+            let message = Message::parse(parts.without_raw()?, bytes);
+            if let Some(request) = core.take(message, 0) {
+                send(&mut writer, &request, bytes);
             }
-            let reading = reader.take(&completion, &*port, |parts| {
-                let message = Message::parse(parts.without_raw()?, bytes);
-                if let Some(request) = core.take(message, 0) {
-                    sender
-                        .send(request)
-                        .map_err(|error| io::Error::other(format!("a request: {error:?}")))?;
-                }
-                if core.done() {
-                    // The child's command pipe ends once nothing is in
-                    // flight, which ends the child.
-                    sender.close();
-                }
-                Ok(())
-            });
-            if let Reading::Ended(ended) = reading {
-                ended.unwrap_or_else(|error| fail(&format!("reading the child: {error}")));
-                assert!(core.done(), "the child ended before the last round");
-                return;
+            if core.done() {
+                // The child's command pipe ends once nothing is in flight,
+                // which ends the child.
+                writer.close();
             }
+            Ok(())
+        });
+        if let Reading::Ended(ended) = reading {
+            ended.unwrap_or_else(|error| fail(&format!("reading the child: {error}")));
+            assert!(core.done(), "the child ended before the last round");
+            return;
         }
     }
 }
@@ -238,10 +245,6 @@ struct Relayed {
     at: i64,
 }
 
-#[expect(
-    clippy::map_err_ignore,
-    reason = "a refused post gives back only the item, which carries no cause: Core's queue was dropped"
-)]
 fn relay_core(
     settings: &Settings,
     core: &mut Core,
@@ -249,61 +252,61 @@ fn relay_core(
     from_child: OwnedHandle,
 ) {
     let bytes = settings.bytes;
-    let port = Arc::new(Port::new().unwrap_or_else(|error| fail(&format!("a port: {error}"))));
-    let mut reader = PortReader::new(
-        port.associate(from_child, READ_KEY)
-            .unwrap_or_else(|error| fail(&format!("associating: {error}"))),
-    );
-    let sender = Sender::on_port(to_child, Queue::new(bytes), Arc::clone(&port), WRITE_KEY)
-        .unwrap_or_else(|error| fail(&format!("the sender: {error}")));
-    let (poster, mut inbox) = port_queue::<Relayed>()
-        .unwrap_or_else(|error| fail(&format!("Core's port queue: {error}")));
-    let relay = {
-        let sender = sender.clone();
-        let port = Arc::clone(&port);
-        named("crossing-relay", move || {
-            set_priority(ThreadPriority::Highest);
-            port.post(READ_KEY)
-                .unwrap_or_else(|error| fail(&format!("starting the read: {error}")));
-            let mut completions = Completions::with_capacity(8);
-            let mut reading = true;
-            while reading || !sender.is_finished() {
-                port.wait(&mut completions, None)
-                    .unwrap_or_else(|error| fail(&format!("waiting: {error}")));
-                for completion in completions.iter() {
-                    if completion.key == WRITE_KEY {
-                        sender.complete(&completion);
-                        continue;
-                    }
-                    if !reading {
-                        continue;
-                    }
-                    let taken = reader.take(&completion, &*port, |parts| {
-                        let at = ticks();
-                        let body = parts.without_raw()?.to_vec();
-                        poster
-                            .send(Relayed { body, at })
-                            .map_err(|_| io::Error::other("Core has gone"))
-                    });
-                    if let Reading::Ended(ended) = taken {
-                        ended.unwrap_or_else(|error| fail(&format!("reading the child: {error}")));
-                        reading = false;
-                    }
+    let mut port =
+        RootPort::<Relayed>::new().unwrap_or_else(|error| fail(&format!("Core's port: {error}")));
+    let mut writer = PipeWriter::new(joined(&mut port, to_child));
+    let inbox = port.inbox();
+    let relay = named("crossing-relay", move || relay(from_child, &inbox));
+    while !core.done() {
+        match port
+            .wait(None)
+            .unwrap_or_else(|error| fail(&format!("waiting: {error}")))
+        {
+            Woke::Item(relayed) => {
+                let message = Message::parse(&relayed.body, bytes);
+                if let Some(request) = core.take(message, relayed.at) {
+                    send(&mut writer, &request, bytes);
                 }
             }
-        })
-    };
-    while !core.done() {
-        let Received::Item(relayed) = inbox.recv_timeout(Duration::MAX) else {
-            fail("the relay ended before the last round");
-        };
-        let message = Message::parse(&relayed.body, bytes);
-        if let Some(request) = core.take(message, relayed.at) {
-            sender
-                .send(request)
-                .unwrap_or_else(|error| fail(&format!("a request: {error:?}")));
+            Woke::Io(completion) => writer
+                .complete(&completion)
+                .unwrap_or_else(|error| fail(&format!("a write: {error}"))),
+            Woke::Due => fail("a wait with no timeout ran out"),
         }
     }
-    sender.close();
+    end_writer(&mut port, writer);
     relay.join().unwrap_or_else(|_| fail("the relay panicked"));
+}
+
+/// Core's I/O thread: posts each frame of the child's pipe to `inbox`, until
+/// the pipe ends.
+fn relay(from_child: OwnedHandle, inbox: &Poster<Relayed>) {
+    set_priority(ThreadPriority::Highest);
+    let mut port = RootPort::<Infallible>::new()
+        .unwrap_or_else(|error| fail(&format!("the relay's port: {error}")));
+    let mut reader = PortReader::new(joined(&mut port, from_child));
+    port.queue()
+        .wake(reader.file())
+        .unwrap_or_else(|error| fail(&format!("starting the read: {error}")));
+    loop {
+        let completion = match port
+            .wait(None)
+            .unwrap_or_else(|error| fail(&format!("waiting: {error}")))
+        {
+            Woke::Io(completion) => completion,
+            Woke::Item(never) => match never {},
+            Woke::Due => fail("a wait with no timeout ran out"),
+        };
+        let taken = reader.take(&completion, port.queue(), |parts| {
+            let at = ticks();
+            let body = parts.without_raw()?.to_vec();
+            inbox
+                .post(Relayed { body, at })
+                .map_err(|_gone| io::Error::other("Core has gone"))
+        });
+        if let Reading::Ended(ended) = taken {
+            ended.unwrap_or_else(|error| fail(&format!("reading the child: {error}")));
+            return;
+        }
+    }
 }

@@ -140,6 +140,10 @@ fn every_frame_is_read_whole_and_in_order_and_the_end_only_after_the_last() {
         WriterState::Closing,
         "closed with a write in flight"
     );
+    assert!(
+        matches!(writer.send(framed(b"late")), Err(Unsent::Ended)),
+        "a frame sent after the close is refused"
+    );
     finish(&mut port, &mut writer).expect("every write completes");
     assert_eq!(writer.state(), WriterState::Closed);
     let read = reading.join().expect("the reader ends").expect("read");

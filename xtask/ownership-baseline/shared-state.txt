@@ -120,7 +120,6 @@ crates/verbatim-process/src/overlapped/new_pipe.rs: static ROOT
 # keyboard hook thread's mark, set once at its start (`panics.rs`' docs).
 crates/verbatim-process/src/panics.rs: static KEY_HOOK, static MARK
 crates/verbatim-process/src/port_queue.rs: Shared.items, Shared.open, Shared.posters
-crates/verbatim-process/src/transport/sender.rs: Shared.state
 # reason: a test's workers all call the one replayed Windows, and count
 # their new connections to it together. A bench's workers are reached by its
 # root's main thread through a channel, as the live ones are: the messages

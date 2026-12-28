@@ -194,9 +194,11 @@ Git Bash, set `MSYS_NO_PATHCONV=1`, or the times are rewritten as paths.
 unnamed overlapped pipes like Verbatim's, with nothing else of Verbatim's
 on the way: the parent plays Core and a contained child plays a reader, and each
 round is a tell, Core's request and the answer, each leg timed one way.
-`floor` uses the system's pipes and completion ports alone, `direct` adds
-the transport's framing and senders with Core reading the pipe itself, and
-`relay` adds a relay thread that posts each frame to Core's port queue.
+`floor` uses the system's pipes and completion ports alone. `direct` adds
+the product's framing, `PortReader` and `PipeWriter`, with the child's
+producer posting its tells to the child's I/O thread and Core reading the
+pipe itself. `relay`, the product's path, adds a relay thread, as Core's
+I/O thread, that posts each frame to Core's port.
 The file's header lists the options. It prints
 each leg's percentiles and every crossing slower than `--slow-us` with its
 UTC times, so a trace taken around a run (`cargo xtask trace start`, the

@@ -115,9 +115,14 @@ pub(super) fn report(settings: &Settings, rounds: &[Round]) {
             r.answer_take - r.request_write
         }),
         ("whole round: tell to answer in", |r| {
-            r.answer_take - r.tell_write
+            r.answer_take - r.tell_made
         }),
     ];
+    if settings.shape != Shape::Floor {
+        legs.push(("tell, post: producer to child's I/O", |r| {
+            r.tell_write - r.tell_made
+        }));
+    }
     if settings.shape == Shape::Relay {
         legs.extend::<[Leg; 4]>([
             ("tell, pipe: child write to relay", |r| {
@@ -140,10 +145,10 @@ pub(super) fn report(settings: &Settings, rounds: &[Round]) {
         settings.bytes,
         settings.interval_us,
         settings.interval_us + settings.interval_us / 2,
-        if settings.core_highest {
-            "highest"
-        } else {
+        if settings.core_normal {
             "normal"
+        } else {
+            "highest"
         },
         if cfg!(debug_assertions) {
             "debug"
@@ -171,19 +176,20 @@ pub(super) fn report(settings: &Settings, rounds: &[Round]) {
     list_slow(settings, rounds, &scale);
     if let Some(path) = &settings.csv {
         let mut text = String::from(
-            "tell_write,tell_relay,tell_take,request_write,request_read,answer_write,answer_relay,answer_take\n",
+            "tell_made,tell_write,tell_relay,tell_take,request_write,request_read,answer_write,answer_relay,answer_take\n",
         );
         for round in rounds {
             let since = |at: i64| {
                 if at == 0 {
                     String::new()
                 } else {
-                    format!("{:.2}", scale.us(at - round.tell_write))
+                    format!("{:.2}", scale.us(at - round.tell_made))
                 }
             };
             let _ = writeln!(
                 text,
-                "0,{},{},{},{},{},{},{}",
+                "0,{},{},{},{},{},{},{},{}",
+                since(round.tell_write),
                 since(round.tell_relay),
                 since(round.tell_take),
                 since(round.request_write),

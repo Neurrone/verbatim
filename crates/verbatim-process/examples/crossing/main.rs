@@ -12,31 +12,29 @@
 //! Shapes, chosen with `--shape`:
 //!
 //! - `floor`: the platform alone. Overlapped pipes and completion ports
-//!   read and written with `PipeIo`, fixed-size messages, no framing, no
-//!   sender and no relay.
-//! - `direct`: the transport as the children use it today (`ChildIo` and a
-//!   `Sender` in the child, the producer writing inline), and Core's thread
-//!   reading the child's pipe itself with a `PortReader` and writing its
-//!   requests inline.
-//! - `relay`: today's path into Core: a relay thread at the highest
-//!   priority reads the child's pipe and posts each frame to Core's
-//!   `port_queue`, as verbatim.exe's relay posts outpost frames to the
-//!   reducer; Core writes its requests inline on a sender whose pended
-//!   writes the relay finishes.
+//!   read and written with `PipeIo`, fixed-size messages, no framing and no
+//!   relay; the child's producer writes its tells itself.
+//! - `direct`: the transport as a reader uses it: the child's I/O thread, a
+//!   reader's main thread, waits on its `RootPort`, reads Core's requests
+//!   with a `PortReader`, and writes with its `PipeWriter` its answers and
+//!   the tells the producer posts to it. Core's thread reads the child's
+//!   pipe itself, on the port it writes its requests from.
+//! - `relay`: the product's path into Core: the same child, and a relay
+//!   thread, as Core's I/O thread, that reads the child's pipe and posts each
+//!   frame to the port of Core's thread, which writes the requests.
 //!
-//! Thread priorities are the ones the product uses: the child's I/O and
-//! producer threads and the relay at `Highest`, Core at normal unless
-//! `--core-highest`.
+//! Thread priorities are the ones the product uses, `Highest` for every
+//! thread here; `--core-normal` runs Core's at normal.
 //!
 //! Every stamp is the performance counter, which is the same in every
 //! process, so each leg is timed one way. A write's stamp is taken just
-//! before the send; a read's when the frame is in the reading thread's
-//! hands.
+//! before the send, on the thread that writes; a read's when the frame is in
+//! the reading thread's hands.
 //!
 //! Run: `cargo run -p verbatim-process --example crossing [--release] --
 //! --shape relay`. Options: `--rounds N` (2000), `--warmup N` (100),
 //! `--interval-us N` (5000; each gap is that plus up to half of it again),
-//! `--bytes N` (512, each message's body), `--core-highest`, `--csv PATH`
+//! `--bytes N` (512, each message's body), `--core-normal`, `--csv PATH`
 //! (every round's stamps, in microseconds from the round's start),
 //! `--slow-us N` (1000: every crossing slower than this is listed with its
 //! start and end as UTC times of day, as `verbatim-trace-waits` takes them).
@@ -67,12 +65,12 @@ mod floor;
 mod parent;
 mod report;
 
-use std::collections::VecDeque;
-use std::convert::Infallible;
-use std::io;
+use std::os::windows::io::OwnedHandle;
 use std::thread;
 
-use verbatim_process::transport::{Backlog, put_frame};
+use verbatim_process::link::{PipeWriter, RootPort, Woke};
+use verbatim_process::overlapped::PortFile;
+use verbatim_process::transport::put_frame;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
 use child::child;
@@ -134,7 +132,7 @@ struct Settings {
     interval_us: u64,
     /// Each message's body, in bytes.
     bytes: usize,
-    core_highest: bool,
+    core_normal: bool,
     csv: Option<String>,
     /// Crossings slower than this, in microseconds, are listed.
     slow_us: u64,
@@ -157,7 +155,7 @@ fn parse_settings(arguments: &[String]) -> Settings {
         warmup: 100,
         interval_us: 5000,
         bytes: 512,
-        core_highest: false,
+        core_normal: false,
         csv: None,
         slow_us: 1000,
         child_pipes: None,
@@ -186,8 +184,8 @@ fn parse_settings(arguments: &[String]) -> Settings {
             "--slow-us" => settings.slow_us = number(at),
             "--pipe-in" => pipes.0 = Some(to_usize(number(at))),
             "--pipe-out" => pipes.1 = Some(to_usize(number(at))),
-            "--core-highest" => {
-                settings.core_highest = true;
+            "--core-normal" => {
+                settings.core_normal = true;
                 at += 1;
                 continue;
             }
@@ -215,7 +213,8 @@ fn to_usize(value: u64) -> usize {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
-    /// The child tells Core of an event: its stamp is the write's.
+    /// The child tells Core of an event: its stamps are when the producer
+    /// had it and the write's.
     Tell,
     /// Core asks the child.
     Request,
@@ -263,45 +262,41 @@ impl Message {
     }
 }
 
-/// A sender's backlog: every message in order, framed as the transport
-/// frames every message.
-struct Queue {
-    waiting: VecDeque<Message>,
-    bytes: usize,
+/// `file` associated with `port`.
+fn joined<T: Send>(port: &mut RootPort<T>, file: OwnedHandle) -> PortFile {
+    port.associate(file)
+        .unwrap_or_else(|error| fail(&format!("associating: {error}")))
 }
 
-impl Queue {
-    fn new(bytes: usize) -> Self {
-        Self {
-            waiting: VecDeque::new(),
-            bytes,
-        }
-    }
-}
-
-impl Backlog for Queue {
-    type Item = Message;
-    type Refused = Infallible;
-
-    fn push(&mut self, item: Message) -> Result<(), Infallible> {
-        self.waiting.push_back(item);
+/// Writes `message` with `writer`, framed as the transport frames every
+/// message.
+fn send(writer: &mut PipeWriter, message: &Message, bytes: usize) {
+    let mut frame = Vec::new();
+    put_frame(&mut frame, |body| {
+        message.put(body, bytes);
         Ok(())
-    }
+    })
+    .unwrap_or_else(|error| fail(&format!("framing: {error}")));
+    writer
+        .send(frame)
+        .unwrap_or_else(|unsent| fail(&format!("a write: {unsent:?}")));
+}
 
-    fn pop(&mut self) -> Option<Message> {
-        self.waiting.pop_front()
-    }
-
-    fn is_empty(&self) -> bool {
-        self.waiting.is_empty()
-    }
-
-    fn encode(&mut self, item: Message, buffer: &mut Vec<u8>) -> io::Result<()> {
-        let bytes = self.bytes;
-        put_frame(buffer, |body| {
-            item.put(body, bytes);
-            Ok(())
-        })
+/// Closes `writer` and waits on `port`, its own, until every frame it was
+/// given is written.
+fn end_writer<T: Send>(port: &mut RootPort<T>, mut writer: PipeWriter) {
+    writer.close();
+    while !writer.state().ended() {
+        let woke = port
+            .wait(None)
+            .unwrap_or_else(|error| fail(&format!("waiting: {error}")));
+        if let Woke::Io(completion) = woke
+            && writer.owns(&completion)
+        {
+            writer
+                .complete(&completion)
+                .unwrap_or_else(|error| fail(&format!("a write: {error}")));
+        }
     }
 }
 

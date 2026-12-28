@@ -5,12 +5,13 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 use std::{io, thread};
 
-use verbatim_process::overlapped::{Completions, Port};
+use verbatim_process::link::{PipeWriter, RootPort, Woke};
+use verbatim_process::overlapped::{Completions, Port, Wakes as _};
 use verbatim_process::scheduling::{ThreadPriority, prioritize_current_thread};
-use verbatim_process::transport::{ChildIo, Served, Serving};
+use verbatim_process::transport::{PortReader, Reading};
 
 use crate::floor::{FloorReader, FloorWriter, READ_KEY, WRITE_KEY};
-use crate::{Kind, Message, Queue, Settings, Shape, fail, ticks};
+use crate::{Kind, Message, Settings, Shape, end_writer, fail, joined, send, ticks};
 
 pub(super) fn child(settings: &Settings) {
     let Some((pipe_in, pipe_out)) = settings.child_pipes else {
@@ -78,10 +79,11 @@ fn produce(
     let mut gaps = Gaps::new(interval_us);
     for round in 0..total as u64 {
         gaps.sleep();
+        let made = ticks();
         tell(Message {
             kind: Kind::Tell,
             round,
-            stamps: [ticks(), 0],
+            stamps: [made, made],
         });
         let done = answered
             .recv()
@@ -90,6 +92,8 @@ fn produce(
     }
 }
 
+/// A reader's main thread: it reads Core's requests, and writes the answers
+/// and what the producer posts it.
 fn transport_child(
     settings: &Settings,
     commands: OwnedHandle,
@@ -97,48 +101,67 @@ fn transport_child(
     total: usize,
 ) {
     let bytes = settings.bytes;
-    let (mut io, sender) = ChildIo::new(commands, messages, Queue::new(bytes))
-        .unwrap_or_else(|error| fail(&format!("the child's I/O: {error}")));
+    let mut port =
+        RootPort::<Message>::new().unwrap_or_else(|error| fail(&format!("a port: {error}")));
+    let mut reader = PortReader::new(joined(&mut port, commands));
+    let mut writer = PipeWriter::new(joined(&mut port, messages));
+    port.queue()
+        .wake(reader.file())
+        .unwrap_or_else(|error| fail(&format!("starting the read: {error}")));
     let (answered, rounds) = mpsc::channel();
     let producer = {
-        let sender = sender.clone();
+        let inbox = port.inbox();
         let interval_us = settings.interval_us;
         named("crossing-producer", move || {
             produce(interval_us, total, &rounds, |tell| {
-                sender
-                    .send(tell)
-                    .unwrap_or_else(|error| fail(&format!("a tell: {error:?}")));
+                inbox
+                    .post(tell)
+                    .unwrap_or_else(|_gone| fail("the I/O thread ended before a tell"));
             });
         })
     };
-    let served = io
-        .serve(&sender, |parts| {
+    loop {
+        let completion = match port
+            .wait(None)
+            .unwrap_or_else(|error| fail(&format!("waiting: {error}")))
+        {
+            Woke::Item(mut tell) => {
+                tell.stamps[1] = ticks();
+                send(&mut writer, &tell, bytes);
+                continue;
+            }
+            Woke::Io(completion) => completion,
+            Woke::Due => fail("a wait with no timeout ran out"),
+        };
+        if writer.owns(&completion) {
+            writer
+                .complete(&completion)
+                .unwrap_or_else(|error| fail(&format!("a write: {error}")));
+            continue;
+        }
+        let reading = reader.take(&completion, port.queue(), |parts| {
             let read = ticks();
             let request = Message::parse(parts.without_raw()?, bytes);
             assert_eq!(request.kind, Kind::Request, "Core sends only requests");
-            sender
-                .send(Message {
-                    kind: Kind::Answer,
-                    round: request.round,
-                    stamps: [read, ticks()],
-                })
-                .map_err(|error| io::Error::other(format!("an answer: {error:?}")))?;
+            let answer = Message {
+                kind: Kind::Answer,
+                round: request.round,
+                stamps: [read, ticks()],
+            };
+            send(&mut writer, &answer, bytes);
             answered
                 .send(request.round)
-                .map_err(|error| io::Error::other(format!("the producer ended: {error}")))?;
-            Ok(Serving::Continue)
-        })
-        .unwrap_or_else(|error| fail(&format!("serving: {error}")));
-    assert_eq!(
-        served,
-        Served::CommandsEnded,
-        "the child serves until Core ends"
-    );
+                .map_err(|error| io::Error::other(format!("the producer ended: {error}")))
+        });
+        if let Reading::Ended(ended) = reading {
+            ended.unwrap_or_else(|error| fail(&format!("reading Core: {error}")));
+            break;
+        }
+    }
     producer
         .join()
         .unwrap_or_else(|_| fail("the producer panicked"));
-    sender.close();
-    io.finish(&sender);
+    end_writer(&mut port, writer);
 }
 
 fn floor_child(settings: &Settings, commands: OwnedHandle, messages: OwnedHandle, total: usize) {

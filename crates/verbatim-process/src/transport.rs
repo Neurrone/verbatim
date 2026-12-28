@@ -1,9 +1,9 @@
 //! The transport for the pipes between verbatim.exe and its outposts,
-//! listener and synthesizer hosts: how a message is framed, how a thread reads an overlapped end,
-//! blocking ([`BlockingReader`]), through a completion port
-//! ([`PortReader`]), or by waiting on its event with others
-//! ([`EventReader`], with [`EventWriter`] for its writes), and the
-//! [`Sender`] through which verbatim.exe writes a child's commands.
+//! listener and synthesizer hosts: how a message is framed, and how a thread
+//! reads and writes an overlapped end: blocking ([`BlockingReader`],
+//! [`BlockingWriter`]), through a completion port ([`PortReader`], with
+//! [`PipeWriter`](crate::link::PipeWriter) for its writes), or by waiting on its
+//! event with others ([`EventReader`], [`EventWriter`]).
 //!
 //! A frame is a text header giving the body's length, as the Language
 //! Server Protocol's, then the body, a JSON message, and then, when the
@@ -20,32 +20,24 @@
 //! header, then asks for the whole rest of the frame at once. The end of a
 //! pipe in the middle of a frame is an error, never a message.
 //!
-//! A [`Sender`] writes a frame inline, on the thread that sends it, when no
-//! write is in flight and nothing waits ahead of it, so in the common case
-//! no other thread wakes. A write the pipe cannot take at once pends; the
-//! frames sent meanwhile wait in the sender's [`Backlog`], under the
-//! caller's overflow policy, and the thread finishing its writes, woken
-//! only by that write's completion, writes them in order: a thread of the
-//! sender's own, or one serving a port the sender shares, as verbatim.exe's
-//! relay does. A frame once started is always finished: nothing cancels a
+//! Each writing end has one thread. A `PipeWriter` writes a frame at once
+//! when no write is in flight. A write the pipe cannot take at once pends;
+//! the frames sent meanwhile wait behind it, and its thread writes them in
+//! order as it takes that write's completion off its port. Nothing cancels a
 //! write.
 
 mod blocking;
-mod child_io;
 mod events;
 mod frame;
 mod port_reader;
-mod sender;
 
 pub use blocking::{BlockingReader, BlockingWriter};
-pub use child_io::{ChildIo, Served, Serving};
 pub use events::{EventReader, EventWriter, Taken};
 pub use frame::{
     EVENT_PIPE_BUFFER, MAX_FRAME_BYTES, OwnedFrame, Parts, put_frame, put_frame_with_raw,
     read_frame,
 };
 pub use port_reader::{PortReader, Reading, Took};
-pub use sender::{Backlog, SendError, Sender};
 
 #[cfg(test)]
 mod tests;
