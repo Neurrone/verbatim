@@ -15,7 +15,7 @@ use verbatim_recording::load::{Ending, Folder, Log, startless};
 use verbatim_recording_db::{DATABASE, DATABASE_PART};
 
 use super::dumps::ask;
-use super::held::Held;
+use super::held::{Held, base_priority};
 use super::low::launched_after;
 use super::mid_run::{COPIED_RING, passes};
 use super::recorded::{LISTENER, copied, cuts, loaded, readers_copied, waits};
@@ -454,9 +454,12 @@ fn a_recording_whose_core_copies_no_more_stops_by_itself() {
     guardian.end(&names);
 }
 
+/// The base priority of a normal process's thread at normal priority.
+const NORMAL: i32 = 8;
+
 /// A recording process killed as it reads the logs into its database leaves them whole:
 /// the finalize command refuses while the recording runs, and after the quit seals it
-/// from the logs.
+/// from the logs. It reads them at no less than normal priority.
 #[test]
 fn a_recording_process_killed_as_it_follows_loses_nothing() {
     on_own_desktop!();
@@ -468,7 +471,10 @@ fn a_recording_process_killed_as_it_follows_loses_nothing() {
     let following = recorder(&mut guardian);
     let part = folder.join(DATABASE_PART);
     asker.works(20);
-    kill(following.pid().expect("its id"));
+    let pid = following.pid().expect("its id");
+    let priority = base_priority(pid, "main");
+    assert!(priority >= NORMAL, "a stop waits for it: {priority}");
+    kill(pid);
     guardian.recorder_exited(&following, &folder);
     assert!(part.exists(), "it had begun its database");
     asker.works(5);

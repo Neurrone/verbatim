@@ -2,8 +2,8 @@
 //! its recording lacks, one at a time and in the
 //! order they were sent, since Microsoft documents the debug help library's
 //! functions, [`MiniDumpWriteDump`](https://learn.microsoft.com/en-us/windows/win32/api/minidumpapiset/nf-minidumpapiset-minidumpwritedump)
-//! among them, as single-threaded. It starts at the first dump, at a priority
-//! below normal, and its owner ends it at the process's exit with
+//! among them, as single-threaded. It starts at the first dump, at normal
+//! priority, and its owner ends it at the process's exit with
 //! [`DumpWriter::finish`], which lends it the waiting thread's priority. A
 //! dump that fails is logged and not tried again.
 
@@ -18,7 +18,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_win32::threads::MayBlock;
 
 use crate::recording::dump::{Dump, Written, write};
-use crate::scheduling::{lend_priority, put_in_background};
+use crate::scheduling::lend_priority;
 
 /// A process's dump thread, started at its first dump.
 #[derive(Debug, Default)]
@@ -137,8 +137,8 @@ impl DumpWriter {
     }
 
     /// Runs the thread at the caller's priority from here on, since the
-    /// process's exit has begun and waits for it: below normal, it waits for
-    /// seconds while every processor has other work, past Core's bound.
+    /// process's exit has begun and waits for it within a bound: at normal
+    /// priority it shares the processors with every other program's work.
     pub fn hurry(&self) {
         if let State::Running { thread, .. } = &self.0 {
             lend_priority(ROLE, thread);
@@ -191,7 +191,6 @@ fn spawn() -> io::Result<(Sender<Sent>, JoinHandle<()>)> {
             drop(untold);
         }
     })?;
-    put_in_background(ROLE, &thread);
     Ok((sender, thread))
 }
 

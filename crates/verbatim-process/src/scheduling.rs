@@ -12,6 +12,9 @@
 //!   half a millisecond, with no measurable change in processor time or
 //!   wake-ups; raising the threads that compute did not pay, and is not
 //!   done.
+//! - No thread runs below normal priority: while every processor has normal
+//!   work, it runs only as Windows' own boost of a starved thread comes,
+//!   seconds apart, and each has someone who waits for it at some time.
 //! - Power throttling is left to Windows: opting out keeps a process on
 //!   fast cores at full clocks, which costs energy for every unit of work,
 //!   and the same measurement found no latency gain from it.
@@ -27,16 +30,14 @@ use verbatim_log::{self as log, Category};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Threading::{
     AvSetMmThreadCharacteristicsW, GetCurrentThread, GetThreadPriority, SetThreadPriority,
-    THREAD_PRIORITY, THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_BELOW_NORMAL,
-    THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY_NORMAL, THREAD_PRIORITY_TIME_CRITICAL,
+    THREAD_PRIORITY, THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY_NORMAL,
+    THREAD_PRIORITY_TIME_CRITICAL,
 };
 use windows::core::{PCWSTR, w};
 
 /// A thread's priority within its process's normal priority class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThreadPriority {
-    /// Base priority 7: only while no normal thread wants the processor.
-    BelowNormal,
     /// Base priority 8, as every thread starts.
     Normal,
     /// Base priority 9.
@@ -67,7 +68,6 @@ impl ThreadPriority {
     /// How it is set.
     fn setting(self) -> Setting {
         match self {
-            ThreadPriority::BelowNormal => Setting::Priority(THREAD_PRIORITY_BELOW_NORMAL),
             ThreadPriority::Normal => Setting::Priority(THREAD_PRIORITY_NORMAL),
             ThreadPriority::AboveNormal => Setting::Priority(THREAD_PRIORITY_ABOVE_NORMAL),
             ThreadPriority::Highest => Setting::Priority(THREAD_PRIORITY_HIGHEST),
@@ -112,19 +112,10 @@ pub fn prioritize_role(role: &str, priority: ThreadPriority) {
     }
 }
 
-/// Runs `thread`, which works in the background until its owner waits for
-/// it, below normal priority: while every processor has normal work, it runs
-/// only as Windows' own boost of a starved thread comes, seconds apart. Its
-/// owner sets it, so that a later [`lend_priority`] is never undone by the
-/// thread's own start. A refusal is logged as [`prioritize_role`]'s is.
-pub fn put_in_background<T>(role: &str, thread: &JoinHandle<T>) {
-    set(role, thread, THREAD_PRIORITY_BELOW_NORMAL);
-}
-
 /// Runs `thread` at the calling thread's own priority, just before the
-/// caller waits for it: a waiter held up by a thread below normal priority
-/// waits for seconds while every processor has other work (measured
-/// 2026-12-22). A refusal is logged as [`prioritize_role`]'s is.
+/// caller waits for it: a waiter held up by a thread below its own priority
+/// waits while every processor has other work. A refusal is logged as
+/// [`prioritize_role`]'s is.
 pub fn lend_priority<T>(role: &str, thread: &JoinHandle<T>) {
     set(role, thread, THREAD_PRIORITY(own_priority()));
 }

@@ -56,7 +56,7 @@ Core says the level at each of its starts, before the focus: "Recording enabled"
 
 The recording process saves the logs into the database as they grow, so that a stop has little left to do. It looks every 5 seconds, an exception to the rule on timed wakes: a wake for each write would come ten times a second from every process (Dickson, 2026-12-23).
 
-- No writer waits for it, and it runs below normal priority.
+- No writer waits for it, but who stops a recording or quits does, so it runs at normal priority: below normal, a busy machine kept it from hearing of the stop for seconds.
 - It judges nothing and never reads past a stop, so a log followed and one read at once at the end give the same database.
 - If it dies, or the database cannot be written, the logs are still whole.
 

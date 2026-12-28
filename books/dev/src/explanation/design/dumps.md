@@ -134,7 +134,7 @@ A reader's crash is saved even where it was already closing, or where Core's thr
 
 ### The dump thread
 
-Core and the guardian each have one thread that writes dumps, one at a time, since Microsoft documents the functions that write a minidump as single-threaded and two children can crash together. It runs below normal priority, but at the waiting thread's own once the process's exit waits for it, within Core's exit bound or 30 seconds for the guardian. A dump holds up later dumps and nothing else. It may still overlap the backtrace that a panic on another thread captures, which uses the same functions: accepted, since any panic in Core ends it anyway. It is not flushed to the disk: it survives the end of any process, and only a crash of Windows can lose it.
+Core and the guardian each have one thread that writes dumps, one at a time, since Microsoft documents the functions that write a minidump as single-threaded and two children can crash together. It runs at normal priority, since whoever asks for a dump, stops a recording or quits while one runs waits for it, and below normal a busy machine holds it for seconds; and at the waiting thread's own once the process's exit waits for it, within Core's exit bound or 30 seconds for the guardian. A dump holds up later dumps and nothing else. It may still overlap the backtrace that a panic on another thread captures, which uses the same functions: accepted, since any panic in Core ends it anyway. It is not flushed to the disk: it survives the end of any process, and only a crash of Windows can lose it.
 
 ### What a dump holds
 

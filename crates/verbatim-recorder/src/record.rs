@@ -11,7 +11,6 @@ use verbatim_log::{self as log, Category};
 use verbatim_process::guardian::job::ProcessHandle;
 use verbatim_process::recording::args::RecordingLevel;
 use verbatim_process::recording::link::{RecorderStart, RecordingEnd, wait_end};
-use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::signal::Signal;
 use verbatim_recording::account::{By, Join};
 use verbatim_recording::video::VideoEnd;
@@ -39,7 +38,8 @@ const PROCESSES_LIMIT: Duration = Duration::from_secs(5);
 pub const LOOK_EVERY: Duration = Duration::from_secs(5);
 
 /// Writes what the logs in `folder` hold into its database as they grow, a look `every`
-/// so long, below normal priority, so that it takes no processor from who works, until the recording ends.
+/// so long, until the recording ends. At normal priority, since who stops a recording or quits
+/// waits for the look it is at and the seal.
 /// Gives how it ended with how far it got; none where the folder's state is still to be judged.
 fn follow(
     folder: &Path,
@@ -55,24 +55,20 @@ fn follow(
             None
         }
     };
-    // The thread's own: the process's would hold back the video and its encoder.
-    prioritize_role("recording follower", ThreadPriority::BelowNormal);
-    let end = loop {
+    loop {
         let within = match &following {
             Some(following) if following.writes() => every,
             // Nothing to wake for.
             Some(_) | None => Duration::MAX,
         };
         if let Some(end) = wait_end(stop, guardian, within)? {
-            break end;
+            return Ok((end, following));
         }
         if let Some(following) = &mut following {
             // An error is met again by the wait above.
             following.look(|| !matches!(wait_end(stop, guardian, Duration::ZERO), Ok(None)));
         }
-    };
-    prioritize_role("recording follower", ThreadPriority::Normal);
-    Ok((end, following))
+    }
 }
 
 /// Records the run, looking at the logs `every` so long: returns once `recorder.jsonl` is

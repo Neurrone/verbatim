@@ -13,7 +13,7 @@ use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
 use verbatim_recording::ids::LogId;
 use verbatim_test_temp::TempFolder;
 use verbatim_win32::section::Section;
-use windows::Win32::System::Threading::{THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_HIGHEST};
+use windows::Win32::System::Threading::{THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY_NORMAL};
 
 use super::*;
 use crate::crash::{CrashReason, CrashRecord, Minidump, Snapshot, Stacks};
@@ -121,7 +121,8 @@ fn assert_minidump(path: &Path) {
 }
 
 /// Two dumps sent at once are written one after the other, in their order,
-/// on one thread below normal priority, and each is told.
+/// on one thread at normal priority, since who asked for one waits for it, and
+/// each is told.
 #[test]
 fn dumps_sent_at_once_are_written_in_turn_on_one_thread_and_each_told() {
     let folder = TempFolder::new("writer-two");
@@ -139,7 +140,7 @@ fn dumps_sent_at_once_are_written_in_turn_on_one_thread_and_each_told() {
     assert!(first.0.ends_with("-7-0-test"), "{}", first.0);
     assert!(second.0.ends_with("-7-1-test"), "{}", second.0);
     assert_eq!(first.1, second.1, "one thread");
-    assert_eq!(first.2, THREAD_PRIORITY_BELOW_NORMAL.0);
+    assert_eq!(first.2, THREAD_PRIORITY_NORMAL.0);
     finished(writer);
     assert_eq!(entries(folder.path()), [first.0, second.0]);
 }
