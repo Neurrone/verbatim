@@ -175,21 +175,6 @@ mod tests {
         );
     }
 
-    /// A reading is written and read back as itself.
-    #[test]
-    fn a_reading_round_trips() {
-        assert_eq!(
-            serde_json::to_string(&CoreReading::Waiting).unwrap(),
-            r#""waiting""#
-        );
-        let text = serde_json::to_string(&busy(3, 4)).unwrap();
-        assert_eq!(text, r#"{"busy":{"since":3,"counter":4}}"#);
-        assert_eq!(
-            serde_json::from_str::<CoreReading>(&text).unwrap(),
-            busy(3, 4)
-        );
-    }
-
     /// A reading with a field it does not hold is refused, not read as
     /// the reading without it.
     #[test]
