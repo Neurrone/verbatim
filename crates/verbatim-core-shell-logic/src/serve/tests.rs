@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use verbatim_control_protocol::{CommittedFocus, QueueReport};
-use verbatim_core_rewrite::{
+use verbatim_core::{
     ChildKind, Effect, Exit, Input, Integrity, Leaving, Reducer, ReducerStart, Status, Wake, probe,
     sim,
 };
@@ -167,7 +167,7 @@ impl Steps for Noted {
         &mut self,
         input: Input,
         turn: &mut Turn<'_, T>,
-    ) -> Result<(verbatim_core_rewrite::Stepped, Time), T::Miss> {
+    ) -> Result<(verbatim_core::Stepped, Time), T::Miss> {
         let shown = format!("{input:?}");
         let (effects, now) = Steps::step(&mut self.reducer, input, turn)?;
         self.steps.push((shown, now.0));
@@ -194,9 +194,7 @@ impl Steps for Noted {
         self.reducer.queue_report()
     }
 
-    fn saved(
-        &self,
-    ) -> Option<Result<verbatim_core_rewrite::Saved, verbatim_core_rewrite::Unsaved>> {
+    fn saved(&self) -> Option<Result<verbatim_core::Saved, verbatim_core::Unsaved>> {
         Steps::saved(&self.reducer)
     }
 }

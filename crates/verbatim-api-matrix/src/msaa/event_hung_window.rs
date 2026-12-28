@@ -6,7 +6,7 @@
 use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::EventKind::{MsaaFocus, NameChange};
 use verbatim_protocol::peer::WinEventTell;
-use verbatim_reader_rules_rewrite::event::acceptance;
+use verbatim_reader_rules::event::acceptance;
 
 use crate::common::{
     Api, Listener, MockApp, OwnWindow, bring_to_front, on_platform, until_ghosted, until_hung,

@@ -1,5 +1,5 @@
 //! How each setting of the file stands to NVDA's settings, which a test of
-//! Core's (`tests::nvda` of `verbatim-core-rewrite`) checks against NVDA's
+//! Core's (`tests::nvda` of `verbatim-core`) checks against NVDA's
 //! list at the pinned commit, `docs/porting/port-list/items.tsv`.
 
 use crate::named::Place;

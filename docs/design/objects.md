@@ -8,7 +8,7 @@ Every NVDA line cited is of the pinned source (`nvda/source/`, commit 732d1ce2f)
 
 `Related { .. }` below is `PathFrom::Raw` of that one relation (`docs/design/typed-protocol.md`, section 1), whose answer is a node or the relation that gave none, and whose verdicts the batch carries. The rewrite's step list is `crates/verbatim-protocol/src/peer/batch.rs` (the `steps!` macro), not `src/batch.rs`, which is the old protocol's list (21 kinds, with `FocusRead` and `Follow`). The peer list has 21 kinds: Read, Test, Related, Ancestors, Descendants, IsOneOf, Activate, TakeFocus, Caret, ReadText, ReadRange, CompareSelection, Select, Locate, MoveBySentence, Visible, Move, FindText, ReadColours, ComparePoints. `TakeFocus` was approved on 2026-12-05.
 
-Executors: `crates/verbatim-reader-rules-rewrite/src/execute.rs` (one arm per step) and `node/relations.rs`, with `node/windows.rs` (the relations); `crates/verbatim-reader-rules-rewrite/src/programs/table.rs` runs only the text steps in remote programs: "`Related` and `Descendants` run by calls until they gain rows" (its `PERF(port)` line 28). `Activate` and `Locate` reach `execute/text.rs`, which answers both as unsupported (217 to 233, "TODO(port): ... location ... and the default action").
+Executors: `crates/verbatim-reader-rules/src/execute.rs` (one arm per step) and `node/relations.rs`, with `node/windows.rs` (the relations); `crates/verbatim-reader-rules/src/programs/table.rs` runs only the text steps in remote programs: "`Related` and `Descendants` run by calls until they gain rows" (its `PERF(port)` line 28). `Activate` and `Locate` reach `execute/text.rs`, which answers both as unsupported (217 to 233, "TODO(port): ... location ... and the default action").
 
 Old code: legacy:old/verbatim-core/src/navigator.rs did parent, first child, next and previous as one `Related` each, reading the announced set, and activate as one `Activate`; review of the navigator's text was `ReadRange` then `ReadText` at the caret. The old `verbatim-uia-rops/src/batch/` had `walk.rs` (a `Descendants` program, about 50 + 20 + the read's properties instructions per child, at most 60 children a run) and `object.rs` (`Read`, `Test`, `IsOneOf`, `Activate`, `Follow` by calls only; its `activate` refused an element with no action so that the dispatcher walked up the parents, 499 to 504). The old code had no simple review.
 
@@ -267,7 +267,7 @@ An object has a text interface when it has a text pattern or the edit field's be
 
 ### Executor changes
 
-The relations are built, with NVDA's API correction, its fallback to the window's parent and Core's standing verdicts: `node/relations.rs` and `node/windows.rs` in `crates/verbatim-reader-rules-rewrite/src`, with their matrix rows (`step_path_from.rs`). So is `SystemMenu`. A relation asked of a held plain window, such as the desktop, is not ("Open for Dickson"). Left, each with its real-API matrix row before it is trusted:
+The relations are built, with NVDA's API correction, its fallback to the window's parent and Core's standing verdicts: `node/relations.rs` and `node/windows.rs` in `crates/verbatim-reader-rules/src`, with their matrix rows (`step_path_from.rs`). So is `SystemMenu`. A relation asked of a held plain window, such as the desktop, is not ("Open for Dickson"). Left, each with its real-API matrix row before it is trusted:
 
 | Change | NVDA | New platform calls | Calls into the application |
 |---|---|---|---|
@@ -392,7 +392,7 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 | Tool | Sequences it can produce that reality cannot | Real ones it cannot produce |
 |---|---|---|
 | Unit trees for the walk and classification, written in the test from NVDA's source (Dickson's ruling above) | any tree, including one whose `next` and `previous` disagree or that loops; a tree is accepted only when each test cites the NVDA lines its case comes from | a provider's quirks (an `accNavigate` that skips children, a stale sibling), timing, failures it does not write |
-| Core's rig (`crates/verbatim-core-rewrite/src/tests/`), with answers the test writes | an answer no reader gives, such as `Related` answering two siblings; the rig parses each answer through the typed step, which refuses a wrong kind | a reader's end mid-walk unless written |
+| Core's rig (`crates/verbatim-core/src/tests/`), with answers the test writes | an answer no reader gives, such as `Related` answering two siblings; the rig parses each answer through the typed step, which refuses a wrong kind | a reader's end mid-walk unless written |
 | The executor's scripted platform (`scripted.rs`, with its tests in `execute/calls_tests.rs` and `execute/steps_tests.rs`), whose every call the test scripts | window and object trees, and call sequences, that Windows would not build or make | real `accNavigate` and tree walker answers |
 | The real-API matrix | none | answers of applications it does not run |
 
@@ -451,7 +451,7 @@ From legacy:old/verbatim-core/src/navigator.rs, its state (`state.rs` 116 to 210
 |---|---|---|
 | Presses `ReviewCommand::Parent`, `NextSibling`, `PreviousSibling`, `FirstChild` | `keys/entry.rs` 207; `crates/verbatim-model/src/event.rs` 736 to 753 | the move commands |
 | `ReviewCommand::Activate`, `ReportObject` with its repeat, `ToFocus` | `keys/entry.rs` 208 to 210 | activate; current object with `Core::press_count`; to focus |
-| Gestures `kb:verbatim+numpad5`, `8`, `6`, `4`, `2`, `numpadminus`, `numpadenter` | the old product's binding tables, now gone: a command states its own gestures, of which `hook_rules` (`crates/verbatim-core-rewrite/src/machinery/commands.rs`) makes the hook's table | NVDA's gestures on the commands, laptop ones added |
+| Gestures `kb:verbatim+numpad5`, `8`, `6`, `4`, `2`, `numpadminus`, `numpadenter` | the old product's binding tables, now gone: a command states its own gestures, of which `hook_rules` (`crates/verbatim-core/src/machinery/commands.rs`) makes the hook's table | NVDA's gestures on the commands, laptop ones added |
 | `state.navigator: Option<Navigator { at: NavigatorAt, text: ReviewText }>` | `state.rs` 116 to 170 | `core.navigator`; `ReviewText`'s flat, at and point forms are the review row's growth of `Review` (`docs/porting/state.md`, "Core: the focus") |
 | The committed focus's snapshot and asked window | `navigator.rs` `found` | the focus's plan; a question's reader and window come from its thing (`machinery/thing.rs`) |
 | `details::node_set(ANNOUNCED_SET)` | `navigator.rs` | `Announced`, the announcement's set |

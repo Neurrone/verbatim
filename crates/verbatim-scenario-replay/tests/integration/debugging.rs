@@ -208,7 +208,7 @@ fn a_line_that_cannot_be_read_is_told() {
 #[test]
 fn what_is_listed_leaves_the_exit_code() {
     let opened = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../verbatim-core-rewrite/src/features/focus/scenarios/core_crashes")
+        .join("../verbatim-core/src/features/focus/scenarios/core_crashes")
         .join(verbatim_recording_db::DATABASE);
     let replayed = Command::new(env!("CARGO_BIN_EXE_verbatim-scenario-replay"))
         .arg(opened)

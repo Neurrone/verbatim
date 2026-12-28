@@ -18,7 +18,7 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use verbatim_model::objects::FollowGroup;
-use verbatim_reader_rules_rewrite::registration::{desktop_parts, follow_parts};
+use verbatim_reader_rules::registration::{desktop_parts, follow_parts};
 use verbatim_windows_calls::api::Handled;
 
 use crate::com::take_i32_safearray;

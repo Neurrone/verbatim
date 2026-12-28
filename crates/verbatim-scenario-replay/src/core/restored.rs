@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use verbatim_core_rewrite::{Answered, Idleness, Reducer, Restoring, Saved, Unrestorable};
+use verbatim_core::{Answered, Idleness, Reducer, Restoring, Saved, Unrestorable};
 use verbatim_core_shell_logic::checkpoint::{RootState, ShellFacts};
 use verbatim_core_shell_logic::serve::Steps as _;
 use verbatim_protocol::peer::RequestNumber;

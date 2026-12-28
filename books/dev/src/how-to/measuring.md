@@ -66,8 +66,8 @@ passes that path, the other build's `verbatim-guardian.exe`, to the
 scenario as `VERBATIM_E2E_VERBATIM_EXE`, cannot be combined with
 `--release`, and refuses to start unless the path's folder holds
 everything a run stages: `verbatim-guardian.exe`,
-`verbatim-core-rewrite.exe`, `verbatim-outpost-rewrite.exe`,
-`verbatim-listener-rewrite.exe`, `verbatim-recorder.exe`,
+`verbatim-core.exe`, `verbatim-outpost.exe`,
+`verbatim-listener.exe`, `verbatim-recorder.exe`,
 `verbatim-synth-host.exe`, `text_box_form.exe`, `espeak-ng-data` and
 `sounds`, naming each one missing. It also refuses
 to start while `VERBATIM_E2E_VERBATIM_EXE` is set in its environment,
@@ -95,7 +95,7 @@ keeps one copy of them in an optimized build.
 
 A thread is named as the reader takes it: a name (`verbatim-core-io`), or
 `<process.exe>:<name>` for that process's threads of that name, an empty
-name meaning threads without one (`verbatim-outpost-rewrite.exe:` for UI
+name meaning threads without one (`verbatim-outpost.exe:` for UI
 Automation's own threads in the outposts), or `<process.exe>:#<thread id>`
 for one thread by its id, such as an unnamed waker a wakers report named. The trace is deleted once read
 unless `--keep` is given; a kept trace is about 20 MB a second, so delete

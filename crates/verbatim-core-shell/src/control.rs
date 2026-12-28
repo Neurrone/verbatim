@@ -4,9 +4,7 @@
 
 use verbatim_control::plane::{Answer, Broadcast, CoreFault, CoreStatus, Forwarded, Responder};
 use verbatim_control::protocol::ReplyPayload;
-use verbatim_core_rewrite::{
-    Answered, DumpAnswer, HarnessNumber, Idleness, Reply, Started, Status,
-};
+use verbatim_core::{Answered, DumpAnswer, HarnessNumber, Idleness, Reply, Started, Status};
 use verbatim_core_shell_logic::inbox;
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run::ToldAt;

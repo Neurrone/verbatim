@@ -4,9 +4,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use verbatim_reader_rules_rewrite::event::Listened;
-use verbatim_reader_rules_rewrite::platform::UnopenedElement;
-use verbatim_reader_rules_rewrite::run::FollowedElement;
+use verbatim_reader_rules::event::Listened;
+use verbatim_reader_rules::platform::UnopenedElement;
+use verbatim_reader_rules::run::FollowedElement;
 
 use verbatim_windows_calls::api::{MsaaCallback, Recorded, UiaApi as _, UiaCallback, WindowsApi};
 
@@ -15,10 +15,8 @@ use verbatim_model::objects::{FollowGroup, objid};
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{EventKind, FromOutpost};
-use verbatim_reader_rules_rewrite::registration::{
-    Asked, Follow, FollowHeard, Following, Registrar,
-};
-use verbatim_reader_rules_rewrite::shell::Item;
+use verbatim_reader_rules::registration::{Asked, Follow, FollowHeard, Following, Registrar};
+use verbatim_reader_rules::shell::Item;
 use verbatim_recording::recorder::{Carrier, carrier, unrecorded};
 use verbatim_test_log::{Line, logged};
 use verbatim_win32::threads::{MayBlock, Mta};
@@ -176,7 +174,7 @@ fn a_registrations_lines_show_the_trace_that_asked() {
 fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
     use std::sync::mpsc;
 
-    use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs, Windows as _};
+    use verbatim_reader_rules::platform::{ReadsBy, Runs, Windows as _};
     use verbatim_recording::ids::{LogId, ReaderRole};
     use verbatim_recording::line::Kind;
     use verbatim_recording::memory::Memory;

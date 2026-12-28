@@ -11,7 +11,7 @@
 //!   UIA owns one, for lookups and cache requests.
 //! - [`HandlerGroup`] and [`FocusHandle`]: a [`Subscription`]'s handlers
 //!   registered one call at a time, which the readers' `Registrar`
-//!   (`verbatim_reader_rules_rewrite::registration`) makes the listener's
+//!   (`verbatim_reader_rules::registration`) makes the listener's
 //!   desktop-wide registration and an outpost's focus-following one with.
 //! - The registering thread ([`start_registering_thread`],
 //!   [`Registration::run_queued`]), the one thread a process adds and

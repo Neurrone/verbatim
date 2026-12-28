@@ -223,12 +223,12 @@ impl ScenarioRun {
     /// The outposts that crashed during the run, read from the exits the
     /// agent recorded for Verbatim's job once Verbatim has exited and
     /// [`ScenarioRun::collect_run_artifacts`] has copied the crash dumps into
-    /// `dir`: every `verbatim-outpost-rewrite.exe` or `verbatim-listener-rewrite.exe` the
+    /// `dir`: every `verbatim-outpost.exe` or `verbatim-listener.exe` the
     /// scenario did not end on
     /// purpose whose exit Windows called abnormal or whose exit code is an
     /// exception code, each with the copy of its dump in `dir` when Windows
     /// Error Reporting wrote one (`<image>.<pid>.dmp`, such as
-    /// `verbatim-outpost-rewrite.exe.4242.dmp`). Each is
+    /// `verbatim-outpost.exe.4242.dmp`). Each is
     /// also one of [`ScenarioRun::unexpected_exits`], so a crash fails the
     /// scenario as well as being counted here.
     ///

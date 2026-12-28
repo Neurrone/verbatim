@@ -1,0 +1,670 @@
+//! The rewrite's focus listener: what hears the events of every
+//! application, as one reducer (ADR 0007, "The rewrite", "Where state lives"). It makes the calls NVDA's handlers make as each event is
+//! delivered, on a worker of the event's application, and tells Core.
+//!
+//! Tier: logic. The rewrite's listener, which hears the events of every application, as one reducer whose parts are `verbatim-reader-rules`'s. `Listener::step` runs in the listener process's reducer thread; its workers read and its registration thread registers. Start reading at `Listener::step` and `root::ListenerRoot`, the listener as the shell's neutral half steps it, live and in the replay alike.
+//!
+//! - The desktop's follow is one value, `Desktop`; a second is refused.
+//! - Each application heard from through UI Automation has two workers, so a stuck one holds up no other: one makes the calls for its events, the other reads its elements for Core. A plain-slot worker, tied to no application and never closed, runs every batch that reads a window as NVDA's plain `Window`, with calls to Windows alone, so a hung application cannot hold it.
+//! - Core is told of a process, by its key, before its first event, and of a window's owner before the first event or answer that names the window. The listener keeps one record per process id and is never told an exit by a read; Core tells it a run's exit, and it forgets the record only if it is that run.
+//! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window: Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
+//! - It reads only elements it was told of: a batch that names none is refused. A UI Automation event from a hung window is dropped and reported as `HungWindow`.
+//! - Its root's part, written only by its `Saves::saved`, which pairs the root's own quiet token with its save, holds the listener with its probes and its desktop's `WinEvent` hooks, which the event thread set once at its start and the root is made with; neither the root nor the listener has a `Serialize` of its own.
+
+// Unit tests may panic, index, cast and compute freely.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used,
+        clippy::wildcard_enum_match_arm
+    )
+)]
+
+pub mod root;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Debug;
+
+use verbatim_model::objects::ElementKey;
+use verbatim_model::objects::{Probe, probe_stands};
+use verbatim_model::window::ServingProcess;
+use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::NoAnswer;
+use verbatim_protocol::peer::window::TellWindow;
+use verbatim_protocol::peer::{
+    Answer, Ask, CancelReason, EventKind, FromListener, HungTell, ListenerAsk, ListenerResult,
+    ListenerTell, Outcome as Ending, ProcessKey, ReaderChecked, ReaderTold, ReaderUiaFocusTell,
+    ReaderUiaTell, RequestNumber, Spent, Time, ToListener, WinEventTell, Worked,
+};
+use verbatim_reader_rules::arena::Lent;
+use verbatim_reader_rules::crew::{Retired, Slot, WorkerId};
+use verbatim_reader_rules::event::{
+    About, CheckedElement, CheckedEvent, EventCheck, Heard, Object, Programs, Said,
+};
+use verbatim_reader_rules::platform::{Call, CallError, UnopenedElement};
+use verbatim_reader_rules::reader::{Dump, Effect, Reader};
+use verbatim_reader_rules::role::ListenerAsks;
+use verbatim_reader_rules::run::Run;
+use verbatim_reader_rules::saved::{NotQuiet, Quiet, Scoped};
+use verbatim_reader_rules::worker::{Completed, Job, Outcome};
+
+/// How many of an application's reading workers may be abandoned to calls
+/// that never return.
+const MOST_ABANDONED_EACH: usize = 2;
+
+/// What the listener takes.
+#[derive(Debug)]
+pub enum Input<E: Debug> {
+    /// A message from Core.
+    Core(ToListener),
+    /// What a worker's job gave, and the job's figures, which its thread
+    /// took around it (ADR 0011, "Logging and latency").
+    Completed(WorkerId, Outcome<E, FromListener>, Worked),
+    /// A worker's job panicked: the worker is retired
+    /// (`Reader::retire`).
+    Panicked(WorkerId),
+    /// Whether a registration was made.
+    Registered(Call<()>),
+    /// A UI Automation event.
+    Heard(Heard<E>),
+    /// A `WinEvent` the hook kept, told at once: Core's drain reads its
+    /// window.
+    WinEvent(WinEventTell),
+}
+
+/// The listener's desktop registration, made at its start.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+enum Desktop {
+    /// The registration thread makes it: a `Barrier` waits for it as for
+    /// any work left, so Core's readiness, which waits on its first
+    /// `Barrier`, follows it.
+    Registering,
+    /// It is made.
+    Registered,
+}
+
+/// The listener's desktop registration failed, so it cannot hear what it
+/// is for: the shell ends the process with `ReaderEnd::StartFailed`, whose
+/// pipe's end answers every request it holds, and steps it no more.
+#[derive(Debug, PartialEq, Eq)]
+pub struct StartFailed;
+
+/// The workers of an application whose elements are heard of.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct Workers {
+    /// Where the calls are made as its events are delivered.
+    check: Slot,
+    /// Where its elements are read for Core, and released.
+    reading: Slot,
+    /// The probes of the last half second, by window, saved with the root
+    /// as plain data.
+    #[serde(with = "verbatim_reader_rules::saved::pairs")]
+    probes: BTreeMap<WindowHandle, Probe>,
+}
+
+/// The listener's record of a process id: the run it names now, made as Core
+/// is told of it, and changed only to a run created later, which drops all
+/// that was of the earlier run. It ends, with its workers, at Core's
+/// `Exited` of its run, which Core's shell watches, or the listener's end;
+/// an unopenable run's exit is never told, so its record ends only at a
+/// read of an opened run of its id.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct ListenedApp {
+    /// The run, as every message names it.
+    key: ProcessKey,
+    workers: Option<Workers>,
+}
+
+/// How a batch ends that names no element a worker keeps: the listener
+/// reads what it heard, and nothing else.
+fn unreachable(run: &Run) -> Ending<verbatim_protocol::peer::batch::Results> {
+    if run.ids().is_empty() {
+        Ending::Refused
+    } else {
+        Ending::NotThere
+    }
+}
+
+/// The listener's root: always listening, from its start to its end. It
+/// has no `Serialize` of its own: its root saves it, given the root's own
+/// quiet token ([`root::ListenerRoot`]'s `Saves`).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(
+    remote = "Self",
+    bound(
+        serialize = "E: serde::Serialize",
+        deserialize = "E: verbatim_reader_rules::saved::Element"
+    )
+)]
+pub struct Listener<E: Debug> {
+    /// First, so a save or a restore outside its scope is refused before
+    /// any other record is written or read.
+    #[serde(with = "verbatim_reader_rules::saved::scope")]
+    scoped: Scoped,
+    reader: Reader<E, FromListener>,
+    /// The processes whose events and programs are never told, from the
+    /// launch line, the same for the whole run.
+    ignored: BTreeSet<Pid>,
+    desktop: Desktop,
+    /// The `Barrier`s, each answered once no work is left.
+    barriers: BTreeSet<RequestNumber>,
+    /// By the id Windows names in an event.
+    #[serde(with = "verbatim_reader_rules::saved::pairs")]
+    apps: BTreeMap<Pid, ListenedApp>,
+    /// The worker that reads windows as NVDA's plain `Window`, tied to no
+    /// application and never closed, so a hung application cannot hold it.
+    plain: Slot,
+}
+
+impl<E: Clone + Debug> Listener<E> {
+    /// A listener that never tells of the processes `ignored`, its launch
+    /// line's `--ignore-pids`, with what it does at its start: it has its
+    /// desktop handlers registered before it answers anything, the
+    /// registration thread's first command.
+    #[must_use]
+    pub fn new(ignored: BTreeSet<Pid>) -> (Self, Vec<Effect<E, FromListener>>) {
+        let mut reader = Reader::default();
+        reader.crew.most_abandoned = Some(MOST_ABANDONED_EACH);
+        reader.effect(Effect::Own(ListenerAsks::RegisterDesktop));
+        let plain = reader.crew.open();
+        let mut listener = Self {
+            scoped: Scoped::default(),
+            reader,
+            ignored,
+            desktop: Desktop::Registering,
+            barriers: BTreeSet::new(),
+            apps: BTreeMap::new(),
+            plain,
+        };
+        let started = listener.reader.finish();
+        (listener, started)
+    }
+
+    /// The token it is saved with, given only when no post holds a job
+    /// ([`Crew::quiet`](verbatim_reader_rules::crew::Crew::quiet)).
+    ///
+    /// # Errors
+    ///
+    /// [`NotQuiet`]: a job is under way, or effects wait.
+    pub fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
+        self.reader.crew.quiet()
+    }
+
+    /// Takes an input, and says what to do.
+    ///
+    /// # Errors
+    ///
+    /// Its desktop registration failed: the process ends.
+    pub fn step(
+        &mut self,
+        input: Input<E>,
+        now: Time,
+    ) -> Result<Vec<Effect<E, FromListener>>, StartFailed> {
+        match input {
+            Input::Core(message) => self.message(message),
+            Input::Completed(worker, outcome, figures) => {
+                if let Some((slot, outcome)) = self.reader.crew.completed(worker, outcome) {
+                    self.completed(slot, outcome, figures, now);
+                }
+            }
+            // Its requests keep no record beyond the crew's, so its answer
+            // is the reader's alone.
+            Input::Panicked(worker) => {
+                self.reader.retire(worker, Retired::Panicked);
+            }
+            Input::Registered(Ok(())) => self.registered(),
+            Input::Registered(Err(
+                CallError::Gone(_)
+                | CallError::Failed(_)
+                | CallError::Refused
+                | CallError::Defect
+                | CallError::Missed(_),
+            )) => {
+                return Err(StartFailed);
+            }
+            Input::Heard(heard) => self.heard(heard),
+            // Every `WinEvent` the hook keeps is told, its window's facts,
+            // run, hang and ignored process Core's drain's to read.
+            Input::WinEvent(tell) => {
+                let tell = Box::new(ListenerTell::WinEvent(tell));
+                self.reader.send(FromListener::Event(tell));
+            }
+        }
+        self.go_on();
+        Ok(self.reader.finish())
+    }
+
+    /// Its state.
+    #[must_use]
+    pub fn dump(&self) -> Dump {
+        self.reader.dump()
+    }
+
+    /// The number of the next worker it starts.
+    #[must_use]
+    pub const fn next_worker(&self) -> u64 {
+        self.reader.crew.next_worker()
+    }
+
+    /// The workers it abandoned, whose calls had not returned: each is
+    /// still to be sent its end.
+    pub fn abandoned_workers(&self) -> impl Iterator<Item = WorkerId> {
+        self.reader.crew.abandoned_workers()
+    }
+
+    fn message(&mut self, message: ToListener) {
+        match message {
+            ToListener::Ask(Ask {
+                number,
+                deadline,
+                held,
+                ask,
+                trace,
+            }) => {
+                self.reader.held(&held);
+                match ask {
+                    ListenerAsk::Steps(batch) => {
+                        let run = Run::reading_owners(number, deadline, batch.into_batch(), trace);
+                        self.start(run);
+                    }
+                    ListenerAsk::Ping => {
+                        let vitals = self.reader.vitals();
+                        self.answer(number, ListenerResult::Pong(vitals));
+                    }
+                    ListenerAsk::Barrier => {
+                        self.barriers.insert(number);
+                    }
+                }
+            }
+            ToListener::Cancel(cancel) => {
+                for (number, reason) in cancel.cancelled {
+                    self.barriers.remove(&number);
+                    self.reader.cancel(number, reason);
+                }
+                self.reader.held(&cancel.held);
+            }
+            ToListener::HeldView(held) => self.reader.held(&held),
+            ToListener::Recording(message) => {
+                self.reader.effect(Effect::Recording(message));
+            }
+            // Only the run that exited: a later run of its id stays.
+            ToListener::Exited(run) => {
+                let held = self.apps.get(&run.pid).map(|app| app.key);
+                if held == Some(ProcessKey::Run(run)) {
+                    self.forget(run.pid);
+                }
+            }
+        }
+    }
+
+    /// Answers a request with its result, which no worker job gave.
+    fn answer(&mut self, number: RequestNumber, result: ListenerResult) {
+        let outcome = Ending::Result(result);
+        let spent = Spent::NoWorker;
+        self.reader.send(FromListener::Answer(Answer {
+            number,
+            outcome,
+            spent,
+        }));
+    }
+
+    /// Answers each `Barrier`, while no work is left: no event held, no
+    /// worker's job but a release, and the desktop registered.
+    fn go_on(&mut self) {
+        let registering = matches!(self.desktop, Desktop::Registering);
+        let works = registering || self.reader.crew.unfinished();
+        if works {
+            return;
+        }
+        for number in std::mem::take(&mut self.barriers) {
+            self.answer(number, ListenerResult::Idle);
+        }
+    }
+
+    /// Takes on a batch no worker has run, which holds nothing: every step
+    /// the listener takes is a worker's, and a batch has one at least, so it
+    /// gives the batch to the worker that reads for the application that has
+    /// what it names.
+    fn start(&mut self, run: Run) {
+        match self.reader.ids.slot(run.ids()) {
+            Some(slot) => self.reader.crew.give(slot, Job::Steps(run)),
+            // A plain read names no application's object.
+            None if run.names_plain() => self.reader.crew.give(self.plain, Job::Steps(run)),
+            None => self
+                .reader
+                .end(run.number, unreachable(&run), Spent::NoWorker),
+        }
+    }
+
+    /// Takes on a batch the worker in `slot` has run part of: gives its next
+    /// step to the worker that reads for what it names, or answers it once
+    /// every step has its outcome. The slot releases what it kept for it.
+    /// The job that ran its part is `worked`, which answers it when it is
+    /// its last; a batch whose next steps go to another worker is answered
+    /// with that worker's job.
+    fn advance(&mut self, slot: Slot, mut run: Run, worked: Worked) {
+        let spent = Spent::Worker(worked);
+        if run.next().is_none() {
+            let programs = run.take_programs();
+            self.know_programs(programs);
+            return self.reader.answer(slot, run, spent);
+        }
+        if let Some(next) = self.reader.ids.slot(run.ids()) {
+            return self.reader.crew.give(next, Job::Steps(run));
+        }
+        self.reader.end(run.number, unreachable(&run), spent);
+        self.reader.crew.discard(slot, run);
+    }
+
+    /// The desktop registration is made: the `Barrier`s may be answered
+    /// once no other work is left.
+    fn registered(&mut self) {
+        match std::mem::replace(&mut self.desktop, Desktop::Registered) {
+            Desktop::Registering => {}
+            Desktop::Registered => {
+                let twice = "a second desktop registration";
+                self.reader.effect(Effect::Defect(None, twice));
+            }
+        }
+    }
+
+    fn completed(
+        &mut self,
+        slot: Slot,
+        outcome: Completed<E, FromListener>,
+        worked: Worked,
+        now: Time,
+    ) {
+        match outcome {
+            Completed::Ran(run) => self.advance(slot, run, worked),
+            Completed::Own(checked) => self.checked(slot, *checked, worked, now),
+            Completed::Done => {}
+        }
+    }
+
+    /// Releases an element of an event not checked: on its application's
+    /// check worker, or on the registration thread when it has none.
+    fn release(&mut self, process: Pid, element: UnopenedElement<E>) {
+        let workers = self.apps.get(&process).and_then(|app| app.workers.as_ref());
+        if let Some(workers) = workers {
+            self.reader.crew.release(workers.check, vec![element]);
+        } else {
+            let unkept = Effect::ReleaseOnRegistration(vec![element]);
+            self.reader.effect(unkept);
+        }
+    }
+
+    /// The program a UI Automation event is told of, `None` when Core is
+    /// not told of it: never one of an ignored process.
+    /// Its process is known first, by
+    /// the run read as it arrived; one that had ended by then is named by
+    /// the record of its id.
+    fn awaits(&mut self, about: &About) -> Option<ProcessKey> {
+        if self.ignored.contains(&about.process) {
+            return None;
+        }
+        match &about.program {
+            Some(program) => self.learn(program.key),
+            None => self.apps.get(&about.process).map(|app| app.key),
+        }
+    }
+
+    /// Knows the programs that windows about to be sent name, as it knows
+    /// an event's, whatever their kinds: a console window's owner is its
+    /// client, which may never be an event's process.
+    fn know_programs(&mut self, programs: Programs) {
+        let new: Vec<_> = programs
+            .into_iter()
+            .filter(|key| !self.ignored.contains(&key.pid()))
+            .collect();
+        for key in new {
+            self.learn(key);
+        }
+    }
+
+    /// Takes a read of a process, made before what this root has taken
+    /// since: the key that names what was read, `None` for a run older
+    /// than the one recorded, which has exited. The record of its id changes
+    /// only to a run created later, or from an unopenable run to an opened
+    /// one, and Core is told of the change before what names it. No exit is
+    /// told from a read: Core's shell's wait on the replaced run tells it.
+    fn learn(&mut self, read: ProcessKey) -> Option<ProcessKey> {
+        let pid = read.pid();
+        let held = self.apps.get(&pid).map(|app| app.key);
+        match (held, read) {
+            (None, _) => {}
+            (Some(held), read) if held == read => return Some(held),
+            (Some(ProcessKey::Run(held)), ProcessKey::Run(run)) if run.created < held.created => {
+                return None;
+            }
+            // A failed read cannot show the opened run to have exited.
+            (Some(held @ ProcessKey::Run(_)), ProcessKey::Unopenable(_)) => return Some(held),
+            (Some(_), _) => self.forget(pid),
+        }
+        let workers = None;
+        self.apps.insert(pid, ListenedApp { key: read, workers });
+        self.reader.send(FromListener::Process(read));
+        Some(read)
+    }
+
+    /// Has a UI Automation event checked, unless its process is ignored or
+    /// its window hung, which is told in its place.
+    fn heard(&mut self, heard: Heard<E>) {
+        let Heard {
+            about,
+            object: Object {
+                element,
+                runtime_id,
+            },
+        } = heard;
+        let awaited = self.awaits(&about);
+        let hang = awaited.and_then(|key| about.hang(key));
+        match (hang, awaited) {
+            (None, Some(_)) => self.check(about, element, runtime_id),
+            (hang, _) => {
+                if let Some(hang) = hang {
+                    self.tell_hung(hang);
+                }
+                self.release(about.process, element);
+            }
+        }
+    }
+
+    /// Has the calls made that NVDA's handler for an event makes.
+    fn check(&mut self, about: About, element: UnopenedElement<E>, runtime_id: ElementKey) {
+        let crew = &mut self.reader.crew;
+        let Some(app) = self.apps.get_mut(&about.process) else {
+            let unkept = Effect::ReleaseOnRegistration(vec![element]);
+            return self.reader.effect(unkept);
+        };
+        let workers = app.workers.get_or_insert_with(|| Workers {
+            check: crew.open(),
+            reading: crew.open(),
+            probes: BTreeMap::new(),
+        });
+        let check = EventCheck {
+            probes: workers.probes.clone(),
+            about,
+            element,
+            runtime_id,
+        };
+        crew.check(workers.check, check);
+    }
+
+    /// Tells Core an event whose calls are made, by the worker job `worked`.
+    fn checked(&mut self, slot: Slot, checked: CheckedEvent<E>, worked: Worked, now: Time) {
+        let CheckedEvent {
+            about,
+            runtime_id,
+            element,
+            programs,
+            window,
+            probe,
+            keyboard_focus,
+            kept,
+        } = checked;
+        // Judged before its element is kept, so that no element is kept for
+        // a message not sent.
+        let passes = !self.ignored.contains(&about.process) && !self.root_ignored(&window);
+        let app = self.apps.get_mut(&about.process);
+        let app = app.and_then(|app| Some((app.key, app.workers.as_mut()?)));
+        // One that has exited since has other workers, or none, as has one
+        // whose record changed to a later run.
+        let app = app.filter(|(_, workers)| passes && workers.check == slot);
+        let Some((key, workers)) = app else {
+            return self.reader.crew.release(slot, vec![element.into_element()]);
+        };
+        workers
+            .probes
+            .retain(|_, old| probe_stands(old.began_us, now.0));
+        let probed = probe.map(|probe| (probe.window, probe));
+        workers.probes.extend(probed);
+        // A progress bar's change is spoken from what came with it.
+        let element = match element {
+            CheckedElement::Placed(lent) if about.kind() != EventKind::UiaProgress => Ok(lent),
+            element @ (CheckedElement::Placed(_) | CheckedElement::Unplaced(_)) => {
+                Err(element.into_element())
+            }
+        };
+        let reading = workers.reading;
+        // One released since is no one's last focus.
+        let kept = kept.into_iter();
+        let kept = kept.filter_map(|(id, focus)| Some((self.reader.ids.reference(id)?, focus)));
+        let kept = kept.collect();
+        // The last queued focus, the one element a repeat test is of, is
+        // always of a focus event, and never of one whose element answered
+        // that it has no keyboard focus, which Core takes no focus on
+        // (`NVDAObjects/UIA/__init__.py` 1632 to 1636). NVDA reads that one alone (`UIAHandler/__init__.py` 902 to
+        // 922), just before the sender: another read between the two lets
+        // the focus come back, and a repeat is then said twice.
+        let asked = about.kind() == EventKind::UiaFocus && keyboard_focus != Some(Ok(false));
+        let checked = ReaderChecked {
+            probe,
+            keyboard_focus,
+            kept,
+            worked,
+        };
+        self.know_programs(programs);
+        let About {
+            said,
+            at,
+            cached,
+            trace,
+            ..
+        } = about;
+        let tell: Box<dyn FnOnce(ReaderTold) -> FromListener> = match said {
+            // NVDA's focus handler takes no focus outside a window it found
+            // (`UIAHandler/__init__.py` 874 to 958), nor does Core.
+            Said::Focus => match window {
+                Ok(Some(window)) => Box::new(move |element| {
+                    let tell = ReaderUiaFocusTell {
+                        element,
+                        cached,
+                        window,
+                        checked,
+                        process: key,
+                        at,
+                        trace,
+                    };
+                    FromListener::Event(Box::new(ListenerTell::UiaFocus(tell)))
+                }),
+                Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
+                    let unplaced = "a focus in no window found is not told";
+                    self.reader.effect(Effect::Log(Some(trace), unplaced));
+                    return self.reader.crew.release(slot, vec![unkept(element)]);
+                }
+            },
+            Said::Uia(event) => Box::new(move |element| {
+                let tell = ReaderUiaTell {
+                    event,
+                    element,
+                    cached,
+                    window,
+                    process: key,
+                    at,
+                    trace,
+                };
+                FromListener::Event(Box::new(ListenerTell::Uia { tell, checked }))
+            }),
+            Said::Terminal => {
+                let terminal = "the listener heard a terminal's change, which only a follow hears";
+                self.reader.effect(Effect::Defect(Some(trace), terminal));
+                return self.reader.crew.release(slot, vec![unkept(element)]);
+            }
+        };
+        // Told whenever it is checked: `passes` judged it as `tell` would,
+        // and its process's record is the run it names.
+        match element {
+            Ok(lent) => {
+                let asked_as = asked.then(|| runtime_id.clone());
+                let kept = self.reader.ids.keep(reading, lent, asked_as);
+                self.reader.send_kept(kept, |token| {
+                    tell(ReaderTold::Element { token, runtime_id })
+                });
+            }
+            Err(element) => {
+                self.reader.crew.release(slot, vec![element]);
+                self.reader.send(tell(ReaderTold::Followed { runtime_id }));
+            }
+        }
+    }
+
+    /// Tells Core that a UI Automation event's window is hung, unless the
+    /// run it names is no longer the one its id is recorded as, since it
+    /// has exited, or its window's top-level window is an ignored process's.
+    fn tell_hung(&mut self, hung: HungTell) {
+        let pid = hung.process.pid();
+        let current = self
+            .apps
+            .get(&pid)
+            .is_some_and(|app| app.key == hung.process);
+        let window = Ok(Some(hung.window.clone()));
+        if current && !self.root_ignored(&window) {
+            let tell = Box::new(ListenerTell::Hung(hung));
+            self.reader.send(FromListener::Event(tell));
+        }
+    }
+
+    /// Whether an event's window's top-level window is an ignored process's.
+    fn root_ignored(&self, window: &TellWindow) -> bool {
+        match window {
+            Ok(Some(facts)) => match facts.root.process {
+                ServingProcess::Process(root) => self.ignored.contains(&root),
+                ServingProcess::UnreadConsole => false,
+            },
+            Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => false,
+        }
+    }
+
+    /// Drops the record of the id `pid` and all that was of its run.
+    fn forget(&mut self, pid: Pid) {
+        let app = self.apps.remove(&pid);
+        if let Some(Workers { check, reading, .. }) = app.and_then(|app| app.workers) {
+            for number in self.reader.crew.requests(reading) {
+                self.reader.cancel(number, CancelReason::Withdrawn);
+                self.reader.end(number, Ending::NotThere, Spent::NoWorker);
+            }
+            self.reader.ids.lose(|slot, _| slot == reading);
+            self.reader.crew.close(check);
+            self.reader.crew.close(reading);
+        }
+    }
+}
+
+/// The element of a checked event, kept for it or not, let go.
+fn unkept<E>(element: Result<Lent<E>, UnopenedElement<E>>) -> UnopenedElement<E> {
+    match element {
+        Ok(lent) => lent.into_element(),
+        Err(element) => element,
+    }
+}

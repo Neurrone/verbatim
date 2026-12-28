@@ -13,20 +13,18 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use verbatim_listener_logic_rewrite::root::ListenerRoot;
+use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_model::Origin;
-use verbatim_outpost_logic_rewrite::root::OutpostRoot;
+use verbatim_outpost_logic::root::OutpostRoot;
 use verbatim_protocol::peer::{FromListener, FromOutpost};
-use verbatim_reader_rules_rewrite::bench::{Element, Handed};
-use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::EventTraces;
-use verbatim_reader_rules_rewrite::platform::{CallbackApis, ReadsBy, Runs};
-use verbatim_reader_rules_rewrite::reader::Dump;
-use verbatim_reader_rules_rewrite::role::{Hears, Role};
-use verbatim_reader_rules_rewrite::saved::{
-    self, NotQuiet, Quiets, Saved, Saves as _, Unrestorable,
-};
-use verbatim_reader_rules_rewrite::shell::{Item, Root, SentPlaces};
+use verbatim_reader_rules::bench::{Element, Handed};
+use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::event::EventTraces;
+use verbatim_reader_rules::platform::{CallbackApis, ReadsBy, Runs};
+use verbatim_reader_rules::reader::Dump;
+use verbatim_reader_rules::role::{Hears, Role};
+use verbatim_reader_rules::saved::{self, NotQuiet, Quiets, Saved, Saves as _, Unrestorable};
+use verbatim_reader_rules::shell::{Item, Root, SentPlaces};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, PartName};
 use verbatim_recording::start::Start;

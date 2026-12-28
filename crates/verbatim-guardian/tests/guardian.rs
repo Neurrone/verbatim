@@ -168,7 +168,7 @@ fn core() -> PathBuf {
             path.display()
         );
     }
-    Path::new(GUARDIAN).with_file_name("verbatim-core-rewrite.exe")
+    Path::new(GUARDIAN).with_file_name("verbatim-core.exe")
 }
 
 /// One test's names: its instance suffix, its control pipe and its dumps'

@@ -177,7 +177,7 @@ Each is defined in the reader as NVDA defines it. A start that has gone answers 
 
 Core judges every object in object navigation and simple review (Dickson, 2026-12-27), because extension rules correct the control that is judged and only Core sees the correction ([the rules](extension-rules.md), "Raw or corrected"). So no kind has a variant for NVDA's simple view and none takes a test of presentation: a raw walk returns facts, and Core judges them in order. The simple relations (`NVDAObjects/__init__.py` 982 to 1046) are Core's own walk, one relation a question ([object navigation](objects.md), "The simple tree").
 
-`presentationType` (`NVDAObjects/__init__.py` 909 to 980) reads states, role, landmark, role text, a static text's whole text, name and description, with the configuration. Core has one port of it (`crates/verbatim-core-rewrite/src/features/announcement/presentation.rs`), which takes the overrides too, those left by their items (`WindowRoot` 2317 to 2323, and MSHTML, Mozilla, Office and NVDA's own windows). Facts it needs and does not take yet:
+`presentationType` (`NVDAObjects/__init__.py` 909 to 980) reads states, role, landmark, role text, a static text's whole text, name and description, with the configuration. Core has one port of it (`crates/verbatim-core/src/features/announcement/presentation.rs`), which takes the overrides too, those left by their items (`WindowRoot` 2317 to 2323, and MSHTML, Mozilla, Office and NVDA's own windows). Facts it needs and does not take yet:
 
 - The role text: IAccessible2's `roledescription` attribute, `ia2Web.py` 194; MSHTML's, `MSHTML.py` 1128; UI Automation's aria `roledescription`, `UIA/web.py` 410.
 - The landmark of a page read through MSHTML (`MSHTML.py` 756) or UI Automation (`UIA/web.py` 420).
@@ -196,7 +196,7 @@ Core judges every object in object navigation and simple review (Dickson, 2026-1
 | 1, focus ancestry (first) | `Ancestors::Raw(UpBy::Container)` with the focus's `Read` | 1 |
 | 2, focus-entered speech | site 1's walk, per-class reads as `NodeReads.when` (IA role client, ids, `WS_SYSMENU`, a status bar's value) | 1 with site 1 |
 | 3, IAccessible focus acceptance (first, `focused_above`) | `Ancestors::Raw(UpBy::Parent, include_start: true, stop.at: focused)`, NVDA testing the object itself first (`IAccessible/__init__.py` 882 to 885) | 1 |
-| 4, dialog text (first) | `Subtree::Raw` with its pauses, built (`crates/verbatim-core-rewrite`, the dialog text) | for each dialog, 4 for up to 8 texts, then 1 more for each further 16 names, 16 next names and 8 texts, plus 1 per focused node below the top level and per 4,096 nodes |
+| 4, dialog text (first) | `Subtree::Raw` with its pauses, built (`crates/verbatim-core`, the dialog text) | for each dialog, 4 for up to 8 texts, then 1 more for each further 16 names, 16 next names and 8 texts, plus 1 per focused node below the top level and per 4,096 nodes |
 | 5, IAccessible alert | batch: `Read(ChildCount)`, `Subtree::Raw(enter all, reads States, Role)` guarded on a non-empty alert; the chosen nodes' object speech | 2 |
 | 6, notification bar | the simple first child, then the simple next repeatedly, as site 14; the spoken ones' object speech | 1 per question, and 1 per object spoken |
 | 7, status bar | batch: `Ancestors::Raw(include_start, stop.at: role StatusBar)` from the hit test, `Subtree::Raw(depth 1, reads Name, Value)` from its last node | 1 |

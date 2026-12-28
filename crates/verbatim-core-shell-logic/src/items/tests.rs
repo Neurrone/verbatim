@@ -6,7 +6,7 @@ use std::convert::Infallible;
 use verbatim_config::dialog::{
     ChangeNumber, FromDialog, SaveFailure, SaveOutcome, ToDialog, WaitingKeep,
 };
-use verbatim_core_rewrite::{
+use verbatim_core::{
     ChildKind, DumpAnswer, Idleness, Input, LaunchTicket, Leaving, Reply, ToChild,
 };
 use verbatim_input::FromHook;
@@ -35,7 +35,7 @@ use crate::recording::{Recording, RecordingAct};
 use crate::serve::{Lost, Steps, Taken};
 use crate::start::Ignored;
 use crate::{Composing, ExitRead};
-use verbatim_core_rewrite::Exit;
+use verbatim_core::Exit;
 
 #[derive(Debug)]
 pub(crate) enum Noted {}
@@ -202,17 +202,17 @@ impl Noting {
     }
 }
 
-pub(crate) fn reducer() -> verbatim_core_rewrite::Reducer {
+pub(crate) fn reducer() -> verbatim_core::Reducer {
     reducer_of(verbatim_config::Settings::default())
 }
 
 /// Core with the settings file `settings`.
-pub(crate) fn reducer_of(settings: verbatim_config::Settings) -> verbatim_core_rewrite::Reducer {
-    let start = verbatim_core_rewrite::ReducerStart {
+pub(crate) fn reducer_of(settings: verbatim_config::Settings) -> verbatim_core::Reducer {
+    let start = verbatim_core::ReducerStart {
         settings,
-        ..verbatim_core_rewrite::ReducerStart::of_test()
+        ..verbatim_core::ReducerStart::of_test()
     };
-    verbatim_core_rewrite::Reducer::new(verbatim_protocol::peer::Time(0), start)
+    verbatim_core::Reducer::new(verbatim_protocol::peer::Time(0), start)
 }
 
 /// `E_ACCESSDENIED`.

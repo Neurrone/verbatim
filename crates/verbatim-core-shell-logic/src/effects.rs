@@ -1,7 +1,7 @@
 //! What each effect Core's reducer gives does: the one body, which the live
 //! shell and the replay both run over their [`Outside`].
 
-use verbatim_core_rewrite::{Effect, Exit, Input, Sounded, ToChild};
+use verbatim_core::{Effect, Exit, Input, Sounded, ToChild};
 use verbatim_input::{HookTable, ToHook};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};

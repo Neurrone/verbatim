@@ -169,7 +169,7 @@ verbatim-model v0.1.0 | GPL-3.0-or-later
 verbatim-names-ids v0.1.0 | GPL-3.0-or-later
 verbatim-process v0.1.0 | GPL-3.0-or-later
 verbatim-protocol v0.1.0 | GPL-3.0-or-later
-verbatim-reader-rules-rewrite v0.1.0 | GPL-3.0-or-later
+verbatim-reader-rules v0.1.0 | GPL-3.0-or-later
 verbatim-recording v0.1.0 | GPL-3.0-or-later
 verbatim-recording-line v0.1.0 | GPL-3.0-or-later
 verbatim-text v0.1.0 | GPL-3.0-or-later

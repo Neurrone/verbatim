@@ -185,14 +185,14 @@ mod tests {
         let mut workspace = workspace();
         workspace
             .dirs
-            .insert("core-rewrite".to_owned(), "crates/core-rewrite".to_owned());
+            .insert("core".to_owned(), "crates/core".to_owned());
         workspace
             .dirs
             .insert("nested".to_owned(), "crates/core/nested".to_owned());
         assert_eq!(workspace.package_of("crates/core/src/lib.rs"), Some("core"));
         assert_eq!(workspace.package_of("crates/core/Cargo.toml"), Some("core"));
         assert_eq!(
-            workspace.package_of("crates/core-rewrite/src/lib.rs"),
+            workspace.package_of("crates/core/src/lib.rs"),
             Some("core-rewrite")
         );
         assert_eq!(

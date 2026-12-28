@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use verbatim_core_rewrite::Wake;
+use verbatim_core::Wake;
 use verbatim_protocol::peer::Time;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Take};

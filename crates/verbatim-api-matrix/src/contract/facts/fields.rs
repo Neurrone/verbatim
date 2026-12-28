@@ -10,7 +10,7 @@ use verbatim_live::fields::{Registers, end, least, piece, walk};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::FormattedTextNodeRef;
 use verbatim_protocol::peer::batch::ReadSet;
-use verbatim_reader_rules_rewrite::values::cache_for;
+use verbatim_reader_rules::values::cache_for;
 use verbatim_uia::variant_string;
 use verbatim_uia_rops::{Builder, Outcome, Value, counting, kind};
 use verbatim_windows_calls::api::program::{

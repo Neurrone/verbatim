@@ -14,8 +14,8 @@ seconds, with no speech, while it writes the dump.
 
 The end-to-end suite fails a scenario when any of Verbatim's processes
 exits unexpectedly. With both configured, Windows also writes a dump of a
-Core (verbatim-core-rewrite.exe), an outpost
-(verbatim-outpost-rewrite.exe), a listener (verbatim-listener-rewrite.exe)
+Core (verbatim-core.exe), an outpost
+(verbatim-outpost.exe), a listener (verbatim-listener.exe)
 or a synthesizer host (verbatim-synth-host.exe) that fails fast into
 C:\ProgramData\Verbatim\CrashDumps, and the
 suite copies every dump written during a scenario into that scenario's
@@ -24,11 +24,11 @@ itself, and leaves the guardian (verbatim-guardian.exe) undumped.
 
 The setting is Windows Error Reporting's LocalDumps key, under
 HKEY_LOCAL_MACHINE, so it needs administrator rights, once. For
-verbatim-core-rewrite.exe and verbatim-synth-host.exe it keeps a minidump (DumpType 1), with the call
+verbatim-core.exe and verbatim-synth-host.exe it keeps a minidump (DumpType 1), with the call
 stacks and the memory they reference, and at most 20 dumps for each program,
 so the folder cannot fill the disk.
 
-For verbatim-outpost-rewrite.exe and verbatim-listener-rewrite.exe it keeps a
+For verbatim-outpost.exe and verbatim-listener.exe it keeps a
 full-memory dump: a custom dump
 (DumpType 0) whose CustomDumpFlags are MiniDumpWithFullMemory,
 MiniDumpWithHandleData, MiniDumpWithUnloadedModules,
@@ -65,8 +65,8 @@ after the programs listed above.
 $ErrorActionPreference = 'Stop'
 
 $folder = 'C:\ProgramData\Verbatim\CrashDumps'
-$images = 'verbatim-core-rewrite.exe', 'verbatim-synth-host.exe'
-$readers = 'verbatim-outpost-rewrite.exe', 'verbatim-listener-rewrite.exe'
+$images = 'verbatim-core.exe', 'verbatim-synth-host.exe'
+$readers = 'verbatim-outpost.exe', 'verbatim-listener.exe'
 # MiniDumpWithFullMemory (0x2), MiniDumpWithHandleData (0x4),
 # MiniDumpWithUnloadedModules (0x20), MiniDumpWithFullMemoryInfo (0x800)
 # and MiniDumpWithThreadInfo (0x1000).

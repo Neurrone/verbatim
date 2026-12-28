@@ -163,18 +163,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// the log's writer drains; and the process ends with Core's code for a
     /// quit. It writes by `after`, what the thread's turns left once over, so
     /// nothing is stepped after it. Its lines show the farewell's trace.
-    pub(super) fn leave(
-        &mut self,
-        asked: verbatim_core_rewrite::Exit,
-        after: &AfterTurns,
-    ) -> Infallible {
+    pub(super) fn leave(&mut self, asked: verbatim_core::Exit, after: &AfterTurns) -> Infallible {
         log::under(log::SpanKind::Effect, Some(asked.trace()), || {
             self.left(asked, after)
         })
     }
 
     /// [`Self::leave`], in its trace, what it hands on and takes by `after`.
-    fn left(&mut self, asked: verbatim_core_rewrite::Exit, after: &AfterTurns) -> ! {
+    fn left(&mut self, asked: verbatim_core::Exit, after: &AfterTurns) -> ! {
         if let ExitTold::Guardian(exiting) = &self.watched.exiting {
             let ended = exiting.set();
             // Its line is all that is made of it: no channel carries it.
@@ -224,7 +220,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// what was posted to it, is waited for last.
     pub(super) fn wind_down(
         &mut self,
-        asked: verbatim_core_rewrite::Exit,
+        asked: verbatim_core::Exit,
         deadline: Instant,
         after: &AfterTurns,
     ) {

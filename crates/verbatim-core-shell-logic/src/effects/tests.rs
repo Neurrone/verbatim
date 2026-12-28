@@ -1,7 +1,7 @@
 //! The shared body of Core's effects over an outside that notes what it is
 //! asked, in order.
 
-use verbatim_core_rewrite::{Clipboard, Effect, Input, LaunchTicket, Reducer, ToChild, probe};
+use verbatim_core::{Clipboard, Effect, Input, LaunchTicket, Reducer, ToChild, probe};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::message::{
     Cancel, CancelReason, Handled, HeldView, ToListener, ToUnassignedOutpost,

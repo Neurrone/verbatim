@@ -99,8 +99,8 @@ fn start_as(reader: Reader, generation: ReaderGeneration, crash: Option<&'static
         }
     };
     let exe = match reader {
-        Reader::Listener => env!("CARGO_BIN_EXE_verbatim-listener-rewrite"),
-        Reader::Outpost => env!("CARGO_BIN_EXE_verbatim-outpost-rewrite"),
+        Reader::Listener => env!("CARGO_BIN_EXE_verbatim-listener"),
+        Reader::Outpost => env!("CARGO_BIN_EXE_verbatim-outpost"),
     };
     let spec = ChildSpec {
         exe: Path::new(exe),
@@ -213,7 +213,7 @@ impl Started {
 
 /// The listener starts, answers a ping from its root, and ends cleanly at
 /// the end of Core's pipe. What the root answers, and in what order, is
-/// the listener's logic's (`verbatim-listener-logic-rewrite`'s protocol
+/// the listener's logic's (`verbatim-listener-logic`'s protocol
 /// tests), and a frame that does not decode ends the shell's in-process
 /// test (`an_undecodable_frame_ends_the_reader`).
 #[test]
@@ -259,7 +259,7 @@ fn an_outpost_answers_pings_before_and_after_its_program() {
 /// open, warns of it in its log and runs without one.
 #[test]
 fn an_outpost_with_a_bad_crash_link_warns_and_runs() {
-    let exe = Path::new(env!("CARGO_BIN_EXE_verbatim-outpost-rewrite"));
+    let exe = Path::new(env!("CARGO_BIN_EXE_verbatim-outpost"));
     let logs = verbatim_process::launch_log_dir(exe.parent().expect("its folder"));
     // Each of a generation, and so a log, of its own.
     for (peer, crash, why) in [

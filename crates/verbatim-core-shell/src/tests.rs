@@ -6,10 +6,10 @@ use std::collections::VecDeque;
 use std::convert::Infallible;
 
 use verbatim_config::dialog::{ToDialog, WaitingKeep};
-use verbatim_core_rewrite::Exit;
-use verbatim_core_rewrite::commands::hook_rules;
-use verbatim_core_rewrite::commands::{Refused, Resolved};
-use verbatim_core_rewrite::{
+use verbatim_core::Exit;
+use verbatim_core::commands::hook_rules;
+use verbatim_core::commands::{Refused, Resolved};
+use verbatim_core::{
     ChildKind, DumpAnswer, Effect, Idleness, Input, Integrity, LaunchTicket, Peer, Press, Reducer,
     ReducerStart, Reply, ToChild, sim,
 };

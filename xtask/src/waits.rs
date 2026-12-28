@@ -379,7 +379,7 @@ mod tests {
             "crates/verbatim-process/src/log_tests.rs"
         )));
         assert!(is_test_file(Path::new(
-            "crates/verbatim-reader-rules-rewrite/src/execute/calls_tests/objects.rs"
+            "crates/verbatim-reader-rules/src/execute/calls_tests/objects.rs"
         )));
         assert!(!is_test_file(Path::new(
             "crates/verbatim-control/src/plane/serving.rs"

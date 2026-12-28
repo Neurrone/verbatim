@@ -7,10 +7,8 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
 use verbatim_config::dialog::{ToDialog, WaitingKeep};
-use verbatim_core_rewrite::Exit;
-use verbatim_core_rewrite::{
-    ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild,
-};
+use verbatim_core::Exit;
+use verbatim_core::{ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild};
 use verbatim_core_shell_logic::act::{Acted, ToAudio};
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::child_log;

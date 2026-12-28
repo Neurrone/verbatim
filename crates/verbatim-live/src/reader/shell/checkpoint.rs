@@ -15,8 +15,8 @@
 //! replay never decides one.
 
 use verbatim_log::Category;
-use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::saved::{NotQuiet, RootPart, Saves, ShellFacts};
+use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::saved::{NotQuiet, RootPart, Saves, ShellFacts};
 use verbatim_recording::line::{Json, PartName};
 use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, carrier};
 

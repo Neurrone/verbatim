@@ -297,7 +297,7 @@ fn raise_property_changed(
 
 /// Maps a normalized [`Role`] to the UIA control type mockapp serves for it
 /// — the inverse of the readers' own mapping
-/// (`verbatim_reader_rules_rewrite::values`), restricted to the
+/// (`verbatim_reader_rules::values`), restricted to the
 /// roles that map cleanly in both directions. A fixture author who picks
 /// [`Role::Dialog`] or [`Role::PropertyPage`] gets [`Role::Window`] back on
 /// read, because UIA has no distinct control type for either; that mirrors

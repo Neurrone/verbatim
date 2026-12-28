@@ -20,7 +20,7 @@ A read of the destroyed element fails as unavailable, and never answers for the 
 
 ### Workarounds that worked
 
-- Verbatim's choice, as NVDA judges a duplicate: as it checks a UIA focus event, the listener's worker reads, with a plain property read, whether each element it keeps for Core from a focus event, but one its own check found without the keyboard focus, still has it: focused, not focused, or failed when the read fails (`crates/verbatim-reader-rules-rewrite/src/event/check.rs`, `EventCheck::run`). The tell carries those answers to Core, which takes the focus as a repeat only when the last focus accepted is still focused (`crates/verbatim-core-rewrite/src/machinery/focus.rs`, `drops`). The kept element is not replaced under the reused id, and Core keeps the node's caret and terminal state.
+- Verbatim's choice, as NVDA judges a duplicate: as it checks a UIA focus event, the listener's worker reads, with a plain property read, whether each element it keeps for Core from a focus event, but one its own check found without the keyboard focus, still has it: focused, not focused, or failed when the read fails (`crates/verbatim-reader-rules/src/event/check.rs`, `EventCheck::run`). The tell carries those answers to Core, which takes the focus as a repeat only when the last focus accepted is still focused (`crates/verbatim-core/src/machinery/focus.rs`, `drops`). The kept element is not replaced under the reused id, and Core keeps the node's caret and terminal state.
 
 
 ### Workarounds that didn't work
@@ -33,7 +33,7 @@ NVDA treats a focus event as a duplicate only while the last focus still has the
 
 ### Reproduction test
 
-No test reproduces File Explorer's fault. mockapp's `take-runtime-id` command imitates it, and `share-runtime-id` gives a live element's runtime id to another. `a_focus_event_answers_for_each_kept_element_with_its_runtime_id` in `crates/verbatim-listener-logic-rewrite/tests/integration/protocol/keeping.rs` tests the listener's read of each kept element, and `a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said` in `crates/verbatim-core-rewrite/src/tests/focus.rs` Core's judgement of a repeat.
+No test reproduces File Explorer's fault. mockapp's `take-runtime-id` command imitates it, and `share-runtime-id` gives a live element's runtime id to another. `a_focus_event_answers_for_each_kept_element_with_its_runtime_id` in `crates/verbatim-listener-logic/tests/integration/protocol/keeping.rs` tests the listener's read of each kept element, and `a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said` in `crates/verbatim-core/src/tests/focus.rs` Core's judgement of a repeat.
 
 ### Evidence
 

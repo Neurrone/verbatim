@@ -339,7 +339,7 @@ let expired = self.focus.expired(&self.utterances, &self.foreground);   // what 
 - NVDA: a callback command becomes an index whose callback runs when reached. `speech/manager.py:332` and 699.
 - Verbatim: a mark in the utterance, given the job it becomes: `cx.say_marked(Speech::at_mark(job).then(text))`. The speech reducer reports the mark, and Core queues the job, as NVDA queues its index callbacks. The record keeps the utterance's ticket until the job of its last mark.
 - Trap: a closure sent to the speech reducer runs Core's logic outside Core.
-- Example: `crates/verbatim-core-rewrite/src/lib.rs`, "Speech can queue jobs as it is spoken".
+- Example: `crates/verbatim-core/src/lib.rs`, "Speech can queue jobs as it is spoken".
 
 ### Composition that reads the output device
 

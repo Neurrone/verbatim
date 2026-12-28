@@ -31,12 +31,12 @@ use super::{
 };
 
 /// The executable of a listener.
-pub const LISTENER: &str = "verbatim-listener-rewrite.exe";
+pub const LISTENER: &str = "verbatim-listener.exe";
 /// The executable of an outpost.
-const OUTPOST: &str = "verbatim-outpost-rewrite.exe";
+const OUTPOST: &str = "verbatim-outpost.exe";
 
 /// The executable of Core.
-const CORE: &str = "verbatim-core-rewrite.exe";
+const CORE: &str = "verbatim-core.exe";
 
 /// Waits until `holds`.
 pub fn waits(what: &str, holds: impl Fn() -> bool) {

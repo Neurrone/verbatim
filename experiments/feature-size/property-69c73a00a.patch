@@ -1,7 +1,7 @@
-diff --git a/crates/verbatim-core-rewrite/src/features.rs b/crates/verbatim-core-rewrite/src/features.rs
+diff --git a/crates/verbatim-core/src/features.rs b/crates/verbatim-core/src/features.rs
 index a93759a..9e8d4a5 100644
---- a/crates/verbatim-core-rewrite/src/features.rs
-+++ b/crates/verbatim-core-rewrite/src/features.rs
+--- a/crates/verbatim-core/src/features.rs
++++ b/crates/verbatim-core/src/features.rs
 @@ -90,2 +90,3 @@ impl FocusRead {
              description: now.description.or(held.description),
 +            automation_id: now.automation_id.or(held.automation_id),
@@ -14,10 +14,10 @@ index a93759a..9e8d4a5 100644
 +}
 +
  property_set! {
-diff --git a/crates/verbatim-core-rewrite/src/features/announcement.rs b/crates/verbatim-core-rewrite/src/features/announcement.rs
+diff --git a/crates/verbatim-core/src/features/announcement.rs b/crates/verbatim-core/src/features/announcement.rs
 index 83a19e5..272eb4e 100644
---- a/crates/verbatim-core-rewrite/src/features/announcement.rs
-+++ b/crates/verbatim-core-rewrite/src/features/announcement.rs
+--- a/crates/verbatim-core/src/features/announcement.rs
++++ b/crates/verbatim-core/src/features/announcement.rs
 @@ -415,2 +415,8 @@ pub(crate) fn description_heard(reported: Option<&Reported>, now: &Presented) ->
  
 +/// Whether the description `now` presents was said.
@@ -39,10 +39,10 @@ index 83a19e5..272eb4e 100644
 +            Allowed::only(said)
 +        }
      };
-diff --git a/crates/verbatim-core-rewrite/src/features/announcement/default.rs b/crates/verbatim-core-rewrite/src/features/announcement/default.rs
+diff --git a/crates/verbatim-core/src/features/announcement/default.rs b/crates/verbatim-core/src/features/announcement/default.rs
 index 0e0b892..114164f 100644
---- a/crates/verbatim-core-rewrite/src/features/announcement/default.rs
-+++ b/crates/verbatim-core-rewrite/src/features/announcement/default.rs
+--- a/crates/verbatim-core/src/features/announcement/default.rs
++++ b/crates/verbatim-core/src/features/announcement/default.rs
 @@ -14,4 +14,4 @@ use crate::machinery::events::{Ended, Verdict};
  use crate::machinery::what::{
 -    DescriptionChange, Entered, Gained, NameChange, On, Selection, SelectionAdd, SelectionRemove,
@@ -71,10 +71,10 @@ index 0e0b892..114164f 100644
 +    }
 +    Ok(Verdict::Pass)
 +}
-diff --git a/crates/verbatim-core-rewrite/src/features/announcement/speech.rs b/crates/verbatim-core-rewrite/src/features/announcement/speech.rs
+diff --git a/crates/verbatim-core/src/features/announcement/speech.rs b/crates/verbatim-core/src/features/announcement/speech.rs
 index 6f9277a..fcb130f 100644
---- a/crates/verbatim-core-rewrite/src/features/announcement/speech.rs
-+++ b/crates/verbatim-core-rewrite/src/features/announcement/speech.rs
+--- a/crates/verbatim-core/src/features/announcement/speech.rs
++++ b/crates/verbatim-core/src/features/announcement/speech.rs
 @@ -45,2 +45,6 @@ impl Allowed {
              },
 +            Said::AutomationId => Self {
@@ -82,10 +82,10 @@ index 6f9277a..fcb130f 100644
 +                ..none
 +            },
              Said::Description => Self {
-diff --git a/crates/verbatim-core-rewrite/src/features/events.rs b/crates/verbatim-core-rewrite/src/features/events.rs
+diff --git a/crates/verbatim-core/src/features/events.rs b/crates/verbatim-core/src/features/events.rs
 index 07b4a90..a1b8f69 100644
---- a/crates/verbatim-core-rewrite/src/features/events.rs
-+++ b/crates/verbatim-core-rewrite/src/features/events.rs
+--- a/crates/verbatim-core/src/features/events.rs
++++ b/crates/verbatim-core/src/features/events.rs
 @@ -17,5 +17,5 @@ use crate::machinery::events::{Entry, entry};
  use crate::machinery::what::{
 -    Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, NameChange,
@@ -107,10 +107,10 @@ index 07b4a90..a1b8f69 100644
 +];
 +
  /// An alert.
-diff --git a/crates/verbatim-core-rewrite/src/lib.rs b/crates/verbatim-core-rewrite/src/lib.rs
+diff --git a/crates/verbatim-core/src/lib.rs b/crates/verbatim-core/src/lib.rs
 index 6799a39..83bdd12 100644
---- a/crates/verbatim-core-rewrite/src/lib.rs
-+++ b/crates/verbatim-core-rewrite/src/lib.rs
+--- a/crates/verbatim-core/src/lib.rs
++++ b/crates/verbatim-core/src/lib.rs
 @@ -509,5 +509,6 @@ pub use machinery::tickets::{Ticket, Wake};
  pub use machinery::what::{
 -    Alert, Caret, Carried, DescriptionChange, ElementSelected, Entered, Gained, Hide, Made,
@@ -121,18 +121,18 @@ index 6799a39..83bdd12 100644
 +    SelectionRemove, SelectionWithin, Show, StateChange, TextChange, ValueChange, What,
 +    WindowOpened,
  };
-diff --git a/crates/verbatim-core-rewrite/src/machinery/acceptance.rs b/crates/verbatim-core-rewrite/src/machinery/acceptance.rs
+diff --git a/crates/verbatim-core/src/machinery/acceptance.rs b/crates/verbatim-core/src/machinery/acceptance.rs
 index f34f5a0..f37277b 100644
---- a/crates/verbatim-core-rewrite/src/machinery/acceptance.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/acceptance.rs
+--- a/crates/verbatim-core/src/machinery/acceptance.rs
++++ b/crates/verbatim-core/src/machinery/acceptance.rs
 @@ -183,2 +183,3 @@ pub(crate) fn should_accept(
          | Named::DescriptionChange
 +        | Named::AutomationIdChange
          | Named::Selection
-diff --git a/crates/verbatim-core-rewrite/src/machinery/events.rs b/crates/verbatim-core-rewrite/src/machinery/events.rs
+diff --git a/crates/verbatim-core/src/machinery/events.rs b/crates/verbatim-core/src/machinery/events.rs
 index 98b7233..b3fd2cc 100644
---- a/crates/verbatim-core-rewrite/src/machinery/events.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/events.rs
+--- a/crates/verbatim-core/src/machinery/events.rs
++++ b/crates/verbatim-core/src/machinery/events.rs
 @@ -24,4 +24,4 @@ use super::started::StartedPlace;
  use super::what::{
 -    self, Carried, DescriptionChange, NameChange, On, RunKind, Runnable, StateChange, ValueChange,
@@ -167,10 +167,10 @@ index 98b7233..b3fd2cc 100644
          (Named::DescriptionChange, RunKind::DescriptionChange),
 +        (Named::AutomationIdChange, RunKind::AutomationIdChange),
      ];
-diff --git a/crates/verbatim-core-rewrite/src/machinery/focus/finding.rs b/crates/verbatim-core-rewrite/src/machinery/focus/finding.rs
+diff --git a/crates/verbatim-core/src/machinery/focus/finding.rs b/crates/verbatim-core/src/machinery/focus/finding.rs
 index 3be51ba..b081e16 100644
---- a/crates/verbatim-core-rewrite/src/machinery/focus/finding.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/focus/finding.rs
+--- a/crates/verbatim-core/src/machinery/focus/finding.rs
++++ b/crates/verbatim-core/src/machinery/focus/finding.rs
 @@ -19,3 +19,5 @@ use crate::machinery::thing::Thing;
  use crate::machinery::what::kept_behaviours;
 -use crate::machinery::what::{DescriptionChange, NameChange, On, StateChange, ValueChange};
@@ -182,10 +182,10 @@ index 3be51ba..b081e16 100644
      cx.raise::<DescriptionChange>(on());
 +    cx.raise::<AutomationIdChange>(on());
      Says::Changes
-diff --git a/crates/verbatim-core-rewrite/src/machinery/named.rs b/crates/verbatim-core-rewrite/src/machinery/named.rs
+diff --git a/crates/verbatim-core/src/machinery/named.rs b/crates/verbatim-core/src/machinery/named.rs
 index 23ce141..81acfe7 100644
---- a/crates/verbatim-core-rewrite/src/machinery/named.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/named.rs
+--- a/crates/verbatim-core/src/machinery/named.rs
++++ b/crates/verbatim-core/src/machinery/named.rs
 @@ -24,2 +24,4 @@ pub enum Named {
      DescriptionChange,
 +    /// `automationIdChange`.
@@ -203,10 +203,10 @@ index 23ce141..81acfe7 100644
              Self::DescriptionChange => "descriptionChange",
 +            Self::AutomationIdChange => "automationIdChange",
              Self::Alert => "alert",
-diff --git a/crates/verbatim-core-rewrite/src/machinery/object.rs b/crates/verbatim-core-rewrite/src/machinery/object.rs
+diff --git a/crates/verbatim-core/src/machinery/object.rs b/crates/verbatim-core/src/machinery/object.rs
 index d165ffe..d7f9d94 100644
---- a/crates/verbatim-core-rewrite/src/machinery/object.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/object.rs
+--- a/crates/verbatim-core/src/machinery/object.rs
++++ b/crates/verbatim-core/src/machinery/object.rs
 @@ -34,4 +34,4 @@ use crate::features::announcement::Presented;
  use crate::features::{
 -    AncestryRead, ControlRead, DescriptionRead, FocusRead, NameRead, ParentRead, Placed,
@@ -233,10 +233,10 @@ index d165ffe..d7f9d94 100644
              Self::Value(value) => fields.value = value,
 +            Self::AutomationId(id) => fields.automation_id = id,
              Self::Description(description) => fields.description = description,
-diff --git a/crates/verbatim-core-rewrite/src/machinery/what.rs b/crates/verbatim-core-rewrite/src/machinery/what.rs
+diff --git a/crates/verbatim-core/src/machinery/what.rs b/crates/verbatim-core/src/machinery/what.rs
 index 10bbb71..b784ba0 100644
---- a/crates/verbatim-core-rewrite/src/machinery/what.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/what.rs
+--- a/crates/verbatim-core/src/machinery/what.rs
++++ b/crates/verbatim-core/src/machinery/what.rs
 @@ -79,2 +79,4 @@ pub enum What {
      DescriptionChange(DescriptionChange),
 +    /// Its automation id changed.
@@ -303,10 +303,10 @@ index 10bbb71..b784ba0 100644
 +    }
 +}
  impl From<Alert> for What {
-diff --git a/crates/verbatim-core-rewrite/src/machinery/what/run.rs b/crates/verbatim-core-rewrite/src/machinery/what/run.rs
+diff --git a/crates/verbatim-core/src/machinery/what/run.rs b/crates/verbatim-core/src/machinery/what/run.rs
 index 4ed5a29..0fd6163 100644
---- a/crates/verbatim-core-rewrite/src/machinery/what/run.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/what/run.rs
+--- a/crates/verbatim-core/src/machinery/what/run.rs
++++ b/crates/verbatim-core/src/machinery/what/run.rs
 @@ -5,5 +5,5 @@ use verbatim_protocol::peer::Unanswered;
  use super::{
 -    Alert, Caret, Carried, DescriptionChange, ElementSelected, Entered, Hide, Made, MadeByCore,
@@ -326,10 +326,10 @@ index 4ed5a29..0fd6163 100644
      DescriptionChange,
 +    AutomationIdChange,
      Alert,
-diff --git a/crates/verbatim-core-rewrite/src/machinery/what/told.rs b/crates/verbatim-core-rewrite/src/machinery/what/told.rs
+diff --git a/crates/verbatim-core/src/machinery/what/told.rs b/crates/verbatim-core/src/machinery/what/told.rs
 index 4c1f62d..94119ea 100644
---- a/crates/verbatim-core-rewrite/src/machinery/what/told.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/what/told.rs
+--- a/crates/verbatim-core/src/machinery/what/told.rs
++++ b/crates/verbatim-core/src/machinery/what/told.rs
 @@ -8,5 +8,5 @@ use super::run::{kept, kept_behaviours, reported};
  use super::{
 -    Alert, Caret, DescriptionChange, ElementSelected, Hide, MadeByCore, NameChange, Notification,
@@ -362,10 +362,10 @@ index 67d38b3..a3e83c2 100644
              Self::ItemStatus => PropertyId::ItemStatus,
 +            Self::AutomationId => PropertyId::AutomationId,
          }
-diff --git a/crates/verbatim-reader-rules-rewrite/src/event.rs b/crates/verbatim-reader-rules-rewrite/src/event.rs
+diff --git a/crates/verbatim-reader-rules/src/event.rs b/crates/verbatim-reader-rules/src/event.rs
 index 262cceb..f11b79b 100644
---- a/crates/verbatim-reader-rules-rewrite/src/event.rs
-+++ b/crates/verbatim-reader-rules-rewrite/src/event.rs
+--- a/crates/verbatim-reader-rules/src/event.rs
++++ b/crates/verbatim-reader-rules/src/event.rs
 @@ -767,3 +767,3 @@ fn facts<P: Windows>(
  /// raise these from `WinEvent`s and the event recorder records them.
 -pub const FOLLOWED: [(UiaPropertyId, Changed); 9] = [

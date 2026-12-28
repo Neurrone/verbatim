@@ -13,11 +13,11 @@ doctest = false
 [dependencies]
 verbatim-audio = { workspace = true, features = ["test-support"] }
 verbatim-config = { workspace = true, features = ["fixtures"] }
-verbatim-core-rewrite = { workspace = true, features = ["sim"] }
+verbatim-core = { workspace = true, features = ["sim"] }
 verbatim-input = { workspace = true, features = ["fixtures"] }
 verbatim-process = { workspace = true, features = ["test-support"] }
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
-verbatim-reader-rules-rewrite = { workspace = true, features = ["replay", "rig"] }
+verbatim-reader-rules = { workspace = true, features = ["replay", "rig"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-settings = { workspace = true, features = ["fixtures"] }
 verbatim-speech = { workspace = true, features = ["test-support"] }

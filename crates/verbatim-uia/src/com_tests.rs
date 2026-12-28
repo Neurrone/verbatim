@@ -209,8 +209,8 @@ fn an_array_of_the_wrong_shape_is_malformed_never_empty() {
 /// `Variant::of` reads.
 #[test]
 fn a_variant_is_written_raw_and_parsed_back_by_the_shared_parse() {
-    use verbatim_reader_rules_rewrite::answers;
-    use verbatim_reader_rules_rewrite::platform::Value;
+    use verbatim_reader_rules::answers;
+    use verbatim_reader_rules::platform::Value;
     use verbatim_recording::raw::RawAnswer;
     let raw = |vt: u16, v: Raw| Raw::Variant(Box::new(RawAnswer { vt, v }));
     assert_eq!(raw_variant(&not_supported()), raw(13, Raw::NotSupported));

@@ -17,7 +17,7 @@ use verbatim_control::plane::{ABANDONED, Broadcast, PlaneInbox};
 use verbatim_control::protocol::{
     Frame, OutpostState, OutpostStatus, ReplyPayload, Request, StatusInfo,
 };
-use verbatim_core_rewrite::{
+use verbatim_core::{
     ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket, Reducer,
     ReducerStart, ToChild, Wake,
 };

@@ -10,7 +10,7 @@ license.workspace = true
 # edge records: they are built before this package's tests run
 # (`xtask/src/reach.rs`).
 [package.metadata.verbatim]
-runs = ["verbatim-agent", "verbatim-core-rewrite", "verbatim-guardian", "verbatim-listener-rewrite", "verbatim-outpost-rewrite", "verbatim-recorder", "verbatim-scenario-replay", "verbatim-synth-host"]
+runs = ["verbatim-agent", "verbatim-core", "verbatim-guardian", "verbatim-listener", "verbatim-outpost", "verbatim-recorder", "verbatim-scenario-replay", "verbatim-synth-host"]
 
 [dependencies]
 verbatim-test-temp.workspace = true

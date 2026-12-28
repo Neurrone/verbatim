@@ -6,8 +6,8 @@ use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::CoreRef;
 use verbatim_protocol::peer::batch::{Missing, StepOutcome, Subject, SubjectSeal};
 use verbatim_protocol::peer::reference::UiaNode;
-use verbatim_reader_rules_rewrite::platform::{Access, CallError, GoneBy, Value, cached};
-use verbatim_reader_rules_rewrite::values::uia;
+use verbatim_reader_rules::platform::{Access, CallError, GoneBy, Value, cached};
+use verbatim_reader_rules::values::uia;
 
 use crate::common::control::{self, Controls};
 use crate::common::{

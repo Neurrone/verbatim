@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use verbatim_config::dialog::{ChangeNumber, Problem, SettingAt, WaitingKeep};
 use verbatim_config::{AwakeSeconds, Settings};
-use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
+use verbatim_core::{ChildKind, Effect, LaunchTicket};
 use verbatim_core_shell_logic::act::{Act, ToAudio};
 use verbatim_core_shell_logic::inbox::{Item, Waking};
 use verbatim_core_shell_logic::serve::{Shell, Taken};

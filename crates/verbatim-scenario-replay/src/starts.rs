@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
-use verbatim_reader_rules_rewrite::saved::{RootPart, Saved, ShellFacts};
+use verbatim_reader_rules::saved::{RootPart, Saved, ShellFacts};
 use verbatim_recording::ids::{LogId, ThreadNo};
 use verbatim_recording::line::{Checkpoint, Kind, Part, PartName};
 

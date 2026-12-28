@@ -1,5 +1,5 @@
-//! `verbatim-outpost-rewrite.exe`: the rewrite's outpost, its root
-//! (`verbatim_outpost_logic_rewrite::Outpost`) served by the reader shell
+//! `verbatim-outpost.exe`: the rewrite's outpost, its root
+//! (`verbatim_outpost_logic::Outpost`) served by the reader shell
 //! over Core's pipes.
 //!
 //! Started with `--pipe-in <handle> --pipe-out <handle>`, and
@@ -13,7 +13,7 @@
 
 use verbatim_live::System;
 use verbatim_live::reader::{self, platform::Element, shell};
-use verbatim_outpost_logic_rewrite::root::OutpostRoot;
+use verbatim_outpost_logic::root::OutpostRoot;
 use verbatim_recording::recorder::Recorder;
 use verbatim_windows_calls::api::Recorded;
 

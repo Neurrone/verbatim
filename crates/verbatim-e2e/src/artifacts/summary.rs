@@ -115,7 +115,7 @@ pub struct ScenarioSummary {
     pub outpost_crashes: Option<Vec<OutpostCrash>>,
 }
 
-/// One outpost (a `verbatim-outpost-rewrite.exe` or `verbatim-listener-rewrite.exe`
+/// One outpost (a `verbatim-outpost.exe` or `verbatim-listener.exe`
 /// process) that crashed during a scenario: it ended on an unhandled
 /// exception or a fail-fast, which Windows reports as an abnormal exit or
 /// an exit code that is an exception code, and the scenario did not end it

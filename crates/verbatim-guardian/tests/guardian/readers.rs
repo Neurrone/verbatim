@@ -74,7 +74,7 @@ fn a_listener_s_fast_fail_is_read_as_a_crash_and_reported_to_no_one() {
     let mut guardian = Guardian::start(&names, &[], Some("listener:fast-fail"));
     guardian.core_started();
     guardian.gui_up(1);
-    let reader = error_mode::next_reader(&mut guardian, "verbatim-listener-rewrite.exe");
+    let reader = error_mode::next_reader(&mut guardian, "verbatim-listener.exe");
     error_mode::assert_ended_unreported(&reader);
     guardian.expect("Crashed(3221226505))");
     super::traces::assert_a_reader_s_dump(guardian, &names, "listener", None);
@@ -84,12 +84,12 @@ fn a_listener_s_fast_fail_is_read_as_a_crash_and_reported_to_no_one() {
 #[test]
 fn a_listener_s_crash_is_read_as_a_crash_and_reported_to_no_one() {
     on_own_desktop!();
-    a_reader_s_crash("listener", "Listener", "verbatim-listener-rewrite.exe");
+    a_reader_s_crash("listener", "Listener", "verbatim-listener.exe");
 }
 
 /// A crash of an outpost at its first turn.
 #[test]
 fn an_outpost_s_crash_is_read_as_a_crash_and_reported_to_no_one() {
     on_own_desktop!();
-    a_reader_s_crash("outpost", "Outpost", "verbatim-outpost-rewrite.exe");
+    a_reader_s_crash("outpost", "Outpost", "verbatim-outpost.exe");
 }

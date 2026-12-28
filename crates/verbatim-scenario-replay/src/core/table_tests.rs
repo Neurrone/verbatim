@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_core_rewrite::commands::hook_rules;
-use verbatim_core_rewrite::{Effect, Input, Reducer, ReducerStart};
+use verbatim_core::commands::hook_rules;
+use verbatim_core::{Effect, Input, Reducer, ReducerStart};
 use verbatim_core_shell_logic::checkpoint::{ShellFacts, root_state};
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_core_shell_logic::recording::Recording;

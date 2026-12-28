@@ -7,7 +7,7 @@ use super::*;
 /// A line of each kind says what the recording holds of it, in the order of time.
 #[test]
 fn each_kind_of_focus_event_is_told_in_order() {
-    let scenarios = "../verbatim-core-rewrite/src/features/focus/scenarios";
+    let scenarios = "../verbatim-core/src/features/focus/scenarios";
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(scenarios);
     let mut out = Vec::new();
     print_focus(&[path.join("notepad_keys").join(DATABASE)], &mut out).unwrap();

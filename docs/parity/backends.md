@@ -74,7 +74,7 @@ Verbatim matches NVDA: the focus's events are judged by the window stored when i
 
 NVDA's pump ends a run of focus and foreground events at any other event it accepts, including a menu end, a switch end and the generic changes (state, name, description, value, the selection events, alert, show, hide and the caret's), and drops MSAA change events from a window read through UIA only after its acceptance test (`IAccessibleHandler/__init__.py` 577, 1061 to 1092). It hooks events the listener never hooks (`internalWinEventHandler.py` 34 to 63).
 
-Verbatim matches NVDA: Core's drain ports the run, and any accepted event that is neither an MSAA focus nor a foreground ends it (`crates/verbatim-core-rewrite/src/machinery/drain.rs`). The listener's hook tells every kind NVDA's pump hooks after NVDA's callback drops (`listened`, `crates/verbatim-reader-rules-rewrite/src/win_event.rs`), and the drain makes the reads, the hung window's drop and the UI Automation window's drop in NVDA's order. Entries NVDA's pump never receives, such as UIA events, focus reads and Core's queries, neither join a run nor end it.
+Verbatim matches NVDA: Core's drain ports the run, and any accepted event that is neither an MSAA focus nor a foreground ends it (`crates/verbatim-core/src/machinery/drain.rs`). The listener's hook tells every kind NVDA's pump hooks after NVDA's callback drops (`listened`, `crates/verbatim-reader-rules/src/win_event.rs`), and the drain makes the reads, the hung window's drop and the UI Automation window's drop in NVDA's order. Entries NVDA's pump never receives, such as UIA events, focus reads and Core's queries, neither join a run nor end it.
 
 What users hear: focus A, then a state change in the same foreground application, then focus B, within one pump: "A, B", as NVDA.
 
@@ -82,7 +82,7 @@ What users hear: focus A, then a state change in the same foreground application
 
 Where an object's parent cannot be had from the application, NVDA goes on by window, to the parent window `GetAncestor(GA_PARENT)` gives (`nvda/source/NVDAObjects/window/__init__.py` 287 to 293): when `accParent` fails or gives no `IAccessible` (`nvda/source/IAccessibleHandler/__init__.py` 472 to 490, `nvda/source/NVDAObjects/IAccessible/__init__.py` 1242 to 1261), and when UI Automation fails to give a parent or gives none (`nvda/source/NVDAObjects/UIA/__init__.py` 2136 to 2145). A window whose MSAA object cannot be fetched is a plain `Window` (`nvda/source/NVDAObjects/__init__.py` 262 to 270), said by its title when it has one, and the windows above it follow.
 
-Verbatim's readers do the same (`Finder::above` and `Finder::step_up`, `crates/verbatim-reader-rules-rewrite/src/node/relations.rs`), with these differences:
+Verbatim's readers do the same (`Finder::above` and `Finder::step_up`, `crates/verbatim-reader-rules/src/node/relations.rs`), with these differences:
 
 - An application that does not answer in time is asked nothing more, so the walk ends there. NVDA takes UI Automation's time-out as any failure, and goes on by window. What users hear: the containers read before it, and not those above.
 - An MSAA parent that names no window is left out, and the walk goes on by window. NVDA first takes the window at the parent's location on the screen (`nvda/source/NVDAObjects/IAccessible/__init__.py` 813 to 819), so it can say that parent; but where another window covers that place, it takes the wrong one. To be built when a real program shows NVDA saying something useful by it.

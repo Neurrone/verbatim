@@ -16,7 +16,7 @@
 //! - A defect a replayed reader's root finds is a miss, as one of Core's shell's is, whether or not the recorded reader found it, which no line says.
 //! - Told what Core holds, a replayed reader keeps those objects and no others, in its root's table and with its workers (`leaks`): each other one, and each it let go of too soon, is a miss that names it and the line.
 //! - What Core does outside its thread, a launch, a close of a child's pipe, a view given to the keyboard hook and a save of the settings file among it, is held against its own `send` line (`verbatim_core_shell_logic::act`); that no thread takes one is not asked. A save's line holds the whole file and the number of the settings dialog's change it is for, where there is one, both compared, the file as settings: one the recording was made without counts as its default (`judge::same_settings`).
-//! - A reader's abandonment of a worker is held against its own `send` line too, which names the worker (`verbatim_reader_rules_rewrite::shell::workers`).
+//! - A reader's abandonment of a worker is held against its own `send` line too, which names the worker (`verbatim_reader_rules::shell::workers`).
 //! - A departure fails a scenario's recording and whatever this build made itself, and is listed for what another build made (`whole::Of`).
 //! - A recording is split by its Cores (`parts::split`), and each part, one Core's log with its readers' and the guardian's, is replayed and judged by itself (`whole::check`), since nothing carries over from one Core to the next. Readers with no Core's log are a miss that names their generation.
 //! - What Core's thread takes is one type, live and replayed (`verbatim_core_shell_logic::inbox::Waking`), so that no kind of it is written that the replay does not read back.
@@ -86,7 +86,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_core_rewrite::ToChild;
+use verbatim_core::ToChild;
 use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};

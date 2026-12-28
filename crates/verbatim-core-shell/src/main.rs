@@ -1,4 +1,4 @@
-//! `verbatim-core-rewrite.exe`: the rewrite's Core, its reducer served by
+//! `verbatim-core.exe`: the rewrite's Core, its reducer served by
 //! Core's shell.
 //! It runs only under its guardian, which starts it with `--guardian`, the
 //! link's handles, `--dumps`, the dumps folder, `--trace`, its trace's
@@ -40,7 +40,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use verbatim_config::{Loaded, RealDisk};
-use verbatim_core_rewrite::Integrity;
+use verbatim_core::Integrity;
 use verbatim_core_shell::first;
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;

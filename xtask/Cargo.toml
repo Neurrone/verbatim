@@ -10,7 +10,7 @@ license.workspace = true
 # edge records: they are built before this package's tests run
 # (`xtask/src/reach.rs`).
 [package.metadata.verbatim]
-runs = ["mockapp", "verbatim-agent", "verbatim-core-rewrite", "verbatim-guardian", "verbatim-listener-rewrite", "verbatim-outpost-rewrite", "verbatim-synth-host", "verbatim-trace-waits"]
+runs = ["mockapp", "verbatim-agent", "verbatim-core", "verbatim-guardian", "verbatim-listener", "verbatim-outpost", "verbatim-synth-host", "verbatim-trace-waits"]
 
 [dependencies]
 # Every package depends on the generated workspace-hack crate
@@ -26,7 +26,7 @@ verbatim-model.workspace = true
 verbatim-protocol.workspace = true
 # The readers' property reads, by which the matrix's read rows judge what
 # can miss.
-verbatim-reader-rules-rewrite.workspace = true
+verbatim-reader-rules.workspace = true
 # A folder of its own for each test and each recording's log.
 verbatim-test-temp.workspace = true
 # uia-facts' comparison of its copied settings, read on every host.

@@ -4,7 +4,7 @@
 //! step's share of it is measured for every shape that costs most.
 
 use verbatim_protocol::peer::batch::{self, OpKind};
-use verbatim_reader_rules_rewrite::programs::table::{self, LIMIT, TABLE};
+use verbatim_reader_rules::programs::table::{self, LIMIT, TABLE};
 use verbatim_uia_rops::{Builder, Instruction, kind};
 use verbatim_windows_calls::api::program::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
 use verbatim_windows_calls::api::uia::TextUnit as RangeUnit;

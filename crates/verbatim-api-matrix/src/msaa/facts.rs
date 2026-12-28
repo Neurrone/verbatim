@@ -12,11 +12,11 @@ use verbatim_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{FromOutpost, Time};
-use verbatim_reader_rules_rewrite::arena::Names;
-use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
-use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_reader_rules_rewrite::shell::Item;
+use verbatim_reader_rules::arena::Names;
+use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::platform::{ReadsBy, Runs};
+use verbatim_reader_rules::run::Run;
+use verbatim_reader_rules::shell::Item;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::unrecorded;
 
@@ -61,7 +61,7 @@ impl HeldCall {
         let (lease, leased) = Lease::new();
         let (jobs, taken) = mpsc::channel();
         let (answers, answered) = mpsc::channel();
-        let done = move |told: verbatim_reader_rules_rewrite::shell::Item<
+        let done = move |told: verbatim_reader_rules::shell::Item<
             verbatim_live::reader::platform::Element,
             FromOutpost,
         >,
@@ -348,26 +348,23 @@ const CLEAN_END_WITHIN: Duration = Duration::from_millis(200);
 /// Core each answer, and, the test's own word, a request 2 `Ended` as an
 /// abandoned worker's answer comes, which a real root only logs.
 struct HeldByShell {
-    reader: verbatim_reader_rules_rewrite::reader::Reader<
+    reader: verbatim_reader_rules::reader::Reader<
         verbatim_live::reader::platform::Element,
         FromOutpost,
     >,
-    slot: verbatim_reader_rules_rewrite::crew::Slot,
+    slot: verbatim_reader_rules::crew::Slot,
     window: verbatim_model::WindowHandle,
     kept: Option<verbatim_protocol::peer::ReaderRef<verbatim_protocol::peer::PlainMsaaNode>>,
 }
 
 /// What the root gives the shell.
 type Effects = Vec<
-    verbatim_reader_rules_rewrite::reader::Effect<
-        verbatim_live::reader::platform::Element,
-        FromOutpost,
-    >,
+    verbatim_reader_rules::reader::Effect<verbatim_live::reader::platform::Element, FromOutpost>,
 >;
 
 impl HeldByShell {
     fn new(window: verbatim_model::WindowHandle) -> Self {
-        let mut reader = verbatim_reader_rules_rewrite::reader::Reader::default();
+        let mut reader = verbatim_reader_rules::reader::Reader::default();
         let slot = reader.crew.open();
         Self {
             reader,
@@ -385,23 +382,18 @@ impl HeldByShell {
 
 /// It holds no part: the test's process records nothing, so no checkpoint
 /// falls due.
-impl verbatim_reader_rules_rewrite::saved::Saves for HeldByShell {
+impl verbatim_reader_rules::saved::Saves for HeldByShell {
     fn saved(
         &self,
     ) -> Result<
-        Result<
-            verbatim_reader_rules_rewrite::saved::Saved,
-            verbatim_reader_rules_rewrite::saved::Unsaved,
-        >,
-        verbatim_reader_rules_rewrite::saved::NotQuiet,
+        Result<verbatim_reader_rules::saved::Saved, verbatim_reader_rules::saved::Unsaved>,
+        verbatim_reader_rules::saved::NotQuiet,
     > {
-        Err(verbatim_reader_rules_rewrite::saved::NotQuiet::Job)
+        Err(verbatim_reader_rules::saved::NotQuiet::Job)
     }
 }
 
-impl verbatim_reader_rules_rewrite::shell::Root<verbatim_live::reader::platform::Element>
-    for HeldByShell
-{
+impl verbatim_reader_rules::shell::Root<verbatim_live::reader::platform::Element> for HeldByShell {
     type Sent = FromOutpost;
 
     fn start(&mut self) -> Effects {
@@ -414,8 +406,8 @@ impl verbatim_reader_rules_rewrite::shell::Root<verbatim_live::reader::platform:
         &mut self,
         body: &[u8],
         _: &mut verbatim_windows_calls::api::Turn<'_, T>,
-    ) -> Result<Effects, verbatim_reader_rules_rewrite::shell::Stop> {
-        use verbatim_reader_rules_rewrite::shell::{Stop, Undecoded};
+    ) -> Result<Effects, verbatim_reader_rules::shell::Stop> {
+        use verbatim_reader_rules::shell::{Stop, Undecoded};
         match body {
             b"next" => {
                 let kept = self.kept.clone().ok_or_else(|| {
@@ -434,23 +426,21 @@ impl verbatim_reader_rules_rewrite::shell::Root<verbatim_live::reader::platform:
 
     fn step<T: verbatim_windows_calls::api::Turns>(
         &mut self,
-        input: verbatim_reader_rules_rewrite::shell::ShellInput<
+        input: verbatim_reader_rules::shell::ShellInput<
             verbatim_live::reader::platform::Element,
             FromOutpost,
         >,
         _: &mut verbatim_windows_calls::api::Turn<'_, T>,
     ) -> Result<
         Effects,
-        verbatim_reader_rules_rewrite::shell::Unstepped<
+        verbatim_reader_rules::shell::Unstepped<
             verbatim_live::reader::platform::Element,
             FromOutpost,
         >,
     > {
         use verbatim_protocol::peer::{Answer, Outcome as Ending, Spent};
-        use verbatim_reader_rules_rewrite::worker::Completed;
-        if let verbatim_reader_rules_rewrite::shell::ShellInput::Completed(worker, outcome, _) =
-            input
-        {
+        use verbatim_reader_rules::worker::Completed;
+        if let verbatim_reader_rules::shell::ShellInput::Completed(worker, outcome, _) = input {
             match self.reader.crew.completed(worker, *outcome) {
                 Some((_, Completed::Ran(run))) => {
                     let number = run.number;

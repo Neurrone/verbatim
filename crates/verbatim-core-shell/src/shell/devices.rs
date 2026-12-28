@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_audio::{PassRecorder, SoundClosed};
 use verbatim_config::dialog::ToDialog;
-use verbatim_core_rewrite::commands::hook_rules;
+use verbatim_core::commands::hook_rules;
 use verbatim_core_shell_logic::act::ToAudio;
 use verbatim_gui::MenuHandle;
 use verbatim_input::{HookTable, TableGeneration, ToHook};

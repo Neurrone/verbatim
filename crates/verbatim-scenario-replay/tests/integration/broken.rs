@@ -23,7 +23,7 @@ use verbatim_scenario_replay::report::{Verdict, verdict};
 /// The recording of the scenario `name`, under the rewrite's features.
 pub(crate) fn recording(name: &str) -> Folder {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../verbatim-core-rewrite/src/features")
+        .join("../verbatim-core/src/features")
         .join(name)
         .join(verbatim_recording_db::DATABASE);
     verbatim_recording_db::load(&path).expect("the committed recording loads")

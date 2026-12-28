@@ -12,10 +12,8 @@ use std::marker::PhantomData;
 use std::panic::AssertUnwindSafe;
 
 use verbatim_control_protocol::{CommittedFocus, QueueReport};
-use verbatim_core_rewrite::commands;
-use verbatim_core_rewrite::{
-    Effect, Exit, Input, Reducer, Saved, Spent, Status, Stepped, Unsaved, Wake,
-};
+use verbatim_core::commands;
+use verbatim_core::{Effect, Exit, Input, Reducer, Saved, Spent, Status, Stepped, Unsaved, Wake};
 use verbatim_input::{HookedKey, ToHook};
 use verbatim_model::HookForeground;
 use verbatim_model::synth::Unstarted;
@@ -104,7 +102,7 @@ impl Steps for Reducer {
     }
 
     fn key(&self, hooked: &HookedKey) -> Vec<Input> {
-        verbatim_core_rewrite::hooked(&self.core(), hooked, commands::resolve)
+        verbatim_core::hooked(&self.core(), hooked, commands::resolve)
     }
 
     fn status(&self) -> Status {
@@ -492,7 +490,7 @@ pub fn send_unsent<A: ShellApi + Witnessed>(
 /// unwinds out of the loop, then gives why,
 /// its last turn closed, with the reducer. Core's end holds the reducer until
 /// the process ends, so no live child's open pipe is dropped and taken for a
-/// stray (`verbatim_core_rewrite::Open`).
+/// stray (`verbatim_core::Open`).
 #[must_use = "Core's end holds the reducer until its process ends"]
 pub fn serve_to_end<D: Steps, S: Waits, T: Turns>(
     mut reducer: D,

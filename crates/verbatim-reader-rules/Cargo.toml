@@ -1,0 +1,35 @@
+[package]
+name = "verbatim-reader-rules"
+description = "What the rewrite's listener and outposts share: the calls they make, the step executor, and the rules of their messages to Core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# The platform over a recording of Verbatim's own run, for the replay.
+replay = ["rig"]
+# A test's side of a reader's root, for reducer tests.
+rig = ["verbatim-protocol/fixtures"]
+
+[dependencies]
+serde.workspace = true
+# `raw_value`, so that a reader's root part holds its root's saved form as
+# written.
+serde_json = { workspace = true, features = ["raw_value"] }
+verbatim-log.workspace = true
+verbatim-model.workspace = true
+verbatim-window-classes.workspace = true
+verbatim-protocol.workspace = true
+verbatim-text.workspace = true
+verbatim-windows-calls.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[dev-dependencies]
+verbatim-test-log.workspace = true
+verbatim-protocol = { workspace = true, features = ["fixtures"] }
+serde_json.workspace = true
+verbatim-windows-calls = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

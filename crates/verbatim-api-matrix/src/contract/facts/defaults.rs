@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_live::elements::{Elements, answered};
-use verbatim_reader_rules_rewrite::values::uia::PROPERTIES;
+use verbatim_reader_rules::values::uia::PROPERTIES;
 use verbatim_recording::raw::Raw;
 use verbatim_uia::{ById, Held, LackTold, Uia, lack_told, raw_variant};
 use verbatim_uia_rops::{Builder, Error};

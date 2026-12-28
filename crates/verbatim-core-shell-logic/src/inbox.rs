@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use verbatim_config::dialog::{FromDialog, SaveOutcome, WaitingKeep};
-use verbatim_core_rewrite::{ChildKind, HarnessNumber};
+use verbatim_core::{ChildKind, HarnessNumber};
 use verbatim_input::FromHook;
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::{

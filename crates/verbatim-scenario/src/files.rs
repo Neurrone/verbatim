@@ -11,10 +11,7 @@ use crate::scenario::{Reference, Scenario};
 use crate::speech::{self, Both, Expected, Steps};
 
 /// The folders whose features hold scenarios, from the repository's root.
-const ROOTS: [&str; 2] = [
-    "crates/verbatim-core-rewrite/src/features",
-    "extensions/builtin",
-];
+const ROOTS: [&str; 2] = ["crates/verbatim-core/src/features", "extensions/builtin"];
 
 /// What Verbatim says, in a scenario's folder.
 pub const SNAPSHOT: &str = "snapshot.txt";

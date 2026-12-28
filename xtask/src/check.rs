@@ -352,7 +352,7 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
         || read.any(|file| Path::new(file).extension() == Some("rs".as_ref()));
     if code_changed {
         steps.extend(rustfmt_and_clippy());
-        if tested.contains("verbatim-core-rewrite") {
+        if tested.contains("verbatim-core") {
             steps.push(without_the_sim_feature());
         }
     }
@@ -417,15 +417,15 @@ mod tests {
         let set = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
         let owns = |package: &str, program: &str| (package.to_owned(), set(&[program]));
         let workspace = Workspace {
-            libraries: set(&["verbatim-core-rewrite", "verbatim-guardian", "verbatim-uia"]),
+            libraries: set(&["verbatim-core", "verbatim-guardian", "verbatim-uia"]),
             programs: BTreeMap::from([
-                owns("verbatim-core-shell", "verbatim-core-rewrite"),
+                owns("verbatim-core-shell", "verbatim-core"),
                 owns("verbatim-recorder", "verbatim-recorder"),
                 owns("xtask", "xtask"),
             ]),
             runs: BTreeMap::from([(
                 "verbatim-guardian".to_owned(),
-                set(&["verbatim-core-rewrite", "verbatim-recorder"]),
+                set(&["verbatim-core", "verbatim-recorder"]),
             )]),
             ..Workspace::default()
         };
@@ -453,14 +453,13 @@ mod tests {
     #[test]
     fn a_change_runs_the_tests_of_its_own_package() {
         assert_eq!(
-            lines(&steps_for(&["verbatim-core-rewrite"], true))[3..],
+            lines(&steps_for(&["verbatim-core"], true))[3..],
             [
                 format!(
-                    "unit tests: nextest run --no-tests=pass -p verbatim-core-rewrite -p verbatim-test-features -E not ({SERIAL_TESTS})"
+                    "unit tests: nextest run --no-tests=pass -p verbatim-core -p verbatim-test-features -E not ({SERIAL_TESTS})"
                 ),
                 "scenario replay: run --quiet --bin verbatim-scenario-replay --".to_owned(),
-                "doctests: test --doc -p verbatim-core-rewrite -p verbatim-test-features"
-                    .to_owned(),
+                "doctests: test --doc -p verbatim-core -p verbatim-test-features".to_owned(),
             ]
         );
     }
@@ -473,7 +472,7 @@ mod tests {
         assert_eq!(
             lines(&steps_for(&["verbatim-guardian"], false))[2..],
             [
-                "programs the tests run: build -p verbatim-core-shell -p verbatim-recorder -p verbatim-test-features --bin verbatim-core-rewrite --bin verbatim-recorder".to_owned(),
+                "programs the tests run: build -p verbatim-core-shell -p verbatim-recorder -p verbatim-test-features --bin verbatim-core --bin verbatim-recorder".to_owned(),
                 format!(
                     "unit tests that run one at a time: nextest run --no-tests=pass -p verbatim-guardian -p verbatim-test-features --test-threads 1 -E {SERIAL_TESTS}"
                 ),

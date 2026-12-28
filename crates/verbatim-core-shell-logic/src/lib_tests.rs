@@ -1,9 +1,7 @@
 //! Core's shell's reads composed over a scripted desktop, so each test names the
 //! desktop and the read it makes of it.
 
-use verbatim_core_rewrite::{
-    FocusWindowRead, InUse, Input, Integrity, StartWindow, Unopened, WindowRead,
-};
+use verbatim_core::{FocusWindowRead, InUse, Input, Integrity, StartWindow, Unopened, WindowRead};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
@@ -546,7 +544,7 @@ fn the_hooks_first_table_is_given_only_with_its_line_written() {
     assert_eq!(table.generation, TableGeneration::FIRST);
     assert_eq!(
         table.rules,
-        verbatim_core_rewrite::commands::hook_rules(&verbatim_config::Settings::default())
+        verbatim_core::commands::hook_rules(&verbatim_config::Settings::default())
     );
     assert!(table.rules.gestures.iter().next().is_some());
     let written = memory.written().unwrap();

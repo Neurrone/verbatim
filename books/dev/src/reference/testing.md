@@ -112,7 +112,7 @@ A replay or a generated case must depend only on its inputs, and every project t
 
 How the rule is enforced:
 
-- Each covered crate's `clippy.toml`, identical to `verbatim-core-rewrite`'s, disallows the types and methods.
+- Each covered crate's `clippy.toml`, identical to `verbatim-core`'s, disallows the types and methods.
 - The ownership scan (`xtask/src/ownership.rs`) keeps those files equal, forbids silencing them outside its listed exceptions, forbids the whole modules that Clippy names function by function, and forbids `tracing`'s `enabled!` family and `proptest`'s macro and default configuration.
 - The tier check holds each covered crate's direct third-party dependencies to an allow-list.
 

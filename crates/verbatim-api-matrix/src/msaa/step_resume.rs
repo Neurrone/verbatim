@@ -3,7 +3,7 @@
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::walk::Budget;
-use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_reader_rules::run::Run;
 
 use crate::common::{
     Api, Child, Job, MockApp, Outcome, Reader, Way, batch, below, hung_after, paused, reached,

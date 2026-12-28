@@ -656,7 +656,7 @@ jobs:
         shell: bash
         run: |
           missing=0
-          for file in target/debug/verbatim-guardian.exe target/debug/verbatim_guardian.pdb target/debug/verbatim-core-rewrite.exe target/debug/verbatim_core_rewrite.pdb target/debug/verbatim-outpost-rewrite.exe target/debug/verbatim_outpost_rewrite.pdb target/debug/verbatim-listener-rewrite.exe target/debug/verbatim_listener_rewrite.pdb target/debug/verbatim-synth-host.exe target/debug/verbatim_synth_host.pdb; do
+          for file in target/debug/verbatim-guardian.exe target/debug/verbatim_guardian.pdb target/debug/verbatim-core.exe target/debug/verbatim_core.pdb target/debug/verbatim-outpost.exe target/debug/verbatim_outpost.pdb target/debug/verbatim-listener.exe target/debug/verbatim_listener.pdb target/debug/verbatim-synth-host.exe target/debug/verbatim_synth_host.pdb; do
             if [ ! -f "$file" ]; then echo "missing: $file"; missing=1; fi
           done
           exit $missing
@@ -668,12 +668,12 @@ jobs:
           path: |
             target/debug/verbatim-guardian.exe
             target/debug/verbatim_guardian.pdb
-            target/debug/verbatim-core-rewrite.exe
-            target/debug/verbatim_core_rewrite.pdb
-            target/debug/verbatim-outpost-rewrite.exe
-            target/debug/verbatim_outpost_rewrite.pdb
-            target/debug/verbatim-listener-rewrite.exe
-            target/debug/verbatim_listener_rewrite.pdb
+            target/debug/verbatim-core.exe
+            target/debug/verbatim_core.pdb
+            target/debug/verbatim-outpost.exe
+            target/debug/verbatim_outpost.pdb
+            target/debug/verbatim-listener.exe
+            target/debug/verbatim_listener.pdb
             target/debug/verbatim-synth-host.exe
             target/debug/verbatim_synth_host.pdb
           if-no-files-found: error

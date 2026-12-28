@@ -8,7 +8,7 @@
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use verbatim_core_rewrite::Answered;
+use verbatim_core::Answered;
 use verbatim_protocol::peer::PeerGeneration;
 
 /// One thing a value of the replayed Core's said as it went.

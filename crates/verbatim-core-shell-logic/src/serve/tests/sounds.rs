@@ -5,8 +5,8 @@
 use verbatim_config::{
     Indication, IndicationSetting, Presentation, Settings, SoundSource, Theme, Tone,
 };
-use verbatim_core_rewrite::commands::Pressed;
-use verbatim_core_rewrite::{Span, probe};
+use verbatim_core::commands::Pressed;
+use verbatim_core::{Span, probe};
 use verbatim_model::synth::{RunningSynth, Setting, SettingId, SettingValue, SynthId};
 use verbatim_model::{Earcon, Message};
 use verbatim_protocol::peer::RequestNumber;

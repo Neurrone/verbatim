@@ -9,17 +9,17 @@ use verbatim_protocol::peer::MsaaNodeRef;
 use verbatim_protocol::peer::batch::{Batch, Op, Read, ReadSet, Redirect, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{FromListener, Worked};
-use verbatim_reader_rules_rewrite::arena::Names;
-use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_reader_rules_rewrite::shell::Item;
-use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
+use verbatim_reader_rules::arena::Names;
+use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::run::Run;
+use verbatim_reader_rules::shell::Item;
+use verbatim_reader_rules::worker::{Job, Outcome};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
 
 use super::{InTurn, Posted, ToWorker, run, spawn};
 use crate::Lease;
-use verbatim_reader_rules_rewrite::platform::Runs;
+use verbatim_reader_rules::platform::Runs;
 use verbatim_win32::threads::MayBlock;
 use verbatim_windows_calls::api::LiveTurns;
 
@@ -308,9 +308,9 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     use std::num::{NonZeroU32, NonZeroU64};
     use std::rc::Rc;
 
-    use verbatim_reader_rules_rewrite::platform::{Platform, ReadsBy, ReplayMayBlock};
-    use verbatim_reader_rules_rewrite::saved::Saved;
-    use verbatim_reader_rules_rewrite::worker::Worker;
+    use verbatim_reader_rules::platform::{Platform, ReadsBy, ReplayMayBlock};
+    use verbatim_reader_rules::saved::Saved;
+    use verbatim_reader_rules::worker::Worker;
     use verbatim_recording::ids::{LogId, ReaderRole};
     use verbatim_recording::line::{Checkpoint, Kind, Part, PartName};
     use verbatim_recording::memory::Memory;

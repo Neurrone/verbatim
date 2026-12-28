@@ -1,5 +1,5 @@
 //! The leak check: told what Core holds, a reader keeps those objects and no
-//! others (one of the checks `verbatim_core_rewrite::sim` lists), in its table of
+//! others (one of the checks `verbatim_core::sim` lists), in its table of
 //! the ids Core may hold and with its workers, which hold the objects
 //! themselves. An object a reader keeps for nobody is never released in the
 //! application it is of, and one it let go of while Core holds it answers nothing
@@ -30,8 +30,8 @@
 use std::collections::BTreeSet;
 
 use verbatim_protocol::peer::{HeldView, Id};
-use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::reader::Dump;
+use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::reader::Dump;
 
 /// What a reader that took Core's word of what it holds, `told`, and is now as
 /// `reader` says, keeps otherwise.
@@ -90,8 +90,8 @@ mod tests {
 
     use verbatim_protocol::peer::batch::Vitals;
     use verbatim_protocol::peer::{Handled, HeldView, Id, Keeper, Position};
-    use verbatim_reader_rules_rewrite::crew::WorkerId;
-    use verbatim_reader_rules_rewrite::reader::Dump;
+    use verbatim_reader_rules::crew::WorkerId;
+    use verbatim_reader_rules::reader::Dump;
 
     use super::{after_a_message, at_the_end, of_workers};
 

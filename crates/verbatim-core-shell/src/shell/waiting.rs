@@ -1,7 +1,7 @@
 //! Core's wait on its port, its own value, which holds no recorder: it
 //! writes no line, and what it brought is written as its turn takes it.
 
-use verbatim_core_rewrite::Wake;
+use verbatim_core::Wake;
 use verbatim_live::core_shell::door::link::{Completion, RootPort, SleepTimer, Slept, Woke};
 use verbatim_live::core_shell::door::run::left_until;
 use verbatim_protocol::peer::Time;

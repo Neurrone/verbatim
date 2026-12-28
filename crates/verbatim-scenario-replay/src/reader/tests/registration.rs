@@ -8,10 +8,10 @@ use verbatim_windows_calls::api::WindowsApi as _;
 use verbatim_windows_calls::api::route::Route;
 
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_reader_rules_rewrite::bench::Handed;
-use verbatim_reader_rules_rewrite::callbacks::{self, Callbacks, HookCallbacks};
-use verbatim_reader_rules_rewrite::event::Listened;
-use verbatim_reader_rules_rewrite::shell::{Ending, PanickedOn};
+use verbatim_reader_rules::bench::Handed;
+use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks};
+use verbatim_reader_rules::event::Listened;
+use verbatim_reader_rules::shell::{Ending, PanickedOn};
 use verbatim_recording::line::{Line, Refused};
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::threads;
@@ -200,7 +200,7 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
     let memory = Memory::start(LISTENER).unwrap();
     let recorder = memory.recorder;
     recorder.input();
-    let first = verbatim_reader_rules_rewrite::win_event::LISTENER_EVENTS[0].0;
+    let first = verbatim_reader_rules::win_event::LISTENER_EVENTS[0].0;
     std::thread::Builder::new()
         .name(threads::EVENTS.to_owned())
         .spawn(move || {
@@ -612,7 +612,9 @@ fn replay_hook(log: verbatim_recording::load::Log) -> Judge {
 #[test]
 fn a_defect_of_the_roots_is_a_miss() {
     let answered = || -> Item<Element, FromListener> {
-        Item::Answered(verbatim_reader_rules_rewrite::role::ListenerAnswer::Registered(Ok(())))
+        Item::Answered(verbatim_reader_rules::role::ListenerAnswer::Registered(Ok(
+            (),
+        )))
     };
     let (mut reader, logged) = started(|memory| {
         for _ in 0..2 {

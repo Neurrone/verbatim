@@ -15,7 +15,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::num::NonZeroU32;
-use verbatim_core_rewrite::Saved;
+use verbatim_core::Saved;
 use verbatim_input::TableGeneration;
 use verbatim_protocol::peer::PeerGeneration;
 
@@ -130,7 +130,7 @@ pub fn root_state<P: Serialize, C, R>(
 
 #[cfg(test)]
 mod tests {
-    use verbatim_core_rewrite::Saved;
+    use verbatim_core::Saved;
     use verbatim_input::TableGeneration;
     use verbatim_speech::Renderer;
 

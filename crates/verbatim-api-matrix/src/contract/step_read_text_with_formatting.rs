@@ -14,9 +14,9 @@ use verbatim_protocol::peer::batch::{
 };
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::walk::StepMove;
-use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
-use verbatim_reader_rules_rewrite::programs::run_segment;
-use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_reader_rules::platform::{ReadsBy, Runs};
+use verbatim_reader_rules::programs::run_segment;
+use verbatim_reader_rules::run::Run;
 use verbatim_test_log::logged;
 use verbatim_win32::calls;
 

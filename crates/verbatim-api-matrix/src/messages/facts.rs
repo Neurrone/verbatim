@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use verbatim_model::{EditSelection, WindowHandle};
-use verbatim_reader_rules_rewrite::platform::{
+use verbatim_reader_rules::platform::{
     LineCount, LineStart, PlainFacts, PlainRead, WindowFacts, Windows as _,
 };
 use verbatim_win32::window::{

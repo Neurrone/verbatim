@@ -22,12 +22,12 @@ use verbatim_live::reader::events::{Hearing, Registering};
 use verbatim_live::reader::platform::{Element, WinApis, end, worker};
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::FromOutpost;
-use verbatim_reader_rules_rewrite::platform::{
+use verbatim_reader_rules::platform::{
     CallbackApis as _, ReadsBy, Runs, UnopenedElement, Windows as _,
 };
-use verbatim_reader_rules_rewrite::registration::{Asked, FollowHeard, Following};
-use verbatim_reader_rules_rewrite::run::FollowedElement;
-use verbatim_reader_rules_rewrite::shell::Item;
+use verbatim_reader_rules::registration::{Asked, FollowHeard, Following};
+use verbatim_reader_rules::run::FollowedElement;
+use verbatim_reader_rules::shell::Item;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Line, Origin};
 use verbatim_recording::memory::Memory;

@@ -4,12 +4,12 @@ use std::sync::mpsc;
 
 use verbatim_live::reader::platform::{WinApis, WinPlatform, end, worker};
 use verbatim_live::reader::worker::Lease;
-use verbatim_reader_rules_rewrite::arena::Names;
-use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::execute::Segment;
-use verbatim_reader_rules_rewrite::platform::{Abandoned, ReadsBy, Runs};
-use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_reader_rules_rewrite::worker::Worker;
+use verbatim_reader_rules::arena::Names;
+use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::execute::Segment;
+use verbatim_reader_rules::platform::{Abandoned, ReadsBy, Runs};
+use verbatim_reader_rules::run::Run;
+use verbatim_reader_rules::worker::Worker;
 use verbatim_uia_rops::counting;
 use verbatim_win32::threads::{MayBlock, Mta};
 

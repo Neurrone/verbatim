@@ -10,7 +10,7 @@
 
 use verbatim_config::dialog::WaitingKeep;
 use verbatim_config::{AwakeSeconds, Settings};
-use verbatim_core_rewrite::ChildKind;
+use verbatim_core::ChildKind;
 use verbatim_input::ToHook;
 use verbatim_model::OutputDevice;
 use verbatim_protocol::peer::end::EndWhy;

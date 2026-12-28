@@ -3,7 +3,7 @@
 //! the reader does. No read here has a `gone`, which `msaa::step_read` covers:
 //! an object gone is not reached. How a read fails when `IAccessible2` alone
 //! does is the reader's unit tests'
-//! (`crates/verbatim-reader-rules-rewrite/src/values/tests/ia2_values.rs`).
+//! (`crates/verbatim-reader-rules/src/values/tests/ia2_values.rs`).
 //!
 //! The interface crosses processes through marshalling code that Windows 11
 //! registers. A machine without it reads the same object as a plain MSAA one, so

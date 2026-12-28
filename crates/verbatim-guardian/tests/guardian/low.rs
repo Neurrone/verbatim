@@ -128,8 +128,8 @@ fn a_low_integrity_process_is_refused_verbatims_pipes_and_processes() {
     let names = Names::new("low");
     let mut guardian = Guardian::start(&names, &[], None);
     let core = guardian.core_started();
-    let listener = launched(&mut guardian, "verbatim-listener-rewrite.exe");
-    let outpost = launched(&mut guardian, "verbatim-outpost-rewrite.exe");
+    let listener = launched(&mut guardian, "verbatim-listener.exe");
+    let outpost = launched(&mut guardian, "verbatim-outpost.exe");
     let targets = [
         names.instance_pipe(),
         names.control.clone(),

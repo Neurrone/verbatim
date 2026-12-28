@@ -1,6 +1,6 @@
 //! `verbatim-guardian.exe`: Verbatim's guardian (ADR 0010, "The guardian").
 //! It holds the session's single instance, starts the rewrite's Core
-//! (`verbatim-core-rewrite.exe`, beside it) in a kill-on-close generation
+//! (`verbatim-core.exe`, beside it) in a kill-on-close generation
 //! job, judges Core's exits and hangs, restarts it under the restart
 //! breaker, writes Core's dumps from outside, and follows the end of the
 //! session. It judges Core's thread by the Core activity limit
@@ -44,7 +44,7 @@ use crate::launch::{Failure, Launch, Met};
 use crate::run::{Flag, Options, clear_flag, raise_flag};
 
 /// Core's executable, beside the guardian's.
-const CORE: &str = "verbatim-core-rewrite.exe";
+const CORE: &str = "verbatim-core.exe";
 
 /// The environment variable that leaves the screen reader flag alone, for
 /// the guardian's tests, which must not change it while the user may run

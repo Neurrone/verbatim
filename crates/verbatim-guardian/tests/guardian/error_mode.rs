@@ -113,8 +113,8 @@ pub fn next_reader(guardian: &mut Guardian, image: &str) -> ProcessHandle {
     }
 }
 
-const LISTENER: &str = "verbatim-listener-rewrite.exe";
-const OUTPOST: &str = "verbatim-outpost-rewrite.exe";
+const LISTENER: &str = "verbatim-listener.exe";
+const OUTPOST: &str = "verbatim-outpost.exe";
 
 /// Whether each process of a Verbatim whose settings file holds `settings`
 /// ended keeping its crashes from Windows Error Reporting, at a quit once

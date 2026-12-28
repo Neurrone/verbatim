@@ -1,6 +1,6 @@
 //! The shell's tests: its ends, its pipes' failures, and the programs it watches.
 
-use verbatim_core_rewrite::{Input, commands::hook_rules};
+use verbatim_core::{Input, commands::hook_rules};
 use verbatim_live::core_shell::door::launch::OutpostOptions;
 use verbatim_live::core_shell::door::link::{PipeWriter, RootPort};
 use verbatim_model::Pid;
@@ -114,7 +114,7 @@ fn readiness_sets_the_named_event() {
         ..ShellStart::of_test()
     });
     assert!(!event.is_set());
-    assert!(apply(&mut shell, verbatim_core_rewrite::Effect::Ready).is_empty());
+    assert!(apply(&mut shell, verbatim_core::Effect::Ready).is_empty());
     assert!(event.is_set());
 }
 
@@ -179,7 +179,7 @@ fn a_request_for_a_recording_is_written() {
     let bound = verbatim_protocol::peer::Time(crate::tests::now().0 + 20_000_000);
     for request in [start, Request::StopRecording] {
         client.send(request).expect("sent");
-        let timer = verbatim_core_rewrite::Wake::Timer(bound);
+        let timer = verbatim_core::Wake::Timer(bound);
         drop(crate::Waits::wait(&mut shell, Some(timer)).expect("Core's wait"));
     }
     let asked = |line: &(&str, String)| line.1.contains("Recording");
@@ -209,9 +209,9 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
         commands,
         messages,
         child,
-        verbatim_core_rewrite::ChildKind::Listener,
+        verbatim_core::ChildKind::Listener,
     );
-    let ticket = verbatim_core_rewrite::LaunchTicket::fixture(GENERATION);
+    let ticket = verbatim_core::LaunchTicket::fixture(GENERATION);
     let launched = super::Woken::Item(super::Item::Launched(ticket, resources));
     let Ok(crate::Taken::Inputs(launched)) = crate::Shell::take(
         &mut shell,
@@ -227,7 +227,7 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
     // The post is made before `launched` returns, so the wait's bound
     // passes only when none was made.
     let bound = verbatim_protocol::peer::Time(crate::tests::now().0 + 20_000_000);
-    let woken = crate::Waits::wait(&mut shell, Some(verbatim_core_rewrite::Wake::Timer(bound)))
+    let woken = crate::Waits::wait(&mut shell, Some(verbatim_core::Wake::Timer(bound)))
         .expect("Core's wait");
     let inputs = inputs_of(
         &mut shell,
@@ -239,8 +239,8 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
         "{inputs:?}"
     );
     let why = verbatim_protocol::peer::end::EndWhy::Hung;
-    let ended = verbatim_core_rewrite::Effect::EndChild(GENERATION, why);
-    let closed = verbatim_core_rewrite::Effect::ClosePipe(open);
+    let ended = verbatim_core::Effect::EndChild(GENERATION, why);
+    let closed = verbatim_core::Effect::ClosePipe(open);
     for effect in [ended, closed] {
         assert!(apply(&mut shell, effect).is_empty());
     }
@@ -249,7 +249,7 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
 /// Applies `effect`: the inputs it gives at once.
 pub(super) fn apply(
     shell: &mut CoreShell<System, Detached>,
-    effect: verbatim_core_rewrite::Effect,
+    effect: verbatim_core::Effect,
 ) -> Vec<Input> {
     let mut inline = Vec::new();
     crate::Shell::apply(shell, effect, crate::tests::now(), &by(), &mut inline)
@@ -293,7 +293,7 @@ fn an_exit_of_a_run_not_watched_is_stepped_and_logged() {
     };
     shell.inbox.outside().send(super::Item::ProgramExited(run));
     let bound = verbatim_protocol::peer::Time(crate::tests::now().0 + 20_000_000);
-    let woken = crate::Waits::wait(&mut shell, Some(verbatim_core_rewrite::Wake::Timer(bound)))
+    let woken = crate::Waits::wait(&mut shell, Some(verbatim_core::Wake::Timer(bound)))
         .expect("Core's wait");
     let mut inputs = Vec::new();
     let defects = crate::tests::defects_logged(|| {
@@ -324,7 +324,7 @@ fn an_exited_programs_process_is_let_go_between_turns() {
     shell.watch_run(run, &by());
     child.terminate(1).expect("the child ends");
     let bound = verbatim_protocol::peer::Time(crate::tests::now().0 + 20_000_000);
-    let woken = crate::Waits::wait(&mut shell, Some(verbatim_core_rewrite::Wake::Timer(bound)))
+    let woken = crate::Waits::wait(&mut shell, Some(verbatim_core::Wake::Timer(bound)))
         .expect("Core's wait");
     let inputs = inputs_of(
         &mut shell,
@@ -376,7 +376,7 @@ fn a_writes_completion_ends_no_wait() {
     let due = verbatim_protocol::peer::Time(crate::tests::now().0 + 300_000);
     // Windows may end a wait a tick before its time, which opens nothing.
     let brought = loop {
-        let wake = verbatim_core_rewrite::Wake::Timer(due);
+        let wake = verbatim_core::Wake::Timer(due);
         let woken = crate::Waits::wait(&mut shell, Some(wake)).expect("Core's wait");
         let by_the_timer = format!("Untaken {{ items: [], due: Some({}) }}", due.0);
         assert_eq!(format!("{woken:?}"), by_the_timer);
@@ -505,7 +505,7 @@ fn a_message_to_a_broken_pipe_has_its_send_line() {
 /// line, so it takes no place on the pipe, as in the replay.
 #[test]
 fn a_message_after_its_pipes_close_has_no_send_line() {
-    use verbatim_core_rewrite::ToChild;
+    use verbatim_core::ToChild;
     use verbatim_core_shell_logic::outside::{NotOpen, Outside as _};
     use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
     use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
@@ -614,10 +614,10 @@ fn an_exit_is_taken_though_the_exit_sound_outlasts_the_bound() {
     let (mut shell, _fault) = super::control_tests::unheard_shell();
     let _pipes = exited(&mut shell);
     let bound = crate::tests::instant() + std::time::Duration::from_millis(100);
-    let quit = verbatim_core_rewrite::Leaving::Quit;
+    let quit = verbatim_core::Leaving::Quit;
     let trace = verbatim_protocol::peer::fixtures::TRACE;
     let after = crate::tests::after_turns(shell.recorder);
-    let asked = verbatim_core_rewrite::Exit::asked(quit, trace);
+    let asked = verbatim_core::Exit::asked(quit, trace);
     let ((), log) = verbatim_test_log::logged(|| shell.wind_down(asked, bound, &after));
     assert!(!shell.table.awaiting(), "the exit settled its child");
     let unheard = "the exit's sound or words were not heard to their end by its bound";
@@ -639,7 +639,7 @@ fn puts_tables_in_force<D: super::devices::Devices>(mut shell: CoreShell<System,
         assert_eq!(shell.devices.table_generation(), expected);
         expected = expected.next();
         let rules = hook_rules(&verbatim_config::Settings::default());
-        let table = verbatim_core_rewrite::Effect::KeyTable(Box::new(rules));
+        let table = verbatim_core::Effect::KeyTable(Box::new(rules));
         let now = verbatim_protocol::peer::Time(0);
         let applied = crate::tests::started(shell.recorder, |turn| {
             let mut inline = Vec::new();
@@ -661,7 +661,7 @@ fn an_exit_waits_for_the_settings_until_its_bound() {
     let started = crate::saver::Saver::start(disk.clone(), "root".into(), loaded, shell.recorder);
     shell.saver = started.unwrap();
     disk.hold(RENAME);
-    let save = verbatim_core_rewrite::Effect::Save {
+    let save = verbatim_core::Effect::Save {
         settings: Box::default(),
         keep: None,
     };
@@ -672,9 +672,9 @@ fn an_exit_waits_for_the_settings_until_its_bound() {
     assert!(applied.is_ok(), "a save ends nothing");
     assert!(disk.came(RENAME, 1), "the save reaches the disk");
     let after = crate::tests::after_turns(shell.recorder);
-    let quit = verbatim_core_rewrite::Leaving::Quit;
+    let quit = verbatim_core::Leaving::Quit;
     let trace = verbatim_protocol::peer::fixtures::TRACE;
-    let asked = verbatim_core_rewrite::Exit::asked(quit, trace);
+    let asked = verbatim_core::Exit::asked(quit, trace);
     let bound = crate::tests::instant() + std::time::Duration::from_millis(100);
     let ((), log) = verbatim_test_log::logged(|| shell.wind_down(asked, bound, &after));
     disk.release();
@@ -692,7 +692,7 @@ fn a_save_the_dialog_waits_for_comes_back_with_its_change() {
         number: verbatim_config::dialog::ChangeNumber(std::num::NonZeroU64::MIN),
         device: Box::new(verbatim_config::dialog::Problem::NotRunning(setting)),
     };
-    let save = verbatim_core_rewrite::Effect::Save {
+    let save = verbatim_core::Effect::Save {
         settings: Box::default(),
         keep: Some(keep.clone()),
     };
@@ -704,7 +704,7 @@ fn a_save_the_dialog_waits_for_comes_back_with_its_change() {
     let reducer = super::control_tests::reducer();
     let taken = super::control_tests::taken(&mut shell, &reducer);
     let [
-        verbatim_core_rewrite::Input::Saved {
+        verbatim_core::Input::Saved {
             keeps,
             written: verbatim_config::dialog::SaveOutcome::Written,
         },
@@ -723,11 +723,11 @@ fn what_core_has_the_audio_thread_do_reaches_its_devices() {
     let device = verbatim_model::OutputDevice::Default;
     let seconds = verbatim_config::AwakeSeconds::new(5);
     let effects = [
-        verbatim_core_rewrite::Effect::OpenDevice {
+        verbatim_core::Effect::OpenDevice {
             request,
             device: device.clone(),
         },
-        verbatim_core_rewrite::Effect::KeepAwake(seconds),
+        verbatim_core::Effect::KeepAwake(seconds),
     ];
     let now = verbatim_protocol::peer::Time(0);
     crate::tests::started(shell.recorder, |turn| {
@@ -783,7 +783,7 @@ fn exited<W: Windows<Miss = std::convert::Infallible>, D: super::Devices>(
 
 /// The folder above this test that holds the readers' executables.
 pub(super) fn readers() -> std::path::PathBuf {
-    crate::tests::folder_of("verbatim-outpost-rewrite.exe")
+    crate::tests::folder_of("verbatim-outpost.exe")
 }
 
 /// The inputs the shell gives until one is wanted, which `wanted` takes.
@@ -793,7 +793,7 @@ pub(super) fn until<T>(
 ) -> T {
     let bound = verbatim_protocol::peer::Time(crate::tests::now().0 + 20_000_000);
     loop {
-        let woken = crate::Waits::wait(shell, Some(verbatim_core_rewrite::Wake::Timer(bound)))
+        let woken = crate::Waits::wait(shell, Some(verbatim_core::Wake::Timer(bound)))
             .expect("Core's wait");
         let recorder = verbatim_recording::recorder::unrecorded();
         if let Some(found) = inputs_of(shell, recorder, woken)
@@ -810,7 +810,7 @@ pub(super) fn until<T>(
 /// is wrong with it.
 #[test]
 fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
-    use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
+    use verbatim_core::{ChildKind, Effect, LaunchTicket};
     use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
     let folder = verbatim_test_temp::TempFolder::new("core-shell-unwanted");
     let mut shell = detached(ShellStart::of_test());

@@ -10,7 +10,7 @@ use verbatim_audio::{
     AudioTap, MIX, Mixer, MixerBuilder, OutputGeneration, PassRecorder, PcmFormat, Sound,
 };
 use verbatim_config::PlayerConfig;
-use verbatim_core_rewrite::Leaving;
+use verbatim_core::Leaving;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
@@ -86,10 +86,8 @@ fn an_exit_with_no_sound_has_the_last_passes_written() {
     let (_mixer, passes, memory, played) = amid_a_sound();
     let mut shell = detached(ShellStart::of_test());
     shell.devices.passes = Some(passes);
-    let asked = verbatim_core_rewrite::Exit::asked(
-        Leaving::Replaced,
-        verbatim_protocol::peer::fixtures::TRACE,
-    );
+    let asked =
+        verbatim_core::Exit::asked(Leaving::Replaced, verbatim_protocol::peer::fixtures::TRACE);
     let after = crate::tests::after_turns(shell.recorder);
     shell.wind_down(asked, crate::tests::instant() + BOUND, &after);
     assert!(logged(&memory) >= played, "{played} frames had played");

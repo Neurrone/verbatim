@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use verbatim_core_rewrite::{ControlInput, HarnessNumber, Input, Leaving};
+use verbatim_core::{ControlInput, HarnessNumber, Input, Leaving};
 use verbatim_input::{FromHook, ToHook};
 use verbatim_model::Message;
 use verbatim_protocol::peer::PeerGeneration;

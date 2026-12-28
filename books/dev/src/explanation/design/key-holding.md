@@ -11,7 +11,7 @@ Terms used here:
 ## The rules
 
 - Keys that are not held never overtake a held key ("Keys behind a held key"). This goes one step beyond NVDA, where a character typed while a held Backspace's caret is read reaches the application first.
-- A held key is sent 150 ms after its press whatever waits ahead of it in Core's event queue (`RELEASE_AFTER` in `crates/verbatim-core-rewrite/src/machinery/keys.rs`), and a key so sent says nothing, so a stuck or slow read never holds the user's typing.
+- A held key is sent 150 ms after its press whatever waits ahead of it in Core's event queue (`RELEASE_AFTER` in `crates/verbatim-core/src/machinery/keys.rs`), and a key so sent says nothing, so a stuck or slow read never holds the user's typing.
 - A caret key takes its starting read at its own turn, with no wait for the effect of the key ahead, as NVDA's next script reads the caret as soon as the one ahead returns.
 - Nothing is held while an elevated window is in front, until Verbatim has uiAccess ("Elevated windows").
 - The lock keys are never held back behind a held key.
@@ -20,7 +20,7 @@ Terms used here:
 
 ### The hook
 
-The keys held are those of the commands that state they are (`KeyUse::Held`, in `crates/verbatim-core-rewrite/src/features/editable_text.rs`): the arrows, Control with Left and Right Arrow, Home, End, Page Up and Down, Control+Home and Control+End. The hook learns them from the table of keys Core makes from its commands (`crates/verbatim-input-windows/src/lib.rs`, "The table of keys"). The selection keys, the Shift forms of NVDA's caret moves and Control+A, are observed and pass at once, deferred only behind a held key as every key is: NVDA binds them only in controls that do not report their own selection changes, none of which Verbatim reads (`docs/parity/text.md`, "Selecting with Shift"). Every other key passes unheld, among them those of NVDA's caret scripts that Core has no command for yet: Control and Alt with Up and Down Arrow, Backspace, Delete and Enter. Two rules for them are decided and not built ([the text phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/text.md)):
+The keys held are those of the commands that state they are (`KeyUse::Held`, in `crates/verbatim-core/src/features/editable_text.rs`): the arrows, Control with Left and Right Arrow, Home, End, Page Up and Down, Control+Home and Control+End. The hook learns them from the table of keys Core makes from its commands (`crates/verbatim-input-windows/src/lib.rs`, "The table of keys"). The selection keys, the Shift forms of NVDA's caret moves and Control+A, are observed and pass at once, deferred only behind a held key as every key is: NVDA binds them only in controls that do not report their own selection changes, none of which Verbatim reads (`docs/parity/text.md`, "Selecting with Shift"). Every other key passes unheld, among them those of NVDA's caret scripts that Core has no command for yet: Control and Alt with Up and Down Arrow, Backspace, Delete and Enter. Two rules for them are decided and not built ([the text phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/text.md)):
 
 - Enter is held only while the focus is a text field other than a terminal and nothing composes in the window in front (`KeyUse::HeldOnly`), and says the new line's text before the caret when the caret moved. NVDA's new-line script reads the caret before sending Enter, and a read after an unheld Enter comes after the move.
 - Backspace and Control+Backspace with a focus pending say the text they delete before the focus, as NVDA does.
@@ -77,7 +77,7 @@ A caret key joins Core's event queue behind every event, key and command that ar
 - A key the hook did not hold, or one its 150 ms timer already sent, says nothing and asks nothing.
 - A key with a key or command behind it is sent with no read and says nothing, as NVDA's caret script says nothing once another script is queued (`nvda/source/editableText.py` 94 to 95 and 166 to 167).
 - A key whose node has no text is sent at once and says nothing. A key whose node is no longer the committed focus still runs on the node it was bound to at its press, as NVDA's script bound at the press runs on the earlier object.
-- A key the rewrite has a caret job for asks its starting read, sends the stroke and runs the caret wait, then speaks by NVDA's caret script from the wait's last read (`crates/verbatim-core-rewrite/src/features/editable_text.rs`). Any other held key is sent at once and says nothing until its feature is ported.
+- A key the rewrite has a caret job for asks its starting read, sends the stroke and runs the caret wait, then speaks by NVDA's caret script from the wait's last read (`crates/verbatim-core/src/features/editable_text.rs`). Any other held key is sent at once and says nothing until its feature is ported.
 
 A key is never lost while Verbatim runs: a starting read that fails, or that Core stops waiting for, sends the key at once, and the key's 150 ms timer sends it whatever its turn.
 

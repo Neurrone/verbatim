@@ -85,7 +85,7 @@ impl Key {
 
 /// The programs, less their `.exe`, whose keyboard hook would be measured in
 /// place of the test's.
-const READERS: [&str; 4] = ["nvda", "jfw", "narrator", "verbatim-core-rewrite"];
+const READERS: [&str; 4] = ["nvda", "jfw", "narrator", "verbatim-core"];
 
 /// The desktop's keyboard for one test, left as it was found.
 pub struct Keyboard {

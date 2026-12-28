@@ -1,7 +1,7 @@
 //! What each request and answer about a recording comes to in each state, over
 //! an outside that notes what it is asked.
 
-use verbatim_core_rewrite::{ChildKind, Effect, Input, LaunchTicket, Span, Speech, ToChild};
+use verbatim_core::{ChildKind, Effect, Input, LaunchTicket, Span, Speech, ToChild};
 use verbatim_model::{Message, Pid, UtteranceId};
 use verbatim_protocol::peer::recording::{
     FromGuardian, Named, ShortLog, Started, Stopped, ToReader, VideoOf,

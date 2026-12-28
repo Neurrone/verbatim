@@ -87,7 +87,7 @@ verbatim-audio-wasapi = { path = "crates/verbatim-audio-wasapi" }
 verbatim-config = { path = "crates/verbatim-config" }
 verbatim-control = { path = "crates/verbatim-control" }
 verbatim-control-protocol = { path = "crates/verbatim-control-protocol" }
-verbatim-core-rewrite = { path = "crates/verbatim-core-rewrite" }
+verbatim-core = { path = "crates/verbatim-core" }
 verbatim-e2e = { path = "crates/verbatim-e2e" }
 verbatim-faults = { path = "crates/verbatim-faults" }
 verbatim-gui = { path = "crates/verbatim-gui" }
@@ -96,7 +96,7 @@ verbatim-ia2 = { path = "crates/verbatim-ia2" }
 verbatim-input = { path = "crates/verbatim-input" }
 verbatim-input-windows = { path = "crates/verbatim-input-windows" }
 verbatim-log = { path = "crates/verbatim-log" }
-verbatim-listener-logic-rewrite = { path = "crates/verbatim-listener-logic-rewrite" }
+verbatim-listener-logic = { path = "crates/verbatim-listener-logic" }
 verbatim-names-ids = { path = "crates/verbatim-names-ids" }
 verbatim-model = { path = "crates/verbatim-model" }
 verbatim-protocol = { path = "crates/verbatim-protocol" }
@@ -106,9 +106,9 @@ verbatim-term-sim = { path = "crates/verbatim-term-sim" }
 verbatim-test-console = { path = "crates/verbatim-test-console" }
 verbatim-test-log = { path = "crates/verbatim-test-log" }
 verbatim-test-temp = { path = "crates/verbatim-test-temp" }
-verbatim-outpost-logic-rewrite = { path = "crates/verbatim-outpost-logic-rewrite" }
+verbatim-outpost-logic = { path = "crates/verbatim-outpost-logic" }
 verbatim-process = { path = "crates/verbatim-process" }
-verbatim-reader-rules-rewrite = { path = "crates/verbatim-reader-rules-rewrite" }
+verbatim-reader-rules = { path = "crates/verbatim-reader-rules" }
 verbatim-live = { path = "crates/verbatim-live" }
 verbatim-core-shell = { path = "crates/verbatim-core-shell" }
 verbatim-core-shell-logic = { path = "crates/verbatim-core-shell-logic" }

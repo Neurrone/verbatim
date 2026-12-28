@@ -8,7 +8,7 @@ use verbatim_recording::recorder::testing::by;
 use verbatim_windows_calls::api::route::Route;
 
 use verbatim_config::Loaded;
-use verbatim_core_rewrite::{Effect, Input, Open, Reducer, ReducerStart};
+use verbatim_core::{Effect, Input, Open, Reducer, ReducerStart};
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::serve::Shell;
 use verbatim_model::Pid;

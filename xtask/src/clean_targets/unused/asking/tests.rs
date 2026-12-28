@@ -32,7 +32,7 @@ fn the_usual_commands_are_asked_about() {
         .trim_end_matches('"');
     let expected = [
         format!("clippy --workspace --all-targets {json} -- -D warnings"),
-        format!("clippy -p verbatim-core-rewrite --lib {json} -- -D warnings"),
+        format!("clippy -p verbatim-core --lib {json} -- -D warnings"),
         format!("test --no-run --workspace --exclude tests {json}"),
         format!("build -p app -p verbatim-test-features --bin program {json}"),
         format!("test --no-run -p tests -p verbatim-test-features {json}"),

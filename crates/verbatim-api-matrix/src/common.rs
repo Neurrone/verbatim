@@ -37,14 +37,14 @@ use verbatim_protocol::peer::reference::{
 };
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_protocol::peer::{FromOutpost, PropertyRead};
-use verbatim_reader_rules_rewrite::arena::Names;
-use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
-use verbatim_reader_rules_rewrite::registration::FollowHeard;
-use verbatim_reader_rules_rewrite::registration::Following;
-use verbatim_reader_rules_rewrite::run::{Opened, Run};
-use verbatim_reader_rules_rewrite::shell::Item;
-use verbatim_reader_rules_rewrite::worker::{OpenedFollow, Opening, OutpostJob};
+use verbatim_reader_rules::arena::Names;
+use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::platform::{ReadsBy, Runs};
+use verbatim_reader_rules::registration::FollowHeard;
+use verbatim_reader_rules::registration::Following;
+use verbatim_reader_rules::run::{Opened, Run};
+use verbatim_reader_rules::shell::Item;
+use verbatim_reader_rules::worker::{OpenedFollow, Opening, OutpostJob};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_win32::threads::{MayBlock, Mta};
@@ -64,10 +64,10 @@ pub use walks::{
 pub use worker::{Driver, OnWorker};
 
 /// A job of an outpost's worker, the only reader the matrix runs.
-pub type Job = verbatim_reader_rules_rewrite::worker::Job<Element, FromOutpost>;
+pub type Job = verbatim_reader_rules::worker::Job<Element, FromOutpost>;
 
 /// What an outpost's worker's job gave.
-pub type Outcome = verbatim_reader_rules_rewrite::worker::Outcome<Element, FromOutpost>;
+pub type Outcome = verbatim_reader_rules::worker::Outcome<Element, FromOutpost>;
 
 /// Where an outpost's callbacks hand what they heard.
 pub type Deliver = events::Deliver<FollowHeard<Element>>;
@@ -426,7 +426,7 @@ fn desktop_client() -> Reached {
 }
 
 /// One pass of a caret key's wait on `subject`'s text, as Core's caret job
-/// asks it (`pass` in `crates/verbatim-core-rewrite/src/machinery/caret.rs`,
+/// asks it (`pass` in `crates/verbatim-core/src/machinery/caret.rs`,
 /// which no other crate can call): the caret, without its character offset,
 /// then where the selection's start and end lie against the selection `from`
 /// held before the key, then the caret's line.

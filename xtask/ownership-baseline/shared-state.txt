@@ -29,20 +29,6 @@ crates/verbatim-audio/src/wav.rs: SoundRecorder.lost, SoundRecorder.on, SoundTap
 # reason: a test's disk, which the test scripts while the saver's thread
 # writes to it.
 crates/verbatim-config/src/store/scripted.rs: ScriptedDisk.0
-# reason: the driver and its running job take turns on one thread, and a job's
-# calls that act at once need Core's records.
-crates/verbatim-core-rewrite/src/machinery/cx.rs: Cx.shared
-# reason: a started entry's turn is shared by its job's context and the
-# reducer, on one thread, so a job's calls act on its own turn and no lookup
-# of the front can miss it; it replaces the queue's shared running job.
-crates/verbatim-core-rewrite/src/machinery/queue/turn.rs: Front.turn
-# reason: the reducer and a job's context share Core's records on one
-# thread, taking turns, since a job's calls that act at once need them.
-crates/verbatim-core-rewrite/src/machinery/reducer.rs: Reducer.shared
-# reason: serde's derives pass no context to a field, so a save's table of
-# shared records and what a restore supplies are a scope of the saving
-# thread's, set for the one call and cleared as it ends.
-crates/verbatim-core-rewrite/src/machinery/saved.rs: static SCOPE
 # reason: the panic hook is called with nothing of its caller's, so Core's
 # inbox, set once at the start, is how another thread's panic asks Core's
 # thread to end the process.
@@ -51,6 +37,20 @@ crates/verbatim-core-shell/src/core_exit.rs: static INBOX
 # thread in the token that it shares with the threads saving the rests, and
 # taken by whichever lets go of the token last.
 crates/verbatim-core-shell/src/shell/recording.rs: Saving.sound
+# reason: the driver and its running job take turns on one thread, and a job's
+# calls that act at once need Core's records.
+crates/verbatim-core/src/machinery/cx.rs: Cx.shared
+# reason: a started entry's turn is shared by its job's context and the
+# reducer, on one thread, so a job's calls act on its own turn and no lookup
+# of the front can miss it; it replaces the queue's shared running job.
+crates/verbatim-core/src/machinery/queue/turn.rs: Front.turn
+# reason: the reducer and a job's context share Core's records on one
+# thread, taking turns, since a job's calls that act at once need them.
+crates/verbatim-core/src/machinery/reducer.rs: Reducer.shared
+# reason: serde's derives pass no context to a field, so a save's table of
+# shared records and what a restore supplies are a scope of the saving
+# thread's, set for the one call and cleared as it ends.
+crates/verbatim-core/src/machinery/saved.rs: static SCOPE
 # reason: the guardian's ring, which no parent holds for it, is shared by its
 # writers and its copier, and by the save of its rest as it quits.
 crates/verbatim-guardian/src/recording.rs: GuardianRecording.ring
@@ -129,15 +129,15 @@ crates/verbatim-process/src/port_queue.rs: Shared.items, Shared.open, Shared.pos
 # bench and by every worker's channel.
 # What its threads and callbacks handed its root, until the root takes it, is
 # the bench's too, one list that each sink names.
-crates/verbatim-reader-rules-rewrite/src/bench.rs: Bench.did, Bench.posted, Channel.did, Channel.posted, Handed.0
+crates/verbatim-reader-rules/src/bench.rs: Bench.did, Bench.posted, Channel.did, Channel.posted, Handed.0
 # reason: the reader rules' rig's checks that a root releases no element as
 # it steps, and that no element in transit is dropped on its way, which a
 # drop can be told only through the thread.
-crates/verbatim-reader-rules-rewrite/src/rig.rs: static RELEASED, static STRAYED
+crates/verbatim-reader-rules/src/rig.rs: static RELEASED, static STRAYED
 # reason: serde's derives pass no context to a field, so whether a save or
 # a restore is under way, and the stray a restore supplies, are a scope of
 # the saving thread's, set for the one call and cleared as it ends.
-crates/verbatim-reader-rules-rewrite/src/saved.rs: static SCOPE
+crates/verbatim-reader-rules/src/saved.rs: static SCOPE
 # reason: why a copier's copying ended,
 # which it alone sets and its process looks at; the copier may be stuck in a
 # write, so no message or lock that either waits for can carry it. How far it

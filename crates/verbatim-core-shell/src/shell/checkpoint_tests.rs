@@ -5,10 +5,8 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
-use verbatim_core_rewrite::probe::Job;
-use verbatim_core_rewrite::{
-    Effect, Input, Reducer, ReducerStart, Restoring, Saved, Shell, StartWindow,
-};
+use verbatim_core::probe::Job;
+use verbatim_core::{Effect, Input, Reducer, ReducerStart, Restoring, Saved, Shell, StartWindow};
 use verbatim_core_shell_logic::checkpoint::{RootState, ShellFacts};
 use verbatim_faults::{Fault, arm};
 use verbatim_model::Earcon;
@@ -82,9 +80,7 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
         &mut shell.devices,
         verbatim_input::ToHook::HookTable(verbatim_input::HookTable {
             generation: verbatim_input::TableGeneration::FIRST.next(),
-            rules: verbatim_core_rewrite::commands::hook_rules(
-                &verbatim_config::Settings::default(),
-            ),
+            rules: verbatim_core::commands::hook_rules(&verbatim_config::Settings::default()),
         }),
     );
     let quiet = quiet();
@@ -206,7 +202,7 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
         .send(super::super::Item::ErrorLogged { line: None });
     let due = Time(crate::tests::now().0 + 5_000_000);
     let woken = shell
-        .wait(Some(verbatim_core_rewrite::Wake::Timer(due)))
+        .wait(Some(verbatim_core::Wake::Timer(due)))
         .expect("the wait");
     for brought in crate::tests::opened(memory.recorder, woken) {
         let crate::tests::Brought::Item(item) = brought else {

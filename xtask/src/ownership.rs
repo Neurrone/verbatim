@@ -18,7 +18,7 @@
 //!   allocation test.
 //! - The determinism rule, over every crate on a reducer's path, which the tier
 //!   check derives from the dependency graph ([`determinism`](fn@determinism)): each keeps
-//!   a `clippy.toml` identical to `verbatim-core-rewrite`'s, with which Clippy
+//!   a `clippy.toml` identical to `verbatim-core`'s, with which Clippy
 //!   rejects hash collections, clocks, files, processes, the network, threads, the environment, a
 //!   minted trace id and the platform's floating-point functions; nothing
 //!   silences those lints but an `expect` in a listed exception; and the

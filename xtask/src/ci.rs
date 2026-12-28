@@ -700,7 +700,7 @@ pub(super) fn without_the_sim_feature() -> Step {
         args(&[
             "clippy",
             "-p",
-            "verbatim-core-rewrite",
+            "verbatim-core",
             "--lib",
             "--",
             "-D",

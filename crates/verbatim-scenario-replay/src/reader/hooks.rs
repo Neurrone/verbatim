@@ -5,13 +5,13 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-use verbatim_listener_logic_rewrite::root::ListenerRoot;
+use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_protocol::peer::FromListener;
-use verbatim_reader_rules_rewrite::bench::{Element, Handed};
-use verbatim_reader_rules_rewrite::callbacks::{self, Callbacks, HookCallbacks};
-use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
-use verbatim_reader_rules_rewrite::shell::Item;
-use verbatim_reader_rules_rewrite::win_event::{DesktopHook, HooksFailed, set_hooks};
+use verbatim_reader_rules::bench::{Element, Handed};
+use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks};
+use verbatim_reader_rules::event::{EventTraces, Listened};
+use verbatim_reader_rules::shell::Item;
+use verbatim_reader_rules::win_event::{DesktopHook, HooksFailed, set_hooks};
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::Delivered;
 use verbatim_recording::threads;

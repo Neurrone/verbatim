@@ -13,10 +13,10 @@ use verbatim_process::transport::{BlockingWriter, put_frame};
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{FromListener, RequestNumber, Time};
-use verbatim_reader_rules_rewrite::platform::Runs;
-use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_rules_rewrite::role::ListenerAnswer;
-use verbatim_reader_rules_rewrite::shell::{
+use verbatim_reader_rules::platform::Runs;
+use verbatim_reader_rules::reader::Effect;
+use verbatim_reader_rules::role::ListenerAnswer;
+use verbatim_reader_rules::shell::{
     Ending, Item, Left, Link, Reading, Root, ShellInput, Stepped, Stop, Stopped, Undecoded, Waits,
     Woke, exit_code, message_time, serve, timed, turn,
 };
@@ -24,7 +24,7 @@ use verbatim_windows_calls::api::{LiveTurns, Turn, Turns};
 
 use super::{Shell, Started};
 use crate::reader::platform::Element;
-use verbatim_reader_rules_rewrite::saved::{NotQuiet, Saved, Saves, Unsaved};
+use verbatim_reader_rules::saved::{NotQuiet, Saved, Saves, Unsaved};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Kind, Sent, Unwritten};
 use verbatim_recording::memory::Memory;
@@ -467,7 +467,7 @@ fn too_large_to_take() -> FromListener {
 #[test]
 fn a_message_that_does_not_encode_ends_the_reader_unwritten() {
     use verbatim_protocol::peer::WorkerId;
-    use verbatim_reader_rules_rewrite::shell::make;
+    use verbatim_reader_rules::shell::make;
     std::thread::spawn(|| {
         let listener = LogId::Reader {
             role: ReaderRole::Listener,
@@ -832,7 +832,7 @@ fn a_completed_write_writes_no_line() {
 
 /// A root that panics at its start, holding an element on its way to a
 /// worker, as a root's unwind may drop one.
-struct Panicking(Option<verbatim_reader_rules_rewrite::platform::UnopenedElement<Element>>);
+struct Panicking(Option<verbatim_reader_rules::platform::UnopenedElement<Element>>);
 
 /// It holds no part: these tests write no checkpoint.
 impl Saves for Panicking {
@@ -878,7 +878,7 @@ impl Root<Element> for Panicking {
 #[test]
 fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panicked() {
     if std::env::var_os(PANICKING_CHILD).is_some() {
-        use verbatim_reader_rules_rewrite::platform::{UnopenedElement, Windows as _};
+        use verbatim_reader_rules::platform::{UnopenedElement, Windows as _};
         verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
         let recorder = stderr_recorder();
         let mta = verbatim_win32::threads::Mta::join().expect("the apartment");

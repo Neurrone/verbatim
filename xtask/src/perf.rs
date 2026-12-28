@@ -389,7 +389,7 @@ mod tests {
         assert_eq!(
             run_options(&args, false).err(),
             Some(format!(
-                "{} lacks what a run stages: verbatim-guardian.exe, verbatim-core-rewrite.exe, verbatim-outpost-rewrite.exe, verbatim-listener-rewrite.exe, verbatim-recorder.exe, verbatim-synth-host.exe, text_box_form.exe, espeak-ng-data, sounds",
+                "{} lacks what a run stages: verbatim-guardian.exe, verbatim-core.exe, verbatim-outpost.exe, verbatim-listener.exe, verbatim-recorder.exe, verbatim-synth-host.exe, text_box_form.exe, espeak-ng-data, sounds",
                 folder.display()
             ))
         );
@@ -407,7 +407,7 @@ mod tests {
         assert_eq!(
             result.err(),
             Some(format!(
-                "{} lacks what a run stages: verbatim-core-rewrite.exe, verbatim-outpost-rewrite.exe, verbatim-listener-rewrite.exe, verbatim-recorder.exe, verbatim-synth-host.exe, espeak-ng-data",
+                "{} lacks what a run stages: verbatim-core.exe, verbatim-outpost.exe, verbatim-listener.exe, verbatim-recorder.exe, verbatim-synth-host.exe, espeak-ng-data",
                 folder.display()
             ))
         );

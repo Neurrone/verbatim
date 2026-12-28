@@ -45,7 +45,7 @@ use crate::items::{Item, crate_sources, items, product_code, words};
 use kept::lends_kept_facts;
 
 /// The crates checked.
-const SEALED: &[&str] = &["verbatim-core-rewrite", "verbatim-core-shell"];
+const SEALED: &[&str] = &["verbatim-core", "verbatim-core-shell"];
 
 /// The folder of the reducer's own files.
 const MACHINERY: &str = "/src/machinery/";
@@ -66,7 +66,7 @@ const ROOTS: &[&str] = &["Core", "Features"];
 /// given struct has a field of one.
 const GIVEN: &[(&str, &str)] = &[
     (
-        "crates/verbatim-core-rewrite/src/machinery/reducer.rs",
+        "crates/verbatim-core/src/machinery/reducer.rs",
         "ReducerStart",
     ),
     ("crates/verbatim-core-shell/src/shell/start.rs", "RunStart"),
@@ -104,21 +104,21 @@ const REPORTS: &str = "/src/machinery/reducer/reports.rs";
 /// The crates whose product code may hold a worker's id.
 const MINTING: &[&str] = &[
     "verbatim-model",
-    "verbatim-reader-rules-rewrite",
+    "verbatim-reader-rules",
     "verbatim-live",
-    "verbatim-outpost-logic-rewrite",
-    "verbatim-listener-logic-rewrite",
-    "verbatim-core-rewrite",
+    "verbatim-outpost-logic",
+    "verbatim-listener-logic",
+    "verbatim-core",
 ];
 
 /// The one file that mints a worker's id.
-const CREW: &str = "crates/verbatim-reader-rules-rewrite/src/crew.rs";
+const CREW: &str = "crates/verbatim-reader-rules/src/crew.rs";
 
 /// The crate whose jobs await only their context's waits.
-const JOBS: &str = "verbatim-core-rewrite";
+const JOBS: &str = "verbatim-core";
 
 /// The one file of [`JOBS`] that makes the futures a job awaits.
-const CONTEXT: &str = "crates/verbatim-core-rewrite/src/machinery/cx.rs";
+const CONTEXT: &str = "crates/verbatim-core/src/machinery/cx.rs";
 
 /// Runs the check from the workspace root `root`, returning its findings as
 /// the error.

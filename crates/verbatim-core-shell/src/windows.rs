@@ -34,7 +34,7 @@ pub fn system(recorder: &'static Recorder) -> System {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_core_rewrite::WindowRead;
+    use verbatim_core::WindowRead;
     use verbatim_model::WindowHandle;
     use verbatim_model::class::Class;
     use verbatim_protocol::peer::window::Topmost;

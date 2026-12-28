@@ -9,8 +9,8 @@ use verbatim_protocol::peer::batch::{BatchStep, Done, Op, StepOutcome};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::walk::{Ancestors, NodeReads, StepMove, Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::{ReadSet, ReaderRef, UiaNode};
-use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
-use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_reader_rules::platform::{ReadsBy, Runs};
+use verbatim_reader_rules::run::Run;
 use verbatim_win32::calls;
 
 use crate::common::{Api, Driver, MockApp, Outcome, Reader, batch, element, path, read, window};

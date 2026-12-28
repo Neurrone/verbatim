@@ -16,7 +16,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::ElementKey;
 use verbatim_protocol::peer::EventKind::{HungWindow, UiaWindowOpened};
 use verbatim_protocol::peer::{EventKind, ListenerTell};
-use verbatim_reader_rules_rewrite::event::Heard;
+use verbatim_reader_rules::event::Heard;
 use verbatim_win32::window::{Readability, readability, thread_and_process};
 
 use super::event_uia_focus::in_front;

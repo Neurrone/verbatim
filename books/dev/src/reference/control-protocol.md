@@ -29,7 +29,7 @@ for any other version.
   utterance's text instead (`sound: spelling-error`). `SpeechPaused` is sent
   once per change, as it is applied.
 - **Entries.** A `JobStarted` goes to event subscribers for each entry of Core's
-  queue, once, as its job starts (the `verbatim-core-rewrite` crate's event stream), ahead of the speech of its trace's job. It holds no text
+  queue, once, as its job starts (the `verbatim-core` crate's event stream), ahead of the speech of its trace's job. It holds no text
   of an application. Its `JobPlace` tells a window that could not be read
   apart from none. A first speech subscriber is given the startup history and
   an event subscriber none, so a client that subscribes late to both can hear
@@ -77,7 +77,7 @@ for any other version.
   [Copying the ring to files](../explanation/design/copying-the-ring.md)
   has the rest.
 - **`AwaitIdle`.** Idle is the reducer's
-  (the `verbatim-core-rewrite` crate's harness). The
+  (the `verbatim-core` crate's harness). The
   answer and the frame of every utterance said before it are posted by one
   thread, in that order, so on a speech connection the frames arrive first. `NotIdle` says what was outstanding, read
   from Core's records. `verbatim-input`'s root docs describe the numbered input it can wait for.

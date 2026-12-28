@@ -1,7 +1,7 @@
 //! The emitters: each fusable step's program, which reads what the call
-//! gatherer reads ([`Raw`](verbatim_reader_rules_rewrite::execute::Raw)),
+//! gatherer reads ([`Raw`](verbatim_reader_rules::execute::Raw)),
 //! call for call: each helper here is the program's form of the text
-//! adapter's method of its name (`verbatim-reader-rules-rewrite`,
+//! adapter's method of its name (`verbatim-reader-rules`,
 //! `text.rs`), so that the two read alike, which the contract suite
 //! checks against the real UI Automation core.
 
@@ -813,7 +813,7 @@ fn visible(b: &mut Builder, cx: Cx) -> VisibleRegisters {
 
 /// `Text::difference`: how the selection `new` differs from `old`, with the
 /// text of each part of them that changed, chosen as
-/// [`parts`](verbatim_reader_rules_rewrite::selection::parts) chooses them.
+/// [`parts`](verbatim_reader_rules::selection::parts) chooses them.
 fn compare_selection(
     b: &mut Builder,
     cx: Cx,

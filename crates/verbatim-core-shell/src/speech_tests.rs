@@ -179,8 +179,7 @@ fn say(id: CallerUtteranceId, text: &str) -> FromCore {
     let handed = Handed::fixture(id, words, (KeySeq::new(1), trace(17)));
     let cause = Cause::new(trace(17), Began::Key(Time(5_000_000)), Time(5_000_100));
     let ran = (Time(5_000_100), Time(5_000_100));
-    let unsaid =
-        verbatim_core_rewrite::Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4]);
+    let unsaid = verbatim_core::Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4]);
     let measured = Measured {
         path: unsaid.said(Time(5_000_200)),
         last_key: SeenKey::Pressed(Time(5_000_000)),

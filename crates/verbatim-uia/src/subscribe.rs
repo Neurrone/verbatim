@@ -10,7 +10,7 @@
 //!
 //! The readers use only the thread and the handlers. Which subscriptions
 //! they register, and how a focus is followed, is the reader rules'
-//! `Registrar` (`verbatim_reader_rules_rewrite::registration`), which makes
+//! `Registrar` (`verbatim_reader_rules::registration`), which makes
 //! its calls on this thread ([`Registration::run_queued`]) through
 //! [`crate::HandlerGroup`] and [`crate::FocusHandle`], with a client of its
 //! own. A change to what a reader hears is made there.

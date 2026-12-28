@@ -8,7 +8,7 @@ use std::time::Duration;
 use verbatim_config::Rendering;
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_core_rewrite::{ControlInput, Effect, Idleness, Input, Saying, Sounded, Span, Unsaid};
+use verbatim_core::{ControlInput, Effect, Idleness, Input, Saying, Sounded, Span, Unsaid};
 use verbatim_model::{CallerUtteranceId, Earcon, Pid, TraceId, UtteranceId};
 use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::Time;
@@ -185,7 +185,7 @@ fn an_idle_answer_follows_the_frame_of_all_said_before_it() {
 #[test]
 fn an_entrys_start_reaches_an_event_subscriber() {
     use verbatim_control::protocol::JobPlace;
-    use verbatim_core_rewrite::Started;
+    use verbatim_core::Started;
     use verbatim_model::WindowHandle;
     use verbatim_protocol::peer::{EventKind, NoAnswer, ProcessKey, ServedBy, Time};
 

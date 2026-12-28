@@ -1,7 +1,7 @@
-diff --git a/crates/verbatim-core-rewrite/src/features/events.rs b/crates/verbatim-core-rewrite/src/features/events.rs
+diff --git a/crates/verbatim-core/src/features/events.rs b/crates/verbatim-core/src/features/events.rs
 index 07b4a90..41fb16d 100644
---- a/crates/verbatim-core-rewrite/src/features/events.rs
-+++ b/crates/verbatim-core-rewrite/src/features/events.rs
+--- a/crates/verbatim-core/src/features/events.rs
++++ b/crates/verbatim-core/src/features/events.rs
 @@ -17,3 +17,3 @@ use crate::machinery::events::{Entry, entry};
  use crate::machinery::what::{
 -    Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, NameChange,
@@ -18,19 +18,19 @@ index 07b4a90..41fb16d 100644
 +];
 +
  /// An alert.
-diff --git a/crates/verbatim-core-rewrite/src/lib.rs b/crates/verbatim-core-rewrite/src/lib.rs
+diff --git a/crates/verbatim-core/src/lib.rs b/crates/verbatim-core/src/lib.rs
 index 5929de0..54c6e41 100644
---- a/crates/verbatim-core-rewrite/src/lib.rs
-+++ b/crates/verbatim-core-rewrite/src/lib.rs
+--- a/crates/verbatim-core/src/lib.rs
++++ b/crates/verbatim-core/src/lib.rs
 @@ -519,3 +519,3 @@ pub use machinery::what::{
      Alert, Bare, Caret, Carried, ChangeOf, Changing, DescriptionChange, ElementSelected, Entered,
 -    Gained, Hide, Made, NameChange, Notification, On, Runnable, Selection, SelectionAdd,
 +    Gained, Hide, Made, MenuStart, NameChange, Notification, On, Runnable, Selection, SelectionAdd,
      SelectionRemove, SelectionWithin, Show, StateChange, TextChange, ValueChange, WindowOpened,
-diff --git a/crates/verbatim-core-rewrite/src/machinery/acceptance.rs b/crates/verbatim-core-rewrite/src/machinery/acceptance.rs
+diff --git a/crates/verbatim-core/src/machinery/acceptance.rs b/crates/verbatim-core/src/machinery/acceptance.rs
 index 82d8245..6011276 100644
---- a/crates/verbatim-core-rewrite/src/machinery/acceptance.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/acceptance.rs
+--- a/crates/verbatim-core/src/machinery/acceptance.rs
++++ b/crates/verbatim-core/src/machinery/acceptance.rs
 @@ -181,2 +181,3 @@ pub(crate) fn should_accept(
              Bare::Alert
 +            | Bare::MenuStart
@@ -39,10 +39,10 @@ index 82d8245..6011276 100644
          | Named::FocusEntered
 -        | Named::MenuStart
          | Named::ScrollingStart
-diff --git a/crates/verbatim-core-rewrite/src/machinery/kinds.rs b/crates/verbatim-core-rewrite/src/machinery/kinds.rs
+diff --git a/crates/verbatim-core/src/machinery/kinds.rs b/crates/verbatim-core/src/machinery/kinds.rs
 index f0ed75b..54cefc2 100644
---- a/crates/verbatim-core-rewrite/src/machinery/kinds.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/kinds.rs
+--- a/crates/verbatim-core/src/machinery/kinds.rs
++++ b/crates/verbatim-core/src/machinery/kinds.rs
 @@ -90,5 +90,5 @@ impl Facts {
              EventKind::Foreground => tested(Name(Named::GainFocus), Event),
 -            EventKind::MenuStart => tested(Name(Named::MenuStart), Event),
@@ -65,10 +65,10 @@ index f0ed75b..54cefc2 100644
 +                Event,
 +            ),
              (K::PopupEnd, Delayed, N::MenuEnd, true, Event),
-diff --git a/crates/verbatim-core-rewrite/src/machinery/named.rs b/crates/verbatim-core-rewrite/src/machinery/named.rs
+diff --git a/crates/verbatim-core/src/machinery/named.rs b/crates/verbatim-core/src/machinery/named.rs
 index fa6272a..723a403 100644
---- a/crates/verbatim-core-rewrite/src/machinery/named.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/named.rs
+--- a/crates/verbatim-core/src/machinery/named.rs
++++ b/crates/verbatim-core/src/machinery/named.rs
 @@ -35,4 +35,2 @@ pub enum Named {
      Destroy,
 -    /// `menuStart`, a menu's or a popup's.
@@ -79,28 +79,28 @@ index fa6272a..723a403 100644
 -            Self::MenuStart => "menuStart",
 +            Self::Bare(Bare::MenuStart) => "menuStart",
              Self::MenuEnd => "menuEnd",
-diff --git a/crates/verbatim-core-rewrite/src/machinery/what.rs b/crates/verbatim-core-rewrite/src/machinery/what.rs
+diff --git a/crates/verbatim-core/src/machinery/what.rs b/crates/verbatim-core/src/machinery/what.rs
 index 42cac15..7fe590a 100644
---- a/crates/verbatim-core-rewrite/src/machinery/what.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/what.rs
+--- a/crates/verbatim-core/src/machinery/what.rs
++++ b/crates/verbatim-core/src/machinery/what.rs
 @@ -28,3 +28,3 @@ use crate::objects::behaviours::Judged;
  pub use bare::{
 -    Alert, Bare, Caret, ElementSelected, Hide, Selection, SelectionAdd, SelectionRemove,
 +    Alert, Bare, Caret, ElementSelected, Hide, MenuStart, Selection, SelectionAdd, SelectionRemove,
      SelectionWithin, Show, TextChange, WindowOpened,
-diff --git a/crates/verbatim-core-rewrite/src/machinery/what/bare.rs b/crates/verbatim-core-rewrite/src/machinery/what/bare.rs
+diff --git a/crates/verbatim-core/src/machinery/what/bare.rs b/crates/verbatim-core/src/machinery/what/bare.rs
 index 67bf402..3805c0c 100644
---- a/crates/verbatim-core-rewrite/src/machinery/what/bare.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/what/bare.rs
+--- a/crates/verbatim-core/src/machinery/what/bare.rs
++++ b/crates/verbatim-core/src/machinery/what/bare.rs
 @@ -71,2 +71,4 @@ bare! {
      Alert => ALERT,
 +    /// A menu started: `menuStart`.
 +    MenuStart => MENU_START,
      /// A selection: `selection`.
-diff --git a/crates/verbatim-core-rewrite/src/machinery/what/told.rs b/crates/verbatim-core-rewrite/src/machinery/what/told.rs
+diff --git a/crates/verbatim-core/src/machinery/what/told.rs b/crates/verbatim-core/src/machinery/what/told.rs
 index 5d761c2..0ad4c5e 100644
---- a/crates/verbatim-core-rewrite/src/machinery/what/told.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/what/told.rs
+--- a/crates/verbatim-core/src/machinery/what/told.rs
++++ b/crates/verbatim-core/src/machinery/what/told.rs
 @@ -251,3 +251,2 @@ fn becomes(kind: EventKind, told: Option<tell::Changed>) -> Becomes {
          | Named::FocusEntered
 -        | Named::MenuStart

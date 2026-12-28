@@ -6,7 +6,7 @@ Shorter builds after an edit, for a new worktree and on GitHub, so that every la
 
 On 2026-12-26, on the development machine unless GitHub is named, with wxWidgets and eSpeak NG already built, building everything the tests run:
 
-- **After an edit,** at 6 jobs: 37 to 38 s for `verbatim-model` and 19 s for `verbatim-core-rewrite`, where they took 65 to 69 s and 30 to 36 s. Cargo's own 12 jobs save 1 to 3 s more.
+- **After an edit,** at 6 jobs: 37 to 38 s for `verbatim-model` and 19 s for `verbatim-core`, where they took 65 to 69 s and 30 to 36 s. Cargo's own 12 jobs save 1 to 3 s more.
 - **A clean build** takes 200 s at 6 jobs, where it took 268 s, and 35 s less at 12. After a few edits `target` holds 9.3 GB, nearly half of it what makes a build after an edit quick: without incremental compilation `target` is half the size and a clean build 55 s shorter, but the same edits take 2.4 to 2.7 times as long.
 - **Memory:** a build at 12 jobs takes at most 10 GB, and at 6 jobs 5.8.
 - **Nightly Rust** (1.103.0-nightly, 2026-12-26) is not worth it: 6 percent off a `verbatim-model` edit, nothing off a Core edit, 2.5 percent off `target` and 11 percent off a clean build.

@@ -9,7 +9,7 @@ use verbatim_protocol::peer::batch::{
 use verbatim_protocol::peer::reference::ReaderRef;
 
 use verbatim_protocol::peer::fixtures::{TRACE, request};
-use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_reader_rules::run::Run;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::WindowsAndMessaging::SendMessageW;

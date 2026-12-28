@@ -15,7 +15,7 @@ use verbatim_process::log::ProcessName;
 use verbatim_process::recording::start::{Build, Own, Starting};
 use verbatim_process::report_error;
 use verbatim_process::start_fault::{self, Taker};
-use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
+use verbatim_reader_rules::platform::{ReadsBy, Runs};
 use verbatim_recording::line::Apartment;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
@@ -115,8 +115,8 @@ fn panic_on_purpose() {
 pub fn outpost(commit: &'static str) -> (Runs, Started) {
     let (given, started) = begin::<(Inherited, OutpostLine)>(
         Taker::Outpost,
-        "verbatim-outpost-rewrite is started by Verbatim ({refused}). Usage:\n  \
-         verbatim-outpost-rewrite --pipe-in <handle> --pipe-out <handle> --generation <core>.<reader> \
+        "verbatim-outpost is started by Verbatim ({refused}). Usage:\n  \
+         verbatim-outpost --pipe-in <handle> --pipe-out <handle> --generation <core>.<reader> \
          [--classic-uia] \
          [--trace <handle> [--recording-folder <folder>]]",
         commit,
@@ -134,8 +134,8 @@ pub fn outpost(commit: &'static str) -> (Runs, Started) {
 pub fn listener(commit: &'static str) -> (BTreeSet<Pid>, Started) {
     let (given, started) = begin::<(Inherited, ListenerLine)>(
         Taker::Listener,
-        "verbatim-listener-rewrite is started by Verbatim ({refused}). Usage:\n  \
-         verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> --generation <core>.<reader> \
+        "verbatim-listener is started by Verbatim ({refused}). Usage:\n  \
+         verbatim-listener --pipe-in <handle> --pipe-out <handle> --generation <core>.<reader> \
          [--ignore-pids <pid,pid>] \
          [--trace <handle> [--recording-folder <folder>]]",
         commit,
@@ -307,7 +307,7 @@ where
 #[cfg(test)]
 mod tests {
     use verbatim_process::arguments::rewrite::OutpostLine;
-    use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
+    use verbatim_reader_rules::platform::{ReadsBy, Runs};
 
     use super::runs;
 

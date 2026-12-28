@@ -1904,7 +1904,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
- "verbatim-reader-rules-rewrite",
+ "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-scenario-replay",
  "verbatim-speech",
@@ -2001,13 +2001,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "verbatim-core-rewrite"
+name = "verbatim-core"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
  "verbatim-control-protocol",
- "verbatim-core-rewrite",
+ "verbatim-core",
  "verbatim-input",
  "verbatim-model",
  "verbatim-protocol",
@@ -2028,7 +2028,7 @@ dependencies = [
  "verbatim-audio-wasapi",
  "verbatim-config",
  "verbatim-control",
- "verbatim-core-rewrite",
+ "verbatim-core",
  "verbatim-core-shell-logic",
  "verbatim-faults",
  "verbatim-gui",
@@ -2059,12 +2059,12 @@ dependencies = [
  "serde_json",
  "verbatim-config",
  "verbatim-control-protocol",
- "verbatim-core-rewrite",
+ "verbatim-core",
  "verbatim-input",
  "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",
- "verbatim-reader-rules-rewrite",
+ "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-recording-line",
  "verbatim-speech",
@@ -2265,14 +2265,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "verbatim-listener-logic-rewrite"
+name = "verbatim-listener-logic"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
  "verbatim-model",
  "verbatim-protocol",
- "verbatim-reader-rules-rewrite",
+ "verbatim-reader-rules",
  "verbatim-windows-calls",
  "workspace-hack",
 ]
@@ -2288,12 +2288,12 @@ dependencies = [
  "verbatim-faults",
  "verbatim-ia2",
  "verbatim-input",
- "verbatim-listener-logic-rewrite",
+ "verbatim-listener-logic",
  "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
- "verbatim-reader-rules-rewrite",
+ "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-scenario-replay",
  "verbatim-speech",
@@ -2335,7 +2335,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "verbatim-outpost-logic-rewrite"
+name = "verbatim-outpost-logic"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -2343,7 +2343,7 @@ dependencies = [
  "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",
- "verbatim-reader-rules-rewrite",
+ "verbatim-reader-rules",
  "verbatim-windows-calls",
  "workspace-hack",
 ]
@@ -2382,7 +2382,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "verbatim-reader-rules-rewrite"
+name = "verbatim-reader-rules"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -2402,13 +2402,13 @@ name = "verbatim-reader-windows"
 version = "0.1.0"
 dependencies = [
  "serde",
- "verbatim-listener-logic-rewrite",
+ "verbatim-listener-logic",
  "verbatim-live",
  "verbatim-model",
- "verbatim-outpost-logic-rewrite",
+ "verbatim-outpost-logic",
  "verbatim-process",
  "verbatim-protocol",
- "verbatim-reader-rules-rewrite",
+ "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-windows-calls",
  "workspace-hack",
@@ -2488,14 +2488,14 @@ dependencies = [
  "serde_json",
  "verbatim-audio",
  "verbatim-config",
- "verbatim-core-rewrite",
+ "verbatim-core",
  "verbatim-core-shell-logic",
  "verbatim-input",
- "verbatim-listener-logic-rewrite",
+ "verbatim-listener-logic",
  "verbatim-model",
- "verbatim-outpost-logic-rewrite",
+ "verbatim-outpost-logic",
  "verbatim-protocol",
- "verbatim-reader-rules-rewrite",
+ "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-recording-db",
  "verbatim-scenario",
@@ -2525,7 +2525,7 @@ dependencies = [
  "serde_json",
  "verbatim-audio",
  "verbatim-config",
- "verbatim-core-rewrite",
+ "verbatim-core",
  "verbatim-i18n",
  "verbatim-log",
  "verbatim-model",
@@ -2559,7 +2559,7 @@ dependencies = [
  "serde_json",
  "verbatim-audio",
  "verbatim-control",
- "verbatim-core-rewrite",
+ "verbatim-core",
  "verbatim-core-shell",
  "verbatim-log",
  "verbatim-model",
@@ -2615,11 +2615,11 @@ version = "0.1.0"
 dependencies = [
  "verbatim-audio",
  "verbatim-config",
- "verbatim-core-rewrite",
+ "verbatim-core",
  "verbatim-input",
  "verbatim-process",
  "verbatim-protocol",
- "verbatim-reader-rules-rewrite",
+ "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-settings",
  "verbatim-speech",
@@ -2683,7 +2683,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
- "verbatim-reader-rules-rewrite",
+ "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-win32",
  "verbatim-windows-calls",
@@ -2983,7 +2983,7 @@ dependencies = [
  "verbatim-e2e",
  "verbatim-model",
  "verbatim-protocol",
- "verbatim-reader-rules-rewrite",
+ "verbatim-reader-rules",
  "verbatim-scenario",
  "verbatim-term-sim",
  "verbatim-test-temp",

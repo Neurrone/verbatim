@@ -93,11 +93,11 @@ pub const TIERS: &[(Tier, &[&str])] = &[
     (
         Tier::Logic,
         &[
-            "verbatim-core-rewrite",
+            "verbatim-core",
             "verbatim-core-shell-logic",
-            "verbatim-reader-rules-rewrite",
-            "verbatim-outpost-logic-rewrite",
-            "verbatim-listener-logic-rewrite",
+            "verbatim-reader-rules",
+            "verbatim-outpost-logic",
+            "verbatim-listener-logic",
             // The keyboard decision machine.
             "verbatim-input",
             // The speech pipeline: queueing, presentation by the theme, and
@@ -171,10 +171,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
 ];
 
 /// The roles' crates, each role's apart from every other's.
-pub const ROLES: &[&[&str]] = &[
-    &["verbatim-outpost-logic-rewrite"],
-    &["verbatim-listener-logic-rewrite"],
-];
+pub const ROLES: &[&[&str]] = &[&["verbatim-outpost-logic"], &["verbatim-listener-logic"]];
 
 /// The crate that is the readers' and Core's shell's only door to Windows.
 pub const LIVE: &str = "verbatim-live";
@@ -293,9 +290,9 @@ pub fn is_raw_windows_binding(name: &str) -> bool {
 /// on no reducer's path and so is listed by hand. With what they reach they are the crates the
 /// determinism rule covers ([`covered`]).
 pub const REDUCERS: &[&str] = &[
-    "verbatim-core-rewrite",
-    "verbatim-outpost-logic-rewrite",
-    "verbatim-listener-logic-rewrite",
+    "verbatim-core",
+    "verbatim-outpost-logic",
+    "verbatim-listener-logic",
     "verbatim-input",
 ];
 

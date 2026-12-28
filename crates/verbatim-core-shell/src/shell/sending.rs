@@ -5,7 +5,7 @@
 
 use std::convert::Infallible;
 
-use verbatim_core_rewrite::{Reducer, Spent};
+use verbatim_core::{Reducer, Spent};
 use verbatim_core_shell_logic::serve;
 use verbatim_log::Category;
 use verbatim_windows_calls::api::{Injected, ShellApi, Witnessed};
@@ -60,7 +60,7 @@ pub(super) fn send_unsent<A: ShellApi<Miss = Infallible> + Witnessed>(
 mod tests {
     use std::convert::Infallible;
 
-    use verbatim_core_rewrite::{Input, Reducer, ReducerStart, sim};
+    use verbatim_core::{Input, Reducer, ReducerStart, sim};
     use verbatim_model::stroke::{SentTransition, Stroke};
     use verbatim_protocol::peer::Time;
     use verbatim_recording::recorder::unrecorded;

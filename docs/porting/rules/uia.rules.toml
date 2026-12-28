@@ -113,7 +113,7 @@ set.name = { from = "previous.name" }
 
 # init 1226 to 1233, 2905 to 2919. Without it: a menu of Office with no item selected is "menu item", not the menu.
 # NVDA takes this focus without asking whether the item has it (shouldAllowUIAFocusEvent, 2908). The reader does so
-# already (focus_reads, crates/verbatim-reader-rules-rewrite/src/event/check.rs), since trust-focus cannot name `previous`.
+# already (focus_reads, crates/verbatim-reader-rules/src/event/check.rs), since trust-focus cannot name `previous`.
 # NVDA gives up after four parents; the rule looks at every ancestor in the program. A name of only spaces counts as
 # none here, not in NVDA.
 [[file.rules]]

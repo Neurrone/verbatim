@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 use verbatim_audio::{OutputGeneration, RoomNumber};
-use verbatim_core_rewrite::Path;
+use verbatim_core::Path;
 use verbatim_model::{KeySeq, SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::latency::LatencyRecord;

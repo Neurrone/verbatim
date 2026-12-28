@@ -166,8 +166,8 @@ Windows' own dump, which takes two steps, both needed:
 
 - Run `vm\scripts\Enable-VerbatimCrashDumps.ps1` once from an elevated
   PowerShell (Dickson runs it himself; the harness never does). It sets
-  Windows Error Reporting's LocalDumps keys for `verbatim-core-rewrite.exe`,
-  `verbatim-outpost-rewrite.exe`, `verbatim-listener-rewrite.exe` and
+  Windows Error Reporting's LocalDumps keys for `verbatim-core.exe`,
+  `verbatim-outpost.exe`, `verbatim-listener.exe` and
   `verbatim-synth-host.exe`, writing dumps into
   `C:\ProgramData\Verbatim\CrashDumps`.
 - Set `windows_crash_dumps = true` in `settings.toml` and start Verbatim

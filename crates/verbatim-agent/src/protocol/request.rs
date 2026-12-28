@@ -232,7 +232,7 @@ pub enum Request {
     /// [`ReplyPayload::Counter`](super::reply::ReplyPayload::Counter).
     ReadCounter,
     /// Waits up to `timeout_us`, on the job's own messages, for a process
-    /// whose image is `image` (such as `verbatim-listener-rewrite.exe`) and that
+    /// whose image is `image` (such as `verbatim-listener.exe`) and that
     /// joined more times than `known` names its id, so a known id Windows
     /// gave again to a later process counts, to have joined the job of the
     /// process `pid` the agent launched and still be running: how a test

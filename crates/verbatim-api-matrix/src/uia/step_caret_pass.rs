@@ -5,7 +5,7 @@
 
 use verbatim_protocol::peer::batch::{Done, Order, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_reader_rules::run::Run;
 
 use crate::common::{
     Api, Child, Job, MockApp, Outcome, Reader, abandoned, baseline, batch, caret, caret_pass,

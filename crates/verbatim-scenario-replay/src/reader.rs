@@ -1,5 +1,5 @@
 //! A reader in the replay: its real root, stepped by the shell's neutral
-//! half (`verbatim_reader_rules_rewrite::shell`) as its main thread's lines
+//! half (`verbatim_reader_rules::shell`) as its main thread's lines
 //! say, over the bench, which is its link; its workers run by the bench
 //! over the recording's answers, its registration thread's stand-in, and
 //! its callbacks given to the shared builders as its shell's threads give
@@ -38,24 +38,24 @@ use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
-use verbatim_core_rewrite::ToChild;
+use verbatim_core::ToChild;
 use verbatim_core_shell_logic::child::{Carried, FromChild};
-use verbatim_listener_logic_rewrite::root::ListenerRoot;
+use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_model::Origin;
-use verbatim_outpost_logic_rewrite::root::OutpostRoot;
+use verbatim_outpost_logic::root::OutpostRoot;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{
     FromListener, FromOutpost, HeldView, Id, ToAssignedOutpost, ToListener,
 };
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Handed, Pair};
-use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::EventTraces;
-use verbatim_reader_rules_rewrite::job::{Catch, Taken, ToWorkerKind, Unread, Unwound};
-use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
-use verbatim_reader_rules_rewrite::reader::Dump;
-use verbatim_reader_rules_rewrite::rig::{Steps, stepping};
-use verbatim_reader_rules_rewrite::role::Role;
-use verbatim_reader_rules_rewrite::shell::{
+use verbatim_reader_rules::bench::{Bench, Did, Element, Handed, Pair};
+use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::event::EventTraces;
+use verbatim_reader_rules::job::{Catch, Taken, ToWorkerKind, Unread, Unwound};
+use verbatim_reader_rules::platform::{ReadsBy, Runs};
+use verbatim_reader_rules::reader::Dump;
+use verbatim_reader_rules::rig::{Steps, stepping};
+use verbatim_reader_rules::role::Role;
+use verbatim_reader_rules::shell::{
     self, Ending, Item, Left, PanickedOn, Reading as PipeReading, Root, SentPlaces, Stopped, Woke,
 };
 use verbatim_recording::ids::ThreadNo;

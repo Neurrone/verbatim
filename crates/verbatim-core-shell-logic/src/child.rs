@@ -5,7 +5,7 @@
 use std::num::NonZeroU32;
 
 use serde::Serialize;
-use verbatim_core_rewrite::{ChildKind, Input, ToChild};
+use verbatim_core::{ChildKind, Input, ToChild};
 use verbatim_model::Pid;
 use verbatim_protocol::peer::{FromListener, FromOutpost, PeerGeneration, UndecodedFrame};
 use verbatim_windows_calls::ids::{LogId, ReaderRole};

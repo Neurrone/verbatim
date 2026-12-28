@@ -30,11 +30,11 @@ const EXCEPTIONS: [&str; 4] = [
 /// unasserted unless the test already failed, since a second panic would
 /// abort every test (Claude, 2026-12-07).
 const RIGS: [&str; 5] = [
-    "crates/verbatim-core-rewrite/src/tests/rig.rs",
-    "crates/verbatim-outpost-logic-rewrite/tests/integration/served/mod.rs",
-    "crates/verbatim-listener-logic-rewrite/tests/integration/protocol/rig.rs",
-    "crates/verbatim-reader-rules-rewrite/src/rig.rs",
-    "crates/verbatim-reader-rules-rewrite/src/scripted.rs",
+    "crates/verbatim-core/src/tests/rig.rs",
+    "crates/verbatim-outpost-logic/tests/integration/served/mod.rs",
+    "crates/verbatim-listener-logic/tests/integration/protocol/rig.rs",
+    "crates/verbatim-reader-rules/src/rig.rs",
+    "crates/verbatim-reader-rules/src/scripted.rs",
 ];
 
 /// The one path of a forbidden module that [`RIGS`] may name.
@@ -157,7 +157,7 @@ pub fn determinism(root: &Path, covered: &BTreeSet<String>) -> Result<(), String
     let read = |path: &str| {
         fs::read_to_string(root.join(path)).map_err(|error| format!("{path}: {error}"))
     };
-    let canonical_path = "crates/verbatim-core-rewrite/clippy.toml";
+    let canonical_path = "crates/verbatim-core/clippy.toml";
     let canonical = read(canonical_path)?;
     for name in covered {
         let directory = crate::waits::crate_folder(root, name)
@@ -531,7 +531,7 @@ mod tests {
     fn a_path_in_a_forbidden_module_of_std_is_found() {
         let source = "use std::{fs, time::Duration};\nfn a() {\n    let at = std::time::Instant::now();\n    let zero = std::time::Duration::ZERO;\n    let me = ::std::process::id();\n}\n";
         assert_eq!(
-            determinism_findings("crates/verbatim-core-rewrite/src/a.rs", source),
+            determinism_findings("crates/verbatim-core/src/a.rs", source),
             [
                 "1: uses `std::fs`",
                 "3: names `std::time::Instant::now`",
@@ -558,9 +558,9 @@ mod tests {
             ]
         );
         for path in [
-            "crates/verbatim-core-rewrite/src/a.rs",
-            "crates/verbatim-core-rewrite/src/tests/effects.rs",
-            "crates/verbatim-listener-logic-rewrite/tests/integration/protocol.rs",
+            "crates/verbatim-core/src/a.rs",
+            "crates/verbatim-core/src/tests/effects.rs",
+            "crates/verbatim-listener-logic/tests/integration/protocol.rs",
         ] {
             assert_eq!(
                 determinism_findings(path, source),
@@ -580,7 +580,7 @@ mod tests {
     fn the_calls_that_read_hidden_state_are_found() {
         let source = "proptest! {}\nfn a() {\n    let on = tracing::enabled!(Level::INFO);\n    let config = Config::default();\n    let theme = ThemeConfig::default();\n    let runner = TestRunner::new(ProptestConfig::with_cases(64));\n    let other = TestRunner::default();\n}\n";
         assert_eq!(
-            determinism_findings("crates/verbatim-core-rewrite/src/a.rs", source),
+            determinism_findings("crates/verbatim-core/src/a.rs", source),
             [
                 "1: names `proptest!`",
                 "3: names `enabled!`",

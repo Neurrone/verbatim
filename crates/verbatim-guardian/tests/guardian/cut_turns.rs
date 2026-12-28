@@ -379,7 +379,7 @@ fn a_dump_cut_as_core_takes_an_exit_replays() {
     let until = Instant::now() + DUMPS_FOR;
     let mut dumps = 0;
     let (folder, whole, cuts) = loop {
-        let listener = launched_after(&mut guardian, "verbatim-listener-rewrite.exe", dumps);
+        let listener = launched_after(&mut guardian, "verbatim-listener.exe", dumps);
         ProcessHandle::open(listener, Access::WatchAndEnd)
             .expect("the listener opens")
             .terminate(1)
@@ -618,7 +618,7 @@ fn deliveries(reader: &Process) -> Vec<u64> {
 #[test]
 fn a_recording_cut_inside_a_registration_that_called_back_replays() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../verbatim-core-rewrite/src/features/focus/scenarios/notepad_keys");
+        .join("../verbatim-core/src/features/focus/scenarios/notepad_keys");
     let parts = split(loaded(&folder)).expect("it splits by its Cores");
     let [part] = <[Part; 1]>::try_from(parts.parts).expect("one Core");
     let whole = Loaded {

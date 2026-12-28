@@ -5,7 +5,7 @@ use verbatim_model::Role;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{Missing, StepOutcome};
-use verbatim_reader_rules_rewrite::platform::{CallError, Field, GoneBy, Value};
+use verbatim_reader_rules::platform::{CallError, Field, GoneBy, Value};
 
 use crate::common::control::{self, Controls};
 use crate::common::{

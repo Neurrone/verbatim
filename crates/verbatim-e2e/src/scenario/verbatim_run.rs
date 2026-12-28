@@ -193,7 +193,7 @@ impl ScenarioRun {
 
     /// Checks, once Verbatim has quit, that it left no outpost or focus
     /// listener behind and that every one shut down cleanly rather than
-    /// being killed: each `verbatim-outpost-rewrite.exe` and `verbatim-listener-rewrite.exe`
+    /// being killed: each `verbatim-outpost.exe` and `verbatim-listener.exe`
     /// process of its job, but
     /// one the scenario ended on purpose, exited with code 0, not
     /// abnormally, and before Verbatim itself did. A child Verbatim
@@ -381,9 +381,9 @@ mod tests {
     #[test]
     fn the_rewrites_core_and_readers_must_each_exit_cleanly_before_the_guardian() {
         let clean = [
-            exit(2, "verbatim-outpost-rewrite.exe", 0),
-            exit(3, "verbatim-listener-rewrite.exe", 0),
-            exit(1, "verbatim-core-rewrite.exe", 0),
+            exit(2, "verbatim-outpost.exe", 0),
+            exit(3, "verbatim-listener.exe", 0),
+            exit(1, "verbatim-core.exe", 0),
             exit(9, "verbatim-guardian.exe", 0),
             exit(4, "verbatim-synth-host.exe", 1),
         ];
@@ -395,14 +395,14 @@ mod tests {
         ended[2].exit_code = Some(1);
         assert_eq!(
             shut_down_problems(&ended, 9, &[], &REWRITE),
-            ["verbatim-core-rewrite.exe process 1 did not shut down cleanly: exit code Some(1)"]
+            ["verbatim-core.exe process 1 did not shut down cleanly: exit code Some(1)"]
         );
         let mut late = clean.clone();
         late.swap(2, 3);
         assert_eq!(
             shut_down_problems(&late, 9, &[], &REWRITE),
             [
-                "verbatim-core-rewrite.exe process 1 was still running when Verbatim exited, and ended with its job"
+                "verbatim-core.exe process 1 was still running when Verbatim exited, and ended with its job"
             ]
         );
     }

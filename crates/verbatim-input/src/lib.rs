@@ -3,7 +3,7 @@
 //! The swallow-or-pass decision for every keystroke runs in microseconds
 //! against the table of keys Core made; the hook that
 //! feeds it only decides and enqueues, and commands are resolved and
-//! run in Core (`verbatim-core-rewrite`, `machinery/commands.rs`).
+//! run in Core (`verbatim-core`, `machinery/commands.rs`).
 //!
 //! This crate holds the vocabulary ([`KeyEvent`], [`KeyDecision`], and the
 //! [`keys`] name table shared with the control plane's key injection), the

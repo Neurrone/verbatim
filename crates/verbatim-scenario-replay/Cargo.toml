@@ -10,14 +10,14 @@ license.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 verbatim-config.workspace = true
-verbatim-core-rewrite.workspace = true
+verbatim-core.workspace = true
 verbatim-core-shell-logic.workspace = true
 verbatim-input.workspace = true
-verbatim-listener-logic-rewrite.workspace = true
+verbatim-listener-logic.workspace = true
 verbatim-model.workspace = true
 verbatim-protocol.workspace = true
-verbatim-outpost-logic-rewrite.workspace = true
-verbatim-reader-rules-rewrite = { workspace = true, features = ["replay"] }
+verbatim-outpost-logic.workspace = true
+verbatim-reader-rules = { workspace = true, features = ["replay"] }
 verbatim-recording.workspace = true
 verbatim-recording-db.workspace = true
 verbatim-scenario.workspace = true
@@ -29,7 +29,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 verbatim-audio.workspace = true
 # A test of an effect launches and runs a job by itself, by what only the
 # `sim` feature makes.
-verbatim-core-rewrite = { workspace = true, features = ["sim"] }
+verbatim-core = { workspace = true, features = ["sim"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-speech = { workspace = true, features = ["test-support"] }
 verbatim-test-temp.workspace = true

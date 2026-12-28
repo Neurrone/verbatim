@@ -1,7 +1,7 @@
-diff --git a/crates/verbatim-core-rewrite/src/features/events.rs b/crates/verbatim-core-rewrite/src/features/events.rs
+diff --git a/crates/verbatim-core/src/features/events.rs b/crates/verbatim-core/src/features/events.rs
 index 07b4a90..41fb16d 100644
---- a/crates/verbatim-core-rewrite/src/features/events.rs
-+++ b/crates/verbatim-core-rewrite/src/features/events.rs
+--- a/crates/verbatim-core/src/features/events.rs
++++ b/crates/verbatim-core/src/features/events.rs
 @@ -17,3 +17,3 @@ use crate::machinery::events::{Entry, entry};
  use crate::machinery::what::{
 -    Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, NameChange,
@@ -18,10 +18,10 @@ index 07b4a90..41fb16d 100644
 +];
 +
  /// An alert.
-diff --git a/crates/verbatim-core-rewrite/src/lib.rs b/crates/verbatim-core-rewrite/src/lib.rs
+diff --git a/crates/verbatim-core/src/lib.rs b/crates/verbatim-core/src/lib.rs
 index 6799a39..c4c503e 100644
---- a/crates/verbatim-core-rewrite/src/lib.rs
-+++ b/crates/verbatim-core-rewrite/src/lib.rs
+--- a/crates/verbatim-core/src/lib.rs
++++ b/crates/verbatim-core/src/lib.rs
 @@ -510,4 +510,5 @@ pub use machinery::what::{
      Alert, Caret, Carried, DescriptionChange, ElementSelected, Entered, Gained, Hide, Made,
 -    MadeByCore, NameChange, Notification, On, Runnable, Selection, SelectionAdd, SelectionRemove,
@@ -30,18 +30,18 @@ index 6799a39..c4c503e 100644
 +    SelectionRemove, SelectionWithin, Show, StateChange, TextChange, ValueChange, What,
 +    WindowOpened,
  };
-diff --git a/crates/verbatim-core-rewrite/src/machinery/events.rs b/crates/verbatim-core-rewrite/src/machinery/events.rs
+diff --git a/crates/verbatim-core/src/machinery/events.rs b/crates/verbatim-core/src/machinery/events.rs
 index 98b7233..0e213c0 100644
---- a/crates/verbatim-core-rewrite/src/machinery/events.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/events.rs
+--- a/crates/verbatim-core/src/machinery/events.rs
++++ b/crates/verbatim-core/src/machinery/events.rs
 @@ -556,2 +556,3 @@ pub(in crate::machinery) fn run<'a>(
              }
 +            What::MenuStart(data) => run_list(cx, lists::MENU_START, &on, data, start, event).await,
              What::Alert(data) => run_list(cx, lists::ALERT, &on, data, start, event).await,
-diff --git a/crates/verbatim-core-rewrite/src/machinery/what.rs b/crates/verbatim-core-rewrite/src/machinery/what.rs
+diff --git a/crates/verbatim-core/src/machinery/what.rs b/crates/verbatim-core/src/machinery/what.rs
 index 10bbb71..a951b77 100644
---- a/crates/verbatim-core-rewrite/src/machinery/what.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/what.rs
+--- a/crates/verbatim-core/src/machinery/what.rs
++++ b/crates/verbatim-core/src/machinery/what.rs
 @@ -81,2 +81,4 @@ pub enum What {
      Alert(Alert),
 +    /// A menu started: `menuStart`.
@@ -67,10 +67,10 @@ index 10bbb71..a951b77 100644
 +    }
 +}
  impl From<Alert> for What {
-diff --git a/crates/verbatim-core-rewrite/src/machinery/what/run.rs b/crates/verbatim-core-rewrite/src/machinery/what/run.rs
+diff --git a/crates/verbatim-core/src/machinery/what/run.rs b/crates/verbatim-core/src/machinery/what/run.rs
 index 4ed5a29..930283d 100644
---- a/crates/verbatim-core-rewrite/src/machinery/what/run.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/what/run.rs
+--- a/crates/verbatim-core/src/machinery/what/run.rs
++++ b/crates/verbatim-core/src/machinery/what/run.rs
 @@ -6,4 +6,4 @@ use super::{
      Alert, Caret, Carried, DescriptionChange, ElementSelected, Entered, Hide, Made, MadeByCore,
 -    NameChange, On, Runnable, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show,
@@ -86,10 +86,10 @@ index 4ed5a29..930283d 100644
      Alert,
 +    MenuStart,
      Selection,
-diff --git a/crates/verbatim-core-rewrite/src/machinery/what/told.rs b/crates/verbatim-core-rewrite/src/machinery/what/told.rs
+diff --git a/crates/verbatim-core/src/machinery/what/told.rs b/crates/verbatim-core/src/machinery/what/told.rs
 index 4c1f62d..ddd73e0 100644
---- a/crates/verbatim-core-rewrite/src/machinery/what/told.rs
-+++ b/crates/verbatim-core-rewrite/src/machinery/what/told.rs
+--- a/crates/verbatim-core/src/machinery/what/told.rs
++++ b/crates/verbatim-core/src/machinery/what/told.rs
 @@ -8,5 +8,5 @@ use super::run::{kept, kept_behaviours, reported};
  use super::{
 -    Alert, Caret, DescriptionChange, ElementSelected, Hide, MadeByCore, NameChange, Notification,

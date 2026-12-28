@@ -2,7 +2,7 @@
 //! to Core's inbox, and each pipe's writer.
 
 use verbatim_control::plane::{PlaneInbox, Responder};
-use verbatim_core_rewrite::{ChildKind, LaunchTicket};
+use verbatim_core::{ChildKind, LaunchTicket};
 use verbatim_core_shell_logic::child::{FromChild, child_log};
 use verbatim_core_shell_logic::inbox;
 use verbatim_input::FromHook;

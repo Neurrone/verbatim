@@ -2,7 +2,7 @@
 //! dropped: a key pressed as Verbatim quits among them, so that the replay tells it
 //! from one Core lost.
 
-use verbatim_core_rewrite::{Exit, Leaving};
+use verbatim_core::{Exit, Leaving};
 use verbatim_input::FromHook;
 use verbatim_live::core_shell::door::link::Arrived;
 use verbatim_recording::ids::LogId;

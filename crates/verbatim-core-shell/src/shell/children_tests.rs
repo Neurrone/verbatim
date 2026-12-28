@@ -10,9 +10,7 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
-use verbatim_core_rewrite::{
-    ChildKind, Effect, Input, Integrity, LaunchTicket, Open, ToChild, Unopened,
-};
+use verbatim_core::{ChildKind, Effect, Input, Integrity, LaunchTicket, Open, ToChild, Unopened};
 use verbatim_model::Pid;
 use verbatim_process::run::{ProcessRead, read_process};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};

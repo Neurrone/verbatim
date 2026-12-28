@@ -22,7 +22,7 @@ Terms used here:
 | Which Keeps wait for a write | The saver's queue |
 | Edits not sent, which windows are open, the number of the next change, the list of audio devices | The GUI's thread, `Dialog` (`crates/verbatim-gui/src/dialog.rs`) |
 
-The paths under `machinery` are in `crates/verbatim-core-rewrite/src`.
+The paths under `machinery` are in `crates/verbatim-core/src`.
 
 Core's is the only copy that is judged or saved. These parts hold values given to them:
 

@@ -2,7 +2,7 @@
 //! through no step a reader runs (ADR 0007, "The rewrite", "How Core asks the readers"). Each is a row of the real-API
 //! matrix (`crates/verbatim-protocol/matrix.txt`). The rewritten Core's
 //! exhaustive matches from each of its effects and shell work to its act,
-//! beside those types in `verbatim-core-rewrite`, and their test keep the list
+//! beside those types in `verbatim-core`, and their test keep the list
 //! to the acts Core makes.
 
 /// Declares the acts and their list together, so the list holds every act.

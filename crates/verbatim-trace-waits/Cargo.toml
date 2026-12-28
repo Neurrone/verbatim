@@ -10,7 +10,7 @@ license.workspace = true
 # edge records: they are built before this package's tests run
 # (`xtask/src/reach.rs`).
 [package.metadata.verbatim]
-runs = ["verbatim-core-rewrite", "verbatim-guardian", "verbatim-listener-rewrite", "verbatim-outpost-rewrite", "verbatim-synth-host"]
+runs = ["verbatim-core", "verbatim-guardian", "verbatim-listener", "verbatim-outpost", "verbatim-synth-host"]
 
 [dependencies]
 rustc-demangle.workspace = true

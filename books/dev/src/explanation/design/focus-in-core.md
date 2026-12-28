@@ -1,6 +1,6 @@
 # Focus in Core: NVDA's focus rules ported
 
-Core judges and speaks every focus as NVDA does, from NVDA's own functions: which events are accepted, which focus is queued, what the foreground object is, and what is said. This page gives the shape and the reasons; the mechanism is in Core's [focus](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-rewrite/src/machinery/focus.rs) and [speech](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-rewrite/src/machinery/speech.rs) modules, the pump that drains MSAA events in [Core's pump, drain and waits](pump.md), and the differences from NVDA in the parity entries for [focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md) and [focus announcement](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-announcement.md).
+Core judges and speaks every focus as NVDA does, from NVDA's own functions: which events are accepted, which focus is queued, what the foreground object is, and what is said. This page gives the shape and the reasons; the mechanism is in Core's [focus](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core/src/machinery/focus.rs) and [speech](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core/src/machinery/speech.rs) modules, the pump that drains MSAA events in [Core's pump, drain and waits](pump.md), and the differences from NVDA in the parity entries for [focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md) and [focus announcement](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-announcement.md).
 
 NVDA's citations here are to the pinned source under `nvda/source/`.
 
@@ -79,7 +79,7 @@ Verbatim's own program gets NVDA's own app module's two focus rules (`appModules
 
 ## The reader rules
 
-The rules NVDA writes as class methods, a simple child's parent at child 0 with no call, an MSAA list or tree item's place and level, the relations, are ported in the reader rules (`node.rs` and `values/` in `crates/verbatim-reader-rules-rewrite/src`), run by the reader that reads the object's facts in the same read, so the focus ancestry and every later read get them. An item's place is chosen by the classes NVDA's `_staticMap` chooses, by the window class and the MSAA role, never by the child id alone, so a list view's scroll bar is no item.
+The rules NVDA writes as class methods, a simple child's parent at child 0 with no call, an MSAA list or tree item's place and level, the relations, are ported in the reader rules (`node.rs` and `values/` in `crates/verbatim-reader-rules/src`), run by the reader that reads the object's facts in the same read, so the focus ancestry and every later read get them. An item's place is chosen by the classes NVDA's `_staticMap` chooses, by the window class and the MSAA role, never by the child id alone, so a list view's scroll bar is no item.
 
 ## A dialog's text
 

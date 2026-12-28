@@ -45,7 +45,7 @@ use verbatim_live::core_shell::door::guardian::{Started, Stops};
 use verbatim_protocol::peer::end::CoreEnd;
 
 use verbatim_control::plane::{ControlPlane, CoreSink, PlaneInbox, Responder};
-use verbatim_core_rewrite::{Reducer, Wake};
+use verbatim_core::{Reducer, Wake};
 
 use crate::saver::Saver;
 use crate::windows::HeldProcess;

@@ -10,11 +10,11 @@ use verbatim_protocol::peer::batch::{Op, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NamesIds, NodeRef, UiaNode};
 use verbatim_protocol::peer::{FromOutpost, RequestNumber};
-use verbatim_reader_rules_rewrite::registration::Asked;
-use verbatim_reader_rules_rewrite::registration::FollowHeard;
-use verbatim_reader_rules_rewrite::role::FollowRegistered;
-use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_reader_rules_rewrite::shell::Item;
+use verbatim_reader_rules::registration::Asked;
+use verbatim_reader_rules::registration::FollowHeard;
+use verbatim_reader_rules::role::FollowRegistered;
+use verbatim_reader_rules::run::Run;
+use verbatim_reader_rules::shell::Item;
 use verbatim_recording::recorder::testing::by;
 use verbatim_win32::threads::Mta;
 

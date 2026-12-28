@@ -5,7 +5,7 @@
 
 use std::num::NonZeroU64;
 
-use verbatim_core_rewrite::Reducer;
+use verbatim_core::Reducer;
 use verbatim_core_shell_logic::serve::Steps;
 
 use super::Core;

@@ -1,4 +1,4 @@
-//! Embeds the application manifest into `verbatim-core-rewrite.exe`, whose
+//! Embeds the application manifest into `verbatim-core.exe`, whose
 //! main thread runs Verbatim's GUI.
 //!
 //! wxWidgets checks at startup that the process declares Common Controls v6
@@ -35,8 +35,8 @@ fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));
     sounds::copy_sounds(&manifest_dir.join("../../sounds"));
     source_commit::source_commit(&manifest_dir);
-    let manifest = manifest_dir.join("verbatim-core-rewrite.exe.manifest");
-    println!("cargo:rerun-if-changed=verbatim-core-rewrite.exe.manifest");
+    let manifest = manifest_dir.join("verbatim-core.exe.manifest");
+    println!("cargo:rerun-if-changed=verbatim-core.exe.manifest");
     if env::var("CARGO_CFG_TARGET_ENV").ok().as_deref() != Some("msvc") {
         return;
     }

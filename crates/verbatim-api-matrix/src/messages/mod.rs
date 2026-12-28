@@ -21,7 +21,7 @@ use verbatim_protocol::peer::batch::{Done, Earlier, Op, StepOutcome, StepPlace, 
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::reference::PlainWindow;
 use verbatim_protocol::peer::{CoreRef, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, TextNodeRef};
-use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_reader_rules::run::Run;
 
 use crate::common::{
     CLIENT, Child, Job, MockApp, Outcome, Reached, batch, hung_after, property_after, read,

@@ -35,11 +35,11 @@ pub struct Images {
 }
 
 /// The rewrite's Core.
-pub(super) const REWRITE_CORE: &str = "verbatim-core-rewrite.exe";
+pub(super) const REWRITE_CORE: &str = "verbatim-core.exe";
 /// The rewrite's listener, which Core starts.
-pub(super) const REWRITE_LISTENER: &str = "verbatim-listener-rewrite.exe";
+pub(super) const REWRITE_LISTENER: &str = "verbatim-listener.exe";
 /// The rewrite's outpost, one per application, which Core starts.
-pub(super) const REWRITE_OUTPOST: &str = "verbatim-outpost-rewrite.exe";
+pub(super) const REWRITE_OUTPOST: &str = "verbatim-outpost.exe";
 
 /// The rewrite: the guardian, which starts Core in its generation job,
 /// and Core's outposts and listener, under Core. Core counts as one of the

@@ -10,8 +10,7 @@ use crate::DATABASE;
 
 /// The database of each committed recording.
 fn kept() -> Vec<PathBuf> {
-    let features =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../verbatim-core-rewrite/src/features");
+    let features = Path::new(env!("CARGO_MANIFEST_DIR")).join("../verbatim-core/src/features");
     let entries = |folder: &Path| -> Vec<PathBuf> {
         let entries = std::fs::read_dir(folder).into_iter().flatten();
         entries.map(|entry| entry.unwrap().path()).collect()

@@ -16,8 +16,8 @@
 //!   is one ready wait.
 //!
 //! It prints, for every thread of the processes named (by default
-//! `verbatim-guardian.exe`, `verbatim-core-rewrite.exe`,
-//! `verbatim-outpost-rewrite.exe`, `verbatim-listener-rewrite.exe` and
+//! `verbatim-guardian.exe`, `verbatim-core.exe`,
+//! `verbatim-outpost.exe`, `verbatim-listener.exe` and
 //! `verbatim-synth-host.exe`),
 //! its process, id and name, how many times it was woken (readied from a
 //! wait), its time on a processor (from a context switch giving it one to
@@ -262,9 +262,9 @@ fn u64_at(data: &[u8], offset: usize) -> Option<u64> {
 /// The processes reported when none is named: Verbatim's.
 const DEFAULT_PROCESSES: [&str; 5] = [
     "verbatim-guardian.exe",
-    "verbatim-core-rewrite.exe",
-    "verbatim-outpost-rewrite.exe",
-    "verbatim-listener-rewrite.exe",
+    "verbatim-core.exe",
+    "verbatim-outpost.exe",
+    "verbatim-listener.exe",
     "verbatim-synth-host.exe",
 ];
 

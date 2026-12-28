@@ -2,7 +2,7 @@
 //! figures of `crates/verbatim-core-shell/src/latency_tests.rs`, whose
 //! ledger this replaces.
 
-use verbatim_core_rewrite::{Path, Unsaid};
+use verbatim_core::{Path, Unsaid};
 use verbatim_log::LineKind;
 use verbatim_protocol::cause::{Began, Cause, Check, SeenKey};
 use verbatim_protocol::latency::{LatencyRecord, LatencyStageKind as Kind};

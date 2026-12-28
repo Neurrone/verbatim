@@ -52,8 +52,8 @@ pub fn copied_without_readers(names: &Names) -> PathBuf {
 pub fn copied(names: &Names, settings: &str) -> PathBuf {
     let guardian = copied_without_readers(names);
     for beside in [
-        "verbatim-listener-rewrite.exe",
-        "verbatim-outpost-rewrite.exe",
+        "verbatim-listener.exe",
+        "verbatim-outpost.exe",
         "verbatim-recorder.exe",
     ] {
         copy_into(&core().with_file_name(beside), &names.copies());

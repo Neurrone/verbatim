@@ -12,11 +12,11 @@ use verbatim_model::objects::ElementKey;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{EventKind, UiaEvent};
-use verbatim_reader_rules_rewrite::event::Said;
-use verbatim_reader_rules_rewrite::platform::{Access, Call, Runs, Value, cached};
-use verbatim_reader_rules_rewrite::registration::FollowHeard;
-use verbatim_reader_rules_rewrite::role::FollowRegistered;
-use verbatim_reader_rules_rewrite::values::uia;
+use verbatim_reader_rules::event::Said;
+use verbatim_reader_rules::platform::{Access, Call, Runs, Value, cached};
+use verbatim_reader_rules::registration::FollowHeard;
+use verbatim_reader_rules::role::FollowRegistered;
+use verbatim_reader_rules::values::uia;
 use verbatim_recording::recorder::unrecorded;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{

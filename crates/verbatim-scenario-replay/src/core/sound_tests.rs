@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use verbatim_audio::Sound;
 use verbatim_config::{Indication, IndicationSetting, Presentation, Rendering, SoundSource, Theme};
-use verbatim_core_rewrite::Effect;
+use verbatim_core::Effect;
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_model::{
@@ -205,7 +205,7 @@ fn judged(it: Given, (recorded, then): (&[Given], Then), (done, with): (&[Given]
 fn does(core: &mut Core, it: Given) {
     match it.cause() {
         Cause::Event(earcon) => {
-            let play = Effect::Play(verbatim_core_rewrite::Sounded::fixture(earcon, trace()));
+            let play = Effect::Play(verbatim_core::Sounded::fixture(earcon, trace()));
             let applied = core
                 .shell
                 .apply(play, Time(0), &core.turns, &mut Vec::new());

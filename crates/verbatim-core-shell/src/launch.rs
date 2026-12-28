@@ -13,7 +13,7 @@ use std::os::windows::io::OwnedHandle;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use verbatim_core_rewrite::{ChildKind, LaunchTicket};
+use verbatim_core::{ChildKind, LaunchTicket};
 use verbatim_live::core_shell::door::launch::EVENT_PIPE_BUFFER;
 use verbatim_live::core_shell::door::launch::{
     ChildEnds, ChildSpec, CrashLink, EndRefused, Kept, ReaderGiven, launch_kept,
@@ -129,8 +129,8 @@ impl Launcher {
         generation: NonZeroU32,
     ) -> Self {
         Self {
-            listener: folder.join("verbatim-listener-rewrite.exe"),
-            outpost: folder.join("verbatim-outpost-rewrite.exe"),
+            listener: folder.join("verbatim-listener.exe"),
+            outpost: folder.join("verbatim-outpost.exe"),
             options,
             windows_crash_dumps,
             ignored,

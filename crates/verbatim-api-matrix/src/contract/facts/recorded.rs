@@ -11,11 +11,11 @@ use verbatim_protocol::peer::FromOutpost;
 use verbatim_protocol::peer::batch::{Op, Subject};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::walk::StepMove;
-use verbatim_reader_rules_rewrite::arena::Names;
-use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::platform::{Apis, Platform, ReadsBy, ReplayMayBlock, Runs};
-use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
+use verbatim_reader_rules::arena::Names;
+use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::platform::{Apis, Platform, ReadsBy, ReplayMayBlock, Runs};
+use verbatim_reader_rules::run::Run;
+use verbatim_reader_rules::worker::{Job, Outcome, Worker};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::memory::Memory;
 use verbatim_scenario_replay::judge::Judge;
@@ -34,7 +34,7 @@ const WORKER: WorkerId = WorkerId::mint(1);
 /// several runs.
 fn read<A: Apis<MayBlock = B>, B>(worker: &mut Worker<A>, reached: Op) -> String
 where
-    FromOutpost: verbatim_reader_rules_rewrite::role::Role<A::Element>,
+    FromOutpost: verbatim_reader_rules::role::Role<A::Element>,
 {
     worker.platform.lend_at_most(1_000);
     let mut ran = |steps| {

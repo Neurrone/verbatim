@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 use verbatim_recording::recorder::testing::by;
 
-use verbatim_core_rewrite::{ChildKind, Effect, Input, LaunchTicket, Open};
+use verbatim_core::{ChildKind, Effect, Input, LaunchTicket, Open};
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_process::crash::{CrashLink, CrashWatch, Snapshot};
 use verbatim_process::guardian::job::{Access, ProcessHandle};

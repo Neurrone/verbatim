@@ -51,7 +51,7 @@ use windows::Win32::UI::Accessibility::{
 
 use verbatim_ia2::Accessible;
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_reader_rules_rewrite::platform::{Apis, CallbackApis};
+use verbatim_reader_rules::platform::{Apis, CallbackApis};
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::{ById, IdRequest, InMta, Uia};
 use verbatim_win32::process::QueryHandle;

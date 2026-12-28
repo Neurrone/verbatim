@@ -18,7 +18,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 /// thread, or a callback thread of UI Automation's, is never given one.
 /// Three kinds of work that may block ask for one, so they do not compile
 /// there: opening a reader's element on its way to a worker
-/// (`verbatim_reader_rules_rewrite::platform::UnopenedElement::open`),
+/// (`verbatim_reader_rules::platform::UnopenedElement::open`),
 /// whose last release can call into its application,
 /// `verbatim_process::Contained::kill`, which waits for a process to end,
 /// and the waiting close of a UI Automation registration

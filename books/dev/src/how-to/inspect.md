@@ -24,8 +24,8 @@ target\debug\verbatim-guardian.exe
 `cargo verbatim-build` is an alias, defined in `.cargo/config.toml`, for
 `cargo build -p verbatim-guardian -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-synth-host`.
 
-The guardian starts Core, `verbatim-core-rewrite.exe`, from its own folder,
-and Core finds `verbatim-outpost-rewrite.exe`, `verbatim-listener-rewrite.exe`
+The guardian starts Core, `verbatim-core.exe`, from its own folder,
+and Core finds `verbatim-outpost.exe`, `verbatim-listener.exe`
 and `verbatim-synth-host.exe` next
 to its own executable; without the synthesizer host, no synthesizer can
 start. Building `verbatim-synth-host` also puts eSpeak NG's compiled
@@ -115,7 +115,7 @@ The subcommands:
   To compare a UIA application's
   focus reads with and without remote operations, set
   `remote_operations = false` under `[uia]` in `settings.toml` next to
-  `verbatim-core-rewrite.exe` and restart Verbatim: its outposts then read every UIA
+  `verbatim-core.exe` and restart Verbatim: its outposts then read every UIA
   focus's ancestors with the classic walk, one call per ancestor. The
   default is on.
 

@@ -1,0 +1,33 @@
+[package]
+name = "verbatim-core"
+description = "The rewrite's Core: one queue of jobs, the reducer that runs them, and the records they write"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# The simulator's checks, which compare what jobs read, and `sim`, the
+# Core rig's builders of inputs, for other crates' tests.
+sim = ["verbatim-protocol/fixtures", "verbatim-settings/fixtures"]
+
+[dependencies]
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+verbatim-control-protocol.workspace = true
+verbatim-input.workspace = true
+verbatim-model.workspace = true
+verbatim-settings.workspace = true
+verbatim-window-classes.workspace = true
+verbatim-protocol.workspace = true
+verbatim-text.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[dev-dependencies]
+verbatim-input = { workspace = true, features = ["fixtures"] }
+verbatim-protocol = { workspace = true, features = ["fixtures"] }
+# The doctests use the probe, which only the simulator's feature builds.
+verbatim-core = { path = ".", features = ["sim"] }
+
+[lints]
+workspace = true

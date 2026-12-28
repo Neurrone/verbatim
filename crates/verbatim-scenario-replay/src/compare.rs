@@ -182,7 +182,7 @@ mod tests {
             (alike, String::from_utf8(out).unwrap())
         };
         let scenarios = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../verbatim-core-rewrite/src/features/focus/scenarios");
+            .join("../verbatim-core/src/features/focus/scenarios");
         let one = scenarios.join("theme_sounds");
         let same = "Recordings compared: 1. Alike: 1. Not: 0.\n";
         assert_eq!(compared(&one, &one.join(DATABASE)), (true, same.to_owned()));
@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn a_recording_that_lost_lines_is_not_alike_and_says_so() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../verbatim-core-rewrite/src/features/focus/scenarios/theme_sounds")
+            .join("../verbatim-core/src/features/focus/scenarios/theme_sounds")
             .join(DATABASE);
         let whole = load(&path).unwrap();
         let mut gapped = whole.clone();

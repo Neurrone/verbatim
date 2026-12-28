@@ -9,8 +9,8 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{Changed, StateBy, UiaEvent};
-use verbatim_reader_rules_rewrite::event::{FOLLOWED, Said};
-use verbatim_reader_rules_rewrite::registration::FollowHeard;
+use verbatim_reader_rules::event::{FOLLOWED, Said};
+use verbatim_reader_rules::registration::FollowHeard;
 
 use crate::common::{
     Child, FOLLOW, MockApp, Reader, WAIT, follow_as, node_of, property, reached, text,

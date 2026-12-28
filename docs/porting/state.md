@@ -36,14 +36,14 @@ A node's states keep only independent facts: one optional check state and one op
 
 ## Core: the focus
 
-Built as `core.focus` ([`machinery/focus/record.rs`](../../crates/verbatim-core-rewrite/src/machinery/focus/record.rs)): the committed focus with its ancestry, each entry's behaviours (`Composed`), what was last said of it (`Reported`) and the review position. The last queued focus is the queue's ("Core: the queue"). Focus speech's subjects are each utterance's record in `core.utterances` (`machinery/speech.rs`). Planned:
+Built as `core.focus` ([`machinery/focus/record.rs`](../../crates/verbatim-core/src/machinery/focus/record.rs)): the committed focus with its ancestry, each entry's behaviours (`Composed`), what was last said of it (`Reported`) and the review position. The last queued focus is the queue's ("Core: the queue"). Focus speech's subjects are each utterance's record in `core.utterances` (`machinery/speech.rs`). Planned:
 
 - The sleeping focus of the secure desktop, which keeps the ancestry held, with its nodes or detached, to restore.
 - `Column`, `ReviewMode` and `Rebuild` beside the review position, with the line keys, the review modes and the miss build; the navigator apart from the focus and the had-focus mark, shaped by [the focus phase](../roadmap/focus.md).
 
 ## Core: feature records
 
-Built: say-all (`features/say_all.rs`), the synthesizer settings ring (`features/synth_settings_ring.rs`), the tree level last said (`features/announcement.rs`), the settings file's read (`Loaded`, `crates/verbatim-config/src/store.rs`), the profiles (`core.settings`, [`machinery/settings.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings.rs)) and the press tally (`core.presses`, [`machinery/commands.rs`](../../crates/verbatim-core-rewrite/src/machinery/commands.rs)). Planned:
+Built: say-all (`features/say_all.rs`), the synthesizer settings ring (`features/synth_settings_ring.rs`), the tree level last said (`features/announcement.rs`), the settings file's read (`Loaded`, `crates/verbatim-config/src/store.rs`), the profiles (`core.settings`, [`machinery/settings.rs`](../../crates/verbatim-core/src/machinery/settings.rs)) and the press tally (`core.presses`, [`machinery/commands.rs`](../../crates/verbatim-core/src/machinery/commands.rs)). Planned:
 
 - Say-all's reading adds `caret: Follows` and `held: Held` to `Running`, and `Idle(LastRun)`:
   ```rust
@@ -143,7 +143,7 @@ enum Control { Local, Remote }
 
 ## Core: the queue
 
-Built in [`machinery/queue.rs`](../../crates/verbatim-core-rewrite/src/machinery/queue.rs), with the last queued focus (`LastQueuedFocus`, `machinery/queue/last_focus.rs`) and the MSAA events no pump has sorted, NVDA's one menu slot among them (`Limiter`, `handlers/iaccessible_handler/ordered_win_event_limiter.rs`).
+Built in [`machinery/queue.rs`](../../crates/verbatim-core/src/machinery/queue.rs), with the last queued focus (`LastQueuedFocus`, `machinery/queue/last_focus.rs`) and the MSAA events no pump has sorted, NVDA's one menu slot among them (`Limiter`, `handlers/iaccessible_handler/ordered_win_event_limiter.rs`).
 
 ## Core's process: its other reducers
 
@@ -154,11 +154,11 @@ Built in [`machinery/queue.rs`](../../crates/verbatim-core-rewrite/src/machinery
 
 ## The listener
 
-Its built state is [the listener's guide](../../crates/verbatim-listener-logic-rewrite/src/lib.rs). Planned: custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in.
+Its built state is [the listener's guide](../../crates/verbatim-listener-logic/src/lib.rs). Planned: custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in.
 
 ## An outpost
 
-Built: its program and its requests ([`verbatim-outpost-logic-rewrite`](../../crates/verbatim-outpost-logic-rewrite/src/lib.rs)), and, shared with the listener in [`verbatim-reader-rules-rewrite`](../../crates/verbatim-reader-rules-rewrite/src/lib.rs), its workers (`Crew`), the objects Core holds with what backs each (`Ids`), and what a worker keeps of them (`Arena`). Planned:
+Built: its program and its requests ([`verbatim-outpost-logic`](../../crates/verbatim-outpost-logic/src/lib.rs)), and, shared with the listener in [`verbatim-reader-rules`](../../crates/verbatim-reader-rules/src/lib.rs), its workers (`Crew`), the objects Core holds with what backs each (`Ids`), and what a worker keeps of them (`Arena`). Planned:
 
 - The reducer's life: `enum Life { Serving, Releasing { until: Due }, Stopping { reason: StopReason } }`.
 - Two more kinds of backing: `Helper { helper_gen, id } | ObjectModel { source, id }`.

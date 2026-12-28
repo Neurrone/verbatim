@@ -9,7 +9,7 @@ use std::rc::Rc;
 use verbatim_windows_calls::api::route::Route;
 
 use verbatim_config::{Loaded, Settings};
-use verbatim_core_rewrite::{Input, Reducer, ReducerStart, sim};
+use verbatim_core::{Input, Reducer, ReducerStart, sim};
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_model::Pid;
 use verbatim_model::stroke::{SentTransition, Stroke};
@@ -418,7 +418,7 @@ fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
             watches(recorder, own);
             recorder.clock(5);
             if item == "Unwaited" {
-                launches(recorder, 3, verbatim_core_rewrite::ChildKind::Outpost);
+                launches(recorder, 3, verbatim_core::ChildKind::Outpost);
             }
         });
         if closes {
@@ -440,7 +440,7 @@ fn watches(recorder: &'static Recorder, run: ProcessRun) {
 /// Writes what Core's first step does: it asks speech for a synthesizer, reports
 /// its start and launches the listener.
 fn starts(recorder: &'static Recorder) {
-    use verbatim_core_rewrite::ChildKind;
+    use verbatim_core::ChildKind;
     use verbatim_recording::recorder::{Carrier, carrier};
     let [first, fallback] = ["espeak", "onecore"].map(|id| Wanted {
         synthesizer: SynthId::new(id),
@@ -471,7 +471,7 @@ fn starts(recorder: &'static Recorder) {
 }
 
 /// Writes the launch of the child `number`, of this kind.
-fn launches(recorder: &'static Recorder, number: u64, kind: verbatim_core_rewrite::ChildKind) {
+fn launches(recorder: &'static Recorder, number: u64, kind: verbatim_core::ChildKind) {
     use verbatim_core_shell_logic::act::Act;
     use verbatim_windows_calls::api::HandOff as _;
     let generation = PeerGeneration(RequestNumber(NonZeroU64::new(number).unwrap()));
@@ -616,7 +616,7 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
                     windows.open_run(own).unwrap();
                     watches(recorder, own);
                     recorder.clock(5);
-                    launches(recorder, 3, verbatim_core_rewrite::ChildKind::Outpost);
+                    launches(recorder, 3, verbatim_core::ChildKind::Outpost);
                 }
             }
             // Handed on by another thread, as the one that waits for it is.

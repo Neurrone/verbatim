@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 
-use verbatim_listener_logic_rewrite::root::ListenerRoot;
-use verbatim_reader_rules_rewrite::shell::{Reading as PipeReading, Woke};
+use verbatim_listener_logic::root::ListenerRoot;
+use verbatim_reader_rules::shell::{Reading as PipeReading, Woke};
 use verbatim_recording::line::{Halt, Line};
 use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_windows_calls::api::{ClockApi, Frames, LiveTurns};

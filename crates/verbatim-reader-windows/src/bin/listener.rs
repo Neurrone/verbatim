@@ -1,5 +1,5 @@
-//! `verbatim-listener-rewrite.exe`: the rewrite's focus listener, its root
-//! (`verbatim_listener_logic_rewrite::Listener`) served by the reader shell
+//! `verbatim-listener.exe`: the rewrite's focus listener, its root
+//! (`verbatim_listener_logic::Listener`) served by the reader shell
 //! over Core's pipes.
 //!
 //! Started with `--pipe-in <handle> --pipe-out <handle>
@@ -8,9 +8,9 @@
 //! overlapped pipe ends it inherited. It reaches Windows through
 //! `verbatim-live` alone.
 
-use verbatim_listener_logic_rewrite::root::ListenerRoot;
+use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_live::reader::{self, platform::Element, shell};
-use verbatim_reader_rules_rewrite::platform::Runs;
+use verbatim_reader_rules::platform::Runs;
 
 fn main() {
     let (ignored, started) = reader::listener(env!("VERBATIM_COMMIT"));

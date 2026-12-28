@@ -13,7 +13,7 @@ pub fn all() -> Supported {
 }
 
 /// The behaviours of Core today that the format names, `Is` in
-/// `crates/verbatim-core-rewrite/src/objects/behaviours.rs`, and the events
+/// `crates/verbatim-core/src/objects/behaviours.rs`, and the events
 /// that move the focus.
 pub fn core_of_today() -> Supported {
     let behaviours = [

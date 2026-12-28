@@ -7,7 +7,7 @@ use verbatim_protocol::peer::batch::{
 };
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{Baseline, ReaderRef, TextNodeRef};
-use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_reader_rules::run::Run;
 
 use crate::common::{
     Api, Child, Job, MockApp, Outcome, Reader, abandoned, baseline, batch, caret, reached,

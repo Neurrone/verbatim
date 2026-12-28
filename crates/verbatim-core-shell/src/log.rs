@@ -3,7 +3,7 @@
 //! its children's ends (ADR 0011, "Logging and latency") and
 //! the gestures. A defect of Verbatim's own fails an end-to-end scenario.
 
-use verbatim_core_rewrite::{Decision, Severity};
+use verbatim_core::{Decision, Severity};
 use verbatim_core_shell_logic::ExitRead;
 use verbatim_input::RaisedGesture;
 use verbatim_live::core_shell::door::run::{ProcessName, ended};
@@ -93,7 +93,7 @@ pub fn gesture(raised: &RaisedGesture) {
 #[cfg(test)]
 mod tests {
     use super::{closes_its_log, end_is_defect};
-    use verbatim_core_rewrite::{Decision, Defect, Severity};
+    use verbatim_core::{Decision, Defect, Severity};
     use verbatim_protocol::peer::PeerGeneration;
     use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 

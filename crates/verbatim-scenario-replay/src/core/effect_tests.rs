@@ -2,7 +2,7 @@
 //! on the paths only a defect of Core's takes.
 
 use verbatim_config::dialog::{ChangeNumber, Shown, ToDialog};
-use verbatim_core_rewrite::{Decision, Defect, Effect, Input, LaunchTicket, ToChild, probe, sim};
+use verbatim_core::{Decision, Defect, Effect, Input, LaunchTicket, ToChild, probe, sim};
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};

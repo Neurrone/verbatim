@@ -73,7 +73,7 @@ fn main() {
 
     // The example's program needs Core's manifest, without which wxWidgets opens
     // a warning before any window (`verbatim-core-shell/build.rs`).
-    let manifest = "../verbatim-core-shell/verbatim-core-rewrite.exe.manifest";
+    let manifest = "../verbatim-core-shell/verbatim-core.exe.manifest";
     println!("cargo:rerun-if-changed={manifest}");
     if env::var("CARGO_CFG_TARGET_ENV").ok().as_deref() == Some("msvc") {
         let folder = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));

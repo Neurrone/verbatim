@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_core_rewrite::{Reducer, ToChild};
+use verbatim_core::{Reducer, ToChild};
 use verbatim_core_shell_logic::Composing;
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::FromChild;
@@ -69,7 +69,7 @@ enum State {
 #[derive(Debug)]
 enum Stopped {
     /// Core asked its shell to exit.
-    Exit(verbatim_core_rewrite::Exit),
+    Exit(verbatim_core::Exit),
     /// A read of its shell's missed ([`State::Missed`]).
     Missed(Missed),
     /// What its thread took did not read back ([`State::Unread`]).
@@ -105,8 +105,8 @@ impl std::convert::From<Missed> for Stopped {
     }
 }
 
-impl std::convert::From<verbatim_core_rewrite::Exit> for Stopped {
-    fn from(asked: verbatim_core_rewrite::Exit) -> Self {
+impl std::convert::From<verbatim_core::Exit> for Stopped {
+    fn from(asked: verbatim_core::Exit) -> Self {
         Self::Exit(asked)
     }
 }

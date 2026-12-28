@@ -10,7 +10,7 @@ use std::rc::Rc;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_windows_calls::api::route::Route;
 
-use verbatim_core_rewrite::ToChild;
+use verbatim_core::ToChild;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Pid, TraceId, WindowHandle};
 use verbatim_protocol::peer::fixtures::{self, TRACE};
@@ -21,13 +21,13 @@ use verbatim_protocol::peer::{
     Assignment, FromListener, Id, Keeper, ProcessKey, ProcessRun, RequestNumber, WinEvent,
     WinEventTell,
 };
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element};
-use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
-use verbatim_reader_rules_rewrite::platform::Runs;
-use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_rules_rewrite::shell::{self, Item, Left, Stopped};
-use verbatim_reader_rules_rewrite::win_event::set_hooks;
+use verbatim_reader_rules::bench::{Bench, Did, Element};
+use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::event::{EventTraces, Listened};
+use verbatim_reader_rules::platform::Runs;
+use verbatim_reader_rules::reader::Effect;
+use verbatim_reader_rules::shell::{self, Item, Left, Stopped};
+use verbatim_reader_rules::win_event::set_hooks;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{IoFailure, Kind, Over, Take, Unwritten};
 use verbatim_recording::memory::Memory;

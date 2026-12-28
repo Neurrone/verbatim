@@ -23,7 +23,7 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use verbatim_core_rewrite::{Input, Leaving, Speech, ToChild};
+use verbatim_core::{Input, Leaving, Speech, ToChild};
 use verbatim_model::{Message, SegmentContent, UtteranceId};
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::recording::{

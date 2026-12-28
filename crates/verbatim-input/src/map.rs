@@ -126,7 +126,7 @@ impl fmt::Display for TableGeneration {
 }
 
 /// What the hook judges keys by. Core makes it whole from its settings, in one place
-/// (`hook_rules` in `verbatim-core-rewrite`).
+/// (`hook_rules` in `verbatim-core`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct HookRules {
     /// What the settings say of how keys are judged.

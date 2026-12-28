@@ -10,10 +10,10 @@ use verbatim_live::reader::platform::Element;
 use verbatim_live::reader::worker::InTurn;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::{EventKind, EventThread, FromListener, WinEventTell};
-use verbatim_reader_rules_rewrite::event::{Heard, Listened};
-use verbatim_reader_rules_rewrite::registration::Asked;
-use verbatim_reader_rules_rewrite::role::ListenerAnswer;
-use verbatim_reader_rules_rewrite::shell::Item;
+use verbatim_reader_rules::event::{Heard, Listened};
+use verbatim_reader_rules::registration::Asked;
+use verbatim_reader_rules::role::ListenerAnswer;
+use verbatim_reader_rules::shell::Item;
 use verbatim_recording::recorder::testing::by;
 use verbatim_win32::threads::Mta;
 

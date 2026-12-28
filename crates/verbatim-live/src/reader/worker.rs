@@ -29,13 +29,13 @@ use std::sync::mpsc::Receiver;
 
 use verbatim_log::{self as log, Category};
 
-use verbatim_reader_rules_rewrite::crew::WorkerId;
+use verbatim_reader_rules::crew::WorkerId;
 
 pub use crate::{Lease, Leased};
-use verbatim_reader_rules_rewrite::job::{self, Catch, Serving, Taken, Unwound};
-use verbatim_reader_rules_rewrite::saved::{Saved, Unsaved};
-use verbatim_reader_rules_rewrite::shell::Item;
-use verbatim_reader_rules_rewrite::worker::Worker;
+use verbatim_reader_rules::job::{self, Catch, Serving, Taken, Unwound};
+use verbatim_reader_rules::saved::{Saved, Unsaved};
+use verbatim_reader_rules::shell::Item;
+use verbatim_reader_rules::worker::Worker;
 use verbatim_recording::line::{Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, Stamped, carrier};
 use verbatim_win32::threads::{MayBlock, Mta};
@@ -43,7 +43,7 @@ use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::{LiveTurns, Over, Turn};
 
 use verbatim_process::panics::catching;
-use verbatim_reader_rules_rewrite::platform::Runs;
+use verbatim_reader_rules::platform::Runs;
 
 use crate::System;
 use crate::reader::platform::{Element, WinApis};

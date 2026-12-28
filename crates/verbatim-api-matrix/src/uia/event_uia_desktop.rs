@@ -5,8 +5,8 @@
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{LiveSetting, NotificationKind, NotificationProcessing};
 use verbatim_protocol::peer::{EventKind, UiaEvent};
-use verbatim_reader_rules_rewrite::event::Said;
-use verbatim_reader_rules_rewrite::registration::desktop_parts;
+use verbatim_reader_rules::event::Said;
+use verbatim_reader_rules::registration::desktop_parts;
 
 use crate::common::{Listener, MockApp};
 

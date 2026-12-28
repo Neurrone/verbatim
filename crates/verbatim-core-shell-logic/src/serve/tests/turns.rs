@@ -176,7 +176,7 @@ fn a_failed_wait_is_cores_last_input() {
     let Ended::WaitFailed(error) = ended else {
         panic!("{ended:?}");
     };
-    let ended: Ended<verbatim_core_rewrite::Exit> = Ended::WaitFailed(error);
+    let ended: Ended<verbatim_core::Exit> = Ended::WaitFailed(error);
     let ended = ended.leaving(turns, |_, _| panic!("no exit was asked"));
     assert!(matches!(ended, Ended::WaitFailed(_)), "{ended:?}");
     let log = memory.log().unwrap();

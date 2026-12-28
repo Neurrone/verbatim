@@ -10,7 +10,7 @@ use std::fmt;
 
 use serde::Deserialize;
 use serde_json::Value;
-use verbatim_core_rewrite::commands;
+use verbatim_core::commands;
 use verbatim_input::TableGeneration;
 use verbatim_recording::line::{Kind, Sent};
 use verbatim_windows_calls::api::route::Route;

@@ -22,10 +22,10 @@ use verbatim_live::reader::platform::{Element, WinPlatform};
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_reader_rules_rewrite::answers::value;
-use verbatim_reader_rules_rewrite::platform::{Access, Call, CallError, Condition, Value, cached};
-use verbatim_reader_rules_rewrite::role::FollowRegistered;
-use verbatim_reader_rules_rewrite::values::uia;
+use verbatim_reader_rules::answers::value;
+use verbatim_reader_rules::platform::{Access, Call, CallError, Condition, Value, cached};
+use verbatim_reader_rules::role::FollowRegistered;
+use verbatim_reader_rules::values::uia;
 use verbatim_uia::{
     ElementExt as _, Part, Registration, Scope, Subscription, UIA_CONNECTION_TIMEOUT, Uia,
 };

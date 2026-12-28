@@ -5,7 +5,7 @@
 
 use verbatim_config::Settings;
 use verbatim_config::dialog::{ToDialog, WaitingKeep};
-use verbatim_core_rewrite::{
+use verbatim_core::{
     ChildKind, Decision, DumpAnswer, Exit, Idleness, LaunchTicket, Reply, Started, ToChild,
 };
 use verbatim_input::RaisedGesture;

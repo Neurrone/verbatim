@@ -353,7 +353,7 @@ fn close(handle: HANDLE) {
     }
 }
 
-/// The executable file name, such as `verbatim-outpost-rewrite.exe`, of the process
+/// The executable file name, such as `verbatim-outpost.exe`, of the process
 /// an open handle names.
 pub(crate) fn image_name_of(handle: &OwnedHandle) -> Option<String> {
     let path = image_path(HANDLE(handle.as_raw_handle()))?;

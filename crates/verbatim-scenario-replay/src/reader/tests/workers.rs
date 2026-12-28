@@ -5,11 +5,11 @@ use super::*;
 use verbatim_windows_calls::api::route::Route;
 
 use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
-use verbatim_reader_rules_rewrite::bench::Uncaught;
-use verbatim_reader_rules_rewrite::job::{Taken, ToWorker};
-use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_reader_rules_rewrite::shell::Ending;
-use verbatim_reader_rules_rewrite::worker::Outcome;
+use verbatim_reader_rules::bench::Uncaught;
+use verbatim_reader_rules::job::{Taken, ToWorker};
+use verbatim_reader_rules::run::Run;
+use verbatim_reader_rules::shell::Ending;
+use verbatim_reader_rules::worker::Outcome;
 
 /// A worker the reader could not start tells the root so before its first
 /// turn, by Windows' own failure, which the replay takes from the

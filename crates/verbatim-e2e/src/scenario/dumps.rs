@@ -286,14 +286,14 @@ mod tests {
         };
         let guardian = [
             process(7, "verbatim-recorder.exe"),
-            process(1, "Verbatim-Core-Rewrite.exe"),
+            process(1, "Verbatim-Core.exe"),
         ];
         let core = rewrite_core(&guardian).expect("Core is the guardian's child");
         assert_eq!(core, 1);
         let children = [
-            process(4, "verbatim-outpost-rewrite.exe"),
-            process(2, "verbatim-listener-rewrite.exe"),
-            process(5, "verbatim-outpost-rewrite.exe"),
+            process(4, "verbatim-outpost.exe"),
+            process(2, "verbatim-listener.exe"),
+            process(5, "verbatim-outpost.exe"),
             process(6, "verbatim-synth-host.exe"),
         ];
         assert_eq!(rewrite_dumped(core, &children), [1, 2, 4, 5]);
