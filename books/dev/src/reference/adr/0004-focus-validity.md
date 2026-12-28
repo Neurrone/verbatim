@@ -42,7 +42,7 @@ The readers report facts and judge nothing. An outpost answers whether it skippe
 
 - One pending judgement walks what waits behind an entry item by item, each run as its turn would walk it: the first valid candidate counts, a newest duplicate hides older ones, and a candidate needing a read is unconfirmed. Every user handles all three answers.
 - The caret key's stage is derived from the request it has out, never stored, as ADR 0003 rejects Core's sequences written as named stages; the edit field's path and the terminal's each have their own table of what every arrival does in every stage.
-- The readers' last focus, NVDA's last queued focus, is the one fact every duplicate test, foreground refusal, menu start rule and identity check compares with. It keeps the fence of the entry that executed it, the newest key that entry arrived behind, so a candidate behind a later key has another fence. A failed try leaves it as it is, as NVDA's does; only a re-take that finds no focus empties it.
+- The readers' last focus, NVDA's last queued focus, is the one fact every duplicate test, foreground refusal, menu start rule and identity check compares with. It keeps the fence it joined with, the newest key Core had taken then, so a focus that joins after a later key is no repeat. A failed try leaves which focus it is, as NVDA's does, and ends its fence; only a re-take that finds no focus empties it.
 - The read after a hung window answers again has one row: a UI Automation answer on the last focus's element is a duplicate. Any other answer goes to Core's comparison of its new read with the kept focus, which is not a candidate's validity.
 
 ## Rules from extensions
@@ -93,7 +93,9 @@ All dated 2026-11-18 unless marked.
 
 - A different item at a reused position that reads exactly as the one spoken, with the same position and set size, is not spoken where NVDA speaks it. Only an identical item deleted and another added at once can do this. A list item outside a list view gives no position, so an identical item at the deleted one's position is not spoken either.
 - A stale candidate refused between a split pair clears the fence, so the item is said twice.
-- A click whose candidate is refused with no read, and which brings no other window to the front, keeps the fence, so the return to the list is not spoken where NVDA speaks it.
+- A click whose candidate is refused by its window alone, and which brings no other window to the front, keeps the fence, so the return to the list is not spoken where NVDA speaks it.
+- A click on the taskbar or the desktop that brings no focus keeps the fence, so the return to the item is not spoken where NVDA speaks it.
+- Another control's focus that is older in the same run is never tried, so it keeps the fence, and the item is not spoken again.
 - A key that comes after an item's first focus was raised, but before Core queued it, does not count as between the two, so the item is spoken once, after the key (Claude, 2026-12-28).
 - Startup, or the return after a desktop switch, following a run says the item twice, as NVDA does.
 - With no backend verdict yet for a UI Automation focus's window, the verdict refuses nothing and the focus counts as pending.
