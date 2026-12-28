@@ -6,7 +6,7 @@ Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md),
 
 ## The work
 
-- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [alerts](../parity/alerts.md), [backends](../parity/backends.md) and [changes-and-selection](../parity/changes-and-selection.md), shown to him with what each reader says (Dickson, 2026-12-27).
+- [ ] Before any other work here starts: Dickson rules on the one difference from NVDA still marked **Pending** in [backends](../parity/backends.md), "Focus elements an outpost cannot find". He has ruled on the other eleven of it, [alerts](../parity/alerts.md) and [changes-and-selection](../parity/changes-and-selection.md) (2026-12-28).
 
 ### One place for each fact
 
@@ -113,7 +113,7 @@ Decided, and not wired into the rewrite:
 - [ ] Class `ListviewPane`: a list view pane. `nvda/source/NVDAObjects/IAccessible/__init__.py:2802`.
 - [ ] Class `UIItem`: a DirectUI item. `nvda/source/NVDAObjects/IAccessible/__init__.py:2831`.
 - [ ] `IAccessible.event_valueChange`: speaks a changed value. `nvda/source/NVDAObjects/IAccessible/__init__.py:2019`. Legacy: "Value changes and sliders".
-- [ ] `IAccessible.event_alert`: speaks an alert. `nvda/source/NVDAObjects/IAccessible/__init__.py:2025`. Legacy: "Help balloons and progress bars". Traversal: typed-protocol site 5.
+- [ ] `IAccessible.event_alert`: speaks an alert. `nvda/source/NVDAObjects/IAccessible/__init__.py:2025`. Legacy: "Help balloons and progress bars". Traversal: typed-protocol site 5. With it, the two gaps of [alerts](../parity/alerts.md), "MSAA alerts": the dialog's text as the description of an alert, and a help balloon told apart from other alerts.
 - [x] `IAccessible.event_selectionAdd`: an item added to a selection. `nvda/source/NVDAObjects/IAccessible/__init__.py:2086`.
 - [x] `IAccessible.event_selectionRemove`: an item removed from a selection. `nvda/source/NVDAObjects/IAccessible/__init__.py:2089`.
 - [x] `IAccessible.event_selectionWithIn`: a change of the selection within a container. `nvda/source/NVDAObjects/IAccessible/__init__.py:2092`.

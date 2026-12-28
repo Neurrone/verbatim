@@ -13,7 +13,7 @@ What users hear:
 - An application drops a focused UI Automation button's keyboard focus before raising a change that comes first: NVDA says "unavailable", "OK, button"; Verbatim says "OK button".
 - A change raised just after a new focus, whose tell reaches Core before that focus is committed, is spoken by Verbatim as the old focus's or an ancestor's, where NVDA, given it after its focus moved, is silent.
 
-**Pending** (Claude, 2026-11-19).
+**Approved** (Dickson, 2026-12-28).
 
 ### A queued state change whose object left the focus's ancestry and came back
 
@@ -51,7 +51,7 @@ Verbatim: the value is the event's own item, so that each item the user passed i
 
 What users hear: two quick arrows select A and then B before A's event is handled. NVDA says "B", "B"; Verbatim says "A", "B".
 
-**Pending**: built with no recorded decision.
+**Approved** (Dickson, 2026-12-28).
 
 ### A focused progress bar
 
@@ -61,7 +61,7 @@ Verbatim (the rewrite's Core): neither beeps nor says a percentage, since tones 
 
 What users hear: a focused progress bar fills in silence.
 
-**Pending** (Claude, 2026-12-25).
+**Approved** (Dickson, 2026-12-28) until [the focus phase](../roadmap/focus.md) matches NVDA.
 
 ### A program that stops answering as a control changes
 
@@ -73,7 +73,7 @@ What users hear: a program hangs as a check box is ticked, then answers. NVDA sa
 
 To be fixed by the item "Hung applications, floods and recovery as the old product had them" of [the resilience phase](../roadmap/resilience.md#the-old-products-features), which reads the control again when the program answers.
 
-**Pending** (Claude, 2026-12-25).
+**Approved** (Dickson, 2026-12-28) until that item is built.
 
 ### A selection change told again after another change
 
@@ -86,7 +86,7 @@ What users hear: the same words in the other order. Found by reading the code; n
 
 To be matched by its item in [the text phase](../roadmap/text.md).
 
-**Pending** (Claude, 2026-12-26).
+**Approved** (Dickson, 2026-12-28) until that item is built.
 
 ### Typing in a classic text field Verbatim cannot read yet
 
@@ -96,7 +96,7 @@ Verbatim (the rewrite's Core): says nothing of the value of any MSAA field with 
 
 What users hear: typing "hel" in such a field, NVDA says "h", "he", "hel"; Verbatim says nothing of the value.
 
-**Pending** (Claude, 2026-12-25).
+**Approved** (Dickson, 2026-12-28) until [the text phase](../roadmap/text.md) matches NVDA.
 
 ### A state change of a focused UI Automation control whose type cannot be read
 

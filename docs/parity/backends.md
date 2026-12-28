@@ -100,7 +100,7 @@ Verbatim: not built. The more specific module will win: an extension installed f
 
 What users hear: with no extension installed, no difference. With two that correct the same property, NVDA says the global plugin's text and Verbatim the application extension's.
 
-**Pending** (Claude, 2026-12-24).
+**Approved** (Dickson, 2026-12-28).
 
 ### Class names wrapped by Windows Forms or ATL
 
@@ -110,4 +110,4 @@ Verbatim: not built. The rules `windows-forms-class` and `atl-class` will also u
 
 What users hear: a control with such a name is read by NVDA as a plain window and by Verbatim as its inner class. No program with one is known. [The rules of extensions](../design/extension-rules.md), "Wrapped class names", has the comparison.
 
-**Pending** (Claude, 2026-12-24).
+**Approved** (Dickson, 2026-12-28).
