@@ -295,8 +295,9 @@ impl LoneModifier {
 ///   `books/dev/src/explanation/design/containment.md`, "Keys around a stuck
 ///   Core"), a key of the user's with nothing among the unsent keys
 ///   reaches the application now, the table of keys unread, and its release
-///   reaches it when its press did; one with a transition among them is
-///   deferred behind them, its release swallowed if its press was held.
+///   reaches it unless its press was seen and did not; one with a
+///   transition among them is deferred behind them, its release swallowed
+///   if its press was held.
 ///   Modifier tracking, the double tap, key numbering and the press's
 ///   effect on speech go on; nothing else is reported, since a gesture or
 ///   a caret report handled late would act on a key that already reached
@@ -446,8 +447,8 @@ impl DecisionMachine {
     /// Decides a key while Core's thread is unresponsive (the rule above):
     /// it reaches the application now unless the user's key has a
     /// transition among the unsent keys, when it is deferred behind them,
-    /// or its press did not reach the application, when its release is
-    /// swallowed. It raises, observes, types and toggles nothing.
+    /// or it is a release [`Self::release_is_swallowed`] swallows. It
+    /// raises, observes, types and toggles nothing.
     fn around_core(
         &mut self,
         (event, now, source): (KeyEvent, u64, KeySource),
@@ -471,8 +472,7 @@ impl DecisionMachine {
             (speech, press.is_modifier())
         } else {
             self.lone_modifier = self.lone_modifier.after_release(key, now);
-            let reached = self.keys_down.remove(&key).is_some_and(|down| down.reached);
-            if !reached {
+            if self.release_is_swallowed(key) {
                 return Decision {
                     speech: None,
                     act: Act::Swallowed,
@@ -601,14 +601,24 @@ impl DecisionMachine {
             })
     }
 
+    /// Forgets `key`, which comes up, and returns whether its release is
+    /// swallowed: only when a press of it was seen and none has reached the
+    /// application since it went down or was last held. The release of a
+    /// press never seen passes, since the application may have the key down.
+    fn release_is_swallowed(&mut self, key: KeyCode) -> bool {
+        self.keys_down
+            .remove(&key)
+            .is_some_and(|down| !down.reached)
+    }
+
     /// Where a transition the rules above passed or swallowed goes,
     /// recording what it did to its key, whose record with the press is `down`,
     /// none for a release: a caret key's press is held while the
     /// permit lets it be (`held`, its gesture); any other
     /// transition that would pass is deferred while a transition waits
     /// to be sent and the permit lets it be, unless it is a lock key or
-    /// Verbatim's own; a release is swallowed while no press of its key has
-    /// reached the application since it went down or was last held.
+    /// Verbatim's own; a release is swallowed as
+    /// [`Self::release_is_swallowed`] says.
     fn place(
         &mut self,
         (event, down): (KeyEvent, Option<KeyDown>),
@@ -631,11 +641,7 @@ impl DecisionMachine {
             if let Some(gesture) = held {
                 return Placed::Hold(self.queue(Unsent::Held(key)), gesture);
             }
-        } else if self
-            .keys_down
-            .remove(&key)
-            .is_some_and(|down| !down.reached)
-        {
+        } else if self.release_is_swallowed(key) {
             return Placed::Swallow;
         }
         let deferred = source == KeySource::User

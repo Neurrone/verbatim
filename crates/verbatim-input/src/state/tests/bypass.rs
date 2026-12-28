@@ -4,8 +4,8 @@
 //! keys waits behind them.
 
 use super::{
-    A, CAPS, HOLD, RIGHT, START, X, decided, deferred, down, holding_machine, key, passes, raised,
-    up, with,
+    A, CAPS, HOLD, LEFT_CONTROL, RIGHT, START, X, decided, deferred, down, holding_machine, key,
+    passes, raised, up, with,
 };
 use crate::state::decision::{Act, KeySpeechEffect, PressReport};
 
@@ -131,6 +131,28 @@ fn a_release_passes_only_when_its_press_did() {
         m.on_key(with(HOLD, up(RIGHT, true), START)),
         decided(None, passes(PressReport::Nothing), false)
     );
+}
+
+/// The release of a key whose press the hook never saw passes around Core,
+/// as it does while Core keeps up, since the application may have the key
+/// down: with nothing unsent, and ahead of a held key.
+#[test]
+fn an_unseen_presss_release_passes_around_core() {
+    let release = with(HOLD, up(LEFT_CONTROL, false), START);
+    let passed = decided(None, AROUND, false);
+    assert_eq!(holding_machine().on_key(release), passed);
+
+    let mut m = holding_machine();
+    assert_eq!(m.on_key(release.unresponsive()), passed);
+    assert_eq!(
+        m.on_key(with(HOLD, down(RIGHT, true), START)).act,
+        Act::Held {
+            gesture: raised("kb:rightarrow"),
+            place: 1
+        }
+    );
+    assert_eq!(m.on_key(release.unresponsive()), passed);
+    assert_eq!(m.deferred_transitions().count(), 0);
 }
 
 /// A held caret key's release, with no auto-repeat between, is swallowed

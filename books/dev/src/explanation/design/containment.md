@@ -54,7 +54,7 @@ One transition, `Reader::retire`, takes a worker from its post, for a panic or b
 
 Core holds some keys and sends them on later ([key holding](key-holding.md)). If its thread is stuck, every key behind a held one, and every bound gesture, would wait for good. So the hook reads Core's busy stamp at each key and, while it is past the Core activity limit:
 
-- **A key with nothing among the unsent keys passes**, without the table of keys being read, and its release passes with it.
+- **A key with nothing among the unsent keys passes**, without the table of keys being read, and its release passes with it. The release of a key whose press the hook never saw passes too, since the application may have that key down.
 - **A key with an entry among the unsent keys still waits** behind them, and its release is still swallowed if its press was held. If the release passed, Core would later send the press with nothing to release it, and the key would stay down in every program.
 - **A passed key raises, observes, types and toggles nothing in Core**, because a gesture or caret report handled late would act on a key the application already has.
 - **Tracking of modifiers and held keys, the double tap and the press's cancel of speech go on.** The cancel goes from the hook straight to speech, so it works while Core's thread is stuck.
