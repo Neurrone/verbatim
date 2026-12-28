@@ -187,7 +187,7 @@ NVDA's Select Synthesizer dialog's OK calls `setSynth` on the GUI thread (`Synth
 
 Verbatim: the switch does not block the GUI thread, since a synthesizer host can take its time limit to start, so the settings dialog can be used and closed meanwhile. OK in Select Synthesizer saves the choice once the synthesizer chosen runs, and the settings dialog's OK, Apply and Cancel neither save nor undo it. Where another runs in its place, the choice in the file stays as it was. Values tried of the synthesizer that ran end unsaved, as NVDA's do when `setSynth` ends the driver.
 
-That the dialog does not wait is **Approved** (Dickson, 2026-12-24). What is saved is **Pending** (Claude, 2026-12-28): it follows NVDA, and replaces his ruling that the settings dialog's OK or Apply saves the synthesizer the switch ended with.
+**Approved** (Dickson, 2026-12-28).
 
 ### The Speech page while another synthesizer starts to run
 
