@@ -42,7 +42,7 @@ struct Clock {
 
 /// One moment as an [`Instant`] and on the performance counter, by which every
 /// instant is placed ([`at_us`]). Read once: on Windows an `Instant` is the same
-/// counter, in whole nanoseconds since the system's start
+/// counter, in whole nanoseconds from a zero of its own
 /// (`library/std/src/sys/time/windows.rs` of Rust's source), so the two never drift
 /// apart, over a sleep neither.
 struct Meeting {
