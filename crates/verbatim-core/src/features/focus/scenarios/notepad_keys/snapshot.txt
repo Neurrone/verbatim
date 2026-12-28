@@ -29,7 +29,7 @@ say Open dialog File name:
 say File name: combo box collapsed
 say edit Alt+ n blank
 
-step 10: hold tab 4
+step 10: press tab, then press tab, then press tab, then press tab
 cut Files of type: combo box Text documents (*.txt) collapsed Alt+ t
 cut Encoding: combo box Auto-Detect collapsed
 cut Open button Alt+ o

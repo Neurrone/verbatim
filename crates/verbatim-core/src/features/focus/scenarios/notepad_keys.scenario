@@ -1,7 +1,9 @@
 # Notepad: a caret key of each unit, and one that changes the line; its menu bar
 # entered and left with Alt, then Alt held so that it repeats, each key through the
-# keyboard hook; and its Open dialog, with the focus held through its controls, a
-# caret key in its file name, and its closing. The held Tab stops at Cancel: past
+# keyboard hook; and its Open dialog, with the focus moved through its controls, a
+# caret key in its file name, and its closing. Each Tab waits for the speech of the
+# one before, because of several focuses that wait together both readers say the
+# last alone (pumpAll, IAccessibleHandler/__init__.py). They stop at Cancel: past
 # it, which of the address bar's controls report focus varies from run to run, in
 # NVDA too.
 parity docs/parity/focus-announcement.md#text-on-focus
@@ -28,8 +30,11 @@ press escape
   until focus Text editor
 press control+o
   until focus File name:
-hold tab 4
-  until handled
+press tab
+  then press tab
+  then press tab
+  then press tab
+  until focus Cancel
 press alt+n
   until focus File name:
 press leftarrow
