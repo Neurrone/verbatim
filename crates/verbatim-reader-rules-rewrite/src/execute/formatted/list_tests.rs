@@ -133,6 +133,9 @@ fn an_empty_first_or_last_control_is_dropped() {
     ];
     assert_eq!(whole(&nested, "xy"), ["<p", "x", "<b", "y", ">", ">"]);
     assert_eq!(whole(&["<a!", "", ">"], ""), [""]);
+    // One in another, both dropped: the outer to its own end.
+    let within = ["<a!", "<b!", "", ">", ">", "x"];
+    assert_eq!(whole(&within, "x"), ["x"]);
 }
 
 /// A read that stopped goes back to the last clean place, ends what is open

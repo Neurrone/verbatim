@@ -2,7 +2,7 @@
 //! (`IAccessibleHandler/orderedWinEventLimiter.py`), which holds the MSAA
 //! events Core has heard until a pump sorts them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use verbatim_model::objects::{EventIds, MsaaIds};
@@ -156,18 +156,19 @@ impl Limiter {
         counter
     }
 
-    /// Whether a place still holds the event `heard`.
-    fn holds(&self, heard: Counter) -> bool {
-        self.places().any(|place| place.heard == heard)
-    }
-
-    /// The place `slot` left its cache: its event goes once no place holds
-    /// it, as one replaced.
-    fn left(&mut self, slot: Option<Place>, added: &mut Added) {
+    /// The place `slot` left `key` in its cache: its event goes once no place
+    /// holds it, as one replaced. Another place of it, a foreground's, has the
+    /// same key in the other cache.
+    fn left(&mut self, key: &Key, slot: Option<Place>, added: &mut Added) {
         let Some(place) = slot else {
             return;
         };
-        if self.holds(place.heard) {
+        let places = [self.focus.get(key), self.generic.get(key)];
+        if places
+            .into_iter()
+            .flatten()
+            .any(|at| at.heard == place.heard)
+        {
             return;
         }
         // Every place's event is held until no place holds it; a miss is
@@ -197,7 +198,7 @@ impl Limiter {
         };
         if kind == EventKind::MsaaFocus {
             let older = self.focus.insert(key, place);
-            self.left(older, &mut added);
+            self.left(&key, older, &mut added);
             return added;
         }
         if matches!(
@@ -205,7 +206,7 @@ impl Limiter {
             EventKind::MenuStart | EventKind::MenuEnd | EventKind::PopupStart | EventKind::PopupEnd
         ) {
             let older = self.menu.replace(place);
-            self.left(older, &mut added);
+            self.left(&key, older, &mut added);
             return added;
         }
         let generic = if kind == EventKind::Foreground {
@@ -214,30 +215,30 @@ impl Limiter {
                 ..key
             };
             let older = self.focus.remove(&focus);
-            self.left(older, &mut added);
+            self.left(&focus, older, &mut added);
             let older = self.focus.insert(key, place);
-            self.left(older, &mut added);
+            self.left(&key, older, &mut added);
             Place {
                 at: self.counter(),
                 heard: first,
             }
         } else {
             if matches!(kind, EventKind::Show | EventKind::Hide) {
-                let other = if kind == EventKind::Show {
-                    EventKind::Hide
-                } else {
-                    EventKind::Show
-                };
-                let older = self.generic.remove(&Key {
-                    event: other,
+                let other = Key {
+                    event: if kind == EventKind::Show {
+                        EventKind::Hide
+                    } else {
+                        EventKind::Show
+                    },
                     ..key
-                });
-                self.left(older, &mut added);
+                };
+                let older = self.generic.remove(&other);
+                self.left(&other, older, &mut added);
             }
             place
         };
         let older = self.generic.insert(key, generic);
-        self.left(older, &mut added);
+        self.left(&key, older, &mut added);
         added
     }
 
@@ -267,17 +268,16 @@ impl Limiter {
         capped.extend(focus.by_ref().take(kept));
         events.extend(focus);
         events.sort_by_key(|place| place.at);
-        // A foreground capped in one cache and kept in the other comes out.
-        let capped = capped
-            .into_iter()
-            .filter(|place| !events.iter().any(|kept| kept.heard == place.heard));
+        // A foreground capped in one cache and kept in the other comes out,
+        // and one capped in both is told once.
+        let mut told: BTreeSet<Counter> = events.iter().map(|kept| kept.heard).collect();
+        capped.retain(|place| told.insert(place.heard));
         // Every place's event is held; a miss is a defect, logged by the
         // drain.
         let mut lost = false;
-        let mut causes: Vec<Cause> = Vec::new();
+        let mut causes = Vec::with_capacity(capped.len());
         for place in capped {
             match self.held.get(&place.heard) {
-                Some(heard) if causes.contains(&heard.cause) => {}
                 Some(heard) => causes.push(heard.cause),
                 None => lost = true,
             }
@@ -302,14 +302,6 @@ impl Limiter {
         }
     }
 
-    /// Every place it holds, in no order.
-    fn places(&self) -> impl Iterator<Item = &Place> {
-        self.focus
-            .values()
-            .chain(self.generic.values())
-            .chain(&self.menu)
-    }
-
     /// The oldest event it holds, by the trace it was heard on: an event's
     /// first place is its oldest, and is held as long as the event is, as a
     /// foreground's two places leave together.
@@ -317,15 +309,10 @@ impl Limiter {
         self.held.first_key_value().map(|(_, heard)| heard.cause)
     }
 
-    /// Every event it holds, each trace once, the oldest first.
+    /// Every event it holds, the oldest first, each by its trace: its own, as a
+    /// reader numbers each event it hears once.
     pub(crate) fn causes(&self) -> Vec<Cause> {
-        let mut causes: Vec<Cause> = Vec::new();
-        for heard in self.held.values() {
-            if !causes.contains(&heard.cause) {
-                causes.push(heard.cause);
-            }
-        }
-        causes
+        self.held.values().map(|heard| heard.cause).collect()
     }
 }
 

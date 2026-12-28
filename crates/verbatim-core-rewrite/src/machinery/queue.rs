@@ -496,15 +496,24 @@ impl Jobs {
         let round = queue.round;
         let kind = &arrival.kind;
         let replaced = |entry: &Waiting| round.past(entry) && kind.replaces(&entry.arrival.kind);
+        // What waits is not looked through for a kind that merges with nothing,
+        // and only once for an arrival that finds nothing to replace.
         let mut entries = self.waiting.iter().enumerate();
-        let first = entries.find(|(_, entry)| replaced(entry));
+        let first = if kind.merges() {
+            entries.find(|(_, entry)| replaced(entry))
+        } else {
+            None
+        };
         let kept = match kind.stands() {
             Stands::InItsPlace => first.map(|(at, entry)| (at, entry.id)),
             Stands::Behind => None,
         };
-        let dropped = self.waiting.iter().filter(|entry| replaced(entry));
-        let traces = dropped.map(|entry| entry.arrival.cause.trace()).collect();
-        self.waiting.retain(|entry| !replaced(entry));
+        let mut traces = Vec::new();
+        if first.is_some() {
+            let dropped = self.waiting.iter().filter(|entry| replaced(entry));
+            traces.extend(dropped.map(|entry| entry.arrival.cause.trace()));
+            self.waiting.retain(|entry| !replaced(entry));
+        }
         let waiting = Waiting {
             id: kept.map_or_else(|| queue.next_id(), |(_, id)| id),
             latest_key: queue.newest_key(),

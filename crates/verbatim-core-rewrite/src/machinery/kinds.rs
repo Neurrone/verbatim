@@ -211,12 +211,17 @@ impl Kind {
         }
     }
 
-    /// Whether a job of this kind replaces a waiting one of kind `waiting`.
-    pub(crate) fn replaces(&self, waiting: &Self) -> bool {
+    /// Whether a job of this kind can replace a waiting one.
+    pub(crate) const fn merges(&self) -> bool {
         match self {
-            Self::Event(_, _, Some(_)) => self == waiting,
+            Self::Event(_, _, Some(_)) => true,
             Self::Event(_, _, None) | Self::Command | Self::Focus | Self::Other => false,
         }
+    }
+
+    /// Whether a job of this kind replaces a waiting one of kind `waiting`.
+    pub(crate) fn replaces(&self, waiting: &Self) -> bool {
+        self.merges() && self == waiting
     }
 
     /// Where a job of this kind stands when it replaces a waiting one. The

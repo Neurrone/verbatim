@@ -348,12 +348,20 @@ fn drop_edge_empties<C>(parts: &mut Vec<Part<C>>, whole: bool) {
     if dropped.is_empty() {
         return;
     }
+    // One control dropped may be in another, so what is dropped goes on to the
+    // furthest end of those that started.
+    dropped.sort_unstable();
+    let mut dropped = dropped.into_iter().peekable();
+    let mut dropped_to = None;
     let mut place = 0..;
     parts.retain(|_| {
         let Some(place) = place.next() else {
             return true;
         };
-        !dropped.iter().any(|(at, to)| (*at..=*to).contains(&place))
+        while let Some((_, to)) = dropped.next_if(|(at, _)| *at <= place) {
+            dropped_to = dropped_to.max(Some(to));
+        }
+        dropped_to < Some(place)
     });
 }
 
