@@ -10,13 +10,17 @@
 //!
 //! - The first argument is the page to open: `settings`, as the menu's item does,
 //!   `general`, `speech`, `audio` or `keyboard`, or `synthesizer` for Select Synthesizer.
+//!   After a comma, others that are asked for while the program runs, as by their key
+//!   commands, each after so many seconds from its start: `audio,synthesizer@10`.
 //! - The second is what each change comes to: `taken`, the default, by which another
 //!   synthesizer runs with its first values, `refused`,
 //!   `unsaved`, or `unstarted`, as of a synthesizer that does not start and an audio
-//!   device that does not open. With `unlisted` each is taken, and the audio devices
-//!   cannot be listed.
+//!   device that does not open. With `unopened` the device alone does not open, and
+//!   the rest is taken. With `unlisted` each is taken, and the audio devices cannot be
+//!   listed.
 //! - The third is how many seconds pass before a keep that names the audio device is
 //!   answered, as one that is slow to open has it; none without it.
+//! - The fourth is the same for a keep that names the synthesizer.
 //!
 //! The program ends as the settings dialog is cancelled, unless an answer is still
 //! held back: it goes on then, with no window once that is told, and is to be stopped
@@ -29,9 +33,8 @@
     reason = "a program for a person at the desktop"
 )]
 
-use std::cell::RefCell;
 use std::env;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -53,6 +56,7 @@ enum Outcome {
     Refused,
     Unsaved,
     Unstarted,
+    Unopened,
     Unlisted,
 }
 
@@ -123,6 +127,28 @@ fn running(synthesizer: &SynthId) -> RunningSynth {
     running
 }
 
+/// The page the arguments call `name`.
+fn page(name: &str) -> Option<PageId> {
+    Some(match name {
+        "settings" => PageId::settings(),
+        "general" => PageId::general(),
+        "speech" => PageId::speech(),
+        "audio" => PageId::audio(),
+        "keyboard" => PageId::keyboard(),
+        "synthesizer" => PageId::synthesizer(),
+        _ => return None,
+    })
+}
+
+/// Does `act` once `wait` has passed.
+fn after(wait: Duration, act: impl FnOnce() + Send + 'static) {
+    thread::spawn(move || {
+        #[expect(clippy::disallowed_methods, reason = "a time the user chose")]
+        thread::sleep(wait);
+        act();
+    });
+}
+
 /// What the change of `changes` comes to: `values` as they are after it, and what
 /// is wrong.
 fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Problem> {
@@ -132,9 +158,14 @@ fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Pro
             return named.map(Problem::NotAllowed).collect();
         }
         Outcome::Unstarted => return changes.into_iter().map(Problem::CouldNotUse).collect(),
-        Outcome::Taken | Outcome::Unsaved | Outcome::Unlisted => {}
+        Outcome::Taken | Outcome::Unsaved | Outcome::Unopened | Outcome::Unlisted => {}
     }
+    let mut unopened = Vec::new();
     for Change { setting, value } in changes {
+        if matches!(outcome, Outcome::Unopened) && setting == SettingAt::output_device() {
+            unopened.push(Problem::CouldNotUse(Change { setting, value }));
+            continue;
+        }
         if let (true, ConfigValue::Text(chosen)) = (setting == SettingAt::synthesizer(), &value) {
             *values = shown(&SynthId::new(chosen));
             continue;
@@ -150,44 +181,69 @@ fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Pro
     }
     match outcome {
         Outcome::Unsaved => vec![Problem::NotSaved],
+        Outcome::Unopened => unopened,
         Outcome::Taken | Outcome::Refused | Outcome::Unstarted | Outcome::Unlisted => Vec::new(),
     }
 }
 
 fn main() {
     let mut arguments = env::args().skip(1);
-    let page = match arguments.next().as_deref() {
-        Some("settings") | None => PageId::settings(),
-        Some("general") => PageId::general(),
-        Some("speech") => PageId::speech(),
-        Some("audio") => PageId::audio(),
-        Some("keyboard") => PageId::keyboard(),
-        Some("synthesizer") => PageId::synthesizer(),
-        Some(other) => return eprintln!("no page is named {other}"),
+    let asked = arguments.next().unwrap_or_else(|| "settings".to_owned());
+    let mut asked = asked.split(',');
+    let first = asked.next().unwrap();
+    let Some(first) = page(first) else {
+        return eprintln!("no page is named {first}");
     };
+    let mut later = Vec::new();
+    for asked in asked {
+        let named = asked.split_once('@').and_then(|(name, seconds)| {
+            Some((page(name)?, Duration::from_secs(seconds.parse().ok()?)))
+        });
+        let Some(named) = named else {
+            return eprintln!("{asked} is not a page and its seconds");
+        };
+        later.push(named);
+    }
     let outcome = match arguments.next().as_deref() {
         Some("taken") | None => Outcome::Taken,
         Some("refused") => Outcome::Refused,
         Some("unsaved") => Outcome::Unsaved,
         Some("unstarted") => Outcome::Unstarted,
+        Some("unopened") => Outcome::Unopened,
         Some("unlisted") => Outcome::Unlisted,
         Some(other) => return eprintln!("no change comes to {other}"),
     };
-    let slow = arguments.next().map(|seconds| seconds.parse().unwrap());
-    let slow = Duration::from_secs(slow.unwrap_or(0));
+    let mut slow = || {
+        let seconds = arguments.next().map(|seconds| seconds.parse().unwrap());
+        Duration::from_secs(seconds.unwrap_or(0))
+    };
+    let (device, synthesizer) = (slow(), slow());
     let (core, gui) = menu();
-    let values = RefCell::new(shown(&SynthId::new(ids::ESPEAK)));
-    let shown = values.borrow().clone();
-    let _ = core.tell(Box::new(ToDialog::Show { page, shown }));
+    let shown = shown(&SynthId::new(ids::ESPEAK));
+    let values = Arc::new(Mutex::new(shown.clone()));
+    for (page, wait) in later {
+        let (core, values) = (core.clone(), Arc::clone(&values));
+        after(wait, move || {
+            let shown = values.lock().unwrap().clone();
+            let _ = core.tell(Box::new(ToDialog::Show { page, shown }));
+        });
+    }
+    let _ = core.tell(Box::new(ToDialog::Show { page: first, shown }));
     // Each answer held back has a share of it.
     let held = Arc::new(());
     let tell = Box::new(move |said| match said {
         FromGui::Dialog(FromDialog::Change {
             number, changes, ..
         }) => {
-            let mut values = values.borrow_mut();
-            let mut settings = changes.iter().map(|change| &change.setting);
-            let opens = settings.any(|setting| *setting == SettingAt::output_device());
+            let mut values = values.lock().unwrap();
+            let names = |named| changes.iter().any(|change| change.setting == named);
+            let slow = if names(SettingAt::output_device()) {
+                device
+            } else if names(SettingAt::synthesizer()) {
+                synthesizer
+            } else {
+                Duration::ZERO
+            };
             let problems = answer(outcome, changes, &mut values);
             let shown = values.clone();
             let answer = Box::new(ToDialog::Answer {
@@ -195,25 +251,20 @@ fn main() {
                 shown,
                 problems,
             });
-            if opens && !slow.is_zero() {
+            if slow.is_zero() {
+                let _ = core.tell(answer);
+            } else {
                 let (core, held) = (core.clone(), Arc::clone(&held));
-                thread::spawn(move || {
-                    #[expect(
-                        clippy::disallowed_methods,
-                        reason = "the time a slow device takes, which the user chose"
-                    )]
-                    thread::sleep(slow);
+                after(slow, move || {
                     let _ = core.tell(answer);
                     drop(held);
                 });
-            } else {
-                let _ = core.tell(answer);
             }
         }
         FromGui::Dialog(FromDialog::Cancel) if Arc::strong_count(&held) > 1 => {}
         FromGui::Quit | FromGui::Dialog(FromDialog::Cancel) => drop(core.end()),
         FromGui::Dialog(FromDialog::Open { page }) => {
-            let shown = values.borrow().clone();
+            let shown = values.lock().unwrap().clone();
             let _ = core.tell(Box::new(ToDialog::Show { page, shown }));
         }
         FromGui::Blocked => eprintln!("refused, since a message box is up"),

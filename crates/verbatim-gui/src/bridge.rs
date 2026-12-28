@@ -256,7 +256,7 @@ pub(crate) mod ffi {
     }
 
     /// The window that asked for what a box tells of, which it is shown over, unless
-    /// the other of the two dialogs is in front of it.
+    /// both dialogs are open and the user was last in the other.
     #[derive(Debug)]
     #[repr(u8)]
     enum BoxOver {
@@ -677,8 +677,9 @@ pub(crate) mod ffi {
         fn own_views(self: &GuiCore) -> Vec<ControlView>;
         /// The user moved the widget of the one at `place` to `position`.
         fn own_edited(self: &GuiCore, place: usize, position: i32);
-        /// One of the settings dialog's buttons was activated.
-        fn dialog_button(self: &GuiCore, button: DialogButton);
+        /// One of the settings dialog's buttons was activated: whether what was
+        /// changed was sent to be kept, which it is not while a keep is under way.
+        fn dialog_button(self: &GuiCore, button: DialogButton) -> bool;
         /// What Select Synthesizer is to show.
         fn select_view(self: &GuiCore) -> SelectView;
         /// The user moved Select Synthesizer's list to `position`.

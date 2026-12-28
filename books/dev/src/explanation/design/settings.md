@@ -159,6 +159,7 @@ Core asks the audio thread for it directly, and only the answer puts it in effec
 - **A rate tried, stepped by the ring, then OK or Cancel.** The step stays.
 - **Select Synthesizer's OK, Escape, then the settings dialog's key.** The page waits until a synthesizer runs. If the switch failed, its box comes first, and the page is refused under it.
 - **A new audio device does not open, with the sounds' volume changed beside it.** The volume is saved. The box comes over the dialog, which stays open and shows the device before.
+- **A failure is told of while the settings dialog and Select Synthesizer are both open.** The box comes over the one the user was last in, whichever asked, so closing it leaves the user there.
 - **An audio device chosen, and Verbatim quits before it has opened.** The file has the one before.
 - **Core is started again.** A change whose step panics is never posted, and one posted is lost if Core dies before the saver's rename; the old file is then whole. A dead Core's write already in the kernel can land after the new Core has read the file. Its unfinished work can also make a good file unreadable to the new Core, which then starts on the defaults and moves the file to the backup, or saves nothing while it cannot be moved.
 

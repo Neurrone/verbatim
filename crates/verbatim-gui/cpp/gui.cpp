@@ -116,6 +116,10 @@ struct Shell {
     CategoriesDialog* settings = nullptr;
     ListDialogWindow* list = nullptr;
     SelectDialogWindow* select = nullptr;
+    // Which of the settings dialog and Select Synthesizer the user was last in, noted
+    // as Windows activates each (NoteWhenActive); none until one has been. It may have
+    // closed since.
+    std::optional<DialogKind> last_in;
     // The dialog that asks for a theme's name, while it runs modally.
     wxDialog* modal = nullptr;
     // The question AskYesNo has up, if any.
@@ -1676,14 +1680,17 @@ private:
     }
 
     void OnButton(DialogButton button) override {
-        if (button == DialogButton::Apply) {
-            applied_from_ = wxWindow::FindFocus();
+        // Taken first, since a question may be asked before anything is sent, and
+        // weakly, since a control can go while one is up.
+        const wxWeakRef<wxWindow> focus(wxWindow::FindFocus());
+        // An Apply is dropped while one is under way, whose own focus stays noted.
+        if (g_shell->core.dialog_button(button)) {
+            applied_from_ = focus;
         }
-        g_shell->core.dialog_button(button);
     }
 
-    // What had the focus as Apply was pressed, until its answer; none once that
-    // window is gone.
+    // What had the focus as the button was pressed that sent what is under way, until
+    // Apply's answer; none once that window is gone.
     wxWeakRef<wxWindow> applied_from_;
     rust::Vec<DialogPage> pages_;
     // The place of each page's first control among all of them.
@@ -2178,11 +2185,28 @@ bool pop_menu(PopAt at) {
     return g_shell->frame->PopupMenu(g_shell->menu);
 }
 
+namespace {
+
+// Notes `dialog`, one of the two that a box is shown over, as the one the user was
+// last in, whenever Windows activates it.
+void NoteWhenActive(wxDialog* dialog, DialogKind kind) {
+    dialog->Bind(wxEVT_ACTIVATE, [kind](wxActivateEvent& event) {
+        if (event.GetActive()) {
+            g_shell->last_in = kind;
+        }
+        // wxWidgets' own handling gives the focus back to the control that had it.
+        event.Skip();
+    });
+}
+
+} // namespace
+
 void open_pages_dialog(const PagesDialog& dialog) {
     if (g_shell == nullptr || g_shell->settings != nullptr) {
         return;
     }
     g_shell->settings = new PagesDialogWindow(g_shell->frame, dialog);
+    NoteWhenActive(g_shell->settings, DialogKind::Settings);
     g_shell->settings->Show(true);
 }
 
@@ -2191,6 +2215,7 @@ void open_select_dialog(const SelectDialog& dialog) {
         return;
     }
     g_shell->select = new SelectDialogWindow(g_shell->frame, dialog);
+    NoteWhenActive(g_shell->select, DialogKind::Select);
     g_shell->select->Show(true);
 }
 
@@ -2219,21 +2244,6 @@ void close_dialog(DialogKind dialog) {
     CloseDialog(dialog);
 }
 
-namespace {
-
-// Whether `window` is in front of `other`, of two dialogs that are open.
-bool InFrontOf(const wxDialog* window, const wxDialog* other) {
-    for (HWND above = other->GetHWND(); above != nullptr;
-         above = ::GetWindow(above, GW_HWNDPREV)) {
-        if (above == window->GetHWND()) {
-            return true;
-        }
-    }
-    return false;
-}
-
-} // namespace
-
 void show_failure(const FailureBox& failure) {
     if (g_shell == nullptr || g_shell->shutting_down) {
         return;
@@ -2244,14 +2254,14 @@ void show_failure(const FailureBox& failure) {
     } else if (failure.over == BoxOver::Select && g_shell->select != nullptr) {
         parent = g_shell->select;
     }
-    // Of the two dialogs, over the one in front, where the user is: Windows focuses
-    // the one under a box as it closes, and an answer can come after the user has gone
-    // from the one that asked to the other.
+    // Of the two dialogs, over the one the user was last in: Windows focuses the one
+    // under a box as it closes, and an answer can come after the user has gone from the
+    // one that asked to the other. Neither the active window nor the order of the
+    // windows tells it: the hidden frame may have been raised for the box, and Windows
+    // keeps a dialog opened from another one in front of that one.
     if (failure.over != BoxOver::Frame && g_shell->settings != nullptr &&
-        g_shell->select != nullptr) {
-        parent = InFrontOf(g_shell->select, g_shell->settings)
-                     ? static_cast<wxWindow*>(g_shell->select)
-                     : g_shell->settings;
+        g_shell->select != nullptr && g_shell->last_in) {
+        parent = DialogOf(*g_shell->last_in);
     }
     const wxString caption = Text(failure.title);
     const NativeModal box(caption);

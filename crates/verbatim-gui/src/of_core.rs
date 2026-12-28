@@ -223,13 +223,15 @@ impl GuiCore {
                 }
                 self.gui.show_failure(&window::failure_box(failure));
             }
-            Later::PressOk => self.dialog_button(ffi::DialogButton::Ok),
+            Later::PressOk => {
+                self.dialog_button(ffi::DialogButton::Ok);
+            }
         }
     }
 
     /// Posts what OK or Apply came to, once the user has been asked all that is
-    /// asked first.
-    fn keep(&self, of_core: &OfCore, mut asked: Option<Asked>) {
+    /// asked first: whether there was a keep to post.
+    fn keep(&self, of_core: &OfCore, mut asked: Option<Asked>) -> bool {
         while let Some(Asked::First(first)) = &asked {
             let (title, text) = window::question_box(&first.question);
             self.pre_popup();
@@ -237,9 +239,11 @@ impl GuiCore {
             let next = of_core.dialog.borrow_mut().said(first, yes);
             asked = next;
         }
-        if let Some(Asked::Keep(said)) = asked {
-            of_core.say(Some(said));
-        }
+        let Some(Asked::Keep(said)) = asked else {
+            return false;
+        };
+        of_core.say(Some(said));
+        true
     }
 
     /// What each control of the settings dialog is to show.
@@ -315,20 +319,20 @@ impl GuiCore {
     }
 
     /// The user pressed one of the settings dialog's buttons, or did what stands
-    /// for it.
-    pub(super) fn dialog_button(&self, button: ffi::DialogButton) {
+    /// for it: whether that sent a keep.
+    pub(super) fn dialog_button(&self, button: ffi::DialogButton) -> bool {
         let Some(of_core) = self.of_core() else {
-            return;
+            return false;
         };
         // No borrow is held while a question is up, whose loop comes back here.
         match button {
             ffi::DialogButton::Ok => {
                 let asked = of_core.dialog.borrow_mut().ok();
-                self.keep(of_core, asked);
+                self.keep(of_core, asked)
             }
             ffi::DialogButton::Apply => {
                 let asked = of_core.dialog.borrow_mut().apply();
-                self.keep(of_core, asked);
+                self.keep(of_core, asked)
             }
             ffi::DialogButton::Cancel => {
                 let said = of_core.dialog.borrow_mut().cancel();
@@ -337,13 +341,17 @@ impl GuiCore {
                 if closes {
                     self.gui.close_dialog(ffi::DialogKind::Settings);
                 }
+                false
             }
             // `cxx` requires the arm.
-            other => log::defect!(
-                Category::Gui,
-                ?other,
-                "a button the settings dialog has not"
-            ),
+            other => {
+                log::defect!(
+                    Category::Gui,
+                    ?other,
+                    "a button the settings dialog has not"
+                );
+                false
+            }
         }
     }
 
@@ -471,7 +479,7 @@ mod tests {
         };
         gui.dialog_edited(sounds, 0);
         gui.dialog_edited(level, 4);
-        gui.dialog_button(ffi::DialogButton::Ok);
+        assert!(gui.dialog_button(ffi::DialogButton::Ok), "it is sent");
         let (number, changes) = kept();
         assert_eq!(changes, 1, "the sounds alone");
         gui.dialog_edited(level, 4);
@@ -485,6 +493,26 @@ mod tests {
         assert!(heard.try_recv().is_err(), "nothing is sent unasked");
         gui.do_later(&later[0]);
         assert_eq!(kept().1, 0);
+    }
+
+    /// An Apply sends a keep, and one pressed while that is under way sends none, by
+    /// which the window knows whose focus the answer is to find.
+    #[test]
+    fn an_apply_under_way_drops_the_next() {
+        let (gui, heard) = gui();
+        let shown = Shown {
+            values: Settings::default().shown("espeak"),
+            choices: Vec::new(),
+            synthesizer: None,
+        };
+        let of_core = gui.of_core().expect("it runs for Core");
+        let pages = pages(&SynthId::new("espeak"));
+        of_core.dialog.borrow_mut().open(&pages, &shown);
+        for sends in [true, false] {
+            gui.dialog_edited(0, 0);
+            assert_eq!(gui.dialog_button(ffi::DialogButton::Apply), sends);
+            assert_eq!(heard.try_recv().is_ok(), sends);
+        }
     }
 
     /// Windows' error becomes the line beside the page's paragraph and one in the log,
@@ -615,7 +643,7 @@ mod tests {
         gui.dialog_edited(0, 0);
         assert_eq!(gui.dialog_told(&not_saved), tells);
         assert!(heard.try_recv().is_err(), "nothing is sent");
-        gui.dialog_button(ffi::DialogButton::Ok);
+        assert!(gui.dialog_button(ffi::DialogButton::Ok), "it is sent");
         let kept = heard.try_recv();
         assert!(
             matches!(&kept, Ok(FromGui::Dialog(FromDialog::Change { changes, .. })) if changes.len() == 1),
