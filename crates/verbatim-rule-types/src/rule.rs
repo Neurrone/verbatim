@@ -226,7 +226,7 @@ pub enum AttributeTest {
 pub const MOST_CONTROLS_SEEN: u16 = 1000;
 
 /// How many children a control has, as a rule tests it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "u16", into = "u16")]
 pub struct ChildCount(u16);
 

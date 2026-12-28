@@ -1,0 +1,219 @@
+//! Judges one rule by the answers in a [`Table`].
+//!
+//! A judgement goes in rounds. Every rule is judged; the questions of those
+//! still open are asked together and their answers put into the table; then
+//! those rules are judged again. Each round answers all it asked, a failed one
+//! by [`Table::settle`], so the rounds end: a path of a rule takes one for each
+//! of its steps, or two for an `active-child`, and the control's own facts, the
+//! action and a program's version each add theirs.
+//!
+//! - **An open fact decides nothing.** `all-of` is false if one part is,
+//!   `any-of` true if one is, and otherwise either is open if a part is; `not`
+//!   leaves open what is open. A fact that could not be read makes its test
+//!   false, and so a `not` around it true.
+//! - **The cheaper is asked first:** the control's own facts, then other
+//!   controls and what is a request of its own (`child-count`, `focus-inside`,
+//!   `supports` with `selection` or `table`), then `application-version`. A way to
+//!   another control is asked with the facts wanted there.
+//! - **The limit** counts the other controls a rule looked at in the order it
+//!   looks, wherever they stand in its match, so no `not` turns it into a match.
+
+mod holds;
+mod judging;
+mod question;
+mod table;
+#[cfg(test)]
+mod tests;
+mod truth;
+mod values;
+
+use std::collections::BTreeMap;
+
+use verbatim_model::Backend;
+use verbatim_rule_types::{
+    ControlRule, Event, EventAction, EventRule, LevelChange, MsaaKind, Property, SpokenText,
+    TextChange, TextSource, UiaKind, WindowRule,
+};
+
+use crate::file::Origin;
+use holds::Holds as _;
+use judging::{Judging, Subject};
+use truth::{OpenSoFar, Paths, Truth};
+
+pub use question::{ControlNumber, Many, NamedBy, Question, Questions, Way};
+pub use table::{Answer, Ask, Class, End, NamedChild, Table, Told};
+
+/// What a table says of one rule.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome<T> {
+    /// It applies, with what its action needs of other controls or texts.
+    Matched(T),
+    /// It does not.
+    Not,
+    /// It does not, since it would look at more than
+    /// [`MOST_CONTROLS_SEEN`](verbatim_rule_types::MOST_CONTROLS_SEEN) other
+    /// controls. Its author is told, by the log.
+    OverLimit,
+    /// These are to be answered first.
+    Open(Questions),
+}
+
+impl<T> From<Truth<T>> for Outcome<T> {
+    fn from(truth: Truth<T>) -> Self {
+        match truth {
+            Truth::Yes(found) => Self::Matched(found),
+            Truth::No => Self::Not,
+            Truth::OverLimit => Self::OverLimit,
+            Truth::Open(open) => Self::Open(open.questions),
+        }
+    }
+}
+
+/// The texts a rule's action copies, each as its source has it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Copied {
+    /// Those it gives the control, `None` for a source that is missing.
+    pub texts: BTreeMap<SpokenText, Option<String>>,
+    /// The one its level is read from, or `None` if there is none to read.
+    pub level: Option<String>,
+}
+
+/// An event, with the facts that only it has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Happened {
+    /// One of MSAA's.
+    Msaa {
+        /// Which.
+        kind: MsaaKind,
+        /// The object it names, -4 for an event about the window itself.
+        object_id: i32,
+        /// The child it names, 0 for the object itself.
+        child_id: i32,
+    },
+    /// One of UI Automation's.
+    Uia {
+        /// Which.
+        kind: UiaKind,
+        /// The property a change tells of.
+        property: Option<Property>,
+        /// A notification's activity.
+        activity: Option<String>,
+    },
+}
+
+impl Happened {
+    const fn event(&self) -> Event {
+        match self {
+            Self::Msaa { kind, .. } => Event::Msaa(*kind),
+            Self::Uia { kind, .. } => Event::Uia(*kind),
+        }
+    }
+}
+
+/// Judges the rules of one kind of module by one table.
+#[derive(Clone, Copy, Debug)]
+pub struct Judge<'a, I> {
+    table: &'a Table<I>,
+    origin: Origin,
+}
+
+impl<'a, I> Judge<'a, I> {
+    /// For modules of this origin: an installed one's names of a class are
+    /// also compared with the real class ("Wrapped class names" in
+    /// `docs/design/extension-rules.md`).
+    #[must_use]
+    pub const fn new(table: &'a Table<I>, origin: Origin) -> Self {
+        Self { table, origin }
+    }
+
+    const fn judging(&self) -> Judging<'a> {
+        Judging::new(self.table.known(), self.origin)
+    }
+
+    /// Whether a rule applies to the window. One that takes a part of the class
+    /// is told the raw one, one that renames it that or the unwrapped one, and
+    /// one that chooses the interface the class they made.
+    #[must_use]
+    pub fn window(&self, rule: &WindowRule) -> Outcome<()> {
+        let judging = &mut self.judging();
+        let truth = match rule {
+            WindowRule::ReadWith { when, .. } => when.holds(judging, Subject::OWN),
+            WindowRule::TakePart { when, .. } => when.holds(judging, ()),
+            WindowRule::Rename { when, step, .. } => when.holds(judging, *step),
+        };
+        truth.map(|_| ()).into()
+    }
+
+    /// Whether a rule applies to the control of an event, and for a
+    /// `redirect-focus` the control that gets the focus.
+    #[must_use]
+    pub fn event(&self, rule: &EventRule, happened: &Happened) -> Outcome<Option<ControlNumber>> {
+        if !rule.action.events().contains(&happened.event()) {
+            return Outcome::Not;
+        }
+        let judging = &mut self.judging();
+        let matched = match &rule.when {
+            Some(when) => when.holds(judging, happened),
+            None => Truth::of(true),
+        };
+        let target = matched.then(|found| match &rule.action {
+            EventAction::RedirectFocus(path, _) => judging.target(path, &found).map(Some),
+            EventAction::Refuse(_)
+            | EventAction::AllowAnySource(_)
+            | EventAction::Focus(..)
+            | EventAction::UseInnerWindow => Truth::Yes(None),
+        });
+        target.into()
+    }
+
+    /// Whether a rule applies to the control, which was read through `backend`,
+    /// and the texts its action copies.
+    #[must_use]
+    pub fn control(&self, rule: &ControlRule, backend: Backend) -> Outcome<Copied> {
+        if !rule.backends.each().contains(&backend) {
+            return Outcome::Not;
+        }
+        let judging = &mut self.judging();
+        let matched = rule.when.holds(judging, Subject::OWN);
+        matched.then(|found| copies(rule, judging, &found)).into()
+    }
+}
+
+/// What the action of a rule whose match holds copies. All of it is asked for at
+/// once, since the rule needs all.
+fn copies(rule: &ControlRule, judging: &mut Judging<'_>, found: &Paths) -> Truth<Copied> {
+    let changed = rule.changes.get();
+    let texts = changed
+        .texts
+        .iter()
+        .filter_map(|(to, change)| match change {
+            TextChange::Set(source, _) => Some((Some(*to), source)),
+            TextChange::Clear | TextChange::Transform(_) => None,
+        });
+    let level = match &changed.level {
+        Some(LevelChange::From(source)) => Some((None, source)),
+        Some(LevelChange::To(_)) | None => None,
+    };
+    let mut copied = Copied::default();
+    let mut open = OpenSoFar::default();
+    for (to, source) in texts.chain(level) {
+        let (path, text) = match source {
+            TextSource::Written(_) => continue,
+            TextSource::Own(text) => (None, *text),
+            TextSource::Of(path, text) => (Some(path), *text),
+        };
+        let copy = judging.copied(path, text, found);
+        match copy.no_cheaper_than(question::Price::Nearby) {
+            Truth::Yes(text) => match to {
+                Some(to) => {
+                    copied.texts.insert(to, text);
+                }
+                None => copied.level = text,
+            },
+            Truth::No => return Truth::No,
+            Truth::Open(more) => open.add(more),
+            Truth::OverLimit => return open.or(Truth::OverLimit),
+        }
+    }
+    open.or(Truth::Yes(copied))
+}

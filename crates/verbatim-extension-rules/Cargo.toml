@@ -1,6 +1,6 @@
 [package]
 name = "verbatim-extension-rules"
-description = "The rules of extensions: the parser of module.toml with its load checks, and when each rule is judged"
+description = "The rules of extensions: the parser of module.toml with its load checks, when each rule is judged, and the judging"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

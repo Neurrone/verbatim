@@ -12,6 +12,7 @@
 mod advice;
 mod cases;
 mod checks;
+mod evaluate;
 mod files;
 mod moments;
 mod sent;
