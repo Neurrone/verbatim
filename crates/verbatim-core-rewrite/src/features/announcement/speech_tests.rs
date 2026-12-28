@@ -364,7 +364,7 @@ fn a_change_says_the_states_gained_and_the_negatives_lost() {
 }
 
 /// A half state lost says the whole one's negative, unless the whole one was
-/// gained (`controlTypes/processAndLabelStates.py` 161 to 164).
+/// gained (`controlTypes/processAndLabelStates.py` 159 to 162).
 #[test]
 fn a_half_state_lost_says_not_pressed_or_not_checked() {
     let focused = set(&[State::Focused, State::Focusable]);

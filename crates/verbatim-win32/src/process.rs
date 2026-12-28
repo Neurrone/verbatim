@@ -1,7 +1,8 @@
 //! What Windows says of a process by its id, read with local calls, deciding
 //! nothing: the process opened for limited query ([`QueryHandle`]), its
 //! calls as the recorded API names them ([`Live`]), and a wait for its exit
-//! on Windows' thread pool ([`ExitWait`]). Whether a run has ended is the readers' one rule over these calls
+//! on Windows' thread pool ([`ExitWait`]). Whether a run has ended is
+//! `verbatim_windows_calls::ended`'s to say, over these calls
 //! (`verbatim_process::run`).
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
