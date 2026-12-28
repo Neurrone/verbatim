@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use crate::args::SymbolSources;
 use crate::collect::{FRAMES, KERNEL_SPACE, u32_at};
 use crate::{ThreadKey, Waits, server, symbols, u64_at};
 
@@ -29,6 +30,14 @@ impl Waits {
             }
             None => name.is_some_and(|name| name == target),
         }
+    }
+
+    /// Whether the trace holds a thread `target` names, whatever it did.
+    pub(super) fn holds(&self, target: &str) -> bool {
+        self.process_of
+            .keys()
+            .chain(self.names.keys())
+            .any(|&thread| self.targets(thread, target))
     }
 
     /// A readying's stack: the process and thread it was taken in at
@@ -168,37 +177,16 @@ impl Waits {
     }
 }
 
-/// The symbol options, taken out of `args` from anywhere in them: the
-/// folders of `--symbols <folder>` (any number of times), searched for
-/// every image's PDB, and, with `--symbol-server`, the server's cache, the
-/// folder of `--symbol-cache <folder>` or by default `symbols` beside the
-/// build's own folder (`target\symbols`).
-pub(super) fn symbol_options(args: &mut Vec<String>) -> (Vec<String>, Option<server::Server>) {
-    let mut symbol_folders = Vec::new();
-    while let Some(at) = args.iter().position(|arg| arg == "--symbols") {
-        args.remove(at);
-        if at < args.len() {
-            symbol_folders.push(args.remove(at));
-        }
-    }
-    let symbol_server = args.iter().position(|arg| arg == "--symbol-server");
-    if let Some(at) = symbol_server {
-        args.remove(at);
-    }
-    let mut symbol_cache = None;
-    if let Some(at) = args.iter().position(|arg| arg == "--symbol-cache") {
-        args.remove(at);
-        if at < args.len() {
-            symbol_cache = Some(std::path::PathBuf::from(args.remove(at)));
-        }
-    }
-    let server = symbol_server.map(|_| {
-        server::Server::new(symbol_cache.unwrap_or_else(|| {
+/// The names' sources `from` gives: PDBs that no folder is named for are kept in
+/// `target\symbols`, beside the build this program is of.
+pub(super) fn symbols_from(from: SymbolSources) -> symbols::Symbols {
+    let server = from.server.then(|| {
+        server::Server::new(from.cache.unwrap_or_else(|| {
             std::env::current_exe()
                 .ok()
                 .and_then(|exe| Some(exe.parent()?.parent()?.join("symbols")))
                 .unwrap_or_else(|| "symbols".into())
         }))
     });
-    (symbol_folders, server)
+    symbols::Symbols::new(from.folders, server)
 }

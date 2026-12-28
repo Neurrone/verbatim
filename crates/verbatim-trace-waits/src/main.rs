@@ -67,6 +67,9 @@
 //! thread readied, the thread that readied it, and the priority boost it
 //! was given. Together they say why a thread that was readied did not run
 //! at once: what held its processor, or which processor had to wake.
+//! Above any report it says how many events and buffers the trace lost, when it
+//! lost any, since a wait whose end was lost reads as a long one. A thread the
+//! trace does not hold is an error, as is an option no report has.
 //! Names come from the thread events (`SetThreadDescription`,
 //! which Rust's named threads set); a process is named by the `.exe` image
 //! the trace saw loaded in it.
@@ -97,6 +100,7 @@
     unsafe_code
 )]
 
+mod args;
 mod collect;
 mod report;
 mod server;
@@ -106,12 +110,13 @@ mod symbols;
 use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
 
-use collect::{LONG_BLOCKED_MS, LongWait, Scheduled, read};
+use args::{Asked, Report, USAGE};
+use collect::{LongWait, Scheduled, read};
 use report::{
     report, report_blocked, report_by_name, report_samples, report_schedule, report_stacks,
     report_timeline, report_wakers,
 };
-use stacks::symbol_options;
+use stacks::symbols_from;
 
 /// A thread as the reports count it: its id, and how many threads with
 /// that id ended before it started, since Windows reuses an ended thread's
@@ -235,12 +240,6 @@ fn parse_clock(text: &str) -> Option<i64> {
     Some(((hours * 60 + minutes) * 60 + seconds) * 10_000_000 + digits.parse::<i64>().ok()?)
 }
 
-/// The window of the two times of day at `at` and the one after it in
-/// `args`, as the logs give them.
-fn clock_window(args: &[String], at: usize) -> Option<(i64, i64)> {
-    Some((parse_clock(args.get(at)?)?, parse_clock(args.get(at + 1)?)?))
-}
-
 /// The time of day (UTC) of a trace time to the microsecond, as the logs
 /// give it.
 fn clock(units: i64) -> String {
@@ -270,100 +269,54 @@ const DEFAULT_PROCESSES: [&str; 5] = [
 ];
 
 fn main() -> ExitCode {
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let (symbol_folders, server) = symbol_options(&mut args);
-    let Some(path) = args.first() else {
-        eprintln!(
-            "usage: verbatim-trace-waits <trace.etl> [--by-name | --wakers <thread> | --stacks <thread> | --samples <thread> | --blocked <thread> [<shortest ms>] | --timeline <thread> <from> <to> | --schedule <from> <to>] [--symbols <folder>] [--symbol-server [--symbol-cache <folder>]] [process.exe ...], a <thread> being a thread name, <process.exe>:<thread name> or <process.exe>:#<thread id>"
-        );
-        return ExitCode::from(2);
+    let asked = match Asked::parse(std::env::args().skip(1).collect()) {
+        Ok(asked) => asked,
+        Err(why) => {
+            eprintln!("verbatim-trace-waits: {why}\n{USAGE}");
+            return ExitCode::from(2);
+        }
     };
-    let mut rest = &args[1..];
-    let mut wakers = None;
-    let mut stacks = None;
-    let mut samples = None;
-    let mut by_name = false;
-    let mut blocked = None;
-    let mut window = None;
-    let mut schedule_window = None;
-    match rest.first().map(String::as_str) {
-        Some("--schedule") => {
-            let Some(span) = clock_window(rest, 1) else {
-                eprintln!("usage: --schedule <from HH:MM:SS.ffffff> <to HH:MM:SS.ffffff>");
-                return ExitCode::from(2);
-            };
-            schedule_window = Some(span);
-            rest = rest.get(3..).unwrap_or(&[]);
-        }
-        Some("--timeline") => {
-            let (Some(target), Some((from, to))) = (rest.get(1), clock_window(rest, 2)) else {
-                eprintln!("usage: --timeline <thread> <from HH:MM:SS.ffffff> <to HH:MM:SS.ffffff>");
-                return ExitCode::from(2);
-            };
-            blocked = Some((target.clone(), 0));
-            samples = Some(target.clone());
-            window = Some((from, to));
-            rest = rest.get(4..).unwrap_or(&[]);
-        }
-        Some("--wakers") => {
-            wakers = rest.get(1).cloned();
-            rest = rest.get(2..).unwrap_or(&[]);
-        }
-        Some("--stacks") => {
-            stacks = rest.get(1).cloned();
-            rest = rest.get(2..).unwrap_or(&[]);
-        }
-        Some("--samples") => {
-            samples = rest.get(1).cloned();
-            rest = rest.get(2..).unwrap_or(&[]);
-        }
-        Some("--blocked") => {
-            let shortest = rest.get(2).and_then(|ms| ms.parse::<i64>().ok());
-            blocked = rest
-                .get(1)
-                .cloned()
-                .zip(Some(shortest.unwrap_or(LONG_BLOCKED_MS)));
-            rest = rest
-                .get(2 + usize::from(shortest.is_some())..)
-                .unwrap_or(&[]);
-        }
-        Some("--by-name") => {
-            by_name = true;
-            rest = rest.get(1..).unwrap_or(&[]);
-        }
-        _ => {}
-    }
-    let mut processes: Vec<String> = rest.iter().map(|name| name.to_lowercase()).collect();
-    if processes.is_empty() {
-        processes = DEFAULT_PROCESSES.map(str::to_owned).to_vec();
-    }
-    let symbols = || symbols::Symbols::new(symbol_folders.clone(), server);
-    match read(
-        path,
-        stacks.clone(),
-        samples.clone(),
-        blocked.clone(),
-        window,
-        schedule_window,
-    ) {
-        Ok(waits) => {
-            match (&wakers, &stacks, &samples) {
-                _ if schedule_window.is_some() => report_schedule(&waits),
-                _ if window.is_some() => report_timeline(&waits, symbols()),
-                _ if blocked.is_some() => report_blocked(&waits, symbols()),
-                (Some(target), _, _) => report_wakers(&waits, target),
-                (None, Some(_), _) => report_stacks(&waits, symbols()),
-                (None, None, Some(target)) => report_samples(&waits, target, symbols()),
-                (None, None, None) if by_name => report_by_name(&waits, &processes),
-                (None, None, None) => report(&waits, &processes),
-            }
-            ExitCode::SUCCESS
-        }
+    match print(asked) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("verbatim-trace-waits: {message}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// Reads the trace and prints the report asked for, under what the trace lost.
+fn print(asked: Asked) -> Result<(), String> {
+    let Asked {
+        trace,
+        report: about,
+        symbols,
+        mut processes,
+    } = asked;
+    if processes.is_empty() {
+        processes = DEFAULT_PROCESSES.map(str::to_owned).to_vec();
+    }
+    let (waits, lost) = read(&trace, &about)?;
+    if let Some(lost) = lost.said() {
+        println!("{lost}");
+    }
+    if let Some(thread) = about.thread()
+        && !waits.holds(thread)
+    {
+        return Err(format!("{trace} holds no thread {thread:?}"));
+    }
+    let symbols = || symbols_from(symbols);
+    match about {
+        Report::Threads => report(&waits, &processes),
+        Report::ByName => report_by_name(&waits, &processes),
+        Report::Wakers(thread) => report_wakers(&waits, &thread),
+        Report::Stacks(_) => report_stacks(&waits, symbols()),
+        Report::Samples(thread) => report_samples(&waits, &thread, symbols()),
+        Report::Blocked { .. } => report_blocked(&waits, symbols()),
+        Report::Timeline { .. } => report_timeline(&waits, symbols()),
+        Report::Schedule { .. } => report_schedule(&waits),
+    }
+    Ok(())
 }
 
 #[cfg(test)]

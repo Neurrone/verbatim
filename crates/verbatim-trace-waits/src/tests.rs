@@ -10,8 +10,130 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::core::{PCSTR, PCWSTR, s};
 
-use crate::collect::{CSWITCH, READY_THREAD, THREAD_END, THREAD_START};
+use crate::args::SymbolSources;
+use crate::collect::{CSWITCH, LONG_BLOCKED_MS, Lost, READY_THREAD, THREAD_END, THREAD_START};
 use crate::report::{adjust_reason, thread_state, wait_reason, woken_by};
+
+/// `line`'s arguments, read.
+fn asked(line: &str) -> Result<Asked, String> {
+    Asked::parse(line.split_whitespace().map(str::to_owned).collect())
+}
+
+/// Each report is read with what it is about, wherever the symbols' options
+/// stand, and the rest are processes.
+#[test]
+fn a_command_line_names_one_report() {
+    let ten = 10 * 60 * 60 * 10_000_000;
+    let window = (ten, ten + 15_000_000);
+    let thread = || "a.exe:b".to_owned();
+    for (line, report) in [
+        ("", Report::Threads),
+        ("--by-name", Report::ByName),
+        ("--wakers a.exe:b", Report::Wakers(thread())),
+        ("--stacks a.exe:b", Report::Stacks(thread())),
+        ("--samples a.exe:b", Report::Samples(thread())),
+        (
+            "--blocked a.exe:b",
+            Report::Blocked {
+                thread: thread(),
+                shortest_ms: LONG_BLOCKED_MS,
+            },
+        ),
+        (
+            "--blocked a.exe:b 5",
+            Report::Blocked {
+                thread: thread(),
+                shortest_ms: 5,
+            },
+        ),
+        (
+            "--timeline a.exe:b 10:00:00 10:00:01.5",
+            Report::Timeline {
+                thread: thread(),
+                window,
+            },
+        ),
+        (
+            "--schedule 10:00:00 10:00:01.5",
+            Report::Schedule { window },
+        ),
+    ] {
+        let line = format!("t.etl --symbols one {line} --symbol-server --symbol-cache two App.exe");
+        let read = Asked {
+            trace: "t.etl".to_owned(),
+            report,
+            symbols: SymbolSources {
+                folders: vec!["one".to_owned()],
+                server: true,
+                cache: Some("two".into()),
+            },
+            processes: vec!["app.exe".to_owned()],
+        };
+        assert_eq!(asked(&line), Ok(read), "{line}");
+    }
+}
+
+/// A report without its thread or its times, an option there is none of and a
+/// second report are each refused, never read as another report.
+#[test]
+fn a_command_line_that_asks_nothing_known_is_refused() {
+    for (line, why) in [
+        ("", "no trace was named"),
+        ("--by-name t.etl", "no trace was named"),
+        ("t.etl --wakers", "--wakers needs a thread"),
+        ("t.etl --stacks", "--stacks needs a thread"),
+        ("t.etl --samples --by-name", "--samples needs a thread"),
+        ("t.etl --blocked", "--blocked needs a thread"),
+        ("t.etl --timeline a 10:00:00", "--timeline needs a to"),
+        (
+            "t.etl --schedule 10:00 10:00:01",
+            "10:00 is no time of day, HH:MM:SS.ffffff",
+        ),
+        ("t.etl --waker a", "there is no option --waker"),
+        ("t.etl --symbols", "--symbols needs a folder"),
+        (
+            "t.etl --by-name --wakers a",
+            "--wakers is a second report: one is given at a time",
+        ),
+    ] {
+        assert_eq!(asked(line), Err(why.to_owned()), "{line}");
+    }
+}
+
+/// A thread the trace has is known by each way to name it, even one that did
+/// nothing, and a misspelt one by none.
+#[test]
+fn a_thread_the_trace_does_not_hold_is_told_from_an_idle_one() {
+    let mut waits = Waits::default();
+    waits.images.insert(10, "a.exe".to_owned());
+    waits.process_of.insert((1, 0), 10);
+    waits.names.insert((1, 0), "worker".to_owned());
+    for (target, held) in [
+        ("worker", true),
+        ("a.exe:worker", true),
+        ("a.exe:#1", true),
+        ("a.exe:*", true),
+        ("wroker", false),
+        ("b.exe:worker", false),
+        ("a.exe:#2", false),
+        ("a.exe:", false),
+    ] {
+        assert_eq!(waits.holds(target), held, "{target}");
+    }
+}
+
+/// Either count of what the trace lost is said, with the other; a whole trace
+/// says nothing.
+#[test]
+fn what_a_trace_lost_is_said() {
+    let said = |events, buffers| Lost { events, buffers }.said();
+    assert_eq!(said(0, 0), None);
+    for (events, buffers) in [(7, 0), (0, 2), (7, 2)] {
+        let said = said(events, buffers).expect("a loss is said");
+        let counts = format!("the trace lost {events} events and {buffers} buffers: ");
+        assert!(said.starts_with(&counts), "{said}");
+    }
+}
 
 /// `--wakers verbatim-outpost.exe:<name>` takes that process's threads
 /// of that name, and an empty name its unnamed threads, as the measuring guide's "Measuring performance" documents.

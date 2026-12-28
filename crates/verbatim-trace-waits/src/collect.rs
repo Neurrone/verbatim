@@ -6,6 +6,7 @@ use windows::Win32::System::Diagnostics::Etw::{
 };
 use windows::core::{GUID, PWSTR};
 
+use crate::args::Report;
 use crate::{ThreadKey, Waits, of_day, u64_at};
 
 /// The kernel's thread events (`Thread` in the kernel logger's MOF).
@@ -453,24 +454,47 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
     waits.event(record);
 }
 
-pub(super) fn read(
-    path: &str,
-    stack_target: Option<String>,
-    sample_target: Option<String>,
-    blocked: Option<(String, i64)>,
-    window: Option<(i64, i64)>,
-    schedule_window: Option<(i64, i64)>,
-) -> Result<Waits, String> {
-    let (blocked_target, blocked_ms) = blocked.map_or((None, 0), |(target, ms)| (Some(target), ms));
-    let mut waits = Waits {
-        stack_target,
-        sample_target,
-        blocked_target,
-        long_blocked: blocked_ms * 10_000,
-        window,
-        schedule_window,
-        ..Waits::default()
-    };
+/// What the trace's header says was lost while it was recorded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Lost {
+    pub(super) events: u32,
+    pub(super) buffers: u32,
+}
+
+impl Lost {
+    /// What a report says of it first, nothing when nothing was lost.
+    pub(super) fn said(self) -> Option<String> {
+        let Self { events, buffers } = self;
+        (events != 0 || buffers != 0).then(|| {
+            format!(
+                "the trace lost {events} events and {buffers} buffers: a wait, a wake or a sample below can be wrong or missing"
+            )
+        })
+    }
+}
+
+/// Reads the trace at `path`, collecting what `report` needs, and what the
+/// trace lost.
+pub(super) fn read(path: &str, report: &Report) -> Result<(Waits, Lost), String> {
+    let mut waits = Waits::default();
+    match report {
+        Report::Threads | Report::ByName | Report::Wakers(_) => {}
+        Report::Stacks(thread) => waits.stack_target = Some(thread.clone()),
+        Report::Samples(thread) => waits.sample_target = Some(thread.clone()),
+        Report::Blocked {
+            thread,
+            shortest_ms,
+        } => {
+            waits.blocked_target = Some(thread.clone());
+            waits.long_blocked = shortest_ms * 10_000;
+        }
+        Report::Timeline { thread, window } => {
+            waits.blocked_target = Some(thread.clone());
+            waits.sample_target = Some(thread.clone());
+            waits.window = Some(*window);
+        }
+        Report::Schedule { window } => waits.schedule_window = Some(*window),
+    }
     let mut name: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
     let mut logfile = EVENT_TRACE_LOGFILEW {
         LogFileName: PWSTR(name.as_mut_ptr()),
@@ -488,6 +512,12 @@ pub(super) fn read(
             std::io::Error::last_os_error()
         ));
     }
+    let lost = Lost {
+        // SAFETY: OpenTraceW fills in the header, and a trace file's holds these
+        // counts here, never the instance's GUID of the union's other half.
+        events: unsafe { logfile.LogfileHeader.Anonymous2.Anonymous.EventsLost },
+        buffers: logfile.LogfileHeader.BuffersLost,
+    };
     // SAFETY: a handle OpenTraceW just returned; the callback runs on this
     // thread, before ProcessTrace returns.
     let processed = unsafe { ProcessTrace(&[handle], None, None) };
@@ -496,5 +526,5 @@ pub(super) fn read(
     if processed.is_err() {
         return Err(format!("could not read {path}: error {}", processed.0));
     }
-    Ok(waits)
+    Ok((waits, lost))
 }

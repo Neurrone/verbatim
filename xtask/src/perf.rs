@@ -193,12 +193,19 @@ fn run_trace_scenario(args: &[String]) -> Result<(), String> {
         }),
     };
     let reports = reader_reports(args, &symbols);
+    let mut unread = Vec::new();
     for (file, report) in &reports {
         let output = Command::new(&reader)
             .arg(&trace)
             .args(report)
             .output()
             .map_err(|error| format!("could not run the reader: {error}"))?;
+        if !output.status.success() {
+            unread.push(format!(
+                "{file}: {}",
+                String::from_utf8_lossy(&output.stderr).trim_end()
+            ));
+        }
         let mut report_text = output.stdout;
         report_text.extend(output.stderr);
         fs::write(folder.join(file), report_text).map_err(|error| error.to_string())?;
@@ -215,10 +222,13 @@ fn run_trace_scenario(args: &[String]) -> Result<(), String> {
         println!("{}", text.lines().take(25).collect::<Vec<_>>().join("\n"));
     }
     println!("xtask trace scenario: written to {}", folder.display());
-    if ok {
+    if !ok {
+        unread.push(format!("{name} failed; see its log"));
+    }
+    if unread.is_empty() {
         Ok(())
     } else {
-        Err(format!("{name} failed; see its log"))
+        Err(unread.join("\n"))
     }
 }
 
