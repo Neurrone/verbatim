@@ -482,9 +482,10 @@ fn set_here(hearing: &Hearing<Listened<Element>>) -> Result<impl Sized + use<>, 
     forbid_com();
     let (hooks, desktop) = set_hooks(&mut *api.borrow_mut(), || win_event_sink(&api, hearing))
         .map_err(|failed| format!("the listener's hooks could not be set: {failed:?}"))?;
+    // Before the loop runs, so ahead of every event of theirs.
+    hearing.deliver(Listened::HooksSet(desktop));
     // The hooks first, then the reads their sinks share, and then
     // the loop is over, with nothing of it left to be removed.
-    hearing.deliver(Listened::HooksSet(desktop));
     Ok((hooks, api, over))
 }
 

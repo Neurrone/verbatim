@@ -13,7 +13,8 @@ use crate::read::{LoadDbError, open};
 /// nearest to it in time, as is a process's program.
 const EVENTS: &str = "
 WITH told AS (
-    SELECT content -> '$.item.Event.UiaFocus' AS uia, content -> '$.item.Event.WinEvent' AS win
+    SELECT content -> '$.item.Event.tell.UiaFocus' AS uia,
+        content -> '$.item.Event.tell.WinEvent' AS win
     FROM lines WHERE process LIKE 'core%' AND kind = 'receive'
 ), event AS (
     SELECT uia, win, COALESCE(uia ->> '$.at', win ->> '$.at') AS at,

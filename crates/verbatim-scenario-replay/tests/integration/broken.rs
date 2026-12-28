@@ -258,12 +258,13 @@ fn another_value_of_a_changed_speech_setting_is_noticed() {
 }
 
 /// A message of Core's is compared as its reader received it, whose line alone
-/// holds what it said: here the listener's first, with another key handled.
+/// holds what it said: here the listener's first ping, which follows its
+/// rules, with another key handled.
 #[test]
 fn a_changed_message_of_cores_is_noticed() {
     noticed(
         "focus/scenarios/notepad_keys",
-        "Core's message at place 1 differs",
+        "Core's message at place 2 differs",
         |log, line, text| {
             let listener = matches!(
                 log,
@@ -272,8 +273,8 @@ fn a_changed_message_of_cores_is_noticed() {
                     ..
                 }
             );
-            let first = matches!(&line.kind, Kind::Receive(receive) if receive.at.place.get() == 1);
-            (listener && first)
+            let ping = matches!(&line.kind, Kind::Receive(receive) if receive.at.place.get() == 2);
+            (listener && ping)
                 .then(|| instead(text, r#""handled":"NoneYet""#, r#""handled":{"Through":1}"#))?
         },
     );

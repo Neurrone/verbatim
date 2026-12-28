@@ -707,9 +707,10 @@ fn stamped<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Misses>::Miss> +
     }))
 }
 
-/// The windows one message is judged by, each read once however many of its
-/// places the window has, so that the message holds one moment of each. It is
-/// made for one message and dropped with it.
+/// The windows one [`WindowFacts`] is made from, each read once however many
+/// of its places the window has, so that the facts hold one moment of each. It
+/// is made for one such answer and dropped with it. What else a message holds of
+/// a window, such as its element's place, is read apart.
 #[derive(Default)]
 struct ReadOnce(BTreeMap<WindowHandle, Option<WindowNow>>);
 

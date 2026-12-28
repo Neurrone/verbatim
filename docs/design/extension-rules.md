@@ -490,9 +490,9 @@ Kindle's own refusal matches on the `attributes` of the current focus, which Cor
 Rules are reloaded while Verbatim runs, and Core and the readers change over at different times. A focus judged by both sides under different rules could be refused by both and never spoken. So every change of the rules is a new **generation**, from the first build on (Dickson, 2026-12-28).
 
 - Core alone reads the files, and owns every generation. It sends the readers only what they must judge before Core sees anything. A reader holds a labelled copy, and "which generation I used" is the event's own fact, so no fact has two owners.
-- An event names the generation its reader used, and Core judges that event by it.
+- An event names the generation its reader used, and Core judges that event's refusals by it.
 - Core keeps an old generation until the listener says every check begun under it has ended. If the listener ends, Core drops all but the newest. A hung application's check can hold one longer, which costs only memory.
-- A control rule and a `redirect-focus`, judged at an event's turn or when a control is read, use the generation in force then.
+- A control rule, a `redirect-focus`, a `silent` and a `silent-in-speech`, judged at an event's turn or when a control is read, use the generation in force then.
 - An outpost's read that is running as the rules change ends under the generation it began with (Dickson, 2026-12-28).
 
 **What is sent** (Dickson, 2026-12-29), already parsed and checked, each rule with its module and id, for the log. The types are `crates/verbatim-rule-types`'. A type with a checked constructor decodes through it; what no type says, such as that a rule's facts suit its backend, only the parser checks. An `EarlyRefusal` holds only facts the listener has:

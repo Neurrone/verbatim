@@ -138,7 +138,7 @@ fn ask<A>(number: u64, ask: A) -> Ask<A> {
 }
 
 /// The listener's next message that is not a tell, `None` at its pipe's
-/// end: the listener listens from its start, so it may tell of the desktop's
+/// end: the listener listens from its rules on, so it may tell of the desktop's
 /// programs and events before and between its answers, and what it tells
 /// is its logic's to test. Read on a thread of its own, so that a message
 /// never written fails the test at the bound rather than holding it.
