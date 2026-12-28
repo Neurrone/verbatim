@@ -90,9 +90,9 @@ crate::names! {
         ProviderDescription = "provider-description",
     }
 
-    /// A text of a UI Automation element that comes with each of its events.
+    /// A text of a UI Automation element that the listener has with each event.
     #[derive(serde::Serialize, serde::Deserialize)]
-    HeardText {
+    EarlyText {
         AutomationId = "automation-id",
         UiaClassName = "uia-class-name",
     }

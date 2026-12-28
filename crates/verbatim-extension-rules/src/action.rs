@@ -8,8 +8,8 @@ use verbatim_model::Backend;
 use verbatim_model::class::NonEmptyString;
 use verbatim_rule_types::{
     Backends, Behaviour, Change, Changed, Changes, ClassPart, ControlPath, LevelChange,
-    Presentation, Relative, RoleName, SpokenText, StateName, Text, TextChange, TextSource,
-    Transform, Vocabulary, names,
+    NoSuchChange, Presentation, Relative, RoleName, SpokenText, StateName, Text, TextChange,
+    TextSource, Transform, Vocabulary, names,
 };
 
 use crate::names::{Fact, FactOf, RuleKind, near};
@@ -323,7 +323,13 @@ pub(crate) fn control(
     let keys = keys::<ControlKey>(report, RuleKind::Control, value)?;
     let changed = Changing::new(report, backends, matched).parse(keys.table);
     let changed = keys.all.and(changed)?;
-    Changes::new(changed).map_err(|reason| report.refuse("action", reason))
+    Changes::new(changed).map_err(|why| {
+        let path = match why {
+            NoSuchChange::BothEditableTexts => "action.add-behaviours",
+            NoSuchChange::Nothing | NoSuchChange::TextFromItself => "action",
+        };
+        report.refuse(path, why.to_string())
+    })
 }
 
 fn event_word(report: &mut Report, value: &Value) -> Parsed<EventWord> {
@@ -732,18 +738,7 @@ impl<'a> Changing<'a> {
     }
 
     fn behaviours(&mut self, value: &Value, path: &str, change: Change) {
-        let behaviours = self.listed::<Behaviour>(value, path);
-        let is_edit = |each: &&Behaviour| {
-            matches!(
-                each,
-                Behaviour::EditableText | Behaviour::EditableTextWithoutSelectionEvents
-            )
-        };
-        if change == Change::Add && behaviours.iter().filter(is_edit).count() > 1 {
-            let reason = "adds both kinds of `editable-text`; a control has at most one";
-            self.refuse(path, reason);
-        }
-        for behaviour in behaviours {
+        for behaviour in self.listed::<Behaviour>(value, path) {
             let name = format!("`{}`", behaviour.name());
             if !self.report.supported.behaviours.contains(&behaviour) {
                 self.refuse(path, format!("{name} {NOT_YET}"));

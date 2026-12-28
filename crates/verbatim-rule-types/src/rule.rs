@@ -2,6 +2,7 @@
 //! allow; what no type can say, a field's or variant's docs do.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
@@ -461,23 +462,47 @@ pub struct Changed {
 #[serde(try_from = "Changed", into = "Changed")]
 pub struct Changes(Changed);
 
+/// Why no rule can make some changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoSuchChange {
+    /// There is none.
+    Nothing,
+    /// They add both kinds of editable text.
+    BothEditableTexts,
+    /// A text is set from itself.
+    TextFromItself,
+}
+
+/// In words that follow the action's name.
+impl fmt::Display for NoSuchChange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Nothing => "changes nothing",
+            Self::BothEditableTexts => {
+                "adds both kinds of `editable-text`; a control has at most one"
+            }
+            Self::TextFromItself => "sets a text from itself",
+        })
+    }
+}
+
 impl Changes {
     /// These changes.
     ///
     /// # Errors
     ///
-    /// Why no rule can make them, in words that follow the action's name.
-    pub fn new(changed: Changed) -> Result<Self, &'static str> {
+    /// Why no rule can make them.
+    pub fn new(changed: Changed) -> Result<Self, NoSuchChange> {
         let adds = |behaviour| changed.behaviours.get(behaviour) == Some(&Change::Add);
         let from_itself = |(text, change): (&SpokenText, &TextChange)| matches!(change, TextChange::Set(TextSource::Own(own), _) if *own == Text::from(*text));
         if changed == Changed::default() {
-            Err("changes nothing")
+            Err(NoSuchChange::Nothing)
         } else if adds(&Behaviour::EditableText)
             && adds(&Behaviour::EditableTextWithoutSelectionEvents)
         {
-            Err("adds both kinds of `editable-text`; a control has at most one")
+            Err(NoSuchChange::BothEditableTexts)
         } else if changed.texts.iter().any(from_itself) {
-            Err("sets a text from itself")
+            Err(NoSuchChange::TextFromItself)
         } else {
             Ok(Self(changed))
         }
@@ -491,7 +516,7 @@ impl Changes {
 }
 
 impl TryFrom<Changed> for Changes {
-    type Error = &'static str;
+    type Error = NoSuchChange;
 
     fn try_from(changed: Changed) -> Result<Self, Self::Error> {
         Self::new(changed)

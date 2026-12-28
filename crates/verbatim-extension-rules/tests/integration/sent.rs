@@ -72,15 +72,15 @@ fn the_listener_judges_the_refusals_it_has_every_fact_for() {
         for rule in &module.event_rules {
             let id = rule.id.as_str();
             let early = early_refusal(&rule.rule, Origin::BuiltIn);
-            let is_heard = |moment: &Moment| matches!(moment, Moment::Heard(_));
+            let is_early = |moment: &Moment| matches!(moment, Moment::Early(_));
             let moments = rule.rule.moments(Origin::BuiltIn);
             assert_eq!(
-                moments.iter().any(is_heard),
+                moments.iter().any(is_early),
                 early.is_some(),
                 "{place} {id}"
             );
             assert_eq!(
-                moments.iter().all(is_heard),
+                moments.iter().all(is_early),
                 early.is_some(),
                 "{place} {id}"
             );

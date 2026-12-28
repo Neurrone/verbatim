@@ -20,8 +20,10 @@ use crate::uses::{Used, Uses};
 /// When a rule is judged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Moment {
-    /// As the listener hears the event, before any call to the application.
-    Heard(Event),
+    /// In the listener, before it tells Core of the event: without a call to
+    /// the application, but for the walk that may find a UI Automation
+    /// element's window.
+    Early(Event),
     /// Where the backend of a window is chosen.
     BackendChosen,
     /// As the event reaches Core, which reads nothing for it.
@@ -41,8 +43,8 @@ impl fmt::Display for Moment {
             Backend::Msaa => "an",
         };
         match self {
-            Self::Heard(event) => {
-                write!(f, "as the listener hears {} {event} event", article(event))
+            Self::Early(event) => {
+                write!(f, "before Core is told of {} {event} event", article(event))
             }
             Self::BackendChosen => f.write_str("when the backend is chosen"),
             Self::Arrived(event) => write!(f, "when {} {event} event arrives", article(event)),
@@ -78,7 +80,7 @@ impl Moment {
 
     const fn event(self) -> Option<Event> {
         match self {
-            Self::Heard(event) | Self::Arrived(event) | Self::Turn(event) => Some(event),
+            Self::Early(event) | Self::Arrived(event) | Self::Turn(event) => Some(event),
             Self::FocusRead(kind) => Some(
                 FocusEvent {
                     backend: Backend::Msaa,
@@ -110,10 +112,6 @@ impl Moment {
             Used::Pattern(_) | Used::Relative(_) | Used::CurrentFocus => None,
         };
         let why = |reason: &str| Some(reason.to_owned());
-        let of_event = matches!(
-            of,
-            Some(FactOf::Event | FactOf::UiaEvent | FactOf::MsaaEvent)
-        );
         match self.event() {
             Some(event) if used == Used::Fact(Fact::Property) && self.properties().is_empty() => {
                 return Some(format!(
@@ -135,19 +133,18 @@ impl Moment {
         if of == Some(FactOf::Focus) && !matches!(self, Self::FocusRead(_)) {
             return why("it describes a focus before it is accepted, so it is not known");
         }
-        let is_carried_by_all =
-            of == Some(FactOf::Window) || of_event || used == Used::Fact(Fact::IsWindowContent);
         match self {
             Self::BackendChosen | Self::Turn(_) | Self::ControlRead(_) => None,
             // The whole rule says that, as an `EarlyRefusal` or as none.
-            Self::Heard(_) => why("the listener judges only what it has without a call"),
-            Self::Arrived(_) | Self::FocusRead(_) if is_carried_by_all => None,
+            Self::Early(_) => why("the listener judges only what it has before it tells Core"),
+            Self::Arrived(event) if is_carried(event, used) => None,
+            Self::FocusRead(_) if is_carried_by_all(used) => None,
             Self::Arrived(Event::Uia(UiaKind::Foreground)) => {
                 why("Windows tells it of a window, so only the window's facts are known")
             }
-            Self::Arrived(Event::Uia(_)) => (!is_carried_by_uia(used)).then(|| {
-                "Core makes no read there, so only what the event carries is known".to_owned()
-            }),
+            Self::Arrived(Event::Uia(_)) => {
+                why("Core makes no read there, so only what the event carries is known")
+            }
             Self::Arrived(Event::Msaa(_)) => why(
                 "it is judged before any read, so only facts of the window, `object-id`, \
                  `child-id` and `is-window-content` are known",
@@ -171,22 +168,39 @@ impl Moment {
     }
 }
 
-/// Whether a UI Automation event other than a foreground carries this,
-/// beside its window's facts.
-const fn is_carried_by_uia(used: Used) -> bool {
-    matches!(
-        used,
-        Used::Fact(
-            Fact::Role
-                | Fact::ControlType
-                | Fact::Name
-                | Fact::UiaClassName
-                | Fact::AutomationId
-                | Fact::Framework
-                | Fact::ProviderDescription
-                | Fact::Supports
-        ) | Used::Pattern(Pattern::Text)
-    )
+/// Whether it is a fact of the window.
+pub(crate) fn is_of_window(used: Used) -> bool {
+    matches!(used, Used::Fact(fact) if fact.of() == FactOf::Window)
+}
+
+/// Whether every event carries it: what is of the window, or the event's own.
+fn is_carried_by_all(used: Used) -> bool {
+    let is_of_event = matches!(used, Used::Fact(fact)
+        if matches!(fact.of(), FactOf::Event | FactOf::UiaEvent | FactOf::MsaaEvent));
+    is_of_window(used) || is_of_event || used == Used::Fact(Fact::IsWindowContent)
+}
+
+/// Whether the event carries it ("What each kind of event carries" in the
+/// design).
+pub(crate) fn is_carried(event: Event, used: Used) -> bool {
+    is_carried_by_all(used)
+        || match event {
+            // Windows tells it of a window, with no element.
+            Event::Msaa(_) | Event::Uia(UiaKind::Foreground) => false,
+            Event::Uia(_) => matches!(
+                used,
+                Used::Fact(
+                    Fact::Role
+                        | Fact::ControlType
+                        | Fact::Name
+                        | Fact::UiaClassName
+                        | Fact::AutomationId
+                        | Fact::Framework
+                        | Fact::ProviderDescription
+                        | Fact::Supports
+                ) | Used::Pattern(Pattern::Text)
+            ),
+        }
 }
 
 /// What a rule file writes for this action.
@@ -221,7 +235,7 @@ fn moment(rule: &EventRule, event: Event, origin: Origin) -> Moment {
         return latest;
     }
     if early_refusal(rule, origin).is_some() {
-        return Moment::Heard(event);
+        return Moment::Early(event);
     }
     let arrived = Moment::Arrived(event);
     if uses(rule).iter().all(|used| arrived.lacks(*used).is_none()) {
@@ -238,8 +252,9 @@ pub trait Judged {
     fn moments(&self, origin: Origin) -> Vec<Moment>;
 
     /// What the rule makes Verbatim read as it is judged at `moment`, one of
-    /// [`Judged::moments`], that it would not have by then anyway: nothing, for
-    /// most rules. Where a `redirect-focus` goes is among them.
+    /// [`Judged::moments`], that it does not have by then in every case: nothing,
+    /// for most rules. What it has of some controls and not of others is among
+    /// them, and so is where a `redirect-focus` goes.
     fn reads(&self, moment: Moment) -> BTreeSet<Read>;
 }
 

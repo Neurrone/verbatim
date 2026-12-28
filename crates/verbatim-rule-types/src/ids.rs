@@ -29,8 +29,10 @@ fn is_device(name: &str) -> bool {
 }
 
 impl ModuleName {
-    /// The module whose folder has this name, or `None` for a text that
-    /// Windows would take for anything but one folder's name as written.
+    /// The module whose folder has this name, or `None` for a text that could
+    /// name anything outside the folder of modules, a stream or a device.
+    /// Windows may still open a folder by another case or by its short name, so
+    /// a name from a request is looked up among the folders there are.
     #[must_use]
     pub fn new(name: &str) -> Option<Self> {
         let is_kept = |each: char| {

@@ -43,25 +43,27 @@ const UIA_FOCUS: Event = Event::Uia(UiaKind::Focus);
 
 #[test]
 fn a_refusal_is_judged_as_early_as_what_it_names_is_there() {
-    let moment = |backend, matched, origin| {
-        let (moments, reads) = judged(backend, matched, "event = \"refuse\"", origin);
-        assert_eq!(reads, [""; 0]);
+    let moment = |backend, matched, origin, reads: &[&str]| {
+        let (moments, found) = judged(backend, matched, "event = \"refuse\"", origin);
+        assert_eq!(found, reads, "{matched}");
         assert_eq!(moments.len(), 1);
         moments.first().copied().unwrap()
     };
-    let cases = [
+    let cases: [(&str, &str, Moment, Moment, &[&str]); 9] = [
         // The listener judges only Verbatim's own rules.
         (
             "msaa",
             "kind = \"show\"\nwindow-class = \"x\"\nobject-id = 3",
-            Moment::Heard(SHOW),
+            Moment::Early(SHOW),
             Moment::Arrived(SHOW),
+            &[],
         ),
         (
             "uia",
             "kind = \"notification\"\nautomation-id = \"x\"",
-            Moment::Heard(NOTIFICATION),
+            Moment::Early(NOTIFICATION),
             Moment::Arrived(NOTIFICATION),
+            &[],
         ),
         // The listener has no version, name or activity.
         (
@@ -69,18 +71,21 @@ fn a_refusal_is_judged_as_early_as_what_it_names_is_there() {
             "kind = \"show\"\nwindows-build = 1",
             Moment::Arrived(SHOW),
             Moment::Arrived(SHOW),
+            &[],
         ),
         (
             "uia",
             "kind = \"notification\"\nactivity = \"x\"",
             Moment::Arrived(NOTIFICATION),
             Moment::Arrived(NOTIFICATION),
+            &[],
         ),
         (
             "uia",
             "kind = \"focus\"\nname = \"x\"",
             Moment::Arrived(UIA_FOCUS),
             Moment::Arrived(UIA_FOCUS),
+            &[],
         ),
         // One fact more waits for a read.
         (
@@ -88,38 +93,60 @@ fn a_refusal_is_judged_as_early_as_what_it_names_is_there() {
             "kind = \"show\"\nrole = \"pane\"",
             Moment::Turn(SHOW),
             Moment::Turn(SHOW),
+            &["role"],
         ),
         (
             "uia",
             "kind = \"notification\"\nstates = \"busy\"",
             Moment::Turn(NOTIFICATION),
             Moment::Turn(NOTIFICATION),
+            &["states"],
         ),
         (
             "uia",
             "kind = \"selection\"\nstates = \"selected\"",
             Moment::Turn(SELECTION),
             Moment::Turn(SELECTION),
+            &["states"],
         ),
         (
             "msaa",
             "kind = \"focus\"\nrole = \"pane\"",
             Moment::FocusRead(FocusKind::Focus),
             Moment::FocusRead(FocusKind::Focus),
+            &[],
         ),
     ];
-    for (backend, matched, built_in, installed) in cases {
+    for (backend, matched, built_in, installed, reads) in cases {
         assert_eq!(
-            moment(backend, matched, Origin::BuiltIn),
+            moment(backend, matched, Origin::BuiltIn, reads),
             built_in,
             "{matched}"
         );
         assert_eq!(
-            moment(backend, matched, Origin::Installed),
+            moment(backend, matched, Origin::Installed, reads),
             installed,
             "{matched}"
         );
     }
+}
+
+#[test]
+fn the_listener_judges_no_half_of_a_refusal() {
+    let (moments, _) = judged(
+        "both",
+        "kind = \"foreground\"\nwindow-class = \"x\"\nis-window-content = true",
+        "event = \"refuse\"",
+        Origin::BuiltIn,
+    );
+    // Of the two, only MSAA's events bring it to the listener.
+    assert_eq!(
+        moments,
+        [
+            Moment::Arrived(Event::Uia(UiaKind::Foreground)),
+            Moment::Arrived(Event::Msaa(MsaaKind::Foreground)),
+        ]
+    );
 }
 
 #[test]
@@ -187,9 +214,17 @@ fn a_rule_says_what_it_reads() {
         // Of the control itself.
         (
             "both",
-            "role = \"pane\"\nvalue.blank = true",
+            "role = \"pane\"\nstates = \"busy\"\nwindow-control-id = 1",
             "clear = \"name\"",
             &[],
+        ),
+        // A control of a dialog's text is read without these.
+        (
+            "both",
+            "role = \"pane\"\nname = \"a\"\nvalue.blank = true\ndescription = \"b\"\n\
+             presentation = \"layout\"",
+            "clear = \"name\"",
+            &["description", "name", "presentation", "value"],
         ),
         (
             "both",
@@ -252,18 +287,81 @@ fn a_rule_says_what_it_reads() {
             "uia",
             "kind = \"focus\"\nrole = \"list-item\"\nancestor = { role = \"list\", supports = \"selection\" }",
             "redirect-focus = \"ancestor\"",
-            &[
-                "ancestor",
-                "ancestor.role",
-                "ancestor.supports.selection",
-                "ancestor as the focus",
-            ],
+            &["ancestor.supports.selection", "ancestor as the focus"],
         ),
         (
             "both",
             "kind = \"focus\"\nrole = \"list\"",
             "redirect-focus = \"active-child\"",
             &["active-child", "active-child as the focus"],
+        ),
+        // The ancestors come with the focus, but what may have changed of one
+        // that the last focus had too is asked again.
+        (
+            "msaa",
+            "kind = \"focus\"\nrole = \"pane\"\n\
+             ancestor = { role = \"list\", attributes.tag = \"p\" }",
+            "event = \"silent\"",
+            &[],
+        ),
+        (
+            "both",
+            "kind = \"focus\"\nrole = \"pane\"\nancestor = { name = \"a\", states = \"busy\", \
+             parent.role = \"list\" }",
+            "event = \"silent\"",
+            &[
+                "ancestor.name",
+                "ancestor.states",
+                "ancestor.parent",
+                "ancestor.parent.role",
+            ],
+        ),
+        // At the turn of a change: the property alone, by what the focus's
+        // ancestry kept.
+        (
+            "msaa",
+            "kind = \"name-change\"\nname = \"a\"\nrole = \"pane\"\nattributes.tag = \"p\"",
+            "event = \"refuse\"",
+            &[],
+        ),
+        (
+            "both",
+            "kind = \"state-change\"\nstates = \"busy\"\ndescription = \"a\"",
+            "event = \"refuse\"",
+            &["description"],
+        ),
+        (
+            "both",
+            "kind = \"description-change\"\nstates = \"busy\"\ndescription = \"a\"",
+            "event = \"refuse\"",
+            &["states"],
+        ),
+        // An edit field's value is not read as it changes.
+        (
+            "msaa",
+            "kind = \"value-change\"\nstates = \"busy\"\nname = \"a\"\nvalue = \"b\"",
+            "event = \"refuse\"",
+            &["name", "states", "value"],
+        ),
+        // At the turn of any other event: what it carries.
+        (
+            "msaa",
+            "kind = \"selection\"\nwindow-class = \"x\"\nobject-id = 3\nattributes.tag = \"p\"",
+            "event = \"refuse\"",
+            &["attributes"],
+        ),
+        (
+            "uia",
+            "kind = \"selection\"\nrole = \"list-item\"\nname = \"a\"\nstates = \"busy\"\n\
+             value = \"b\"\nsupports = { all-of = [\"text\", \"value\"] }",
+            "event = \"refuse\"",
+            &["states", "supports.value", "value"],
+        ),
+        (
+            "uia",
+            "kind = \"item-status-change\"\ncontrol-type = \"Text\"\ndescription = \"a\"",
+            "event = \"refuse\"",
+            &["description"],
         ),
         // Before a focus is accepted.
         (
@@ -280,6 +378,26 @@ fn a_rule_says_what_it_reads() {
             "event = \"refuse\"",
             &["current-focus.states"],
         ),
+        // Of the committed focus Core keeps its own window's class alone.
+        (
+            "msaa",
+            "kind = \"focus\"\ncurrent-focus = { window-class = \"a\", \
+             parent-window-class = \"b\", top-level-window-class = \"c\", \
+             window-control-id = 1 }",
+            "event = \"refuse\"",
+            &[
+                "current-focus.parent-window-class",
+                "current-focus.top-level-window-class",
+                "current-focus.window-control-id",
+            ],
+        ),
+        (
+            "uia",
+            "kind = \"focus\"\ncurrent-focus = { uia-class-name = \"a\", framework = \"b\", \
+             supports = \"text\", control-type = \"Text\" }",
+            "event = \"silent\"",
+            &["current-focus.control-type"],
+        ),
         (
             "uia",
             "kind = \"focus\"\nname = \"x\"\napplication-version.below = \"2\"",
@@ -292,10 +410,11 @@ fn a_rule_says_what_it_reads() {
             "event = \"use-inner-window\"",
             &["the inner window as the focus"],
         ),
-        // The accepted focus has been read with its attributes.
+        // The accepted focus has been read whole.
         (
             "msaa",
-            "kind = \"focus\"\nattributes.tag = \"p\"",
+            "kind = \"focus\"\nattributes.tag = \"p\"\nname = \"a\"\nvalue = \"b\"\n\
+             description = \"c\"\npresentation = \"content\"\nstates = \"busy\"",
             "event = \"silent\"",
             &[],
         ),
@@ -306,15 +425,17 @@ fn a_rule_says_what_it_reads() {
             &["application-version"],
         ),
     ];
+    let mut wrong = Vec::new();
     for (backend, matched, action, reads) in cases {
         let (_, found) = judged(backend, matched, action, Origin::BuiltIn);
         let found: BTreeSet<&str> = found.iter().map(String::as_str).collect();
-        assert_eq!(
-            found,
-            reads.iter().copied().collect(),
-            "{matched}\n{action}"
-        );
+        if found != reads.iter().copied().collect() {
+            wrong.push(format!(
+                "{matched}\n{action}\nreads {found:?}, not {reads:?}"
+            ));
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
 
 /// Against "What it costs" in the design, and the corrections to try first.
@@ -337,10 +458,15 @@ fn the_ported_rules_read_what_the_design_says() {
             "qt-container-focus",
             &["active-child", "active-child as the focus"],
         ),
-        ("object-tree-level", &["application-version"]),
+        ("object-tree-level", &["application-version", "value"]),
         ("rich-edit-uses-uia", &["application-version"]),
         ("web-block-quote", &["attributes"]),
-        // Judged as the listener hears the event, or by what it carries.
+        ("acrobat-field-value-change", &["states"]),
+        (
+            "empty-menu-item-is-its-menu",
+            &["previous", "ancestor as the focus"],
+        ),
+        // Judged in the listener, or by what the event carries.
         ("terminal-notifications", &[]),
         ("list-view-unfocused-state-change", &[]),
         ("desktop-background-is-silent", &[]),

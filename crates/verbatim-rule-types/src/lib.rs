@@ -21,8 +21,10 @@
 //! - Every closed list of names is one [`names!`] declaration. Roles and
 //!   states are the model's; those the design lists and the model lacks are
 //!   in `planned.rs`, whose tests fail once the model gains one.
-//! - What the listener judges is an [`EarlyRefusal`], which can hold only
-//!   facts the listener has without a call to the application.
+//! - What the listener judges is an [`EarlyRefusal`], which can hold only facts
+//!   the listener has before it tells Core: without a call to the application,
+//!   but for the class of a UI Automation element's window, which its check may
+//!   walk up to find.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -51,12 +53,12 @@ mod values;
 mod vocabulary;
 
 pub use applications::{Applications, NoProgramName, ProgramName};
-pub use early::{EarlyRefusal, MsaaHeardFact, UiaHeardFact};
+pub use early::{EarlyRefusal, MsaaEarlyFact, UiaEarlyFact, UiaElementKind};
 pub use event::{Event, FocusEvent};
 pub use ids::{ModuleName, RuleId};
 pub use list::OneOrMore;
 pub use names::{
-    Behaviour, ControlType, FocusKind, HeardText, MsaaKind, OneStep, Pattern, Presentation,
+    Behaviour, ControlType, EarlyText, FocusKind, MsaaKind, OneStep, Pattern, Presentation,
     Property, Relative, SpokenText, Text, Transform, UiaKind,
 };
 pub use planned::{ModelName, OfModel, PlannedName, RoleName, StateName};
@@ -64,8 +66,8 @@ pub use rule::{
     AttributeFact, AttributeTest, Backends, Change, Changed, Changes, ChildCount, ClassFact,
     ClassPart, ClassStep, ControlPath, ControlRule, EventAction, EventFact, EventRule,
     EventRuleFact, FirstStepFact, FocusAction, FocusTest, LevelChange, MOST_CONTROLS_SEEN,
-    MOST_STEPS, Matcher, NearFact, ObjectFact, RenameFact, Rule, RuleFact, SetTest, Step,
-    TextChange, TextSource, WindowClass, WindowFact, WindowRule,
+    MOST_STEPS, Matcher, NearFact, NoSuchChange, ObjectFact, RenameFact, Rule, RuleFact, SetTest,
+    Step, TextChange, TextSource, WindowClass, WindowFact, WindowRule,
 };
 pub use sent::{ForPrograms, ListenerRules, Named, RulesGeneration, WindowRules};
 pub use values::{NumberTest, TextTest, VersionTest, Word};

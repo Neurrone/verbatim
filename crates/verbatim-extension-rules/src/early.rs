@@ -1,16 +1,18 @@
-//! Which rules the listener judges as it hears an event, before any call to
-//! the application ("When each rule is judged" in the design).
+//! Which rules the listener judges, before it tells Core of an event ("When
+//! each rule is judged" in the design).
 
 use verbatim_rule_types::{
-    ClassFact, EarlyRefusal, Event, EventAction, EventFact, EventRule, EventRuleFact, HeardText,
-    Matcher, MsaaHeardFact, ObjectFact, OneOrMore, RuleFact, Text, UiaHeardFact, UiaKind,
+    ClassFact, EarlyRefusal, EarlyText, Event, EventAction, EventFact, EventRule, EventRuleFact,
+    Matcher, MsaaEarlyFact, ObjectFact, OneOrMore, RuleFact, Text, UiaEarlyFact, UiaElementKind,
     WindowFact,
 };
 
 use crate::file::Origin;
 
 /// The rule as the listener judges it, or `None` for one that Core judges: any
-/// but a built-in refusal, and one that tests more than the listener has.
+/// but a built-in refusal, and one that tests more than the listener has for
+/// each of its events. So a rule is judged whole in one place: one for both
+/// interfaces that names more than classes is Core's.
 #[must_use]
 pub fn early_refusal(rule: &EventRule, origin: Origin) -> Option<EarlyRefusal> {
     let EventAction::Refuse(events) = &rule.action else {
@@ -40,9 +42,8 @@ pub fn early_refusal(rule: &EventRule, origin: Origin) -> Option<EarlyRefusal> {
         return Some(EarlyRefusal::ByMsaa { kinds, when });
     }
     let uia = |event: &Event| match event {
-        // Windows tells it of a window, with no element.
-        Event::Uia(UiaKind::Foreground) | Event::Msaa(_) => None,
-        Event::Uia(kind) => Some(*kind),
+        Event::Uia(kind) => UiaElementKind::new(*kind),
+        Event::Msaa(_) => None,
     };
     Some(EarlyRefusal::ByUia {
         kinds: all(events, uia)?,
@@ -87,18 +88,18 @@ fn class(fact: &EventRuleFact) -> Option<ClassFact> {
     }
 }
 
-fn by_msaa(fact: &EventRuleFact) -> Option<MsaaHeardFact> {
+fn by_msaa(fact: &EventRuleFact) -> Option<MsaaEarlyFact> {
     match fact {
         EventRuleFact::Event(EventFact::ObjectId(tests)) => {
-            Some(MsaaHeardFact::ObjectId(tests.clone()))
+            Some(MsaaEarlyFact::ObjectId(tests.clone()))
         }
         EventRuleFact::Event(EventFact::ChildId(tests)) => {
-            Some(MsaaHeardFact::ChildId(tests.clone()))
+            Some(MsaaEarlyFact::ChildId(tests.clone()))
         }
         EventRuleFact::Control(RuleFact::Object(ObjectFact::IsWindowContent)) => {
-            Some(MsaaHeardFact::IsWindowContent)
+            Some(MsaaEarlyFact::IsWindowContent)
         }
-        EventRuleFact::Control(_) => class(fact).map(MsaaHeardFact::Class),
+        EventRuleFact::Control(_) => class(fact).map(MsaaEarlyFact::Class),
         EventRuleFact::Event(
             EventFact::Property(_) | EventFact::Activity(_) | EventFact::BlankActivity,
         )
@@ -109,21 +110,21 @@ fn by_msaa(fact: &EventRuleFact) -> Option<MsaaHeardFact> {
     }
 }
 
-fn by_uia(fact: &EventRuleFact) -> Option<UiaHeardFact> {
+fn by_uia(fact: &EventRuleFact) -> Option<UiaEarlyFact> {
     match own(fact) {
         Some(ObjectFact::Text(text, tests)) => {
-            Some(UiaHeardFact::Text(heard(*text)?, tests.clone()))
+            Some(UiaEarlyFact::Text(early_text(*text)?, tests.clone()))
         }
-        Some(ObjectFact::Blank(text)) => heard(*text).map(UiaHeardFact::Blank),
-        _ => class(fact).map(UiaHeardFact::Class),
+        Some(ObjectFact::Blank(text)) => early_text(*text).map(UiaEarlyFact::Blank),
+        _ => class(fact).map(UiaEarlyFact::Class),
     }
 }
 
-/// The text among those that come with each event.
-const fn heard(text: Text) -> Option<HeardText> {
+/// The text among those that the listener has of each element.
+const fn early_text(text: Text) -> Option<EarlyText> {
     match text {
-        Text::AutomationId => Some(HeardText::AutomationId),
-        Text::UiaClassName => Some(HeardText::UiaClassName),
+        Text::AutomationId => Some(EarlyText::AutomationId),
+        Text::UiaClassName => Some(EarlyText::UiaClassName),
         Text::Name
         | Text::Value
         | Text::Description

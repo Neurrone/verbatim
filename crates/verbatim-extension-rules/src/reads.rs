@@ -10,11 +10,11 @@ use std::fmt;
 
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    ControlPath, ControlRule, EventAction, EventRule, LevelChange, Pattern, Relative, TextChange,
-    TextSource, WindowRule,
+    ControlPath, ControlRule, Event, EventAction, EventRule, FocusEvent, LevelChange, MsaaKind,
+    Pattern, Relative, TextChange, TextSource, UiaKind, WindowRule,
 };
 
-use crate::moment::Moment;
+use crate::moment::{Moment, is_carried, is_of_window};
 use crate::names::Fact;
 use crate::uses::{Used, Uses};
 
@@ -84,63 +84,173 @@ impl Place {
     }
 }
 
-/// Whether this is known of the control at `of` by `moment`, whether or not a
-/// rule names it. What Core keeps of the committed focus and may have changed
-/// since is not. Every fact is placed here by name, so that a new one does not
-/// compile until it is.
-fn is_known(of: &Place, fact: Fact, moment: Moment) -> bool {
-    let is_own = *of == Place::OWN;
-    let is_focus = *of == Place::CURRENT_FOCUS;
-    match fact {
-        // Core's own, and the event's.
-        Fact::WindowsBuild
-        | Fact::Kind
-        | Fact::Property
-        | Fact::Activity
-        | Fact::ObjectId
-        | Fact::ChildId
-        | Fact::IsCurrentFocus
-        | Fact::InCurrentFocusWindow => true,
-        Fact::WindowClass
-        | Fact::RawWindowClass
-        | Fact::UnwrappedWindowClass
-        | Fact::TopLevelWindowClass
-        | Fact::ParentWindowClass
-        | Fact::WindowControlId
-        | Fact::Role
-        | Fact::AutomationId => is_own || is_focus,
-        Fact::States
-        | Fact::UiaClassName
-        | Fact::Framework
-        | Fact::ProviderDescription
-        | Fact::ControlType => is_own,
-        // The one read before an MSAA focus is accepted has none of these.
-        Fact::Name | Fact::Value | Fact::Description | Fact::Presentation => {
-            is_own && !matches!(moment, Moment::FocusRead(_))
+/// Whether the answer is there by `moment` in every case, whether or not a rule
+/// names it. Where that depends on which control it is, on what the last focus
+/// left or on what the focus's ancestry kept, it is not. A fact that no list
+/// here names counts as a read.
+fn is_known(of: &Place, used: Used, moment: Moment) -> bool {
+    match used {
+        // Core's own.
+        Used::CurrentFocus
+        | Used::Fact(Fact::WindowsBuild | Fact::IsCurrentFocus | Fact::InCurrentFocusWindow) => {
+            return true;
         }
-        // Read with the focus, but not with each control of a dialog's text.
-        Fact::Attributes => {
-            let is_focus_read = matches!(moment, Moment::Turn(event) if event.focus().is_some());
-            is_focus || (is_own && is_focus_read)
+        // Read once a program, for the first rule that needs it.
+        Used::Fact(Fact::ApplicationVersion) => return false,
+        Used::Fact(_) | Used::Pattern(_) | Used::Relative(_) => {}
+    }
+    match of.from {
+        Start::Own if of.steps.is_empty() => is_known_of_own(used, moment),
+        Start::Own => {
+            // The ancestors are read with the focus (`EnteredRead`), but of one
+            // that the last focus had too Core has only what it kept.
+            let is_ancestor = matches!(of.steps.as_slice(), [Relative::Ancestor]);
+            is_ancestor
+                && matches!(moment, Moment::Turn(_))
+                && moment.is_of_focus()
+                && is_kept(used)
         }
-        // An event's ids say it, and UI Automation's element. An MSAA object
-        // that no event named is asked who it is.
-        Fact::IsWindowContent => is_own && moment != Moment::ControlRead(Backend::Msaa),
-        Fact::ApplicationVersion
-        | Fact::ChildCount
-        | Fact::FocusInside
-        | Fact::WindowFocused
-        // Asked by pattern.
-        | Fact::Supports => false,
+        Start::CurrentFocus => is_kept(used) || is_in_class_read(used),
+        Start::InnerWindow => false,
     }
 }
 
-/// Whether what `used` asks at `of` is known by `moment`, or else its read.
+/// What Core takes from its record of a control in the focus's ancestry, the
+/// focus included (`FocusRead` in Core's `features.rs`). The rest of that
+/// record may have changed since.
+const fn is_kept(used: Used) -> bool {
+    matches!(
+        used,
+        Used::Fact(Fact::Role | Fact::AutomationId | Fact::Attributes)
+    )
+}
+
+/// What Core keeps of the committed focus beside that, since its behaviours
+/// were chosen from it (`ClassRead` in Core's `objects/behaviours.rs`): of its
+/// window the class alone.
+const fn is_in_class_read(used: Used) -> bool {
+    matches!(
+        used,
+        Used::Fact(
+            Fact::WindowClass
+                | Fact::RawWindowClass
+                | Fact::UnwrappedWindowClass
+                | Fact::UiaClassName
+                | Fact::Framework
+        ) | Used::Pattern(Pattern::Text)
+    )
+}
+
+/// [`is_known`] of the rule's own control or window.
+fn is_known_of_own(used: Used, moment: Moment) -> bool {
+    match moment {
+        // Windows answers for the window.
+        Moment::BackendChosen => is_of_window(used),
+        Moment::Early(event) | Moment::Arrived(event) => is_carried(event, used),
+        // `CandidateRead` in Core's `features.rs`.
+        Moment::FocusRead(kind) => {
+            let backend = Backend::Msaa;
+            is_carried(FocusEvent { backend, kind }.event(), used)
+                || matches!(used, Used::Fact(Fact::Role | Fact::States))
+        }
+        Moment::Turn(event) => is_carried(event, used) || is_read_at_turn(event, used),
+        // `ChildRead` in Core's `features/announcement/dialog.rs`, which has
+        // less than the reads of the focus and its ancestors. An MSAA object
+        // that no event named is asked who it is.
+        Moment::ControlRead(backend) => {
+            is_of_window(used)
+                || matches!(
+                    used,
+                    Used::Fact(
+                        Fact::Role
+                            | Fact::States
+                            | Fact::AutomationId
+                            | Fact::UiaClassName
+                            | Fact::Framework
+                            | Fact::ProviderDescription
+                            | Fact::ControlType
+                    ) | Used::Pattern(Pattern::Text | Pattern::Value)
+                )
+                || (backend == Backend::Uia && used == Used::Fact(Fact::IsWindowContent))
+        }
+    }
+}
+
+/// Whether Core has this of the event's own control at its turn beside what the
+/// event carries.
+fn is_read_at_turn(event: Event, used: Used) -> bool {
+    match event {
+        // `FocusedRead` in Core's `features.rs`, with the ancestors.
+        Event::Msaa(MsaaKind::Focus | MsaaKind::Foreground | MsaaKind::MenuStart)
+        | Event::Uia(UiaKind::Focus | UiaKind::Foreground | UiaKind::MenuStart) => matches!(
+            used,
+            Used::Fact(
+                Fact::Role
+                    | Fact::States
+                    | Fact::Name
+                    | Fact::Value
+                    | Fact::Description
+                    | Fact::Presentation
+                    | Fact::Attributes
+                    | Fact::AutomationId
+                    | Fact::UiaClassName
+                    | Fact::Framework
+                    | Fact::ProviderDescription
+                    | Fact::ControlType
+            ) | Used::Pattern(Pattern::Text | Pattern::Value)
+                | Used::Relative(Relative::Ancestor)
+        ),
+        // Of the focus or an ancestor of it the property alone is read
+        // (`presented_after` in Core's `machinery/object.rs`), and of any other
+        // control more.
+        Event::Msaa(MsaaKind::StateChange) | Event::Uia(UiaKind::StateChange) => {
+            is_kept(used) || used == Used::Fact(Fact::States)
+        }
+        Event::Msaa(MsaaKind::NameChange) | Event::Uia(UiaKind::NameChange) => {
+            is_kept(used) || used == Used::Fact(Fact::Name)
+        }
+        Event::Msaa(MsaaKind::DescriptionChange) | Event::Uia(UiaKind::DescriptionChange) => {
+            is_kept(used) || used == Used::Fact(Fact::Description)
+        }
+        // Not even the value of an edit field (`read_now` in Core's
+        // `machinery/events.rs`).
+        Event::Msaa(MsaaKind::ValueChange) | Event::Uia(UiaKind::ValueChange) => is_kept(used),
+        // Made with no read (Core's `machinery/what/bare.rs` and `told.rs`), or
+        // not handled by Core.
+        Event::Msaa(
+            MsaaKind::MenuEnd
+            | MsaaKind::Alert
+            | MsaaKind::Selection
+            | MsaaKind::SelectionAdd
+            | MsaaKind::SelectionRemove
+            | MsaaKind::SelectionWithin
+            | MsaaKind::Show
+            | MsaaKind::Hide
+            | MsaaKind::Destroy
+            | MsaaKind::LiveRegionChange,
+        )
+        | Event::Uia(
+            UiaKind::Alert
+            | UiaKind::ItemStatusChange
+            | UiaKind::Selection
+            | UiaKind::SelectionAdd
+            | UiaKind::SelectionRemove
+            | UiaKind::LiveRegionChange
+            | UiaKind::Notification
+            | UiaKind::WindowOpen
+            | UiaKind::ToolTipOpen
+            | UiaKind::TextChange,
+        ) => false,
+    }
+}
+
+/// The read of what `used` asks at `of`, or `None` if it is known by `moment`.
 fn read(of: &Place, used: Used, moment: Moment) -> Option<Read> {
+    if is_known(of, used, moment) {
+        return None;
+    }
     let (of, what) = match used {
-        Used::Fact(fact) if is_known(of, fact, moment) => return None,
         Used::Fact(fact) => (of.clone(), Asked::Fact(fact)),
-        Used::Pattern(Pattern::Text | Pattern::Value) if *of == Place::OWN => return None,
         Used::Pattern(pattern) => (of.clone(), Asked::Pattern(pattern)),
         Used::Relative(step) => (of.near(step), Asked::Itself),
         // Core holds which control it is.
