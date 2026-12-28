@@ -20,7 +20,7 @@ say 99
 
 step 6: press alt+a
 say Categories: list Alt+ c
-say Audio 3 of 3
+say Audio 3 of 4
 
 step 7: press tab
 say Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer.

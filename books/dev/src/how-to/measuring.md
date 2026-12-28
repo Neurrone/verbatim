@@ -109,8 +109,10 @@ The window must lie inside the scenario, away from its start and its end:
 after a trace that covered a scenario's start or end, File Explorer has
 three times kept putting the focus on the taskbar's Start button whenever
 the desktop was brought forward, and every scenario then failed at its
-start with "Start toggle button not pressed" spoken first. Restarting
-File Explorer clears it. A scenario's length is in its log
+start with "Start toggle button not pressed" spoken first. It has come with
+no trace too (2026-12-28). Restarting File Explorer clears it, and so did, once,
+Tab and Shift+Tab with the desktop in front, after which the desktop's list had
+the focus again. A scenario's length is in its log
 (`finished in`).
 
 A measurement of what a user pays traces at the `info` level, as a

@@ -2,9 +2,9 @@
 # is said once, though the read after the menu and the list's own focuses all find it, and
 # once again as Apply focuses the list. Then the General page's check box, a choice with
 # its explanation and a slider, the Audio page's paragraph, said as Control+Shift+Tab, which
-# goes from the first page to the last, enters it and not again within it, and the key of the
-# General page while the dialog is open at the Audio page, where Shift+Tab then still moves.
-# Verbatim then quits with the dialog open.
+# goes from the first page to the last and then to the one before it, enters it and not again
+# within it, and the key of the General page while the dialog is open at the Audio page, where
+# Shift+Tab then still moves. Verbatim then quits with the dialog open.
 #
 # Apply comes before any change, since it asks before it keeps a detailed logging level,
 # and the sound of the exit is heard only while its check box is checked. select_synthesizer
@@ -40,6 +40,8 @@ press tab
   until focus Logging level:
 press downarrow
   until handled
+press control+shift+tab
+  until focus Keyboard layout:
 press control+shift+tab
   until focus Audio output device:
 press tab

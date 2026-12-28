@@ -1,0 +1,45 @@
+# The settings dialog's Keyboard page, by its key: in the list of the Verbatim keys the two
+# checked by default are unchecked, Apply is refused with none checked, and Insert is
+# checked again. Then the laptop layout is kept by Apply with no restart. The laptop
+# layout's key for the settings ring then runs there and then, which the keyboard hook
+# takes only by the table it was given at the change. It is the one scenario in the laptop
+# layout (docs/roadmap/keys.md).
+#
+# No key is held across the change, and Verbatim quits with the dialog open, so that no
+# window of the text box's comes forward.
+reference none Verbatim's own dialog, which NVDA has with other pages and words
+start body
+fixture text-box text="alpha"
+
+body
+start-reader
+  until handled
+press verbatim+control+k
+  until focus Keyboard layout:
+press tab
+  until focus caps lock
+press downarrow
+  until focus numpad insert
+press space
+  until handled
+press downarrow
+  until focus insert
+press space
+  until handled
+press alt+a
+  until focus OK
+press enter
+  until focus insert
+press space
+  until handled
+press alt+k
+  until focus Keyboard layout:
+press downarrow
+  until handled
+press alt+a
+  until saved keyboard.layout laptop
+press verbatim+control+shift+rightarrow
+  until handled
+quit-reader
+  until exit
+check exit-code 0

@@ -63,7 +63,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 ## Verification
 
 - Scenarios: key holding with a busy Core, every caret key in Notepad and the text box, typed echo, and the key workloads measured.
-- One scenario in the laptop layout, since every other uses the desktop layout.
+- [x] One scenario in the laptop layout, since every other uses the desktop layout: `keyboard_settings`.
 
 ## Exit
 

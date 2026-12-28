@@ -13,7 +13,7 @@ say Settings... s
 step 4: press enter
 say Verbatim Settings: General dialog
 say Categories: list Alt+ c
-say General 1 of 3
+say General 1 of 4
 
 step 5: press tab
 say General property page
@@ -21,7 +21,7 @@ say Play sounds when starting or exiting Verbatim check box checked Alt+ p
 
 step 6: press alt+a
 say Categories: list Alt+ c
-say General 1 of 3
+say General 1 of 4
 
 step 7: press tab
 say General property page
@@ -37,23 +37,27 @@ step 10: press downarrow
 say debug warning
 
 step 11: press control+shift+tab
+say Keyboard property page
+say Keyboard layout: combo box desktop collapsed The laptop layout also makes Caps Lock a Verbatim key, unless you have changed which keys are checked below. Alt+ k
+
+step 12: press control+shift+tab
 say Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer.
 say Audio output device: combo box Default output device collapsed Alt+ d
 
-step 12: press tab
+step 13: press tab
 say Volume of Verbatim sounds follows voice volume check box not checked
 
-step 13: press tab
+step 14: press tab
 say Volume of Verbatim sounds slider 100
 
-step 14: press downarrow
+step 15: press downarrow
 say 99
 
-step 15: press verbatim+control+g
+step 16: press verbatim+control+g
 nothing
 
-step 16: press shift+tab
+step 17: press shift+tab
 say Volume of Verbatim sounds follows voice volume check box not checked
 
-step 17: quit-reader
+step 18: quit-reader
 sound exit
