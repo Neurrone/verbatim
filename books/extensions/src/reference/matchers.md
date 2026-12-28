@@ -47,7 +47,7 @@ An event does not carry every fact of its control. A rule that names one it lack
 - In different entries they may be two children. `child.role = "list-item"` beside `any-of = [{ child.states = "focused" }, { child.states = "selected" }]` can find a list item, and a focused button beside it. For one child, write `child.states.any-of = ["focused", "selected"]` below the first line.
 - A section inside a match is refused, because it takes every line after it.
 - At most three steps, since each may cost a call to the program.
-- The rule must also say directly which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. The same holds for `child-count`, for `focus-inside` and for `supports` with `selection` or `table`. A rule on a focus may name `ancestor` without it, and `parent` with `silent`.
+- The rule must also say directly which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. A test that is only `missing` or `blank` does not count, since it is true of nearly every control; an attribute's `missing = false` does. The same holds for `child-count`, for `focus-inside` and for `supports` with `selection` or `table`. A rule on a focus may name `ancestor` without it, and with `silent`, `silent-in-speech` or `redirect-focus` also `parent`.
 
 ## Missing, empty and unreadable
 

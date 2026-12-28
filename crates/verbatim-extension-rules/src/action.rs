@@ -72,9 +72,38 @@ names! {
     }
 }
 
-/// What a rule does, known even when its action's values are wrong.
+/// What a rule is about, with what it does there, known even when its
+/// action's values are wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Subject {
+    Window(Parsed<OnWindow>),
+    Event(Parsed<OnEvent>),
+    Control,
+}
+
+impl Subject {
+    /// The kind of its rule.
+    pub(crate) const fn kind(self) -> RuleKind {
+        match self {
+            Self::Window(_) => RuleKind::Window,
+            Self::Event(_) => RuleKind::Event,
+            Self::Control => RuleKind::Control,
+        }
+    }
+
+    /// Whether it is known what the rule does there.
+    pub(crate) fn is_known(self) -> Parsed<()> {
+        match self {
+            Self::Window(does) => does.map(|_| ()),
+            Self::Event(does) => does.map(|_| ()),
+            Self::Control => Ok(()),
+        }
+    }
+}
+
+/// What an action does to a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OnWindow {
     /// It says which interface reads a window.
     ReadWith,
     /// It gives a window another class.
@@ -82,10 +111,6 @@ pub(crate) enum Subject {
         /// Whether it gives a fixed name, not a part of the real one.
         is_fixed: bool,
     },
-    /// It acts on an event.
-    Event(OnEvent),
-    /// It changes a control.
-    Control,
 }
 
 /// What an action does to an event.
@@ -130,6 +155,20 @@ pub(crate) fn kind_with(key: &str) -> Option<RuleKind> {
     }
 }
 
+/// Every word that only an action has: its keys, and what `event` says.
+pub(crate) fn words() -> Vec<String> {
+    let mut words = WindowKey::names();
+    words.extend(EventKey::names());
+    words.extend(ControlKey::names());
+    words.extend(EventWord::names());
+    words
+}
+
+/// Whether this is something `event` says.
+pub(crate) fn is_event_word(word: &str) -> bool {
+    EventWord::named(word).is_some()
+}
+
 /// A list this short is shown whole when no name of it is near.
 const FEW_NAMES: usize = 5;
 
@@ -149,7 +188,8 @@ fn keys<'a, K: Vocabulary>(
 ) -> Parsed<Keys<'a, K>> {
     let Some(table) = value.as_table() else {
         let reason = format!(
-            "must be a table: write `[{}.action]` below the match, and what the rule does below it",
+            "must be a table: write `[{}.action]`, in single brackets, below the match, and what \
+             the rule does below it",
             kind.name()
         );
         return Err(report.refuse("action", reason));
@@ -222,7 +262,7 @@ impl<K: Vocabulary> Keys<'_, K> {
 pub(crate) fn window(
     report: &mut Report,
     value: &Value,
-) -> (Parsed<Subject>, Parsed<WindowAction>) {
+) -> (Parsed<OnWindow>, Parsed<WindowAction>) {
     let keys = match keys::<WindowKey>(report, RuleKind::Window, value) {
         Ok(keys) => keys,
         Err(refused) => return (Err(refused), Err(refused)),
@@ -234,8 +274,8 @@ pub(crate) fn window(
     let is_fixed = class.is_some_and(Value::is_str);
     let class = class.map(|value| read_class(report, value));
     let subject = key.map(|key| match key {
-        WindowKey::ReadWith => Subject::ReadWith,
-        WindowKey::ReadClassAs => Subject::ReadClassAs { is_fixed },
+        WindowKey::ReadWith => OnWindow::ReadWith,
+        WindowKey::ReadClassAs => OnWindow::ReadClassAs { is_fixed },
     });
     let action = match (key, read_with, class) {
         (Err(refused), ..) => Err(refused),
@@ -317,6 +357,7 @@ fn redirect(report: &mut Report, value: &Value, matched: Option<&Value>) -> Pars
     let path = "action.redirect-focus";
     let Some(written) = value.as_str() else {
         let named = value.as_table().and_then(|table| table.keys().next());
+        let named = named.filter(|word| Relative::named(word).is_some());
         let named = named.map_or("ancestor", String::as_str);
         let reason = format!(
             "names one control in quotes, as in `redirect-focus = \"{named}\"`; its conditions \
@@ -540,6 +581,13 @@ impl<'a> Changing<'a> {
                 }
                 Ok(source)
             }),
+            (None, Some(written)) if is_of_text(written) && written.contains("current-focus") => {
+                let reason = format!(
+                    "would be spoken as \"{written}\", and no text can be copied from \
+                     `current-focus`, which belongs to the event"
+                );
+                Err(self.refuse(path, reason))
+            }
             (None, Some(written)) if is_of_text(written) => {
                 let reason = format!(
                     "would be spoken as \"{written}\"; to copy that text, write \

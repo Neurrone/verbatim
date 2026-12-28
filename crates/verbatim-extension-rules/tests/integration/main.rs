@@ -9,6 +9,7 @@
     clippy::wildcard_enum_match_arm
 )]
 
+mod advice;
 mod cases;
 mod checks;
 mod files;

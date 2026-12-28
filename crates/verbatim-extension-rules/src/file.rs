@@ -179,7 +179,13 @@ fn program(value: &Value) -> Result<ProgramName, String> {
 }
 
 /// What to write for rules that TOML does not take for a list of them.
-pub(crate) fn needs_heading(kind: RuleKind) -> String {
+pub(crate) fn needs_heading(kind: RuleKind, headings: &[Heading]) -> String {
+    let mut below_none = headings
+        .iter()
+        .filter(|heading| heading.kind == Some(kind) && heading.rule == 0);
+    if let Some(stray) = below_none.find_map(Heading::stray) {
+        return stray;
+    }
     let kind = kind.name();
     format!(
         "each rule begins with `[[{kind}]]`, in two pairs of brackets; write it above the rule's \
@@ -207,7 +213,9 @@ impl RulesParser<'_> {
             .as_array()
             .and_then(|list| list.iter().map(Value::as_table).collect());
         let Some(tables) = tables else {
-            return Err(self.report.refuse(kind.name(), needs_heading(kind)));
+            return Err(self
+                .report
+                .refuse(kind.name(), needs_heading(kind, self.headings)));
         };
         let mut rules = Vec::new();
         for (number, table) in (1_usize..).zip(tables) {

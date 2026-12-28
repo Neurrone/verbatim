@@ -5,6 +5,7 @@ use toml::{Table, Value};
 use verbatim_rule_types::{Pattern, Relative, Vocabulary as _};
 
 use crate::absence::is_only_absence;
+use crate::action::{is_a_word, is_event_word, kind_with};
 use crate::names::{Fact, RuleKind};
 use crate::refusal::{Refused, Report};
 
@@ -194,6 +195,13 @@ pub(crate) fn refuse_misplaced(
     let kind = kind.name();
     let reason = if key == "action" {
         format!("is not a fact; write `[{kind}.action]` below the match")
+    } else if let Some(of) = kind_with(key) {
+        format!(
+            "is not a fact; it must stand below `[{}.action]`",
+            of.name()
+        )
+    } else if is_event_word(key) {
+        is_a_word(key)
     } else {
         format!("is not {what}; the line `{key} = ...` must stand above `[{kind}.match]`")
     };

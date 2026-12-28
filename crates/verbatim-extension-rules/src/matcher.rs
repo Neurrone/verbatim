@@ -10,15 +10,16 @@ use verbatim_rule_types::{
 };
 
 use crate::absence::{Absence, Tested, is_only_absence, split};
-use crate::action::Subject;
+use crate::action::{OnWindow, Subject, is_event_word, kind_with};
+use crate::advice::{by_one_of_identifying, denial, denied_child, outside};
 use crate::denial::denies_one;
 use crate::file::Origin;
 use crate::level::{Atom, Level};
 use crate::moment::Moment;
 use crate::names::{Fact, FactOf, RuleKind, near};
 use crate::raw::{
-    IDENTIFYING, has_ids_of_content, identifies, items, key_path, names_directly,
-    needs_identifying, plain_names, refuse_misplaced, shown,
+    has_ids_of_content, identifies, items, key_path, names_directly, needs_identifying,
+    plain_names, refuse_misplaced, shown,
 };
 use crate::reads::Place;
 use crate::refusal::{Parsed, Refused, Report};
@@ -45,9 +46,8 @@ struct Around {
 /// Reads one rule's match.
 pub(crate) struct MatchParser<'a> {
     pub(crate) report: &'a mut Report,
-    /// The rule's kind, which fixes the facts there are.
-    pub(crate) kind: RuleKind,
-    pub(crate) subject: Parsed<Subject>,
+    /// What the rule is about, whose kind fixes the facts there are.
+    pub(crate) subject: Subject,
     pub(crate) backends: Parsed<Backends>,
     /// Every moment an event rule may have to wait for, whose facts are all
     /// it may name; empty when a mistake elsewhere hides them.
@@ -124,13 +124,13 @@ impl MatchParser<'_> {
                 let reason = format!(
                     "is read on demand, so the rule must also directly say which controls it \
                      is about, {}",
-                    by_one_of_identifying()
+                    by_one_of_identifying(|fact| self.is_known(fact))
                 );
                 found.push(Err(self.report.refuse(&here, reason)));
             }
             // Read apart, in `kinds.rs`.
             let is_top_kind = path == "match" && Fact::named(key) == Some(Fact::Kind);
-            if !(is_top_kind && self.kind == RuleKind::Event) {
+            if !(is_top_kind && self.subject.kind() == RuleKind::Event) {
                 found.push(self.entry(key, value, &here, around));
             }
         }
@@ -155,12 +155,7 @@ impl MatchParser<'_> {
             }
             if relative == Relative::Child && value.get("not").is_some() {
                 usable?;
-                let outside = here.strip_prefix("match.").unwrap_or(here);
-                let outside = outside.strip_suffix("child").unwrap_or_default();
-                let reason = format!(
-                    "says that some child is not so, not that no child is; write \
-                     `{outside}not.child` for that"
-                );
+                let reason = denied_child(value, here);
                 return Err(self.report.refuse(&format!("{here}.not"), reason));
             }
             let around = Around {
@@ -239,7 +234,13 @@ impl MatchParser<'_> {
                 let test = FocusTest::Is(Box::new(inner?));
                 self.placed(L::current_focus(test), here)
             }
-            "id" | "backend" | "action" => Err(refuse_misplaced(self.report, self.kind, here, key)),
+            _ if matches!(key, "id" | "backend" | "action")
+                || kind_with(key).is_some()
+                || is_event_word(key) =>
+            {
+                let kind = self.subject.kind();
+                Err(refuse_misplaced(self.report, kind, here, key))
+            }
             _ => {
                 let mut known = known_names();
                 known.extend(["any-of", "all-of", "not"].map(str::to_owned));
@@ -279,7 +280,7 @@ impl MatchParser<'_> {
     /// [`Self::usable`], with its own reason, but for a rule whose action
     /// could not be read; this is what is left.
     fn placed<L>(&mut self, fact: Option<L>, here: &str) -> Parsed<Matcher<L>> {
-        self.subject?;
+        self.subject.is_known()?;
         fact.map(Matcher::Fact).ok_or_else(|| {
             let reason = "cannot stand here";
             self.report.refuse(here, reason)
@@ -292,12 +293,13 @@ impl MatchParser<'_> {
         let is_of_event = Fact::named(key) == Some(Fact::FocusInside) && around.inside.is_some();
         let relative = Relative::named(key);
         let is_misplaced = around.inside == Some("current-focus") && relative.is_some();
-        if self.kind == RuleKind::Window || is_of_event || is_misplaced {
+        let kind = self.subject.kind();
+        if kind == RuleKind::Window || is_of_event || is_misplaced {
             return false; // Refused for another reason.
         }
         // With no moments, the kind was refused, and may have been a focus.
         let is_focus =
-            self.kind == RuleKind::Event && self.moments.iter().all(|moment| moment.is_of_focus());
+            kind == RuleKind::Event && self.moments.iter().all(|moment| moment.is_of_focus());
         let is_few = matches!(
             relative,
             Some(Relative::One(OneStep::Parent) | Relative::Ancestor)
@@ -350,7 +352,8 @@ impl MatchParser<'_> {
             Used::Fact(fact) => Some(fact.of()),
             Used::Pattern(_) | Used::Relative(_) | Used::CurrentFocus => None,
         };
-        let why = match (self.kind, of) {
+        let kind = self.subject.kind();
+        let why = match (kind, of) {
             (RuleKind::Window, Some(FactOf::Window)) => return Ok(()),
             (RuleKind::Window, _) => "only facts of its window",
             (
@@ -361,27 +364,31 @@ impl MatchParser<'_> {
         };
         // The key ends its path, but for the number of an entry.
         let name = path.rsplit('.').next().unwrap_or(path);
-        let reason = format!("{} cannot use `{name}`, {why}", self.kind.a_rule());
+        let reason = format!("{} cannot use `{name}`, {why}", kind.a_rule());
         Err(self.report.refuse(path, reason))
     }
 
     /// Whether a rule about a window's class may name this fact, and
     /// whether only such a rule may.
     fn usable_class(&mut self, fact: Fact, path: &str) -> Parsed<()> {
-        let is_fixed = matches!(self.subject, Ok(Subject::ReadClassAs { is_fixed: true }));
-        let takes_part = matches!(self.subject, Ok(Subject::ReadClassAs { is_fixed: false }));
-        let is_decided_class = matches!(
-            fact,
-            Fact::WindowClass | Fact::ParentWindowClass | Fact::TopLevelWindowClass
-        );
+        let is_a_class_rule = |fixed| match self.subject {
+            Subject::Window(Ok(OnWindow::ReadClassAs { is_fixed })) => is_fixed == fixed,
+            Subject::Window(_) | Subject::Event(_) | Subject::Control => false,
+        };
+        let is_fixed = is_a_class_rule(true);
+        let takes_part = is_a_class_rule(false);
         if fact == Fact::UnwrappedWindowClass && !is_fixed {
-            self.subject?;
+            self.subject.is_known()?;
             let reason = "is only for `read-class-as` with a fixed name";
             return Err(self.report.refuse(path, reason));
         }
-        if is_decided_class && (is_fixed || takes_part) {
+        if is_fixed && fact == Fact::WindowClass {
             let reason = "is what `read-class-as` rules decide; use `raw-window-class` or \
                           `unwrapped-window-class`";
+            return Err(self.report.refuse(path, reason));
+        }
+        if is_fixed && matches!(fact, Fact::ParentWindowClass | Fact::TopLevelWindowClass) {
+            let reason = "is what `read-class-as` rules decide, so such a rule cannot name it";
             return Err(self.report.refuse(path, reason));
         }
         if takes_part && fact != Fact::RawWindowClass {
@@ -394,10 +401,8 @@ impl MatchParser<'_> {
 
     /// Whether the rule's backend has a fact of this kind.
     fn usable_backend(&mut self, of: Option<FactOf>, path: &str) -> Parsed<()> {
-        let needs = match of {
-            Some(FactOf::UiaControl | FactOf::UiaEvent) => Backend::Uia,
-            Some(FactOf::MsaaControl | FactOf::MsaaEvent | FactOf::Focus) => Backend::Msaa,
-            Some(FactOf::Window | FactOf::Control | FactOf::Event) | None => return Ok(()),
+        let Some(needs) = of.and_then(only_with) else {
+            return Ok(());
         };
         match self.backends {
             Ok(Backends::Only(backend)) if backend != needs => {
@@ -415,14 +420,21 @@ impl MatchParser<'_> {
         }
     }
 
+    /// Whether the rule can name this fact of the control it is about.
+    fn is_known(&self, fact: Fact) -> bool {
+        let used = Used::Fact(fact);
+        let is_had = self.moments.iter().all(|each| each.lacks(used).is_none());
+        is_had && is_of(fact.of(), self.backends)
+    }
+
     /// Whether every moment the rule may wait for has this.
     fn had(&mut self, used: Used, path: &str) -> Parsed<()> {
+        // Only an event rule waits for one.
+        let Subject::Event(Ok(does)) = self.subject else {
+            return Ok(());
+        };
         for moment in &self.moments {
             if let Some(why) = moment.lacks(used) {
-                // Only an event rule has moments.
-                let Subject::Event(does) = self.subject? else {
-                    continue;
-                };
                 let reason = format!("cannot be used by `{}` {moment}: {why}", does.name());
                 return Err(self.report.refuse(path, reason));
             }
@@ -463,15 +475,12 @@ impl MatchParser<'_> {
         if fact == Fact::Attributes {
             return self.attributes(value, path);
         }
-        let Tested { absences, rest } = split(self.report, value, path, fact.name())?;
+        let Tested { absences, rest } = split(self.report, value, path, || {
+            denial(outside(path, fact.name()), fact.name())
+        })?;
         let mut found = Vec::new();
         for (absence, is) in absences {
-            let is_missable = Text::named(fact.name()).is_some()
-                || matches!(
-                    fact,
-                    Fact::Activity | Fact::ParentWindowClass | Fact::ApplicationVersion
-                );
-            if absence == Absence::Missing && !is_missable {
+            if absence == Absence::Missing && !absence.is_of(fact) {
                 let reason = format!("`{}` cannot be missing", fact.name());
                 return Err(self.report.refuse(&format!("{path}.missing"), reason));
             }
@@ -492,7 +501,7 @@ impl MatchParser<'_> {
         };
         let class = |parser: &mut Self, class| {
             let tests = parser.tests(fact, value, path)?;
-            parser.warn_of_renamed(&tests, path);
+            parser.warn_of_renamed(class, &tests, path);
             Ok(WindowFact::Class(ClassFact::Is(class, tests)).into())
         };
         Ok(match fact {
@@ -594,10 +603,15 @@ impl MatchParser<'_> {
 
     /// Warns of a class no control is seen with, in a built-in file. In an
     /// installed one the real name matches too.
-    fn warn_of_renamed(&mut self, tests: &OneOrMore<TextTest>, path: &str) {
+    fn warn_of_renamed(&mut self, class: WindowClass, tests: &OneOrMore<TextTest>, path: &str) {
         if self.report.origin != Origin::BuiltIn {
             return;
         }
+        let raw = if class == WindowClass::Own {
+            ", or `raw-window-class`"
+        } else {
+            ""
+        };
         for test in tests.iter() {
             // Only a whole name can be known never to match.
             let TextTest::Is(names) = test else { continue };
@@ -606,7 +620,7 @@ impl MatchParser<'_> {
                 if seen != name {
                     let reason = format!(
                         "\"{name}\" never matches, since a built-in rule renames that class; \
-                         use \"{seen}\", or `raw-window-class`"
+                         use \"{seen}\"{raw}"
                     );
                     self.report.warn(path, reason);
                 }
@@ -626,7 +640,6 @@ impl MatchParser<'_> {
         let mut wrong = Ok(());
         for (name, value) in table {
             let here = key_path(path, name);
-            let written = key_path("attributes", name);
             let mut add = |test, is| {
                 let name = name.clone();
                 found.push((
@@ -634,7 +647,9 @@ impl MatchParser<'_> {
                     is,
                 ));
             };
-            let Tested { absences, rest } = match split(self.report, value, &here, &written) {
+            let Tested { absences, rest } = match split(self.report, value, &here, || {
+                denial(outside(path, "attributes"), &key_path("attributes", name))
+            }) {
                 Ok(tested) => tested,
                 Err(refused) => {
                     wrong = Err(refused);
@@ -749,7 +764,8 @@ impl MatchParser<'_> {
             }
             _ => return Ok(Some(is)),
         };
-        Err(self.report.refuse(&here, format!("is written `{instead}`")))
+        let reason = format!("is written `{}{instead}`", outside(path, relative.name()));
+        Err(self.report.refuse(&here, reason))
     }
 
     /// Refuses the old order, in which `missing` or `blank` came first.
@@ -767,54 +783,63 @@ impl MatchParser<'_> {
             };
             return self.report.refuse(here, reason);
         }
-        // The controls whose fact it is, back to the entry or group.
-        let mut outside: Vec<&str> = here.split('.').rev().skip(1).collect();
-        let is_control = |word: &&str| Relative::named(word).is_some() || *word == "current-focus";
-        outside.truncate(outside.iter().take_while(|each| is_control(each)).count());
-        outside.reverse();
-        let mut written: Vec<String> = plain_names(value)
+        let outside = outside(here, word);
+        let is_blank = |name| {
+            Fact::named(name)
+                .is_some_and(|fact| Text::named(name).is_some() && self.is_never_missing(fact))
+        };
+        let mut tests: Vec<String> = plain_names(value)
             .into_iter()
             .map(|name| match (absence, name) {
                 (Absence::Missing, "child") => "child-count = 0".to_owned(),
+                (Absence::Missing, "ancestor") => "parent.missing = true".to_owned(),
+                (Absence::Missing, "last-child") => "first-child.missing = true".to_owned(),
+                (Absence::Missing, _) if is_blank(name) => format!("{name}.blank = true"),
                 _ => format!("{name}.{word} = true"),
             })
-            .map(|test| {
-                let mut path = outside.clone();
-                path.push(&test);
-                path.join(".")
-            })
             .collect();
-        if written.is_empty() {
-            written.push(format!("name.{word} = true"));
+        if tests.is_empty() {
+            tests.push("name.blank = true".to_owned());
         }
-        let reason = format!("stands after what it tests: `{}`", written.join("`, `"));
+        // A list asks for any of its names.
+        let is_any = tests.len() > 1 && value.get("all-of").is_none();
+        let written = if is_any {
+            format!("`{outside}any-of = [{{ {} }}]`", tests.join(" }, { "))
+        } else {
+            let lines = tests.iter().map(|test| format!("`{outside}{test}`"));
+            lines.collect::<Vec<_>>().join(", ")
+        };
+        let reason = format!("stands after what it tests: {written}");
         self.report.refuse(here, reason)
+    }
+
+    /// Whether this text is one UI Automation always gives, in a rule that
+    /// could be judged there.
+    fn is_never_missing(&self, text: Fact) -> bool {
+        let is_judged_there = match self.backends {
+            Ok(Backends::Only(Backend::Uia)) => true,
+            Ok(Backends::Both) => text.of() == FactOf::Control,
+            Ok(Backends::Only(Backend::Msaa)) | Err(Refused { .. }) => false,
+        };
+        text != Fact::Value && is_judged_there
     }
 
     /// Refuses `missing` for a text UI Automation always gives, if the rule
     /// could be judged there.
     fn never_missing(&mut self, text: Fact, is: bool, path: &str) -> Parsed<()> {
-        if text == Fact::Value {
+        if !self.is_never_missing(text) {
             return Ok(());
         }
         let name = text.name();
-        let is_shared = matches!(text.of(), FactOf::Control);
-        let is_judged_there = match self.backends {
-            Ok(Backends::Only(Backend::Uia)) => true,
-            Ok(Backends::Both) => is_shared,
-            Ok(Backends::Only(Backend::Msaa)) | Err(Refused { .. }) => false,
-        };
-        if !is_judged_there {
-            return Ok(());
-        }
-        let or = if is_shared {
+        let or = if text.of() == FactOf::Control {
             ", or `backend = \"msaa\"`"
         } else {
             ""
         };
         let reason = format!(
             "is never true of `{name}` in UI Automation, which answers an empty text; write \
-             `{name}.blank = {is}`{or}"
+             `{}blank = {is}`{or}",
+            outside(path, "missing")
         );
         Err(self.report.refuse(path, reason))
     }
@@ -846,14 +871,22 @@ fn known_names() -> Vec<String> {
     known
 }
 
-/// The advice for a rule that reads without saying which controls.
-pub(crate) fn by_one_of_identifying() -> String {
-    let names: Vec<&str> = IDENTIFYING.iter().map(|fact| fact.name()).collect();
-    let content = Fact::IsWindowContent.name();
-    let names = names
-        .join(", ")
-        .replace(content, &format!("{content} = true"));
-    format!("by one of {names}")
+/// The one backend that knows facts of this, if it is not both.
+const fn only_with(of: FactOf) -> Option<Backend> {
+    match of {
+        FactOf::UiaControl | FactOf::UiaEvent => Some(Backend::Uia),
+        FactOf::MsaaControl | FactOf::MsaaEvent | FactOf::Focus => Some(Backend::Msaa),
+        FactOf::Window | FactOf::Control | FactOf::Event => None,
+    }
+}
+
+/// Whether a rule for these backends can name facts of this.
+pub(crate) fn is_of(of: FactOf, backends: Parsed<Backends>) -> bool {
+    only_with(of).is_none_or(|needs| match backends {
+        Ok(Backends::Only(backend)) => backend == needs,
+        Ok(Backends::Both) => false,
+        Err(Refused { .. }) => true,
+    })
 }
 
 /// A backend's name in a rule file.

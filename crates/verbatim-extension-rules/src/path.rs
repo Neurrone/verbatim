@@ -74,9 +74,10 @@ pub(crate) fn is_found(
         if matches!(step, Relative::Ancestor | Relative::Child) && next.len() != 1 {
             let named = so_far.join(".");
             let first = if step == Relative::Child {
-                ", or name `first-child`"
+                let before = named.strip_suffix("child").unwrap_or_default();
+                format!(", or name `{before}first-child`")
             } else {
-                ""
+                String::new()
             };
             let reason = if next.is_empty() {
                 format!(

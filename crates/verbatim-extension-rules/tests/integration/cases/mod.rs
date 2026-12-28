@@ -8,6 +8,10 @@
 //!   file for every application. `file` stands before a whole file. ` ; `
 //!   ends a line of any of them;
 //! - for a broken file, its one refusal, without the rule's name.
+//!
+//! `advice.txt` holds broken files with what they are told to write: a piece
+//! of the refusal, the same file with that done, and in some a third with the
+//! same meaning in other words.
 
 /// One case.
 pub struct Case {
@@ -87,4 +91,26 @@ pub fn valid() -> Vec<Case> {
 /// The broken ones.
 pub fn broken() -> Vec<Case> {
     cases(include_str!("broken.txt"))
+}
+
+/// A broken file and what it is told to write.
+pub struct Advice {
+    pub shows: &'static str,
+    pub broken: String,
+    /// A piece of its refusal.
+    pub advice: &'static str,
+    /// The file with that done, then any other that means the same.
+    pub mended: Vec<String>,
+}
+
+pub fn advice() -> Vec<Advice> {
+    let cases = include_str!("advice.txt").split("\n\n").map(str::lines);
+    cases
+        .map(|mut lines| Advice {
+            shows: lines.next().unwrap(),
+            broken: written(lines.next().unwrap()),
+            advice: lines.next().unwrap(),
+            mended: lines.map(written).collect(),
+        })
+        .collect()
 }

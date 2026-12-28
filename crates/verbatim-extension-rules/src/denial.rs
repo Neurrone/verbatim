@@ -3,6 +3,7 @@
 use toml::Value;
 use verbatim_rule_types::{Relative, Vocabulary as _};
 
+use crate::advice::outside;
 use crate::names::Fact;
 use crate::raw::key_path;
 use crate::refusal::{Parsed, Report};
@@ -19,7 +20,7 @@ pub(crate) fn denies_one(report: &mut Report, denied: &Value, here: &str) -> Par
         let steps = controls.iter();
         steps.fold(start.to_owned(), |path, step| key_path(&path, step))
     };
-    let not = below("not");
+    let not = below(&format!("{}not", outside(here, "not")));
     let reason = format!(
         "holds several facts; write `{not}.any-of = [{{ ... }}, {{ ... }}]` if none of them may be \
          true, or `{not}.all-of = [{{ ... }}, {{ ... }}]` if they may not all be true together"

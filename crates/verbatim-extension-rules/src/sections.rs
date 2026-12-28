@@ -21,9 +21,22 @@ pub(crate) struct Heading {
     /// The rule it is of, by its place among the rules of its kind from 1; 0
     /// with no `[[control-rules]]` or the like above it.
     pub(crate) rule: usize,
+    /// The rule it stands below, or begins, counted in the same way.
+    pub(crate) below: Option<(RuleKind, usize)>,
 }
 
 impl Heading {
+    /// What to write in its place, if it is of another kind than the rule it
+    /// stands below.
+    pub(crate) fn stray(&self) -> Option<String> {
+        let below = self.below?.0.name();
+        let (first, rest) = self.parts.split_first()?;
+        (first != below && !rest.is_empty()).then(|| {
+            let rest = rest.join(".");
+            format!("`[{first}.{rest}]` stands below `[[{below}]]`; write `[{below}.{rest}]`")
+        })
+    }
+
     /// The name's parts below the match, for a section inside one.
     pub(crate) fn inside_match(&self) -> Option<&[String]> {
         match self.parts.as_slice() {
@@ -57,9 +70,13 @@ pub(crate) fn headings(text: &str) -> Vec<Heading> {
         let kind = parts.first().and_then(|first| RuleKind::named(first));
         let mut above = found.iter().rev().filter(|heading| heading.kind == kind);
         let above = above.next().map_or(0, |heading| heading.rule);
+        let is_rule = is_entry && parts.len() == 1;
+        let rule = above.saturating_add(usize::from(is_rule));
+        let below = kind.filter(|_| is_rule).map(|kind| (kind, rule));
         found.push(Heading {
             name: start..start.saturating_add(name.len()),
-            rule: above.saturating_add(usize::from(is_entry && parts.len() == 1)),
+            rule,
+            below: below.or_else(|| found.last()?.below),
             kind,
             parts,
         });

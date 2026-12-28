@@ -74,8 +74,8 @@ type Judge<E> = fn(&Core, &On, &E) -> Option<RuleId>;
 type Hooks<E> = fn(&Core, &On, &E) -> Vec<(HookId, Hooked)>;
 
 impl<E: Carried> Entry<E> {
-    /// The rules that judge the event: `drop`, in the focus job also
-    /// `veto-focus` and `redirect-focus`.
+    /// The rules that judge the event: `refuse`, in the focus job also
+    /// `redirect-focus`.
     pub const RULES: Self = Self {
         who: Who::Program,
         run: Run::Rules(no_rules::<E>),

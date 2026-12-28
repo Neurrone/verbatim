@@ -1,11 +1,13 @@
 //! What is wrong with a text that is not TOML, in words an author can act on.
 
 use toml::de::{DeTable, Error};
-use verbatim_rule_types::{Relative, Vocabulary as _};
+use verbatim_rule_types::Vocabulary as _;
 
+use crate::advice::{is_control, of_two_lines};
 use crate::file::needs_heading;
 use crate::names::{Fact, RuleKind};
 use crate::refusal::{Refused, Report, RuleName};
+use crate::rule_parser::instead_of_section;
 use crate::sections::Heading;
 
 /// Refuses a file for one mistake of its TOML. `read` is what could be read
@@ -62,15 +64,22 @@ fn written_twice(text: &str, headings: &[Heading], error: &Error) -> Option<Twic
         if heading.parts.len() == 1 || heading.rule == 0 {
             return Some(Twice {
                 rule: None,
-                reason: needs_heading(kind),
+                reason: needs_heading(kind, headings),
             });
         }
-        let reason = format!(
-            "the rule has a second `[{}]`; write the lines of both below one, or \
-             `[[{}]]` above it if it is another rule's",
-            heading.parts.join("."),
-            kind.name()
-        );
+        if let Some(reason) = heading.stray() {
+            let rule = heading.below;
+            return Some(Twice { rule, reason });
+        }
+        let name = heading.parts.join(".");
+        let reason = match instead_of_section(heading) {
+            Some((_, instead)) => format!("the rule has a second `[{name}]`; {instead}"),
+            None => format!(
+                "the rule has a second `[{name}]`; write the lines of both below one, or \
+                 `[[{}]]` above it if it is another rule's",
+                kind.name()
+            ),
+        };
         return Some(Twice { rule, reason });
     }
     // A fact with a value cannot take a test too: the fact is what is twice.
@@ -82,13 +91,10 @@ fn written_twice(text: &str, headings: &[Heading], error: &Error) -> Option<Twic
     let key = key.strip_prefix("match.").unwrap_or(&key);
     let first = key.split('.').next().unwrap_or_default().trim();
     let is_of_match = Fact::named(first).is_some()
-        || Relative::named(first).is_some()
-        || matches!(first, "current-focus" | "any-of" | "all-of" | "not");
+        || is_control(first)
+        || matches!(first, "any-of" | "all-of" | "not");
     let reason = if is_in_match && is_of_match {
-        format!(
-            "`{key}` is written twice; write `any-of = [{{ {key} = ... }}, {{ {key} = ... }}]` if \
-             either may be true, or `all-of` with the same list if both must be"
-        )
+        format!("`{key}` is written twice; {}", of_two_lines(key))
     } else {
         format!("`{key}` is written twice")
     };

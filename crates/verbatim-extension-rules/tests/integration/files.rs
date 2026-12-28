@@ -216,7 +216,9 @@ fn examples(page: &str) -> Vec<(usize, String, bool)> {
                 }
                 block.push(line);
             }
-            if block.iter().any(|line| line.trim().ends_with("-rules]]")) {
+            // By any heading of rules, so that a stale form is seen and refused.
+            let is_of_rules = |line: &&str| line.trim().starts_with('[') && line.contains("rules");
+            if block.iter().any(is_of_rules) {
                 found.push((number, block.join("\n"), section.contains("`any`")));
             }
         } else if line.starts_with('#') {
@@ -250,5 +252,5 @@ fn every_documented_example_loads() {
             assert!(rules_in(&module) > 0, "{place}");
         }
     }
-    assert!(count >= 8, "{count} examples");
+    assert!(count >= 16, "{count} examples");
 }

@@ -1,0 +1,291 @@
+# two kinds of event
+both | kind = "focus" ; kind = "alert" | event = "refuse"
+write its kinds in one list, `kind = [..., ...]`
+both | kind = ["focus", "alert"] | event = "refuse"
+both | kind.any-of = ["focus", "alert"] | event = "refuse"
+
+# two kinds, above the sections
+file | applications = ["notepad"] ; [[event-rules]] ; id = "a" ; match.kind = "focus" ; match.kind = "alert" ; action.event = "refuse"
+`kind = [..., ...]`
+both | kind = ["focus", "alert"] | event = "refuse"
+
+# one fact twice
+both | role = "pane" ; role = "list"
+`any-of = [{ role = ... }, { role = ... }]`
+both | any-of = [{ role = "pane" }, { role = "list" }]
+
+# one fact of a child twice, which are said of one child
+both | role = "list" ; child.name.prefix = "a" ; child.name.prefix = "b"
+`child.all-of` with the same list if both must be
+both | role = "list" ; child.all-of = [{ name.prefix = "a" }, { name.prefix = "b" }]
+
+# one fact denied of a child twice, two steps away
+both | role = "list" ; parent.not.child.name = "a" ; parent.not.child.name = "b"
+`parent.any-of = [{ not.child.name = ... }, { not.child.name = ... }]`
+both | role = "list" ; parent.any-of = [{ not.child.name = "a" }, { not.child.name = "b" }]
+
+# a child in braces, then a line for it
+both | role = "list" ; child = { role = "list-item" } ; child.states = "selected"
+write each of its conditions with dots, as in `child.role = ...`
+both | role = "list" ; child.role = "list-item" ; child.states = "selected"
+both | role = "list" ; child = { role = "list-item", states = "selected" }
+
+# one child is not so
+both | role = "list" ; child.not.role = "button"
+`not.child`
+both | role = "list" ; not.child.role = "button"
+
+# the same of a parent's children, in a list
+both | role = "list" ; any-of = [{ parent.child.not.role = "button" }, { name = "a" }]
+`parent.not.child`
+both | role = "list" ; any-of = [{ parent.not.child.role = "button" }, { name = "a" }]
+
+# every child is so
+both | role = "list" ; not.child.not.role = "list-item"
+leave out this `not` for that
+both | role = "list" ; not.child.role = "list-item"
+
+# a child that is one thing and not another
+both | role = "list" ; child.role = "list-item" ; child.not.states = "selected"
+`child.all-of = [{ role = "list-item" }, { not.states = "selected" }]`
+both | role = "list" ; child.all-of = [{ role = "list-item" }, { not.states = "selected" }]
+
+# no such child, in a list, by facts of several steps
+both | role = "list" ; any-of = [{ not.child = { role = "list-item", name.prefix = "a", next.role = "pane", not.states.any-of = ["selected", "busy"] } }]
+`not.child.all-of = [{ name.prefix = "a", next.role = "pane", role = "list-item" }, { not.states.any-of = ["selected", "busy"] }]`
+both | role = "list" ; any-of = [{ not.child.all-of = [{ name.prefix = "a", next.role = "pane", role = "list-item" }, { not.states.any-of = ["selected", "busy"] }] }]
+
+# a denial of several facts below a parent
+both | role = "pane" ; parent.not = { role = "list", name = "a" }
+`parent.not.any-of = [{ ... }, { ... }]` if none of them may be true
+both | role = "pane" ; parent.not.any-of = [{ role = "list" }, { name = "a" }]
+
+# not after a parent's name
+both | role = "pane" ; parent.name.not = "x"
+`parent.not.name`
+both | role = "pane" ; parent.not.name = "x"
+
+# not after an attribute of a parent, in a list
+msaa | role = "pane" ; any-of = [{ parent.attributes."a.b".not = "x" }]
+`parent.not.attributes."a.b"`
+msaa | role = "pane" ; any-of = [{ parent.not.attributes."a.b" = "x" }]
+
+# not after a child's name
+both | role = "list" ; child.name.not = "x"
+`not.child.name` if no child may be so
+both | role = "list" ; not.child.name = "x"
+
+# ... of a child that another fact describes
+both | role = "list" ; child.role = "list-item" ; child.name.not = "x"
+`child.all-of = [{ ... }, { not.name = ... }]` for one child that other facts describe
+both | role = "list" ; child.all-of = [{ role = "list-item" }, { not.name = "x" }]
+
+# a parent without children
+both | role = "pane" ; parent.child.missing = true
+`parent.child-count = 0`
+both | role = "pane" ; parent.child-count = 0
+
+# a parent with children, in a list
+both | role = "pane" ; any-of = [{ parent.child.missing = false }]
+`parent.not.child-count = 0`
+both | role = "pane" ; any-of = [{ parent.not.child-count = 0 }]
+
+# a control without children, denied
+both | role = "pane" ; not.child.missing = true
+`not.child-count = 0`
+both | role = "pane" ; not.child-count = 0
+
+# a next control without ancestors
+both | role = "pane" ; next.ancestor.missing = true
+`next.parent.missing = true`
+both | role = "pane" ; next.parent.missing = true
+
+# missing before either of two controls
+both | role = "pane" ; missing = ["next", "previous"]
+`any-of = [{ next.missing = true }, { previous.missing = true }]`
+both | role = "pane" ; any-of = [{ next.missing = true }, { previous.missing = true }]
+
+# missing before both
+both | role = "pane" ; missing.all-of = ["next", "previous"]
+`next.missing = true`, `previous.missing = true`
+both | role = "pane" ; next.missing = true ; previous.missing = true
+
+# missing before an ancestor and a last child
+both | role = "pane" ; missing.all-of = ["ancestor", "last-child"]
+`parent.missing = true`, `first-child.missing = true`
+both | role = "pane" ; parent.missing = true ; first-child.missing = true
+
+# missing before a name that UI Automation always gives, denied
+both | role = "pane" ; not.missing = "name"
+`not.name.blank = true`
+both | role = "pane" ; not.name.blank = true
+
+# missing after the name of a parent
+both | role = "pane" ; parent.name.missing = true
+`parent.name.blank = true`
+both | role = "pane" ; parent.name.blank = true
+
+# ... with a backend that knows it
+both | role = "pane" ; parent.name.missing = true
+`backend = "msaa"`
+msaa | role = "pane" ; parent.name.missing = true
+
+# several states of a parent
+both | role = "pane" ; parent.states = ["focused", "busy"]
+`parent.states.all-of = [...]`
+both | role = "pane" ; parent.states.all-of = ["focused", "busy"]
+
+# one version of a parent's program
+both | role = "pane" ; parent.application-version = "16"
+`parent.application-version.at-least = ...`, `parent.application-version.below = ...` or both
+both | role = "pane" ; parent.application-version.at-least = "16" ; parent.application-version.below = "17"
+
+# the ids of a window's content
+msaa | kind = "show" ; not.all-of = [{ object-id = -4 }, { child-id = 0 }] | event = "refuse"
+`is-window-content = true`
+msaa | kind = "show" ; not.is-window-content = true | event = "refuse"
+
+# a class while part of one is taken
+both | window-class = "b" | read-class-as = { after = ":" }
+`raw-window-class`
+both | raw-window-class = "b" | read-class-as = { after = ":" }
+
+# a class while it is given another name
+both | window-class = "b" | read-class-as = "Edit"
+use `raw-window-class`
+both | raw-window-class = "b" | read-class-as = "Edit"
+
+# a fact of UI Automation alone
+both | automation-id = "a"
+`backend = "uia"`
+uia | automation-id = "a"
+
+# no kind, for an action on a focus alone
+both | role = "pane" | event = "silent"
+`silent` is only for focus, foreground, menu-start
+both | kind = ["focus", "foreground", "menu-start"] ; role = "pane" | event = "silent"
+
+# no kind, for a redirect
+both | role = "pane" | redirect-focus = "parent"
+`redirect-focus` is only for focus
+both | kind = "focus" ; role = "pane" | redirect-focus = "parent"
+
+# no kind, for a refusal
+both | window-class = "a" | event = "refuse"
+"any" covers every kind
+both | kind = "any" ; window-class = "a" | event = "refuse"
+
+# silent on a change
+both | kind = "name-change" ; role = "pane" | event = "silent"
+`event = "refuse"`
+both | kind = "name-change" ; role = "pane" | event = "refuse"
+
+# a redirect with a condition in place of a control
+both | kind = "focus" ; role = "pane" | redirect-focus = { role = "menu" }
+`redirect-focus = "ancestor"`; its conditions stand in the match, as in `ancestor.role = "menu"`
+both | kind = "focus" ; role = "pane" ; ancestor.role = "menu" | redirect-focus = "ancestor"
+
+# a redirect as a word of an event
+both | kind = "focus" | event = "redirect-focus"
+`redirect-focus = "parent"`
+both | kind = "focus" | redirect-focus = "parent"
+
+# a child of a parent that the match does not look for
+both | role = "pane" | set.name = { from = "parent.child.name" }
+or name `parent.first-child`
+both | role = "pane" | set.name = { from = "parent.first-child.name" }
+
+# ... with the conditions that find it
+both | role = "pane" | set.name = { from = "parent.child.name" }
+`parent.child.role = "list"`
+both | role = "pane" ; parent.child.role = "list" | set.name = { from = "parent.child.name" }
+
+# a text to copy, written as a text
+both | role = "pane" | set.name = "previous.name"
+{ from = "previous.name" }
+both | role = "pane" | set.name = { from = "previous.name" }
+
+# a control and its text apart
+both | role = "pane" | set.name = { from = "name", of = "previous" }
+{ from = "previous.name" }
+both | role = "pane" | set.name = { from = "previous.name" }
+
+# a control with no text
+both | role = "pane" | set.name = { from = "previous" }
+"previous.name"
+both | role = "pane" | set.name = { from = "previous.name" }
+
+# an empty name
+both | role = "pane" | set.name = ""
+`clear` empties it
+both | role = "pane" | clear = "name"
+
+# an event's action below the match
+file | applications = ["notepad"] ; [[event-rules]] ; id = "a" ; [event-rules.match] ; kind = "focus" ; event = "refuse"
+is not a fact; it must stand below `[event-rules.action]`
+both | kind = "focus" | event = "refuse"
+
+# a redirect below the match
+file | applications = ["notepad"] ; [[event-rules]] ; id = "a" ; [event-rules.match] ; kind = "focus" ; redirect-focus = "parent"
+is not a fact; it must stand below `[event-rules.action]`
+both | kind = "focus" | redirect-focus = "parent"
+
+# a change below the match
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; set.name = "b"
+is not a fact; it must stand below `[control-rules.action]`
+both | role = "pane" | set.name = "b"
+
+# an event's word below the match
+file | applications = ["notepad"] ; [[event-rules]] ; id = "a" ; [event-rules.match] ; kind = "focus" ; refuse = true
+write `event = "refuse"` below `[event-rules.action]`
+both | kind = "focus" | event = "refuse"
+
+# a match in double brackets
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [[control-rules.match]] ; role = "pane" ; [control-rules.action] ; clear = "name"
+write `[control-rules.match]`, in single brackets
+both | role = "pane"
+
+# an action in double brackets
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [[control-rules.action]] ; clear = "name"
+write `[control-rules.action]`, in single brackets
+both | role = "pane"
+
+# a match of another kind of rule, after a rule of that kind
+file | applications = ["notepad"] ; [[control-rules]] ; id = "b" ; match.role = "pane" ; action.clear = "name" ; [[event-rules]] ; id = "a" ; [control-rules.match] ; kind = "focus" ; [event-rules.action] ; event = "refuse"
+write `[event-rules.match]`
+file | applications = ["notepad"] ; [[control-rules]] ; id = "b" ; match.role = "pane" ; action.clear = "name" ; [[event-rules]] ; id = "a" ; [event-rules.match] ; kind = "focus" ; [event-rules.action] ; event = "refuse"
+
+# ... with no rule of that kind
+file | applications = ["notepad"] ; [[event-rules]] ; id = "a" ; [event-rules.match] ; kind = "focus" ; [control-rules.action] ; event = "refuse"
+write `[event-rules.action]`
+both | kind = "focus" | event = "refuse"
+
+# a section for a text
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.match.name] ; prefix = "b" ; [control-rules.action] ; clear = "name"
+write its lines below `[control-rules.match]`, each beginning with `name.`
+both | role = "pane" ; name.prefix = "b"
+
+# a section for a parent, twice
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.match.parent] ; role = "list" ; [control-rules.match.parent] ; name = "b" ; [control-rules.action] ; clear = "name"
+write its lines below `[control-rules.match]`, each beginning with `parent.`
+both | role = "pane" ; parent.role = "list" ; parent.name = "b"
+
+# a section for alternatives
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [[control-rules.match.any-of]] ; name = "b" ; [[control-rules.match.any-of]] ; name = "c" ; [control-rules.action] ; clear = "name"
+write `any-of = [{ ... }, { ... }]` below `[control-rules.match]`
+both | role = "pane" ; any-of = [{ name = "b" }, { name = "c" }]
+
+# a second match
+file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.match] ; name = "b" ; [control-rules.action] ; clear = "name"
+write the lines of both below one
+both | role = "pane" ; name = "b"
+
+# rules in single brackets
+file | applications = ["notepad"] ; [control-rules] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"
+each rule begins with `[[control-rules]]`
+both | role = "pane"
+
+# a backend below the match
+both | role = "pane" ; backend = "uia"
+the line `backend = ...` must stand above `[control-rules.match]`
+uia | role = "pane"

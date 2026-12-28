@@ -2,8 +2,9 @@
 //! beside the tests of its value.
 
 use toml::{Table, Value};
-use verbatim_rule_types::{Vocabulary as _, names};
+use verbatim_rule_types::{Text, Vocabulary as _, names};
 
+use crate::names::Fact;
 use crate::refusal::{Parsed, Report};
 
 names! {
@@ -11,6 +12,17 @@ names! {
     Absence {
         Missing = "missing",
         Blank = "blank",
+    }
+}
+
+impl Absence {
+    /// Whether a fact can be tested so.
+    pub(crate) fn is_of(self, fact: Fact) -> bool {
+        let is_text =
+            Text::named(fact.name()).is_some() || matches!(fact, Fact::Activity | Fact::Attributes);
+        is_text
+            || (self == Self::Missing
+                && matches!(fact, Fact::ParentWindowClass | Fact::ApplicationVersion))
     }
 }
 
@@ -29,13 +41,13 @@ pub(crate) fn is_only_absence(value: &Value) -> bool {
     table.is_some_and(|table| table.keys().all(|key| Absence::named(key).is_some()))
 }
 
-/// Takes `missing` and `blank` out of a fact's value. `written` is how the
-/// fact is written, which a `not` after it is told to stand before.
+/// Takes `missing` and `blank` out of a fact's value. `denial` is what a
+/// `not` after the fact is told to be.
 pub(crate) fn split(
     report: &mut Report,
     value: &Value,
     path: &str,
-    written: &str,
+    denial: impl FnOnce() -> String,
 ) -> Parsed<Tested> {
     let Some(table) = value.as_table() else {
         return Ok(Tested {
@@ -44,7 +56,7 @@ pub(crate) fn split(
         });
     };
     if table.contains_key("not") {
-        let reason = format!("stands before what it denies: write `not.{written}`");
+        let reason = format!("stands before what it denies: write {}", denial());
         return Err(report.refuse(&format!("{path}.not"), reason));
     }
     let mut rest = Table::new();

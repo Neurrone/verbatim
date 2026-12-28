@@ -22,7 +22,11 @@ pub(crate) struct KindParser<'a> {
 
 impl KindParser<'_> {
     fn no_kind(&mut self) -> Refused {
-        let reason = "is not written; \"any\" covers every kind";
+        let which = match self.does.map(|does| (does, only_for(does))) {
+            Ok((does, Some(kinds))) => format!("`{}` is only for {kinds}", does.name()),
+            Ok((_, None)) | Err(Refused { .. }) => "\"any\" covers every kind".to_owned(),
+        };
+        let reason = format!("is not written at the top of the match; {which}");
         self.report.refuse("match.kind", reason)
     }
 
@@ -87,25 +91,10 @@ impl KindParser<'_> {
     /// Whether the action may be written for this kind.
     fn is_allowed(&mut self, kind: KindWord) -> Parsed<()> {
         let Ok(does) = self.does else { return Ok(()) };
-        let is_focus = |kind: KindWord| match kind {
-            KindWord::Any => false,
-            KindWord::One(name) => {
-                Event::named(Backend::Msaa, name).is_some_and(|event| event.focus().is_some())
-            }
+        let Some(allowed) = only_for(does) else {
+            return Ok(());
         };
-        let (allowed, is_allowed) = match does {
-            OnEvent::Word(EventWord::Refuse | EventWord::AllowAnySource) => return Ok(()),
-            OnEvent::Word(EventWord::UseInnerWindow) | OnEvent::RedirectFocus => {
-                ("focus", kind == KindWord::One("focus"))
-            }
-            OnEvent::Word(
-                EventWord::Silent
-                | EventWord::SilentInSpeech
-                | EventWord::TrustFocus
-                | EventWord::AllowRepeat,
-            ) => ("focus, foreground, menu-start", is_focus(kind)),
-        };
-        if is_allowed {
+        if allowed.split(", ").any(|allowed| allowed == kind.name()) {
             return Ok(());
         }
         let reason = format!(
@@ -172,6 +161,20 @@ impl KindParser<'_> {
             result = Err(self.report.refuse("match.property", reason));
         }
         result
+    }
+}
+
+/// The kinds an action is for, if it is not for every one.
+const fn only_for(does: OnEvent) -> Option<&'static str> {
+    match does {
+        OnEvent::Word(EventWord::Refuse | EventWord::AllowAnySource) => None,
+        OnEvent::Word(EventWord::UseInnerWindow) | OnEvent::RedirectFocus => Some("focus"),
+        OnEvent::Word(
+            EventWord::Silent
+            | EventWord::SilentInSpeech
+            | EventWord::TrustFocus
+            | EventWord::AllowRepeat,
+        ) => Some("focus, foreground, menu-start"),
     }
 }
 

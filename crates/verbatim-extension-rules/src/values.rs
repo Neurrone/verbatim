@@ -7,6 +7,8 @@ use verbatim_rule_types::{
     NumberTest, OneOrMore, SetTest, TextTest, VersionTest, Vocabulary, Word, names,
 };
 
+use crate::absence::Absence;
+use crate::advice::written;
 use crate::names::{Fact, near};
 use crate::raw::{key_path, shown};
 use crate::refusal::{Parsed, Refused, Report};
@@ -122,9 +124,11 @@ impl Condition for VersionTest {
     }
 
     fn any_of(report: &mut Report, _: OneOrMore<ProgramVersion>, path: &str) -> Parsed<Self> {
-        let reason = "would match no other version, so not even the next repair of one; write \
-                      `application-version.at-least = ...`, `application-version.below = ...` or \
-                      both";
+        let fact = written(path).trim_end_matches(".any-of");
+        let reason = format!(
+            "would match no other version, so not even the next repair of one; write \
+             `{fact}.at-least = ...`, `{fact}.below = ...` or both"
+        );
         Err(report.refuse(path, reason))
     }
 
@@ -225,7 +229,7 @@ pub(crate) fn tests<C: Condition>(
     }
     let holds_several = C::other(TestWord::AllOf).is_some();
     let plain = if holds_several && value.is_array() {
-        Err(plain_list(report, fact, path))
+        Err(plain_list(report, path))
     } else {
         Ok(())
     };
@@ -234,12 +238,22 @@ pub(crate) fn tests<C: Condition>(
     Ok(OneOrMore::one(C::any_of(report, items?, path)?))
 }
 
-fn plain_list(report: &mut Report, fact: Fact, path: &str) -> Refused {
-    let name = fact.name();
+fn plain_list(report: &mut Report, path: &str) -> Refused {
+    let name = written(path);
     let reason = format!(
         "can hold several at once, so write `{name}.any-of = [...]` or `{name}.all-of = [...]`"
     );
-    report.refuse(path, &reason)
+    report.refuse(path, reason)
+}
+
+/// The words of the tests a fact has.
+fn test_words<C: Condition>(fact: Fact) -> String {
+    let has = |word: &&TestWord| **word == TestWord::AnyOf || C::other(**word).is_some();
+    let words = TestWord::ALL.iter().filter(has).map(|word| word.name());
+    let absences = [Absence::Blank, Absence::Missing].into_iter();
+    let absences = absences.filter(|absence| absence.is_of(fact));
+    let words: Vec<&str> = words.chain(absences.map(Absence::name)).collect();
+    words.join(", ")
 }
 
 /// One test of a table of them.
@@ -251,9 +265,12 @@ fn test<C: Condition>(
     path: &str,
 ) -> Parsed<C> {
     let Some(word) = TestWord::named(key) else {
-        let reason = "is not a test of a value; there are any-of, all-of, prefix, contains, \
-                      has-word, at-least, below, blank and missing; a rule cannot compare two facts";
-        return Err(report.unknown(path, reason));
+        let reason = format!(
+            "is not a test of `{}`, which has {}; a rule cannot compare two facts",
+            fact.name(),
+            test_words::<C>(fact)
+        );
+        return Err(report.unknown(path, &reason));
     };
     if matches!(word, TestWord::AnyOf | TestWord::AllOf) && !value.is_array() {
         return Err(report.refuse(path, "must be a list"));

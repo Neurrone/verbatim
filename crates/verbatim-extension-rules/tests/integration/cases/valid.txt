@@ -28,7 +28,7 @@ both | kind = ["focus", "foreground"] ; name.blank = true ; parent = { role = "l
 # use-inner-window
 any msaa | kind = "focus" ; window-class = { prefix = "bosa_sdm" } ; object-id = [-4, 21] ; states = "focused" | event = "use-inner-window"
 
-# accept, a kind of one backend
+# allow-any-source, a kind of one backend
 msaa | kind = "show" ; is-window-content = true | event = "allow-any-source"
 
 # refuse, by an object the program numbers
@@ -37,10 +37,10 @@ msaa | kind = "show" ; object-id = [-4, 21] ; child-id = 0 | event = "refuse"
 # refuse, by a name a UI Automation focus carries
 uia | kind = "focus" ; name = "a" ; supports = "text" | event = "refuse"
 
-# accept
+# allow-any-source
 any uia | kind = "notification" ; activity = "a" | event = "allow-any-source"
 
-# accept, both backends
+# allow-any-source, both backends
 both | kind = "alert" ; window-class = "a" | event = "allow-any-source"
 
 # trust-focus
