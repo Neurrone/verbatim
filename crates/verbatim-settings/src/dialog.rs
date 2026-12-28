@@ -5,10 +5,8 @@
 //! [`ToDialog`] comes back when it is ready: an [`Open`](FromDialog::Open) is
 //! answered by [`ToDialog::Show`], a [`Change`](FromDialog::Change) by one
 //! [`ToDialog::Answer`] of its number, and [`Cancel`](FromDialog::Cancel) by
-//! nothing of its own: where it undoes a try, the answer of the newest one undone
-//! comes, a second time if it came before, once speech has gone back. A
-//! [`Try`](How::Try) that another follows before speech has answered may have none of
-//! its own: the answer of a later one settles it. A [`ToDialog::Notice`] answers
+//! nothing. A [`Try`](How::Try) that another follows before speech has answered may
+//! have none of its own: the answer of a later one settles it. A [`ToDialog::Notice`] answers
 //! nothing: it is a box of Core's own.
 
 use std::borrow::Cow;

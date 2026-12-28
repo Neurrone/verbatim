@@ -118,7 +118,7 @@ How a request and its answer work in speech is in [Speech](speech.md), "The mess
 - A setting and its value are one, `verbatim_model::synth::Setting`, from the synthesizer's host to the dialog's control. Its value is always one it can have, checked as the host's message is read. After a change the host tells the values alone, without its lists of voices, and speech puts them in; one that a setting cannot have is logged, and the setting left out.
 - `Core::ring_settings` gives the running synthesizer's settings, each at the value last asked of it. The dialog is shown the same.
 - A command asks for the value, then says it, so the words are heard with it.
-- Of the values stepped to, only one that the answer gives is saved. One refused, clamped or dropped is logged, and the file keeps the user's.
+- Of the values stepped to, Core holds the newest alone, and saves it only where the answer gives it. One refused, clamped or dropped is logged, and the file keeps the user's, also where an earlier step then runs.
 - A value that differs and was not asked for is never saved. It may be one that a restart dropped, of which Core is not told, and saving it would replace the user's. The first driver that changes another setting with the voice needs the reducer to tell Core which values moved.
 - Before a synthesizer runs, and in a switch, there is no setting to change, and the ring's keys say and do nothing (Dickson, 2026-12-27).
 
@@ -171,7 +171,7 @@ A save takes the saver about 1.5 ms at the median and 2.3 ms at the worst, of 20
 - **A quit before speech's answer loses the value,** a step's or a kept try's. The answer waits for the host's start if it is down, for the speech it has still to finish, and for the jobs ahead in Core's queue. NVDA keeps such a change at a clean quit ([the parity entry](https://github.com/Neurrone/verbatim/blob/main/docs/parity/speech-audio.md)).
 - After an Apply of a value that speech then refuses, the file keeps its older value, though another runs, until that setting is next changed. A value applied before its answer, then replaced by another try of the same setting and cancelled, goes back to the file's older one. A step of the ring just after Escape may start from the value tried.
 - A failed save of a step, or of a try kept before its answer, is only logged.
-- An open dialog is not told of a value that the ring or another command changes, until Core next answers it.
+- An open dialog is not told of a value that the ring or another command changes, until Core next answers it. Nor is one opened again before speech has gone back from a Cancel, which may show the value tried.
 - Core learns of a speech value that a restart dropped only from the answer to its next request. Until then the ring says the older value, and sounds that follow the voice keep to an older volume.
 - A voice that OneCore no longer has is accepted and saved, since its driver checks against the list it read at its start. Words then fail until another voice is asked for or a host starts again, which refuses it.
 - A value that a host accepts, and then crashes at as it speaks, is saved too, and given again at each start.

@@ -403,34 +403,30 @@ fn the_messages_owed_and_core_ready() {
     let did = alike(kept.step(answer()), restored.step(answer()));
     assert_eq!(did, ["ready"]);
     ends_alike(&mut kept, &mut restored);
-    // So are the steps asked, and the dialog's try: the answer to come saves the
-    // step that runs, here the one replaced, and answers the try.
+    // So are the step asked, and the dialog's try: the answer to come saves the step
+    // and answers the try.
     let asked = || {
         let mut rig = speech_settings::runs(None, &[], &speech_settings::AT_START);
-        assert_eq!(speech_settings::asks(&mut rig, "rate", "55"), 9);
-        assert_eq!(speech_settings::asks(&mut rig, "rate", "60"), 10);
+        assert_eq!(speech_settings::asks(&mut rig, "rate", "60"), 9);
         let did = speech_tries::tries(&mut rig, 1, &[("pitch", "40")]);
         let asked = "apply speech espeak pitch Number(40) rate Number(60), onecore";
         assert_eq!(did, [asked]);
         rig
     };
     let holds = [concat!(
-        r#""over":{"Asked":{"request":11,"owed":1,"claims":{"pitch":{"Tried":{"change":1,"value":{"Number":40}}},"#,
-        r#""rate":{"Stepped":{"replaced":[{"Number":55}],"newest":{"Number":60}}}}}}"#
+        r#""over":{"Asked":{"request":10,"owed":1,"claims":{"pitch":{"Tried":{"Number":40}},"#,
+        r#""rate":{"Stepped":{"Number":60}}}}}"#
     )];
     let (mut kept, mut restored) = twins(asked, &holds);
-    let values = speech_settings::but(&[("rate", "55"), ("pitch", "40")]);
+    let values = speech_settings::but(&[("rate", "60"), ("pitch", "40")]);
     let did = alike(
-        speech_settings::answer(&mut kept, 11, &values),
-        speech_settings::answer(&mut restored, 11, &values),
+        speech_settings::answer(&mut kept, 10, &values),
+        speech_settings::answer(&mut restored, 10, &values),
     );
     assert_eq!(did, [""; 0]);
     let did = alike(kept.pass(PUMP_MAX_DELAY), restored.pass(PUMP_MAX_DELAY));
     assert_eq!(did, ["save", "dialog answer 1"]);
     assert_eq!(kept.saved, restored.saved);
-    let not = "not taken espeak rate Number(60), runs Some(Number(55))";
-    assert_eq!(kept.decided(), [not]);
-    assert_eq!(restored.decided(), [not]);
     ends_alike(&mut kept, &mut restored);
     // So is a switch, with the page that waits for it.
     let (mut kept, mut restored) = twins(
