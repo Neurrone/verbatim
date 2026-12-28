@@ -49,9 +49,11 @@ use std::process::{Command, ExitCode};
 use crate::ci::linux_crates;
 use crate::ci::{Step, args};
 #[cfg(windows)]
-use crate::ci::{programs_step, unit_test_steps};
+use crate::ci::{first_starts, programs_step, unit_test_steps};
 use crate::reach::Workspace;
 use crate::tiers::{self, TIERS, Tier, WORKSPACE_HACK};
+#[cfg(windows)]
+use instrumented::target;
 use instrumented::{Variables, instrumented};
 
 mod instrumented;
@@ -195,7 +197,13 @@ fn measure() -> Result<(), String> {
     let mut failures = Vec::new();
     for (name, cargo_args) in unit_steps(&workspace.programs_run_by(None)) {
         println!("xtask coverage: {name}");
-        if let Err(error) = cargo(&cargo_args, &variables) {
+        let ran = cargo(&cargo_args, &variables);
+        #[cfg(windows)]
+        let ran = ran.and_then(|()| {
+            print!("{}", first_starts(&cargo_args, &target())?);
+            Ok(())
+        });
+        if let Err(error) = ran {
             failures.push(format!("{name}: {error}"));
         }
     }

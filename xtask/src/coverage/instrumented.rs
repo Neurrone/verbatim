@@ -1,6 +1,7 @@
 //! The environment a coverage run's cargo commands run in, read from
 //! cargo-llvm-cov.
 
+use std::path::PathBuf;
 use std::process::Command;
 
 use super::workspace;
@@ -8,12 +9,17 @@ use super::workspace;
 /// Environment variables, each a name and its value.
 pub(super) type Variables = Vec<(String, String)>;
 
+/// The folder an instrumented build goes to.
+pub(super) fn target() -> PathBuf {
+    workspace().join("target").join("llvm-cov-target")
+}
+
 /// The environment in which any cargo command builds instrumented, and
 /// every process started writes its profile, into `target/llvm-cov-target`,
 /// apart from `target/debug`: what `cargo llvm-cov show-env` prints for that
 /// target folder, and the folder.
 pub(super) fn instrumented() -> Result<Variables, String> {
-    let target = workspace().join("target").join("llvm-cov-target");
+    let target = target();
     let output = Command::new(env!("CARGO"))
         .args(["llvm-cov", "show-env", "--sh"])
         .current_dir(workspace())

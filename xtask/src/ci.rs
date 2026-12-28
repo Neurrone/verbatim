@@ -456,18 +456,32 @@ pub(super) fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
         return Err(status.to_string());
     }
     #[cfg(windows)]
-    for program in built(cargo_args) {
-        let folder =
+    {
+        let target =
             crate::agent::target_dir(workspace_root(), env::var_os("CARGO_TARGET_DIR").as_deref());
-        let took = first_start(&folder.join("debug").join(format!("{program}.exe")))?;
-        let line = format!("first start of {program}: {} ms\n", took.as_millis());
+        let lines = first_starts(cargo_args, &target)?;
         File::options()
             .append(true)
             .open(log)
-            .and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()))
+            .and_then(|mut file| std::io::Write::write_all(&mut file, lines.as_bytes()))
             .map_err(|error| format!("could not write {}: {error}", log.display()))?;
     }
     Ok(())
+}
+
+/// Starts once each program that `cargo_args` built into the folder `target`
+/// ([`built`], [`first_start`]): a line for each, of how long it took.
+#[cfg(windows)]
+pub(super) fn first_starts(cargo_args: &[String], target: &Path) -> Result<String, String> {
+    built(cargo_args)
+        .map(|program| {
+            let took = first_start(&target.join("debug").join(format!("{program}.exe")))?;
+            Ok(format!(
+                "first start of {program}: {} ms\n",
+                took.as_millis()
+            ))
+        })
+        .collect()
 }
 
 /// The programs that `cargo_args` builds by name; none for another command.
@@ -762,7 +776,7 @@ mod tests {
         assert_eq!(names(&["run", "--quiet", "--bin", "one"]), [""; 0]);
 
         let temp = verbatim_test_temp::TempFolder::new("xtask-first-start");
-        assert!(first_start(&temp.path().join("none.exe")).is_err());
+        assert!(first_starts(&args(&build), temp.path()).is_err());
         let own = env::current_exe().expect("this test's program");
         assert!(first_start(&own).is_ok());
     }
