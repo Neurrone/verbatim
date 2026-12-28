@@ -1,7 +1,7 @@
 //! The volume of the voice as sounds follow it, from before a synthesizer runs
 //! to a value a restart dropped.
 
-use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
+use verbatim_model::synth::{RunningSynth, Setting, SettingId, SettingValue, SynthId};
 use verbatim_protocol::speech::SpeechAnswer;
 use verbatim_settings::{SoundVolume, ThemeOptions};
 
@@ -14,14 +14,13 @@ use crate::machinery::pump::PUMP_MAX_DELAY;
 /// Speech answers the request `of`: `synthesizer` runs with `settings`, each a
 /// number from 0 to 100.
 fn answer(rig: &mut Rig, of: u64, synthesizer: &str, settings: &[(&str, i32)]) {
-    let number = |(id, _): &(&str, i32)| SettingDescriptor::standard_numeric(*id, "setting-number");
-    let value = |(id, value): &(&str, i32)| (SettingId::new(*id), SettingValue::Number(*value));
+    let number =
+        |(id, value): &(&str, i32)| Setting::standard_number(*id, "setting-number", *value);
     rig.step(Input::Speech(SpeechAnswer::SpeechApplied {
         request: verbatim_protocol::peer::fixtures::request(of),
         running: RunningSynth {
             synthesizer: SynthId::new(synthesizer),
             settings: settings.iter().map(number).collect(),
-            values: settings.iter().map(value).collect(),
         },
     }))
     .nothing();

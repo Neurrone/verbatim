@@ -20,7 +20,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_audio::{PcmFormat, Sound, SoundId};
 use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 
-use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue, SynthId};
+use verbatim_model::synth::{Setting, SettingId, SettingValue, SynthId};
 
 /// A place in a speech sequence a driver reports as its audio reaches it:
 /// one of the utterance's own marks, or the place of a sound.
@@ -302,19 +302,16 @@ pub trait SynthDriver: Send {
     /// Stable identifier, used in config and the synthesizer list.
     fn id(&self) -> SynthId;
 
-    /// The settings this driver supports, in display order — the source the
-    /// settings GUI generates its controls from.
-    fn supported_settings(&self) -> Vec<SettingDescriptor>;
-
-    /// The current value of one setting, or `None` for an unknown id.
-    fn setting(&self, id: &SettingId) -> Option<SettingValue>;
+    /// The settings this driver supports, in display order, each at its
+    /// current value: the settings GUI generates its controls from them.
+    fn settings(&self) -> Vec<Setting>;
 
     /// Changes one setting, taking effect from the next `speak`.
     ///
     /// # Errors
     ///
     /// Returns [`SynthError::Setting`] for an unknown id or a value outside
-    /// the descriptor's range.
+    /// the setting's range.
     fn set_setting(&mut self, id: &SettingId, value: SettingValue) -> Result<(), SynthError>;
 
     /// Synthesizes one sequence, blocking until it finishes or the sink

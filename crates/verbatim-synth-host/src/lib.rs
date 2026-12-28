@@ -63,12 +63,12 @@ use std::time::Instant;
 
 use verbatim_audio::{OutputGeneration, PcmFormat};
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_model::synth::Values;
+use verbatim_model::synth::values_of;
 use verbatim_process::clock::now_us;
 use verbatim_process::event::{Event, wait_any};
 use verbatim_process::transport::{EventReader, EventWriter, Taken, put_frame, put_frame_with_raw};
 use verbatim_speech::hosting::{
-    Framing, FromHost, HostDescription, HostTiming, ToHost, decode_to_host, put_from_host, put_pcm,
+    Framing, FromHost, HostTiming, ToHost, decode_to_host, put_from_host, put_pcm,
 };
 use verbatim_speech::{
     CancelWake, IndexMark, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError,
@@ -125,7 +125,7 @@ pub fn serve(
             return ExitCode::FAILURE;
         }
     };
-    if !host.send(&[&FromHost::Ready(describe(driver.as_ref()))]) {
+    if !host.send(&[&FromHost::Ready(driver.settings())]) {
         return ExitCode::FAILURE;
     }
     loop {
@@ -150,7 +150,7 @@ pub fn serve(
                 let refused = driver.set_setting(&id, value).err();
                 FromHost::SettingApplied {
                     refused: refused.map(|error| error.to_string()),
-                    values: values(driver.as_ref()),
+                    values: values_of(&driver.settings()),
                 }
             }
         };
@@ -185,24 +185,6 @@ fn speak(
     let result = driver.speak(sequence, &mut sink);
     host.commands.borrow_mut().end();
     result
-}
-
-/// What the host's synthesizer is, for Core.
-fn describe(driver: &dyn SynthDriver) -> HostDescription {
-    HostDescription {
-        settings: driver.supported_settings(),
-        values: values(driver),
-    }
-}
-
-/// The value of each setting `driver` has.
-fn values(driver: &dyn SynthDriver) -> Values {
-    let settings = driver.supported_settings();
-    let values = settings.iter().filter_map(|descriptor| {
-        let id = descriptor.id().clone();
-        driver.setting(&id).map(|value| (id, value))
-    });
-    values.collect()
 }
 
 /// The transport's framing, appending each frame to one buffer.

@@ -115,6 +115,7 @@ The GUI builds its windows from [`crates/verbatim-settings/src/pages.rs`](https:
 
 How a request and its answer work in speech is in [Speech](speech.md), "The messages" and "The synthesizer's hosts". The rules on Core's side are in the docs of `machinery/settings/speech.rs`; those that a command or a control stands on:
 
+- A setting and its value are one, `verbatim_model::synth::Setting`, from the synthesizer's host to the dialog's control. Its value is always one it can have, checked as the host's message is read. After a change the host tells the values alone, without its lists of voices, and speech puts them in; one that a setting cannot have is logged, and the setting left out.
 - `Core::ring_settings` gives the running synthesizer's settings, each at the value last asked of it. The dialog is shown the same.
 - A command asks for the value, then says it, so the words are heard with it.
 - Of the values stepped to, only one that the answer gives is saved. One refused, clamped or dropped is logged, and the file keeps the user's.

@@ -465,7 +465,6 @@ pub(super) fn runs(request: RequestNumber, synthesizer: &str) -> Input {
     let running = RunningSynth {
         synthesizer: SynthId::new(synthesizer),
         settings: Vec::new(),
-        values: Vec::new(),
     };
     Input::Speech(SpeechAnswer::SpeechApplied { request, running })
 }

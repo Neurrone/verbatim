@@ -549,12 +549,12 @@ mod tests {
     use verbatim_control::plane::Broadcast;
     use verbatim_control::protocol::LatencyRecord;
     use verbatim_live::core_shell::door::hosts::put_frame;
-    use verbatim_model::synth::{SynthId, SynthRequest, Values, Wanted};
+    use verbatim_model::synth::{SynthId, SynthRequest, Wanted};
     use verbatim_model::{KeySeq, UtteranceSegment};
     use verbatim_process::overlapped::{End, Flow, pipe};
     use verbatim_protocol::peer::RequestNumber;
     use verbatim_protocol::speech::SpeechAsk;
-    use verbatim_speech::hosting::{FromHost, HostDescription};
+    use verbatim_speech::hosting::FromHost;
     use verbatim_speech::reducer::{FromCore, Say};
     use verbatim_windows_calls::api::{At, Opened};
 
@@ -706,10 +706,7 @@ mod tests {
         };
         shell.keep(Beside::Ends(host, HostEnds::new(commands, messages)));
         step(&mut shell, &mut reducer, given(ToSpeech::Launched(host)));
-        answer(FromHost::Ready(HostDescription {
-            settings: Vec::new(),
-            values: Values::default(),
-        }));
+        answer(FromHost::Ready(Vec::new()));
         let ready = shell
             .wait(&reducer, || Time(START))
             .expect("the host is ready");

@@ -322,23 +322,32 @@ fn value(kind: &Kind, options: &[Choice], position: i32) -> Option<ConfigValue> 
     }
 }
 
+/// The value of `setting` among those Core has `shown`.
+fn value_among<'s>(shown: &'s Shown, setting: &SettingAt) -> Option<&'s ConfigValue> {
+    let found = shown.values.iter().find(|(of, _)| of == setting);
+    found.map(|(_, value)| value)
+}
+
 impl<C> Held<C> {
-    /// `control`, whose list is among `lists` where Core has it, with its value among
-    /// `values`.
-    fn new(control: &Control, lists: &Lists, values: &[(SettingAt, ConfigValue)]) -> Self {
+    /// `control`, whose list is among `lists` where Core has it, at `value`.
+    fn new(control: &Control, lists: &Lists, value: Option<&ConfigValue>) -> Self {
         let mut held = Self {
             control: control.clone(),
             options: options(control, lists).to_vec(),
             core: None,
             change: None,
         };
-        held.show(values);
+        held.show(value);
         held
     }
 
     /// `control` with what Core has `shown` of it.
     fn shown(control: &Control, shown: &Shown) -> Self {
-        Self::new(control, &shown.choices, &shown.values)
+        Self::new(
+            control,
+            &shown.choices,
+            value_among(shown, &control.setting),
+        )
     }
 
     /// The place its widget is to be at, to show `value`.
@@ -368,15 +377,11 @@ impl<C> Held<C> {
         }
     }
 
-    /// Takes the value it has among `values` as Core's.
-    fn show(&mut self, values: &[(SettingAt, ConfigValue)]) {
+    /// Takes `value` as Core's.
+    fn show(&mut self, value: Option<&ConfigValue>) {
         let Self {
             control, options, ..
         } = self;
-        let value = values
-            .iter()
-            .find(|(setting, _)| *setting == control.setting)
-            .map(|(_, value)| value);
         // An audio device is one before the list of them is there, too.
         let shows = |value: &ConfigValue| match (&control.kind, value) {
             (Kind::AudioDevices { .. }, ConfigValue::Text(_)) => true,
@@ -596,7 +601,7 @@ impl Window {
                     }
                 }
             }
-            held.show(&shown.values);
+            held.show(value_among(shown, &held.control.setting));
             if matches!(held.change, Some(Waiting::Fallback(_))) && held.has_listed() {
                 held.change = None;
             }

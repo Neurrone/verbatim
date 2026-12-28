@@ -8,11 +8,11 @@ use serde::{Deserialize, Serialize};
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::{RequestNumber, Time};
 
-use super::messages::{Effect, FromHost, HostDescription, HostNumber, ToHost, ToHosts};
+use super::messages::{Effect, FromHost, HostNumber, ToHost, ToHosts};
 use super::non_empty::NonEmpty;
 use super::{OutputGeneration, State, Step, after};
 use verbatim_model::synth::{
-    SettingDescriptor, SettingId, SettingValue, SynthId, Unstarted, Values, Wanted, WholeSpeech,
+    Setting, SettingId, SettingValue, SynthId, Unstarted, Values, Wanted, WholeSpeech,
 };
 
 mod changing;
@@ -59,11 +59,10 @@ pub(super) struct Attempt {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct Running {
     synthesizer: SynthId,
-    /// Its settings, as the host that last started told them.
-    settings: Vec<SettingDescriptor>,
-    /// Its own value of each, as that host told them before it was given any:
-    /// what a setting Core does not name is to have.
-    own: Values,
+    /// Its settings, as the host that last started told them before it was given
+    /// any: each at the synthesizer's own value, which one Core does not name is
+    /// to have.
+    own: Vec<Setting>,
     values: Held,
     whole: WholeSpeech,
     /// Core's newest request, until it is answered. One it replaces is not.
@@ -97,10 +96,10 @@ pub(super) enum StartingLink {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct Applying {
     up: Up,
-    /// The synthesizer's own values, told before it was given any.
-    own: Values,
+    /// The synthesizer's settings, told before it was given any.
+    own: Vec<Setting>,
     /// Its values as of its last answer.
-    description: HostDescription,
+    values: Values,
 }
 
 /// A host with a pipe.
@@ -438,7 +437,7 @@ impl Step<'_> {
             return Err(out_of_turn(&frame));
         };
         match (owed, frame) {
-            (Owed::Ready, FromHost::Ready(description)) => self.ready(description),
+            (Owed::Ready, FromHost::Ready(own)) => self.ready(own),
             (Owed::Ready, FromHost::Unavailable(why)) => return Err(why),
             (Owed::Setting(id, value), FromHost::SettingApplied { refused, values }) => {
                 self.applied(&id, &value, refused, values);
@@ -583,7 +582,7 @@ impl Step<'_> {
             self.give_setting(id, &last);
         }
         if let Some(StartingLink::Applying(applying)) = self.state.synth.link_mut() {
-            applying.description.values = values;
+            applying.values = values;
             return self.run_if_applied();
         }
         if let Synth::Running(running) = &mut self.state.synth

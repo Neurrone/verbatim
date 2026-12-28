@@ -58,9 +58,14 @@ fn asked(named: &str) -> [String; 1] {
 /// What the dialog was last told that eSpeak NG's setting `id` is at.
 fn shown(rig: &Rig, id: &str) -> SettingValue {
     let shown = rig.dialog.as_ref().expect("told");
-    let mut values = shown.synthesizer.as_ref().expect("one runs").values.iter();
-    let of = values.find(|(of, _)| of.0 == id);
-    of.expect("it has one").1.clone()
+    let mut settings = shown
+        .synthesizer
+        .as_ref()
+        .expect("one runs")
+        .settings
+        .iter();
+    let of = settings.find(|setting| setting.id().0 == id);
+    of.expect("it has one").value()
 }
 
 /// A try is asked of speech at once and read as the setting's value. Only the
@@ -299,9 +304,9 @@ fn a_try_a_restart_dropped_is_corrected_by_the_next_answer() {
     assert_eq!(in_file(&mut rig), kept);
 }
 
-/// A setting speech tells no usable value of has none to try or to save.
+/// A setting the synthesizer has no more has no value to try or to save.
 #[test]
-fn a_try_and_a_step_end_where_speech_tells_no_value_of_them() {
+fn a_try_and_a_step_end_where_the_synthesizer_has_the_setting_no_more() {
     let mut rig = runs(None, &[], &AT_START);
     tries_rate(&mut rig, 1, "60");
     asks(&mut rig, "pitch", "55");

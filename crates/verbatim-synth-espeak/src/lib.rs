@@ -64,7 +64,7 @@ use verbatim_audio::PcmFormat;
 use verbatim_log::{self as log, Category};
 use verbatim_speech::ssml::{Characters, Controls, ssml, strip_embedded};
 use verbatim_speech::{
-    IndexMark, SettingDescriptor, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
+    IndexMark, Setting, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
     SynthError, SynthId, SynthSink,
 };
 
@@ -640,41 +640,29 @@ impl SynthDriver for EspeakSynth {
         SynthId::new(ESPEAK_ID)
     }
 
-    fn supported_settings(&self) -> Vec<SettingDescriptor> {
+    fn settings(&self) -> Vec<Setting> {
         let options = |choices: &[Choice]| {
             choices
                 .iter()
                 .map(|choice| (choice.id.clone(), choice.display_name.clone()))
                 .collect()
         };
-        vec![
-            SettingDescriptor::Choice {
-                id: SettingId::new("voice"),
-                label_key: "setting-voice".to_owned(),
-                options: options(&self.voices),
-            },
-            SettingDescriptor::Choice {
-                id: SettingId::new("variant"),
-                label_key: "setting-variant".to_owned(),
-                options: options(&self.variants),
-            },
-            SettingDescriptor::standard_numeric("rate", "setting-rate"),
-            SettingDescriptor::standard_numeric("pitch", "setting-pitch"),
-            SettingDescriptor::standard_numeric("inflection", "setting-inflection"),
-            SettingDescriptor::standard_numeric("volume", "setting-volume"),
-        ]
-    }
-
-    fn setting(&self, id: &SettingId) -> Option<SettingValue> {
-        match id.0.as_str() {
-            "voice" => Some(SettingValue::Choice(self.voice.clone())),
-            "variant" => Some(SettingValue::Choice(self.variant.clone())),
-            "rate" => Some(SettingValue::Number(self.rate)),
-            "pitch" => Some(SettingValue::Number(self.pitch)),
-            "inflection" => Some(SettingValue::Number(self.inflection)),
-            "volume" => Some(SettingValue::Number(self.volume)),
-            _ => None,
-        }
+        let choices = [
+            Setting::choice("voice", "setting-voice", options(&self.voices), &self.voice),
+            Setting::choice(
+                "variant",
+                "setting-variant",
+                options(&self.variants),
+                &self.variant,
+            ),
+        ];
+        let numbers = [
+            Setting::standard_number("rate", "setting-rate", self.rate),
+            Setting::standard_number("pitch", "setting-pitch", self.pitch),
+            Setting::standard_number("inflection", "setting-inflection", self.inflection),
+            Setting::standard_number("volume", "setting-volume", self.volume),
+        ];
+        choices.into_iter().flatten().chain(numbers).collect()
     }
 
     fn set_setting(&mut self, id: &SettingId, value: SettingValue) -> Result<(), SynthError> {

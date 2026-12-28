@@ -38,7 +38,6 @@
 )]
 
 mod driver;
-mod host;
 pub mod hosting;
 pub mod reducer;
 mod render;
@@ -52,4 +51,4 @@ pub use driver::{
 pub use render::{Event, EventSound, Handed, Renderer};
 pub use theme::ActiveTheme;
 pub use trim::quiet_frames;
-pub use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue, SynthId};
+pub use verbatim_model::synth::{Setting, SettingId, SettingValue, SynthId};

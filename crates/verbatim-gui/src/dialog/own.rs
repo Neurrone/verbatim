@@ -5,7 +5,7 @@ use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{Change, ChangeNumber, Choice, SettingAt, Words};
 use verbatim_config::pages::{Control, Kind};
 use verbatim_log::{self as log, Category};
-use verbatim_model::synth::{RunningSynth, SettingDescriptor};
+use verbatim_model::synth::{RunningSynth, Setting};
 
 use super::Held;
 
@@ -17,25 +17,23 @@ pub(super) struct Tried {
     value: ConfigValue,
 }
 
-/// The label of the control of `descriptor`: its message's words, or its id where its
+/// The label of the control of `own`: its message's words, or its id where its
 /// key names no message. As NVDA's, one shown before its control ends in a colon, and
 /// a check box's does not (`nvda/source/gui/settingsDialogs.py`, `AutoSettingsMixin`).
-fn label(descriptor: &SettingDescriptor) -> Words {
-    let words = verbatim_i18n::message(descriptor.label_key());
-    let words = words.unwrap_or_else(|| descriptor.id().to_string());
-    Words::Text(match descriptor {
-        SettingDescriptor::Numeric { .. } | SettingDescriptor::Choice { .. } => {
-            format!("{words}:")
-        }
-        SettingDescriptor::Toggle { .. } => words,
+fn label(own: &Setting) -> Words {
+    let words = verbatim_i18n::message(own.label_key());
+    let words = words.unwrap_or_else(|| own.id().to_string());
+    Words::Text(match own {
+        Setting::Number { .. } | Setting::Choice { .. } => format!("{words}:"),
+        Setting::Toggle { .. } => words,
     })
 }
 
-/// A control for each setting `running` describes, in its order.
-fn controls(running: &RunningSynth) -> impl Iterator<Item = Control> {
-    running.settings.iter().map(|descriptor| {
-        let kind = match descriptor {
-            SettingDescriptor::Numeric {
+/// A control for each setting of `running`, in its order, with its value.
+fn controls(running: &RunningSynth) -> impl Iterator<Item = (Control, ConfigValue)> {
+    running.settings.iter().map(|own| {
+        let kind = match own {
+            Setting::Number {
                 min,
                 max,
                 small_step,
@@ -47,52 +45,42 @@ fn controls(running: &RunningSynth) -> impl Iterator<Item = Control> {
                 step: *small_step,
                 large_step: *large_step,
             },
-            SettingDescriptor::Choice { options, .. } => {
+            Setting::Choice { options, .. } => {
                 let options = options.iter().map(|(value, label)| Choice {
                     value: value.clone(),
                     label: Words::Text(label.clone()),
                 });
                 Kind::Choice(options.collect())
             }
-            SettingDescriptor::Toggle { .. } => Kind::Check,
+            Setting::Toggle { .. } => Kind::Check,
         };
-        Control {
-            setting: SettingAt::of_synthesizer(&running.synthesizer, descriptor.id()),
-            label: label(descriptor),
+        let control = Control {
+            setting: SettingAt::of_synthesizer(&running.synthesizer, own.id()),
+            label: label(own),
             explains: None,
             off_while: None,
             asks: None,
             kind,
-        }
+        };
+        (control, own.value().into())
     })
-}
-
-/// The value of each of its settings.
-fn values(running: &RunningSynth) -> Vec<(SettingAt, ConfigValue)> {
-    let values = running.values.iter().map(|(id, value)| {
-        let setting = SettingAt::of_synthesizer(&running.synthesizer, id);
-        (setting, ConfigValue::from(value.clone()))
-    });
-    values.collect()
 }
 
 /// The controls of `running`, showing its values.
 pub(super) fn of(running: &RunningSynth) -> Vec<Held<Tried>> {
-    for descriptor in &running.settings {
-        let key = descriptor.label_key();
+    for own in &running.settings {
+        let key = own.label_key();
         if !verbatim_i18n::loader().has(key) {
             log::warning!(
                 Category::Synthesizers,
-                setting = %descriptor.id(),
+                setting = %own.id(),
                 key,
                 "a synthesizer's setting names no label message; it is shown by its id"
             );
         }
     }
-    let values = values(running);
-    let controls = controls(running);
-    controls
-        .map(|control| Held::new(&control, &[], &values))
+    controls(running)
+        .map(|(control, value)| Held::new(&control, &[], Some(&value)))
         .collect()
 }
 
@@ -103,13 +91,14 @@ pub(super) fn show(
     running: &RunningSynth,
     answered: Option<ChangeNumber>,
 ) -> bool {
-    if !controls(running).eq(held.iter().map(|held| held.control.clone())) {
+    let now: Vec<_> = controls(running).collect();
+    let before = held.iter().map(|held| &held.control);
+    if !now.iter().map(|(control, _)| control).eq(before) {
         *held = of(running);
         return true;
     }
-    let values = values(running);
-    for held in held {
-        held.show(&values);
+    for (held, (_, value)) in held.iter_mut().zip(now) {
+        held.show(Some(&value));
         held.settle(answered);
     }
     false

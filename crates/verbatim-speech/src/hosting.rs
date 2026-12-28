@@ -25,7 +25,7 @@ use verbatim_audio::{OutputGeneration, PcmFormat};
 use verbatim_recording::hash::fnv1a;
 
 use crate::driver::{IndexMark, SpeechSequence};
-use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue, Values};
+use verbatim_model::synth::{Setting, SettingId, SettingValue, Values};
 
 /// A message from Core to a synthesizer host.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,15 +49,6 @@ pub enum ToHost {
         /// Its new value.
         value: SettingValue,
     },
-}
-
-/// What a host's synthesizer is, sent once when it is ready.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HostDescription {
-    /// Its settings, in display order.
-    pub settings: Vec<SettingDescriptor>,
-    /// Their current values.
-    pub values: Values,
 }
 
 /// The audio of a [`FromHost::Pcm`] as its frame carries it.
@@ -98,8 +89,9 @@ impl Serialize for Samples {
 /// reducer takes it, its measure.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FromHost<Audio = Samples> {
-    /// The synthesizer started; the first message a host sends.
-    Ready(HostDescription),
+    /// The synthesizer started, with these settings, in display order; the
+    /// first message a host sends.
+    Ready(Vec<Setting>),
     /// The synthesizer could not start; the host exits after sending it.
     Unavailable(String),
     /// Sent just before a part's first audio: when the host took in its
@@ -145,7 +137,7 @@ impl<Audio> FromHost<Audio> {
     /// The message with `hold` of its audio in the audio's place.
     pub fn map_audio<Held>(self, hold: impl FnOnce(Audio) -> Held) -> FromHost<Held> {
         match self {
-            Self::Ready(description) => FromHost::Ready(description),
+            Self::Ready(settings) => FromHost::Ready(settings),
             Self::Unavailable(why) => FromHost::Unavailable(why),
             Self::FirstAudio(part, timing) => FromHost::FirstAudio(part, timing),
             Self::Pcm(part, audio) => FromHost::Pcm(part, hold(audio)),
@@ -372,10 +364,7 @@ mod tests {
             },
         ];
         let from_host = vec![
-            FromHost::Ready(HostDescription {
-                settings: vec![SettingDescriptor::standard_numeric("rate", "setting-rate")],
-                values: vec![(SettingId::new("rate"), SettingValue::Number(50))],
-            }),
+            FromHost::Ready(vec![Setting::standard_number("rate", "setting-rate", 50)]),
             FromHost::Pcm(
                 OutputGeneration(u32::MAX - 1),
                 Samples {

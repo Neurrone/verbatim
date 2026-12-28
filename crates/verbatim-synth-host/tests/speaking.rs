@@ -49,8 +49,7 @@ use verbatim_scenario_replay::speech::replay_alone;
 use verbatim_settings::{PlayerConfig, SpeechConfig};
 use verbatim_speech::reducer::{FromCore, HostNumber, Say, SpeechReducer, ToHosts, ToSpeech};
 use verbatim_speech::{
-    SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError, SynthId,
-    SynthSink,
+    Setting, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError, SynthId, SynthSink,
 };
 use verbatim_synth_host::{parse_args, serve};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -115,12 +114,8 @@ impl SynthDriver for Scripted {
         SynthId::new("scripted")
     }
 
-    fn supported_settings(&self) -> Vec<SettingDescriptor> {
+    fn settings(&self) -> Vec<Setting> {
         Vec::new()
-    }
-
-    fn setting(&self, _: &SettingId) -> Option<SettingValue> {
-        None
     }
 
     fn set_setting(&mut self, id: &SettingId, _: SettingValue) -> Result<(), SynthError> {

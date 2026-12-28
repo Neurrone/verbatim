@@ -3,7 +3,7 @@
 
 use verbatim_config::Settings;
 use verbatim_config::pages::pages;
-use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
+use verbatim_model::synth::{RunningSynth, Setting, SettingId, SynthId};
 use verbatim_test_log::logged;
 
 use super::*;
@@ -13,19 +13,17 @@ const ON: ConfigValue = ConfigValue::Flag(true);
 
 /// The synthesizer `id` with its rate at `rate`, and eSpeak NG's inflection.
 fn running(id: &str, rate: i32) -> RunningSynth {
-    let mut settings = vec![SettingDescriptor::standard_numeric("rate", "setting-rate")];
-    let mut values = vec![(SettingId::new("rate"), SettingValue::Number(rate))];
+    let mut settings = vec![Setting::standard_number("rate", "setting-rate", rate)];
     if id == ids::ESPEAK {
-        settings.push(SettingDescriptor::standard_numeric(
+        settings.push(Setting::standard_number(
             "inflection",
             "setting-inflection",
+            80,
         ));
-        values.push((SettingId::new("inflection"), SettingValue::Number(80)));
     }
     RunningSynth {
         synthesizer: SynthId::new(id),
         settings,
-        values,
     }
 }
 
@@ -273,7 +271,7 @@ fn the_synthesizers_name_opens_select_synthesizer() {
 fn a_setting_with_no_label_is_called_by_its_id() {
     let mut shows = shown(ids::ESPEAK, Some(50));
     let synthesizer = shows.synthesizer.as_mut().expect("one runs");
-    synthesizer.settings[0] = SettingDescriptor::standard_numeric("rate", "no-such-message");
+    synthesizer.settings[0] = Setting::standard_number("rate", "no-such-message", 50);
     let mut dialog = Dialog::new();
     let pages = pages(&SynthId::new(ids::ESPEAK));
     let (_, lines) = logged(|| {
@@ -291,31 +289,26 @@ fn a_setting_with_no_label_is_called_by_its_id() {
 }
 
 /// Each kind of setting has NVDA's control of it, with its ends and steps, and is
-/// tried by the value the control has: a voice by its id. A voice that is not among
-/// those there are leaves the control unavailable.
+/// tried by the value the control has: a voice by its id.
 #[test]
 fn each_kind_of_setting_has_its_control() {
-    let voice = |id: &str| SettingValue::Choice(id.to_owned());
     let mut shows = shown(ids::ONECORE, Some(50));
     let synthesizer = shows.synthesizer.as_mut().expect("one runs");
     synthesizer.settings.extend([
-        SettingDescriptor::Toggle {
+        Setting::Toggle {
             id: SettingId::new("rate-boost"),
             label_key: "setting-rate-boost".to_owned(),
+            on: false,
         },
-        SettingDescriptor::Choice {
+        Setting::Choice {
             id: SettingId::new("voice"),
             label_key: "setting-voice".to_owned(),
             options: ["hazel", "david"]
                 .map(|id| (id.to_owned(), format!("Microsoft {id}")))
                 .into(),
+            at: 1,
         },
     ]);
-    synthesizer.values.extend([
-        (SettingId::new("rate-boost"), SettingValue::Toggle(false)),
-        (SettingId::new("voice"), voice("david")),
-    ]);
-    let mut gone = shows.clone();
     let mut dialog = Dialog::new();
     dialog.open(&pages(&SynthId::new(ids::ONECORE)), &shows);
     let made: Vec<_> = dialog
@@ -346,13 +339,4 @@ fn each_kind_of_setting_has_its_control() {
     };
     assert_eq!(tries(1, 1), ON);
     assert_eq!(tries(2, 0), ConfigValue::Text("hazel".to_owned()));
-    let values = &mut gone.synthesizer.as_mut().expect("one runs").values;
-    values[2].1 = voice("removed");
-    let page = PageId::settings();
-    let mut dialog = Dialog::new();
-    dialog.open(&pages(&SynthId::new(ids::ONECORE)), &shows);
-    let (_, lines) = logged(|| dialog.take(&[ToDialog::Show { page, shown: gone }]));
-    assert_eq!(positions(&dialog)[2], (None, false));
-    let warned = [verbatim_log::LineKind::Warning];
-    assert_eq!(verbatim_test_log::kinds(&lines), warned);
 }

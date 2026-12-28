@@ -9,7 +9,7 @@ use verbatim_config::{
 };
 use verbatim_core_rewrite::commands::Pressed;
 use verbatim_core_rewrite::{Span, probe};
-use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
+use verbatim_model::synth::{RunningSynth, Setting, SettingId, SettingValue, SynthId};
 use verbatim_model::{Earcon, Message};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::fixtures::request;
@@ -44,17 +44,12 @@ fn renderer() -> Renderer {
 
 /// Speech's answer to `of`: `synthesizer` runs, at `volume` if it has one.
 fn applied(of: RequestNumber, synthesizer: &str, volume: Option<i32>) -> Input {
-    let volume = volume.map(|volume| {
-        let setting = SettingDescriptor::standard_numeric("volume", "setting-volume");
-        (setting, SettingValue::Number(volume))
-    });
-    let values = volume.iter().map(|(of, at)| (of.id().clone(), at.clone()));
+    let volume = volume.map(|volume| Setting::standard_number("volume", "setting-volume", volume));
     Input::Speech(SpeechAnswer::SpeechApplied {
         request: of,
         running: RunningSynth {
             synthesizer: SynthId::new(synthesizer),
-            values: values.collect(),
-            settings: volume.into_iter().map(|(setting, _)| setting).collect(),
+            settings: volume.into_iter().collect(),
         },
     })
 }

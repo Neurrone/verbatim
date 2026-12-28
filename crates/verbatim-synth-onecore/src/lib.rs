@@ -52,8 +52,8 @@ use std::sync::{Arc, mpsc};
 use verbatim_audio::PcmFormat;
 use verbatim_log::{self as log, Category};
 use verbatim_speech::{
-    IndexMark, SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError,
-    SynthId, SynthSink,
+    IndexMark, Setting, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError, SynthId,
+    SynthSink,
 };
 
 use verbatim_process::event::{Event, wait_any};
@@ -269,36 +269,26 @@ impl SynthDriver for OneCoreSynth {
         SynthId::new(ONECORE_ID)
     }
 
-    fn supported_settings(&self) -> Vec<SettingDescriptor> {
-        vec![
-            SettingDescriptor::Choice {
-                id: SettingId::new("voice"),
-                label_key: "setting-voice".to_owned(),
-                options: self
-                    .voices
-                    .iter()
-                    .map(|voice| (voice.id.clone(), voice.display_name.clone()))
-                    .collect(),
-            },
-            SettingDescriptor::standard_numeric("rate", "setting-rate"),
-            SettingDescriptor::Toggle {
+    fn settings(&self) -> Vec<Setting> {
+        let voices = self.voices.iter();
+        let voices = voices.map(|voice| (voice.id.clone(), voice.display_name.clone()));
+        let voice = Setting::choice(
+            "voice",
+            "setting-voice",
+            voices.collect(),
+            &self.current_voice_id,
+        );
+        let others = [
+            Setting::standard_number("rate", "setting-rate", self.rate),
+            Setting::Toggle {
                 id: SettingId::new("rate-boost"),
                 label_key: "setting-rate-boost".to_owned(),
+                on: self.rate_boost,
             },
-            SettingDescriptor::standard_numeric("pitch", "setting-pitch"),
-            SettingDescriptor::standard_numeric("volume", "setting-volume"),
-        ]
-    }
-
-    fn setting(&self, id: &SettingId) -> Option<SettingValue> {
-        match id.0.as_str() {
-            "voice" => Some(SettingValue::Choice(self.current_voice_id.clone())),
-            "rate" => Some(SettingValue::Number(self.rate)),
-            "rate-boost" => Some(SettingValue::Toggle(self.rate_boost)),
-            "pitch" => Some(SettingValue::Number(self.pitch)),
-            "volume" => Some(SettingValue::Number(self.volume)),
-            _ => None,
-        }
+            Setting::standard_number("pitch", "setting-pitch", self.pitch),
+            Setting::standard_number("volume", "setting-volume", self.volume),
+        ];
+        voice.into_iter().chain(others).collect()
     }
 
     fn set_setting(&mut self, id: &SettingId, value: SettingValue) -> Result<(), SynthError> {

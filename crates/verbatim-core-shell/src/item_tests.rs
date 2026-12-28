@@ -97,13 +97,10 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
             request: verbatim_protocol::peer::fixtures::request(1),
             running: verbatim_model::synth::RunningSynth {
                 synthesizer: verbatim_model::synth::SynthId::new("espeak"),
-                settings: vec![verbatim_model::synth::SettingDescriptor::standard_numeric(
+                settings: vec![verbatim_model::synth::Setting::standard_number(
                     "rate",
                     "setting-rate",
-                )],
-                values: vec![(
-                    verbatim_model::synth::SettingId::new("rate"),
-                    verbatim_model::synth::SettingValue::Number(50),
+                    50,
                 )],
             },
         })),

@@ -13,7 +13,7 @@
 //! which one it is at.
 
 use verbatim_input::KeyUse;
-use verbatim_model::synth::SettingId;
+use verbatim_model::synth::{Setting, SettingId};
 use verbatim_model::{Message, Phrase};
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda};
@@ -24,7 +24,6 @@ use crate::machinery::commands::{self, Command, Flags, Pressed, Scope};
 use crate::machinery::cx::Cx;
 use crate::machinery::queue::Running;
 use crate::machinery::speech::Span;
-use crate::settings::RingSetting;
 
 /// The scripts of the ring.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -180,10 +179,10 @@ impl SynthSettingsRing {
     /// NVDA says the new place where a script made the change. None of Verbatim's
     /// does: the ring's change only the setting it is at, and no answer to a
     /// change says that this one is gone.
-    pub(crate) fn runs_with(&mut self, settings: &[RingSetting]) {
+    pub(crate) fn runs_with(&mut self, settings: &[Setting]) {
         if self.place(settings).is_none() {
-            let has = |id: &SettingId| settings.iter().any(|setting| setting.which() == id);
-            let first = settings.first().map(|setting| setting.which().clone());
+            let has = |id: &SettingId| settings.iter().any(|setting| setting.id() == id);
+            let first = settings.first().map(|setting| setting.id().clone());
             let start = Some(rate()).filter(has).or(first);
             self.at = start.unwrap_or_else(rate);
         }
@@ -191,9 +190,9 @@ impl SynthSettingsRing {
 
     /// Its place among `settings`, those of the synthesizer that runs; none where
     /// there are none.
-    fn place(&self, settings: &[RingSetting]) -> Option<usize> {
+    fn place(&self, settings: &[Setting]) -> Option<usize> {
         let mut settings = settings.iter();
-        settings.position(|setting| *setting.which() == self.at)
+        settings.position(|setting| *setting.id() == self.at)
     }
 }
 
@@ -217,7 +216,7 @@ enum At {
     Loading,
     /// The one that runs has no settings.
     NoSettings,
-    Setting(RingSetting),
+    Setting(Setting),
 }
 
 /// How a command changes the setting.
@@ -240,18 +239,18 @@ impl To {
     /// `setting` where the command takes it: `SynthSetting`'s methods
     /// (`synthSettingsRing.py` 28 to 61). A list moves by places, 1 or twice
     /// 10 (24 and 25), and a switch is a list of off and on.
-    fn takes(self, mut setting: RingSetting) -> RingSetting {
+    fn takes(self, mut setting: Setting) -> Setting {
         match &mut setting {
-            RingSetting::Number {
+            Setting::Number {
                 min,
                 max,
-                step,
+                normal_step,
                 large_step,
                 value,
                 ..
             } => {
                 let by = |size| match size {
-                    Step::Normal => *step,
+                    Step::Normal => *normal_step,
                     Step::Larger => large_step.saturating_mul(2),
                 };
                 *value = match self {
@@ -261,7 +260,7 @@ impl To {
                     Self::Down(size) => value.saturating_sub(by(size)).max(*min),
                 };
             }
-            RingSetting::Choice { options, at, .. } => {
+            Setting::Choice { options, at, .. } => {
                 let last = options.len().saturating_sub(1);
                 let by = |size| match size {
                     Step::Normal => 1,
@@ -274,7 +273,7 @@ impl To {
                     Self::Down(size) => at.saturating_sub(by(size)),
                 };
             }
-            RingSetting::Switch { on, .. } => {
+            Setting::Toggle { on, .. } => {
                 *on = match self {
                     Self::First | Self::Down(_) => false,
                     Self::Last | Self::Up(_) => true,
@@ -294,7 +293,7 @@ fn change(mut cx: Cx, press: Pressed, to: To) -> Running {
             unchanged @ (At::Loading | At::NoSettings) => unchanged,
         };
         if let At::Setting(setting) = &changed {
-            cx.ask_speech_setting(setting.which(), &setting.value(), &press);
+            cx.ask_speech_setting(setting.id(), &setting.value(), &press);
         }
         say(&mut cx, &changed);
         Ok(())
@@ -310,7 +309,7 @@ fn turn(mut cx: Cx, to: fn(usize, usize) -> usize) -> Running {
             let ring = &mut core.features.synth_settings_ring;
             let to = |at| to(at, settings.len());
             if let Some(setting) = ring.place(&settings).and_then(|at| settings.get(to(at))) {
-                ring.at = setting.which().clone();
+                ring.at = setting.id().clone();
             }
         });
         let at = at(&cx);
@@ -325,7 +324,7 @@ fn say(cx: &mut Cx, at: &At) {
         At::Loading => return,
         At::NoSettings => Span::message(Message::NoSettings),
         At::Setting(setting) => Span::phrase(Phrase::SynthSetting {
-            id: setting.which().clone(),
+            id: setting.id().clone(),
             value: setting.shown(),
         }),
     }]);

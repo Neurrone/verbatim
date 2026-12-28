@@ -13,7 +13,7 @@ fn end_child(effects: &[Effect]) -> Vec<u64> {
 fn running(effects: &[Effect]) -> Option<(String, Values)> {
     to_core(effects).into_iter().find_map(|to| match to {
         FromSpeech::Answer(SpeechAnswer::SpeechApplied { running, .. }) => {
-            Some((running.synthesizer.0, running.values))
+            Some((running.synthesizer.0, values_of(&running.settings)))
         }
         FromSpeech::Answer(SpeechAnswer::Spoke(_)) | FromSpeech::NoSpeech(_) => None,
     })

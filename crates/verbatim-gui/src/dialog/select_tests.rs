@@ -21,7 +21,6 @@ fn shown(value: &str, runs: bool) -> Shown {
         synthesizer: runs.then(|| RunningSynth {
             synthesizer: SynthId::new(value),
             settings: Vec::new(),
-            values: Vec::new(),
         }),
     }
 }

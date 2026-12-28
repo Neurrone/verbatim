@@ -16,8 +16,8 @@ use verbatim_recording::recorder::HandOff;
 use verbatim_recording::recorder::route::Route;
 
 use crate::driver::SoundCue;
+pub use crate::hosting::ToHost;
 use crate::hosting::{self, Samples};
-pub use crate::hosting::{HostDescription, ToHost};
 use crate::render::Handed;
 use verbatim_model::synth::{SettingId, SynthId, Unstarted};
 

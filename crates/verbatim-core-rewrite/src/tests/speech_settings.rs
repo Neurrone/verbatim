@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
+use verbatim_model::synth::{RunningSynth, Setting, SettingId, SettingValue, SynthId, values_of};
 use verbatim_protocol::speech::SpeechAnswer;
 use verbatim_settings::{ConfigValue, PitchChange, SpeechConfig, SpellingConfig};
 
@@ -11,7 +11,6 @@ use super::rig::{Did, Rig, Synthesizer, number};
 use crate::commands::Pressed;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::Job;
-use crate::settings::RingSetting;
 use crate::{Input, Leaving};
 
 pub(super) type Pairs<'a> = [(&'a str, &'a str)];
@@ -36,23 +35,22 @@ fn voices() -> Vec<(String, String)> {
     all.map(|id| (id.clone(), id.to_uppercase())).collect()
 }
 
-/// `synthesizer` as it runs, with `values`.
+/// `synthesizer` as it runs, with the settings `values` names, each at its value.
 fn running(synthesizer: &str, values: &Pairs<'_>) -> RunningSynth {
-    let voice = SettingDescriptor::Choice {
-        id: SettingId::new("voice"),
-        label_key: "setting-voice".to_owned(),
-        options: voices(),
+    let setting = |(id, text): &(&str, &str)| match value(text) {
+        SettingValue::Number(value) => Setting::standard_number(*id, "setting-number", value),
+        SettingValue::Choice(voice) => {
+            Setting::choice(*id, "setting-voice", voices(), &voice).expect("one of the voices")
+        }
+        SettingValue::Toggle(on) => Setting::Toggle {
+            id: SettingId::new(*id),
+            label_key: "setting-rate-boost".to_owned(),
+            on,
+        },
     };
-    let boost = SettingDescriptor::Toggle {
-        id: SettingId::new("rate-boost"),
-        label_key: "setting-rate-boost".to_owned(),
-    };
-    let number = |id| SettingDescriptor::standard_numeric(id, "setting-number");
-    let pair = |(id, text): &(&str, &str)| (SettingId::new(*id), value(text));
     RunningSynth {
         synthesizer: SynthId::new(synthesizer),
-        settings: vec![voice, number("rate"), boost, number("pitch")],
-        values: values.iter().map(pair).collect(),
+        settings: values.iter().map(setting).collect(),
     }
 }
 
@@ -149,8 +147,8 @@ pub(super) fn last(rig: &Rig) -> u64 {
 /// The settings as a command reads them, of the synthesizer that runs.
 pub(super) fn ring(rig: &mut Rig) -> Vec<(String, SettingValue)> {
     let settings = rig.read(|core| core.ring_settings().expect("one runs"));
-    let pair = |setting: &RingSetting| (setting.which().0.clone(), setting.value());
-    settings.iter().map(pair).collect()
+    let values = values_of(&settings).into_iter();
+    values.map(|(SettingId(id), value)| (id, value)).collect()
 }
 
 pub(super) fn rung(values: &Pairs<'_>) -> Vec<(String, SettingValue)> {
@@ -554,30 +552,20 @@ fn a_quit_saves_a_change_whose_answers_job_has_run() {
     assert_eq!(saved(&mut rig).0, section(&[("rate", "55")]));
 }
 
-/// A setting told no value it can have is left out, and one asked that is not
-/// listed, or cannot have the value, is not asked: each a defect.
+/// A setting asked that is not listed, or cannot have the value, is not asked: a
+/// defect.
 #[test]
-fn a_setting_without_a_value_it_can_have_is_left_out() {
-    let told = [("voice", "carl"), ("rate", "101"), ("pitch", "50")];
-    let mut rig = runs(None, &[], &told);
-    assert_eq!(
-        rig.decided(),
-        [
-            "unusable voice Some(Choice(\"carl\"))",
-            "unusable rate Some(Number(101))",
-            "unusable rate-boost None",
-        ]
-    );
-    assert_eq!(ring(&mut rig), rung(&[("pitch", "50")]));
+fn a_value_a_setting_cannot_have_is_not_asked() {
+    let mut rig = runs(None, &[], &[("pitch", "50")]);
     for (id, to) in [("rate", "50"), ("pitch", "101"), ("pitch", "on")] {
         let did = ask(&mut rig, id, to);
         assert_eq!(did, [format!("say {id} {to}")]);
-        let not = format!("unusable {id} {:?}", Some(value(to)));
+        let not = format!("unusable {id} {:?}", value(to));
         assert_eq!(rig.decided(), [not]);
     }
     let mut rig = starting(None, &[]);
     assert_eq!(ask(&mut rig, "rate", "55"), ["say rate 55"]);
-    assert_eq!(rig.decided(), ["unusable rate Some(Number(55))"]);
+    assert_eq!(rig.decided(), ["unusable rate Number(55)"]);
 }
 
 /// The first request says whether the silence speech starts with is left out,

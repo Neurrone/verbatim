@@ -19,8 +19,8 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
-use verbatim_model::{ShownValue, TraceId};
+use verbatim_model::TraceId;
+use verbatim_model::synth::{RunningSynth, Setting, SettingId, SettingValue, SynthId};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::speech::SpeechAsk;
 use verbatim_settings::dialog::{
@@ -81,9 +81,8 @@ impl Switching {
 /// The synthesizer that runs.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Runs {
-    synthesizer: SynthId,
-    /// Its settings as speech last answered, in its own order.
-    answered: Vec<RingSetting>,
+    /// It as speech last answered.
+    answered: RunningSynth,
     /// What is laid over the file.
     over: Over,
 }
@@ -247,201 +246,6 @@ impl Steps {
     }
 }
 
-/// One setting of the running synthesizer with its value, which is always one
-/// it can take: only [`RingSetting::of`] makes one, and what gives it another
-/// value, [`RingSetting::holding`] and the ring's steps, keeps to its bounds.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum RingSetting {
-    /// A number.
-    Number {
-        /// Which setting.
-        id: SettingId,
-        /// The message that labels its control.
-        label_key: String,
-        /// Its lowest value.
-        min: i32,
-        /// Its highest value.
-        max: i32,
-        /// NVDA's `minStep`, by which a slider moves at the least.
-        small_step: i32,
-        /// NVDA's `normalStep`, by which the ring moves.
-        step: i32,
-        /// NVDA's `largeStep`, twice which the ring's larger step moves.
-        large_step: i32,
-        /// Its value.
-        value: i32,
-    },
-    /// One of a list.
-    Choice {
-        /// Which setting.
-        id: SettingId,
-        /// The message that labels its control.
-        label_key: String,
-        /// Each option's id with its display name.
-        options: Vec<(String, String)>,
-        /// The place of its value among them.
-        at: usize,
-    },
-    /// On or off.
-    Switch {
-        /// Which setting.
-        id: SettingId,
-        /// The message that labels its control.
-        label_key: String,
-        /// Its value.
-        on: bool,
-    },
-}
-
-impl RingSetting {
-    /// The setting `descriptor` describes, at `value`; none where it cannot
-    /// have that value.
-    fn of(descriptor: &SettingDescriptor, value: &SettingValue) -> Option<Self> {
-        let setting = match descriptor.clone() {
-            SettingDescriptor::Numeric {
-                id,
-                label_key,
-                min,
-                max,
-                small_step,
-                normal_step,
-                large_step,
-            } => Self::Number {
-                id,
-                label_key,
-                min,
-                max,
-                small_step,
-                step: normal_step,
-                large_step,
-                value: min,
-            },
-            SettingDescriptor::Choice {
-                id,
-                label_key,
-                options,
-            } => Self::Choice {
-                id,
-                label_key,
-                options,
-                at: 0,
-            },
-            SettingDescriptor::Toggle { id, label_key } => Self::Switch {
-                id,
-                label_key,
-                on: false,
-            },
-        };
-        setting.holding(value)
-    }
-
-    /// It as speech described it.
-    fn descriptor(self) -> SettingDescriptor {
-        match self {
-            Self::Number {
-                id,
-                label_key,
-                min,
-                max,
-                small_step,
-                step,
-                large_step,
-                value: _,
-            } => SettingDescriptor::Numeric {
-                id,
-                label_key,
-                min,
-                max,
-                small_step,
-                normal_step: step,
-                large_step,
-            },
-            Self::Choice {
-                id,
-                label_key,
-                options,
-                at: _,
-            } => SettingDescriptor::Choice {
-                id,
-                label_key,
-                options,
-            },
-            Self::Switch {
-                id,
-                label_key,
-                on: _,
-            } => SettingDescriptor::Toggle { id, label_key },
-        }
-    }
-
-    /// It at `asked` instead; none where it cannot have that value.
-    #[must_use]
-    pub fn holding(mut self, asked: &SettingValue) -> Option<Self> {
-        match (&mut self, asked) {
-            (
-                Self::Number {
-                    min, max, value, ..
-                },
-                SettingValue::Number(asked),
-            ) if (*min..=*max).contains(asked) => *value = *asked,
-            (Self::Choice { options, at, .. }, SettingValue::Choice(asked)) => {
-                *at = options.iter().position(|(option, _)| option == asked)?;
-            }
-            (Self::Switch { on, .. }, SettingValue::Toggle(asked)) => *on = *asked,
-            _ => return None,
-        }
-        Some(self)
-    }
-
-    /// Which setting it is.
-    #[must_use]
-    pub const fn which(&self) -> &SettingId {
-        match self {
-            Self::Number { id, .. } | Self::Choice { id, .. } | Self::Switch { id, .. } => id,
-        }
-    }
-
-    /// Its value.
-    #[must_use]
-    #[expect(clippy::indexing_slicing, reason = "a place is always in its list")]
-    pub fn value(&self) -> SettingValue {
-        match self {
-            Self::Number { value, .. } => SettingValue::Number(*value),
-            Self::Choice { options, at, .. } => SettingValue::Choice(options[*at].0.clone()),
-            Self::Switch { on, .. } => SettingValue::Toggle(*on),
-        }
-    }
-
-    /// Its value as it is said: NVDA's `_getReportValue`.
-    #[must_use]
-    #[expect(clippy::indexing_slicing, reason = "a place is always in its list")]
-    pub fn shown(&self) -> ShownValue {
-        match self {
-            Self::Number { value, .. } => ShownValue::Number(*value),
-            Self::Choice { options, at, .. } => ShownValue::Named(options[*at].1.clone()),
-            Self::Switch { on, .. } => ShownValue::Switch(*on),
-        }
-    }
-}
-
-/// The settings `running` tells, and each it tells no value for that it can
-/// have, which is left out. A limit: so is a choice whose value is not among its
-/// options, which NVDA shows with nothing chosen; no synthesizer of today's has one.
-fn settings_of(running: &RunningSynth) -> (Vec<RingSetting>, Vec<Decision>) {
-    let mut settings = Vec::new();
-    let mut unusable = Vec::new();
-    for descriptor in &running.settings {
-        let id = descriptor.id();
-        let value = running.values.iter().find(|(of, _)| of == id);
-        let value = value.map(|(_, value)| value);
-        match value.and_then(|value| RingSetting::of(descriptor, value)) {
-            Some(setting) => settings.push(setting),
-            None => unusable.push(Decision::UnusableSetting(id.clone(), value.cloned())),
-        }
-    }
-    (settings, unusable)
-}
-
 impl SpeechSettings {
     /// Whether a synthesizer runs.
     pub(crate) const fn runs(&self) -> bool {
@@ -454,13 +258,14 @@ impl SpeechSettings {
 const VOLUME: &str = "volume";
 
 impl Runs {
-    fn answered(&self, id: &SettingId) -> Option<&RingSetting> {
-        self.answered.iter().find(|setting| setting.which() == id)
+    fn answered(&self, id: &SettingId) -> Option<&Setting> {
+        let mut settings = self.answered.settings.iter();
+        settings.find(|setting| setting.id() == id)
     }
 
     /// The synthesizer that runs.
     pub(super) const fn synthesizer(&self) -> &SynthId {
-        &self.synthesizer
+        &self.answered.synthesizer
     }
 
     /// The user keeps the dialog's tries: those for the file to take now.
@@ -469,27 +274,21 @@ impl Runs {
     }
 
     /// `setting` at the value asked of it or tried, if one is.
-    fn as_wanted(&self, setting: &RingSetting) -> RingSetting {
+    fn as_wanted(&self, setting: &Setting) -> Setting {
         let over = self.over.wanted().into_iter();
-        let mut of = over.filter(|(id, _)| *id == setting.which());
+        let mut of = over.filter(|(id, _)| *id == setting.id());
         let wanted = of
             .next()
-            .and_then(|(_, value)| setting.clone().holding(value));
+            .and_then(|(_, value)| setting.clone().holding(value).ok());
         wanted.unwrap_or_else(|| setting.clone())
     }
 
     /// The synthesizer with its settings, each at the value asked of it.
     pub(super) fn shown(&self) -> RunningSynth {
-        let wanted = self.answered.iter().map(|setting| self.as_wanted(setting));
-        let described = wanted.map(|setting| {
-            let value = (setting.which().clone(), setting.value());
-            (setting.descriptor(), value)
-        });
-        let (settings, values) = described.unzip();
+        let settings = self.answered.settings.iter();
         RunningSynth {
-            synthesizer: self.synthesizer.clone(),
-            settings,
-            values,
+            synthesizer: self.synthesizer().clone(),
+            settings: settings.map(|setting| self.as_wanted(setting)).collect(),
         }
     }
 }
@@ -537,7 +336,7 @@ impl crate::Core {
             SpeechSettings::Starting { .. } => {
                 speech.spelling_of(&self.settings.first_synthesizer().0)
             }
-            SpeechSettings::Runs(runs) => speech.spelling_of(&runs.synthesizer.0),
+            SpeechSettings::Runs(runs) => speech.spelling_of(&runs.synthesizer().0),
             SpeechSettings::Switching(switching) => speech.spelling_of(&switching.to.0),
         }
     }
@@ -550,13 +349,10 @@ impl crate::Core {
     /// answered. Until the next one is, such a setting is read here at its
     /// older value.
     #[must_use]
-    pub fn ring_settings(&self) -> Option<Vec<RingSetting>> {
+    pub fn ring_settings(&self) -> Option<Vec<Setting>> {
         match &self.reducer.speech_settings {
             SpeechSettings::Starting { .. } | SpeechSettings::Switching(_) => None,
-            SpeechSettings::Runs(runs) => {
-                let settings = runs.answered.iter();
-                Some(settings.map(|setting| runs.as_wanted(setting)).collect())
-            }
+            SpeechSettings::Runs(runs) => Some(runs.shown().settings),
         }
     }
 }
@@ -573,16 +369,16 @@ impl crate::Core {
         let SpeechSettings::Runs(runs) = &self.reducer.speech_settings else {
             return Err(not_running());
         };
-        let own = change.setting.among(&runs.synthesizer);
+        let own = change.setting.among(runs.synthesizer());
         let own = own.ok_or_else(not_running)?;
-        let mut settings = runs.answered.iter();
+        let mut settings = runs.answered.settings.iter();
         let setting = settings
-            .find(|setting| setting.which().0 == own)
+            .find(|setting| setting.id().0 == own)
             .ok_or_else(|| Problem::NoSuchSetting(change.setting.clone()))?;
         let value = change.value.taken();
-        let value = value.and_then(|value| setting.clone().holding(&value));
+        let value = value.and_then(|value| setting.clone().holding(&value).ok());
         let tried = value.ok_or_else(|| Problem::NotAllowed(change.setting.clone()))?;
-        Ok((tried.which().clone(), tried.value()))
+        Ok((tried.id().clone(), tried.value()))
     }
 
     /// The running synthesizer's volume, which sounds may follow
@@ -602,10 +398,11 @@ impl crate::Core {
         let SpeechSettings::Runs(runs) = &self.reducer.speech_settings else {
             return None;
         };
-        let volume = runs.answered.iter().find(|it| it.which().0 == VOLUME)?;
+        let mut settings = runs.answered.settings.iter();
+        let volume = settings.find(|it| it.id().0 == VOLUME)?;
         match runs.as_wanted(volume) {
-            RingSetting::Number { value, .. } => Some(SoundVolume::new(value.into())),
-            RingSetting::Choice { .. } | RingSetting::Switch { .. } => None,
+            Setting::Number { value, .. } => Some(SoundVolume::new(value.into())),
+            Setting::Choice { .. } | Setting::Toggle { .. } => None,
         }
     }
 }
@@ -636,9 +433,9 @@ impl Shared {
         let found = found
             .into_iter()
             .flatten()
-            .find(|setting| setting.which() == id);
-        if found.and_then(|setting| setting.holding(value)).is_none() {
-            let unusable = Decision::UnusableSetting(id.clone(), Some(value.clone()));
+            .find(|setting| setting.id() == id);
+        if found.is_none_or(|setting| setting.holding(value).is_err()) {
+            let unusable = Decision::UnusableSetting(id.clone(), value.clone());
             return self.log_of(trace, unusable);
         }
         self.ask_speech(|claims| {
@@ -669,7 +466,7 @@ impl Shared {
         };
         let over = runs.over.wanted();
         let settings = &self.core.settings;
-        let asked = settings.speech_wanted(&[&runs.synthesizer], &over);
+        let asked = settings.speech_wanted(&[runs.synthesizer()], &over);
         let ask = SpeechAsk::ApplySpeech { request, asked };
         self.effects.push(Effect::Speech(ask));
     }
@@ -721,13 +518,13 @@ impl Shared {
         let SpeechSettings::Runs(runs) = &self.core.reducer.speech_settings else {
             return;
         };
-        if runs.synthesizer == to {
+        if *runs.synthesizer() == to {
             return self.keep_synthesizer(number, to);
         }
         let asked = self
             .core
             .settings
-            .speech_wanted(&[&to, &runs.synthesizer], &[]);
+            .speech_wanted(&[&to, runs.synthesizer()], &[]);
         let request = self.core.mint();
         self.core.reducer.speech_settings = SpeechSettings::Switching(Switching {
             request,
@@ -749,17 +546,15 @@ impl Shared {
     }
 
     /// `running` runs from now on, with nothing laid over the file. The answer is
-    /// what was before, and what of `running` cannot be used.
-    fn now_runs(&mut self, running: RunningSynth) -> (SpeechSettings, Vec<Decision>) {
-        let (answered, unusable) = settings_of(&running);
-        self.core.features.synth_settings_ring.runs_with(&answered);
+    /// what was before.
+    fn now_runs(&mut self, running: RunningSynth) -> SpeechSettings {
+        let ring = &mut self.core.features.synth_settings_ring;
+        ring.runs_with(&running.settings);
         let runs = SpeechSettings::Runs(Runs {
-            synthesizer: running.synthesizer,
-            answered,
+            answered: running,
             over: Over::NOTHING,
         });
-        let before = std::mem::replace(&mut self.core.reducer.speech_settings, runs);
-        (before, unusable)
+        std::mem::replace(&mut self.core.reducer.speech_settings, runs)
     }
 
     /// Shows the page that waited for a synthesizer to run, if one did.
@@ -775,10 +570,7 @@ impl Shared {
     /// The box that waited for it is told of, and then the page that did shows, which
     /// the box refuses, as it does one asked for while it is up.
     pub(in crate::machinery) fn speech_runs(&mut self, running: RunningSynth) {
-        let (before, unusable) = self.now_runs(running);
-        let logged = unusable.into_iter().map(|each| Effect::Log(None, each));
-        self.effects.extend(logged);
-        match before {
+        match self.now_runs(running) {
             SpeechSettings::Starting { notice, open, .. } => {
                 if let Some(notice) = notice {
                     self.tell_dialog(ToDialog::Notice(notice));
@@ -796,13 +588,9 @@ impl Shared {
     /// the page that waited shows.
     fn switched(&mut self, trace: TraceId, running: RunningSynth) {
         let used = running.synthesizer.clone();
-        let (before, unusable) = self.now_runs(running);
-        for decision in unusable {
-            self.log_of(trace, decision);
-        }
         let SpeechSettings::Switching(Switching {
             to, number, open, ..
-        }) = before
+        }) = self.now_runs(running)
         else {
             // Its caller found the switch.
             return;
@@ -843,22 +631,23 @@ impl Shared {
             }
         }
         let (owed, claims) = runs.over.take();
-        let (answered, mut logged) = settings_of(&running);
-        self.core.features.synth_settings_ring.runs_with(&answered);
-        runs.answered = answered;
+        let ring = &mut self.core.features.synth_settings_ring;
+        ring.runs_with(&running.settings);
+        runs.answered = running;
+        let mut logged = Vec::new();
         let mut taken = Vec::new();
         let mut tries = BTreeMap::new();
         for (id, claim) in claims {
-            let now = runs.answered(&id).map(RingSetting::value);
+            let now = runs.answered(&id).map(Setting::value);
             if now.as_ref() != Some(claim.newest()) {
                 logged.push(Decision::SettingNotTaken {
-                    synthesizer: runs.synthesizer.clone(),
+                    synthesizer: runs.synthesizer().clone(),
                     setting: id.clone(),
                     asked: claim.newest().clone(),
                     runs: now.clone(),
                 });
             }
-            // One that speech tells no usable value of is laid over nothing.
+            // One the synthesizer has no more is laid over nothing.
             let Some(now) = now else { continue };
             match claim {
                 Claim::Stepped(steps) if steps.asked(&now) => taken.push((id, now)),
@@ -872,7 +661,7 @@ impl Shared {
         // Into the base, since no profile holds speech's values yet.
         // TODO(port): into the profile that was on top (docs/roadmap/profiles.md).
         let mut file = self.core.settings.file().clone();
-        put_speech(&mut file, &runs.synthesizer, taken);
+        put_speech(&mut file, runs.synthesizer(), taken);
         if file != *self.core.settings.file() {
             self.replace_file(file);
             self.save(None);

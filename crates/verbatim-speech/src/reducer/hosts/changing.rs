@@ -7,12 +7,15 @@
 use std::collections::BTreeMap;
 
 use verbatim_model::synth::{
-    RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, Values, WholeSpeech,
+    RunningSynth, Setting, SettingId, SettingValue, SynthId, Values, WholeSpeech,
 };
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::speech::{FromSpeech, SpeechAnswer};
 
 use serde::{Deserialize, Serialize};
+use verbatim_log::{self as log, Category};
+
+use crate::driver::SynthError;
 
 use super::super::Step;
 use super::super::messages::{Effect, ToHost};
@@ -79,11 +82,6 @@ impl Held {
             trial: Trial::Ran,
         };
         Self(values.into_iter().map(ran).collect())
-    }
-
-    fn values(&self) -> Values {
-        let pair = |held: &HeldValue| (held.id.clone(), held.value.clone());
-        self.0.iter().map(pair).collect()
     }
 
     pub(super) fn value_of(&self, id: &SettingId) -> Option<&SettingValue> {
@@ -165,11 +163,33 @@ impl Held {
 }
 
 impl Running {
-    /// The value of `id` its next host will have: the one held, or else its
-    /// own.
-    fn will_have(&self, id: &SettingId) -> Option<SettingValue> {
-        let held = self.values.value_of(id).cloned();
-        held.or_else(|| value_of(id, &self.own))
+    /// The value of its `own` setting its next host will have: the one held, or
+    /// else that.
+    fn will_have(&self, own: &Setting) -> SettingValue {
+        let held = self.values.value_of(own.id()).cloned();
+        held.unwrap_or_else(|| own.value())
+    }
+
+    /// It as Core is told of it, once its host owes no setting. A setting whose
+    /// host told a value it cannot have, a defect of that synthesizer's, is left
+    /// out.
+    fn as_told(&self) -> RunningSynth {
+        let settings = self.own.iter().filter_map(|own| {
+            let told = own.clone().holding(&self.will_have(own));
+            told.inspect_err(|why| {
+                log::defect!(
+                    Category::Synthesizers,
+                    synth = %self.synthesizer,
+                    why,
+                    "a synthesizer has a setting at a value it cannot have; it is left out"
+                );
+            })
+            .ok()
+        });
+        RunningSynth {
+            synthesizer: self.synthesizer.clone(),
+            settings: settings.collect(),
+        }
     }
 
     /// Its host, once that has told its settings.
@@ -209,31 +229,29 @@ impl Step<'_> {
         };
         running.asked = Some(request);
         running.whole = whole;
-        let own = running.own.clone();
-        for descriptor in running.settings.clone() {
-            let id = descriptor.id();
-            if let Some(value) = value_of(id, named).or_else(|| value_of(id, &own)) {
-                self.change_one(&descriptor, &value);
-            }
+        for own in running.own.clone() {
+            let value = value_of(own.id(), named).unwrap_or_else(|| own.value());
+            self.change_one(&own, &value);
         }
         self.answer();
     }
 
     /// Holds `value`, unless the setting has it already or it was left out, and
     /// gives it to the host.
-    fn change_one(&mut self, descriptor: &SettingDescriptor, value: &SettingValue) {
-        let id = descriptor.id();
+    fn change_one(&mut self, own: &Setting, value: &SettingValue) {
+        let id = own.id();
         let Synth::Running(running) = &mut self.state.synth else {
             return;
         };
-        let has = running.will_have(id);
+        let has = running.will_have(own);
         let left_out = &mut self.state.left_out;
-        if has.as_ref() == Some(value) || left_out.holds(&running.synthesizer, id, value) {
+        if has == *value || left_out.holds(&running.synthesizer, id, value) {
             return;
         }
-        if let Err(why) = crate::host::validate(std::iter::once(descriptor), id, value) {
+        if let Err(why) = own.clone().holding(value) {
             left_out.put(&running.synthesizer, id.clone(), value.clone());
-            return self.refused(id.clone(), why.to_string(), has.as_ref());
+            let why = SynthError::Setting(why).to_string();
+            return self.refused(id.clone(), why, Some(&has));
         }
         left_out.forget(&running.synthesizer, id);
         running.values.ask(id, value);
@@ -304,11 +322,7 @@ impl Step<'_> {
             return;
         }
         if let Some(request) = running.asked.take() {
-            let running = RunningSynth {
-                synthesizer: running.synthesizer.clone(),
-                settings: running.settings.clone(),
-                values: running.values.values(),
-            };
+            let running = running.as_told();
             let answer = SpeechAnswer::SpeechApplied { request, running };
             self.give(Effect::Core(FromSpeech::Answer(answer)));
         }

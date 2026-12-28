@@ -31,7 +31,7 @@ pub(super) fn set(host: u64, id: &str, value: i32) -> (u64, String, SettingValue
 pub(super) fn answers(effects: &[Effect]) -> Vec<(RequestNumber, Values)> {
     let answers = to_core(effects).into_iter().filter_map(|to| match to {
         FromSpeech::Answer(SpeechAnswer::SpeechApplied { request, running }) => {
-            Some((request, running.values))
+            Some((request, values_of(&running.settings)))
         }
         FromSpeech::Answer(SpeechAnswer::Spoke(_)) | FromSpeech::NoSpeech(_) => None,
     });
@@ -95,6 +95,19 @@ pub(super) fn too_slow(bench: &mut Bench, host: u64) {
     panic!("the start of host {host} is never late");
 }
 
+/// A setting whose host tells a value it cannot have is left out of what Core is
+/// told, and that is logged.
+#[test]
+fn a_setting_told_at_a_value_it_cannot_have_is_left_out() {
+    let mut bench = Bench::speaking();
+    ask(&mut bench, 2, &[("rate", 55)]);
+    let read = || bench.read(1, vec![applied(&[("rate", 55), ("pitch", 101)])]);
+    let (effects, lines) = verbatim_test_log::logged(read);
+    assert_eq!(answers(&effects), answer(2, &[("rate", 55)]));
+    let defects = verbatim_test_log::kinds(&lines);
+    assert_eq!(defects, [verbatim_log::LineKind::Defect]);
+}
+
 /// The value goes to the host before the words that follow it, and is answered
 /// with everything that runs and can be set.
 #[test]
@@ -117,8 +130,7 @@ fn a_value_is_given_before_the_next_words_and_answered_once_it_runs() {
     };
     assert_eq!(*of, request(2));
     assert_eq!(running.synthesizer, SynthId::new("espeak"));
-    assert_eq!(running.settings.len(), 2);
-    assert_eq!(running.values, values(&runs));
+    assert_eq!(values_of(&running.settings), values(&runs));
     let told = |effect: &Effect| matches!(effect, Effect::Plane(ToPlane::Synthesizer(_)));
     assert!(!effects.iter().any(told), "the plane knows which runs");
     bench.synthesized(1, 0);

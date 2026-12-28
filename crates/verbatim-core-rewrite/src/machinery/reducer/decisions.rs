@@ -154,10 +154,9 @@ pub enum Decision {
         /// The value that runs, if the answer told one.
         runs: Option<SettingValue>,
     },
-    /// Speech told this value of a setting, or none, where the setting cannot
-    /// have it, or a command asked for it: the setting is left out, or not
-    /// asked. A defect.
-    UnusableSetting(SettingId, Option<SettingValue>),
+    /// A command asked for this value of a setting, which cannot have it: it is
+    /// not asked. A defect.
+    UnusableSetting(SettingId, SettingValue),
     /// A change of the settings dialog was refused, for these reasons.
     ChangeRefused(ChangeNumber, Vec<Problem>),
     /// The settings dialog asked this of a setting for which no control asks it.

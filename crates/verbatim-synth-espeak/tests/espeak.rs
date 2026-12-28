@@ -477,8 +477,8 @@ fn an_unknown_voice_is_refused_and_the_voice_kept() {
         ))
     );
     assert_eq!(
-        synth.setting(&SettingId::new("voice")),
-        Some(SettingValue::Choice("gmw/en".to_owned()))
+        synth.settings()[0].value(),
+        SettingValue::Choice("gmw/en".to_owned())
     );
 }
 

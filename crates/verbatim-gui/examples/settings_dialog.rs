@@ -45,9 +45,7 @@ use verbatim_config::dialog::{
 };
 use verbatim_config::pages::{Kind, Page, windows};
 use verbatim_gui::{FromGui, menu};
-use verbatim_model::synth::{
-    RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, ids,
-};
+use verbatim_model::synth::{RunningSynth, Setting, SettingId, SynthId, ids};
 
 /// What becomes of each change.
 #[derive(Clone, Copy)]
@@ -101,28 +99,21 @@ fn running(synthesizer: &SynthId) -> RunningSynth {
     let mut running = RunningSynth {
         synthesizer: synthesizer.clone(),
         settings: vec![
-            SettingDescriptor::Choice {
+            Setting::Choice {
                 id: SettingId::new("voice"),
                 label_key: "setting-voice".to_owned(),
                 options: voices.to_vec(),
+                at: 0,
             },
-            SettingDescriptor::standard_numeric("rate", "setting-rate"),
-        ],
-        values: vec![
-            (
-                SettingId::new("voice"),
-                SettingValue::Choice(voices[0].0.clone()),
-            ),
-            (SettingId::new("rate"), SettingValue::Number(50)),
+            Setting::standard_number("rate", "setting-rate", 50),
         ],
     };
     if onecore {
-        let boost = SettingId::new("rate-boost");
-        running.settings.push(SettingDescriptor::Toggle {
-            id: boost.clone(),
+        running.settings.push(Setting::Toggle {
+            id: SettingId::new("rate-boost"),
             label_key: "setting-rate-boost".to_owned(),
+            on: false,
         });
-        running.values.push((boost, SettingValue::Toggle(false)));
     }
     running
 }
@@ -172,8 +163,9 @@ fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Pro
         }
         let running = values.synthesizer.as_mut().unwrap();
         if let Some(id) = setting.among(&running.synthesizer) {
-            let mut own = running.values.iter_mut();
-            own.find(|(of, _)| of.0 == id).unwrap().1 = value.taken().unwrap();
+            let mut own = running.settings.iter_mut();
+            let own = own.find(|own| own.id().0 == id).unwrap();
+            *own = own.clone().holding(&value.taken().unwrap()).unwrap();
             continue;
         }
         let mut held = values.values.iter_mut();

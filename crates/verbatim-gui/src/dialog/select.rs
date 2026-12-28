@@ -62,7 +62,8 @@ impl Select {
 
     /// Takes what Core shows.
     pub(super) fn show(&mut self, shown: &Shown) {
-        self.list.show(&shown.values);
+        self.list
+            .show(super::value_among(shown, &self.list.control.setting));
         if self.switch == Switch::AskedBefore && shown.synthesizer.is_some() {
             self.switch = Switch::No;
         }

@@ -786,7 +786,6 @@ fn what_speech_tells_core_is_an_item_of_its_inbox() {
     let running = RunningSynth {
         synthesizer: SynthId::new("espeak"),
         settings: Vec::new(),
-        values: Vec::new(),
     };
     let utterance = CallerUtteranceId::FIRST;
     let told = &rig.speech.told;
@@ -822,7 +821,7 @@ fn what_speech_tells_core_is_an_item_of_its_inbox() {
     let expected = [
         "Speech(Answer(Spoke(Mark { utterance: CallerUtteranceId(1), mark: SpeechMark(3), reached: Time(5) })))",
         "Speech(Answer(Spoke(Ended { utterance: CallerUtteranceId(1) })))",
-        "Speech(Answer(SpeechApplied { request: RequestNumber(1), running: RunningSynth { synthesizer: SynthId(\"espeak\"), settings: [], values: [] } }))",
+        "Speech(Answer(SpeechApplied { request: RequestNumber(1), running: RunningSynth { synthesizer: SynthId(\"espeak\"), settings: [] } }))",
         "Speech(NoSpeech([]))",
         "HostItem(Asked(ClosePipe(HostNumber(7))))",
     ];

@@ -50,8 +50,8 @@ use verbatim_protocol::speech::{SpeechAsk, SpeechProgress};
 
 pub use feeding::LARGEST_READ;
 pub use messages::{
-    Carried, Chunk, Control, Effect, FromCore, FromHost, HostDescription, HostNumber, Input,
-    Measured, Played, Record, Say, ToHost, ToHosts, ToPlane, ToSpeech,
+    Carried, Chunk, Control, Effect, FromCore, FromHost, HostNumber, Input, Measured, Played,
+    Record, Say, ToHost, ToHosts, ToPlane, ToSpeech,
 };
 pub use saved::Unsaved;
 pub use verbatim_audio::{OutputGeneration, RoomNumber};

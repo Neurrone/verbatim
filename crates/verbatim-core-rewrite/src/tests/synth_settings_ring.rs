@@ -207,7 +207,6 @@ fn every_command_is_silent_until_a_synthesizer_runs() {
     // The position has not moved.
     steps(&mut rig, Increase, ("rate", "Number(55)"), "Number(55)");
     let mut none = runs(None, &[], &[]);
-    assert_eq!(none.decided().len(), AT_START.len(), "each is left out");
     assert_eq!(run(&mut none, Increase), ["say NoSettings"]);
     assert_eq!(run(&mut none, Next), ["say NoSettings"]);
 }
@@ -235,7 +234,6 @@ fn a_switch_to_a_synthesizer_without_the_setting_moves_the_ring_to_the_start() {
     let mut rig = switching_at_the_rate_boost();
     let did = now_runs(&mut rig, "onecore", &without(&["rate-boost"]));
     assert_eq!(did, ["save for 1"]);
-    assert_eq!(rig.decided(), ["unusable rate-boost None"]);
     let did = chooses(&mut rig, 2, "espeak");
     assert_eq!(did, ["apply speech espeak, onecore"]);
     assert_eq!(now_runs(&mut rig, "espeak", &AT_START), ["save for 2"]);

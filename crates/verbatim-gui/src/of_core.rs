@@ -447,7 +447,6 @@ mod tests {
         RunningSynth {
             synthesizer: SynthId::new("espeak"),
             settings: Vec::new(),
-            values: Vec::new(),
         }
     }
 

@@ -7,19 +7,21 @@ use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::synth::{
-    SettingId, SettingValue, SynthId, SynthRequest, Unstarted, Wanted, WholeSpeech,
+    Setting, SettingId, SettingValue, SynthId, SynthRequest, Unstarted, Wanted, WholeSpeech,
+    values_of,
 };
 use verbatim_model::{LAST_SYNTH_START_LIMIT, SYNTH_START_LIMIT, UtteranceEnding};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::speech::FromSpeech;
 
-use super::super::messages::{Effect, HostDescription, HostNumber, ToHost, ToHosts, ToPlane};
+use super::super::messages::{Effect, HostNumber, ToHost, ToHosts, ToPlane};
 use super::super::non_empty::NonEmpty;
 use super::super::{Step, after};
 use super::changing::Held;
 use super::{
     Applying, Attempt, Ending, Host, Owed, Owes, Read, Running, StartingLink, Synth, Up, value_of,
 };
+use crate::driver::SynthError;
 
 /// How long a host given up for time has to finish starting.
 const FINISHING_LIMIT: Duration = Duration::from_mins(1);
@@ -288,20 +290,20 @@ impl Step<'_> {
     /// own order, which puts the voice first. A value the setting cannot have
     /// is left out: the last that ran is given in its place, or else none, and
     /// the host keeps its own.
-    pub(super) fn ready(&mut self, description: HostDescription) {
+    pub(super) fn ready(&mut self, own: Vec<Setting>) {
         self.answered();
         let mut given = Vec::new();
-        for descriptor in &description.settings {
-            let id = descriptor.id();
+        for setting in &own {
+            let id = setting.id();
             while let Some(value) = self.to_give(id) {
-                let Err(why) = crate::host::validate(std::iter::once(descriptor), id, &value)
-                else {
+                let Err(why) = setting.clone().holding(&value) else {
                     given.push((id.clone(), value));
                     break;
                 };
                 let last = self.leave_out(id, &value);
-                let runs = last.or_else(|| value_of(id, &description.values));
-                self.refused(id.clone(), why.to_string(), runs.as_ref());
+                let runs = last.unwrap_or_else(|| setting.value());
+                let why = SynthError::Setting(why).to_string();
+                self.refused(id.clone(), why, Some(&runs));
             }
         }
         let now = self.now;
@@ -316,12 +318,8 @@ impl Step<'_> {
         for (id, value) in &given {
             up.owe(Owed::Setting(id.clone(), value.clone()), now);
         }
-        let own = description.values.clone();
-        *link = StartingLink::Applying(Applying {
-            up,
-            own,
-            description,
-        });
+        let values = values_of(&own);
+        *link = StartingLink::Applying(Applying { up, own, values });
         for (id, value) in given {
             self.give(Effect::Host(host, ToHost::SetSetting { id, value }));
         }
@@ -403,15 +401,9 @@ impl Step<'_> {
                     return;
                 }
             };
-        let StartingLink::Applying(Applying {
-            up,
-            own,
-            description,
-        }) = link
-        else {
+        let StartingLink::Applying(Applying { up, own, values }) = link else {
             return;
         };
-        let HostDescription { settings, values } = description;
         log::info!(Category::Synthesizers, synth = %synthesizer, "synthesizer started");
         if first {
             // Before Core: a client may ask the plane once Core is ready.
@@ -419,7 +411,6 @@ impl Step<'_> {
         }
         self.state.synth = Synth::Running(Running {
             synthesizer,
-            settings,
             own,
             values: Held::told(values),
             whole,

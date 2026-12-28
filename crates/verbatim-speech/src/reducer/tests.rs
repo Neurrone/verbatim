@@ -33,8 +33,8 @@ use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechAsk, SpeechProgr
 use super::*;
 use crate::driver::{IndexMark, SoundCue, SpeechItem, SpeechSequence};
 use crate::render::Handed;
-use crate::{SettingDescriptor, SettingId, SettingValue, SynthId};
-use verbatim_model::synth::{SynthRequest, Values, Wanted};
+use crate::{Setting, SettingId, SettingValue, SynthId};
+use verbatim_model::synth::{SynthRequest, Values, Wanted, values_of};
 
 const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 const SECOND: u64 = 1_000_000;
@@ -94,12 +94,8 @@ fn values(settings: &[(&str, i32)]) -> Values {
 
 /// A host's `Ready`, its synthesizer with a rate and a pitch of 50.
 fn ready() -> FromHost {
-    FromHost::Ready(HostDescription {
-        settings: ["rate", "pitch"]
-            .map(|id| SettingDescriptor::standard_numeric(id, "setting-rate"))
-            .to_vec(),
-        values: values(&[("rate", 50), ("pitch", 50)]),
-    })
+    let setting = |id| Setting::standard_number(id, "setting-rate", 50);
+    FromHost::Ready(["rate", "pitch"].map(setting).to_vec())
 }
 
 fn applied(settings: &[(&str, i32)]) -> FromHost {

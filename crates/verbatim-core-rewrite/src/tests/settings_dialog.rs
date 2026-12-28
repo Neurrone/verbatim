@@ -3,7 +3,7 @@
 
 use std::num::NonZeroU64;
 
-use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue};
+use verbatim_model::synth::Setting;
 use verbatim_model::{GestureId, KeySeq};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::ConfigValue::{self, Flag, Integer};
@@ -118,19 +118,9 @@ fn an_open_shows_the_page_with_all_that_is_in_use() {
         .iter()
         .map(|setting| setting.id().0.as_str());
     assert_eq!(ids.collect::<Vec<_>>(), AT_START.map(|(id, _)| id));
-    let rate = SettingDescriptor::standard_numeric("rate", "setting-number");
-    assert!(running.settings.contains(&rate));
-    let value = |id, value| (SettingId::new(id), value);
-    assert!(
-        running
-            .values
-            .contains(&value("rate", SettingValue::Number(55)))
-    );
-    assert!(
-        running
-            .values
-            .contains(&value("pitch", SettingValue::Number(50)))
-    );
+    let number = |id, value| Setting::standard_number(id, "setting-number", value);
+    assert!(running.settings.contains(&number("rate", 55)));
+    assert!(running.settings.contains(&number("pitch", 50)));
 }
 
 /// A synthesizer that only the user's file names is one of the list, by its id.

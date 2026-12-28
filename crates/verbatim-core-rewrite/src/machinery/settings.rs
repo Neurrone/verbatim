@@ -29,8 +29,6 @@ use super::cx::Cx;
 use super::reducer::{Effect, Shared};
 use crate::core::NotSend;
 
-pub use speech::RingSetting;
-
 mod device;
 pub(crate) mod dialog;
 pub(crate) mod speech;

@@ -29,7 +29,6 @@ fn shown(device: &str, volume: i64) -> Shown {
         synthesizer: Some(RunningSynth {
             synthesizer: SynthId::new("espeak"),
             settings: Vec::new(),
-            values: Vec::new(),
         }),
     }
 }

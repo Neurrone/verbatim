@@ -62,7 +62,7 @@ use verbatim_process::transport::{EventReader, EventWriter, Taken, put_frame};
 use verbatim_process::{ChildEnds, ChildSpec, Contained, launch_with_ends};
 use verbatim_speech::hosting::{FromHost, Samples, ToHost, decode_from_host, encode_to_host};
 use verbatim_speech::{
-    IndexMark, SettingDescriptor, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
+    IndexMark, Setting, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
     SynthError, SynthId, SynthSink, quiet_frames,
 };
 use verbatim_synth_host::{parse_args, serve};
@@ -134,12 +134,8 @@ impl SynthDriver for Scripted {
         SynthId::new("scripted")
     }
 
-    fn supported_settings(&self) -> Vec<SettingDescriptor> {
-        vec![SettingDescriptor::standard_numeric("rate", "setting-rate")]
-    }
-
-    fn setting(&self, id: &SettingId) -> Option<SettingValue> {
-        (id.0 == "rate").then_some(SettingValue::Number(self.rate))
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::standard_number("rate", "setting-rate", self.rate)]
     }
 
     fn set_setting(&mut self, id: &SettingId, value: SettingValue) -> Result<(), SynthError> {
