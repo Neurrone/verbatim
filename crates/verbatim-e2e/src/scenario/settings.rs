@@ -74,10 +74,11 @@ pub(super) fn write_given(dir: &Path, given: Given<'_>) -> io::Result<()> {
         }
         SettingsFile::Broken(text) => fs::write(dir.join(ConfigStore::SETTINGS_FILE), text)?,
     }
-    match fs::remove_file(dir.join(ConfigStore::BACKUP_FILE)) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        Ok(()) | Err(_) => Ok(()),
+    let backup = dir.join(ConfigStore::BACKUP_FILE);
+    if backup.exists() {
+        fs::remove_file(backup)?;
     }
+    Ok(())
 }
 
 /// `CreateFileW`'s sharing of reads and of writes, which leaves out that of deletion.
