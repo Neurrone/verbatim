@@ -113,6 +113,10 @@ enum Case {
     TwoSentences,
     /// The two sentences with a mark after the first one's full stop.
     MarkAfterAFullStop,
+    /// "One sentence. " and a "B" to be spelled.
+    CharacterAfterAFullStop,
+    /// The same, with the "B" raised.
+    RaisedCharacterAfterAFullStop,
     /// Text with a less-than sign and U+0001 before a V and a voice's
     /// name, which eSpeak NG would read as a command to switch voice.
     ControlAV,
@@ -134,7 +138,7 @@ enum Case {
 }
 
 impl Case {
-    const ALL: [Self; 24] = [
+    const ALL: [Self; 26] = [
         Self::Sentence,
         Self::SentenceStoppedAtTheFirstPush,
         Self::SentenceAtRate100,
@@ -151,6 +155,8 @@ impl Case {
         Self::SentenceWithMarks,
         Self::TwoSentences,
         Self::MarkAfterAFullStop,
+        Self::CharacterAfterAFullStop,
+        Self::RaisedCharacterAfterAFullStop,
         Self::ControlAV,
         Self::PlainV,
         Self::MarkedControlAV,
@@ -242,6 +248,22 @@ impl Case {
                     SpeechItem::Text(FIRST_SENTENCE.to_owned()),
                     SpeechItem::Mark(IndexMark::Speech(SpeechMark(7))),
                     SpeechItem::Text(SECOND_SENTENCE.to_owned()),
+                ],
+            ),
+            Self::CharacterAfterAFullStop => speak(
+                synth,
+                vec![
+                    SpeechItem::Text(FIRST_SENTENCE.to_owned()),
+                    SpeechItem::Character('B'),
+                ],
+            ),
+            Self::RaisedCharacterAfterAFullStop => speak(
+                synth,
+                vec![
+                    SpeechItem::Text(FIRST_SENTENCE.to_owned()),
+                    SpeechItem::Pitch(30),
+                    SpeechItem::Character('B'),
+                    SpeechItem::Pitch(0),
                 ],
             ),
             Self::ControlAV => speak(synth, text(&format!("{LESS_THAN}\u{1}{V_WHISPER}"))),
@@ -629,7 +651,10 @@ fn a_sentence_with_marks_is_one_synthesis_with_each_mark_at_its_sample() {
 /// for sample, the pause included.
 fn a_mark_after_a_full_stop_is_reported_where_the_next_sentence_starts() {
     let marked = spoken(Case::MarkAfterAFullStop);
-    assert_eq!(marked.marks, [(15_259, IndexMark::Speech(SpeechMark(7)))]);
+    assert_eq!(
+        marked.marks,
+        [(SECOND_SENTENCE_SAMPLE, IndexMark::Speech(SpeechMark(7)))]
+    );
     assert!(
         marked.samples() == spoken(Case::TwoSentences).samples(),
         "the mark changes nothing that is heard"
@@ -675,6 +700,110 @@ const MARK_SAMPLE: usize = 4_128;
 /// `&lt;` and give more.
 const PLAIN_V_SAMPLES: usize = 16_439;
 
+/// A character to be spelled after a full stop is heard after the first
+/// sentence, and raised when it is to be, though eSpeak NG drops both within
+/// one synthesis.
+fn a_character_after_a_full_stop_is_spoken_and_raised() {
+    let plain = spoken(Case::CharacterAfterAFullStop).samples();
+    let raised = spoken(Case::RaisedCharacterAfterAFullStop).samples();
+    assert!(
+        plain.len() > SECOND_SENTENCE_SAMPLE + CHUNK_SAMPLES,
+        "the character is spoken: {} samples",
+        plain.len()
+    );
+    assert!(
+        plain[..SECOND_SENTENCE_SAMPLE] == raised[..SECOND_SENTENCE_SAMPLE],
+        "the first sentence is not raised"
+    );
+    assert!(plain != raised, "the character is raised");
+}
+
+/// Where the sentence after [`FIRST_SENTENCE`] starts.
+const SECOND_SENTENCE_SAMPLE: usize = 15_259;
+
+/// eSpeak NG drops what a tag writes between a full stop and anything but a
+/// lower-case letter, so every place a mark can stand is spoken: each mark
+/// is reported, in order, whatever ends the text before it and starts the
+/// text after it.
+fn every_mark_is_reported_wherever_it_stands() {
+    let mark = |number| SpeechItem::Mark(IndexMark::Speech(SpeechMark(number)));
+    let text = |text: &str| SpeechItem::Text(text.to_owned());
+    let mut synth = new_driver();
+    let mut lost = Vec::new();
+    for before in [
+        "",
+        ".",
+        " . ",
+        "Remember me.",
+        "Remember me. ",
+        "Remember me.\n",
+        "Wait..",
+        "Wait...",
+        "Wait\u{2026}",
+        "Item 3.",
+        "(Remember me.)",
+        "\"Remember me.\"",
+        "Remember me?",
+        "Remember me!",
+        "Remember me:",
+        "Remember me;",
+        "Remember me,",
+        "Remember me",
+        "e.g. ",
+    ] {
+        for after in [
+            "",
+            "2 of 5",
+            "Next",
+            "next",
+            " Next",
+            " next",
+            "\u{e9}t\u{e9}",
+            "\u{c9}t\u{e9}",
+            "\u{aa}",
+            "(next)",
+            "<next",
+            ".",
+            ". Next",
+            "\u{ad}next",
+        ] {
+            for items in [
+                vec![text(before), mark(1), text(after), mark(2)],
+                vec![mark(1), text(before), mark(2), mark(3), text(after)],
+                vec![
+                    text(before),
+                    SpeechItem::Pitch(30),
+                    mark(1),
+                    text(after),
+                    SpeechItem::Pitch(0),
+                    mark(2),
+                    text("Next"),
+                ],
+                vec![
+                    text(before),
+                    mark(1),
+                    SpeechItem::Character('B'),
+                    mark(2),
+                    text(after),
+                ],
+                vec![
+                    text(before),
+                    mark(1),
+                    SpeechItem::Break { milliseconds: 100 },
+                    mark(2),
+                    text(after),
+                ],
+            ] {
+                let mut record = Record::stopping_after(usize::MAX);
+                if synth.speak(&sequence(items.clone()), &mut record).is_err() {
+                    lost.push(format!("{items:?}"));
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{} lost: {}", lost.len(), lost.join("\n"));
+}
+
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let [option, name] = args.as_slice()
@@ -688,7 +817,15 @@ fn main() -> std::process::ExitCode {
         record.write(&mut std::io::stdout().lock());
         return std::process::ExitCode::SUCCESS;
     }
-    let tests: [(&str, fn()); 12] = [
+    let tests: [(&str, fn()); 14] = [
+        (
+            "a_character_after_a_full_stop_is_spoken_and_raised",
+            a_character_after_a_full_stop_is_spoken_and_raised,
+        ),
+        (
+            "every_mark_is_reported_wherever_it_stands",
+            every_mark_is_reported_wherever_it_stands,
+        ),
         (
             "a_control_a_and_v_switch_no_voice",
             a_control_a_and_v_switch_no_voice,

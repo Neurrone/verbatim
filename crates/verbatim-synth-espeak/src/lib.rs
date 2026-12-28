@@ -178,6 +178,10 @@ unsafe extern "C" {
         unique_identifier: *mut c_uint,
         user_data: *mut c_void,
     ) -> c_int;
+    /// Whether eSpeak NG takes a code point for a lower-case letter.
+    fn ucd_islower(codepoint: u32) -> c_int;
+    /// Whether eSpeak NG takes a code point for whitespace.
+    fn ucd_isspace(codepoint: u32) -> c_int;
 }
 
 /// Whether this process already has an eSpeak NG driver.
@@ -833,56 +837,83 @@ impl EspeakSynth {
 }
 
 /// Divides a sequence's items into the pieces eSpeak NG speaks in one call
-/// each: the whole sequence, except that a new piece starts at each mark
-/// that follows a full stop and whitespace. Within one synthesis, eSpeak NG
-/// drops such a mark when an upper-case letter or anything but a letter
-/// follows it (it ends the clause at the full stop and discards what the
-/// mark wrote after it; true up to at least eSpeak NG master in October
-/// 2026). Where eSpeak NG ends the sentence there anyway, the call ending
-/// there, with its end pause, costs nothing that is heard. Where a
-/// lower-case letter follows, as after "e.g. ", eSpeak NG would have run
-/// on, and the division ends a sentence there instead; say-all never asks
-/// for that, since it ends its calls at such a full stop. A pitch change in
-/// force at a division is repeated at the start of the next piece.
+/// each: the whole sequence, except that a new piece starts where eSpeak NG
+/// would drop what a tag says.
+///
+/// A tag straight after a full stop, or after whitespace that follows one,
+/// makes eSpeak NG wait for the next character that is not whitespace. A
+/// lower-case letter runs the sentence on. Anything else ends the clause at
+/// the full stop and discards what the tags since then wrote: a mark, a
+/// change of pitch, a character to be spelled (`ReadClause`'s
+/// `end_clause_after_tag` in eSpeak NG's `readclause.c`; true up to at least
+/// its master in October 2026). As the sentence ends there anyway, ending
+/// the call there, with its end pause, costs nothing that is heard. No other
+/// punctuation waits, and at a break or the end of the text nothing is
+/// dropped. A pitch change in force at a division is repeated at the start
+/// of the next piece.
 fn syntheses(items: &[SpeechItem]) -> Vec<Vec<SpeechItem>> {
     let mut pieces = Vec::new();
     let mut piece = Vec::new();
-    // The last character of the current piece's text that is not
-    // whitespace is a full stop, and whitespace follows it.
+    // Only whitespace and tags stand between the last full stop and here.
     let mut full_stop = false;
-    let mut space_after = false;
     let mut pitch = 0;
-    for item in items {
-        match item {
-            SpeechItem::Mark(_) if full_stop && space_after => {
-                pieces.push(std::mem::take(&mut piece));
-                if pitch != 0 {
-                    piece.push(SpeechItem::Pitch(pitch));
-                }
-                full_stop = false;
+    let mut rest = items;
+    while let Some((item, after)) = rest.split_first() {
+        let tag = match item {
+            SpeechItem::Mark(_) | SpeechItem::Pitch(_) | SpeechItem::Character(_) => true,
+            SpeechItem::Text(_) | SpeechItem::Break { .. } | SpeechItem::Sound(_) => false,
+        };
+        if full_stop && tag && ends_the_clause(rest) {
+            pieces.push(std::mem::take(&mut piece));
+            if pitch != 0 {
+                piece.push(SpeechItem::Pitch(pitch));
             }
-            SpeechItem::Text(text) if !text.is_empty() => {
-                let trimmed = text.trim_end();
-                if !trimmed.is_empty() {
-                    full_stop = trimmed.ends_with('.');
-                    space_after = false;
+            full_stop = false;
+        }
+        match item {
+            SpeechItem::Text(text) => {
+                let text = strip_embedded(text);
+                let text = text.trim_end_matches(is_space);
+                if !text.is_empty() {
+                    full_stop = text.ends_with('.');
                 }
-                space_after |= trimmed.len() < text.len();
             }
             SpeechItem::Pitch(offset) => pitch = *offset,
-            SpeechItem::Character(character) => {
-                full_stop = *character == '.';
-                space_after = false;
-            }
-            SpeechItem::Text(_)
-            | SpeechItem::Break { .. }
-            | SpeechItem::Mark(_)
-            | SpeechItem::Sound(_) => {}
+            // A full stop that is spelled ends no clause.
+            SpeechItem::Character(_) | SpeechItem::Break { .. } => full_stop = false,
+            SpeechItem::Mark(_) | SpeechItem::Sound(_) => {}
         }
         piece.push(item.clone());
+        rest = after;
     }
     pieces.push(piece);
     pieces
+}
+
+/// Whether eSpeak NG ends the clause at a full stop that the tag at the start
+/// of `rest` follows, by what is said next.
+fn ends_the_clause(rest: &[SpeechItem]) -> bool {
+    for item in rest {
+        match item {
+            SpeechItem::Text(text) => {
+                if let Some(next) = text.chars().find(|&next| !is_space(next)) {
+                    // SAFETY: a pure lookup, for any code point.
+                    return unsafe { ucd_islower(u32::from(next)) } == 0;
+                }
+            }
+            SpeechItem::Character(_) => return true,
+            SpeechItem::Break { .. } => return false,
+            SpeechItem::Mark(_) | SpeechItem::Pitch(_) | SpeechItem::Sound(_) => {}
+        }
+    }
+    false
+}
+
+/// Whether eSpeak NG takes `character` for whitespace, which a no-break
+/// space is not.
+fn is_space(character: char) -> bool {
+    // SAFETY: a pure lookup, for any code point.
+    unsafe { ucd_isspace(u32::from(character)) != 0 }
 }
 
 #[cfg(test)]
@@ -891,34 +922,35 @@ mod tests {
 
     use super::*;
 
-    /// A mark within a sentence stays in its synthesis; one after a full
-    /// stop and whitespace, even whitespace in a text item of its own,
-    /// starts the next, which repeats the pitch change in force. A full stop
-    /// with no whitespace after it divides nothing.
+    /// A mark within a sentence stays in its synthesis, as does one at a full
+    /// stop that a lower-case letter, a break or nothing follows. One after a
+    /// full stop that anything else follows starts the next synthesis, with
+    /// whitespace between or not, and with the pitch change in force.
     #[test]
-    fn a_mark_after_a_full_stop_and_whitespace_starts_a_synthesis_of_its_own() {
+    fn a_synthesis_ends_at_a_full_stop_whose_mark_would_be_dropped() {
         let text = |text: &str| SpeechItem::Text(text.to_owned());
+        let mark = |number| SpeechItem::Mark(IndexMark::Speech(SpeechMark(number)));
         let items = vec![
-            SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
-            text("The quick brown fox "),
-            SpeechItem::Mark(IndexMark::Speech(SpeechMark(2))),
-            text("jumps."),
-            SpeechItem::Mark(IndexMark::Speech(SpeechMark(3))),
+            mark(1),
+            text("The quick, e.g. "),
+            mark(2),
+            text("brown fox."),
+            SpeechItem::Break { milliseconds: 100 },
+            mark(3),
             SpeechItem::Pitch(30),
-            text(" B."),
+            text("B."),
             text(" "),
-            SpeechItem::Mark(IndexMark::Speech(SpeechMark(4))),
-            text("Another."),
+            mark(4),
+            mark(5),
+            text("2 of 5."),
+            mark(6),
+            text(" "),
         ];
         assert_eq!(
             syntheses(&items),
             vec![
-                items[..8].to_vec(),
-                vec![
-                    SpeechItem::Pitch(30),
-                    SpeechItem::Mark(IndexMark::Speech(SpeechMark(4))),
-                    text("Another."),
-                ],
+                items[..9].to_vec(),
+                [&[SpeechItem::Pitch(30)], &items[9..]].concat(),
             ]
         );
     }
