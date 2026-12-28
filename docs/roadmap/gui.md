@@ -24,11 +24,11 @@ How the messages, the pages and the dialog's state work, and how a setting, a co
 
 ### NVDA's settings dialog
 
-- [ ] `activateGeneralSettingsDialog`: Shows NVDA's general settings. `nvda/source/globalCommands.py:3475`. not applicable: no key opens one page ([parity](../parity/system.md#keys-that-open-one-page-of-the-settings)).
-- [x] `activateSynthesizerDialog`: Shows the NVDA synthesizer selection dialog. `nvda/source/globalCommands.py:3485`. port: opens a settings panel. Legacy: "Synthesizer switching".
-- [ ] `activateVoiceDialog`: Shows NVDA's speech settings. `nvda/source/globalCommands.py:3495`. not applicable: no key opens one page ([parity](../parity/system.md#keys-that-open-one-page-of-the-settings)).
-- [ ] `activateAudioSettingsDialog`: Shows NVDA's audio settings. `nvda/source/globalCommands.py:3524`. not applicable: no key opens one page ([parity](../parity/system.md#keys-that-open-one-page-of-the-settings)).
-- [ ] `activateKeyboardSettingsDialog`: Shows NVDA's keyboard settings. `nvda/source/globalCommands.py:3552`. not applicable: no key opens one page ([parity](../parity/system.md#keys-that-open-one-page-of-the-settings)).
+- [ ] `activateGeneralSettingsDialog`: Shows NVDA's general settings. `nvda/source/globalCommands.py:3475`. not applicable: no key opens one page ([parity](../parity/system.md#keys-that-open-a-window-of-the-settings)).
+- [ ] `activateSynthesizerDialog`: Shows the NVDA synthesizer selection dialog. `nvda/source/globalCommands.py:3485`. not applicable: no key opens it ([parity](../parity/system.md#keys-that-open-a-window-of-the-settings)).
+- [ ] `activateVoiceDialog`: Shows NVDA's speech settings. `nvda/source/globalCommands.py:3495`. not applicable: no key opens one page ([parity](../parity/system.md#keys-that-open-a-window-of-the-settings)).
+- [ ] `activateAudioSettingsDialog`: Shows NVDA's audio settings. `nvda/source/globalCommands.py:3524`. not applicable: no key opens one page ([parity](../parity/system.md#keys-that-open-a-window-of-the-settings)).
+- [ ] `activateKeyboardSettingsDialog`: Shows NVDA's keyboard settings. `nvda/source/globalCommands.py:3552`. not applicable: no key opens one page ([parity](../parity/system.md#keys-that-open-a-window-of-the-settings)).
 - [x] `saveConfiguration`: Saves the current NVDA configuration. `nvda/source/globalCommands.py:3731`. Legacy: "Settings persistence".
 - [ ] Dialog `MessageDialog` (bases: DpiScalingHelperMixinWithoutInit, ContextHelpMixin, wx.Dialog). `nvda/source/gui/message.py:390`. port: generic message box.
 - [ ] Dialog `MessageDialog` (bases: gui.message.MessageDialog). `nvda/source/gui/nvdaControls.py:274`. port: generic message box.

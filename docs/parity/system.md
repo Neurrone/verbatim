@@ -75,11 +75,11 @@ Verbatim uses English until `locale` in the settings file names a language, what
 
 **Approved** (Dickson, 2026-12-27), until Verbatim's translations ship; it then follows Windows' language, as NVDA does.
 
-### Keys that open one page of the settings
+### Keys that open a window of the settings
 
-NVDA has a key for each of several panels of its settings, among them NVDA+Control+G (General), NVDA+Control+V (Speech), NVDA+Control+U (Audio) and NVDA+Control+K (Keyboard) (`globalCommands.py` 3468 to 3552).
+NVDA has a key for each of several panels of its settings, among them NVDA+Control+G (General), NVDA+Control+V (Speech), NVDA+Control+U (Audio) and NVDA+Control+K (Keyboard), and NVDA+Control+S opens Select Synthesizer (`globalCommands.py` 3468 to 3552).
 
-Verbatim has no key for one page: its settings are easy enough to reach by the menu's Settings item, and the keys are free for other commands. Until one takes them they go to the application, as any key with the Verbatim key that no command has. Select Synthesizer keeps its key, Verbatim+Control+S.
+Verbatim has none of them: its settings are easy enough to reach by the menu's Settings item, and Select Synthesizer by "Change..." on their Speech page, so the keys are free for other commands. Until one takes them they go to the application, as any key with the Verbatim key that no command has.
 
 **Approved** (Dickson, 2026-12-28).
 

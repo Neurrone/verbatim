@@ -8,7 +8,6 @@
 7.7 delayed_descriptions
 24.7 keyboard_settings
 4.6 quit_with_the_verbatim_menu_open
-27.4 select_synthesizer
 9.7 selecting_text
 18.6 settings_dialog
 34.0 speech_settings

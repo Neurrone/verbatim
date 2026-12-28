@@ -2894,7 +2894,7 @@ gesture	globalCommands.py	GlobalCommands.script_activateMagnifierSettingsDialog:
 gesture	globalCommands.py	GlobalCommands.script_activateMouseSettingsDialog: kb:NVDA+control+m	mouse-touch	core	opens a configurability dialog
 gesture	globalCommands.py	GlobalCommands.script_activateObjectPresentationDialog: kb:NVDA+control+o	own-windows		
 gesture	globalCommands.py	GlobalCommands.script_activatePythonConsole: kb:NVDA+control+z	console	extension	opens the extension console, which takes the Python console's place
-gesture	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog: kb:NVDA+control+s	gui		
+gesture	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog: kb:NVDA+control+s	gui	out	no key opens Select Synthesizer (Dickson, 2026-12-28)
 gesture	globalCommands.py	GlobalCommands.script_activateVoiceDialog: kb:NVDA+control+v	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)
 gesture	globalCommands.py	GlobalCommands.script_braille_dots: bk:dots	braille-core	core	braille
 gesture	globalCommands.py	GlobalCommands.script_braille_enter: bk:dot8	braille-core	core	braille
@@ -3692,7 +3692,7 @@ script	globalCommands.py	GlobalCommands.script_activatePythonConsole	console	ext
 script	globalCommands.py	GlobalCommands.script_activateRemoteAccessSettings	remote	core	Remote
 script	globalCommands.py	GlobalCommands.script_activateReviewCursorDialog	own-windows		
 script	globalCommands.py	GlobalCommands.script_activateSpeechSymbolsDialog	speech-text	core	opens a configurability dialog
-script	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog	gui		
+script	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog	gui	out	no key opens Select Synthesizer (Dickson, 2026-12-28)
 script	globalCommands.py	GlobalCommands.script_activateTemporaryDictionaryDialog	speech-text	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateVisionSettingsDialog	curtain	core	screen curtain and vision
 script	globalCommands.py	GlobalCommands.script_activateVoiceDialog	gui	out	no key opens one page of the settings (Dickson, 2026-12-28)

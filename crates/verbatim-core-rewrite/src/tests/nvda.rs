@@ -579,7 +579,7 @@ fn the_commands_left_out_are_nvdas_and_have_a_parity_entry() {
 
 #[test]
 fn a_command_wrongly_left_out_fails_the_check() {
-    const ENTRY: &str = "docs/parity/system.md#keys-that-open-one-page-of-the-settings";
+    const ENTRY: &str = "docs/parity/system.md#keys-that-open-a-window-of-the-settings";
     let save = "GlobalCommands.script_saveConfiguration";
     for (left, entry, why) in [
         (

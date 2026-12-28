@@ -1,10 +1,9 @@
 # The command that saves the settings where the file cannot be written: NVDA's box, over the
-# window of Verbatim's own that is open, to which the focus goes back as Enter closes it.
+# settings dialog, to which the focus goes back as Enter closes it.
 #
-# Select Synthesizer is opened first so that the box closes back to it and not to the text
-# box, whose title is then said or not ("The text box's title said before its text as it comes
+# The dialog is opened first so that the box closes back to it and not to the text box, whose title is then said or not ("The text box's title said before its text as it comes
 # forward" in docs/flaky-tests.md).
-reference none Verbatim's own window under the box, whose list NVDA has with other synthesizers
+reference none Verbatim's own dialog under the box, which NVDA has with other pages and words
 start body
 settings-file unwritable
 fixture text-box text="alpha"
@@ -12,12 +11,13 @@ fixture text-box text="alpha"
 body
 start-reader
   until handled
-press verbatim+control+s
-  until focus Synthesizer:
+press verbatim+v
+  then press s
+  until focus General
 press verbatim+control+c
   until focus OK
 press enter
-  until focus Synthesizer:
+  until focus General
 quit-reader
   until exit
 check exit-code 0

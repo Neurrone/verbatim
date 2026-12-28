@@ -22,8 +22,6 @@ use verbatim_protocol::peer::{
     Answers, Asks, NodeApi, NodeRef, NotRead, PropertySet, StepFailed, Subject, Time, Unanswered,
 };
 
-use verbatim_settings::dialog::{FromDialog, PageId};
-
 use super::as_of::{AsOf, JudgesIs, JudgesStill};
 use super::commands::{Chord, Emulated};
 use super::control::{ControlRef, NodePlan};
@@ -404,15 +402,6 @@ impl Cx {
     /// (`gui/__init__.py` 202 to 207, 939 to 940).
     pub fn show_menu(&mut self) {
         self.with(true, |shared| shared.effects.push(Effect::ShowMenu));
-    }
-
-    /// Opens the window of settings that `page` names, as NVDA's `popupSettingsDialog`
-    /// does (`gui/__init__.py` 265 to 281).
-    pub fn open_settings(&mut self, page: PageId) {
-        self.with_turn(true, |shared, turn| {
-            let trace = turn.borrow().trace();
-            shared.dialog_said(trace, FromDialog::Open { page });
-        });
     }
 
     /// Speaks the announcement of the committed focus `focus`, unless there

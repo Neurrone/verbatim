@@ -4,10 +4,10 @@
 # focus is again as that window closes, with the new synthesizer's own settings after it.
 # Verbatim then quits with the settings dialog open.
 #
-# Select Synthesizer is opened first and stays open behind the settings dialog, so that
-# each close goes back to it and not to the text box, whose title is then said or not
-# ("The text box's title said before its text as it comes forward" in
-# docs/flaky-tests.md).
+# The button opens Select Synthesizer first, and the menu's item goes back to the settings
+# dialog over it, so that Escape and Enter close that to Select Synthesizer and not to the
+# text box, whose title is then said or not ("The text box's title said before its text as
+# it comes forward" in docs/flaky-tests.md). The button later focuses the one that is open.
 reference none Verbatim's own dialog, which NVDA has with other pages and words
 # The voices speak at their fastest, as eSpeak NG does in each run.
 setting speech.synth_settings.onecore.rate 100
@@ -17,12 +17,17 @@ fixture text-box text="alpha"
 body
 start-reader
   until handled
-press verbatim+control+s
-  until focus Synthesizer:
 press verbatim+v
   then press s
   until focus General
 press downarrow
+  then press tab
+  until handled
+press tab
+  then press enter
+  until focus Synthesizer:
+press verbatim+v
+  then press s
   then press alt+r
   until focus Rate:
 press downarrow
@@ -50,8 +55,7 @@ press verbatim+v
   until focus General
 press downarrow
   then press tab
-  until handled
-press tab
+  then press tab
   then press enter
   until focus Synthesizer:
 press downarrow
