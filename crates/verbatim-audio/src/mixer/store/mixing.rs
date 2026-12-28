@@ -1,6 +1,6 @@
 //! A source's frames and sounds mixed into what the device is given.
 
-use super::{SEGMENTS, Segment, SourceState, Voice, VoiceState, voice_len, voice_len_of};
+use super::{Hold, SEGMENTS, Segment, SourceState, Voice, VoiceState, voice_len, voice_len_of};
 
 impl SourceState {
     /// Frames written and not yet mixed.
@@ -27,7 +27,7 @@ impl SourceState {
     /// all its audio ([`Self::still_written`]); none while paused, or while
     /// it keeps track of as many runs as it can.
     pub(crate) fn mixable(&self, written: u64) -> u64 {
-        if self.paused || self.segments.len() == SEGMENTS {
+        if self.paused() || self.segments.len() == SEGMENTS {
             return 0;
         }
         let channels = self.channels;
@@ -115,7 +115,7 @@ impl SourceState {
         let samples = |frames: u64| {
             usize::try_from(frames)
                 .unwrap_or(usize::MAX)
-                .saturating_mul(channels)
+                .saturating_mul(channels.get())
         };
         for voice in &self.voices {
             let VoiceState::Playing { start } = voice.state else {
@@ -147,7 +147,7 @@ impl SourceState {
             return;
         }
         let channels = self.channels;
-        self.resumed = false;
+        self.hold = Hold::Off;
         let take = self.unmixed().min(frames);
         self.start_voices(written, take);
         self.mix_voices(written, mix);
@@ -157,7 +157,7 @@ impl SourceState {
         let offset = self.sample_index(self.mixed_end);
         let count = usize::try_from(take)
             .unwrap_or(usize::MAX)
-            .saturating_mul(channels);
+            .saturating_mul(channels.get());
         // `take` is at most the frames unmixed, all of them in `data`.
         let end = offset.saturating_add(count).min(self.data.len());
         let data = self.data.range(offset.min(end)..end);
@@ -183,8 +183,11 @@ impl SourceState {
 
     /// Holds the source where it is, or lets it go on.
     pub(crate) fn set_paused(&mut self, paused: bool) {
-        self.resumed = self.paused && !paused;
-        self.paused = paused;
+        self.hold = match (self.hold, paused) {
+            (_, true) => Hold::Paused,
+            (Hold::Paused, false) => Hold::Resumed,
+            (hold @ (Hold::Off | Hold::Resumed), false) => hold,
+        };
     }
 
     /// Whether a part is in the middle of playing: some of its frames
@@ -192,7 +195,7 @@ impl SourceState {
     /// waiting to be mixed. A part whose first frames have not been
     /// mixed yet is starting, not in the middle.
     pub(crate) fn mid_part(&self) -> bool {
-        if self.paused || self.resumed {
+        if self.hold != Hold::Off {
             return false;
         }
         self.tracked.iter().any(|tracked| {

@@ -485,7 +485,7 @@ impl AudioLoop {
         };
         let mut sources = super::passes::Sources::default();
         for run in &self.sources {
-            sources.push((u64::from(run.store.lowest().0), run.store.paused));
+            sources.push((u64::from(run.store.lowest().0), run.store.paused()));
         }
         let mixed: &[f32] = if frames == 0 { &[] } else { &self.mix };
         let (hash, loudest) = super::passes::hash_and_loudest(mixed);
@@ -567,7 +567,7 @@ impl AudioLoop {
             };
             let read = run.controls.read();
             run.store.set_live(&read);
-            let turned = read.paused != run.store.paused;
+            let turned = read.paused != run.store.paused();
             if turned || run.store.drops_from_device() {
                 self.discard(device, queued);
             }

@@ -29,6 +29,27 @@ fn a_device_stopped_dry_in_mid_part_counts_an_underrun_when_more_plays() {
     assert_eq!(harness.mixer.underruns(), 1);
 }
 
+/// Speech paused once the device had run dry in the middle of a part, and let go on,
+/// was silent for the pause: that is no underrun.
+#[test]
+fn a_dry_stop_that_a_pause_follows_counts_no_underrun() {
+    let mut harness = harness();
+    harness.register(1);
+    harness.audio(1, 10, 1_000);
+    harness.device.wait_written(10, "the part starts");
+    harness.play(10);
+    harness.device.settle();
+    assert_eq!(harness.stops(), 1, "the device stopped, dry");
+    for paused in [true, false] {
+        harness.control.pause(paused);
+        harness.device.settle();
+    }
+    harness.audio(1, 20, 1_000);
+    harness.device.wait_written(20, "the part goes on");
+    harness.device.settle();
+    assert_eq!(harness.mixer.underruns(), 0);
+}
+
 /// A gap is counted once, when more of the part is about to play,
 /// even when that write fails and the device is reopened to write it again.
 #[test]

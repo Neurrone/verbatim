@@ -95,11 +95,6 @@ impl Framing {
     pub(crate) fn channels(self) -> NonZeroUsize {
         self.channels
     }
-
-    /// Frames a block holds.
-    pub(crate) fn block_frames(self) -> NonZeroUsize {
-        self.frames
-    }
 }
 
 impl Block {
@@ -174,7 +169,7 @@ mod tests {
     #[test]
     fn a_block_takes_whole_frames_up_to_its_size_and_gives_back_the_rest() {
         let framing = Framing::of(3).unwrap();
-        assert_eq!(framing.block_frames().get(), 160);
+        assert_eq!(framing.frames.get(), 160);
         let frames: Vec<f32> = (0..1_000_u16).map(f32::from).collect();
 
         let (block, rest) = Block::fill(&frames, framing);
@@ -197,7 +192,7 @@ mod tests {
     #[test]
     fn a_frame_larger_than_a_block_has_no_framing() {
         assert!(Framing::of(0).is_none());
-        assert_eq!(Framing::of(480).unwrap().block_frames().get(), 1);
+        assert_eq!(Framing::of(480).unwrap().frames.get(), 1);
         assert!(Framing::of(481).is_none());
     }
 }

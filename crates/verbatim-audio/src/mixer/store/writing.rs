@@ -79,7 +79,7 @@ impl SourceState {
     ) {
         if self.holds(part, Holds::Sounds) {
             // One with nothing to play is over at once.
-            let state = if voice.frames.len() < self.channels {
+            let state = if voice.frames.len() < self.channels.get() {
                 VoiceState::Retired
             } else {
                 VoiceState::Waiting

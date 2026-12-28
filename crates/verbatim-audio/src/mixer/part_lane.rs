@@ -16,6 +16,7 @@
 //! taken only after the stream closed, wants to play still, and is lost if the
 //! next open fails.
 
+use std::num::NonZeroU64;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -25,21 +26,26 @@ use serde::{Deserialize, Serialize};
 use verbatim_model::{SpeechMark, UtteranceId};
 
 use super::lane::Ring;
-use super::records::{Block, Framing, NewVoice, Record};
+use super::records::{BLOCK, Block, Framing, NewVoice, Record};
 use super::{Shared, source_capacity};
 use crate::convert::Converter;
-use crate::numbers::count_u64;
 use crate::{AudioError, MIX, PcmFormat, Sound};
 
 /// The records the lane's ring holds. What fills it has miscounted.
 pub const RING: u32 = 1_024;
 
+/// How many frames of [`MIX`] a record holds.
+#[expect(
+    clippy::as_conversions,
+    reason = "neither is cut, and `From` cannot be used in a constant"
+)]
+const RECORD_FRAMES: NonZeroU64 =
+    NonZeroU64::new(BLOCK as u64 / MIX.channels.get() as u64).unwrap();
+
 /// How many records `frames` frames of [`MIX`] fill.
 #[must_use]
 pub fn records_of(frames: u64) -> u64 {
-    let block = Framing::of(MIX.channels.get())
-        .map_or(1, |framing| count_u64(framing.block_frames().get()));
-    frames.div_ceil(block.max(1))
+    frames.div_ceil(RECORD_FRAMES.get())
 }
 
 /// The number each part of an utterance gets as it is handed on, never

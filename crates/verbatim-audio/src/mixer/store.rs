@@ -143,10 +143,22 @@ enum VoiceState {
     Retired,
 }
 
+/// Whether a source is held where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hold {
+    /// It goes on.
+    Off,
+    /// None of its frames are mixed.
+    Paused,
+    /// Let go on after a pause, and not mixed from since: the device running
+    /// dry meanwhile was the pause, not an underrun.
+    Resumed,
+}
+
 /// One source's state, owned by the audio thread.
 pub(crate) struct SourceState {
     /// Channels per frame of the mixer's format.
-    channels: usize,
+    channels: NonZeroUsize,
     /// The samples this source may hold: [`RESERVE_MS`] of them.
     sample_room: usize,
     /// Interleaved frames from `data_start` onward.
@@ -160,11 +172,7 @@ pub(crate) struct SourceState {
     segments: VecDeque<Segment>,
     events: VecDeque<Pending>,
     tracked: Vec<Tracked>,
-    /// Held where it is: none of its frames are mixed.
-    pub(crate) paused: bool,
-    /// Resumed from a pause, and not mixed from since: the device running
-    /// dry meanwhile was the pause, not an underrun.
-    resumed: bool,
+    hold: Hold,
     /// Sounds mixed over the source's audio, until they have played.
     voices: Vec<Voice>,
     /// Which of the reducer's parts are live.
@@ -181,11 +189,11 @@ impl SourceState {
     /// A source of a mixer that renders `format`, with room for
     /// [`RESERVE_MS`] of it, allocated now, before the audio thread starts.
     pub(crate) fn new(format: PcmFormat) -> Self {
-        let channels = usize::from(format.channels.get());
+        let channels = NonZeroUsize::from(format.channels);
         let frames = format.sample_rate.get().saturating_mul(RESERVE_MS) / 1_000;
         let sample_room = usize::try_from(frames)
             .unwrap_or(usize::MAX)
-            .saturating_mul(channels);
+            .saturating_mul(channels.get());
         Self {
             channels,
             sample_room,
@@ -196,13 +204,17 @@ impl SourceState {
             segments: VecDeque::with_capacity(SEGMENTS),
             events: VecDeque::with_capacity(EVENTS),
             tracked: Vec::with_capacity(TRACKED),
-            paused: false,
-            resumed: false,
+            hold: Hold::Off,
             voices: Vec::with_capacity(VOICES),
             awaiting_clock: Vec::with_capacity(TRACKED),
             live: Live::new(),
             returned: VecDeque::with_capacity(EVENTS),
         }
+    }
+
+    /// Whether it is paused.
+    pub(crate) fn paused(&self) -> bool {
+        self.hold == Hold::Paused
     }
 
     /// The lowest live part, which a recorded pass shows.
@@ -214,7 +226,7 @@ impl SourceState {
     /// sound. A part does from its registering, so that a stream opens
     /// beside its synthesis.
     pub(crate) fn wants_to_play(&self) -> bool {
-        !self.paused
+        !self.paused()
             && (!self.tracked.is_empty()
                 || self
                     .voices
@@ -244,11 +256,11 @@ impl SourceState {
 }
 
 /// A voice's length in frames of `channels` channels.
-fn voice_len(voice: &Voice, channels: usize) -> u64 {
+fn voice_len(voice: &Voice, channels: NonZeroUsize) -> u64 {
     voice_len_of(voice.frames.len(), channels)
 }
 
 /// The frames in `samples` samples of `channels` channels.
-fn voice_len_of(samples: usize, channels: usize) -> u64 {
-    count_u64(samples / NonZeroUsize::new(channels).unwrap_or(NonZeroUsize::MIN))
+fn voice_len_of(samples: usize, channels: NonZeroUsize) -> u64 {
+    count_u64(samples / channels)
 }

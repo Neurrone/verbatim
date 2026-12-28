@@ -209,7 +209,7 @@ fn lose(audio: &mut AudioLoop, device: &mut Timed) {
         audio.read_part_controls(device, &mut queued);
         audio.drain();
         for run in &mut audio.sources {
-            if !run.store.paused {
+            if !run.store.paused() {
                 run.store.lose_parts();
                 run.store.end_all();
             }

@@ -66,7 +66,7 @@ impl SourceState {
     pub(super) fn sample_index(&self, position: u64) -> usize {
         usize::try_from(position.saturating_sub(self.data_start))
             .unwrap_or(usize::MAX)
-            .saturating_mul(self.channels)
+            .saturating_mul(self.channels.get())
     }
 
     /// Sends the frames of retired voices out while the ring has room;
@@ -289,7 +289,7 @@ impl SourceState {
             }
             let samples = usize::try_from(done)
                 .unwrap_or(usize::MAX)
-                .saturating_mul(channels);
+                .saturating_mul(channels.get());
             self.data.drain(..samples.min(self.data.len()));
             self.data_start = self.data_start.saturating_add(done);
             segment.source_start = segment.source_start.saturating_add(done);
