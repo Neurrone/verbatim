@@ -110,9 +110,9 @@ NVDA's Keyboard panel (`KeyboardSettingsPanel`, `gui/settingsDialogs.py` 2044 to
 
 Verbatim's has the layout, "Select Verbatim Modifier Keys", the two interruptions and the timeout in NVDA's order and words, and the same box for the Verbatim key. What differs:
 
-- The other controls are left out until their features are built ([the keys phase](../roadmap/keys.md), [say-all's](../roadmap/review.md)).
-- After the list comes a check box NVDA does not have, "Share the Verbatim key with another screen reader", described each time it is focused as "Check this only while another screen reader is running. Otherwise a Verbatim key also does what it does without Verbatim, so Caps Lock turns on or off each time you use it."
-- Until the user changes the list, the keys are the layout's default ones, so that choosing the laptop layout alone checks Caps Lock too ("Spoken vocabulary and key layouts" in [input](input.md)). Once the user has changed it, the keys are theirs in both layouts.
+- The other controls are left out until their features are built ([the keys phase](../roadmap/keys.md)).
+- After the list comes a check box NVDA does not have, "Share the Verbatim key with another screen reader", described each time it is focused as "Check this only while another screen reader is running. With none running, a Verbatim key also does its usual action, such as turning Caps Lock on or off."
+- Until the user changes the list, the keys are the layout's default ones, so that choosing the laptop layout alone makes Caps Lock one too ("Spoken vocabulary and key layouts" in [input](input.md)). The list shows that only once the layout is kept, so the layout is described each time it is focused as "The laptop layout also makes Caps Lock a Verbatim key, unless you have changed which keys are checked below." Once the user has changed any of the three, even back again, the keys are theirs in both layouts, and only taking the three out of the settings file gives them back to the layout.
 
 **Pending** (Claude, 2026-12-28).
 

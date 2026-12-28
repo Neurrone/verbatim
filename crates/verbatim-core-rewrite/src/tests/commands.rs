@@ -745,7 +745,8 @@ fn verbatim_v_runs_show_gui_and_shows_the_menu() {
     assert!(rig.idle());
 }
 
-/// NVDA's key for each page of the settings that has one opens the dialog at that page, and its key for Select Synthesizer opens that window.
+/// NVDA's key for each page of the settings that has one opens the dialog at that page,
+/// and its key for Select Synthesizer opens that window.
 #[test]
 fn the_keys_of_a_settings_page_open_the_dialog_at_it() {
     for (keys, page) in [

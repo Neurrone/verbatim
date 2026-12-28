@@ -81,10 +81,11 @@ audio-device-error-title = Audio Device Error
 audio-device-not-opened = Switching to another output device failed, because the audio device could not be opened. The original choice remains.
 audio-device-still-changing = The output device could not be changed, because an earlier change of it has not ended.
 
-## The Keyboard settings page, in NVDA's words but for sharing the Verbatim key.
+## The Keyboard settings page, in NVDA's words but for sharing the Verbatim key and what is explained.
 
 settings-category-keyboard = Keyboard
 keyboard-layout = &Keyboard layout:
+keyboard-layout-explained = The laptop layout also makes Caps Lock a Verbatim key, unless you have changed which keys are checked below.
 keyboard-layout-desktop = desktop
 keyboard-layout-laptop = laptop
 keyboard-verbatim-keys = &Select Verbatim Modifier Keys
@@ -94,7 +95,7 @@ keyboard-key-insert = insert
 # Said where OK or Apply is pressed with none of the three keys checked.
 keyboard-no-verbatim-key = At least one key must be used as the Verbatim key.
 keyboard-share-verbatim-key = S&hare the Verbatim key with another screen reader
-keyboard-share-verbatim-key-explained = Check this only while another screen reader is running. Otherwise a Verbatim key also does what it does without Verbatim, so Caps Lock turns on or off each time you use it.
+keyboard-share-verbatim-key-explained = Check this only while another screen reader is running. With none running, a Verbatim key also does its usual action, such as turning Caps Lock on or off.
 keyboard-interrupt-for-characters = Speech &interrupt for typed characters
 keyboard-interrupt-for-enter = Speech i&nterrupt for Enter key
 keyboard-multi-press-timeout = &Multiple key press timeout (ms):

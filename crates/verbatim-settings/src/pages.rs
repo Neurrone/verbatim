@@ -354,12 +354,15 @@ const fn layout(layout: KeyboardLayout) -> (&'static str, &'static str) {
 
 /// The Keyboard page, whose controls, their order and their words are NVDA's
 /// (`nvda/source/gui/settingsDialogs.py`, `KeyboardSettingsPanel`), but for sharing
-/// the Verbatim key, which NVDA does not have. NVDA's other controls there come with
-/// their features: typed characters and words, the lowercase beep, command keys, the
-/// sound for spelling errors and keys from other applications (`docs/roadmap/keys.md`),
-/// and skim reading (`docs/roadmap/review.md`).
+/// the Verbatim key, which NVDA does not have, and what the layout explains, since only
+/// in Verbatim do the keys checked by default depend on it. NVDA's other controls there
+/// come with their features: typed characters and words, the lowercase beep, command
+/// keys, the sound for spelling errors, skim reading and keys from other applications
+/// (`docs/roadmap/keys.md`).
 fn keyboard() -> Page {
     let layouts = [KeyboardLayout::Desktop, KeyboardLayout::Laptop];
+    let layout = choice("keyboard.layout", "keyboard-layout", &layouts, layout)
+        .explained("keyboard-layout-explained");
     let verbatim_keys = CheckList {
         label: message("keyboard-verbatim-keys"),
         checks: vec![
@@ -397,12 +400,7 @@ fn keyboard() -> Page {
         title: message("settings-category-keyboard"),
         about: None,
         parts: vec![
-            Part::Controls(vec![choice(
-                "keyboard.layout",
-                "keyboard-layout",
-                &layouts,
-                layout,
-            )]),
+            Part::Controls(vec![layout]),
             Part::CheckList(verbatim_keys),
             Part::Controls(rest),
         ],
