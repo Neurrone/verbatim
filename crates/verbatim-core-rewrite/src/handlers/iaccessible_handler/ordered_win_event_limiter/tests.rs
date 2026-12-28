@@ -285,6 +285,7 @@ fn a_foreground_is_replaced_once_both_its_places_are_gone() {
     limiter.add(heard(EventKind::Foreground, CLIENT, 1));
     let added = limiter.add(heard(EventKind::Foreground, CLIENT, 2));
     assert_eq!(added.replaced, [cause(1)]);
+    assert!(!added.lost);
     assert_eq!(limiter.oldest(), Some(cause(2)));
     assert_eq!(limiter.causes(), [cause(2)]);
     let flushed = limiter.flush(None);
