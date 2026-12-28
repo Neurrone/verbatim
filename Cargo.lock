@@ -2131,8 +2131,11 @@ dependencies = [
 name = "verbatim-extension-rules"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "toml 1.1.2+spec-1.1.0",
  "verbatim-model",
+ "verbatim-rule-types",
  "verbatim-window-classes",
  "workspace-hack",
 ]
@@ -2465,6 +2468,16 @@ dependencies = [
  "serde",
  "serde_json",
  "verbatim-windows-calls",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-rule-types"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "verbatim-model",
  "workspace-hack",
 ]
 

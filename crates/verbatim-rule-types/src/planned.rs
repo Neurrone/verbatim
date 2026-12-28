@@ -6,12 +6,16 @@
 
 use std::fmt::Debug;
 
+use serde::{Deserialize, Serialize};
 use verbatim_model::{Role, State};
 
-use crate::names::Vocabulary;
+use crate::vocabulary::Vocabulary;
 
-/// A role or state as a rule names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// A role or state as a rule names it; on the wire its name in a rule file,
+/// of which one in neither list does not decode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+#[serde(bound = "T: OfModel")]
 pub enum ModelName<T> {
     /// One the model has.
     Model(T),
@@ -96,6 +100,20 @@ impl<T: OfModel> ModelName<T> {
             Self::Model(one) => one.its_name(),
             Self::Planned(name) => name.as_str().to_owned(),
         }
+    }
+}
+
+impl<T: OfModel> TryFrom<String> for ModelName<T> {
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, String> {
+        Self::named(&name).ok_or_else(|| format!("no role or state of a rule is `{name}`"))
+    }
+}
+
+impl<T: OfModel> From<ModelName<T>> for String {
+    fn from(name: ModelName<T>) -> Self {
+        name.name()
     }
 }
 

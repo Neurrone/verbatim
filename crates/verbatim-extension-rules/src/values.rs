@@ -1,12 +1,15 @@
 //! The tests of one value: texts, numbers, versions and names.
 
 use toml::Value;
+use verbatim_model::ProgramVersion;
 use verbatim_model::class::NonEmptyString;
+use verbatim_rule_types::{
+    NumberTest, OneOrMore, SetTest, TextTest, VersionTest, Vocabulary, Word, names,
+};
 
-use crate::names::{Fact, Vocabulary, names, near};
+use crate::names::{Fact, near};
 use crate::raw::{key_path, shown};
 use crate::refusal::{Parsed, Refused, Report};
-use crate::rule::{OneOrMore, SetTest};
 
 names! {
     /// The word of a test.
@@ -18,78 +21,6 @@ names! {
         HasWord = "has-word",
         AtLeast = "at-least",
         Below = "below",
-    }
-}
-
-/// A test of a text; letters' case counts.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TextTest {
-    /// It is one of these, of which one may be empty.
-    Is(OneOrMore<String>),
-    /// It starts with one of these.
-    Prefix(OneOrMore<NonEmptyString>),
-    /// It has one of these somewhere.
-    Contains(OneOrMore<NonEmptyString>),
-    /// One of these is one of its words, which single spaces part.
-    HasWord(OneOrMore<Word>),
-}
-
-/// A test of a whole number.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NumberTest {
-    /// It is one of these.
-    Is(OneOrMore<i64>),
-    /// It is no less than this.
-    AtLeast(i64),
-    /// It is less than this.
-    Below(i64),
-}
-
-/// A test of a program's version. None asks for one version, which its next
-/// repair would no longer pass.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum VersionTest {
-    /// It is no less than this.
-    AtLeast(Version),
-    /// It is less than this.
-    Below(Version),
-}
-
-/// A text that is not empty and has no space.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Word(NonEmptyString);
-
-impl Word {
-    fn new(text: NonEmptyString) -> Option<Self> {
-        (!text.as_str().contains(' ')).then_some(Self(text))
-    }
-
-    /// The word.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        self.0.as_str()
-    }
-}
-
-/// A version, ordered part by part as numbers, an absent part counting
-/// as 0.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Version(Vec<u64>);
-
-impl Version {
-    /// The version `text` writes: numbers with dots between them.
-    #[must_use]
-    pub fn new(text: &str) -> Option<Self> {
-        let part = |part: &str| {
-            let is_number = part.bytes().all(|byte| byte.is_ascii_digit());
-            if is_number { part.parse().ok() } else { None }
-        };
-        let mut parts: Vec<u64> = text.split('.').map(part).collect::<Option<_>>()?;
-        // Without the zeros it ends with, "16.0" is "16", so that the
-        // order of the lists is the versions' own.
-        let kept = parts.iter().rposition(|part| *part != 0);
-        parts.truncate(kept.map_or(0, |last| last.saturating_add(1)));
-        Some(Self(parts))
     }
 }
 
@@ -124,15 +55,15 @@ impl Condition for TextTest {
     fn other(word: TestWord) -> Option<Make<Self>> {
         match word {
             TestWord::Prefix => Some(|report, items, path| {
-                let parts = items.parse(|text| part(report, text, path));
+                let parts = items.try_map(|text| part(report, text, path));
                 parts.map(Self::Prefix)
             }),
             TestWord::Contains => Some(|report, items, path| {
-                let parts = items.parse(|text| part(report, text, path));
+                let parts = items.try_map(|text| part(report, text, path));
                 parts.map(Self::Contains)
             }),
             TestWord::HasWord => Some(|report, items, path| {
-                let words = items.parse(|text| {
+                let words = items.try_map(|text| {
                     let text = part(report, text, path)?;
                     Word::new(text).ok_or_else(|| report.refuse(path, "must be one word"))
                 });
@@ -175,19 +106,22 @@ impl Condition for NumberTest {
 }
 
 impl Condition for VersionTest {
-    type Item = Version;
+    type Item = ProgramVersion;
 
-    fn item(report: &mut Report, _: Fact, value: &Value, path: &str) -> Parsed<Version> {
-        value.as_str().and_then(Version::new).ok_or_else(|| {
-            let reason = format!(
-                "must be a text of numbers and dots, such as \"16\" or \"16.0.15000\", not {}",
-                shown(value)
-            );
-            report.refuse(path, reason)
-        })
+    fn item(report: &mut Report, _: Fact, value: &Value, path: &str) -> Parsed<ProgramVersion> {
+        value
+            .as_str()
+            .and_then(ProgramVersion::written)
+            .ok_or_else(|| {
+                let reason = format!(
+                    "must be a text of numbers and dots, such as \"16\" or \"16.0.15000\", not {}",
+                    shown(value)
+                );
+                report.refuse(path, reason)
+            })
     }
 
-    fn any_of(report: &mut Report, _: OneOrMore<Version>, path: &str) -> Parsed<Self> {
+    fn any_of(report: &mut Report, _: OneOrMore<ProgramVersion>, path: &str) -> Parsed<Self> {
         let reason = "would match no other version, so not even the next repair of one; write \
                       `application-version.at-least = ...`, `application-version.below = ...` or \
                       both";
@@ -371,34 +305,5 @@ fn listed<C: Condition>(
     };
     OneOrMore::new(values)
         .ok_or_else(|| report.refuse(path, "is an empty list, which can never match"))?
-        .parse(|each| C::item(report, fact, each, path))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn versions_compare_part_by_part_as_numbers() {
-        let version = |text| Version::new(text).unwrap();
-        assert!(version("16.0.9999") < version("16.0.15000"));
-        assert!(version("9.1") < version("10"));
-        assert!(version("16") < version("16.0.1"));
-        assert_eq!(version("16.0"), version("16"));
-        assert_eq!(version("0.0"), version("0"));
-        for wrong in [
-            "",
-            ".",
-            "1.",
-            ".1",
-            "1..2",
-            "1.x",
-            "+1",
-            "-1",
-            " 1",
-            "1.99999999999999999999",
-        ] {
-            assert_eq!(Version::new(wrong), None, "{wrong}");
-        }
-    }
+        .try_map(|each| C::item(report, fact, each, path))
 }

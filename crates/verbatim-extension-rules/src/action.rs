@@ -6,18 +6,16 @@ use std::num::NonZeroU64;
 use toml::{Table, Value};
 use verbatim_model::Backend;
 use verbatim_model::class::NonEmptyString;
-
-use crate::names::{
-    Behaviour, Presentation, Relative, RuleKind, SpokenText, Text, Transform, Vocabulary, names,
-    near,
+use verbatim_rule_types::{
+    Backends, Behaviour, Change, Changed, Changes, ClassPart, ControlPath, LevelChange,
+    Presentation, Relative, RoleName, SpokenText, StateName, Text, TextChange, TextSource,
+    Transform, Vocabulary, names,
 };
+
+use crate::names::{Fact, FactOf, RuleKind, near};
 use crate::path::{is_found, is_of_text, steps};
-use crate::planned::{RoleName, StateName};
 use crate::raw::{key_path, refuse_misplaced, shown};
 use crate::refusal::{NOT_YET, Parsed, Refused, Report};
-use crate::rule::{
-    Backends, Change, Changes, ClassPart, ControlPath, LevelChange, TextChange, TextSource,
-};
 
 names! {
     /// What an event rule's `event` says.
@@ -283,8 +281,9 @@ pub(crate) fn control(
     matched: Option<&Value>,
 ) -> Parsed<Changes> {
     let keys = keys::<ControlKey>(report, RuleKind::Control, value)?;
-    let changes = Changing::new(report, backends, matched).parse(keys.table);
-    keys.all.and(changes)
+    let changed = Changing::new(report, backends, matched).parse(keys.table);
+    let changed = keys.all.and(changed)?;
+    Changes::new(changed).map_err(|reason| report.refuse("action", reason))
 }
 
 fn event_word(report: &mut Report, value: &Value) -> Parsed<EventWord> {
@@ -410,7 +409,7 @@ struct Changing<'a> {
     backends: Parsed<Backends>,
     /// The rule's match, which finds the controls an action names.
     matched: Option<&'a Value>,
-    changes: Changes,
+    changes: Changed,
     /// Each property, state or behaviour with the action that changes it.
     changed: BTreeMap<String, String>,
     result: Parsed<()>,
@@ -422,13 +421,13 @@ impl<'a> Changing<'a> {
             report,
             backends,
             matched,
-            changes: Changes::none(),
+            changes: Changed::default(),
             changed: BTreeMap::new(),
             result: Ok(()),
         }
     }
 
-    fn parse(mut self, table: &Table) -> Parsed<Changes> {
+    fn parse(mut self, table: &Table) -> Parsed<Changed> {
         // In the order in which they work, so that a refusal names the
         // later of two.
         for word in ControlKey::ALL {
@@ -595,7 +594,9 @@ impl<'a> Changing<'a> {
             };
             return Err(self.unknown(path, &reason));
         };
-        if text.is_uia_only() && self.backends? != Backends::Only(Backend::Uia) {
+        if Fact::from(text).of() == FactOf::UiaControl
+            && self.backends? != Backends::Only(Backend::Uia)
+        {
             let reason = format!("\"{}\" is known only with `backend = \"uia\"`", text.name());
             return Err(self.refuse(path, reason));
         }

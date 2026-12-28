@@ -2,12 +2,11 @@
 //! writes it: `previous`, or `ancestor.first-child`.
 
 use toml::Value;
+use verbatim_rule_types::{ControlPath, MOST_STEPS, OneOrMore, Relative, Text, Vocabulary as _};
 
-use crate::matcher::MOST_STEPS;
-use crate::names::{Relative, Text, Vocabulary as _, near};
+use crate::names::near;
 use crate::raw::items;
 use crate::refusal::{Parsed, Report};
-use crate::rule::{ControlPath, OneOrMore};
 
 /// Whether a text says where another text is, so that nobody means it to be
 /// spoken: a path that ends in a text, or a text's name with a hyphen.
@@ -43,13 +42,15 @@ pub(crate) fn steps(
         };
         found.push(step);
     }
-    if found.len() > usize::from(MOST_STEPS) {
+    let Some(found) = OneOrMore::new(found) else {
+        return Ok(None);
+    };
+    ControlPath::new(found).map(Some).ok_or_else(|| {
         let reason = format!(
             "\"{written}\" is too long: a path has at most {MOST_STEPS} steps to a control"
         );
-        return Err(report.refuse(here, reason));
-    }
-    Ok(OneOrMore::new(found).map(ControlPath))
+        report.refuse(here, reason)
+    })
 }
 
 /// Refuses an `ancestor` or `child` that the match does not find exactly

@@ -1,8 +1,9 @@
 //! What a `not` may hold: one fact, however many steps lead to it.
 
 use toml::Value;
+use verbatim_rule_types::{Relative, Vocabulary as _};
 
-use crate::names::{Fact, Relative, Vocabulary as _};
+use crate::names::Fact;
 use crate::raw::key_path;
 use crate::refusal::{Parsed, Report};
 

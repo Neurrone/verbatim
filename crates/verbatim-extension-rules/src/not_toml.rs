@@ -1,9 +1,10 @@
 //! What is wrong with a text that is not TOML, in words an author can act on.
 
 use toml::de::{DeTable, Error};
+use verbatim_rule_types::{Relative, Vocabulary as _};
 
 use crate::file::needs_heading;
-use crate::names::{Fact, Relative, RuleKind, Vocabulary as _};
+use crate::names::{Fact, RuleKind};
 use crate::refusal::{Refused, Report, RuleName};
 use crate::sections::Heading;
 

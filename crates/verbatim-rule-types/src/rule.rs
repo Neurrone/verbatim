@@ -4,78 +4,33 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
+use serde::{Deserialize, Serialize};
 use verbatim_model::Backend;
 use verbatim_model::class::NonEmptyString;
+use verbatim_model::required::present;
 
 use crate::event::{Event, FocusEvent};
+use crate::ids::RuleId;
+use crate::list::OneOrMore;
 use crate::names::{
-    Behaviour, ControlType, Fact, Pattern, Presentation, Property, Relative, SpokenText, Text,
-    Transform,
+    Behaviour, ControlType, MsaaKind, Pattern, Presentation, Property, Relative, SpokenText, Text,
+    Transform, UiaKind,
 };
 use crate::planned::{RoleName, StateName};
-use crate::refusal::Parsed;
 use crate::values::{NumberTest, TextTest, VersionTest};
-
-/// A list that is never empty.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OneOrMore<T> {
-    // Boxed, so that a matcher can hold matchers.
-    first: Box<T>,
-    rest: Vec<T>,
-}
-
-impl<T> OneOrMore<T> {
-    /// The list, or `None` if there is nothing to hold.
-    pub(crate) fn new(items: impl IntoIterator<Item = T>) -> Option<Self> {
-        let mut items = items.into_iter();
-        let first = Box::new(items.next()?);
-        Some(Self {
-            first,
-            rest: items.collect(),
-        })
-    }
-
-    /// The list of this alone.
-    pub(crate) fn one(item: T) -> Self {
-        Self {
-            first: Box::new(item),
-            rest: Vec::new(),
-        }
-    }
-
-    /// Every item through `read`, each one's mistake recorded.
-    pub(crate) fn parse<U>(self, mut read: impl FnMut(T) -> Parsed<U>) -> Parsed<OneOrMore<U>> {
-        let first = read(*self.first);
-        let rest: Vec<Parsed<U>> = self.rest.into_iter().map(read).collect();
-        Ok(OneOrMore {
-            first: Box::new(first?),
-            rest: rest.into_iter().collect::<Parsed<_>>()?,
-        })
-    }
-
-    pub(crate) fn into_first(self) -> T {
-        *self.first
-    }
-
-    /// Each of them: a list's in the file's order, and the facts of one table by
-    /// their names' alphabetical order, since `toml` keeps no other.
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
-        std::iter::once(&*self.first).chain(&self.rest)
-    }
-}
 
 /// One rule, which is about a window, an event or a control: `R` is its
 /// [`WindowRule`], [`EventRule`] or [`ControlRule`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rule<R> {
     /// Its name, once in its file, whatever the kinds of the others.
-    pub id: NonEmptyString,
+    pub id: RuleId,
     /// What it is about and does.
     pub rule: R,
 }
 
 /// A rule on a control.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ControlRule {
     /// The interfaces it is judged for.
     pub backends: Backends,
@@ -88,7 +43,7 @@ pub struct ControlRule {
 }
 
 /// The interfaces a rule covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Backends {
     /// The one it names.
     Only(Backend),
@@ -113,7 +68,7 @@ impl Backends {
 /// control that no longer answers, makes its [`Matcher::Fact`] false, and so
 /// a [`Matcher::Not`] around it true. A rule that looks at more than
 /// [`MOST_CONTROLS_SEEN`] controls has no answer at all.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Matcher<F> {
     /// This one.
     Fact(F),
@@ -126,7 +81,7 @@ pub enum Matcher<F> {
 }
 
 /// A rule on a window.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WindowRule {
     /// Read the window through this interface.
     ReadWith {
@@ -156,7 +111,7 @@ pub enum WindowRule {
 
 /// The part of a class name to take: from the first place `after` occurs,
 /// to the last place `before` occurs in what follows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClassPart {
     /// What follows this.
     After(NonEmptyString),
@@ -172,7 +127,7 @@ pub enum ClassPart {
 }
 
 /// Which name a [`WindowRule::Rename`] tests, and so when it is judged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClassStep {
     /// The real name, before any part is taken.
     Raw,
@@ -181,7 +136,7 @@ pub enum ClassStep {
 }
 
 /// Which window's class a fact is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WindowClass {
     /// The window's own, after the rules that rename it.
     Own,
@@ -193,14 +148,21 @@ pub enum WindowClass {
     TopLevel,
 }
 
+/// A fact of a class.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClassFact {
+    /// This window's passes every one of these.
+    Is(WindowClass, OneOrMore<TextTest>),
+    /// There is no parent window.
+    MissingParent,
+}
+
 /// A fact Windows gives of a window without asking the application. Every
 /// test of one value must hold.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WindowFact {
-    /// A class.
-    Class(WindowClass, OneOrMore<TextTest>),
-    /// There is no parent window.
-    MissingParentClass,
+    /// One of a class.
+    Class(ClassFact),
     /// The window's control id, 0 for a window without one.
     WindowControlId(OneOrMore<NumberTest>),
     /// Windows' build.
@@ -212,7 +174,7 @@ pub enum WindowFact {
 }
 
 /// What a [`WindowRule::Rename`] can test.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RenameFact {
     /// The name its [`ClassStep`] says.
     Class(OneOrMore<TextTest>),
@@ -227,7 +189,7 @@ pub enum RenameFact {
 }
 
 /// A test of a fact that holds several names at once.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SetTest<T> {
     /// It holds at least one of these.
     AnyOf(OneOrMore<T>),
@@ -236,7 +198,7 @@ pub enum SetTest<T> {
 }
 
 /// A fact of one `IAccessible2` attribute.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttributeFact {
     /// The attribute, whose names are open.
     pub name: String,
@@ -245,7 +207,7 @@ pub struct AttributeFact {
 }
 
 /// A test of an attribute.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AttributeTest {
     /// Its text passes every one of these; one that is not there passes
     /// none.
@@ -263,14 +225,15 @@ pub enum AttributeTest {
 pub const MOST_CONTROLS_SEEN: u16 = 1000;
 
 /// How many children a control has, as a rule tests it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u16", into = "u16")]
 pub struct ChildCount(u16);
 
 impl ChildCount {
     /// This count, or `None` for one that the children seen cannot prove: a
     /// control with [`MOST_CONTROLS_SEEN`] of them may have more.
-    pub(crate) fn new(count: i64) -> Option<Self> {
-        let count = u16::try_from(count).ok()?;
+    #[must_use]
+    pub fn new(count: u16) -> Option<Self> {
         (count < MOST_CONTROLS_SEEN).then_some(Self(count))
     }
 
@@ -281,8 +244,22 @@ impl ChildCount {
     }
 }
 
+impl TryFrom<u16> for ChildCount {
+    type Error = &'static str;
+
+    fn try_from(count: u16) -> Result<Self, Self::Error> {
+        Self::new(count).ok_or("more children than a rule can count")
+    }
+}
+
+impl From<ChildCount> for u16 {
+    fn from(count: ChildCount) -> Self {
+        count.get()
+    }
+}
+
 /// A fact of one control, or of its window.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ObjectFact {
     /// One of its window's.
     Window(WindowFact),
@@ -313,7 +290,7 @@ pub enum ObjectFact {
 }
 
 /// A nearby control, whose facts are an `F`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Step<F> {
     /// There is one, and this holds of it: for an ancestor or child, of any
     /// one of them.
@@ -324,7 +301,7 @@ pub enum Step<F> {
 
 /// A fact of a nearby control, from which one step more is allowed, to a
 /// control whose facts are an `F`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NearFact<F> {
     /// One of the control itself.
     Object(ObjectFact),
@@ -337,7 +314,7 @@ pub enum NearFact<F> {
 pub type FirstStepFact = NearFact<NearFact<ObjectFact>>;
 
 /// What a rule on a control can test.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RuleFact {
     /// A fact of the control itself.
     Object(ObjectFact),
@@ -348,7 +325,7 @@ pub enum RuleFact {
 }
 
 /// A test of the control that has the focus now.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FocusTest {
     /// There is one, and this holds of it.
     Is(Box<Matcher<ObjectFact>>),
@@ -358,7 +335,7 @@ pub enum FocusTest {
 
 /// What a rule on an event can test. The event's kind is in its
 /// [`EventAction`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventRuleFact {
     /// A fact of the event's control.
     Control(RuleFact),
@@ -375,7 +352,7 @@ pub enum EventRuleFact {
 }
 
 /// A fact only an event has.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventFact {
     /// The property that changed is one of these.
     Property(OneOrMore<Property>),
@@ -390,19 +367,20 @@ pub enum EventFact {
 }
 
 /// A rule on an event.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventRule {
     /// What it does, to which events.
     pub action: EventAction,
     /// What must hold of them, or `None` for a rule on every one. It names
     /// only facts every one of those events has when the rule is judged
-    /// ([`EventRule::moments`]), so one that only a single backend has only if
+    /// ([``EventRule::moments``]), so one that only a single backend has only if
     /// they are all of that backend.
+    #[serde(deserialize_with = "present")]
     pub when: Option<Matcher<EventRuleFact>>,
 }
 
 /// What a rule does to an event.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventAction {
     /// The event never happened.
     Refuse(OneOrMore<Event>),
@@ -418,8 +396,28 @@ pub enum EventAction {
     RedirectFocus(ControlPath, Backends),
 }
 
+impl EventAction {
+    /// The events it is about.
+    #[must_use]
+    pub fn events(&self) -> Vec<Event> {
+        match self {
+            Self::Refuse(events) | Self::AllowAnySource(events) => events.iter().copied().collect(),
+            Self::Focus(_, events) => events.iter().map(|event| event.event()).collect(),
+            Self::UseInnerWindow => vec![Event::Msaa(MsaaKind::Focus)],
+            Self::RedirectFocus(_, backends) => {
+                let each = backends.each().iter();
+                each.map(|backend| match backend {
+                    Backend::Uia => Event::Uia(UiaKind::Focus),
+                    Backend::Msaa => Event::Msaa(MsaaKind::Focus),
+                })
+                .collect()
+            }
+        }
+    }
+}
+
 /// What a rule does to an event that moves the focus.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FocusAction {
     /// The focus moves, and the control itself is not announced.
     Silent,
@@ -431,64 +429,122 @@ pub enum FocusAction {
     AllowRepeat,
 }
 
-/// What a rule changes of a control. Only [`load`](crate::load) makes one,
-/// with at least one change; a copy that a caller alters is not checked
-/// again.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Changes {
+/// What a rule changes of a control, before [`Changes::new`] has checked it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Changed {
     /// Its name, value and description.
     pub texts: BTreeMap<SpokenText, TextChange>,
     /// Its role; a [`RoleName::Planned`] is one a rule may name before
     /// Verbatim can speak it.
+    #[serde(deserialize_with = "present")]
     pub role: Option<RoleName>,
     /// What it is there for.
+    #[serde(deserialize_with = "present")]
     pub presentation: Option<Presentation>,
     /// Its level.
+    #[serde(deserialize_with = "present")]
     pub level: Option<LevelChange>,
     /// Whether it is announced when the focus enters it.
+    #[serde(deserialize_with = "present")]
     pub announced_as_container: Option<bool>,
     /// Whether its position, "2 of 5", is left out.
     pub clears_position: bool,
     /// Its states.
     pub states: BTreeMap<StateName, Change>,
-    /// Its behaviours; never both kinds of editable text added.
+    /// Its behaviours.
     pub behaviours: BTreeMap<Behaviour, Change>,
 }
 
+/// What a rule changes of a control: at least one thing, never both kinds of
+/// editable text added, and no text set from itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Changed", into = "Changed")]
+pub struct Changes(Changed);
+
 impl Changes {
-    /// No change yet, for the parser to add to.
-    pub(crate) const fn none() -> Self {
-        Self {
-            texts: BTreeMap::new(),
-            role: None,
-            presentation: None,
-            level: None,
-            announced_as_container: None,
-            clears_position: false,
-            states: BTreeMap::new(),
-            behaviours: BTreeMap::new(),
+    /// These changes.
+    ///
+    /// # Errors
+    ///
+    /// Why no rule can make them, in words that follow the action's name.
+    pub fn new(changed: Changed) -> Result<Self, &'static str> {
+        let adds = |behaviour| changed.behaviours.get(behaviour) == Some(&Change::Add);
+        let from_itself = |(text, change): (&SpokenText, &TextChange)| matches!(change, TextChange::Set(TextSource::Own(own), _) if *own == Text::from(*text));
+        if changed == Changed::default() {
+            Err("changes nothing")
+        } else if adds(&Behaviour::EditableText)
+            && adds(&Behaviour::EditableTextWithoutSelectionEvents)
+        {
+            Err("adds both kinds of `editable-text`; a control has at most one")
+        } else if changed.texts.iter().any(from_itself) {
+            Err("sets a text from itself")
+        } else {
+            Ok(Self(changed))
         }
+    }
+
+    /// Each of them.
+    #[must_use]
+    pub const fn get(&self) -> &Changed {
+        &self.0
     }
 }
 
-/// Another control, as an action names it: from one to three steps. A
+impl TryFrom<Changed> for Changes {
+    type Error = &'static str;
+
+    fn try_from(changed: Changed) -> Result<Self, Self::Error> {
+        Self::new(changed)
+    }
+}
+
+impl From<Changes> for Changed {
+    fn from(changes: Changes) -> Self {
+        changes.0
+    }
+}
+
+/// How many steps lead from a rule's control to the farthest it can name.
+pub const MOST_STEPS: u8 = 3;
+
+/// Another control, as an action names it: from one to [`MOST_STEPS`] steps. A
 /// [`Relative::Ancestor`] or [`Relative::Child`] in it is the one the match
 /// found, the nearest ancestor or the first child of which all its
 /// conditions hold: the match names that path exactly once, outside `not`
 /// and `any-of`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ControlPath(pub(crate) OneOrMore<Relative>);
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "OneOrMore<Relative>", into = "OneOrMore<Relative>")]
+pub struct ControlPath(OneOrMore<Relative>);
 
 impl ControlPath {
+    /// The path of these steps, or `None` for too many.
+    #[must_use]
+    pub fn new(steps: OneOrMore<Relative>) -> Option<Self> {
+        (steps.iter().count() <= usize::from(MOST_STEPS)).then_some(Self(steps))
+    }
+
     /// The steps, from the rule's control on.
     pub fn steps(&self) -> impl Iterator<Item = Relative> {
         self.0.iter().copied()
     }
 }
 
+impl TryFrom<OneOrMore<Relative>> for ControlPath {
+    type Error = &'static str;
+
+    fn try_from(steps: OneOrMore<Relative>) -> Result<Self, Self::Error> {
+        Self::new(steps).ok_or("a path of more steps than a rule can name")
+    }
+}
+
+impl From<ControlPath> for OneOrMore<Relative> {
+    fn from(path: ControlPath) -> Self {
+        path.0
+    }
+}
+
 /// Whether a rule adds something or takes it away.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Change {
     /// It is there, whatever the application said.
     Add,
@@ -497,7 +553,7 @@ pub enum Change {
 }
 
 /// What a rule makes of one text.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TextChange {
     /// Nothing to say.
     Clear,
@@ -508,7 +564,7 @@ pub enum TextChange {
 }
 
 /// Where a new text comes from.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TextSource {
     /// The rule itself, whatever the user's language.
     Written(NonEmptyString),
@@ -519,7 +575,7 @@ pub enum TextSource {
 }
 
 /// What a rule makes the level.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LevelChange {
     /// This number.
     To(NonZeroU64),
@@ -527,122 +583,61 @@ pub enum LevelChange {
     From(TextSource),
 }
 
-/// Something a rule asks of a control or event, for the checks and for
-/// what the rule costs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Used {
-    Fact(Fact),
-    Pattern(Pattern),
-    Relative(Relative),
-    CurrentFocus,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// What a fact asks for, everything inside it included.
-pub(crate) trait Uses {
-    fn uses(&self, see: &mut dyn FnMut(Used));
-}
-
-impl<F: Uses> Uses for Matcher<F> {
-    fn uses(&self, see: &mut dyn FnMut(Used)) {
-        match self {
-            Self::Fact(fact) => fact.uses(see),
-            Self::All(each) | Self::Any(each) => each.iter().for_each(|one| one.uses(see)),
-            Self::Not(inner) => inner.uses(see),
-        }
+    /// Whether this is an `T` on the wire.
+    fn reads<T: serde::de::DeserializeOwned>(written: &str) -> bool {
+        serde_json::from_str::<T>(written).is_ok()
     }
-}
 
-impl Uses for WindowFact {
-    fn uses(&self, see: &mut dyn FnMut(Used)) {
-        see(Used::Fact(match self {
-            Self::Class(WindowClass::Own, _) => Fact::WindowClass,
-            Self::Class(WindowClass::Raw, _) => Fact::RawWindowClass,
-            Self::Class(WindowClass::Parent, _) | Self::MissingParentClass => {
-                Fact::ParentWindowClass
-            }
-            Self::Class(WindowClass::TopLevel, _) => Fact::TopLevelWindowClass,
-            Self::WindowControlId(_) => Fact::WindowControlId,
-            Self::WindowsBuild(_) => Fact::WindowsBuild,
-            Self::ApplicationVersion(_) | Self::MissingApplicationVersion => {
-                Fact::ApplicationVersion
-            }
+    #[test]
+    fn what_no_rule_can_hold_does_not_decode() {
+        assert!(reads::<OneOrMore<u8>>("[1]") && !reads::<OneOrMore<u8>>("[]"));
+        assert!(reads::<ChildCount>("999") && !reads::<ChildCount>("1000"));
+        assert!(reads::<ControlPath>(r#"["Ancestor", "Child", "Child"]"#));
+        assert!(!reads::<ControlPath>(
+            r#"["Child", "Child", "Child", "Child"]"#
+        ));
+        assert!(!reads::<ControlPath>("[]"));
+        assert!(reads::<RoleName>(r#""list-item""#) && !reads::<RoleName>(r#""listitem""#));
+        // A state the model lacks is one, and never a role.
+        assert!(reads::<StateName>(r#""clickable""#) && !reads::<RoleName>(r#""clickable""#));
+        assert!(reads::<RuleId>(r#""a""#) && !reads::<RuleId>(r#""""#));
+        let word = reads::<crate::Word>;
+        assert!(word(r#""a""#) && !word(r#""a b""#) && !word(r#""""#));
+        let program = reads::<crate::ProgramName>;
+        assert!(program(r#""code""#) && !program(r#""code.exe""#) && !program(r#""any""#));
+        // A rule for every event says so.
+        let on_every = r#"{"action": "UseInnerWindow", "when": null}"#;
+        assert!(reads::<EventRule>(on_every));
+        assert!(!reads::<EventRule>(r#"{"action": "UseInnerWindow"}"#));
+    }
+
+    #[test]
+    fn changes_are_at_least_one_and_agree() {
+        let changed = |change: fn(&mut Changed)| {
+            let mut changed = Changed::default();
+            change(&mut changed);
+            let written = serde_json::to_string(&changed).unwrap();
+            let is_read = reads::<Changes>(&written);
+            assert_eq!(Changes::new(changed).is_ok(), is_read, "{written}");
+            is_read
+        };
+        assert!(!changed(|_| {}));
+        assert!(changed(|each| each.clears_position = true));
+        assert!(!changed(|each| {
+            each.behaviours = [
+                Behaviour::EditableText,
+                Behaviour::EditableTextWithoutSelectionEvents,
+            ]
+            .map(|behaviour| (behaviour, Change::Add))
+            .into();
         }));
-    }
-}
-
-impl Uses for ObjectFact {
-    fn uses(&self, see: &mut dyn FnMut(Used)) {
-        see(Used::Fact(match self {
-            Self::Window(fact) => return fact.uses(see),
-            Self::Supports(tests) => {
-                for test in tests.iter() {
-                    let (SetTest::AnyOf(patterns) | SetTest::AllOf(patterns)) = test;
-                    patterns.iter().for_each(|each| see(Used::Pattern(*each)));
-                }
-                return;
-            }
-            Self::Role(_) => Fact::Role,
-            Self::States(_) => Fact::States,
-            Self::Text(text, _) | Self::Blank(text) => text.fact(),
-            Self::Missing(text) => Text::from(*text).fact(),
-            Self::Presentation(_) => Fact::Presentation,
-            Self::IsWindowContent => Fact::IsWindowContent,
-            Self::ChildCount(_) => Fact::ChildCount,
-            Self::ControlType(_) => Fact::ControlType,
-            Self::Attribute(_) => Fact::Attributes,
-        }));
-    }
-}
-
-impl<F: Uses> Uses for Step<F> {
-    fn uses(&self, see: &mut dyn FnMut(Used)) {
-        match self {
-            Self::Is(relative, matcher) => {
-                see(Used::Relative(*relative));
-                matcher.uses(see);
-            }
-            Self::Missing(relative) => see(Used::Relative(*relative)),
-        }
-    }
-}
-
-impl<F: Uses> Uses for NearFact<F> {
-    fn uses(&self, see: &mut dyn FnMut(Used)) {
-        match self {
-            Self::Object(fact) => fact.uses(see),
-            Self::Step(step) => step.uses(see),
-        }
-    }
-}
-
-impl Uses for RuleFact {
-    fn uses(&self, see: &mut dyn FnMut(Used)) {
-        match self {
-            Self::Object(fact) => fact.uses(see),
-            Self::Step(step) => step.uses(see),
-            Self::CurrentFocus(test) => {
-                see(Used::CurrentFocus);
-                match test {
-                    FocusTest::Is(matcher) => matcher.uses(see),
-                    FocusTest::Missing => {}
-                }
-            }
-        }
-    }
-}
-
-impl Uses for EventRuleFact {
-    fn uses(&self, see: &mut dyn FnMut(Used)) {
-        see(Used::Fact(match self {
-            Self::Control(fact) => return fact.uses(see),
-            Self::Event(EventFact::Property(_)) => Fact::Property,
-            Self::Event(EventFact::Activity(_) | EventFact::BlankActivity) => Fact::Activity,
-            Self::Event(EventFact::ObjectId(_)) => Fact::ObjectId,
-            Self::Event(EventFact::ChildId(_)) => Fact::ChildId,
-            Self::IsCurrentFocus => Fact::IsCurrentFocus,
-            Self::InCurrentFocusWindow => Fact::InCurrentFocusWindow,
-            Self::FocusInside => Fact::FocusInside,
-            Self::WindowFocused => Fact::WindowFocused,
+        assert!(!changed(|each| {
+            let itself = TextChange::Set(TextSource::Own(Text::Name), None);
+            each.texts = [(SpokenText::Name, itself)].into();
         }));
     }
 }

@@ -6,8 +6,9 @@
 use std::ops::Range;
 
 use toml::{Table, Value};
+use verbatim_rule_types::Vocabulary as _;
 
-use crate::names::{RuleKind, Vocabulary as _};
+use crate::names::RuleKind;
 
 /// A heading.
 pub(crate) struct Heading {

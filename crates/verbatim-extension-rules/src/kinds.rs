@@ -3,13 +3,12 @@
 
 use toml::Table;
 use verbatim_model::Backend;
+use verbatim_rule_types::{Backends, Event, MsaaKind, OneOrMore, Property, UiaKind, Vocabulary};
 
 use crate::action::{EventWord, OnEvent};
-use crate::event::Event;
 use crate::matcher::word;
-use crate::names::{Fact, MsaaKind, Property, UiaKind, Vocabulary};
+use crate::names::Fact;
 use crate::refusal::{NOT_YET, Parsed, Refused, Report};
-use crate::rule::{Backends, OneOrMore};
 use crate::values::{OneOf, tests};
 
 /// Reads the kinds of one event rule.

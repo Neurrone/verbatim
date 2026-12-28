@@ -3,9 +3,10 @@
 
 use crate::cases::{file, rule};
 use crate::supported::{all, core_of_today};
-use verbatim_extension_rules::{
-    Backends, Behaviour, ControlPath, EventAction, Module, Origin, Relative, SpokenText, Text,
-    TextChange, TextSource, load,
+use verbatim_extension_rules::{Module, Origin, load};
+use verbatim_rule_types::{
+    Backends, Behaviour, ControlPath, EventAction, Relative, SpokenText, Text, TextChange,
+    TextSource,
 };
 
 /// What is refused, each as an author reads it but without the name of a
@@ -286,7 +287,7 @@ fn no_value_of_a_wrong_type_stops_the_parser() {
 
 #[test]
 fn a_text_test_names_every_way_a_text_can_match() {
-    use verbatim_extension_rules::{Matcher, ObjectFact, RuleFact, Text, TextTest};
+    use verbatim_rule_types::{Matcher, ObjectFact, RuleFact, Text, TextTest};
     let module = good(&rule(
         "name = { prefix = [\"a\", \"b\"], has-word = \"c\" }",
         "clear = \"name\"",
@@ -359,7 +360,7 @@ fn an_action_keeps_the_path_it_names() {
     let changes = good(&text).control_rules.remove(0).rule.changes;
     let steps = |path: &ControlPath| path.steps().map(Relative::name).collect::<Vec<_>>();
     let Some(TextChange::Set(TextSource::Of(of, Text::Value), None)) =
-        changes.texts.get(&SpokenText::Name)
+        changes.get().texts.get(&SpokenText::Name)
     else {
         panic!("{changes:?}")
     };

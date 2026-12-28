@@ -1,7 +1,8 @@
 //! What the Verbatim that loads the tests' files can act on.
 
-use verbatim_extension_rules::{Behaviour, Event, FocusKind, Supported};
+use verbatim_extension_rules::Supported;
 use verbatim_model::Backend;
+use verbatim_rule_types::{Behaviour, Event, FocusKind};
 
 /// Everything the format documents.
 pub fn all() -> Supported {

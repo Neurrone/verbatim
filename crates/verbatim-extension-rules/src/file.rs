@@ -4,14 +4,15 @@ use std::collections::BTreeSet;
 
 use toml::de::DeTable;
 use toml::{Table, Value};
-use verbatim_model::class::NonEmptyString;
+use verbatim_rule_types::{
+    Applications, Behaviour, ControlRule, Event, EventRule, NoProgramName, OneOrMore, ProgramName,
+    Rule, RuleId, WindowRule,
+};
 
-use crate::event::Event;
-use crate::names::{Behaviour, RuleKind, near};
+use crate::names::{RuleKind, near};
 use crate::not_toml::refuse_not_toml;
 use crate::raw::shown;
 use crate::refusal::{NOT_YET, Parsed, Refusal, Refused, Report, RuleName, Warning};
-use crate::rule::{ControlRule, EventRule, OneOrMore, Rule, WindowRule};
 use crate::rule_parser::{ReadRule, RuleParser, not_written, section_in_match};
 use crate::sections::{Heading, headings};
 
@@ -51,33 +52,6 @@ pub struct Module {
     pub control_rules: Vec<Rule<ControlRule>>,
     /// What its author should change though it works.
     pub warnings: Vec<Warning>,
-}
-
-/// The programs a module is for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Applications {
-    /// Every one.
-    Any,
-    /// These.
-    Programs {
-        /// Their names.
-        names: OneOrMore<ProgramName>,
-        /// Whether Verbatim stays silent in them.
-        sleep_mode: bool,
-    },
-}
-
-/// A program's name without `.exe` or `.bin`, in lower case, since letters'
-/// case does not count.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ProgramName(NonEmptyString);
-
-impl ProgramName {
-    /// The name.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        self.0.as_str()
-    }
 }
 
 /// The keys of the design that this version does not support yet.
@@ -185,7 +159,7 @@ fn applications(report: &mut Report, table: &Table) -> Parsed<Applications> {
         return Err(report.refuse(key, reason));
     };
     let names =
-        programs.parse(|name| program(name).map_err(|reason| report.refuse(key, reason)))?;
+        programs.try_map(|name| program(name).map_err(|reason| report.refuse(key, reason)))?;
     Ok(Applications::Programs {
         names,
         sleep_mode: sleep_mode?,
@@ -194,21 +168,14 @@ fn applications(report: &mut Report, table: &Table) -> Parsed<Applications> {
 
 /// One program's name, or why it is none.
 fn program(value: &Value) -> Result<ProgramName, String> {
-    let name = value.as_str().map(str::to_lowercase);
-    let name = name
-        .and_then(NonEmptyString::new)
-        .ok_or_else(|| format!("{} is not a program name", shown(value)))?;
-    let ending = name.as_str().rsplit_once('.').map(|(_, ending)| ending);
-    if matches!(ending, Some("exe" | "bin")) {
-        return Err(format!(
-            "{} must be written without its ending",
-            shown(value)
-        ));
-    }
-    if name.as_str() == "any" {
-        return Err("\"any\" must stand alone, not in a list".to_owned());
-    }
-    Ok(ProgramName(name))
+    // No text at all is no name either.
+    ProgramName::new(value.as_str().unwrap_or_default()).map_err(|why| match why {
+        NoProgramName::Empty => format!("{} is not a program name", shown(value)),
+        NoProgramName::HasEnding => {
+            format!("{} must be written without its ending", shown(value))
+        }
+        NoProgramName::IsAny => "\"any\" must stand alone, not in a list".to_owned(),
+    })
 }
 
 /// What to write for rules that TOML does not take for a list of them.
@@ -227,7 +194,7 @@ struct RulesParser<'a> {
     headings: &'a [Heading],
     is_any: bool,
     /// The ids so far, of every kind.
-    ids: BTreeSet<NonEmptyString>,
+    ids: BTreeSet<RuleId>,
 }
 
 impl RulesParser<'_> {
@@ -245,7 +212,7 @@ impl RulesParser<'_> {
         let mut rules = Vec::new();
         for (number, table) in (1_usize..).zip(tables) {
             let id = table.get("id").and_then(Value::as_str).unwrap_or_default();
-            let id = NonEmptyString::new(id.to_owned());
+            let id = RuleId::new(id.to_owned());
             self.report.rule = Some(match &id {
                 Some(id) => RuleName::Id(id.as_str().to_owned()),
                 None => RuleName::Number(kind, number),

@@ -1,10 +1,9 @@
 //! When each rule is judged, and what it makes Verbatim read.
 
 use crate::cases::file;
-use verbatim_extension_rules::{
-    Event, FocusKind, Moment, MsaaKind, OneStep, Origin, Pattern, Read, Relative, UiaKind, load,
-};
+use verbatim_extension_rules::{Judged as _, Moment, Origin, Read, load};
 use verbatim_model::Backend;
+use verbatim_rule_types::{Event, FocusKind, MsaaKind, OneStep, Pattern, Relative, UiaKind};
 
 /// The moments and reads of a file's one rule, on an event or a control.
 fn judged(backend: &str, matched: &str, action: &str, origin: Origin) -> (Vec<Moment>, Vec<Read>) {
@@ -15,7 +14,7 @@ fn judged(backend: &str, matched: &str, action: &str, origin: Origin) -> (Vec<Mo
         (event.rule.moments(origin), event.rule.reads())
     } else {
         let control = module.control_rules.first().unwrap();
-        (control.rule.moments(), control.rule.reads())
+        (control.rule.moments(origin), control.rule.reads())
     };
     (moments, reads.into_iter().collect())
 }

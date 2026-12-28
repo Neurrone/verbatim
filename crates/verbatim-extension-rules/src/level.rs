@@ -1,11 +1,10 @@
 //! Which facts each place of a rule can hold: a window rule's match, a
 //! control's, an event's, or one of another control so many steps away.
 
-use crate::rule::{
-    EventFact, EventRuleFact, FirstStepFact, FocusTest, NearFact, ObjectFact, OneOrMore,
-    RenameFact, RuleFact, Step, WindowClass, WindowFact,
+use verbatim_rule_types::{
+    ClassFact, EventFact, EventRuleFact, FirstStepFact, FocusTest, NearFact, ObjectFact, OneOrMore,
+    RenameFact, RuleFact, Step, TextTest, WindowClass, WindowFact,
 };
-use crate::values::TextTest;
 
 /// A fact as it is read, before its place says whether it may stand there.
 pub(crate) enum Atom {
@@ -78,7 +77,7 @@ flat!(WindowFact, atom => match atom {
 
 flat!(RenameFact, atom => match atom {
     Atom::UnwrappedClass(tests)
-    | Atom::Object(ObjectFact::Window(WindowFact::Class(WindowClass::Raw, tests))) => {
+    | Atom::Object(ObjectFact::Window(WindowFact::Class(ClassFact::Is(WindowClass::Raw, tests)))) => {
         Some(Self::Class(tests))
     }
     Atom::Object(ObjectFact::Window(fact)) => match fact {
@@ -86,14 +85,14 @@ flat!(RenameFact, atom => match atom {
         WindowFact::WindowsBuild(tests) => Some(Self::WindowsBuild(tests)),
         WindowFact::ApplicationVersion(tests) => Some(Self::ApplicationVersion(tests)),
         WindowFact::MissingApplicationVersion => Some(Self::MissingApplicationVersion),
-        WindowFact::Class(..) | WindowFact::MissingParentClass => None,
+        WindowFact::Class(_) => None,
     },
     Atom::Object(_) | Atom::Event(_) => None,
 });
 
 // The real class, whose part a rule takes.
 flat!(OneOrMore<TextTest>, atom => match atom {
-    Atom::Object(ObjectFact::Window(WindowFact::Class(WindowClass::Raw, tests))) => Some(tests),
+    Atom::Object(ObjectFact::Window(WindowFact::Class(ClassFact::Is(WindowClass::Raw, tests)))) => Some(tests),
     Atom::Object(_) | Atom::Event(_) | Atom::UnwrappedClass(_) => None,
 });
 

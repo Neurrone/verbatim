@@ -2,11 +2,11 @@
 //! rule as a whole.
 
 use toml::{Table, Value};
+use verbatim_rule_types::{Pattern, Relative, Vocabulary as _};
 
 use crate::absence::is_only_absence;
-use crate::names::{Fact, Relative, RuleKind, Vocabulary as _};
+use crate::names::{Fact, RuleKind};
 use crate::refusal::{Refused, Report};
-use crate::rule::Used;
 
 /// A value as a refusal shows it.
 pub(crate) fn shown(value: &Value) -> String {
@@ -45,17 +45,19 @@ pub(crate) fn plain_names(value: &Value) -> Vec<&str> {
     values.into_iter().filter_map(Value::as_str).collect()
 }
 
-/// Whether testing this fact costs a read that Verbatim would not make
-/// anyway.
-pub(crate) fn is_on_demand(key: &str, value: &Value) -> bool {
+/// Whether the format asks for an identifying fact beside this one ("What
+/// needs an identifying fact beside it" in the design). A fact keeps its place
+/// here whatever it costs at some moment, so that no file that loads is refused
+/// for it later.
+pub(crate) fn needs_identifying(key: &str, value: &Value) -> bool {
     let fact = Fact::named(key);
     Relative::named(key).is_some()
-        || fact.is_some_and(|fact| Used::Fact(fact).on_demand().is_some())
+        || matches!(fact, Some(Fact::ChildCount | Fact::FocusInside))
         || (fact == Some(Fact::Supports)
             && plain_names(value)
                 .into_iter()
-                .filter_map(crate::names::Pattern::named)
-                .any(crate::names::Pattern::is_read_on_demand))
+                .filter_map(Pattern::named)
+                .any(|pattern| matches!(pattern, Pattern::Selection | Pattern::Table)))
 }
 
 /// What says which controls a rule is about, so that a fact read on demand

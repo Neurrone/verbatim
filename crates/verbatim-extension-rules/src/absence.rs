@@ -2,8 +2,8 @@
 //! beside the tests of its value.
 
 use toml::{Table, Value};
+use verbatim_rule_types::{Vocabulary as _, names};
 
-use crate::names::{Vocabulary as _, names};
 use crate::refusal::{Parsed, Report};
 
 names! {

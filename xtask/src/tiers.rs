@@ -83,6 +83,9 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-recording-db",
             // Original code, so an extension need not be GPL.
             "verbatim-ext-api",
+            // The rules of extensions, parsed, which Core sends to the
+            // readers.
+            "verbatim-rule-types",
             // The protocol's derive.
             "verbatim-names-ids",
             // Every crate depends on it; its `windows-sys` is covered by

@@ -6,15 +6,16 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use verbatim_model::Backend;
+use verbatim_rule_types::{
+    ControlRule, Event, EventAction, EventRule, FocusAction, FocusEvent, FocusKind, LevelChange,
+    Pattern, Property, Relative, TextChange, TextSource, UiaKind,
+};
 
 use crate::action::{EventWord, OnEvent};
-use crate::event::{Event, FocusEvent};
+use crate::early::early_refusal;
 use crate::file::Origin;
-use crate::names::{Fact, FactOf, FocusKind, MsaaKind, Pattern, Property, Relative, UiaKind};
-use crate::rule::{
-    ControlRule, EventAction, EventRule, FocusAction, LevelChange, TextChange, TextSource, Used,
-    Uses,
-};
+use crate::names::{Fact, FactOf};
+use crate::uses::{Used, Uses};
 
 /// When a rule is judged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -152,9 +153,8 @@ impl Moment {
             of == Some(FactOf::Window) || of_event || used == Used::Fact(Fact::IsWindowContent);
         match self {
             Self::BackendChosen | Self::Turn(_) | Self::ControlRead(_) => None,
-            Self::Heard(event) => {
-                (!is_heard(event, used)).then(|| "the listener does not have it".to_owned())
-            }
+            // The whole rule says that, as an `EarlyRefusal` or as none.
+            Self::Heard(_) => why("the listener judges only what it has without a call"),
             Self::Arrived(_) | Self::FocusRead(_) if is_carried_by_all => None,
             Self::Arrived(Event::Uia(UiaKind::Foreground)) => {
                 why("Windows tells it of a window, so only the window's facts are known")
@@ -203,21 +203,6 @@ const fn is_carried_by_uia(used: Used) -> bool {
     )
 }
 
-/// Whether the listener has this before any call to the application.
-fn is_heard(event: Event, used: Used) -> bool {
-    let of_backend: &[Fact] = match event.backend() {
-        Backend::Msaa => &[Fact::ObjectId, Fact::ChildId, Fact::IsWindowContent],
-        Backend::Uia => &[Fact::UiaClassName, Fact::AutomationId],
-    };
-    let classes = [
-        Fact::WindowClass,
-        Fact::RawWindowClass,
-        Fact::ParentWindowClass,
-        Fact::TopLevelWindowClass,
-    ];
-    matches!(used, Used::Fact(fact) if classes.contains(&fact) || of_backend.contains(&fact))
-}
-
 impl Used {
     /// The read this costs, or `None` if Verbatim has it anyway.
     pub(crate) const fn on_demand(self) -> Option<Read> {
@@ -225,115 +210,96 @@ impl Used {
             Self::Relative(relative) => Some(Read::Relative(relative)),
             Self::Fact(Fact::ChildCount) => Some(Read::ChildCount),
             Self::Fact(Fact::FocusInside) => Some(Read::FocusInside),
-            Self::Pattern(pattern) if pattern.is_read_on_demand() => Some(Read::Pattern(pattern)),
+            Self::Pattern(pattern @ (Pattern::Selection | Pattern::Table)) => {
+                Some(Read::Pattern(pattern))
+            }
             Self::Fact(_) | Self::Pattern(_) | Self::CurrentFocus => None,
         }
     }
 }
 
-impl EventAction {
-    /// What a rule file writes for it.
-    pub(crate) const fn does(&self) -> OnEvent {
-        OnEvent::Word(match self {
-            Self::Refuse(_) => EventWord::Refuse,
-            Self::AllowAnySource(_) => EventWord::AllowAnySource,
-            Self::Focus(FocusAction::Silent, _) => EventWord::Silent,
-            Self::Focus(FocusAction::SilentInSpeech, _) => EventWord::SilentInSpeech,
-            Self::Focus(FocusAction::TrustFocus, _) => EventWord::TrustFocus,
-            Self::Focus(FocusAction::AllowRepeat, _) => EventWord::AllowRepeat,
-            Self::UseInnerWindow => EventWord::UseInnerWindow,
-            Self::RedirectFocus(..) => return OnEvent::RedirectFocus,
-        })
-    }
+/// What a rule file writes for this action.
+const fn does(action: &EventAction) -> OnEvent {
+    OnEvent::Word(match action {
+        EventAction::Refuse(_) => EventWord::Refuse,
+        EventAction::AllowAnySource(_) => EventWord::AllowAnySource,
+        EventAction::Focus(FocusAction::Silent, _) => EventWord::Silent,
+        EventAction::Focus(FocusAction::SilentInSpeech, _) => EventWord::SilentInSpeech,
+        EventAction::Focus(FocusAction::TrustFocus, _) => EventWord::TrustFocus,
+        EventAction::Focus(FocusAction::AllowRepeat, _) => EventWord::AllowRepeat,
+        EventAction::UseInnerWindow => EventWord::UseInnerWindow,
+        EventAction::RedirectFocus(..) => return OnEvent::RedirectFocus,
+    })
+}
 
-    /// The events it is about.
-    #[must_use]
-    pub fn events(&self) -> Vec<Event> {
-        match self {
-            Self::Refuse(events) | Self::AllowAnySource(events) => events.iter().copied().collect(),
-            Self::Focus(_, events) => events.iter().map(|event| event.event()).collect(),
-            Self::UseInnerWindow => vec![Event::Msaa(MsaaKind::Focus)],
-            Self::RedirectFocus(_, backends) => {
-                let each = backends.each().iter();
-                each.map(|backend| match backend {
-                    Backend::Uia => Event::Uia(UiaKind::Focus),
-                    Backend::Msaa => Event::Msaa(MsaaKind::Focus),
-                })
-                .collect()
-            }
-        }
+/// What the match of a rule on an event asks for.
+fn uses(rule: &EventRule) -> Vec<Used> {
+    let mut uses = Vec::new();
+    if let Some(when) = &rule.when {
+        when.uses(&mut |used| uses.push(used));
+    }
+    uses
+}
+
+/// When the rule is judged for `event`: a refusal as early as what it
+/// names is there, and any other action at its one moment.
+fn moment(rule: &EventRule, event: Event, origin: Origin) -> Moment {
+    let does = does(&rule.action);
+    let latest = Moment::latest(does, event);
+    if does != OnEvent::Word(EventWord::Refuse) {
+        return latest;
+    }
+    if early_refusal(rule, origin).is_some() {
+        return Moment::Heard(event);
+    }
+    let arrived = Moment::Arrived(event);
+    if uses(rule).iter().all(|used| arrived.lacks(*used).is_none()) {
+        arrived
+    } else {
+        latest
     }
 }
 
-impl EventRule {
-    fn uses(&self) -> Vec<Used> {
-        let mut uses = Vec::new();
-        if let Some(when) = &self.when {
-            when.uses(&mut |used| uses.push(used));
-        }
-        uses
-    }
-
-    /// When the rule is judged for `event`: a refusal as early as what it
-    /// names is there, and any other action at its one moment.
-    fn moment(&self, event: Event, origin: Origin) -> Moment {
-        let does = self.action.does();
-        let latest = Moment::latest(does, event);
-        if does != OnEvent::Word(EventWord::Refuse) {
-            return latest;
-        }
-        let uses = self.uses();
-        let has_all = |moment: Moment| uses.iter().all(|used| moment.lacks(*used).is_none());
-        if origin == Origin::BuiltIn && has_all(Moment::Heard(event)) {
-            Moment::Heard(event)
-        } else if has_all(Moment::Arrived(event)) {
-            Moment::Arrived(event)
-        } else {
-            latest
-        }
-    }
-
-    /// When the rule is judged, once for each event it is about. `origin` is
-    /// its module's, since the listener judges only built-in rules.
-    #[must_use]
-    pub fn moments(&self, origin: Origin) -> Vec<Moment> {
-        let events = self.action.events().into_iter();
-        events.map(|event| self.moment(event, origin)).collect()
-    }
+/// When a rule is judged, and what that costs.
+pub trait Judged {
+    /// When the rule is judged, once for each event or interface it is about.
+    /// `origin` is its module's, since the listener judges only built-in rules.
+    fn moments(&self, origin: Origin) -> Vec<Moment>;
 
     /// What the rule makes Verbatim read that it would not read anyway:
     /// nothing, for most rules. Where a `redirect-focus` goes is read with
     /// the control that then has the focus.
-    #[must_use]
-    pub fn reads(&self) -> BTreeSet<Read> {
-        self.uses()
-            .into_iter()
-            .filter_map(Used::on_demand)
-            .collect()
+    fn reads(&self) -> BTreeSet<Read>;
+}
+
+impl Judged for EventRule {
+    fn moments(&self, origin: Origin) -> Vec<Moment> {
+        let events = self.action.events().into_iter();
+        events.map(|event| moment(self, event, origin)).collect()
+    }
+
+    fn reads(&self) -> BTreeSet<Read> {
+        let uses = uses(self).into_iter();
+        uses.filter_map(Used::on_demand).collect()
     }
 }
 
-impl ControlRule {
-    /// When the rule is judged, once for each interface it covers.
-    #[must_use]
-    pub fn moments(&self) -> Vec<Moment> {
+impl Judged for ControlRule {
+    fn moments(&self, _: Origin) -> Vec<Moment> {
         let each = self.backends.each().iter();
         each.map(|backend| Moment::ControlRead(*backend)).collect()
     }
 
-    /// What the rule makes Verbatim read that it would not read anyway:
-    /// nothing, for most rules.
-    #[must_use]
-    pub fn reads(&self) -> BTreeSet<Read> {
+    fn reads(&self) -> BTreeSet<Read> {
         let mut reads = BTreeSet::new();
         let mut see = |used: Used| reads.extend(used.on_demand());
         self.when.uses(&mut see);
-        let copied = self.changes.texts.values();
+        let copied = self.changes.get().texts.values();
         let copied = copied.filter_map(|change| match change {
             TextChange::Set(source, _) => Some(source),
             TextChange::Clear | TextChange::Transform(_) => None,
         });
-        let level = match &self.changes.level {
+        let level = match &self.changes.get().level {
             Some(LevelChange::From(source)) => Some(source),
             Some(LevelChange::To(_)) | None => None,
         };

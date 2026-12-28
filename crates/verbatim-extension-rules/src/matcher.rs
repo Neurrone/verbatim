@@ -3,6 +3,11 @@
 
 use toml::Value;
 use verbatim_model::Backend;
+use verbatim_rule_types::{
+    AttributeFact, AttributeTest, Backends, ChildCount, ClassFact, EventFact, EventRuleFact,
+    FocusTest, MOST_STEPS, Matcher, ObjectFact, OneOrMore, OneStep, Relative, SpokenText, Step,
+    Text, TextTest, Vocabulary as _, WindowClass, WindowFact,
+};
 
 use crate::absence::{Absence, Tested, is_only_absence, split};
 use crate::action::Subject;
@@ -10,28 +15,18 @@ use crate::denial::denies_one;
 use crate::file::Origin;
 use crate::level::{Atom, Level};
 use crate::moment::Moment;
-use crate::names::{
-    Fact, FactOf, OneStep, Relative, RuleKind, SpokenText, Text, Vocabulary as _, near,
-};
+use crate::names::{Fact, FactOf, RuleKind, near};
 use crate::raw::{
-    IDENTIFYING, has_ids_of_content, identifies, is_on_demand, items, key_path, names_directly,
-    plain_names, refuse_misplaced, shown,
+    IDENTIFYING, has_ids_of_content, identifies, items, key_path, names_directly,
+    needs_identifying, plain_names, refuse_misplaced, shown,
 };
 use crate::refusal::{Parsed, Refused, Report};
-use crate::rule::{
-    AttributeFact, AttributeTest, Backends, ChildCount, EventFact, EventRuleFact, FocusTest,
-    Matcher, ObjectFact, OneOrMore, Step, Used, Uses as _, WindowClass, WindowFact,
-};
-use crate::values::{Condition, OneOf, TextTest, tests};
+use crate::uses::{Used, Uses as _};
+use crate::values::{Condition, OneOf, tests};
 
 /// How many of `not` and `any-of` may stand inside each other, relatives
 /// and `all-of` between them or not: what NVDA's corrections need.
 const MOST_NESTED: u8 = 3;
-
-/// How many steps a path may take to another control, a missing one
-/// included, as [`FirstStepFact`] holds them: more could not be read by a
-/// listener.
-pub(crate) const MOST_STEPS: u8 = 3;
 
 /// What stands around a table.
 #[derive(Clone, Copy, Default)]
@@ -306,7 +301,7 @@ impl MatchParser<'_> {
             relative,
             Some(Relative::One(OneStep::Parent) | Relative::Ancestor)
         );
-        !(is_focus && is_few) && is_on_demand(key, value)
+        !(is_focus && is_few) && needs_identifying(key, value)
     }
 
     /// Whether the action, the backend and the moment have this.
@@ -497,15 +492,17 @@ impl MatchParser<'_> {
         let class = |parser: &mut Self, class| {
             let tests = parser.tests(fact, value, path)?;
             parser.warn_of_renamed(&tests, path);
-            Ok(WindowFact::Class(class, tests).into())
+            Ok(WindowFact::Class(ClassFact::Is(class, tests)).into())
         };
         Ok(match fact {
             Fact::WindowClass => class(self, WindowClass::Own)?,
             Fact::ParentWindowClass => class(self, WindowClass::Parent)?,
             Fact::TopLevelWindowClass => class(self, WindowClass::TopLevel)?,
-            Fact::RawWindowClass => {
-                WindowFact::Class(WindowClass::Raw, self.tests(fact, value, path)?).into()
-            }
+            Fact::RawWindowClass => WindowFact::Class(ClassFact::Is(
+                WindowClass::Raw,
+                self.tests(fact, value, path)?,
+            ))
+            .into(),
             Fact::UnwrappedWindowClass => Atom::UnwrappedClass(self.tests(fact, value, path)?),
             Fact::WindowControlId => {
                 WindowFact::WindowControlId(self.tests(fact, value, path)?).into()
@@ -561,7 +558,7 @@ impl MatchParser<'_> {
     }
 
     /// The names of a fact with one value.
-    fn one_of<T: crate::names::Vocabulary>(
+    fn one_of<T: verbatim_rule_types::Vocabulary>(
         &mut self,
         fact: Fact,
         value: &Value,
@@ -580,11 +577,14 @@ impl MatchParser<'_> {
 
     /// One exact number: a rule needs to know no more of the children.
     fn child_count(&mut self, value: &Value, path: &str) -> Parsed<ChildCount> {
-        let count = value.as_integer().and_then(ChildCount::new);
+        let count = value
+            .as_integer()
+            .and_then(|count| u16::try_from(count).ok())
+            .and_then(ChildCount::new);
         count.ok_or_else(|| {
             let reason = format!(
                 "must be one whole number from 0 to {}, not {}",
-                crate::rule::MOST_CONTROLS_SEEN - 1,
+                verbatim_rule_types::MOST_CONTROLS_SEEN - 1,
                 shown(value)
             );
             self.report.refuse(path, reason)
@@ -661,7 +661,7 @@ impl MatchParser<'_> {
 
     /// The properties of a change, each one some kind of the rule tells.
     fn property(&mut self, value: &Value, path: &str) -> Parsed<EventFact> {
-        let properties: OneOrMore<crate::names::Property> =
+        let properties: OneOrMore<verbatim_rule_types::Property> =
             self.one_of(Fact::Property, value, path)?;
         let is_told = |property| {
             self.moments
@@ -706,7 +706,7 @@ impl MatchParser<'_> {
         }
         self.backends?;
         match (fact, SpokenText::named(name)) {
-            (Fact::ParentWindowClass, _) => Ok(WindowFact::MissingParentClass.into()),
+            (Fact::ParentWindowClass, _) => Ok(WindowFact::Class(ClassFact::MissingParent).into()),
             (Fact::ApplicationVersion, _) => Ok(WindowFact::MissingApplicationVersion.into()),
             (_, Some(text)) => Ok(ObjectFact::Missing(text).into()),
             (_, None) => Err(self

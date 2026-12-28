@@ -2,26 +2,25 @@
 
 use toml::{Table, Value};
 use verbatim_model::Backend;
+use verbatim_rule_types::{
+    Backends, Changes, ClassStep, ControlRule, Event, EventAction, EventRule, EventRuleFact,
+    FocusAction, LevelChange, OneOrMore, Relative, RenameFact, RuleFact, TextChange, TextSource,
+    TextTest, Vocabulary as _, WindowFact, WindowRule,
+};
 
 use crate::action::{
     self, EventAct, EventWord, OnEvent, Subject, WindowAction, backend, kind_with,
 };
-use crate::event::Event;
 use crate::file::Origin;
 use crate::kinds::KindParser;
 use crate::matcher::{MatchParser, by_one_of_identifying};
 use crate::moment::Moment;
-use crate::names::{Fact, Relative, RuleKind, Vocabulary as _, near};
+use crate::names::{Fact, RuleKind, near};
 use crate::raw::{
     identifies, is_findable, key_path, misplaced, names_directly, refuse_misplaced, shown,
 };
 use crate::refusal::{Parsed, Refused, Report};
-use crate::rule::{
-    Backends, Changes, ClassStep, ControlRule, EventAction, EventRule, EventRuleFact, FocusAction,
-    LevelChange, OneOrMore, RenameFact, RuleFact, TextChange, TextSource, WindowFact, WindowRule,
-};
 use crate::sections::Heading;
-use crate::values::TextTest;
 
 /// Refuses a section inside a match, with the form that takes no other line.
 pub(crate) fn section_in_match(report: &mut Report, heading: &Heading) {
@@ -301,10 +300,14 @@ impl RuleParser<'_> {
     /// the match says which controls the rule is about.
     fn copy_is_identified(&mut self, changes: &Changes, matched: &Value) {
         let is_from_near = changes
+            .get()
             .texts
             .values()
             .any(|change| matches!(change, TextChange::Set(TextSource::Of(..), _)))
-            || matches!(changes.level, Some(LevelChange::From(TextSource::Of(..))));
+            || matches!(
+                changes.get().level,
+                Some(LevelChange::From(TextSource::Of(..)))
+            );
         if is_from_near && !names_directly(matched, identifies) {
             let reason = format!(
                 "copies a text from another control, so the match must directly say which \

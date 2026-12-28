@@ -495,7 +495,7 @@ Rules are reloaded while Verbatim runs, and Core and the readers change over at 
 - A control rule and a `redirect-focus`, judged at an event's turn or when a control is read, use the generation in force then.
 - An outpost's read that is running as the rules change ends under the generation it began with (Dickson, 2026-12-28).
 
-**What is sent** (Dickson, 2026-12-29), already parsed and checked, each rule with its module and id, for the log:
+**What is sent** (Dickson, 2026-12-29), already parsed and checked, each rule with its module and id, for the log. The types are `crates/verbatim-rule-types`', where a value that no rule can hold does not decode, and an `EarlyRefusal` holds only facts the listener has:
 
 ```rust
 struct WindowRules   { generation: RulesGeneration, rules: Vec<Named<WindowRule>> }

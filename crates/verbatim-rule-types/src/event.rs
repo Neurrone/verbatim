@@ -3,12 +3,14 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
 use verbatim_model::Backend;
 
-use crate::names::{FocusKind, MsaaKind, UiaKind, Vocabulary};
+use crate::names::{FocusKind, MsaaKind, UiaKind};
+use crate::vocabulary::Vocabulary as _;
 
 /// A kind of event, from the backend that sends it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Event {
     /// One MSAA sends.
     Msaa(MsaaKind),
@@ -17,7 +19,7 @@ pub enum Event {
 }
 
 /// An event that moves the focus, from either backend.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FocusEvent {
     /// Which sent it.
     pub backend: Backend,
@@ -36,7 +38,8 @@ impl Event {
     }
 
     /// Every kind of `backend` that `kind = "any"` covers.
-    pub(crate) fn in_any(backend: Backend) -> Vec<Self> {
+    #[must_use]
+    pub fn in_any(backend: Backend) -> Vec<Self> {
         let is_in_any = |event: &Self| match event {
             Self::Uia(kind) => kind.is_in_any(),
             Self::Msaa(kind) => kind.is_in_any(),
@@ -46,7 +49,8 @@ impl Event {
     }
 
     /// The kind of this name, or `None` if `backend` never sends one.
-    pub(crate) fn named(backend: Backend, name: &str) -> Option<Self> {
+    #[must_use]
+    pub fn named(backend: Backend, name: &str) -> Option<Self> {
         match backend {
             Backend::Uia => UiaKind::named(name).map(Self::Uia),
             Backend::Msaa => MsaaKind::named(name).map(Self::Msaa),
