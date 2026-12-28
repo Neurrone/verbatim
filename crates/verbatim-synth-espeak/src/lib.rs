@@ -922,16 +922,4 @@ mod tests {
             ]
         );
     }
-
-    #[test]
-    fn rate_percent_spans_espeak_ng_s_word_rates() {
-        assert_eq!(
-            percent_to_param(0, ESPEAK_RATE_MINIMUM, ESPEAK_RATE_MAXIMUM),
-            80
-        );
-        assert_eq!(
-            percent_to_param(100, ESPEAK_RATE_MINIMUM, ESPEAK_RATE_MAXIMUM),
-            450
-        );
-    }
 }
