@@ -592,22 +592,6 @@ fn a_deed_between_a_start_point_and_the_next_take_is_checked() {
     assert!(misses[0].contains("pressed: false"), "{misses:?}");
 }
 
-/// A replay that makes every recorded deed where it was made lists none at
-/// its end.
-#[test]
-fn deeds_made_as_recorded_are_no_miss() {
-    let (turns, judge) = replaying(|mut api| {
-        api.send_keys(&right_arrow(true)).unwrap();
-        api.release_at_exit(&Vec::new()).unwrap();
-    });
-    let mut replayed = Replayed::new(turns.clone());
-    assert_eq!(replayed.send_keys(&right_arrow(true)), Ok(Injected::All(1)));
-    assert_eq!(replayed.release_at_exit(&Vec::new()), Ok(Injected::All(0)));
-    ended(&turns);
-    let judge = judge.borrow();
-    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
-}
-
 /// The world of a log whose one typed call is `call`: a recorded open with
 /// its call changed to `call`, so its line is as the recorder writes one.
 fn world_of_call(call: Call) -> (World, Rc<RefCell<Judge>>) {

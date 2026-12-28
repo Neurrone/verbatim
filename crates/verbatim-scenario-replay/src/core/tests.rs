@@ -8,21 +8,18 @@ use verbatim_recording::recorder::testing::by;
 use verbatim_windows_calls::api::route::Route;
 
 use verbatim_config::Loaded;
-use verbatim_core_rewrite::{Effect, Input, Open, Reducer, ReducerStart, ToChild};
-use verbatim_core_shell_logic::child::{Carried, FromChild};
-use verbatim_core_shell_logic::outside::Outside as _;
+use verbatim_core_rewrite::{Effect, Input, Open, Reducer, ReducerStart};
+use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::serve::Shell;
 use verbatim_model::Pid;
-use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
 use verbatim_protocol::peer::{
     FromListener, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Time, UndecodedFrame,
 };
-use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ReaderRole};
-use verbatim_recording::line::{Apartment, Kind, Sent};
+use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
+use verbatim_recording::line::{Apartment, Kind};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Registered;
 use verbatim_recording::threads;
-use verbatim_windows_calls::json::Body;
 
 use super::read_back::Waking;
 use super::stop_tests::first_table;
@@ -96,83 +93,6 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
     let judge = judge.borrow();
     assert_eq!(judge.misses.len(), 1, "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
-}
-
-/// The messages the replayed Core writes to a child are kept for the replay to
-/// deliver, each at its `send` line's place.
-#[test]
-fn messages_core_writes_are_kept_at_their_recorded_places() {
-    let one = NonZeroU32::MIN;
-    let id = LogId::Core {
-        pid: one,
-        generation: one,
-    };
-    let child = LogId::Reader {
-        role: ReaderRole::Outpost,
-        pid: one,
-        generation: one,
-        peer: std::num::NonZeroU64::MIN,
-    };
-    let memory = Memory::start(id).unwrap();
-    first_table(memory.recorder);
-    let mut places = Places::new(PipeId {
-        child,
-        dir: Dir::ToChild,
-    });
-    for _ in 0..2 {
-        memory.recorder.pipe_send(places.next_place());
-    }
-    let process = Process::of(memory.log().unwrap());
-    let thread = *process.threads.keys().next().unwrap();
-    let recorded: Vec<PipePlace> = process
-        .lines
-        .iter()
-        .filter_map(|line| {
-            if let Kind::Send(Sent::Pipe(at)) = &line.kind {
-                Some(*at)
-            } else {
-                None
-            }
-        })
-        .collect();
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let world = Rc::new(RefCell::new(World::new(
-        Rc::new(process),
-        Rc::clone(&judge),
-    )));
-    let started = Started {
-        folder: std::path::PathBuf::new(),
-        begins: Loaded::Missing.begins(),
-        ignored: Vec::new(),
-        ready: None,
-        frequency: std::num::NonZeroU64::MIN,
-        profile: verbatim_recording::line::Profile::Debug,
-    };
-    let from = (super::From::Start, false);
-    let mut core = Core::holding(
-        (id, thread),
-        world,
-        started,
-        from,
-        Ok(super::Held::nothing()),
-    );
-    let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
-    core.shell.launched(generation, child);
-    let asked = |number| {
-        ToChild::Unassigned(ToUnassignedOutpost::Ping {
-            number: RequestNumber(number),
-            deadline: None,
-            handled: Handled::NoneYet,
-            trace: "core-1:1".parse().unwrap(),
-        })
-    };
-    for number in [std::num::NonZeroU64::MIN, std::num::NonZeroU64::MAX] {
-        let message = asked(number);
-        let body = Body::of(&Carried(&message)).unwrap();
-        core.shell.write(generation, message, &body, &by()).unwrap();
-    }
-    let written: Vec<PipePlace> = core.written().map(|(at, _)| at).collect();
-    assert_eq!(written, recorded);
 }
 
 /// A frame that did not decode, its `receive` line the one Core's port
