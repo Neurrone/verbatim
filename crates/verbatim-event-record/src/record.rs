@@ -420,13 +420,10 @@ fn shows_window(event: u32, window_object: bool) -> bool {
 /// What the desktop's focus hook does with each focus event.
 fn focus_sink(target: Target, arrivals: Arc<Arrivals>) -> EventSink {
     Box::new(move |raw: RawEvent| {
-        let provider = verbatim_win32::provider::serving(
-            &verbatim_win32::window_facts::SystemReads,
-            raw.hwnd,
-            None,
-        )
-        .process()
-        .map(verbatim_model::Pid::get);
+        let provider =
+            verbatim_win32::provider::serving(&verbatim_win32::window_facts::SystemReads, raw.hwnd)
+                .process()
+                .map(verbatim_model::Pid::get);
         let in_target = match target {
             Target::Process(pid) => provider == Some(pid),
             Target::Window { hwnd, pid } => window_in_target(hwnd, pid, raw.hwnd),

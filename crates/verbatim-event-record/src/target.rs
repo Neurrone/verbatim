@@ -90,7 +90,7 @@ pub(crate) fn resolve(selector: &Selector) -> Result<Target, String> {
                     window_field(*hwnd)
                 ));
             }
-            let pid = serving(&SystemReads, *hwnd, None)
+            let pid = serving(&SystemReads, *hwnd)
                 .process()
                 .map(verbatim_model::Pid::get)
                 .ok_or_else(|| {
@@ -204,7 +204,7 @@ fn root_facts(window: isize) -> Option<RootFacts> {
         root,
         owners,
         class: window_class_name(root),
-        process: serving(&SystemReads, root, None)
+        process: serving(&SystemReads, root)
             .process()
             .map(verbatim_model::Pid::get),
     })

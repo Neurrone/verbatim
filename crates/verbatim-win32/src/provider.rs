@@ -3,6 +3,12 @@
 //! by that call is the console's client and whose provider is its console
 //! host. Also the window UI Automation's raw view goes up to from a window
 //! ([`raw_view_parent_window`]).
+//!
+//! [`serving`] and [`served_by`] are for the tools: the event recorder, and
+//! what looks for a program's windows. The readers and Core's shell decide
+//! the process by the reader rules' own rule over recorded reads (`serving`
+//! in `crates/verbatim-reader-rules-rewrite/src/answers/windows.rs`), so a
+//! change to what the product does is made there.
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -16,23 +22,19 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::BOOL;
 
 use crate::window::handle_value;
-use crate::window_facts::{Raised, Serving, SystemReads, WindowReads};
-use verbatim_model::{Pid, ThreadId};
+use crate::window_facts::{Serving, SystemReads, WindowReads};
+use verbatim_model::Pid;
 
 /// The process that serves UIA for the window `hwnd`, read through `reads`
-/// (`SystemReads` for the running system): the one rule every reader, the
-/// shell and the tools decide it by ([`Owner::serving`]), so a console
-/// window is its console host's, never its client's. `raised_by` is the
-/// event on the window the caller has, if any ([`Raised`]): a `WinEvent`'s
-/// thread, which for a console window is its console host's own, or a UI
-/// Automation event's provider process, either naming the host directly.
-/// Local calls only: the window's class and owner, and for a console window
-/// the thread's `OpenThread` and `GetProcessIdOfThread`, or with no thread
-/// given its client's `OpenProcess` and `NtQueryInformationProcess`.
+/// (`SystemReads` for the running system) and decided by
+/// [`Owner::serving`](crate::window_facts::Owner::serving), so a console
+/// window is its console host's, never its client's. Local calls only: the
+/// window's class and owner, and for a console window its client's
+/// `OpenProcess` and `NtQueryInformationProcess`.
 #[must_use]
-pub fn serving(reads: &impl WindowReads, hwnd: isize, raised_by: Option<Raised>) -> Serving {
+pub fn serving(reads: &impl WindowReads, hwnd: isize) -> Serving {
     reads.owner(hwnd).map_or(Serving::NoWindow, |owner| {
-        owner.serving(&reads.class(hwnd), reads, raised_by)
+        owner.serving(&reads.class(hwnd), reads)
     })
 }
 
@@ -46,7 +48,7 @@ pub fn serving(reads: &impl WindowReads, hwnd: isize, raised_by: Option<Raised>)
 /// system's threads.
 #[must_use]
 pub fn served_by(hwnd: isize, pid: u32) -> bool {
-    match serving(&SystemReads, hwnd, None) {
+    match serving(&SystemReads, hwnd) {
         Serving::Process(process) => process.get() == pid,
         Serving::UnreadConsole => threads_own_window(pid, hwnd),
         Serving::NoWindow => false,
@@ -165,23 +167,6 @@ unsafe extern "system" {
 /// `ProcessConsoleHostProcess`: the console host of a console's client.
 const PROCESS_CONSOLE_HOST_PROCESS: u32 = 49;
 
-/// The process `thread` belongs to, read with `GetProcessIdOfThread`, a
-/// local call; `None` when the thread cannot be opened, such as one that
-/// has ended.
-pub(crate) fn process_of_thread(thread: ThreadId) -> Option<Pid> {
-    use windows::Win32::System::Threading::{
-        GetProcessIdOfThread, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
-    };
-    // SAFETY: OpenThread has no preconditions; the handle is closed below.
-    let handle =
-        unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, thread.get()) }.ok()?;
-    // SAFETY: an open thread handle with the access the call needs.
-    let pid = unsafe { GetProcessIdOfThread(handle) };
-    // SAFETY: the handle opened above, closed once.
-    let _ = unsafe { CloseHandle(handle) };
-    Pid::known(pid)
-}
-
 /// The console host of the console client `client`, the process that
 /// serves its console window, or `None` when the client cannot be opened or
 /// has no console: `NtQueryInformationProcess`'s `ProcessConsoleHostProcess`,
@@ -235,7 +220,7 @@ mod tests {
             let owner = Pid::known(owner).expect("the client");
             assert_eq!(console_host_of(owner).map(Pid::get), Some(console.host));
             assert!(
-                matches!(serving(&SystemReads, console.window, None), Serving::Process(pid) if pid.get() == console.host)
+                matches!(serving(&SystemReads, console.window), Serving::Process(pid) if pid.get() == console.host)
             );
         });
     }
@@ -273,7 +258,7 @@ mod tests {
             )
         }
         .expect("a window of the test's own");
-        let served_by = serving(&SystemReads, window.0 as isize, None);
+        let served_by = serving(&SystemReads, window.0 as isize);
         // SAFETY: the window this thread created.
         let _ = unsafe { DestroyWindow(window) };
         assert!(matches!(served_by, Serving::Process(pid) if pid.get() == std::process::id()));
