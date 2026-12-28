@@ -67,15 +67,19 @@ fn hand(route: Route, item: &Value) -> Kind {
     Kind::Send(Sent::Hand { route, item })
 }
 
-/// `folder` with the first pass that wrote frames an underrun, and one of three keys
-/// of the first that Core sent taken by Windows.
+/// `folder` with the first pass that wrote frames after the synthesizer's host
+/// started an underrun, and one of three keys of the first that Core sent taken by
+/// Windows. The start sound's own passes can come on either side of the host's start.
 fn short(mut folder: Folder) -> Folder {
     let log = core(&mut folder);
     let mut lines: Vec<Line> = log.lines.iter().map(|line| line.line.clone()).collect();
+    let host =
+        |line: &&Line| matches!(&line.kind, Kind::Speech(told) if told.what == "host_started");
+    let host = lines.iter().find(host).expect("a host started").t;
     let mut change = |of: fn(&Kind) -> bool, from: &str, to: &str| {
         let found = lines
             .iter_mut()
-            .filter(|line| of(&line.kind))
+            .filter(|line| line.t > host && of(&line.kind))
             .find_map(|line| {
                 let text = instead(&line.text().expect("its text"), from, to)?;
                 *line = serde_json::from_str(&text).expect("it reads back");
@@ -149,8 +153,8 @@ fn each_kind_is_told_and_replays_the_same() {
         ],
     );
     assert_eq!(differs(folder.clone()), None);
-    let expected = r"The audio device ran dry with sound waiting.
-Core 1 started synthesizer host 1, for espeak.
+    let expected = r"Core 1 started synthesizer host 1, for espeak.
+The audio device ran dry with sound waiting.
 Windows took only 1 of the 3 key presses and releases Core sent: Windows' error code 5.
 2 times: The sound for focus was not played: why. The first: Utterance 7.
 A synthesizer's audio was dropped: why. Utterance 7, 2 pieces, 250 ms long.
