@@ -22,7 +22,7 @@ fn enter() -> [FromHook; 2] {
     [press, FromHook::Handled(1)]
 }
 
-/// Has Core leave, as `leaving` says, with Enter, its release, a pipe's end and an
+/// Has Core quit with Enter, its release, a pipe's end and an
 /// item waiting in its inbox, in that order; and gives the `take` lines it wrote.
 fn takes() -> Vec<Take> {
     let one = std::num::NonZeroU32::MIN;
