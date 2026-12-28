@@ -199,8 +199,11 @@ time, `device` says which periods the device offers, and `overlap` times what st
 while something else plays. The file's header lists the options.
 
 Verbatim's own latency line ends when the device's clock has passed the first frame,
-and that clock does not see all of the wait: on a stream kept started the sound at
-times comes a period of 10 ms later than it says, until the stream is stopped.
+and that clock does not see all of the wait: at times, for some seconds or minutes, all that is
+played comes a period of 10 ms or two later than any stream's clock says, on a stream
+kept started and on one just started alike. So take turns between the readers, a few
+keys each, with nothing else running, and keep other programs silent, since the
+capture hears them too.
 
 ### One crossing between processes: the crossing example
 
