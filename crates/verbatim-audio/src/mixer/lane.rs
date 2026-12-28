@@ -50,9 +50,9 @@ impl Lane {
         self.push(Record::Play { sound: id, voice })
     }
 
-    /// Plays on `output` from here on, and tells `answer` whether it opened. What was
-    /// playing goes on there from where it was heard; where it does not open, the
-    /// device before goes on.
+    /// Plays on `output` from here on, and tells `answer` whether it opened. All that
+    /// the mixer holds and is not paused is lost. Where it does not open, the device
+    /// before is played on again.
     ///
     /// # Errors
     ///

@@ -25,7 +25,6 @@ mod awake;
 mod choice;
 mod chosen;
 mod devices;
-mod followed;
 mod parts;
 mod rig;
 mod sounds;

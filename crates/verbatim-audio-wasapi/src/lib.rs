@@ -11,9 +11,7 @@
 //! Windows' endpoint notifications, and keeps three ([`Notices`]): how often the
 //! default render device has changed, and how often the chosen one has returned or
 //! been lost, which it compares with the counts its stream was opened at. Which of them ask
-//! for another stream is `verbatim-audio`'s rule (`OutputNotices`). While another device
-//! chosen is opened, each is counted for that one and the one in use, so that whichever
-//! stays has missed none. Any other
+//! for another stream is `verbatim-audio`'s rule (`OutputNotices`). Any other
 //! device that arrives is found by the next open. When a stream is opened, and what becomes
 //! of speech where none can be, is the mixer's (`verbatim-audio`, "The device").
 //!
@@ -69,8 +67,8 @@ pub use listing::list_outputs;
 use noise::Noise;
 use notices::Notices;
 use verbatim_audio::{
-    AudioDevice, AudioError, ChangedOver, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen,
-    LastTry, MIX, MixerBuilder, OpenedOn, OutputNotices, Signal, Until, Waker, white_noise,
+    AudioDevice, AudioError, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen, LastTry, MIX,
+    MixerBuilder, OpenedOn, OutputNotices, Signal, Until, Waker, white_noise,
 };
 use verbatim_model::OutputDevice;
 use verbatim_settings::PlayerConfig;
@@ -420,8 +418,7 @@ impl WasapiDevice {
     /// for: an active device refuses a stream while another program holds it in
     /// exclusive mode (`AUDCLNT_E_DEVICE_IN_USE`), and one reconfigured in place
     /// refuses with `AUDCLNT_E_DEVICE_INVALIDATED` while the engine is still at
-    /// it. The stream in use is not touched, nor is the white noise's until every step
-    /// that can fail is done. Checked on 2026-10-21 by changing the default device's format: every
+    /// it. Checked on 2026-10-21 by changing the default device's format: every
     /// open stream failed with that, so did an open made at once, and one about
     /// 60 ms later succeeded.
     fn open_stream(
@@ -536,16 +533,6 @@ fn waker(wake: &Arc<Event>) -> Waker {
 }
 
 impl Stream {
-    /// Stops it for good. Returns how many frames it had not played, the silent one
-    /// among them until the device takes its first period; `None` where a stream that
-    /// failed can no longer say.
-    fn end(&self) -> Option<u32> {
-        // SAFETY: a plain COM call on the stream this device owns.
-        unsafe { self.client.Stop() }.ok()?;
-        // SAFETY: as above.
-        unsafe { self.client.GetCurrentPadding() }.ok()
-    }
-
     /// Queues `samples`, whole frames, after the silent frame a stopped stream
     /// begins with.
     fn put(&mut self, samples: &[f32]) -> Result<(), AudioError> {
@@ -621,21 +608,12 @@ impl AudioDevice for WasapiDevice {
         Ok(buffer)
     }
 
-    fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
-        let enumerator = self.enumerator()?;
+    fn choose(&mut self, output: OutputDevice) -> OutputDevice {
         let output = Arc::new(OutputNotices::new(output));
-        self.notices.follow(&self.output, Some(&output));
-        let (last_open, chosen) = output.choose(|id| there(&enumerator, id).ok());
-        let opened = self.open_stream(&enumerator, chosen);
-        let changed = opened.map(|(stream, buffer)| {
-            let old = self.stream.replace(stream);
-            self.output = output;
-            self.last_open = last_open;
-            let unplayed = old.and_then(|old| old.end());
-            ChangedOver { buffer, unplayed }
-        });
-        self.notices.follow(&self.output, None);
-        changed
+        self.notices.follow(&output);
+        self.last_open = LastOpen::default();
+        let before = std::mem::replace(&mut self.output, output);
+        before.output().clone()
     }
 
     /// Counts the silent frame too until the device takes its first period, which
@@ -816,7 +794,7 @@ mod tests {
     }
 
     /// Windows' notice that a device can be played on asks for another stream, and
-    /// ends the audio thread's wait, only if it is the chosen one, in whose place the
+    /// ends the audio thread's wait, only if it is the one chosen last, in whose place the
     /// default one was opened. A notice that it is gone wakes the thread alone, which
     /// may have a stream on it to find failed.
     #[test]
@@ -825,12 +803,11 @@ mod tests {
         const OTHER: &str = "{0.0.0.00000000}.{11111111-1111-1111-1111-111111111111}";
         let events = WasapiEvents::new().expect("an event");
         let recorder = verbatim_recording::recorder::unrecorded();
-        let chosen = PlayerConfig {
-            output_device: OutputDevice::Chosen(CHOSEN.to_owned()),
-            ..PlayerConfig::default()
-        };
-        let mut device = WasapiDevice::new(&events, &chosen, recorder);
+        let chosen = OutputDevice::Chosen(CHOSEN.to_owned());
+        let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);
         // Whether it opened does not matter.
+        let _ = device.open();
+        assert_eq!(device.choose(chosen), OutputDevice::Default);
         let _ = device.open();
         assert_eq!(device.opened_on(), OpenedOn::InPlaceOfChosen);
         let watcher: IMMNotificationClient = DeviceWatcher {

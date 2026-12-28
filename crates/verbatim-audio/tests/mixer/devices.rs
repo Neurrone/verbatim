@@ -118,7 +118,7 @@ fn a_device_reopened_between_polls_is_not_given_again_what_it_played() {
     // both at its next poll.
     harness.device.between_passes(|state| {
         state.queued -= 4;
-        harness.device.notices.default_changed();
+        harness.device.in_use().default_changed();
     });
     harness
         .device

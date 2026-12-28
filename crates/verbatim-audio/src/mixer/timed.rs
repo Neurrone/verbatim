@@ -19,7 +19,7 @@ use super::choice::Tried;
 use super::state::DeviceReport;
 use verbatim_model::OutputDevice;
 
-use crate::{AudioDevice, AudioError, ChangedOver, ClockReading, LastTry, OpenedOn, Signal, Until};
+use crate::{AudioDevice, AudioError, ClockReading, LastTry, OpenedOn, Signal, Until};
 
 /// How long a call into the device may take before it is told: less than the
 /// device's queue lasts ([`DEVICE_QUEUE_MS`](crate::DEVICE_QUEUE_MS)), so a call
@@ -93,8 +93,9 @@ impl AudioDevice for Timed {
         self.timed("open", |device| device.open())
     }
 
-    fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
-        self.timed("change over", |device| device.change_to(output))
+    /// Not timed: it asks nothing of the system.
+    fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+        self.device.choose(output)
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
@@ -168,9 +169,9 @@ mod tests {
             hold();
             SilentDevice::new().open()
         }
-        fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
+        fn choose(&mut self, output: OutputDevice) -> OutputDevice {
             hold();
-            SilentDevice::new().change_to(output)
+            output
         }
         fn queued_frames(&mut self) -> Result<u32, AudioError> {
             hold();
@@ -232,7 +233,7 @@ mod tests {
     }
 
     /// Each call that takes longer than the limit is told, by its name, and
-    /// none that does not, the wait never.
+    /// none that does not, the wait and a choice never.
     #[test]
     fn a_call_longer_than_the_limit_is_told_and_no_other() {
         let calls = |limit| {
@@ -241,7 +242,7 @@ mod tests {
             let mut device = Timed::new(Box::new(Slow), (reports, channel().0), delivery);
             device.limit = limit;
             device.open().unwrap();
-            device.change_to(OutputDevice::Default).unwrap();
+            device.choose(OutputDevice::Default);
             device.queued_frames().unwrap();
             device.write(&[]).unwrap();
             device.start().unwrap();
@@ -263,7 +264,6 @@ mod tests {
             calls(HELD),
             [
                 "open",
-                "change over",
                 "read the queue",
                 "write",
                 "start",

@@ -327,7 +327,8 @@ impl Step<'_> {
         }
     }
 
-    /// The audio thread could open no stream, and lost all up to `through`:
+    /// The audio thread could open no stream, or was given another output device, and
+    /// lost all up to `through`:
     /// everything held ends with it, unless the first part held is later, since a
     /// key or a drop has then let go of what was lost. An earlier end of that part
     /// would have come first, so it was lost with the rest.

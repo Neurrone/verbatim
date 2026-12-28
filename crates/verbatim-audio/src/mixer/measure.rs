@@ -29,7 +29,7 @@ use super::{
     MixerBuilder, OUTBOUND, OutputGeneration, Played, RING, RoomNumber, recover, source_capacity,
 };
 use crate::silent::BUFFER_FRAMES as BUFFER;
-use crate::{AudioDevice, AudioError, ChangedOver, DeviceEvents, MIX, SilentWake, Until};
+use crate::{AudioDevice, AudioError, DeviceEvents, MIX, SilentWake, Until};
 
 /// What a pass must fit: one device period of 10 ms, the period the
 /// store's margin is sized for (`store::RESERVE_MS`).
@@ -54,12 +54,8 @@ impl AudioDevice for Drained {
         Ok(BUFFER)
     }
 
-    fn change_to(&mut self, _: OutputDevice) -> Result<ChangedOver, AudioError> {
-        let unplayed = Some(0);
-        Ok(ChangedOver {
-            buffer: BUFFER,
-            unplayed,
-        })
+    fn choose(&mut self, _: OutputDevice) -> OutputDevice {
+        OutputDevice::Default
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {

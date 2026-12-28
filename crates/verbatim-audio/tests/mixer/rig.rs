@@ -10,23 +10,21 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioTap, ChangedOver, ClockReading, DeviceAnswer, DeviceEvents,
-    DeviceOpened, Lane, LastOpen, LastTry, Mixer, MixerBuilder, OpenedOn, OutputGeneration,
-    OutputNotices, PartControl, PartLane, PassRecorder, PcmFormat, Played, RoomNumber, SoundEnded,
-    SoundRecorder, Until, Waker,
+    AudioDevice, AudioError, AudioTap, ClockReading, DeviceAnswer, DeviceEvents, DeviceOpened,
+    Lane, LastOpen, LastTry, Mixer, MixerBuilder, OpenedOn, OutputGeneration, OutputNotices,
+    PartControl, PartLane, PassRecorder, PcmFormat, Played, RoomNumber, SoundEnded, SoundRecorder,
+    Until, Waker,
 };
 use verbatim_model::{OutputDevice, SpeechMark, UtteranceEnding, UtteranceId};
 use verbatim_settings::{AwakeSeconds, PlayerConfig};
 
-use crate::followed::Followed;
 use crate::sounds::{assert_frames, level};
 
 /// One frame per millisecond, mono: small numbers that make positions easy to
 /// follow. A source may then hold 80 frames unplayed.
 pub(super) const PCM: PcmFormat = PcmFormat::mono(NonZeroU32::new(1_000).unwrap());
 
-/// The device's queue, in frames, where the test gives a device changed over to no
-/// other.
+/// The device's queue, in frames.
 const BUFFER: NonZeroU32 = NonZeroU32::new(10).unwrap();
 
 pub(super) const WAIT: Duration = Duration::from_secs(5);
@@ -68,8 +66,6 @@ pub(super) enum Noise {
 #[derive(Default)]
 pub(super) struct DeviceState {
     pub(super) queued: u32,
-    /// How many frames the open stream's buffer holds.
-    buffer: u32,
     /// Every frame the mixer has written, in order.
     pub(super) written: Vec<f32>,
     pub(super) stops: u32,
@@ -88,8 +84,6 @@ pub(super) struct DeviceState {
     pub(super) wait_limits: Vec<(Until, Duration)>,
     /// How many times the mixer has opened the device.
     pub(super) opens: u32,
-    /// How many times it has asked for another output device.
-    pub(super) changes: u32,
     /// Whether an open that has begun returns.
     opening: Opening,
     /// Whether it plays white noise, as the mixer last said.
@@ -121,8 +115,8 @@ pub(super) struct ManualDevice {
     pub(super) state: Arc<(Mutex<DeviceState>, Condvar)>,
     /// The output device chosen.
     pub(super) output: OutputDevice,
-    /// What the system has told of the devices.
-    pub(super) notices: Followed,
+    /// What the system has told of the output device in use.
+    pub(super) notices: Arc<Mutex<Arc<OutputNotices>>>,
     /// The devices that are there beside the default one.
     pub(super) there: Arc<Mutex<BTreeSet<&'static str>>>,
     pub(super) last_open: Arc<Mutex<LastOpen>>,
@@ -141,8 +135,6 @@ pub(super) struct ManualDevice {
     pub(super) noise_again: Option<Duration>,
     /// The device has no clock, as the silent device has none.
     pub(super) clockless: bool,
-    /// The buffer of the next device changed over to, where it is not [`BUFFER`].
-    pub(super) changed_buffer: Option<NonZeroU32>,
     /// Why the next opens fail, in order.
     pub(super) open_failures: Arc<Mutex<VecDeque<&'static str>>>,
     /// The audio thread's allocations and frees, as counted at its last
@@ -172,14 +164,14 @@ impl ManualDevice {
     /// The default device changes, and the mixer is woken, as Windows' callback
     /// wakes it.
     pub(super) fn change_default(&self) {
-        self.notices.default_changed();
+        self.in_use().default_changed();
         self.play(0);
     }
 
     /// A device for the chosen one, [`CHOSEN`], which is there or not.
     pub(super) fn choosing(there: bool) -> Self {
         Self {
-            notices: Followed::of(chosen(CHOSEN)),
+            notices: Arc::new(Mutex::new(Arc::new(OutputNotices::new(chosen(CHOSEN))))),
             output: chosen(CHOSEN),
             there: Arc::new(Mutex::new(there.then_some(CHOSEN).into_iter().collect())),
             clockless: true,
@@ -197,7 +189,7 @@ impl ManualDevice {
     /// Returns whether it is one the mixer chose.
     pub(super) fn take(&self, id: &'static str) -> bool {
         self.there.lock().unwrap().remove(id);
-        let told = self.notices.each(|of| of.unavailable(id));
+        let told = self.in_use().unavailable(id);
         self.play(0);
         told
     }
@@ -212,9 +204,14 @@ impl ManualDevice {
     /// Returns whether it is one the mixer chose.
     pub(super) fn plug_in(&self, id: &'static str) -> bool {
         self.there.lock().unwrap().insert(id);
-        let told = self.notices.each(|of| of.available(id));
+        let told = self.in_use().available(id);
         self.play(0);
         told
+    }
+
+    /// The notices of the output device in use.
+    pub(super) fn in_use(&self) -> Arc<OutputNotices> {
+        Arc::clone(&self.notices.lock().unwrap())
     }
 
     /// Which device `of` has opened now.
@@ -416,44 +413,24 @@ impl DeviceEvents for ManualDevice {
 
 impl AudioDevice for ManualDevice {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
-        *self.last_open.lock().unwrap() = self.look(&self.notices.in_use());
+        *self.last_open.lock().unwrap() = self.look(&self.in_use());
         self.begin_open(|state| {
             state.queued = 0;
             state.stream = Stream::Stopped;
             state.opens += 1;
         })?;
-        self.state.0.lock().unwrap().buffer = BUFFER.get();
         Ok(BUFFER)
     }
 
-    /// The old stream plays on, by [`play`](Self::play), until the open returns.
-    fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
-        self.count_allocations();
+    fn choose(&mut self, output: OutputDevice) -> OutputDevice {
         let new = Arc::new(OutputNotices::new(output));
-        let old = self.notices.in_use();
-        *self.notices.0.lock().unwrap() = vec![Arc::clone(&old), Arc::clone(&new)];
-        let last = self.look(&new);
-        let opened = self.begin_open(|state| state.changes += 1);
-        let stays = if opened.is_ok() {
-            new
-        } else {
-            Arc::clone(&old)
-        };
-        *self.notices.0.lock().unwrap() = vec![stays];
-        opened?;
-        let buffer = self.changed_buffer.unwrap_or(BUFFER);
-        let was = std::mem::replace(&mut *self.last_open.lock().unwrap(), last);
-        let failed = self.fail.swap(false, Ordering::SeqCst) || old.lost(was);
-        let mut state = self.state.0.lock().unwrap();
-        state.stream = Stream::Stopped;
-        state.buffer = buffer.get();
-        let queued = std::mem::take(&mut state.queued);
-        let unplayed = (!failed).then_some(queued);
-        Ok(ChangedOver { buffer, unplayed })
+        let before = std::mem::replace(&mut *self.notices.lock().unwrap(), new);
+        *self.last_open.lock().unwrap() = LastOpen::default();
+        before.output().clone()
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
-        let lost = self.notices.in_use().lost(*self.last_open.lock().unwrap());
+        let lost = self.in_use().lost(*self.last_open.lock().unwrap());
         if self.fail.swap(false, Ordering::SeqCst) || lost {
             return Err(AudioError::Device("the device was unplugged".to_owned()));
         }
@@ -469,7 +446,7 @@ impl AudioDevice for ManualDevice {
         let (state, condvar) = &*self.state;
         let mut state = state.lock().unwrap();
         let queued = state.queued + u32::try_from(samples.len()).unwrap();
-        if queued > state.buffer {
+        if queued > BUFFER.get() {
             return Err(AudioError::Device("the buffer is too small".to_owned()));
         }
         state.queued = queued;
@@ -527,8 +504,7 @@ impl AudioDevice for ManualDevice {
     }
 
     fn needs_reopen(&self, went: LastTry) -> bool {
-        self.notices
-            .in_use()
+        self.in_use()
             .asks_for_another(*self.last_open.lock().unwrap(), went)
     }
 

@@ -101,6 +101,12 @@ impl OutputNotices {
         }
     }
 
+    /// The output device chosen.
+    #[must_use]
+    pub const fn output(&self) -> &OutputDevice {
+        &self.output
+    }
+
     /// The system named another default device.
     pub fn default_changed(&self) {
         self.defaults.fetch_add(1, Ordering::AcqRel);

@@ -36,7 +36,7 @@ use verbatim_audio::{
     DeviceAnswer, DeviceOpened, MIX, MixerBuilder, OutputGeneration, Sound, white_noise,
 };
 use verbatim_audio_wasapi::{WasapiDevice, WasapiEvents};
-use verbatim_model::{OutputDevice, UtteranceId};
+use verbatim_model::{OutputDevice, UtteranceEnding, UtteranceId};
 use verbatim_settings::{AwakeSeconds, PlayerConfig, WhiteNoiseVolume};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Media::Audio::{
@@ -459,96 +459,55 @@ fn with_the_chosen_device_not_there_the_default_one_is_played_on() {
     a_sound_is_heard_on(NO_DEVICE, &default, None);
 }
 
-/// A sound goes on, as it plays, from the default device to the same one chosen by its
-/// ID and back: each of its frames is heard once and in order, with silence only where
-/// it changes over. How long that is, and how long each change took, it prints.
+/// Another device chosen as a sound plays, the default one by its ID, cuts it, and the
+/// next sound is heard whole there.
 #[test]
 #[ignore = "needs a sound device (Claude, 2026-12-28): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
-fn a_sound_goes_on_in_a_device_chosen_as_it_plays() {
+fn a_sound_is_heard_on_a_device_chosen_as_another_plays() {
     let calls = Calls::default();
     let mut builder = mixer(&kept_awake(0), &calls);
-    let source = builder.source(Box::new(|_ended| {}));
+    let (ended, told_ended) = mpsc::channel();
+    let source = builder.source(Box::new(move |end| ended.send(end).unwrap()));
     let mut lane = builder.lane(source);
     let _mixer = builder.start().unwrap();
-    let mut capture = Capture::start();
-    // The capture joins a process's first stream as that opens, so one is open first.
-    let opened = sound(100).iter().flat_map(|sample| [*sample; 2]).collect();
-    let opened = Sound::from_pcm(MIX, opened).unwrap();
-    lane.play(UtteranceId(1), &opened, 1.0).unwrap();
-    heard(&mut capture);
-    capture.until("a pause", |left| {
-        let end = left.len().checked_sub(PAUSE)?;
-        let silent = left[end..].iter().all(|sample| sample.abs() < SILENT);
-        silent.then_some(())
+    // A capture of this process alone misses the start of a stream opened after another
+    // has gone.
+    let (_, default) = outputs();
+    let mut capture = Capture::of_all_on(&default);
+    let long = Sound::from_pcm(MIX, vec![800; 48_000 * 2 * 2]).unwrap();
+    lane.play(UtteranceId(1), &long, QUIET).unwrap();
+    capture.until("some of the sound", |left| {
+        left.iter()
+            .any(|sample| sample.abs() >= SILENT)
+            .then_some(())
     });
-    capture.clear();
-
-    let start = now();
-    let given: Vec<i16> = (1..=25).flat_map(sound).collect();
-    let stereo = given.iter().flat_map(|sample| [*sample; 2]).collect();
+    let (tell, told) = mpsc::channel();
+    let answer = DeviceAnswer::new(move |opened| tell.send(opened).unwrap());
+    let same = OutputDevice::Chosen(id(&default));
+    lane.change_device(same, answer).unwrap();
+    let limit = Duration::from_secs(3);
+    assert_eq!(told.recv_timeout(limit), Ok(DeviceOpened::Opened));
+    let cut = told_ended.recv_timeout(limit).unwrap();
+    assert_eq!(cut.ending, UtteranceEnding::Cancelled);
+    let sound = sound(100);
+    let stereo = sound.iter().flat_map(|sample| [*sample; 2]).collect();
     let stereo = Sound::from_pcm(MIX, stereo).unwrap();
+    let start = now();
     lane.play(UtteranceId(2), &stereo, QUIET).unwrap();
-    let same = OutputDevice::Chosen(id(&outputs().1));
-    for (output, once_heard) in [(same, 12_000), (OutputDevice::Default, 28_000)] {
-        capture.until("some of the sound", |left| {
-            let heard = left.iter().filter(|sample| sample.abs() >= SILENT);
-            (heard.count() >= once_heard).then_some(())
-        });
-        let (tell, told) = mpsc::channel();
-        let answer = DeviceAnswer::new(move |opened| tell.send(opened).unwrap());
-        lane.change_device(output, answer).unwrap();
-        let opened = told.recv_timeout(Duration::from_secs(3));
-        assert_eq!(opened, Ok(DeviceOpened::Opened));
-    }
-    let heard = capture.until("all of the sound", |left| {
-        let heard = left.iter().filter(|sample| sample.abs() >= SILENT);
-        (heard.count() >= given.len()).then(|| left.to_vec())
-    });
-    let first = heard.iter().position(|sample| sample.abs() >= SILENT);
-    let mut given = given
+    let given: Vec<f32> = sound
         .iter()
-        .map(|sample| f32::from(*sample) / 32_768.0 * QUIET);
-    let mut silences = Vec::new();
-    let mut silent = 0;
-    let quiet = 400.0 / 32_768.0 * QUIET;
-    for (frame, sample) in heard.iter().enumerate().skip(first.unwrap()) {
-        if sample.abs() < quiet {
-            silent += 1;
-            continue;
-        }
-        if silent > 0 {
-            silences.push(silent);
-            silent = 0;
-        }
-        let Some(expected) = given.next() else {
-            panic!("more was heard than given: {}", calls.told(start));
-        };
-        assert!(
-            (sample - expected).abs() < quiet,
-            "frame {frame} is {sample}, not {expected}: {}",
-            calls.told(start)
-        );
-    }
-    let ms = |frames: &u32| f64::from(*frames) / 48.0;
-    let silent: Vec<f64> = silences.iter().map(ms).collect();
-    // Windows may capture nothing while no stream plays: then a packet comes later
-    // than the frames of the one before it last.
-    let late: Vec<f64> = capture
-        .told
-        .windows(2)
-        .map(|two| {
-            let units = i32::try_from(two[1].at - two[0].at).unwrap();
-            f64::from(units) / 10_000.0 - ms(&two[0].frames)
-        })
-        .filter(|late| *late >= 1.0)
+        .map(|sample| f32::from(*sample) / 32_768.0 * QUIET)
         .collect();
-    let calls_told = calls.told(start);
-    let changes: Vec<_> = calls_told
-        .lines()
-        .filter(|line| line.contains("change over"))
-        .collect();
-    println!("silent for {silent:.2?} ms, packets late by {late:.2?} ms, the calls: {changes:?}");
-    assert!(silences.len() <= 2, "{silences:?}: {}", calls.told(start));
+    // The end of the first may be captured before it.
+    let heard = capture.until("the next sound", |left| {
+        let same = |(heard, given): (&f32, &f32)| (heard - given).abs() < SILENT;
+        let begins = left
+            .windows(64)
+            .position(|heard| heard.iter().zip(&given).all(same))?;
+        left.get(begins..begins + SOUND).map(<[f32]>::to_vec)
+    });
+    let differs = difference(&heard, &given, SILENT);
+    assert_eq!(differs, None, "{}", calls.told(start));
 }
 
 /// Four sounds with a pause before each, on a device kept awake for `awake` seconds.

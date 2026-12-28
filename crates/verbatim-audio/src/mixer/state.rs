@@ -124,8 +124,7 @@ pub(crate) enum Change {
     Closed(String),
     /// It failed before it had played, for this reason: what wanted to play is lost.
     Unplayed(String),
-    /// None opened, for this reason: what wanted to play is lost, unless it was one on
-    /// another output device just chosen, which leaves the stream before as it was.
+    /// None opened, for this reason: what wanted to play is lost.
     NotOpened(String),
 }
 

@@ -340,6 +340,7 @@ pub(super) fn audio_loop(
         out,
         delivery: Arc::clone(delivery),
         stream: Stream::Closed,
+        chosen: None,
         queue: Queue {
             device: Device::Stopped { ran_dry: false },
             written: 0,
@@ -365,9 +366,7 @@ fn audio_thread(mut audio: AudioLoop, device: &mut Timed) {
             Pass::Wait(until, timeout) => recover::wait(device, until, timeout),
             Pass::Failed(error) => recover::failed(&mut audio, device, &error),
             Pass::Open => recover::open(&mut audio, device),
-            Pass::Device { choice, ran } => {
-                recover::change_over(&mut audio, device, choice, ran);
-            }
+            Pass::Device(choice) => recover::change_over(&mut audio, device, choice),
             Pass::Shutdown => {
                 recover::shut_down(&mut audio, device);
                 return;
@@ -379,7 +378,7 @@ fn audio_thread(mut audio: AudioLoop, device: &mut Timed) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ChangedOver, ClockReading, SilentDevice, SilentWake, Until};
+    use crate::{ClockReading, SilentDevice, SilentWake, Until};
     use std::num::NonZeroU32;
     use verbatim_model::OutputDevice;
     use verbatim_settings::Settings;
@@ -433,8 +432,8 @@ mod tests {
         fn open(&mut self) -> Result<NonZeroU32, AudioError> {
             self.0.open()
         }
-        fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
-            self.0.change_to(output)
+        fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+            self.0.choose(output)
         }
         fn queued_frames(&mut self) -> Result<u32, AudioError> {
             self.0.queued_frames()

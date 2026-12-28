@@ -53,7 +53,7 @@ fn speech_goes_on_where_it_stopped_once_the_next_default_is_named() {
     let device = harness.device.clone();
     device.between_passes(|_| {
         device.fail.store(true, Ordering::SeqCst);
-        device.notices.default_changed();
+        device.in_use().default_changed();
     });
     device.wait_opened(2, "it is opened on the change");
     goes_on_where_it_stopped(&mut harness, before, 2);

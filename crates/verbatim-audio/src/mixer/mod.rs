@@ -30,8 +30,8 @@
 //! given anything was one of the two. A stream that fails while it plays is followed by
 //! one more, opened when the device asks for another or 200 ms after, and what
 //! had not been heard goes on there (`recover.rs`). Another output device chosen
-//! ([`Lane::change_device`]) is opened beside the stream in use, which is let go of
-//! only then, whatever plays (`recover.rs`, `change_over`). What is paused wants nothing,
+//! ([`Lane::change_device`]) is opened at once, as at a start, what was held lost first
+//! as where none opened (`recover.rs`, `change_over`). What is paused wants nothing,
 //! so it is kept through all of this. Silence never stands for the device. With
 //! nothing left to play the stream stays started for
 //! [`PlayerConfig::awake_seconds`](verbatim_settings::PlayerConfig::awake_seconds),
@@ -125,7 +125,7 @@ pub struct SoundEnded {
     /// The sound.
     pub sound: UtteranceId,
     /// How it ended: it played to its end, no device could play it, or the mixer
-    /// stopped first.
+    /// stopped or another output device was chosen first.
     pub ending: UtteranceEnding,
 }
 

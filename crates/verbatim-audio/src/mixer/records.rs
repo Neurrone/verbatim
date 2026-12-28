@@ -153,7 +153,7 @@ pub(crate) struct DeviceChoice {
 pub(crate) enum SoundEnd {
     /// It played to its end.
     Completed,
-    /// The mixer stopped.
+    /// The mixer stopped, or another output device was chosen.
     Cancelled,
     /// No device could play it. The delivery thread writes the reason, so the
     /// audio thread allocates nothing for it.

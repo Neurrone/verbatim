@@ -53,12 +53,8 @@ pub(crate) enum Pass {
     /// Opens a stream, since something wants to play, or the device is to be kept
     /// awake, and none is open on the device to play on.
     Open,
-    /// Changes over to the output device of `choice`.
-    Device {
-        choice: DeviceChoice,
-        /// The device ran until this pass, which may have cut or paused what it held.
-        ran: bool,
-    },
+    /// Changes over to the output device chosen.
+    Device(DeviceChoice),
     /// Stops: the mixer is being dropped.
     Shutdown,
 }
@@ -182,6 +178,8 @@ pub(crate) struct AudioLoop {
     /// ([`PlayerConfig::awake_seconds`](verbatim_settings::PlayerConfig::awake_seconds)).
     pub(crate) awake: Duration,
     pub(crate) sources: Vec<SourceRun>,
+    /// The output device chosen, taken from its lane and not yet tried.
+    pub(crate) chosen: Option<DeviceChoice>,
     pub(crate) out: Producer<Outbound>,
     /// The delivery thread's event.
     pub(crate) delivery: Arc<dyn Signal>,
@@ -214,7 +212,13 @@ impl AudioLoop {
                 Ok(queued) => u64::from(queued),
                 Err(error) => return Pass::Failed(error),
             };
-            queued = self.has_played(queued);
+            let queue = &mut self.queue;
+            queued = queued.min(queue.written.saturating_sub(queue.played));
+            let played = queue.written.saturating_sub(queued);
+            if played > queue.played {
+                queue.played = played;
+                self.stream = self.stream.used();
+            }
         }
         self.feed_tap();
         let padding = queued;
@@ -225,13 +229,12 @@ impl AudioLoop {
         }
 
         self.read_part_controls(device, &mut queued);
-        let choice = self.drain();
+        self.drain();
         self.fire(device.has_clock(), at);
         self.heard_by_clock(device, at);
-        // The stream in use is judged once this one was tried.
-        if let Some(choice) = choice {
+        if let Some(choice) = self.chosen.take() {
             self.end_pass();
-            return Pass::Device { choice, ran };
+            return Pass::Device(choice);
         }
         // What the old stream had played was read and told above, so that
         // another is given nothing again that was heard.
@@ -298,20 +301,6 @@ impl AudioLoop {
         Pass::Wait(Until::Woken, timeout.min(more_noise))
     }
 
-    /// The open stream still holds `queued` frames: what it was given before them has
-    /// played. Returns how many of the mixer's it holds, which leaves out the device's
-    /// own.
-    pub(crate) fn has_played(&mut self, queued: u64) -> u64 {
-        let queue = &mut self.queue;
-        let queued = queued.min(queue.written.saturating_sub(queue.played));
-        let played = queue.written.saturating_sub(queued);
-        if played > queue.played {
-            queue.played = played;
-            self.stream = self.stream.used();
-        }
-        queued
-    }
-
     /// When a device that has nothing to play from `at` on is kept awake until;
     /// `None` where it is never kept so.
     pub(crate) fn awake_from(&self, at: Instant) -> Option<Instant> {
@@ -352,7 +341,7 @@ impl AudioLoop {
     /// `ran` until this pass, which found it dry or cut or paused what it held, is
     /// kept awake for the settings' time, or stopped if that is none; one that is
     /// awake is stopped once its time is over.
-    pub(crate) fn rest(
+    fn rest(
         &mut self,
         device: &mut dyn AudioDevice,
         ran: bool,
@@ -428,7 +417,7 @@ impl AudioLoop {
             && self.sources.iter().any(|run| {
                 run.lanes.iter().any(|lane| {
                     let next = lane.records.peek();
-                    next.is_ok_and(|record| admits(&run.store, true, record))
+                    next.is_ok_and(|record| admits(&run.store, true, self.chosen.is_none(), record))
                 })
             })
     }
@@ -467,7 +456,7 @@ impl AudioLoop {
     }
 
     /// Gives the tap the frames that have played since it was last fed.
-    pub(crate) fn feed_tap(&mut self) {
+    fn feed_tap(&mut self) {
         let Some(tap) = self.tap.as_mut() else {
             return;
         };
@@ -488,13 +477,12 @@ impl AudioLoop {
     }
 
     /// Takes every record its source has room for from every lane, in each
-    /// lane's order, up to one that chooses another output device, which it returns:
-    /// the rest is taken once that was tried.
-    pub(crate) fn drain(&mut self) -> Option<DeviceChoice> {
+    /// lane's order.
+    pub(crate) fn drain(&mut self) {
         for SourceRun { store, lanes, .. } in &mut self.sources {
             for lane in lanes {
                 while let Ok(record) = lane.records.peek() {
-                    if !admits(store, !self.out.is_full(), record) {
+                    if !admits(store, !self.out.is_full(), self.chosen.is_none(), record) {
                         break;
                     }
                     // The record just peeked at.
@@ -512,13 +500,12 @@ impl AudioLoop {
                         Record::Play { sound, voice } => store.play(sound, voice),
                         Record::Finish { part } => store.finish(part),
                         Record::Room(room) => store.room(room),
-                        Record::Device(choice) => return Some(choice),
+                        Record::Device(choice) => self.chosen = Some(choice),
                         Record::Awake(awake) => self.awake = awake,
                     }
                 }
             }
         }
-        None
     }
 
     /// Reads the controls of each source of parts, before any of its records,
@@ -673,8 +660,9 @@ impl AudioLoop {
 }
 
 /// Whether `store`, and the outbound ring when `ring` says it has room,
-/// have room for what `record` adds.
-fn admits(store: &SourceState, ring: bool, record: &Record) -> bool {
+/// have room for what `record` adds. A choice of an output device has it once the one
+/// before was `tried`.
+fn admits(store: &SourceState, ring: bool, tried: bool, record: &Record) -> bool {
     match record {
         // Let go of as it is taken, a sound's memory by the ring.
         Record::Frames { part, .. } | Record::Mark { part, .. } | Record::Finish { part }
@@ -689,6 +677,7 @@ fn admits(store: &SourceState, ring: bool, record: &Record) -> bool {
         Record::Mark { .. } | Record::Finish { .. } => store.admits_event(),
         Record::Sound { .. } => ring && store.admits_voice(),
         Record::Play { .. } => store.admits_play(),
-        Record::Device(_) | Record::Awake(_) => true,
+        Record::Device(_) => tried,
+        Record::Awake(_) => true,
     }
 }

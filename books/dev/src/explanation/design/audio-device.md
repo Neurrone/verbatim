@@ -28,7 +28,7 @@ A source of the mixer, speech's or a sound's, **wants to play** when it is not p
 
 ## The rules
 
-- **One is opened for something to play**, when none is open or a notice of Windows' has since asked for another ("The output device"), or to go on keeping the device awake ("Keeping the device awake"). Nothing is opened at the start or once the awake time is over, but for another device chosen, which is opened at once and left stopped, and an open stream is kept while idle. A part wants to play before its audio has come, so the open runs beside the synthesis.
+- **One is opened for something to play**, when none is open or a notice of Windows' has since asked for another ("The output device"), or to go on keeping the device awake ("Keeping the device awake"). Nothing is opened at the start or once the awake time is over, but for another device chosen, and an open stream is kept while idle. A part wants to play before its audio has come, so the open runs beside the synthesis.
 - **Any failure ends a stream**, whatever its error, since a remote session's end gives codes no list holds (`nvda/source/nvwave.py` 351 to 353). Each source goes back to the first frame not yet heard.
 - **A stream that failed as it played** is followed by one more, opened when such a notice comes, or after 200 ms (`REOPEN_WAIT`), whichever is first. No other wake opens it. Windows may tell of a lost device before it has named the next, and a device being reconfigured refuses a stream for some 60 ms, so an open at once would lose speech that NVDA keeps. The 200 ms is the longest NVDA waits before it looks again (409 to 415) (Claude, 2026-12-23).
 - **An open that fails, or a stream that fails before it has played**, was the one try of what wanted to play. Everything that wanted to play is lost, with what stands behind it in the lanes. The mixer plays nothing at or below the newest generation lost, and tells speech of that one once the lanes hold no more to lose, so that what is said once speech knows has a try of its own. No mark in it is told, so nothing seems heard that was not.
@@ -36,11 +36,11 @@ A source of the mixer, speech's or a sound's, **wants to play** when it is not p
 - **A loss ends everything speech holds**, so say-all stops where it was, on the line being read. The next thing said tries again. What was lost is not kept for the second try, which is for the device alone (Dickson, 2026-12-27; "Keeping the device awake"). If a key had already let go of what was lost, the loss ends nothing said since.
 - **A loss is a warning in the log, not an error.** An error plays the error sound, whose own open would fail and log another, without end.
 
-**What bounds the opens.** A failed open leaves nothing that wants to play, so there is one for each thing said. A choice adds its own try, and one more of the old device where an open for something held had just failed. To keep the device awake there is one for each notice, and one for the loss of a stream that had played. After any of these fails, at most one more follows by itself, and a stream lost before anything played on it is such a failure. A stream that fails again and again must have played something new each time, with a wait between unless a notice came too.
+**What bounds the opens.** A failed open leaves nothing that wants to play, so there is one for each thing said. A choice adds its own try. To keep the device awake there is one for each notice, and one for the loss of a stream that had played. After any of these fails, at most one more follows by itself, and a stream lost before anything played on it is such a failure. A stream that fails again and again must have played something new each time, with a wait between unless a notice came too.
 
 **What an open holds up** is the audio thread alone. A key's cut waits for an open under way; Core, the hook and speech's thread wait for none.
 
-**Three notices** are taken from Windows: that the default output device changed, that the chosen one can be played on again, and that it no longer can. Each raises a count, which each open and pass compares, and wakes the audio thread, which may be waiting to open again with no stream to bring a pass (Claude, 2026-12-23). The third is a failure of the stream on the chosen device, which nothing else tells of while nothing plays (Claude, 2026-12-27). While another device is opened, each notice is counted for it and for the one in use, so that whichever stays has missed none. Any other device that arrives needs no notice, since the next open finds it.
+**Three notices** are taken from Windows: that the default output device changed, that the chosen one can be played on again, and that it no longer can. Each raises a count, which each open and pass compares, and wakes the audio thread, which may be waiting to open again with no stream to bring a pass (Claude, 2026-12-23). The third is a failure of the stream on the chosen device, which nothing else tells of while nothing plays (Claude, 2026-12-27). Any other device that arrives needs no notice, since the next open finds it.
 
 A failed wait of the audio thread or the delivery thread, which only a broken handle causes, panics, so that Core is started again. A call into the device that takes too long is logged, and nothing watches for one that never returns ([ADR 0010](../../reference/adr/0010-the-guardian.md)).
 
@@ -60,12 +60,12 @@ A failed wait of the audio thread or the delivery thread, which only a broken ha
 
 The audio thread is made with three values: the device, the awake time and the white noise's volume. The first two can change while it runs, each by a record of its own in the lane that carries sounds ([`lane.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/mixer/lane.rs)). Core asks for both as the settings dialog keeps them. The Audio page lists the devices itself: as it is first shown the GUI's thread asks Windows ([`listing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio-wasapi/src/listing.rs)), and it keeps the list until the dialog closes. What Core does with the answer about a device is in [The settings and their dialog](settings.md), "Another audio device".
 
-**Another device** is opened beside the one in use, between two passes (`recover.rs`, `change_over`):
+**Another device** cuts what plays and starts afresh, between two passes (`recover.rs`, `change_over`) (Dickson, 2026-12-28):
 
-- **If it opens**, the old stream is stopped, and says how much it still held. Everything goes on in the new one from there, speech and sounds alike, so nothing is lost or heard twice. While it opens the old one plays what it holds, up to 80 ms, and then nothing.
-- **If it does not**, nothing has changed, and the old stream goes on. The failed device leaves no trace in what later notices are judged by.
-- **The awake time** goes on for what is left of it. Where the old one was playing and nothing is left to play, the whole of it starts.
-- **An open that fails with the choice waiting** loses nothing: what is held has its try on the new device, or on the old one if that does not open. Only where more stood before the choice than the mixer takes at once is what it took in the rounds before lost.
+- **What plays and what waits is lost**, as by an open that fails, so say-all stops. Speech is told before the device is opened, so nothing waits for it. Paused speech is kept, as through any loss, and its resume plays on the device then in use (Claude, 2026-12-28).
+- **The new device is opened at once, as at the start**: with nothing to play too, so that one that cannot open is told of, and left stopped. The awake time ends with the old stream, and runs again after the next sound (Claude, 2026-12-28).
+- **If it does not open**, the old one is chosen again, and opened for the next thing said.
+- **What is said while it opens** waits, and is heard on whichever device is then in use.
 - **Each choice has one answer**, opened or not, by a token whose drop is the second. The delivery thread gives it, after it has written what became of the streams. A choice that finds its lane full or the mixer stopped is answered at once. Only a failed open is a failure: a device that opens and gives no sound is not looked for.
 
 **Another awake time** holds at once, for what is playing too. Only one that already runs, with nothing playing, keeps its end, as in NVDA (`nvda/source/nvwave.py` 364 to 368).
@@ -153,13 +153,13 @@ Each is a case of the mixer's [`choice.rs`](https://github.com/Neurrone/verbatim
 - **Headphones chosen, and not there at the start.** Everything is heard on the default device. They are switched on as a line is read, and the rest of it is heard in them.
 - **The chosen headphones unplugged as "Chapter two" is read.** 200 ms later it goes on in the default device from where it stopped.
 - **The chosen device lost, returned, or left alone by a new default**, each while the device is running, awake and stopped.
-- **Another device chosen**, which opens or does not, while the device is running, awake, stopped, paused, being waited for after a loss, and never opened; with the cut of the key that chose it in the same pass; and as the mixer ends.
-- **The old device lost as the new one opens.** What it was last seen to have played counts, so up to 80 ms may be heard again. If the new one does not open, the loss is found after.
+- **Another device chosen as say-all reads**, which opens or does not. Say-all stops, and what is said next is heard, though it was said while the device opened.
+- **Another device chosen**, which opens or does not, while the device is awake, never opened, paused, or being waited for after a loss; as an open for something said fails; and as the mixer ends.
 
 ## Limits
 
 - A driver that hangs in the open of a chosen device leaves speech silent, as in any open.
-- What is said between a loss and speech's taking it, or given to the audio thread while the open that fails runs, ends with what was lost. Each is a few milliseconds.
+- What is said between a loss, a choice's among them, and speech's taking it, or given to the audio thread while the open that fails runs, ends with what was lost. Each is a few milliseconds.
 - How long after an unplugged device fails Windows names the next default was not measured. If it is longer than the wait, what was being said is lost. NVDA has the same limit, and may lose less of a long line. A recording's lines show it: each stream opened or closed, and each change of the default.
 - A sound whose open fails takes unpaused speech with it, and speech a sound, since both play through one stream.
 - While another program holds the chosen device alone, everything said is lost, as in NVDA.

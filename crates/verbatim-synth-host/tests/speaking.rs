@@ -25,8 +25,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioTap, ChangedOver, MIX, Mixer, MixerBuilder, PcmFormat,
-    SilentDevice, SilentWake, SoundEnded, SoundListener, Until,
+    AudioDevice, AudioError, AudioTap, MIX, Mixer, MixerBuilder, PcmFormat, SilentDevice,
+    SilentWake, SoundEnded, SoundListener, Until,
 };
 use verbatim_control::plane::Broadcast;
 use verbatim_control::protocol::LatencyRecord;
@@ -192,12 +192,8 @@ impl AudioDevice for Unplugged {
         }
     }
 
-    fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
-        if self.there.load(Ordering::SeqCst) {
-            self.device.change_to(output)
-        } else {
-            Err(AudioError::Device("no device".to_owned()))
-        }
+    fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+        self.device.choose(output)
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
@@ -271,7 +267,7 @@ enum Heard {
 
 /// The end of the utterance `id` where no device could play it.
 fn no_device(id: u64) -> Heard {
-    let why = "there is no audio device".to_owned();
+    let why = "no audio device played it: none opened, or another was chosen".to_owned();
     Heard::How(UtteranceId(id), UtteranceEnding::Failed(why))
 }
 

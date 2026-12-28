@@ -317,9 +317,11 @@ impl Step<'_> {
     }
 }
 
-/// How speech ends that no device could play.
+/// How speech ends that no device played ([`Played::Lost`](verbatim_audio::Played::Lost)).
 fn no_device() -> UtteranceEnding {
-    UtteranceEnding::Failed("there is no audio device".to_owned())
+    UtteranceEnding::Failed(
+        "no audio device played it: none opened, or another was chosen".to_owned(),
+    )
 }
 
 /// The time `delay` after `time`.

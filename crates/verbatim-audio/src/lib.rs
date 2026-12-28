@@ -183,16 +183,6 @@ pub struct ClockReading {
     pub age: Duration,
 }
 
-/// What changing over to another output device gave ([`AudioDevice::change_to`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ChangedOver {
-    /// How many frames the new stream's buffer holds.
-    pub buffer: NonZeroU32,
-    /// How many frames the stream before still held as it was stopped, which are
-    /// never played on it; `None` where none was open, or it could no longer say.
-    pub unplayed: Option<u32>,
-}
-
 /// Wakes a device's [`AudioDevice::wait`] early, from any thread.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
@@ -282,16 +272,9 @@ pub trait AudioDevice {
     /// [`AudioError::Device`] when no stream opened, for whatever reason.
     fn open(&mut self) -> Result<NonZeroU32, AudioError>;
 
-    /// Opens a stream on `output`, or on the default device while that is not there,
-    /// as [`open`](Self::open) does, and only once it has opened lets go of the one
-    /// before: `output` is then the device this is made for. The old one plays what it
-    /// holds meanwhile.
-    ///
-    /// # Errors
-    ///
-    /// [`AudioError::Device`] when no stream opened. Nothing has then changed: the
-    /// stream before goes on, if one is open, and every notice is judged as it was.
-    fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError>;
+    /// Makes `output` the device this is made for, and returns the one before. Asked
+    /// with no stream open, and opens none: the next [`open`](Self::open) is on it.
+    fn choose(&mut self, output: OutputDevice) -> OutputDevice;
 
     /// Frames written but not yet played.
     ///
@@ -340,8 +323,7 @@ pub trait AudioDevice {
     fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError>;
 
     /// Whether another stream should be opened for what plays, since the device
-    /// to play on may be another than at the last [`open`](Self::open), or the last
-    /// [`change_to`](Self::change_to) that opened: the default device has changed
+    /// to play on may be another than at the last [`open`](Self::open): the default device has changed
     /// and that was opened, or the chosen one has returned, or, where the last try
     /// `went` wrong on it, has gone
     /// ([`OutputNotices::asks_for_another`]). Such a notice ends any
@@ -353,7 +335,7 @@ pub trait AudioDevice {
     }
 
     /// Which device the last [`open`](Self::open) was for, whether or not it
-    /// succeeded, or the last [`change_to`](Self::change_to) that did: read after one that did, for the log and the recording alone. By
+    /// succeeded: read after one that did, for the log and the recording alone. By
     /// default the default one, for a device that is the only one.
     fn opened_on(&self) -> OpenedOn {
         OpenedOn::Default

@@ -11,7 +11,7 @@ use super::records::{DeviceChoice, Record, SoundEnd};
 use super::run::AudioLoop;
 use super::state::{Change, DeviceReport, Stream, Try};
 use super::timed::Timed;
-use crate::{AudioDevice, AudioError, ChangedOver, Until};
+use crate::{AudioDevice, AudioError, Until};
 
 /// How long after a stream failed while it played another is opened, and after a
 /// first try failed the second is made, unless the device asks for another first
@@ -57,66 +57,36 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
             changed(audio, device, Change::NotOpened(error.to_string()));
             // What came while the open ran has a try of its own.
             if wants {
-                lose(audio, device);
+                lose(audio, device, SoundEnd::Unplayable);
             }
         }
     }
     audio.end_pass();
 }
 
-/// Changes over to the output device of `choice`, and answers it. One that opens takes
-/// over what the stream in use, if one is, had not played, kept awake for what is left
-/// of the awake time, or for the whole of it where that one played and nothing wants to
-/// any more. One that does not leaves everything as it was. `ran` is whether the device
-/// ran until the pass that took the choice.
-pub(crate) fn change_over(
-    audio: &mut AudioLoop,
-    device: &mut Timed,
-    choice: DeviceChoice,
-    ran: bool,
-) {
+/// Plays from here on on the output device of `choice`, and answers it. What is held is
+/// lost, as where none opened, and told before the device is opened as at the start,
+/// so that what is said meanwhile is kept for it. Where it does not open, the one before
+/// is chosen again, which opens for what is said next.
+pub(crate) fn change_over(audio: &mut AudioLoop, device: &mut Timed, choice: DeviceChoice) {
     let DeviceChoice { output, answer } = choice;
-    let kept_awake = match device.change_to(output) {
-        Ok(ChangedOver { buffer, unplayed }) => {
-            let now = Instant::now();
-            // What a stream that failed was playing may have been cut or paused since.
-            let played = ran || matches!(audio.stream, Stream::Reopening { .. });
-            let awake = audio.awake_until();
-            if audio.stream.buffer().is_some() {
-                if let Some(unplayed) = unplayed {
-                    audio.has_played(unplayed.into());
-                }
-                audio.feed_tap();
-                take_back(audio);
-                let why = "another output device was chosen".to_owned();
-                changed(audio, device, Change::Closed(why));
-            }
-            opened(audio, device, buffer, Try::First);
-            device.answer(Tried::Opened(answer));
-            let whole = || {
-                audio
-                    .awake_from(now)
-                    .filter(|_| played && !audio.wants_to_play())
-            };
-            let until = awake.or_else(whole);
-            until.map_or(Ok(()), |until| audio.start_awake(device, until))
-        }
-        Err(error) => {
-            changed(audio, device, Change::NotOpened(error.to_string()));
-            device.answer(Tried::NotOpened(answer));
-            // Where that pass took back what the device held, it left the rest of
-            // itself undone.
-            if audio.queue.device.running() {
-                Ok(())
-            } else {
-                audio.rest(device, ran, Instant::now())
-            }
-        }
-    };
-    if let Err(error) = kept_awake {
-        failed(audio, device, &error);
+    if audio.stream.buffer().is_some() {
+        close(audio, device);
+        let why = "another output device was chosen".to_owned();
+        changed(audio, device, Change::Closed(why));
     }
+    audio.stream = Stream::Closed;
+    lose(audio, device, SoundEnd::Cancelled);
     audio.end_pass();
+    let before = device.choose(output);
+    open(audio, device);
+    let tried = if audio.stream.buffer().is_some() {
+        Tried::Opened(answer)
+    } else {
+        device.choose(before);
+        Tried::NotOpened(answer)
+    };
+    device.answer(tried);
 }
 
 /// What follows a failed try, `this`, in which what wanted to play is lost, if
@@ -162,7 +132,7 @@ pub(crate) fn failed(audio: &mut AudioLoop, device: &mut Timed, error: &AudioErr
             audio.stream = none_open(audio, this, wants, awake);
             changed(audio, device, Change::Unplayed(why));
             if wants {
-                lose(audio, device);
+                lose(audio, device, SoundEnd::Unplayable);
             }
         }
         Stream::Rested(_, this) if !wants => {
@@ -184,16 +154,10 @@ pub(crate) fn failed(audio: &mut AudioLoop, device: &mut Timed, error: &AudioErr
 }
 
 /// Lets go of the open stream: what it had queued is discarded, every source
-/// rewound to what had played and what is due reported.
+/// rewound to what had played and what is due reported. A start among it waits for no
+/// clock: the stream's can no longer be read, and the next one's says nothing of it.
 fn close(audio: &mut AudioLoop, device: &mut Timed) {
     device.stop();
-    take_back(audio);
-}
-
-/// The stream that was open is stopped, and holds nothing any more: every source goes
-/// back to what had played, and what is due is told. A start among it waits for no
-/// clock: the stream's can no longer be read, and the next one's says nothing of it.
-fn take_back(audio: &mut AudioLoop) {
     let queue = &mut audio.queue;
     queue.device = queue.device.stopped();
     queue.written = queue.played;
@@ -220,8 +184,8 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32, this: T
     changed(audio, device, Change::Opened(buffer, device.opened_on()));
 }
 
-/// All that the sources not paused hold is lost, and what stands in their lanes
-/// with it, or each would try an open of its own. The cuts and pauses made while
+/// All that the sources not paused hold is lost, their sounds ended as `sounds`, and
+/// what stands in their lanes with it, or each would try an open of its own. The cuts and pauses made while
 /// the open ran are carried out first, as a pass does, so what a key has cut ends
 /// by the key and what is paused is kept.
 ///
@@ -235,36 +199,27 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32, this: T
 /// in that open's first round, and what is said on it before the last round is lost with
 /// no try of its own. It takes a delivery thread that stalled until then (Claude,
 /// 2026-12-27).
-///
-/// An output device chosen meanwhile ends the loss: it is tried, and what is held then
-/// has a try there, or on the device before if it does not open.
-fn lose(audio: &mut AudioLoop, device: &mut Timed) {
+fn lose(audio: &mut AudioLoop, device: &mut Timed, sounds: SoundEnd) {
     let mut queued = 0;
-    let choice = loop {
+    loop {
         audio.read_part_controls(device, &mut queued);
-        let choice = audio.drain();
-        if choice.is_some() {
-            break choice;
-        }
+        audio.drain();
         for run in &mut audio.sources {
             if !run.store.paused {
                 run.store.lose_parts();
-                run.store.end_all(SoundEnd::Unplayable);
+                run.store.end_all(sounds);
             }
         }
         audio.fire(false, Instant::now());
         // What there was no room for until all before it was lost.
         if !audio.more_to_take() {
-            break None;
+            break;
         }
-    };
+    }
     for run in &mut audio.sources {
         run.store.loss_over();
     }
     audio.fire(false, Instant::now());
-    if let Some(choice) = choice {
-        change_over(audio, device, choice, false);
-    }
 }
 
 /// Has the delivery thread log `change`, and writes it to the recording.
@@ -296,6 +251,9 @@ pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Timed) {
     device.stop();
     device.noise(false);
     audio.queue.device = audio.queue.device.stopped();
+    if let Some(choice) = audio.chosen.take() {
+        device.answer(Tried::NotOpened(choice.answer));
+    }
     for run in &mut audio.sources {
         run.store.end_all(SoundEnd::Cancelled);
         for lane in &mut run.lanes {
@@ -381,8 +339,8 @@ mod tests {
             }
             self.0.open()
         }
-        fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
-            self.0.change_to(output)
+        fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+            self.0.choose(output)
         }
         fn queued_frames(&mut self) -> Result<u32, AudioError> {
             self.0.queued_frames()

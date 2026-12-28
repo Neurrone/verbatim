@@ -109,9 +109,9 @@ Verbatim plays on the same device in each case, and goes on from where it stoppe
 
 ### Speech and sounds as the audio device is changed
 
-When the output device is changed in its settings, NVDA loads its synthesizer again, which ends what is being said (`gui/settingsDialogs.py` 3792 to 3798; `synthDriverHandler.py` 529 to 533). A sound that plays ends on the old device, since each sound has a player of its own (`playWaveFile`, `nvwave.py`). In Verbatim both go on on the new device from where they were.
+When the output device is changed in its settings, NVDA loads its synthesizer again, which ends what is being said (`gui/settingsDialogs.py` 3792 to 3798; `synthDriverHandler.py` 529 to 533). A sound that plays ends on the old device, since each sound has a player of its own (`playWaveFile`, `nvwave.py`). In Verbatim both end, and nothing goes on on the old device. Paused speech is kept, and its resume plays on the new device.
 
-**Approved** (Dickson, 2026-12-28).
+**Approved** (Dickson, 2026-12-28), but for paused speech, which is **pending**.
 
 ### A new audio device that cannot be opened
 

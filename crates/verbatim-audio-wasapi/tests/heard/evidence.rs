@@ -6,9 +6,7 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use verbatim_audio::{
-    AudioDevice, AudioError, ChangedOver, ClockReading, LastTry, OpenedOn, Until,
-};
+use verbatim_audio::{AudioDevice, AudioError, ClockReading, LastTry, OpenedOn, Until};
 use verbatim_model::OutputDevice;
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
@@ -192,10 +190,10 @@ impl<D: AudioDevice> AudioDevice for Logged<D> {
         self.logged(D::open, |buffer| format!("open: {buffer:?}"))
     }
 
-    fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
+    fn choose(&mut self, output: OutputDevice) -> OutputDevice {
         self.logged(
-            |device| device.change_to(output),
-            |changed| format!("change over: {changed:?}"),
+            |device| device.choose(output),
+            |before| format!("choose, before: {before:?}"),
         )
     }
 
