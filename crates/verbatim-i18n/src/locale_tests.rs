@@ -163,3 +163,121 @@ fn a_listed_file_that_cannot_be_read_is_left_out() {
     assert_eq!(languages, [tag("en")]);
     assert_eq!(loader.get("message-no-caret"), "No caret");
 }
+
+/// Loads `asked` from `files`' folder `locale`, giving the languages loaded
+/// and what the message of no caret then says.
+fn load(files: &mut Folders, asked: &str) -> (Vec<LanguageIdentifier>, String) {
+    let loader = new_loader();
+    let languages = Language::read(files, Path::new("locale"), asked)
+        .and_then(|language| language.load_into(&loader))
+        .expect("it loads");
+    (languages, loader.get("message-no-caret"))
+}
+
+/// A folder's name is a tag in any spelling, NVDA's with an underscore and
+/// one of another case among them, and so is what the setting asks for.
+#[test]
+fn a_folder_spelled_otherwise_than_its_tag_is_loaded() {
+    let base = Path::new("locale");
+    for (folder, asked, loaded) in [
+        ("pt_BR", "pt-BR", "pt-BR"),
+        ("pt_BR", "pt_BR", "pt-BR"),
+        ("PT-br", "pt-BR", "pt-BR"),
+        ("DE", "de", "de"),
+        ("de_CH", "de", "de-CH"),
+        ("zh_hant_tw", "zh-Hant-TW", "zh-Hant-TW"),
+        ("de-1996-1901", "de-1901-1996", "de-1901-1996"),
+    ] {
+        let mut files = Folders::one_language(base, folder, "message-no-caret = Translated\n");
+        assert_eq!(
+            load(&mut files, asked),
+            (vec![tag(loaded), tag("en")], "Translated".to_owned()),
+            "{asked} from {folder}"
+        );
+    }
+}
+
+/// A folder whose name is no tag is left out, and the languages beside it
+/// load.
+#[test]
+fn a_folder_whose_name_is_no_tag_is_left_out() {
+    let base = Path::new("locale");
+    let mut files = german(base)
+        .folder(
+            base,
+            &[
+                ("backup of de", EntryKind::Folder),
+                ("de", EntryKind::Folder),
+            ],
+        )
+        .folder(
+            &base.join("backup of de"),
+            &[("verbatim.ftl", EntryKind::File)],
+        )
+        .file(
+            &base.join("backup of de").join("verbatim.ftl"),
+            FileRead::Blob(b"message-no-caret = Backup\n".to_vec()),
+        );
+    assert_eq!(
+        load(&mut files, "de"),
+        (vec![tag("de"), tag("en")], "Keine Einfügemarke".to_owned())
+    );
+}
+
+/// A language's folder without Verbatim's file, empty or holding others, is
+/// no translation, so English speaks.
+#[test]
+fn a_folder_without_verbatims_file_loads_nothing() {
+    let base = Path::new("locale");
+    for held in [&[][..], &[("nvda.ftl", EntryKind::File)]] {
+        let mut files = Folders::default()
+            .folder(base, &[("pt_BR", EntryKind::Folder)])
+            .folder(&base.join("pt_BR"), held)
+            .file(
+                &base.join("pt_BR").join("nvda.ftl"),
+                FileRead::Blob(b"message-no-caret = Other\n".to_vec()),
+            );
+        assert_eq!(
+            load(&mut files, "pt-BR"),
+            (vec![tag("en")], "No caret".to_owned())
+        );
+    }
+}
+
+/// Of several folders of one tag, the one spelled as the tag is wins, or else
+/// the first by name, whichever order they are listed in; one without the
+/// file hides no other's.
+#[test]
+fn one_folder_of_several_of_one_tag_is_chosen() {
+    let base = Path::new("locale");
+    for (folders, without, chosen) in [
+        (&["PT-BR", "pt-BR", "pt_BR"][..], None, "pt-BR"),
+        (&["pt_BR", "pt-BR", "PT-BR"], None, "pt-BR"),
+        (&["pt_br", "PT_BR"], None, "PT_BR"),
+        (&["pt-BR", "pt_BR"], Some("pt-BR"), "pt_BR"),
+    ] {
+        let listed: Vec<_> = folders
+            .iter()
+            .map(|name| (*name, EntryKind::Folder))
+            .collect();
+        let mut files = Folders::default().folder(base, &listed);
+        for name in folders {
+            let folder = base.join(name);
+            files = if without == Some(*name) {
+                files.folder(&folder, &[])
+            } else {
+                files
+                    .folder(&folder, &[("verbatim.ftl", EntryKind::File)])
+                    .file(
+                        &folder.join("verbatim.ftl"),
+                        FileRead::Blob(format!("message-no-caret = {name}\n").into_bytes()),
+                    )
+            };
+        }
+        assert_eq!(
+            load(&mut files, "pt-BR"),
+            (vec![tag("pt-BR"), tag("en")], chosen.to_owned()),
+            "{folders:?}"
+        );
+    }
+}

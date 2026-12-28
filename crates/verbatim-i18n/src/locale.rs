@@ -192,6 +192,17 @@ impl std::error::Error for LocaleError {
 /// i18n-embed 0.16 panics at. Verbatim ships no translations, so the folder
 /// is the user's and small.
 ///
+/// A folder is named by a language tag in any spelling, such as `pt-BR`,
+/// NVDA's `pt_BR` or `PT-br`; one whose name is no tag is left out. Its files
+/// are kept under the tag's own spelling, because i18n-embed finds a language
+/// by parsing a kept folder's name, and asks for the language's file under the
+/// parsed tag's spelling. So each language it finds has the file it asks for.
+///
+/// When several folders name one tag, a file that more than one of them holds
+/// is taken from the folder spelled as the tag is, or else from the first by
+/// name (Claude, 2026-12-28): the choice does not depend on the order Windows
+/// lists them in, and a folder without the file hides no other's.
+///
 /// Deliberately not `i18n_embed::FileSystemAssets`: that type's
 /// `filenames_iter` yields bare file names without the language folder
 /// (i18n-embed 0.16), so language negotiation can never discover a language
@@ -199,9 +210,9 @@ impl std::error::Error for LocaleError {
 /// loader expects.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct LocaleDirAssets {
-    /// Each file read, as `language/file`, with its bytes. A file whose
-    /// list or read failed, or that is not UTF-8, is left out, as if it were
-    /// not there.
+    /// Each file read, as `language/file` with the language in its tag's own
+    /// spelling, each path once, with its text. A file whose list or read
+    /// failed, or that is not UTF-8, is left out, as if it were not there.
     files: Vec<(String, String)>,
 }
 
@@ -224,15 +235,22 @@ impl LocaleDirAssets {
                 return Err(LocaleError::NotListed(base_dir.to_path_buf(), text.lossy()));
             }
         };
-        let mut read = Vec::new();
-        for language in languages
+        // Each folder that names a language, with its tag's own spelling, in
+        // the order its files are taken.
+        let mut folders: Vec<(String, String)> = languages
             .iter()
             .filter(|entry| entry.kind == EntryKind::Folder)
-        {
-            let Some(language) = text(&language.name) else {
-                continue;
-            };
-            let folder = under(base_dir, &language);
+            .filter_map(|entry| {
+                let name = text(&entry.name)?;
+                Some((tag(&name).ok()?.to_string(), name))
+            })
+            .collect();
+        folders.sort_by_cached_key(|(language, name)| {
+            (language.clone(), name != language, name.clone())
+        });
+        let mut read: Vec<(String, String)> = Vec::new();
+        for (language, folder) in folders {
+            let folder = under(base_dir, &folder);
             let Some(units) = Utf16::of_path(&folder) else {
                 continue;
             };
@@ -245,6 +263,10 @@ impl LocaleDirAssets {
                 let Some(name) = text(&file.name) else {
                     continue;
                 };
+                let kept = format!("{language}/{name}");
+                if read.iter().any(|(path, _)| *path == kept) {
+                    continue;
+                }
                 let path = under(&folder, &name);
                 let Some(units) = Utf16::of_path(&path) else {
                     continue;
@@ -254,7 +276,7 @@ impl LocaleDirAssets {
                     .map_err(|miss| missed(&path, miss))?
                     .read();
                 if let Some(text) = bytes.ok().and_then(|bytes| String::from_utf8(bytes).ok()) {
-                    read.push((format!("{language}/{name}"), text));
+                    read.push((kept, text));
                 }
             }
         }
