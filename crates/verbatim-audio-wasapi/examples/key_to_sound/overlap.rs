@@ -30,6 +30,11 @@ enum Round {
     SoundOverSpeech,
     /// The same, on a stream of its own started for it.
     OwnStreamOverSpeech,
+    /// A sound as another plays, by the mixer.
+    SoundOverSound,
+    /// The same on one stream of its own, which is stopped and emptied for the second,
+    /// as NVDA does (`nvda/source/nvwave.py` 125 to 147).
+    OwnStreamCutsItself,
     /// Speech, with nothing playing.
     SpeechAlone,
     /// Speech as a sound plays.
@@ -55,6 +60,8 @@ pub(super) fn overlap(count: usize) {
         Round::SoundAlone,
         Round::SoundOverSpeech,
         Round::OwnStreamOverSpeech,
+        Round::SoundOverSound,
+        Round::OwnStreamCutsItself,
         Round::SpeechAlone,
         Round::SpeechOverSound,
     ] {
@@ -83,15 +90,31 @@ pub(super) fn overlap(count: usize) {
             match round {
                 Round::SoundAlone | Round::SpeechAlone => {}
                 Round::SoundOverSpeech | Round::OwnStreamOverSpeech => speak(400, QUIET),
-                Round::SpeechOverSound => sounds.play(UtteranceId(1), &quiet, 1.0).unwrap(),
+                Round::OwnStreamCutsItself => {
+                    write_silent_frame(&render);
+                    write(&render, 9_000, 0.01);
+                    // SAFETY: a plain COM call on this thread.
+                    unsafe { own.Start() }.unwrap();
+                }
+                Round::SoundOverSound | Round::SpeechOverSound => {
+                    sounds.play(UtteranceId(1), &quiet, 1.0).unwrap();
+                }
             }
-            wait_until(began + 200 * MS + part_of(20 * MS));
+            // While what the first queued still plays: the stream here holds 200 ms.
+            wait_until(began + 120 * MS + part_of(20 * MS));
             let at = now();
             match round {
-                Round::SoundAlone | Round::SoundOverSpeech => {
+                Round::SoundAlone | Round::SoundOverSpeech | Round::SoundOverSound => {
                     sounds.play(UtteranceId(2), &loud, 1.0).unwrap();
                 }
-                Round::OwnStreamOverSpeech => {
+                Round::OwnStreamCutsItself | Round::OwnStreamOverSpeech => {
+                    if round == Round::OwnStreamCutsItself {
+                        // SAFETY: plain COM calls on this thread.
+                        unsafe {
+                            own.Stop().unwrap();
+                            own.Reset().unwrap();
+                        }
+                    }
                     write_silent_frame(&render);
                     write(&render, 2_400, 0.18);
                     // SAFETY: a plain COM call on this thread.

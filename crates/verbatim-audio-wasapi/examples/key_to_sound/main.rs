@@ -15,9 +15,10 @@
 //!   latency.
 //! - `known` plays a sound of its own at times it knows and says how far from them
 //!   the capture has it: the error of every figure here.
-//! - `overlap` times a sound that starts while speech plays, and speech that starts
-//!   while a sound does, in Verbatim's mixer, whose sources share one stream; and the
-//!   same sound on a stream of its own beside the mixer's, as NVDA plays one.
+//! - `overlap` times a sound that starts while speech or another sound plays, and
+//!   speech that starts while a sound does, in Verbatim's mixer, whose sources share
+//!   one stream; and a sound on a stream of its own, beside the mixer's or cutting the
+//!   sound before it there, as NVDA plays one.
 //! - `keys` presses the keys in turn, `--count` times in all. A key is pressed only
 //!   while the window in front has the title, once nothing has sounded for
 //!   `--quiet-ms` and a random part of 20 ms more has passed, so that keys do not
