@@ -447,11 +447,16 @@ jobs:
       # whose video ffmpeg encodes (crates/verbatim-recorder/src/ffmpeg.rs).
       # The test binary and xtask are compiled here, before the timed step,
       # so the group's 11 minutes hold only the agent's start and the
-      # scenarios the table measures.
+      # scenarios the table measures. So is the program a `check dump`
+      # scenario replays its dump by, which the scenario builds with this same
+      # call (`build_dump_replay`, crates/verbatim-e2e/src/scenario/images.rs)
+      # and so finds built. It has a call of its own, since built together with
+      # others its features would change crates they share.
       - name: Build the end-to-end test binary and xtask
         run: |
           cargo test -p verbatim-e2e --test e2e --no-run
           cargo build -p xtask
+          cargo build -p verbatim-scenario-replay
       # The scenarios' video.
       - uses: ./.github/actions/ffmpeg
       # The Windows Terminal scenarios drive the harness's own portable copy
