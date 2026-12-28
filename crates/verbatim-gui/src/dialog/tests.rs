@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 
 use verbatim_config::Settings;
-use verbatim_config::dialog::{ExtensionId, Owner};
+use verbatim_config::dialog::{ExtensionId, Owner, PageId};
 use verbatim_config::pages::{Part, pages};
 use verbatim_model::synth::SynthId;
 
@@ -78,17 +78,7 @@ fn quiet(next: Next) -> Taken {
         next,
         own_anew: false,
         select_closes: false,
-        shows: None,
-        shows_select: false,
         failures: Vec::new(),
-    }
-}
-
-/// The settings dialog is to show `page`, and nothing else is to be done.
-fn shows(page: PageId) -> Taken {
-    Taken {
-        shows: Some(page),
-        ..quiet(Next::Stay)
     }
 }
 
@@ -108,7 +98,7 @@ fn a_window_shows_what_core_has() {
         page,
         shown: shown(&two),
     };
-    assert_eq!(dialog.take(&[show]), shows(PageId::audio()));
+    assert_eq!(dialog.take(&[show]), quiet(Next::Stay));
     assert_eq!(view(&dialog, VOLUME).position, Some(40));
     assert_eq!(view(&dialog, LEVEL).position, Some(4));
 }
@@ -249,7 +239,7 @@ fn what_is_shown_leaves_a_waiting_change_and_one_whose_keep_is_out() {
         page: PageId::general(),
         shown: shown(&of_command),
     };
-    assert_eq!(dialog.take(&[show()]), shows(PageId::general()));
+    assert_eq!(dialog.take(&[show()]), quiet(Next::Stay));
     assert_eq!(view(&dialog, VOLUME).position, Some(40));
     assert_eq!(view(&dialog, SOUNDS).position, Some(0));
     let (number, _) = keep(dialog.apply());

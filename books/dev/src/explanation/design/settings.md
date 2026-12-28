@@ -159,7 +159,8 @@ Core asks the audio thread for it directly, and only the answer puts it in effec
 - **A rate tried, applied, and refused by speech.** The file keeps what it had, and the control shows what runs.
 - **A value tried ends the host, and the user applies it and quits before the answer.** It never reaches the file, so the next start is unharmed.
 - **A rate tried, stepped by the ring, then OK or Cancel.** The step stays.
-- **Select Synthesizer's OK, Escape, then the menu's Settings item.** The page waits until a synthesizer runs. If the switch failed, its box comes first, and the page is refused under it.
+- **Select Synthesizer's OK, Escape twice, then the menu's Settings item.** The page waits until a synthesizer runs. If the switch failed, the page opens and the box comes over it. A page asked for while a box is up is refused.
+- **The settings dialog is shown and a switch begins before the GUI has acted on either.** The dialog opens as its own message shows, with the synthesizer that ran then, and takes what came after.
 - **A new audio device does not open, with the sounds' volume changed beside it.** The volume is saved. The box comes over the dialog, which stays open and shows the device before.
 - **A failure is told of while Select Synthesizer is open over the settings dialog.** The box comes over Select Synthesizer, whichever asked, so closing it leaves the user there. Any box goes over the front dialog, or over the hidden frame where none is open.
 - **OK, then Change... before Core has answered.** Select Synthesizer opens, and the settings dialog stays open under it and after it, as after Apply.

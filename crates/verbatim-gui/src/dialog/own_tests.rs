@@ -2,6 +2,7 @@
 //! and of the others when another synthesizer runs.
 
 use verbatim_config::Settings;
+use verbatim_config::dialog::PageId;
 use verbatim_config::pages::pages;
 use verbatim_model::synth::{RunningSynth, Setting, SettingId, SynthId};
 use verbatim_test_log::logged;

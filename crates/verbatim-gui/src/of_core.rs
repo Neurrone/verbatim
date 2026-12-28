@@ -49,11 +49,6 @@ impl OfCore {
         }
     }
 
-    /// What waited for a box to be up.
-    pub(super) fn behind_a_box(&self) -> Vec<ToDialog> {
-        self.dialog.borrow_mut().behind_a_box()
-    }
-
     fn say(&self, said: Option<FromDialog>) {
         if let Some(said) = said {
             (self.tell)(FromGui::Dialog(said));
@@ -103,10 +98,28 @@ impl Act for Acting<'_> {
 impl GuiCore {
     /// Takes all Core has `told` the settings dialog, in order, and says what is
     /// to be done once nothing else waits.
+    ///
+    /// Each window opens as its own message shows, and then takes what Core said after
+    /// it.
     pub(super) fn dialog_told(&self, told: &[ToDialog]) -> Vec<Later> {
-        if told.is_empty() {
-            return Vec::new();
+        let mut later = Vec::new();
+        let shows = |one: &ToDialog| matches!(one, ToDialog::Show { .. });
+        for told in told.split_inclusive(shows) {
+            later.extend(self.taken(told));
+            if let Some(ToDialog::Show { page, shown }) = told.last() {
+                if *page == PageId::synthesizer() {
+                    self.show_select(shown);
+                } else {
+                    self.show_settings(page, shown);
+                }
+            }
         }
+        later
+    }
+
+    /// Has the windows that are open take what Core has `told`, and says what is to be
+    /// done once nothing else waits.
+    fn taken(&self, told: &[ToDialog]) -> Vec<Later> {
         let of_core = &self.of_core;
         let taken = of_core.dialog.borrow_mut().take(told);
         let mut later: Vec<Later> = taken.failures.into_iter().map(Later::Tell).collect();
@@ -126,26 +139,14 @@ impl GuiCore {
             self.gui.close_select();
         }
         self.gui.refresh_dialog();
-        // An answer after a page was asked for shows the same window.
-        let shown = told.iter().rev().find_map(|told| match told {
-            ToDialog::Show { shown, .. } | ToDialog::Answer { shown, .. } => Some(shown),
-            ToDialog::Notice(_) => None,
-        });
-        if let Some(shown) = shown {
-            if let Some(page) = &taken.shows {
-                self.show_settings(of_core, page, shown);
-            }
-            if taken.shows_select {
-                self.show_select(of_core, shown);
-            }
-        }
         later
     }
 
     /// Opens Select Synthesizer over the settings dialog with what Core has `shown`,
     /// or focuses it. Nothing opens once that dialog has closed, as it has as the GUI
     /// shuts down.
-    fn show_select(&self, of_core: &OfCore, shown: &Shown) {
+    fn show_select(&self, shown: &Shown) {
+        let of_core = &self.of_core;
         if !of_core.dialog.borrow().is_open() {
             return;
         }
@@ -166,7 +167,7 @@ impl GuiCore {
     /// One that is open is focused and keeps its page, as NVDA's is
     /// (`nvda/source/gui/__init__.py`, `popupSettingsDialog`), or Select Synthesizer is
     /// while it is over it.
-    fn show_settings(&self, of_core: &OfCore, page: &PageId, shown: &Shown) {
+    fn show_settings(&self, page: &PageId, shown: &Shown) {
         let Some(running) = &shown.synthesizer else {
             log::defect!(
                 Category::Gui,
@@ -181,7 +182,7 @@ impl GuiCore {
             OpenSettings::FocusExisting => self.focus_foreground(),
             OpenSettings::Create => {
                 let pages = pages(&running.synthesizer);
-                of_core.dialog.borrow_mut().open(&pages, shown);
+                self.of_core.dialog.borrow_mut().open(&pages, shown);
                 // Take the foreground before the dialog exists, so the
                 // process already owns it when the dialog asks for it.
                 self.pre_popup();
@@ -197,10 +198,6 @@ impl GuiCore {
         match later {
             Later::Tell(failure) => {
                 self.pre_popup();
-                if self.of_core.dialog.borrow().has_behind() {
-                    // The box's loop takes what waits for it to be up.
-                    ffi::wake_event_loop();
-                }
                 self.gui.show_failure(&window::failure_box(failure));
             }
             Later::PressOk => {
@@ -285,9 +282,9 @@ impl GuiCore {
     }
 
     /// The user pressed one of the settings dialog's buttons, or did what stands
-    /// for it: whether that sent a keep. Under Select
-    /// Synthesizer none is: the user cannot press one there, but [`Later::PressOk`] and
-    /// another program's close can come.
+    /// for it: whether that sent a keep. Nothing is
+    /// done under Select Synthesizer: the user cannot press one there, but
+    /// [`Later::PressOk`] and another program's close can come.
     pub(super) fn dialog_button(&self, button: ffi::DialogButton) -> bool {
         let of_core = &self.of_core;
         if of_core.dialog.borrow().select_view().is_some() {
@@ -535,14 +532,14 @@ mod tests {
         drop(shown);
     }
 
-    /// Sequence 7: Core shows the page that waited for a switch right after telling
-    /// that it failed. The box comes first, and the page is refused under it.
+    /// Core shows the page that waited for a switch right after telling that it failed:
+    /// the page opens, and the box comes over it.
     #[test]
-    fn a_page_shown_after_a_failure_is_refused_under_its_box() {
+    fn a_page_shown_after_a_failure_opens_under_its_box() {
         let (gui, heard) = gui();
         let shown = Shown {
-            values: Vec::new(),
-            choices: Vec::new(),
+            values: Settings::default().shown("espeak"),
+            choices: vec![(SettingAt::synthesizer(), Vec::new())],
             synthesizer: Some(espeak()),
         };
         let failed = ToDialog::Answer {
@@ -559,13 +556,52 @@ mod tests {
             later[..],
             [Later::Tell(Failure::CouldNotStart(_))]
         ));
-        let shown = gui.lifecycle.borrow().message_box_shown();
-        gui.drain();
-        assert_eq!(heard.try_recv(), Ok(FromGui::Blocked));
-        gui.drain();
-        assert!(heard.try_recv().is_err(), "it is refused once");
-        let frame = gui.lifecycle.borrow().message_box_closed(shown);
-        assert_eq!(frame, crate::lifecycle::Frame::Hide, "nothing opened");
+        assert!(gui.of_core.dialog.borrow().is_open());
+        assert!(heard.try_recv().is_err(), "it is not refused");
+    }
+
+    /// The GUI was busy while Core showed the settings dialog, began a switch and
+    /// answered a change of the window before: the dialog opens as its own message
+    /// shows, and takes what came after it.
+    #[test]
+    fn a_page_opens_with_what_its_own_message_shows() {
+        let (gui, _heard) = gui();
+        let shows = |volume, synthesizer| {
+            let volume = Change {
+                setting: SettingAt::own("audio.sound_volume"),
+                value: ConfigValue::Integer(volume),
+            };
+            let settings = Settings::default().with(&[volume]).expect("allowed");
+            Shown {
+                values: settings.shown("espeak"),
+                choices: vec![(SettingAt::synthesizer(), Vec::new())],
+                synthesizer,
+            }
+        };
+        let told = [
+            ToDialog::Show {
+                page: PageId::settings(),
+                shown: shows(40, Some(espeak())),
+            },
+            ToDialog::Answer {
+                number: ChangeNumber(NonZeroU64::MIN),
+                shown: shows(70, None),
+                problems: Vec::new(),
+            },
+        ];
+        let (_, lines) = verbatim_test_log::logged(|| gui.dialog_told(&told));
+        let defect = verbatim_log::LineKind::Defect;
+        assert!(
+            !verbatim_test_log::kinds(&lines).contains(&defect),
+            "{lines:?}"
+        );
+        let views = gui.dialog_views();
+        assert!(
+            views
+                .iter()
+                .any(|view| view.has_position && view.position == 70),
+            "the newest volume"
+        );
     }
 
     /// A window of Verbatim's pages, open over eSpeak NG, with a synthesizer to choose.
@@ -625,8 +661,8 @@ mod tests {
         assert!(gui.of_core.dialog.borrow().select_view().is_some());
     }
 
-    /// Change... was pressed, and the dialog closed or a box came up before Core showed
-    /// the page: nothing opens, and under a box Verbatim says why.
+    /// Change... was pressed, and a box came up or the dialog closed before Core showed
+    /// the page: nothing opens, and Verbatim says why if a box is all that is in the way.
     #[test]
     fn select_synthesizer_opens_only_over_an_open_dialog_with_no_box_up() {
         let (gui, heard) = gui();
@@ -635,47 +671,36 @@ mod tests {
         assert_eq!(gui.dialog_told(&[select(&shown)]), []);
         assert_eq!(heard.try_recv(), Ok(FromGui::Blocked));
         assert!(gui.of_core.dialog.borrow().select_view().is_none());
-        let _frame = gui.lifecycle.borrow().message_box_closed(up);
         assert!(!gui.dialog_button(ffi::DialogButton::Cancel));
         assert_eq!(heard.try_recv(), Ok(FromGui::Dialog(FromDialog::Cancel)));
         assert_eq!(gui.dialog_told(&[select(&shown)]), []);
-        assert!(gui.of_core.dialog.borrow().select_view().is_none());
         assert!(heard.try_recv().is_err(), "it is not refused");
+        drop(up);
+        assert_eq!(gui.dialog_told(&[select(&shown)]), []);
+        assert!(gui.of_core.dialog.borrow().select_view().is_none());
     }
 
     /// Core's own boxes are told of with no window open and over one that is, whose
-    /// state they leave. A page that Core shows after one is refused under it, and
-    /// what comes while it is up has a box of its own.
+    /// state they leave. What comes while one is up has a box of its own, and a page is
+    /// refused then.
     #[test]
     fn a_notice_is_a_box_that_leaves_the_windows_as_they_are() {
         use verbatim_config::dialog::{Notice, SaveFailure};
         let (gui, heard) = gui();
-        let shown = Shown {
-            values: Settings::default().shown("espeak"),
-            choices: Vec::new(),
-            synthesizer: Some(espeak()),
-        };
-        let page = PageId::settings();
-        let show = ToDialog::Show {
-            page,
-            shown: shown.clone(),
-        };
         let file = ToDialog::Notice(Notice::SettingsFileFailed);
-        let later = gui.dialog_told(&[file, show]);
+        let later = gui.dialog_told(&[file]);
         assert_eq!(later, [Later::Tell(Failure::SettingsFileFailed)]);
         let up = gui.lifecycle.borrow().message_box_shown();
-        gui.drain();
+        window_open(&gui);
         assert_eq!(heard.try_recv(), Ok(FromGui::Blocked));
+        assert!(!gui.of_core.dialog.borrow().is_open());
         let not_saved = [ToDialog::Notice(Notice::NotSaved(SaveFailure::Other))];
         let tells = [Later::Tell(Failure::ConfigurationNotSaved(
             SaveFailure::Other,
         ))];
         assert_eq!(gui.dialog_told(&not_saved), tells);
-        assert_eq!(gui.dialog_told(&not_saved), tells);
         let _frame = gui.lifecycle.borrow().message_box_closed(up);
-        let of_core = &gui.of_core;
-        let pages = pages(&SynthId::new("espeak"));
-        of_core.dialog.borrow_mut().open(&pages, &shown);
+        window_open(&gui);
         gui.dialog_edited(0, 0);
         assert_eq!(gui.dialog_told(&not_saved), tells);
         assert!(heard.try_recv().is_err(), "nothing is sent");

@@ -149,7 +149,7 @@ impl GuiCore {
     /// its loop would keep whatever was read and not yet acted on, a
     /// shutdown above all.
     pub(super) fn drain(&self) {
-        let mut told = self.of_core.behind_a_box();
+        let mut told = Vec::new();
         let mut later = Vec::new();
         loop {
             match self.receiver.try_recv() {

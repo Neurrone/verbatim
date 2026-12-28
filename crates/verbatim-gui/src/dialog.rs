@@ -32,8 +32,8 @@ use std::num::NonZeroU64;
 
 use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{
-    Change, ChangeNumber, Choice, FromDialog, How, Notice, PageId, Problem, SaveFailure, SettingAt,
-    Shown, ToDialog, Words,
+    Change, ChangeNumber, Choice, FromDialog, How, Notice, Problem, SaveFailure, SettingAt, Shown,
+    ToDialog, Words,
 };
 use verbatim_config::pages::{Control, Kind, Page, Question};
 use verbatim_log::{self as log, Category};
@@ -56,9 +56,6 @@ pub(crate) struct Dialog {
     sent: u64,
     /// The window's state, while it is open.
     window: Option<Window>,
-    /// Each page Core asked to show after what a box is to tell of, until that box
-    /// is up, under which it is refused as one that came later would be.
-    behind: Vec<ToDialog>,
 }
 
 /// What an open window holds.
@@ -173,10 +170,6 @@ pub(crate) struct Taken {
     pub(crate) own_anew: bool,
     /// Whether Select Synthesizer closes: its state has ended.
     pub(crate) select_closes: bool,
-    /// The page of the settings dialog to show, the newest asked for.
-    pub(crate) shows: Option<PageId>,
-    /// Whether Select Synthesizer is to be shown.
-    pub(crate) shows_select: bool,
     /// What to tell the user of, in order.
     pub(crate) failures: Vec<Failure>,
 }
@@ -636,7 +629,6 @@ impl Dialog {
         Self {
             sent: 0,
             window: None,
-            behind: Vec::new(),
         }
     }
 
@@ -657,17 +649,6 @@ impl Dialog {
     /// The GUI shuts down: the window's state ends.
     pub(crate) fn shut_down(&mut self) {
         self.window = None;
-        self.behind.clear();
-    }
-
-    /// Whether a page waits for a box to be up.
-    pub(crate) const fn has_behind(&self) -> bool {
-        !self.behind.is_empty()
-    }
-
-    /// What waited for a box to be up.
-    pub(crate) fn behind_a_box(&mut self) -> Vec<ToDialog> {
-        std::mem::take(&mut self.behind)
     }
 
     /// Whether a window is open.
@@ -803,30 +784,21 @@ impl Dialog {
         self.window.take().map(|_| FromDialog::Cancel)
     }
 
-    /// Takes all Core has `told`, in order, and the newest of what it shows.
+    /// Takes all Core has `told`, in order, and the newest of what it shows. The
+    /// windows that it asks to show are opened by [`open`](Self::open) and
+    /// [`open_select`](Self::open_select).
     pub(crate) fn take(&mut self, told: &[ToDialog]) -> Taken {
         let mut taken = Taken {
             next: Next::Stay,
             own_anew: false,
             select_closes: false,
-            shows: None,
-            shows_select: false,
             failures: Vec::new(),
         };
         let mut newest = None;
         let mut answered = None;
         for told in told {
             match told {
-                ToDialog::Show { page, shown } => {
-                    newest = Some(shown);
-                    if !taken.failures.is_empty() {
-                        self.behind.push(told.clone());
-                    } else if *page == PageId::synthesizer() {
-                        taken.shows_select = true;
-                    } else {
-                        taken.shows = Some(page.clone());
-                    }
-                }
+                ToDialog::Show { page: _, shown } => newest = Some(shown),
                 ToDialog::Answer {
                     number,
                     shown,
