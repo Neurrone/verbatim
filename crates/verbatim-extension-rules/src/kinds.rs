@@ -12,15 +12,15 @@ use crate::refusal::{NOT_YET, Parsed, Refused, Report};
 use crate::values::{OneOf, tests};
 
 /// Reads the kinds of one event rule.
-pub(crate) struct KindParser<'a> {
-    pub(crate) report: &'a mut Report,
+pub(crate) struct KindParser<'a, 's> {
+    pub(crate) report: &'a mut Report<'s>,
     /// What its action does, whose kinds are then not weighed if it was
     /// refused.
     pub(crate) does: Parsed<OnEvent>,
     pub(crate) backends: Parsed<Backends>,
 }
 
-impl KindParser<'_> {
+impl KindParser<'_, '_> {
     fn no_kind(&mut self) -> Refused {
         let which = match self.does.map(|does| (does, only_for(does))) {
             Ok((does, Some(kinds))) => format!("`{}` is only for {kinds}", does.name()),
@@ -69,7 +69,12 @@ impl KindParser<'_> {
                 all = Err(self.never_sent(kind, backends));
                 continue;
             }
-            for event in sent.into_iter().flatten() {
+            let sent: Vec<Event> = sent.into_iter().flatten().collect();
+            let heard = &self.report.supported.events;
+            if kind == KindWord::Any && !sent.iter().any(|event| heard.contains(event)) {
+                all = Err(self.report.refuse(path, format!("\"any\" {NOT_YET}")));
+            }
+            for event in sent {
                 if kind != KindWord::Any && !self.report.supported.events.contains(&event) {
                     all = Err(self.report.refuse(path, format!("{event} {NOT_YET}")));
                 }

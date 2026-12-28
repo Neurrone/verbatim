@@ -17,7 +17,7 @@ use crate::reads::{self, Place, Read};
 use crate::uses::{Used, Uses};
 
 /// When a rule is judged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Moment {
     /// In the listener, before it tells Core of the event: without a call to
     /// the application, but for the walk that may find a UI Automation
@@ -77,7 +77,8 @@ impl Moment {
         }
     }
 
-    const fn event(self) -> Option<Event> {
+    /// The event it is of, if it is of one.
+    pub(crate) const fn event(self) -> Option<Event> {
         match self {
             Self::Early(event) | Self::Arrived(event) | Self::Turn(event) => Some(event),
             Self::FocusRead(kind) => Some(

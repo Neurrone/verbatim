@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// not of a window (ADR 0001, "Focus"). Core branches
 /// on it: a window subject is read through the API its verdict names, and a
 /// walk is sent Core's standing verdicts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Backend {
     /// UI Automation.
     Uia,

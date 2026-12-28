@@ -5,7 +5,7 @@ use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
 use verbatim_core::{BuiltInModules, ReadModule};
-use verbatim_extension_rules::{Action, Fact, Supported};
+use verbatim_extension_rules::{Action, Fact, Judges, Moment, Supported};
 use verbatim_recording::files::Disk;
 use verbatim_windows_calls::api::{
     EntryKind, FilesApi, FilesObjects, FolderEntry, FolderRead, Misses,
@@ -212,9 +212,13 @@ fn a_rule_is_refused_until_core_supports_it() {
     let reasons = ["action.read-with", "match.window-class"];
     let reasons = reasons.map(|key| format!("rule \"a\": {key}: {not_yet}"));
     assert_eq!(outcomes(&today), [("Module", reasons.to_vec())]);
-    let supported = Supported {
+    let judges = Judges {
         actions: Action::all().collect(),
         facts: [Fact::WindowClass].into(),
+        ..Judges::default()
+    };
+    let supported = Supported {
+        judged: [(Moment::BackendChosen, judges)].into(),
         ..Supported::default()
     };
     let later = LoadedModules::Listed(Listed::parsed(folders, &supported));

@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use crate::file::Supported;
 use crate::names::RuleKind;
+use crate::support::{Needed, Supported};
 use verbatim_rule_types::Origin;
 
 /// What a refusal says of a name in the format that this Verbatim cannot act
@@ -89,21 +89,25 @@ pub(crate) type Parsed<T> = Result<T, Refused>;
 
 /// Where the parser records mistakes.
 #[derive(Debug)]
-pub(crate) struct Report {
+pub(crate) struct Report<'a> {
     pub(crate) origin: Origin,
-    pub(crate) supported: Supported,
+    pub(crate) supported: &'a Supported,
     /// The rule being read.
     pub(crate) rule: Option<RuleName>,
+    /// What that rule needs, each at its key, until the rule is read and its
+    /// moments are known.
+    pub(crate) needed: Vec<(String, Needed)>,
     pub(crate) refusals: Vec<Refusal>,
     pub(crate) warnings: Vec<Warning>,
 }
 
-impl Report {
-    pub(crate) const fn new(origin: Origin, supported: Supported) -> Self {
+impl<'a> Report<'a> {
+    pub(crate) const fn new(origin: Origin, supported: &'a Supported) -> Self {
         Self {
             origin,
             supported,
             rule: None,
+            needed: Vec::new(),
             refusals: Vec::new(),
             warnings: Vec::new(),
         }

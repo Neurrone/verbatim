@@ -131,7 +131,7 @@ fn a_verbatim_that_supports_nothing_refuses_every_rule() {
     ] {
         let found = of(kind, class, action);
         let first = format!("rule \"a\": action.{named} {not_yet}");
-        assert_eq!(found.first(), Some(&first));
+        assert!(found.contains(&first), "{found:#?}");
         let fact = format!("rule \"a\": match.window-class: {not_yet}");
         assert_eq!(found.last(), Some(&fact));
     }
@@ -139,9 +139,9 @@ fn a_verbatim_that_supports_nothing_refuses_every_rule() {
     assert_eq!(
         of("event-rules", &event, "event = \"refuse\""),
         [
-            format!("rule \"a\": action.event: `refuse` {not_yet}"),
             format!("rule \"a\": match.kind: UI Automation \"focus\" {not_yet}"),
             format!("rule \"a\": match.kind: MSAA \"focus\" {not_yet}"),
+            format!("rule \"a\": action.event: `refuse` {not_yet}"),
             format!("rule \"a\": match.window-class: {not_yet}"),
         ]
     );

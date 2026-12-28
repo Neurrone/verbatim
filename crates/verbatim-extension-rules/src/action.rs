@@ -16,6 +16,7 @@ use crate::names::{Fact, FactOf, RuleKind, near};
 use crate::path::{is_found, is_of_text, steps};
 use crate::raw::{key_path, refuse_misplaced, shown};
 use crate::refusal::{NOT_YET, Parsed, Refused, Report};
+use crate::uses::Used;
 
 names! {
     /// What an event rule's `event` says.
@@ -253,10 +254,8 @@ fn keys<'a, K: ActionKey>(
         let path = key_path("action", key);
         if let Some(word) = K::named(key) {
             good.push(word);
-            // Read on, for its other mistakes.
-            let does = word.does();
-            if does.is_some_and(|does| !report.supported.actions.contains(&does)) {
-                all = Err(report.refuse(&path, NOT_YET));
+            if let Some(does) = word.does() {
+                report.needs(&path, does);
             }
             continue;
         }
@@ -359,16 +358,10 @@ pub(crate) fn event(
     let (subject, action) = match (key, word, to) {
         (Err(refused), ..) => (Err(refused), Err(refused)),
         (Ok(_), Some(word), _) => {
-            let act = word.and_then(|word| {
-                let does = Action::Event(OnEvent::Word(word));
-                if report.supported.actions.contains(&does) {
-                    Ok(EventAct::Word(word))
-                } else {
-                    let reason = format!("`{}` {NOT_YET}", word.name());
-                    Err(report.refuse("action.event", reason))
-                }
-            });
-            (word.map(OnEvent::Word), act)
+            if let Ok(word) = word {
+                report.needs("action.event", OnEvent::Word(word));
+            }
+            (word.map(OnEvent::Word), word.map(EventAct::Word))
         }
         (Ok(_), None, Some(to)) => (Ok(OnEvent::RedirectFocus), to.map(EventAct::RedirectFocus)),
         (Ok(_), None, None) => {
@@ -517,8 +510,8 @@ fn read_class(report: &mut Report, value: &Value) -> Parsed<WindowAction> {
 }
 
 /// Reads the changes to a control.
-struct Changing<'a> {
-    report: &'a mut Report,
+struct Changing<'a, 's> {
+    report: &'a mut Report<'s>,
     backends: Parsed<Backends>,
     /// The rule's match, which finds the controls an action names.
     matched: Option<&'a Value>,
@@ -528,8 +521,12 @@ struct Changing<'a> {
     result: Parsed<()>,
 }
 
-impl<'a> Changing<'a> {
-    fn new(report: &'a mut Report, backends: Parsed<Backends>, matched: Option<&'a Value>) -> Self {
+impl<'a, 's> Changing<'a, 's> {
+    fn new(
+        report: &'a mut Report<'s>,
+        backends: Parsed<Backends>,
+        matched: Option<&'a Value>,
+    ) -> Self {
         Self {
             report,
             backends,
@@ -720,6 +717,7 @@ impl<'a> Changing<'a> {
             let reason = format!("\"{}\" is known only with `backend = \"uia\"`", text.name());
             return Err(self.refuse(path, reason));
         }
+        self.report.needs(path, Used::Fact(Fact::from(text)));
         Ok(match of {
             Some(of) => TextSource::Of(of, text),
             None => TextSource::Own(text),

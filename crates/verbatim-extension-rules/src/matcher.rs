@@ -21,7 +21,7 @@ use crate::raw::{
     plain_names, refuse_misplaced, shown,
 };
 use crate::reads::Place;
-use crate::refusal::{NOT_YET, Parsed, Refused, Report};
+use crate::refusal::{Parsed, Refused, Report};
 use crate::uses::{Used, Uses as _};
 use crate::values::{Condition, OneOf, tests};
 
@@ -43,8 +43,8 @@ struct Around {
 }
 
 /// Reads one rule's match.
-pub(crate) struct MatchParser<'a> {
-    pub(crate) report: &'a mut Report,
+pub(crate) struct MatchParser<'a, 's> {
+    pub(crate) report: &'a mut Report<'s>,
     /// What the rule is about, whose kind fixes the facts there are.
     pub(crate) subject: Subject,
     pub(crate) backends: Parsed<Backends>,
@@ -69,7 +69,7 @@ fn every<T>(results: Vec<Parsed<T>>) -> Parsed<Vec<T>> {
     results.into_iter().collect()
 }
 
-impl MatchParser<'_> {
+impl MatchParser<'_, '_> {
     /// The whole match, `None` when it holds nothing beside the kind of
     /// event.
     pub(crate) fn top<L: Level>(&mut self, value: &Value) -> Parsed<Option<Matcher<L>>> {
@@ -339,10 +339,8 @@ impl MatchParser<'_> {
             let reason = format!("belongs to the event, so it cannot stand in `{inside}`");
             return Err(self.report.refuse(path, reason));
         }
+        self.report.needs(path, used);
         if let Used::Fact(fact) = used {
-            if !self.report.supported.facts.contains(&fact) {
-                result = Err(self.report.refuse(path, NOT_YET));
-            }
             self.usable_class(fact, path)?;
         }
         self.usable_backend(of, path)?;
@@ -463,6 +461,7 @@ impl MatchParser<'_> {
         supports.uses(&Place::OWN, &mut |_, used| patterns.push(used));
         for pattern in patterns {
             self.had(pattern, path)?;
+            self.report.needs(path, pattern);
         }
         Ok(())
     }

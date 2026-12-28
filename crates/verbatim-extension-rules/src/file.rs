@@ -5,40 +5,17 @@ use std::collections::BTreeSet;
 use toml::de::DeTable;
 use toml::{Table, Value};
 use verbatim_rule_types::{
-    Applications, Behaviour, ControlRule, Event, EventRule, OneOrMore, Origin, ProgramName, Rule,
-    RuleId, WindowRule,
+    Applications, ControlRule, EventRule, OneOrMore, Origin, ProgramName, Rule, RuleId, WindowRule,
 };
 
-use crate::action::Action;
 use crate::early::early_refusal;
-use crate::names::{Fact, RuleKind, near};
+use crate::names::{RuleKind, near};
 use crate::not_toml::refuse_not_toml;
 use crate::raw::shown;
 use crate::refusal::{NOT_YET, Parsed, Refusal, Refused, Report, RuleName, Warning};
 use crate::rule_parser::{ReadRule, RuleParser, not_written, section_in_match};
 use crate::sections::{Heading, headings};
-
-/// What the Verbatim that loads a file can act on yet, of the default nothing.
-/// A rule that needs more is refused by the name of what it needs, so that it
-/// never seems to work. `kind = "any"` names no kind, so it loads though some
-/// of what it covers never comes.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Supported {
-    /// What a rule may do. A kind of rule is supported once one of its actions
-    /// is.
-    pub actions: BTreeSet<Action>,
-    /// The facts a match may name.
-    pub facts: BTreeSet<Fact>,
-    /// The behaviours Core has.
-    pub behaviours: BTreeSet<Behaviour>,
-    /// The events it hears.
-    pub events: BTreeSet<Event>,
-    /// Whether a rule may name a role or a state that the model lacks, which no
-    /// control has: never but in a test of the format itself.
-    pub planned_names: bool,
-    /// Whether a module may silence Verbatim in its programs, `sleep-mode`.
-    pub sleep_mode: bool,
-}
+use crate::support::Supported;
 
 /// A good `module.toml`, as its author wrote it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,7 +79,7 @@ const LATER_KEYS: &[&str] = &[
 ///
 /// The refusals, never none of them, if anything in the file is wrong.
 pub fn load(text: &str, origin: Origin, supported: &Supported) -> Result<Module, Vec<Refusal>> {
-    let mut report = Report::new(origin, supported.clone());
+    let mut report = Report::new(origin, supported);
     let headings = headings(text);
     let module = match text.parse::<Table>() {
         Ok(table) => module(&mut report, &table, &headings),
@@ -234,8 +211,8 @@ pub(crate) fn needs_heading(kind: RuleKind, headings: &[Heading]) -> String {
 }
 
 /// Reads the rules of a file, one kind after another.
-struct RulesParser<'a> {
-    report: &'a mut Report,
+struct RulesParser<'a, 's> {
+    report: &'a mut Report<'s>,
     table: &'a Table,
     headings: &'a [Heading],
     is_any: bool,
@@ -243,7 +220,7 @@ struct RulesParser<'a> {
     ids: BTreeSet<RuleId>,
 }
 
-impl RulesParser<'_> {
+impl RulesParser<'_, '_> {
     fn of_kind<R: ReadRule>(&mut self) -> Parsed<Vec<Rule<R>>> {
         let kind = R::KIND;
         let Some(value) = self.table.get(kind.name()) else {

@@ -14,7 +14,7 @@ use crate::action::{
 use crate::advice::{NOT_COUNTED, by_one_of_identifying, is_control};
 use crate::kinds::KindParser;
 use crate::matcher::{MatchParser, is_of};
-use crate::moment::Moment;
+use crate::moment::{Judged, Moment};
 use crate::names::{Fact, RuleKind, near};
 use crate::raw::{
     identifies, is_findable, key_path, misplaced, names_directly, refuse_misplaced, shown,
@@ -76,25 +76,25 @@ pub(crate) fn not_written(report: &mut Report, kind: RuleKind, rule: &Table, key
 }
 
 /// Reads one rule below its id.
-pub(crate) struct RuleParser<'a> {
-    pub(crate) report: &'a mut Report,
+pub(crate) struct RuleParser<'a, 's> {
+    pub(crate) report: &'a mut Report<'s>,
     pub(crate) kind: RuleKind,
     /// Whether the module is for every application.
     pub(crate) is_any: bool,
 }
 
 /// A kind of rule, as the parser reads it.
-pub(crate) trait ReadRule: Sized {
+pub(crate) trait ReadRule: Judged + Sized {
     /// Its heading.
     const KIND: RuleKind;
     /// Reads one from a table whose keys and `id` are checked apart.
-    fn read(parser: &mut RuleParser<'_>, table: &Table) -> Parsed<Self>;
+    fn read(parser: &mut RuleParser<'_, '_>, table: &Table) -> Parsed<Self>;
 }
 
 impl ReadRule for WindowRule {
     const KIND: RuleKind = RuleKind::Window;
 
-    fn read(parser: &mut RuleParser<'_>, table: &Table) -> Parsed<Self> {
+    fn read(parser: &mut RuleParser<'_, '_>, table: &Table) -> Parsed<Self> {
         if table.contains_key("backend") {
             let reason = "cannot stand in a window rule, which is judged before the window has one";
             parser.report.refuse("backend", reason);
@@ -149,7 +149,7 @@ impl ReadRule for WindowRule {
 impl ReadRule for EventRule {
     const KIND: RuleKind = RuleKind::Event;
 
-    fn read(parser: &mut RuleParser<'_>, table: &Table) -> Parsed<Self> {
+    fn read(parser: &mut RuleParser<'_, '_>, table: &Table) -> Parsed<Self> {
         let backends = parser.backends(table);
         let (does, action) = match parser.action(table) {
             Ok(value) => action::event(parser.report, value, table.get("match")),
@@ -194,7 +194,7 @@ impl ReadRule for EventRule {
 impl ReadRule for ControlRule {
     const KIND: RuleKind = RuleKind::Control;
 
-    fn read(parser: &mut RuleParser<'_>, table: &Table) -> Parsed<Self> {
+    fn read(parser: &mut RuleParser<'_, '_>, table: &Table) -> Parsed<Self> {
         let backends = parser.backends(table);
         let changes = parser
             .action(table)
@@ -213,7 +213,7 @@ impl ReadRule for ControlRule {
     }
 }
 
-impl RuleParser<'_> {
+impl<'s> RuleParser<'_, 's> {
     /// Reads a rule of the kind `R`, whose heading this parser has.
     pub(crate) fn rule<R: ReadRule>(&mut self, table: &Table) -> Parsed<R> {
         for key in table.keys() {
@@ -232,6 +232,10 @@ impl RuleParser<'_> {
             );
             self.report.refuse("match", reason);
         }
+        let origin = self.report.origin;
+        let moments = rule.as_ref().ok().map(|rule| rule.moments(origin));
+        let moments = moments.map(|moments| self.report.heard(moments));
+        self.report.refuse_unsupported(moments.as_deref());
         rule
     }
 
@@ -242,7 +246,7 @@ impl RuleParser<'_> {
         backends: Parsed<Backends>,
         moments: Vec<Moment>,
         kinds: Parsed<()>,
-    ) -> MatchParser<'_> {
+    ) -> MatchParser<'_, 's> {
         MatchParser {
             report: self.report,
             subject,

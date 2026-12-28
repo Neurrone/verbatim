@@ -7,6 +7,7 @@ use verbatim_rule_types::{ControlPath, MOST_STEPS, OneOrMore, Relative, Text, Vo
 use crate::names::near;
 use crate::raw::items;
 use crate::refusal::{Parsed, Report};
+use crate::uses::Used;
 
 /// Whether a text says where another text is, so that nobody means it to be
 /// spoken: a path that ends in a text, or a text's name with a hyphen.
@@ -40,6 +41,7 @@ pub(crate) fn steps(
             );
             return Err(report.unknown(here, &reason));
         };
+        report.needs(here, Used::Relative(step));
         found.push(step);
     }
     let Some(found) = OneOrMore::new(found) else {

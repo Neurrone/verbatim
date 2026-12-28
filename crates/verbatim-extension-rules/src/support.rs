@@ -1,0 +1,143 @@
+//! What the Verbatim that loads a file can act on yet, and the refusal of a
+//! rule that needs more.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use verbatim_rule_types::{Behaviour, Event, Pattern, Relative};
+
+use crate::action::{Action, OnEvent};
+use crate::moment::Moment;
+use crate::names::Fact;
+use crate::refusal::{NOT_YET, Report};
+use crate::uses::Used;
+
+/// What the Verbatim that loads a file can act on yet, of the default nothing.
+/// A rule that needs more is refused by the name of what it needs, so that it
+/// never seems to work. `kind = "any"` names no kind, so it loads though some
+/// of what it covers never comes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Supported {
+    /// What is judged at each moment; at one that is not here, nothing.
+    pub judged: BTreeMap<Moment, Judges>,
+    /// The behaviours Core has.
+    pub behaviours: BTreeSet<Behaviour>,
+    /// The events it hears.
+    pub events: BTreeSet<Event>,
+    /// Whether a rule may name a role or a state that the model lacks, which no
+    /// control has: never but in a test of the format itself.
+    pub planned_names: bool,
+    /// Whether a module may silence Verbatim in its programs, `sleep-mode`.
+    pub sleep_mode: bool,
+}
+
+/// What a rule judged at one moment may do and ask there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Judges {
+    /// What it may do.
+    pub actions: BTreeSet<Action>,
+    /// The facts it may name, of any control it may go to.
+    pub facts: BTreeSet<Fact>,
+    /// The patterns it may test.
+    pub patterns: BTreeSet<Pattern>,
+    /// The steps it may take to another control.
+    pub relatives: BTreeSet<Relative>,
+    /// Whether it may ask of the committed focus.
+    pub current_focus: bool,
+}
+
+/// Something that the judging of a rule must be able to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Needed {
+    Action(Action),
+    Used(Used),
+}
+
+impl From<Action> for Needed {
+    fn from(action: Action) -> Self {
+        Self::Action(action)
+    }
+}
+
+impl From<Used> for Needed {
+    fn from(used: Used) -> Self {
+        Self::Used(used)
+    }
+}
+
+impl Judges {
+    fn has(&self, needed: Needed) -> bool {
+        match needed {
+            Needed::Action(action) => self.actions.contains(&action),
+            Needed::Used(Used::Fact(fact)) => self.facts.contains(&fact),
+            Needed::Used(Used::Pattern(pattern)) => self.patterns.contains(&pattern),
+            Needed::Used(Used::Relative(relative)) => self.relatives.contains(&relative),
+            Needed::Used(Used::CurrentFocus) => self.current_focus,
+        }
+    }
+}
+
+impl Needed {
+    /// Its name.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Action(Action::Window(key)) => key.name(),
+            Self::Action(Action::Event(does)) => does.name(),
+            Self::Action(Action::Control(key)) => key.name(),
+            Self::Used(Used::Fact(fact)) => fact.name(),
+            Self::Used(Used::Pattern(pattern)) => pattern.name(),
+            Self::Used(Used::Relative(relative)) => relative.name(),
+            Self::Used(Used::CurrentFocus) => "current-focus",
+        }
+    }
+}
+
+impl Report<'_> {
+    /// Notes that the rule being read asks for this at `path`.
+    pub(crate) fn needs(&mut self, path: &str, needed: impl Into<Needed>) {
+        self.needed.push((path.to_owned(), needed.into()));
+    }
+
+    /// Refuses what the rule just read needs and what is not judged at every
+    /// one of its `moments`, or at none there is while a mistake hides them.
+    pub(crate) fn refuse_unsupported(&mut self, moments: Option<&[Moment]>) {
+        for (path, needed) in std::mem::take(&mut self.needed) {
+            let judged = &self.supported.judged;
+            let is_somewhere = judged.values().any(|judges| judges.has(needed));
+            let lacking = moments.unwrap_or_default().iter().find(|moment| {
+                let judges = judged.get(moment);
+                !judges.is_some_and(|judges| judges.has(needed))
+            });
+            let why = match lacking {
+                _ if !is_somewhere => NOT_YET.to_owned(),
+                Some(moment) => format!("{NOT_YET} {moment}"),
+                None => continue,
+            };
+            let name = needed.name();
+            // What an action copies may be named as what it sets is.
+            let is_key = path.starts_with("match") || matches!(needed, Needed::Action(_));
+            let ends_path = is_key && path.rsplit('.').next() == Some(name);
+            let reason = if ends_path {
+                why
+            } else {
+                format!("`{name}` {why}")
+            };
+            self.refuse(&path, reason);
+        }
+    }
+
+    /// Those of an event rule's `moments` whose event is heard at all. The
+    /// others are of `kind = "any"`, since a kind named by itself is refused.
+    pub(crate) fn heard(&self, moments: Vec<Moment>) -> Vec<Moment> {
+        let is_heard = |moment: &Moment| {
+            let event = moment.event();
+            event.is_none_or(|event| self.supported.events.contains(&event))
+        };
+        moments.into_iter().filter(is_heard).collect()
+    }
+}
+
+impl From<OnEvent> for Needed {
+    fn from(does: OnEvent) -> Self {
+        Self::Action(Action::Event(does))
+    }
+}
