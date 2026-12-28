@@ -1,0 +1,28 @@
+# The settings dialog's Audio page takes speech to another output device. The settings name
+# one that is not there, so the page shows the default one and Apply asks for that, as in
+# NVDA, though the user changed nothing but the volume. A run's silent audio offers the
+# default device alone. Once the audio thread has opened it, it is saved, and what is said
+# next, as the focus moves, is heard on it.
+reference none Verbatim's own dialog, which NVDA has with other pages and words
+setting audio.output_device gone
+start body
+fixture text-box text="alpha"
+
+body
+start-reader
+  until handled
+press verbatim+control+u
+  until focus Audio output device:
+press tab
+  until focus Volume of Verbatim sounds follows voice volume
+press tab
+  until focus Volume of Verbatim sounds
+press downarrow
+  until handled
+press alt+a
+  until saved audio.output_device default
+press tab
+  until focus Audio output device:
+quit-reader
+  until exit
+check exit-code 0

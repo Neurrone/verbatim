@@ -41,6 +41,8 @@ press tab
 press downarrow
   until handled
 press control+shift+tab
+  until focus Audio output device:
+press tab
   until focus Volume of Verbatim sounds follows voice volume
 press tab
   until focus Volume of Verbatim sounds

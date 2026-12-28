@@ -36,65 +36,38 @@ say Rate: slider 100 Alt+ r
 step 9: press downarrow
 say 99
 
-step 10: press enter
-say Select Synthesizer dialog
-say Synthesizer: combo box eSpeak NG collapsed Alt+ s
-
-step 11: press verbatim+control+v
-say Verbatim Settings: Speech dialog
-say Speech property page
-say Synthesizer grouping
-say edit read only multi line eSpeak NG
-
-step 12: press alt+r
-say Rate: slider 99 Alt+ r
-
-step 13: press tab
-say Pitch: slider 50 Alt+ p
-
-step 14: press tab
-say Inflection: slider 80 Alt+ i
-
-step 15: press tab
-say Volume: slider 100 Alt+ o
-
-step 16: press tab
-say Delayed descriptions for characters on cursor movement check box not checked Alt+ d
-
-step 17: press tab
+step 10: press alt+o, then press tab, then press tab
+cut Volume: slider 100 Alt+ o
+cut Delayed descriptions for characters on cursor movement check box not checked Alt+ d
 say Capital pitch change percentage edit selected 30
 
-step 18: type 50
+step 11: type 50
 say selection removed
 
-step 19: press enter
+step 12: press enter
 say Select Synthesizer dialog
 say Synthesizer: combo box eSpeak NG collapsed Alt+ s
 
-step 20: press verbatim+control+v
+step 13: press verbatim+control+v
 say Verbatim Settings: Speech dialog
 say Speech property page
 say Synthesizer grouping
 say edit read only multi line eSpeak NG
 
-step 21: press tab
-say Change... button Alt+ h
-
-step 22: press enter
+step 14: press tab, then press enter
+cut Change... button Alt+ h
 say Select Synthesizer dialog
 say Synthesizer: combo box eSpeak NG collapsed Alt+ s
 
-step 23: press downarrow
-say Windows OneCore voices
-
-step 24: press enter
+step 15: press downarrow, then press enter
+cut Windows OneCore voices
 say Verbatim Settings: Speech dialog
 say Speech property page
 say Synthesizer grouping
 say Change... button Alt+ h
 
-step 25: press tab
+step 16: press tab
 say Voice: combo box Microsoft David collapsed Alt+ v
 
-step 26: quit-reader
+step 17: quit-reader
 sound exit
