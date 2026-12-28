@@ -11,7 +11,7 @@
 //! through [`loader`], and message lookups go through the compile-time
 //! checked `fl!` macro so a typo in a message ID fails the build.
 //!
-//! Tier: vocabulary. Fluent localization (decision D10): English resources compile into the binary as the permanent fallback, and other locales load at startup from a `locale` folder next to the executable, read through a `FilesApi`, so a replay whose recording lacks a read fails the load with `LocaleError::Missed`. Start reading at `loader()`, `Language` and `t!`.
+//! Tier: vocabulary. Fluent localization (decision D10): English resources compile into the binary as the permanent fallback, and other locales load at startup from a `locale` folder next to the executable, read through a `FilesApi`, so a replay whose recording lacks a read fails the load with `LocaleError::Missed`. Nothing in that folder is an error: `Language::read` leaves out what cannot be used, and gives it as `LeftOut`s, which its caller logs. Start reading at `loader()`, `Language` and `t!`.
 //!
 //! - `t!` expands to `fl!` over `loader()`, so a message-id typo or a wrong argument fails the build. `fl!` reads the `i18n.toml` of the crate it is compiled in, so each crate using `t!` has one naming this crate's `i18n` folder and the `verbatim` domain.
 //! - The loader disables Fluent's bidi argument isolation globally, since the invisible isolate marks would leak into spoken text, dictionary and symbol processing and braille; languages loaded from a locale folder come with isolation on again, so `Language::load_into` turns it off after loading them.
