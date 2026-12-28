@@ -591,6 +591,12 @@ impl WasapiDevice {
     }
 }
 
+/// `timeout` in milliseconds, rounded up, so that a wait for a time does not end just
+/// before it; one that Windows cannot count waits for ever, as an idle device's does.
+fn timeout_ms(timeout: Duration) -> u32 {
+    u32::try_from(timeout.as_micros().div_ceil(1_000)).unwrap_or(INFINITE)
+}
+
 impl AudioDevice for WasapiDevice {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
         self.stop();
@@ -713,8 +719,7 @@ impl AudioDevice for WasapiDevice {
     }
 
     fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
-        // Rounded up, so that a wait for a time does not end just before it.
-        let timeout_ms = u32::try_from(timeout.as_micros().div_ceil(1_000)).unwrap_or(INFINITE);
+        let timeout_ms = timeout_ms(timeout);
         // Each wait is on event handles this device owns.
         let result = match (until, &self.stream) {
             (Until::Played, Some(stream)) => {
@@ -917,6 +922,14 @@ mod tests {
             buffer.get(),
             DEVICE_QUEUE_MS * MIX.sample_rate.get() / 1_000
         );
+    }
+
+    /// An idle device's wait, past any time Windows counts, has no end: one that
+    /// ended would keep a processor busy. A shorter one is never cut short.
+    #[test]
+    fn a_wait_past_what_windows_counts_has_no_end() {
+        let timeouts = [Duration::MAX, Duration::from_micros(1_001), Duration::ZERO];
+        assert_eq!(timeouts.map(timeout_ms), [INFINITE, 2, 0]);
     }
 
     /// A wait on a handle that is no event fails, and is an error; a wait
