@@ -409,7 +409,7 @@ One line of work builds the pieces in order. The items are the open ones of each
 |---|---|---|---|---|---|---|---|---|
 | Speech reducer | 15 | 6 | 8 | 1 | 0 | 5.2 | 2026-12-29 | 2026-12-29 |
 | The GUI | 3 | 1 | 1 | 0 | 0 | 0.5 | 2026-12-29 | 2026-12-29 |
-| Rules-only extensions | 24 | 5 | 10 | 5 | 0 | 13.0 | 2026-12-31 | 2027-01-01 |
+| Rules-only extensions | 26 | 6 | 11 | 5 | 0 | 13.5 | 2026-12-31 | 2027-01-01 |
 | Events and objects | 107 | 35 | 21 | 11 | 0 | 33.4 | 2027-01-04 | 2027-01-06 |
 | Text, editing and native lists | 91 | 17 | 21 | 13 | 0 | 33.5 | 2027-01-08 | 2027-01-11 |
 | Focus and announcements | 84 | 20 | 22 | 9 | 0 | 26.8 | 2027-01-11 | 2027-01-16 |
@@ -420,10 +420,10 @@ One line of work builds the pieces in order. The items are the open ones of each
 | Windows built-ins | 63 | 11 | 25 | 4 | 0 | 16.1 | 2027-01-24 | 2027-02-03 |
 | Terminals | 64 | 13 | 13 | 11 | 0 | 26.9 | 2027-01-27 | 2027-02-07 |
 | Resilience and security | 41 | 7 | 27 | 7 | 0 | 21.5 | 2027-01-30 | 2027-02-11 |
-| Verbatim's own windows | 38 | 8 | 7 | 4 | 0 | 11.0 | 2027-01-31 | 2027-02-12 |
+| Verbatim's own windows | 38 | 8 | 7 | 4 | 0 | 11.0 | 2027-01-31 | 2027-02-13 |
 | IAccessible2 and the helper | 62 | 5 | 9 | 7 | 2 | 22.9 | 2027-02-03 | 2027-02-16 |
 | Browse mode | 173 | 13 | 26 | 15 | 0 | 37.7 | 2027-02-07 | 2027-02-22 |
-| All | 935 | 163 | 251 | 125 | 3 | 344 | | |
+| All | 937 | 164 | 252 | 125 | 3 | 344 | | |
 
 Browse mode does not end by 2027-01-31 at either pace: 7 days after it at the likely one, 22 at the slow one.
 
@@ -435,7 +435,7 @@ The rules, every size and the script are in [the schedule's rates](../experiment
 - **Pace.** The finished items were sized by the same rules. The likely date takes the five days after recording and replay were finished on 2026-12-23, 10.5 hours a day; the slow one all 17 days from 2026-12-12, two of them idle, 7.6 a day. Both leave out work outside the pieces and the skeleton, 16 percent of the later days' work.
 - **Found on the way.** For each hour finished, 0.19 hours of new items were added to these pieces; the dates include it. That leaves out 2026-12-24 and 25, when 67 hours were added at once, most by the designs of extensions and the web. At the rate since 2026-12-26, 0.49, the likely date of browse mode becomes 2027-03-02, and with those two days counted as well, 0.63, about 2027-03-26, so this is the least certain figure.
 - **Waiting for a decision** is not in the dates.
-- **Rules-only extensions** was split out of events and objects on 2026-12-28, after the count: 17 of its items keep their sizes, and what is new was sized by the same rules, which adds 3.7 hours.
+- **Rules-only extensions** was split out of events and objects on 2026-12-28, after the count: 17 of its items keep their sizes, and what is new was sized by the same rules, which adds 4.2 hours.
 - **Unfinished items.** A piece stays open until its own items are done, and holds none that needs a later piece; its unfinished items are never moved into a later piece.
 - **Check.** When a piece ends, its finished items and what was added are sized again, and the dates after it are derived again.
 

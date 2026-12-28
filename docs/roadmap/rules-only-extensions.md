@@ -51,6 +51,13 @@ Before the corrections in code are moved:
   - *Not reachable yet:* an ancestor in another program, which Start's results need; it waits for the walk past the edge of the program, above.
   - *To show in the tests:* that a control no rule names costs no further call, by the counts of a focus's calls, and the calls of each kind of rule against "What it costs" in the rules of extensions.
 
+### What a rule's author sees
+
+Before the first corrections are tried, since each is written from it (Dickson, 2026-12-28).
+
+- [ ] `verbatim-inspect focus` prints, of the focus and each ancestor, the facts a rule can name, under the names rules use, so that a line can be copied into one: its states, which the control protocol sends and the command leaves out; its window's classes, real and corrected, and control id; its automation id, UI Automation class name and framework, or its IAccessible2 attributes; and each property a rule changed, with the rule's module and id and what the application had said. The control protocol gains the fields. A fact Core does not hold is read for the command alone, never with every focus.
+- [ ] The log names the module and the rule that refused a focus or another event, or left its announcement out, with the control as far as it was read. A refused focus never becomes Core's, so `verbatim-inspect focus` cannot show it.
+
 ### The first corrections
 
 - [ ] The ten rules to try first, each in its program, since each rests on a different part of the format:
