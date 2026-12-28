@@ -61,13 +61,13 @@ fn a_save_flushes_the_temporary_file_before_it_replaces_the_target() {
 fn a_file_of_no_bytes_starts_with_the_defaults() {
     let loaded = Loaded::of(root(), Ok(Vec::new()));
     assert!(matches!(loaded, Loaded::File(_)), "{loaded:?}");
-    assert_eq!(loaded.settings(), Settings::default());
+    assert_eq!(*loaded.begins().settings(), Settings::default());
     let mut disk = ScriptedDisk::default();
     disk.put(&file(), "");
     let (mut standing, did) = first_act(&mut disk, root(), &loaded);
     assert!(did.defaults.is_none(), "{did:?}");
     assert_eq!(disk.calls(), ["make themes"]);
-    let written = standing.write(&mut disk, root(), loaded.settings());
+    let written = standing.write(&mut disk, root(), loaded.begins().into_parts().0);
     assert!(
         matches!(written.came_to, Written::Whole { backup: None }),
         "{written:?}"
@@ -97,7 +97,7 @@ fn a_start_that_can_write_nothing_runs_with_the_defaults() {
                 if !keeps {
                     disk.fail(KEEP);
                 }
-                assert_eq!(loaded.settings(), Settings::default());
+                assert_eq!(*loaded.begins().settings(), Settings::default());
                 let (mut standing, did) = first_act(&mut disk, root(), &loaded);
                 let failed = did.defaults.map(|it| it.came_to);
                 assert!(
@@ -295,6 +295,7 @@ fn a_file_held_by_another_program_is_kept_before_a_save_replaces_it() {
         "{written:?}"
     );
     assert_eq!(std::fs::read_to_string(&backup).unwrap(), GOOD);
-    assert_eq!(Loaded::of(&root, std::fs::read(&file)).settings(), changed);
+    let read = Loaded::of(&root, std::fs::read(&file));
+    assert_eq!(*read.begins().settings(), changed);
     assert!(root.join(ConfigStore::THEMES_DIR).is_dir());
 }

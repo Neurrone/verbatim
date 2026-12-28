@@ -47,8 +47,8 @@ const fn number(generation: PeerGeneration) -> u64 {
 /// Where Core's reducer is.
 #[derive(Debug)]
 enum State {
-    /// Before its start's `take`, with the settings file its reducer starts over.
-    Unstarted(Box<verbatim_config::Settings>),
+    /// Before its start's `take`, with what its reducer begins with of the settings file.
+    Unstarted(Box<verbatim_config::Begins>),
     /// Stepping.
     Running(Box<Reducer>),
     /// It asked its shell to exit, which holds its records until the process
@@ -174,7 +174,7 @@ impl Core {
             From::Start => {
                 world.borrow_mut().from_start(thread);
                 let before = ReplayedTurns(Turns(Rc::clone(&world)));
-                let first = KeysStart::new(&started.settings).tell(&before);
+                let first = KeysStart::new(started.begins.settings()).tell(&before);
                 let recorded = tables::recorded(world.borrow().process(), first.generation);
                 let tables = (first, recorded.unwrap_or_default());
                 let decider = KeyDecider::fresh();
@@ -184,7 +184,7 @@ impl Core {
             From::Checkpoint(_) => Hook::Taken,
         };
         let (Held { ignored, renderer }, state) = match held {
-            Ok(held) => (held, State::Unstarted(Box::new(started.settings))),
+            Ok(held) => (held, State::Unstarted(Box::new(started.begins))),
             Err(miss) => (Held::nothing(), State::Missed(miss)),
         };
         let mut core = Self {
@@ -386,7 +386,7 @@ impl Core {
             self.shell.wrong("Core's log names no generation");
             return;
         };
-        let State::Unstarted(settings) = std::mem::replace(&mut self.state, State::Unread) else {
+        let State::Unstarted(begins) = std::mem::replace(&mut self.state, State::Unread) else {
             self.shell.wrong("Core started twice");
             return;
         };
@@ -395,7 +395,7 @@ impl Core {
         let given = self.turns.given(reducing);
         let started = Turn::start(&mut self.turns, given);
         let (mut turn, reducer) = match started.and_then(|(reducing, mut turn)| {
-            let reducer = reducing.reducer(&mut turn, generation, *settings)?;
+            let reducer = reducing.reducer(&mut turn, generation, *begins)?;
             Ok((turn, reducer))
         }) {
             Ok(started) => started,
@@ -563,7 +563,7 @@ impl Held {
         }
         let mut calls = Replayed::new(Turns(Rc::clone(world)));
         let ignored = Ignored::hold(&mut calls, &started.ignored)?;
-        let renderer = Renderer::read(&mut calls, &started.folder, &started.settings);
+        let renderer = Renderer::read(&mut calls, &started.folder, started.begins.settings());
         Ok(Self { ignored, renderer })
     }
 }

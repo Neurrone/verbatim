@@ -7,7 +7,7 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::testing::by;
 use verbatim_windows_calls::api::route::Route;
 
-use verbatim_config::Settings;
+use verbatim_config::Loaded;
 use verbatim_core_rewrite::{Effect, Input, Open, Reducer, ReducerStart, ToChild};
 use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_core_shell_logic::outside::Outside as _;
@@ -71,7 +71,7 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
     )));
     let started = Started {
         folder: std::path::PathBuf::new(),
-        settings: Settings::default(),
+        begins: Loaded::Missing.begins(),
         ignored: vec![Pid::of::<7>()],
         ready: None,
         frequency: std::num::NonZeroU64::MIN,
@@ -142,7 +142,7 @@ fn messages_core_writes_are_kept_at_their_recorded_places() {
     )));
     let started = Started {
         folder: std::path::PathBuf::new(),
-        settings: Settings::default(),
+        begins: Loaded::Missing.begins(),
         ignored: Vec::new(),
         ready: None,
         frequency: std::num::NonZeroU64::MIN,
@@ -241,7 +241,7 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
         )));
         let started = Started {
             folder: std::path::PathBuf::new(),
-            settings: Settings::default(),
+            begins: Loaded::Missing.begins(),
             ignored: Vec::new(),
             ready: None,
             frequency: std::num::NonZeroU64::MIN,
@@ -315,7 +315,7 @@ fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
         )));
         let started = Started {
             folder: std::path::PathBuf::new(),
-            settings: Settings::default(),
+            begins: Loaded::Missing.begins(),
             ignored: Vec::new(),
             ready: None,
             frequency: std::num::NonZeroU64::MIN,
@@ -376,7 +376,7 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
     )));
     let started = Started {
         folder: std::path::PathBuf::new(),
-        settings: Settings::default(),
+        begins: Loaded::Missing.begins(),
         ignored: Vec::new(),
         ready: None,
         frequency: std::num::NonZeroU64::MIN,

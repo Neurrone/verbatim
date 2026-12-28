@@ -6,9 +6,11 @@
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
-use verbatim_recording::line::{Kind, Sent};
+use verbatim_config::dialog::{Notice, ToDialog};
+use verbatim_recording::line::{Kind, Sent, Typed};
 use verbatim_recording::load::Folder;
 use verbatim_windows_calls::api::route::Route;
+use verbatim_windows_calls::api::{Call, MenuCall};
 
 use super::Names;
 use super::copies::copied;
@@ -24,8 +26,8 @@ struct Ran {
     warned: Vec<String>,
     /// What the recording says of each file act of the saver's.
     acts: Vec<serde_json::Value>,
-    /// What Core started with to tell the user of in a box.
-    notice: serde_json::Value,
+    /// What Core had its GUI tell the user of in a box of its own.
+    told: Vec<Notice>,
 }
 
 /// Runs a copy of Verbatim beside the settings file at the path `prepares` is
@@ -37,28 +39,37 @@ fn ran<H>(names: &Names, prepares: impl FnOnce(&Path) -> H) -> Ran {
     let held = prepares(&file);
     let (folder, mut warned) = ends_recorded(names, recording_at(&exe, names, None), |guardian| {
         guardian.gui_up(1);
+        // Core tells of a failed file once speech runs, whose answer follows this.
+        guardian.expect_once("synthesizer started");
     });
     drop(held);
     warned.retain(|line| line.contains("settings file"));
     let whole = loaded(&folder);
-    let acts = handed(&whole, Route::SaverDid);
-    let mut started = handed(&whole, Route::CoreStart).into_iter();
-    let notice = started.find_map(|part| part.get("notice").cloned());
-    let notice = notice.expect("what Core's reducer started from");
+    let acts = acts(&whole);
+    let told = told(&whole);
     replays(names, whole, &[1]);
-    Ran {
-        warned,
-        acts,
-        notice,
-    }
+    Ran { warned, acts, told }
 }
 
-/// What each line in `whole` of a hand-off by `by` holds.
-fn handed(whole: &Folder, by: Route) -> Vec<serde_json::Value> {
+/// What Core had its GUI tell in boxes of Core's own, by `whole`.
+fn told(whole: &Folder) -> Vec<Notice> {
+    let lines = whole.logs.iter().flat_map(|log| &log.lines);
+    let told = lines.filter_map(|line| match &line.line.kind {
+        Kind::Typed(Typed(Call::Menu(MenuCall::Tell { told, .. }))) => match &**told {
+            ToDialog::Notice(notice) => Some(*notice),
+            ToDialog::Show { .. } | ToDialog::Answer { .. } => None,
+        },
+        _ => None,
+    });
+    told.collect()
+}
+
+/// What each line of the saver's in `whole` holds.
+fn acts(whole: &Folder) -> Vec<serde_json::Value> {
     let lines = whole.logs.iter().flat_map(|log| &log.lines);
     let acts = lines.filter_map(|line| match &line.line.kind {
-        Kind::Send(Sent::Hand { route, item }) if *route == by => {
-            Some(serde_json::from_str(item.text()).expect("a hand-off"))
+        Kind::Send(Sent::Hand { route, item }) if *route == Route::SaverDid => {
+            Some(serde_json::from_str(item.text()).expect("a file act"))
         }
         _ => None,
     });
@@ -86,7 +97,7 @@ fn a_run_with_no_settings_file_leaves_the_defaults() {
         std::fs::remove_file(file).expect("no settings file");
     });
     assert_eq!(ran.warned, Vec::<String>::new());
-    assert_eq!(ran.notice, serde_json::Value::Null);
+    assert_eq!(ran.told, []);
     let written = text(&names, SETTINGS);
     assert!(is_defaults(written.as_deref()), "{written:?}");
     assert_eq!(text(&names, BACKUP), None);
@@ -112,7 +123,7 @@ fn a_run_with_a_broken_settings_file_keeps_it_as_the_backup() {
         panic!("{:?}", ran.warned);
     };
     assert!(read.contains("the defaults are used"), "{read}");
-    assert_eq!(ran.notice, "SettingsFileFailed");
+    assert_eq!(ran.told, [Notice::SettingsFileFailed]);
     assert!(kept.contains("is kept as its backup"), "{kept}");
     let written = text(&names, SETTINGS);
     assert!(is_defaults(written.as_deref()), "{written:?}");
@@ -143,7 +154,7 @@ fn a_run_with_a_held_settings_file_leaves_it_as_it_was() {
         panic!("{:?}", ran.warned);
     };
     assert!(read.contains("the defaults are used"), "{read}");
-    assert_eq!(ran.notice, "SettingsFileFailed");
+    assert_eq!(ran.told, [Notice::SettingsFileFailed]);
     assert!(unkept.contains("could not be kept"), "{unkept}");
     assert_eq!(text(&names, SETTINGS).as_deref(), Some(GOOD));
     assert_eq!(text(&names, BACKUP).as_deref(), Some("older"));

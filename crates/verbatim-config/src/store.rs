@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Serialize, Serializer};
 use verbatim_log::Category;
+use verbatim_settings::dialog::Notice;
 use verbatim_settings::{FileRead, Settings};
 
 use crate::ConfigStore;
@@ -55,13 +56,38 @@ impl Loaded {
         }
     }
 
-    /// The settings to start with: the file's, or the defaults.
+    /// What Core starts from of it: the file's settings, or the defaults, which the
+    /// user is told of where they take the place of a file that is there.
     #[must_use]
-    pub fn settings(&self) -> Settings {
-        match self {
-            Self::File(read) => read.settings.clone(),
-            Self::Missing | Self::Unreadable(_) => Settings::default(),
-        }
+    pub fn begins(&self) -> Begins {
+        let (settings, notice) = match self {
+            Self::File(read) => (read.settings.clone(), None),
+            Self::Missing => (Settings::default(), None),
+            Self::Unreadable(_) => (Settings::default(), Some(Notice::SettingsFileFailed)),
+        };
+        Begins { settings, notice }
+    }
+}
+
+/// What Core starts from of its settings file: only [`Loaded::begins`] makes one, so
+/// the settings and the notice are always of one read.
+#[derive(Clone, Debug)]
+pub struct Begins {
+    settings: Settings,
+    notice: Option<Notice>,
+}
+
+impl Begins {
+    /// The settings to start with.
+    #[must_use]
+    pub const fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// The settings, and what the user is told of in a box once speech can say it.
+    #[must_use]
+    pub fn into_parts(self) -> (Settings, Option<Notice>) {
+        (self.settings, self.notice)
     }
 }
 

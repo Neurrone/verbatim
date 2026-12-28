@@ -8,7 +8,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 use verbatim_windows_calls::api::route::Route;
 
-use verbatim_config::Settings;
+use verbatim_config::{Loaded, Settings};
 use verbatim_core_rewrite::{Input, Reducer, ReducerStart, sim};
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_model::Pid;
@@ -109,7 +109,7 @@ pub(super) fn running_in(
     )));
     let started = Started {
         folder: std::path::PathBuf::new(),
-        settings: Settings::default(),
+        begins: Loaded::Missing.begins(),
         ignored: Vec::new(),
         ready: None,
         frequency: NonZeroU64::MIN,

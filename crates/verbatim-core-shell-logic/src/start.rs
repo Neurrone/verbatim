@@ -5,10 +5,9 @@
 
 use std::num::NonZeroU32;
 
-use verbatim_config::dialog::Notice;
+use verbatim_config::{Begins, FileRead, Settings};
 #[cfg(doc)]
 use verbatim_config::{ConfigValue, Loaded};
-use verbatim_config::{FileRead, Settings};
 use verbatim_core_rewrite::commands::hook_rules;
 use verbatim_core_rewrite::{Integrity, Reducer, ReducerStart};
 use verbatim_input::{HookTable, ToHook};
@@ -42,9 +41,6 @@ pub struct Reducing {
     /// The words the recording's level is announced with, owed to the
     /// first focus, or none when the generation records nothing.
     pub announcement: Option<Message>,
-    /// What the user is told of in a box once speech can say it: that the settings
-    /// file could not be used, where it could not.
-    pub notice: Option<Notice>,
     /// The folder this generation records into from its start, if it records,
     /// for the shell alone.
     pub recording: Option<Utf16>,
@@ -58,7 +54,7 @@ impl verbatim_windows_calls::api::HandOff for Reducing {
 }
 
 impl Reducing {
-    /// Core's reducer of `generation` over the settings file `settings`, started
+    /// Core's reducer of `generation`, which `begins` over the settings file, started
     /// in `turn`, the turn that took this, with the recording's announcement
     /// owed.
     ///
@@ -69,16 +65,16 @@ impl Reducing {
         self,
         turn: &mut Turn<'_, T>,
         generation: NonZeroU32,
-        settings: Settings,
+        begins: Begins,
     ) -> Result<Reducer, T::Miss> {
         let Self {
             own,
             own_integrity,
             windows,
             announcement,
-            notice,
             recording: _,
         } = self;
+        let (settings, notice) = begins.into_parts();
         let now = Time(turn.next_time()?);
         let start = ReducerStart {
             settings,
@@ -294,10 +290,14 @@ mod tests {
     use verbatim_protocol::peer::{ProcessRun, Time};
     use verbatim_protocol::speech::SpeechAsk;
 
+    /// The read of a settings file that holds `text`.
+    fn read(text: &str) -> Loaded {
+        Loaded::of(std::path::Path::new("root"), Ok(text.as_bytes().to_vec()))
+    }
+
     /// What the file `text` reads as.
     fn file(text: &str) -> FileRead {
-        let read = Ok(text.as_bytes().to_vec());
-        match Loaded::of(std::path::Path::new("root"), read) {
+        match read(text) {
             Loaded::File(read) => read,
             other => panic!("{other:?}"),
         }
@@ -314,13 +314,12 @@ mod tests {
             own_integrity: Integrity::Unreadable,
             windows: Some(26100),
             announcement: None,
-            notice: None,
             recording: None,
         };
         let generation = std::num::NonZeroU32::MIN;
-        let settings = file(text).settings;
+        let begins = read(text).begins();
         let Ok(mut reducer) = crate::serve::tests::started(|mut turn| {
-            reducing.reducer(&mut turn, generation, settings)
+            reducing.reducer(&mut turn, generation, begins)
         });
         assert_eq!(reducer.windows(), Some(26100));
         let mut effects = reducer.step(Input::Time, Time(u64::MAX / 2)).into_effects();

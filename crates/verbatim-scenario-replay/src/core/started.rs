@@ -1,6 +1,6 @@
 //! What Core started with, read from its log's `Start` as Core parsed it.
 
-use verbatim_config::{Loaded, Settings};
+use verbatim_config::{Begins, Loaded};
 use verbatim_core_shell_logic::start;
 use verbatim_model::Pid;
 use verbatim_recording::start::{CoreStart, Start};
@@ -9,13 +9,13 @@ use verbatim_windows_calls::utf16::Utf16;
 use crate::recording::Process;
 
 /// What Core started with, from its log's `Start`, parsed as Core parsed
-/// it: its settings, and the processes it ignores.
+/// it: what it begins with of its settings file, and the processes it ignores.
 #[derive(Debug)]
 pub struct Started {
     /// The folder of its executable, its settings, themes and languages.
     pub folder: std::path::PathBuf,
-    /// Its settings.
-    pub settings: Settings,
+    /// What it begins with of its settings file.
+    pub begins: Begins,
     /// The processes the harness named for it to ignore, which its main
     /// thread holds.
     pub ignored: Vec<Pid>,
@@ -45,13 +45,13 @@ pub fn started(process: &Process) -> Result<Started, String> {
             format!("Core's settings name the blob {hash}, which the recording does not hold")
         })
     })?;
-    let settings = Loaded::of(&folder, read.read()).settings();
+    let begins = Loaded::of(&folder, read.read()).begins();
     let ignored = start::ignored_pids(start).map_err(|bad| bad.to_string())?;
     let named = start::ready_name(start.variable(start::READY_EVENT));
     let ready = named.ok().flatten().map(|name| name.as_str().into());
     Ok(Started {
         folder,
-        settings,
+        begins,
         ignored,
         ready,
         frequency: process.frequency,

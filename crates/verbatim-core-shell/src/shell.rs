@@ -164,7 +164,7 @@ pub fn run_core(
     let RunStart {
         shell,
         reducing,
-        settings,
+        begins,
         keys,
         speech,
         menu,
@@ -198,7 +198,7 @@ pub fn run_core(
     let mut turns = LiveTurns::of_thread(verbatim_live::System, before)
         .map_err(|_before| std::io::Error::other("this thread's turns are open already"))?;
     let Ok((reducing, mut turn)) = Turn::start(&mut turns, reducing);
-    let Ok(reducer) = reducing.reducer(&mut turn, shell.launcher.generation(), settings);
+    let Ok(reducer) = reducing.reducer(&mut turn, shell.launcher.generation(), begins);
     if let Err(error) = shell.mark_started(started) {
         verbatim_log::defect!(
             Category::Processes,

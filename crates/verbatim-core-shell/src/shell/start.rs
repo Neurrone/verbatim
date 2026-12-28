@@ -1,6 +1,6 @@
 //! What Core's shell starts with, and why a start fails.
 
-use verbatim_config::Settings;
+use verbatim_config::Begins;
 use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::MenuHandle;
 use verbatim_live::core_shell::door::guardian::GuardianLink;
@@ -24,8 +24,9 @@ pub struct RunStart {
     /// What the reducer starts from, stamped by its `send` line, which the
     /// thread that builds this writes by `before`.
     pub reducing: Stamped<Reducing>,
-    /// The settings file's values, the base of Core's.
-    pub settings: Settings,
+    /// What Core begins with of the settings file, whose values are the base of its
+    /// own.
+    pub begins: Begins,
     /// The keyboard hook's settings.
     pub keys: KeysStart,
     /// Speech's settings.

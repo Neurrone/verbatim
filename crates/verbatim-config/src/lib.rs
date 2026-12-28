@@ -194,7 +194,7 @@ mod tests {
         let root = temp_root("corrupt");
         fs::write(root.join(ConfigStore::SETTINGS_FILE), "not = [valid").expect("write");
         let loaded = load(&root);
-        assert_eq!(loaded.settings(), Settings::default());
+        assert_eq!(*loaded.begins().settings(), Settings::default());
         let Loaded::Unreadable(error) = loaded else {
             panic!("it loaded");
         };
@@ -481,6 +481,14 @@ mod tests {
         );
         let missing = Loaded::of(&root, Err(io::ErrorKind::NotFound.into()));
         assert!(matches!(missing, Loaded::Missing), "{missing:?}");
+        // The user is told of a file that is there and could not be used, alone.
+        let notice = |read| Loaded::of(&root, read).begins().into_parts().1;
+        let failed = Some(dialog::Notice::SettingsFileFailed);
+        assert_eq!(notice(Ok(vec![0xFF])), failed);
+        assert_eq!(notice(Ok(b"not = [valid".to_vec())), failed);
+        assert_eq!(notice(Err(io::ErrorKind::PermissionDenied.into())), failed);
+        assert_eq!(notice(Err(io::ErrorKind::NotFound.into())), None);
+        assert_eq!(notice(Ok(Vec::new())), None);
         let error = unreadable(Ok(b"not = [valid".to_vec()));
         let parse = "TOML parse error at line 1, column 13\n  |\n1 | not = [valid\n  |             ^\nunclosed array, expected `]`\n";
         assert!(

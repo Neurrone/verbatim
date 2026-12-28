@@ -39,7 +39,6 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use verbatim_config::dialog::Notice;
 use verbatim_config::{Loaded, RealDisk};
 use verbatim_core_rewrite::Integrity;
 use verbatim_core_shell::first;
@@ -112,7 +111,8 @@ fn main() -> ExitCode {
     // writer: what its log's `process` line holds.
     let read = first::read_start(&arguments.line, &folder);
     let loaded = first::loaded(&read, &folder);
-    let settings = loaded.settings();
+    let begins = loaded.begins();
+    let settings = begins.settings();
     error_reporting::follow(settings.windows_crash_dumps);
     let chosen = log::Chosen::from_settings(&settings.log_level);
     #[expect(
@@ -143,16 +143,12 @@ fn main() -> ExitCode {
         dumps = %arguments.dumps.display(),
         "Verbatim's Core starting"
     );
-    let notice = match &loaded {
-        Loaded::Unreadable(error) => {
-            verbatim_log::warning!(
-                Category::Processes,
-                %error, "the settings file could not be read; the defaults are used"
-            );
-            Some(Notice::SettingsFileFailed)
-        }
-        Loaded::File(_) | Loaded::Missing => None,
-    };
+    if let Loaded::Unreadable(error) = &loaded {
+        verbatim_log::warning!(
+            Category::Processes,
+            %error, "the settings file could not be read; the defaults are used"
+        );
+    }
     let ProcessRead::Running { created, .. } = read_process(this_process()) else {
         report_error!("Verbatim's Core cannot read its own process");
         end_without_detach(CoreEnd::StartFailed.code());
@@ -181,7 +177,7 @@ fn main() -> ExitCode {
         ignored.pids(),
         arguments.generation,
     );
-    let keys = KeysStart::new(&settings);
+    let keys = KeysStart::new(settings);
     let audio = match Audio::parse(first::variable(&read, harness::TEST_AUDIO)) {
         Ok(audio) => audio,
         Err(error) => cannot_start(&error),
@@ -213,7 +209,7 @@ fn main() -> ExitCode {
         verbatim_core_shell_logic::start::warn_of_values(read);
     }
     let speech = SpeechStart::new(&folder, &settings.audio.player, (audio, record));
-    let renderer = renderer(&settings, &folder, recorder);
+    let renderer = renderer(settings, &folder, recorder);
     let saver = match Saver::start(RealDisk, folder, loaded, recorder) {
         Ok(saver) => saver,
         Err(error) => {
@@ -233,7 +229,6 @@ fn main() -> ExitCode {
         own_integrity,
         windows: windows(),
         announcement: announcement(&arguments.recording),
-        notice,
         recording: dumps.recording_folder().cloned(),
     });
     let start = RunStart {
@@ -250,7 +245,7 @@ fn main() -> ExitCode {
             recorder,
         },
         reducing,
-        settings,
+        begins,
         keys,
         speech,
         menu,
