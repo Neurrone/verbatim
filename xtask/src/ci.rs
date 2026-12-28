@@ -459,7 +459,13 @@ pub(super) fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
     for program in built(cargo_args) {
         let folder =
             crate::agent::target_dir(workspace_root(), env::var_os("CARGO_TARGET_DIR").as_deref());
-        first_start(&folder.join("debug").join(format!("{program}.exe")))?;
+        let took = first_start(&folder.join("debug").join(format!("{program}.exe")))?;
+        let line = format!("first start of {program}: {} ms\n", took.as_millis());
+        File::options()
+            .append(true)
+            .open(log)
+            .and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()))
+            .map_err(|error| format!("could not write {}: {error}", log.display()))?;
     }
     Ok(())
 }
@@ -475,22 +481,24 @@ fn built(cargo_args: &[String]) -> impl Iterator<Item = &String> {
 /// Starts `program` and ends it before any of its code runs. Windows holds the
 /// first start of a new program file inside `CreateProcess`, a second or more on a
 /// busy machine, and a test of Verbatim's processes would spend its few seconds on
-/// it (Claude, 2026-12-28; `docs/flaky-tests.md`).
+/// it (Claude, 2026-12-28; `docs/flaky-tests.md`). Gives how long the start took.
 #[cfg(windows)]
-fn first_start(program: &Path) -> Result<(), String> {
+fn first_start(program: &Path) -> Result<Duration, String> {
     use std::os::windows::process::CommandExt as _;
 
     /// Windows' `CREATE_SUSPENDED`.
     const CREATE_SUSPENDED: u32 = 4;
     let failed = |error: std::io::Error| format!("could not start {}: {error}", program.display());
     let mut command = Command::new(program);
+    let begins = Instant::now();
     let mut started = command
         .creation_flags(CREATE_SUSPENDED)
         .spawn()
         .map_err(failed)?;
+    let took = begins.elapsed();
     started.kill().map_err(failed)?;
     started.wait().map_err(failed)?;
-    Ok(())
+    Ok(took)
 }
 
 /// One cargo invocation of `ci`: the step's name and cargo's arguments.
@@ -756,7 +764,7 @@ mod tests {
         let temp = verbatim_test_temp::TempFolder::new("xtask-first-start");
         assert!(first_start(&temp.path().join("none.exe")).is_err());
         let own = env::current_exe().expect("this test's program");
-        assert_eq!(first_start(&own), Ok(()));
+        assert!(first_start(&own).is_ok());
     }
 
     /// A log's name is its step's, lower case, with one `-` for each run of
