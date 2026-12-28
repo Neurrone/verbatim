@@ -55,7 +55,7 @@ jobs:
   # Whether anything other than documentation changed: a push or pull
   # request that changes only Markdown files, docs/, books/ and uia-facts/
   # (which its own workflow, uia-facts.yml, builds), and none of the
-  # documents that tests read, runs the docs job
+  # files there that tests or `cargo xtask ci` read, runs the docs job
   # alone, since building and testing would test nothing new. A run started
   # by hand, or a push whose base is unknown, counts as a code change.
   changes:
@@ -87,8 +87,10 @@ jobs:
           # code change as documentation only.
           changed=$(git diff --name-only "$base" "$GITHUB_SHA")
           # These documents are read by tests or by checks of `cargo xtask ci`
-          # other than that of the documents' links, so they count as code.
-          read_by_checks='^(docs/(roadmap\.md$|(roadmap|porting|parity|design)/)|books/extensions/src/|books/dev/src/(how-to/recordings|reference/uia-bugs)\.md$)'
+          # other than that of the documents' links, and these files of
+          # uia-facts/ by its checks of that folder's settings and of its
+          # workflow's crates, so they count as code.
+          read_by_checks='^(docs/(roadmap\.md$|(roadmap|porting|parity|design)/)|books/extensions/src/|books/dev/src/(how-to/recordings|reference/uia-bugs)\.md$|uia-facts/(Cargo\.toml|check-copies/src/copies\.rs)$)'
           if grep -qvE '(\.md$|^docs/|^books/|^uia-facts/)' <<< "$changed" \
             || grep -qE "$read_by_checks" <<< "$changed"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
@@ -423,7 +425,9 @@ jobs:
         shell: pwsh
         run: |
           cargo --version
+          if ($LASTEXITCODE -ne 0) { throw "cargo --version failed" }
           rustup component add llvm-tools-preview
+          if ($LASTEXITCODE -ne 0) { throw "rustup could not add llvm-tools-preview" }
           # Each line is NAME=value. Outside an MSYS shell, as here,
           # show-env quotes a value only when it holds a space, a tab or a
           # double quote, in double quotes by the Windows command-line
@@ -453,11 +457,14 @@ jobs:
       # scenario replays its dump by, which the scenario builds with this same
       # call (`build_dump_replay`, crates/verbatim-e2e/src/scenario/images.rs)
       # and so finds built. It has a call of its own, since built together with
-      # others its features would change crates they share.
+      # others its features would change crates they share. PowerShell fails a
+      # step on its last command's exit code alone, so each is checked.
       - name: Build the end-to-end test binary and xtask
         run: |
           cargo test -p verbatim-e2e --test e2e --no-run
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build -p xtask
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build -p verbatim-scenario-replay
       # The scenarios' video.
       - uses: ./.github/actions/ffmpeg
