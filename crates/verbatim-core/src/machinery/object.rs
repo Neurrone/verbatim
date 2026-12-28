@@ -50,15 +50,17 @@ use crate::objects::uia;
 pub(crate) struct Control {
     pub(in crate::machinery) identity: Option<Identity>,
     pub(in crate::machinery) window: NodeWindow,
-    /// What it reads as, as last read, raw: only what the application said, so
-    /// reads alone write it. One of the focus ancestry is read by its commit, and
-    /// each property since by the last change that told it whose read did not fail
-    /// ([`Focus::read_again`]).
+    /// What it reads as, as last read, raw: what the application said, so reads
+    /// alone write it, but for the value of an item of File Explorer, which they
+    /// leave out ([`uia::value_of`]). One of the focus ancestry is read by its
+    /// commit, and each property since by the last change that told it whose read
+    /// did not fail ([`Focus::read_again`]).
     pub(in crate::machinery) read: FocusRead,
-    /// Its text, for a dialog with no description of its own: what it is
-    /// described by in place of the one in `read`
-    /// ([`Undescribed`]). `None` for any other control, and until the text is
-    /// read; an answered read of the description drops it
+    /// Its text, for a dialog whose description was last read as blank or could
+    /// not be read ([`Undescribed`]). While held it is what the dialog is
+    /// described by, whatever description `read` holds: that one may be from
+    /// before a read that failed. `None` for any other control, and until the
+    /// text is read; an answered read of the description drops it
     /// ([`Focus::write_text`]).
     pub(in crate::machinery) text: Option<String>,
     /// What its place alone reads.

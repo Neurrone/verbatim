@@ -315,9 +315,9 @@ impl Focus {
         Some(now)
     }
 
-    /// Writes the text of the dialog the ancestry entry `at` names, which
-    /// describes it: `text`, or `None` once its own description was read, until
-    /// its text is read again. `None` once its commit is no longer held.
+    /// Writes `text` as the text that describes the dialog the ancestry entry `at`
+    /// names; `None` drops the one held, as its own description was read. Answers
+    /// `None` once its commit is no longer held.
     pub(in crate::machinery) fn write_text(
         &mut self,
         at: &AsOf<Self, Place>,
