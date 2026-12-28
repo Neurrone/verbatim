@@ -49,11 +49,16 @@ pub fn window_exists(handle: isize) -> bool {
     unsafe { IsWindow(Some(hwnd(handle))) }.as_bool()
 }
 
+/// The most of a window's text that is read, in UTF-16 units with the null
+/// that ends it: the count NVDA gives `InternalGetWindowText`
+/// (`nvda/source/winUser.py` 652 to 655), so 1,022 of the text itself.
+const WINDOW_TEXT_UNITS: usize = 1023;
+
 /// `handle`'s window text, read with `InternalGetWindowText`, which never
 /// sends the window a message. `None` when the window has no text.
 #[must_use]
 pub fn window_text(handle: isize) -> Option<String> {
-    let mut buffer = [0u16; 512];
+    let mut buffer = [0u16; WINDOW_TEXT_UNITS];
     // SAFETY: the buffer outlives the call, which writes at most its length.
     let length = unsafe { InternalGetWindowText(hwnd(handle), &mut buffer) };
     let length = usize::try_from(length).ok()?;
@@ -263,7 +268,7 @@ pub fn style_read(handle: isize) -> Result<isize, i32> {
 ///
 /// The failure, as said.
 pub fn text_read(handle: isize) -> Result<String, i32> {
-    let mut buffer = [0u16; 512];
+    let mut buffer = [0u16; WINDOW_TEXT_UNITS];
     clear_last_error();
     // SAFETY: the buffer outlives the call, which writes at most its length.
     let length = unsafe { InternalGetWindowText(hwnd(handle), &mut buffer) };
@@ -588,9 +593,10 @@ pub fn input_desktop_opens() -> bool {
 #[cfg(test)]
 mod tests {
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, HWND_MESSAGE, WINDOW_EX_STYLE, WS_OVERLAPPED,
+        CreateWindowExW, DestroyWindow, HWND_MESSAGE, SetWindowTextW, WINDOW_EX_STYLE,
+        WS_OVERLAPPED,
     };
-    use windows::core::w;
+    use windows::core::{PCWSTR, w};
 
     use crate::window_facts::CONSOLE_WINDOW_CLASS;
 
@@ -667,6 +673,22 @@ mod tests {
         assert_eq!(ex_style_read(window), Err(invalid));
         assert_eq!(style_read(window), Err(invalid));
         assert_eq!(text_read(window), Err(invalid));
+    }
+
+    /// A text longer than the most read is cut there, by each read.
+    #[test]
+    fn a_long_window_text_is_read_as_far_as_nvda_reads_it() {
+        let window = create_window();
+        let long: Vec<u16> = "abcdefghij".repeat(200).encode_utf16().chain([0]).collect();
+        // SAFETY: the text is null-terminated and outlives the call, and the
+        // window is this thread's own.
+        unsafe { SetWindowTextW(hwnd(window), PCWSTR(long.as_ptr())) }.expect("set its text");
+        // What NVDA's own call reads of it (`nvda/source/winUser.py` 652 to
+        // 655), whose count of 1,023 includes the null.
+        let read = "abcdefghij".repeat(200)[..1022].to_owned();
+        assert_eq!(text_read(window).as_ref(), Ok(&read));
+        assert_eq!(window_text(window), Some(read));
+        destroy_window(window);
     }
 
     #[test]
