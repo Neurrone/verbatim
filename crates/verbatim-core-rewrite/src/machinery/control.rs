@@ -14,7 +14,7 @@ use verbatim_protocol::peer::{
     MsaaNodeRef, NoPlace, NodeRef, NodeWindow, NotRead, Plan, StepFailed, TextNodeRef, UiaNode,
 };
 
-use super::focus::FocusNode;
+use super::focus::{FocusNode, MenuItem};
 use crate::core::Core;
 use crate::features::TextControl;
 use crate::machinery::cx::Cx;
@@ -28,6 +28,10 @@ use crate::machinery::thing::Thing;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ControlRef<N = HeldNode, I = Option<Identity>> {
     identity: I,
+    /// What was above it as it was read, where it is an MSAA menu item of the
+    /// focus ancestry: a fact of the item, as its identity is, and none that
+    /// changes.
+    menu_item: Option<MenuItem>,
     window: Box<NodeWindow>,
     node: N,
 }
@@ -56,12 +60,13 @@ impl From<Option<NodeRef>> for Reached {
 
 impl<N> ControlRef<N> {
     pub(in crate::machinery) fn new(
-        identity: Option<Identity>,
+        (identity, menu_item): (Option<Identity>, Option<MenuItem>),
         window: NodeWindow,
         node: N,
     ) -> Self {
         Self {
             identity,
+            menu_item,
             window: Box::new(window),
             node,
         }
@@ -72,9 +77,15 @@ impl<N> ControlRef<N> {
         self.identity.as_ref()
     }
 
+    /// What it is of a menu, `None` when it is no MSAA menu item.
+    pub(in crate::machinery) const fn menu_item(&self) -> Option<&MenuItem> {
+        self.menu_item.as_ref()
+    }
+
     /// The same control with `node`.
     fn with<M>(&self, node: M) -> ControlRef<M> {
-        ControlRef::new(self.identity.clone(), NodeWindow::clone(&self.window), node)
+        let which = (self.identity.clone(), self.menu_item.clone());
+        ControlRef::new(which, NodeWindow::clone(&self.window), node)
     }
 
     /// The same control, found as `node`.
@@ -98,6 +109,7 @@ impl ControlRef<Reached> {
         match &self.node {
             Reached::Unanswered => Some(ControlRef {
                 identity: self.identity.clone()?,
+                menu_item: self.menu_item.clone(),
                 window: self.window.clone(),
                 node: (),
             }),
@@ -123,6 +135,7 @@ impl ControlRef<(), Identity> {
     pub(in crate::machinery) fn found(&self, node: NodeRef) -> ControlRef {
         ControlRef {
             identity: Some(self.identity.clone()),
+            menu_item: self.menu_item.clone(),
             window: self.window.clone(),
             node: HeldNode(node),
         }

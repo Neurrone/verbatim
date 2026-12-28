@@ -7,7 +7,7 @@ use verbatim_model::{
     UtteranceId, UtteranceSegment,
 };
 
-use super::focus::WhichControl;
+use super::focus::Subject;
 use crate::core::NotSend;
 use crate::features::Job;
 
@@ -220,9 +220,8 @@ impl Marked {
 enum Sent {
     /// Its marks' jobs, and the trace it was said on.
     Plain(Marks, TraceId),
-    /// Which control it announced, fixed at its `Say`, as NVDA's
-    /// `FocusLossCancellableSpeechCommand` keeps its object.
-    Focus(WhichControl),
+    /// What it announced, fixed at its `Say`.
+    Focus(Subject),
 }
 
 /// The utterances sent that have marks or a subject, each until it ends or,
@@ -249,8 +248,8 @@ impl Utterances {
         self.sent.insert(utterance, Sent::Plain(marks, trace));
     }
 
-    /// Keeps which control `utterance` announced, until it ends.
-    pub(super) fn about(&mut self, utterance: UtteranceId, subject: WhichControl) {
+    /// Keeps what `utterance` announced, until it ends.
+    pub(super) fn about(&mut self, utterance: UtteranceId, subject: Subject) {
         self.sent.insert(utterance, Sent::Focus(subject));
     }
 
@@ -285,7 +284,7 @@ impl Utterances {
 
     /// The focus utterances not yet ended whose subject `current` does not
     /// hold, in the order they were said.
-    pub(crate) fn expired(&self, current: impl Fn(&WhichControl) -> bool) -> Vec<UtteranceId> {
+    pub(crate) fn expired(&self, current: impl Fn(&Subject) -> bool) -> Vec<UtteranceId> {
         let focus = self.sent.iter().filter_map(|(id, sent)| match sent {
             Sent::Focus(subject) => Some((id, subject)),
             Sent::Plain(..) => None,

@@ -16,12 +16,14 @@ mod instance;
 mod judge;
 mod reading;
 mod record;
+mod subject;
 mod text;
 mod with_focus;
 
 pub(in crate::machinery) use with_focus::queue_object_with_focus;
 
 use std::convert::Infallible;
+use std::iter;
 
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{Backend, TraceId, UtteranceId};
@@ -78,6 +80,8 @@ pub(in crate::machinery) use instance::Instance;
 pub(crate) use instance::WhichControl;
 pub(in crate::machinery) use judge::judge_event;
 use reading::{NarrowRule, read_and_commit, read_no_ancestry};
+pub(in crate::machinery) use subject::MenuItem;
+pub(crate) use subject::Subject;
 pub(crate) use text::FocusText;
 
 /// What a commit writes, besides its node.
@@ -118,6 +122,24 @@ impl Commit {
                 .collect(),
             ..self
         }
+    }
+
+    /// The commit, each control that is an MSAA menu item knowing what is above
+    /// it: the rest of what the walk took, then `met`, the entry of the ancestry
+    /// held that it met and all above that one.
+    fn with_menu_items(mut self, met: &[&Control]) -> Self {
+        let read: Vec<_> = iter::once(&self.focus)
+            .chain(self.walked.iter().map(|(control, _)| control))
+            .chain(met.iter().copied())
+            .collect();
+        let above = |place: usize| read.iter().skip(place).copied();
+        let items = (1..).zip(&read).map(|(up, it)| MenuItem::of(it, above(up)));
+        let items: Vec<_> = items.collect();
+        let walked = self.walked.iter_mut().map(|(control, _)| control);
+        for (control, item) in iter::once(&mut self.focus).chain(walked).zip(items) {
+            control.menu_item = item;
+        }
+        self
     }
 
     /// The outermost entry read, the 99th ancestor, when the walk took the
@@ -287,17 +309,13 @@ impl crate::Core {
     /// utterances it finds expired.
     fn commit(&mut self, next: Next, commit: Commit, reach: Reach) -> (Lent, Vec<UtteranceId>) {
         let before = (self.focus.focused()).map(|_| self.focus.app_names().cloned().collect());
-        let kept = self.focus.menu_item_under(&commit.focus);
         let lent = self.focus.commit(next, commit, reach);
         let say_all = matches!(commands::say_all_reads(self), SayAllAtPress::Running(_));
         if let Some(focus) = self.focus.app_names().next() {
             self.settings.committed(before, focus, say_all);
         }
-        (
-            lent,
-            self.focus
-                .expired(&self.utterances, kept.as_ref(), &self.foreground),
-        )
+        let expired = self.focus.expired(&self.utterances, &self.foreground);
+        (lent, expired)
     }
 
     /// The focus's record.
@@ -711,13 +729,15 @@ async fn gain_element(
     }
 }
 
-/// `commit`, each control's kind chosen by its parent.
+/// `commit`, each control's kind chosen by its parent, and what is above each menu
+/// item kept with it.
 fn corrected(cx: &Cx, commit: Commit) -> Commit {
-    let met = cx.with(false, |shared| {
-        let entry = shared.core.focus.entry_met(&commit.held, commit.met)?;
-        entry.control().automation_id().map(str::to_owned)
-    });
-    commit.under_parents(met.as_deref())
+    cx.with(false, |shared| {
+        let met = shared.core.focus.entries_met(&commit.held, commit.met);
+        let met: Vec<_> = met.map(AncestryEntry::control).collect();
+        let parent = met.first().and_then(|entry| entry.automation_id());
+        commit.under_parents(parent).with_menu_items(&met)
+    })
 }
 
 /// How many of `most` ancestors are left to take after `taken`; `None` when

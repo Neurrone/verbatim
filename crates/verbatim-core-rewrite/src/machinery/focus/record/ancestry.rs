@@ -11,7 +11,7 @@ use super::{Instance, LastSelection, Review};
 use crate::features::FocusSlot;
 use crate::features::announcement::Reported;
 use crate::machinery::control::Reached;
-use crate::machinery::focus::WhichControl;
+use crate::machinery::focus::{Subject, WhichControl};
 use crate::machinery::object::Control;
 use crate::machinery::tickets::Ticket;
 
@@ -265,6 +265,11 @@ impl AncestryEntry {
     /// Which control it is.
     pub(crate) fn which(&self) -> WhichControl {
         WhichControl::object(self.instance, self.control.identity.clone())
+    }
+
+    /// It as what an utterance is about.
+    pub(in crate::machinery) fn subject(&self) -> Subject {
+        Subject::new(self.which(), self.control.menu_item.clone())
     }
 
     /// It as it was read.

@@ -53,5 +53,5 @@ async fn object_in_foreground(cx: &mut Cx) -> Result<ControlRef<()>, NoObject> {
     };
     let read = ReadStep::<()>::of(subject).with_node();
     let found = cx.ask(about, read).await.map_err(NoObject::Unread)?;
-    Ok(ControlRef::new(found.identity, found.window, ()))
+    Ok(ControlRef::new((found.identity, None), found.window, ()))
 }

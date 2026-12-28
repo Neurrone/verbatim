@@ -13,12 +13,13 @@ mod selection;
 use std::iter;
 
 use verbatim_control_protocol::{CommittedFocus, FocusAncestry};
-use verbatim_model::{Role, UtteranceId, WindowHandle};
+use verbatim_model::{UtteranceId, WindowHandle};
 use verbatim_protocol::peer::{NodeWindow, PeerGeneration};
 
 use super::WatchPump;
 use super::finding::CaretFocus;
 use super::instance::{Instance, Instances, WhichControl};
+use super::subject::Subject;
 use crate::core::{Core, NotSend};
 use crate::features::FocusRead;
 #[cfg(any(test, feature = "sim"))]
@@ -28,7 +29,6 @@ use crate::machinery::as_of::{AsOf, FactOwner, Generation};
 use crate::machinery::commands::AncestryNode;
 use crate::machinery::control::{ControlRef, Reached};
 use crate::machinery::dump::TopLevelApi;
-use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::foreground::Foreground;
 use crate::machinery::object::Control;
 use crate::machinery::settings::AppName;
@@ -139,11 +139,10 @@ impl Focus {
     // focus as its speech is made, and never cancels one that never had it
     // (`eventHandler.py` 196 to 206, 211); every handle is taken as
     // announced here.
-    pub(in crate::machinery) fn mark(&self, focus: &FocusHandle) -> Option<WhichControl> {
-        // TODO(port): no menu item is kept at the Say, NVDA's
-        // `isMenuItemOfCurrentFocus` (`eventHandler.py` 216, 244 to
-        // 293).
-        Some(self.which(focus)).filter(|which| self.current(which, None))
+    pub(in crate::machinery) fn mark(&self, focus: &FocusHandle) -> Option<Subject> {
+        let item = focus.control().menu_item().cloned();
+        let subject = Subject::new(self.which(focus), item);
+        Some(subject).filter(|subject| self.current(subject))
     }
 
     /// Which control `focus` is of: the object of its commit while that is held,
@@ -159,45 +158,27 @@ impl Focus {
     /// The focus utterances whose subject the ancestry just committed no longer
     /// holds, NVDA's `_checkIfValid` (`eventHandler.py` 208 to 218): one is
     /// current while its control is the focus or one of its ancestors, or is
-    /// the menu item `kept`, or is the foreground object, NVDA's
+    /// an item of the menu focused, or is the foreground object, NVDA's
     /// `isForegroundObject` (`eventHandler.py` 240 to 242), judged before
     /// the commit's foreground steps write it, as NVDA's removal runs before
     /// `setForegroundObject`.
     pub(in crate::machinery) fn expired(
         &self,
         utterances: &Utterances,
-        kept: Option<&WhichControl>,
         foreground: &Foreground,
     ) -> Vec<UtteranceId> {
-        utterances.expired(|subject| self.current(subject, kept) || foreground.is(subject))
+        utterances.expired(|subject| self.current(subject) || foreground.is(subject.which()))
     }
 
     /// Whether a focus utterance's subject is current: its control is the
-    /// focus or an ancestor (`eventHandler.py` 229 to 232 and 237 to 238), or
-    /// the menu item `kept`.
-    fn current(&self, subject: &WhichControl, kept: Option<&WhichControl>) -> bool {
-        self.entries().any(|entry| entry.which().is(subject))
-            || kept.is_some_and(|kept| kept.is(subject))
-    }
-
-    /// The focus held, when the commit of `new` keeps its speech though it
-    /// leaves the ancestry: an MSAA menu item, a check or radio one too, with `new` among its ancestors
-    /// and an MSAA popup menu, as NVDA's `isMenuItemOfCurrentFocus`
-    /// (`eventHandler.py` 244 to 293) keeps a submenu's item announced before
-    /// its menu's focus.
-    pub(super) fn menu_item_under(&self, new: &Control) -> Option<WhichControl> {
-        let held = &self.now.as_ref()?.focus;
-        let focus = &held.control;
-        let item = focus.identity.as_ref()?;
-        let menu = new.identity.as_ref()?;
-        let is_item = matches!(
-            focus.read.role().or_empty(),
-            Some(Role::MenuItem | Role::CheckMenuItem | Role::RadioMenuItem)
-        ) && item.event_ids().is_some();
-        let is_menu = new.read.role().or_empty() == Some(&Role::Menu) && menu.event_ids().is_some();
-        let mut ancestors = self.entries().skip(1);
-        let under = ancestors.any(|entry| entry.control.is_same_as(new));
-        (is_item && is_menu && under).then(|| held.which())
+    /// focus or an ancestor (`eventHandler.py` 229 to 232 and 237 to 238), or an
+    /// item of the menu that is the focus ([`Subject::is_item_of`]).
+    fn current(&self, subject: &Subject) -> bool {
+        let is = |entry: &AncestryEntry| entry.which().is(subject.which());
+        self.entries().any(is)
+            || self
+                .focused()
+                .is_some_and(|focus| subject.is_item_of(focus))
     }
 
     /// The committed focus's watch, as the focus job's pump runs its items,
@@ -290,7 +271,17 @@ impl Focus {
         held: &AsOf<Self, Held>,
         met: Option<usize>,
     ) -> Option<&AncestryEntry> {
-        self.of(held)?.entries().nth(met?)
+        self.entries_met(held, met).next()
+    }
+
+    /// The same entry and each above it, nearest first.
+    pub(super) fn entries_met(
+        &self,
+        held: &AsOf<Self, Held>,
+        met: Option<usize>,
+    ) -> impl Iterator<Item = &AncestryEntry> {
+        let entries = met.and_then(|met| Some(self.of(held)?.entries().skip(met)));
+        entries.into_iter().flatten()
     }
 
     /// Each control of the ancestry, the focus then its ancestors, nearest

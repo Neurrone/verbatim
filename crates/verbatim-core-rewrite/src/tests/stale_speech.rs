@@ -559,3 +559,84 @@ fn an_msaa_menu_items_speech_is_kept_only_when_its_popup_menu_is_focused() {
         assert_eq!(item_then(item, above, menu), said, "{case}");
     }
 }
+
+/// Control `number` focused, read as `read`, below the MSAA popup menus `menus`,
+/// nearest first, all in the window, control 3: what it did.
+fn focused_below(rig: &mut Rig, number: u64, read: Read, menus: &[u64], met: bool) -> Did {
+    let mut did = focuses(rig, number, 1);
+    let menu = |number: &u64| menu_control(*number, MENU.0, MENU.1);
+    let mut ancestors: Vec<_> = menus.iter().map(menu).collect();
+    let end = if met {
+        ReaderCrossingWalkEnd::Before(0)
+    } else {
+        ancestors.push(control(3, 1));
+        ReaderCrossingWalkEnd::Exhausted
+    };
+    let read = menu_control(number, read.0, read.1);
+    did.push(hears_read(rig, read, ancestors, end));
+    did.push(finds(rig, number, 1));
+    did
+}
+
+/// An item's speech is judged by what was above the item as it was read, whatever
+/// was focused since: a menu above it, then the menu above that. It is dropped
+/// once the focus is no menu of its own. NVDA walks up from the object of each
+/// utterance that waits (`eventHandler.py` 281 to 293).
+#[test]
+fn a_menu_items_speech_is_kept_while_any_menu_above_it_is_focused() {
+    let mut rig = rig();
+    let did = focused_below(&mut rig, 1, ITEM, &[2, 4], false);
+    let said = [
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c3",
+        "stop all speech",
+        "say c4",
+        "stop all speech",
+        "say c2",
+        "say c1",
+    ];
+    assert_eq!(did, unfound(&said));
+    // Each menu's own speech is dropped once another is focused, and utterance 4,
+    // the item's, is not.
+    let did = focused_below(&mut rig, 2, MENU, &[4], true);
+    assert_eq!(did, unfound(&["stop all speech", "say c4", "say c2 Menu"]));
+    let did = focused_below(&mut rig, 4, MENU, &[], true);
+    assert_eq!(did, unfound(&["drop stale 6", "say c4 Menu"]));
+    let did = focused_below(&mut rig, 5, MENU, &[], true);
+    assert_eq!(did, unfound(&["drop stale 4 6 7", "say c5 Menu"]));
+}
+
+/// Speech about an item said after the focus left it for the menu above it is
+/// said, and kept while that menu is focused; for a control not above it, it is
+/// not said.
+#[test]
+fn speech_about_a_menu_item_the_focus_left_is_said_while_its_menu_is_focused() {
+    let mut rig = rig();
+    let did = focused_below(&mut rig, 1, ITEM, &[2], false);
+    let said = [
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c3",
+        "stop all speech",
+        "say c2",
+        "say c1",
+    ];
+    assert_eq!(did, unfound(&said));
+    let item = HANDLE.with_borrow(Clone::clone).expect("the item was lent");
+    let did = focused_below(&mut rig, 2, MENU, &[], true);
+    assert_eq!(did, unfound(&["say c2 Menu"]));
+    let late = item.clone();
+    assert_eq!(
+        rig.does(move |cx| cx.say_about(&late, "late")),
+        ["say late"]
+    );
+    assert_eq!(kept(&rig), (3, 3));
+    let did = focused_below(&mut rig, 5, MENU, &[], true);
+    assert_eq!(did, unfound(&["drop stale 3 4 5", "say c5 Menu"]));
+    rig.does(move |cx| cx.say_about(&item, "later")).nothing();
+    assert_eq!(
+        rig.decided(),
+        super::effects::lines(&[Decision::NotFocused(NotKept::Speech)])
+    );
+}

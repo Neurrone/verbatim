@@ -27,7 +27,7 @@ use super::control::ControlRef;
 use super::cx::Cx;
 use super::event::EventObject;
 use super::failure::{GaveUp, OrEmpty as _};
-use super::focus::{Focus, Place};
+use super::focus::{Focus, MenuItem, Place};
 use super::named::ChangedProperty;
 use super::settings::AppName;
 use super::what::On;
@@ -65,6 +65,9 @@ pub(crate) struct Control {
     /// Whether it is a text that is not yet an edit field here
     /// ([`is_unported_text`]), chosen once, as `composed` is.
     pub(in crate::machinery) unported_text: bool,
+    /// What is above it, where it is an MSAA menu item of the focus ancestry: set
+    /// as its commit is made, once the walk has read its ancestors.
+    pub(in crate::machinery) menu_item: Option<MenuItem>,
 }
 
 /// A node as a step answered it, or its API alone, as the listener's
@@ -106,6 +109,7 @@ impl Control {
             placed,
             composed: Composed::new(behaviours),
             class,
+            menu_item: None,
         }
     }
 
@@ -182,7 +186,11 @@ impl Control {
 
     /// It with `node`, to hold across a wait.
     pub(in crate::machinery) fn held<N>(&self, node: N) -> ControlRef<N> {
-        ControlRef::new(self.identity.clone(), self.window.clone(), node)
+        ControlRef::new(
+            (self.identity.clone(), self.menu_item.clone()),
+            self.window.clone(),
+            node,
+        )
     }
 
     /// What the presentability rules read of it: by the API that read it, with UI
