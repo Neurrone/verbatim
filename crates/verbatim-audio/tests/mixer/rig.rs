@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use verbatim_audio::{
     AudioDevice, AudioError, AudioTap, ClockReading, DeviceAnswer, DeviceEvents, DeviceOpened,
     Lane, LastOpen, LastTry, Mixer, MixerBuilder, OpenedOn, OutputGeneration, OutputNotices,
-    PartControl, PartLane, PassRecorder, PcmFormat, Played, RoomNumber, SoundEnded, SoundRecorder,
-    Until, Waker,
+    PartControl, PartLane, PassRecorder, PcmFormat, Played, RoomNumber, SoundDevice, SoundEnded,
+    SoundRecorder, Until, Waker,
 };
 use verbatim_model::{OutputDevice, SpeechMark, UtteranceEnding, UtteranceId};
 use verbatim_settings::{AwakeSeconds, PlayerConfig};
@@ -524,8 +524,8 @@ pub(super) struct Source {
     pub(super) told: Receiver<Told>,
 }
 
-/// A mixer on a manual device with the source of parts, and one of sounds outside
-/// them. A probe is a second source of parts, behind them. A last one, on which
+/// A mixer on a manual device with the source of parts, and a lane of sounds outside
+/// them on another. A probe is a second source of parts, behind them. A last one, on which
 /// no part is registered, tells when the delivery thread has delivered everything
 /// sent before: a room asked back on it is given back at once, whatever the device
 /// does.
@@ -539,7 +539,9 @@ pub(super) struct Harness {
     /// Everything taken from `told`, for the failure messages.
     taken: RefCell<Vec<Told>>,
     pub(super) sounds: Lane,
-    sounds_ended: Receiver<SoundEnded>,
+    /// What `sounds` plays on, beside `device`.
+    pub(super) beside: ManualDevice,
+    pub(super) sounds_ended: Receiver<SoundEnded>,
     pub(super) probe: Source,
     fence: Source,
     /// What records the played sound to a file: the mixer's tap, unless the test
@@ -695,10 +697,14 @@ pub(super) fn harness_of(
         told,
     } = source(&mut builder, Arc::clone(&timed));
     let (ended, sounds_ended): (Sender<SoundEnded>, _) = mpsc::channel();
-    let sounds = builder.source(Box::new(move |sound| {
-        let _ = ended.send(sound);
-    }));
-    let sounds = builder.lane(sounds);
+    let beside = clockless();
+    let made = beside.clone();
+    let sounds = builder.lane(
+        SoundDevice::new(&beside, move || Box::new(made)),
+        Box::new(move |sound| {
+            let _ = ended.send(sound);
+        }),
+    );
     let probe = source(&mut builder, Arc::default());
     let fence = source(&mut builder, Arc::default());
     let sound = builder
@@ -715,6 +721,7 @@ pub(super) fn harness_of(
         timed,
         taken: RefCell::default(),
         sounds,
+        beside,
         sounds_ended,
         probe,
         fence,
@@ -963,7 +970,7 @@ pub(super) fn answer() -> (DeviceAnswer, Receiver<DeviceOpened>) {
     (answer, answered)
 }
 
-/// The ending of a sound no device could play.
+/// The ending of a sound whose open was refused ([`ManualDevice::refuse_opens`]).
 pub(super) fn no_device() -> UtteranceEnding {
-    UtteranceEnding::Failed("no audio device can play".to_owned())
+    UtteranceEnding::Failed("audio device error: no render device".to_owned())
 }

@@ -1,6 +1,6 @@
 //! A source's frames and sounds mixed into what the device is given.
 
-use super::{Owner, SEGMENTS, Segment, SourceState, Voice, VoiceState, voice_len, voice_len_of};
+use super::{SEGMENTS, Segment, SourceState, Voice, VoiceState, voice_len, voice_len_of};
 
 impl SourceState {
     /// Frames written and not yet mixed.
@@ -16,12 +16,9 @@ impl SourceState {
     /// because playback reached the sound before the word was written. Once
     /// the part has written all its audio, the sound plays on past it.
     fn still_written(&self, voice: &Voice) -> bool {
-        let Owner::Part(part) = voice.owner else {
-            return false;
-        };
         self.tracked
             .iter()
-            .any(|tracked| tracked.part == part && tracked.writing)
+            .any(|tracked| tracked.part == voice.part && tracked.writing)
     }
 
     /// Frames that may be mixed now, with the next mix written at mix

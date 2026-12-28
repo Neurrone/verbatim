@@ -1,14 +1,14 @@
-//! What the device has played of a source: its events told, its parts and
-//! sounds ended and their frames released.
+//! What the device has played of a source: its events told, its parts
+//! ended and their frames and sounds released.
 
 use std::time::{Duration, Instant};
 
 use rtrb::Producer;
 
 use super::parts::Reached;
-use super::{Behind, Holds, Kind, Owner, SourceState, Tracked, Voice, VoiceState, voice_len};
+use super::{Behind, Holds, Kind, SourceState, Tracked, Voice, VoiceState, voice_len};
 use crate::mixer::part_lane::OutputGeneration;
-use crate::mixer::records::{Outbound, SoundEnd};
+use crate::mixer::records::Outbound;
 use crate::numbers::u64_to_f64;
 
 /// Where the device's clock was, as a mix position, and when, at `rate` frames a
@@ -92,7 +92,6 @@ impl SourceState {
     /// Whether nothing is left to tell, and every voice has left.
     pub(crate) fn nothing_left_to_tell(&self) -> bool {
         self.events.is_empty()
-            && self.ended.is_empty()
             && self.returned.is_empty()
             && self
                 .voices
@@ -132,7 +131,7 @@ impl SourceState {
     /// The sounds of `part` that have not ended.
     fn sounds_of(&self, part: OutputGeneration) -> impl Iterator<Item = &Voice> {
         let voices = self.voices.iter();
-        voices.filter(move |voice| voice.owner == Owner::Part(part))
+        voices.filter(move |voice| voice.part == part)
     }
 
     /// Whether the first frame of `tracked` has played: of its audio, or of its
@@ -191,12 +190,11 @@ impl SourceState {
         audio.or_else(|| self.sounds_of(part).find_map(sound))
     }
 
-    /// Reports every event whose moment has played, retires the voices that have
-    /// played to their end and reports each sound that ended, while the ring has
-    /// room, then lets go of the frames that
-    /// have played. `played` is how far the open stream has: with none open,
+    /// Reports every event whose moment has played, while the ring has room, then
+    /// retires the voices that have played to their end and lets go of the frames
+    /// that have played. `played` is how far the open stream has: with none open,
     /// nothing is reached, however little stands before it, and only what
-    /// ended is reported. A start waits for the device's clock where it has one.
+    /// was dropped is reported. A start waits for the device's clock where it has one.
     /// It is told at `at`, the pass's time, or at the time the clock passed its
     /// frame if that was before: a pass that comes late learns of both at once, and
     /// the device took the frame before it was heard. Returns whether it sent
@@ -264,14 +262,6 @@ impl SourceState {
         // Only now, since a start is told by where its sound was mixed.
         if let Some(played) = played {
             self.release_voices(played);
-        }
-        while !out.is_full()
-            && let Some((sound, how)) = self.ended.pop_front()
-        {
-            let _ = out.push(Outbound::Ended { source, sound, how });
-            sent = true;
-        }
-        if let Some(played) = played {
             self.release_frames(played);
         }
         sent
@@ -284,7 +274,7 @@ impl SourceState {
             if let VoiceState::Playing { start } = voice.state
                 && start.saturating_add(voice_len(voice, channels)) <= played
             {
-                voice.retire(SoundEnd::Completed, &mut self.ended);
+                voice.state = VoiceState::Retired;
             }
         }
     }
@@ -319,17 +309,14 @@ impl SourceState {
         let channels = self.channels;
         for voice in &mut self.voices {
             if let VoiceState::Playing { start } = voice.state {
-                let len = voice_len(voice, channels);
-                if start >= played {
-                    voice.state = VoiceState::Waiting;
+                let heard = played.saturating_sub(start);
+                voice.state = if start >= played {
+                    VoiceState::Waiting
+                } else if heard >= voice_len(voice, channels) {
+                    VoiceState::Retired
                 } else {
-                    let heard = played.saturating_sub(start);
-                    if heard >= len {
-                        voice.retire(SoundEnd::Completed, &mut self.ended);
-                    } else {
-                        voice.state = VoiceState::Resume { heard };
-                    }
-                }
+                    VoiceState::Resume { heard }
+                };
             }
         }
         while let Some(segment) = self.segments.back_mut() {
@@ -408,7 +395,7 @@ mod tests {
     /// and how long after the first pass, before it where negative.
     fn told_with_clock(first: (u64, i64), second: (u64, i64)) -> (Instant, Vec<Played>) {
         let format = PcmFormat::parse(1_000, 1).unwrap();
-        let mut store = SourceState::new(true, format);
+        let mut store = SourceState::new(format);
         let (mut out, mut ring) = RingBuffer::new(8);
         let generation = OutputGeneration(1);
         let (block, _) = Block::fill(&[0.5; 20], Framing::of(1).unwrap());
@@ -484,7 +471,7 @@ mod tests {
     /// A sound waits for room for the start it may add, as audio does.
     #[test]
     fn a_sound_is_taken_only_with_room_for_its_start() {
-        let mut store = SourceState::new(true, PcmFormat::parse(1_000, 1).unwrap());
+        let mut store = SourceState::new(PcmFormat::parse(1_000, 1).unwrap());
         let generation = OutputGeneration(1);
         store.register(generation);
         assert!(store.admits_sound());

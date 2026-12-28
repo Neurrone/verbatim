@@ -8,14 +8,12 @@ use std::sync::mpsc::Receiver;
 use rtrb::Consumer;
 use verbatim_log::{self as log, Category};
 
-use verbatim_model::UtteranceEnding;
-
-use super::builder::Listener;
 use super::choice::Tried;
+use super::part_lane::PlayedListener;
 use super::passes::PassWriter;
-use super::records::{Outbound, SoundEnd};
+use super::records::Outbound;
 use super::state::DeviceReport;
-use crate::{Signal, SoundEnded, Waker};
+use crate::{Signal, Waker};
 
 /// Runs the delivery thread until the audio thread has stopped and every
 /// record has been taken, the passes' and the device's reports included.
@@ -32,7 +30,7 @@ use crate::{Signal, SoundEnded, Waker};
 )]
 pub(crate) fn run(
     (mut ring, mut device, choices): (Consumer<Outbound>, Consumer<DeviceReport>, &Receiver<Tried>),
-    listeners: &mut [Listener],
+    listeners: &mut [PlayedListener],
     signal: &dyn Signal,
     audio: &Waker,
     mut passes: Option<PassWriter>,
@@ -72,22 +70,10 @@ pub(crate) fn run(
     }
 }
 
-fn deliver(record: Outbound, listeners: &mut [Listener]) {
+fn deliver(record: Outbound, listeners: &mut [PlayedListener]) {
     match record {
-        Outbound::Ended { source, sound, how } => {
-            if let Some(Listener::Sounds(listener)) = listeners.get_mut(source) {
-                let ending = match how {
-                    SoundEnd::Completed => UtteranceEnding::Completed,
-                    SoundEnd::Cancelled => UtteranceEnding::Cancelled,
-                    SoundEnd::Unplayable => {
-                        UtteranceEnding::Failed("no audio device can play".to_owned())
-                    }
-                };
-                listener(SoundEnded { sound, ending });
-            }
-        }
         Outbound::Played { source, played } => {
-            if let Some(Listener::Parts(listener)) = listeners.get_mut(source) {
+            if let Some(listener) = listeners.get_mut(source) {
                 listener(played);
             }
         }

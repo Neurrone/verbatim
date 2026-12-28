@@ -1,27 +1,29 @@
 //! Making a mixer: its sources, its lanes, and the threads it starts.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::mpsc::channel;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rtrb::{Producer, RingBuffer};
+use rtrb::{Consumer, Producer, RingBuffer};
 use verbatim_recording::recorder::Recorder;
 use verbatim_settings::{AwakeSeconds, PlayerConfig};
 
-use super::lane::Lane;
+use super::lane::{Lane, Ring};
 use super::part_lane::{Controls, PartControl, PartLane, PlayedListener, RING};
-use super::run::{AudioLoop, Device, LaneIn, Pass, Queue, SourceRun};
+use super::run::{AudioLoop, Device, Pass, Queue, SourceRun};
+use super::sounds::{BuiltSounds, Lines, Recording, SoundDevice, SoundListener};
 use super::state::Stream;
 use super::store::SourceState;
 use super::timed::{REPORTS, Timed};
 use super::{
-    AudioTap, Mixer, OUTBOUND, PassRecorder, SOUND_RECORDS, Shared, SoundListener, SourceKey,
-    delivery, passes, records, recover,
+    AudioTap, Mixer, OUTBOUND, PassRecorder, SOUND_RECORDS, Shared, delivery, passes, records,
+    recover,
 };
 use crate::{
     AudioDevice, AudioError, DeviceEvents, MIX, PcmFormat, Signal, SilentDevice, SilentWake,
-    SoundRecorder, wav,
+    SoundRecorder, Waker, wav,
 };
 
 /// Builds the mixer: its sources, each thread's lane and the controls of the
@@ -34,8 +36,15 @@ pub struct MixerBuilder {
     make: MakeDevice,
     pub(super) shared: Arc<Shared>,
     pub(super) sources: Vec<BuiltSource>,
+    /// The lanes of sounds tied to no utterance, and what each asks of the audio thread.
+    sounds: Vec<BuiltSounds>,
+    asked: Vec<Consumer<records::Asked>>,
     pub(super) tap: Option<Box<dyn AudioTap>>,
-    on_audio_thread: Option<Box<dyn FnOnce() + Send>>,
+    /// What writes the sound file, which each lane of sounds is given too.
+    sound_file: Option<SoundRecorder>,
+    /// For the lanes of sounds, while the run is recorded.
+    lines: Option<Lines>,
+    on_audio_thread: Arc<dyn Fn() + Send + Sync>,
     on_delivery_thread: Option<Box<dyn FnOnce() + Send>>,
     /// The ring of the audio thread's records, while the run is recorded, and
     /// the delivery thread's event.
@@ -51,16 +60,9 @@ pub(super) fn awake_time(seconds: AwakeSeconds) -> Duration {
 type MakeDevice = Box<dyn FnOnce(&PlayerConfig) -> Box<dyn AudioDevice> + Send>;
 
 pub(super) struct BuiltSource {
-    listener: Listener,
-    lanes: Vec<LaneIn>,
-    /// The controls of a source of parts.
-    parts: Option<Arc<Controls>>,
-}
-
-/// What a source's playback is told to.
-pub(super) enum Listener {
-    Sounds(SoundListener),
-    Parts(PlayedListener),
+    listener: PlayedListener,
+    lane: Consumer<records::Record>,
+    controls: Arc<Controls>,
 }
 
 impl MixerBuilder {
@@ -95,8 +97,12 @@ impl MixerBuilder {
             make: Box::new(make),
             shared,
             sources: Vec::new(),
+            sounds: Vec::new(),
+            asked: Vec::new(),
             tap: None,
-            on_audio_thread: None,
+            sound_file: None,
+            lines: None,
+            on_audio_thread: Arc::new(|| {}),
             on_delivery_thread: None,
             recording: None,
         }
@@ -118,6 +124,7 @@ impl MixerBuilder {
         let wake = self.events.signal()?;
         let made = passes::ends(recorder, clock, Arc::clone(&wake));
         Ok(made.map(|(passes, writer, asks)| {
+            self.lines = Some(Lines { recorder, clock });
             self.recording = Some((passes, writer, wake));
             asks
         }))
@@ -140,17 +147,6 @@ impl MixerBuilder {
         self.awake = awake;
     }
 
-    /// Adds a source of sounds, the end of each told to `listener`.
-    pub fn source(&mut self, listener: SoundListener) -> SourceKey {
-        let key = SourceKey(self.sources.len());
-        self.sources.push(BuiltSource {
-            listener: Listener::Sounds(listener),
-            lanes: Vec::new(),
-            parts: None,
-        });
-        key
-    }
-
     /// Adds the source of the speech reducer's parts, whose playback `listener`
     /// is told: its lane and its controls.
     pub fn parts(&mut self, listener: PlayedListener) -> (PartLane, PartControl) {
@@ -158,14 +154,15 @@ impl MixerBuilder {
         let (records, taken) = RingBuffer::new(ring);
         let controls = Arc::new(Controls::default());
         self.sources.push(BuiltSource {
-            listener: Listener::Parts(listener),
-            lanes: vec![LaneIn { records: taken }],
-            parts: Some(Arc::clone(&controls)),
+            listener,
+            lane: taken,
+            controls: Arc::clone(&controls),
         });
         let shared = Arc::clone(&self.shared);
         let lane = PartLane {
-            lane: Lane {
+            lane: Ring {
                 shared: Arc::clone(&shared),
+                waker: Arc::clone(&shared.waker),
                 records,
             },
             converter: None,
@@ -174,21 +171,32 @@ impl MixerBuilder {
         (lane, PartControl { shared, controls })
     }
 
-    /// A lane that plays sounds on `source`, for one thread: it holds
-    /// a fixed number of records, and a sound that finds it full is not
-    /// played.
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "a SourceKey is made only by this builder's source(), and sources are never removed"
-    )]
-    pub fn lane(&mut self, source: SourceKey) -> Lane {
-        let (producer, consumer) = RingBuffer::new(SOUND_RECORDS);
-        let built = &mut self.sources[source.0];
-        built.lanes.push(LaneIn { records: consumer });
-        Lane {
-            shared: Arc::clone(&self.shared),
-            records: producer,
-        }
+    /// A lane of sounds tied to no utterance, for one thread, played on `device` by a
+    /// thread of its own, which tells `ended` each one's end. It holds a fixed number
+    /// of sounds, and one that finds it full is not played.
+    pub fn lane(&mut self, device: SoundDevice, ended: SoundListener) -> Lane {
+        let (sounds, taken) = RingBuffer::new(SOUND_RECORDS);
+        let (audio, asked) = RingBuffer::new(SOUND_RECORDS);
+        let shared = &self.shared;
+        let lane = Lane {
+            sounds: Ring {
+                shared: Arc::clone(shared),
+                waker: Arc::clone(&device.waker),
+                records: sounds,
+            },
+            audio: Ring {
+                shared: Arc::clone(shared),
+                waker: Arc::clone(&shared.waker),
+                records: audio,
+            },
+        };
+        self.asked.push(asked);
+        self.sounds.push(BuiltSounds {
+            device,
+            asked: taken,
+            ended,
+        });
+        lane
     }
 
     /// Gives `tap` every frame once it has played (decision D16): a copy of
@@ -212,16 +220,17 @@ impl MixerBuilder {
         let format = self.shared.format;
         let (tap, recorder) = wav::sound(wake, format, clock, std::thread::Builder::new());
         self.tap(Box::new(tap));
+        self.sound_file = Some(recorder.clone());
         Ok(recorder)
     }
 
-    /// Runs `start` on the audio thread before its device is made: for the
-    /// application to have it scheduled ahead of ordinary work, whichever
-    /// device plays. At normal priority on a busy machine it waits its turn
+    /// Runs `start` on the audio thread, and on that of each lane of sounds, before
+    /// its device is made: for the application to have it scheduled ahead of ordinary
+    /// work, whichever device plays. At normal priority on a busy machine it waits its turn
     /// for longer than the device's queue lasts, so everything heard has gaps
     /// and every ending is late.
-    pub fn on_audio_thread(&mut self, start: Box<dyn FnOnce() + Send>) {
-        self.on_audio_thread = Some(start);
+    pub fn on_audio_thread(&mut self, start: Arc<dyn Fn() + Send + Sync>) {
+        self.on_audio_thread = start;
     }
 
     /// Runs `start` on the delivery thread before it delivers anything:
@@ -231,8 +240,9 @@ impl MixerBuilder {
         self.on_delivery_thread = Some(start);
     }
 
-    /// Starts the audio thread and the delivery thread, and returns. No
-    /// stream is opened until something wants to play.
+    /// Starts the audio thread, the delivery thread and each lane of sounds' thread,
+    /// and returns. No stream is opened until something wants to play. Where one cannot
+    /// start, those that have are stopped, as the mixer's drop stops them.
     ///
     /// # Errors
     ///
@@ -245,7 +255,11 @@ impl MixerBuilder {
             make,
             shared,
             sources,
+            sounds,
+            asked,
             tap,
+            sound_file,
+            lines,
             on_audio_thread,
             on_delivery_thread,
             recording,
@@ -259,59 +273,63 @@ impl MixerBuilder {
         let (tried, choices) = channel();
         let (mut audio, mut listeners) = audio_loop(&shared, awake, sources, out, &delivery, tap);
         audio.passes = passes;
-        let delivery_thread = {
-            let waker = shared.waker.clone();
-            let delivery = Arc::clone(&delivery);
-            std::thread::Builder::new()
-                .name("verbatim-audio-events".to_owned())
-                .spawn(move || {
-                    if let Some(start) = on_delivery_thread {
-                        start();
-                    }
-                    delivery::run(
-                        (ring, reported, &choices),
-                        &mut listeners,
-                        delivery.as_ref(),
-                        &waker,
-                        writer,
-                    );
-                })
-                .map_err(|error| AudioError::Device(format!("start delivery thread: {error}")))?
+        audio.asked = asked;
+        let mut mixer = Mixer {
+            shared: Arc::clone(&shared),
+            delivery_wake: Arc::clone(&delivery),
+            sounds: Vec::new(),
+            audio: None,
+            delivery: None,
         };
-        let audio_thread = {
-            let delivery = Arc::clone(&delivery);
-            std::thread::Builder::new()
-                .name("verbatim-audio".to_owned())
-                .spawn(move || {
-                    if let Some(start) = on_audio_thread {
-                        start();
-                    }
-                    audio_thread(
-                        audio,
-                        &mut Timed::new(make(&player), (reports, tried), delivery),
-                    );
-                })
-        };
-        let audio_thread = match audio_thread {
-            Ok(thread) => thread,
-            Err(error) => {
-                shared.shutdown.store(true, Ordering::Release);
-                delivery.set();
-                let _ = delivery_thread.join();
-                return Err(AudioError::Device(format!("start audio thread: {error}")));
+        let waker = Arc::clone(&shared.waker);
+        let signal = Arc::clone(&delivery);
+        mixer.delivery = Some(spawn("verbatim-audio-events", move || {
+            if let Some(start) = on_delivery_thread {
+                start();
             }
-        };
-        Ok(Mixer {
-            shared,
-            delivery_wake: delivery,
-            audio: Some(audio_thread),
-            delivery: Some(delivery_thread),
-        })
+            delivery::run(
+                (ring, reported, &choices),
+                &mut listeners,
+                signal.as_ref(),
+                &waker,
+                writer,
+            );
+        })?);
+        let start = Arc::clone(&on_audio_thread);
+        mixer.audio = Some(spawn("verbatim-audio", move || {
+            start();
+            audio_thread(
+                audio,
+                &mut Timed::new(make(&player), (reports, tried), delivery),
+            );
+        })?);
+        for lane in sounds {
+            let (start, shared) = (Arc::clone(&on_audio_thread), Arc::clone(&shared));
+            let waker: Waker = Arc::clone(&lane.device.waker);
+            let recording = Recording {
+                lines,
+                file: sound_file.clone(),
+            };
+            let thread = spawn("verbatim-sounds", move || {
+                start();
+                lane.run(shared, recording);
+            })?;
+            mixer.sounds.push((waker, thread));
+        }
+        Ok(mixer)
     }
 }
 
+/// Starts the thread `name`, which runs `run`.
+fn spawn(name: &str, run: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>, AudioError> {
+    std::thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(run)
+        .map_err(|error| AudioError::Device(format!("start the thread {name}: {error}")))
+}
+
 /// The audio thread's state, before any stream opens: built from how long it keeps
-/// the device awake and the builder's sources, each with its lanes, with the outbound ring's
+/// the device awake and the builder's sources, each with its lane, with the outbound ring's
 /// producer and the delivery thread's event; and each source's listener, in
 /// order, for the delivery thread.
 pub(super) fn audio_loop(
@@ -321,14 +339,14 @@ pub(super) fn audio_loop(
     out: Producer<records::Outbound>,
     delivery: &Arc<dyn Signal>,
     tap: Option<Box<dyn AudioTap>>,
-) -> (AudioLoop, Vec<Listener>) {
+) -> (AudioLoop, Vec<PlayedListener>) {
     let (sources, listeners) = sources
         .into_iter()
         .map(|source| {
             let run = SourceRun {
-                store: SourceState::new(source.parts.is_some(), shared.format),
-                parts: source.parts,
-                lanes: source.lanes,
+                store: SourceState::new(shared.format),
+                controls: source.controls,
+                lane: source.lane,
             };
             (run, source.listener)
         })
@@ -340,7 +358,8 @@ pub(super) fn audio_loop(
         out,
         delivery: Arc::clone(delivery),
         stream: Stream::Closed,
-        chosen: None,
+        asked: Vec::new(),
+        sounding: Instant::now(),
         queue: Queue {
             device: Device::Stopped { ran_dry: false },
             written: 0,
@@ -464,7 +483,7 @@ mod tests {
         let make =
             |_: &PlayerConfig| -> Box<dyn AudioDevice> { Box::new(Dead(SilentDevice::new())) };
         let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, &never_awake(), make);
-        builder.source(Box::new(|_| {}));
+        let _parts = builder.parts(Box::new(|_| {}));
         let (out, _ring) = RingBuffer::new(OUTBOUND);
         let (reports, _reported) = RingBuffer::new(REPORTS);
         let delivery = events.signal().expect("an event");

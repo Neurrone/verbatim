@@ -5,12 +5,13 @@
 
 use std::sync::atomic::Ordering;
 
+use verbatim_model::UtteranceEnding::Completed;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
 use crate::rig::{
     Harness, ManualDevice, SPOKEN, clockless, finished, harness, harness_on, harness_recorded,
-    lost, marked, no_device, part, room, started,
+    lost, marked, part, play, room, started,
 };
 use crate::sounds::sound;
 
@@ -154,12 +155,12 @@ fn what_a_lost_device_held_is_not_heard_on_one_opened_after() {
 }
 
 /// With no device at the start each thing said is lost, after one open: a
-/// part, one with nothing to write, and a sound, which is told as ended. What
-/// is said once a device can be opened is heard.
+/// part, and one with nothing to write. What is said once a device can be opened is
+/// heard.
 #[test]
 fn with_no_device_at_the_start_everything_fails_until_one_arrives() {
     let mut harness = harness();
-    harness.device.refuse_opens(3);
+    harness.device.refuse_opens(2);
     harness.say(1, 10);
     assert_eq!(harness.next(), lost(1));
     harness.nothing_more();
@@ -168,12 +169,9 @@ fn with_no_device_at_the_start_everything_fails_until_one_arrives() {
     harness.finish(2);
     assert_eq!(harness.next(), lost(2));
     harness.nothing_more();
-    harness.play_sound(100, &sound(4, 2_000), 1.0);
-    harness.sound_ends(100, no_device());
-    harness.nothing_more();
-    assert_eq!(harness.device.opens(), 3);
+    assert_eq!(harness.device.opens(), 2);
     harness.is_heard(3);
-    assert_eq!(harness.device.opens(), 4);
+    assert_eq!(harness.device.opens(), 3);
 }
 
 /// More parts than a source tracks, given at once with no device, are all lost
@@ -228,8 +226,8 @@ fn a_pause_keeps_its_speech_through_a_loss_and_a_change() {
     }
 }
 
-/// A sound during a pause opens a stream for itself, whose failure loses the sound
-/// and leaves the paused speech, still paused. The resume tries once, and loses the
+/// A sound during a pause, heard on its own stream, leaves the paused speech and its
+/// lost stream as they are, the awake time being 0. The resume tries once, and loses the
 /// speech if that open fails; a cut after it tells nothing twice.
 #[test]
 fn a_loss_during_a_pause_leaves_the_paused_speech_to_its_resume() {
@@ -238,16 +236,17 @@ fn a_loss_during_a_pause_leaves_the_paused_speech_to_its_resume() {
     harness.control.pause(true);
     harness.device.settle();
     harness.device.unplug();
-    harness.device.refuse_opens(2);
+    harness.device.refuse_opens(1);
     harness.play_sound(100, &sound(4, 2_000), 1.0);
-    harness.sound_ends(100, no_device());
+    play(&harness.beside, 4);
+    harness.sound_ends(100, Completed);
     harness.nothing_more();
-    assert_eq!(harness.device.opens(), 2);
+    assert_eq!(harness.device.opens(), 1);
     harness.control.pause(false);
     assert_eq!(harness.next(), lost(1));
     harness.control.lowest(part(2));
     harness.nothing_more();
-    assert_eq!(harness.device.opens(), 3);
+    assert_eq!(harness.device.opens(), 2);
     assert_eq!(harness.device.written(), vec![SPOKEN; before]);
 }
 

@@ -29,12 +29,11 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Instant;
 
-use verbatim_model::{SpeechMark, UtteranceId};
+use verbatim_model::SpeechMark;
 
 use self::parts::Live;
 pub(crate) use self::playing::{ClockAt, PassClock};
 use super::part_lane::{OutputGeneration, RoomNumber};
-use super::records::SoundEnd;
 use crate::PcmFormat;
 use crate::numbers::count_u64;
 
@@ -51,7 +50,7 @@ pub(crate) const VOICES: usize = 64;
 /// many is not mixed until some have played.
 const SEGMENTS: usize = 1_024;
 
-/// How much audio a source that takes frames reserves room for: its capacity
+/// How much audio a source reserves room for: its capacity
 /// ([`CAPACITY_MS`](super::CAPACITY_MS)) and one device period of 10 ms, so a
 /// source at its bound still has room for the frames a pass takes before it lets
 /// played ones go.
@@ -119,37 +118,16 @@ struct Segment {
     len: u64,
 }
 
-/// Whose a sound is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Owner {
-    /// A part's, ended with it.
-    Part(OutputGeneration),
-    /// A sound of its own, played at once, whose end is told.
-    Sound(UtteranceId),
-}
-
 /// A sound mixed over a source's audio.
 struct Voice {
-    owner: Owner,
+    /// Whose it is, dropped with it.
+    part: OutputGeneration,
     /// The source position it starts at.
     trigger: u64,
     /// Interleaved frames in the mixer's format.
     frames: Arc<[f32]>,
     gain: f32,
     state: VoiceState,
-}
-
-impl Voice {
-    /// Is done with it, `ended` taking the end of one whose end is told.
-    fn retire(&mut self, how: SoundEnd, ended: &mut VecDeque<(UtteranceId, SoundEnd)>) {
-        if self.state == VoiceState::Retired {
-            return;
-        }
-        self.state = VoiceState::Retired;
-        if let Owner::Sound(sound) = self.owner {
-            ended.push_back((sound, how));
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,8 +147,7 @@ enum VoiceState {
 pub(crate) struct SourceState {
     /// Channels per frame of the mixer's format.
     channels: usize,
-    /// The samples this source may hold: [`RESERVE_MS`] of them for a source
-    /// that takes frames, none for one that only plays sounds.
+    /// The samples this source may hold: [`RESERVE_MS`] of them.
     sample_room: usize,
     /// Interleaved frames from `data_start` onward.
     data: VecDeque<f32>,
@@ -190,8 +167,6 @@ pub(crate) struct SourceState {
     resumed: bool,
     /// Sounds mixed over the source's audio, until they have played.
     voices: Vec<Voice>,
-    /// Sounds that ended, to be told.
-    ended: VecDeque<(UtteranceId, SoundEnd)>,
     /// Which of the reducer's parts are live.
     live: Live,
     /// Rooms of parts dropped or lost, to be told.
@@ -204,18 +179,13 @@ pub(crate) struct SourceState {
 
 impl SourceState {
     /// A source of a mixer that renders `format`, with room for
-    /// [`RESERVE_MS`] of it when `takes_frames`, allocated now, before the audio
-    /// thread starts.
-    pub(crate) fn new(takes_frames: bool, format: PcmFormat) -> Self {
+    /// [`RESERVE_MS`] of it, allocated now, before the audio thread starts.
+    pub(crate) fn new(format: PcmFormat) -> Self {
         let channels = usize::from(format.channels.get());
         let frames = format.sample_rate.get().saturating_mul(RESERVE_MS) / 1_000;
-        let sample_room = if takes_frames {
-            usize::try_from(frames)
-                .unwrap_or(usize::MAX)
-                .saturating_mul(channels)
-        } else {
-            0
-        };
+        let sample_room = usize::try_from(frames)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(channels);
         Self {
             channels,
             sample_room,
@@ -229,16 +199,13 @@ impl SourceState {
             paused: false,
             resumed: false,
             voices: Vec::with_capacity(VOICES),
-            // Every voice may end while as many ends wait.
-            ended: VecDeque::with_capacity(VOICES * 2),
             awaiting_clock: Vec::with_capacity(TRACKED),
             live: Live::new(),
-            returned: VecDeque::with_capacity(if takes_frames { EVENTS } else { 0 }),
+            returned: VecDeque::with_capacity(EVENTS),
         }
     }
 
-    /// The lowest live part, which a recorded pass shows: 0 for a source of
-    /// sounds.
+    /// The lowest live part, which a recorded pass shows.
     pub(crate) fn lowest(&self) -> OutputGeneration {
         self.live.lowest
     }
@@ -270,18 +237,9 @@ impl SourceState {
         self.events.len() < EVENTS
     }
 
-    fn admits_voice(&self) -> bool {
-        self.voices.len() < VOICES
-    }
-
     /// Whether a part's sound fits, with the start event it may add.
     pub(crate) fn admits_sound(&self) -> bool {
-        self.admits_voice() && self.admits_event()
-    }
-
-    /// Whether a sound whose end is told fits, with that end.
-    pub(crate) fn admits_play(&self) -> bool {
-        self.admits_voice() && self.ended.len() < VOICES
+        self.voices.len() < VOICES && self.admits_event()
     }
 }
 

@@ -4,9 +4,9 @@
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use verbatim_model::{OutputDevice, SpeechMark, UtteranceId};
+use verbatim_model::{OutputDevice, SpeechMark};
 
 use super::choice::DeviceAnswer;
 use super::part_lane::{OutputGeneration, Played, RoomNumber};
@@ -35,19 +35,24 @@ pub(crate) enum Record {
         part: OutputGeneration,
         voice: NewVoice,
     },
-    /// The sound `sound` outside every part, played at once: an event's, the
-    /// exit's among them.
-    Play { sound: UtteranceId, voice: NewVoice },
     /// `part` has written all its audio.
     Finish { part: OutputGeneration },
     /// To be given back once all before it has played, or its part, the one
     /// registered last, is dropped or lost.
     Room(RoomNumber),
+}
+
+/// What is asked of the audio thread's device, and told it of the sounds that play on
+/// another, by the lane of those sounds.
+pub(crate) enum Asked {
     /// Another output device is to be played on.
     Device(DeviceChoice),
     /// How long the device is kept awake once it has nothing left to play. A time that
     /// runs keeps its end, as NVDA's does (`nvda/source/nvwave.py` 364 to 368).
     Awake(Duration),
+    /// A sound was given to play, which ends at about this time: the device is kept
+    /// awake from then, as from the end of speech.
+    Sounding(Instant),
 }
 
 /// Samples a block holds: 10 ms of a 48 kHz mono voice. In a format
@@ -148,28 +153,10 @@ pub(crate) struct DeviceChoice {
     pub(crate) answer: DeviceAnswer,
 }
 
-/// How a sound outside every part ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SoundEnd {
-    /// It played to its end.
-    Completed,
-    /// The mixer stopped, or another output device was chosen.
-    Cancelled,
-    /// No device could play it. The delivery thread writes the reason, so the
-    /// audio thread allocates nothing for it.
-    Unplayable,
-}
-
 /// What the audio thread hands the delivery thread: a report, or memory it
 /// is done with, which the delivery thread frees so the audio thread never
 /// does.
 pub(crate) enum Outbound {
-    /// The sound `sound` of source `source` ended.
-    Ended {
-        source: usize,
-        sound: UtteranceId,
-        how: SoundEnd,
-    },
     /// What was done with the parts of source `source`.
     Played { source: usize, played: Played },
     /// The device ran dry in the middle of a part; the count so far.

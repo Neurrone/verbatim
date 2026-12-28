@@ -1,5 +1,5 @@
-//! Sounds: their place in a part, over speech, rewound and reopened, and the end
-//! of each outside a part told once.
+//! The sounds of parts: their place, over speech, rewound and reopened. Those tied to
+//! no utterance are in `lone.rs`.
 
 use verbatim_audio::{Played, Sound};
 use verbatim_model::UtteranceEnding::Completed;
@@ -257,89 +257,5 @@ fn a_sound_with_nothing_to_play_holds_nothing_up() {
     let expected = [marked(1, 1), started(1), marked(1, 2), finished(1), room(1)];
     assert_eq!(told, expected);
     harness.play_sound(100, &sound(0, 0), 1.0);
-    harness.sound_ends(100, Completed);
-}
-
-#[test]
-fn a_sound_played_at_once_is_mixed_over_speech_from_another_source() {
-    let mut harness = harness();
-    harness.say(1, 30);
-    harness.play(5);
-    assert_eq!(harness.next(), started(1));
-
-    harness.play_sound(100, &sound(3, 2_000), 1.0);
-    harness.play(25);
-    assert_eq!(harness.next(), finished(1));
-    harness.sound_ends(100, Completed);
-
-    let written = harness.device.written();
-    let both = level(1_000) + level(2_000);
-    let mixed: Vec<usize> = written
-        .iter()
-        .enumerate()
-        .filter(|(_, frame)| (*frame - both).abs() < 1e-6)
-        .map(|(index, _)| index)
-        .collect();
-    assert_eq!(mixed.len(), 3, "the sound is mixed in once: {written:?}");
-    assert_eq!(mixed[2] - mixed[0], 2, "over three frames in a row");
-    assert_eq!(written.len(), 30);
-}
-
-/// The mixer waits with no time limit while idle, so only the push itself
-/// can wake it: a sound played at once into an idle mixer is mixed at
-/// once, alone.
-#[test]
-fn a_sound_played_into_an_idle_mixer_is_mixed_at_once() {
-    let mut harness = harness();
-    harness.device.settle();
-    harness.play_sound(100, &sound(4, 2_000), 2.0);
-    harness
-        .device
-        .wait_written(4, "the sound is written at once");
-    harness.play(4);
-    harness.sound_ends(100, Completed);
-    assert_frames(&harness.device.written(), &[level(2_000) * 2.0; 4]);
-}
-
-#[test]
-fn a_partly_heard_sound_goes_on_where_it_was_after_the_device_reopens() {
-    let mut harness = harness();
-    // Ten frames, the device's whole queue, each a different level.
-    let ramp: Vec<i16> = (1..=10).map(|frame| frame * 100).collect();
-    let ramp_sound = Sound::from_pcm(PCM, ramp.clone()).expect("a usable sound");
-    harness.play_sound(100, &ramp_sound, 1.0);
-    harness.play(4);
-    // The mixer has seen the four frames play: one it had not would be written
-    // again.
-    harness.device.settle();
-
-    // Six frames were queued when the device asked to be reopened; the
-    // sound goes on from its fifth frame, so all of it is heard once.
-    harness.device.change_default();
-    harness
-        .device
-        .wait_written(16, "the unplayed frames are written again");
-    harness.play(6);
-    harness.sound_ends(100, Completed);
-    let expected: Vec<f32> = ramp.iter().map(|value| level(*value)).collect();
-    let written = harness.device.written();
-    assert_frames(&written[..10], &expected);
-    assert_frames(&written[10..], &expected[4..]);
-}
-
-/// The pass that finds a sound's last frame played also takes the device's queue
-/// back for a pause of speech: the sound's end is told all the same.
-#[test]
-fn a_sound_whose_last_frame_played_as_speech_was_paused_has_its_end_told() {
-    let mut harness = harness();
-    harness.hold();
-    harness.say(1, 30);
-    harness.play_sound(100, &sound(5, 2_000), 1.0);
-    harness.device.release();
-    harness.device.wait_written(10, "both are with the device");
-    harness.hold();
-    harness.device.play(5);
-    harness.control.pause(true);
-    harness.device.release();
     harness.sound_ends(100, Completed);
 }

@@ -1,10 +1,11 @@
 //! Audio output (decisions D5 and D17).
 //!
 //! Everything Verbatim makes audible goes through one [`Mixer`]: each
-//! stream of audio is a source, built with the mixer before it starts
-//! ([`MixerBuilder`]), and each thread that plays on a source has a lane of
-//! its own ([`Lane`], [`PartLane`]) through which the audio thread takes
-//! its records. The audio thread converts nothing and takes no lock: it
+//! stream of speech is a source, built with the mixer before it starts
+//! ([`MixerBuilder`]), and the thread that plays on one has a lane of
+//! its own ([`PartLane`]) through which the audio thread takes
+//! its records. The sounds tied to no utterance have a lane that plays them on a
+//! thread and a stream of its own ([`Lane`], [`SoundDevice`]). The audio thread converts nothing and takes no lock: it
 //! sums the sources and writes them to an [`AudioDevice`]. It keeps a
 //! source's audio until the device reports it played, so it knows when each
 //! part of an utterance and index mark is heard and reports that as
@@ -13,19 +14,19 @@
 //!
 //! The WASAPI device lives in `verbatim-audio-wasapi`, so nothing here
 //! depends on Windows. Every sound is converted once, to the mixer's one format,
-//! [`MIX`], and the device converts that for itself, so nothing but the audio
-//! thread knows that a device exists. Where none can be opened, what was to play
+//! [`MIX`], and the device converts that for itself, so nothing but the threads
+//! that play knows that a device exists. Where none can be opened, what was to play
 //! is lost, and the next thing said tries again.
 //! [`SilentDevice`] plays at real-time speed without a sound card, for test
 //! audio, which chooses it; it never stands for a real device.
 //!
-//! Tier: vocabulary. The audio thread is the mixer's, and its delivery thread reports playback events; each thread that plays on a source has a lane of its own. Start reading at `mixer`, then [`AudioDevice`].
+//! Tier: vocabulary. The audio thread is the mixer's, its delivery thread reports playback events, and each lane of sounds tied to no utterance has a thread that plays them. Start reading at `mixer`, then [`AudioDevice`].
 //!
 //! - A pass of the audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes. That thread allocates only as it makes its device, before its first pass, and where a stream opens or fails or another device is chosen, on the recovery path.
-//! - Everything audible, speech and sounds alike, goes through the one mixer, but the white noise that may keep a device awake, which the device plays beside it ([`AudioDevice::noise`]), so each part and index mark is reported as heard whichever synthesizer made it.
+//! - Speech and the sounds in it go through the one mixer. Beside it Windows mixes the sounds tied to no utterance, so that one starts at once whatever is queued of speech, and the white noise that may keep a device awake ([`AudioDevice::noise`]). So each part and index mark is reported as heard whichever synthesizer made it.
 //! - Nothing is ever told as heard that was not: a stream is opened for what wants to play only once, and what one that does not open leaves unheard ends as failed, with no mark reached (`mixer`, "The device").
-//! - Only the audio thread waits for the device, and nothing waits for the audio thread without a bound but the drop of the [`Mixer`], which Core never drops before its process ends. No push into a lane waits: one that finds it full is refused.
-//! - A failed wait of the audio thread's or the delivery thread's panics, which has Core started again. A call into the device that takes over 50 ms is logged.
+//! - Only the thread that made a device waits for it, and nothing waits for one of those threads without a bound but the drop of the [`Mixer`], which Core never drops before its process ends. No push into a lane waits: one that finds it full is refused.
+//! - A failed wait of any of these threads panics, which has Core started again. A call into the device that takes over 50 ms is logged.
 //! - What is played is recorded to a file by a tap that a [`SoundRecorder`] turns on and off while the audio thread runs, for a recording's video. Off, it costs the audio thread an atomic load or two a pass; the file is opened, written and closed on a thread of its own.
 //! - `PcmFormat` refuses a zero sample rate or channel count where it is parsed, so no later code checks either.
 
@@ -66,8 +67,8 @@ use std::time::{Duration, Instant};
 
 pub use mixer::{
     AudioTap, DeviceAnswer, DeviceOpened, Lane, Mixer, MixerBuilder, NotPushed, OutputGeneration,
-    PartControl, PartLane, PassRecorder, Played, PlayedListener, RING, RoomNumber, SoundEnded,
-    SoundListener, SourceKey, records_of,
+    PartControl, PartLane, PassRecorder, Played, PlayedListener, RING, RoomNumber, SoundDevice,
+    SoundEnded, SoundListener, records_of,
 };
 pub use noise::white_noise;
 pub use output::{LastOpen, LastTry, ListedOutput, OpenedOn, OutputNotices};
@@ -128,10 +129,8 @@ pub const MIX: PcmFormat = PcmFormat {
 /// milliseconds. On a machine with every processor busy Windows may not run
 /// even a Pro Audio thread for 40 to 60 ms: a queue of 40 ran dry in 11 of 80
 /// runs, and one of 80 in none of 40. NVDA asks for 400
-/// (`nvda/nvdaHelper/local/wasapi.cpp`, `BUFFER_MS`), but gives sounds a player
-/// of their own: here what is queued plays before a sound that starts while
-/// speech plays, so a longer queue has each such sound heard later (Claude,
-/// 2026-12-24).
+/// (`nvda/nvdaHelper/local/wasapi.cpp`, `BUFFER_MS`). What is queued of a sound tied
+/// to no utterance delays no other, since each stops the last (`mixer/sounds.rs`).
 pub const DEVICE_QUEUE_MS: u32 = 80;
 
 /// What ends a device's [`wait`](AudioDevice::wait) before its timeout.
@@ -250,9 +249,10 @@ pub trait DeviceEvents: Send + Sync {
     }
 }
 
-/// An output device, driven only by the mixer's audio thread, which makes
-/// it, uses it and drops it ([`MixerBuilder::new`]). It need not be
-/// `Send`: a device holding objects bound to the audio thread, such as
+/// An output device, driven only by the thread that makes it, uses it and drops it: the
+/// mixer's audio thread ([`MixerBuilder::new`]), or that of a lane of sounds
+/// ([`SoundDevice`]), whose use of it `mixer/sounds.rs` tells. It need not be
+/// `Send`: a device holding objects bound to that thread, such as
 /// COM's, cannot be made on another thread and moved there.
 ///
 /// The device holds a queue of frames it is playing out. The mixer keeps it

@@ -27,13 +27,13 @@ const TOLD: Levels = Levels {
 /// What a round starts, and what plays by then.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Round {
-    /// A sound outside an utterance, with nothing playing, by the mixer.
+    /// A sound tied to no utterance, with nothing playing, by its lane.
     SoundAlone,
     /// The same as speech plays.
     SoundOverSpeech,
     /// The same, on a stream of its own started for it.
     OwnStreamOverSpeech,
-    /// A sound as another plays, by the mixer.
+    /// A sound as another plays, by the lane of both.
     SoundOverSound,
     /// The same on one stream of its own, which is stopped and emptied for the second.
     /// NVDA stops the first sound too, but opens a stream for the second
@@ -70,9 +70,8 @@ pub(super) fn overlap(count: usize) {
         Round::SpeechOverSound,
     ] {
         let recorder = verbatim_recording::recorder::unrecorded();
-        let mut builder = mixer(recorder, &PlayerConfig::default()).unwrap();
-        let source = builder.source(Box::new(|_ended| {}));
-        let mut sounds = builder.lane(source);
+        let (mut builder, device) = mixer(recorder, &PlayerConfig::default()).unwrap();
+        let mut sounds = builder.lane(device, Box::new(|_ended| {}));
         let (mut parts, _control) = builder.parts(Box::new(|_played| {}));
         let _mixer = builder.start().unwrap();
         let mut speak = |ms, loud| {

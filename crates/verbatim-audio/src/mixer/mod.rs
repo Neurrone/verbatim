@@ -11,14 +11,16 @@
 //! outbound ring to a delivery thread, which runs the listeners,
 //! logs, and frees what the audio thread is done with. The audio thread
 //! takes no lock, waits only on the device, and allocates and frees nothing
-//! but where a stream opens or fails or another device is chosen.
+//! but where a stream opens or fails or another device is chosen. The sounds
+//! tied to no utterance are not mixed: each [`Lane`] of them has a thread and
+//! a stream of its own (`sounds.rs`), which Windows mixes with this one.
 //!
 //! The device. Everything is mixed in one format for the whole run
 //! ([`MIX`](crate::MIX)), which the device converts, and only the audio thread
-//! knows that there is a device. Its stream is one value that thread owns,
+//! drives the mixer's device. Its stream is one value that thread owns,
 //! `state::Stream`: closed, fresh, rested, used, reopening, retrying or missing. One is
 //! opened when a source wants to play, that is, when it is not paused and holds a
-//! part or a sound, and none is open, or the device asks for another: the default
+//! part, and none is open, or the device asks for another: the default
 //! one has changed and is played on, or the chosen one has returned (`run.rs`,
 //! `should_open`); never at the start, nor while idle but to go on keeping the
 //! device awake or for another device chosen. What wants to play has one try: when
@@ -37,7 +39,9 @@
 //! [`PlayerConfig::awake_seconds`](verbatim_settings::PlayerConfig::awake_seconds),
 //! given nothing, so that
 //! a device that sleeps does not (`run.rs`, `Device`), and so is another opened
-//! in that time; its end is the other timer. White noise may be played for that
+//! in that time; its end is the other timer. The time is counted from the end of a
+//! sound that plays longer than speech too, which its lane tells this thread as it is
+//! given (`records::Asked`). White noise may be played for that
 //! time beside what is mixed, by the device itself
 //! ([`AudioDevice::noise`](crate::AudioDevice::noise)). The rules are NVDA's, as
 //! `books/dev/src/explanation/design/audio-device.md` tells.
@@ -48,7 +52,7 @@
 //! a pass that sent it anything, and the delivery thread wakes the audio
 //! thread after draining a full ring.
 //!
-//! A failed wait, the audio thread's on the device or the delivery thread's,
+//! A failed wait, on a device or the delivery thread's,
 //! which only an event handle that is not live causes, would leave Verbatim
 //! silent, so it panics, which has Core started again
 //! (`books/dev/src/explanation/design/containment.md`, "What a panic ends"). A
@@ -62,13 +66,11 @@
 //! discarded only if it holds some of it. All that is done with a part comes back
 //! as [`Played`].
 //!
-//! Sounds. A source also mixes sounds over
+//! Sounds. A source also mixes the sounds of its parts over
 //! its own audio, each a *voice*: one placed in a part
 //! ([`PartLane::sound`]) starts when the source's audio reaches its place
 //! and plays on over what follows, one in a part with no audio of its own being
-//! that part's audio; and one played at once ([`Lane::play`]), on a
-//! source of its own, starts with the next frames mixed and has its end told once
-//! ([`SoundEnded`]). A voice is counted in mix positions
+//! that part's audio. A voice is counted in mix positions
 //! from the frame it started at, so it rewinds with everything else when
 //! the device's queue is discarded, resuming where it had been heard, and it
 //! goes with its part.
@@ -83,6 +85,7 @@ mod part_lane;
 mod records;
 mod recover;
 mod run;
+mod sounds;
 mod state;
 mod store;
 mod timed;
@@ -93,8 +96,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 
-use verbatim_model::{UtteranceEnding, UtteranceId};
-
 use crate::{DEVICE_QUEUE_MS, PcmFormat, Signal, Waker};
 
 pub use builder::MixerBuilder;
@@ -104,6 +105,7 @@ pub use part_lane::{
     NotPushed, OutputGeneration, PartControl, PartLane, Played, PlayedListener, RING, RoomNumber,
     records_of,
 };
+pub use sounds::{SoundDevice, SoundEnded, SoundListener};
 
 #[cfg(test)]
 mod measure;
@@ -113,22 +115,12 @@ mod measure;
 /// whole queue to fill again.
 const CAPACITY_MS: u32 = 2 * DEVICE_QUEUE_MS;
 
-/// Records a lane that only plays sounds holds: earcons come at most a few
-/// a second, so these fill only when the audio thread has stalled.
+/// Records each ring of a lane of sounds holds: earcons come at most a few
+/// a second, so these fill only when a thread that takes them has stalled.
 const SOUND_RECORDS: usize = 256;
 
 /// Records the outbound ring holds.
 const OUTBOUND: usize = 1_024;
-
-/// A sound played by a [`Lane`] has ended; nothing more is reported of it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SoundEnded {
-    /// The sound.
-    pub sound: UtteranceId,
-    /// How it ended: it played to its end, no device could play it, or the mixer
-    /// stopped or another output device was chosen first.
-    pub ending: UtteranceEnding,
-}
 
 /// Receives the mixer's output as it plays (see [`MixerBuilder::tap`]).
 /// Called on the audio thread, so `played` must not lock, wait or allocate.
@@ -143,11 +135,6 @@ pub trait AudioTap: Send {
     /// following the frames of the previous call.
     fn played(&mut self, samples: &[f32]);
 }
-
-/// Receives the end of each sound of a source. Called on the mixer's delivery
-/// thread, which owns it, so it must be quick and must not call back into the
-/// mixer.
-pub type SoundListener = Box<dyn FnMut(SoundEnded) + Send>;
 
 /// What every thread of the mixer's shares, and the flag that stops it.
 pub(crate) struct Shared {
@@ -170,17 +157,16 @@ impl Shared {
     }
 }
 
-/// A source made with [`MixerBuilder::source`], to make lanes for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SourceKey(usize);
-
-/// The running mixer. Dropping it stops the audio thread, ending every
-/// sound still playing as cancelled, then the delivery thread once
-/// it has delivered every report.
+/// The running mixer. Dropping it stops each lane of sounds' thread, ending every
+/// sound that plays or waits as cancelled, then the audio thread, whose end takes the
+/// sound file's writer with it, then the delivery thread once it has delivered every
+/// report.
 pub struct Mixer {
     shared: Arc<Shared>,
     /// The delivery thread's event.
     delivery_wake: Arc<dyn Signal>,
+    /// Each lane of sounds' thread, with what wakes it.
+    sounds: Vec<(Waker, JoinHandle<()>)>,
     audio: Option<JoinHandle<()>>,
     delivery: Option<JoinHandle<()>>,
 }
@@ -197,6 +183,10 @@ impl Mixer {
 impl Drop for Mixer {
     fn drop(&mut self) {
         self.shared.shutdown.store(true, Ordering::Release);
+        for (waker, thread) in self.sounds.drain(..) {
+            waker();
+            let _ = thread.join();
+        }
         (self.shared.waker)();
         if let Some(thread) = self.audio.take() {
             let _ = thread.join();

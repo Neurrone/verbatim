@@ -1,14 +1,12 @@
 //! What a producer's records do to a source: a part registered, written,
-//! marked and finished, and a sound played.
+//! marked and finished.
 
 use rtrb::Producer;
-use verbatim_model::{SpeechMark, UtteranceId};
+use verbatim_model::SpeechMark;
 
-use super::{
-    Behind, Holds, Kind, Owner, Pending, SourceState, Tracked, Voice, VoiceState, voice_len,
-};
+use super::{Behind, Holds, Kind, Pending, SourceState, Tracked, Voice, VoiceState};
 use crate::mixer::part_lane::OutputGeneration;
-use crate::mixer::records::{Block, NewVoice, Outbound, SoundEnd};
+use crate::mixer::records::{Block, NewVoice, Outbound};
 
 impl SourceState {
     /// What is tracked of `part`, if it still accepts frames.
@@ -80,30 +78,22 @@ impl SourceState {
         out: &mut Producer<Outbound>,
     ) {
         if self.holds(part, Holds::Sounds) {
-            self.add(Owner::Part(part), voice);
+            // One with nothing to play is over at once.
+            let state = if voice.frames.len() < self.channels {
+                VoiceState::Retired
+            } else {
+                VoiceState::Waiting
+            };
+            self.voices.push(Voice {
+                part,
+                trigger: self.write_end,
+                frames: voice.frames,
+                gain: voice.gain,
+                state,
+            });
         } else {
             let _ = out.push(Outbound::Sound(voice.frames));
         }
-    }
-
-    /// Plays `voice` at once as `sound`, whose end is told.
-    pub(crate) fn play(&mut self, sound: UtteranceId, voice: NewVoice) {
-        self.add(Owner::Sound(sound), voice);
-    }
-
-    /// One with nothing to play is over at once.
-    fn add(&mut self, owner: Owner, voice: NewVoice) {
-        let mut voice = Voice {
-            owner,
-            trigger: self.write_end,
-            frames: voice.frames,
-            gain: voice.gain,
-            state: VoiceState::Waiting,
-        };
-        if voice_len(&voice, self.channels) == 0 {
-            voice.retire(SoundEnd::Completed, &mut self.ended);
-        }
-        self.voices.push(voice);
     }
 
     /// Ends what `part` holds: it completes once the device has played the last
@@ -123,10 +113,10 @@ impl SourceState {
         });
     }
 
-    /// Lets go of all that is held, each sound ending as `how` says: once its
+    /// Lets go of all that is held: once its
     /// parts are lost for want of a device that can play, and at shutdown.
-    /// Endings already pending stay, and each room asked back is given back.
-    pub(crate) fn end_all(&mut self, how: SoundEnd) {
+    /// Each room asked back is given back.
+    pub(crate) fn end_all(&mut self) {
         self.tracked.clear();
         for pending in self.events.drain(..) {
             if let Kind::Room(room) = pending.kind {
@@ -134,7 +124,7 @@ impl SourceState {
             }
         }
         for voice in &mut self.voices {
-            voice.retire(how, &mut self.ended);
+            voice.state = VoiceState::Retired;
         }
     }
 }

@@ -24,8 +24,8 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use verbatim_model::{SpeechMark, UtteranceId};
 
-use super::lane::Lane;
-use super::records::{Block, Framing, Record};
+use super::lane::Ring;
+use super::records::{Block, Framing, NewVoice, Record};
 use super::{Shared, source_capacity};
 use crate::convert::Converter;
 use crate::numbers::count_u64;
@@ -147,7 +147,7 @@ impl From<AudioError> for NotPushed {
 /// registered last. Audio is converted to the mixer's format on the caller's
 /// thread.
 pub struct PartLane {
-    pub(super) lane: Lane,
+    pub(super) lane: Ring<Record>,
     /// The converter the last audio took. What a part cut short left in it is
     /// let go of as the next is registered.
     pub(super) converter: Option<Converter>,
@@ -252,7 +252,8 @@ impl PartLane {
         sound: &Sound,
         gain: f32,
     ) -> Result<(), NotPushed> {
-        let voice = self.lane.voice(sound, gain)?;
+        let frames = sound.frames_for(self.lane.shared.format)?;
+        let voice = NewVoice { frames, gain };
         let part = generation;
         self.push(Record::Sound { part, voice })
     }
@@ -379,9 +380,12 @@ mod tests {
             while ring.pop().is_ok() {}
             waiting
         });
-        let waker = Arc::new(move || wakes.lock().unwrap().push((ring.lock().unwrap())()));
-        let shared = shared(waker);
-        let mut lane = Lane { shared, records };
+        let waker: Waker = Arc::new(move || wakes.lock().unwrap().push((ring.lock().unwrap())()));
+        let mut lane = Ring {
+            shared: shared(waker.clone()),
+            waker,
+            records,
+        };
         let mut push = |rooms| lane.push_all((0..rooms).map(|room| Record::Room(RoomNumber(room))));
         assert!(matches!(push(3), Ok(())));
         assert!(matches!(push(4), Err(NotPushed::Full)));

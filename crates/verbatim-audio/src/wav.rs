@@ -10,6 +10,11 @@
 //! of frames that has played; a block that finds the rings full is lost and
 //! counted, since a slow disk must never stall the audio thread.
 //!
+//! The sounds tied to no utterance, which play beside the mixer, come from their own
+//! threads, each once, as it ends, with its frames and when it began: the writer adds
+//! it to what the file holds there. So a recording stopped amid a sound, or ended
+//! without warning amid one, lacks that sound.
+//!
 //! The file runs in step with real time from the instant the recording was asked
 //! for, which it names itself, on the run's clock, in a chunk of its own, `vbst`,
 //! between `fmt ` and `data`. Between utterances the mixer plays nothing, so the
@@ -27,7 +32,7 @@
 //! [`MixerBuilder::record_sound`]: crate::MixerBuilder::record_sound
 
 use std::fs::File;
-use std::io::{self, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -63,6 +68,7 @@ pub type SoundClosed = Box<dyn FnOnce(Result<(), String>) + Send>;
 
 /// Turns the recording of what is played on and off, from any one thread: neither
 /// waits for the audio thread or the disk.
+#[derive(Clone)]
 pub struct SoundRecorder {
     on: Arc<AtomicBool>,
     requests: Sender<Request>,
@@ -88,6 +94,13 @@ enum Request {
         at: Instant,
         closed: SoundClosed,
         lost: u64,
+    },
+    /// Add a sound that played beside the mixer: its first `heard` samples, from when it
+    /// `began`.
+    Heard {
+        frames: Arc<[f32]>,
+        heard: usize,
+        began: Instant,
     },
 }
 
@@ -125,7 +138,7 @@ struct Played {
 }
 
 /// What a [`Writer`] writes to: a file, which a test watches between its writes.
-trait Output: Write + Seek {
+trait Output: Read + Write + Seek {
     /// Lengthens it to `length` bytes with zeros.
     fn lengthen(&mut self, length: u64) -> io::Result<()>;
 }
@@ -144,8 +157,11 @@ struct Writer<O = File> {
     /// Its start on the run's clock, in microseconds.
     at: u64,
     format: PcmFormat,
-    /// Frames written so far, silence included, and those being written.
-    frames: u64,
+    /// Where the next block goes: the frames up to the end of the last, silence
+    /// included. A sound may go on past it, so it is not where the file ends.
+    next: u64,
+    /// Frames the file holds, those being written among them.
+    held: u64,
     /// The blocks lost before it.
     lost_before: u64,
 }
@@ -215,6 +231,19 @@ impl SoundRecorder {
         self.wake.set();
     }
 
+    /// Adds the first `heard` samples of a sound that played beside the mixer, from when
+    /// it `began`, to the file, if one is written.
+    pub(crate) fn heard(&self, frames: Arc<[f32]>, heard: usize, began: Instant) {
+        if self.on.load(Ordering::Acquire) {
+            let _ = self.requests.send(Request::Heard {
+                frames,
+                heard,
+                began,
+            });
+            self.wake.set();
+        }
+    }
+
     /// Ends the file that is written: `closed` is told once it is closed, on the
     /// writer's thread, or dropped where there is no writer. With none started
     /// since the last stop, it is told at once, here.
@@ -261,6 +290,14 @@ fn write_sound(
                         Sound::Ended(why) => Err(why),
                     });
                 }
+                Request::Heard {
+                    frames,
+                    heard,
+                    began,
+                } => sound.write(|writer| {
+                    let heard = frames.get(..heard).unwrap_or(&frames);
+                    writer.heard(heard, began)
+                }),
             }
         }
         for _ in 0..ready {
@@ -291,6 +328,25 @@ impl Sound {
             }
         }
     }
+
+    /// Has the file written by `write`, if there is one, which ends where that fails.
+    fn write(&mut self, write: impl FnOnce(&mut Writer) -> io::Result<()>) {
+        if let Self::Writing(writer) = self
+            && let Err(error) = write(writer)
+        {
+            let why = unwritten(&error);
+            log::warning!(
+                Category::Audio,
+                path = %writer.path.display(), why, "no more sound is recorded"
+            );
+            *self = Self::Ended(why);
+        }
+    }
+}
+
+/// Why nothing more is written, after `error`.
+fn unwritten(error: &io::Error) -> String {
+    format!("the sound could not be written, and ends early: {error}")
 }
 
 impl Played {
@@ -309,19 +365,13 @@ impl Played {
         let Ok(chunk) = self.samples.read_chunk(block.samples) else {
             return false;
         };
-        if let Sound::Writing(writer) = sound
-            && block.played_at >= writer.started
-        {
-            let (first, second) = chunk.as_slices();
-            let written = writer.played([first, second], block.played_at);
-            if let Err(why) = written {
-                log::warning!(
-                    Category::Audio,
-                    path = %writer.path.display(), why, "no more sound is recorded"
-                );
-                *sound = Sound::Ended(why);
+        sound.write(|writer| {
+            if block.played_at < writer.started {
+                return Ok(());
             }
-        }
+            let (first, second) = chunk.as_slices();
+            writer.played([first, second], block.played_at)
+        });
         chunk.commit_all();
         true
     }
@@ -336,7 +386,11 @@ impl Writer {
         format: PcmFormat,
         lost: u64,
     ) -> Result<Self, String> {
-        File::create_new(path)
+        File::options()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(path)
             .and_then(|file| Self::over(file, path, (started, at), format, lost))
             .map_err(|error| format!("the sound file cannot be made: {error}"))
     }
@@ -357,24 +411,19 @@ impl<O: Output> Writer<O> {
             started,
             at,
             format,
-            frames: 0,
+            next: 0,
+            held: 0,
             lost_before: lost,
         };
         writer.write_header()?;
         Ok(writer)
     }
 
-    /// Writes `samples`, which had just played at `played_at`, or why
-    /// nothing more can be written.
-    fn played(&mut self, samples: [&[f32]; 2], played_at: Instant) -> Result<(), String> {
-        self.write(samples, played_at)
-            .map_err(|error| format!("the sound could not be written, and ends early: {error}"))
-    }
-
     /// Fills the file with silence to `at`, and closes it; why it lacks sound, where
     /// it does, `lost` blocks having been lost by now.
     fn close(mut self, at: Instant, lost: u64) -> Result<(), String> {
-        self.played([&[], &[]], at)?;
+        self.played([&[], &[]], at)
+            .map_err(|error| unwritten(&error))?;
         match lost.saturating_sub(self.lost_before) {
             0 => Ok(()),
             lost => Err(format!(
@@ -383,44 +432,76 @@ impl<O: Output> Writer<O> {
         }
     }
 
-    fn write(&mut self, samples: [&[f32]; 2], played_at: Instant) -> io::Result<()> {
-        let channels = NonZeroU64::from(self.format.channels);
+    /// Writes a block, `samples`, which had just played at `played_at`: after the last,
+    /// or, where that ended longer before than the slack, where the clock has it.
+    fn played(&mut self, samples: [&[f32]; 2], played_at: Instant) -> io::Result<()> {
+        let count = samples[0].len().saturating_add(samples[1].len());
+        let block = count_u64(count) / NonZeroU64::from(self.format.channels);
         let rate = u64::from(self.format.sample_rate.get());
-        let [first, second] = samples;
-        let block = count_u64(first.len().saturating_add(second.len())) / channels;
-        // Where this block belongs: it had just finished playing when the
-        // tap received it.
-        let now = played_at.saturating_duration_since(self.started);
-        let now = u64::try_from(now.as_millis()).unwrap_or(u64::MAX);
-        let ends_at = now.saturating_mul(rate) / 1_000;
-        let starts_at = ends_at.saturating_sub(block);
+        let starts_at = self.frames(self.started, played_at).saturating_sub(block);
         let slack = SLACK_MS.saturating_mul(rate) / 1_000;
-        let silent = starts_at > self.frames.saturating_add(slack);
-        if silent {
-            self.frames = starts_at;
+        if starts_at > self.next.saturating_add(slack) {
+            self.next = starts_at;
         }
-        self.frames = self.frames.saturating_add(block);
-        self.write_header()?;
-        if silent {
+        let from = self.next;
+        self.next = from.saturating_add(block);
+        self.mix(from, samples)
+    }
+
+    /// Adds `samples`, heard beside the mixer from when they `began`, but for what was
+    /// heard before the file's start.
+    fn heard(&mut self, samples: &[f32], began: Instant) -> io::Result<()> {
+        let before = self.frames(began, self.started);
+        let before = before.saturating_mul(u64::from(self.format.channels.get()));
+        let before = usize::try_from(before).unwrap_or(usize::MAX);
+        match samples.get(before..) {
+            Some(samples) => self.mix(self.frames(self.started, began), [samples, &[]]),
+            None => Ok(()),
+        }
+    }
+
+    /// The frames that play between two times; none where `to` is the earlier.
+    fn frames(&self, from: Instant, to: Instant) -> u64 {
+        let between = to.saturating_duration_since(from).as_micros();
+        let rate = u64::from(self.format.sample_rate.get());
+        u64::try_from(between)
+            .unwrap_or(u64::MAX)
+            .saturating_mul(rate)
+            / 1_000_000
+    }
+
+    /// Adds `samples` to what the file holds from frame `from` on, lengthened first
+    /// with silence to where they end.
+    fn mix(&mut self, from: u64, samples: [&[f32]; 2]) -> io::Result<()> {
+        let channels = u64::from(self.format.channels.get());
+        let place =
+            |frame: u64| HEADER.saturating_add(frame.saturating_mul(channels).saturating_mul(2));
+        let count = samples[0].len().saturating_add(samples[1].len());
+        let end = from.saturating_add(count_u64(count) / NonZeroU64::from(self.format.channels));
+        if end > self.held {
+            self.held = end;
+            self.write_header()?;
             // A file is lengthened with zeros, which are silence.
-            let frame = channels.get().saturating_mul(2);
-            self.file
-                .lengthen(HEADER.saturating_add(starts_at.saturating_mul(frame)))?;
+            self.file.lengthen(place(end))?;
         }
-        let mut bytes =
-            Vec::with_capacity(first.len().saturating_add(second.len()).saturating_mul(2));
-        for sample in first.iter().chain(second) {
+        let mut bytes = vec![0; count.saturating_mul(2)];
+        self.file.seek(SeekFrom::Start(place(from)))?;
+        self.file.read_exact(&mut bytes)?;
+        let held = bytes.as_chunks_mut::<2>().0.iter_mut();
+        for (held, sample) in held.zip(samples.into_iter().flatten()) {
             let value = float_to_i16(f64::from(sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)));
-            bytes.extend_from_slice(&value.to_le_bytes());
+            *held = i16::from_le_bytes(*held)
+                .saturating_add(value)
+                .to_le_bytes();
         }
-        self.file.seek(SeekFrom::End(0))?;
+        self.file.seek(SeekFrom::Start(place(from)))?;
         self.file.write_all(&bytes)
     }
 
-    /// Writes the header for `frames`, which the file holds or is about to.
+    /// Writes the header for the frames that the file holds or is about to.
     fn write_header(&mut self) -> io::Result<()> {
         let frame = u64::from(self.format.channels.get()).saturating_mul(2);
-        let data_bytes = u32::try_from(self.frames.saturating_mul(frame)).unwrap_or(u32::MAX);
+        let data_bytes = u32::try_from(self.held.saturating_mul(frame)).unwrap_or(u32::MAX);
         let channels = self.format.channels.get();
         let rate = self.format.sample_rate.get();
         let block_align = channels.saturating_mul(2);
@@ -618,6 +699,12 @@ mod tests {
         }
     }
 
+    impl Read for Watched {
+        fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+            self.file.read(bytes)
+        }
+    }
+
     impl Seek for Watched {
         fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
             self.file.seek(to)
@@ -633,8 +720,8 @@ mod tests {
     }
 
     /// Wherever Verbatim is ended, the file holds no sound its header does not
-    /// count: after each write of a block, of a silence before one, and of the
-    /// silence to the stop.
+    /// count: after each write of a block, of a silence before one, of a sound past
+    /// them, and of the silence to the stop.
     #[test]
     fn a_file_never_holds_more_than_its_header_counts() {
         let dir = verbatim_test_temp::TempFolder::new("audio-wav-order");
@@ -642,7 +729,12 @@ mod tests {
         let from = Instant::now();
         let after = |ms| from + Duration::from_millis(ms);
         let watched = Watched {
-            file: File::create_new(&path).unwrap(),
+            file: File::options()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .unwrap(),
             path: path.clone(),
             short: 0,
         };
@@ -650,11 +742,61 @@ mod tests {
         let block = [0.5; 100];
         writer.played([&block, &[]], after(100)).unwrap();
         writer.played([&block, &[]], after(300)).unwrap();
-        // The header of each block, and the silence before the second.
+        // The header of each block.
+        assert_eq!(writer.file.short, 2);
+        writer.heard(&[0.5; 20], after(330)).unwrap();
         assert_eq!(writer.file.short, 3);
         writer.close(after(450), 0).unwrap();
-        let expected = [vec![HALF; 100], vec![0; 100], vec![HALF; 100], vec![0; 150]].concat();
+        let expected = [
+            vec![HALF; 100],
+            vec![0; 100],
+            vec![HALF; 100],
+            vec![0; 30],
+            vec![HALF; 20],
+            vec![0; 100],
+        ]
+        .concat();
         assert_eq!(std::fs::read(&path).unwrap(), file(&expected));
+    }
+
+    /// A sound that ends amid a block of speech, or past the last, is added where it was
+    /// heard, and the speech goes on unbroken: the next block follows the last, though the
+    /// file holds more. Of one that began before the file, the rest is there.
+    #[test]
+    fn a_sound_is_added_where_it_was_heard_and_leaves_speech_unbroken() {
+        const EIGHTH: i16 = 4_095;
+        let dir = verbatim_test_temp::TempFolder::new("audio-wav-sounds");
+        let path = dir.join("speech.wav");
+        let from = Instant::now();
+        let after = |ms| from + Duration::from_millis(ms);
+        let mut writer = Writer::create(&path, (after(0), AT), FORMAT, 0).unwrap();
+        writer.played([&[0.5; 10], &[]], after(10)).unwrap();
+        // Told before the block of speech it ended in.
+        writer.heard(&[0.125; 10], after(5)).unwrap();
+        writer.played([&[0.5; 10], &[]], after(20)).unwrap();
+        writer.played([&[0.5; 10], &[]], after(30)).unwrap();
+        writer.heard(&[0.125; 10], after(40)).unwrap();
+        writer.heard(&[0.125; 10], after(25)).unwrap();
+        writer.close(after(50), 0).unwrap();
+        let both = HALF + EIGHTH;
+        let expected = [
+            vec![HALF; 5],
+            vec![both; 10],
+            vec![HALF; 10],
+            vec![both; 5],
+            vec![EIGHTH; 5],
+            vec![0; 5],
+            vec![EIGHTH; 10],
+        ]
+        .concat();
+        assert_eq!(std::fs::read(&path).unwrap(), file(&expected));
+
+        let path = dir.join("amid.wav");
+        let mut writer = Writer::create(&path, (after(100), AT), FORMAT, 0).unwrap();
+        writer.heard(&[0.25; 5], after(90)).unwrap();
+        writer.heard(&[0.125; 10], after(94)).unwrap();
+        writer.close(after(100), 0).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), file(&[EIGHTH; 4]));
     }
 
     /// Two files, one after the other: each holds the blocks given while it was on

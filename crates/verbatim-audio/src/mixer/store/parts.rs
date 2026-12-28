@@ -8,9 +8,9 @@ use std::time::Instant;
 use rtrb::Producer;
 use verbatim_model::SpeechMark;
 
-use super::{EVENTS, Holds, Kind, Owner, Pending, SourceState, Tracked, Voice, VoiceState};
+use super::{EVENTS, Holds, Kind, Pending, SourceState, Tracked, VoiceState};
 use crate::mixer::part_lane::{OutputGeneration, Played, Read, RoomNumber};
-use crate::mixer::records::{Outbound, SoundEnd};
+use crate::mixer::records::Outbound;
 
 /// Which parts are live, as this thread last read the controls and as streams
 /// that did not open, or a choice of another output device, have lost them.
@@ -124,15 +124,9 @@ impl SourceState {
             let start = tracked.start.max(self.data_start);
             let end = self.end_of(index).min(self.mixed_end);
             self.lets_go_of(tracked.part) && start < end
-        }) || self
-            .voices
-            .iter()
-            .any(|voice| matches!(voice.state, VoiceState::Playing { .. }) && self.is_dead(voice))
-    }
-
-    /// Whether `voice` is of a part that is not live.
-    fn is_dead(&self, voice: &Voice) -> bool {
-        matches!(voice.owner, Owner::Part(part) if self.lets_go_of(part))
+        }) || self.voices.iter().any(|voice| {
+            matches!(voice.state, VoiceState::Playing { .. }) && self.lets_go_of(voice.part)
+        })
     }
 
     /// Drops every part that is not live, after the device's queue was
@@ -163,8 +157,8 @@ impl SourceState {
             kept
         });
         for voice in &mut self.voices {
-            if matches!(voice.owner, Owner::Part(part) if !live.keeps(part)) {
-                voice.retire(SoundEnd::Cancelled, &mut self.ended);
+            if !live.keeps(voice.part) {
+                voice.state = VoiceState::Retired;
             }
         }
     }

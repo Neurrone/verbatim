@@ -183,9 +183,9 @@ pub fn post(speech: &Poster<ForSpeech>, item: ForSpeech) {
     drop(speech.post(item));
 }
 
-/// The listeners by which the mixer's delivery thread tells speech what the audio
-/// thread did: of the speech source's parts, and of the sounds outside an
-/// utterance.
+/// The listeners by which the mixer tells speech what was done: with the speech
+/// source's parts, on its delivery thread, and with the sounds outside an
+/// utterance, on their own.
 pub fn listeners(
     speech: &Poster<ForSpeech>,
     recorder: &'static Recorder,

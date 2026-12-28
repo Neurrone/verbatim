@@ -2,7 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
-use verbatim_audio::MixerBuilder;
+use verbatim_audio::{MixerBuilder, SoundDevice};
 
 use crate::rig::{Bounded, ManualDevice, PCM, WAIT, harness, never_awake};
 
@@ -55,29 +55,39 @@ fn a_write_that_fails_after_a_dry_stop_counts_the_underrun_once() {
     assert_eq!(harness.mixer.underruns(), 1);
 }
 
-/// What the application runs on the audio thread runs there once, before the
-/// device is made, whatever device that is: a thread scheduled ahead of
-/// ordinary work is so from its first use of the device.
+/// What the application runs on the audio thread runs there once, and once on that of
+/// the lane of sounds, before the device of each is made, whatever device that is: a
+/// thread scheduled ahead of ordinary work is so from its first use of the device.
 #[test]
 fn the_audio_threads_start_runs_on_it_before_its_device_is_made() {
     let (told, heard) = std::sync::mpsc::channel();
     let made = told.clone();
     let here = || std::thread::current().id();
-    let device = ManualDevice::default();
+    let made_beside = told.clone();
+    let (device, beside) = (ManualDevice::default(), ManualDevice::default());
     let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, &never_awake(), move |_| {
         made.send(("made", here())).expect("the test waits");
         Box::new(device)
     });
-    builder.on_audio_thread(Box::new(move || {
+    builder.on_audio_thread(std::sync::Arc::new(move || {
         told.send(("started", here())).expect("the test waits");
     }));
+    let sounds = SoundDevice::new(&beside.clone(), move || {
+        made_beside.send(("made", here())).expect("the test waits");
+        Box::new(beside)
+    });
+    let _lane = builder.lane(sounds, Box::new(|_ended| {}));
     drop(Bounded::of(builder));
     let order: Vec<_> = heard.iter().collect();
-    let [("started", started), ("made", made)] = order.as_slice() else {
-        panic!("the start, then the device: {order:?}");
-    };
-    assert_eq!(started, made);
-    assert_ne!(*started, here());
+    let made = order.iter().filter(|(what, _)| *what == "made");
+    let made: Vec<_> = made.map(|(_, thread)| *thread).collect();
+    assert!(made.len() == 2 && made[0] != made[1], "{order:?}");
+    for thread in made {
+        let on_it = order.iter().filter(|(_, on)| *on == thread);
+        let did: Vec<_> = on_it.map(|(what, _)| *what).collect();
+        assert_eq!(did, ["started", "made"]);
+        assert_ne!(thread, here());
+    }
 }
 
 /// A failed wait on the device, a defect, ends the audio thread by a panic,

@@ -7,7 +7,7 @@ use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
 use super::choice::Tried;
-use super::records::{DeviceChoice, Record, SoundEnd};
+use super::records::{Asked, DeviceChoice};
 use super::run::AudioLoop;
 use super::state::{Change, DeviceReport, Stream, Try};
 use super::store::PassClock;
@@ -58,7 +58,7 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
             changed(audio, device, Change::NotOpened(error.to_string()));
             // What came while the open ran has a try of its own.
             if wants {
-                lose(audio, device, SoundEnd::Unplayable);
+                lose(audio, device);
             }
         }
     }
@@ -78,7 +78,7 @@ pub(crate) fn change_over(audio: &mut AudioLoop, device: &mut Timed, choice: Dev
     }
     // With none open either: an awake time still running ends with the device before.
     audio.stream = Stream::Closed;
-    lose(audio, device, SoundEnd::Cancelled);
+    lose(audio, device);
     let before = device.choose(output);
     open(audio, device);
     let tried = if audio.stream.buffer().is_some() {
@@ -133,7 +133,7 @@ pub(crate) fn failed(audio: &mut AudioLoop, device: &mut Timed, error: &AudioErr
             audio.stream = none_open(audio, this, wants, awake);
             changed(audio, device, Change::Unplayed(why));
             if wants {
-                lose(audio, device, SoundEnd::Unplayable);
+                lose(audio, device);
             }
         }
         Stream::Rested(_, this) if !wants => {
@@ -185,7 +185,7 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32, this: T
     changed(audio, device, Change::Opened(buffer, device.opened_on()));
 }
 
-/// All that the sources not paused hold is lost, their sounds ended as `sounds`, and
+/// All that the sources not paused hold is lost, and
 /// what stands in their lanes with it, or each would try an open of its own. The cuts
 /// and pauses made until then are carried out first, as a pass does, so what a key has
 /// cut ends by the key and what is paused is kept.
@@ -196,12 +196,7 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32, this: T
 /// each round, since the ring may need the space. With the outbound ring full the
 /// rounds end early: what still stands in the lanes has its own try, and if that fails
 /// before this loss was told, one telling is for both.
-///
-/// Limit: a loss the full ring kept untold until an open for a sound alone fails is told
-/// in that open's first round, and what is said on it before the last round is lost with
-/// no try of its own. It takes a delivery thread that stalled until then (Claude,
-/// 2026-12-27).
-fn lose(audio: &mut AudioLoop, device: &mut Timed, sounds: SoundEnd) {
+fn lose(audio: &mut AudioLoop, device: &mut Timed) {
     let mut queued = 0;
     loop {
         audio.read_part_controls(device, &mut queued);
@@ -209,7 +204,7 @@ fn lose(audio: &mut AudioLoop, device: &mut Timed, sounds: SoundEnd) {
         for run in &mut audio.sources {
             if !run.store.paused {
                 run.store.lose_parts();
-                run.store.end_all(sounds);
+                run.store.end_all();
             }
         }
         audio.fire(&mut PassClock::Absent, Instant::now());
@@ -238,34 +233,31 @@ fn changed(audio: &mut AudioLoop, device: &mut Timed, change: Change) {
 /// would leave Verbatim silent, so it panics: Core ends, and is started again.
 #[expect(
     clippy::panic,
-    reason = "a panic on the audio thread is what has Core started again"
+    reason = "a panic on a thread that plays audio is what has Core started again"
 )]
-pub(crate) fn wait(device: &mut Timed, until: Until, timeout: Duration) {
+pub(crate) fn wait(device: &mut dyn AudioDevice, until: Until, timeout: Duration) {
     if let Err(error) = device.wait(until, timeout) {
         panic!("the audio thread's wait failed: {error}");
     }
 }
 
-/// Stops at shutdown: the device stops, every sound still playing
-/// ends cancelled, an output device chosen too late is not tried, and every ending and
-/// every voice leaves through the outbound ring, waiting on the device between tries while the delivery
-/// thread makes room.
+/// Stops at shutdown: the device stops, an output device chosen too late is not tried,
+/// and every room and every voice leaves through the outbound ring, waiting on the device
+/// between tries while the delivery thread makes room.
 pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Timed) {
     device.stop();
     device.noise(false);
     audio.queue.device = audio.queue.device.stopped();
-    if let Some(choice) = audio.chosen.take() {
-        device.answer(Tried::NotOpened(choice.answer));
-    }
-    for run in &mut audio.sources {
-        run.store.end_all(SoundEnd::Cancelled);
-        for lane in &mut run.lanes {
-            while let Ok(record) = lane.records.pop() {
-                if let Record::Device(choice) = record {
-                    device.answer(Tried::NotOpened(choice.answer));
-                }
+    for lane in &mut audio.asked {
+        while let Ok(asked) = lane.pop() {
+            if let Asked::Device(choice) = asked {
+                device.answer(Tried::NotOpened(choice.answer));
             }
         }
+    }
+    for run in &mut audio.sources {
+        run.store.end_all();
+        while run.lane.pop().is_ok() {}
     }
     loop {
         audio.fire(&mut PassClock::Absent, Instant::now());

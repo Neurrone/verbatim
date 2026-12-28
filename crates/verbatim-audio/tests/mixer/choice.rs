@@ -16,7 +16,7 @@ use verbatim_settings::AwakeSeconds;
 use crate::awake::{LONG, awake_on, running_on, the_rest_is_heard};
 use crate::rig::{
     Bounded, Harness, ManualDevice, Noise, WAIT, answer, chosen, clockless, finished, harness_on,
-    harness_recorded, lost, room, started,
+    harness_recorded, lost, play, room, started,
 };
 use crate::sounds::sound;
 
@@ -78,7 +78,7 @@ fn held_in_its_open(harness: &mut Harness, opens: bool) -> Receiver<DeviceOpened
 
 /// What plays and what waits is lost, and told before the device has opened, so that
 /// nothing waits for it. What is said while it opens is heard, on it or, where it does
-/// not open, on the device before.
+/// not open, on the device before. A sound tied to no utterance is not cut.
 #[test]
 fn what_is_held_is_cut_and_what_is_said_next_is_heard() {
     // With no stream to close, whose report would have the loss told too.
@@ -101,7 +101,6 @@ fn what_is_held_is_cut_and_what_is_said_next_is_heard() {
         harness.device.settle();
         let answered = held_in_its_open(&mut harness, opens);
         assert_eq!(harness.next(), lost(2));
-        harness.sound_ends(1, UtteranceEnding::Cancelled);
         let written = harness.device.written().len();
         harness.speak(3, 10, 2_000);
         harness.device.let_open();
@@ -112,6 +111,8 @@ fn what_is_held_is_cut_and_what_is_said_next_is_heard() {
         assert_eq!(harness.device.written().len(), written + 10);
         harness.is_heard(4);
         assert_eq!(harness.device.opened_on(), stays(opens));
+        play(&harness.beside, 5);
+        harness.sound_ends(1, UtteranceEnding::Completed);
     }
 }
 
@@ -222,7 +223,7 @@ fn a_choice_that_finds_its_lane_full_is_answered_at_once() {
 }
 
 /// Has `mixer` end, and returns once it was told to stop, which `sounds` finds.
-fn told_to_stop(mixer: Bounded, sounds: &mut Lane) -> JoinHandle<()> {
+pub(super) fn told_to_stop(mixer: Bounded, sounds: &mut Lane) -> JoinHandle<()> {
     let ends = std::thread::spawn(move || drop(mixer));
     let deadline = Instant::now() + WAIT;
     while sounds.keep_awake(AwakeSeconds::new(1)) != Err(NotPushed::Stopped) {
@@ -232,10 +233,10 @@ fn told_to_stop(mixer: Bounded, sounds: &mut Lane) -> JoinHandle<()> {
     ends
 }
 
-/// The mixer ends as an open fails, whose loss has taken the choice from its lane: it
-/// is not tried, and is told so.
+/// The mixer ends as an open fails with a choice in the lane: it is not tried, and is
+/// told so.
 #[test]
-fn the_mixer_ends_with_a_choice_taken() {
+fn the_mixer_ends_with_a_choice_standing() {
     let (harness, answered) = chosen_in_an_open_that_fails();
     let Harness {
         device,

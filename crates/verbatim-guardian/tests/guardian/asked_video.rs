@@ -162,15 +162,17 @@ fn heard_at(core: &Log, what: &str) -> Vec<u64> {
     core.lines.iter().filter_map(at).collect()
 }
 
-/// When the audio thread first gave the device frames of what `core` played from
-/// `from` on. The `sound` line that asked for it comes before the device is opened,
-/// which can take as long as Windows takes.
-fn written_from(core: &Log, from: u64) -> u64 {
-    let wrote = |line: &verbatim_recording::load::Numbered| match &line.line.kind {
-        Kind::Pass(pass) if pass.frames > 0 && pass.at >= from => Some(pass.at),
+/// When the first sound tied to no utterance that `core` played, its start sound, began.
+/// Its `sound` line may be stamped before that or after.
+fn first_sound_began(core: &Log) -> u64 {
+    let began = |line: &verbatim_recording::load::Numbered| match &line.line.kind {
+        Kind::Device(device) if device.what == "sound began" => {
+            let item: serde_json::Value = serde_json::from_str(device.item.text()).unwrap();
+            item["at"].as_u64()
+        }
         _ => None,
     };
-    core.lines.iter().find_map(wrote).expect("it was played")
+    core.lines.iter().find_map(began).expect("it was played")
 }
 
 /// When the last utterance of `core` ended.
@@ -307,7 +309,7 @@ fn a_crash_leaves_its_sound_and_the_next_cores_in_one_video() {
     let seen = Seen::of(&folder);
     let crashed = quiet_from(of(&whole, &format!("core-{first}-1")));
     let second = of(&whole, &format!("core-{second}-2"));
-    let started = written_from(second, heard_at(second, "sound")[0]);
+    let started = first_sound_began(second);
     assert!(seen.loud(0, crashed).is_some(), "the first is not heard");
     let between = seen.loud(crashed + STEP, started - STEP);
     assert_eq!(between, None, "{crashed} {started}");

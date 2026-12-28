@@ -25,6 +25,7 @@ mod awake;
 mod choice;
 mod chosen;
 mod devices;
+mod lone;
 mod parts;
 mod rig;
 mod sounds;
@@ -134,7 +135,7 @@ fn a_tap_turned_on_gets_what_is_written_from_then_on() {
     assert_frames(&tapped.0.lock().unwrap(), &expected);
 }
 
-/// Plays speech with a mark and a sound in it while an earcon plays, then
+/// Plays speech with a mark and a sound in it as an earcon is told of, then
 /// speech cut, then speech paused and resumed, parts
 /// numbered from `first`.
 fn exercise(harness: &mut Harness, first: u32) {

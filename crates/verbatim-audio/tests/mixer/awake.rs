@@ -13,6 +13,7 @@ use crate::rig::{
     Harness, ManualDevice, Noise, SPOKEN, Stream, clockless, finished, harness_awake, harness_of,
     lost, marked, part, started,
 };
+use crate::sounds::sound;
 
 /// Longer than any test runs.
 pub(super) const LONG: Duration = Duration::from_hours(1);
@@ -682,4 +683,71 @@ fn a_device_that_does_not_start_again_after_a_cut_is_opened_again() {
     assert_eq!((harness.playing(), harness.device.opens()), (true, 2));
     harness.is_heard(2);
     assert_eq!(harness.device.opens(), 2);
+}
+
+/// Half of what [`Harness::play_long_sound`]'s lasts, which no test takes.
+const HALF: Duration = Duration::from_secs(25);
+
+impl Harness {
+    /// Plays a sound that ends after all else a test plays, on the stream beside.
+    fn play_long_sound(&mut self) {
+        self.play_sound(1, &sound(50_000, 1_000), 1.0);
+        self.nothing_more();
+    }
+
+    /// Whether the device is awake until `longer` or more from now, by its last wait.
+    fn awake_for(&self, longer: Duration) -> bool {
+        let (until, limit) = self.last_wait();
+        self.playing() && until == Until::Woken && limit >= longer && limit != Duration::MAX
+    }
+}
+
+/// The device is kept awake until its time after a sound that another plays has passed:
+/// one that runs once it rests, though speech ends first; one that is awake from then;
+/// one that sleeps, and one not open, at once, after a second try where the first
+/// does not open. It is given none of the sound.
+#[test]
+fn a_sound_on_another_device_keeps_it_awake_in_each_state() {
+    let after = LONG + HALF;
+    let mut harness = running();
+    harness.play_long_sound();
+    the_rest_is_heard(&mut harness);
+    assert!(harness.awake_for(after), "{:?}", harness.last_wait());
+
+    let refused = harness_awake(clockless(), LONG);
+    refused.device.refuse_opens(1);
+    let closed = [
+        (awake(), after, 1),
+        (asleep(), HALF, 1),
+        (harness_awake(clockless(), LONG), after, 1),
+        (refused, after, 2),
+    ];
+    let used_up = used_up().map(|harness| (harness, after, 4));
+    for (mut harness, longer, opens) in closed.into_iter().chain(used_up) {
+        let written = harness.device.written();
+        harness.play_long_sound();
+        harness.device.wait_opened(opens, "it is opened");
+        harness.nothing_more();
+        assert!(harness.awake_for(longer), "{:?}", harness.last_wait());
+        assert_eq!(harness.device.opens(), opens);
+        assert_eq!(harness.device.written(), written);
+    }
+}
+
+/// With an awake time of 0 a sound neither opens nor starts the device, nor does it
+/// put off the end of a time that still runs.
+#[test]
+fn a_sound_with_no_awake_time_leaves_the_device_as_it_is() {
+    let never = quiet(clockless(), Duration::ZERO);
+    let closed = harness_awake(clockless(), Duration::ZERO);
+    for (mut harness, opens) in [(never, 1), (closed, 0)] {
+        harness.play_long_sound();
+        assert_eq!((harness.playing(), harness.device.opens()), (false, opens));
+        assert_eq!(harness.last_wait(), (Until::Woken, Duration::MAX));
+    }
+    let mut harness = awake();
+    let seconds = verbatim_settings::AwakeSeconds::new(0);
+    harness.sounds.keep_awake(seconds).unwrap();
+    harness.play_long_sound();
+    assert!(harness.awake_for(LONG / 2) && !harness.awake_for(LONG));
 }

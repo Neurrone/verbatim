@@ -25,7 +25,7 @@ use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Instant;
 
 use verbatim_audio::{
-    DeviceAnswer, DeviceOpened, Lane, Mixer, MixerBuilder, PassRecorder, SoundRecorder,
+    DeviceAnswer, DeviceOpened, Lane, Mixer, MixerBuilder, PassRecorder, SoundDevice, SoundRecorder,
 };
 use verbatim_config::PlayerConfig;
 use verbatim_core_shell_logic::act::ToAudio;
@@ -145,7 +145,7 @@ impl Speech {
             record,
         } = start;
         let (posts, queue) = reducing::port()?;
-        let mut mixer = match audio {
+        let (mut mixer, sound_device) = match audio {
             Audio::Device => {
                 verbatim_audio_wasapi::mixer(recorder, &player).map_err(io::Error::other)?
             }
@@ -154,7 +154,7 @@ impl Speech {
                     Category::Speech,
                     "test audio: speech plays silently in real time"
                 );
-                MixerBuilder::silent(&player)
+                (MixerBuilder::silent(&player), SoundDevice::silent())
             }
         };
         let passes = mixer
@@ -166,7 +166,7 @@ impl Speech {
         // Audio is rendered ahead of ordinary work, so that the small buffer
         // stays fed while the system is busy, and whichever device plays: the
         // silent one keeps real time too, and a quit waits for its last sound.
-        mixer.on_audio_thread(Box::new(|| {
+        mixer.on_audio_thread(Arc::new(|| {
             prioritize_role("audio render", ThreadPriority::ProAudio);
         }));
         // The mixer's delivery thread only moves messages, so it runs
@@ -176,8 +176,7 @@ impl Speech {
         }));
         let (played, sounds_played) = reducing::listeners(&posts, recorder);
         let parts = mixer.parts(played);
-        let source = mixer.source(sounds_played);
-        let sounds = mixer.lane(source);
+        let sounds = mixer.lane(sound_device, sounds_played);
         let mixer = mixer.start().map_err(io::Error::other)?;
         // Nothing has played.
         if let Some(path) = record {
