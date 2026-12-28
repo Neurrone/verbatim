@@ -144,8 +144,9 @@ impl GuiCore {
         }
         self.gui.refresh_dialog();
         // An answer after a page was asked for shows the same window.
-        let shown = told.last().map(|told| match told {
-            ToDialog::Show { shown, .. } | ToDialog::Answer { shown, .. } => shown,
+        let shown = told.iter().rev().find_map(|told| match told {
+            ToDialog::Show { shown, .. } | ToDialog::Answer { shown, .. } => Some(shown),
+            ToDialog::Notice(_) => None,
         });
         if let Some(shown) = shown {
             if let Some(page) = &taken.shows {
@@ -576,5 +577,47 @@ mod tests {
         assert!(heard.try_recv().is_err(), "it is refused once");
         let frame = gui.lifecycle.borrow().message_box_closed(shown);
         assert_eq!(frame, crate::lifecycle::Frame::Hide, "nothing opened");
+    }
+
+    /// Core's own boxes are told of with no window open and over one that is, whose
+    /// state they leave. A page that Core shows after one is refused under it, and
+    /// what comes while it is up has a box of its own.
+    #[test]
+    fn a_notice_is_a_box_that_leaves_the_windows_as_they_are() {
+        use verbatim_config::dialog::Notice;
+        let (gui, heard) = gui();
+        let shown = Shown {
+            values: Settings::default().shown("espeak"),
+            choices: Vec::new(),
+            synthesizer: Some(espeak()),
+        };
+        let page = PageId::settings();
+        let show = ToDialog::Show {
+            page,
+            shown: shown.clone(),
+        };
+        let file = ToDialog::Notice(Notice::SettingsFileFailed);
+        let later = gui.dialog_told(&[file, show]);
+        assert_eq!(later, [Later::Tell(Failure::SettingsFileFailed)]);
+        let up = gui.lifecycle.borrow().message_box_shown();
+        gui.drain();
+        assert_eq!(heard.try_recv(), Ok(FromGui::Blocked));
+        let not_saved = [ToDialog::Notice(Notice::NotSaved)];
+        let tells = [Later::Tell(Failure::NotSaved(Asker::Closed))];
+        assert_eq!(gui.dialog_told(&not_saved), tells);
+        assert_eq!(gui.dialog_told(&not_saved), tells);
+        let _frame = gui.lifecycle.borrow().message_box_closed(up);
+        let of_core = gui.of_core().expect("it runs for Core");
+        let pages = pages(&SynthId::new("espeak"));
+        of_core.dialog.borrow_mut().open(&pages, &shown);
+        gui.dialog_edited(0, 0);
+        assert_eq!(gui.dialog_told(&not_saved), tells);
+        assert!(heard.try_recv().is_err(), "nothing is sent");
+        gui.dialog_button(ffi::DialogButton::Ok);
+        let kept = heard.try_recv();
+        assert!(
+            matches!(&kept, Ok(FromGui::Dialog(FromDialog::Change { changes, .. })) if changes.len() == 1),
+            "{kept:?}"
+        );
     }
 }

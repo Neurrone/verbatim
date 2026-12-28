@@ -24,22 +24,26 @@
 //! file holds none that did not run (`docs/design/settings-owner.md`, "Apply, then
 //! take and save"): the synthesizer, its own settings and the audio device.
 //!
+//! The command that saves the settings ([`Cx::save_configuration`]) waits for the
+//! saver's word as a keep does, and is told of it by speech or by a box.
+//!
 //! [`Input::Saved`]: crate::Input::Saved
 
 use std::borrow::Cow;
 
-use verbatim_model::TraceId;
 use verbatim_model::synth::{SettingId, SettingValue, SynthId, ids};
+use verbatim_model::{Message, SegmentContent, TraceId};
 use verbatim_protocol::peer::{NonEmpty, RequestNumber};
 use verbatim_settings::dialog::{
-    Change, ChangeNumber, Choice, FromDialog, How, PageId, Problem, SettingAt, Shown, ToDialog,
-    WaitingKeep, Words,
+    Change, ChangeNumber, Choice, FromDialog, How, Notice, PageId, Problem, SavingCommand,
+    SettingAt, Shown, ToDialog, WaitingKeep, Words,
 };
 use verbatim_settings::{ConfigValue, Judge};
 
 use super::device::Named;
 use super::speech::{SpeechSettings, put_speech};
 use crate::machinery::cx::Cx;
+use crate::machinery::message;
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::reducer::{Decision, Effect, Shared};
 use crate::machinery::started::About;
@@ -237,18 +241,43 @@ impl Shared {
     }
 
     /// The saver's word on the write that `keeps` waited for: each is answered,
-    /// with what went wrong with its device, if anything did.
+    /// a keep with what went wrong with its device, if anything did.
     pub(in crate::machinery) fn saved(&mut self, keeps: NonEmpty<WaitingKeep>, written: bool) {
         for kept in Vec::from(keeps) {
             let (number, mut problems) = match kept {
                 WaitingKeep::Whole(number) => (number, Vec::new()),
                 WaitingKeep::ButDevice { number, device } => (number, vec![*device]),
+                WaitingKeep::Command(SavingCommand::SaveConfiguration) => {
+                    self.configuration_saved(written);
+                    continue;
+                }
             };
             if !written {
                 problems.push(Problem::NotSaved);
             }
             self.answer_dialog(number, problems);
         }
+    }
+
+    /// What NVDA's `onSaveConfigurationCommand` tells of its save
+    /// (`nvda/source/gui/__init__.py` 241 to 262): a message in the queue's turn, or a
+    /// box.
+    fn configuration_saved(&mut self, written: bool) {
+        if written {
+            let said = SegmentContent::Message(Message::ConfigurationSaved);
+            self.queue(message::Job(said).into());
+        } else {
+            self.tell_dialog(ToDialog::Notice(Notice::NotSaved));
+        }
+    }
+}
+
+impl Cx {
+    /// Has the settings file saved as it is now, though nothing changed, and the user
+    /// told what became of that: a save that failed before is tried again so.
+    pub fn save_configuration(&mut self) {
+        let waits = WaitingKeep::Command(SavingCommand::SaveConfiguration);
+        self.with(true, |shared| shared.save(Some(waits)));
     }
 }
 

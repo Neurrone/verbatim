@@ -397,7 +397,7 @@ fn the_messages_owed_and_core_ready() {
     };
     let (mut kept, mut restored) = twins(
         unanswered,
-        &[r#""speech_settings":{"Starting":{"request":1,"open":null}}"#],
+        &[r#""speech_settings":{"Starting":{"request":1,"notice":null,"open":null}}"#],
     );
     let answer = || crate::tests::effects::runs(fixtures::request(1), "espeak");
     let did = alike(kept.step(answer()), restored.step(answer()));

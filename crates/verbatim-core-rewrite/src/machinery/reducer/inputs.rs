@@ -89,10 +89,10 @@ pub enum Input {
     Speech(SpeechAnswer),
     /// What the settings dialog says.
     Dialog(FromDialog),
-    /// The saver's word on a write that changes of the dialog waited for: all of
-    /// them, by [`Effect::Save`]'s `keep`, and whether the file was written.
+    /// The saver's word on a write that changes of the dialog, or the command that
+    /// saves the settings, waited for: all of them, by [`Effect::Save`]'s `keep`, and whether the file was written.
     Saved {
-        /// The changes, each answered now.
+        /// What waited, each told of it now.
         keeps: NonEmpty<WaitingKeep>,
         /// Whether the file holds them.
         written: bool,
@@ -218,7 +218,7 @@ pub enum Effect {
     Save {
         /// All of it, as it is to be.
         settings: Box<verbatim_settings::Settings>,
-        /// The change of the settings dialog that is answered once this, or a
+        /// The change of the settings dialog, or the command, that is answered once this, or a
         /// newer save in its place, is written or has failed
         /// ([`Input::Saved`]), if one waits for it.
         keep: Option<WaitingKeep>,

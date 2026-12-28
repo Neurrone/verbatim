@@ -775,8 +775,8 @@ impl crate::Core {
 }
 
 impl Shared {
-    /// Has the settings file saved as it is now. `keep` is the dialog's change
-    /// that waits for it, if one does.
+    /// Has the settings file saved as it is now. `keep` is the dialog's change or
+    /// the command that waits for it, if one does.
     fn save(&mut self, keep: Option<WaitingKeep>) {
         let settings = Box::new(self.core.settings.file().clone());
         self.effects.push(Effect::Save { settings, keep });

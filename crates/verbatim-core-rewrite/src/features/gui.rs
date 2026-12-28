@@ -1,6 +1,7 @@
 //! Verbatim's own windows opened by a command: NVDA's `script_showGui`
 //! (`globalCommands.py` 2630 to 2637), which opens NVDA's menu, and the
-//! scripts that open a page of its settings (3468 to 3525). They live
+//! scripts that open a page of its settings (3468 to 3525), and the one that
+//! saves the settings (3725 to 3732). They live
 //! here until the extensions phase places NVDA's global commands.
 
 use verbatim_input::KeyUse;
@@ -32,6 +33,8 @@ pub enum Script {
     ActivateKeyboardSettingsDialog,
     /// `script_activateSynthesizerDialog`.
     ActivateSynthesizerDialog,
+    /// `script_saveConfiguration`.
+    SaveConfiguration,
 }
 
 #[cfg(test)]
@@ -58,11 +61,14 @@ impl Script {
             Self::ActivateSynthesizerDialog => Against::Nvda(Nvda::same(
                 "GlobalCommands.script_activateSynthesizerDialog",
             )),
+            Self::SaveConfiguration => {
+                Against::Nvda(Nvda::same("GlobalCommands.script_saveConfiguration"))
+            }
         }
     }
 }
 
-/// The commands that open Verbatim's own windows.
+/// The commands that open Verbatim's own windows, and the one that saves the settings.
 pub const COMMANDS: &[Command] = &[
     Command::new(
         CommandName::Gui(Script::ShowGui),
@@ -110,6 +116,12 @@ pub const COMMANDS: &[Command] = &[
         (&["kb:control+s+verbatim"], KeyUse::Swallowed),
         Flags::DEFAULT,
     ),
+    Command::new(
+        CommandName::Gui(Script::SaveConfiguration),
+        Scope::Global("save configuration", save_configuration),
+        (&["kb:c+control+verbatim"], KeyUse::Swallowed),
+        Flags::DEFAULT,
+    ),
 ];
 
 /// `script_showGui`: the menu is opened, NVDA's `gui.showGui`, which moves the
@@ -128,6 +140,15 @@ fn show_gui(mut cx: Cx, _press: Pressed) -> Running {
 fn open_page(mut cx: Cx, page: PageId) -> Running {
     Box::pin(async move {
         cx.open_settings(page);
+        Ok(())
+    })
+}
+
+/// `script_saveConfiguration`: the file is saved, and what became of that is told once
+/// the saver has written it or failed.
+fn save_configuration(mut cx: Cx, _press: Pressed) -> Running {
+    Box::pin(async move {
+        cx.save_configuration();
         Ok(())
     })
 }

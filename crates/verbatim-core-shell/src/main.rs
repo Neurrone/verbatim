@@ -39,6 +39,7 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use verbatim_config::dialog::Notice;
 use verbatim_config::{Loaded, RealDisk};
 use verbatim_core_rewrite::Integrity;
 use verbatim_core_shell::first;
@@ -142,12 +143,16 @@ fn main() -> ExitCode {
         dumps = %arguments.dumps.display(),
         "Verbatim's Core starting"
     );
-    if let Loaded::Unreadable(error) = &loaded {
-        verbatim_log::warning!(
-            Category::Processes,
-            %error, "the settings file could not be read; the defaults are used"
-        );
-    }
+    let notice = match &loaded {
+        Loaded::Unreadable(error) => {
+            verbatim_log::warning!(
+                Category::Processes,
+                %error, "the settings file could not be read; the defaults are used"
+            );
+            Some(Notice::SettingsFileFailed)
+        }
+        Loaded::File(_) | Loaded::Missing => None,
+    };
     let ProcessRead::Running { created, .. } = read_process(this_process()) else {
         report_error!("Verbatim's Core cannot read its own process");
         end_without_detach(CoreEnd::StartFailed.code());
@@ -228,6 +233,7 @@ fn main() -> ExitCode {
         own_integrity,
         windows: windows(),
         announcement: announcement(&arguments.recording),
+        notice,
         recording: dumps.recording_folder().cloned(),
     });
     let start = RunStart {

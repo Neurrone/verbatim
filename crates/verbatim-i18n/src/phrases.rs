@@ -69,6 +69,7 @@ pub fn message_text(loader: &FluentLanguageLoader, message: verbatim_model::Mess
         Message::DelayedCharacterDescriptionsOff => {
             i18n_embed_fl::fl!(loader, "message-delayed-character-descriptions-off")
         }
+        Message::ConfigurationSaved => i18n_embed_fl::fl!(loader, "message-configuration-saved"),
         Message::DialogRequiresResponse => {
             i18n_embed_fl::fl!(loader, "message-dialog-requires-response")
         }

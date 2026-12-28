@@ -90,6 +90,7 @@ impl Core {
             windows,
             generation,
             announcement,
+            notice,
         } = start;
         Self {
             _not_send: NotSend::default(),
@@ -109,7 +110,7 @@ impl Core {
             verdicts: Verdicts::default(),
             now,
             own,
-            reducer: ReducerFacts::new(own_integrity, windows, announcement),
+            reducer: ReducerFacts::new(own_integrity, windows, announcement, notice),
             harness: Harness::default(),
             last_request: SPEECH_REQUEST.0,
         }

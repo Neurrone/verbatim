@@ -228,6 +228,16 @@ pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
             let text = verbatim_i18n::t!("settings-not-saved");
             (not_saved(), text, false, asker)
         }
+        // NVDA's box, a warning (`nvda/source/core.py` 156 to 169).
+        Failure::SettingsFileFailed => {
+            let title = verbatim_i18n::t!("settings-file-failed-title");
+            let text = [
+                verbatim_i18n::t!("settings-file-failed"),
+                verbatim_i18n::t!("settings-file-failed-log"),
+            ];
+            let text = text.join("\n");
+            (title, text, true, &Asker::Closed)
+        }
     };
     let over = match asker {
         Asker::Settings => ffi::BoxOver::Settings,
@@ -289,6 +299,26 @@ mod tests {
         let (_, lines) = logged(|| select(&page, &nothing()));
         let defect = [verbatim_log::LineKind::Defect];
         assert_eq!(verbatim_test_log::kinds(&lines), defect);
+    }
+
+    /// NVDA's words (`nvda/source/core.py` 156 to 169, `nvda/source/gui/__init__.py` 249
+    /// to 254), on two lines and as a warning where the file failed to load.
+    #[test]
+    fn cores_own_boxes_have_nvdas_words() {
+        let box_of = |failure| {
+            let shown = failure_box(&failure);
+            assert_eq!(shown.over, ffi::BoxOver::Frame);
+            (shown.title, shown.text, shown.warning)
+        };
+        let text = "Your configuration file contains errors. Your configuration has been \
+                    reset to factory defaults.\nMore details about the errors can be found in \
+                    the log file.";
+        let title = "Configuration File Error";
+        let failed = (title.to_owned(), text.to_owned(), true);
+        assert_eq!(box_of(Failure::SettingsFileFailed), failed);
+        let text = "Could not save configuration - probably read only file system";
+        let not_saved = ("Error".to_owned(), text.to_owned(), false);
+        assert_eq!(box_of(Failure::NotSaved(Asker::Closed)), not_saved);
     }
 
     /// NVDA's words and its warning (`nvda/source/gui/settingsDialogs.py`,

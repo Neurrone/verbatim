@@ -36,12 +36,18 @@ settings-category-speech = Speech
 button-ok = OK
 button-cancel = Cancel
 button-apply = &Apply
-# Shown where OK or Apply could not write the settings file, in NVDA's words.
+# Shown where OK, Apply or the command that saves the settings could not write their
+# file, in NVDA's words.
 settings-not-saved-title = Error
 settings-not-saved = Could not save configuration - probably read only file system
 # Shown where OK or Apply could not take a change; $settings names each control
 # whose setting could not be changed, with a comma between two.
 settings-not-taken = Nothing was saved, since these settings could not be changed: { $settings }
+# Shown as Verbatim starts where the settings file could not be used, in NVDA's words.
+settings-file-failed-title = Configuration File Error
+settings-file-failed = Your configuration file contains errors. Your configuration has been reset to factory defaults.
+# The second line of the same box.
+settings-file-failed-log = More details about the errors can be found in the log file.
 
 # Shown, with NVDA's title and words, where OK or Apply is refused because the controls
 # of a page break a rule: the rule, an empty line, then these two lines, which name the
@@ -432,6 +438,7 @@ message-start-marked = Start marked
 message-no-start-marker = No start marker set
 message-no-status-bar-information = no status bar information
 message-no-status-line-found = No status line found
+message-configuration-saved = Configuration saved
 message-dialog-requires-response = Action unavailable while a dialog requires a response
 message-press-twice-to-copy = Press twice to copy or reset the start marker
 message-caret-moves-review = caret moves review cursor on

@@ -8,7 +8,8 @@
 //! nothing of its own: where it undoes a try, the answer of the newest one undone
 //! comes, a second time if it came before, once speech has gone back. A
 //! [`Try`](How::Try) that another follows before speech has answered may have none of
-//! its own: the answer of a later one settles it.
+//! its own: the answer of a later one settles it. A [`ToDialog::Notice`] answers
+//! nothing: it is a box of Core's own.
 
 use std::borrow::Cow;
 use std::num::NonZeroU64;
@@ -59,6 +60,21 @@ pub enum ToDialog {
         /// What went wrong: nothing where there is none.
         problems: Vec<Problem>,
     },
+    /// Tell the user of this in a box, whatever windows are open.
+    ///
+    /// **Provisional:** Dickson let it be built (2026-12-28) and has not ruled on it.
+    Notice(Notice),
+}
+
+/// What Core tells the user of in a box and no change of the dialog's asked for.
+///
+/// **Provisional,** with [`ToDialog::Notice`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Notice {
+    /// The settings file could not be used as Core started, so the defaults are.
+    SettingsFileFailed,
+    /// The command that saves the settings could not write their file.
+    NotSaved,
 }
 
 /// The number of one [`FromDialog::Change`], which the GUI's thread counts up
@@ -67,8 +83,8 @@ pub enum ToDialog {
 #[serde(transparent)]
 pub struct ChangeNumber(pub NonZeroU64);
 
-/// A keep that waits for the settings file to be written: what a save carries to
-/// the saver, and the saver's word back.
+/// What waits for the settings file to be written, a keep or the command that saves
+/// it: what a save carries to the saver, and the saver's word back.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum WaitingKeep {
@@ -81,6 +97,15 @@ pub enum WaitingKeep {
         /// What went wrong with the device.
         device: Box<Problem>,
     },
+    /// No keep: a command. Its line is the command's name.
+    Command(SavingCommand),
+}
+
+/// A command that is told of what became of its save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SavingCommand {
+    /// NVDA's `script_saveConfiguration`.
+    SaveConfiguration,
 }
 
 /// What a change asks.

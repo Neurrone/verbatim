@@ -4,17 +4,20 @@
 use std::num::NonZeroU64;
 
 use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue};
+use verbatim_model::{GestureId, KeySeq};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::ConfigValue::{self, Flag, Integer};
 use verbatim_settings::dialog::{
-    Change, ChangeNumber, FromDialog, How, Owner, PageId, Problem, SettingAt, WaitingKeep, Words,
+    Change, ChangeNumber, FromDialog, How, Notice, Owner, PageId, Problem, SavingCommand,
+    SettingAt, WaitingKeep, Words,
 };
 use verbatim_settings::{Settings, SpeechConfig};
 
 use super::rig::{Did, Rig, Synthesizer};
-use super::speech_settings::{AT_START, answer, answered, asks, but, runs, starting};
-use crate::Input;
+use super::speech_settings::{AT_START, answer, answered, asks, but, runs, runs_as, starting};
+use crate::commands::{Gate, Help, Session, Sleep, UserMap, resolve_in};
 use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::{Goes, Input, KeySpeech, Press, ReducerStart};
 
 /// What the dialog says, and what its job does in the queue's next round.
 pub(super) fn says(rig: &mut Rig, said: FromDialog) -> Did {
@@ -464,4 +467,94 @@ fn a_try_of_any_other_setting_is_refused_and_a_cancel_does_nothing() {
     assert_eq!(rig.decided(), refused);
     says(&mut rig, FromDialog::Cancel).nothing();
     assert_eq!((file(&mut rig), &rig.saved[..]), (before, &[][..]));
+}
+
+/// Core whose settings file could not be used, before speech has answered.
+fn started_without_its_file() -> Rig {
+    let mut rig = Rig::starting(ReducerStart {
+        notice: Some(Notice::SettingsFileFailed),
+        ..ReducerStart::of_test()
+    });
+    rig.synthesizer = Synthesizer::Awaited;
+    rig.pool_up("apply speech espeak, onecore")
+}
+
+/// The box of a settings file that failed to load waits for a synthesizer to say it,
+/// also for one that runs in the first one's place, and is told of once, before the
+/// page that waited too.
+#[test]
+fn a_settings_file_that_failed_is_told_of_once_a_synthesizer_runs() {
+    let told = "dialog notice SettingsFileFailed";
+    let mut rig = started_without_its_file();
+    opens(&mut rig, "audio").nothing();
+    assert_eq!(answer(&mut rig, 1, &AT_START), [told, "dialog show audio"]);
+    assert_eq!(opens(&mut rig, "audio"), ["dialog show audio"]);
+    assert_eq!(keeps(&mut rig, 1, &[]), ["save for 1"]);
+    let mut rig = started_without_its_file();
+    assert_eq!(runs_as(&mut rig, 1, "onecore", &AT_START), [told]);
+}
+
+/// A quit before any synthesizer runs opens no box as Core ends.
+#[test]
+fn a_quit_before_speech_runs_tells_of_no_failed_file() {
+    let mut rig = started_without_its_file();
+    let ended = [
+        "close gone",
+        "close unassigned",
+        "close unassigned",
+        "stop all speech",
+        "exit with the exit sound",
+    ];
+    assert_eq!(rig.step(Input::Quit(crate::Leaving::Quit)), ended);
+    rig.decided();
+    rig.ended();
+}
+
+/// The user presses NVDA's key of `script_saveConfiguration`.
+fn saves_by_key(rig: &mut Rig) -> Did {
+    let gate = Gate::new(Session::Unlocked, Sleep::Awake, Help::Off);
+    let key = GestureId::parse("kb:c+control+verbatim");
+    let runs = resolve_in(
+        &rig.reducer.core(),
+        &key.expect("a gesture"),
+        crate::features::COMMANDS,
+        &UserMap::default(),
+        gate,
+    );
+    let press = Press::new(
+        KeySeq::new(1),
+        Goes::NOT_NOW,
+        rig.now,
+        KeySpeech::Cancels,
+        false,
+    );
+    rig.step(Input::Pressed(press, runs))
+}
+
+/// The saver's word on a write that the command waited for, twice, and the keep `of`
+/// between.
+fn saver_says_of_command(rig: &mut Rig, of: u64, written: bool) -> Did {
+    let command = WaitingKeep::Command(SavingCommand::SaveConfiguration);
+    let others = [WaitingKeep::Whole(number(of)), command.clone()];
+    let keeps = NonEmpty::of(command, others);
+    rig.step(Input::Saved { keeps, written })
+}
+
+/// The command saves the file though nothing changed, and says nothing until the
+/// saver has written it: then NVDA's words for each press, or a box for each where the
+/// write failed. A keep that the same write covered has its own answer.
+#[test]
+fn the_command_that_saves_tells_of_the_savers_word() {
+    let mut rig = runs(None, &[], &AT_START);
+    let asked = file(&mut rig);
+    assert_eq!(saves_by_key(&mut rig), ["save for SaveConfiguration"]);
+    assert_eq!(rig.saved, [asked]);
+    let did = saver_says_of_command(&mut rig, 3, true);
+    assert_eq!(did, ["dialog answer 3"]);
+    let said = ["say ConfigurationSaved"; 2];
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), said);
+    let did = saver_says_of_command(&mut rig, 4, false);
+    let notice = "dialog notice NotSaved";
+    assert_eq!(did, [notice, "dialog answer 4, not saved", notice]);
+    rig.pass(PUMP_MAX_DELAY).nothing();
 }

@@ -17,8 +17,8 @@ Designs: how a page is described, reviewed before the build. The messages betwee
 - [x] A check that every setting of the settings file has a control or a stated reason for none, over the list that the check against NVDA uses (`SETTINGS`, `crates/verbatim-settings/src/nvda.rs`).
 - [ ] The pages of the settings Verbatim has today, together with a control of every kind.
 - [x] Changing the synthesizer while one runs, from the Select Synthesizer dialog, with the message box when it does not start.
-- [ ] An error box when saving fails on the user's command.
-- [ ] The settings file that fails to load: kept as a backup, the defaults used, and NVDA's Configuration File Error box shown.
+- [x] An error box when saving fails on the user's command.
+- [x] The settings file that fails to load: kept as a backup, the defaults used, and NVDA's Configuration File Error box shown.
 - [x] After a voice change the other speech controls refresh from the driver, as NVDA's (`nvda/source/gui/settingsDialogs.py:1601`).
 - [ ] Protocol change 14, the GUI's rewiring.
 
@@ -29,7 +29,7 @@ Designs: how a page is described, reviewed before the build. The messages betwee
 - [x] `activateVoiceDialog`: Shows NVDA's speech settings. `nvda/source/globalCommands.py:3495`. port: opens a settings panel. Legacy: "Settings dialog keys".
 - [x] `activateAudioSettingsDialog`: Shows NVDA's audio settings. `nvda/source/globalCommands.py:3524`. port: opens a settings panel.
 - [x] `activateKeyboardSettingsDialog`: Shows NVDA's keyboard settings. `nvda/source/globalCommands.py:3552`. port: opens a settings panel.
-- [ ] `saveConfiguration`: Saves the current NVDA configuration. `nvda/source/globalCommands.py:3731`. Legacy: "Settings persistence".
+- [x] `saveConfiguration`: Saves the current NVDA configuration. `nvda/source/globalCommands.py:3731`. Legacy: "Settings persistence".
 - [ ] Dialog `MessageDialog` (bases: DpiScalingHelperMixinWithoutInit, ContextHelpMixin, wx.Dialog). `nvda/source/gui/message.py:390`. port: generic message box.
 - [ ] Dialog `MessageDialog` (bases: gui.message.MessageDialog). `nvda/source/gui/nvdaControls.py:274`. port: generic message box.
 - [ ] Dialog `_ContinueCancelDialog` (bases: MessageDialog). `nvda/source/gui/nvdaControls.py:331`. port: generic message box.

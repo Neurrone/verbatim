@@ -614,6 +614,9 @@ pub enum Message {
     DelayedCharacterDescriptionsOn,
     /// The same, off.
     DelayedCharacterDescriptionsOff,
+    /// The command that saves the settings wrote their file: NVDA's
+    /// "Configuration saved".
+    ConfigurationSaved,
     /// The settings dialog or Exit was refused while a modal message box
     /// is up — NVDA's "Action unavailable while a dialog requires a
     /// response".

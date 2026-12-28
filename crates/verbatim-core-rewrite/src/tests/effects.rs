@@ -75,6 +75,7 @@ impl Rig {
                         number: ChangeNumber(number),
                         device,
                     }) => format!("save for {number}, {}", problem(&device)),
+                    Some(WaitingKeep::Command(command)) => format!("save for {command:?}"),
                 }
             }
             Effect::OpenDevice { request, device } => {
@@ -97,6 +98,7 @@ impl Rig {
                         let told = std::iter::once(format!("answer {number}")).chain(problems);
                         told.collect::<Vec<_>>().join(", ")
                     }
+                    ToDialog::Notice(notice) => format!("notice {notice:?}"),
                 };
                 format!("dialog {told}")
             }

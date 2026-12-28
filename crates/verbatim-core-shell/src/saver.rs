@@ -37,7 +37,7 @@ enum Message {
     Finish(Sender<()>),
 }
 
-/// A change of the settings dialog that waits for its save, and Core's inbox, where
+/// A change of the settings dialog, or a command, that waits for its save, and Core's inbox, where
 /// [`Item::Saved`] tells what became of it.
 #[derive(Debug)]
 pub struct Waits {
@@ -46,7 +46,7 @@ pub struct Waits {
 }
 
 impl Waits {
-    /// The change `keep` waits, and `core` is told.
+    /// `keep` waits, and `core` is told.
     #[must_use]
     pub const fn new(keep: WaitingKeep, core: OutsideInbox) -> Self {
         Self { keep, core }
@@ -359,6 +359,7 @@ pub(crate) mod tests {
             let numbers = Vec::from(keeps).into_iter().map(|kept| match kept {
                 WaitingKeep::Whole(number) => number.0.get(),
                 WaitingKeep::ButDevice { .. } => panic!("no test refuses a device"),
+                WaitingKeep::Command(command) => panic!("no test sends {command:?}"),
             });
             (numbers.collect(), written)
         }

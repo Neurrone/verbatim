@@ -64,6 +64,7 @@ Verbatim:
 
 - Takes input while the box is open, following the rule NVDA's source gives any modal message box: the menu opens, its Settings and Exit are refused, every box up is raised and the newest focused, and Verbatim says "Action unavailable while a dialog requires a response" (`gui/blockAction.py` 25 to 31, 55 to 59 and 100 to 104; `gui/message.py` 771 and 819 to 827). **Approved**.
 - A bad file that cannot be moved to its backup, as while a backup program holds a good one open, is never written over: each save tries the backup first, and writes nothing and logs a warning while it fails. NVDA removes the older backup, fails to rename, and writes over the file at its next save (`config/__init__.py` 545 to 562 and 717 to 737). **Approved** (Dickson, 2026-12-27).
+- Shows NVDA's box, in NVDA's words, once a synthesizer runs to say it, so a page of the settings asked for before that is refused under it. NVDA has its synthesizer before it shows any window. The words are the same where the file was not read because another program held it. **Pending** (Claude, 2026-12-28).
 - One bad value fails the whole file, where NVDA keeps the other values; a number out of range costs only its own setting, used as the nearer end of the range. **Pending**: until [the configuration profiles phase](../roadmap/profiles.md).
 
 ### The language before one is chosen
@@ -129,6 +130,14 @@ Verbatim has it on the General page, after the start and exit sounds, since it h
 NVDA's OK and Apply change the settings in use and write no file: the file is written as NVDA exits, or by the menu's "Save configuration", which shows the box "Could not save configuration - probably read only file system" when it cannot (`gui/settingsDialogs.py` 767 to 801; `gui/__init__.py` 241 to 254).
 
 Verbatim's OK and Apply write the file too. When that fails, the changes are in use, and Verbatim shows a box with NVDA's words, titled "Error", over the dialog, which stays open with the focus where it was: "Error dialog Could not save configuration - probably read only file system", "OK button". A further OK tries the save again, so the user is never left to think that a change was kept.
+
+**Pending** (Claude, 2026-12-28).
+
+### The command that saves the settings
+
+NVDA+Control+C saves the configuration and says "Configuration saved". When it cannot, a box titled "Error" says "Could not save configuration - probably read only file system" where Windows denied the write, and "Could not save configuration; see the log for more details." for any other error (`globalCommands.py` 3725 to 3732; `gui/__init__.py` 241 to 262).
+
+Verbatim+Control+C does the same with the same words, but its box has the first text for every error, since what tells the GUI of the failure does not say why. Verbatim's log has the error.
 
 **Pending** (Claude, 2026-12-28).
 

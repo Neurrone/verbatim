@@ -5,6 +5,7 @@
 
 use std::num::NonZeroU32;
 
+use verbatim_config::dialog::Notice;
 #[cfg(doc)]
 use verbatim_config::{ConfigValue, Loaded};
 use verbatim_config::{FileRead, Settings};
@@ -41,6 +42,9 @@ pub struct Reducing {
     /// The words the recording's level is announced with, owed to the
     /// first focus, or none when the generation records nothing.
     pub announcement: Option<Message>,
+    /// What the user is told of in a box once speech can say it: that the settings
+    /// file could not be used, where it could not.
+    pub notice: Option<Notice>,
     /// The folder this generation records into from its start, if it records,
     /// for the shell alone.
     pub recording: Option<Utf16>,
@@ -72,6 +76,7 @@ impl Reducing {
             own_integrity,
             windows,
             announcement,
+            notice,
             recording: _,
         } = self;
         let now = Time(turn.next_time()?);
@@ -82,6 +87,7 @@ impl Reducing {
             windows,
             generation,
             announcement,
+            notice,
         };
         Ok(Reducer::new(now, start))
     }
@@ -308,6 +314,7 @@ mod tests {
             own_integrity: Integrity::Unreadable,
             windows: Some(26100),
             announcement: None,
+            notice: None,
             recording: None,
         };
         let generation = std::num::NonZeroU32::MIN;

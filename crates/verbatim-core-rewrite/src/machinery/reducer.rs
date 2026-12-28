@@ -162,6 +162,9 @@ pub struct ReducerStart {
     /// The message that announces the recording at its level, owed to the
     /// first focus Core commits: none when nothing is recorded.
     pub announcement: Option<verbatim_model::Message>,
+    /// What the user is told of in a box once speech can say it: a settings file
+    /// that failed to load, whose place the defaults in `settings` take.
+    pub notice: Option<verbatim_settings::dialog::Notice>,
 }
 
 #[cfg(any(test, feature = "sim"))]
@@ -182,6 +185,7 @@ impl ReducerStart {
             windows: None,
             generation: NonZeroU32::MIN,
             announcement: None,
+            notice: None,
         }
     }
 }
@@ -244,6 +248,7 @@ impl ReducerFacts {
         own_integrity: Integrity,
         windows: Option<u32>,
         announcement: Option<verbatim_model::Message>,
+        notice: Option<verbatim_settings::dialog::Notice>,
     ) -> Self {
         Self {
             own_integrity,
@@ -255,6 +260,7 @@ impl ReducerFacts {
             },
             speech_settings: SpeechSettings::Starting {
                 request: SPEECH_REQUEST,
+                notice,
                 open: None,
             },
             lifetime: Lifetime::Running,

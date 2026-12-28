@@ -30,8 +30,8 @@ use std::num::NonZeroU64;
 
 use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{
-    Change, ChangeNumber, Choice, FromDialog, How, PageId, Problem, SettingAt, Shown, ToDialog,
-    Words,
+    Change, ChangeNumber, Choice, FromDialog, How, Notice, PageId, Problem, SettingAt, Shown,
+    ToDialog, Words,
 };
 use verbatim_config::pages::{Control, Kind, Page, Question};
 use verbatim_log::{self as log, Category};
@@ -222,16 +222,18 @@ pub(crate) enum Failure {
     DeviceStillChanging,
     /// The settings file was not written.
     NotSaved(Asker),
+    /// The settings file could not be used as Verbatim started.
+    SettingsFileFailed,
 }
 
-/// Whose keep it was.
+/// Whose save it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Asker {
     /// The open settings dialog's.
     Settings,
     /// The open Select Synthesizer's.
     Select,
-    /// One that has closed.
+    /// That of a window that has closed, or of a command, which has none.
     Closed,
 }
 
@@ -827,6 +829,12 @@ impl Dialog {
                     newest = Some(shown);
                     answered = answered.max(Some(*number));
                     self.answered(*number, problems, &mut taken);
+                }
+                ToDialog::Notice(Notice::SettingsFileFailed) => {
+                    taken.failures.push(Failure::SettingsFileFailed);
+                }
+                ToDialog::Notice(Notice::NotSaved) => {
+                    taken.failures.push(Failure::NotSaved(Asker::Closed));
                 }
             }
         }

@@ -24,7 +24,7 @@ use verbatim_model::{ShownValue, TraceId};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::speech::SpeechAsk;
 use verbatim_settings::dialog::{
-    Change, ChangeNumber, PageId, Problem, SettingAt, ToDialog, WaitingKeep,
+    Change, ChangeNumber, Notice, PageId, Problem, SettingAt, ToDialog, WaitingKeep,
 };
 use verbatim_settings::{ConfigValue, Rendering, SoundVolume, SpellingConfig};
 
@@ -42,6 +42,9 @@ pub(crate) enum SpeechSettings {
     Starting {
         /// Its number.
         request: RequestNumber,
+        /// What the user is told of in a box once a synthesizer runs to say it, so
+        /// that it goes with this state and is told once.
+        notice: Option<Notice>,
         /// The page of the settings dialog last asked for meanwhile, which shows
         /// once a synthesizer runs, so that no window opens without its controls.
         open: Option<PageId>,
@@ -769,13 +772,19 @@ impl Shared {
 
     /// Takes the answer to Core's first request, that `running` runs. Nothing
     /// is saved by it: a value it lacks was dropped as the synthesizer started.
-    /// The page that waited for it shows.
+    /// The box that waited for it is told of, and then the page that did shows, which
+    /// the box refuses, as it does one asked for while it is up.
     pub(in crate::machinery) fn speech_runs(&mut self, running: RunningSynth) {
         let (before, unusable) = self.now_runs(running);
         let logged = unusable.into_iter().map(|each| Effect::Log(None, each));
         self.effects.extend(logged);
         match before {
-            SpeechSettings::Starting { open, .. } => self.show_held(open),
+            SpeechSettings::Starting { notice, open, .. } => {
+                if let Some(notice) = notice {
+                    self.tell_dialog(ToDialog::Notice(notice));
+                }
+                self.show_held(open);
+            }
             // Its caller found the start.
             SpeechSettings::Runs(_) | SpeechSettings::Switching(_) => {}
         }
