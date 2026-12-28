@@ -36,7 +36,7 @@
 
 mod kept;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -348,6 +348,8 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
     let mut found = Vec::new();
     let mut records = Vec::new();
     let mut marked = Vec::new();
+    // Every struct and enum of the crate.
+    let mut own = BTreeSet::new();
     for (path, source) in sources {
         let code = product_code(source);
         let machinery = path.contains(MACHINERY);
@@ -358,6 +360,7 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
                 || (machinery && within_machinery(visibility))
         };
         for item in items(&code) {
+            own.insert(item.name.clone());
             let given = GIVEN.contains(&(path.as_str(), item.name.as_str()));
             if !given {
                 found.extend(keeps_given(path, &item));
@@ -408,11 +411,7 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
     for (path, field) in records {
         // The reducer's own values beside the records are no type of Core's.
         let name = words(&field.ty).last().unwrap_or_default().to_owned();
-        let own = sources.values().any(|source| {
-            let items = items(&product_code(source));
-            items.iter().any(|item| item.name == name)
-        });
-        if own && !ROOTS.contains(&name.as_str()) && !marked.contains(&name) {
+        if own.contains(&name) && !ROOTS.contains(&name.as_str()) && !marked.contains(&name) {
             found.push(format!(
                 "{path}:{}: the record `{name}` has no `NotSend` marker, so a job could keep it across a wait",
                 field.line
