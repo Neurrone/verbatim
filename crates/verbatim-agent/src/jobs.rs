@@ -13,7 +13,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::System::IO::{CreateIoCompletionPort, GetQueuedCompletionStatus, OVERLAPPED};
@@ -38,6 +39,20 @@ const JOB_OBJECT_MSG_EXIT_PROCESS: u32 = 7;
 /// exception.
 const JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS: u32 = 8;
 
+/// How long [`exit_code`] waits for the exit of a process Windows no longer
+/// has to be recorded: the watching thread has only to read its port.
+const RECORDED_WITHIN: Duration = Duration::from_secs(2);
+
+/// Every launched child's job record, by the child's pid.
+pub(crate) type Jobs = BTreeMap<u32, JobRecord>;
+
+/// One process's exit, as the watching thread recorded it.
+pub(crate) struct RecordedExit {
+    /// When it was recorded, which orders the exits of different jobs.
+    pub(crate) at: Instant,
+    pub(crate) process: ProcessExit,
+}
+
 /// What is known about one launched child's job.
 #[derive(Default)]
 pub(crate) struct JobRecord {
@@ -45,7 +60,7 @@ pub(crate) struct JobRecord {
     /// joined, with its image name.
     pub(crate) running: HashMap<u32, (Option<OwnedHandle>, String)>,
     /// The processes that have exited, in the order they exited.
-    pub(crate) exits: Vec<ProcessExit>,
+    pub(crate) exits: Vec<RecordedExit>,
     /// Every process that has joined the job, in the order it joined.
     joined: Vec<u32>,
     /// Whether Windows has said no process in the job is running any more,
@@ -56,8 +71,23 @@ pub(crate) struct JobRecord {
     exited: Option<OwnedHandle>,
 }
 
+impl JobRecord {
+    /// Records `process`'s exit as of now.
+    fn record(&mut self, process: ProcessExit) {
+        self.exits.push(RecordedExit {
+            at: Instant::now(),
+            process,
+        });
+    }
+
+    /// The job's processes that have exited, in the order they exited.
+    pub(crate) fn exited_processes(&self) -> Vec<ProcessExit> {
+        self.exits.iter().map(|exit| exit.process.clone()).collect()
+    }
+}
+
 /// Every launched child's job record, by the child's pid.
-pub(crate) static JOBS: Mutex<BTreeMap<u32, JobRecord>> = Mutex::new(BTreeMap::new());
+pub(crate) static JOBS: Mutex<Jobs> = Mutex::new(BTreeMap::new());
 
 /// Notified after every job message the watching thread handles.
 pub(crate) static CHANGED: Condvar = Condvar::new();
@@ -155,7 +185,7 @@ fn watch(port: HANDLE) {
                         .running
                         .remove(&pid)
                         .unwrap_or((None, "(not seen joining)".to_owned()));
-                    record.exits.push(exit_of(
+                    record.record(exit_of(
                         pid,
                         entry,
                         message == JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS,
@@ -168,7 +198,7 @@ fn watch(port: HANDLE) {
                     let mut ended: Vec<_> = record.running.drain().collect();
                     ended.sort_by_key(|(pid, _)| *pid);
                     for (pid, entry) in ended {
-                        record.exits.push(exit_of(pid, entry, false));
+                        record.record(exit_of(pid, entry, false));
                     }
                     record.empty = true;
                 }
@@ -250,21 +280,42 @@ pub(crate) fn failed_exit(pid: u32) -> Option<ProcessExit> {
     record
         .exits
         .iter()
+        .map(|exit| &exit.process)
         .find(|exit| exit.pid != pid && (exit.abnormal || exit.exit_code != Some(0)))
         .cloned()
 }
 
-/// The exit code recorded of `pid`, the last process of that id to exit in any
-/// launched child's job; `None` where none did or it could not be read.
+/// The exit code recorded of `pid`, which Windows no longer has: that of the
+/// last process of that id to exit in any launched child's job; `None` where
+/// none did, or its code could not be read.
+///
+/// Windows gives an id again, so while a job still counts a process of this id
+/// as running, the exits recorded of it are older processes', and its own is
+/// waited for, up to [`RECORDED_WITHIN`]; `None` where it is not recorded by
+/// then.
 pub(crate) fn exit_code(pid: u32) -> Option<i32> {
     let jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
-    let exits = jobs
-        .values()
-        .rev()
-        .flat_map(|record| record.exits.iter().rev());
-    exits
-        .filter(|exit| exit.pid == pid)
-        .find_map(|exit| exit.exit_code)
+    newest_exit_code(jobs, pid, RECORDED_WITHIN)
+}
+
+/// [`exit_code`], from `jobs`, waiting up to `timeout` on the job watcher's
+/// notifications.
+fn newest_exit_code(jobs: MutexGuard<'_, Jobs>, pid: u32, timeout: Duration) -> Option<i32> {
+    let (jobs, waited) = CHANGED
+        .wait_timeout_while(jobs, timeout, |jobs| {
+            jobs.values()
+                .any(|record| record.running.contains_key(&pid))
+        })
+        .unwrap_or_else(PoisonError::into_inner);
+    if waited.timed_out() {
+        return None;
+    }
+    jobs.values()
+        .flat_map(|record| &record.exits)
+        .filter(|exit| exit.process.pid == pid)
+        .max_by_key(|exit| exit.at)?
+        .process
+        .exit_code
 }
 
 /// The processes that have exited in the job of the launched child `pid`.
@@ -277,7 +328,7 @@ pub(crate) fn exits(pid: u32) -> io::Result<Vec<ProcessExit>> {
     JOBS.lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get(&pid)
-        .map(|record| record.exits.clone())
+        .map(|record| record.exited_processes())
         .ok_or_else(|| io::Error::other(format!("the agent did not launch process {pid}")))
 }
 
@@ -290,10 +341,7 @@ pub(crate) fn exits(pid: u32) -> io::Result<Vec<ProcessExit>> {
 ///
 /// Returns an error when the agent did not launch `pid`, or when processes
 /// are still running in its job once the wait runs out, naming them.
-pub(crate) fn wait_until_empty(
-    pid: u32,
-    timeout: std::time::Duration,
-) -> io::Result<Vec<ProcessExit>> {
+pub(crate) fn wait_until_empty(pid: u32, timeout: Duration) -> io::Result<Vec<ProcessExit>> {
     let jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
     let (jobs, _) = CHANGED
         .wait_timeout_while(jobs, timeout, |jobs| {
@@ -304,7 +352,7 @@ pub(crate) fn wait_until_empty(
         .get(&pid)
         .ok_or_else(|| io::Error::other(format!("the agent did not launch process {pid}")))?;
     if record.empty {
-        return Ok(record.exits.clone());
+        return Ok(record.exited_processes());
     }
     let running: Vec<(u32, &str)> = record
         .running
@@ -329,7 +377,7 @@ pub(crate) fn wait_for_joined(
     pid: u32,
     image: &str,
     known: &[u32],
-    timeout: std::time::Duration,
+    timeout: Duration,
 ) -> io::Result<(u32, Vec<u32>)> {
     let jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
     let (jobs, _) = CHANGED
@@ -400,9 +448,10 @@ mod tests {
     #[test]
     fn only_another_processs_failed_exit_ends_a_wait() {
         let launched = u32::MAX - 7;
-        let record = |exits| JobRecord {
-            exits,
-            ..JobRecord::default()
+        let record = |exits: Vec<ProcessExit>| {
+            let mut record = JobRecord::default();
+            exits.into_iter().for_each(|exit| record.record(exit));
+            record
         };
         let set = |exits| {
             JOBS.lock()
@@ -421,6 +470,58 @@ mod tests {
         JOBS.lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&launched);
+    }
+
+    /// Windows gives an id again: the code told is the newest process's of that
+    /// id, whichever job each was in, and not an older one's where the newest's
+    /// could not be read.
+    #[test]
+    fn the_newest_process_of_an_id_tells_its_exit_code() {
+        let (older_job, newer_job) = (u32::MAX - 11, u32::MAX - 15);
+        let reused = u32::MAX - 19;
+        let add = |job: u32, code| {
+            let mut jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
+            let before = Instant::now();
+            // The exits of the two jobs are told apart by their time alone.
+            while Instant::now() == before {}
+            jobs.entry(job)
+                .or_default()
+                .record(exit(reused, code, false));
+        };
+        add(older_job, Some(0));
+        add(newer_job, Some(5));
+        assert_eq!(exit_code(reused), Some(5));
+        add(newer_job, None);
+        assert_eq!(exit_code(reused), None);
+        forget(older_job);
+        forget(newer_job);
+    }
+
+    /// While a job counts a process of the id as running, its exit is on its
+    /// way: it is waited for, and an older process's is no answer in its place,
+    /// even where the wait runs out.
+    #[test]
+    fn an_exit_code_waits_until_the_exit_is_recorded() {
+        let job = u32::MAX - 23;
+        let reused = u32::MAX - 27;
+        let mut jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
+        let record = jobs.entry(job).or_default();
+        record.record(exit(reused, Some(0), false));
+        record.running.insert(reused, (None, "a.exe".to_owned()));
+        assert_eq!(newest_exit_code(jobs, reused, Duration::ZERO), None);
+        let jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
+        // It records the exit once the wait lets go of the lock held here.
+        let recorder = std::thread::spawn(move || {
+            let mut jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
+            let record = jobs.entry(job).or_default();
+            record.running.remove(&reused);
+            record.record(exit(reused, Some(5), true));
+            drop(jobs);
+            CHANGED.notify_all();
+        });
+        assert_eq!(newest_exit_code(jobs, reused, RECORDED_WITHIN), Some(5));
+        recorder.join().expect("the exit is recorded");
+        forget(job);
     }
 
     /// The process waited for is the first new one to join: a known id

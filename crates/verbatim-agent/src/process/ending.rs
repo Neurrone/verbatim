@@ -508,7 +508,7 @@ mod tests {
         )
         .expect("spawns cmd");
         wait_for_job(pid, |job| {
-            job.exits.iter().any(|exit| exit.image == "cmd.exe")
+            job.exits.iter().any(|exit| exit.process.image == "cmd.exe")
                 && job
                     .running
                     .values()
@@ -551,7 +551,7 @@ mod tests {
         )
         .expect("spawns cmd");
         wait_for_job(pid, |job| {
-            job.exits.iter().any(|exit| exit.image == "cmd.exe")
+            job.exits.iter().any(|exit| exit.process.image == "cmd.exe")
                 && job.running.values().any(|(_, running)| *running == image)
         });
         write_stdin(pid, "done\r\n").expect("writes to the child's stdin");

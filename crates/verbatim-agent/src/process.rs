@@ -443,7 +443,7 @@ mod tests {
                 .iter()
                 .map(|(pid, (_, image))| (*pid, image.clone()))
                 .collect::<Vec<_>>()),
-            jobs.get(&pid).map(|job| job.exits.clone())
+            jobs.get(&pid).map(crate::jobs::JobRecord::exited_processes)
         );
     }
 
