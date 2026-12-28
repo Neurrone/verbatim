@@ -17,6 +17,7 @@ use std::thread;
 
 use verbatim_model::Backend;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::{RDW_ALLCHILDREN, RDW_UPDATENOW, RedrawWindow};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{
@@ -73,7 +74,7 @@ impl From<windows::core::Error> for WindowError {
 }
 
 /// Creates the host window, titled `title`, an overlapped window shown
-/// when `show` is set, prints `ready`, and runs the message loop until a
+/// and painted when `show` is set, prints `ready`, and runs the message loop until a
 /// `quit` command (or the window otherwise closes). `backend` decides how
 /// `WM_GETOBJECT` is answered. The nodes in `native` become real child
 /// windows, whatever the backend.
@@ -171,6 +172,12 @@ pub(crate) fn run(
         // as such a window comes to the front later (`verbatim-api-matrix`'s
         // `msaa/event_foreground.rs`) (Claude, 2026-12-24).
         let _ = unsafe { ShowWindow(hwnd, SW_SHOWNA) };
+        // Painted before `ready`: the first paint waits for Windows' compositor,
+        // 0.3 s and more, and a client's call made meanwhile waits with it.
+        // SAFETY: `hwnd` is as above, and no region or rectangle is given.
+        let painted =
+            unsafe { RedrawWindow(Some(hwnd), None, None, RDW_ALLCHILDREN | RDW_UPDATENOW) };
+        painted.ok()?;
     }
 
     println!("ready");
