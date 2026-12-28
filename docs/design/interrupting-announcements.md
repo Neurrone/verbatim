@@ -81,7 +81,7 @@ NVDA does the same unless it is said.
 - **Speech is paused.** The announcement ends everything held and is heard at once, alone. Say-all is over.
 - **Shift during the announcement.** The announcement is held. Shift again goes on with it, and then the line is heard. New speech in between ends all of it.
 - **The first synthesizer is still starting.** The announcement waits at the front and is heard first, then what waited.
-- **The host crashes during the announcement.** It is heard again from its last place, by the next host, then the line. At a second crash the announcement ends as failed and the line is still heard. The line's own allowance of one crash is not used up by an interruption.
+- **The host crashes during the announcement.** What the host gave of it is heard, it ends as failed, and the line is then said by the next host. None of the announcement is given to a synthesizer again (Dickson, 2026-12-28).
 - **A key during the announcement.** Everything ends, the interrupted line with it, and say-all stops.
 - **A key just before it.** An announcement whose event arrived before the key ends unspoken, by the present rule of the latest key.
 - **A focus change during the announcement.** What the focus says is ordinary, so it waits behind the interrupted speech. A change of window cuts everything, as now.
@@ -138,7 +138,7 @@ Nothing is added or changed. The field lives and ends with its utterance.
 
 - **The host dies, hangs or fails a part:** as now, by `synthesis_failed`, `drop_from` for a part the host had not come to, and `fail_front`. A host that cannot be started again fails the front of the queue, which is the announcement if one came meanwhile. The next start is then for the line.
 - **Core says `Now` for a say-all that has just ended:** plain speech.
-- **An utterance of say-all's ends with marks not reached,** by a pause that new speech ended, a lost device or a failed synthesis. Today Core forgets the utterance and `SayAll` still reads, so a later notification would interrupt instead of cutting. Say-all's reading is not built, so nobody hears this yet. The rule its build must keep: such an end stops say-all. The reducer already tells every end.
+- **An utterance of say-all's ends with marks not reached,** by a pause that new speech ended, a lost device, or a failed synthesis whose line is taken back, as an announcement does. A line that failed and plays to its end has its last mark told first, so say-all goes on. Today Core forgets the utterance and `SayAll` still reads, so a later notification would interrupt instead of cutting. Say-all's reading is not built, so nobody hears this yet. The rule its build must keep: such an end stops say-all. The reducer already tells every end.
 
 ### Test tools
 
