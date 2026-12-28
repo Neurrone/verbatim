@@ -16,6 +16,7 @@ Terms used here:
 
 - **Speech's thread**, `verbatim-speech`, takes every fact of speech in one order from one completion port, steps the reducer with each, and carries out what the step gives ([`reducing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/speech/reducing.rs)). It waits only on that port.
 - **The audio thread** mixes and plays. A **delivery thread** beside it posts what it did to speech's port.
+- **The sounds' thread** plays the sounds tied to no utterance, on a stream of its own, and posts each one's end there too ([The audio device](audio-device.md), "The sounds tied to no utterance").
 - **Core's thread** launches the hosts, holds their processes and learns of their exits. Speech's thread holds their pipes.
 
 The port is a queue in which each packet is the item, so everyone who posts shares one order. The rule of the latest key rests on it: the keyboard hook posts a key's cut before it tells Core of the key, so nothing Core says because of a key can be taken ahead of that key's cut. An inbox whose wake drains a channel would lose that order.

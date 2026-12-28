@@ -14,8 +14,8 @@
 //!   the capture has it: the error of every figure here. It does so with the audio
 //!   engine running and stopped, and fails if a frame of the sound is missing.
 //! - `overlap` times a sound that starts while speech or another sound plays, and
-//!   speech that starts while a sound does, in Verbatim's mixer, whose sources share
-//!   one stream; and a sound on a stream of its own, already open, beside the mixer's
+//!   speech that starts while a sound does, by Verbatim's mixer and its lane of sounds;
+//!   and a sound on a stream that the tool opened before and drives itself, over speech
 //!   or cutting the sound before it there.
 //! - `keys` presses the keys in turn, `--count` times in all. A key is pressed only
 //!   while the window in front has the title, once nothing has sounded for

@@ -95,7 +95,7 @@ Verbatim:
 
 - opens a stream only when something is to play and none is open on the default device, once. When none opens, or one fails before it has played, what is held and waiting is lost with its marks, a warning is logged, and the next thing said tries again; one more try before that is for the device alone ("The audio device kept awake"). A device that returns plays only what is said from then on, and say-all stops where it was and stays stopped, both as in NVDA. That speech is lost is **Approved** (Dickson, 2026-12-23);
 - after a stream that failed as it played, opens another as soon as Windows names another default device, or 200 ms after, the longest NVDA waits before it looks. What was cut short goes on from where it stopped, where NVDA loses up to 400 ms, and a mark is told only once what is before it has been heard;
-- loses unpaused speech with a sound whose open fails, and a sound with speech, since both play through one stream; and keeps paused speech, whose resume tries again, where NVDA's player starts it as it finds the loss (`wasapi.cpp` 409 to 415, 448 to 458).
+- keeps paused speech, whose resume tries again, where NVDA's player starts it as it finds the loss (`wasapi.cpp` 409 to 415, 448 to 458).
 
 **Approved** (Dickson, 2026-12-24): these differences, of which the first words after a loss heard with no key first, the first after a device arrives, and a pause that a loss does not end, are faults of NVDA's not ported. [The audio device](../../books/dev/src/explanation/design/audio-device.md), "Where it differs from NVDA", gives each with NVDA's lines.
 
@@ -109,7 +109,7 @@ Verbatim plays on the same device in each case, and goes on from where it stoppe
 
 ### Speech and sounds as the audio device is changed
 
-When the output device is changed in its settings, NVDA loads its synthesizer again, which ends what is being said (`gui/settingsDialogs.py` 3792 to 3798; `synthDriverHandler.py` 529 to 533). A sound that plays ends on the old device, since each sound has a player of its own (`playWaveFile`, `nvwave.py`). In Verbatim both end, and nothing goes on on the old device. Paused speech is kept, and its resume plays on the new device.
+When the output device is changed in its settings, NVDA loads its synthesizer again, which ends what is being said (`gui/settingsDialogs.py` 3792 to 3798; `synthDriverHandler.py` 529 to 533). A sound that plays ends on the old device, since each sound has a player of its own (`playWaveFile`, `nvwave.py`). In Verbatim speech ends too, but a sound tied to no utterance, such as the exit's, goes on, on the new device; one of an utterance ends with it. Paused speech is kept, and its resume plays on the new device.
 
 **Approved** (Dickson, 2026-12-28).
 
@@ -156,14 +156,6 @@ Verbatim opens another as Windows tells of a new default device, or of the chose
 - Verbatim is not told when only the format of the chosen device is changed, which ends its stream, so it opens the device again only for the next thing said. With white noise on it looks every 200 ms, as NVDA does.
 
 **Approved** (Dickson, 2026-12-27).
-
-### A sound that starts while speech plays
-
-NVDA gives a sound a player of its own (`playWaveFile`, `nvwave.py` 80 to 157), so it is mixed over speech as it starts, however much speech is queued.
-
-Verbatim plays both through one stream, so what is already queued plays first: a sound that starts while speech plays is heard about 80 ms later than in NVDA. [The audio device](../../books/dev/src/explanation/design/audio-device.md), "The queue", says what that length is weighed against.
-
-**Approved** (Dickson, 2026-12-24).
 
 ### A long text is synthesized in pieces
 
