@@ -126,7 +126,8 @@ impl GuiCore {
 
     /// That box, `shown`, returned after `returned_after_us` microseconds
     /// ([`native_modal_returned`]); the frame is hidden when nothing needs
-    /// it any more.
+    /// it any more, and a drain is asked for where it kept something from being
+    /// told.
     #[expect(
         clippy::boxed_local,
         reason = "cxx hands an opaque Rust type back from C++ only boxed"
@@ -140,6 +141,9 @@ impl GuiCore {
         let after =
             native_modal_returned(&self.lifecycle.borrow(), *shown, title, returned_after_us);
         self.post_popup(after);
+        if self.of_core.has_untold() {
+            ffi::wake_event_loop();
+        }
     }
 
     /// Acts on every message waiting in the GUI's channel.
@@ -171,9 +175,10 @@ impl GuiCore {
             }
         }
         later.extend(self.dialog_told(&told));
-        for one in &later {
+        for one in later {
             self.do_later(one);
         }
+        self.tell_waiting();
     }
 
     /// Either button on the tray icon pops the menu at the pointer, as

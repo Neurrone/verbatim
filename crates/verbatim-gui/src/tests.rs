@@ -112,8 +112,7 @@ fn a_native_message_box_blocks_exit_and_settings_while_it_is_up() {
 }
 
 /// A box shown over the bare frame with another shown inside its loop,
-/// as another failure's box can be over a Synthesizer Error box once the
-/// settings dialog has closed: the inner box's return keeps the frame,
+/// as the question of an OK pressed for the user can be: the inner box's return keeps the frame,
 /// which the outer box still needs, and the outer box's return hides
 /// it.
 #[test]

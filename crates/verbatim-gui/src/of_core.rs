@@ -2,6 +2,7 @@
 //! every ask is posted and whose every answer comes back as a message.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 
 use verbatim_audio::{AudioError, ListedOutput};
 use verbatim_config::dialog::{FromDialog, PageId, Shown, ToDialog};
@@ -38,6 +39,9 @@ pub(super) struct OfCore {
     list_outputs: ListOutputs,
     /// No borrow is held across a call into C++ ([`GuiCore`]).
     dialog: RefCell<Dialog>,
+    /// What the user is still to be told, in order, each once no box is up
+    /// ([`GuiCore::tell_waiting`]).
+    untold: RefCell<VecDeque<Failure>>,
 }
 
 impl OfCore {
@@ -46,6 +50,7 @@ impl OfCore {
             tell,
             list_outputs,
             dialog: RefCell::new(Dialog::new()),
+            untold: RefCell::new(VecDeque::new()),
         }
     }
 
@@ -61,10 +66,16 @@ impl OfCore {
         self.say(Some(FromDialog::Open { page }));
     }
 
+    /// Whether the user is still to be told of something.
+    pub(super) fn has_untold(&self) -> bool {
+        !self.untold.borrow().is_empty()
+    }
+
     /// The GUI shuts down, and its windows with it. Core, which asked for that, is
     /// told nothing.
     pub(super) fn shut_down(&self) {
         self.dialog.borrow_mut().shut_down();
+        self.untold.borrow_mut().clear();
     }
 }
 
@@ -193,12 +204,27 @@ impl GuiCore {
         }
     }
 
-    /// Does what waited, returning once its box is closed.
-    pub(super) fn do_later(&self, later: &Later) {
+    /// Tells the user of each failure there is to tell, in a box after the last has
+    /// closed. Nothing is told while a box is up, a question's among them: two boxes
+    /// over one window would leave the focus on that window, still disabled by the
+    /// first, as the second closes.
+    pub(super) fn tell_waiting(&self) {
+        while !self.lifecycle.borrow().box_up() {
+            let Some(failure) = self.of_core.untold.borrow_mut().pop_front() else {
+                return;
+            };
+            self.pre_popup();
+            self.gui.show_failure(&window::failure_box(&failure));
+        }
+    }
+
+    /// Does what waited, returning once its box is closed, or at once where another
+    /// box is up.
+    pub(super) fn do_later(&self, later: Later) {
         match later {
             Later::Tell(failure) => {
-                self.pre_popup();
-                self.gui.show_failure(&window::failure_box(failure));
+                self.of_core.untold.borrow_mut().push_back(failure);
+                self.tell_waiting();
             }
             Later::PressOk => {
                 self.dialog_button(ffi::DialogButton::Ok);
@@ -449,8 +475,24 @@ mod tests {
         let later = gui.dialog_told(&[answer]);
         assert_eq!(later, [Later::PressOk]);
         assert!(heard.try_recv().is_err(), "nothing is sent unasked");
-        gui.do_later(&later[0]);
+        for one in later {
+            gui.do_later(one);
+        }
         assert_eq!(kept().1, 0);
+    }
+
+    /// What there is to tell while a box is up waits, and is told once that has
+    /// closed, by the drain its return asks for.
+    #[test]
+    fn a_failure_under_a_box_waits_until_that_has_closed() {
+        let (gui, _heard) = gui();
+        let shown = gui.lifecycle.borrow().message_box_shown();
+        gui.do_later(Later::Tell(Failure::SettingsFileFailed));
+        gui.drain();
+        assert!(gui.of_core.has_untold(), "it waits under the box");
+        drop(shown);
+        gui.drain();
+        assert!(!gui.of_core.has_untold(), "it was told");
     }
 
     /// An Apply sends a keep, and one pressed while that is under way sends none, by
