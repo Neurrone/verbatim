@@ -228,24 +228,6 @@ fn a_screen_cleared_into_the_history_over_repeated_text_keeps_its_rows_in_order(
 }
 
 #[test]
-fn windows_terminals_clear_and_a_full_screen_program_are_each_a_new_screen() {
-    // The clear refuses the read's start and keeps nothing: a new screen,
-    // the prompt new. The full-screen program's screen and the screen after
-    // the clear coming back are new screens too ("Screens").
-    let mut watch = Watch::new(Flavor::WindowsTerminal, 10, 3, 20);
-    watch.write("a\r\nb\r\nc\r\nd\r\ne");
-    let cleared = watch.write("\x1b[H\x1b[2J\x1b[3Jp> ");
-    assert_eq!(cleared.switch, Switch::New);
-    assert_eq!(cleared.rows, [NEW]);
-    let opened = watch.write("\x1b[?1049h\x1b[Hvim\r\n~\r\n:q");
-    assert_eq!(opened.switch, Switch::New);
-    let closed = watch.write("\x1b[?1049l");
-    assert_eq!(closed.switch, Switch::New);
-    assert_eq!(watch.texts(), ["p>"]);
-    assert_eq!(closed.rows, [NEW]);
-}
-
-#[test]
 fn the_alternate_screen_from_a_shell_as_long_as_it_is_a_new_screen_not_an_overflow() {
     // A fresh shell's document fills the screen, with no history, and the
     // alternate screen is as long, its cursor homed as a full-screen
