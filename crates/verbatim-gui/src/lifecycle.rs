@@ -10,8 +10,10 @@
 //! - While the menu is up, nothing Core tells the settings dialog is taken and no box
 //!   is shown: Windows ends a menu whose window loses the activation, and the keys
 //!   meant for the menu would go to the window that took it. A shutdown does not wait.
-//! - No box is shown either while the menu's Settings item waits for Core's answer,
-//!   which the box would refuse though the user asked before it came.
+//! - No box is shown either while the menu's Settings item, chosen with the settings
+//!   dialog closed, waits for Core's answer, which the box would refuse though the
+//!   user asked before it came. Chosen with the dialog open, the item has no window to
+//!   lose: a box may come first, and then the refusal is said.
 //! - The settings dialog is a singleton. A request to open it while it is
 //!   open focuses the front dialog instead: itself, or Select Synthesizer
 //!   while that is over it. NVDA asks for the focus on its settings dialog in
@@ -141,7 +143,8 @@ impl Lifecycle {
     }
 
     /// Whether what shows a box may show it now: no other is up, nor the menu, and
-    /// Core owes the menu's Settings item no answer. Never once shutdown has begun.
+    /// Core owes the menu's Settings item no answer that would open the settings
+    /// dialog. Never once shutdown has begun.
     pub(crate) fn box_may_open(&self) -> bool {
         let clear = matches!(
             self.stage,
