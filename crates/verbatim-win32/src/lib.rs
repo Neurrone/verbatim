@@ -14,7 +14,7 @@
 //! - [`process`]: whether a process runs, when it was created and its
 //!   executable.
 //! - [`held_locks`]: the debug-build check that no call into an
-//!   application is made under one of the outpost's locks.
+//!   application is made under a `CheckedLock`.
 //! - [`calls`]: each thread's count of the calls the backends make, and the
 //!   mark of a thread that releases no COM object.
 //! - [`duplication`]: Desktop Duplication of the screen, for a video.

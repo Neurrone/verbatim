@@ -13,8 +13,8 @@
 //! their contents.
 //!
 //! Every method that reaches the application's process counts itself as one
-//! MSAA call ([`crate::calls`]), exactly once per underlying API call, so
-//! a caller counts nothing itself.
+//! MSAA call (`verbatim_win32::calls`), exactly once per underlying API
+//! call, so a caller counts nothing itself.
 
 use std::ffi::c_void;
 
@@ -38,7 +38,7 @@ use verbatim_win32::calls::count;
 use verbatim_win32::window::handle_value;
 use verbatim_windows_calls::failure::{Api, Call, failure};
 
-/// The most children [`Accessible::children`] asks for in one call, far
+/// The most children [`Accessible::children_from`] asks for in one call, far
 /// more than any real container presents at once.
 pub(crate) const MAX_CHILDREN: usize = 10_000;
 
@@ -48,8 +48,10 @@ pub(crate) const MAX_CHILDREN: usize = 10_000;
 /// The methods named after an `IAccessible` property (`name`, `role`, and
 /// so on) read it for this child id. The ones about the object as a whole,
 /// [`parent`](Self::parent), [`child_count`](Self::child_count),
-/// [`children`](Self::children), [`focus`](Self::focus),
-/// [`selection`](Self::selection), [`window`](Self::window), and
+/// [`children_reached`](Self::children_reached),
+/// [`focus_reached`](Self::focus_reached),
+/// [`selection_reached`](Self::selection_reached),
+/// [`window_read`](Self::window_read), and
 /// [`identity_string`](Self::identity_string)'s interface, ignore the child
 /// id, as MSAA does. Every method is a blocking cross-process call, worker
 /// only, and counts itself.
@@ -317,7 +319,8 @@ impl Accessible {
         let mut object: Option<IAccessible> = None;
         let mut child = VARIANT::default();
         count(CallKind::Msaa);
-        // SAFETY: as in `from_event`.
+        // SAFETY: plain values that name the object, and two local
+        // out-parameters.
         unsafe {
             AccessibleObjectFromEvent(
                 verbatim_win32::window::hwnd(hwnd),
@@ -444,7 +447,7 @@ impl Accessible {
     pub fn window_read(&self) -> Call<Option<isize>> {
         let mut hwnd = HWND::default();
         count(CallKind::Msaa);
-        // SAFETY: as in `window`.
+        // SAFETY: a live interface and a local out-parameter.
         unsafe { WindowFromAccessibleObject(&self.object, Some(&raw mut hwnd)) }.called()?;
         Ok((!hwnd.0.is_null()).then_some(handle_value(hwnd)))
     }
@@ -541,7 +544,7 @@ impl Related {
 /// `object` as interface `T`, `None` when it is no `T` (`E_NOINTERFACE`), by
 /// a `QueryInterface` counted as a cross-process call: on an object from
 /// another process, COM answers it locally only when its proxy already
-/// holds `T` (see [`crate::calls`]).
+/// holds `T` (see `verbatim_win32::calls`).
 ///
 /// # Errors
 ///

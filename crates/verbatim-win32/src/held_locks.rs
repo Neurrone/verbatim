@@ -1,15 +1,15 @@
 //! The debug-build check that no call into an application is made while
-//! the calling thread holds one of the outpost's locks.
+//! the calling thread holds a [`CheckedLock`], the lock type of
+//! `verbatim-uia`'s shared state.
 //!
 //! Each thread keeps a record of eight slots, each empty or holding the
-//! place a lock was taken. The outpost's lock wrapper fills the first empty
-//! slot as it takes a lock ([`hold`]), and its guard empties that slot as
-//! it is dropped, so the record is right whatever order guards drop in. The
-//! places the outpost's code reaches an application call [`check`]: every
-//! call the backends count, the making of an agile reference, and the
-//! release of the store's removed objects. A check that finds a slot filled writes a message
-//! naming what was made and every lock held to standard error and the log,
-//! then panics with a payload of its own type ([`LockHeldAcrossCall`]); in
+//! place a lock was taken. [`CheckedLock::lock`] fills the first empty slot
+//! as it takes the lock ([`hold`]), and its guard empties that slot as it is
+//! dropped, so the record is right whatever order guards drop in. Every call
+//! into an application is counted as it is made (`crate::calls::count`),
+//! and the count calls [`check`]. A check that finds a slot filled writes a
+//! message naming what was made and every lock held to standard error and
+//! the log, then panics with a payload of its own type ([`LockHeldAcrossCall`]); in
 //! debug builds `verbatim_process::panics` aborts the process when the
 //! payload is this one ([`abort_if_lock_check`]), in the panic hook before
 //! anything unwinds, or at the catch that takes it in a process with no
@@ -123,9 +123,9 @@ fn places(places: &[&'static Location<'static>]) -> String {
         .join(", ")
 }
 
-/// Checks, in debug builds, that the calling thread holds none of the
-/// outpost's locks as it makes `what`, a call into an application or a
-/// wait on one; fails as the module says if it does.
+/// Checks, in debug builds, that the calling thread holds no
+/// [`CheckedLock`] as it makes `what`, a call into an application; fails as
+/// the module says if it does.
 #[track_caller]
 pub fn check(what: &str) {
     #[cfg(debug_assertions)]
@@ -133,7 +133,7 @@ pub fn check(what: &str) {
         let held = held_places();
         if !held.is_empty() {
             fail(format!(
-                "{what} at {} while the thread holds the outpost's locks taken at {}",
+                "{what} at {} while the thread holds the locks taken at {}",
                 place(Location::caller()),
                 places(&held)
             ));

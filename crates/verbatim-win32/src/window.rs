@@ -85,7 +85,7 @@ pub fn desktop_window() -> Option<isize> {
 /// The window's class name, empty when it has none or names no window.
 #[must_use]
 pub fn window_class_name(handle: isize) -> String {
-    // The old pipeline's readers take a miss as an empty class.
+    // The callers, tools and tests, take a miss as an empty class.
     class_name(handle).unwrap_or_default()
 }
 

@@ -98,9 +98,8 @@ const KEPT_PROGRAMS: usize = 16;
 /// imports it was built with; it is kept by the thread that runs its
 /// programs all the same, as a remote operation and its imports are per
 /// client and thread, so it is not `Send`. A cache is a plain value its
-/// owner, a reader's worker, holds and passes to each run; the request
-/// list's executors (`batch`) keep theirs in thread-locals until they are
-/// deleted. At most [`KEPT_PROGRAMS`]; when full, all are forgotten.
+/// owner, a reader's worker, holds and passes to each run. At most
+/// [`KEPT_PROGRAMS`]; when full, all are forgotten.
 pub struct ProgramCache<K, R> {
     programs: RefCell<HashMap<K, (Rc<Program>, R)>>,
 }
