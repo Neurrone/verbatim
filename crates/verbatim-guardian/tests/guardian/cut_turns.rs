@@ -4,7 +4,7 @@
 //! judged only on what the turn finished before it. Each cut is a real
 //! dump's logs, ended at the time of such a line.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
@@ -567,13 +567,16 @@ const KINDS: [&str; 20] = [
 fn deliveries(reader: &Process) -> Vec<u64> {
     let mut found = Vec::new();
     for thread in reader.threads.values() {
+        let mut firsts = BTreeMap::new();
+        for line in &thread.lines {
+            if let Kind::Delivered(delivered) = &reader.lines[*line].kind
+                && let Some(call) = delivered.inside
+            {
+                firsts.entry(call.get()).or_insert(line);
+            }
+        }
         for place in &thread.lines {
-            let number = NonZeroU64::new(reader.numbers[*place]);
-            let inside = |line: &&usize| {
-                matches!(&reader.lines[**line].kind, Kind::Delivered(delivered)
-                    if delivered.inside == number)
-            };
-            let Some(first) = thread.lines.iter().find(inside) else {
+            let Some(first) = firsts.get(&reader.numbers[*place]).copied() else {
                 continue;
             };
             let answer = answer_of(reader, *place).expect("the call's answer");
