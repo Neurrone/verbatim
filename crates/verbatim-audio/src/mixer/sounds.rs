@@ -16,7 +16,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rtrb::Consumer;
+use rtrb::{Consumer, PopError};
 use serde_json::json;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Tenths, UtteranceEnding, UtteranceId};
@@ -167,6 +167,8 @@ impl Sounds {
             }
         };
         if let (Some(file), Some(began)) = (&self.recording.file, began) {
+            // A stream that failed no longer says what it had queued, so that counts as
+            // heard: at most its buffer.
             let queued = self.device.queued_frames().unwrap_or(0);
             let queued = self.samples(queued);
             let given = sound.frames.len().saturating_sub(left.len());
@@ -220,7 +222,7 @@ impl Sounds {
     fn cut(&mut self) -> Option<Heard> {
         match self.asked.pop() {
             Ok(next) => Some(Heard::CutBy(Some(next))),
-            Err(_none) => self.shared.stopped().then_some(Heard::CutBy(None)),
+            Err(PopError::Empty) => self.shared.stopped().then_some(Heard::CutBy(None)),
         }
     }
 

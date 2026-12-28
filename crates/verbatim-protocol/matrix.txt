@@ -715,7 +715,8 @@ system sound
   the default output opens and is heard whole from the first frame: by hand verbatim-audio-wasapi heard::a_sound_after_a_pause_is_heard_from_its_first_frame, needs a sound device
   a chosen output is the one played on: by hand verbatim-audio-wasapi heard::a_chosen_device_is_the_one_played_on, needs two sound devices
   with the chosen output not there the default is played on: by hand verbatim-audio-wasapi heard::with_the_chosen_device_not_there_the_default_one_is_played_on, needs a sound device
-  a sound is heard on an output chosen as another plays: by hand verbatim-audio-wasapi heard::a_sound_is_heard_on_a_device_chosen_as_another_plays, needs a sound device
+  a sound goes on on an output chosen as it plays: by hand verbatim-audio-wasapi heard::a_sound_goes_on_on_a_device_chosen_as_it_plays, needs a sound device
+  a sound on a stream of its own is mixed whole over speech: by hand verbatim-audio-wasapi heard::a_sound_started_over_speech_is_heard_whole, needs a sound device
   an output kept awake loses no first frame: by hand verbatim-audio-wasapi heard::a_sound_on_a_device_kept_awake_is_heard_from_its_first_frame, needs a sound device
   white noise is heard while an output is kept awake: by hand verbatim-audio-wasapi heard::white_noise_is_heard_while_the_device_is_kept_awake, needs a sound device
   Windows accepts not being lowered in a call: by hand verbatim-audio-wasapi tests::opening_a_stream_opts_out_of_being_lowered_in_a_call, needs a sound device
