@@ -74,14 +74,6 @@ pub(super) enum Started {
     Yes,
 }
 
-/// Whether a host ended while it owed a part of an utterance, which outlives
-/// one such end.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) enum HandedBack {
-    Never,
-    Once,
-}
-
 /// An utterance held, with the duty to end it. As read back from its saved
 /// form it is an `Utterance<Traced>`, which nothing but
 /// [`restored`](Utterance::restored) takes.
@@ -94,7 +86,6 @@ pub(super) struct Utterance<E = UtteranceEnd> {
     /// The last place reached: its start, a piece's end or a mark.
     from: Place,
     pub(super) started: Started,
-    pub(super) handed_back: HandedBack,
 }
 
 /// A part of a sequence, as it is handed on.
@@ -116,7 +107,6 @@ impl Utterance<Traced> {
             items: self.items,
             from: self.from,
             started: self.started,
-            handed_back: self.handed_back,
         }
     }
 }
@@ -136,7 +126,6 @@ impl Utterance {
             items,
             from: Place { item: 0, offset: 0 },
             started: Started::No,
-            handed_back: HandedBack::Never,
         }
     }
 

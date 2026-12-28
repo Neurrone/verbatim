@@ -35,6 +35,14 @@ Verbatim drops a new value that two hosts are lost at, and one the synthesizer r
 
 **Approved** (Dickson, 2026-12-27).
 
+### A line the synthesizer fails at
+
+NVDA runs its synthesizers' engines in its own process, so one that crashes ends NVDA. A OneCore call that never returns leaves NVDA silent, since its driver waits for it before it speaks again (`synthDrivers/oneCore.py` 324 to 328 and 425 to 445). One that returns an error is logged, and the next line is said (447 to 457).
+
+Verbatim plays what the synthesizer gave of the line, leaves out the rest, and says what comes next, with a new process of the synthesizer where the last one crashed or hung. A hang is judged after ten seconds. After an error it does the same, as NVDA does. The line is not tried again.
+
+**Approved** (Dickson, 2026-12-28).
+
 ### The settings ring while a synthesizer loads
 
 NVDA's main thread waits as a synthesizer loads, so a key of the ring pressed meanwhile acts after it.

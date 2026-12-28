@@ -296,33 +296,10 @@ fn marks_are_told_in_order_and_a_cut_utterance_tells_only_its_end() {
     assert_eq!(to_core(&bench.marked(2, 0)), [], "a mark after its end");
 }
 
-/// What is taken back is given again from the last mark reached, or, with none,
-/// from where the first of its parts that has not played began.
+/// What is taken back is given again from where the first of its parts that
+/// has not played began.
 #[test]
 fn what_is_taken_back_is_given_again_from_the_last_place_reached() {
-    let place = SpeechItem::Mark(IndexMark::Sound(0));
-    let items = vec![
-        text("one "),
-        mark(0),
-        SpeechItem::Sound(sound()),
-        text("two "),
-        mark(1),
-        text("three"),
-    ];
-    let mut whole = items.clone();
-    whole[2] = place;
-    for (reached, from) in [(None, 0), (Some(0), 2), (Some(1), 5)] {
-        let mut bench = Bench::speaking();
-        bench.say_items(1, None, items.clone());
-        bench.read(1, vec![pcm(0, 100, 0)]);
-        if let Some(number) = reached {
-            bench.marked(0, number);
-        }
-        bench.lost(1);
-        let given = whole[from..].to_vec();
-        assert_eq!(spoken(&bench.up(2)), [(1, given)], "{reached:?}");
-    }
-
     let line = format!("{}{}", "a".repeat(1_000), "b".repeat(500));
     let mut bench = Bench::speaking();
     bench.say(1, "stale");
@@ -333,18 +310,25 @@ fn what_is_taken_back_is_given_again_from_the_last_place_reached() {
 
     let mut bench = Bench::speaking();
     bench.say(1, &line);
-    bench.synthesized(1, 0);
+    super::hosts::dies_at_a_setting_behind(&mut bench, 0);
     bench.finished(0);
-    bench.lost(1);
     assert_eq!(words(&bench.up(2)), said(2, &line[1_000..]));
 }
 
-/// A failure ends its own utterance alone, even where the range widens over a
-/// valid one before it.
+/// The range in force is widened over a valid utterance behind it, which is
+/// said once more; one whose synthesis failed is not said again, but ends as
+/// failed when what it gave is taken back.
 #[test]
-fn a_failed_synthesis_ends_its_utterance_and_speech_carries_on() {
+fn a_widened_range_takes_back_what_is_valid_and_ends_what_failed() {
     let mut bench = Bench::speaking();
-    for (id, words) in [(1, "title"), (2, "stale"), (3, "valid"), (4, "fails")] {
+    let all = [
+        (1, "title"),
+        (2, "stale"),
+        (3, "valid"),
+        (4, "fails"),
+        (5, "stale"),
+    ];
+    for (id, words) in all {
         bench.say(id, words);
     }
     bench.synthesized(1, 0);
@@ -352,61 +336,41 @@ fn a_failed_synthesis_ends_its_utterance_and_speech_carries_on() {
     bench.stale(&[2]);
     bench.read(1, vec![done(2), pcm(3, 100, 0), done(3)]);
     let failed = FromHost::Failed(part(4), "no voice".to_owned());
-    let effects = bench.read(1, vec![failed]);
-    assert_eq!(controls(&effects), [dropped(1..5)]);
-    assert_eq!(words(&effects), said(5, "valid"));
+    bench.read(1, vec![pcm(4, 100, 0), failed]);
+    let effects = bench.stale(&[5]);
+    assert_eq!(controls(&effects), [dropped(1..6)]);
     let ended = std::mem::take(&mut bench.ended);
     let failed = UtteranceEnding::Failed("no voice".to_owned());
-    assert_eq!(ended, [(2, UtteranceEnding::Cancelled), (4, failed)]);
-    bench.synthesized(1, 5);
+    let cancelled = UtteranceEnding::Cancelled;
+    assert_eq!(ended, [(2, cancelled.clone()), (4, failed), (5, cancelled)]);
+    bench.read(1, vec![done(5)]);
+    let valid = bench.all.iter().rev().find_map(|effect| match effect {
+        Effect::Host(_, ToHost::Speak { generation, .. }) => Some(*generation),
+        _ => None,
+    });
+    assert_eq!(valid, Some(part(6)));
+    bench.synthesized(1, 6);
     bench.finished(0);
-    bench.finished(5);
+    bench.finished(6);
     assert_eq!(bench.ends(), [(1, true), (3, true)]);
 }
 
-/// Audio and the failure of its part come in one read, with the range in
-/// force below what is held: the audio has gone before the part is dropped,
-/// and what waits is handed on after.
+/// So is a long text's second piece that failed, behind the range a setting's
+/// crash left: the first piece plays on, and the text ends as failed with it.
 #[test]
-fn a_part_that_fails_in_the_read_that_brought_its_audio_is_dropped_after_it() {
+fn a_failed_piece_taken_back_is_not_said_again() {
     let mut bench = Bench::speaking();
-    for (id, words) in [(1, "title"), (2, "stale")] {
-        bench.say(id, words);
-    }
-    bench.synthesized(1, 0);
-    bench.synthesized(1, 1);
-    assert_eq!(controls(&bench.stale(&[2])), [dropped(1..2)]);
-    for (id, words) in [(3, "valid"), (4, "fails"), (5, "waits")] {
-        bench.say(id, words);
-    }
-    bench.synthesized(1, 2);
+    let line = format!("{}{}", "a".repeat(1_000), "b".repeat(500));
+    bench.say(1, &line);
+    bench.say(2, "stale");
+    super::hosts::dies_at_a_setting_behind(&mut bench, 0);
+    assert_eq!(words(&bench.up(2)), said(2, &line[1_000..]));
+    let failed = FromHost::Failed(part(2), "no voice".to_owned());
+    bench.read(2, vec![pcm(2, 100, 0), failed]);
+    assert_eq!(controls(&bench.stale(&[2])), [dropped(1..4)]);
+    assert_eq!(words(&bench.read(2, vec![done(3)])), []);
     bench.finished(0);
-    let failed = FromHost::Failed(part(3), "no voice".to_owned());
-    let effects = bench.read(1, vec![pcm(3, 100, 0), failed]);
-    let order = effects.iter().filter(|effect| {
-        matches!(
-            effect,
-            Effect::Control(_) | Effect::Lane(Record::Frames { .. } | Record::Register { .. })
-        )
-    });
-    let frames = Record::Frames {
-        generation: part(3),
-        message: 0,
-        skip: 0,
-        utterance: Some(UtteranceId(4)),
-    };
-    let register = Record::Register {
-        generation: part(4),
-    };
-    let expected = [
-        Effect::Lane(frames),
-        Effect::Control(lowest(2)),
-        Effect::Control(dropped(3..4)),
-        Effect::Lane(register),
-    ];
-    assert_eq!(order.cloned().collect::<Vec<_>>(), expected);
-    assert_eq!(words(&effects), said(4, "waits"));
-    assert_eq!(bench.ends(), [(2, false), (1, true), (4, false)]);
+    assert_eq!(bench.ends(), [(2, false), (1, false)]);
 }
 
 /// At most 32 parts are handed on.

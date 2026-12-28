@@ -77,15 +77,3 @@ fn a_pause_of_speech_holds_the_descriptions_pause() {
     bench.finished(1);
     assert_eq!(bench.ends(), [(2, true)]);
 }
-
-/// A host lost during the pause: the description is said again from its start,
-/// its pause included, once.
-#[test]
-fn a_description_whose_host_is_lost_in_its_pause_is_said_again_once() {
-    let mut bench = silent();
-    bench.read(1, vec![pcm(1, 100, 100)]);
-    bench.lost(1);
-    let again = bench.up(2);
-    assert_eq!(spoken(&again), [(2, described("Bravo"))]);
-    assert_eq!(pushed(&mut bench, 2, 2), [(0, 0), (1, 0), (2, 0)]);
-}

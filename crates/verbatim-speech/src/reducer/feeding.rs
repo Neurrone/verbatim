@@ -12,6 +12,7 @@ use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::speech::SpeechProgress;
 
+use super::handing::Rest;
 use super::messages::{Chunk, Effect, Played, Record, ToPlane};
 use super::utterance::Started;
 use super::{Pause, State, Step, after, no_device};
@@ -305,9 +306,10 @@ impl Step<'_> {
     }
 
     /// The part `generation` played to its end: its utterance ends if it was
-    /// the last, and its last mark is told first if it stands in that part and
-    /// playback skipped it. One with nothing handed on and a rest to come
-    /// waits at the front of the queue.
+    /// the last, and its last mark is told first if playback skipped it or its
+    /// synthesis failed before it, as NVDA handles an index that was skipped
+    /// (`nvda/source/speech/manager.py` 670 to 715). One with nothing handed on
+    /// and a rest to come waits at the front of the queue.
     fn finished(&mut self, generation: OutputGeneration, at: Time) {
         // Parts end in order, so it is the first held or none.
         let first = self.state.handed.front();
@@ -326,11 +328,15 @@ impl Step<'_> {
                     rest,
                 });
             }
-            (None, Some(rest)) => {
+            (None, Rest::From(rest)) => {
                 on.utterance.reached(rest);
                 self.state.queue.push_front(on.utterance);
             }
-            (None, None) => {
+            (None, rest @ (Rest::Nothing | Rest::Failed(_))) => {
+                let ending = match rest {
+                    Rest::Failed(why) => UtteranceEnding::Failed(why),
+                    Rest::From(_) | Rest::Nothing => UtteranceEnding::Completed,
+                };
                 if let Some(utterance) = on.utterance.id().caller()
                     && let Some(mark) = on.utterance.last_mark_unreached()
                 {
@@ -340,7 +346,7 @@ impl Step<'_> {
                         reached: at,
                     }));
                 }
-                self.end(on.utterance, UtteranceEnding::Completed, at);
+                self.end(on.utterance, ending, at);
             }
         }
     }
@@ -369,7 +375,8 @@ impl Step<'_> {
         }
     }
 
-    /// The host's synthesis of `generation` failed: its utterance ends.
+    /// The host's synthesis of `generation` failed, or the host ended at it:
+    /// what it gave plays, and the rest of the utterance is not said.
     pub(super) fn synthesis_failed(&mut self, generation: OutputGeneration, why: &str) {
         let Some(at) = self.state.holds(generation) else {
             return;
@@ -386,5 +393,6 @@ impl Step<'_> {
             log::warning!(Category::Synthesizers, %utterance, why, "synthesis failed");
         });
         self.fail(at, why);
+        self.finish_part(generation);
     }
 }

@@ -46,11 +46,11 @@ There is one queue, first in, first out. At the end of every step one function, 
 - **A part with no words** is not given to the host. Its marks and sounds go straight to the audio thread, in their place. One with a sound starts and ends with it as a part with words does with its words, so its start is told and its latency measured, from the time the sound went to the mixer. What is said next does not wait for the sound: it is mixed over it, and the part ends as that begins (Claude, 2026-12-28).
 - **The latest key.** An utterance caused by a key older than the newest cut ends at once, unspoken. One that no key caused is not judged.
 - **Stopping** ends everything held, waiting or handed on, and a pause with it.
-- **Taking back** some of what is handed on is one function, `drop_from`. With nothing unfinished in front, it raises the lowest live generation past everything. Otherwise it drops a range, so the part in front plays on untouched. Utterances with no part left go back to the front of the queue, in order, at the last place reached, and are handed on again under new generations.
+- **Taking back** some of what is handed on is one function, `drop_from`. With nothing unfinished in front, it raises the lowest live generation past everything. Otherwise it drops a range, so the part in front plays on untouched. Utterances with no part left go back to the front of the queue, in order, at the last place reached, and are handed on again under new generations. One whose synthesis failed ends as failed there instead.
 - **Stale speech.** Core names the utterances about a control the focus has left. Those waiting leave the queue; from the first one handed on, everything is taken back, and what is not stale is said again whole. A valid utterance playing in front is never touched. NVDA judges each utterance at its turn (`nvda/source/speech/manager.py` 481 to 510 and 565 to 580), a [difference](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md) heard only in a race.
 - **Pause** belongs to speech, not to an utterance, so it survives everything that takes speech back. New speech while paused ends what was held first (`nvda/source/speech/speech.py` 1159 to 1160). It ends when nothing is held.
 - **Endings.** Every utterance ends exactly once, as completed, cancelled or failed. The duty to say so is a value, `UtteranceEnd`, given up as the end is told. Dropping it by mistake still tells the end, and logs a defect.
-- **Marks** are told only once what is before them has been heard, and move the utterance's place. The last mark is also told at the end, if playback skipped it and it stands in the last part. A failed or stopped utterance tells no mark, only its end, so whatever reads on, as say-all does, goes by marks and never by an end.
+- **Marks** are told only once what is before them has been heard, and move the utterance's place. The last mark is also told at the end, if playback skipped it or the synthesis failed before it, as NVDA handles a skipped index once a later one comes (`nvda/source/speech/manager.py` 670 to 715). So whatever reads on by marks, as say-all does, goes on past a line that failed. An utterance that was stopped, or that no synthesizer was given, tells only its end, which lets go of what waits for its marks.
 
 There is one range because one is enough: a stop or a loss raises the lowest live generation past every part, and a second drop either widens the range or first covers the old one by raising the lowest to its end.
 
@@ -70,7 +70,7 @@ The lane to the audio thread never answers and never makes the reducer wait. Wha
 
 ## The synthesizer's hosts
 
-A synthesizer runs in a process of its own, so its crash or hang ends no more than one part of what is said ([`hosts.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/hosts.rs)).
+A synthesizer runs in a process of its own, so its crash or hang ends no more than one utterance ([`hosts.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/hosts.rs)).
 
 **A start**, Core's or a switch's, tries Core's list in order. A host is launched, says it is ready, and answers each saved setting before it is given any words.
 
@@ -84,9 +84,9 @@ A synthesizer runs in a process of its own, so its crash or hang ends no more th
 
 **A running host ends** when its pipe ends or fails, it answers out of turn, or it is hung. Hung means it has owed an answer for `HANG_TIMEOUT` with a read of its pipe in flight. While the reducer holds back its read, no clock runs, so a host is not blamed for waiting. A completed read is taken before the clock is judged.
 
-- What the host had given whole plays on. The part it owed is said again from the last place reached, by the next host.
-- An utterance outlives one such end. At a second it ends as failed.
-- The next host is started only when there is something to say, with the values the last one ran. If that fails, the utterance it was started for ends as failed, and the next one tries again. No other synthesizer is tried.
+- A part it was synthesizing has failed, as one whose synthesis returns an error has. What was given of it plays to its end, as in NVDA, and the utterance ends there as failed. The rest is not said, and none of it is given to a synthesizer again (Dickson, 2026-12-28), since the same words may well end the next host too. The next utterance is said.
+- A part it was given and had not come to, behind a setting or the end of a part that was cut, is no cause of its end, so the next host says it.
+- The next host is started only when there is something to say, with the values the last one ran. If that fails, the utterance it was started for ends as failed, once what plays of it has ended, and the next one tries again. No other synthesizer is tried.
 - A restart lost at a setting that has run costs that value alone. One too slow costs it nothing, since a busy machine is no fault of a setting (Claude, 2026-12-23). So an engine that dies at every setting still ends up speaking. A value just asked for has a rule of its own, below.
 
 **A changed setting** ([`changing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/hosts/changing.rs)) comes in a later request with the running synthesizer first. The reducer goes through that synthesizer's settings in its own order, voice first, as NVDA's `loadSettings` does (`nvda/source/synthDriverHandler.py` 386 to 415).
@@ -135,8 +135,8 @@ NVDA does the same unless it is said. The reducer's cases are in [`reducer/tests
 - **A stale "Saved" plays with a valid "Chapter two" behind it.** "Saved" stops, and "Chapter two" is heard once, whole.
 - **A line of 100,000 characters.** It is heard piece by piece and stops at a key. NVDA gives the synthesizer the whole of it (`nvda/source/synthDrivers/oneCore.py` 304 to 322), an approved [difference](https://github.com/Neurrone/verbatim/blob/main/docs/parity/speech-audio.md).
 - **Shift, then a focus change.** The pause is heard, then only the new focus.
-- **A pause during which the host crashes.** Nothing is heard until Shift, and then speech goes on.
-- **A host crashes as a line is synthesized.** The line is heard again from its last mark or piece. In NVDA an engine's crash ends NVDA.
+- **A pause during which the host crashes.** Nothing is heard until Shift. Then what the host gave is heard to its end, and the next utterance after it.
+- **A host crashes as a line is synthesized.** The line is heard as far as it was synthesized, and then the next utterance. In NVDA an engine's crash ends NVDA.
 - **A step of the rate crashes two hosts.** The words for it end unsaid, and what is said next is heard at the rate before the step. In NVDA the crash ends NVDA.
 - **OneCore is too slow at the start.** What waited is heard in eSpeak NG, with the words that say so. NVDA waits, and falls back without a word (`nvda/source/synthDriverHandler.py` 504 to 579).
 
@@ -152,6 +152,7 @@ The hosts and the audio thread are not run again: what they told speech is taken
 
 ## Limits
 
+- A host that ends for another reason just as it is given a part takes that part with it, since nothing tells whether it had begun.
 - A cut inside a sentence, where 1,000 characters hold no better place, is heard as a sentence's end.
 - The reducer learns that a part ended a little after it did. A valid part that began in that time is said again from its start when something behind it is dropped.
 - A loop inside a step of the reducer is not judged a hang ([ADR 0010](../../reference/adr/0010-the-guardian.md)).

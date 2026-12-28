@@ -231,46 +231,97 @@ fn the_last_synthesizer_is_started_again_without_the_setting_it_was_lost_at() {
     assert!(running(&effects).is_some());
 }
 
-/// A crash as "Line 3" is synthesized: what was sent whole plays on, "Line 3"
-/// goes on from its last piece on the new host, which gets the values that
-/// ran, and a pause is kept. At a second end it fails.
+/// A crash as "Line 3" is synthesized, while speech is paused: nothing is cut,
+/// the pause is kept, and the new host gets the values that ran and what is
+/// said next.
 #[test]
-fn a_host_that_ends_is_replaced_and_its_part_said_again_once() {
+fn a_host_that_ends_is_replaced_for_what_is_said_next() {
     let mut bench = Bench::new();
     bench.apply(vec![wanted("espeak", &[("rate", 70)])]);
     bench.up(1);
     bench.say(1, "Line 2");
     let long = format!("{}. Line 3", "a".repeat(997));
     bench.say(2, &long);
+    bench.say(3, "Line 4");
     bench.synthesized(1, 0);
     bench.synthesized(1, 1);
     bench.read(1, vec![pcm(2, 100, 0)]);
     bench.item(ToSpeech::TogglePause);
     let effects = bench.lost(1);
-    assert_eq!(controls(&effects), [dropped(2..3)]);
+    assert_eq!(controls(&effects), []);
     let closed = ToHosts::ClosePipe(HostNumber(1));
     assert_eq!(to_hosts(&effects), [closed, launch(2, "espeak")]);
     bench.item(ToSpeech::Launched(HostNumber(2)));
-    let effects = bench.read(2, vec![ready()]);
-    let set = effects.iter().filter_map(|effect| match effect {
-        Effect::Host(_, ToHost::SetSetting { value, .. }) => Some(value.clone()),
-        _ => None,
-    });
-    let ran = [SettingValue::Number(70), SettingValue::Number(50)];
-    assert_eq!(set.collect::<Vec<_>>(), ran);
+    let ran = values(&[("rate", 70), ("pitch", 50)]);
+    assert_eq!(given(&bench.read(2, vec![ready()])), ran);
     bench.read(2, vec![applied(&[("rate", 70), ("pitch", 50)])]);
     let effects = bench.read(2, vec![applied(&[("rate", 70), ("pitch", 50)])]);
     assert_eq!(running(&effects), None, "it answers no request");
-    assert_eq!(words(&effects), said(3, "Line 3"));
+    assert_eq!(words(&effects), said(3, "Line 4"));
+    bench.synthesized(2, 3);
     assert_eq!(bench.ends(), []);
-    let effects = bench.lost(2);
-    assert_eq!(bench.ends(), [(2, false)]);
-    assert_eq!(controls(&effects), [dropped(1..4)]);
-    assert_eq!(
-        to_hosts(&effects).len(),
-        1,
-        "nothing is left to start one for"
-    );
+    for part in 0..4 {
+        bench.finished(part);
+    }
+    assert_eq!(bench.ends(), [(1, true), (2, false), (3, true)]);
+}
+
+/// However a synthesis fails, what it gave plays to its end, the rest is given
+/// to no host, and the utterance ends there, its last mark told as one that
+/// playback skipped.
+#[test]
+fn a_synthesis_that_fails_plays_what_it_gave_and_is_not_tried_again() {
+    let failures: [(&str, fn(&mut Bench) -> Vec<Effect>); 3] = [
+        ("an error", |bench| {
+            bench.read(1, vec![FromHost::Failed(part(0), "no voice".to_owned())])
+        }),
+        ("a crash", |bench| bench.lost(1)),
+        ("a hang", Bench::timer),
+    ];
+    for (failure, fails) in failures {
+        let mut bench = Bench::speaking();
+        let items = vec![mark(0), text("one "), mark(1), text("two"), mark(2)];
+        bench.say_items(1, None, items);
+        bench.say(2, "after");
+        let first = FromHost::Mark(part(0), IndexMark::Speech(SpeechMark(0)));
+        bench.read(1, vec![first, pcm(0, 100, 0)]);
+        let mut effects = fails(&mut bench);
+        assert_eq!(controls(&effects), [], "{failure}");
+        let finish = Effect::Lane(Record::Finish {
+            generation: part(0),
+        });
+        assert!(effects.contains(&finish), "{failure}");
+        if !to_hosts(&effects).is_empty() {
+            effects = bench.up(2);
+        }
+        assert_eq!(words(&effects), said(1, "after"), "{failure}");
+        assert_eq!(to_core(&bench.marked(0, 0)), [reached(1, 0, bench.now)]);
+        assert_eq!(bench.ends(), [], "{failure}");
+        let ends = [reached(1, 2, bench.now), ended(1)];
+        assert_eq!(to_core(&bench.finished(0)), ends, "{failure}");
+        bench.finished(1);
+        assert_eq!(bench.ends(), [(1, false), (2, true)], "{failure}");
+    }
+}
+
+/// Words a host was given and had not come to are no failure of theirs: those
+/// behind a part it hangs at, cut by a key, and those behind a setting it dies
+/// at, are said by the next host.
+#[test]
+fn words_a_host_had_not_come_to_are_said_by_the_next() {
+    let mut bench = Bench::speaking();
+    bench.say(1, "hangs");
+    bench.key(1);
+    assert_eq!(words(&bench.say(2, "next")), said(1, "next"));
+    let effects = bench.timer();
+    assert_eq!(to_hosts(&effects)[1], launch(2, "espeak"));
+    assert_eq!(words(&bench.up(2)), said(2, "next"));
+
+    let mut bench = Bench::speaking();
+    bench.ask(2, vec![wanted("espeak", &[("rate", 75)])], true);
+    assert_eq!(words(&bench.say(1, "Rate 75")), said(0, "Rate 75"));
+    bench.lost(1);
+    assert_eq!(words(&bench.up(2)), said(1, "Rate 75"));
 }
 
 /// An engine that dies at a setting the start left out ends one utterance,
@@ -482,27 +533,51 @@ fn a_failed_synthesis_is_logged_on_its_utterances_trace() {
         fields.any(|(_, value)| value.contains("no voice")),
         "{line:?}"
     );
+    bench.finished(0);
     assert_eq!(bench.ends(), [(1, false)]);
 }
 
-/// A long text whose host does not start again ends, though a piece of it
-/// still plays, and what plays in front of it is untouched.
+/// A host dies at a setting given between two pieces of a long text, and the
+/// next does not start: the text ends as failed after the piece that plays,
+/// and what plays in front of it is untouched.
 #[test]
 fn a_long_text_ends_where_its_host_does_not_start_again() {
     let mut bench = Bench::speaking();
     bench.say(1, "title");
     bench.synthesized(1, 0);
     bench.say(2, &"a".repeat(2_500));
-    bench.synthesized(1, 1);
-    bench.lost(1);
-    bench.all_back();
-    let effects = bench.timer();
-    assert_eq!(end_child(&effects), [1]);
-    let effects = bench.timer();
-    assert_eq!(controls(&effects), [dropped(1..3)]);
-    assert_eq!(bench.ends(), [(2, false)]);
+    dies_at_a_setting_behind(&mut bench, 1);
+    too_late(&mut bench);
+    assert!(
+        !bench
+            .all
+            .iter()
+            .any(|effect| { matches!(effect, Effect::Control(Control::Lowest(_))) })
+    );
     bench.finished(0);
     assert_eq!(bench.ends(), [(1, true)]);
+    bench.finished(1);
+    assert_eq!(bench.ends(), [(2, false)]);
+}
+
+/// The host gives the part `generation` whole, and dies at a setting it was
+/// given behind it.
+pub(super) fn dies_at_a_setting_behind(bench: &mut Bench, generation: u32) {
+    bench.ask(2, vec![wanted("espeak", &[("rate", 75)])], true);
+    bench.synthesized(1, generation);
+    bench.lost(1);
+}
+
+/// The host that is starting runs out of time.
+fn too_late(bench: &mut Bench) {
+    let late = "did not start again";
+    for _ in 0..3 {
+        let (_, lines) = verbatim_test_log::logged(|| bench.timer());
+        if lines.iter().any(|line| line.message.contains(late)) {
+            return;
+        }
+    }
+    panic!("the start is never late");
 }
 
 /// The next piece, its host still starting as the last one ends, waits in
@@ -513,8 +588,7 @@ fn a_piece_not_yet_made_as_the_one_before_ends_is_said_next() {
     let line = "a".repeat(1_500);
     bench.say(1, &line);
     bench.say(2, "after");
-    bench.synthesized(1, 0);
-    bench.lost(1);
+    dies_at_a_setting_behind(&mut bench, 0);
     assert_eq!(to_core(&bench.finished(0)), []);
     assert_eq!(words(&bench.up(2)), said(2, &line[..500]));
 }
@@ -551,10 +625,11 @@ fn a_host_is_hung_only_while_a_read_is_in_flight() {
 fn a_host_that_answers_out_of_turn_is_replaced() {
     let mut bench = Bench::speaking();
     bench.say(1, "one");
+    bench.say(2, "two");
     let messages = vec![pcm(0, 100, 0), done(7), done(0)];
     let effects = bench.read(1, messages);
     assert_eq!(to_hosts(&effects)[1], launch(2, "espeak"));
-    assert_eq!(words(&bench.up(2)), said(1, "one"));
+    assert_eq!(words(&bench.up(2)), said(1, "two"));
 }
 
 /// The write of a part to a host fails as speech is paused, with all the
@@ -565,12 +640,13 @@ fn a_host_starts_again_though_no_audio_may_be_read() {
     let mut bench = Bench::speaking();
     bench.say(1, "one");
     bench.say(2, "two");
+    bench.say(3, "three");
     let messages = (0..17).map(|_| pcm(0, 60, 0)).chain([done(0)]);
     assert_eq!(words(&bench.read(1, messages.collect())), said(1, "two"));
     assert!(!bench.reading.contains(&HostNumber(1)), "held back");
     bench.item(ToSpeech::TogglePause);
     assert_eq!(to_hosts(&bench.lost(1))[1], launch(2, "espeak"));
-    assert_eq!(words(&bench.up(2)), said(2, "two"));
+    assert_eq!(words(&bench.up(2)), said(2, "three"));
     assert!(!bench.reading.contains(&HostNumber(2)), "held back");
 }
 

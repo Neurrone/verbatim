@@ -132,10 +132,7 @@ impl SynthDriver for Scripted {
         let mut words = text.split_whitespace();
         for word in words.by_ref() {
             match word {
-                "crash-once" if !self.0.is_set() => {
-                    self.0.set();
-                    std::process::exit(3);
-                }
+                "crash" => std::process::exit(3),
                 "hang-once" if !self.0.is_set() => {
                     self.0.set();
                     hang();
@@ -260,6 +257,8 @@ enum Heard {
     NoSpeech(usize, bool),
     Ended(UtteranceId),
     Launch,
+    /// A host's pipe was let go of.
+    Closed,
     Started(UtteranceId),
     How(UtteranceId, UtteranceEnding),
     Paused(bool),
@@ -297,9 +296,11 @@ impl Told for Teller {
     }
 
     fn hosts(&self, asked: ToHosts) {
-        if matches!(asked, ToHosts::Launch { .. }) {
-            let _ = self.heard.send(Heard::Launch);
-        }
+        let _ = match asked {
+            ToHosts::Launch { .. } => self.heard.send(Heard::Launch),
+            ToHosts::ClosePipe(_) => self.heard.send(Heard::Closed),
+            _ => Ok(()),
+        };
         let _ = self.hosts.send(HostItem::asked(asked));
     }
 
@@ -611,20 +612,25 @@ fn assert_found_by_its_pipe(asked: Instant) {
     assert!(took < Duration::from_secs(9), "found only after {took:?}");
 }
 
-/// Its utterance is said again by a new host, and ends once.
+/// What it gave of its utterance plays, and the utterance ends as failed and
+/// is not said again: a new host says the next.
 fn a_host_that_crashes_as_it_speaks_is_started_again() {
     let mut rig = Rig::new();
     let good = synth("good");
-    // Held here, so that the second host finds what the first set.
-    let _crashed = Signal::of(&good);
     rig.apply(&[&good]);
     let asked = Instant::now();
-    rig.say(1, "one crash-once two", 1);
+    rig.say(1, "one crash two", 1);
     rig.say(2, "after", 1);
-    rig.completed(1);
     rig.completed(2);
+    let failed = |heard: &&Heard| {
+        matches!(
+            heard,
+            Heard::How(UtteranceId(1), UtteranceEnding::Failed(_))
+        )
+    };
+    assert_eq!(rig.all.iter().filter(failed).count(), 1, "{:?}", rig.all);
+    assert_eq!(rig.count(&Heard::Started(UtteranceId(1))), 1);
     assert_eq!(rig.count(&Heard::Launch), 2);
-    assert_eq!(rig.count(&Heard::Ended(UtteranceId(1))), 1);
     assert_found_by_its_pipe(asked);
 }
 
@@ -638,11 +644,9 @@ fn a_host_that_crashes_while_idle_is_started_again_for_what_is_said_next() {
     assert_eq!(rig.count(&Heard::Launch), 1);
     let asked = Instant::now();
     told.set();
+    rig.until(&Heard::Closed);
     rig.say(2, "after", 1);
     rig.completed(2);
-    // One that had not exited yet as it was asked is lost there instead.
-    rig.say(3, "later", 1);
-    rig.completed(3);
     assert_eq!(rig.count(&Heard::Launch), 2);
     assert_found_by_its_pipe(asked);
 }

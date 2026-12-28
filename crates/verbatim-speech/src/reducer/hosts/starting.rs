@@ -14,6 +14,7 @@ use verbatim_model::{LAST_SYNTH_START_LIMIT, SYNTH_START_LIMIT, UtteranceEnding}
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::speech::FromSpeech;
 
+use super::super::handing::Rest;
 use super::super::messages::{Effect, HostNumber, ToHost, ToHosts, ToPlane};
 use super::super::non_empty::NonEmpty;
 use super::super::{Step, after};
@@ -223,7 +224,7 @@ impl Step<'_> {
                 // again.
                 let why = format!("the synthesizer host did not start again: {why}");
                 match self.state.handed.back() {
-                    Some(on) if on.rest.is_some() => {
+                    Some(on) if matches!(on.rest, Rest::From(_)) => {
                         self.fail(self.state.handed.len().saturating_sub(1), &why);
                     }
                     Some(_) | None => self.fail_front(&why),

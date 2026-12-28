@@ -395,8 +395,14 @@ impl Step<'_> {
         };
         self.close_pipe(host);
         self.failed_at(up.first_setting(), None, why);
-        if let Some(generation) = up.speaking() {
-            self.hand_back(generation, &format!("the synthesizer host ended: {why}"));
+        match (up.owed().next(), up.speaking()) {
+            (Some(Owed::Speak { generation, .. }), _) => {
+                let why = format!("the synthesizer host ended: {why}");
+                self.synthesis_failed(*generation, &why);
+            }
+            // It had not come to the part, so the next host says it.
+            (_, Some(generation)) => self.drop_from(generation),
+            (_, None) => {}
         }
     }
 

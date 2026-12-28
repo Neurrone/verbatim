@@ -136,7 +136,7 @@ Nothing is added or changed. The field lives and ends with its utterance.
 
 ### Failures
 
-- **The host dies, hangs or fails a part:** as now, by `hand_back`, `fail` and `fail_front`. A host that cannot be started again fails the front of the queue, which is the announcement if one came meanwhile. The next start is then for the line.
+- **The host dies, hangs or fails a part:** as now, by `synthesis_failed`, `drop_from` for a part the host had not come to, and `fail_front`. A host that cannot be started again fails the front of the queue, which is the announcement if one came meanwhile. The next start is then for the line.
 - **Core says `Now` for a say-all that has just ended:** plain speech.
 - **An utterance of say-all's ends with marks not reached,** by a pause that new speech ended, a lost device or a failed synthesis. Today Core forgets the utterance and `SayAll` still reads, so a later notification would interrupt instead of cutting. Say-all's reading is not built, so nobody hears this yet. The rule its build must keep: such an end stops say-all. The reducer already tells every end.
 
