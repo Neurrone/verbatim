@@ -674,8 +674,10 @@ impl Live {
         // connection's end at the last step.
         if !scenario.exited() {
             scenario.expect_nothing_more();
-            // What Verbatim says from here on, as the run's windows close, is
-            // no step's.
+            // The steps' speech ends here in the recording. The run's windows
+            // close only after the walk, once Verbatim has quit, so nothing
+            // is said between here and the walk's end either, which `check
+            // dump` holds it to.
             if let Err(error) = scenario.mark_end() {
                 panic!("the steps' end could not be marked: {error}");
             }
@@ -693,6 +695,10 @@ impl Live {
                 if let Err(error) = scenario.ask_dump() {
                     panic!("check dump: {error}");
                 }
+                // Verbatim must be idle again after the dump, with its speech
+                // connection whole and nothing said meanwhile: the quit takes
+                // the connection's failure for its end.
+                scenario.expect_nothing_more();
             }
             // Checked once the run's logs are collected (`crate::registry`).
             Some(Check::Traced) | None => {}

@@ -178,9 +178,9 @@ pub fn find(name: &str) -> Option<ScenarioDef> {
 /// desktop, which has the focus once every window is minimized
 /// (`ScenarioRun::launch`), follows; no scenario asserts it.
 #[must_use]
-pub fn startup_speech(scenario: &ScenarioRun) -> Vec<crate::speech::Expected> {
-    let mut speech = vec![crate::speech::heard("sound: start")];
-    speech.extend(scenario.recording_announcement().map(crate::speech::heard));
+pub fn startup_speech(scenario: &ScenarioRun) -> Vec<&'static str> {
+    let mut speech = vec!["sound: start"];
+    speech.extend(scenario.recording_announcement());
     speech
 }
 

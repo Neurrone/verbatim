@@ -180,14 +180,6 @@ fn without_times(report: &str) -> String {
         .join("\n")
 }
 
-impl SpeechCollector {
-    /// [`Self::expect_sequence`] of `texts`, each heard in full.
-    fn expect(&mut self, texts: &[&str]) {
-        let expected: Vec<Expected> = texts.iter().map(|text| heard(text)).collect();
-        self.expect_sequence(&expected);
-    }
-}
-
 fn failure(run: impl FnOnce()) -> SpeechFailure {
     let payload = catch_unwind(AssertUnwindSafe(run)).expect_err("the assertion fails");
     *payload
@@ -209,12 +201,12 @@ fn every_wait_that_runs_out_is_marked_waited_out() {
         (
             "expect, not queued",
             vec![],
-            Box::new(|speech| speech.expect(&["a"])),
+            Box::new(|speech| speech.expect_sequence(&["a"])),
         ),
         (
             "expect, not ended",
             vec![queued(1, "a")],
-            Box::new(|speech| speech.expect(&["a"])),
+            Box::new(|speech| speech.expect_sequence(&["a"])),
         ),
         (
             "take_next",
@@ -226,12 +218,12 @@ fn every_wait_that_runs_out_is_marked_waited_out() {
         (
             "a mismatch",
             vec![queued(1, "b")],
-            Box::new(|speech| speech.expect(&["a"])),
+            Box::new(|speech| speech.expect_sequence(&["a"])),
         ),
         (
             "an ending otherwise than expected",
             vec![queued(1, "a"), ended(1, UtteranceEnding::Cancelled)],
-            Box::new(|speech| speech.expect(&["a"])),
+            Box::new(|speech| speech.expect_sequence(&["a"])),
         ),
     ];
     let marked: Vec<(&str, bool)> = waits
@@ -261,7 +253,7 @@ fn an_exact_sequence_heard_in_full_passes() {
         ended(1, UtteranceEnding::Completed),
         ended(2, UtteranceEnding::Completed),
     ]);
-    speech.expect(&["first", ""]);
+    speech.expect_sequence(&["first", ""]);
     speech.expect_nothing_more(None);
 }
 
@@ -272,7 +264,7 @@ fn an_utterance_in_between_fails_naming_where() {
         queued(2, "stray"),
         queued(3, "second"),
     ]);
-    let message = fails(move || speech.expect(&["first", "second"]));
+    let message = fails(move || speech.expect_sequence(&["first", "second"]));
     assert!(
         message.contains("first difference: utterance 1, character 1"),
         "{message}"
@@ -282,27 +274,23 @@ fn an_utterance_in_between_fails_naming_where() {
 #[test]
 fn a_text_that_only_contains_the_expected_text_fails() {
     let mut speech = collector(vec![queued(1, "Rate slider 119")]);
-    let message = fails(move || speech.expect(&["Rate slider 19"]));
+    let message = fails(move || speech.expect_sequence(&["Rate slider 19"]));
     assert!(message.contains("character 13"), "{message}");
 }
 
 #[test]
-fn every_utterance_must_end_as_expected_not_only_the_last() {
+fn every_utterance_must_be_heard_in_full_not_only_the_last() {
     let mut speech = collector(vec![
         queued(1, "first"),
         queued(2, "second"),
         ended(1, UtteranceEnding::Cancelled),
         ended(2, UtteranceEnding::Completed),
     ]);
-    fails(move || speech.expect(&["first", "second"]));
-
-    let mut speech = collector(vec![
-        queued(1, "first"),
-        queued(2, "second"),
-        ended(1, UtteranceEnding::Cancelled),
-        ended(2, UtteranceEnding::Completed),
-    ]);
-    speech.expect_sequence(&[cut_off("first"), heard("second")]);
+    let message = fails(move || speech.expect_sequence(&["first", "second"]));
+    assert_eq!(
+        message,
+        "the utterance \"first\" was expected to be heard in full, but ended Cancelled"
+    );
 }
 
 #[test]
@@ -328,9 +316,32 @@ fn anything_said_after_the_last_step_fails_the_scenario() {
         queued(2, "extra"),
         ended(2, UtteranceEnding::Completed),
     ]);
-    speech.expect(&["expected"]);
+    speech.expect_sequence(&["expected"]);
     let message = fails(move || speech.expect_nothing_more(Some(7)));
     assert_eq!(message, "said after the last step: [\"extra\"]");
+}
+
+/// A connection that failed once everything was taken fails the end's check,
+/// where [`SpeechCollector::take_until_the_end`] takes it for a normal end.
+#[test]
+fn a_connection_that_failed_after_the_last_step_fails_the_scenario() {
+    let failed = || {
+        let (mut speech, script) = scripted(Timeline::new(), HANG);
+        script.feed.send(None).expect("the reader is running");
+        speech
+            .reader
+            .take()
+            .expect("the reader is running")
+            .join()
+            .expect("the reader ends cleanly");
+        speech
+    };
+    assert_eq!(failed().take_until_the_end(), Ok(()));
+    let message = fails(move || failed().expect_nothing_more(None));
+    assert!(
+        message.starts_with("could not ask Verbatim whether it is idle"),
+        "{message}"
+    );
 }
 
 #[test]
@@ -365,7 +376,7 @@ fn a_pause_and_a_resume_are_asserted_in_order_apart_from_speech() {
     ]);
     speech.expect_paused();
     speech.expect_resumed();
-    speech.expect(&["held"]);
+    speech.expect_sequence(&["held"]);
     speech.expect_nothing_more(None);
     let mut speech = collector(vec![paused(false)]);
     let message = fails(move || speech.expect_paused());
@@ -389,7 +400,7 @@ fn a_sound_played_at_once_is_an_utterance_of_its_own() {
         indication: "exit".to_owned(),
         at: Time(0),
     }]);
-    speech.expect(&["sound: exit"]);
+    speech.expect_sequence(&["sound: exit"]);
 }
 
 #[test]
@@ -422,9 +433,9 @@ fn the_not_responding_sound_is_noted_once_read() {
         },
     ]);
     assert!(!speech.not_responding_heard());
-    speech.expect(&["sound: exit"]);
+    speech.expect_sequence(&["sound: exit"]);
     assert!(!speech.not_responding_heard());
-    speech.expect(&["sound: app-not-responding"]);
+    speech.expect_sequence(&["sound: app-not-responding"]);
     assert!(speech.not_responding_heard());
 }
 
@@ -456,7 +467,7 @@ fn an_utterance_is_filed_under_its_step_whatever_the_runs_clock_reads() {
             ended(1, UtteranceEnding::Completed),
             ended(2, UtteranceEnding::Completed),
         ]);
-        speech.expect(&["before the key", "after the key"]);
+        speech.expect_sequence(&["before the key", "after the key"]);
         let steps: Vec<Option<String>> = speech
             .latency_rows()
             .into_iter()
@@ -480,7 +491,7 @@ fn a_latency_row_tells_stamps_out_of_order() {
         started(1),
         ended(1, UtteranceEnding::Completed),
     ]);
-    speech.expect(&["first"]);
+    speech.expect_sequence(&["first"]);
     assert_eq!(
         speech.latency_rows(),
         [LatencyRow {
@@ -529,7 +540,7 @@ fn the_readers_end_after_the_connections_end_is_not_a_failure() {
         queued(1, "last"),
         ended(1, UtteranceEnding::Completed),
     ]);
-    speech.expect(&["last"]);
+    speech.expect_sequence(&["last"]);
     script.feed.send(None).expect("the reader is running");
     assert_eq!(speech.take_until_the_end(), Ok(()));
     speech
@@ -563,10 +574,10 @@ fn a_failure_prints_the_sequences_the_steps_trace_and_the_failed_step_in_full() 
         queued(1, "first"),
         ended(1, UtteranceEnding::Completed),
     ]);
-    speech.expect(&["first"]);
+    speech.expect_sequence(&["first"]);
     timeline.push_keys(&["downarrow"]);
     script.feed(vec![traced(2, "stray", stray)]);
-    let failed = failure(move || speech.expect(&["second"]));
+    let failed = failure(move || speech.expect_sequence(&["second"]));
     assert_eq!(failed.point.trace, Some(stray));
 
     let lines = [format!(
@@ -601,7 +612,7 @@ fn an_utterance_never_queued_is_traced_by_the_steps_newest_utterance_or_by_none(
         traced(1, "first", heard_first),
         ended(1, UtteranceEnding::Completed),
     ]);
-    let failed = failure(move || speech.expect(&["first", "second"]));
+    let failed = failure(move || speech.expect_sequence(&["first", "second"]));
     assert_eq!(failed.point.trace, Some(heard_first));
     assert_eq!(
         trace_lines_in(&failed.point.report(&failed.message, &timeline, Ok(&[]))),
@@ -616,9 +627,9 @@ fn an_utterance_never_queued_is_traced_by_the_steps_newest_utterance_or_by_none(
         queued(1, "before"),
         ended(1, UtteranceEnding::Completed),
     ]);
-    speech.expect(&["before"]);
+    speech.expect_sequence(&["before"]);
     timeline.push_keys(&["downarrow"]);
-    let failed = failure(move || speech.expect(&["after"]));
+    let failed = failure(move || speech.expect_sequence(&["after"]));
     assert_eq!(failed.point.trace, None);
     assert_eq!(
         trace_lines_in(&failed.point.report(&failed.message, &timeline, Ok(&[]))),

@@ -1,9 +1,9 @@
-//! What a scenario launches, and its files and events on the agent's machine.
+//! What a scenario launches, and its files on the agent's machine.
 
 use std::io;
 use std::time::Duration;
 
-use verbatim_agent::protocol::{EventOutcome, ProcessExit, ProcessInfo, WindowInfo};
+use verbatim_agent::protocol::{ProcessExit, ProcessInfo, WindowInfo};
 
 use super::cleanup::{Closing, close_launch};
 use super::starting::{Launch, Start};
@@ -184,40 +184,6 @@ impl ScenarioRun {
         self.agent
             .wait_for_job_process(pid, image, &[], timeout)
             .map(|(joined, _)| joined)
-    }
-
-    /// Creates the named event `name` on the agent's machine, not yet set,
-    /// for a process the scenario launched to set and
-    /// [`ScenarioRun::wait_for_event`] to wait on.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn create_event(&mut self, name: &str) -> io::Result<()> {
-        self.agent.create_event(name)
-    }
-
-    /// Waits up to `timeout` for `pid` to set the event `name`
-    /// [`ScenarioRun::create_event`] created: the evidence that the process
-    /// reached the point that sets it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails, `pid` exits first, or the
-    /// event is not set within `timeout`.
-    pub fn wait_for_event(&mut self, name: &str, pid: u32, timeout: Duration) -> io::Result<()> {
-        match self.agent.wait_for_event(name, pid, timeout)? {
-            EventOutcome::Signalled => Ok(()),
-            EventOutcome::Exited { exit_code } => Err(io::Error::other(format!(
-                "process {pid} exited ({exit_code:?}) before it set {name:?}"
-            ))),
-            EventOutcome::JobProcessFailed(exit) => Err(io::Error::other(format!(
-                "process {pid}'s job had {exit:?} fail before it set {name:?}"
-            ))),
-            EventOutcome::TimedOut => Err(io::Error::other(format!(
-                "process {pid} did not set {name:?} within {timeout:?}"
-            ))),
-        }
     }
 
     /// The process id of the program the scenario launched last, and the

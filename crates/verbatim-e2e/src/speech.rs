@@ -5,7 +5,7 @@
 //! sound played at once for an event, which reads as `sound:` and its
 //! indication. The reader's start is asserted here, with
 //! [`SpeechCollector::expect_sequence`]: the next utterances are exactly a
-//! list, each with its exact text, in the order given, ending as expected,
+//! list, each with its exact text, in the order given, heard in full,
 //! and nothing else in between. Every step's speech is taken whole, and
 //! [`crate::scenario_file`] holds it to the scenario's snapshot. A pause or
 //! resume of speech, which Verbatim reports apart from utterances, is
@@ -40,7 +40,6 @@
 //! a frame that arrived meanwhile was recorded only once the request was
 //! answered, so the timeline put it late, after the step it preceded.
 
-mod expected;
 mod failure;
 mod idle;
 mod moments;
@@ -59,7 +58,6 @@ use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::{Backwards, Time};
 
 use crate::timeline::Timeline;
-pub use expected::{Ending, Expected, cut_off, heard};
 pub use failure::{FailurePoint, SpeechFailure};
 
 /// How long a run waits for each expected utterance to be queued, then for each

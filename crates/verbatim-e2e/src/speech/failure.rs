@@ -6,7 +6,6 @@ use std::ops::Range;
 use verbatim_model::TraceId;
 
 use super::Utterance;
-use super::expected::Expected;
 use crate::timeline::Timeline;
 
 /// A failed speech assertion: the payload a [`SpeechCollector`](super::SpeechCollector)
@@ -103,20 +102,19 @@ impl FailurePoint {
 /// The `expected` sequence and the `actual` one so far, `{:?}` escaped,
 /// with the index of the first utterance that differs and, when both have
 /// one there, the first character that differs in it.
-pub(super) fn describe_mismatch(expected: &[Expected], actual: &[Utterance]) -> String {
-    let expected_texts: Vec<&str> = expected.iter().map(|item| item.text.as_str()).collect();
+pub(super) fn describe_mismatch(expected: &[&str], actual: &[Utterance]) -> String {
     let actual_texts: Vec<&str> = actual.iter().map(|item| item.text.as_str()).collect();
     let mut out = String::new();
     let _ = writeln!(out, "speech did not match");
-    let _ = writeln!(out, "expected: {expected_texts:?}");
+    let _ = writeln!(out, "expected: {expected:?}");
     let _ = writeln!(out, "actual:   {actual_texts:?}");
-    let first = expected_texts
+    let first = expected
         .iter()
         .zip(&actual_texts)
         .position(|(want, got)| want != got);
     match first {
         Some(index) => {
-            let want = expected_texts[index];
+            let want = expected[index];
             let got = actual_texts[index];
             let character = want
                 .chars()
