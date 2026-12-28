@@ -558,3 +558,26 @@ fn the_command_that_saves_tells_of_the_savers_word() {
     assert_eq!(did, [notice, "dialog answer 4, not saved", notice]);
     rig.pass(PUMP_MAX_DELAY).nothing();
 }
+
+/// What waits for a save is read back from its line in the recording as what it was,
+/// though no line says which kind it is.
+#[test]
+fn what_waits_for_a_save_reads_back_from_its_line() {
+    let device = Box::new(Problem::NotRunning(SettingAt::output_device()));
+    let number = number(7);
+    for (waits, line) in [
+        (WaitingKeep::Whole(number), "7"),
+        (
+            WaitingKeep::ButDevice { number, device },
+            r#"{"number":7,"device":{"NotRunning":{"owner":"Verbatim","name":"audio.output_device"}}}"#,
+        ),
+        (
+            WaitingKeep::Command(SavingCommand::SaveConfiguration),
+            r#""SaveConfiguration""#,
+        ),
+    ] {
+        assert_eq!(serde_json::to_string(&waits).expect("a line"), line);
+        let read: WaitingKeep = serde_json::from_str(line).expect("it reads back");
+        assert_eq!(read, waits);
+    }
+}
