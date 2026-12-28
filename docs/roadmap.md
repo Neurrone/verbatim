@@ -59,14 +59,6 @@ Speech in Core's process on its own thread: one record per utterance, stale focu
 - Exit: the old speech lanes and locks are gone, and the speech scenarios pass.
 - [Speech reducer](roadmap/speech-reducer.md).
 
-### The GUI
-
-The settings dialog and what every later window stands on, ready for windows of extensions, so that each setting of the phases after it arrives with its control.
-
-- Depends on: the speech reducer, whose one message with all the settings changes the synthesizer.
-- Exit: every setting Verbatim reads can be changed in the dialog, or has a stated reason, and a check holds that.
-- [The GUI](roadmap/gui.md).
-
 ### Rules-only extensions
 
 Extensions that hold only rules, which correct what applications report wrongly: read from a folder beside Verbatim, sent to the readers by generation, and reloaded while Verbatim runs.
@@ -74,6 +66,14 @@ Extensions that hold only rules, which correct what applications report wrongly:
 - Depends on: the skeleton's typed protocol and common reads.
 - Exit: a rule is edited and reloaded with no build and no restart, and no focus is lost during a reload.
 - [Rules-only extensions](roadmap/rules-only-extensions.md).
+
+### The GUI
+
+The settings dialog and what every later window stands on, ready for windows of extensions, so that each setting of the phases after it arrives with its control.
+
+- Depends on: the speech reducer, whose one message with all the settings changes the synthesizer. It comes after rules-only extensions, which need nothing of it, and before the first piece that adds settings (Dickson, 2026-12-29).
+- Exit: every setting Verbatim reads can be changed in the dialog, or has a stated reason, and a check holds that.
+- [The GUI](roadmap/gui.md).
 
 ### Events and objects
 
@@ -408,8 +408,8 @@ One line of work builds the pieces in order. The items are the open ones of each
 | Piece | Open items | Small | Medium | Large | Process | Hours | Ends, likely | Ends, slow |
 |---|---|---|---|---|---|---|---|---|
 | Speech reducer | 15 | 6 | 8 | 1 | 0 | 5.2 | 2026-12-29 | 2026-12-29 |
-| The GUI | 3 | 1 | 1 | 0 | 0 | 0.5 | 2026-12-29 | 2026-12-29 |
 | Rules-only extensions | 26 | 6 | 11 | 5 | 0 | 13.5 | 2026-12-31 | 2027-01-01 |
+| The GUI | 3 | 1 | 1 | 0 | 0 | 0.5 | 2026-12-31 | 2027-01-01 |
 | Events and objects | 107 | 35 | 21 | 11 | 0 | 33.4 | 2027-01-04 | 2027-01-06 |
 | Text, editing and native lists | 91 | 17 | 21 | 13 | 0 | 33.5 | 2027-01-08 | 2027-01-11 |
 | Focus and announcements | 84 | 20 | 22 | 9 | 0 | 26.8 | 2027-01-11 | 2027-01-16 |
