@@ -21,6 +21,8 @@ use verbatim_scenario_replay::{Options, Replayed, replay_with};
 use verbatim_windows_calls::api::{Asked, Call, ProcessCall, Registration};
 
 use super::at_once::each;
+use super::copies::copy_folder;
+use super::desktop::replaying;
 use super::dumps::{Loaded, ask, cut, dump, load};
 use super::low::launched_after;
 use super::recorded::loaded;
@@ -642,15 +644,21 @@ fn assert_each_cut_lists_nothing(loaded: &Loaded, wanted: impl Fn(u64) -> bool) 
 /// past the cut is not held against it.
 #[test]
 fn a_run_cut_at_every_line_replays() {
-    on_own_desktop!();
-    let names = Names::new("cut-at-every-line");
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    let Dumped { folder, .. } = dumped(&mut guardian, &names);
-    assert_eq!(guardian.exited(), 0);
-    let loaded = load(&folder);
-    let times = times_of(&loaded);
-    let processes = processes(&loaded);
+    let made = made_on_own_desktop!(|made: &Path| {
+        let names = Names::new("cut-at-every-line");
+        let mut guardian = Guardian::start(&names, &[], None);
+        guardian.core_started();
+        let Dumped { folder, .. } = dumped(&mut guardian, &names);
+        assert_eq!(guardian.exited(), 0);
+        copy_folder(&folder, &made.join("dump"));
+    });
+    replaying(move || each_cut_replays(&load(&made.join("dump"))));
+}
+
+/// Holds that `loaded` replays cut at every line.
+fn each_cut_replays(loaded: &Loaded) {
+    let times = times_of(loaded);
+    let processes = processes(loaded);
     let kinds = processes.iter().flat_map(kinds_of);
     let made: BTreeSet<String> = kinds
         .filter(|(_, at)| times.binary_search(at).is_ok())
@@ -659,7 +667,7 @@ fn a_run_cut_at_every_line_replays() {
     let unmade = KINDS.iter().filter(|kind| !made.contains(**kind));
     let unmade: Vec<_> = unmade.collect();
     assert!(unmade.is_empty(), "no cut of {unmade:?}, only of {made:?}");
-    let ((cuts, notes), found) = cut_at_each(&loaded, &times);
+    let ((cuts, notes), found) = cut_at_each(loaded, &times);
     assert!(cuts > 0 && notes > 0, "no cut inside a turn");
     let some: Vec<_> = found.iter().take(20).collect();
     assert!(found.is_empty(), "{} listed: {some:#?}", found.len());

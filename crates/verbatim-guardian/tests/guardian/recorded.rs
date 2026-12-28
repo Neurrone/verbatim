@@ -21,8 +21,11 @@ use verbatim_scenario_replay::recording::{Process, Role};
 use verbatim_scenario_replay::whole::{Checked, Checks, Of, check};
 use verbatim_windows_calls::api::{Call, MenuCall, ProcessCall};
 
+use super::copies::copy_folder;
+use super::desktop::replaying;
 use super::dumps::ask;
 use super::low::launched_after;
+use super::removed::each_line_is_missed;
 use super::traces::dumps_all;
 use super::{BOUND, GUARDIAN, Guardian, InjectedFault, Names, bound, inject, pid_of, quit};
 
@@ -302,48 +305,62 @@ pub fn replays(names: &Names, whole: Folder, generations: &[u32]) {
 /// itself with its own readers, and each fails with the other's.
 #[test]
 fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
-    on_own_desktop!();
-    let names = Names::new("recorded-crash");
-    let mut core = 0;
-    let folder = recorded(&names, None, |guardian| {
-        core = guardian.core_started();
-        guardian.expect_once("Core is ready");
-        let listener = launched_after(guardian, LISTENER, 0);
-        readers_copied(&names.copies().join("recording"), core);
-        let listener = ProcessHandle::open(listener, Access::WatchAndEnd);
-        let killed = listener.expect("it opens").terminate(KILLED);
-        killed.expect("the listener ends");
-        guardian.expect("decision=Exited(");
-        // Core alone holds a killed reader's ring, and saves its last lines on
-        // its dump thread: a Core that crashes before it has loses them.
-        guardian.expect_once("the rest of a process's log was saved");
-        inject(&names, InjectedFault::Crash);
-        let ended = guardian.expect("Core exited abnormally");
-        assert!(ended.contains("Crashed(3221225477)"), "{ended}");
-        guardian.core_started();
-        // Core's own line, in no fixed order with the guardian's of its start.
-        guardian.expect_once(" core-2 info processes [-] Core is ready");
+    let made = made_on_own_desktop!(|made: &Path| {
+        let names = Names::new("recorded-crash");
+        let mut core = 0;
+        let folder = recorded(&names, None, |guardian| {
+            core = guardian.core_started();
+            guardian.expect_once("Core is ready");
+            let listener = launched_after(guardian, LISTENER, 0);
+            readers_copied(&names.copies().join("recording"), core);
+            let listener = ProcessHandle::open(listener, Access::WatchAndEnd);
+            let killed = listener.expect("it opens").terminate(KILLED);
+            killed.expect("the listener ends");
+            guardian.expect("decision=Exited(");
+            // Core alone holds a killed reader's ring, and saves its last lines on
+            // its dump thread: a Core that crashes before it has loses them.
+            guardian.expect_once("the rest of a process's log was saved");
+            inject(&names, InjectedFault::Crash);
+            let ended = guardian.expect("Core exited abnormally");
+            assert!(ended.contains("Crashed(3221225477)"), "{ended}");
+            guardian.core_started();
+            // Core's own line, in no fixed order with the guardian's of its start.
+            guardian.expect_once(" core-2 info processes [-] Core is ready");
+        });
+
+        let whole = loaded(&folder);
+        let files = files(&folder.join(DATABASE)).expect("the recording lists its files");
+        eprintln!("{files}");
+        let dump = format!("crash-core-{core}-1-crash.dmp");
+        let listed: Vec<&str> = files.listed.iter().map(|(file, _)| &*file.name).collect();
+        assert_eq!(listed, [dump.as_str()]);
+        assert_eq!(files.wrong(), Vec::<String>::new());
+        let bytes = std::fs::read(folder.join(&dump)).expect("the dump");
+        assert!(bytes.starts_with(b"MDMP"), "it is no minidump");
+        assert_eq!(names.dumps(), Vec::<String>::new());
+
+        assert_eq!(cuts(&whole), Vec::<String>::new());
+        assert_eq!(ended(&whole, is_core), (1, 1));
+        let (clean, killed) = ended(&whole, is_reader);
+        assert!(clean > 0, "the second Core's readers");
+        assert_eq!(killed, 1, "the first Core's listener");
+        copy_folder(&folder, &made.join("recording"));
     });
+    replaying(move || {
+        let whole = loaded(&made.join("recording"));
+        each_line_is_missed(&whole);
+        replays(
+            &Names::new("recorded-crash-replays"),
+            whole.clone(),
+            &[1, 2],
+        );
+        fail_with_the_other_cores_readers(whole);
+    });
+}
 
-    let whole = loaded(&folder);
-    let files = files(&folder.join(DATABASE)).expect("the recording lists its files");
-    eprintln!("{files}");
-    let dump = format!("crash-core-{core}-1-crash.dmp");
-    let listed: Vec<&str> = files.listed.iter().map(|(file, _)| &*file.name).collect();
-    assert_eq!(listed, [dump.as_str()]);
-    assert_eq!(files.wrong(), Vec::<String>::new());
-    let bytes = std::fs::read(folder.join(&dump)).expect("the dump");
-    assert!(bytes.starts_with(b"MDMP"), "it is no minidump");
-    assert_eq!(names.dumps(), Vec::<String>::new());
-
-    assert_eq!(cuts(&whole), Vec::<String>::new());
-    assert_eq!(ended(&whole, is_core), (1, 1));
-    let (clean, killed) = ended(&whole, is_reader);
-    assert!(clean > 0, "the second Core's readers");
-    assert_eq!(killed, 1, "the first Core's listener");
-    super::removed::each_line_is_missed(&whole);
-    let mut swapped = whole.clone();
-    replays(&names, whole, &[1, 2]);
+/// Holds that each Core of the recording `swapped` fails to replay with the
+/// other's readers.
+fn fail_with_the_other_cores_readers(mut swapped: Folder) {
     for log in &mut swapped.logs {
         if let LogId::Reader { generation, .. } = &mut log.id {
             *generation = NonZeroU32::new(3 - generation.get()).expect("the other Core's");
@@ -610,7 +627,7 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
         let root = &closes(log)[threads::MAIN];
         assert_eq!(root, &["a panic caught by start fault"], "{}", log.id);
     }
-    super::removed::each_line_is_missed(&whole);
+    each_line_is_missed(&whole);
     replays(&names, whole, &[1]);
 }
 
@@ -723,5 +740,5 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
         "{readers} readers: {quit:?}"
     );
     assert_eq!([stopped, ended], ["stopped Quit", "ended Code(0)"]);
-    super::removed::each_line_is_missed(&whole);
+    each_line_is_missed(&whole);
 }

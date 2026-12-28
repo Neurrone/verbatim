@@ -91,7 +91,7 @@ fn copy_into(from: &Path, folder: &Path) -> PathBuf {
 }
 
 /// Makes the folder `from` again at `to`, each file it holds a link.
-fn copy_folder(from: &Path, to: &Path) {
+pub fn copy_folder(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("a folder for the copies");
     for entry in std::fs::read_dir(from).expect("the folder copied is read") {
         let entry = entry.expect("an entry");

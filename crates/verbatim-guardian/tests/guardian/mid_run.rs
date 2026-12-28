@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -38,6 +38,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 use super::at_once::each;
+use super::copies::copy_folder;
+use super::desktop::replaying;
 use super::dumps::ask;
 use super::recorded::{loaded, recorded};
 use super::{GUARDIAN, Names, bound};
@@ -496,10 +498,18 @@ fn a_window_goes() {
 /// form of line one holds is noticed once it is gone.
 #[test]
 fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
-    on_own_desktop!();
-    let mut names = Names::new("mid-run");
-    names.ring = RINGS;
-    let folder = recorded(&names, None, |guardian| {
+    let made = made_on_own_desktop!(|made: &Path| {
+        let mut names = Names::new("mid-run");
+        names.ring = RINGS;
+        copy_folder(&run_of_many_asks(&names), &made.join("recording"));
+    });
+    replaying(move || begun_in_mid_run_replays(&made.join("recording")));
+}
+
+/// Records a run, whose readers each write a checkpoint and hear a window go, in
+/// `names`' folder.
+fn run_of_many_asks(names: &Names) -> PathBuf {
+    recorded(names, None, |guardian| {
         guardian.core_started();
         guardian.expect_once("Core is ready");
         let client = Client::connect_pipe_named(&names.control);
@@ -509,8 +519,13 @@ fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
         // Each reader hears events by now, as Core has asked it.
         a_window_goes();
         ask(&mut client, ASKS - 1, until);
-    });
-    let whole = loaded(&folder);
+    })
+}
+
+/// Holds what the test does of the run recorded in `folder`, whole and begun in the
+/// middle of it.
+fn begun_in_mid_run_replays(folder: &Path) {
+    let whole = loaded(folder);
     let run = Run::of(&whole);
     let core = |core, reader| Begins {
         core,

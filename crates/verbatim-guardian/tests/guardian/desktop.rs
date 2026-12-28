@@ -26,13 +26,20 @@
 //! process it starts, is in a job the parent ends at its own limit,
 //! [`CHILD_BOUND`], or once the child has ended, and which ends them too
 //! if the parent itself is ended.
+//!
+//! A test that replays its run many times makes only the run there
+//! ([`made_on_own_desktop`]) and replays it in the parent ([`replaying`]): the
+//! child's limit is for what a run waits on, and seconds of replaying beside
+//! other work ran out of it (Claude, 2026-12-28).
 
+use std::convert::Infallible;
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use verbatim_test_temp::TempFolder;
@@ -64,9 +71,24 @@ macro_rules! on_own_desktop {
     () => {
         if !crate::desktop::in_child() {
             fn here() {}
-            return crate::desktop::run(std::any::type_name_of_val(&here));
+            drop(crate::desktop::run(std::any::type_name_of_val(&here)));
+            return;
         }
     };
+}
+
+/// Runs the test it is called in as [`on_own_desktop`] does, but the child only
+/// as far as `$make`, given a folder to leave what it makes in; the test then goes
+/// on in this process, with that folder.
+macro_rules! made_on_own_desktop {
+    ($make:expr) => {{
+        fn here() {}
+        if crate::desktop::in_child() {
+            $make(&crate::desktop::made_in());
+            return;
+        }
+        crate::desktop::run(std::any::type_name_of_val(&here))
+    }};
 }
 
 /// Numbers this process's desktops, so that each is new.
@@ -116,6 +138,35 @@ pub fn in_child() -> bool {
     true
 }
 
+/// In the child, the folder [`run`] gives its caller.
+pub fn made_in() -> PathBuf {
+    let output = std::env::var_os(OUTPUT).expect("the child's output file");
+    let folder = Path::new(&output).parent();
+    folder.expect("the output's folder").to_owned()
+}
+
+/// How long the replays of a run made in a child may take: a hang limit, within
+/// nextest's 30 seconds of the whole test with the child's [`CHILD_BOUND`].
+const REPLAYS_BOUND: Duration = Duration::from_secs(15);
+
+/// Runs `replays`, on a thread of its own, and fails where it does not end within
+/// [`REPLAYS_BOUND`].
+pub fn replaying(replays: impl FnOnce() + Send + 'static) {
+    let (ends, ended) = channel::<Infallible>();
+    let thread = std::thread::spawn(move || {
+        let _ends = ends;
+        replays();
+    });
+    let Err(why) = ended.recv_timeout(REPLAYS_BOUND);
+    assert!(
+        why == RecvTimeoutError::Disconnected,
+        "the replays did not end within {REPLAYS_BOUND:?}"
+    );
+    if let Err(panicked) = thread.join() {
+        std::panic::resume_unwind(panicked);
+    }
+}
+
 /// In the child, when every wait of its test ends, however long the wait's
 /// own bound; elsewhere none.
 pub fn deadline() -> Option<Instant> {
@@ -124,8 +175,9 @@ pub fn deadline() -> Option<Instant> {
 
 /// Runs the test whose function `here`, as [`on_own_desktop`] names it,
 /// is in, alone in a child on a desktop of its own, and fails with the
-/// child's output unless it passed.
-pub fn run(here: &str) {
+/// child's output unless it passed. Gives the folder the child had for what it
+/// makes ([`made_in`]).
+pub fn run(here: &str) -> TempFolder {
     let path = here.strip_suffix("::here").expect("a function in the test");
     let (_, test) = path.split_once("::").expect("a test in this executable");
     let folder = TempFolder::new_in(Path::new(super::TEMP), "guardian-desktop");
@@ -215,7 +267,7 @@ pub fn run(here: &str) {
     } else {
         eprintln!("{said}");
         drop(desktop);
-        return;
+        return folder;
     };
     panic!("{test}, run on a desktop of its own, {failed}; its output:\n{said}");
 }
