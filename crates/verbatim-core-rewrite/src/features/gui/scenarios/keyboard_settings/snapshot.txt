@@ -4,52 +4,58 @@ step 1: start-reader
 sound start
 say Text edit multi line alpha
 
-step 2: press verbatim+control+k
-say Verbatim Settings: Keyboard dialog
+step 2: press verbatim+v, then press s
+cut Verbatim menu
+say Verbatim Settings: General dialog
+say Categories: list Alt+ c
+say General 1 of 4
+
+step 3: press control+shift+tab, then press tab
+cut Keyboard 4 of 4
 say Keyboard property page
 say Keyboard layout: combo box desktop collapsed The laptop layout also makes Caps Lock a Verbatim key, unless you have changed which keys are checked below. Alt+ k
 
-step 3: press tab
+step 4: press tab
 say Select Verbatim Modifier Keys list Alt+ s
 say caps lock check box not checked
 
-step 4: press downarrow
+step 5: press downarrow
 say numpad insert check box checked
 
-step 5: press space
+step 6: press space
 say not checked
 
-step 6: press downarrow
+step 7: press downarrow
 say insert check box checked
 
-step 7: press space
+step 8: press space
 say not checked
 
-step 8: press alt+a
+step 9: press alt+a
 say Invalid configuration dialog At least one key must be used as the Verbatim key. Category: "Keyboard" Option: "Select Verbatim Modifier Keys"
 say OK button
 
-step 9: press enter
+step 10: press enter
 say Verbatim Settings: Keyboard dialog
 say Keyboard property page
 say Select Verbatim Modifier Keys list Alt+ s
 say insert check box not checked
 
-step 10: press space
+step 11: press space
 say checked
 
-step 11: press alt+k
+step 12: press alt+k
 say Keyboard layout: combo box desktop collapsed The laptop layout also makes Caps Lock a Verbatim key, unless you have changed which keys are checked below. Alt+ k
 
-step 12: press downarrow
+step 13: press downarrow
 say laptop
 
-step 13: press alt+a
+step 14: press alt+a
 say Categories: list Alt+ c
 say Keyboard 4 of 4
 
-step 14: press verbatim+control+shift+rightarrow
+step 15: press verbatim+control+shift+rightarrow
 say Pitch 50
 
-step 15: quit-reader
+step 16: quit-reader
 sound exit

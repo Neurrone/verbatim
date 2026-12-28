@@ -4,70 +4,63 @@ step 1: start-reader
 sound start
 say Text edit multi line alpha
 
-step 2: press verbatim+control+s
-say Select Synthesizer dialog
-say Synthesizer: combo box eSpeak NG collapsed Alt+ s
+step 2: press verbatim+v, then press s
+cut Verbatim menu
+say Verbatim Settings: General dialog
+say Categories: list Alt+ c
+say General 1 of 4
 
-step 3: press verbatim+control+v
-say Verbatim Settings: Speech dialog
+step 3: press downarrow, then press alt+r
+cut Speech 2 of 4
 say Speech property page
-say Synthesizer grouping
-say edit read only multi line eSpeak NG
-
-step 4: press alt+r
 say Rate: slider 100 Alt+ r
 
-step 5: press downarrow
+step 4: press downarrow
 say 99
 
-step 6: press escape
-say Select Synthesizer dialog
-say Synthesizer: combo box eSpeak NG collapsed Alt+ s
-
-step 7: press verbatim+control+v
-say Verbatim Settings: Speech dialog
-say Speech property page
-say Synthesizer grouping
-say edit read only multi line eSpeak NG
-
-step 8: press alt+r
-say Rate: slider 100 Alt+ r
-
-step 9: press downarrow
-say 99
-
-step 10: press alt+o, then press tab, then press tab
+step 5: press alt+o, then press tab, then press tab
 cut Volume: slider 100 Alt+ o
 cut Delayed descriptions for characters on cursor movement check box not checked Alt+ d
 say Capital pitch change percentage edit selected 30
 
-step 11: type 50
+step 6: type 50
 say selection removed
 
-step 12: press enter
-say Select Synthesizer dialog
-say Synthesizer: combo box eSpeak NG collapsed Alt+ s
+step 7: press alt+a
+say Categories: list Alt+ c
+say Speech 2 of 4
 
-step 13: press verbatim+control+v
-say Verbatim Settings: Speech dialog
+step 8: press tab
 say Speech property page
 say Synthesizer grouping
 say edit read only multi line eSpeak NG
 
-step 14: press tab, then press enter
+step 9: press tab, then press enter
 cut Change... button Alt+ h
 say Select Synthesizer dialog
 say Synthesizer: combo box eSpeak NG collapsed Alt+ s
 
-step 15: press downarrow, then press enter
-cut Windows OneCore voices
+step 10: press escape
 say Verbatim Settings: Speech dialog
 say Speech property page
 say Synthesizer grouping
 say Change... button Alt+ h
 
-step 16: press tab
+step 11: press enter
+say Select Synthesizer dialog
+say Synthesizer: combo box eSpeak NG collapsed Alt+ s
+
+step 12: press downarrow
+say Windows OneCore voices
+
+step 13: press enter
+say Verbatim Settings: Speech dialog
+say Speech property page
+say Synthesizer grouping
+say Change... button Alt+ h
+
+step 14: press tab
 say Voice: combo box Microsoft David collapsed Alt+ v
 
-step 17: quit-reader
+step 15: quit-reader
 sound exit

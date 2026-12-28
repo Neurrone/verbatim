@@ -4,27 +4,33 @@ step 1: start-reader
 sound start
 say Text edit multi line alpha
 
-step 2: press verbatim+control+u
-say Verbatim Settings: Audio dialog
+step 2: press verbatim+v, then press s
+cut Verbatim menu
+say Verbatim Settings: General dialog
+say Categories: list Alt+ c
+say General 1 of 4
+
+step 3: press a, then press tab
+cut Audio 3 of 4
 say Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer.
 say Audio output device: combo box Default output device collapsed Alt+ d
 
-step 3: press tab
+step 4: press tab
 say Volume of Verbatim sounds follows voice volume check box not checked
 
-step 4: press tab
+step 5: press tab
 say Volume of Verbatim sounds slider 100
 
-step 5: press downarrow
+step 6: press downarrow
 say 99
 
-step 6: press alt+a
+step 7: press alt+a
 say Categories: list Alt+ c
 say Audio 3 of 4
 
-step 7: press tab
+step 8: press tab
 say Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer.
 say Audio output device: combo box Default output device collapsed Alt+ d
 
-step 8: quit-reader
+step 9: quit-reader
 sound exit

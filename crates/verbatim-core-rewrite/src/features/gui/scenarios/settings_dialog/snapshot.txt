@@ -53,8 +53,11 @@ say Volume of Verbatim sounds slider 100
 step 15: press downarrow
 say 99
 
-step 16: press verbatim+control+g
-nothing
+step 16: press verbatim+v, then press s
+cut Verbatim menu
+say Verbatim Settings: Audio dialog
+say Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer.
+say Volume of Verbatim sounds slider 99
 
 step 17: press shift+tab
 say Volume of Verbatim sounds follows voice volume check box not checked

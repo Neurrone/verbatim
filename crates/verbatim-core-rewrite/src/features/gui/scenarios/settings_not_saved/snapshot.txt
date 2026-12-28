@@ -1,0 +1,23 @@
+# Verbatim's expected speech for settings_not_saved.
+
+step 1: start-reader
+sound start
+say Text edit multi line alpha
+
+step 2: press verbatim+v, then press s
+cut Verbatim menu
+say Verbatim Settings: General dialog
+say Categories: list Alt+ c
+say General 1 of 4
+
+step 3: press verbatim+control+c
+say Error dialog Could not save configuration - probably read only file system
+say OK button
+
+step 4: press enter
+say Verbatim Settings: General dialog
+say Categories: list Alt+ c
+say General 1 of 4
+
+step 5: quit-reader
+sound exit
