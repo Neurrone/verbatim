@@ -21,6 +21,7 @@ So that a new fact read from an application changes few files. The first two com
 - [ ] A UI Automation focus and every other focus share one ending, from where the walk met the held ancestry to the commit; today it is written twice (`gain_element` and `read_and_commit`). Before the first step that judges a focus. With it goes the handling of `PastDue` in reads, which never give it.
 - [ ] Whether a control is presented is a table of behaviours, as its name, role and states are, before the first class that overrides it. The set of behaviours, 64 at most, says so at compile time.
 - [ ] A fact read once for each program has one owner in the readers. Integer window messages are declared once.
+- [ ] `Subtree::Uia` goes, with its resumed form and its tests (Dickson, 2026-12-28): the walk below a control by a UI Automation walker, which Core never asks for. `Subtree::Raw` walks UI Automation's children too, and no site of [the typed protocol](../design/typed-protocol.md) needs the other, whose two sentences on it are corrected.
 
 ### Rules for corrections
 

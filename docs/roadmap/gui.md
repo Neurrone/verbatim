@@ -24,6 +24,9 @@ How the messages, the pages and the dialog's state work, and how a setting, a co
 - [ ] A menu item is one row of a table; today one is written in seven places.
 - [ ] What `verbatim-windows-calls`' dependency on `verbatim-settings` costs is measured, and the dependency removed if it is worth it: by it 40 of 59 packages rebuild when a setting changes, not 17.
 - [ ] The hidden frame's window property, which nothing reads, goes (`crates/verbatim-gui/src/hidden_frame.rs`).
+- [ ] Verbatim's dialogs open in the centre of the screen, as NVDA's do (`CentreOnScreen`, `nvda/source/gui/settingsDialogs.py` 280, and again at 562 once the size is set). Ours call wxWidgets' `Centre()` (`crates/verbatim-gui/cpp/gui.cpp`), which goes by the parent window; the parent is the hidden frame, for which NVDA centres on the screen too (`nvda/source/gui/message.py` 987 to 991). Whoever builds it compares each dialog's place and size on the screen with NVDA's.
+- [ ] The dialogs follow the display's scaling, beyond NVDA (Dickson, 2026-12-28): text and controls sharp and in proportion at 100 to 300 per cent, as a dialog opens, as it moves to a display of another scaling and as the scaling changes while it is open, with nothing cut off. Core's manifest already asks for per-monitor scaling; which sizes do not follow it is looked for first.
+- [ ] The dialogs, the menu and the message boxes follow the system's dark mode, beyond NVDA (Dickson, 2026-12-28), also when it changes while one is open, and a contrast theme still wins over it. wxWidgets 3.3 has a dark mode for Windows (`wxApp::SetAppearance`); which controls it leaves light, and whether it changes what a screen reader reads of them, is looked for first.
 
 ### NVDA's settings dialog
 
