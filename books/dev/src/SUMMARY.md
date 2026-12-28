@@ -60,6 +60,7 @@
   - [Text read with its controls and formatting](explanation/design/text-with-formatting.md)
   - [Speech](explanation/design/speech.md)
   - [The audio device](explanation/design/audio-device.md)
+  - [The settings and their dialog](explanation/design/settings.md)
   - [Recording and replay](explanation/design/recording.md)
   - [How a recording is replayed](explanation/design/replay.md)
   - [The ring, checkpoints and dumps](explanation/design/dumps.md)

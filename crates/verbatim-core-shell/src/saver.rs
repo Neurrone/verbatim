@@ -1,5 +1,6 @@
 //! The saver: the one thread that writes `settings.toml`, whole, each time
-//! Core changes it, after NVDA's save (`docs/design/settings-owner.md`).
+//! Core changes it, after NVDA's save
+//! (`books/dev/src/explanation/design/settings.md`).
 //!
 //! Its first act is the start's file work ([`first_act`]), before it takes any
 //! post, and all it keeps of it is what stands as the file ([`Standing`](verbatim_config::Standing)): one

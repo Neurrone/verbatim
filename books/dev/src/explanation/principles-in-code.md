@@ -14,7 +14,7 @@ A field repeats another field of the same record, because the focus record's fir
 
 ```rust
 struct Live { identity: Identity, ancestry: Vec<AncestryEntry> } // wrong: ancestry[0] also holds the identity
-struct Live { ancestry: Ancestry } // right: Ancestry { focus: AncestryEntry, ancestors: Vec<AncestryEntry> }
+struct Live { ancestry: Ancestry } // right: Ancestry { focus: AncestryEntry, above: Vec<AncestryEntry>, .. }
 ```
 
 A lifecycle written as flags and optional fields:
@@ -68,7 +68,7 @@ Every request and waiter has exactly one answer path, including after abandonmen
 
 ```rust
 waiters.insert(id, tx); /* answered by the reply, and again by a timeout */   // wrong
-let reply = Reply::new(tx);  // right: one token, whose drop answers "abandoned"
+let reply = Reply::new(move |answer| ..);  // right: one token, whose drop answers "abandoned"
 ```
 
 ## State lives with its owner
@@ -79,7 +79,7 @@ A late result kept by a record that does not own its subject:
 
 ```rust
 cx.call(&event, plan).keep(|core, t| core.features.x.pending = Some(t));  // wrong: outlives the focus it was about
-cx.call_focus(&focus, plan).keep_for(&focus, ..);                          // right: the focus's commit drops it
+cx.call_focus(&focus, ask, then)?.keep_for(FocusSlot::X);                  // right: the focus's commit drops it
 ```
 
 ## Committed and in flight

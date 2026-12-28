@@ -11,7 +11,8 @@
 //!   whose [`MenuLoop::run`] runs the loop, telling Core through the closure it is
 //!   given what the user asks for ([`FromGui`]; ADR 0007, "The rewrite"). The
 //!   settings dialog and Select Synthesizer are built from
-//!   `verbatim_settings::pages`; the `dialog` module holds their state.
+//!   `verbatim_settings::pages`; the `dialog` module holds their state
+//!   (`books/dev/src/explanation/design/settings.md`).
 //! - [`run_gui`], the old app's: the same menu over its own settings dialog, whose
 //!   Theme and Terminal pages wait here for the steps that rebuild them
 //!   (docs/roadmap/own-windows.md, docs/roadmap/terminals.md), with the list
@@ -43,9 +44,9 @@
 //! dialog in it, so Core loads what Windows brings with them: a file dialog's
 //! shell extensions, text fields' input methods and other programs' global
 //! hook DLLs (`docs/design/security-model.md`, "Verbatim's own GUI"). These
-//! rules bind everything built on it. Four are not wholly built, as each
-//! says; the pages of the old app's that three of them name are opened by
-//! nothing in the product.
+//! rules bind everything built on it. Three are not wholly built, as each
+//! says; the Theme page that one of them names is the old app's, which nothing
+//! in the product opens.
 //!
 //! - wxWidgets is touched only on its own thread, because it is not
 //!   thread-safe: the `gui_thread` module's token holds every call

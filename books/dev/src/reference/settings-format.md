@@ -80,8 +80,8 @@
     and `MAX_TERMINAL_LINES` (`verbatim-model`).
 
   `report_terminal_output`, the two limits and `speak_terminal_passwords` are the Terminal settings
-  (`docs/parity/system.md`, "The terminal settings"), set on the settings dialog's Terminal page and, for "Report new
-  output", with Verbatim+5.
+  (`docs/parity/system.md`, "The terminal settings"). Neither the settings dialog's Terminal page
+  nor "Report new output"'s command, Verbatim+5, is built yet.
 - `KeyboardConfig`, `KeyboardLayout` — the active gesture-binding layout
   (`desktop`, the default, or `laptop`), the `keyboard` section, with
   how soon a press counts with the one before it, and
@@ -111,9 +111,10 @@
   speech for expired focus events" off. `trim_leading_silence`, on by
   default, leaves out the silence a synthesizer starts each part of its
   speech with, as NVDA's "Trim leading silence in speech audio" does; a
-  change holds from the next part on. Of this section Verbatim saves
-  only a synthesizer's value changed by the settings ring, once it runs: one
-  a synthesizer refuses is logged, and the file keeps its own.
+  change holds from the next part on. The synthesizer
+  chosen, and a synthesizer's value changed by the settings ring or the settings
+  dialog, are saved once they run: a value a synthesizer refuses is logged, and
+  the file keeps its own.
 - `SpellingConfig`: the `[speech.spelling.<synthesizer>]` sections, how each
   synthesizer says characters, with NVDA's defaults for a synthesizer or a key
   left out. The values of the synthesizer that runs hold; none is given to it.

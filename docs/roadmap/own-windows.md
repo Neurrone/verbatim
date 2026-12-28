@@ -2,7 +2,7 @@
 
 The menu, the settings dialogs and exit, over the saved settings; the settings everyday use needs; and Verbatim's own features.
 
-Rules: [the settings design](../design/settings-owner.md) and [the parity ledger's system entries](../parity/system.md); NVDA's behaviour in [its GUI and settings](../nvda/gui-and-settings.md). Every existing feature is kept unless Dickson authorizes its removal; every new settings-file key is his.
+Rules: [the settings and their dialog](../../books/dev/src/explanation/design/settings.md) and [the parity ledger's system entries](../parity/system.md); NVDA's behaviour in [its GUI and settings](../nvda/gui-and-settings.md). Every existing feature is kept unless Dickson authorizes its removal; every new settings-file key is his.
 
 ## The work
 
@@ -47,7 +47,7 @@ Rules: [the settings design](../design/settings-owner.md) and [the parity ledger
 
 Features today's product has that NVDA lacks, rebuilt with their current speech.
 
-- [ ] Audio themes and theme management (import, export, removal), with the capital and suggestion sounds NVDA gives by setting.
+- [ ] Audio themes and theme management (import, export, removal), with the capital and suggestion sounds NVDA gives by setting. A change of the theme while Verbatim runs: the theme is loaded by blocking work on a worker of Core's shell, whose one answer is the change's, since loading reads files. One that loads is in effect and saved; one that fails leaves the last choice, is logged, and saves nothing.
 
 ### Settings everyday use needs
 

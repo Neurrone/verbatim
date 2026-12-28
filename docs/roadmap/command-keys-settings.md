@@ -4,7 +4,7 @@ The keyboard hook swallowing only the gestures Core has a command for, and Core 
 
 Rules: [the porting guide](../porting/readme.md); every new settings-file key is a public contract and Dickson's.
 
-Designs: [the settings owner](../design/settings-owner.md), "Decision".
+Designs: [the settings and their dialog](../../books/dev/src/explanation/design/settings.md), "How a change is made".
 
 ## The work
 
@@ -15,7 +15,7 @@ Designs: [the settings owner](../design/settings-owner.md), "Decision".
 ### Moved from the skeleton
 
 - [x] The hook swallows only gestures Core has a command for, its table built from `features::COMMANDS` and republished whole when bindings change.
-- [x] The settings owner's saver thread, Core saving the whole file at every change ([its design](../design/settings-owner.md)).
+- [x] The settings owner's saver thread, Core saving the whole file at every change ([how it works](../../books/dev/src/explanation/design/settings.md)).
 
 Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency:
 

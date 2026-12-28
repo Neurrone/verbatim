@@ -21,8 +21,8 @@
 //! (`settings/device.rs`).
 //!
 //! A setting whose value has to be tried first is never written here, since the
-//! file holds none that did not run (`docs/design/settings-owner.md`, "Apply, then
-//! take and save"): the synthesizer, its own settings and the audio device.
+//! file holds none that did not run: the synthesizer, its own settings and the audio
+//! device (`books/dev/src/explanation/design/settings.md`, "How a change is made").
 //!
 //! The command that saves the settings ([`Cx::save_configuration`]) waits for the
 //! saver's word as a keep does, and is told of it by speech or by a box.

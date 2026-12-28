@@ -148,9 +148,6 @@ captures and troubleshooting.
   - [interrupting-announcements.md](design/interrupting-announcements.md) —
     review, navigation and say-all: an announcement said at once while
     say-all reads, which then goes on; not reviewed.
-  - [settings-owner.md](design/settings-owner.md) — the GUI phase and configuration profiles: who
-    owns the settings, which parts hold values of them, how a change is
-    applied and then saved, and what of that is not built.
   - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton and
     resilience phases: the panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal

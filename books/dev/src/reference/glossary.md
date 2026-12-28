@@ -116,6 +116,10 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   can report (a role, a state, a description, a spelling error, an
   event), with a stable id and a category; a theme says how each is
   reported. [verbatim-model](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-model/src/lib.rs).
+- **Keep** and **Try** — what the settings dialog asks of Core: a Keep has
+  changes kept and saved, a Try has a synthesizer's setting heard until it is
+  kept or the dialog is cancelled
+  ([The settings and their dialog](../explanation/design/settings.md)).
 - **Lowest common ancestor** — the innermost ancestor a new focus
   answer shares with Core's focus ancestry, where Core joins the two.
   [Focus in Core](../explanation/design/focus-in-core.md).
