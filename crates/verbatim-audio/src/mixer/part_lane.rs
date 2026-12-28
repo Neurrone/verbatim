@@ -15,6 +15,11 @@
 //! Limit: a part all of whose audio has played, but whose finish or last mark is
 //! taken only after the stream closed, wants to play still, and is lost if the
 //! next open fails.
+//!
+//! Limit: the room behind a part with only a sound comes back as the sound ends, so
+//! one longer than the time after which the reducer takes the device to have
+//! stalled (`STALLED`, `crates/verbatim-speech/src/reducer/feeding.rs`) is logged as
+//! a stall, once, though it is heard whole.
 
 use std::ops::Range;
 use std::sync::Arc;
