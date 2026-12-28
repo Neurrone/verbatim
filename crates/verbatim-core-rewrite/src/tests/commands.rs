@@ -745,14 +745,14 @@ fn verbatim_v_runs_show_gui_and_shows_the_menu() {
     assert!(rig.idle());
 }
 
-/// NVDA's keys for the General, Speech and Audio pages of the settings open the dialog at
-/// that page, and its key for Select Synthesizer opens that window.
+/// NVDA's key for each page of the settings that has one opens the dialog at that page, and its key for Select Synthesizer opens that window.
 #[test]
 fn the_keys_of_a_settings_page_open_the_dialog_at_it() {
     for (keys, page) in [
         ("kb:control+g+verbatim", "general"),
         ("kb:control+v+verbatim", "speech"),
         ("kb:control+u+verbatim", "audio"),
+        ("kb:control+k+verbatim", "keyboard"),
         ("kb:control+s+verbatim", "synthesizer"),
     ] {
         let mut rig = super::speech_settings::runs(None, &[], &super::speech_settings::AT_START);
