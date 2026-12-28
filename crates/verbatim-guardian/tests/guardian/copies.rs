@@ -1,5 +1,9 @@
-//! Verbatim copied to a test's own folder, for a test whose guardian must
-//! not be the build's own or must lack a program beside it. Every copy with
+//! Verbatim in a test's own folder, for a test whose guardian must
+//! not be the build's own or must lack a program beside it. Each file is a hard
+//! link to the build's. Windows holds the first start of a new program file for
+//! 0.2 to 0.7 seconds by its size, twice that on a busy machine, which for the
+//! six programs took 2.6 to 5 of a test's 9 seconds; a new link to a file
+//! started before starts at once (Claude, 2026-12-28). Every copy with
 //! a Core has the synthesizer host and eSpeak NG's data beside it, as an
 //! installed Verbatim has, so eSpeak NG speaks; it has no sounds, so each is
 //! spoken by its words.
@@ -75,18 +79,18 @@ pub fn synthesizer_host(guardian: &mut Guardian, core: &ProcessHandle) -> Proces
     host.expect("Core's synthesizer host runs")
 }
 
-/// Copies the program `from` into `folder`: the copy.
+/// Links the program `from` into `folder`: the copy.
 fn copy_into(from: &Path, folder: &Path) -> PathBuf {
     assert!(
         super::desktop::deadline().is_some(),
         "a test that runs a copy calls `on_own_desktop!` first"
     );
     let to = folder.join(from.file_name().expect("a file's name"));
-    std::fs::copy(from, &to).expect("a program is copied");
+    std::fs::hard_link(from, &to).expect("a program is linked");
     to
 }
 
-/// Copies the folder `from`, with what it holds, to `to`.
+/// Makes the folder `from` again at `to`, each file it holds a link.
 fn copy_folder(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("a folder for the copies");
     for entry in std::fs::read_dir(from).expect("the folder copied is read") {
@@ -95,7 +99,7 @@ fn copy_folder(from: &Path, to: &Path) {
         if entry.file_type().expect("an entry's type").is_dir() {
             copy_folder(&entry.path(), &target);
         } else {
-            std::fs::copy(entry.path(), target).expect("a file is copied");
+            std::fs::hard_link(entry.path(), target).expect("a file is linked");
         }
     }
 }
