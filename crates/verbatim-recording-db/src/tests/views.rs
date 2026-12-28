@@ -6,7 +6,8 @@ use super::*;
 /// The guide's page on looking inside a recording.
 const PAGE: &str = include_str!("../../../../books/dev/src/how-to/recordings.md");
 
-/// A recording of two answered calls and one that its process's end left unanswered.
+/// A recording of two steps, with two answered calls and one that its process's end
+/// left unanswered.
 fn sealed(name: &str, pid: u32) -> (TempFolder, Connection) {
     let folder = TempFolder::new(name);
     let mut log = recorded_folder(folder.path(), pid).logs.remove(0);
@@ -22,6 +23,7 @@ fn sealed(name: &str, pid: u32) -> (TempFolder, Connection) {
     };
     let log = finalize(whole, Exit::Unknown, 1_765_300_000_000_009).log;
     let logs = Folder { logs: vec![log] };
+    mark(folder.path(), &[marker(1, 0), marker(2, 2)]);
     let path = seal_folder(folder.path(), &logs).unwrap();
     assert_eq!(load(&path).unwrap(), logs);
     let db = Connection::open(path).unwrap();
@@ -93,7 +95,7 @@ fn each_views_work_grows_with_the_lines() {
         db.execute_batch(&format!(
             "INSERT INTO log (id, name) VALUES (1, 'core-1-1');
             INSERT INTO kind (id, name, call) VALUES
-                (1, 'call', 'files read'), (2, 'returned', NULL), (3, 'typed', NULL);
+                (1, 'typed', 'files read'), (2, 'returned', NULL), (3, 'clock', NULL);
             INSERT INTO text (id, json) VALUES (1, '{{}}');
             WITH RECURSIVE at(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM at WHERE n < {lines})
             INSERT INTO line (log, n, t, kind, text, answers)

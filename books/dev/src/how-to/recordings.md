@@ -29,16 +29,16 @@ It compares what Core gave speech to say, and the sounds: text, characters, paus
 
 ## The three views
 
-Ask the views, not the tables. Each begins with a comment that says what its columns hold, with an example, which `.schema lines` shows in `sqlite3`.
+Ask the views, not the tables, but for a scenario's steps, which only the table `marker` holds. Each begins with a comment that says what its columns hold, with an example, which `.schema lines` shows in `sqlite3`.
 
 - **`lines`**: every line of every process. `content` is JSON, whose parts `->>` takes out by their path.
 - **`calls`**: every Windows call that was answered, with its arguments, its answer and how long it took.
 - **`unanswered`**: every Windows call with no answer, since its process or the recording ended during it.
 
-What Verbatim said between 2 and 5 seconds after the recording's start:
+What Verbatim said between 2 and 5 seconds after the recording's start, each with the trace of what caused it, such as a key or an event:
 
 ```sql
-SELECT t, (
+SELECT t, content ->> '$.hand.item.Say.sequence.trace_id' AS trace, (
     SELECT group_concat(COALESCE(value ->> '$.Text', value ->> '$.Character'), '')
     FROM json_each(content, '$.hand.item.Say.sequence.items')
 ) AS said
@@ -46,6 +46,25 @@ FROM lines
 WHERE kind = 'send' AND content -> '$.hand.item.Say' IS NOT NULL
     AND t - (SELECT MIN(t) FROM line) BETWEEN 2000000 AND 5000000;
 ```
+
+Every line that names a trace, which is how a wrong utterance is followed back: the event, the messages and questions it led to with their answers, and what was said. The quotation marks keep out a longer number. A Windows call names no trace, so look for those made on the way in `calls`, by the process and the time of the lines around them:
+
+```sql
+SELECT t, process, n, kind, content
+FROM lines
+WHERE instr(content, '"listener-1.2:285"') > 0;
+```
+
+When each step of a scenario began and ended, as `t`, to give either query above a step's time. The last row, with no name, is the end of the last step:
+
+```sql
+SELECT json ->> '$.did.step.name' AS step, json ->> '$.did.step.act' AS act,
+    t AS began, LEAD(t) OVER (ORDER BY place) AS ended
+FROM marker
+ORDER BY place;
+```
+
+A failed replay names a line by its log and its number, which are `process` and `n` in `lines`.
 
 The slowest calls:
 
