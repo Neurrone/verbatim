@@ -47,7 +47,7 @@ They are declared once, in [`crates/verbatim-settings/src/dialog.rs`](https://gi
 
 The dialog never waits for Core, nor Core for the dialog. What the dialog says becomes a job in Core's queue, since only the running job writes Core's records. Every answer carries all that the windows are to show (`Shown`), so moving between pages asks nothing.
 
-Each setting goes one way. A running synthesizer's own is tried as it is changed. Every other waits in the dialog until OK or Apply sends it in a Keep, with only what the user changed. The synthesizer goes in a Keep of its own, from Select Synthesizer. Anything else is `NotAllowed`, and logged as a defect.
+Each setting goes one way. A running synthesizer's own is tried as it is changed. Every other waits in the dialog until OK or Apply sends it in a Keep, with only what the user changed; the check boxes of one list go together, since they are one choice. The synthesizer goes in a Keep of its own, from Select Synthesizer. Anything else is `NotAllowed`, and logged as a defect.
 
 Two judges turn a name and a value into a setting (`SettingAt::judge`, `crates/verbatim-settings/src/named.rs`). `Settings::with` judges the file's, by reading the file's own type with the changes in it, all together, so no rule of a setting is written twice. The running synthesizer's description judges its own.
 
@@ -83,7 +83,7 @@ A key command and the menu both ask Core for a page (`Open`), and Core shows it.
 `Dialog` holds it with no window code, and the C++ layer shows what it says. Its rules are in the docs of [`dialog.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-gui/src/dialog.rs). What a change to it has to keep:
 
 - **One Keep is out at a time.** An edit made meanwhile stays an edit, and OK sends one more Keep before it closes. A Keep of which nothing was taken makes its controls edits again.
-- **A control with an edit does not take what Core shows.** So a value that a command changed elsewhere stays, and the user's edit is not lost.
+- **A control with an edit does not take what Core shows,** so the edit is not lost. One without takes it and is not sent, so a value that a command changed meanwhile stays.
 - **The window's state ends before any control is destroyed.** A control tells of changes as it goes, and none is sent after `Cancel`.
 - **No box is opened inside another's action,** nor before all that Core said has been acted on, since the box's loop runs other events.
 - **A failure whose window has closed** is still told, where a synthesizer or a device could not be used or the file was not written.
@@ -95,19 +95,19 @@ The GUI builds its windows from [`crates/verbatim-settings/src/pages.rs`](https:
 
 **A setting:**
 
-1. A field of the file's types in `crates/verbatim-settings/src/lib.rs`, of a type that holds only valid values. A key that is not one of NVDA's settings is Dickson's to decide.
+1. A field of the file's types in `crates/verbatim-settings/src/lib.rs`, of a type that holds only valid values. A number is a `Bounded`, with its line in `Settings::out_of_range`. The `[reader]` section's type is `ReaderSettings` (`crates/verbatim-model/src/settings.rs`), and each field of it has its key in `settings!` (`machinery/settings.rs`), by which Core reads it through the profiles. A key that is not one of NVDA's settings is Dickson's to decide.
 2. Its row in `SETTINGS` (`nvda.rs`), which says how it stands to NVDA's.
 3. A control on a page, or its line in `NO_CONTROL` with the reason.
 4. What reads it, which no test can tell: the review checks that something does. A part that holds a copy is told from `Shared::replace_file`. One that can refuse the value needs a request and an answer, as the audio device has.
 5. Its entry in [Settings file format](../../reference/settings-format.md).
 
-**A control** is one line of a page: a call that names the setting, the message of its label and its kind. With it can go a text that explains it (`explained`), a question before some of its values are kept (`asking`) and a check box that makes it unavailable (`off_while`). A synthesizer's own controls need no line, since they are made from what it describes.
+**A control** is one line of a page: a call that names the setting, the message of its label (`crates/verbatim-i18n/i18n/en/verbatim.ftl`) and its kind. With it can go a text that explains it (`explained`), a question before some of its values are kept (`asking`) and a check box that makes it unavailable (`off_while`). A synthesizer's own controls need no line, since they are made from what it describes.
 
-**A new kind of control** is a variant of `Kind`. Then the compiler asks for its value in `dialog.rs` and its form in `dialog/window.rs`, and `Build` in `cpp/gui.cpp` builds it.
+**A new kind of control** is a variant of `Kind`. Then the compiler asks for its value in `dialog.rs` and its form in `dialog/window.rs`, a variant of `ControlKind` (`bridge.rs`). It asks for nothing in `cpp/gui.cpp`, where `Build` makes the widget and `Show` gives it its value: `Build` ends Verbatim at a kind it does not know, and `Show` passes over a widget it does not know.
 
 **A page** is an entry of `pages`, its name in `PageId`, its title's message and, if NVDA has one, its key command in `crates/verbatim-core-rewrite/src/features/gui.rs`.
 
-**An explanation** is shown on the screen and heard too: a page's once as the focus enters the page, a control's each time the control is focused. The shown text is a multi-line field outside the Tab order, and the page or the control has the same words as its accessible description. A static text or a single-line field would be said twice, since both readers take those as the dialog's own text.
+**An explanation** is shown on the screen and heard too: a page's once as the focus enters the page, a control's each time the control is focused. The shown text is a multi-line field outside the Tab order, and the page or the control has the same words as its accessible description. Of the controls, only a check box, a choice and a slider have one so far: the explanation of a typed number would be shown and not heard, and that of a check box in a list or of a name with its button not even shown. A static text or a single-line field would be said twice, since both readers take those as the dialog's own text.
 
 `cargo run -p verbatim-gui --example settings_dialog` shows the dialog without Core.
 
@@ -146,7 +146,7 @@ Core asks the audio thread for it directly, and only the answer puts it in effec
 - **A value that is no name of a device** refuses the whole Keep, since only a defect sends one (Claude, 2026-12-28).
 - **There is always one answer.** A choice that finds the audio thread's lane full, or the mixer stopped, has not opened.
 
-**The list of devices** is the Audio page's. The GUI's thread asks Windows for it once, as the page is first shown, and Core has no part in it.
+**The list of devices** is the Audio page's. The GUI's thread asks Windows for it as the page is first shown, once each time the dialog is opened, and Core has no part in it.
 
 - A device in the settings that is not in the list is shown as the default, and the next OK or Apply asks for that, as in NVDA. A page never shown changes nothing.
 - Where Windows gives an error the control is unavailable, so OK cannot replace the user's device, and the page's explanation says so.

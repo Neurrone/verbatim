@@ -11,7 +11,7 @@
 //! - A read's audio is kept until its step's effects are carried out, which
 //!   name it by its place in the read.
 //! - **A recording holds every input.** The thread's inputs are opened by its
-//!   [`LiveTurns`] alone, one [`Turn`] each, so each has its `take` line, whose
+//!   [`LiveTurns`] alone, one [`Turn`](verbatim_windows_calls::api::Turn) each, so each has its `take` line, whose
 //!   time is the step's. What it hands on has its line before it is carried
 //!   out, by [`speech::turn`], which the replay runs too: a `send`, or a
 //!   `speech` line. Its state is in a checkpoint, at Core's word.
