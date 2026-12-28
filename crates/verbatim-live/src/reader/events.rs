@@ -38,7 +38,7 @@ use verbatim_reader_rules::job::{Catch, Unwound};
 use verbatim_reader_rules::registration::{Asked, Of, Registers, Registrar, Serving};
 use verbatim_reader_rules::saved::{Saved, Unsaved};
 use verbatim_reader_rules::shell::Item;
-use verbatim_reader_rules::win_event::{DesktopHook, set_hooks};
+use verbatim_reader_rules::win_event::set_hooks;
 use verbatim_recording::line::{Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, carrier};
 use verbatim_win32::calls;
@@ -442,7 +442,8 @@ fn registration_part(saved: Result<Saved, Unsaved>, root: NonZeroU64, recorder: 
 /// thread, which removes the hooks. An outpost has none: the listener alone
 /// watches a window's destruction.
 pub struct Hooks {
-    _thread: verbatim_ia2::sink_hook::HookThread,
+    /// `None` only for a test's, which hear nothing.
+    _thread: Option<verbatim_ia2::sink_hook::HookThread>,
 }
 
 impl std::fmt::Debug for Hooks {
@@ -453,39 +454,27 @@ impl std::fmt::Debug for Hooks {
 
 impl Hooks {
     /// Starts the hook thread and sets the listener's hooks, over the
-    /// desktop, giving each hook's event and recording id, which the root's
-    /// part holds.
+    /// desktop. The thread hands `hearing`'s root each hook's event and
+    /// recording id, which the root's part holds, before it hears an event.
     ///
     /// # Errors
     ///
     /// Why the thread could not start or the hooks could not be set.
-    pub fn start(hearing: &Hearing<Listened<Element>>) -> Result<(Self, Vec<DesktopHook>), String> {
+    pub fn start(hearing: &Hearing<Listened<Element>>) -> Result<Self, String> {
         let hearing = hearing.clone();
-        let (set_tx, set) = mpsc::channel();
-        let thread = verbatim_ia2::sink_hook::HookThread::spawn(
-            verbatim_recording::threads::EVENTS,
-            move || {
-                let (held, desktop) = set_here(&hearing)?;
-                set_tx
-                    .send(desktop)
-                    .map_err(|error| format!("the listener's start had ended: {error}"))?;
-                Ok(held)
-            },
-        )?;
-        // The thread sent them before it reported its start, which `spawn`
-        // waited for.
-        let set = set
-            .try_recv()
-            .map_err(|error| format!("the hook thread reported no hooks: {error}"))?;
-        Ok((Self { _thread: thread }, set))
+        let events = verbatim_recording::threads::EVENTS;
+        let set = move || set_here(&hearing);
+        let thread = verbatim_ia2::sink_hook::HookThread::spawn(events, set)?;
+        Ok(Self {
+            _thread: Some(thread),
+        })
     }
 }
 
-/// Sets the listener's hooks on the calling thread, the hook thread: what it
-/// holds until its loop is over, and each hook's event and recording id.
-fn set_here(
-    hearing: &Hearing<Listened<Element>>,
-) -> Result<(impl Sized + use<>, Vec<DesktopHook>), String> {
+/// Sets the listener's hooks on the calling thread, the hook thread, and hands
+/// the root each one's event and recording id: what the thread holds until its
+/// loop is over.
+fn set_here(hearing: &Hearing<Listened<Element>>) -> Result<impl Sized + use<>, String> {
     // Windows' and the processes' reads alone: no API here can make
     // a call into an application.
     let api = Rc::new(RefCell::new(Recorded::new(System, hearing.recorder())));
@@ -495,26 +484,28 @@ fn set_here(
         .map_err(|failed| format!("the listener's hooks could not be set: {failed:?}"))?;
     // The hooks first, then the reads their sinks share, and then
     // the loop is over, with nothing of it left to be removed.
-    Ok(((hooks, api, over), desktop))
+    hearing.deliver(Listened::HooksSet(desktop));
+    Ok((hooks, api, over))
 }
 
 /// Sets the listener's hooks on a hook thread with no message loop, which Windows
 /// delivers nothing to, for a test whose events must not depend on the desktop.
 /// The thread holds them until the process ends.
 #[cfg(test)]
-pub(super) fn set_unheard(hearing: &Hearing<Listened<Element>>) -> Vec<DesktopHook> {
+pub(super) fn set_unheard(hearing: &Hearing<Listened<Element>>) -> Hooks {
     let hearing = hearing.clone();
     let (set_tx, set) = mpsc::channel();
     let thread = std::thread::Builder::new().name(verbatim_recording::threads::EVENTS.to_owned());
     let sets = move || {
-        let (_held, desktop) = set_here(&hearing).expect("the hooks are set");
-        set_tx.send(desktop).expect("the test waits for them");
+        let _held = set_here(&hearing).expect("the hooks are set");
+        set_tx.send(()).expect("the test waits for them");
         loop {
             std::thread::park();
         }
     };
     let _thread = thread.spawn(sets).expect("the hook thread");
-    set.recv().expect("the hooks set")
+    set.recv().expect("the hooks set");
+    Hooks { _thread: None }
 }
 
 /// The callbacks of the listener's `WinEvent` hooks, on the hook thread,

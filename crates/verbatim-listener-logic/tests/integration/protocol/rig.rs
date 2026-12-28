@@ -4,10 +4,12 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 
+use std::sync::Arc;
 use verbatim_listener_logic::{Input, Listener, StartFailed};
 use verbatim_model::objects::{ElementKey, MsaaIds, Probe};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{Batch, ListenerBatch, Op};
+use verbatim_protocol::peer::fixtures::rules;
 use verbatim_protocol::peer::fixtures::{request, text};
 use verbatim_protocol::peer::{
     Addressed, AppName, Ask, Cached, Cancel, CancelReason, EventKind, EventThread, FromListener,
@@ -85,10 +87,10 @@ pub(super) fn conhost() -> (Pid, Option<Program>) {
 
 impl Listening {
     /// One just started, which ignores `ignored` and tells the kinds the
-    /// tests send: it asks for its desktop's registration first.
+    /// tests send: it asks for its hooks.
     pub(super) fn new(ignored: &[Pid]) -> Self {
         let ignored: BTreeSet<Pid> = ignored.iter().copied().collect();
-        let (listener, started) = stepping(|| Listener::new(ignored));
+        let (listener, started) = stepping(|| Listener::new(ignored, rules()));
         let mut listening = Self {
             listener,
             desk: Desk::default(),
@@ -102,16 +104,14 @@ impl Listening {
             process: (PROCESS, Some(running(1))),
         };
         listening.desk.take(started);
-        assert_eq!(
-            listening.did(),
-            [Did::RegistersDesktop, Did::Started(PLAIN)]
-        );
+        assert_eq!(listening.did(), [Did::SetsHooks, Did::Started(PLAIN)]);
         listening
     }
 
-    /// One whose registration is made.
+    /// One whose hooks are set and whose registration is made.
     pub(super) fn started(ignored: &[Pid]) -> Self {
         let mut listening = Self::new(ignored);
+        listening.hooks_set();
         listening.registered(Ok(()));
         assert_eq!(listening.did(), []);
         listening
@@ -137,7 +137,7 @@ impl Listening {
         let did = self.desk.did();
         for effect in &did {
             match effect {
-                Did::RegistersDesktop => {
+                Did::RegistersDesktop | Did::SetsHooks => {
                     self.asks.push_back(self.desk.asked());
                 }
                 // An outpost's asks, which the listener never makes, are
@@ -159,12 +159,23 @@ impl Listening {
         did
     }
 
+    /// The hook thread's word that the hooks are set: the registration is asked.
+    #[track_caller]
+    pub(super) fn hooks_set(&mut self) {
+        match self.asks.pop_front() {
+            Some(ListenerAsks::SetHooks) => {}
+            asked => panic!("no hooks were asked: {asked:?}"),
+        }
+        self.input(Input::HooksSet(Vec::new()));
+        assert_eq!(self.did(), [Did::RegistersDesktop]);
+    }
+
     /// The registration thread's answer to the desktop's registration.
     #[track_caller]
     pub(super) fn registered(&mut self, made: Call<()>) {
         match self.asks.pop_front() {
             Some(ListenerAsks::RegisterDesktop) => {}
-            None => panic!("no registration was asked"),
+            asked => panic!("no registration was asked: {asked:?}"),
         }
         self.input(Input::Registered(made));
     }
@@ -349,6 +360,7 @@ impl Listening {
             panic!("not a check: {:?}", taken.job);
         };
         let expected = EventCheck {
+            rules: Arc::new(rules()),
             about: about.clone(),
             element: unopened(element),
             runtime_id,

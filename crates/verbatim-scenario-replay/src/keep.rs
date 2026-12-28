@@ -14,7 +14,7 @@
 //!   run that passed them is given to be kept.
 
 use std::fmt::{self, Display};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use verbatim_recording::account::Account;
 use verbatim_recording::finalize::Told;
@@ -268,6 +268,28 @@ fn replayed(folder: &Folder) -> Vec<Refusal> {
         refused.extend(outcome.err().map(|why| Refusal::Differs(core, why)));
     }
     refused
+}
+
+/// The scenarios awaiting a recording ([`awaited`]).
+pub const AWAITING: &str = include_str!("../awaiting-recording.txt");
+
+/// The recording that a test reads of the scenario whose folder is `folder`,
+/// under `verbatim-core`'s features. None, saying why, only while the scenario is
+/// awaiting one: the test then runs again by itself once the recording is made.
+#[must_use]
+pub fn committed(folder: &str) -> Option<PathBuf> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../verbatim-core/src/features")
+        .join(folder)
+        .join(DATABASE);
+    let scenario = folder.rsplit('/').next();
+    let mut waiting = AWAITING.lines().filter_map(awaited);
+    let waits = waiting.find(|(name, _)| Some(*name) == scenario);
+    if let Some((name, why)) = waits.filter(|_| !path.exists()) {
+        eprintln!("not run: {name} is awaiting its recording: {why}");
+        return None;
+    }
+    Some(path)
 }
 
 /// The scenario that `line` of `awaiting-recording.txt` names and why it

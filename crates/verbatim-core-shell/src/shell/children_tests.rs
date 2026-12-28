@@ -16,7 +16,7 @@ use verbatim_process::run::{ProcessRead, read_process};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::message::{
     Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,
-    ToListener, ToUnassignedOutpost,
+    ToListener, ToUnassignedOutpost, ToUnstartedListener,
 };
 use verbatim_protocol::peer::{
     Answer, Outcome, PeerGeneration, ProcessRun, RequestNumber, fixtures,
@@ -106,6 +106,11 @@ fn sent(open: &Open, message: ToChild) -> Effect {
 /// Pings a child, and waits for the answer.
 fn ping_answered(shell: &mut TestShell, open: &Open, kind: ChildKind, number: u64) {
     let generation = open.generation();
+    if kind == ChildKind::Listener {
+        let rules = ToUnstartedListener::Rules(fixtures::rules());
+        let rules = ToChild::UnstartedListener(rules);
+        assert!(apply(shell, sent(open, rules)).is_empty());
+    }
     assert!(apply(shell, sent(open, ping(kind, number))).is_empty());
     until(shell, |input| match (kind, input) {
         (ChildKind::Listener, Input::Listener(from, FromListener::Answer(answer)))

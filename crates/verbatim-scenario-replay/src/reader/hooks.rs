@@ -11,7 +11,7 @@ use verbatim_reader_rules::bench::{Element, Handed};
 use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks};
 use verbatim_reader_rules::event::{EventTraces, Listened};
 use verbatim_reader_rules::shell::Item;
-use verbatim_reader_rules::win_event::{DesktopHook, HooksFailed, set_hooks};
+use verbatim_reader_rules::win_event::{HooksFailed, set_hooks};
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::Delivered;
 use verbatim_recording::threads;
@@ -25,12 +25,14 @@ use crate::world::{Turns, World};
 /// The listener's hooks in the replay.
 #[derive(Clone, Copy, Debug)]
 pub enum Hooks {
+    /// Not asked for yet: its root has no rules, and hears nothing.
+    Unasked,
     /// Set, their sinks kept by the world under each hook's id, each handing
     /// the root what it heard.
     Set,
     /// Not all of them: Windows refused one, as the recording holds, the
     /// recording lacks one, which was judged, or it holds no event thread. The
-    /// reader ended before its root's start.
+    /// reader ended as it was to set them.
     Unset,
 }
 
@@ -128,22 +130,26 @@ pub(super) fn hook_sink(
 }
 
 /// Sets the listener's hooks over the recording, from the start of its
-/// event thread, with the live hooks' sinks, and gives each hook's event
-/// and recorded id, which its root holds. A log with no event thread is of a
+/// event thread, with the live hooks' sinks, and hands its root each hook's
+/// event and recorded id, as the live thread does. A log with no event thread is of a
 /// listener that ended before it, so what its main thread did after its start is
 /// a miss.
 pub(super) fn set_listener_hooks(
     world: &Rc<RefCell<World>>,
     traces: &Rc<EventTraces>,
     handed: &Handed<FromListener>,
-) -> (Hooks, Vec<DesktopHook>) {
+) -> Hooks {
     let Some(thread) = world.borrow().named(threads::EVENTS) else {
-        return (Hooks::Unset, Vec::new());
+        return Hooks::Unset;
     };
     world.borrow_mut().from_start(thread);
     let mut api = Replayed::new(Turns(Rc::clone(world)));
     match set_hooks(&mut api, || hook_sink(world, traces, handed)) {
-        Ok((_, desktop)) => (Hooks::Set, desktop),
-        Err(HooksFailed::Refused { .. } | HooksFailed::Missed(_)) => (Hooks::Unset, Vec::new()),
+        Ok((_, desktop)) => {
+            let by = ReplayedTurns(Turns(Rc::clone(world)));
+            handed.hand(Item::Delivered(Listened::HooksSet(desktop)), &by);
+            Hooks::Set
+        }
+        Err(HooksFailed::Refused { .. } | HooksFailed::Missed(_)) => Hooks::Unset,
     }
 }

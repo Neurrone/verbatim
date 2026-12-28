@@ -4,10 +4,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use verbatim_model::objects::{EventIds, MsaaIds};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::{EventKind, EventThread, WinEventTell};
+
+use crate::machinery::rules::Generation;
 
 /// `MAX_WINEVENTS_PER_THREAD` (`orderedWinEventLimiter.py` 20): the
 /// generic events kept per thread at a flush.
@@ -22,18 +25,26 @@ const MAX_FOCUS_ITEMS: usize = 4;
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Heard {
     tell: WinEventTell,
+    /// The rules it was heard under, which judge it however long it waits.
+    #[serde(with = "crate::machinery::saved::held")]
+    rules: Arc<Generation>,
     cause: Cause,
 }
 
 impl Heard {
     /// The event `tell`, heard on the trace of `cause`.
-    pub(crate) const fn new(tell: WinEventTell, cause: Cause) -> Self {
-        Self { tell, cause }
+    pub(crate) const fn new(tell: WinEventTell, rules: Arc<Generation>, cause: Cause) -> Self {
+        Self { tell, rules, cause }
     }
 
     /// The event as the listener told it.
     pub(crate) const fn tell(&self) -> &WinEventTell {
         &self.tell
+    }
+
+    /// The rules it was heard under.
+    pub(crate) fn rules(&self) -> Arc<Generation> {
+        Arc::clone(&self.rules)
     }
 
     /// What began the trace its fate is logged on.

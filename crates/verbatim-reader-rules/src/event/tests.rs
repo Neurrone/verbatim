@@ -57,6 +57,7 @@ fn checked(
         Said::Focus
     };
     let check = EventCheck {
+        rules: std::sync::Arc::new(verbatim_protocol::peer::fixtures::rules()),
         about: About {
             said,
             process: Pid::of::<8120>(),
@@ -175,6 +176,7 @@ fn focus_checked_with(
     }
     more(world);
     let check = EventCheck {
+        rules: std::sync::Arc::new(verbatim_protocol::peer::fixtures::rules()),
         about: About {
             said: Said::Focus,
             process: Pid::of::<8120>(),
@@ -412,7 +414,7 @@ impl Windows for Changing {
         let read = self.reads.entry(window).or_default();
         *read += 1;
         Ok(Some(WindowNow {
-            class: Class::of(&format!("read {read}")),
+            class: Class::of(format!("read {read}")),
             process: ServingProcess::Process(Pid::of::<8120>()),
             program: Pid::of::<8120>(),
             thread: ThreadId::new(7).unwrap(),

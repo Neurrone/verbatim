@@ -15,7 +15,7 @@ use verbatim_reader_rules::platform::Runs;
 fn main() {
     let (ignored, started) = reader::listener(env!("VERBATIM_COMMIT"));
     // The processes Core ignores, from the command line, which the
-    // listener's `Start` holds.
-    let make = move |_recorder, hooks| ListenerRoot::<Element>::new(ignored, hooks);
-    shell::run_listener(make, started, Runs::Listener)
+    // listener's `Start` holds. Its rules, Core's first message, start it.
+    let make = move |_recorder| ListenerRoot::<Element>::new(ignored);
+    shell::run(make, started, Runs::Listener)
 }

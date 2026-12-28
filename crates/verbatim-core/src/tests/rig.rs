@@ -19,6 +19,7 @@ use verbatim_protocol::peer::{
     FromListener, FromOutpost, Id, ListenerTell, PeerGeneration, ProcessKey, ProcessRun,
     ReaderOutpostTell, RequestNumber, Time,
 };
+use verbatim_rule_types::RulesGeneration;
 use verbatim_settings::SpeechConfig;
 
 use super::effects::{Said, at, decision, outpost_ended};
@@ -89,6 +90,8 @@ pub(super) struct Rig {
     /// The listeners asked that `Barrier` already: every later one is the
     /// harness's.
     pub(super) registering: BTreeSet<PeerGeneration>,
+    /// The generation of the rules each listener was told as it started.
+    pub(super) rules: BTreeMap<PeerGeneration, RulesGeneration>,
     /// What the others have yet to answer.
     pub(super) owed: Vec<(PeerGeneration, Said)>,
     /// What Core's shell has yet to step, the first first.
@@ -357,6 +360,7 @@ impl Rig {
             silent: BTreeSet::new(),
             deaf: BTreeSet::new(),
             registering: BTreeSet::new(),
+            rules: BTreeMap::new(),
             owed: Vec::new(),
             shell: VecDeque::new(),
             unopenable: BTreeSet::new(),
@@ -534,7 +538,7 @@ impl Rig {
     /// each does in its reader.
     fn begun(&mut self, mut said: Said) -> Said {
         let trace = match &mut said {
-            Said::Listener(FromListener::Event(tell)) => match &mut **tell {
+            Said::Listener(FromListener::Event { tell, .. }) => match &mut **tell {
                 ListenerTell::WinEvent(tell) => &mut tell.trace,
                 ListenerTell::UiaFocus(tell) => &mut tell.trace,
                 ListenerTell::Uia { tell, .. } => &mut tell.trace,

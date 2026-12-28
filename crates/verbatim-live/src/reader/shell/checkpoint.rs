@@ -31,9 +31,9 @@ impl<S: Served> Shell<S> {
             return;
         };
         let saved = match root.saved() {
-            // A job is under way or effects wait: the next quiet turn
-            // writes it.
-            Err(NotQuiet::Job | NotQuiet::Effects) => return due.later(),
+            // A job is under way, effects wait or it is starting: the next
+            // quiet turn writes it.
+            Err(NotQuiet::Job | NotQuiet::Effects | NotQuiet::Starting) => return due.later(),
             Ok(Ok(saved)) => saved,
             Ok(Err(unsaved)) => {
                 verbatim_log::defect!(Category::Processes, %unsaved, "a reader's root part was not written");

@@ -273,6 +273,17 @@ pub enum ListenerTell {
 }
 
 impl ListenerTell {
+    /// The trace its event began.
+    #[must_use]
+    pub const fn trace(&self) -> TraceId {
+        match self {
+            Self::WinEvent(tell) => tell.trace,
+            Self::UiaFocus(tell) => tell.trace,
+            Self::Uia { tell, .. } => tell.trace,
+            Self::Hung(tell) => tell.trace,
+        }
+    }
+
     /// The program its element is of, `None` for a `WinEvent`, which names
     /// none: Core's drain reads its window's.
     #[must_use]

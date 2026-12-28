@@ -220,7 +220,10 @@ fn a_new_generation_starts_afresh() {
     assert_eq!(rig.step(Input::PipeEnded(old)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
     let late = fixtures::tell(EventKind::Selection, 8);
-    let late = FromListener::Event(Box::new(late));
+    let late = FromListener::Event {
+        rules: verbatim_rule_types::RulesGeneration::FIRST,
+        tell: Box::new(late),
+    };
     rig.step(Input::Listener(old, late)).nothing();
     // It sends nothing.
     rig.deaf.insert(rig.generation(Peer::Listener));

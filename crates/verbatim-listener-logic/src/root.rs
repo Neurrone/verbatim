@@ -6,9 +6,9 @@ use std::fmt::Debug;
 
 use verbatim_model::Pid;
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::{FromListener, Time, ToListener};
+use verbatim_protocol::peer::{FromListener, Time, ToListener, ToUnstartedListener};
 use verbatim_reader_rules::event::Listened;
-use verbatim_reader_rules::reader::Effect;
+use verbatim_reader_rules::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules::role::ListenerAnswer;
 use verbatim_reader_rules::saved::{self, Element, NotQuiet, Quiet, Quiets, Saved, Unrestorable};
 use verbatim_reader_rules::shell::{Root, ShellInput, Stepped, Stop, decode, message_time, timed};
@@ -17,10 +17,10 @@ use verbatim_windows_calls::api::{Turn, Turns};
 
 use crate::{Input, Listener, StartFailed};
 
-/// The listener's root, as the shell steps it. Its saved form, its part,
-/// holds the listener and its desktop hooks; it has no `Serialize` of its
-/// own, so it is saved only by its [`Saves`](saved::Saves), with its own
-/// quiet token.
+/// The listener's root, as the shell steps it: one value, whose stage says
+/// what it takes. Its saved form, its part, holds the listener; it has no
+/// `Serialize` of its own, so it is saved only by its [`Saves`](saved::Saves),
+/// with its own quiet token.
 ///
 /// No save takes a token, so a quiet token of another crew's saves nothing.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -28,35 +28,43 @@ use crate::{Input, Listener, StartFailed};
     remote = "Self",
     bound(serialize = "E: serde::Serialize", deserialize = "E: Element")
 )]
-pub struct ListenerRoot<E: Debug> {
-    #[serde(with = "Listener")]
-    listener: Listener<E>,
-    /// What the listener does at its start, until the shell takes it.
-    #[serde(with = "saved::untaken")]
-    start: Vec<Effect<E, FromListener>>,
-    /// Its desktop's `WinEvent` hooks, set once at its start on the event
-    /// thread and never changed.
-    hooks: Vec<DesktopHook>,
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the process has one, which stays the large one from its first message on"
+)]
+pub enum ListenerRoot<E: Debug> {
+    /// It has no rules yet, so it hears nothing: Core's rules start it. Never
+    /// saved, since it is not quiet.
+    #[serde(skip)]
+    Unstarted {
+        /// The processes it is to ignore, from its launch line.
+        ignored: BTreeSet<Pid>,
+    },
+    /// It has its rules, and listens.
+    Listening(#[serde(with = "Listener")] Listener<E>),
 }
 
 impl<E: Clone + Debug> ListenerRoot<E> {
-    /// The listener, which ignores the processes `ignored` names, from its
-    /// `Start`, with the desktop's hooks, which the event thread set
-    /// (`verbatim-live`'s `Hooks::start`).
+    /// The listener before its rules, which will ignore the processes
+    /// `ignored` names, from its `Start`.
     #[must_use]
-    pub fn new(ignored: BTreeSet<Pid>, hooks: Vec<DesktopHook>) -> Self {
-        let (listener, start) = Listener::new(ignored);
-        Self {
-            listener,
-            start,
-            hooks,
-        }
+    pub const fn new(ignored: BTreeSet<Pid>) -> Self {
+        Self::Unstarted { ignored }
     }
 
-    /// Its desktop's hooks.
+    /// Its desktop's hooks, none until they are set.
     #[must_use]
     pub fn hooks(&self) -> &[DesktopHook] {
-        &self.hooks
+        self.listener().map_or(&[], Listener::hooks)
+    }
+
+    /// Its state, that of a listener that holds nothing before its rules.
+    #[must_use]
+    pub fn dump(&self) -> Dump {
+        self.listener().map_or_else(
+            || Reader::<E, FromListener>::default().dump(),
+            Listener::dump,
+        )
     }
 
     /// The root its part `saved` holds, its elements on their way straying
@@ -72,22 +80,25 @@ impl<E: Clone + Debug> ListenerRoot<E> {
         saved::restore(saved, stray, |deserializer| Self::deserialize(deserializer))
     }
 
-    /// The listener.
+    /// The listener, `None` before its rules.
     #[must_use]
-    pub const fn listener(&self) -> &Listener<E> {
-        &self.listener
+    pub const fn listener(&self) -> Option<&Listener<E>> {
+        match self {
+            Self::Unstarted { .. } => None,
+            Self::Listening(listener) => Some(listener),
+        }
     }
 }
 
-/// Its part: the listener's state with its outbox's data, its probes and
-/// its hooks, each element as its recording id.
+/// Its part: the listener's state with its outbox's data, its rules, its
+/// probes and its hooks, each element as its recording id.
 impl<E: Clone + Debug + serde::Serialize> Quiets for ListenerRoot<E> {
-    /// Given only once its start is taken and no post holds a job.
+    /// Given only once its hooks are set and no post holds a job.
     fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
-        if !self.start.is_empty() {
-            return Err(NotQuiet::Effects);
+        match self {
+            Self::Unstarted { .. } => Err(NotQuiet::Starting),
+            Self::Listening(listener) => listener.quiet(),
         }
-        self.listener.quiet()
     }
 
     fn write<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -98,19 +109,36 @@ impl<E: Clone + Debug + serde::Serialize> Quiets for ListenerRoot<E> {
 impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
     type Sent = FromListener;
 
+    /// Nothing: its rules start it.
     fn start(&mut self) -> Vec<Effect<E, FromListener>> {
-        std::mem::take(&mut self.start)
+        Vec::new()
     }
 
+    /// Decodes a frame by whether the listener has its rules: before them
+    /// only they and a recording's messages decode, after them only what a
+    /// listening one takes. A frame that comes with the rules is stepped
+    /// next, as any is.
     fn message<T: Turns>(
         &mut self,
         body: &[u8],
         turn: &mut Turn<'_, T>,
     ) -> Result<Vec<Effect<E, FromListener>>, Stop> {
         let now = message_time(turn)?;
-        let message = decode::<ToListener>(body)?;
-        let stepped = self.listener.step(Input::Core(message), now);
-        stepped.map_err(|StartFailed| Stop::Ends(ReaderEnd::StartFailed))
+        match self {
+            Self::Unstarted { ignored } => match decode::<ToUnstartedListener>(body)? {
+                ToUnstartedListener::Rules(rules) => {
+                    let (listener, started) = Listener::new(std::mem::take(ignored), rules);
+                    *self = Self::Listening(listener);
+                    Ok(started)
+                }
+                ToUnstartedListener::Recording(message) => Ok(vec![Effect::Recording(message)]),
+            },
+            Self::Listening(listener) => {
+                let message = decode::<ToListener>(body)?;
+                let stepped = listener.step(Input::Core(message), now);
+                stepped.map_err(|StartFailed| Stop::Ends(ReaderEnd::StartFailed))
+            }
+        }
     }
 
     fn step<T: Turns>(
@@ -118,6 +146,11 @@ impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
         input: ShellInput<E, FromListener>,
         turn: &mut Turn<'_, T>,
     ) -> Stepped<E, FromListener> {
+        // Nothing is asked of the process before the rules, so nothing comes
+        // but Core's messages.
+        let Self::Listening(listener) = self else {
+            return Err(ReaderEnd::Defect.into());
+        };
         let (input, now) = timed(input, turn)?;
         let input = match input {
             // It asks for no due (`next_due`), as a foreground's events pass
@@ -130,9 +163,10 @@ impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
             ShellInput::Answered(ListenerAnswer::Registered(made)) => Input::Registered(made),
             ShellInput::Delivered(Listened::Uia(heard)) => Input::Heard(heard),
             ShellInput::Delivered(Listened::WinEvent(tell)) => Input::WinEvent(tell),
+            ShellInput::Delivered(Listened::HooksSet(hooks)) => Input::HooksSet(hooks),
         };
         // Only the desktop's registration, made at its start, fails it.
-        self.listener
+        listener
             .step(input, now)
             .map_err(|StartFailed| ReaderEnd::StartFailed.into())
     }
@@ -148,13 +182,15 @@ mod tests {
 
     use verbatim_model::objects::{Probe, ProviderAnswer};
     use verbatim_model::{Pid, ThreadId, WindowHandle};
-    use verbatim_protocol::peer::fixtures::{RUN, TRACE, request, text};
+    use verbatim_protocol::peer::fixtures::{RUN, TRACE, request, rules, text};
+    use verbatim_protocol::peer::recording::ToReader;
     use verbatim_protocol::peer::{
-        Ask, Handled, HeldView, ListenerAsk, ProcessKey, Time, ToListener,
+        Ask, Handled, HeldView, ListenerAsk, ProcessKey, Time, ToListener, ToUnstartedListener,
     };
+    use verbatim_reader_rules::event::Listened;
     use verbatim_reader_rules::role::ListenerAnswer;
     use verbatim_reader_rules::saved::{NotQuiet, Quiets, Saves};
-    use verbatim_reader_rules::shell::{Root, ShellInput};
+    use verbatim_reader_rules::shell::{Root, ShellInput, Stop};
     use verbatim_reader_rules::win_event::DesktopHook;
 
     use verbatim_windows_calls::api::At;
@@ -191,15 +227,60 @@ mod tests {
         }
     }
 
+    fn first_rules() -> Vec<u8> {
+        serde_json::to_vec(&ToUnstartedListener::Rules(rules())).expect("a frame")
+    }
+
+    /// A listener given its rules, whose hooks `hooks` are set.
+    fn started(ignored: BTreeSet<Pid>, hooks: Vec<DesktopHook>) -> Listening {
+        let mut root = Listening::new(ignored);
+        root.message(&first_rules(), &mut At(NOW.0).turn())
+            .expect("its rules");
+        let set = ShellInput::Delivered(Listened::HooksSet(hooks));
+        root.step(set, &mut At(NOW.0).turn()).expect("its hooks");
+        root
+    }
+
+    /// Before its rules it takes nothing but them and a recording's messages,
+    /// and it asks for its hooks only as they come, and for its registration
+    /// once those are set; its first `Barrier` waits for both.
+    #[test]
+    fn it_listens_only_once_it_has_its_rules() {
+        let mut root = Listening::new(BTreeSet::new());
+        assert_eq!(text(&root.start()), "[]");
+        for early in [ask(1, ListenerAsk::Ping), ask(1, ListenerAsk::Barrier)] {
+            let refused = root.message(&early, &mut At(NOW.0).turn());
+            assert!(matches!(refused, Err(Stop::Undecoded(_))), "{refused:?}");
+        }
+        let stop = ToUnstartedListener::Recording(ToReader::StopRecording);
+        let stop = serde_json::to_vec(&stop).expect("a frame");
+        let recorded = text(&root.message(&stop, &mut At(NOW.0).turn()));
+        assert_eq!(recorded, "Ok([Recording(StopRecording)])");
+        let begun = text(&root.message(&first_rules(), &mut At(NOW.0).turn()));
+        assert!(begun.contains("Own(SetHooks)"), "{begun}");
+        assert!(!begun.contains("RegisterDesktop"), "{begun}");
+        let again = root.message(&first_rules(), &mut At(NOW.0).turn());
+        assert!(matches!(again, Err(Stop::Undecoded(_))), "{again:?}");
+        let waits = text(&root.message(&ask(2, ListenerAsk::Barrier), &mut At(NOW.0).turn()));
+        assert_eq!(waits, "Ok([])");
+        let set = ShellInput::Delivered(Listened::HooksSet(vec![hook()]));
+        let registers = text(&root.step(set, &mut At(NOW.0).turn()));
+        assert_eq!(registers, "Ok([Own(RegisterDesktop)])");
+        let registered = ShellInput::Answered(ListenerAnswer::Registered(Ok(())));
+        let idle = text(&root.step(registered, &mut At(NOW.0).turn()));
+        assert!(idle.contains("Send(Answer"), "{idle}");
+    }
+
     /// A quiet listener with what its part holds: `hooks`, its desktop
     /// registering with a barrier waiting for it, and an application heard
     /// from with its workers and a probe of the last half second.
     fn filled(hooks: Vec<DesktopHook>) -> Listening {
-        let mut root = Listening::new(BTreeSet::from([Pid::of::<77>()]), hooks);
-        root.start();
+        let mut root = started(BTreeSet::from([Pid::of::<77>()]), hooks);
         root.message(&ask(9, ListenerAsk::Barrier), &mut At(NOW.0).turn())
             .expect("a barrier");
-        let listener = &mut root.listener;
+        let Listening::Listening(listener) = &mut root else {
+            panic!("it has its rules");
+        };
         let check = listener.reader.crew.open();
         let reading = listener.reader.crew.open();
         let window = WindowHandle::of::<0x40>();
@@ -235,7 +316,7 @@ mod tests {
         let again = restored.saved().expect("quiet");
         assert_eq!(again.expect("saved again"), saved);
         assert_eq!(restored.hooks(), root.hooks());
-        assert_eq!(text(&restored.listener), text(&root.listener));
+        assert_eq!(text(&restored), text(&root));
         let exited = serde_json::to_vec(&ToListener::Exited(RUN)).expect("a frame");
         for frame in [ask(3, ListenerAsk::Ping), exited] {
             let went = text(&root.message(&frame, &mut At(NOW.0).turn()));
@@ -270,14 +351,18 @@ mod tests {
         );
     }
 
-    /// A root whose start is not taken is not quiet, and its own
+    /// A root with no rules or whose hooks are not set is not quiet, and its own
     /// `serialize`, which `remote` makes an inherent function, refuses
     /// outside its save, inside a restore too.
     #[test]
     fn a_root_is_saved_only_quiet_and_by_its_save() {
-        let mut root = Listening::new(BTreeSet::new(), Vec::new());
-        assert_eq!(root.quiet().err(), Some(NotQuiet::Effects));
-        root.start();
+        let mut root = Listening::new(BTreeSet::new());
+        assert_eq!(root.quiet().err(), Some(NotQuiet::Starting));
+        root.message(&first_rules(), &mut At(NOW.0).turn())
+            .expect("its rules");
+        assert_eq!(root.quiet().err(), Some(NotQuiet::Starting));
+        let set = ShellInput::Delivered(Listened::HooksSet(Vec::new()));
+        root.step(set, &mut At(NOW.0).turn()).expect("its hooks");
         assert!(root.quiet().is_ok());
         let mut text = Vec::new();
         let outside = Listening::serialize(&root, &mut serde_json::Serializer::new(&mut text));

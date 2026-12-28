@@ -83,6 +83,10 @@ pub enum ListenerAsks {
     /// Have the registration thread register for the desktop's events,
     /// after everything asked of it before, and answer once it has.
     RegisterDesktop,
+    /// Set the desktop's `WinEvent` hooks, on a hook thread that hands the
+    /// root [`Listened::HooksSet`] once it has. One that cannot be set ends
+    /// the reader.
+    SetHooks,
 }
 
 /// What the listener's process answers.

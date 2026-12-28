@@ -9,7 +9,7 @@ use verbatim_protocol::peer::end::{
 };
 use verbatim_protocol::peer::{
     CancelReason, Counted, Handled, HeldObjects, Outcome, PeerGeneration, ProcessRun,
-    RequestNumber, Spent, Time, Unanswered,
+    RequestNumber, Spent, Time, ToUnstartedListener, Unanswered,
 };
 
 use super::decisions::{Decision, Defect, Dropped};
@@ -235,8 +235,8 @@ impl Shared {
         }
     }
 
-    /// The child `generation`'s process runs: it is told its program, if it
-    /// is an outpost's, and then asked whether it is up. One Core no longer
+    /// The child `generation`'s process runs: a listener is told its rules, an
+    /// outpost its program, if it has one, and it is then asked whether it is up. One Core no longer
     /// holds pending is ended unwritten: its launch's ticket comes back
     /// once, so a child held is pending, and any other is ended rather than
     /// left running.
@@ -280,8 +280,19 @@ impl Shared {
         };
         // An outpost launched at its program's address is written its
         // program before any request; the pool's are given one as taken.
-        if let Peer::Outpost(program) = peer {
-            open.send(&mut self.effects, ToChild::assignment(program), None);
+        let first = match peer {
+            // It hears nothing before its rules, so none of its events is
+            // judged by others than those Core holds.
+            Peer::Listener => {
+                let rules = self.core.rules.for_new_listener().listener_rules();
+                let rules = ToUnstartedListener::Rules(rules);
+                Some(ToChild::UnstartedListener(rules))
+            }
+            Peer::Outpost(program) => Some(ToChild::assignment(program)),
+            Peer::UnassignedOutpost => None,
+        };
+        if let Some(first) = first {
+            open.send(&mut self.effects, first, None);
         }
         let due = deadline.at;
         let launch = Launch::Launched(Box::new(Launched {

@@ -227,7 +227,7 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
         assert_eq!(encoded(&back), text);
     }
     let told = [
-        encoded(&FromListener::Event(event())),
+        encoded(&told(event())),
         encoded(&FromListener::Process(ProcessKey::Run(fixtures::RUN))),
         encoded(&FromListener::Answer(Answer {
             number,
@@ -250,6 +250,31 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
     assert_eq!(encoded(&back), text);
 }
 
+/// `tell`, judged by the first rules.
+const fn told(tell: Box<ListenerTell>) -> FromListener {
+    FromListener::Event {
+        rules: verbatim_rule_types::RulesGeneration::FIRST,
+        tell,
+    }
+}
+
+/// The two messages an unstarted listener takes go to its pipe and back, and
+/// none of a listening one's but a recording's reads as either.
+#[test]
+fn an_unstarted_listener_reads_its_rules_and_a_recordings_messages_alone() {
+    let rules = encoded(&ToUnstartedListener::Rules(fixtures::rules()));
+    let recording = encoded(&ToListener::Recording(
+        crate::peer::recording::ToReader::StopRecording,
+    ));
+    for text in [&rules, &recording] {
+        let back: ToUnstartedListener = serde_json::from_str(text).unwrap();
+        assert_eq!(encoded(&back), **text);
+    }
+    assert!(serde_json::from_str::<ToListener>(&rules).is_err());
+    let exited = encoded(&ToListener::Exited(fixtures::RUN));
+    assert!(serde_json::from_str::<ToUnstartedListener>(&exited).is_err());
+}
+
 /// No message a reader writes Core reads as a frame that did not decode,
 /// and such a frame reads as neither reader's message, so a `receive` line
 /// tells which it holds. Each `match` gives a message of the next kind, so
@@ -263,10 +288,10 @@ fn no_message_reads_as_a_frame_that_did_not_decode() {
     while let Some(message) = next {
         texts.push(encoded(&message));
         next = match message {
-            FromListener::Answer(_) => {
-                Some(FromListener::Event(Box::new(tell(EventKind::UiaFocus, 5))))
+            FromListener::Answer(_) => Some(told(Box::new(tell(EventKind::UiaFocus, 5)))),
+            FromListener::Event { .. } => {
+                Some(FromListener::Process(ProcessKey::Run(fixtures::RUN)))
             }
-            FromListener::Event(_) => Some(FromListener::Process(ProcessKey::Run(fixtures::RUN))),
             FromListener::Process(_) => None,
         };
     }

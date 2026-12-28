@@ -39,7 +39,9 @@ impl Listener {
     /// When Windows refuses a hook.
     pub fn hooks() -> Self {
         let (heard, hearing) = hearing();
-        let (hooks, _) = Hooks::start(&hearing).expect("the listener's hooks are set");
+        let hooks = Hooks::start(&hearing).expect("the listener's hooks are set");
+        let set = heard.recv_timeout(WAIT).expect("the hooks set");
+        assert!(matches!(set, Listened::HooksSet(_)), "{set:?}");
         Self {
             heard,
             hooks: Some(hooks),
@@ -102,7 +104,7 @@ impl Listener {
             {
                 Some(tell)
             }
-            Listened::WinEvent(_) | Listened::Uia(_) => None,
+            Listened::WinEvent(_) | Listened::Uia(_) | Listened::HooksSet(_) => None,
         })
     }
 
@@ -171,7 +173,7 @@ impl Listener {
             {
                 Some(tell)
             }
-            Listened::WinEvent(_) | Listened::Uia(_) => None,
+            Listened::WinEvent(_) | Listened::Uia(_) | Listened::HooksSet(_) => None,
         })
     }
 
@@ -189,7 +191,7 @@ impl Listener {
             {
                 Some(heard)
             }
-            Listened::Uia(_) | Listened::WinEvent(_) => None,
+            Listened::Uia(_) | Listened::WinEvent(_) | Listened::HooksSet(_) => None,
         })
     }
 
@@ -211,7 +213,7 @@ impl Listener {
             {
                 Some(heard)
             }
-            Listened::Uia(_) | Listened::WinEvent(_) => None,
+            Listened::Uia(_) | Listened::WinEvent(_) | Listened::HooksSet(_) => None,
         })
     }
 
@@ -228,6 +230,7 @@ impl Listener {
                 )
             });
             came.push(match &heard {
+                Listened::HooksSet(_) => "the hooks set".to_owned(),
                 Listened::WinEvent(tell) => format!("{:?} of {:?}", tell.event.kind(), tell.ids),
                 Listened::Uia(heard) => {
                     format!(

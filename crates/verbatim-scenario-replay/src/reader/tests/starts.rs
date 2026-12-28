@@ -20,7 +20,7 @@ use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet, Subjec
 use verbatim_protocol::peer::fixtures::{TRACE, request, window};
 use verbatim_protocol::peer::{
     Addressed, Ask, Cancel, CancelReason, CoreRef, FromListener, Handled, HeldView, Id, Keeper,
-    ListenerAsk, PlainWindow, Time, ToListener, Worked,
+    ListenerAsk, PlainWindow, Time, ToListener, ToUnstartedListener, Worked,
 };
 use verbatim_reader_rules::bench::Element;
 use verbatim_reader_rules::crew::WorkerId;
@@ -379,7 +379,7 @@ fn replayed(log: Log) -> Replay {
     let Reader::Listener(reading, _) = &reader else {
         unreachable!("a listener");
     };
-    let abandoned = reading.root.listener().dump().vitals.abandoned;
+    let abandoned = reading.root.dump().vitals.abandoned;
     let judge = std::mem::take(&mut *judge.borrow_mut());
     Replay {
         from_recorded: reader.from_recorded(),
@@ -407,8 +407,7 @@ fn around_a_checkpoint_where(held: serde_json::Value) -> (Log, NonZeroU64) {
         event: 0x8005,
         hook: Some(hooked(&mut threads)),
     };
-    let mut root = ListenerRoot::<Element>::new(BTreeSet::new(), vec![hook]);
-    drop(root.start());
+    let mut root = listening(vec![hook]);
     let registered = ShellInput::Answered(ListenerAnswer::Registered(Ok(())));
     drop(root.step(registered, &mut At(NOW.0).turn()).unwrap());
 
@@ -498,7 +497,8 @@ fn delivered_once(log: Log) {
         unreachable!("an event");
     };
     let heard = serde_json::to_value(&heard).unwrap();
-    assert_eq!(told["Event"], heard);
+    assert_eq!(told["Event"]["tell"], heard);
+    assert_eq!(told["Event"]["rules"], 1);
 }
 
 /// What turns begun before a reader's start point hand its root after it is
@@ -564,11 +564,22 @@ fn a_restored_reader_holds_the_workers_its_root_abandoned() {
     );
 }
 
+/// A listener's root given its rules, whose hooks `hooks` are set, all it did
+/// for them taken.
+pub(super) fn listening(hooks: Vec<DesktopHook>) -> ListenerRoot<Element> {
+    let mut root = ListenerRoot::<Element>::new(BTreeSet::new());
+    let rules = ToUnstartedListener::Rules(verbatim_protocol::peer::fixtures::rules());
+    let rules = serde_json::to_vec(&rules).unwrap();
+    drop(root.message(&rules, &mut At(NOW.0).turn()).unwrap());
+    let set = ShellInput::Delivered(verbatim_reader_rules::event::Listened::HooksSet(hooks));
+    drop(root.step(set, &mut At(NOW.0).turn()).unwrap());
+    root
+}
+
 /// The effects by which a new root gives its plain worker a read, request
 /// `number`: the worker, started, and its job.
 pub(super) fn plain_read(number: u64) -> Vec<Effect<Element, FromListener>> {
-    let mut root = ListenerRoot::<Element>::new(BTreeSet::new(), Vec::new());
-    drop(root.start());
+    let mut root = listening(Vec::new());
     let asked = plain_ask(number);
     let mut effects = told(&mut root, &asked);
     effects.retain(|effect| matches!(effect, Effect::Job(..)));
@@ -686,8 +697,7 @@ fn a_hand_off_a_replayed_thread_does_not_make_is_listed() {
         event: 0x8005,
         hook: Some(hooked(&mut threads)),
     };
-    let mut root = ListenerRoot::<Element>::new(BTreeSet::new(), vec![hook]);
-    drop(root.start());
+    let mut root = listening(vec![hook]);
     let registered = ShellInput::Answered(ListenerAnswer::Registered(Ok(())));
     drop(root.step(registered, &mut At(NOW.0).turn()).unwrap());
     let saved = root.saved().unwrap().unwrap();

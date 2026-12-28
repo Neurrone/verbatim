@@ -45,6 +45,7 @@ mod early;
 mod event;
 mod ids;
 mod list;
+mod module;
 mod names;
 mod planned;
 mod rule;
@@ -57,6 +58,7 @@ pub use early::{EarlyRefusal, MsaaEarlyFact, UiaEarlyFact, UiaElementKind};
 pub use event::{Event, FocusEvent};
 pub use ids::{ModuleName, RuleId};
 pub use list::OneOrMore;
+pub use module::Module;
 pub use names::{
     Behaviour, ControlType, EarlyText, FocusKind, MsaaKind, OneStep, Pattern, Presentation,
     Property, Relative, SpokenText, Text, Transform, UiaKind, UiaPlainKind,

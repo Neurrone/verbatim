@@ -22,6 +22,7 @@
 //! each live worker's channel, lease and thread, and an abandoned worker's
 //! next cancel.
 
+use std::convert::Infallible;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
@@ -45,13 +46,12 @@ use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{FromListener, FromOutpost};
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::platform::{Runs, UnopenedElement};
-use verbatim_reader_rules::registration::{Asked, Registers};
+use verbatim_reader_rules::registration::{Asked, AskedOf, Registers};
 use verbatim_reader_rules::saved::Saves;
 use verbatim_reader_rules::shell::workers::{Workers, Works};
 use verbatim_reader_rules::shell::{
     self as neutral, Ending, Item, Link, PanickedOn, Reading, Root, SentPlaces, Unsent, Waits, Woke,
 };
-use verbatim_reader_rules::win_event::DesktopHook;
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, LiveTurns, Sends, Untaken};
 use verbatim_windows_calls::json::Body;
@@ -80,11 +80,32 @@ pub trait Served:
     + Sized
     + 'static
 {
+    /// Sets the desktop's hooks, as its root asked, waiting until they are
+    /// set, which calls no application: `hearing`'s root is handed them.
+    ///
+    /// # Errors
+    ///
+    /// Why they could not be set.
+    fn set_hooks(
+        asked: Self::SetsHooks,
+        hearing: &Hearing<Self::Delivered>,
+    ) -> Result<Hooks, String>;
 }
 
-impl Served for FromListener {}
+impl Served for FromListener {
+    fn set_hooks((): (), hearing: &Hearing<Self::Delivered>) -> Result<Hooks, String> {
+        #[cfg(test)]
+        return Ok(crate::reader::events::set_unheard(hearing));
+        #[cfg(not(test))]
+        Hooks::start(hearing)
+    }
+}
 
-impl Served for FromOutpost {}
+impl Served for FromOutpost {
+    fn set_hooks(asked: Infallible, _: &Hearing<Self::Delivered>) -> Result<Hooks, String> {
+        match asked {}
+    }
+}
 
 /// What a reader's callbacks and registration thread are reached by: the
 /// process's hearing, its registrations
@@ -226,7 +247,7 @@ pub(crate) fn start_failed() -> ! {
 /// Runs the root `make` makes on this thread over Core's pipes, `commands`
 /// read and `messages` written, both opened for overlapped I/O, until its
 /// clean end, which ends the process. Its workers run their steps as `runs`
-/// says. It installs no hooks: the outpost's. Its lines are written
+/// says. Its lines are written
 /// through the recorder `started` holds, which the reader's start handed out,
 /// and the root is made with it, so that the calls it makes are recorded.
 pub fn run<R: Root<Element, Sent: Served> + Saves>(
@@ -236,30 +257,7 @@ pub fn run<R: Root<Element, Sent: Served> + Saves>(
 ) -> ! {
     let shell = start(started, runs);
     let root = make(shell.recorder);
-    shell.serve(root, None)
-}
-
-/// Runs the root `make` makes as [`run`] does, with the listener's hooks
-/// over the desktop installed on a hook thread before its start; `make` is
-/// given each hook's event and recording id, which the root's part holds.
-pub fn run_listener<R: Root<Element, Sent = FromListener> + Saves>(
-    make: impl FnOnce(&'static Recorder, Vec<DesktopHook>) -> R,
-    started: Started,
-    runs: Runs,
-) -> ! {
-    let shell = start(started, runs);
-    let (hooks, set) = match Hooks::start(&shell.process.hearing) {
-        Ok(started) => started,
-        Err(error) => {
-            verbatim_log::error!(
-                Category::Processes,
-                %error, "the reader's hooks could not be installed"
-            );
-            end_without_detach(ReaderEnd::StartFailed.code());
-        }
-    };
-    let root = make(shell.recorder, set);
-    shell.serve(root, Some(hooks))
+    shell.serve(root)
 }
 
 /// The main thread's shell, or the process's end when it cannot start.
@@ -278,6 +276,8 @@ fn start<S: Served>(started: Started, runs: Runs) -> Shell<S> {
 struct Shell<S: Served> {
     port: RootPort<Posting<S>>,
     process: Process<S>,
+    /// The listener's hook thread, once its root asked for it.
+    hooks: Option<Hooks>,
     reader: PortReader,
     writer: PipeWriter,
     /// The place of Core's next message, counted as each is read.
@@ -360,6 +360,7 @@ impl<S: Served> Shell<S> {
                 registering,
                 inbox,
             },
+            hooks: None,
             _mta: mta,
             runs,
             fault,
@@ -367,7 +368,7 @@ impl<S: Served> Shell<S> {
     }
 
     /// Serves until the clean end.
-    fn serve<R: Root<Element, Sent = S> + Saves>(mut self, mut root: R, hooks: Option<Hooks>) -> ! {
+    fn serve<R: Root<Element, Sent = S> + Saves>(mut self, mut root: R) -> ! {
         // A debug build's start fault, raised at the first turn, once the
         // reader serves its pipes.
         self.fault.raise(|| finish_copying(self.own.as_ref()));
@@ -385,7 +386,7 @@ impl<S: Served> Shell<S> {
         // After a panic the root is not stepped again: its records are the
         // process's state, and none can be trusted after an unwind.
         let ending = served.unwrap_or_else(|_| Ending::from(verbatim_reader_rules::job::Unwound));
-        self.end(&ending, turns, hooks, (root, left))
+        self.end(&ending, turns, (root, left))
     }
 
     /// Takes a completion of the port's: the writer's, the reader's, or
@@ -493,13 +494,7 @@ impl<S: Served> Shell<S> {
     /// ends at once, holding everything. The main thread's loop is over first,
     /// its `turns` with it, which it has made none of when a start's effect
     /// panicked.
-    fn end<H>(
-        mut self,
-        ending: &Ending,
-        turns: Option<LiveTurns<crate::System>>,
-        hooks: Option<Hooks>,
-        held: H,
-    ) -> ! {
+    fn end<H>(mut self, ending: &Ending, turns: Option<LiveTurns<crate::System>>, held: H) -> ! {
         let end = neutral::exit_code(ending);
         let code = end.code();
         let over = neutral::over(ending, end);
@@ -539,7 +534,7 @@ impl<S: Served> Shell<S> {
         if !matches!(ending, Ending::Panicked(PanickedOn::Registration)) {
             self.process.registering.end();
         }
-        drop(hooks);
+        drop(self.hooks.take());
         log::finish(verbatim_recording::recorder::quit());
         finish_copying(self.own.as_ref());
         let _held = held;
@@ -662,7 +657,19 @@ impl<S: Served> Link<Element, S> for Shell<S> {
     }
 
     fn ask(&mut self, asks: S::Asks, by: &impl Sends) {
-        self.process.registering.ask(S::to_ask(asks), by);
+        match S::to_ask(asks) {
+            AskedOf::Registration(asked) => self.process.registering.ask(asked, by),
+            AskedOf::Hooks(asked) => match S::set_hooks(asked, &self.process.hearing) {
+                Ok(hooks) => self.hooks = Some(hooks),
+                Err(error) => {
+                    verbatim_log::error!(
+                        Category::Processes,
+                        %error, "the reader's hooks could not be installed"
+                    );
+                    end_without_detach(ReaderEnd::StartFailed.code());
+                }
+            },
+        }
     }
 
     fn release(&mut self, elements: Vec<UnopenedElement<Element>>, by: &impl Sends) {

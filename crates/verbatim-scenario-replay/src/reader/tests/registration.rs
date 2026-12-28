@@ -28,16 +28,7 @@ use crate::world::tests::Fake;
 /// its start listed forgotten.
 pub(super) fn started(record: impl FnOnce(&Memory)) -> (Reader, Logged) {
     let logged = world_of(record);
-    let (reader, _) = Reader::start(
-        &Start::Listener {
-            windows_crash_dumps: false,
-            ignored: Vec::new(),
-        },
-        TRACE.origin(),
-        (&logged.world, false),
-        (logged.thread, logged.lines[0]),
-    )
-    .unwrap();
+    let reader = given_rules(&logged.world, (logged.thread, logged.lines[0]));
     logged.judge.borrow_mut().misses.clear();
     (reader, logged)
 }
@@ -134,7 +125,13 @@ fn an_ask_behind_the_registration_threads_panic_is_taken_in_the_replay() {
     use verbatim_recording::line::{Backtrace, PanicCatch};
     let (mut reader, logged) = started(|memory| {
         let recorder = memory.recorder;
-        let register = memory.log().unwrap().lines.last().unwrap().n;
+        let log = memory.log().unwrap();
+        let mut lines = log.lines.iter();
+        let register = lines.find(|line| {
+            matches!(&line.line.kind, Kind::Send(Sent::Hand { route, .. })
+                if *route == Route::RootToRegistration)
+        });
+        let register = register.unwrap().n;
         let register = Stamped::made(Stamp::Line(register), ());
         recorder.input();
         let release = serde_json::json!({ "Release": [] });
@@ -169,7 +166,8 @@ fn an_ask_behind_the_registration_threads_panic_is_taken_in_the_replay() {
             .map(|(place, line)| (process.thread_of(place).unwrap(), place, line.kind.clone()))
             .collect()
     };
-    let [asks, first, second, told] = turns.as_slice() else {
+    // The first take, of its hooks, came with its rules.
+    let [_, asks, first, second, told] = turns.as_slice() else {
         panic!("{turns:?}");
     };
     logged.world.borrow_mut().enter(asks.0, asks.1);
@@ -193,13 +191,13 @@ fn an_ask_behind_the_registration_threads_panic_is_taken_in_the_replay() {
 }
 
 /// A hook Windows refused, as the recording holds, ends the replayed
-/// listener before its root's start, as it did the live one, with nothing
+/// listener as it takes its rules, as it did the live one, with nothing
 /// listed.
 #[test]
 fn a_hook_windows_refused_ends_the_listener_as_recorded() {
     let memory = Memory::start(LISTENER).unwrap();
     let recorder = memory.recorder;
-    recorder.input();
+    let _received = recorder.receive(to_child(1), "its rules");
     let first = verbatim_reader_rules::win_event::LISTENER_EVENTS[0].0;
     std::thread::Builder::new()
         .name(threads::EVENTS.to_owned())
@@ -221,17 +219,8 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
     let judge = Rc::new(RefCell::new(Judge::default()));
     let world = World::new(Rc::new(process), Rc::clone(&judge));
     let world = Rc::new(RefCell::new(world));
-    let (reader, written) = Reader::start(
-        &Start::Listener {
-            windows_crash_dumps: false,
-            ignored: Vec::new(),
-        },
-        TRACE.origin(),
-        (&world, false),
-        main,
-    )
-    .unwrap();
-    assert!(written.is_empty() && reader.ended(), "{written:?}");
+    let reader = given_rules(&world, main);
+    assert!(reader.ended());
     let judge = judge.borrow();
     assert_eq!(judge.misses, Vec::<String>::new());
     assert_eq!(judge.departures, Vec::<String>::new());
@@ -244,11 +233,11 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
 fn a_roots_miss_is_the_only_one_though_its_registration_thread_ended() {
     let logged = world_started(|memory| {
         let recorder = memory.recorder;
-        sets_hooks(recorder);
         let reads = move || {
+            takes_rules(recorder);
             // A read of the clock that no root makes as it starts.
             recorder.clock(5);
-            let _received = recorder.receive(to_child(1), "Core's message");
+            let _received = recorder.receive(to_child(2), "Core's message");
         };
         let ends = move || {
             let mut api = Recorded::new(Fake::default(), recorder);
@@ -262,24 +251,18 @@ fn a_roots_miss_is_the_only_one_though_its_registration_thread_ended() {
             thread.spawn(runs).unwrap().join().unwrap();
         }
     });
-    let (main, received) = {
+    let main = {
         let world = logged.world.borrow();
-        let process = world.process();
-        let received = process
-            .lines
-            .iter()
-            .position(|line| matches!(line.kind, Kind::Receive(_)));
-        let main = process.named(threads::MAIN).unwrap();
-        (opens(process, main), received.unwrap())
+        opens(world.process(), world.named(threads::MAIN).unwrap())
     };
-    let start = Start::Listener {
-        windows_crash_dumps: false,
-        ignored: Vec::new(),
-    };
-    let (mut reader, _) =
-        Reader::start(&start, TRACE.origin(), (&logged.world, false), main).unwrap();
-    logged.judge.borrow_mut().misses.clear();
+    let received = received_at(&logged.world, 2);
+    let mut reader = given_rules(&logged.world, main);
     reader.read((main.0, received), b"{}");
+    let own = std::mem::take(&mut logged.judge.borrow_mut().misses);
+    assert!(
+        matches!(own.as_slice(), [only] if only.contains("Clock")),
+        "{own:?}"
+    );
     reader.end_registrations();
     logged.world.borrow_mut().every_line_used();
     let misses = &logged.judge.borrow().misses;
@@ -287,28 +270,25 @@ fn a_roots_miss_is_the_only_one_though_its_registration_thread_ended() {
 }
 
 /// A listener's log with no event thread is of one that ended before it had
-/// one: its root starts nothing, and what its main thread went on to is a miss.
+/// one: its root ends as it takes its rules, and what its main thread went on to
+/// is a miss.
 #[test]
-fn a_listener_with_no_event_thread_never_starts_its_root() {
+fn a_listener_with_no_event_thread_ends_as_it_takes_its_rules() {
     let logged = world_started(|memory| {
         let recorder = memory.recorder;
         let main = std::thread::Builder::new().name(threads::MAIN.to_owned());
         let reads = move || {
-            let _received = recorder.receive(to_child(1), "Core's message");
+            let _received = recorder.receive(to_child(1), "its rules");
+            let _received = recorder.receive(to_child(2), "Core's message");
         };
         main.spawn(reads).unwrap().join().unwrap();
     });
-    let start = Start::Listener {
-        windows_crash_dumps: false,
-        ignored: Vec::new(),
-    };
     let main = {
         let world = logged.world.borrow();
         opens(world.process(), world.named(threads::MAIN).unwrap())
     };
-    let (reader, written) =
-        Reader::start(&start, TRACE.origin(), (&logged.world, false), main).unwrap();
-    assert!(written.is_empty() && reader.ended(), "{written:?}");
+    let reader = given_rules(&logged.world, main);
+    assert!(reader.ended());
     logged.world.borrow_mut().every_line_used();
     let misses = &logged.judge.borrow().misses;
     assert!(
@@ -634,7 +614,8 @@ fn a_defect_of_the_roots_is_a_miss() {
             .collect()
     };
     let mut defects = Vec::new();
-    for (place, kind) in takes {
+    // The first take, of its hooks, came with its rules.
+    for (place, kind) in takes.into_iter().skip(1) {
         let _ = reader.main((logged.thread, place), &kind);
         let misses = &logged.judge.borrow().misses;
         let found = misses.iter().filter(|miss| miss.contains("a defect"));

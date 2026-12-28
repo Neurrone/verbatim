@@ -13,6 +13,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use verbatim_listener_logic::Listener;
 use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_model::Origin;
 use verbatim_outpost_logic::root::OutpostRoot;
@@ -116,15 +117,16 @@ impl Restores for ListenerRoot<Element> {
     }
 
     fn dump(&self) -> Dump {
-        self.listener().dump()
+        self.dump()
     }
 
     fn next_worker(&self) -> u64 {
-        self.listener().next_worker()
+        self.listener().map_or(0, Listener::next_worker)
     }
 
     fn abandoned(&self) -> Vec<WorkerId> {
-        self.listener().abandoned_workers().collect()
+        let abandoned = self.listener().map(Listener::abandoned_workers);
+        abandoned.into_iter().flatten().collect()
     }
 }
 
@@ -199,7 +201,7 @@ where
             return;
         }
         let saved = match self.root.saved() {
-            Err(NotQuiet::Job | NotQuiet::Effects) => return,
+            Err(NotQuiet::Job | NotQuiet::Effects | NotQuiet::Starting) => return,
             Ok(Ok(saved)) => saved,
             Ok(Err(unsaved)) => {
                 self.world.borrow().wrong(unsaved);

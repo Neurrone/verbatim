@@ -36,6 +36,7 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
             thread,
             lines,
         } = world_of(|memory| {
+            memory.recorder.input();
             if effects.len() > 1 {
                 let end: ToWorker<Element, FromListener> = ToWorker::end(id, Outcome::Done);
                 let _ = memory.recorder.send(Route::RootToWorker(id.get()), end);
@@ -48,16 +49,8 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
             });
             memory.recorder.take(told.join().unwrap());
         });
-        let (mut reader, _) = Reader::start(
-            &Start::Listener {
-                windows_crash_dumps: false,
-                ignored: Vec::new(),
-            },
-            TRACE.origin(),
-            (&world, false),
-            (thread, lines[0]),
-        )
-        .unwrap();
+        let mut reader = given_rules(&world, (thread, lines[0]));
+        enters_input(&world, thread);
         let Reader::Listener(reading, _) = &mut reader else {
             unreachable!("a listener");
         };
@@ -135,20 +128,13 @@ fn a_workers_end_is_the_one_its_root_sent() {
             thread,
             lines,
         } = world_of(|memory| {
+            memory.recorder.input();
             let end: ToWorker<Element, FromListener> = ToWorker::end(id, Outcome::Done);
             let end = memory.recorder.send(Route::RootToWorker(id.get()), end);
             memory.recorder.take(end);
         });
-        let (mut reader, _) = Reader::start(
-            &Start::Listener {
-                windows_crash_dumps: false,
-                ignored: Vec::new(),
-            },
-            TRACE.origin(),
-            (&world, false),
-            (thread, lines[0]),
-        )
-        .unwrap();
+        let mut reader = given_rules(&world, (thread, lines[0]));
+        enters_input(&world, thread);
         let Reader::Listener(reading, _) = &mut reader else {
             unreachable!("a listener");
         };
@@ -212,16 +198,7 @@ fn a_job_sent_after_a_panic_is_a_miss() {
         });
         works.unwrap().join().unwrap();
     });
-    let (mut reader, _) = Reader::start(
-        &Start::Listener {
-            windows_crash_dumps: false,
-            ignored: Vec::new(),
-        },
-        TRACE.origin(),
-        (&world, false),
-        (thread, lines[0]),
-    )
-    .unwrap();
+    let mut reader = given_rules(&world, (thread, lines[0]));
     let Reader::Listener(reading, _) = &mut reader else {
         unreachable!("a listener");
     };
@@ -239,8 +216,9 @@ fn a_job_sent_after_a_panic_is_a_miss() {
             .map(|(place, _)| (process.thread_of(place).unwrap(), place))
             .collect()
     };
-    let [first, second] = takes.as_slice() else {
-        panic!("two takes: {takes:?}");
+    // The first take, of its hooks, came with its rules.
+    let [_, first, second] = takes.as_slice() else {
+        panic!("three takes: {takes:?}");
     };
     reader.work(*first, id.get());
     judge.borrow_mut().misses.clear();

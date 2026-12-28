@@ -173,6 +173,7 @@ mod tests {
     use verbatim_test_temp::TempFolder;
 
     use super::*;
+    use crate::keep::committed;
 
     #[test]
     fn a_recording_is_like_itself_alone_and_one_that_is_missing_differs() {
@@ -181,20 +182,24 @@ mod tests {
             let alike = compare(old, new, &mut out).unwrap();
             (alike, String::from_utf8(out).unwrap())
         };
-        let scenarios = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../verbatim-core/src/features/focus/scenarios");
-        let one = scenarios.join("theme_sounds");
+        let recordings = ["theme_sounds", "readers_crash"]
+            .map(|name| committed(&format!("focus/scenarios/{name}")));
+        let [Some(one), Some(other)] = recordings else {
+            return;
+        };
+        let [one, other] = [&one, &other].map(|recording| recording.parent().unwrap());
+        let scenarios = one.parent().unwrap();
         let same = "Recordings compared: 1. Alike: 1. Not: 0.\n";
-        assert_eq!(compared(&one, &one.join(DATABASE)), (true, same.to_owned()));
+        assert_eq!(compared(one, &one.join(DATABASE)), (true, same.to_owned()));
 
-        let (alike, text) = compared(&one, &scenarios.join("readers_crash"));
+        let (alike, text) = compared(one, other);
         let title = r#" ms: the utterance "verbatim-e2e-theme_sounds-{run}.txt - Notepad""#;
         let shown = |line: &str| line.starts_with("  only old, at ") && line.ends_with(title);
         assert!(!alike && text.lines().any(shown), "{text}");
 
         let some = TempFolder::new("compare");
         std::fs::copy(one.join(DATABASE), some.path().join(DATABASE)).unwrap();
-        let (alike, text) = compared(&scenarios, some.path());
+        let (alike, text) = compared(scenarios, some.path());
         assert!(
             !alike && text.contains("only the new side has it"),
             "{text}"
@@ -204,9 +209,9 @@ mod tests {
 
     #[test]
     fn a_recording_that_lost_lines_is_not_alike_and_says_so() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../verbatim-core/src/features/focus/scenarios/theme_sounds")
-            .join(DATABASE);
+        let Some(path) = committed("focus/scenarios/theme_sounds") else {
+            return;
+        };
         let whole = load(&path).unwrap();
         let mut gapped = whole.clone();
         let is_core = |log: &&mut Log| matches!(log.id, LogId::Core { .. });

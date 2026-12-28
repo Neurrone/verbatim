@@ -15,6 +15,7 @@ use crate::protocol::{Did, KEY, READING, first_event, focused, read, root, token
 fn an_effect_never_taken_fails_the_test() {
     let mut listening = Listening::new(&[]);
     listening.barrier(10);
+    listening.hooks_set();
     listening.registered(Ok(()));
 }
 
@@ -38,9 +39,9 @@ fn a_job_taken_and_never_answered_fails_the_test() {
     drop(listening.steps_job(READING, 3, &[root(0)]));
 }
 
-/// The same for an ask of the registration thread never answered.
+/// The same for an ask of the process never answered.
 #[test]
-#[should_panic(expected = "asks never answered: [RegisterDesktop]")]
+#[should_panic(expected = "asks never answered: [SetHooks]")]
 fn an_ask_never_answered_fails_the_test() {
     drop(Listening::new(&[]));
 }

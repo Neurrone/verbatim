@@ -2,10 +2,8 @@
 //! replayed from the lines that wrote: both by the shell's one neutral half,
 //! so that the live root and the replayed one end alike.
 
-use std::collections::BTreeSet;
 use std::convert::Infallible;
 
-use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_reader_rules::shell::{Reading as PipeReading, Woke};
 use verbatim_recording::line::{Halt, Line};
 use verbatim_recording::recorder::{Carrier, carrier};
@@ -28,7 +26,7 @@ impl ClockApi for Still {
 /// it wrote.
 fn ended_live(memory: &Memory, woke: Woke<Element, FromListener>) -> (String, Vec<Kind>) {
     let other = world_of(|_| ());
-    let mut root = ListenerRoot::<Element>::new(BTreeSet::new(), Vec::new());
+    let mut root = super::starts::listening(Vec::new());
     let before = memory.log().unwrap().lines.len();
     let start = Carrier::<carrier::Start>::of(memory.recorder);
     let mut turns = LiveTurns::of_thread(Still, start).unwrap();

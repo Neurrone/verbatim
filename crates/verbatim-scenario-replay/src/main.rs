@@ -73,7 +73,9 @@ use verbatim_scenario_replay::checks::Restores;
 use verbatim_scenario_replay::compare::compare;
 use verbatim_scenario_replay::debugging::told;
 use verbatim_scenario_replay::heard::held_to;
-use verbatim_scenario_replay::keep::{Build, Candidate, awaited, no_longer_awaiting, refusals};
+use verbatim_scenario_replay::keep::{
+    AWAITING, Build, Candidate, awaited, no_longer_awaiting, refusals,
+};
 use verbatim_scenario_replay::whole::{self, Checked, Checks, DumpChecked, Listed, Of};
 
 use apart::{Ended, apart, limited};
@@ -498,9 +500,6 @@ fn from(base: Option<NonZeroU64>) -> String {
         |base| format!("Core's root part at line {base}"),
     )
 }
-
-/// The scenarios awaiting a recording ([`awaited`]).
-const AWAITING: &str = include_str!("../awaiting-recording.txt");
 
 /// A recording to replay.
 #[derive(Debug, PartialEq, Eq)]

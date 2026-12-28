@@ -1,5 +1,8 @@
 //! What a question may be about, and how its reader is run and let go of.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use std::time::Duration;
 
 use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
@@ -14,6 +17,7 @@ use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, OTHER};
 use crate::machinery::event::Event;
+use crate::machinery::rules::{Generation, Generations};
 use crate::{Cx, Decision, Input, Peer, Thing};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 
@@ -29,11 +33,16 @@ pub(super) fn asks(rig: &mut Rig, about: Thing) -> Did {
     })
 }
 
+/// The rules of an event, which hold none.
+fn rules() -> Arc<Generation> {
+    Arc::clone(Generations::first(BTreeMap::new()).newest())
+}
+
 /// An event of the other application's, in window 7, whose top-level window
 /// is 8 and root owner 9, as Core's jobs see it. It names `object`, which
 /// `reader` sent.
 fn event(reader: PeerGeneration, object: ReaderTold) -> Event {
-    Event::listened(told(reader, object))
+    Event::listened(told(reader, object), rules())
 }
 
 /// The same, as told.
@@ -74,7 +83,7 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
         },
     );
     nowhere.window = Ok(None);
-    let nowhere = Event::listened(nowhere);
+    let nowhere = Event::listened(nowhere, rules());
     for (about, peer, window) in [
         (Thing::from(&node), APP.peer(), Some(2)),
         (element(Some(3)), APP.peer(), Some(3)),

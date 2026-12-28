@@ -466,7 +466,7 @@ fn hung(
     if !reported.insert(window) {
         return;
     }
-    let event = Event::hung(seen.facts.clone(), seen.program);
+    let event = Event::hung(seen.facts.clone(), seen.program, heard.rules());
     cx.queued_event(Drained::Event(Arrival {
         kind: Kind::Event(teller, EventKind::HungWindow, None),
         job: lists::Job::new(event.map(On::Element)).into(),
@@ -683,7 +683,7 @@ async fn other(
     let (job, kind) = if let Some(to) = sent_to {
         // NVDA queues either as `caret` on the focus, which its pending
         // test for a caret event counts, a show included (634 to 664).
-        let event = Event::of_win(WinEvent::SystemCaret, window, ());
+        let event = Event::of_win(WinEvent::SystemCaret, window, (), heard.rules());
         (
             lists::Job::on_focus(event, to).into(),
             EventKind::SystemCaret,
@@ -691,7 +691,7 @@ async fn other(
     } else {
         let kind = event.kind();
         let object = EventMsaa::of(&window.0, window.1, ids.object, ids.child);
-        let event = Event::of_win(event, window, EventObject::Msaa(object));
+        let event = Event::of_win(event, window, EventObject::Msaa(object), heard.rules());
         (lists::Job::new(event.map(On::Element)).into(), kind)
     };
     cx.queued_event(Drained::Event(Arrival {

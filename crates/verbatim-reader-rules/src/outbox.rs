@@ -48,13 +48,13 @@ impl Outgoing for FromListener {
     fn of(&self) -> Of {
         match self {
             Self::Answer(answer) => Of::Answer(answer.number),
-            Self::Event(_) | Self::Process(_) => Of::Nothing,
+            Self::Event { .. } | Self::Process(_) => Of::Nothing,
         }
     }
 
     fn merge_key(&self) -> Option<MergeKey<'_>> {
         match self {
-            Self::Event(tell) => tell.merge_key(),
+            Self::Event { tell, .. } => tell.merge_key(),
             Self::Answer(_) | Self::Process(_) => None,
         }
     }

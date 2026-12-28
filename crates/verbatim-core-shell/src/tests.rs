@@ -35,7 +35,7 @@ use verbatim_protocol::peer::message::{
 };
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
-    FromListener, ListenerTell, PeerGeneration, ProcessRun, RequestNumber, Time, fixtures,
+    ListenerTell, PeerGeneration, ProcessRun, RequestNumber, Time, fixtures,
 };
 use verbatim_recording::recorder::{Carrier, Recorder, unrecorded};
 use verbatim_speech::reducer::FromCore;
@@ -527,7 +527,8 @@ fn answered_by_itself(message: &ToChild) -> Option<FromChild> {
         ToChild::Unassigned(ToUnassignedOutpost::Ping { number, .. }) => {
             Some(outpost(*number, OutpostResult::Pong(pong)))
         }
-        ToChild::Listener(_)
+        ToChild::UnstartedListener(_)
+        | ToChild::Listener(_)
         | ToChild::Unassigned(_)
         | ToChild::Assigned(_)
         | ToChild::Recording(_) => None,
@@ -598,7 +599,7 @@ pub(crate) fn committed() -> (Reducer, HookForeground) {
     // The listener tells of the focus, then answers its read: an edit
     // field, with nothing above it.
     let focus = ListenerTell::UiaFocus(sim::focus_of(1, 1, None));
-    let told = FromListener::Event(Box::new(focus));
+    let told = sim::judged(focus);
     wake(
         &mut reducer,
         &mut world,

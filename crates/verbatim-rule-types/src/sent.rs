@@ -14,6 +14,12 @@ use crate::rule::WindowRule;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct RulesGeneration(NonZeroU64);
 
+impl std::fmt::Display for RulesGeneration {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
 impl RulesGeneration {
     /// The one Core starts with.
     pub const FIRST: Self = Self(NonZeroU64::MIN);

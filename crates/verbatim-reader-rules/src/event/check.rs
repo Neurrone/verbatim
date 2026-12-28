@@ -2,6 +2,7 @@
 //! kept elements that have the keyboard focus.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{ElementKey, Probe, probe_stands};
@@ -9,6 +10,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{AppFailure, EventKind, Id, MergeKey, Merged, NoAnswer};
+use verbatim_rule_types::{ListenerRules, RulesGeneration};
 use verbatim_windows_calls::api::uia::TreeStep;
 
 use super::{About, Programs, Said, acceptance, named_programs};
@@ -23,6 +25,11 @@ use crate::values::uia;
 /// The calls to make as an event is delivered.
 #[derive(serde::Serialize, Debug)]
 pub struct EventCheck<E> {
+    /// The rules the event is judged by, the root's as it took the event, so
+    /// that a check waiting behind a stuck one keeps them. Written as their
+    /// generation, which the root was sent whole.
+    #[serde(serialize_with = "generation")]
+    pub rules: Arc<ListenerRules>,
     /// The event.
     pub about: About,
     /// The element it names.
@@ -37,6 +44,8 @@ pub struct EventCheck<E> {
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 #[serde(bound(deserialize = "E: crate::saved::Element"))]
 pub struct CheckedEvent<E> {
+    /// The generation of the rules it was judged by.
+    pub rules: RulesGeneration,
     /// The event, with the properties found beside those that came with it.
     pub about: About,
     /// The runtime id of the element it names.
@@ -80,6 +89,14 @@ impl<E> CheckedElement<E> {
     }
 }
 
+/// Writes a check's rules as their generation.
+fn generation<S: serde::Serializer>(
+    rules: &Arc<ListenerRules>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(&rules.generation, serializer)
+}
+
 impl<E> EventCheck<E> {
     /// What a newer event replaces it by.
     pub(crate) fn merge_key(&self) -> Option<MergeKey<'_>> {
@@ -104,6 +121,7 @@ impl<E: Clone> EventCheck<E> {
         may_block: &impl Opens<E>,
     ) -> CheckedEvent<E> {
         let Self {
+            rules,
             about,
             element,
             runtime_id,
@@ -114,6 +132,7 @@ impl<E: Clone> EventCheck<E> {
         let notification = about.kind() == EventKind::UiaNotification;
         let focus = matches!(about.kind(), EventKind::UiaFocus | EventKind::UiaMenuOpened);
         let mut found = CheckedEvent {
+            rules: rules.generation,
             element: CheckedElement::Unplaced(UnopenedElement::of::<P>(element.clone())),
             programs: Programs::new(),
             window: Ok(None),

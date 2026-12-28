@@ -24,6 +24,7 @@ pub(in crate::machinery) use with_focus::queue_object_with_focus;
 
 use std::convert::Infallible;
 use std::iter;
+use std::sync::Arc;
 
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{Backend, TraceId, UtteranceId};
@@ -42,6 +43,7 @@ use verbatim_protocol::peer::{ProgramOf, PropertyRead, PropertyReads, PropertySe
 #[cfg(test)]
 pub(crate) use record::EntryFields;
 
+use super::rules::Generation;
 pub use record::{AncestorNode, Focus, FocusCommit, FocusHandle, FocusNode, Review};
 pub(crate) use record::{AncestryEntry, LastSelection, Place};
 use record::{Held, Kept, MOST_ANCESTORS, Next, Reach, Watched};
@@ -457,16 +459,16 @@ impl KeptElement for EventElement {
 
 impl Job {
     /// The focus job of `tell`, a UI Automation focus on the element of
-    /// `token`, queued as `instance`.
+    /// `token` that the listener judged by `rules`, queued as `instance`.
     pub(in crate::machinery) fn of_focus(
         instance: Instance,
-        tell: UiaFocusTell,
+        (tell, rules): (UiaFocusTell, Arc<Generation>),
         token: CoreRef<Token>,
     ) -> Self {
         let element = EventElement::new(token, Some(tell.element.identity()));
         Self(Kind::Gain(
             instance,
-            Box::new(Event::of_focus(tell, element)),
+            Box::new(Event::of_focus(tell, element, rules)),
         ))
     }
 

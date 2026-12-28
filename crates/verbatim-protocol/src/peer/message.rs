@@ -17,6 +17,7 @@ use super::reference::{Addressed, CoreRef, ReaderRef, UiaNode};
 use super::tell::{ListenerTell, ReaderOutpostTell};
 use verbatim_model::TraceId;
 use verbatim_model::objects::FollowGroup;
+use verbatim_rule_types::{ListenerRules, RulesGeneration};
 
 /// A time on the run's shared clock, in microseconds.
 #[derive(
@@ -240,8 +241,20 @@ impl<R: NamesIds> NamesIds for Outcome<R> {
     }
 }
 
-/// What Core writes the listener, which has one state: it is always
-/// listening.
+/// What Core writes the listener before it has its rules, without which it
+/// hears nothing: only then is a request, or anything else of
+/// [`ToListener`]'s, a message it takes.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum ToUnstartedListener {
+    /// The rules it judges by, with which it starts to listen: Core's first
+    /// message, but for a recording's.
+    Rules(ListenerRules),
+    /// To start or stop recording.
+    Recording(ToReader),
+}
+
+/// What Core writes the listener once it has its rules, from when on it is
+/// always listening.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum ToListener {
     /// A request.
@@ -265,8 +278,8 @@ pub enum ListenerAsk {
     Steps(ListenerBatch),
     /// Answer at once how it is.
     Ping,
-    /// Answer once it has no work left: never before the desktop
-    /// registration of its start is made.
+    /// Answer once it has no work left: never before its start's hooks are
+    /// set and its desktop registration is made.
     Barrier,
 }
 
@@ -287,7 +300,13 @@ pub enum FromListener {
     /// A request's answer.
     Answer(Answer<ListenerResult>),
     /// An event.
-    Event(Box<ListenerTell>),
+    Event {
+        /// The rules the listener judged it by, those it used as it took the
+        /// event, whatever rules it has been given since.
+        rules: RulesGeneration,
+        /// What it tells.
+        tell: Box<ListenerTell>,
+    },
     /// A program, before the first message naming it, as the listener's
     /// record of its process is made or changes to a later run.
     Process(ProcessKey),
@@ -466,4 +485,4 @@ pub enum Handled {
     Through(Position),
 }
 
-names_no_ids!(ProcessKey, ProcessRun);
+names_no_ids!(ProcessKey, ProcessRun, RulesGeneration);

@@ -2,6 +2,8 @@
 //! entry, so that its element is a value only the reads of `Cx` take
 //! (ADR 0007, "The rewrite", "How Core asks the readers").
 
+use std::sync::Arc;
+
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
@@ -10,6 +12,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::named::Named;
+use super::rules::Generation;
 use super::thing::served;
 
 /// What an event says, by its source and kind, with what its kind brings.
@@ -48,6 +51,11 @@ pub struct Event<O = EventObject> {
     program: ProcessKey,
     window: TellWindow,
     cached: Cached,
+    /// The rules it is judged by: those its listener judged it by, or those in
+    /// force as an outpost's came. It holds them, so they last as long as it
+    /// waits.
+    #[serde(with = "crate::machinery::saved::held")]
+    rules: Arc<Generation>,
     object: O,
 }
 
@@ -207,45 +215,53 @@ impl<O> Event<O> {
     }
 
     /// The UI Automation event `tell`, about `object`.
-    pub(crate) fn of_uia(tell: UiaTell, object: O) -> Self {
+    pub(crate) fn of_uia(tell: UiaTell, object: O, rules: Arc<Generation>) -> Self {
         Self {
             said: Said::Uia(tell.event),
             program: tell.process,
             window: tell.window,
             cached: tell.cached,
+            rules,
             object,
         }
     }
 
     /// The UI Automation focus `tell`, about `object`.
-    pub(crate) fn of_focus(tell: UiaFocusTell, object: O) -> Self {
+    pub(crate) fn of_focus(tell: UiaFocusTell, object: O, rules: Arc<Generation>) -> Self {
         Self {
             said: Said::UiaFocus,
             program: tell.process,
             window: Ok(Some(tell.window)),
             cached: tell.cached,
+            rules,
             object,
         }
     }
 
     /// The terminal's change `tell`, about `object`.
-    pub(crate) fn of_terminal(tell: TerminalTell, object: O) -> Self {
+    pub(crate) fn of_terminal(tell: TerminalTell, object: O, rules: Arc<Generation>) -> Self {
         Self {
             said: Said::Terminal,
             program: tell.process,
             window: tell.window,
             cached: tell.cached,
+            rules,
             object,
         }
     }
 
     /// That `window`, served by `program`, was found hung, about `object`.
-    pub(crate) fn of_hung(window: Box<WindowFacts>, program: ProcessKey, object: O) -> Self {
+    pub(crate) fn of_hung(
+        (window, program): (Box<WindowFacts>, ProcessKey),
+        object: O,
+        rules: Arc<Generation>,
+    ) -> Self {
         Self {
             said: Said::Hung,
             program,
             window: Ok(Some(window)),
             cached: Cached::default(),
+            rules,
             object,
         }
     }
@@ -256,25 +272,27 @@ impl<O> Event<O> {
         event: WinEvent,
         (window, program): (Box<WindowFacts>, ProcessKey),
         object: O,
+        rules: Arc<Generation>,
     ) -> Self {
         Self {
             said: Said::Win(event),
             program,
             window: Ok(Some(window)),
             cached: Cached::default(),
+            rules,
             object,
         }
     }
 
     /// An outpost's `tell` of a follow, about `object`, as a watch's item is
     /// about its node.
-    pub(crate) fn followed(tell: OutpostTell, object: O) -> Self {
+    pub(crate) fn followed(tell: OutpostTell, object: O, rules: Arc<Generation>) -> Self {
         match tell {
-            OutpostTell::Uia(tell) => Self::of_uia(tell, object),
-            OutpostTell::Terminal(tell) => Self::of_terminal(tell, object),
+            OutpostTell::Uia(tell) => Self::of_uia(tell, object, rules),
+            OutpostTell::Terminal(tell) => Self::of_terminal(tell, object, rules),
             OutpostTell::Hung(HungTell {
                 window, process, ..
-            }) => Self::of_hung(window, process, object),
+            }) => Self::of_hung((window, process), object, rules),
         }
     }
 
@@ -285,6 +303,7 @@ impl<O> Event<O> {
             program: self.program,
             window: self.window,
             cached: self.cached,
+            rules: self.rules,
             object: about(self.object),
         }
     }
@@ -293,13 +312,17 @@ impl<O> Event<O> {
 impl Event {
     /// That `window`, served by `program`, was found hung, about the window's
     /// own object.
-    pub(crate) fn hung(window: Box<WindowFacts>, program: ProcessKey) -> Self {
+    pub(crate) fn hung(
+        window: Box<WindowFacts>,
+        program: ProcessKey,
+        rules: Arc<Generation>,
+    ) -> Self {
         let object = EventMsaa::of(&window, program, objid::WINDOW, 0);
-        Self::of_hung(window, program, EventObject::Msaa(object))
+        Self::of_hung((window, program), EventObject::Msaa(object), rules)
     }
 
     /// The listener's UI Automation event `tell`, about its element.
-    pub(crate) fn listened(tell: UiaTell) -> Self {
+    pub(crate) fn listened(tell: UiaTell, rules: Arc<Generation>) -> Self {
         let UiaTell {
             event,
             element,
@@ -313,6 +336,7 @@ impl Event {
             program: process,
             window,
             cached,
+            rules,
             object: EventObject::element(element),
         }
     }

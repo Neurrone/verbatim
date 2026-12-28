@@ -53,7 +53,7 @@ use verbatim_reader_rules::event::EventTraces;
 use verbatim_reader_rules::job::{Catch, Taken, ToWorkerKind, Unread, Unwound};
 use verbatim_reader_rules::platform::{ReadsBy, Runs};
 use verbatim_reader_rules::reader::Dump;
-use verbatim_reader_rules::rig::{Steps, stepping};
+use verbatim_reader_rules::rig::Steps;
 use verbatim_reader_rules::role::Role;
 use verbatim_reader_rules::shell::{
     self, Ending, Item, Left, PanickedOn, Reading as PipeReading, Root, SentPlaces, Stopped, Woke,
@@ -101,7 +101,7 @@ impl ToCore for FromListener {
 
     fn body(message: &ToChild) -> Option<Result<Vec<u8>, serde_json::Error>> {
         match message {
-            ToChild::Listener(_) | ToChild::Recording(_) => {
+            ToChild::UnstartedListener(_) | ToChild::Listener(_) | ToChild::Recording(_) => {
                 Some(serde_json::to_vec(&Carried(message)))
             }
             ToChild::Unassigned(_) | ToChild::Assigned(_) => None,
@@ -126,7 +126,7 @@ impl ToCore for FromOutpost {
             ToChild::Unassigned(_) | ToChild::Assigned(_) | ToChild::Recording(_) => {
                 Some(serde_json::to_vec(&Carried(message)))
             }
-            ToChild::Listener(_) => None,
+            ToChild::UnstartedListener(_) | ToChild::Listener(_) => None,
         }
     }
 
@@ -323,6 +323,7 @@ where
                 | Did::Ended(_)
                 | Did::Abandoned(_)
                 | Did::RegistersDesktop
+                | Did::SetsHooks
                 | Did::Registers(_)
                 | Did::Unregisters(_)
                 | Did::ReleasesOnRegistration(_)
@@ -739,24 +740,14 @@ impl Reader {
         match start {
             // Whether its crashes are left to Windows changes nothing the replay runs.
             Start::Listener { ignored, .. } => {
-                // The event thread sets the desktop's hooks before the root
-                // is made, which holds them (`Hooks::start`).
-                let handed = Handed::default();
-                let (hooks, set) = set_listener_hooks(world, &traces, &handed);
+                // Its rules, Core's first message, have it set its hooks.
                 world.borrow_mut().enter(thread, place);
                 let ignored = ignored.iter().copied().collect();
-                let root = stepping(|| ListenerRoot::new(ignored, set));
-                let how = (Runs::Listener, restores);
-                let hears = (traces, handed);
-                let (reading, written) = if matches!(hooks, Hooks::Unset) {
-                    // The live reader ended there, before its root's start.
-                    let mut reading = Reading::new(root, hears, (world, SentPlaces::FIRST), how);
-                    reading.life = Life::Stopped;
-                    (reading, Vec::new())
-                } else {
-                    Reading::start(root, hears, world, how)
-                };
-                Some((Self::Listener(Box::new(reading), hooks), written))
+                let root = ListenerRoot::new(ignored);
+                let hears = (traces, Handed::default());
+                let (reading, written) =
+                    Reading::start(root, hears, world, (Runs::Listener, restores));
+                Some((Self::Listener(Box::new(reading), Hooks::Unasked), written))
             }
             Start::Outpost {
                 remote_operations, ..
@@ -814,7 +805,11 @@ impl Reader {
     /// `thread`.
     pub fn message(&mut self, (thread, place): (ThreadNo, usize), message: &ToChild) -> Written {
         match self {
-            Self::Listener(reading, _) => reading.message(thread, place, message),
+            Self::Listener(reading, hooks) => {
+                let written = reading.message(thread, place, message);
+                set_asked(reading, hooks);
+                written
+            }
             Self::Outpost(reading) => reading.message(thread, place, message),
         }
     }
@@ -837,7 +832,11 @@ impl Reader {
     /// at its line at `place` on `thread`.
     pub fn read(&mut self, (thread, place): (ThreadNo, usize), body: &[u8]) -> Written {
         match self {
-            Self::Listener(reading, _) => reading.read(thread, place, body),
+            Self::Listener(reading, hooks) => {
+                let written = reading.read(thread, place, body);
+                set_asked(reading, hooks);
+                written
+            }
             Self::Outpost(reading) => reading.read(thread, place, body),
         }
     }
@@ -948,6 +947,23 @@ impl Reader {
                 reading.handled((thread, place), &delivered);
             }
         }
+    }
+}
+
+/// Sets the listener's hooks where the message its root has just taken had it
+/// ask for them, which only its rules do. The live reader ended there, as it
+/// made that effect, where they were not set.
+fn set_asked(reading: &mut Reading<ListenerRoot<Element>>, hooks: &mut Hooks) {
+    if !reading.bench.takes_hooks() {
+        return;
+    }
+    *hooks = set_listener_hooks(
+        &reading.world,
+        reading.bench.traces(),
+        reading.bench.handed(),
+    );
+    if matches!(hooks, Hooks::Unset) {
+        reading.life = Life::Stopped;
     }
 }
 

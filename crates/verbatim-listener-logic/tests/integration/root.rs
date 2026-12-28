@@ -9,13 +9,19 @@ use serde::Serialize;
 use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_listener_logic::{Input, Listener};
 use verbatim_model::Pid;
+use verbatim_model::WindowHandle;
+use verbatim_model::objects::MsaaIds;
+use verbatim_protocol::peer::ToUnstartedListener;
 use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_protocol::peer::fixtures::rules;
 use verbatim_protocol::peer::fixtures::{request, text};
 use verbatim_protocol::peer::{AppFailure, Ask, Handled, HeldView, ListenerAsk, Time, ToListener};
+use verbatim_protocol::peer::{WinEvent, fixtures};
 use verbatim_reader_rules::platform::CallError;
 use verbatim_reader_rules::rig::Element;
 use verbatim_reader_rules::role::ListenerAnswer;
 use verbatim_reader_rules::shell::{Root, ShellInput, Stop, Unstepped};
+use verbatim_rule_types::ListenerRules;
 use verbatim_windows_calls::api::At;
 
 const NOW: Time = Time(1_000);
@@ -45,19 +51,33 @@ fn ignored() -> BTreeSet<Pid> {
 /// same way, so that each step of the root is compared with the
 /// listener's own.
 fn pair() -> (ListenerRoot<Element>, Listener<Element>) {
-    let (listener, _) = Listener::new(ignored());
-    (ListenerRoot::new(ignored(), Vec::new()), listener)
+    let (listener, _) = Listener::new(ignored(), rules());
+    (listening(), listener)
 }
 
-/// The listener's start is handed out once, as it made it.
+/// The root, given its rules.
+fn listening() -> ListenerRoot<Element> {
+    let mut root = ListenerRoot::new(ignored());
+    root.message(&first_rules(), &mut At(NOW.0).turn())
+        .expect("its rules");
+    root
+}
+
+/// The frame of the first rules.
+fn first_rules() -> Vec<u8> {
+    serde_json::to_vec(&ToUnstartedListener::Rules(rules())).expect("a frame")
+}
+
+/// The listener starts at its rules, as it makes its start.
 #[test]
-fn the_start_is_taken_once() {
-    let mut root = ListenerRoot::<Element>::new(ignored(), Vec::new());
-    let (_, started) = Listener::<Element>::new(ignored());
-    assert_eq!(text(&root.start()), text(&started));
+fn its_rules_start_it() {
+    let mut root = ListenerRoot::<Element>::new(ignored());
     assert_eq!(text(&root.start()), "[]");
+    let (_, started) = Listener::<Element>::new(ignored(), rules());
+    let begun = root.message(&first_rules(), &mut At(NOW.0).turn());
+    assert_eq!(text(&begun.expect("its rules")), text(&started));
     assert_eq!(root.next_due(), None);
-    assert_eq!(root.listener().dump().ids, []);
+    assert_eq!(root.dump().ids, []);
 }
 
 /// A frame is Core's message, stepped as the listener steps it; one that is
@@ -78,8 +98,7 @@ fn a_frame_is_stepped_as_cores_message() {
 /// a made one goes on.
 #[test]
 fn a_failed_registration_ends_the_listener() {
-    let mut root = ListenerRoot::<Element>::new(ignored(), Vec::new());
-    root.start();
+    let mut root = listening();
     let failed = CallError::Failed(AppFailure::TimedOut);
     let ended = root.step(
         ShellInput::Answered(ListenerAnswer::Registered(Err(failed))),
@@ -102,11 +121,31 @@ fn a_failed_registration_ends_the_listener() {
 /// defect.
 #[test]
 fn a_due_is_the_shells_defect() {
-    let mut root = ListenerRoot::<Element>::new(ignored(), Vec::new());
-    root.start();
+    let mut root = listening();
     let due = root.step(ShellInput::Due, &mut At(NOW.0).turn());
     assert!(
         matches!(due, Err(Unstepped::Ends(ReaderEnd::Defect))),
         "{due:?}"
+    );
+}
+
+/// An event is told with the generation of the rules the root holds.
+#[test]
+fn an_event_names_its_rules() {
+    let third = ListenerRules {
+        generation: serde_json::from_str("3").expect("a generation"),
+        ..rules()
+    };
+    let (mut listener, _) = Listener::<Element>::new(ignored(), third);
+    let ids = MsaaIds {
+        window: WindowHandle::of::<9>(),
+        object: -4,
+        child: 0,
+    };
+    let event = fixtures::win(WinEvent::Focus, ids);
+    let told = listener.step(Input::WinEvent(event), NOW).unwrap();
+    assert!(
+        text(&told).contains("Event { rules: RulesGeneration(3)"),
+        "{told:?}"
     );
 }

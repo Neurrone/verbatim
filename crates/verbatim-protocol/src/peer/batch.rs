@@ -589,6 +589,8 @@ pub enum Malformed {
     /// A subject is in a sealed form its slot's type of reference has no
     /// constructor for.
     Subject,
+    /// An event names a generation of the rules that Core does not hold.
+    Generation,
 }
 
 impl std::fmt::Display for Malformed {
@@ -602,6 +604,7 @@ impl std::fmt::Display for Malformed {
             Self::Walk => "a walk's answer names a place there is not",
             Self::Windowless => "a node's reference carries no window",
             Self::Subject => "a subject is in a form its step does not take",
+            Self::Generation => "an event names a generation of the rules there is not",
         })
     }
 }

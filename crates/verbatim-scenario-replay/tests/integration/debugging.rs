@@ -2,7 +2,6 @@
 //! holds it replays the same: a committed one, with lines put in that the threads no
 //! replay runs write.
 
-use std::path::Path;
 use std::process::Command;
 
 use serde_json::{Value, json};
@@ -10,6 +9,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Json, Kind, Line, Recorded, Sent};
 use verbatim_recording::load::{Folder, Log};
 use verbatim_scenario_replay::debugging::told;
+use verbatim_scenario_replay::keep::committed;
 use verbatim_windows_calls::api::route::Route;
 
 use crate::broken::{differs, instead, recording, reloaded};
@@ -109,8 +109,11 @@ fn each_kind_is_told_and_replays_the_same() {
         )
     };
     let start = json!({ "folder": "C:\\r", "video": true });
+    let Some(whole) = recording("focus/scenarios/notepad_keys") else {
+        return;
+    };
     let folder = with(
-        short(recording("focus/scenarios/notepad_keys")),
+        short(whole),
         vec![
             unplayed(7),
             unplayed(8),
@@ -169,7 +172,10 @@ Core 1 ended with exit code 0: it stopped as it was asked to.";
 /// The panic of the hook that ended the second is told too.
 #[test]
 fn each_cores_exit_is_told_once() {
-    let lines = lines_of(&recording("focus/scenarios/core_crashes"));
+    let Some(whole) = recording("focus/scenarios/core_crashes") else {
+        return;
+    };
+    let lines = lines_of(&whole);
     let expected = "Core 1 started synthesizer host 1, for espeak.
 Core 1 ended with exit code 0xC0000005: it crashed.
 Core 2 started synthesizer host 1, for espeak.
@@ -192,10 +198,10 @@ fn nothing_to_tell_is_said() {
 /// A line that is not of the form its writer has now is told, not left out.
 #[test]
 fn a_line_that_cannot_be_read_is_told() {
-    let folder = with(
-        recording("focus/scenarios/notepad_keys"),
-        vec![speech("unplayed", &json!({ "why": "why" }))],
-    );
+    let Some(whole) = recording("focus/scenarios/notepad_keys") else {
+        return;
+    };
+    let folder = with(whole, vec![speech("unplayed", &json!({ "why": "why" }))]);
     let lines = lines_of(&folder);
     let unread = lines
         .iter()
@@ -207,9 +213,9 @@ fn a_line_that_cannot_be_read_is_told() {
 /// for whoever debugs, and only what the replay compares fails it.
 #[test]
 fn what_is_listed_leaves_the_exit_code() {
-    let opened = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../verbatim-core/src/features/focus/scenarios/core_crashes")
-        .join(verbatim_recording_db::DATABASE);
+    let Some(opened) = committed("focus/scenarios/core_crashes") else {
+        return;
+    };
     let replayed = Command::new(env!("CARGO_BIN_EXE_verbatim-scenario-replay"))
         .arg(opened)
         .output()

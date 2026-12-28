@@ -16,6 +16,7 @@ use verbatim_protocol::peer::{
     fixtures, step,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechProgress};
+use verbatim_rule_types::RulesGeneration;
 
 use super::effects::{Reply, Said, at, plan};
 use super::rig::{Did, Rig, stray};
@@ -117,7 +118,11 @@ impl Rig {
     /// The listener tells `tell`.
     #[track_caller]
     pub(super) fn heard(&mut self, tell: ListenerTell) -> Did {
-        self.tells(FromListener::Event(Box::new(tell)))
+        let tell = Box::new(tell);
+        self.tells(FromListener::Event {
+            rules: RulesGeneration::FIRST,
+            tell,
+        })
     }
 
     /// The listener writes `message`.

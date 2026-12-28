@@ -17,7 +17,7 @@ use verbatim_protocol::peer::{
     Ask, FromListener, FromOutpost, HeldView, ListenerAsk, ListenerResult, NamesIds, NodeRef,
     NodeWindow, Outcome, OutpostAsk, OutpostResult, PeerGeneration, Plan, ProcessKey, ProcessRun,
     ProgramOf, PropertySet as _, RequestNumber, ServedBy, ToAssignedOutpost, ToListener,
-    ToUnassignedOutpost,
+    ToUnassignedOutpost, ToUnstartedListener,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
@@ -207,6 +207,11 @@ impl Rig {
         if let Some(trace) = message.trace() {
             self.sent_on.push(trace);
         }
+        // A listener takes nothing before its rules, which are then its first
+        // message, and takes them once.
+        if let ToChild::Listener(_) = &message {
+            assert!(self.rules.contains_key(&to), "{peer} was told no rules");
+        }
         let side = self.peers.entry(to).or_default();
         let read = match &message {
             ToChild::Listener(ToListener::Cancel(cancel))
@@ -221,12 +226,14 @@ impl Rig {
                 side.handled(*handled);
                 Ok(())
             }
-            ToChild::Listener(ToListener::Ask(_) | ToListener::Exited(_))
+            ToChild::UnstartedListener(ToUnstartedListener::Rules(_))
+            | ToChild::Listener(ToListener::Ask(_) | ToListener::Exited(_))
             | ToChild::Unassigned(
                 ToUnassignedOutpost::Assign(_) | ToUnassignedOutpost::Ping { .. },
             )
             | ToChild::Assigned(ToAssignedOutpost::Ask(_)) => Ok(()),
-            ToChild::Listener(ToListener::Recording(_))
+            ToChild::UnstartedListener(ToUnstartedListener::Recording(_))
+            | ToChild::Listener(ToListener::Recording(_))
             | ToChild::Unassigned(ToUnassignedOutpost::Recording(_))
             | ToChild::Assigned(ToAssignedOutpost::Recording(_))
             | ToChild::Recording(_) => panic!("no step of Core's sends one"),
@@ -282,8 +289,14 @@ impl Rig {
             ToChild::Listener(ToListener::Exited(run)) => {
                 format!("exited {peer} {}", run.pid.get())
             }
+            ToChild::UnstartedListener(ToUnstartedListener::Rules(rules)) => {
+                let before = self.rules.insert(to, rules.generation);
+                assert_eq!(before, None, "{peer} was told its rules twice");
+                return None;
+            }
             // Refused above.
-            ToChild::Listener(ToListener::Recording(_))
+            ToChild::UnstartedListener(ToUnstartedListener::Recording(_))
+            | ToChild::Listener(ToListener::Recording(_))
             | ToChild::Unassigned(ToUnassignedOutpost::Recording(_))
             | ToChild::Assigned(ToAssignedOutpost::Recording(_))
             | ToChild::Recording(_) => return None,

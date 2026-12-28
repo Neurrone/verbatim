@@ -344,7 +344,10 @@ impl Outside for Noting {
     ) -> Result<(), NotOpen> {
         match message {
             ToChild::Recording(told) => self.see(format_args!("tell {told:?}")),
-            ToChild::Listener(_) | ToChild::Unassigned(_) | ToChild::Assigned(_) => {
+            ToChild::UnstartedListener(_)
+            | ToChild::Listener(_)
+            | ToChild::Unassigned(_)
+            | ToChild::Assigned(_) => {
                 self.see(format_args!("write"));
             }
         }

@@ -24,7 +24,7 @@ use crate::event::EventTraces;
 use crate::job::{self, Catch, Lent, Message, Taken, ToWorker, Took, Unwound};
 use crate::platform::UnopenedElement;
 use crate::platform::{Platform, ReplayMayBlock, Runs};
-use crate::registration::{Asked, Handler, Of, Registers, Registrar, Serving};
+use crate::registration::{Asked, AskedOf, Handler, Of, Registers, Registrar, Serving};
 use crate::rig::Shown;
 use crate::saved::Saved;
 use verbatim_protocol::peer::EventKind;
@@ -176,6 +176,8 @@ pub struct Bench<M: Pair, S: Source + Clone> {
     did: Rc<RefCell<Vec<Did<M>>>>,
     /// The places of its messages to Core, which the shell counts.
     places: SentPlaces,
+    /// That its root asked for its hooks, until the replay sets them.
+    hooks: Option<M::SetsHooks>,
 }
 
 /// What a bench's workers were sent, with the worker of each.
@@ -250,6 +252,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             registry: VecDeque::new(),
             did: Rc::default(),
             places: SentPlaces::FIRST,
+            hooks: None,
         }
     }
 
@@ -439,6 +442,18 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
         }
     }
 
+    /// Whether its root asked for its hooks since this was last asked: the
+    /// replay sets them then, and hands what it set to the root.
+    pub fn takes_hooks(&mut self) -> bool {
+        self.hooks.take().is_some()
+    }
+
+    /// The traces its events begin.
+    #[must_use]
+    pub const fn traces(&self) -> &Rc<EventTraces> {
+        &self.traces
+    }
+
     /// What its threads and callbacks handed its root, which every sink of its
     /// reader's shares.
     #[must_use]
@@ -503,9 +518,13 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
 
     fn ask(&mut self, asks: M::Asks, by: &impl Sends) {
         self.did.borrow_mut().push(M::asked(&asks));
-        let asked = M::to_ask(asks);
-        let _ = by.send(&asked);
-        self.registry.push_back(asked);
+        match M::to_ask(asks) {
+            AskedOf::Registration(asked) => {
+                let _ = by.send(&asked);
+                self.registry.push_back(asked);
+            }
+            AskedOf::Hooks(sets) => self.hooks = Some(sets),
+        }
     }
 
     fn release(&mut self, elements: Vec<UnopenedElement<Element>>, by: &impl Sends) {

@@ -9,7 +9,8 @@
 //! - Core is told of a process, by its key, before its first event, and of a window's owner before the first event or answer that names the window. The listener keeps one record per process id and is never told an exit by a read; Core tells it a run's exit, and it forgets the record only if it is that run.
 //! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window: Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
 //! - It reads only elements it was told of: a batch that names none is refused. A UI Automation event from a hung window is dropped and reported as `HungWindow`.
-//! - Its root's part, written only by its `Saves::saved`, which pairs the root's own quiet token with its save, holds the listener with its probes and its desktop's `WinEvent` hooks, which the event thread set once at its start and the root is made with; neither the root nor the listener has a `Serialize` of its own.
+//! - Its root has a stage before its rules, which takes them and a recording's messages alone, and one after: it hears nothing without rules, since setting the desktop's hooks, and then registering for UI Automation, is what it does as they come. Each event is told with the generation of the rules the root had as it took the event, and an event's check holds those rules itself, so one that waits behind a stuck check keeps them.
+//! - Its root's part, written only by its `Saves::saved`, which pairs the root's own quiet token with its save, holds the listener with its rules, its probes and its desktop's `WinEvent` hooks, which the event thread sets once; neither the root nor the listener has a `Serialize` of its own, and neither is quiet until those hooks are set.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -34,6 +35,7 @@ pub mod root;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
+use std::sync::Arc;
 
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::{Probe, probe_stands};
@@ -56,7 +58,9 @@ use verbatim_reader_rules::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules::role::ListenerAsks;
 use verbatim_reader_rules::run::Run;
 use verbatim_reader_rules::saved::{NotQuiet, Quiet, Scoped};
+use verbatim_reader_rules::win_event::DesktopHook;
 use verbatim_reader_rules::worker::{Completed, Job, Outcome};
+use verbatim_rule_types::{ListenerRules, RulesGeneration};
 
 /// How many of an application's reading workers may be abandoned to calls
 /// that never return.
@@ -80,17 +84,24 @@ pub enum Input<E: Debug> {
     /// A `WinEvent` the hook kept, told at once: Core's drain reads its
     /// window.
     WinEvent(WinEventTell),
+    /// Its desktop's hooks are set: these.
+    HooksSet(Vec<DesktopHook>),
 }
 
-/// The listener's desktop registration, made at its start.
+/// What the listener hears the desktop by, made as it starts: its hooks, and
+/// then its registration (ADR 0005, "The listener's start"). A `Barrier` waits
+/// for both as for any work left, so Core's readiness, which waits on its first
+/// `Barrier`, follows them.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Desktop {
-    /// The registration thread makes it: a `Barrier` waits for it as for
-    /// any work left, so Core's readiness, which waits on its first
-    /// `Barrier`, follows it.
-    Registering,
-    /// It is made.
-    Registered,
+    /// The hook thread sets its hooks. Nothing is saved, since a replay would
+    /// not know them.
+    Hooking,
+    /// Its hooks are set, never to change, and the registration thread
+    /// registers for UI Automation's events.
+    Registering(Vec<DesktopHook>),
+    /// Both are made.
+    Registered(Vec<DesktopHook>),
 }
 
 /// The listener's desktop registration failed, so it cannot hear what it
@@ -155,6 +166,8 @@ pub struct Listener<E: Debug> {
     /// The processes whose events and programs are never told, from the
     /// launch line, the same for the whole run.
     ignored: BTreeSet<Pid>,
+    /// The rules it judges by.
+    rules: Arc<ListenerRules>,
     desktop: Desktop,
     /// The `Barrier`s, each answered once no work is left.
     barriers: BTreeSet<RequestNumber>,
@@ -168,20 +181,23 @@ pub struct Listener<E: Debug> {
 
 impl<E: Clone + Debug> Listener<E> {
     /// A listener that never tells of the processes `ignored`, its launch
-    /// line's `--ignore-pids`, with what it does at its start: it has its
-    /// desktop handlers registered before it answers anything, the
-    /// registration thread's first command.
+    /// line's `--ignore-pids`, and judges by `rules`, with what it does at its
+    /// start: its hooks are set, and its registration follows them.
     #[must_use]
-    pub fn new(ignored: BTreeSet<Pid>) -> (Self, Vec<Effect<E, FromListener>>) {
+    pub fn new(
+        ignored: BTreeSet<Pid>,
+        rules: ListenerRules,
+    ) -> (Self, Vec<Effect<E, FromListener>>) {
         let mut reader = Reader::default();
         reader.crew.most_abandoned = Some(MOST_ABANDONED_EACH);
-        reader.effect(Effect::Own(ListenerAsks::RegisterDesktop));
+        reader.effect(Effect::Own(ListenerAsks::SetHooks));
         let plain = reader.crew.open();
         let mut listener = Self {
             scoped: Scoped::default(),
             reader,
             ignored,
-            desktop: Desktop::Registering,
+            rules: Arc::new(rules),
+            desktop: Desktop::Hooking,
             barriers: BTreeSet::new(),
             apps: BTreeMap::new(),
             plain,
@@ -191,13 +207,27 @@ impl<E: Clone + Debug> Listener<E> {
     }
 
     /// The token it is saved with, given only when no post holds a job
-    /// ([`Crew::quiet`](verbatim_reader_rules::crew::Crew::quiet)).
+    /// ([`Crew::quiet`](verbatim_reader_rules::crew::Crew::quiet)) and its
+    /// hooks are set.
     ///
     /// # Errors
     ///
-    /// [`NotQuiet`]: a job is under way, or effects wait.
+    /// [`NotQuiet`]: a job is under way, effects wait, or its hooks are being
+    /// set.
     pub fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
-        self.reader.crew.quiet()
+        match self.desktop {
+            Desktop::Hooking => Err(NotQuiet::Starting),
+            Desktop::Registering(_) | Desktop::Registered(_) => self.reader.crew.quiet(),
+        }
+    }
+
+    /// Its desktop's hooks, none while they are being set.
+    #[must_use]
+    pub fn hooks(&self) -> &[DesktopHook] {
+        match &self.desktop {
+            Desktop::Hooking => &[],
+            Desktop::Registering(hooks) | Desktop::Registered(hooks) => hooks,
+        }
     }
 
     /// Takes an input, and says what to do.
@@ -236,12 +266,18 @@ impl<E: Clone + Debug> Listener<E> {
             // Every `WinEvent` the hook keeps is told, its window's facts,
             // run, hang and ignored process Core's drain's to read.
             Input::WinEvent(tell) => {
-                let tell = Box::new(ListenerTell::WinEvent(tell));
-                self.reader.send(FromListener::Event(tell));
+                self.tell(self.rules.generation, ListenerTell::WinEvent(tell));
             }
+            Input::HooksSet(hooks) => self.hooked(hooks),
         }
         self.go_on();
         Ok(self.reader.finish())
+    }
+
+    /// Tells Core of an event judged by the rules of the generation `rules`.
+    fn tell(&mut self, rules: RulesGeneration, tell: ListenerTell) {
+        let tell = Box::new(tell);
+        self.reader.send(FromListener::Event { rules, tell });
     }
 
     /// Its state.
@@ -321,8 +357,8 @@ impl<E: Clone + Debug> Listener<E> {
     /// Answers each `Barrier`, while no work is left: no event held, no
     /// worker's job but a release, and the desktop registered.
     fn go_on(&mut self) {
-        let registering = matches!(self.desktop, Desktop::Registering);
-        let works = registering || self.reader.crew.unfinished();
+        let works =
+            !matches!(self.desktop, Desktop::Registered(_)) || self.reader.crew.unfinished();
         if works {
             return;
         }
@@ -366,12 +402,33 @@ impl<E: Clone + Debug> Listener<E> {
         self.reader.crew.discard(slot, run);
     }
 
+    /// The desktop's hooks are set: `hooks`. The registration follows.
+    fn hooked(&mut self, hooks: Vec<DesktopHook>) {
+        match &self.desktop {
+            Desktop::Hooking => {
+                self.desktop = Desktop::Registering(hooks);
+                let registers = ListenerAsks::RegisterDesktop;
+                self.reader.effect(Effect::Own(registers));
+            }
+            Desktop::Registering(_) | Desktop::Registered(_) => {
+                let twice = "the desktop's hooks set a second time";
+                self.reader.effect(Effect::Defect(None, twice));
+            }
+        }
+    }
+
     /// The desktop registration is made: the `Barrier`s may be answered
     /// once no other work is left.
     fn registered(&mut self) {
-        match std::mem::replace(&mut self.desktop, Desktop::Registered) {
-            Desktop::Registering => {}
-            Desktop::Registered => {
+        match &mut self.desktop {
+            Desktop::Registering(hooks) => {
+                self.desktop = Desktop::Registered(std::mem::take(hooks));
+            }
+            Desktop::Hooking => {
+                let unasked = "a desktop registration nothing asked for";
+                self.reader.effect(Effect::Defect(None, unasked));
+            }
+            Desktop::Registered(_) => {
                 let twice = "a second desktop registration";
                 self.reader.effect(Effect::Defect(None, twice));
             }
@@ -493,6 +550,7 @@ impl<E: Clone + Debug> Listener<E> {
             probes: BTreeMap::new(),
         });
         let check = EventCheck {
+            rules: Arc::clone(&self.rules),
             probes: workers.probes.clone(),
             about,
             element,
@@ -504,6 +562,7 @@ impl<E: Clone + Debug> Listener<E> {
     /// Tells Core an event whose calls are made, by the worker job `worked`.
     fn checked(&mut self, slot: Slot, checked: CheckedEvent<E>, worked: Worked, now: Time) {
         let CheckedEvent {
+            rules,
             about,
             runtime_id,
             element,
@@ -562,6 +621,10 @@ impl<E: Clone + Debug> Listener<E> {
             trace,
             ..
         } = about;
+        let told = move |tell| FromListener::Event {
+            rules,
+            tell: Box::new(tell),
+        };
         let tell: Box<dyn FnOnce(ReaderTold) -> FromListener> = match said {
             // NVDA's focus handler takes no focus outside a window it found
             // (`UIAHandler/__init__.py` 874 to 958), nor does Core.
@@ -576,7 +639,7 @@ impl<E: Clone + Debug> Listener<E> {
                         at,
                         trace,
                     };
-                    FromListener::Event(Box::new(ListenerTell::UiaFocus(tell)))
+                    told(ListenerTell::UiaFocus(tell))
                 }),
                 Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
                     let unplaced = "a focus in no window found is not told";
@@ -594,7 +657,7 @@ impl<E: Clone + Debug> Listener<E> {
                     at,
                     trace,
                 };
-                FromListener::Event(Box::new(ListenerTell::Uia { tell, checked }))
+                told(ListenerTell::Uia { tell, checked })
             }),
             Said::Terminal => {
                 let terminal = "the listener heard a terminal's change, which only a follow hears";
@@ -630,8 +693,7 @@ impl<E: Clone + Debug> Listener<E> {
             .is_some_and(|app| app.key == hung.process);
         let window = Ok(Some(hung.window.clone()));
         if current && !self.root_ignored(&window) {
-            let tell = Box::new(ListenerTell::Hung(hung));
-            self.reader.send(FromListener::Event(tell));
+            self.tell(self.rules.generation, ListenerTell::Hung(hung));
         }
     }
 

@@ -9,7 +9,7 @@ use crate::protocol::{
     none_kept, pong, read, read_by, root, token,
 };
 
-/// A `Barrier` Core cancelled while the registration is made is not
+/// A `Barrier` Core cancelled while the registration and the hooks are made is not
 /// answered.
 #[test]
 fn a_cancelled_barrier_is_not_answered() {
@@ -18,16 +18,18 @@ fn a_cancelled_barrier_is_not_answered() {
     listening.barrier(3);
     listening.cancel(3, CancelReason::Withdrawn);
     assert_eq!(listening.did(), []);
+    listening.hooks_set();
     listening.registered(Ok(()));
     assert_eq!(listening.did(), [idle(2)]);
 }
 
 #[test]
-fn a_barrier_waits_for_a_registration_and_a_check_and_a_ping_for_nothing() {
+fn a_barrier_waits_for_all_it_hears_by_and_a_check_and_a_ping_for_nothing() {
     let mut listening = Listening::new(&[]);
     listening.barrier(2);
     listening.ping(3);
     assert_eq!(listening.did(), [pong(3, 0)]);
+    listening.hooks_set();
     listening.registered(Ok(()));
     assert_eq!(listening.did(), [idle(2)]);
     let about = listening.uia(EventKind::UiaFocus, "focus");

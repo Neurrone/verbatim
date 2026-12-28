@@ -9,6 +9,8 @@
 
 mod arrival;
 
+use std::sync::Arc;
+
 use verbatim_model::objects::{EventIds, MsaaIds};
 use verbatim_model::{KeySeq, Role, WindowHandle};
 use verbatim_protocol::cause::Cause;
@@ -26,6 +28,7 @@ use crate::machinery::focus::{Focus, Instance, Job, WhichControl};
 use crate::machinery::kinds::Kind;
 use crate::machinery::queue::{Arrival, Awaiting};
 use crate::machinery::reducer::{Decision, Refusal, Shared};
+use crate::machinery::rules::Generation;
 use crate::objects::behaviours::ClassRead;
 
 /// The last queued focus, with which focus it is: `None` at start and after a
@@ -229,6 +232,8 @@ pub(in crate::machinery) enum Joining {
     /// (`UIAHandler/__init__.py` 874 to 958).
     Arrived {
         tell: UiaFocusTell,
+        /// The rules the listener judged it by.
+        rules: Arc<Generation>,
         background: Background,
         requested: Requested,
     },
@@ -308,6 +313,7 @@ impl LastQueuedFocus {
         let (instance, queued, job) = match joining {
             Joining::Arrived {
                 tell,
+                rules,
                 background,
                 requested,
             } => {
@@ -319,7 +325,11 @@ impl LastQueuedFocus {
                 let queued =
                     arrival::judge((last, &core.focus), (&tell, &token), background, &requested)?;
                 let instance = core.focus.new_instance();
-                (instance, queued, Job::of_focus(instance, tell, token))
+                (
+                    instance,
+                    queued,
+                    Job::of_focus(instance, (tell, rules), token),
+                )
             }
             Joining::Drawn {
                 rule,

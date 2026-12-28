@@ -685,7 +685,7 @@ impl Of {
     pub const fn listener(message: &FromListener) -> Self {
         match message {
             FromListener::Answer(answer) => Self::Answer(answer.number),
-            FromListener::Event(_) | FromListener::Process(_) => Self::Nothing,
+            FromListener::Event { .. } | FromListener::Process(_) => Self::Nothing,
         }
     }
 
@@ -696,5 +696,15 @@ impl Of {
             FromOutpost::Answer(answer) => Self::Answer(answer.number),
             FromOutpost::Event { follow, .. } => Self::Follow(*follow),
         }
+    }
+}
+
+/// The first rules of a run, which hold none.
+#[must_use]
+pub const fn rules() -> verbatim_rule_types::ListenerRules {
+    verbatim_rule_types::ListenerRules {
+        generation: verbatim_rule_types::RulesGeneration::FIRST,
+        windows: Vec::new(),
+        refusals: Vec::new(),
     }
 }

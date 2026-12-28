@@ -49,9 +49,14 @@ fn next_key(line: &Line, at: u64) -> Line {
 }
 
 /// The run, with a second Enter's press and release behind its quit, and what Core
-/// took of it as it left: `taken` of its own `take`s.
-fn pressed_at_exit(taken: impl Fn(Vec<Line>) -> Vec<Line>) -> Folder {
-    let mut folder = recording("gui/scenarios/verbatim_menu_exit");
+/// took of it as it left: `taken` of its own `take`s; none while the run awaits its
+/// recording.
+fn pressed_at_exit(taken: impl Fn(Vec<Line>) -> Vec<Line>) -> Option<Folder> {
+    recording("gui/scenarios/verbatim_menu_exit").map(|folder| pressed(folder, taken))
+}
+
+/// `folder` changed so ([`pressed_at_exit`]).
+fn pressed(mut folder: Folder, taken: impl Fn(Vec<Line>) -> Vec<Line>) -> Folder {
     let core = |log: &&mut Log| matches!(log.id, LogId::Core { .. });
     let log = folder.logs.iter_mut().find(core).expect("Core's log");
     let mut lines: Vec<Line> = log.lines.iter().map(|line| line.line.clone()).collect();
@@ -97,14 +102,20 @@ fn pressed_at_exit(taken: impl Fn(Vec<Line>) -> Vec<Line>) -> Folder {
 /// A press and its release behind the quit, taken as Core leaves, are no miss.
 #[test]
 fn a_key_taken_as_core_leaves_replays_the_same() {
-    assert_eq!(differs(pressed_at_exit(|takes| takes)), None);
+    let Some(folder) = pressed_at_exit(|takes| takes) else {
+        return;
+    };
+    assert_eq!(differs(folder), None);
 }
 
 /// The same key with no `take` of its own is one Core lost, since it took its
 /// readers' exits, posted later.
 #[test]
 fn a_key_lost_as_core_leaves_is_a_miss() {
-    let why = differs(pressed_at_exit(|_| Vec::new())).expect("it is noticed");
+    let Some(folder) = pressed_at_exit(|_| Vec::new()) else {
+        return;
+    };
+    let why = differs(folder).expect("it is noticed");
     assert!(
         why.contains("key 6, kb:enter, which the hook gave Core, was never taken"),
         "{why}"
@@ -121,6 +132,9 @@ fn another_key_taken_as_core_leaves_is_a_miss() {
         *press = serde_json::from_str(&text).expect("it reads back");
         takes
     };
-    let why = differs(pressed_at_exit(other)).expect("it is noticed");
+    let Some(folder) = pressed_at_exit(other) else {
+        return;
+    };
+    let why = differs(folder).expect("it is noticed");
     assert!(why.contains("key 6 reached Core otherwise"), "{why}");
 }

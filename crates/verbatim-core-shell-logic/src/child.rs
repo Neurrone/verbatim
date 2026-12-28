@@ -79,10 +79,11 @@ pub struct Carried<'a>(pub &'a ToChild);
 impl Serialize for Carried<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self.0 {
+            ToChild::UnstartedListener(message) => message.serialize(serializer),
             ToChild::Listener(message) => message.serialize(serializer),
             ToChild::Unassigned(message) => message.serialize(serializer),
             ToChild::Assigned(message) => message.serialize(serializer),
-            // Its pair's variant of the same name, in each of the three.
+            // Its pair's variant of the same name, in each of the four.
             ToChild::Recording(message) => {
                 serializer.serialize_newtype_variant("ToReader", 0, "Recording", message)
             }

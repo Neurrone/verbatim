@@ -451,7 +451,10 @@ fn named(length: usize) -> FromListener {
         value: Ok(Some(PropertyValue::Text("x".repeat(length)))),
     }]))
     .expect("a name's text");
-    FromListener::Event(Box::new(ListenerTell::UiaFocus(tell)))
+    FromListener::Event {
+        rules: verbatim_protocol::peer::fixtures::rules().generation,
+        tell: Box::new(ListenerTell::UiaFocus(tell)),
+    }
 }
 
 /// A focus tell of 200,000 characters: a frame the pipe, which holds none,
@@ -912,7 +915,7 @@ fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panick
         )
         .expect("a shell");
         eprintln!("the shell serves");
-        shell.serve(Panicking(Some(in_flight)), None);
+        shell.serve(Panicking(Some(in_flight)));
     }
     let output = std::process::Command::new(std::env::current_exe().expect("this test binary"))
         .args([

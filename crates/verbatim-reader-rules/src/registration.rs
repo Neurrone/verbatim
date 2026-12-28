@@ -758,7 +758,7 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
 }
 
 mod serving;
-pub use serving::{Asked, Registers, Serving};
+pub use serving::{Asked, AskedOf, Registers, Serving};
 
 #[cfg(test)]
 mod tests;

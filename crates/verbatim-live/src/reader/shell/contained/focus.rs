@@ -165,7 +165,7 @@ const fn is_focus(callback: &Callback) -> bool {
 pub(super) fn told(read: &[serde_json::Value]) -> Vec<NonZeroU64> {
     let focuses = read
         .iter()
-        .filter_map(|message| message.get("Event")?.get("UiaFocus"));
+        .filter_map(|message| message.get("Event")?.get("tell")?.get("UiaFocus"));
     focuses
         .map(|focus| {
             let trace = focus.get("trace").and_then(|trace| trace.as_str());

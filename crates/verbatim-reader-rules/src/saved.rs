@@ -116,6 +116,8 @@ pub enum NotQuiet {
     Job,
     /// Effects the shell has not taken wait.
     Effects,
+    /// The listener has no rules yet, or its hooks are being set.
+    Starting,
 }
 
 /// A saved form: its JSON text.

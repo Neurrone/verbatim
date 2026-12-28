@@ -217,6 +217,8 @@ pub enum Did<M> {
     Abandoned(u64),
     /// The desktop's registration was asked for.
     RegistersDesktop,
+    /// The desktop's hooks were asked for.
+    SetsHooks,
     /// This follow's registration was asked for.
     Registers(u64),
     /// This follow's registration was asked to end.
@@ -296,6 +298,7 @@ impl<E: Debug> Shown<E> for FromListener {
     fn asked(asks: &ListenerAsks) -> Did<Self> {
         match asks {
             ListenerAsks::RegisterDesktop => Did::RegistersDesktop,
+            ListenerAsks::SetHooks => Did::SetsHooks,
         }
     }
 }

@@ -29,6 +29,7 @@ use crate::node::top;
 use crate::platform::{Access, Ancestor, CallErrorExt, UnopenedElement, Value, WindowNow, Windows};
 use crate::platform::{CallError, CallbackApis, WindowReads, cached};
 use crate::values::{self, Nearest, Unread, uia};
+use crate::win_event::DesktopHook;
 use verbatim_windows_calls::api::{
     ClockApi, EventNumbers, Missed, Misses, ProcessApi, WindowsApi, Witnessed,
 };
@@ -78,8 +79,7 @@ pub struct Heard<E> {
     pub object: Object<E>,
 }
 
-/// What the listener's callbacks hand its root: a UI Automation event of
-/// the desktop's, or a `WinEvent` its hook kept.
+/// What the listener's callbacks and its hook thread hand its root.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 #[serde(bound(deserialize = "E: crate::saved::Element"))]
 pub enum Listened<E> {
@@ -87,6 +87,10 @@ pub enum Listened<E> {
     Uia(Heard<E>),
     /// A `WinEvent`, told as the hook heard it.
     WinEvent(verbatim_protocol::peer::WinEventTell),
+    /// The desktop's hooks the root asked for are set
+    /// ([`crate::role::ListenerAsks::SetHooks`]): ahead of every event of
+    /// theirs, since the hook thread hears none until it has set them all.
+    HooksSet(Vec<DesktopHook>),
 }
 
 /// What a UI Automation event says, by its kind.

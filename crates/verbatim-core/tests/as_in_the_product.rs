@@ -37,7 +37,13 @@ fn an_events_element_is_let_go_of_once_its_job_has_run() {
     );
     let tell = fixtures::tell(EventKind::UiaElementSelected, 7);
     let _ = core.step(
-        Input::Listener(listener, FromListener::Event(Box::new(tell))),
+        Input::Listener(
+            listener,
+            FromListener::Event {
+                rules: verbatim_rule_types::RulesGeneration::FIRST,
+                tell: Box::new(tell),
+            },
+        ),
         Time(2),
     );
     assert!(core.quiet().is_err(), "the event waits for its pump");

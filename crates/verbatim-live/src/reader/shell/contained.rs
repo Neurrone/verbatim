@@ -30,6 +30,7 @@ use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{
     Addressed, Ask, FromListener, Handled, HeldView, ListenerAsk, ProcessKey, ToListener,
+    ToUnstartedListener,
 };
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::platform::Runs;
@@ -88,8 +89,8 @@ enum Case {
     /// The registration thread's first item, the desktop's registration,
     /// panics, which ends the reader.
     Registration,
-    /// The main thread panics reading Core's second message, a ping after
-    /// a ping, which ends the reader.
+    /// The main thread panics reading Core's third message, a ping after
+    /// a ping after its rules, which ends the reader.
     MainThread,
     /// No fault: Core asks a ping, and closes its end once it has read the
     /// focus's event.
@@ -374,16 +375,18 @@ fn play_core(
     let mut core = Some(BlockingWriter::new(writes).expect("a writer"));
     let mut reader = BufReader::new(BlockingReader::new(reads).expect("a reader"));
     let mut file = std::fs::File::create(folder.join("read.jsonl")).expect("the read file");
-    let send = |core: &mut Option<BlockingWriter>, ask: &ToListener| {
+    let write = |core: &mut Option<BlockingWriter>, body: Vec<u8>| {
         let mut frame = Vec::new();
-        put_frame(&mut frame, |body| {
-            serde_json::to_writer(body, ask).map_err(std::io::Error::other)
-        })
-        .expect("framed");
+        put_frame(&mut frame, |framed| framed.write_all(&body)).expect("framed");
         if let Some(core) = core {
             core.write_all(&frame).expect("written");
         }
     };
+    let send = |core: &mut Option<BlockingWriter>, ask: &ToListener| {
+        write(core, serde_json::to_vec(ask).expect("a message"));
+    };
+    let rules = ToUnstartedListener::Rules(verbatim_protocol::peer::fixtures::rules());
+    write(&mut core, serde_json::to_vec(&rules).expect("the rules"));
     if let Some(after) = pacing.after {
         assert!(
             after.wait_fired(std::time::Duration::from_secs(5)),
@@ -470,7 +473,7 @@ fn child(case: Case, folder: &Path) -> ! {
         )),
         Case::MainThread => Some(verbatim_faults::arm(
             verbatim_faults::Fault::ReaderMessagePanics,
-            |place: &u32| *place == 2,
+            |place: &u32| *place == 3,
             1,
         )),
         Case::RefusedPost => Some(verbatim_process::port_queue::refused::<
@@ -531,11 +534,9 @@ fn child(case: Case, folder: &Path) -> ! {
         Runs::Listener,
     )
     .expect("a shell");
-    let hooks = crate::reader::events::set_unheard(&shell.process.hearing);
-    shell.serve(
-        ListenerRoot::<Element>::new(std::collections::BTreeSet::new(), hooks),
-        None,
-    )
+    shell.serve(ListenerRoot::<Element>::new(
+        std::collections::BTreeSet::new(),
+    ))
 }
 
 /// What a case's child recorded: its log, its blobs, what its Core read,

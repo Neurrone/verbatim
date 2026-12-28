@@ -1,5 +1,7 @@
 //! What the readers tell: each event judged, and queued or refused.
 
+use std::sync::Arc;
+
 use verbatim_model::synth::{RunningSynth, SynthId};
 use verbatim_model::{Phrase, SegmentContent, TraceId};
 use verbatim_protocol::cause::{Began, Cause, Check};
@@ -28,6 +30,7 @@ use crate::machinery::message;
 use crate::machinery::pump::{PUMP_MAX_DELAY, Urgency};
 use crate::machinery::queue::last_focus::Joining;
 use crate::machinery::queue::{Arrival, Awaiting, Placed};
+use crate::machinery::rules::Generation;
 use crate::machinery::settings::ReportBackgroundProgressBars;
 use crate::machinery::settings::speech::{self, SpeechSettings};
 use crate::machinery::tickets::{Awaited, Timed, after};
@@ -39,7 +42,7 @@ impl Shared {
     pub(super) fn listener_said(&mut self, from: PeerGeneration, message: FromListener) {
         let of = match &message {
             FromListener::Answer(answer) => Some(answer.number),
-            FromListener::Event(_) | FromListener::Process(_) => None,
+            FromListener::Event { .. } | FromListener::Process(_) => None,
         };
         if self.taken(from, Pair::Listener, of).is_err() {
             return;
@@ -53,7 +56,16 @@ impl Shared {
                 let ending = ending(outcome.map(Replied::from));
                 self.settle(number, EndedBy::Peer(from, spent), ending);
             }
-            FromListener::Event(tell) => self.listener_event(from, *tell),
+            FromListener::Event { rules, tell } => {
+                if let Some(rules) = self.core.rules.held(rules) {
+                    let rules = Arc::clone(rules);
+                    self.listener_event(from, *tell, rules);
+                } else {
+                    // Its rules are not known, so nothing can judge it.
+                    let why = Decision::Malformed(from, Some(Malformed::Generation));
+                    self.log_of(tell.trace(), why);
+                }
+            }
             FromListener::Process(key) => {
                 let made = applications::Job(applications::Told::Started(key));
                 self.queue(made.into());
@@ -269,6 +281,8 @@ impl Shared {
         (follow, about): (RequestNumber, Option<ProcessKey>),
         tell: ReaderOutpostTell,
     ) {
+        // An outpost's event names no generation: it is of those in force.
+        let rules = Arc::clone(self.core.rules.newest());
         let watch = self.core.links.up(from).and_then(|up| {
             let out = up.out.get(&follow)?;
             match &out.owner {
@@ -294,7 +308,7 @@ impl Shared {
         let kind = Kind::of_event(Teller::Follow(follow), tell.kind(), tell.merge_key());
         let program = about.unwrap_or_else(|| tell.program());
         let tell = tell.into_core(&mut objects.holding(Some(program)));
-        match watcher.job(tell) {
+        match watcher.job(tell, rules) {
             Some(job) => {
                 let began = Began::Event {
                     at,
@@ -314,8 +328,9 @@ impl Shared {
 
     /// Queues the job of an event the listener told: a `WinEvent` into the
     /// unsorted events, which the drain judges; a UI Automation event as the
-    /// arrival judges it.
-    fn listener_event(&mut self, from: PeerGeneration, tell: ListenerTell) {
+    /// arrival judges it. The listener judged it by `rules`, which it holds
+    /// from here on.
+    fn listener_event(&mut self, from: PeerGeneration, tell: ListenerTell, rules: Arc<Generation>) {
         let teller = Teller::Listener(from);
         let background = if self.core.setting::<ReportBackgroundProgressBars>() {
             Background::Reported
@@ -323,7 +338,7 @@ impl Shared {
             Background::NotReported
         };
         match tell {
-            ListenerTell::WinEvent(tell) => self.win_event(from, tell),
+            ListenerTell::WinEvent(tell) => self.win_event(from, tell, rules),
             ListenerTell::UiaFocus(tell) => {
                 let Some(tell) = self.turned(from, (tell.process, tell.trace), tell) else {
                     return;
@@ -339,6 +354,7 @@ impl Shared {
                 let trace = cause.trace();
                 let joining = Joining::Arrived {
                     tell,
+                    rules,
                     background,
                     requested: Requested::default(),
                 };
@@ -358,7 +374,7 @@ impl Shared {
                 if let Err(why) = judged {
                     return self.log_of(cause.trace(), why);
                 }
-                let event = Event::listened(tell);
+                let event = Event::listened(tell, rules);
                 let job = lists::Job::new(event.map(On::Element)).into();
                 self.arrive(Arrival {
                     kind,
@@ -371,7 +387,7 @@ impl Shared {
                 let check = Check::Unchecked;
                 let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
                 let kind = Kind::of_event(teller, EventKind::HungWindow, tell.merge_key());
-                let event = Event::hung(tell.window, tell.process);
+                let event = Event::hung(tell.window, tell.process, rules);
                 let job = lists::Job::new(event.map(On::Element)).into();
                 self.arrive(Arrival {
                     kind,
@@ -402,7 +418,7 @@ impl Shared {
     /// events, which the drain judges, but for a destroy, which Core keeps
     /// nothing for, and a console's events, which no hook of the listener's
     /// hears.
-    fn win_event(&mut self, from: PeerGeneration, tell: WinEventTell) {
+    fn win_event(&mut self, from: PeerGeneration, tell: WinEventTell, rules: Arc<Generation>) {
         let check = Check::Unchecked;
         let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
         let trace = cause.trace();
@@ -424,7 +440,7 @@ impl Shared {
         let runs = self.jobs.round_runs(&self.core.queue);
         let core = &mut self.core;
         let at = after(core.now, PUMP_MAX_DELAY);
-        let heard = (from, Heard::new(tell, cause));
+        let heard = (from, Heard::new(tell, rules, cause));
         let added = core
             .queue
             .add_unsorted(heard, (asks, runs), || core.timers.at(at, Timed::Pump));

@@ -17,6 +17,8 @@
 //!   two. `HeldObjects` is saved as its run alone and rebuilt from the
 //!   records the restore made ([`held_objects`]). A reference is restored
 //!   only from the protocol's `RestoredObjects`, the table read back.
+//! - A generation of the rules, which an event and Core's own record share,
+//!   is saved by its number, into one table of those the save met, whole.
 //! - A press ([`Pressed`](super::commands::Pressed)), with its command by
 //!   name, and a kept fact's stamp, [`AsOf`](super::as_of::AsOf) and
 //!   [`Generation`](super::as_of::Generation), have no serde of their own:
@@ -43,8 +45,10 @@ use verbatim_protocol::peer::{
     ActionNodeRef, CoreRef, HeldObjects, KeptRef, MsaaNodeRef, NodeRef, Object, PeerGeneration,
     RequestNumber, RestoredObject, RestoredObjects, TextNodeRef,
 };
+use verbatim_rule_types::RulesGeneration;
 
 use super::harness::{Answered, Idleness, Reply};
+use super::rules::Generation;
 use super::tickets::Notice;
 use crate::core::{Core, NotSend};
 
@@ -128,11 +132,13 @@ enum Scope {
     Saving {
         index: BTreeMap<*const Object, usize>,
         objects: Vec<Arc<Object>>,
+        rules: BTreeMap<RulesGeneration, Arc<Generation>>,
     },
     /// Restoring: the records the save shared, and what the restore
     /// supplies.
     Restoring {
         objects: RestoredObjects,
+        rules: BTreeMap<RulesGeneration, Arc<Generation>>,
         notices: Sender<Notice>,
         supplied: Restoring,
     },
@@ -186,6 +192,7 @@ fn in_scope<T>(with: impl FnOnce(Option<&mut Scope>) -> T) -> T {
 #[derive(Serialize)]
 struct Form<'a> {
     objects: Vec<&'a Object>,
+    rules: Vec<&'a Generation>,
     core: &'a RawValue,
 }
 
@@ -193,6 +200,7 @@ struct Form<'a> {
 #[derive(Deserialize)]
 struct Read<'a> {
     objects: RestoredObjects,
+    rules: Vec<Generation>,
     #[serde(borrow)]
     core: &'a RawValue,
 }
@@ -236,18 +244,20 @@ fn saved_form(
     let saving = Scope::Saving {
         index: BTreeMap::new(),
         objects: Vec::new(),
+        rules: BTreeMap::new(),
     };
     let mut text = Vec::new();
     let ((), left) = scoped(saving, || {
         write(&mut serde_json::Serializer::new(&mut text))
     })?;
-    let Some(Scope::Saving { objects, .. }) = left else {
+    let Some(Scope::Saving { objects, rules, .. }) = left else {
         return Err(serde::ser::Error::custom("a save's scope was taken"));
     };
     let core = String::from_utf8(text).map_err(<serde_json::Error as serde::ser::Error>::custom)?;
     let core = RawValue::from_string(core)?;
     let form = Form {
         objects: objects.iter().map(AsRef::as_ref).collect(),
+        rules: rules.values().map(AsRef::as_ref).collect(),
         core: &core,
     };
     serde_json::to_string(&form).map(Saved)
@@ -266,6 +276,9 @@ fn restored_form<T>(
     let form: Read<'_> = serde_json::from_str(&saved.0).map_err(Unrestorable)?;
     let restoring = Scope::Restoring {
         objects: form.objects,
+        rules: (form.rules.into_iter())
+            .map(|each| (each.number(), Arc::new(each)))
+            .collect(),
         notices,
         supplied,
     };
@@ -428,7 +441,7 @@ pub(crate) trait Held: Sized {
 /// The index of `object` in the save's table, added if new.
 fn index_of<E: serde::ser::Error>(object: &Arc<Object>) -> Result<usize, E> {
     in_scope(|scope| match scope {
-        Some(Scope::Saving { index, objects }) => {
+        Some(Scope::Saving { index, objects, .. }) => {
             let next = objects.len();
             let at = *index.entry(Arc::as_ptr(object)).or_insert(next);
             if at == next {
@@ -466,6 +479,36 @@ impl Held for Arc<Object> {
     fn restore<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         object_at(usize::deserialize(deserializer)?, |object| {
             Ok(Arc::clone(object.shared()))
+        })
+    }
+}
+
+impl Held for Arc<Generation> {
+    fn save<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        in_scope(|scope| match scope {
+            Some(Scope::Saving { rules, .. }) => {
+                rules
+                    .entry(self.number())
+                    .or_insert_with(|| Self::clone(self));
+                Ok(())
+            }
+            Some(Scope::Restoring { .. }) | None => Err(serde::ser::Error::custom(
+                "a generation of the rules is saved only by Core::save",
+            )),
+        })?;
+        self.number().serialize(serializer)
+    }
+
+    fn restore<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let number = RulesGeneration::deserialize(deserializer)?;
+        in_scope(|scope| match scope {
+            Some(Scope::Restoring { rules, .. }) => rules
+                .get(&number)
+                .map(Self::clone)
+                .ok_or_else(|| D::Error::custom(format!("no saved rules {number}"))),
+            Some(Scope::Saving { .. }) | None => Err(D::Error::custom(
+                "a generation of the rules is restored only by Core's reducer",
+            )),
         })
     }
 }

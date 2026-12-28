@@ -32,6 +32,7 @@ use verbatim_protocol::peer::fixtures::TRACE;
 use verbatim_protocol::peer::message::{
     Answer, Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult,
     OutpostAsk, OutpostResult, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
+    ToUnstartedListener,
 };
 use verbatim_protocol::peer::{Outcome, ProcessRun, RequestNumber, Spent};
 
@@ -154,7 +155,7 @@ fn listeners_next(started: Started, waited_for: &str) -> (Option<FromListener>, 
                 .expect("read")
                 .map(|frame| decode::<FromListener>(frame.parts()).expect("a message"));
             match told {
-                Some(FromListener::Process(_) | FromListener::Event(_)) => {}
+                Some(FromListener::Process(_) | FromListener::Event { .. }) => {}
                 told => break told,
             }
         };
@@ -211,7 +212,7 @@ impl Started {
     }
 }
 
-/// The listener starts, answers a ping from its root, and ends cleanly at
+/// The listener takes its rules, answers a ping from its root, and ends cleanly at
 /// the end of Core's pipe. What the root answers, and in what order, is
 /// the listener's logic's (`verbatim-listener-logic`'s protocol
 /// tests), and a frame that does not decode ends the shell's in-process
@@ -219,6 +220,9 @@ impl Started {
 #[test]
 fn a_ping_is_answered_and_the_pipes_end_ends_the_listener() {
     let mut started = start(Reader::Listener);
+    started.send(&ToUnstartedListener::Rules(
+        verbatim_protocol::peer::fixtures::rules(),
+    ));
     started.send(&ToListener::Ask(ask(1, ListenerAsk::Ping)));
     let (ping, started) = listeners_next(started, "the ping is answered");
     let ping = ping.expect("an answer before the pipe's end");

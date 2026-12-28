@@ -66,7 +66,7 @@ fn delivered(
 ) -> Option<Heard<ObjectId>> {
     match heard(platform.api(), Desktop, kind, callback, TRACE)? {
         Listened::Uia(heard) => Some(heard),
-        Listened::WinEvent(tell) => panic!("a UI Automation handler heard {tell:?}"),
+        heard => panic!("a UI Automation handler heard {heard:?}"),
     }
 }
 

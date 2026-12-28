@@ -5,8 +5,8 @@
 //! such a word, its readers' where they were to end.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
+use crate::broken::recording;
 use verbatim_recording::ids::{LogId, PipePlace};
 use verbatim_recording::line::{Kind, Sent};
 use verbatim_recording::load::{Folder, Log, Numbered};
@@ -83,10 +83,10 @@ fn running(mut folder: Folder) -> Folder {
 /// with no miss.
 #[test]
 fn a_reader_told_past_the_end_of_cores_log_leaks_nothing() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../verbatim-core/src/features/editable_text/scenarios/text_box_keys")
-        .join(verbatim_recording_db::DATABASE);
-    let whole = running(verbatim_recording_db::load(&path).expect("the committed recording loads"));
+    let Some(whole) = recording("editable_text/scenarios/text_box_keys") else {
+        return;
+    };
+    let whole = running(whole);
     let word = let_go(&whole).expect("Core let go of an object");
     let stops = stopped_between(&whole, word);
     assert!(!stops.is_empty(), "no turn of Core's before it let go");

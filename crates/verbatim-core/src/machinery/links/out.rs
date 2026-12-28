@@ -20,6 +20,7 @@ use crate::machinery::events;
 use crate::machinery::focus::FocusHandle;
 use crate::machinery::harness::Answer;
 use crate::machinery::queue::SharedTurn;
+use crate::machinery::rules::Generation;
 use crate::machinery::tickets::{Due, Notice};
 use crate::machinery::what::On;
 
@@ -81,15 +82,19 @@ pub(crate) enum Watcher {
 }
 
 impl Watcher {
-    /// The job of the event `tell`; `None` for one no feature takes.
+    /// The job of the event `tell`, to be judged by `rules`; `None` for one no feature takes.
     #[cfg_attr(
         not(test),
         expect(clippy::unnecessary_wraps, reason = "a test's watch may take no event")
     )]
-    pub(in crate::machinery) fn job(&self, tell: OutpostTell) -> Option<Job> {
+    pub(in crate::machinery) fn job(
+        &self,
+        tell: OutpostTell,
+        rules: Arc<Generation>,
+    ) -> Option<Job> {
         match self {
             Self::Focus(handle) => {
-                let event = Event::followed(tell, On::Focus(handle.clone()));
+                let event = Event::followed(tell, On::Focus(handle.clone()), rules);
                 Some(events::Job::new(event).into())
             }
             #[cfg(test)]

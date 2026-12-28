@@ -2,6 +2,7 @@
 //! running job changes; the reducer's own it changes as things arrive. What
 //! runs on them, the queue's jobs, is the reducer's `Shared`, not a record.
 
+use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
@@ -20,6 +21,7 @@ use crate::machinery::keys::UnsentKeys;
 use crate::machinery::links::{Links, Peers};
 use crate::machinery::queue::Queue;
 use crate::machinery::reducer::{ReducerFacts, ReducerStart, Verdicts};
+use crate::machinery::rules::Generations;
 use crate::machinery::settings::Settings;
 use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
@@ -55,6 +57,8 @@ pub struct Core {
     pub(crate) presses: Presses,
     /// The settings and profiles, read through the stack.
     pub(crate) settings: Settings,
+    /// The rules of extensions, by generation.
+    pub(crate) rules: Generations,
     // The reducer's own.
     pub(crate) queue: Queue,
     pub(crate) keys: UnsentKeys,
@@ -102,6 +106,9 @@ impl Core {
             applications: Applications::default(),
             presses: Presses::default(),
             settings: Settings::new(settings),
+            // TODO(port): the built-in modules, once their files are read
+            // (`docs/roadmap/rules-only-extensions.md`).
+            rules: Generations::first(BTreeMap::new()),
             queue: Queue::new(Origin::Core(generation)),
             keys: UnsentKeys::default(),
             links: Links::default(),

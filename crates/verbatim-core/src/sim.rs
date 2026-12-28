@@ -341,3 +341,14 @@ pub const fn outpost_answer(number: RequestNumber, result: OutpostResult) -> Fro
         spent: Spent::NoWorker,
     })
 }
+
+/// The listener's word of `tell`, judged by the first rules.
+#[must_use]
+pub fn judged(
+    tell: verbatim_protocol::peer::ListenerTell,
+) -> verbatim_protocol::peer::FromListener {
+    verbatim_protocol::peer::FromListener::Event {
+        rules: verbatim_rule_types::RulesGeneration::FIRST,
+        tell: Box::new(tell),
+    }
+}

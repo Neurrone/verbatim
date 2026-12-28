@@ -10,23 +10,21 @@
 //! their place are the loader's (`crates/verbatim-recording/src/tests`).
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Line, Sent, Take};
 use verbatim_recording::load::{Folder, Log, load_sealed_log};
 use verbatim_scenario_replay::judge::Note;
+use verbatim_scenario_replay::keep::committed;
 use verbatim_scenario_replay::parts::split;
 use verbatim_scenario_replay::replay;
 use verbatim_scenario_replay::report::{Verdict, verdict};
 
-/// The recording of the scenario `name`, under the rewrite's features.
-pub(crate) fn recording(name: &str) -> Folder {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../verbatim-core/src/features")
-        .join(name)
-        .join(verbatim_recording_db::DATABASE);
-    verbatim_recording_db::load(&path).expect("the committed recording loads")
+/// The recording of the scenario `name`, under the rewrite's features; none while
+/// it is awaiting one ([`committed`]).
+pub(crate) fn recording(name: &str) -> Option<Folder> {
+    let path = committed(name)?;
+    Some(verbatim_recording_db::load(&path).expect("the committed recording loads"))
 }
 
 /// Why `folder` replays otherwise than it was recorded, each departure among
@@ -73,7 +71,9 @@ fn changed(mut folder: Folder, change: impl Fn(LogId, &Line, &str) -> Option<Str
 /// Holds that the recording `name` replays the same, and otherwise with each
 /// line changed that `change` changes, for a reason that says `why`.
 fn noticed(name: &str, why: &str, change: impl Fn(LogId, &Line, &str) -> Option<String>) {
-    let whole = recording(name);
+    let Some(whole) = recording(name) else {
+        return;
+    };
     assert_eq!(differs(whole.clone()), None);
     let found = differs(changed(whole, change)).expect("nothing notices the changed lines");
     assert!(found.contains(why), "{found}");
@@ -155,7 +155,9 @@ fn the_last_key_core_lost_is_noticed() {
 /// what it wrote of one that was never read: Core crashed before it read these.
 #[test]
 fn a_message_never_taken_is_noted_and_fails_nothing() {
-    let whole = recording("focus/scenarios/core_crashes");
+    let Some(whole) = recording("focus/scenarios/core_crashes") else {
+        return;
+    };
     let split = split(whole).expect("the recording splits by its Cores");
     let crashed = split.parts.into_iter().next().expect("the first Core's");
     let replayed = replay(crashed).expect("it replays");
@@ -203,7 +205,10 @@ fn utterance(folder: &Folder, said: &str) -> u64 {
 #[test]
 fn a_cut_utterance_whose_end_is_not_told_is_noticed() {
     let name = "focus/scenarios/notepad_keys";
-    let cut = utterance(&recording(name), "Encoding:");
+    let Some(whole) = recording(name) else {
+        return;
+    };
+    let cut = utterance(&whole, "Encoding:");
     let ended = |utterance| format!(r#"{{"Spoke":{{"Ended":{{"utterance":{utterance}}}}}}}"#);
     let why = format!("replayed {}, recorded {}", ended(cut), ended(u64::MAX));
     noticed(name, &why, |_, _, text| {

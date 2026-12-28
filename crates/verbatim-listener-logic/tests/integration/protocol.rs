@@ -35,6 +35,7 @@ use verbatim_reader_rules::arena::Lent;
 use verbatim_reader_rules::event::{About, CheckedElement, CheckedEvent, Foreground, Front, Said};
 use verbatim_reader_rules::rig::{Element, Given, unopened};
 use verbatim_reader_rules::run::Run;
+use verbatim_rule_types::RulesGeneration;
 
 use rig::{Listening, running};
 
@@ -191,6 +192,7 @@ fn token(n: u64) -> ReaderRef<Token> {
 /// it has the keyboard focus, and no element kept with its runtime id.
 fn focus_found(about: &About, element: &'static str) -> CheckedEvent<Element> {
     CheckedEvent {
+        rules: RulesGeneration::FIRST,
         about: about.clone(),
         runtime_id: runtime_id(),
         element: CheckedElement::Placed(Lent::placed(unopened(element), node_window(EDIT))),
@@ -280,7 +282,10 @@ fn none_kept() -> ReaderKept {
 }
 
 fn event(tell: impl Into<ListenerTell>) -> Did {
-    Did::Sent(FromListener::Event(Box::new(tell.into())))
+    Did::Sent(FromListener::Event {
+        rules: RulesGeneration::FIRST,
+        tell: Box::new(tell.into()),
+    })
 }
 
 fn process(key: ProcessKey) -> Did {

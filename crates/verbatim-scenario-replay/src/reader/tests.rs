@@ -15,7 +15,7 @@ use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Pid, TraceId, WindowHandle};
 use verbatim_protocol::peer::fixtures::{self, TRACE};
 use verbatim_protocol::peer::message::{
-    Ask, Handled, HeldView, ListenerAsk, ToListener, ToUnassignedOutpost,
+    Ask, Handled, HeldView, ListenerAsk, ToListener, ToUnassignedOutpost, ToUnstartedListener,
 };
 use verbatim_protocol::peer::{
     Assignment, FromListener, Id, Keeper, ProcessKey, ProcessRun, RequestNumber, WinEvent,
@@ -29,7 +29,7 @@ use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::shell::{self, Item, Left, Stopped};
 use verbatim_reader_rules::win_event::set_hooks;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{IoFailure, Kind, Over, Take, Unwritten};
+use verbatim_recording::line::{IoFailure, Kind, Over, Sent, Take, Unwritten};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
@@ -71,25 +71,75 @@ struct Logged {
     lines: Vec<usize>,
 }
 
-/// Writes what the listener's event thread does as it starts: its hooks set, and
-/// held past the log's end.
-fn sets_hooks(recorder: &'static Recorder) {
+/// Writes what the listener does as it takes its rules, Core's first message:
+/// its hooks set by its event thread, which hands them to the root and holds
+/// them past the log's end, and then its registration asked for.
+fn takes_rules(recorder: &'static Recorder) {
+    let _received = recorder.receive(to_child(1), "its rules");
     let sets = move || {
         let mut api = Recorded::new(crate::world::tests::Fake::default(), recorder);
         let sink = || WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(()));
-        std::mem::forget(set_hooks(&mut api, sink).unwrap());
+        let (hooks, desktop) = set_hooks(&mut api, sink).unwrap();
+        std::mem::forget(hooks);
+        let set: Item<Element, FromListener> = Item::Delivered(Listened::HooksSet(desktop));
+        recorder.send(Route::CallbackToRoot, set)
     };
     let thread = std::thread::Builder::new().name(verbatim_recording::threads::EVENTS.to_owned());
-    thread.spawn(sets).unwrap().join().unwrap();
+    recorder.take(thread.spawn(sets).unwrap().join().unwrap());
+    let register = serde_json::json!({ "Register": null });
+    let _ = recorder.send(Route::RootToRegistration, register);
 }
 
-/// The world over the listener's log, its event thread started and its main
-/// thread's lines written by `record` after what its root's start hands on.
+/// The listener's reader over `world`, started at `at` and given the rules at
+/// the line that holds them, the first it read, and its hooks where they were set.
+fn given_rules(world: &Rc<RefCell<World>>, at: (ThreadNo, usize)) -> Reader {
+    let start = Start::Listener {
+        windows_crash_dumps: false,
+        ignored: Vec::new(),
+    };
+    let (mut reader, _) = Reader::start(&start, TRACE.origin(), (world, false), at).unwrap();
+    let rules = ToChild::UnstartedListener(ToUnstartedListener::Rules(fixtures::rules()));
+    let received = received_at(world, 1);
+    let written = reader.message((at.0, received), &rules);
+    assert!(written.is_empty(), "{written:?}");
+    let set = {
+        let world = world.borrow();
+        let lines = &world.process().lines[received..];
+        let set = lines.iter().position(|line| {
+            matches!(
+                line.kind,
+                Kind::Send(Sent::Hand {
+                    route: Route::CallbackToRoot,
+                    ..
+                })
+            )
+        });
+        // The root takes them next.
+        set.map(|set| received + set + 1)
+    };
+    if let Some(set) = set.filter(|_| !reader.ended()) {
+        let kind = world.borrow().process().lines[set].kind.clone();
+        let written = reader.main((at.0, set), &kind);
+        assert!(written.is_empty(), "{written:?}");
+    }
+    reader
+}
+
+/// Enters the first turn that an input begins, `thread`'s.
+fn enters_input(world: &Rc<RefCell<World>>, thread: ThreadNo) {
+    let input = {
+        let world = world.borrow();
+        let mut lines = world.process().lines.iter();
+        lines.position(|line| matches!(line.kind, Kind::Take(Take::Key { .. })))
+    };
+    assert!(world.borrow_mut().enter(thread, input.unwrap()));
+}
+
+/// The world over the listener's log, its rules taken and its main thread's
+/// lines written by `record` after.
 fn world_of(record: impl FnOnce(&Memory)) -> Logged {
     world_started(|memory| {
-        sets_hooks(memory.recorder);
-        let register = serde_json::json!({ "Register": null });
-        let _ = memory.recorder.send(Route::RootToRegistration, register);
+        takes_rules(memory.recorder);
         record(memory);
     })
 }
@@ -206,7 +256,7 @@ fn a_message_more_ends_the_replay_of_its_thread() {
     let twice = vec![Effect::Send(told()), Effect::Send(told())];
     let made = shell::make(&mut bench, twice, &start, &mut left);
     assert!(made.is_ok(), "{made:?}");
-    let received = received_at(&world);
+    let received = received_at(&world, 1);
     assert!(!world.borrow_mut().enter(thread, received));
     let places = world.borrow_mut().wrote();
     assert_eq!(places, [Some(NonZeroU32::MIN), None]);
@@ -231,16 +281,7 @@ fn a_write_that_failed_as_it_completed_stops_the_reader() {
             error: Box::new(IoFailure::of(&closed())),
         });
     });
-    let (mut reader, _) = Reader::start(
-        &Start::Listener {
-            windows_crash_dumps: false,
-            ignored: Vec::new(),
-        },
-        TRACE.origin(),
-        (&world, false),
-        (thread, lines[0]),
-    )
-    .unwrap();
+    let mut reader = given_rules(&world, (thread, lines[0]));
     assert!(!reader.ended());
     let completing = Kind::Unwritten(Unwritten::Completing {
         error: Box::new(IoFailure::of(&closed())),
@@ -319,18 +360,11 @@ fn a_hand_off_matches_only_with_its_recorded_trace_id() {
             thread,
             lines,
         } = world_of(|memory| {
+            memory.recorder.input();
             let _ = memory.recorder.send(Route::CallbackToRoot, heard_focus(2));
         });
-        let (mut reader, _) = Reader::start(
-            &Start::Listener {
-                windows_crash_dumps: false,
-                ignored: Vec::new(),
-            },
-            TRACE.origin(),
-            (&world, false),
-            (thread, lines[0]),
-        )
-        .unwrap();
+        let mut reader = given_rules(&world, (thread, lines[0]));
+        enters_input(&world, thread);
         let Reader::Listener(reading, _) = &mut reader else {
             unreachable!("a listener");
         };
@@ -389,7 +423,7 @@ fn a_taken_job_naming_a_clone_reads_as_its_object() {
         .process()
         .lines
         .iter()
-        .position(|line| matches!(line.kind, Kind::Take(_)))
+        .rposition(|line| matches!(line.kind, Kind::Take(_)))
         .unwrap();
     assert_eq!(
         reading.recorded_send(take),
@@ -412,25 +446,16 @@ fn a_roots_own_end_is_a_note_only_past_its_threads_last_line() {
             thread,
             lines,
         } = world_of(|memory| {
-            let _received = memory.recorder.receive(to_child(1), "Core's message");
+            let _received = memory.recorder.receive(to_child(2), "Core's message");
             if answered {
                 memory.recorder.pipe_send(FIRST);
             }
             if went_on {
-                let _received = memory.recorder.receive(to_child(2), "another");
+                let _received = memory.recorder.receive(to_child(3), "another");
             }
         });
-        let (mut reader, _) = Reader::start(
-            &Start::Listener {
-                windows_crash_dumps: false,
-                ignored: Vec::new(),
-            },
-            TRACE.origin(),
-            (&world, false),
-            (thread, lines[0]),
-        )
-        .unwrap();
-        let received = received_at(&world);
+        let mut reader = given_rules(&world, (thread, lines[0]));
+        let received = received_at(&world, 2);
         let written = reader.read((thread, received), b"\"no message\"");
         assert!(written.is_empty(), "{written:?}");
         let judge = judge.borrow();
@@ -457,11 +482,13 @@ fn to_child(place: u32) -> PipePlace {
     }
 }
 
-/// The place of the first `receive` of `world`'s log.
-fn received_at(world: &Rc<RefCell<World>>) -> usize {
+/// The place in `world`'s log of its `receive` of Core's message `place`.
+fn received_at(world: &Rc<RefCell<World>>, place: u32) -> usize {
     let world = world.borrow();
     let mut lines = world.process().lines.iter();
-    let received = lines.position(|line| matches!(line.kind, Kind::Receive(_)));
+    let received = lines.position(
+        |line| matches!(line.kind, Kind::Receive(ref read) if read.at == to_child(place)),
+    );
     received.unwrap()
 }
 
@@ -479,28 +506,34 @@ fn given_the_first_message(
     start: &Start,
     message: &ToChild,
 ) -> (usize, bool, Judge) {
+    let listens = matches!(start, Start::Listener { .. });
+    // A listener's rules come ahead of it.
+    let first = if listens { 2 } else { 1 };
     let Logged {
         world,
         judge,
         thread,
         lines,
     } = world_started(|memory| {
-        if matches!(start, Start::Listener { .. }) {
-            sets_hooks(memory.recorder);
-            let register = serde_json::json!({ "Register": null });
-            let _ = memory.recorder.send(Route::RootToRegistration, register);
+        if listens {
+            takes_rules(memory.recorder);
         }
-        let _received = memory.recorder.receive(to_child(1), "Core's message");
+        let _received = memory.recorder.receive(to_child(first), "Core's message");
         if answered {
             memory.recorder.pipe_send(FIRST);
         }
         if went_on {
-            let _received = memory.recorder.receive(to_child(2), "another");
+            let _received = memory.recorder.receive(to_child(first + 1), "another");
         }
     });
-    let (mut reader, _) =
-        Reader::start(start, TRACE.origin(), (&world, false), (thread, lines[0])).unwrap();
-    let written = reader.message((thread, received_at(&world)), message);
+    let at = (thread, lines[0]);
+    let mut reader = if listens {
+        given_rules(&world, at)
+    } else {
+        let started = Reader::start(start, TRACE.origin(), (&world, false), at);
+        started.unwrap().0
+    };
+    let written = reader.message((thread, received_at(&world, first)), message);
     let judge = judge.borrow().clone();
     (written.len(), reader.ended(), judge)
 }
@@ -602,16 +635,7 @@ fn a_timers_step_the_root_never_set_is_a_miss() {
         thread,
         lines,
     } = world_of(|memory| memory.recorder.input());
-    let (mut reader, _) = Reader::start(
-        &Start::Listener {
-            windows_crash_dumps: false,
-            ignored: Vec::new(),
-        },
-        TRACE.origin(),
-        (&world, false),
-        (thread, lines[0]),
-    )
-    .unwrap();
+    let mut reader = given_rules(&world, (thread, lines[0]));
     let written = reader.main(
         (thread, *lines.last().unwrap()),
         &Kind::Take(Take::Timer { due: 1 }),

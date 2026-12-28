@@ -7,7 +7,7 @@ use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{
     Addressed, Ask, Assignment, Cancel, Follow, HeldView, ListenerAsk, ListenerResult, OutpostAsk,
     OutpostResult, PeerGeneration, ProcessRun, RequestNumber, Taken, Time, ToAssignedOutpost,
-    ToListener, ToUnassignedOutpost,
+    ToListener, ToUnassignedOutpost, ToUnstartedListener,
 };
 
 use super::Peer;
@@ -176,6 +176,8 @@ impl Paired {
 /// A message of Core's to a child, of the pair its place in [`super::Links`] names.
 #[derive(Debug)]
 pub enum ToChild {
+    /// To a listener with no rules yet.
+    UnstartedListener(ToUnstartedListener),
     /// To the listener.
     Listener(ToListener),
     /// To an outpost with no program.
@@ -194,9 +196,11 @@ impl ToChild {
             Self::Listener(ToListener::Ask(Ask { number, .. }))
             | Self::Unassigned(ToUnassignedOutpost::Ping { number, .. })
             | Self::Assigned(ToAssignedOutpost::Ask(Ask { number, .. })) => Some(*number),
-            Self::Listener(_) | Self::Unassigned(_) | Self::Assigned(_) | Self::Recording(_) => {
-                None
-            }
+            Self::UnstartedListener(_)
+            | Self::Listener(_)
+            | Self::Unassigned(_)
+            | Self::Assigned(_)
+            | Self::Recording(_) => None,
         }
     }
 
@@ -207,9 +211,11 @@ impl ToChild {
             Self::Listener(ToListener::Ask(Ask { trace, .. }))
             | Self::Unassigned(ToUnassignedOutpost::Ping { trace, .. })
             | Self::Assigned(ToAssignedOutpost::Ask(Ask { trace, .. })) => Some(*trace),
-            Self::Listener(_) | Self::Unassigned(_) | Self::Assigned(_) | Self::Recording(_) => {
-                None
-            }
+            Self::UnstartedListener(_)
+            | Self::Listener(_)
+            | Self::Unassigned(_)
+            | Self::Assigned(_)
+            | Self::Recording(_) => None,
         }
     }
 

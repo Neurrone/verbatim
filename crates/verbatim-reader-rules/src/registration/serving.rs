@@ -10,6 +10,7 @@
 //! registrations are not trusted after the unwind
 //! (`books/dev/src/explanation/design/containment.md`, "A panic in a reader").
 
+use std::convert::Infallible;
 use std::fmt::Debug;
 
 use verbatim_log::{self as log, Category, SpanKind};
@@ -40,6 +41,15 @@ enum Ask<E, R> {
     Unregister(RequestNumber),
     /// Elements no worker keeps, released here.
     Release(Vec<UnopenedElement<E>>),
+}
+
+/// What a root asks of its own process, by the part that does it.
+#[derive(Debug)]
+pub enum AskedOf<E: Debug, S: Registers<E>> {
+    /// The registration thread.
+    Registration(Asked<E, S::Registration>),
+    /// A hook thread, to be started: set the desktop's hooks.
+    Hooks(S::SetsHooks),
 }
 
 /// What a root asks its registration thread.
@@ -87,8 +97,12 @@ pub trait Registers<E: Debug>: Hears<E> + sealed::Sealed {
     /// Whom its registrations' events are about.
     type Of: Of<Delivered<E> = Self::Delivered> + Send + Sync + 'static;
 
-    /// What its root's `asks` ask of the registration thread.
-    fn to_ask(asks: Self::Asks) -> Asked<E, Self::Registration>;
+    /// That its root asked for its `WinEvent` hooks: nothing for the
+    /// listener, and what cannot be for an outpost, which sets none.
+    type SetsHooks: Debug;
+
+    /// Which part of the process its root's `asks` ask.
+    fn to_ask(asks: Self::Asks) -> AskedOf<E, Self>;
 
     /// The trace `registration` was asked for; `None` for the listener's,
     /// which its start asks.
@@ -110,10 +124,12 @@ impl<E: Debug> Registers<E> for FromListener {
     /// The desktop's.
     type Registration = ();
     type Of = Desktop;
+    type SetsHooks = ();
 
-    fn to_ask(asks: ListenerAsks) -> Asked<E, ()> {
+    fn to_ask(asks: ListenerAsks) -> AskedOf<E, Self> {
         match asks {
-            ListenerAsks::RegisterDesktop => Asked::register(()),
+            ListenerAsks::RegisterDesktop => AskedOf::Registration(Asked::register(())),
+            ListenerAsks::SetHooks => AskedOf::Hooks(()),
         }
     }
 
@@ -135,12 +151,13 @@ impl<E: Debug> Registers<E> for FromListener {
 impl<E: Debug> Registers<E> for FromOutpost {
     type Registration = Following<E>;
     type Of = Follow;
+    type SetsHooks = Infallible;
 
-    fn to_ask(asks: OutpostAsks<E>) -> Asked<E, Following<E>> {
-        match asks {
+    fn to_ask(asks: OutpostAsks<E>) -> AskedOf<E, Self> {
+        AskedOf::Registration(match asks {
             OutpostAsks::Register(following) => Asked::register(following),
             OutpostAsks::Unregister(number) => Asked::unregister(number),
-        }
+        })
     }
 
     fn asked_for(following: &Following<E>) -> Option<TraceId> {

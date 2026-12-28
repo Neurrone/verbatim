@@ -1,7 +1,9 @@
 //! The limiter's add and flush, each against `orderedWinEventLimiter.py`'s
 //! rule.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use std::num::{NonZeroU32, NonZeroU64};
 
@@ -12,6 +14,7 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{EventThread, Time, WinEvent, WinEventTell, fixtures};
 
 use super::{Heard, Limiter, MAX_FOCUS_ITEMS, MAX_PER_THREAD};
+use crate::machinery::rules::Generations;
 
 /// The event of `kind` on window `window`'s object `object`, child `child`,
 /// on thread 41, heard on trace `trace`.
@@ -37,10 +40,8 @@ fn heard_on(
         thread,
         ..fixtures::win(event, ids)
     };
-    Heard {
-        tell,
-        cause: cause(trace),
-    }
+    let rules = Generations::first(BTreeMap::new());
+    Heard::new(tell, Arc::clone(rules.newest()), cause(trace))
 }
 
 /// Trace `trace`'s cause.
