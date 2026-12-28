@@ -417,6 +417,9 @@ fn negative_states(
         if lost.contains(State::Mixed) && !states.contains(State::Checked) {
             kept.insert(State::Checked);
         }
+        if lost.contains(State::HalfPressed) && !states.contains(State::Pressed) {
+            kept.insert(State::Pressed);
+        }
         kept
     } else {
         for state in states.iter() {

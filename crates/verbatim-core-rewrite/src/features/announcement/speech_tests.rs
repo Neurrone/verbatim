@@ -363,6 +363,25 @@ fn a_change_says_the_states_gained_and_the_negatives_lost() {
     assert_eq!(said, [] as [crate::machinery::speech::Span; 0]);
 }
 
+/// A half state lost says the whole one's negative, unless the whole one was
+/// gained (`controlTypes/processAndLabelStates.py` 161 to 164).
+#[test]
+fn a_half_state_lost_says_not_pressed_or_not_checked() {
+    let focused = set(&[State::Focused, State::Focusable]);
+    for (role, half, whole) in [
+        (Role::ToggleButton, State::HalfPressed, State::Pressed),
+        (Role::CheckBox, State::Mixed, State::Checked),
+    ] {
+        let lost = Some(set(&[half]));
+        let said = label_states(role, focused, Reason::Change, StateSet::new(), lost);
+        assert_eq!(said, [Span::lacks(whole)], "{role:?}");
+        let gained = set(&[whole]);
+        let now = set(&[State::Focused, State::Focusable, whole]);
+        let said = label_states(role, now, Reason::Change, gained, lost);
+        assert_eq!(said, [Span::state(whole)], "{role:?}");
+    }
+}
+
 /// Labels are sorted by NVDA's order of states, not Verbatim's.
 #[test]
 fn the_states_are_said_in_nvdas_order() {
