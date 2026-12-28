@@ -426,8 +426,10 @@ fn desktop_client() -> Reached {
 }
 
 /// One pass of a caret key's wait on `subject`'s text, as Core's caret job
-/// asks it: the caret, then where the selection's start and end lie against
-/// the selection `from` held before the key, then the caret's line.
+/// asks it (`pass` in `crates/verbatim-core-rewrite/src/machinery/caret.rs`,
+/// which no other crate can call): the caret, without its character offset,
+/// then where the selection's start and end lie against the selection `from`
+/// held before the key, then the caret's line.
 pub fn caret_pass(
     subject: &dyn Fn() -> Subject<TextNodeRef>,
     from: &ReaderRef<Baseline>,
@@ -444,7 +446,10 @@ pub fn caret_pass(
         })
     };
     vec![
-        caret(subject()),
+        Op::from(Caret {
+            subject: subject(),
+            char_offset: false,
+        }),
         compared(PointOf::SelectionStart, SelectionEdge::Start),
         compared(PointOf::SelectionEnd, SelectionEdge::End),
         Op::from(ReadText {
