@@ -112,7 +112,9 @@ impl State {
     /// Whether a pause holds what is held: words have begun since the last cut,
     /// which raises the lowest live generation past all that had. NVDA's stream
     /// runs from then on, between utterances too
-    /// (`nvda/nvdaHelper/local/wasapi.cpp` 650 to 659).
+    /// (`nvda/nvdaHelper/local/wasapi.cpp` 650 to 659). A second drop behind what
+    /// is about to begin, after one behind the part that just ended, raises it
+    /// with no cut, so a pause between those two does nothing.
     pub(super) fn can_pause(&self) -> bool {
         (self.waits() || !self.handed.is_empty()) && self.unreturned.begun >= Some(self.lowest)
     }
