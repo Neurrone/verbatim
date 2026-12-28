@@ -187,6 +187,21 @@ not say so: the performance counter
 `\Processor Information(*)\Parking Status`, read during the run, does. From
 Git Bash, set `MSYS_NO_PATHCONV=1`, or the times are rewritten as paths.
 
+### From a key to what is heard: the key_to_sound example
+
+`cargo run --release -p verbatim-audio-wasapi --example key_to_sound -- keys
+--window <text of its title> --keys down --count 20` presses a key in the window in
+front and times it until Windows has the first frame of the answer, by a capture of
+what the device plays. It asks nothing of the reader, so Verbatim and NVDA are timed
+alike. Start the reader and the window yourself, with the same synthesizer, voice
+and rate for both. `known` proves the capture's times on a sound played at a known
+time, `device` says which periods the device offers, and `overlap` times what starts
+while something else plays. The file's header lists the options.
+
+Verbatim's own latency line ends when the device's clock has passed the first frame,
+and that clock does not see all of the wait: on a stream kept started the sound at
+times comes a period of 10 ms later than it says, until the stream is stopped.
+
 ### One crossing between processes: the crossing example
 
 `cargo run --release -p verbatim-process --example crossing -- --shape

@@ -20,5 +20,10 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 [dev-dependencies]
 verbatim-test-log.workspace = true
 
+# Its tests are of how a figure is judged, and need no device.
+[[example]]
+name = "key_to_sound"
+test = true
+
 [lints]
 workspace = true

@@ -31,6 +31,7 @@ use std::mem::ManuallyDrop;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use capture::Capture;
 use evidence::{Calls, Logged, busy, difference, now};
 use verbatim_audio::{
     DeviceAnswer, DeviceOpened, MIX, MixerBuilder, OutputGeneration, Sound, white_noise,
@@ -38,22 +39,19 @@ use verbatim_audio::{
 use verbatim_audio_wasapi::{WasapiDevice, WasapiEvents};
 use verbatim_model::{OutputDevice, UtteranceEnding, UtteranceId};
 use verbatim_settings::{AwakeSeconds, PlayerConfig, WhiteNoiseVolume};
-use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Media::Audio::{
-    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, AUDIOCLIENT_ACTIVATION_PARAMS,
-    AUDIOCLIENT_ACTIVATION_PARAMS_0, AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
-    AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, ActivateAudioInterfaceAsync, DEVICE_STATE_ACTIVE,
-    IActivateAudioInterfaceCompletionHandler, IAudioCaptureClient, IAudioClient, IMMDevice,
-    IMMDeviceEnumerator, MMDeviceEnumerator, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
-    VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX, eConsole, eRender,
+    AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
+    AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
+    ActivateAudioInterfaceAsync, DEVICE_STATE_ACTIVE, IActivateAudioInterfaceCompletionHandler,
+    IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
+    PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+    eConsole, eRender,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{
     BLOB, CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
 };
-use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::Win32::System::Threading::WaitForSingleObject;
 use windows::Win32::System::Variant::VT_BLOB;
 use windows::core::{HRESULT, Interface as _};
 
@@ -75,9 +73,7 @@ const NO_DEVICE: &str = "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}
 /// sound's level, which is far above what Windows' conversions add.
 const SILENT: f32 = 800.0 / 32_768.0 / 30.0;
 
-/// `WAVE_FORMAT_IEEE_FLOAT`: samples of 32-bit float.
-const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
-
+mod capture;
 mod evidence;
 
 mod activated {
@@ -109,176 +105,60 @@ mod activated {
     impl IAgileObject_Impl for Activated_Impl {}
 }
 
-/// A running capture of this process's sound, in the mixer's
-/// format, and the left samples not yet looked at.
-struct Capture {
-    _client: IAudioClient,
-    packets: IAudioCaptureClient,
-    /// Set by Windows as each packet arrives; the process's end closes it.
-    arrived: HANDLE,
-    left: Vec<f32>,
-    /// Each packet of `left`: where it begins there, and what Windows says of it.
-    told: Vec<Packet>,
-}
-
-/// What Windows says of a packet of a capture.
-struct Packet {
-    begins: usize,
-    frames: u32,
-    flags: u32,
-    /// The stream's position of its first frame, and when that was captured.
-    position: u64,
-    at: u64,
-}
-
-impl Capture {
-    fn start() -> Self {
-        // SAFETY: plain COM calls on this thread; the parameters and the format
-        // outlive the calls that read them.
-        unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED).unwrap();
-            let mut parameters = AUDIOCLIENT_ACTIVATION_PARAMS {
-                ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
-                Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
-                    ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
-                        TargetProcessId: std::process::id(),
-                        ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
-                    },
+/// A capture of what this process alone plays.
+fn of_this_process() -> Capture {
+    // SAFETY: plain COM calls on this thread; the parameters and the format
+    // outlive the calls that read them.
+    unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED).unwrap();
+        let mut parameters = AUDIOCLIENT_ACTIVATION_PARAMS {
+            ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+            Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+                ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+                    TargetProcessId: std::process::id(),
+                    ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
                 },
-            };
-            // Never dropped, since that would free the blob, which is `parameters`.
-            let mut wrapped = ManuallyDrop::new(PROPVARIANT::default());
-            let inner = &mut *wrapped.Anonymous.Anonymous;
-            inner.vt = VT_BLOB;
-            inner.Anonymous.blob = BLOB {
-                cbSize: u32::try_from(size_of_val(&parameters)).unwrap(),
-                pBlobData: (&raw mut parameters).cast(),
-            };
-            let (done, activated) = mpsc::channel();
-            let handler: IActivateAudioInterfaceCompletionHandler =
-                activated::Activated(done).into();
-            let operation = ActivateAudioInterfaceAsync(
-                VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
-                &IAudioClient::IID,
-                Some(&raw const *wrapped),
-                &handler,
-            )
+            },
+        };
+        // Never dropped, since that would free the blob, which is `parameters`.
+        let mut wrapped = ManuallyDrop::new(PROPVARIANT::default());
+        let inner = &mut *wrapped.Anonymous.Anonymous;
+        inner.vt = VT_BLOB;
+        inner.Anonymous.blob = BLOB {
+            cbSize: u32::try_from(size_of_val(&parameters)).unwrap(),
+            pBlobData: (&raw mut parameters).cast(),
+        };
+        let (done, activated) = mpsc::channel();
+        let handler: IActivateAudioInterfaceCompletionHandler = activated::Activated(done).into();
+        let operation = ActivateAudioInterfaceAsync(
+            VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+            &IAudioClient::IID,
+            Some(&raw const *wrapped),
+            &handler,
+        )
+        .unwrap();
+        activated.recv_timeout(Duration::from_secs(3)).unwrap();
+        let (mut result, mut client) = (HRESULT(0), None);
+        operation
+            .GetActivateResult(&raw mut result, &raw mut client)
             .unwrap();
-            activated.recv_timeout(Duration::from_secs(3)).unwrap();
-            let (mut result, mut client) = (HRESULT(0), None);
-            operation
-                .GetActivateResult(&raw mut result, &raw mut client)
-                .unwrap();
-            result.unwrap();
-            Self::of(client.unwrap().cast().unwrap(), 0)
+        result.unwrap();
+        Capture::of(client.unwrap().cast().unwrap(), 0)
+    }
+}
+
+/// Reads until `found` answers for what has been captured, at most three
+/// seconds.
+fn until<T>(capture: &mut Capture, what: &str, found: impl Fn(&[f32]) -> Option<T>) -> T {
+    let end = Instant::now() + Duration::from_secs(3);
+    loop {
+        if let Some(answer) = found(&capture.left) {
+            return answer;
         }
-    }
-
-    /// A capture of all that `device` plays, every program's sound.
-    fn of_all_on(device: &IMMDevice) -> Self {
-        // SAFETY: a plain COM call on this thread, which has joined COM.
-        let client = unsafe { device.Activate(CLSCTX_ALL, None) }.unwrap();
-        let convert = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        Self::of(client, convert)
-    }
-
-    /// The capture that `client` makes, begun with `flags` too.
-    fn of(client: IAudioClient, flags: u32) -> Self {
-        // SAFETY: plain COM calls on this thread; the format outlives the call
-        // that reads it.
-        unsafe {
-            let format = WAVEFORMATEX {
-                wFormatTag: WAVE_FORMAT_IEEE_FLOAT,
-                nChannels: 2,
-                nSamplesPerSec: MIX.sample_rate.get(),
-                nAvgBytesPerSec: MIX.sample_rate.get() * 8,
-                nBlockAlign: 8,
-                wBitsPerSample: 32,
-                cbSize: 0,
-            };
-            client
-                .Initialize(
-                    AUDCLNT_SHAREMODE_SHARED,
-                    AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | flags,
-                    10_000_000,
-                    0,
-                    &raw const format,
-                    None,
-                )
-                .unwrap();
-            let arrived = CreateEventW(None, false, false, None).unwrap();
-            client.SetEventHandle(arrived).unwrap();
-            let packets = client.GetService().unwrap();
-            client.Start().unwrap();
-            Self {
-                _client: client,
-                packets,
-                arrived,
-                left: Vec::new(),
-                told: Vec::new(),
-            }
-        }
-    }
-
-    /// Forgets what has been captured.
-    fn clear(&mut self) {
-        self.left.clear();
-        self.told.clear();
-    }
-
-    /// Reads what Windows has captured by now.
-    fn drain(&mut self) {
-        while self.read() {}
-    }
-
-    /// Reads one packet, if there is one.
-    fn read(&mut self) -> bool {
-        // SAFETY: a packet is read within the frames Windows says it holds,
-        // of two float samples each, before it is released.
-        unsafe {
-            if self.packets.GetNextPacketSize().unwrap() == 0 {
-                return false;
-            }
-            let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0, 0);
-            let (mut position, mut at) = (0, 0);
-            self.packets
-                .GetBuffer(
-                    &raw mut data,
-                    &raw mut frames,
-                    &raw mut flags,
-                    Some(&raw mut position),
-                    Some(&raw mut at),
-                )
-                .unwrap();
-            self.told.push(Packet {
-                begins: self.left.len(),
-                frames,
-                flags,
-                position,
-                at,
-            });
-            let samples = data.cast::<[f32; 2]>();
-            for index in 0..usize::try_from(frames).unwrap() {
-                self.left.push(samples.add(index).read_unaligned()[0]);
-            }
-            self.packets.ReleaseBuffer(frames).unwrap();
-        }
-        true
-    }
-
-    /// Reads until `found` answers for what has been captured, at most three
-    /// seconds.
-    fn until<T>(&mut self, what: &str, found: impl Fn(&[f32]) -> Option<T>) -> T {
-        let end = Instant::now() + Duration::from_secs(3);
-        loop {
-            if let Some(answer) = found(&self.left) {
-                return answer;
-            }
-            assert!(Instant::now() < end, "not captured in time: {what}");
-            if !self.read() {
-                // SAFETY: an event that is never closed.
-                unsafe { WaitForSingleObject(self.arrived, 1_000) };
-            }
+        assert!(Instant::now() < end, "not captured in time: {what}");
+        if !capture.read() {
+            // SAFETY: an event that is never closed.
+            unsafe { WaitForSingleObject(capture.arrived, 1_000) };
         }
     }
 }
@@ -299,7 +179,7 @@ fn sound(seed: u32) -> Vec<i16> {
 
 /// The frames of `capture` from the first that sounds, as many as a sound has.
 fn heard(capture: &mut Capture) -> Vec<f32> {
-    capture.until("a sound", |left| {
+    until(capture, "a sound", |left| {
         let first = left.iter().position(|sample| sample.abs() >= SILENT)?;
         left.get(first..first + SOUND).map(<[f32]>::to_vec)
     })
@@ -476,7 +356,7 @@ fn a_sound_is_heard_on_a_device_chosen_as_another_plays() {
     let mut capture = Capture::of_all_on(&default);
     let long = Sound::from_pcm(MIX, vec![800; 48_000 * 2 * 2]).unwrap();
     lane.play(UtteranceId(1), &long, QUIET).unwrap();
-    capture.until("some of the sound", |left| {
+    until(&mut capture, "some of the sound", |left| {
         left.iter()
             .any(|sample| sample.abs() >= SILENT)
             .then_some(())
@@ -499,7 +379,7 @@ fn a_sound_is_heard_on_a_device_chosen_as_another_plays() {
         .map(|sample| f32::from(*sample) / 32_768.0 * QUIET)
         .collect();
     // The end of the first may be captured before it.
-    let heard = capture.until("the next sound", |left| {
+    let heard = until(&mut capture, "the next sound", |left| {
         let same = |(heard, given): (&f32, &f32)| (heard - given).abs() < SILENT;
         let begins = left
             .windows(64)
@@ -518,7 +398,7 @@ fn sounds_after_pauses_are_heard_whole(awake: i64) {
     let source = builder.source(Box::new(|_ended| {}));
     let mut lane = builder.lane(source);
     let _mixer = builder.start().unwrap();
-    let mut capture = Capture::start();
+    let mut capture = of_this_process();
     let mut whole = Capture::of_all_on(&outputs().1);
     for number in 0..=3 {
         // Nothing is captured before the first stream is open.
@@ -533,7 +413,7 @@ fn sounds_after_pauses_are_heard_whole(awake: i64) {
                 heard(&mut capture);
                 control.pause(true);
             }
-            capture.until("a pause", |left| {
+            until(&mut capture, "a pause", |left| {
                 let silent = left
                     .iter()
                     .rev()
@@ -601,7 +481,7 @@ fn white_noise_is_heard_while_the_device_is_kept_awake() {
         let mut builder = mixer(&player, &calls);
         let (mut speech, control) = builder.parts(Box::new(|_played| {}));
         let _mixer = builder.start().unwrap();
-        let mut capture = Capture::start();
+        let mut capture = of_this_process();
         // Longer than is looked at: the cut takes back the most of it.
         speech.register(OutputGeneration(1)).unwrap();
         speech
@@ -611,7 +491,7 @@ fn white_noise_is_heard_while_the_device_is_kept_awake() {
         control.lowest(OutputGeneration(2));
         // The cut and what was captured before it are over.
         let after = capture.left.len() + PAUSE * 2;
-        let stretch = capture.until("the time awake", |left| {
+        let stretch = until(&mut capture, "the time awake", |left| {
             left.get(after..after + LOOKED_AT).map(<[f32]>::to_vec)
         });
         let heard = level(&stretch);
@@ -624,7 +504,7 @@ fn white_noise_is_heard_while_the_device_is_kept_awake() {
             assert!(heard < 1.0 / 32_768.0, "{heard}");
         }
         capture.clear();
-        capture.until("silence once the time is over", |left| {
+        until(&mut capture, "silence once the time is over", |left| {
             let end = left.len().checked_sub(PAUSE)?;
             left[end..]
                 .iter()
