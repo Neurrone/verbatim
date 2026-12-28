@@ -249,7 +249,7 @@ impl Guardian<'_> {
                 now,
                 SHUTDOWN_LIMIT,
             ) {
-                Progress::Gone(gone) => self.generation_gone(gone, then, saves, instance, now),
+                Progress::Gone(gone) => self.generation_gone(gone, then, saves, instance)?,
                 Progress::Waiting(wait) => Next::Go(Phase::Ending {
                     generation: DeadGeneration { job, wait, saves },
                     then,
@@ -262,9 +262,9 @@ impl Guardian<'_> {
     /// the judgement with its facts. `asked` is the guardian's own stop; a Core
     /// that set `exiting` on its `link` began a quit, and its end is judged as
     /// asked whether or not the wait saw that first. The wait gives the lowest of
-    /// the handles signalled, and a turn's limit is looked at before the wait, so a
-    /// Core that set `exiting` while the guardian was busy may be found exited, or
-    /// ended as hung, before that wake.
+    /// the handles signalled, and limits are looked at before the wait, so a Core
+    /// that set `exiting` while the guardian was busy may be found exited, or, still
+    /// running past a limit, be ended as hung, before that wake.
     fn judged(
         &mut self,
         generation: NonZeroU32,
@@ -300,7 +300,8 @@ impl Guardian<'_> {
     }
 
     /// Snapshots Core at its crash handshake and answers it.
-    pub(super) fn snapshot_wanted(phase: Phase, now: Duration) -> io::Result<Phase> {
+    pub(super) fn snapshot_wanted(phase: Phase) -> io::Result<Phase> {
+        let end_by = unbiased_now()?.saturating_add(CRASH_EXIT_BOUND);
         let mut phase = phase;
         let core = match &mut phase {
             Phase::Starting { core, .. }
@@ -328,10 +329,7 @@ impl Guardian<'_> {
         let of = (core.pid, core.generation);
         let dump = minidump(snapshot, record.ok(), of, DumpReason::Crash);
         told?;
-        core.crash = Crash::Snapshotted {
-            dump,
-            end_by: now.saturating_add(CRASH_EXIT_BOUND),
-        };
+        core.crash = Crash::Snapshotted { dump, end_by };
         Ok(phase)
     }
 
@@ -413,24 +411,25 @@ impl Guardian<'_> {
         then: Then,
         event: GenerationEvent,
         instance: &Instance,
-        now: Duration,
-    ) -> Next {
+    ) -> io::Result<Next> {
         let DeadGeneration { job, wait, saves } = generation;
-        match wait.step(
-            &JobView(&job, self.options.recording.lines()),
-            event,
-            now,
-            SHUTDOWN_LIMIT,
-        ) {
-            Progress::Waiting(wait) => Next::Go(Phase::Ending {
-                generation: DeadGeneration { job, wait, saves },
-                then,
-            }),
-            Progress::Gone(gone) => {
-                drop(job);
-                self.generation_gone(gone, then, saves, instance, now)
-            }
-        }
+        Ok(
+            match wait.step(
+                &JobView(&job, self.options.recording.lines()),
+                event,
+                unbiased_now()?,
+                SHUTDOWN_LIMIT,
+            ) {
+                Progress::Waiting(wait) => Next::Go(Phase::Ending {
+                    generation: DeadGeneration { job, wait, saves },
+                    then,
+                }),
+                Progress::Gone(gone) => {
+                    drop(job);
+                    self.generation_gone(gone, then, saves, instance)?
+                }
+            },
+        )
     }
 
     /// The one rule at a generation's end, a recording the dead Core had begun to
@@ -443,11 +442,10 @@ impl Guardian<'_> {
         then: Then,
         saves: Saves,
         instance: &Instance,
-        now: Duration,
-    ) -> Next {
+    ) -> io::Result<Next> {
         let stopped =
             (saves.recorded()).and_then(|core| self.options.recording.finish_stop_of(core));
-        let next = self.after_gone(gone, then, instance, now);
+        let next = self.after_gone(gone, then, instance);
         self.write_saves(saves);
         if let Some(stopped) = stopped {
             stopped.seal(&mut self.dumps, None);
@@ -463,10 +461,9 @@ impl Guardian<'_> {
         gone: GenerationGone,
         then: Then,
         instance: &Instance,
-        now: Duration,
-    ) -> Next {
+    ) -> io::Result<Next> {
         let handing_over = matches!(instance, Instance::HandingOver { .. });
-        match after_generation(handing_over, then, self.session) {
+        Ok(match after_generation(handing_over, then, self.session) {
             After::Exit => {
                 log::info!(
                     Category::Processes,
@@ -480,7 +477,7 @@ impl Guardian<'_> {
                 };
                 Next::Exit(gone, why)
             }
-            After::Start => self.start_core(gone, now),
+            After::Start => self.start_core(gone)?,
             After::AwaitSession => {
                 log::info!(
                     Category::Processes,
@@ -488,18 +485,18 @@ impl Guardian<'_> {
                 );
                 Next::Go(Phase::AwaitingSession { gone })
             }
-        }
+        })
     }
 
     /// Starts a Core in a new generation job.
-    pub(super) fn start_core(&mut self, gone: GenerationGone, now: Duration) -> Next {
-        let extensions = self.breaker.extensions(now);
+    pub(super) fn start_core(&mut self, gone: GenerationGone) -> io::Result<Next> {
+        let extensions = self.breaker.extensions(unbiased_now()?);
         let Some(generation) = self.generations.checked_add(1).and_then(NonZeroU32::new) else {
             log::defect!(
                 Category::Processes,
                 "the guardian's count of generations ran out; Verbatim exits"
             );
-            return Next::Exit(gone, Leaves::CoresRanOut);
+            return Ok(Next::Exit(gone, Leaves::CoresRanOut));
         };
         self.generations = generation.get();
         // Its ring's section, which its link owns
@@ -534,7 +531,7 @@ impl Guardian<'_> {
             };
             Ok::<_, io::Error>((core, deadline))
         })();
-        match started {
+        Ok(match started {
             Ok((core, deadline)) => {
                 log::info!(
                     Category::Processes,
@@ -555,21 +552,19 @@ impl Guardian<'_> {
                 );
                 Next::Exit(gone, Leaves::CoreNotStarted(error.to_string()))
             }
-        }
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use verbatim_process::crash::DumpWriter;
-    use verbatim_process::guardian::pipe::{self, Created};
-    use verbatim_process::guardian::window::GuardianWindow;
-    use verbatim_process::recording::args::Record;
+    use std::path::Path;
 
-    use super::super::{Hung, Options};
+    use verbatim_process::guardian::pipe::{self, Created};
+
+    use super::super::Hung;
+    use super::super::start_tests::guardian;
     use super::*;
-    use crate::logic::{Breaker, Session};
-    use crate::recording;
 
     /// A Core ended as hung once it said it is quitting does not come back, and
     /// one that said nothing does: its word is read as its end is judged, however
@@ -580,21 +575,8 @@ mod tests {
         let Created::Instance(pipe) = pipe::create(&name) else {
             panic!("no pipe");
         };
-        let folder = std::env::temp_dir();
-        let mut guardian = Guardian {
-            pipe: &pipe,
-            window: GuardianWindow::create(super::super::session_ended).expect("a window"),
-            options: Options {
-                core: folder.clone(),
-                dumps: folder.clone(),
-                recording: recording::start(Record::Off, &folder),
-            },
-            session: Session::Going,
-            breaker: Breaker::default(),
-            dumps: DumpWriter::default(),
-            dumping: None,
-            generations: 1,
-        };
+        let mut guardian = guardian(&pipe, &std::env::temp_dir(), Path::new("none.exe"));
+        guardian.generations = 1;
         let (link, _end) = CoreLink::new(None).expect("a link");
         let mut judged = |hung| {
             let ended = Ended::Hung(hung);

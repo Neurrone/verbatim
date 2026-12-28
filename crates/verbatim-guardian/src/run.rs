@@ -6,6 +6,8 @@ mod dumps;
 mod flag;
 mod generations;
 mod requests;
+#[cfg(test)]
+mod start_tests;
 
 use std::convert::Infallible;
 use std::io;
@@ -15,6 +17,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use verbatim_log::{self as log, Category};
+use verbatim_process::ExitRead;
 use verbatim_process::child::end_without_detach;
 use verbatim_process::crash::{DumpWriter, Minidump};
 use verbatim_process::guardian::job::ProcessHandle;
@@ -97,6 +100,16 @@ impl Hung {
             Self::AfterItsCrash => DumpReason::Crash,
         }
     }
+
+    /// What the log says as it is ended.
+    const fn said(self) -> &'static str {
+        match self {
+            Self::AtStart => "Core did not start within its limit; it is ended",
+            Self::InATurn => "Core's thread is stuck in a turn; it is ended",
+            Self::AtExit => "Core did not stop within its limit; it is ended",
+            Self::AfterItsCrash => "Core did not exit after its crash snapshot; it is ended",
+        }
+    }
 }
 
 /// Whether Core asked for a crash snapshot.
@@ -145,6 +158,24 @@ enum Phase {
 }
 
 impl Phase {
+    /// The limit of its Core's that has passed by `now`, if one has; a turn's is
+    /// found by its reads ([`Judging`]).
+    fn passed(&self, now: Duration) -> Option<Hung> {
+        match self {
+            Self::Starting { deadline, .. } if now >= *deadline => Some(Hung::AtStart),
+            Self::Stopping { deadline, .. } if now >= *deadline => Some(Hung::AtExit),
+            Self::Starting { .. }
+            | Self::Running { .. }
+            | Self::Stopping { .. }
+            | Self::Ending { .. }
+            | Self::AwaitingSession { .. }
+            | Self::AwaitingRecorder { .. } => match self.core()?.crash {
+                Crash::Snapshotted { end_by, .. } if now >= end_by => Some(Hung::AfterItsCrash),
+                Crash::Snapshotted { .. } | Crash::Clear => None,
+            },
+        }
+    }
+
     const fn core(&self) -> Option<&CoreRun> {
         match self {
             Self::Starting { core, .. } | Self::Running { core } | Self::Stopping { core, .. } => {
@@ -269,14 +300,14 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
 }
 
 impl Guardian<'_> {
-    /// The guardian's loop, until it exits: why it does.
+    /// The guardian's loop, until it exits: why it does. A step can take seconds,
+    /// where Windows holds the start of a process, so what counts a limit from now
+    /// reads the clock itself and is handed no time.
     fn serve(&mut self) -> io::Result<Leaves> {
-        let now = unbiased_now()?;
         let gone = GenerationGone::at_start();
-        let (mut instance, mut phase) = self.listen(Phase::AwaitingRecorder { gone }, now)?;
+        let (mut instance, mut phase) = self.listen(Phase::AwaitingRecorder { gone })?;
         loop {
-            let now = unbiased_now()?;
-            let (passed, checked) = self.check_times(instance, phase, now)?;
+            let (passed, checked) = self.check_times(instance, phase)?;
             instance = passed;
             phase = match checked {
                 Next::Go(phase) => phase,
@@ -286,7 +317,6 @@ impl Guardian<'_> {
                 let (wakes, waitables, due) = self.wait_set(&instance, &phase);
                 (wakes, self.window.wait(&waitables, due)?)
             };
-            let now = unbiased_now()?;
             let next = match woken {
                 Woken::Timeout => Next::Go(phase),
                 Woken::Handle(index) => {
@@ -295,23 +325,12 @@ impl Guardian<'_> {
                             "the wait woke for handle {index}, which it was not given"
                         )));
                     };
-                    let (moved, next) = self.woken(wake, instance, phase, now)?;
+                    let (moved, next) = self.woken(wake, instance, phase)?;
                     instance = moved;
                     next
                 }
                 Woken::Message => {
-                    let mut next = Next::Go(phase);
-                    for message in self.window.messages() {
-                        next = match next {
-                            // At its own time: the one before may have started a Core.
-                            Next::Go(phase) => {
-                                let now = unbiased_now()?;
-                                self.session_message(message, phase, &instance, now)?
-                            }
-                            exit @ Next::Exit(..) => exit,
-                        };
-                    }
-                    next
+                    self.session_messages(self.window.messages(), phase, &instance)?
                 }
             };
             phase = match next {
@@ -384,103 +403,76 @@ impl Guardian<'_> {
         (wakes, waitables, due)
     }
 
+    /// Acts on each of `messages`, in order, until one makes the guardian exit.
+    fn session_messages(
+        &mut self,
+        messages: Vec<SessionMessage>,
+        phase: Phase,
+        instance: &Instance,
+    ) -> io::Result<Next> {
+        let mut next = Next::Go(phase);
+        for message in messages {
+            next = match next {
+                Next::Go(phase) => self.session_message(message, phase, instance)?,
+                exit @ Next::Exit(..) => exit,
+            };
+        }
+        Ok(next)
+    }
+
     /// Acts on every time that has come: the instance's deadline, the
     /// phase's limits, the stamp's read, the generation's wait and a recording's
     /// preparing.
-    fn check_times(
-        &mut self,
-        instance: Instance,
-        phase: Phase,
-        now: Duration,
-    ) -> io::Result<(Instance, Next)> {
+    fn check_times(&mut self, instance: Instance, phase: Phase) -> io::Result<(Instance, Next)> {
+        let now = unbiased_now()?;
         let prepared = self.options.recording.prepared(now);
-        let next = match phase {
-            // A launch that replaces Verbatim while no Core has started:
-            // the guardian exits, as it hands over at a generation's end.
-            Phase::AwaitingRecorder { gone }
-                if matches!(instance, Instance::HandingOver { .. }) =>
-            {
-                log::info!(
-                    Category::Processes,
-                    "a launch replaces Verbatim before its first Core; the guardian exits"
-                );
-                return Ok((instance, Next::Exit(gone, Leaves::LaunchTakesOver)));
-            }
-            Phase::AwaitingRecorder { gone } if prepared => self.start_core(gone, now),
-            Phase::Starting { core, deadline } if now >= deadline => {
-                if debugged(&core) {
-                    Next::Go(Phase::Starting {
-                        core,
-                        deadline: now.saturating_add(STARTUP_LIMIT),
-                    })
-                } else {
-                    log::defect!(
-                        Category::Processes,
-                        "Core did not start within its limit; it is ended"
-                    );
-                    Next::Go(self.end_core(core, Asked::Unasked, End::Hung(Hung::AtStart))?)
-                }
-            }
-            Phase::Stopping {
-                core,
-                deadline,
-                then,
-            } if now >= deadline => {
-                if debugged(&core) {
-                    Next::Go(Phase::Stopping {
-                        core,
-                        deadline: now.saturating_add(EXITING_LIMIT),
-                        then,
-                    })
-                } else {
-                    log::defect!(
-                        Category::Processes,
-                        "Core did not stop within its limit; it is ended"
-                    );
-                    Next::Go(self.end_core(core, Asked::Stop(then), End::Hung(Hung::AtExit))?)
-                }
-            }
-            Phase::Running { mut core } => {
-                let link = &core.link;
-                let verdict = core.judging.read_if_due(now, || link.stamp());
-                if let Some(turn) = Turn::seen_again(core.generation, verdict) {
+        let next = match phase.passed(now) {
+            Some(hung) => self.limit_passed(phase, hung, &instance)?,
+            None => match phase {
+                // A launch that replaces Verbatim while no Core has started:
+                // the guardian exits, as it hands over at a generation's end.
+                Phase::AwaitingRecorder { gone }
+                    if matches!(instance, Instance::HandingOver { .. }) =>
+                {
                     log::info!(
                         Category::Processes,
-                        pid = core.pid,
-                        ?turn,
-                        "Core's thread is still in the turn the last read found"
+                        "a launch replaces Verbatim before its first Core; the guardian exits"
                     );
-                    self.options.recording.observe(|| Observed::Turn(turn));
+                    return Ok((instance, Next::Exit(gone, Leaves::LaunchTakesOver)));
                 }
-                match verdict {
-                    Verdict::Stuck { .. } if !debugged(&core) => {
-                        log::defect!(
+                Phase::AwaitingRecorder { gone } if prepared => self.start_core(gone)?,
+                Phase::Running { mut core } => {
+                    let link = &core.link;
+                    let verdict = core.judging.read_if_due(now, || link.stamp());
+                    if let Some(turn) = Turn::seen_again(core.generation, verdict) {
+                        log::info!(
                             Category::Processes,
                             pid = core.pid,
-                            "Core's thread is stuck in a turn; it is ended"
+                            ?turn,
+                            "Core's thread is still in the turn the last read found"
                         );
-                        Next::Go(self.end_core(core, Asked::Unasked, End::Hung(Hung::InATurn))?)
+                        self.options.recording.observe(|| Observed::Turn(turn));
                     }
-                    Verdict::Stuck { .. } | Verdict::Again { .. } | Verdict::Fine => {
-                        Next::Go(Phase::Running { core })
+                    match verdict {
+                        Verdict::Stuck { .. } => {
+                            self.limit_passed(Phase::Running { core }, Hung::InATurn, &instance)?
+                        }
+                        Verdict::Again { .. } | Verdict::Fine => Next::Go(Phase::Running { core }),
                     }
                 }
-            }
-            Phase::Ending { generation, then } if now >= generation.wait.due() => {
-                self.step_generation(generation, then, GenerationEvent::Time, &instance, now)
-            }
-            phase @ (Phase::Starting { .. }
-            | Phase::Stopping { .. }
-            | Phase::Ending { .. }
-            | Phase::AwaitingSession { .. }
-            | Phase::AwaitingRecorder { .. }) => Next::Go(phase),
+                Phase::Ending { generation, then } if now >= generation.wait.due() => {
+                    self.step_generation(generation, then, GenerationEvent::Time, &instance)?
+                }
+                phase @ (Phase::Starting { .. }
+                | Phase::Stopping { .. }
+                | Phase::Ending { .. }
+                | Phase::AwaitingSession { .. }
+                | Phase::AwaitingRecorder { .. }) => Next::Go(phase),
+            },
         };
         let phase = match next {
-            Next::Go(phase) => self.check_crash_bound(phase, now)?,
+            Next::Go(phase) => phase,
             exit @ Next::Exit(..) => return Ok((instance, exit)),
-        };
-        let Next::Go(phase) = phase else {
-            return Ok((instance, phase));
         };
         match instance {
             Instance::Asked { read, deadline, .. } | Instance::Declined { read, deadline }
@@ -491,8 +483,7 @@ impl Guardian<'_> {
                     "a launch's request passed its deadline; the instance listens again"
                 );
                 drop(read);
-                // Read again: this pass may have started a Core.
-                let (instance, phase) = self.relisten(phase, unbiased_now()?)?;
+                let (instance, phase) = self.relisten(phase)?;
                 Ok((instance, Next::Go(phase)))
             }
             instance @ (Instance::Listening(_)
@@ -502,29 +493,36 @@ impl Guardian<'_> {
         }
     }
 
-    /// Ends a Core that asked for a snapshot and did not exit within its
-    /// bound.
-    fn check_crash_bound(&mut self, phase: Phase, now: Duration) -> io::Result<Next> {
-        let passed = phase.core().is_some_and(
-            |core| matches!(core.crash, Crash::Snapshotted { end_by, .. } if now >= end_by),
-        );
-        if !passed {
+    /// The Core of `phase` has passed the limit of `hung`. One that has exited by
+    /// now is judged by its exit, which the guardian, busy meanwhile, had not seen.
+    /// One a debugger is attached to has the limit again, but for a crash's; any
+    /// other is ended as hung.
+    fn limit_passed(&mut self, phase: Phase, hung: Hung, instance: &Instance) -> io::Result<Next> {
+        let Some(core) = phase.core() else {
             return Ok(Next::Go(phase));
+        };
+        match core.process.exit() {
+            ExitRead::Exited(_) | ExitRead::Unread(_) => return self.core_exited(phase, instance),
+            ExitRead::Running | ExitRead::WaitFailed(_) => {}
         }
-        log::defect!(
-            Category::Processes,
-            "Core did not exit after its crash snapshot; it is ended"
-        );
-        let why = End::Hung(Hung::AfterItsCrash);
-        Ok(Next::Go(match phase {
-            Phase::Stopping { core, then, .. } => self.end_core(core, Asked::Stop(then), why)?,
-            Phase::Starting { core, .. } | Phase::Running { core } => {
-                self.end_core(core, Asked::Unasked, why)?
+        let again = hung != Hung::AfterItsCrash && debugged(core);
+        let (core, asked) = match phase {
+            Phase::Starting { core, .. } if again => {
+                let deadline = unbiased_now()?.saturating_add(STARTUP_LIMIT);
+                return Ok(Next::Go(Phase::Starting { core, deadline }));
             }
+            Phase::Stopping { core, then, .. } if again => {
+                return Ok(Next::Go(stopping(core, then)?));
+            }
+            Phase::Running { core } if again => return Ok(Next::Go(Phase::Running { core })),
+            Phase::Starting { core, .. } | Phase::Running { core } => (core, Asked::Unasked),
+            Phase::Stopping { core, then, .. } => (core, Asked::Stop(then)),
             phase @ (Phase::Ending { .. }
             | Phase::AwaitingSession { .. }
-            | Phase::AwaitingRecorder { .. }) => phase,
-        }))
+            | Phase::AwaitingRecorder { .. }) => return Ok(Next::Go(phase)),
+        };
+        log::defect!(Category::Processes, pid = core.pid, "{}", hung.said());
+        Ok(Next::Go(self.end_core(core, asked, End::Hung(hung))?))
     }
 
     /// Acts on the handle that woke the wait.
@@ -533,7 +531,6 @@ impl Guardian<'_> {
         wake: Wake,
         instance: Instance,
         phase: Phase,
-        now: Duration,
     ) -> io::Result<(Instance, Next)> {
         Ok(match wake {
             Wake::Recorder => (instance, Next::Go(phase)),
@@ -545,7 +542,7 @@ impl Guardian<'_> {
                 (instance, Next::Go(phase))
             }
             Wake::Pipe => {
-                let (instance, phase) = self.pipe_event(instance, phase, now)?;
+                let (instance, phase) = self.pipe_event(instance, phase)?;
                 (instance, Next::Go(phase))
             }
             Wake::Launch => {
@@ -556,13 +553,13 @@ impl Guardian<'_> {
                 let gone = || Observed::Launch(OtherLaunch::Gone);
                 self.options.recording.observe(gone);
                 drop(instance);
-                let (instance, phase) = self.relisten(phase, now)?;
+                let (instance, phase) = self.relisten(phase)?;
                 (instance, Next::Go(phase))
             }
             Wake::Started => match phase {
                 Phase::Starting { mut core, .. } => {
                     log::info!(Category::Processes, pid = core.pid, "Core started");
-                    core.judging = Judging::starting(now);
+                    core.judging = Judging::starting(unbiased_now()?);
                     (instance, Next::Go(Phase::Running { core }))
                 }
                 phase @ (Phase::Running { .. }
@@ -574,22 +571,14 @@ impl Guardian<'_> {
             Wake::Exiting => match phase {
                 Phase::Starting { core, .. } | Phase::Running { core } => {
                     log::info!(Category::Processes, pid = core.pid, "Core is exiting");
-                    let deadline = now.saturating_add(EXITING_LIMIT);
-                    (
-                        instance,
-                        Next::Go(Phase::Stopping {
-                            core,
-                            deadline,
-                            then: Then::Exit,
-                        }),
-                    )
+                    (instance, Next::Go(stopping(core, Then::Exit)?))
                 }
                 phase @ (Phase::Stopping { .. }
                 | Phase::Ending { .. }
                 | Phase::AwaitingSession { .. }
                 | Phase::AwaitingRecorder { .. }) => (instance, Next::Go(phase)),
             },
-            Wake::SnapshotWanted => (instance, Next::Go(Self::snapshot_wanted(phase, now)?)),
+            Wake::SnapshotWanted => (instance, Next::Go(Self::snapshot_wanted(phase)?)),
             Wake::Core => {
                 let next = self.core_exited(phase, &instance)?;
                 (instance, next)
@@ -601,8 +590,7 @@ impl Guardian<'_> {
                         then,
                         GenerationEvent::Exited(index),
                         &instance,
-                        now,
-                    );
+                    )?;
                     (instance, next)
                 }
                 phase @ (Phase::Starting { .. }
@@ -648,7 +636,6 @@ impl Guardian<'_> {
         message: SessionMessage,
         phase: Phase,
         instance: &Instance,
-        now: Duration,
     ) -> io::Result<Next> {
         let told = match message {
             SessionMessage::QueryEnd => FromWindows::SessionMayEnd,
@@ -670,7 +657,7 @@ impl Guardian<'_> {
                     // The held restart, decided again by the one rule: a
                     // launch that asked meanwhile takes over.
                     Phase::AwaitingSession { gone } => {
-                        self.after_gone(gone, Then::Restart, instance, now)
+                        self.after_gone(gone, Then::Restart, instance)?
                     }
                     phase @ (Phase::Starting { .. }
                     | Phase::Running { .. }
@@ -686,7 +673,7 @@ impl Guardian<'_> {
                 );
                 match phase {
                     Phase::Starting { core, .. } | Phase::Running { core } => {
-                        Next::Go(stop(core, Then::Exit, now)?)
+                        Next::Go(stop(core, Then::Exit)?)
                     }
                     Phase::Stopping { core, deadline, .. } => {
                         core.link.stop_quit.set()?;
@@ -721,14 +708,19 @@ impl Guardian<'_> {
 }
 
 /// Sets Core's stop event for `then` and gives the stopping phase.
-fn stop(core: CoreRun, then: Then, now: Duration) -> io::Result<Phase> {
+fn stop(core: CoreRun, then: Then) -> io::Result<Phase> {
     match then {
         Then::Exit => core.link.stop_quit.set()?,
         Then::Restart => core.link.stop_replaced.set()?,
     }
+    stopping(core, then)
+}
+
+/// The phase of a `core` that has from now to exit.
+fn stopping(core: CoreRun, then: Then) -> io::Result<Phase> {
     Ok(Phase::Stopping {
         core,
-        deadline: now.saturating_add(EXITING_LIMIT),
+        deadline: unbiased_now()?.saturating_add(EXITING_LIMIT),
         then,
     })
 }

@@ -1,0 +1,211 @@
+//! The guardian's steps over the start of a real process, a program of Windows'
+//! in Core's place: one Windows holds inside `CreateProcess`, and one that has
+//! exited by the time its limit is looked at.
+
+#![expect(unsafe_code, reason = "Windows is asked to hold a program file")]
+
+use std::fs::{File, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt as _;
+use std::os::windows::io::AsRawHandle as _;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use verbatim_process::crash::DumpWriter;
+use verbatim_process::guardian::pipe::{self, Created, InstancePipe};
+use verbatim_process::guardian::window::{GuardianWindow, SessionMessage, unbiased_now};
+use verbatim_process::recording::args::Record;
+use verbatim_test_temp::TempFolder;
+use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
+use windows::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
+use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+
+use super::{Guardian, Next, Options, Phase};
+use crate::logic::{
+    Breaker, EXITING_LIMIT, GenerationGone, GenerationWait, STARTUP_LIMIT, Session, Then,
+};
+use crate::recording;
+
+/// How long a wait of these tests may take.
+const BOUND: Duration = Duration::from_secs(5);
+
+/// `FSCTL_REQUEST_BATCH_OPLOCK`, which the `windows` crate has under a feature
+/// nothing else needs.
+const REQUEST_BATCH_OPLOCK: u32 = 0x0009_0008;
+
+/// A guardian that starts `core`, with its dumps in `folder`, and records nothing.
+pub(super) fn guardian<'a>(pipe: &'a InstancePipe, folder: &Path, core: &Path) -> Guardian<'a> {
+    Guardian {
+        pipe,
+        window: GuardianWindow::create(super::session_ended).expect("a window"),
+        options: Options {
+            core: core.to_owned(),
+            dumps: folder.to_owned(),
+            recording: recording::start(Record::Off, folder),
+        },
+        session: Session::Going,
+        breaker: Breaker::default(),
+        dumps: DumpWriter::default(),
+        dumping: None,
+        generations: 0,
+    }
+}
+
+/// The instance pipe of a test, by its name.
+fn instance_pipe(name: &str) -> InstancePipe {
+    let name = format!(r"\\.\pipe\verbatim-{name}-{}", std::process::id());
+    match pipe::create(&name) {
+        Created::Instance(pipe) => pipe,
+        _ => panic!("no pipe"),
+    }
+}
+
+/// A program of Windows' that exits at once with 1, whatever it is given.
+fn short_program() -> PathBuf {
+    let windows = std::env::var_os("SystemRoot").expect("Windows' folder");
+    Path::new(&windows).join(r"System32\hostname.exe")
+}
+
+/// Holds the next open of `program`, which `CreateProcess` makes, until the
+/// guardian's clock, which moves in steps, reads later than any time read before
+/// the start: Windows lets no other open through until the one who asked for the oplock has
+/// closed the file. Gives the guardian's time just before that.
+fn hold(program: &Path) -> JoinHandle<Duration> {
+    let (held, holds) = channel();
+    let program = program.to_owned();
+    let holder = std::thread::spawn(move || {
+        let mut options = OpenOptions::new();
+        let options = options.read(true).custom_flags(FILE_FLAG_OVERLAPPED.0);
+        let file: File = options.open(program).expect("the program's file");
+        // SAFETY: an event of this thread's own, with no name.
+        let opened = unsafe { CreateEventW(None, true, false, None) }.expect("an event");
+        let mut asked = OVERLAPPED {
+            hEvent: opened,
+            ..OVERLAPPED::default()
+        };
+        let handle = HANDLE(file.as_raw_handle());
+        // SAFETY: the file is open for overlapped calls, and `asked` outlives the
+        // call, which the event below says has ended.
+        let pending = unsafe {
+            DeviceIoControl(
+                handle,
+                REQUEST_BATCH_OPLOCK,
+                None,
+                0,
+                None,
+                0,
+                None,
+                Some(&raw mut asked),
+            )
+        };
+        let pending = pending.expect_err("it ends at the next open");
+        assert_eq!(pending.code(), ERROR_IO_PENDING.to_hresult());
+        held.send(()).expect("the test waits");
+        // SAFETY: the event made above.
+        let waited = unsafe { WaitForSingleObject(opened, 5_000) };
+        if waited != WAIT_OBJECT_0 {
+            // Windows still holds `asked`, which this thread's stack may not outlive.
+            std::process::abort();
+        }
+        let now = || unbiased_now().expect("the clock");
+        let begun = now();
+        while now() == begun {
+            std::thread::yield_now();
+        }
+        let released = now();
+        drop(file);
+        // SAFETY: the event made above, which nothing uses any more.
+        unsafe { CloseHandle(opened) }.expect("it closes");
+        released
+    });
+    holds.recv_timeout(BOUND).expect("the file is held");
+    holder
+}
+
+/// Waits for the end of the program that runs in Core's place, if one does, so that
+/// its file can be deleted.
+fn ends(next: &Next) {
+    if let Next::Go(phase) = next
+        && let Some(core) = phase.core()
+    {
+        assert!(core.process.wait_exit(BOUND).expect("the wait"), "it exits");
+    }
+}
+
+/// A Core whose start Windows held, as the end of the session was cancelled, has
+/// its whole limit from when it exists; and closed by Restart Manager in the same
+/// batch of messages, its whole limit to exit from then.
+#[test]
+fn a_held_start_takes_nothing_from_the_limits_after_it() {
+    let pipe = instance_pipe("held-start");
+    for closes in [false, true] {
+        let folder = TempFolder::new("held-start");
+        // A file of its own to hold.
+        let program = folder.path().join("core.exe");
+        std::fs::copy(short_program(), &program).expect("a copy");
+        let mut guardian = guardian(&pipe, folder.path(), &program);
+        guardian.session = Session::MayEnd;
+        let gone = GenerationGone::at_start();
+        let (instance, phase) = guardian
+            .listen(Phase::AwaitingSession { gone })
+            .expect("the pipe listens");
+        let mut messages = vec![SessionMessage::Cancelled];
+        messages.extend(closes.then_some(SessionMessage::CloseApp));
+        let holder = hold(&program);
+        let next = guardian.session_messages(messages, phase, &instance);
+        let released = holder.join().expect("the start was held");
+        let next = next.expect("the messages are taken");
+        ends(&next);
+        let (deadline, limit) = match &next {
+            Next::Go(Phase::Starting { deadline, .. }) if !closes => (deadline, STARTUP_LIMIT),
+            Next::Go(Phase::Stopping { deadline, .. }) if closes => (deadline, EXITING_LIMIT),
+            next => panic!("{next:?}"),
+        };
+        let left = deadline.checked_sub(released);
+        assert!(left >= Some(limit), "{left:?} of {limit:?}");
+    }
+}
+
+/// A Core that has exited by the time its limit to start or to stop is found
+/// passed is judged by its exit: it is not ended as hung, whose wait would begin
+/// with its own exit.
+#[test]
+fn a_core_that_has_exited_is_not_judged_hung() {
+    let pipe = instance_pipe("exited");
+    let folder = TempFolder::new("exited");
+    let program = short_program();
+    for stops in [false, true] {
+        let mut guardian = guardian(&pipe, folder.path(), &program);
+        let gone = GenerationGone::at_start();
+        let next = guardian.start_core(gone).expect("the clock");
+        ends(&next);
+        let Next::Go(Phase::Starting { core, .. }) = next else {
+            panic!("it does not start");
+        };
+        let deadline = Duration::ZERO;
+        let phase = if stops {
+            let then = Then::Exit;
+            Phase::Stopping {
+                core,
+                deadline,
+                then,
+            }
+        } else {
+            Phase::Starting { core, deadline }
+        };
+        let (instance, phase) = guardian.listen(phase).expect("the pipe listens");
+        let (_, next) = guardian.check_times(instance, phase).expect("its limit");
+        ends(&next);
+        if let Next::Go(Phase::Ending { generation, .. }) = &next {
+            let hung = matches!(generation.wait, GenerationWait::CoreExiting { .. });
+            assert!(!hung, "ended as hung, asked to stop: {stops}");
+        }
+        // The dump of an exit of 1 is written in the folder, which is deleted next.
+        if let Some(writing) = guardian.dumping.take() {
+            let written = writing.recv_timeout(BOUND);
+            assert_eq!(written, Err(RecvTimeoutError::Disconnected));
+        }
+    }
+}

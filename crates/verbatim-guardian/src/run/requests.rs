@@ -6,6 +6,7 @@ use std::time::Duration;
 use verbatim_log::{self as log, Category};
 use verbatim_process::guardian::job::{Access, ProcessHandle, system_time};
 use verbatim_process::guardian::pipe::{Begun, Finished};
+use verbatim_process::guardian::window::unbiased_now;
 
 use super::{End, Guardian, Instance, Phase, stop};
 use crate::launch::{DECLINED, REPLACE, REPLACING};
@@ -14,11 +15,11 @@ use crate::logic::{Asked, CONNECTION_DEADLINE, Then};
 
 impl Guardian<'_> {
     /// Listens on the instance pipe.
-    pub(super) fn listen(&mut self, phase: Phase, now: Duration) -> io::Result<(Instance, Phase)> {
+    pub(super) fn listen(&mut self, phase: Phase) -> io::Result<(Instance, Phase)> {
         for _ in 0..2 {
             match self.pipe.listen() {
                 Begun::Waiting(pending) => return Ok((Instance::Listening(pending), phase)),
-                Begun::Done(Finished::Connected) => return self.connected(phase, now),
+                Begun::Done(Finished::Connected) => return self.connected(phase),
                 Begun::Done(finished) => {
                     log::defect!(
                         Category::Processes,
@@ -43,19 +44,15 @@ impl Guardian<'_> {
     }
 
     /// Disconnects the launch and listens again.
-    pub(super) fn relisten(
-        &mut self,
-        phase: Phase,
-        now: Duration,
-    ) -> io::Result<(Instance, Phase)> {
+    pub(super) fn relisten(&mut self, phase: Phase) -> io::Result<(Instance, Phase)> {
         self.disconnect();
-        self.listen(phase, now)
+        self.listen(phase)
     }
 
     /// A launch connected: its request is read.
-    fn connected(&mut self, phase: Phase, now: Duration) -> io::Result<(Instance, Phase)> {
+    fn connected(&mut self, phase: Phase) -> io::Result<(Instance, Phase)> {
         let connected_at = system_time();
-        let deadline = now.saturating_add(CONNECTION_DEADLINE);
+        let deadline = unbiased_now()?.saturating_add(CONNECTION_DEADLINE);
         match self.pipe.read() {
             Begun::Waiting(read) => Ok((
                 Instance::Asked {
@@ -65,9 +62,7 @@ impl Guardian<'_> {
                 },
                 phase,
             )),
-            Begun::Done(finished) => {
-                self.read_request(finished, phase, connected_at, deadline, now)
-            }
+            Begun::Done(finished) => self.read_request(finished, phase, connected_at, deadline),
         }
     }
 
@@ -78,10 +73,9 @@ impl Guardian<'_> {
         phase: Phase,
         connected_at: u64,
         deadline: Duration,
-        now: Duration,
     ) -> io::Result<(Instance, Phase)> {
         match finished {
-            Finished::Read(REPLACE) => self.request(phase, connected_at, deadline, now),
+            Finished::Read(REPLACE) => self.request(phase, connected_at, deadline),
             finished @ (Finished::Connected
             | Finished::Read(_)
             | Finished::Closed
@@ -91,7 +85,7 @@ impl Guardian<'_> {
                     ?finished,
                     "a launch's request was not read; the instance listens again"
                 );
-                self.relisten(phase, now)
+                self.relisten(phase)
             }
         }
     }
@@ -101,19 +95,18 @@ impl Guardian<'_> {
         &mut self,
         instance: Instance,
         phase: Phase,
-        now: Duration,
     ) -> io::Result<(Instance, Phase)> {
         match instance {
             Instance::Listening(pending) => match pending.poll() {
                 Err(pending) => Ok((Instance::Listening(pending), phase)),
-                Ok(Finished::Connected) => self.connected(phase, now),
+                Ok(Finished::Connected) => self.connected(phase),
                 Ok(finished) => {
                     log::defect!(
                         Category::Processes,
                         ?finished,
                         "the instance pipe's connect failed"
                     );
-                    self.relisten(phase, now)
+                    self.relisten(phase)
                 }
             },
             Instance::Asked {
@@ -129,11 +122,11 @@ impl Guardian<'_> {
                     },
                     phase,
                 )),
-                Ok(finished) => self.read_request(finished, phase, connected_at, deadline, now),
+                Ok(finished) => self.read_request(finished, phase, connected_at, deadline),
             },
             Instance::Declined { read, deadline } => match read.poll() {
                 Err(read) => Ok((Instance::Declined { read, deadline }, phase)),
-                Ok(_) => self.relisten(phase, now),
+                Ok(_) => self.relisten(phase),
             },
             handing @ Instance::HandingOver { .. } => Ok((handing, phase)),
         }
@@ -150,7 +143,6 @@ impl Guardian<'_> {
         phase: Phase,
         connected_at: u64,
         deadline: Duration,
-        now: Duration,
     ) -> io::Result<(Instance, Phase)> {
         let launch = match self.launch_process(connected_at) {
             Ok(launch) => launch,
@@ -160,7 +152,7 @@ impl Guardian<'_> {
                     %miss,
                     "the replacing launch could not be checked; declined"
                 );
-                return self.decline(miss, phase, deadline, now);
+                return self.decline(miss, phase, deadline);
             }
         };
         if let Err(error) = self.pipe.answer(REPLACING, CONNECTION_DEADLINE) {
@@ -169,7 +161,7 @@ impl Guardian<'_> {
                 %error, "the replacing launch could not be answered; the instance listens again"
             );
             self.not_answered(Answer::Replacing, &error);
-            return self.relisten(phase, now);
+            return self.relisten(phase);
         }
         self.answered(Answer::Replacing);
         // The connection is kept: a disconnect discards an answer the
@@ -190,7 +182,7 @@ impl Guardian<'_> {
                     phase = "running",
                     "a launch replaces Verbatim"
                 );
-                stop(core, Then::Restart, now)?
+                stop(core, Then::Restart)?
             }
             phase @ (Phase::Stopping { .. }
             | Phase::Ending { .. }
@@ -236,17 +228,16 @@ impl Guardian<'_> {
         why: String,
         phase: Phase,
         deadline: Duration,
-        now: Duration,
     ) -> io::Result<(Instance, Phase)> {
         if let Err(error) = self.pipe.answer(DECLINED, CONNECTION_DEADLINE) {
             log::warning!(Category::Processes, %error, "a declined launch could not be answered");
             self.not_answered(Answer::Declined(why), &error);
-            return self.relisten(phase, now);
+            return self.relisten(phase);
         }
         self.answered(Answer::Declined(why));
         match self.pipe.read() {
             Begun::Waiting(read) => Ok((Instance::Declined { read, deadline }, phase)),
-            Begun::Done(_) => self.relisten(phase, now),
+            Begun::Done(_) => self.relisten(phase),
         }
     }
 
