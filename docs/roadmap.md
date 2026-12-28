@@ -395,42 +395,35 @@ F1 help in the settings dialog.
 
 ## Plan
 
-One line of work builds the pieces in order. The loads are the open checklist items of each piece's file on 2026-12-12, at 0.54 to 0.93 effort-hours an item, the average of the method below over the web path's mix of NVDA and own items (Claude, 2026-12-12); each re-add item counts as one.
+One line of work builds the pieces in order. The items are the open ones of each piece's file on 2026-12-28, and the dates follow from the pace at which items were finished until then (Claude, 2026-12-28).
 
-| Piece | Items | Load, effort-hours | Ends |
+| Piece | Open items | Ends, at the pace since the recordings | Ends, at the pace since 2026-12-12 |
 |---|---|---|---|
-| Skeleton | 98 | 53 to 91 | 2026-12-18 to 2026-12-22 |
-| Commands' keys and saved settings | 4 | 2 to 4 | 2026-12-19 to 2026-12-23 |
-| Speech reducer | 44 | 24 to 41 | 2026-12-22 to 2026-12-28 |
-| Events and objects | 116 | 63 to 108 | 2026-12-29 to 2027-01-09 |
-| Text, editing and native lists | 85 | 46 to 79 | 2027-01-03 to 2027-01-18 |
-| Focus and announcements | 82 | 44 to 76 | 2027-01-08 to 2027-01-26 |
-| Keys and commands | 33 | 18 to 31 | 2027-01-10 to 2027-01-30 |
-| Extension host and API | 57 | 31 to 53 | 2027-01-14 to 2027-02-05 |
-| Review, navigation and say-all | 52 | 28 to 48 | 2027-01-17 to 2027-02-11 |
-| Synthesizers | 20 | 11 to 19 | 2027-01-19 to 2027-02-13 |
-| Windows built-ins | 62 | 33 to 58 | 2027-01-23 to 2027-02-20 |
-| Terminals | 61 | 33 to 57 | 2027-01-27 to 2027-02-26 |
-| Resilience and security | 29 | 16 to 27 | 2027-01-29 to 2027-03-01 |
-| Verbatim's own windows | 59 | 32 to 55 | 2027-02-02 to 2027-03-07 |
-| IAccessible2 and the helper | 61 | 33 to 57 | 2027-02-06 to 2027-03-13 |
-| Browse mode | 163 | 88 to 152 | 2027-02-16 to 2027-03-29 |
+| Speech reducer | 15 | 2026-12-29 | 2026-12-29 |
+| The GUI | 3 | 2026-12-29 | 2026-12-30 |
+| Events and objects | 124 | 2027-01-02 | 2027-01-06 |
+| Text, editing and native lists | 91 | 2027-01-05 | 2027-01-12 |
+| Focus and announcements | 84 | 2027-01-07 | 2027-01-17 |
+| Keys and commands | 27 | 2027-01-08 | 2027-01-19 |
+| Extension host and API | 59 | 2027-01-10 | 2027-01-23 |
+| Review, navigation and say-all | 62 | 2027-01-12 | 2027-01-27 |
+| Synthesizers | 22 | 2027-01-12 | 2027-01-28 |
+| Windows built-ins | 63 | 2027-01-14 | 2027-02-01 |
+| Terminals | 64 | 2027-01-16 | 2027-02-05 |
+| Resilience and security | 41 | 2027-01-18 | 2027-02-08 |
+| Verbatim's own windows | 38 | 2027-01-19 | 2027-02-10 |
+| IAccessible2 and the helper | 62 | 2027-01-21 | 2027-02-14 |
+| Browse mode | 173 | 2027-01-26 | 2027-02-25 |
 
-At this rate browse mode ends 16 to 57 days after 2027-01-31.
+Browse mode ends 5 days before 2027-01-31 at the first pace and 25 days after it at the second.
 
-### How loads and dates are estimated
+### How the dates are estimated
 
-- **Unit.** An effort-hour is 60 agent-minutes, from an agent's first message to its last, build and test waits included; waits for the desktop or for Dickson are counted apart.
-- **Sizes.** Each item is sized by rules over NVDA's source, and Verbatim's own items by reading them. The rate per size covers design, review, build and fixes:
-  - S, 5 to 20 agent-minutes;
-  - M, 15;
-  - L, 114;
-  - a process-level item, such as a shell, the guardian, the extension host or the injection helper, 190.
-- **Capacity.** 9.6 effort-hours of planned load a day: 60 effort-minutes per wall hour, 16 hours a day, 60 percent of agent time on planned items and the rest on the fixes and rework they raise.
-- **Dates.** Each piece lasts as many whole days as its high load needs at that capacity, and the next starts the day after.
-- **Unfinished items.** A piece stays open until its own items are done; they are never moved into a later piece.
-- **Check.** When a piece ends, its cost is measured the same way and the dates after it are derived again.
-- **Evidence.** L and M were measured on four pieces on 2026-12-05 by their agents' timestamps; the process-level rate, the capacity, the share and the hours a day come from the agent transcripts of 2026-12-07 against `git log` ([the schedule rates experiment](../experiments/schedule-rates/readme.md)).
+- **Pace.** The items ticked in `docs/roadmap/`, counted from git at each day's end: 18 a day from 2026-12-12 to 2026-12-28, and 37 a day in the five days after recording and replay were finished on 2026-12-23. Before that it was about 9.
+- **Found on the way.** As 116 items of these pieces were finished, about 120 were added, 13 in each 100 open ones; the dates count as many more.
+- **What the pace does not say.** Items differ in size, and the recent ones were the settings, the recordings and corrections. The extension host, the injection helper and browse mode have larger ones, so the second pace is the safer one for them until some are built.
+- **Unfinished items.** A piece stays open until its own items are done, and holds none that needs a later piece (Dickson, 2026-12-28); its unfinished items are never moved into a later piece.
+- **Check.** When a piece ends, the pace is counted again and the dates after it are derived again.
 
 ### Decisions the plan waits on
 

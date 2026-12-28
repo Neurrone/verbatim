@@ -46,10 +46,6 @@ The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on co
 
 - [What calling an extension costs](what-calling-an-extension-costs/readme.md): the time from Core to a WebAssembly guest in a contained host and back, with and without reads, the start of a host, and walking a thousand rules, which `docs/design/extensions.md`, "Cost", cites (2026-12-24).
 
-## Planning
-
-- [Schedule rates](schedule-rates/readme.md): the agent-minutes each piece of the session of 2026-12-07 cost, measured from its transcripts, and the rates and capacity the roadmap's plan is dated by (`docs/roadmap.md`, "How loads and dates are estimated", 2026-12-07).
-
 ## Shared code
 
 - [The cross-process calls study's program](cross-process-calls-study-program/readme.md): the one scratch program behind the cross-process calls study's experiments, the evidence for `books/dev/src/reference/adr/0005-calls-that-reach-another-application.md`, with its patch.
