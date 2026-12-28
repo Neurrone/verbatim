@@ -32,7 +32,7 @@ UI Automation stops a remote program that executes too many instructions, with `
 
 ## MSAA calls and their cancellation
 
-Every worker enables cancellation of its COM calls, so that a call stuck in an application can be cancelled ([containment](../../explanation/design/containment.md), "A reader's clean shutdown"). That adds about a fifth to each MSAA call through a proxy into an application, measured in a release build by `enabling_cancellation_costs_each_call_little` (`crates/verbatim-api-matrix/src/msaa/facts.rs`, ignored, its comment giving the command and the figures), which bounds it at half again. On UI Automation reads it costs nothing measurable (`enabling_cancellation_costs_each_ui_automation_read_little`, beside it).
+Every worker enables cancellation of its COM calls, so that a call stuck in an application can be cancelled ([containment](../../explanation/design/containment.md), "A reader's clean shutdown"). That adds about a fifth to each MSAA call through a proxy into an application, measured in a release build by `enabling_cancellation_costs_each_call_little` (`crates/verbatim-api-matrix/src/msaa/facts.rs`, ignored, its comment giving the command and the figures). On UI Automation reads it cost nothing measurable.
 
 ## IAccessible2's basic reads
 

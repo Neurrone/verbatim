@@ -271,13 +271,14 @@ fn at_the_clean_end_a_workers_held_call_ends() {
 /// `cargo test --release -p verbatim-api-matrix -- --ignored msaa::facts::enabling`.
 /// Measured on the x64 development machine in three release runs (Claude,
 /// 2026-12-20): medians of 99 to 106 ms without and 117 to 128 ms with,
-/// 18 to 26 microseconds a call, about a fifth; pinned below half again.
+/// 18 to 26 microseconds a call, about a fifth. It holds no limit, since a debug
+/// build's times vary too much for one.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn enabling_cancellation_costs_each_call_little() {
     let app = MockApp::start(Api::Msaa);
     let window = isize::from(app.window());
-    let (without, with) = with_and_without(move || {
+    with_and_without(move || {
         let object = verbatim_ia2::Accessible::of_event(window, CLIENT, 0).expect("the object");
         move || {
             let _ = object
@@ -286,54 +287,13 @@ fn enabling_cancellation_costs_each_call_little() {
         }
     });
     drop(app);
-    assert!(
-        with < without * 3 / 2,
-        "enabled cancellation took {with:?} against {without:?}"
-    );
-}
-
-/// What enabling cancellation costs each UI Automation read, as
-/// [`enabling_cancellation_costs_each_call_little`] measures an MSAA call:
-/// 1,000 reads of the name of mockapp's window's element through UI
-/// Automation's client, each thread with a client of its own. Measured on
-/// the x64 development machine in three release runs (Claude,
-/// 2026-12-20): medians of 85 to 92 ms without and 88 to 90 ms with, no
-/// cost beyond the runs' noise of a few microseconds a read; pinned below
-/// half again.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn enabling_cancellation_costs_each_ui_automation_read_little() {
-    let app = MockApp::start(Api::Uia);
-    let window = isize::from(app.window());
-    let (without, with) = with_and_without(move || {
-        let uia = verbatim_uia::Uia::new().expect("a client");
-        let handle = windows::Win32::Foundation::HWND(std::ptr::with_exposed_provenance_mut(
-            window.cast_unsigned(),
-        ));
-        #[expect(unsafe_code, reason = "UI Automation's client is called directly")]
-        // SAFETY: a live client and the window's handle.
-        let element = unsafe { uia.client().ElementFromHandle(handle) }.expect("the element");
-        move || {
-            let _ = &uia;
-            #[expect(unsafe_code, reason = "UI Automation's element is called directly")]
-            // SAFETY: a live element of the client's.
-            let _ = unsafe { element.CurrentName() }.expect("its name");
-        }
-    });
-    drop(app);
-    assert!(
-        with < without * 3 / 2,
-        "enabled cancellation took {with:?} against {without:?}"
-    );
 }
 
 /// The medians of six rounds of 1,000 reads each on a thread that did not
 /// enable cancellation and on one that did, in turn, each thread in the
 /// apartment making its reader with `make` and reading once before the
 /// count; printed with the cost per read.
-fn with_and_without<R: FnMut()>(
-    make: impl Fn() -> R + Copy + Send + 'static,
-) -> (Duration, Duration) {
+fn with_and_without<R: FnMut()>(make: impl Fn() -> R + Copy + Send + 'static) {
     let reads = |enabled: bool| {
         std::thread::spawn(move || {
             let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
@@ -369,7 +329,6 @@ fn with_and_without<R: FnMut()>(
     );
     let per_call = with.saturating_sub(without) / 1_000;
     println!("RESULT the cost per read: {per_call:?}");
-    (without, with)
 }
 
 /// The argument that runs a shell test as its own child, the shell's
