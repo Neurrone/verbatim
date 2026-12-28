@@ -20,7 +20,7 @@
 //! [`SilentDevice`] plays at real-time speed without a sound card, for test
 //! audio, which chooses it; it never stands for a real device.
 //!
-//! Tier: vocabulary. The audio thread is the mixer's, its delivery thread reports playback events, and each lane of sounds tied to no utterance has a thread that plays them. Start reading at `mixer`, then [`AudioDevice`].
+//! Tier: vocabulary. The audio thread is the mixer's, its delivery thread reports playback events, and the lane of sounds tied to no utterance has a thread that plays them. Start reading at `mixer`, then [`AudioDevice`].
 //!
 //! - A pass of the audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes. That thread allocates only as it makes its device, before its first pass, and where a stream opens or fails or another device is chosen, on the recovery path.
 //! - Speech and the sounds in it go through the one mixer. Beside it Windows mixes the sounds tied to no utterance, so that one starts at once whatever is queued of speech, and the white noise that may keep a device awake ([`AudioDevice::noise`]). So each part and index mark is reported as heard whichever synthesizer made it.
@@ -250,7 +250,7 @@ pub trait DeviceEvents: Send + Sync {
 }
 
 /// An output device, driven only by the thread that makes it, uses it and drops it: the
-/// mixer's audio thread ([`MixerBuilder::new`]), or that of a lane of sounds
+/// mixer's audio thread ([`MixerBuilder::new`]), or that of the lane of sounds
 /// ([`SoundDevice`]), whose use of it `mixer/sounds.rs` tells. It need not be
 /// `Send`: a device holding objects bound to that thread, such as
 /// COM's, cannot be made on another thread and moved there.

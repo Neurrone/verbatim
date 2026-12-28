@@ -13,7 +13,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_settings::AwakeSeconds;
 
-use crate::awake::{LONG, awake_on, running_on, the_rest_is_heard};
+use crate::awake::{HALF, LONG, awake_on, running_on, the_rest_is_heard};
 use crate::rig::{
     Bounded, Harness, ManualDevice, Noise, WAIT, answer, chosen, clockless, finished, harness_on,
     harness_recorded, lost, play, room, started,
@@ -142,6 +142,19 @@ fn it_is_tried_with_nothing_to_play() {
             assert_eq!(harness.device.opened_on(), stays(opens));
         }
     }
+}
+
+/// A sound that goes on has the device chosen kept awake until its time after it, as the
+/// one before was.
+#[test]
+fn a_sound_that_goes_on_keeps_the_device_chosen_awake() {
+    let mut harness = awake_on(beside());
+    harness.play_long_sound();
+    choose(&mut harness, true);
+    harness.nothing_more();
+    assert!(harness.awake_for(LONG + HALF), "{:?}", harness.last_wait());
+    assert_eq!(harness.device.opened_on(), OpenedOn::Chosen);
+    assert_eq!(harness.device.opens(), 2);
 }
 
 /// Paused speech is kept, as through a loss, and its resume goes on from what was heard.

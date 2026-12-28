@@ -77,7 +77,7 @@ The audio thread is made with three values: the device, the awake time and the w
 **Another device** cuts speech and starts afresh, while a sound tied to no utterance goes on, on the new device, between two passes (`recover.rs`, `change_over`) (Dickson, 2026-12-28):
 
 - **What speech plays and what waits of it is lost**, as by an open that fails, so say-all stops. Speech is told before the device is opened, so nothing waits for it. Paused speech is kept, as through any loss, and its resume plays on the device then in use (Dickson, 2026-12-28).
-- **The new device is opened at once, as at the start**: with nothing to play too, so that one that cannot open is told of, and left stopped. The awake time ends with the old stream, and runs again after the next thing said or sound given, not after a sound that goes on from the old device (Claude, 2026-12-28).
+- **The new device is opened at once, as at the start**: with nothing to play too, so that one that cannot open is told of, and left stopped. The awake time ends with the old stream, and runs again after the next thing said or sound given, or after a sound that goes on from the old device (Claude, 2026-12-28).
 - **If it does not open**, the old one is chosen again, and opened for the next thing said.
 - **What is said while it opens** waits, and is heard on whichever device is then in use.
 - **Each choice has one answer**, opened or not, by a token whose drop is the second. The delivery thread gives it, after it has written what became of the streams. A choice that finds its lane full or the mixer stopped is answered at once. Only a failed open is a failure: a device that opens and gives no sound is not looked for.

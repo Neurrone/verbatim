@@ -282,7 +282,7 @@ struct Stream {
 }
 
 /// A mixer made from `player`, playing through the WASAPI device, and a device beside it
-/// for the sounds tied to no utterance ([`MixerBuilder::lane`]): the events of each made
+/// for the sounds tied to no utterance ([`MixerBuilder::start_with_sounds`]): the events of each made
 /// here, the device by the thread that plays through it. Such a
 /// thread runs at normal priority unless the caller raises it
 /// ([`MixerBuilder::on_audio_thread`]).

@@ -257,7 +257,7 @@ fn mixer(player: &PlayerConfig, calls: &Calls) -> MixerBuilder {
     })
 }
 
-/// The device of a lane of sounds, made from `player`, and what it calls in `calls`.
+/// The device of the lane of sounds, made from `player`, and what it calls in `calls`.
 fn beside(player: &PlayerConfig, calls: &Calls) -> SoundDevice {
     let events = WasapiEvents::new().unwrap();
     let (player, calls) = (player.clone(), calls.clone());
@@ -318,9 +318,9 @@ fn a_sound_is_heard_on(output: &str, on: &IMMDevice, not_on: Option<&IMMDevice>)
         output_device: OutputDevice::Chosen(output.to_owned()),
         ..kept_awake(0)
     };
-    let mut builder = mixer(&player, &calls);
-    let mut lane = builder.lane(beside(&player, &calls), Box::new(|_ended| {}));
-    let _mixer = builder.start().unwrap();
+    let builder = mixer(&player, &calls);
+    let started = builder.start_with_sounds(beside(&player, &calls), Box::new(|_ended| {}));
+    let (_mixer, mut lane) = started.unwrap();
     let mut other = not_on.map(Capture::of_all_on);
     let mut capture = Capture::of_all_on(on);
     let start = now();
@@ -366,10 +366,10 @@ fn with_the_chosen_device_not_there_the_default_one_is_played_on() {
 fn a_sound_goes_on_on_a_device_chosen_as_it_plays() {
     // The product's own, whose two devices follow one choice.
     let recorder = verbatim_recording::recorder::unrecorded();
-    let (mut builder, device) = verbatim_audio_wasapi::mixer(recorder, &kept_awake(0)).unwrap();
+    let (builder, device) = verbatim_audio_wasapi::mixer(recorder, &kept_awake(0)).unwrap();
     let (ended, told_ended) = mpsc::channel();
-    let mut lane = builder.lane(device, Box::new(move |end| ended.send(end).unwrap()));
-    let _mixer = builder.start().unwrap();
+    let ended = Box::new(move |end| ended.send(end).unwrap());
+    let (_mixer, mut lane) = builder.start_with_sounds(device, ended).unwrap();
     // A capture of this process alone misses the start of a stream opened after another
     // has gone.
     let (_, default) = outputs();
@@ -413,8 +413,8 @@ fn a_sound_started_over_speech_is_heard_whole() {
     let player = kept_awake(0);
     let mut builder = mixer(&player, &calls);
     let (mut speech, _control) = builder.parts(Box::new(|_played| {}));
-    let mut lane = builder.lane(beside(&player, &calls), Box::new(|_ended| {}));
-    let _mixer = builder.start().unwrap();
+    let started = builder.start_with_sounds(beside(&player, &calls), Box::new(|_ended| {}));
+    let (_mixer, mut lane) = started.unwrap();
     let (_, default) = outputs();
     let mut capture = Capture::of_all_on(&default);
     let part = OutputGeneration(1);
@@ -454,8 +454,8 @@ fn sounds_after_pauses_are_heard_whole(awake: i64) {
     let player = kept_awake(awake);
     let mut builder = mixer(&player, &calls);
     let (mut speech, control) = builder.parts(Box::new(|_played| {}));
-    let mut lane = builder.lane(beside(&player, &calls), Box::new(|_ended| {}));
-    let _mixer = builder.start().unwrap();
+    let started = builder.start_with_sounds(beside(&player, &calls), Box::new(|_ended| {}));
+    let (_mixer, mut lane) = started.unwrap();
     let mut capture = of_this_process();
     let mut whole = Capture::of_all_on(&outputs().1);
     for number in 0..=3 {

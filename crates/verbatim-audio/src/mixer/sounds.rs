@@ -1,4 +1,4 @@
-//! The sounds tied to no utterance, each on a lane's own thread and its own
+//! The sounds tied to no utterance, on their lane's own thread and its own
 //! stream, which Windows mixes with speech's: one starts at once, whatever is
 //! queued of speech.
 //!
@@ -81,13 +81,6 @@ pub(super) struct NewSound {
     pub(super) given: Instant,
 }
 
-/// A lane's sounds, before its thread starts.
-pub(super) struct BuiltSounds {
-    pub(super) device: SoundDevice,
-    pub(super) asked: Consumer<NewSound>,
-    pub(super) ended: SoundListener,
-}
-
 /// What of the sounds is recorded: where each began, and what of it was heard.
 pub(super) struct Recording {
     pub(super) lines: Option<Lines>,
@@ -119,21 +112,25 @@ enum Heard {
     CutBy(Option<NewSound>),
 }
 
-impl BuiltSounds {
-    /// Plays them until the mixer stops.
-    pub(super) fn run(self, shared: Arc<Shared>, recording: Recording) {
-        let mut sounds = Sounds {
-            shared,
-            device: (self.device.make)(),
-            buffer: None,
-            asked: self.asked,
-            ended: self.ended,
-            recording,
-        };
-        let mut next = None;
-        while let Some(sound) = next.take().or_else(|| sounds.waited()) {
-            next = sounds.play(&sound);
-        }
+/// The lane's thread: plays the sounds `asked` for on `device` until the mixer stops.
+pub(super) fn run(
+    device: SoundDevice,
+    asked: Consumer<NewSound>,
+    ended: SoundListener,
+    shared: Arc<Shared>,
+    recording: Recording,
+) {
+    let mut sounds = Sounds {
+        shared,
+        device: (device.make)(),
+        buffer: None,
+        asked,
+        ended,
+        recording,
+    };
+    let mut next = None;
+    while let Some(sound) = next.take().or_else(|| sounds.waited()) {
+        next = sounds.play(&sound);
     }
 }
 

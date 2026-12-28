@@ -11,7 +11,7 @@ use verbatim_model::UtteranceEnding::{Cancelled, Completed, Failed};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
-use crate::awake::{running_on, the_rest_is_heard};
+use crate::awake::running_on;
 use crate::choice::told_to_stop;
 use crate::rig::{
     Harness, ManualDevice, PCM, SPOKEN, Stream, WAIT, clockless, finished, frames, harness,
@@ -174,17 +174,9 @@ fn a_sound_that_no_device_plays_fails_with_the_reason() {
     is_heard(&mut harness, 4, 4);
 }
 
-/// Neither stream's loss is the other's: speech goes on as a sound fails, and a sound
-/// as speech is lost.
+/// The loss of speech's stream is not the sound's, which goes on.
 #[test]
-fn speech_and_a_sound_are_lost_apart() {
-    let mut harness = running_on(clockless());
-    harness.beside.refuse_opens(1);
-    harness.play_sound(1, &sound(5, 1_000), 1.0);
-    harness.sound_ends(1, no_device());
-    the_rest_is_heard(&mut harness);
-    assert_eq!(streams(&harness.device), (1, 0));
-
+fn a_sound_goes_on_as_speech_is_lost() {
     let mut harness = running_on(clockless());
     four_of_25_played(&mut harness, 1);
     harness.device.refuse_opens(2);

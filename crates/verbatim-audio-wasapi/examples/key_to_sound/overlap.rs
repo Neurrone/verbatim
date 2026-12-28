@@ -71,9 +71,9 @@ pub(super) fn overlap(count: usize) {
     ] {
         let recorder = verbatim_recording::recorder::unrecorded();
         let (mut builder, device) = mixer(recorder, &PlayerConfig::default()).unwrap();
-        let mut sounds = builder.lane(device, Box::new(|_ended| {}));
         let (mut parts, _control) = builder.parts(Box::new(|_played| {}));
-        let _mixer = builder.start().unwrap();
+        let started = builder.start_with_sounds(device, Box::new(|_ended| {}));
+        let (_mixer, mut sounds) = started.unwrap();
         let mut speak = |ms, loud| {
             generation = OutputGeneration(generation.0 + 1);
             parts.register(generation).unwrap();

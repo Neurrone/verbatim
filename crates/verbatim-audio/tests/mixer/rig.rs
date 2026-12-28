@@ -13,7 +13,7 @@ use verbatim_audio::{
     AudioDevice, AudioError, AudioTap, ClockReading, DeviceAnswer, DeviceEvents, DeviceOpened,
     Lane, LastOpen, LastTry, Mixer, MixerBuilder, OpenedOn, OutputGeneration, OutputNotices,
     PartControl, PartLane, PassRecorder, PcmFormat, Played, RoomNumber, SoundDevice, SoundEnded,
-    SoundRecorder, Until, Waker,
+    SoundListener, SoundRecorder, Until, Waker,
 };
 use verbatim_model::{OutputDevice, SpeechMark, UtteranceEnding, UtteranceId};
 use verbatim_settings::{AwakeSeconds, PlayerConfig};
@@ -557,8 +557,14 @@ pub(super) struct Harness {
 pub(super) struct Bounded(Option<Mixer>);
 
 impl Bounded {
-    pub(super) fn of(builder: MixerBuilder) -> Self {
-        Self(Some(builder.start().expect("the mixer starts")))
+    pub(super) fn of(
+        builder: MixerBuilder,
+        device: SoundDevice,
+        ended: SoundListener,
+    ) -> (Self, Lane) {
+        let started = builder.start_with_sounds(device, ended);
+        let (mixer, lane) = started.expect("the mixer starts");
+        (Self(Some(mixer)), lane)
     }
 
     pub(super) fn underruns(&self) -> u64 {
@@ -699,12 +705,6 @@ pub(super) fn harness_of(
     let (ended, sounds_ended): (Sender<SoundEnded>, _) = mpsc::channel();
     let beside = clockless();
     let made = beside.clone();
-    let sounds = builder.lane(
-        SoundDevice::new(&beside, move || Box::new(made)),
-        Box::new(move |sound| {
-            let _ = ended.send(sound);
-        }),
-    );
     let probe = source(&mut builder, Arc::default());
     let fence = source(&mut builder, Arc::default());
     let sound = builder
@@ -713,6 +713,13 @@ pub(super) fn harness_of(
     if let Some(tap) = tap {
         builder.tap(tap);
     }
+    let (mixer, sounds) = Bounded::of(
+        builder,
+        SoundDevice::new(&beside, move || Box::new(made)),
+        Box::new(move |sound| {
+            let _ = ended.send(sound);
+        }),
+    );
     Harness {
         device,
         lane,
@@ -727,7 +734,7 @@ pub(super) fn harness_of(
         fence,
         sound,
         passes,
-        mixer: Bounded::of(builder),
+        mixer,
     }
 }
 

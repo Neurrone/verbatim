@@ -686,17 +686,17 @@ fn a_device_that_does_not_start_again_after_a_cut_is_opened_again() {
 }
 
 /// Half of what [`Harness::play_long_sound`]'s lasts, which no test takes.
-const HALF: Duration = Duration::from_secs(25);
+pub(super) const HALF: Duration = Duration::from_secs(25);
 
 impl Harness {
     /// Plays a sound that ends after all else a test plays, on the stream beside.
-    fn play_long_sound(&mut self) {
+    pub(super) fn play_long_sound(&mut self) {
         self.play_sound(1, &sound(50_000, 1_000), 1.0);
         self.nothing_more();
     }
 
     /// Whether the device is awake until `longer` or more from now, by its last wait.
-    fn awake_for(&self, longer: Duration) -> bool {
+    pub(super) fn awake_for(&self, longer: Duration) -> bool {
         let (until, limit) = self.last_wait();
         self.playing() && until == Until::Woken && limit >= longer && limit != Duration::MAX
     }
@@ -705,7 +705,8 @@ impl Harness {
 /// The device is kept awake until its time after a sound that another plays has passed:
 /// one that runs once it rests, though speech ends first; one that is awake from then;
 /// one that sleeps, and one not open, at once, after a second try where the first
-/// does not open. It is given none of the sound.
+/// does not open, or in place of one that speech's loss left to come. It is given none
+/// of the sound.
 #[test]
 fn a_sound_on_another_device_keeps_it_awake_in_each_state() {
     let after = LONG + HALF;
@@ -723,7 +724,13 @@ fn a_sound_on_another_device_keeps_it_awake_in_each_state() {
         (refused, after, 2),
     ];
     let used_up = used_up().map(|harness| (harness, after, 4));
-    for (mut harness, longer, opens) in closed.into_iter().chain(used_up) {
+    // Made last and tried first, before its second try is due.
+    let mut retrying = harness_awake(clockless(), LONG);
+    retrying.device.refuse_opens(1);
+    retrying.say(1, 10);
+    assert_eq!(retrying.next(), lost(1));
+    let retrying = [(retrying, after, 2)];
+    for (mut harness, longer, opens) in retrying.into_iter().chain(closed).chain(used_up) {
         let written = harness.device.written();
         harness.play_long_sound();
         harness.device.wait_opened(opens, "it is opened");

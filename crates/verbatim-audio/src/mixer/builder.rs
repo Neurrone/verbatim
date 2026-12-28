@@ -13,7 +13,7 @@ use verbatim_settings::{AwakeSeconds, PlayerConfig};
 use super::lane::{Lane, Ring};
 use super::part_lane::{Controls, PartControl, PartLane, PlayedListener, RING};
 use super::run::{AudioLoop, Device, Pass, Queue, SourceRun};
-use super::sounds::{BuiltSounds, Lines, Recording, SoundDevice, SoundListener};
+use super::sounds::{self, Lines, Recording, SoundDevice, SoundListener};
 use super::state::Stream;
 use super::store::SourceState;
 use super::timed::{REPORTS, Timed};
@@ -23,7 +23,7 @@ use super::{
 };
 use crate::{
     AudioDevice, AudioError, DeviceEvents, MIX, PcmFormat, Signal, SilentDevice, SilentWake,
-    SoundRecorder, Waker, wav,
+    SoundRecorder, wav,
 };
 
 /// Builds the mixer: its sources, each thread's lane and the controls of the
@@ -36,13 +36,10 @@ pub struct MixerBuilder {
     make: MakeDevice,
     pub(super) shared: Arc<Shared>,
     pub(super) sources: Vec<BuiltSource>,
-    /// The lanes of sounds tied to no utterance, and what each asks of the audio thread.
-    sounds: Vec<BuiltSounds>,
-    asked: Vec<Consumer<records::Asked>>,
     pub(super) tap: Option<Box<dyn AudioTap>>,
-    /// What writes the sound file, which each lane of sounds is given too.
+    /// What writes the sound file, which the lane of sounds is given too.
     sound_file: Option<SoundRecorder>,
-    /// For the lanes of sounds, while the run is recorded.
+    /// For the lane of sounds, while the run is recorded.
     lines: Option<Lines>,
     on_audio_thread: Arc<dyn Fn() + Send + Sync>,
     on_delivery_thread: Option<Box<dyn FnOnce() + Send>>,
@@ -97,8 +94,6 @@ impl MixerBuilder {
             make: Box::new(make),
             shared,
             sources: Vec::new(),
-            sounds: Vec::new(),
-            asked: Vec::new(),
             tap: None,
             sound_file: None,
             lines: None,
@@ -171,34 +166,6 @@ impl MixerBuilder {
         (lane, PartControl { shared, controls })
     }
 
-    /// A lane of sounds tied to no utterance, for one thread, played on `device` by a
-    /// thread of its own, which tells `ended` each one's end. It holds a fixed number
-    /// of sounds, and one that finds it full is not played.
-    pub fn lane(&mut self, device: SoundDevice, ended: SoundListener) -> Lane {
-        let (sounds, taken) = RingBuffer::new(SOUND_RECORDS);
-        let (audio, asked) = RingBuffer::new(SOUND_RECORDS);
-        let shared = &self.shared;
-        let lane = Lane {
-            sounds: Ring {
-                shared: Arc::clone(shared),
-                waker: Arc::clone(&device.waker),
-                records: sounds,
-            },
-            audio: Ring {
-                shared: Arc::clone(shared),
-                waker: Arc::clone(&shared.waker),
-                records: audio,
-            },
-        };
-        self.asked.push(asked);
-        self.sounds.push(BuiltSounds {
-            device,
-            asked: taken,
-            ended,
-        });
-        lane
-    }
-
     /// Gives `tap` every frame once it has played (decision D16): a copy of
     /// exactly what was heard, in order, for recording. Frames written to
     /// the device and then discarded (an interrupt, a reopen) never reach
@@ -224,7 +191,7 @@ impl MixerBuilder {
         Ok(recorder)
     }
 
-    /// Runs `start` on the audio thread, and on that of each lane of sounds, before
+    /// Runs `start` on the audio thread, and on that of the lane of sounds, before
     /// its device is made: for the application to have it scheduled ahead of ordinary
     /// work, whichever device plays. At normal priority on a busy machine it waits its turn
     /// for longer than the device's queue lasts, so everything heard has gaps
@@ -240,14 +207,62 @@ impl MixerBuilder {
         self.on_delivery_thread = Some(start);
     }
 
-    /// Starts the audio thread, the delivery thread and each lane of sounds' thread,
-    /// and returns. No stream is opened until something wants to play. Where one cannot
-    /// start, those that have are stopped, as the mixer's drop stops them.
+    /// Starts the audio thread and the delivery thread, and returns. No stream is opened
+    /// until something wants to play. Where one cannot start, those that have are stopped,
+    /// as the mixer's drop stops them.
     ///
     /// # Errors
     ///
     /// Returns [`AudioError::Device`] when a thread cannot start.
     pub fn start(self) -> Result<Mixer, AudioError> {
+        self.start_asked(RingBuffer::new(0).1)
+    }
+
+    /// Starts the mixer as [`start`](Self::start) does, with its one lane of sounds tied
+    /// to no utterance, for one thread, played on `device` by a thread of its own, which
+    /// tells `ended` each one's end. It holds a fixed number of sounds, and one that finds
+    /// it full is not played.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AudioError::Device`] when a thread cannot start.
+    pub fn start_with_sounds(
+        self,
+        device: SoundDevice,
+        ended: SoundListener,
+    ) -> Result<(Mixer, Lane), AudioError> {
+        let (sounds, taken) = RingBuffer::new(SOUND_RECORDS);
+        let (audio, asked) = RingBuffer::new(SOUND_RECORDS);
+        let shared = Arc::clone(&self.shared);
+        let waker = Arc::clone(&device.waker);
+        let lane = Lane {
+            sounds: Ring {
+                shared: Arc::clone(&shared),
+                waker: Arc::clone(&waker),
+                records: sounds,
+            },
+            audio: Ring {
+                shared: Arc::clone(&shared),
+                waker: Arc::clone(&shared.waker),
+                records: audio,
+            },
+        };
+        let recording = Recording {
+            lines: self.lines,
+            file: self.sound_file.clone(),
+        };
+        let start = Arc::clone(&self.on_audio_thread);
+        let mut mixer = self.start_asked(asked)?;
+        let thread = spawn("verbatim-sounds", move || {
+            start();
+            sounds::run(device, taken, ended, shared, recording);
+        })?;
+        mixer.sounds = Some((waker, thread));
+        Ok((mixer, lane))
+    }
+
+    /// Starts the mixer, whose device is asked what `asked` holds.
+    fn start_asked(self, asked: Consumer<records::Asked>) -> Result<Mixer, AudioError> {
         let Self {
             events,
             player,
@@ -255,14 +270,11 @@ impl MixerBuilder {
             make,
             shared,
             sources,
-            sounds,
-            asked,
             tap,
-            sound_file,
-            lines,
             on_audio_thread,
             on_delivery_thread,
             recording,
+            ..
         } = self;
         let (passes, writer, delivery) = match recording {
             Some((passes, writer, delivery)) => (Some(passes), Some(writer), delivery),
@@ -277,7 +289,7 @@ impl MixerBuilder {
         let mut mixer = Mixer {
             shared: Arc::clone(&shared),
             delivery_wake: Arc::clone(&delivery),
-            sounds: Vec::new(),
+            sounds: None,
             audio: None,
             delivery: None,
         };
@@ -295,27 +307,13 @@ impl MixerBuilder {
                 writer,
             );
         })?);
-        let start = Arc::clone(&on_audio_thread);
         mixer.audio = Some(spawn("verbatim-audio", move || {
-            start();
+            on_audio_thread();
             audio_thread(
                 audio,
                 &mut Timed::new(make(&player), (reports, tried), delivery),
             );
         })?);
-        for lane in sounds {
-            let (start, shared) = (Arc::clone(&on_audio_thread), Arc::clone(&shared));
-            let waker: Waker = Arc::clone(&lane.device.waker);
-            let recording = Recording {
-                lines,
-                file: sound_file.clone(),
-            };
-            let thread = spawn("verbatim-sounds", move || {
-                start();
-                lane.run(shared, recording);
-            })?;
-            mixer.sounds.push((waker, thread));
-        }
         Ok(mixer)
     }
 }
@@ -358,7 +356,7 @@ pub(super) fn audio_loop(
         out,
         delivery: Arc::clone(delivery),
         stream: Stream::Closed,
-        asked: Vec::new(),
+        asked: RingBuffer::new(0).1,
         sounding: Instant::now(),
         queue: Queue {
             device: Device::Stopped { ran_dry: false },
@@ -477,7 +475,7 @@ mod tests {
     /// A failed wait on the device panics on the audio thread, so that Core is
     /// started again.
     #[test]
-    #[should_panic(expected = "the audio thread's wait failed")]
+    #[should_panic(expected = "the audio device's wait failed")]
     fn a_failed_audio_wait_panics() {
         let events = SilentWake::default();
         let make =

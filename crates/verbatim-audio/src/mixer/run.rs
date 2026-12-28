@@ -34,7 +34,7 @@ use crate::{AudioDevice, AudioError, AudioTap, LastTry, Signal, Until};
 /// before the next frames arrive: an audible click.
 const START_MS: u32 = 10;
 
-/// The longest wait between checks while playing, of the thread of a lane of sounds too.
+/// The longest wait between checks while playing, of the thread of the lane of sounds too.
 pub(super) const PLAYING_WAIT: Duration = Duration::from_millis(100);
 
 /// The audio thread's wait while the device is stopped: until a producer, a cut,
@@ -172,8 +172,8 @@ pub(crate) struct AudioLoop {
     /// ([`PlayerConfig::awake_seconds`](verbatim_settings::PlayerConfig::awake_seconds)).
     pub(crate) awake: Duration,
     pub(crate) sources: Vec<SourceRun>,
-    /// What is asked of the device, by each lane of sounds.
-    pub(crate) asked: Vec<Consumer<Asked>>,
+    /// What is asked of the device, by the lane of sounds.
+    pub(crate) asked: Consumer<Asked>,
     /// When the sound told of last, which another device plays, ends: the awake time
     /// runs from no earlier. As it was told when the sound was given, so a cut or a slow
     /// open does not change it.
@@ -314,25 +314,23 @@ impl AudioLoop {
         device: &mut dyn AudioDevice,
         at: Instant,
     ) -> Result<Option<DeviceChoice>, AudioError> {
-        for lane in 0..self.asked.len() {
-            while let Some(Ok(asked)) = self.asked.get_mut(lane).map(Consumer::pop) {
-                match asked {
-                    Asked::Device(choice) => return Ok(Some(choice)),
-                    Asked::Awake(awake) => self.awake = awake,
-                    Asked::Sounding(end) => {
-                        self.sounding = end;
-                        self.keep_awake_for_a_sound(device, at)?;
-                    }
+        while let Ok(asked) = self.asked.pop() {
+            match asked {
+                Asked::Device(choice) => return Ok(Some(choice)),
+                Asked::Awake(awake) => self.awake = awake,
+                Asked::Sounding(end) => {
+                    self.sounding = end;
+                    self.keep_awake_for_a_sound(device, at)?;
                 }
             }
         }
         Ok(None)
     }
 
-    /// The device is to be awake from now, `at`, until the awake time after a sound just
-    /// told of. One that plays is, once it rests. With no stream open, one is opened as
+    /// The device is to be awake from now, `at`, until the awake time after the sound told
+    /// of last. One that plays is, once it rests. With no stream open, one is opened as
     /// after one that failed as it played ([`Stream::Reopening`]), and at once.
-    fn keep_awake_for_a_sound(
+    pub(crate) fn keep_awake_for_a_sound(
         &mut self,
         device: &mut dyn AudioDevice,
         at: Instant,

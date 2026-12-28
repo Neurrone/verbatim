@@ -12,7 +12,7 @@
 //! logs, and frees what the audio thread is done with. The audio thread
 //! takes no lock, waits only on the device, and allocates and frees nothing
 //! but where a stream opens or fails or another device is chosen. The sounds
-//! tied to no utterance are not mixed: each [`Lane`] of them has a thread and
+//! tied to no utterance are not mixed: their one [`Lane`] has a thread and
 //! a stream of its own (`sounds.rs`), which Windows mixes with this one.
 //!
 //! The device. Everything is mixed in one format for the whole run
@@ -115,7 +115,7 @@ mod measure;
 /// whole queue to fill again.
 const CAPACITY_MS: u32 = 2 * DEVICE_QUEUE_MS;
 
-/// Records each ring of a lane of sounds holds: earcons come at most a few
+/// Records each ring of the lane of sounds holds: earcons come at most a few
 /// a second, so these fill only when a thread that takes them has stalled.
 const SOUND_RECORDS: usize = 256;
 
@@ -157,7 +157,7 @@ impl Shared {
     }
 }
 
-/// The running mixer. Dropping it stops each lane of sounds' thread, ending every
+/// The running mixer. Dropping it stops the lane of sounds' thread, ending every
 /// sound that plays or waits as cancelled, then the audio thread, whose end takes the
 /// sound file's writer with it, then the delivery thread once it has delivered every
 /// report.
@@ -165,8 +165,8 @@ pub struct Mixer {
     shared: Arc<Shared>,
     /// The delivery thread's event.
     delivery_wake: Arc<dyn Signal>,
-    /// Each lane of sounds' thread, with what wakes it.
-    sounds: Vec<(Waker, JoinHandle<()>)>,
+    /// The lane of sounds' thread, with what wakes it.
+    sounds: Option<(Waker, JoinHandle<()>)>,
     audio: Option<JoinHandle<()>>,
     delivery: Option<JoinHandle<()>>,
 }
@@ -183,7 +183,7 @@ impl Mixer {
 impl Drop for Mixer {
     fn drop(&mut self) {
         self.shared.shutdown.store(true, Ordering::Release);
-        for (waker, thread) in self.sounds.drain(..) {
+        if let Some((waker, thread)) = self.sounds.take() {
             waker();
             let _ = thread.join();
         }

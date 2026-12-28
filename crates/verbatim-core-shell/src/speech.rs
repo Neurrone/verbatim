@@ -133,7 +133,7 @@ impl Speech {
     /// The error when a port, a thread or an event cannot be made.
     #[expect(
         clippy::disallowed_methods,
-        reason = "this is the lane by which `Speech::play` plays"
+        reason = "this makes the lane by which `Speech::play` plays"
     )]
     pub fn start(start: SpeechStart, inboxes: Inboxes<'_>) -> io::Result<Self> {
         let Inboxes { core, plane } = inboxes;
@@ -176,8 +176,9 @@ impl Speech {
         }));
         let (played, sounds_played) = reducing::listeners(&posts, recorder);
         let parts = mixer.parts(played);
-        let sounds = mixer.lane(sound_device, sounds_played);
-        let mixer = mixer.start().map_err(io::Error::other)?;
+        let (mixer, sounds) = mixer
+            .start_with_sounds(sound_device, sounds_played)
+            .map_err(io::Error::other)?;
         // Nothing has played.
         if let Some(path) = record {
             sound.start(path);

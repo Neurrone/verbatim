@@ -67,8 +67,9 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
 
 /// Plays from here on on the output device of `choice`, and answers it. All that is held
 /// and not paused is lost, as where none opened, and told before the device is opened as
-/// at the start, so that what is said meanwhile is kept for it. Where it does not open,
-/// the one before is chosen again, which opens for what is said next.
+/// at the start, so that what is said meanwhile is kept for it. Once open, it is kept
+/// awake for a sound that goes on, as for one given then. Where it does not open, the one
+/// before is chosen again, which opens for what is said next.
 pub(crate) fn change_over(audio: &mut AudioLoop, device: &mut Timed, choice: DeviceChoice) {
     let DeviceChoice { output, answer } = choice;
     if audio.stream.buffer().is_some() {
@@ -81,7 +82,13 @@ pub(crate) fn change_over(audio: &mut AudioLoop, device: &mut Timed, choice: Dev
     lose(audio, device);
     let before = device.choose(output);
     open(audio, device);
+    let now = Instant::now();
     let tried = if audio.stream.buffer().is_some() {
+        if audio.sounding > now
+            && let Err(error) = audio.keep_awake_for_a_sound(device, now)
+        {
+            failed(audio, device, &error);
+        }
         Tried::Opened(answer)
     } else {
         device.choose(before);
@@ -237,7 +244,7 @@ fn changed(audio: &mut AudioLoop, device: &mut Timed, change: Change) {
 )]
 pub(crate) fn wait(device: &mut dyn AudioDevice, until: Until, timeout: Duration) {
     if let Err(error) = device.wait(until, timeout) {
-        panic!("the audio thread's wait failed: {error}");
+        panic!("the audio device's wait failed: {error}");
     }
 }
 
@@ -248,11 +255,9 @@ pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Timed) {
     device.stop();
     device.noise(false);
     audio.queue.device = audio.queue.device.stopped();
-    for lane in &mut audio.asked {
-        while let Ok(asked) = lane.pop() {
-            if let Asked::Device(choice) = asked {
-                device.answer(Tried::NotOpened(choice.answer));
-            }
+    while let Ok(asked) = audio.asked.pop() {
+        if let Asked::Device(choice) = asked {
+            device.answer(Tried::NotOpened(choice.answer));
         }
     }
     for run in &mut audio.sources {

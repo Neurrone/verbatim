@@ -76,8 +76,7 @@ fn the_audio_threads_start_runs_on_it_before_its_device_is_made() {
         made_beside.send(("made", here())).expect("the test waits");
         Box::new(beside)
     });
-    let _lane = builder.lane(sounds, Box::new(|_ended| {}));
-    drop(Bounded::of(builder));
+    drop(Bounded::of(builder, sounds, Box::new(|_ended| {})));
     let order: Vec<_> = heard.iter().collect();
     let made = order.iter().filter(|(what, _)| *what == "made");
     let made: Vec<_> = made.map(|(_, thread)| *thread).collect();

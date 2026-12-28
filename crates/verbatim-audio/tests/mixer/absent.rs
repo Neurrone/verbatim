@@ -5,15 +5,13 @@
 
 use std::sync::atomic::Ordering;
 
-use verbatim_model::UtteranceEnding::Completed;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
 use crate::rig::{
     Harness, ManualDevice, SPOKEN, clockless, finished, harness, harness_on, harness_recorded,
-    lost, marked, part, play, room, started,
+    lost, marked, part, room, started,
 };
-use crate::sounds::sound;
 
 /// Twenty frames of part 1, a mark at their end, of which four have played.
 fn four_of_twenty_played() -> Harness {
@@ -226,9 +224,9 @@ fn a_pause_keeps_its_speech_through_a_loss_and_a_change() {
     }
 }
 
-/// A sound during a pause, heard on its own stream, leaves the paused speech and its
-/// lost stream as they are, the awake time being 0. The resume tries once, and loses the
-/// speech if that open fails; a cut after it tells nothing twice.
+/// A stream lost during a pause leaves the paused speech as it is, and no other is opened,
+/// the awake time being 0. The resume tries once, and loses the speech if that open fails;
+/// a cut after it tells nothing twice.
 #[test]
 fn a_loss_during_a_pause_leaves_the_paused_speech_to_its_resume() {
     let mut harness = four_of_twenty_played();
@@ -237,9 +235,6 @@ fn a_loss_during_a_pause_leaves_the_paused_speech_to_its_resume() {
     harness.device.settle();
     harness.device.unplug();
     harness.device.refuse_opens(1);
-    harness.play_sound(100, &sound(4, 2_000), 1.0);
-    play(&harness.beside, 4);
-    harness.sound_ends(100, Completed);
     harness.nothing_more();
     assert_eq!(harness.device.opens(), 1);
     harness.control.pause(false);
