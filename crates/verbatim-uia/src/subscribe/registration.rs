@@ -1,19 +1,17 @@
 //! A registration: opened, moved, settled and closed by its owner.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::time::Instant;
 
 use verbatim_log::{self as log, Category};
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::MayBlock;
 use verbatim_windows_calls::failure::Call;
-use windows::Win32::UI::Accessibility::IUIAutomationElement;
-use windows::core::AgileReference;
 
 use super::follower::describe;
-use super::subscription::{Group, Part, Scope};
-use super::thread::{Command, REGISTERING, Target, Work, ended, send_to_registrar};
+use super::subscription::{Part, Scope};
+use super::thread::{Command, REGISTERING, Work, ended, send_to_registrar};
 
 /// A live subscription: one or more [`Part`]s registered together as one
 /// event handler group, by the process's registering thread. Dropping it
@@ -24,9 +22,6 @@ pub struct Registration {
     /// The way to the registering thread, until [`Registration::close`]
     /// takes it.
     commands: CheckedLock<Option<mpsc::Sender<Command>>>,
-    /// The failed cached reads its callbacks have made, on UIA's threads
-    /// ([`crate::calls`]).
-    failed_reads: Arc<AtomicU32>,
 }
 
 /// The id the next registration is given.
@@ -34,10 +29,8 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 impl Registration {
     /// Subscribes to every one of `parts` over `scope`, each with its own
-    /// cache request, its elements given the base group ([`Group::Base`]),
-    /// returning once registered. A later move can give a scope's elements
-    /// the extended group instead ([`retarget_to`](Self::retarget_to)). The
-    /// desktop's root is fetched with the first part's cache request.
+    /// cache request, returning once registered. The desktop's root is
+    /// fetched with the first part's cache request.
     ///
     /// The registration is made on the process's registering thread, after
     /// every move and close asked for before it, and this waits for it
@@ -55,21 +48,14 @@ impl Registration {
     /// that cannot be resolved, or on which the group cannot be
     /// registered, is skipped rather than failing the registration.
     pub fn with_parts(parts: Vec<Part>, scope: Scope) -> Call<Self> {
-        let target = Target {
-            scope,
-            group: Group::Base,
-            also: Vec::new(),
-        };
-        let to = describe(&target.scope);
-        let failed_reads = Arc::new(AtomicU32::new(0));
+        let to = describe(&scope);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let (ready_tx, ready) = mpsc::channel();
         let started = Instant::now();
         let commands = send_to_registrar(Command::Start {
             id,
             parts,
-            target,
-            failed_reads: Arc::clone(&failed_reads),
+            scope,
             ready: ready_tx,
         })
         .map_err(|(error, _)| error)?;
@@ -106,43 +92,16 @@ impl Registration {
         result.map(|()| Self {
             id,
             commands: CheckedLock::new(Some(commands)),
-            failed_reads,
         })
     }
 
-    /// Moves the subscription to `scope`, its elements given the base group,
-    /// without waiting ([`retarget_to`](Self::retarget_to)).
+    /// Moves the subscription to `scope`, without waiting: the registering
+    /// thread adds the group to each element of the scope that does not
+    /// already have it, then removes from every other element the group added
+    /// there (module doc), once it has made everything asked of it before.
     pub fn retarget(&self, scope: Scope) {
-        self.retarget_to(scope, Group::Base);
-    }
-
-    /// Moves the subscription to `scope`, its elements given `group`,
-    /// without waiting: the registering thread adds the group to each
-    /// element of the scope that does not already have it, then removes
-    /// from every other element the group added there (module doc), once
-    /// it has made everything asked of it before.
-    pub fn retarget_to(&self, scope: Scope, group: Group) {
-        self.retarget_with(scope, group, Vec::new());
-    }
-
-    /// Moves the subscription as [`retarget_to`](Self::retarget_to) does,
-    /// and gives each of `also`, an element alone, the group paired with
-    /// it, such as
-    /// [`Group::Value`] for a focus's parent whose value changes are
-    /// followed: one more `AddEventHandlerGroup` call for each
-    /// that does not already have its group, and its removal when a later
-    /// move leaves it out.
-    pub fn retarget_with(
-        &self,
-        scope: Scope,
-        group: Group,
-        also: Vec<(AgileReference<IUIAutomationElement>, Group)>,
-    ) {
         if let Some(commands) = self.lock().as_ref() {
-            let _ = commands.send(Command::Retarget {
-                id: self.id,
-                target: Target { scope, group, also },
-            });
+            let _ = commands.send(Command::Retarget { id: self.id, scope });
         }
     }
 
@@ -172,13 +131,6 @@ impl Registration {
         let _ = done_rx.recv();
     }
 
-    /// The failed cached reads its callbacks have made so far, on every
-    /// thread UIA called them on ([`crate::calls`]).
-    #[must_use]
-    pub fn failed_reads(&self) -> u32 {
-        self.failed_reads.load(Ordering::Relaxed)
-    }
-
     /// Ends the subscription: every move already asked for is made, then
     /// the registering thread removes every group it registered for this
     /// registration (`RemoveEventHandlerGroup`) and its focus handler
@@ -191,7 +143,7 @@ impl Registration {
     /// then queued and made after what the thread is doing, without
     /// waiting, since the thread cannot answer itself. Each removal is
     /// tried once; one that fails leaves its group or handler live on the
-    /// registering thread's client until the thread ends (module doc).
+    /// registering thread's client until the process ends (module doc).
     /// Moving or settling a closed registration does nothing; closing it
     /// again returns at once. Since the close waits for calls into
     /// applications, it asks for the thread's [`MayBlock`].

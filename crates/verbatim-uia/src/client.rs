@@ -22,7 +22,6 @@ use windows::Win32::UI::Accessibility::{
 use crate::com::Called as _;
 use crate::element::ElementExt;
 use crate::{ById, IdRequest};
-pub use setup::release_mta_usage;
 pub(crate) use setup::{create_client, ensure_ready};
 
 /// A UIA client bound to the current thread's multithreaded apartment.

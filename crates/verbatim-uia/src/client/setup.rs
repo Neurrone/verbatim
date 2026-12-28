@@ -11,58 +11,19 @@ use windows::core::Interface;
 use super::{UIA_CONNECTION_TIMEOUT, UIA_TRANSACTION_TIMEOUT};
 use crate::com::init_mta;
 
-/// UIA's first-time setup in this process: not done, or done with the
-/// process's hold on the multithreaded apartment that keeps it
-/// ([`ensure_ready`], [`release_mta_usage`]).
+/// UIA's first-time setup in this process ([`ensure_ready`]).
 enum Setup {
-    /// No thread has finished the setup, or the hold was given back.
+    /// No thread has finished the setup.
     NotDone,
-    /// The setup has finished, and the apartment is held by this cookie.
-    Done {
-        /// The cookie `CoIncrementMTAUsage` returned, as its pointer's
-        /// address, given back once by [`release_mta_usage`].
-        mta_usage: usize,
-    },
+    /// The setup has finished, and the process holds the multithreaded
+    /// apartment for the rest of its life.
+    Done,
 }
 
 /// The process's UIA setup; its lock is held while the setup runs, so no
 /// other thread uses UIA until it has finished.
 static SETUP: verbatim_win32::held_locks::CheckedLock<Setup> =
     verbatim_win32::held_locks::CheckedLock::new(Setup::NotDone);
-
-/// Gives back the process's hold on COM's multithreaded apartment, which
-/// the first use of UIA took so the apartment, and UIA's setup with it,
-/// outlives whichever thread happens to be in it. For a process that has
-/// finished with UIA for good, such as an outpost shutting down: once
-/// every thread has left the apartment ([`crate::leave_mta`]), COM tears
-/// it down. The process's registering thread, which every
-/// [`crate::Registration`] is made on, is ended first, removing what its
-/// client registered and leaving the apartment: the effect is
-/// process-wide, so every registration still open in the process, whoever
-/// holds it, hears nothing more from then on. A later use of UIA sets it
-/// up again. Does nothing when UIA was never used.
-pub fn release_mta_usage() {
-    crate::subscribe::end_registering_thread();
-    let mut setup = SETUP.lock();
-    if let Setup::Done { mta_usage } = std::mem::replace(&mut *setup, Setup::NotDone) {
-        give_back_mta_usage(mta_usage);
-    }
-}
-
-/// Gives back the hold on the multithreaded apartment whose cookie is
-/// `cookie`.
-fn give_back_mta_usage(cookie: usize) {
-    // SAFETY: a cookie `CoIncrementMTAUsage` returned, given back once:
-    // its one holder, a `Setup::Done` or a setup that failed, gives it up
-    // here.
-    let _ = unsafe {
-        windows::Win32::System::Com::CoDecrementMTAUsage(
-            windows::Win32::System::Com::CO_MTA_USAGE_COOKIE(
-                std::ptr::with_exposed_provenance_mut(cookie),
-            ),
-        )
-    };
-}
 
 /// Finishes UIA's first-time setup in this process before this thread uses
 /// UIA, doing it if no thread has: a client is created and a cache request
@@ -93,30 +54,29 @@ pub(crate) fn ensure_ready() -> windows::core::Result<()> {
     if matches!(*setup, Setup::NotDone) {
         let thread = std::thread::Builder::new()
             .name("verbatim-uia-setup".to_owned())
-            .spawn(|| -> windows::core::Result<usize> {
-                // SAFETY: keeps the apartment alive until the cookie is
-                // given back, by `release_mta_usage` or below.
+            .spawn(|| -> windows::core::Result<()> {
+                // SAFETY: keeps the apartment alive for the process's life,
+                // or until the cookie of a failed setup is given back below.
                 let cookie = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }?;
-                let mta_usage = cookie.0.expose_provenance();
                 let result = init_mta().and_then(|()| {
                     let result = first_client();
                     // SAFETY: balances this thread's `init_mta`.
                     unsafe { windows::Win32::System::Com::CoUninitialize() };
                     result
                 });
-                if let Err(error) = result {
-                    give_back_mta_usage(mta_usage);
-                    return Err(error);
+                if result.is_err() {
+                    // SAFETY: the cookie just returned, given back once.
+                    let _ = unsafe { windows::Win32::System::Com::CoDecrementMTAUsage(cookie) };
                 }
-                Ok(mta_usage)
+                result
             })
             .map_err(|error| {
                 windows::core::Error::new(windows::Win32::Foundation::E_FAIL, error.to_string())
             })?;
-        let mta_usage = thread
+        thread
             .join()
             .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))??;
-        *setup = Setup::Done { mta_usage };
+        *setup = Setup::Done;
     }
     Ok(())
 }

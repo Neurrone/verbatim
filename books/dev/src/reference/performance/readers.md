@@ -20,7 +20,7 @@ The check of a UI Automation notification runs ahead of a focus raised after it,
 
 ## Event caches
 
-UI Automation fills an event registration's cache request inside the application for every event, so each request holds only what is read from it, by property id, and a read of any other id is refused (`crates/verbatim-uia/src/by_id.rs`). Every `verbatim_uia::Registration` registers its subscriptions as one event handler group, one `AddEventHandlerGroup` per element of its scope, as NVDA does.
+UI Automation fills an event registration's cache request inside the application for every event, so each request holds only what is read from it, by property id, and a read of any other id is refused (`crates/verbatim-uia/src/by_id.rs`). A reader registers its subscriptions on an element as one event handler group, in one `AddEventHandlerGroup` call, as NVDA does (`Registrar` in `crates/verbatim-reader-rules-rewrite/src/registration.rs`).
 
 ## Remote programs and the instruction limit
 

@@ -229,12 +229,10 @@ crates/verbatim-test-log/src/lib.rs: Lines.0, static ANOTHER
 crates/verbatim-test-temp/src/lib.rs: static NEXT
 crates/verbatim-text/src/lib.rs: static JIEBA
 crates/verbatim-uia-rops/src/operation.rs: Program.verified, ProgramCache.programs, static BUILT, static CHECKED, static COUNTS
-crates/verbatim-uia/src/calls.rs: static FAILED_READS
 crates/verbatim-uia/src/client/setup.rs: static SETUP
 crates/verbatim-uia/src/com.rs: static CALLBACK_THREAD_NAMED
-crates/verbatim-uia/src/subscribe/follower.rs: Follower.failed_reads
-crates/verbatim-uia/src/subscribe/registration.rs: Registration.commands, Registration.failed_reads, static NEXT_ID
-crates/verbatim-uia/src/subscribe/thread.rs: Command::Start.failed_reads, static REGISTERING, static REGISTRAR
+crates/verbatim-uia/src/subscribe/registration.rs: Registration.commands, static NEXT_ID
+crates/verbatim-uia/src/subscribe/thread.rs: static REGISTERING, static REGISTRAR
 # NO_COM marks, for the thread's life, a thread that must stay responsive,
 # set by that thread and read only on it by a COM release's debug check:
 # the thread's own fact, which no other record holds.

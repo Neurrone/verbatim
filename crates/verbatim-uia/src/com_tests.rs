@@ -121,13 +121,6 @@ fn each_sentinel_is_told_from_the_other_and_from_values() {
 }
 
 #[test]
-fn a_variant_with_no_element_has_none() {
-    assert!(variant_element(&VARIANT::default()).is_none());
-    assert!(variant_element(&not_supported()).is_none());
-    assert!(variant_element(&VARIANT::from(1i32)).is_none());
-}
-
-#[test]
 fn a_gone_element_is_told_by_its_failure_and_a_timeout_is_not_gone() {
     let gone = [
         HRESULT(UIA_E_ELEMENTNOTAVAILABLE.cast_signed()),

@@ -22,13 +22,13 @@
 use windows::Win32::UI::Accessibility::{
     IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
     IUIAutomationElementArray, IUIAutomationTextRange, IUIAutomationTreeWalker, TreeScope,
-    UIA_CONTROLTYPE_ID, UIA_PATTERN_ID, UIA_PROPERTY_ID,
+    UIA_PATTERN_ID,
 };
 use windows::core::Interface;
 
 use verbatim_model::CallKind;
 
-use crate::com::{Called as _, variant_i32};
+use crate::com::Called as _;
 use verbatim_win32::calls::count;
 use verbatim_windows_calls::failure::Call;
 
@@ -37,30 +37,6 @@ use verbatim_windows_calls::failure::Call;
 /// The element's cache is read by the ids it was filled with alone
 /// ([`crate::ById`]).
 pub trait ElementExt {
-    /// The control type, read live. Cross-process.
-    ///
-    /// # Errors
-    ///
-    /// The call's error if the provider fails the read.
-    fn current_control_type(&self) -> Call<UIA_CONTROLTYPE_ID>;
-
-    /// An integer property read live, `Ok(None)` when the element does not
-    /// support it, UIA only supplies its default, or it is not an integer.
-    /// Cross-process.
-    ///
-    /// # Errors
-    ///
-    /// The call's error if the provider fails the read.
-    fn current_i32_ignoring_default(&self, property: UIA_PROPERTY_ID) -> Call<Option<i32>>;
-
-    /// A boolean property read live, `false` when the answer is not a
-    /// boolean, such as a pattern's availability. Cross-process.
-    ///
-    /// # Errors
-    ///
-    /// The call's error if the provider fails the read.
-    fn current_bool(&self, property: UIA_PROPERTY_ID) -> Call<bool>;
-
     /// A copy of the element with its cache refilled by `cache`, which also
     /// proves the element still answers. Cross-process.
     ///
@@ -79,14 +55,6 @@ pub trait ElementExt {
     /// How the fetch failed: the provider timed out, the element is gone,
     /// or another failure.
     fn current_pattern<T: Interface>(&self, pattern: UIA_PATTERN_ID) -> Call<Option<T>>;
-
-    /// The elements the element names in its `ControllerFor` relation, read
-    /// live. Cross-process.
-    ///
-    /// # Errors
-    ///
-    /// The call's error if the provider fails the read.
-    fn controller_for(&self) -> Call<Vec<IUIAutomationElement>>;
 
     /// The first element within `scope` of this one that matches
     /// `condition`, `Ok(None)` when none does. Cross-process.
@@ -117,28 +85,6 @@ pub trait ElementExt {
 }
 
 impl ElementExt for IUIAutomationElement {
-    fn current_control_type(&self) -> Call<UIA_CONTROLTYPE_ID> {
-        count(CallKind::Uia);
-        // SAFETY: `self` is a live element (see the module comment).
-        unsafe { self.CurrentControlType() }.called()
-    }
-
-    fn current_i32_ignoring_default(&self, property: UIA_PROPERTY_ID) -> Call<Option<i32>> {
-        count(CallKind::Uia);
-        // SAFETY: `self` is a live element (see the module comment); the
-        // property id is a plain value.
-        let value = unsafe { self.GetCurrentPropertyValueEx(property, true) }.called()?;
-        Ok(variant_i32(&value))
-    }
-
-    fn current_bool(&self, property: UIA_PROPERTY_ID) -> Call<bool> {
-        count(CallKind::Uia);
-        // SAFETY: `self` is a live element (see the module comment); the
-        // property id is a plain value.
-        let value = unsafe { self.GetCurrentPropertyValue(property) }.called()?;
-        Ok(bool::try_from(&value).unwrap_or(false))
-    }
-
     fn build_updated_cache(&self, cache: &IUIAutomationCacheRequest) -> Call<IUIAutomationElement> {
         count(CallKind::Uia);
         // SAFETY: `self` and `cache` are live COM objects (see the module
@@ -154,13 +100,6 @@ impl ElementExt for IUIAutomationElement {
         // A pattern the element does not support is answered with a null
         // pointer.
         fetched.found()
-    }
-
-    fn controller_for(&self) -> Call<Vec<IUIAutomationElement>> {
-        count(CallKind::Uia);
-        // SAFETY: `self` is a live element (see the module comment).
-        let array = unsafe { self.CurrentControllerFor() }.called()?;
-        Ok(elements_of(&array))
     }
 
     fn find_first(
@@ -184,19 +123,6 @@ impl ElementExt for IUIAutomationElement {
         // SAFETY: as in `find_first`.
         unsafe { self.FindFirstBuildCache(scope, condition, cache) }.found()
     }
-}
-
-/// The elements of a UIA element array, in order. Reading the array is
-/// local; an element that cannot be read is left out.
-#[must_use]
-pub fn elements_of(array: &IUIAutomationElementArray) -> Vec<IUIAutomationElement> {
-    // SAFETY: `array` is a live element array (see the module comment).
-    let length = unsafe { array.Length() }.unwrap_or(0);
-    (0..length)
-        // SAFETY: `array` is live; an index outside it just fails with
-        // `E_INVALIDARG`, and these are all within its length.
-        .filter_map(|index| unsafe { array.GetElement(index) }.ok())
-        .collect()
 }
 
 /// The elements in `range`'s text, with no cache

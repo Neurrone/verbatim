@@ -9,13 +9,16 @@
 //!
 //! - [`Uia`] — a per-thread client wrapper; each outpost thread that talks to
 //!   UIA owns one, for lookups and cache requests.
-//! - [`Registration`] — a property-change, automation-event, or notification
-//!   subscription over a [`Scope`] (given windows, the whole desktop, or
-//!   given elements) that can be moved without waiting, as two event
-//!   handler groups built once ([`Group`], [`Part`]): the listener's
-//!   desktop-wide subscriptions, with the global focus handler on the same
-//!   client ([`Subscription::Focus`]), and an outpost's focus-following
-//!   subscription.
+//! - [`HandlerGroup`] and [`FocusHandle`]: a [`Subscription`]'s handlers
+//!   registered one call at a time, which the readers' `Registrar`
+//!   (`verbatim_reader_rules_rewrite::registration`) makes the listener's
+//!   desktop-wide registration and an outpost's focus-following one with.
+//! - The registering thread ([`start_registering_thread`],
+//!   [`Registration::run_queued`]), the one thread a process adds and
+//!   removes its handlers on.
+//! - [`Registration`]: a subscription over a [`Scope`] that can be moved
+//!   without waiting, for the event recorder and the API matrix. No reader
+//!   registers with it.
 //! - [`raw_probe_parts`] — the arbitration probe, one window message rather
 //!   than a UIA connection, its answer raw, for the reader rules to
 //!   judge (blocking; run it only on a deadline-guarded worker).
@@ -23,9 +26,6 @@
 //!   by the ids its request held: the only cached reads in the workspace. A
 //!   read's [`Held`] says when the element lacks the property, and a remote
 //!   program's result ([`Answered`]) is read no other way.
-//! - [`calls`] — what this crate counts as a cross-process call, in the
-//!   per-thread count `verbatim_win32::calls` keeps, and its count of
-//!   failed cached reads.
 //! - [`ElementExt`] and [`WalkerExt`] — safe wrappers over an element's
 //!   live reads and the tree walker's steps, each holding one documented
 //!   `unsafe` call and counting its cross-process call, so the code that
@@ -36,7 +36,7 @@
 //! - [`text`] — the same kind of wrappers over the text pattern and its
 //!   ranges, which the outpost's text protocol reads with.
 //!
-//! Tier: Windows-specific. It runs inside the outposts and the focus listener. Each thread that talks to UIA owns one `Uia` client of the multithreaded apartment, and event callbacks arrive on dedicated multithreaded-apartment threads apart from the threads that make calls. Start reading at `lib.rs`'s module list, then `by_id.rs` and `Registration`.
+//! Tier: Windows-specific. It runs inside the outposts and the focus listener. Each thread that talks to UIA owns one `Uia` client of the multithreaded apartment, and event callbacks arrive on dedicated multithreaded-apartment threads apart from the threads that make calls. Start reading at `lib.rs`'s module list, then `by_id.rs` and `group.rs`.
 //!
 //! - The two UIA timeouts are settings of the process, not of a client, so UIA's first-time setup sets them once, and every client and the provider probe wait for it; each bounds one request into a provider, and an operation of many requests is bounded by the deadline of the program it runs in (`verbatim_model::limits`).
 //! - The coclass is `CUIAutomation8`, as NVDA creates, and every client turns on event coalescing and connection recovery and tells UIA's proxies never to raise the events Verbatim subscribes to from an application's `WinEvent`s, as NVDA's `ignoreWinEventsMap` does.
@@ -71,7 +71,6 @@ pub use answered::served_only_by_uia_proxies;
 mod by_id;
 pub use by_id::{Answered, ById, ByIdExt, CachedRead, Held, IdRequest};
 mod cache;
-pub mod calls;
 mod client;
 mod com;
 mod defaults;
@@ -86,19 +85,18 @@ mod subscribe;
 pub mod text;
 
 pub use client::UIA_TRANSACTION_TIMEOUT;
-pub use client::{UIA_CONNECTION_TIMEOUT, Uia, release_mta_usage};
+pub use client::{UIA_CONNECTION_TIMEOUT, Uia};
 pub use com::{
-    Variant, init_mta, is_mixed, is_not_supported, leave_mta, not_supported, raw_variant,
-    runtime_id, variant_element, variant_f64, variant_i32, variant_i32_array,
-    variant_optional_bool, variant_string,
+    Variant, init_mta, is_mixed, is_not_supported, not_supported, raw_variant, runtime_id,
+    variant_f64, variant_i32, variant_i32_array, variant_optional_bool, variant_string,
 };
-pub use element::{ElementExt, WalkerExt, children_in_range, elements_of, elements_read};
+pub use element::{ElementExt, WalkerExt, children_in_range, elements_read};
 pub use focus::FocusCallback;
 pub use group::{FocusHandle, HandlerGroup};
 pub use mta::{Apartment, InMta};
 pub use probe::{UIA_RAW_PROBE_TIMEOUT_MS, raw_probe_parts};
 pub use subscribe::{
-    ActiveTextPositionCallback, ElementCallback, EventCallback, Group, NotificationCallback, Part,
+    ActiveTextPositionCallback, ElementCallback, EventCallback, NotificationCallback, Part,
     PropertyCallback, PropertyValueCallback, Registration, Scope, StructureCallback, Subscription,
     Work, followed_properties, start_registering_thread,
 };

@@ -1,11 +1,10 @@
 //! The desktop-wide UIA focus-change handler.
 //!
-//! The handler is registered by a [`crate::Registration`] holding a
-//! [`crate::Subscription::Focus`], on the same client as that
-//! registration's event handler group, as NVDA registers its focus handler
-//! on the client that holds its global group. Under decision D13 the one
-//! process that holds it is the focus listener, which watches every
-//! application at once and tells Core of each focus fact.
+//! The focus listener, the one process that holds it under decision D13,
+//! registers it through [`crate::FocusHandle`]; the event recorder by a
+//! [`crate::Registration`] holding a [`crate::Subscription::Focus`]. Either
+//! puts it on the client that holds its event handler group, as NVDA
+//! registers its focus handler on the client that holds its global group.
 
 use std::sync::Arc;
 

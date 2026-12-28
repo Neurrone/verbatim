@@ -350,10 +350,7 @@ impl ById {
                 .GetCachedPropertyValueEx(UIA_PROPERTY_ID(id), ignore_default)
         }
         .called()
-        .map_err(|error| {
-            crate::calls::count_failed_read();
-            CachedRead::Failed(error)
-        })
+        .map_err(CachedRead::Failed)
     }
 }
 

@@ -15,9 +15,8 @@
 //! (`CoIncrementMTAUsage`, the client's `Setup::Done`), so an object made in
 //! it stays callable from every thread that holds an [`Mta`]: every UI
 //! Automation object comes from a client, and making one does the setup
-//! first. A process that gives that hold back
-//! ([`crate::release_mta_usage`]) does so only once no [`InMta`] value is
-//! left, as a reader does at its clean end, after every worker has ended.
+//! first. The hold is never given back, so the apartment lasts as long as
+//! the process.
 
 use std::mem::ManuallyDrop;
 

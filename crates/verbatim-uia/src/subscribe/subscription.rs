@@ -1,5 +1,5 @@
-//! What is registered: each subscription with its scope, and the groups a
-//! registration's parts make.
+//! What is registered: each subscription, with the properties its elements
+//! arrive with, and the scope.
 
 use std::sync::Arc;
 
@@ -37,57 +37,6 @@ pub enum Scope {
     Desktop,
     /// Exactly these elements, not their descendants.
     Elements(Vec<AgileReference<IUIAutomationElement>>),
-}
-
-/// Which of a registration's event handler groups the elements of its
-/// scope are given, as NVDA gives a focus one of its two local groups
-/// (`UIAHandler/__init__.py`, `addLocalEventHandlerGroupToElement`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Group {
-    /// Every part not marked [`Part::extended`].
-    #[default]
-    Base,
-    /// Every part.
-    Extended,
-    /// Every part but those marked [`Part::text_events`]: for an element
-    /// whose text and caret changes the caller learns of another way, so
-    /// UIA is not asked to deliver them.
-    ExtendedWithoutTextEvents,
-    /// Only the parts marked [`Part::value_only`], which no other group
-    /// holds: for an element only whose value changes the caller follows.
-    Value,
-}
-
-/// Which of a registration's groups hold a part: its marks, which mean
-/// something only for a part the groups share, so a part kept for
-/// [`Group::Value`] alone carries none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Holders {
-    /// Shared by the groups other than [`Group::Value`].
-    Shared {
-        /// Only the extended groups ([`Group::Extended`] and
-        /// [`Group::ExtendedWithoutTextEvents`]) hold it; otherwise
-        /// [`Group::Base`] does too.
-        extended_only: bool,
-        /// It delivers text or caret changes, which
-        /// [`Group::ExtendedWithoutTextEvents`] leaves out.
-        text_events: bool,
-    },
-    /// Only [`Group::Value`] holds it.
-    ValueAlone,
-}
-
-impl Group {
-    /// Whether this group holds a part held by `holders`.
-    pub(super) fn holds(self, holders: Holders) -> bool {
-        match (self, holders) {
-            (Group::Value, holders) => holders == Holders::ValueAlone,
-            (_, Holders::ValueAlone) => false,
-            (Group::Base, Holders::Shared { extended_only, .. }) => !extended_only,
-            (Group::Extended, Holders::Shared { .. }) => true,
-            (Group::ExtendedWithoutTextEvents, Holders::Shared { text_events, .. }) => !text_events,
-        }
-    }
 }
 
 /// What a registration listens for. Its callbacks receive each event's
@@ -159,8 +108,7 @@ pub enum Subscription {
 }
 
 /// One [`Subscription`] of a registration, with the properties each of its
-/// events' elements arrives with, and which of the registration's groups
-/// hold it.
+/// events' elements arrives with.
 #[derive(Clone)]
 pub struct Part {
     /// What the part listens for.
@@ -168,12 +116,10 @@ pub struct Part {
     /// The properties each event's element arrives with: the part's handler
     /// is added to its group with a cache request of exactly these.
     pub(super) properties: Arc<[UIA_PROPERTY_ID]>,
-    /// Which groups hold the part.
-    pub(super) holders: Holders,
 }
 
 impl Part {
-    /// A part every group holds, whose events' elements arrive with
+    /// A part whose events' elements arrive with
     /// `properties` cached, each property by UI Automation's id, for a
     /// caller that reads its elements by those ids ([`crate::ById`]).
     #[must_use]
@@ -181,47 +127,6 @@ impl Part {
         Self {
             subscription,
             properties: properties.iter().map(|id| UIA_PROPERTY_ID(*id)).collect(),
-            holders: Holders::Shared {
-                extended_only: false,
-                text_events: false,
-            },
         }
-    }
-
-    /// The part, held only by the extended groups. A part held by
-    /// [`Group::Value`] alone ([`Part::value_only`]) stays so.
-    #[must_use]
-    pub fn extended(self) -> Self {
-        self.shared(|extended_only, _| *extended_only = true)
-    }
-
-    /// The part, marked as one that delivers text or caret changes, which
-    /// [`Group::ExtendedWithoutTextEvents`] leaves out. A part held by
-    /// [`Group::Value`] alone ([`Part::value_only`]) stays so.
-    #[must_use]
-    pub fn text_events(self) -> Self {
-        self.shared(|_, text_events| *text_events = true)
-    }
-
-    /// The part, held by [`Group::Value`] alone, as one that delivers the
-    /// value changes of an element only whose value changes are followed.
-    #[must_use]
-    pub fn value_only(self) -> Self {
-        Self {
-            holders: Holders::ValueAlone,
-            ..self
-        }
-    }
-
-    /// The part with `mark` applied to the marks of a shared part.
-    fn shared(mut self, mark: impl FnOnce(&mut bool, &mut bool)) -> Self {
-        if let Holders::Shared {
-            extended_only,
-            text_events,
-        } = &mut self.holders
-        {
-            mark(extended_only, text_events);
-        }
-        self
     }
 }

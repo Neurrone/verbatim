@@ -2,7 +2,6 @@
 //! and closed.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicU32;
 use std::time::Instant;
 
 use verbatim_log::{self as log, Category};
@@ -14,10 +13,8 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::AgileReference;
 
 use super::handler::Handler;
-use super::subscription::{Group, Part, Scope};
-use super::thread::{
-    Built, BuiltGroup, Client, Registered, SharedCache, Target, log_call, timed_out,
-};
+use super::subscription::{Part, Scope};
+use super::thread::{Built, BuiltGroup, Client, Registered, SharedCache, log_call, timed_out};
 use crate::com::Called as _;
 
 /// What the registering thread holds for one registration: the handlers
@@ -28,9 +25,6 @@ pub(super) struct Follower {
     /// Which registration this is, for the log.
     pub(super) id: u64,
     built: Vec<Built>,
-    /// Where each group's handlers add the failed cached reads their
-    /// callbacks make.
-    failed_reads: Arc<AtomicU32>,
     /// The desktop's root element, fetched before a focus handler was
     /// registered, for the group to be registered on, as NVDA registers its
     /// global group on the root it fetched first.
@@ -52,13 +46,12 @@ impl Follower {
     /// desktop registration), before any group is. On an error, what it
     /// had registered is removed, and the registration is answered with
     /// the error when a removal failed, holding only what is still live,
-    /// for the registering thread to keep until it ends.
+    /// for the registering thread to keep.
     pub(super) fn set_up(
         client: &Client,
         id: u64,
         parts: Vec<Part>,
-        target: &Target,
-        failed_reads: &Arc<AtomicU32>,
+        scope: &Scope,
     ) -> Result<Self, (CallError, Option<Box<Self>>)> {
         let uia = &client.uia;
         // Parts asking for the same properties share one cache request, as
@@ -78,9 +71,8 @@ impl Follower {
                 };
                 Ok(Built {
                     cache,
-                    handler: Handler::of(part.subscription.clone(), id, failed_reads),
+                    handler: Handler::of(part.subscription.clone(), id),
                     subscription: part.subscription,
-                    holders: part.holders,
                 })
             })
             .collect::<Call<Vec<_>>>()
@@ -95,7 +87,7 @@ impl Follower {
         let has_focus = built
             .iter()
             .any(|built| matches!(built.handler, Handler::Focus(_)));
-        let desktop_root = match (&target.scope, built.first()) {
+        let desktop_root = match (scope, built.first()) {
             (Scope::Desktop, Some(first)) if has_focus => {
                 // SAFETY: the cache request is live and owned by this
                 // thread's client.
@@ -110,7 +102,6 @@ impl Follower {
         let mut follower = Self {
             id,
             built,
-            failed_reads: Arc::clone(failed_reads),
             desktop_root,
             groups: Vec::new(),
             registered: Vec::new(),
@@ -172,9 +163,9 @@ impl Follower {
         Ok(follower)
     }
 
-    /// Moves the registration to `target`: adds the target's group to each
-    /// of its elements that does not already have it, then removes from
-    /// every element that is no longer in the target the group added there
+    /// Moves the registration to `scope`: adds the group to each of its
+    /// elements that does not already have it, then removes from every
+    /// element that is no longer in the scope the group added there
     /// (module doc).
     ///
     /// # Errors
@@ -183,63 +174,50 @@ impl Follower {
     /// one, when something was wanted and no wanted element holds the
     /// group after the move. A move that holds some of what it wanted
     /// answers `Ok`, each failure logged, as NVDA logs and goes on.
-    pub(super) fn move_to(&mut self, client: &Client, target: &Target) -> Call<()> {
+    pub(super) fn move_to(&mut self, client: &Client, scope: &Scope) -> Call<()> {
         let mut failures = Vec::new();
-        let (elements, tree_scope) = self.resolve(client, &target.scope, &mut failures);
-        let also: Vec<_> = target
-            .also
-            .iter()
-            .filter_map(|(agile, group)| match agile.resolve().called() {
-                Ok(element) => Some((element, *group, TreeScope_Element)),
-                Err(error) => {
-                    failures.push(error);
-                    None
-                }
-            })
-            .collect();
-        let wanted: Vec<(IUIAutomationElement, Group, TreeScope)> = elements
-            .into_iter()
-            .map(|element| (element, target.group, tree_scope))
-            .chain(also)
-            .collect();
+        let (wanted, tree_scope) = self.resolve(client, scope, &mut failures);
         log::debug!(
             Category::Uia,
             registration = self.id,
             from = ?self
                 .registered
                 .iter()
-                .map(|registered| (crate::com::runtime_id_or_none(&registered.element), registered.group))
+                .map(|registered| crate::com::runtime_id_or_none(&registered.element))
                 .collect::<Vec<_>>(),
-            to = describe(&target.scope),
+            to = describe(scope),
             elements = ?wanted
                 .iter()
-                .map(|(element, group, _)| (crate::com::runtime_id_or_none(element), *group))
+                .map(crate::com::runtime_id_or_none)
                 .collect::<Vec<_>>(),
-            group = ?target.group,
             "a UIA subscription moves"
         );
-        let mut built = Vec::new();
-        for (element, group, tree_scope) in wanted {
-            match self.group(client, group, tree_scope) {
-                Ok(handlers) => built.push((element, group, tree_scope, handlers)),
-                Err(error) => {
-                    log::warning!(
-                        Category::Uia,
-                        %error, "a UIA event handler group could not be built"
-                    );
-                    failures.push(error);
+        // Every element of a scope is given the one group, built only when
+        // an element is wanted.
+        let built: Vec<(IUIAutomationElement, IUIAutomationEventHandlerGroup)> =
+            if wanted.is_empty() {
+                Vec::new()
+            } else {
+                match self.group(client, tree_scope) {
+                    Ok(handlers) => (wanted.into_iter())
+                        .map(|element| (element, handlers.clone()))
+                        .collect(),
+                    Err(error) => {
+                        log::warning!(
+                            Category::Uia,
+                            %error, "a UIA event handler group could not be built"
+                        );
+                        failures.push(error);
+                        Vec::new()
+                    }
                 }
-            }
-        }
+            };
         let previous = std::mem::take(&mut self.registered);
-        let (each, previous) = plan_move(previous, built, |registered, wanted| {
-            let (element, group, tree_scope, _) = wanted;
-            registered.group == *group
-                && registered.tree_scope == *tree_scope
-                && same(client, &registered.element, element)
+        let (each, previous) = plan_move(previous, built, |registered, (element, _)| {
+            registered.tree_scope == tree_scope && same(client, &registered.element, element)
         });
         let mut now = Vec::new();
-        for ((element, group, tree_scope, handlers), kept) in each {
+        for ((element, handlers), kept) in each {
             if let Some(kept) = kept {
                 log::debug!(
                     Category::Uia,
@@ -265,7 +243,6 @@ impl Follower {
             match added {
                 Ok(()) => now.push(Registered {
                     element,
-                    group,
                     tree_scope,
                     handlers,
                 }),
@@ -313,9 +290,9 @@ impl Follower {
 
     /// Ends the registration: removes every group it registered, those a
     /// move failed to remove included, and its focus handlers, each removal
-    /// tried once, then releases its objects. Answers the registration again, holding
-    /// only what is still live, when a removal failed, so that the
-    /// registering thread keeps it until it ends.
+    /// tried once, then releases its objects. Answers the registration
+    /// again, holding only what is still live, when a removal failed, for
+    /// the registering thread to keep.
     pub(super) fn close(mut self, client: &Client) -> Option<Self> {
         let mut registered = std::mem::take(&mut self.registered);
         registered.append(&mut self.unremoved);
@@ -364,7 +341,7 @@ impl Follower {
             registration = self.id,
             groups = self.unremoved.len(),
             focus_handlers = self.focus_handlers.len(),
-            "a closed UIA subscription keeps handlers whose removal failed until the registering thread ends"
+            "a closed UIA subscription keeps handlers whose removal failed until the process ends"
         );
         Some(self)
     }
@@ -421,36 +398,32 @@ impl Follower {
         }
     }
 
-    /// The event handler group for `group` over `tree_scope`, built on its
-    /// first use and kept: each part the group holds, with the part's own
-    /// cache request and a handler made for this group alone ([`Built`]).
+    /// The event handler group over `tree_scope`, built on its first use and
+    /// kept: each part, with its own cache request and a handler made for
+    /// this group alone ([`Built`]).
     /// Local: nothing is registered until the group is.
     fn group(
         &mut self,
         client: &Client,
-        group: Group,
         tree_scope: TreeScope,
     ) -> Call<IUIAutomationEventHandlerGroup> {
         if let Some(built) = self
             .groups
             .iter()
-            .find(|built| built.group == group && built.tree_scope == tree_scope)
+            .find(|built| built.tree_scope == tree_scope)
         {
             return Ok(built.handlers.clone());
         }
         // SAFETY: a local call on this thread's live client.
         let handlers = unsafe { client.client.CreateEventHandlerGroup() }.called()?;
         for built in &self.built {
-            if group.holds(built.holders) {
-                Handler::of(built.subscription.clone(), self.id, &self.failed_reads).add_to(
-                    &handlers,
-                    tree_scope,
-                    &built.cache,
-                )?;
-            }
+            Handler::of(built.subscription.clone(), self.id).add_to(
+                &handlers,
+                tree_scope,
+                &built.cache,
+            )?;
         }
         self.groups.push(BuiltGroup {
-            group,
             tree_scope,
             handlers: handlers.clone(),
         });
@@ -472,9 +445,9 @@ fn same(client: &Client, a: &IUIAutomationElement, b: &IUIAutomationElement) -> 
 
 /// A move's plan (module doc): each of `wanted`, in order, with the first
 /// of `previous` not kept for an element before it that `same` says is that
-/// element with the group wanted, which the move keeps, making no call for
-/// the element, or with none, so that the group is added there; and the
-/// rest of `previous`, whose groups the move removes.
+/// element with the group over the wanted tree scope, which the move keeps,
+/// making no call for the element, or with none, so that the group is added
+/// there; and the rest of `previous`, whose groups the move removes.
 pub(super) fn plan_move<P, E>(
     mut previous: Vec<P>,
     wanted: Vec<E>,

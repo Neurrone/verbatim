@@ -1,7 +1,6 @@
 //! The handler each subscription registers, and its registration with the group.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicU32;
 
 use windows::Win32::UI::Accessibility::{
     IUIAutomationActiveTextPositionChangedEventHandler, IUIAutomationCacheRequest,
@@ -15,7 +14,6 @@ use verbatim_windows_calls::failure::Call;
 
 use super::handlers;
 use super::subscription::Subscription;
-use super::thread::counted;
 use crate::com::Called as _;
 use crate::focus::FocusHandler;
 
@@ -35,24 +33,16 @@ pub(super) enum Handler {
 
 impl Handler {
     /// The handler for `subscription`, made for registration
-    /// `registration`. The failed cached reads each callback makes on UIA's
-    /// thread are added to `failed_reads`.
-    pub(super) fn of(
-        subscription: Subscription,
-        registration: u64,
-        failed_reads: &Arc<AtomicU32>,
-    ) -> Self {
-        let failed_reads = Arc::clone(failed_reads);
+    /// `registration`.
+    pub(super) fn of(subscription: Subscription, registration: u64) -> Self {
         match subscription {
             Subscription::Properties {
                 properties,
                 callback,
             } => Self::Properties(
                 handlers::PropertyHandler {
+                    callback,
                     registration,
-                    callback: Arc::new(move |element, property| {
-                        counted(&failed_reads, || callback(element, property));
-                    }),
                 }
                 .into(),
                 properties,
@@ -62,69 +52,53 @@ impl Handler {
                 callback,
             } => Self::Properties(
                 handlers::PropertyValueHandler {
+                    callback,
                     registration,
-                    callback: Arc::new(move |element, property, value| {
-                        counted(&failed_reads, || callback(element, property, value));
-                    }),
                 }
                 .into(),
                 properties,
             ),
             Subscription::Structure { callback } => Self::Structure(
                 handlers::StructureHandler {
+                    callback,
                     registration,
-                    callback: Arc::new(move |element, change| {
-                        counted(&failed_reads, || callback(element, change));
-                    }),
                 }
                 .into(),
             ),
             Subscription::Event { event, callback } => Self::Event(
                 handlers::EventHandler {
+                    callback: Arc::new(move |element, _| callback(element)),
                     registration,
-                    callback: Arc::new(move |element, _| {
-                        counted(&failed_reads, || callback(element));
-                    }),
                 }
                 .into(),
                 event,
             ),
             Subscription::Events { events, callback } => Self::Events(
                 handlers::EventHandler {
+                    callback,
                     registration,
-                    callback: Arc::new(move |element, event| {
-                        counted(&failed_reads, || callback(element, event));
-                    }),
                 }
                 .into(),
                 events,
             ),
             Subscription::Notifications { callback } => Self::Notifications(
                 handlers::NotificationHandler {
+                    callback,
                     registration,
-                    callback: Arc::new(move |element, kind, processing, display, activity| {
-                        counted(&failed_reads, || {
-                            callback(element, kind, processing, display, activity);
-                        });
-                    }),
                 }
                 .into(),
             ),
             Subscription::ActiveTextPosition { callback } => Self::ActiveTextPosition(
                 handlers::ActiveTextPositionHandler {
+                    callback,
                     registration,
-                    callback: Arc::new(move |element, range| {
-                        counted(&failed_reads, || callback(element, range));
-                    }),
                 }
                 .into(),
             ),
             Subscription::Focus { callback } => Self::Focus(
                 FocusHandler {
+                    callback,
                     registration,
-                    callback: Arc::new(move |element| {
-                        counted(&failed_reads, || callback(element));
-                    }),
                 }
                 .into(),
             ),
@@ -174,9 +148,7 @@ impl Handler {
 
 /// Adds to `group` a handler of `subscription` for `registration`, over
 /// `tree_scope` with `cache`, for a caller that keeps its groups itself
-/// ([`crate::HandlerGroup`]). Local. The failed cached reads its callbacks
-/// make are counted for no registration of this thread's, so they are
-/// counted nowhere.
+/// ([`crate::HandlerGroup`]). Local.
 pub(crate) fn add_to_group(
     group: &IUIAutomationEventHandlerGroup,
     subscription: Subscription,
@@ -184,6 +156,5 @@ pub(crate) fn add_to_group(
     cache: &IUIAutomationCacheRequest,
     registration: u64,
 ) -> Call<()> {
-    let uncounted = Arc::new(AtomicU32::new(0));
-    Handler::of(subscription, registration, &uncounted).add_to(group, tree_scope, cache)
+    Handler::of(subscription, registration).add_to(group, tree_scope, cache)
 }

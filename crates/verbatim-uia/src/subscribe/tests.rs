@@ -1,78 +1,26 @@
-//! The registering thread's life, the groups, and the plan of a move.
+//! The plan of a move, the moves that are skipped, and a queued release.
 
 use verbatim_win32::threads::MayBlock;
 
+use super::Scope;
 use super::follower::plan_move;
-use super::subscription::Holders;
-use super::thread::{Command, Target, superseded};
-use super::{Group, Scope};
-
-/// While the registering thread ends, which is waited for without the slot's
-/// lock, a registration asked for is not
-/// sent and starts no second thread. A slot of the test's own, so no
-/// other test's registering thread is touched.
-#[test]
-fn nothing_starts_a_registering_thread_while_one_ends() {
-    use super::thread::{Slot, running_registrar};
-
-    let mut slot = Slot::Ending;
-    assert!(running_registrar(&mut slot).is_err(), "refused");
-    assert!(matches!(slot, Slot::Ending), "no thread started");
-}
-
-/// Each group holds the parts it should, as (extended only, text
-/// events): the group without text events holds the base parts and the
-/// extended ones but for the text and caret events, base or extended.
-#[test]
-fn the_group_without_text_events_holds_every_part_but_the_text_events() {
-    let parts = [(false, false), (false, true), (true, false), (true, true)];
-    let held = |group: Group, value_only: bool| -> Vec<bool> {
-        parts
-            .iter()
-            .map(|&(extended_only, text_events)| {
-                group.holds(if value_only {
-                    Holders::ValueAlone
-                } else {
-                    Holders::Shared {
-                        extended_only,
-                        text_events,
-                    }
-                })
-            })
-            .collect()
-    };
-    assert_eq!(held(Group::Base, false), [true, true, false, false]);
-    assert_eq!(held(Group::Extended, false), [true, true, true, true]);
-    assert_eq!(
-        held(Group::ExtendedWithoutTextEvents, false),
-        [true, false, true, false]
-    );
-    assert_eq!(held(Group::Value, false), [false; 4]);
-    for group in [
-        Group::Base,
-        Group::Extended,
-        Group::ExtendedWithoutTextEvents,
-    ] {
-        assert_eq!(held(group, true), [false; 4], "{group:?} and a value part");
-    }
-    assert_eq!(held(Group::Value, true), [true; 4]);
-}
+use super::thread::{Command, superseded};
 
 /// An element the registering thread has registered on, by name, with
-/// its group, for the plan's tests.
+/// whether over its subtree, for the plan's tests.
 #[derive(Debug)]
 struct Registered(&'static str, bool);
 
 /// The plan [`super::follower::Follower::move_to`] makes of a move from
-/// `previous` to `elements` with the group `extended`: the elements it
-/// adds the group to and those it removes it from.
+/// `previous` to `elements`, over their subtrees if `subtree`: the elements
+/// it adds the group to and those it removes it from.
 fn plan(
     previous: Vec<Registered>,
     elements: &[&'static str],
-    extended: bool,
+    subtree: bool,
 ) -> (Vec<&'static str>, Vec<&'static str>) {
     let (each, removed) = plan_move(previous, elements.to_vec(), |registered, element| {
-        registered.0 == *element && registered.1 == extended
+        registered.0 == *element && registered.1 == subtree
     });
     let added = each
         .into_iter()
@@ -101,7 +49,7 @@ fn a_move_to_a_new_element_adds_there_and_removes_from_the_old_one() {
 }
 
 #[test]
-fn a_move_to_the_same_element_with_the_other_group_replaces_the_group() {
+fn a_move_to_the_same_element_over_another_tree_scope_replaces_the_group() {
     assert_eq!(
         plan(vec![Registered("doc", false)], &["doc"], true),
         (vec!["doc"], vec!["doc"])
@@ -135,11 +83,7 @@ fn each_previous_registration_is_kept_for_one_element_only() {
 fn retarget(id: u64) -> Command {
     Command::Retarget {
         id,
-        target: Target {
-            scope: Scope::Nothing,
-            group: Group::Base,
-            also: Vec::new(),
-        },
+        scope: Scope::Nothing,
     }
 }
 
