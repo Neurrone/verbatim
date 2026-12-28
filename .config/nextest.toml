@@ -73,3 +73,9 @@ slow-timeout = { period = "10s", terminate-after = 5 }
 [profile.matrix]
 test-threads = 1
 default-filter = 'not test(=msaa::facts::enabling_cancellation_costs_each_call_little)'
+
+# Its output says whether the run's `ia2` cells read through IAccessible2 or, on a
+# Windows without its marshalling code, as plain MSAA, where they pass too.
+[[profile.matrix.overrides]]
+filter = 'test(=ia2::facts::the_run_says_which_way_its_objects_are_read)'
+success-output = "immediate"

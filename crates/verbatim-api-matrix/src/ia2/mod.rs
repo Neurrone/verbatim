@@ -7,8 +7,10 @@
 //!
 //! The interface crosses processes through marshalling code that Windows
 //! registers, and an edition of Windows may register none. The same object then
-//! reads as a plain MSAA one, which each case checks there instead.
+//! reads as a plain MSAA one, which each case checks there instead; `facts` says
+//! in a run's output which of the two it was.
 
+mod facts;
 mod read_ia2_attributes;
 mod read_ia2_unique_id;
 mod read_level;
@@ -39,15 +41,25 @@ const ITEM: i32 = 4;
 /// `IID_IAccessible2`.
 const IACCESSIBLE2: GUID = GUID::from_u128(0xE89F_726E_C4F4_4C19_BB19_B647_D7FA_8478);
 
-/// Whether Windows has marshalling code registered for `IAccessible2`.
+/// Whether Windows has marshalling code registered for `IAccessible2`, which it
+/// also prints.
 #[expect(unsafe_code, reason = "CoGetPSClsid takes a raw identifier")]
 fn marshalled() -> bool {
-    on_platform(|_| {
+    let found = on_platform(|_| {
         let interface = IACCESSIBLE2;
         // SAFETY: an identifier that outlives the call, on a thread in an
         // apartment.
-        unsafe { CoGetPSClsid(&raw const interface) }.is_ok()
-    })
+        unsafe { CoGetPSClsid(&raw const interface) }
+    });
+    match &found {
+        Ok(class) => println!(
+            "RESULT the ia2 cells read through IAccessible2, marshalled by class {class:?}"
+        ),
+        Err(error) => println!(
+            "RESULT the ia2 cells read as plain MSAA, since Windows has no marshalling code for IAccessible2: {error}"
+        ),
+    }
+    found.is_ok()
 }
 
 /// What the read of one property gives.
