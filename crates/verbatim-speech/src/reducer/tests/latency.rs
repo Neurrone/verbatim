@@ -279,7 +279,9 @@ fn an_utterance_with_only_a_sound_has_a_start_and_a_line() {
     assert_eq!(record.audio_started_at, Time(12_000));
     let (line, _) = line(&lines).expect("a line");
     assert!(
-        line.starts_with("10.9 ms for \"sound: spelling-error\": 8.9 ms to speech and 2.0 ms to sound"),
+        line.starts_with(
+            "10.9 ms for \"sound: spelling-error\": 8.9 ms to speech and 2.0 ms to sound"
+        ),
         "{line}"
     );
     assert!(line.ends_with("Speech: mixer and device 2.0."), "{line}");

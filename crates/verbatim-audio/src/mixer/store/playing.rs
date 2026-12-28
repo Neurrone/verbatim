@@ -114,9 +114,10 @@ impl SourceState {
         if !self.played_up_to(position, played) {
             return false;
         }
-        let at = self.tracked.iter().position(|tracked| tracked.part == part);
-        let mut from = self.tracked.iter().skip(at.unwrap_or(usize::MAX));
-        if behind == Behind::Frames || from.next().is_none_or(|it| it.holds == Holds::Audio) {
+        let mut later = self.tracked.iter();
+        let own = later.find(|tracked| tracked.part == part);
+        let waits = own.is_some_and(|own| own.holds == Holds::Sounds);
+        if behind == Behind::Frames || !waits {
             return true;
         }
         let channels = self.channels;
@@ -127,7 +128,7 @@ impl SourceState {
             }
             VoiceState::Retired => true,
         };
-        self.sounds_of(part).all(ended) || from.any(|later| self.has_begun(later, played))
+        self.sounds_of(part).all(ended) || later.any(|later| self.has_begun(later, played))
     }
 
     /// The mix position of the first frame of `part`, whose place in the source is
