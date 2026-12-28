@@ -55,7 +55,7 @@ impl<S: Copy, F: Holds<S>> Holds<S> for Matcher<F> {
 /// tests: the real class.
 impl Holds<()> for OneOrMore<TextTest> {
     fn holds(&self, judging: &mut Judging<'_>, (): ()) -> Truth {
-        judging.raw_window_class(Subject::OWN, self)
+        judging.raw_window_class(judging.own(), self)
     }
 
     fn price(&self) -> Price {
@@ -65,7 +65,7 @@ impl Holds<()> for OneOrMore<TextTest> {
 
 impl Holds<ClassStep> for RenameFact {
     fn holds(&self, judging: &mut Judging<'_>, step: ClassStep) -> Truth {
-        let own = Subject::OWN;
+        let own = judging.own();
         match self {
             Self::Class(tests) => match step {
                 ClassStep::Raw => judging.raw_window_class(own, tests),
@@ -336,7 +336,7 @@ impl Holds<Subject> for RuleFact {
 
 impl Holds<&Happened> for EventRuleFact {
     fn holds(&self, judging: &mut Judging<'_>, happened: &Happened) -> Truth {
-        let own = Subject::OWN;
+        let own = judging.own();
         match self {
             Self::Control(fact) => fact.holds(judging, own),
             Self::Event(fact) => Truth::of(is_told(fact, happened)),
@@ -367,19 +367,17 @@ impl Holds<&Happened> for EventRuleFact {
     }
 }
 
-/// Whether the event says this of itself. One that has no such fact passes no
-/// test of it.
+/// Whether the event says this of itself. A rule names no fact that one of its
+/// events does not have.
 fn is_told(fact: &EventFact, happened: &Happened) -> bool {
     match (fact, happened) {
-        (EventFact::Property(names), Happened::Uia { property, .. }) => {
-            property.is_some_and(|property| names.iter().any(|name| *name == property))
+        (EventFact::Property(names), Happened::UiaChange(property)) => {
+            names.iter().any(|name| name == property)
         }
-        (EventFact::Activity(tests), Happened::Uia { activity, .. }) => activity
-            .as_ref()
-            .is_some_and(|activity| tests.passes(activity)),
-        (EventFact::BlankActivity, Happened::Uia { activity, .. }) => {
-            activity.as_ref().is_some_and(|activity| is_blank(activity))
+        (EventFact::Activity(tests), Happened::UiaNotification { activity }) => {
+            tests.passes(activity)
         }
+        (EventFact::BlankActivity, Happened::UiaNotification { activity }) => is_blank(activity),
         (EventFact::ObjectId(tests), Happened::Msaa { object_id, .. }) => {
             tests.passes(&i64::from(*object_id))
         }
@@ -387,9 +385,16 @@ fn is_told(fact: &EventFact, happened: &Happened) -> bool {
             tests.passes(&i64::from(*child_id))
         }
         (
-            EventFact::Property(_) | EventFact::Activity(_) | EventFact::BlankActivity,
-            Happened::Msaa { .. },
+            EventFact::Property(_),
+            Happened::Msaa { .. } | Happened::Uia(_) | Happened::UiaNotification { .. },
         )
-        | (EventFact::ObjectId(_) | EventFact::ChildId(_), Happened::Uia { .. }) => false,
+        | (
+            EventFact::Activity(_) | EventFact::BlankActivity,
+            Happened::Msaa { .. } | Happened::Uia(_) | Happened::UiaChange(_),
+        )
+        | (
+            EventFact::ObjectId(_) | EventFact::ChildId(_),
+            Happened::Uia(_) | Happened::UiaChange(_) | Happened::UiaNotification { .. },
+        ) => false,
     }
 }

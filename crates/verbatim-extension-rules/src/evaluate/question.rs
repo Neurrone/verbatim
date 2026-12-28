@@ -10,11 +10,6 @@ use super::table::Ask;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ControlNumber(pub(super) usize);
 
-impl ControlNumber {
-    /// The control, or the window, the rule is judged for.
-    pub const OWN: Self = Self(0);
-}
-
 /// One thing a rule still needs. Each is answered into the table by the method
 /// of its shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,8 +73,10 @@ impl Price {
     pub(super) const ALL: [Self; 3] = [Self::Own, Self::Nearby, Self::Version];
 }
 
-/// The questions a rule asks next: at least one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The questions a rule asks next, at least one, for
+/// [`Table::round`](super::Table::round) to end.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Questions(BTreeSet<Question>);
 
 impl Questions {
@@ -87,8 +84,7 @@ impl Questions {
         Self([question].into())
     }
 
-    /// These and those of another rule, each once.
-    #[must_use]
+    /// These and those of another rule, or of another control, each once.
     pub fn and(mut self, others: Self) -> Self {
         self.0.extend(others.0);
         self
@@ -98,5 +94,14 @@ impl Questions {
     /// [there](Question::There).
     pub fn iter(&self) -> impl Iterator<Item = Question> {
         self.0.iter().copied()
+    }
+}
+
+impl IntoIterator for Questions {
+    type Item = Question;
+    type IntoIter = std::collections::btree_set::IntoIter<Question>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
     }
 }

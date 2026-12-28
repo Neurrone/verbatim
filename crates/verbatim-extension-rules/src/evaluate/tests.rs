@@ -1,10 +1,12 @@
 use std::collections::BTreeSet;
 
 use verbatim_model::{Backend, ProgramVersion, Role, State};
-use verbatim_rule_types::{Behaviour, OneStep, SpokenText, Text};
+use verbatim_rule_types::{Behaviour, ChildCount, OneStep, SpokenText, Text};
 
 use super::*;
 use crate::{Module, Supported, load};
+
+mod rounds;
 
 /// A control by its number, or one that nothing tells from another.
 type Id = Option<u64>;
@@ -13,12 +15,21 @@ fn same(one: &Id, other: &Id) -> bool {
     one.is_some() && one == other
 }
 
-const OWN: ControlNumber = ControlNumber::OWN;
+type Table = super::Table<Id, u64>;
+
+/// The first control of a table without a focus.
+const OWN: ControlNumber = ControlNumber(0);
 const NAME: Ask = Ask::Text(Text::Name);
 
+fn keys(of: &Id) -> Vec<u64> {
+    of.iter().copied().collect()
+}
+
 /// The table of control 0, with no focus.
-fn table() -> Table<Id> {
-    Table::new(22_631, same, Some(0), None)
+fn table() -> Table {
+    let mut table = Table::new(22_631, keys, same, None);
+    assert_eq!(table.control(Some(0)), OWN);
+    table
 }
 
 fn module(kind: &str, backend: &str, matched: &str, action: &str) -> Module {
@@ -37,14 +48,14 @@ fn module(kind: &str, backend: &str, matched: &str, action: &str) -> Module {
 }
 
 /// What the table says of an MSAA control rule.
-fn control(table: &Table<Id>, matched: &str, action: &str) -> Outcome<Copied> {
+fn control(table: &Table, matched: &str, action: &str) -> Outcome<Copied> {
     let module = module("control-rules", "backend = \"msaa\"", matched, action);
     let rule = &module.control_rules.first().unwrap().rule;
-    Judge::new(table, Origin::BuiltIn).control(rule, Backend::Msaa)
+    Judge::new(table, Origin::BuiltIn).control(OWN, rule, Backend::Msaa)
 }
 
 /// The same of a match alone.
-fn matched(table: &Table<Id>, matched: &str) -> Outcome<()> {
+fn matched(table: &Table, matched: &str) -> Outcome<()> {
     match control(table, matched, "clear = \"name\"") {
         Outcome::Matched(_) => Outcome::Matched(()),
         Outcome::Not => Outcome::Not,
@@ -54,8 +65,12 @@ fn matched(table: &Table<Id>, matched: &str) -> Outcome<()> {
 }
 
 fn asks<T: std::fmt::Debug>(outcome: Outcome<T>) -> BTreeSet<Question> {
+    open(outcome).iter().collect()
+}
+
+fn open<T: std::fmt::Debug>(outcome: Outcome<T>) -> Questions {
     match outcome {
-        Outcome::Open(questions) => questions.iter().collect(),
+        Outcome::Open(questions) => questions,
         other => panic!("not open: {other:?}"),
     }
 }
@@ -233,14 +248,17 @@ fn a_path_is_asked_a_step_at_a_time() {
     table.tell(after, role(Role::Button));
     let first = Way::One(OneStep::FirstChild);
     assert_eq!(asks(matched(&table, rule)), way(after, first, &[NAME]));
-    let mut failed = table.clone();
-    failed.settle(&match matched(&failed, rule) {
-        Outcome::Open(questions) => questions,
-        other => panic!("{other:?}"),
-    });
-    assert_eq!(matched(&failed, rule), Outcome::Not);
+    // The button is there, and no longer answers.
+    let mut gone = table.clone();
+    let questions = open(matched(&gone, rule));
+    gone.round(questions, |_, _| {});
+    assert_eq!(matched(&gone, rule), Outcome::Not);
     let missing = "role = \"list\"\nnext.first-child.missing = true";
-    assert_eq!(matched(&failed, missing), Outcome::Matched(()));
+    assert_eq!(matched(&gone, missing), Outcome::Not);
+    let mut without = table.clone();
+    without.reach(after, OneStep::FirstChild, None);
+    assert_eq!(matched(&without, rule), Outcome::Not);
+    assert_eq!(matched(&without, missing), Outcome::Matched(()));
 
     let child = table.reach(after, OneStep::FirstChild, Some(Some(2)));
     table.tell(child.unwrap(), name("a"));
@@ -339,11 +357,11 @@ const FOCUS: Happened = Happened::Msaa {
 };
 
 /// What the table says of a rule on an MSAA focus.
-fn on_focus(table: &Table<Id>, matched: &str, action: &str) -> Outcome<Option<ControlNumber>> {
+fn on_focus(table: &Table, matched: &str, action: &str) -> Outcome<Option<ControlNumber>> {
     let matched = format!("kind = \"focus\"\n{matched}");
     let module = module("event-rules", "backend = \"msaa\"", &matched, action);
     let rule = &module.event_rules.first().unwrap().rule;
-    Judge::new(table, Origin::BuiltIn).event(rule, &FOCUS)
+    Judge::new(table, Origin::BuiltIn).event(OWN, rule, &FOCUS)
 }
 
 #[test]
@@ -375,7 +393,7 @@ fn a_redirect_needs_its_target() {
 /// focus.
 const ACTIVE: (&str, &str) = ("role = \"list\"", "redirect-focus = \"active-child\"");
 
-fn active(table: &Table<Id>) -> Outcome<Option<ControlNumber>> {
+fn active(table: &Table) -> Outcome<Option<ControlNumber>> {
     on_focus(table, ACTIVE.0, ACTIVE.1)
 }
 
@@ -424,7 +442,7 @@ fn a_named_child_counts_only_as_a_child_that_says_it_is_active() {
 }
 
 /// A list of `count` buttons, whose last one alone is named.
-fn list_of(count: u64, end: End) -> Table<Id> {
+fn list_of(count: u64, end: End) -> Table {
     let mut table = table();
     table.tell(OWN, role(Role::List));
     let found = (1..=count).map(Some);
@@ -490,15 +508,22 @@ fn children_are_counted_no_further_than_needed() {
         (1, End::Whole, false),
         (2, End::Whole, true),
         (3, End::Whole, false),
-        // Stopped by the count itself, and by a failure.
+        // Stopped by the count itself.
         (3, End::More, false),
-        (2, End::Unread, false),
     ] {
         let table = list_of(count, end);
         let is_two = matched(&table, &rule(2)) == Outcome::Matched(());
         assert_eq!(is_two, is, "{count}, {end:?}");
     }
-    assert_eq!(matched(&list_of(0, End::Unread), &rule(0)), Outcome::Not);
+    // Those read before a failure have no number.
+    for count in [0, 2] {
+        let mut table = table();
+        table.tell(OWN, role(Role::List));
+        let past = Many::ChildrenPast(ChildCount::new(count).unwrap());
+        let found = (1..=u64::from(count)).map(Some);
+        table.list(OWN, past, found, End::Unread);
+        assert_eq!(matched(&table, &rule(count)), Outcome::Not);
+    }
     // Only the first of a thousand is looked at.
     let table = list_of(1000, End::More);
     let first = format!("{}\nchild.role = \"button\"", rule(0));
@@ -515,6 +540,14 @@ fn a_control_reached_twice_is_one() {
     let rule = "role = \"list\"\nparent.role = \"window\"\nparent.parent.parent.missing = true";
     assert_eq!(matched(&table, rule), Outcome::Matched(()));
     assert_eq!(table.reach(above[1], OneStep::Parent, Some(Some(7))), None);
+    // Another control where one was found has no number, or what is told of it
+    // would be told of the first.
+    let parent = |table: &mut Table, of| table.reach(OWN, OneStep::Parent, Some(Some(of)));
+    assert_eq!(parent(&mut table, 1), Some(above[0]));
+    assert_eq!(parent(&mut table, 8), None);
+    let again = |table: &mut Table, of: [Id; 2]| table.list(OWN, Many::Ancestors, of, End::Whole);
+    assert_eq!(again(&mut table, [Some(1), Some(2)]), above);
+    assert_eq!(again(&mut table, [Some(1), Some(8)]), []);
     assert_eq!(table.reach(OWN, OneStep::Next, Some(Some(3))).unwrap(), {
         let next = table.reach(above[0], OneStep::LastChild, Some(Some(3)));
         next.unwrap()
@@ -549,7 +582,7 @@ fn an_installed_rule_names_either_class_and_a_built_in_one_the_seen() {
             (Origin::Installed, installed),
             (Origin::DeveloperFolder, installed),
         ] {
-            let outcome = Judge::new(&table, origin).window(rule);
+            let outcome = Judge::new(&table, origin).window(OWN, rule);
             assert_eq!(outcome == Outcome::Matched(()), is, "{rule:?} {origin:?}");
         }
     }
@@ -557,18 +590,31 @@ fn an_installed_rule_names_either_class_and_a_built_in_one_the_seen() {
 
 #[test]
 fn the_current_focus_is_no_step() {
+    /// The focus is numbered first.
+    const OWN: ControlNumber = ControlNumber(1);
+    let on_focus = |table: &Table, matched: &str| {
+        let matched = format!("kind = \"focus\"\n{matched}");
+        let module = module(
+            "event-rules",
+            "backend = \"msaa\"",
+            &matched,
+            "event = \"silent\"",
+        );
+        let rule = &module.event_rules.first().unwrap().rule;
+        Judge::new(table, Origin::BuiltIn).event(OWN, rule, &FOCUS)
+    };
     let on = "ancestor.role = \"window\"\ncurrent-focus.role = \"list\"";
-    let silent = "event = \"silent\"";
     let without = "ancestor.role = \"window\"\ncurrent-focus.missing = true";
-    let mut table = Table::new(22_631, same, Some(0), Some(Some(1)));
+    let mut table = Table::new(22_631, keys, same, Some(Some(1)));
+    assert_eq!(table.control(Some(0)), OWN);
     let above = table.list(OWN, Many::Ancestors, [Some(2)], End::Whole);
     table.tell(above[0], role(Role::Window));
     let focus = table.focus().unwrap();
     let role_of_it = Question::Fact(focus, Ask::Role);
-    assert_eq!(asks(on_focus(&table, on, silent)), [role_of_it].into());
-    assert_eq!(on_focus(&table, without, silent), Outcome::Not);
+    assert_eq!(asks(on_focus(&table, on)), [role_of_it].into());
+    assert_eq!(on_focus(&table, without), Outcome::Not);
     table.tell(focus, role(Role::List));
-    assert_eq!(on_focus(&table, on, silent), Outcome::Matched(None));
+    assert_eq!(on_focus(&table, on), Outcome::Matched(None));
 }
 
 #[test]
@@ -582,17 +628,44 @@ fn a_rule_is_for_its_own_events_and_interfaces() {
         rule,
         "event = \"refuse\"",
     );
-    let of = |kind, activity: Option<&str>| {
-        let happened = Happened::Uia {
-            kind,
-            property: None,
-            activity: activity.map(str::to_owned),
-        };
-        judge.event(&events.event_rules.first().unwrap().rule, &happened)
+    let of = |happened| judge.event(OWN, &events.event_rules.first().unwrap().rule, &happened);
+    let notified = |activity: &str| Happened::UiaNotification {
+        activity: activity.to_owned(),
     };
-    assert_eq!(of(UiaKind::Notification, Some(" ")), Outcome::Matched(None));
-    assert_eq!(of(UiaKind::Notification, Some("a")), Outcome::Not);
-    assert_eq!(of(UiaKind::Alert, Some(" ")), Outcome::Not);
+    assert_eq!(of(notified(" ")), Outcome::Matched(None));
+    assert_eq!(of(notified("a")), Outcome::Not);
+    assert_eq!(of(Happened::Uia(UiaPlainKind::Alert)), Outcome::Not);
+    let changes = module(
+        "event-rules",
+        "backend = \"uia\"",
+        "kind = \"state-change\"\nproperty = \"toggle-state\"",
+        "event = \"refuse\"",
+    );
+    let of = |property| {
+        let rule = &changes.event_rules.first().unwrap().rule;
+        judge.event(OWN, rule, &Happened::UiaChange(property))
+    };
+    assert_eq!(of(Property::ToggleState), Outcome::Matched(None));
+    assert_eq!(of(Property::IsEnabled), Outcome::Not);
+    assert_eq!(of(Property::Name), Outcome::Not);
+    let ids = module(
+        "event-rules",
+        "backend = \"msaa\"",
+        "kind = \"show\"\nobject-id = -4\nchild-id = 3",
+        "event = \"refuse\"",
+    );
+    let of = |object_id, child_id| {
+        let happened = Happened::Msaa {
+            kind: MsaaKind::Show,
+            object_id,
+            child_id,
+        };
+        judge.event(OWN, &ids.event_rules.first().unwrap().rule, &happened)
+    };
+    assert_eq!(of(-4, 3), Outcome::Matched(None));
+    for (object_id, child_id) in [(-4, 2), (-4, 4), (3, -4), (0, 3)] {
+        assert_eq!(of(object_id, child_id), Outcome::Not);
+    }
     let controls = module(
         "control-rules",
         "backend = \"uia\"",
@@ -600,7 +673,7 @@ fn a_rule_is_for_its_own_events_and_interfaces() {
         "clear = \"name\"",
     );
     let rule = &controls.control_rules.first().unwrap().rule;
-    assert_eq!(judge.control(rule, Backend::Msaa), Outcome::Not);
+    assert_eq!(judge.control(OWN, rule, Backend::Msaa), Outcome::Not);
     let role = Question::Fact(OWN, Ask::Role);
-    assert_eq!(asks(judge.control(rule, Backend::Uia)), [role].into());
+    assert_eq!(asks(judge.control(OWN, rule, Backend::Uia)), [role].into());
 }

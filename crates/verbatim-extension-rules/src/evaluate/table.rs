@@ -1,6 +1,7 @@
 //! The answers one judgement has.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::hash::Hash;
 
 use verbatim_model::{ProgramVersion, Role, StateSet};
 use verbatim_rule_types::{ControlType, OneStep, Pattern, Presentation, Text};
@@ -161,6 +162,15 @@ pub(super) struct List {
     pub(super) end: End,
 }
 
+/// What became of a [`Way::Many`].
+#[derive(Clone, Debug)]
+pub(super) enum Listed {
+    /// It led to these.
+    To(List),
+    /// The control no longer answers.
+    Unreadable,
+}
+
 /// Where a way to one control led.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Led {
@@ -168,6 +178,8 @@ pub(super) enum Led {
     To(ControlNumber),
     /// To none.
     Nowhere,
+    /// The control it starts from no longer answers.
+    Unreadable,
 }
 
 impl Led {
@@ -178,7 +190,7 @@ impl Led {
     const fn control(self) -> Option<ControlNumber> {
         match self {
             Self::To(control) => Some(control),
-            Self::Nowhere => None,
+            Self::Nowhere | Self::Unreadable => None,
         }
     }
 }
@@ -190,7 +202,7 @@ struct Control {
     one: BTreeMap<OneStep, Led>,
     /// Nowhere for a child of another.
     named: BTreeMap<NamedBy, Led>,
-    many: BTreeMap<Many, List>,
+    many: BTreeMap<Many, Listed>,
 }
 
 /// The answers, without what tells one control from another.
@@ -223,36 +235,49 @@ impl Known {
         self.control(of).named.get(&by).copied()
     }
 
-    pub(super) fn many(&self, of: ControlNumber, many: Many) -> Option<&List> {
+    /// The list a way gave. A whole one that another rule asked for serves
+    /// where a shorter one has no answer of its own.
+    pub(super) fn many(&self, of: ControlNumber, many: Many) -> Option<&Listed> {
         let lists = &self.control(of).many;
-        match many {
-            Many::Ancestors | Many::Children => lists.get(&many),
-            // The whole list serves as well.
+        lists.get(&many).or_else(|| match many {
+            Many::Ancestors | Many::Children => None,
             Many::ChildrenToActive | Many::ChildrenPast(_) => {
-                lists.get(&Many::Children).or_else(|| lists.get(&many))
+                lists.get(&Many::Children).filter(|listed| match listed {
+                    Listed::To(list) => list.end != End::Unread,
+                    Listed::Unreadable => false,
+                })
             }
-        }
+        })
     }
 }
 
-/// The answers one judgement has, for all the rules judged in it. It is dropped
-/// with the judgement, since a fact kept for a later one may have changed.
+/// The answers one judgement has, for all the rules and all the controls judged
+/// in it. It is dropped with the judgement, since a fact kept for a later one may
+/// have changed.
 ///
 /// `I` is what tells one control from another, so that a control reached twice
-/// is asked once.
+/// is asked once, and `K` a part of it to find it by.
 #[derive(Clone, Debug)]
-pub struct Table<I> {
+pub struct Table<I, K> {
     known: Known,
     /// Of each control, by its number.
     identities: Vec<I>,
+    /// Those with each key, in the order of their numbers.
+    by_key: HashMap<K, Vec<ControlNumber>>,
+    keys: fn(&I) -> Vec<K>,
     same: fn(&I, &I) -> bool,
 }
 
-impl<I> Table<I> {
-    /// A table of the control or window judged, with nothing known of it.
-    /// `focus` is the control that has the focus now, if there is one. `same`
-    /// is false for a control that nothing tells from another, itself included.
-    pub fn new(windows_build: u32, same: fn(&I, &I) -> bool, own: I, focus: Option<I>) -> Self {
+impl<I, K: Eq + Hash> Table<I, K> {
+    /// A table with no control but the one that has the focus now, if there is
+    /// one. `same` is false for a control that nothing tells from another, itself
+    /// included. Two that are the same share one of their `keys` at least.
+    pub fn new(
+        windows_build: u32,
+        keys: fn(&I) -> Vec<K>,
+        same: fn(&I, &I) -> bool,
+        focus: Option<I>,
+    ) -> Self {
         let mut table = Self {
             known: Known {
                 windows_build,
@@ -261,10 +286,11 @@ impl<I> Table<I> {
                 nothing: Control::default(),
             },
             identities: Vec::new(),
+            by_key: HashMap::new(),
+            keys,
             same,
         };
-        table.add(own);
-        table.known.focus = focus.map(|focus| table.number(focus));
+        table.known.focus = focus.map(|focus| table.control(focus));
         table
     }
 
@@ -285,25 +311,41 @@ impl<I> Table<I> {
         self.identities.get(of.0)
     }
 
-    /// Adds a control that is not in the table.
-    fn add(&mut self, identity: I) -> ControlNumber {
+    /// The number of a control, or window, to judge rules for. All that are
+    /// read together are judged in one table, so that what is near several of
+    /// them is asked once.
+    pub fn control(&mut self, identity: I) -> ControlNumber {
+        self.number_among(self.identities.len(), identity)
+    }
+
+    /// The number of a control, one of the first `among`, or a new one.
+    fn number_among(&mut self, among: usize, identity: I) -> ControlNumber {
+        let keys = (self.keys)(&identity);
+        let is_it = |number: &ControlNumber| {
+            let known = self.identities.get(number.0);
+            number.0 < among && known.is_some_and(|known| (self.same)(known, &identity))
+        };
+        let by_each = keys.iter().filter_map(|key| {
+            let mut found = self.by_key.get(key)?.iter().copied();
+            found.find(is_it)
+        });
+        if let Some(number) = by_each.min() {
+            return number;
+        }
         let number = ControlNumber(self.identities.len());
+        for key in keys {
+            self.by_key.entry(key).or_default().push(number);
+        }
         self.identities.push(identity);
         self.known.controls.push(Control::default());
         number
     }
 
-    /// The number of a control, one of the first `among`, or a new one.
-    fn number_among(&mut self, among: usize, identity: I) -> ControlNumber {
-        let mut known = self.identities.iter().take(among);
-        match known.position(|known| (self.same)(known, &identity)) {
-            Some(number) => ControlNumber(number),
-            None => self.add(identity),
-        }
-    }
-
-    fn number(&mut self, identity: I) -> ControlNumber {
-        self.number_among(self.identities.len(), identity)
+    /// The control that a way led to before, if it is the one found now.
+    fn again(&self, led: Led, found: Option<&I>) -> Option<ControlNumber> {
+        let before = led.control()?;
+        let is_it = (self.same)(self.identity(before)?, found?);
+        is_it.then_some(before)
     }
 
     /// Answers a fact of a control. What a call that failed counts as is
@@ -316,24 +358,28 @@ impl<I> Table<I> {
         }
     }
 
-    /// Answers a [`Way::One`]: the control there, or `None` if there is none
-    /// or the step failed. Gives its number, for its facts.
+    /// Answers a [`Way::One`]: the control there, or `None` if there is none,
+    /// or the step failed though the control it starts from answers. Gives its
+    /// number, for its facts, or `None` if an earlier answer was another control.
     pub fn reach(
         &mut self,
         from: ControlNumber,
         step: OneStep,
         found: Option<I>,
     ) -> Option<ControlNumber> {
-        let found = found.map(|found| self.number(found));
+        if let Some(led) = self.known.one(from, step) {
+            return self.again(led, found.as_ref());
+        }
+        let found = found.map(|found| self.control(found));
         let control = self.known.controls.get_mut(from.0)?;
-        let led = control.one.entry(step).or_insert(Led::from(found));
-        led.control()
+        control.one.insert(step, Led::from(found));
+        found
     }
 
     /// Answers a [`Way::Named`]: the child the control names with that child's
     /// parent, or `None` if it names none. Gives the child's number, for its
     /// facts, or `None` if its parent is another control, when it counts for
-    /// nothing.
+    /// nothing, or if an earlier answer was another child.
     pub fn name(
         &mut self,
         from: ControlNumber,
@@ -345,14 +391,19 @@ impl<I> Table<I> {
             let parent = found.parent.as_ref();
             parent.is_some_and(|parent| (self.same)(parent, of))
         });
-        let own = own.map(|found| self.number(found.child));
+        let own = own.map(|found| found.child);
+        if let Some(led) = self.known.named(from, by) {
+            return self.again(led, own.as_ref());
+        }
+        let own = own.map(|child| self.control(child));
         let control = self.known.controls.get_mut(from.0)?;
-        let led = control.named.entry(by).or_insert(Led::from(own));
-        led.control()
+        control.named.insert(by, Led::from(own));
+        own
     }
 
     /// Answers a [`Way::Many`], in its order; no control is in `found` twice.
-    /// Gives each one's number, for its facts.
+    /// Gives each one's number, for its facts, or none if an earlier answer was
+    /// another list.
     pub fn list(
         &mut self,
         from: ControlNumber,
@@ -360,8 +411,11 @@ impl<I> Table<I> {
         found: impl IntoIterator<Item = I>,
         end: End,
     ) -> Vec<ControlNumber> {
-        // Not compared with each other, which for a list of 1,000 would be half
-        // a million times.
+        let found: Vec<I> = found.into_iter().collect();
+        if let Some(listed) = self.known.control(from).many.get(&many) {
+            return self.listed_again(listed, &found);
+        }
+        // Not compared with each other, since they are known to be several.
         let before = self.identities.len();
         let found = found.into_iter();
         let controls: Vec<ControlNumber> =
@@ -372,8 +426,27 @@ impl<I> Table<I> {
         let Some(control) = self.known.controls.get_mut(from.0) else {
             return Vec::new();
         };
-        let list = List { controls, end };
-        control.many.entry(many).or_insert(list).controls.clone()
+        let list = List {
+            controls: controls.clone(),
+            end,
+        };
+        control.many.insert(many, Listed::To(list));
+        controls
+    }
+
+    /// The controls of an earlier list, if they are those found now.
+    fn listed_again(&self, listed: &Listed, found: &[I]) -> Vec<ControlNumber> {
+        let Listed::To(List { controls, .. }) = listed else {
+            return Vec::new();
+        };
+        let mut pairs = controls.iter().zip(found);
+        let is_same = controls.len() == found.len()
+            && pairs.all(|(before, now)| self.again(Led::To(*before), Some(now)).is_some());
+        if is_same {
+            controls.clone()
+        } else {
+            Vec::new()
+        }
     }
 
     /// The parent of a control and of each of its ancestors, as their list
@@ -389,38 +462,58 @@ impl<I> Table<I> {
         }
     }
 
-    /// Ends a round: what of `asked` has no answer gets none, so that nothing is
-    /// asked twice. A fact is unreadable, and a way leads nowhere.
-    pub fn settle(&mut self, asked: &Questions) {
-        for question in asked.iter() {
-            match question {
-                Question::Fact(of, ask) => self.tell(of, Told::unreadable(ask)),
-                Question::Way(from, Way::One(step)) => {
-                    self.reach(from, step, None);
-                }
-                Question::Way(from, Way::Named(by)) => {
-                    self.name(from, by, None);
-                }
-                Question::Way(from, Way::Many(many)) => {
-                    self.list(from, many, [], End::Unread);
-                }
-                Question::There(from, way, ask) => {
-                    for of in self.led_to(from, way) {
-                        self.tell(of, Told::unreadable(ask));
-                    }
-                }
-            }
+    /// Ends a round: `answer` puts in the answers to all that was asked, for as
+    /// many rules and controls as were judged. What it leaves out is unreadable,
+    /// since the control no longer answers, so nothing is asked twice.
+    pub fn round(&mut self, asked: Questions, answer: impl FnOnce(&mut Self, &Questions)) {
+        answer(self, &asked);
+        for question in asked {
+            self.settle(question);
         }
     }
 
-    /// The controls a way that was answered led to.
+    /// Makes a question unreadable if it has no answer.
+    fn settle(&mut self, asked: Question) {
+        let (from, way) = match asked {
+            Question::Fact(of, ask) => return self.tell(of, Told::unreadable(ask)),
+            Question::Way(from, way) => (from, way),
+            Question::There(from, way, ask) => {
+                for of in self.led_to(from, way) {
+                    self.tell(of, Told::unreadable(ask));
+                }
+                return;
+            }
+        };
+        // A whole list of children serves as an answer.
+        let is_listed = matches!(way, Way::Many(many) if self.known.many(from, many).is_some());
+        let Some(control) = self.known.controls.get_mut(from.0) else {
+            return;
+        };
+        match way {
+            Way::One(step) => {
+                control.one.entry(step).or_insert(Led::Unreadable);
+            }
+            Way::Named(by) => {
+                control.named.entry(by).or_insert(Led::Unreadable);
+            }
+            Way::Many(many) if !is_listed => {
+                control.many.insert(many, Listed::Unreadable);
+            }
+            Way::Many(_) => {}
+        }
+    }
+
+    /// The controls that the answer to this way itself led to, and not those of
+    /// a longer list that serves in its place, of which nothing was asked.
     fn led_to(&self, from: ControlNumber, way: Way) -> Vec<ControlNumber> {
         let one = match way {
             Way::One(step) => self.known.one(from, step),
             Way::Named(by) => self.known.named(from, by),
             Way::Many(many) => {
-                let list = self.known.many(from, many);
-                return list.map_or_else(Vec::new, |list| list.controls.clone());
+                return match self.known.control(from).many.get(&many) {
+                    Some(Listed::To(list)) => list.controls.clone(),
+                    Some(Listed::Unreadable) | None => Vec::new(),
+                };
             }
         };
         one.and_then(Led::control).into_iter().collect()

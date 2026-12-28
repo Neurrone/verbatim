@@ -7,17 +7,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use verbatim_extension_rules::{
     Answer, Ask, Class, ControlNumber, End, Happened, Judge, Many, Module, NamedBy, NamedChild,
-    Origin, Outcome, Question, Questions, Table, Told, Way,
+    Origin, Outcome, Question, Questions, Told, Way,
 };
 use verbatim_model::{ProgramVersion, Role, State, StateSet};
 use verbatim_rule_types::{
     ControlRule, ControlType, Event, EventRule, OneStep, Pattern, Presentation, Rule, StateName,
-    Text, Vocabulary as _, WindowRule,
+    Text, UiaKind, UiaPlainKind, Vocabulary as _, WindowRule,
 };
 
 use crate::files::ported;
 
-const OWN: ControlNumber = ControlNumber::OWN;
+type Table = verbatim_extension_rules::Table<u64, u64>;
+
 const WINDOWS_BUILD: u32 = 22_631;
 
 /// The most rounds a ported rule takes, whatever is answered: its own facts, and
@@ -52,7 +53,12 @@ fn all_rules(modules: &[(String, Module)]) -> Vec<(String, AnyRule<'_>)> {
 }
 
 /// What the table says of the rule, without what its action takes.
-fn judged(rule: AnyRule<'_>, happened: Option<&Happened>, table: &Table<u64>) -> Outcome<()> {
+fn judged(
+    rule: AnyRule<'_>,
+    happened: Option<&Happened>,
+    table: &Table,
+    own: ControlNumber,
+) -> Outcome<()> {
     fn without<T>(outcome: Outcome<T>) -> Outcome<()> {
         match outcome {
             Outcome::Matched(_) => Outcome::Matched(()),
@@ -63,10 +69,10 @@ fn judged(rule: AnyRule<'_>, happened: Option<&Happened>, table: &Table<u64>) ->
     }
     let judge = Judge::new(table, Origin::BuiltIn);
     match rule {
-        AnyRule::Window(rule) => judge.window(rule),
-        AnyRule::Event(rule) => without(judge.event(rule, happened.unwrap())),
+        AnyRule::Window(rule) => judge.window(own, rule),
+        AnyRule::Event(rule) => without(judge.event(own, rule, happened.unwrap())),
         AnyRule::Control(rule) => {
-            without(judge.control(rule, *rule.backends.each().first().unwrap()))
+            without(judge.control(own, rule, *rule.backends.each().first().unwrap()))
         }
     }
 }
@@ -90,14 +96,14 @@ fn events(rule: AnyRule<'_>, words: &Words) -> Vec<Option<Happened>> {
                 }
             }
             Event::Uia(kind) => {
-                let properties = kind.properties().iter().copied().map(Some);
-                for property in properties.chain([None]) {
+                let plain = UiaPlainKind::ALL.iter().find(|plain| plain.kind() == kind);
+                found.extend(plain.map(|plain| Some(Happened::Uia(*plain))));
+                let changes = kind.properties().iter();
+                found.extend(changes.map(|property| Some(Happened::UiaChange(*property))));
+                if kind == UiaKind::Notification {
                     found.extend(words.texts.iter().map(|activity| {
-                        Some(Happened::Uia {
-                            kind,
-                            property,
-                            activity: Some(activity.clone()),
-                        })
+                        let activity = activity.clone();
+                        Some(Happened::UiaNotification { activity })
                     }));
                 }
             }
@@ -112,13 +118,13 @@ fn drive(
     name: &str,
     rule: AnyRule<'_>,
     happened: Option<&Happened>,
-    table: &mut Table<u64>,
-    mut answer: impl FnMut(&mut Table<u64>, &Questions),
+    (table, own): (&mut Table, ControlNumber),
+    mut answer: impl FnMut(&mut Table, &Questions),
 ) -> (Outcome<()>, usize) {
     let mut asked = BTreeSet::new();
     let mut rounds = 0;
     loop {
-        let questions = match judged(rule, happened, table) {
+        let questions = match judged(rule, happened, table, own) {
             Outcome::Open(questions) => questions,
             end @ (Outcome::Matched(()) | Outcome::Not | Outcome::OverLimit) => {
                 return (end, rounds);
@@ -133,16 +139,15 @@ fn drive(
         let price = |question| match question {
             Question::Fact(_, Ask::ApplicationVersion) => 2,
             Question::Fact(
-                OWN,
+                of,
                 Ask::FocusInside | Ask::Supports(Pattern::Selection | Pattern::Table),
-            ) => 1,
-            Question::Fact(OWN, _) => 0,
+            ) if of == own => 1,
+            Question::Fact(of, _) if of == own => 0,
             Question::Fact(..) | Question::Way(..) | Question::There(..) => 1,
         };
         let prices: BTreeSet<u8> = questions.iter().map(price).collect();
         assert_eq!(prices.len(), 1, "{name}: {questions:?}");
-        answer(table, &questions);
-        table.settle(&questions);
+        table.round(questions, &mut answer);
     }
 }
 
@@ -152,6 +157,21 @@ fn drive(
 )]
 const fn same(one: &u64, other: &u64) -> bool {
     *one == *other
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "a table takes the keys of identities of any size"
+)]
+fn keys(of: &u64) -> Vec<u64> {
+    vec![*of]
+}
+
+/// A table with this focus, and in it the control that rules are judged for.
+fn table(own: u64, focus: Option<u64>) -> (Table, ControlNumber) {
+    let mut table = Table::new(WINDOWS_BUILD, keys, same, focus);
+    let own = table.control(own);
+    (table, own)
 }
 
 /// The scripted world: a dialog in a window, with a label, a list of two items
@@ -195,7 +215,7 @@ fn id(of: usize) -> u64 {
     u64::try_from(of).unwrap()
 }
 
-fn place(table: &Table<u64>, of: ControlNumber) -> usize {
+fn place(table: &Table, of: ControlNumber) -> usize {
     usize::try_from(*table.identity(of).unwrap()).unwrap()
 }
 
@@ -216,7 +236,7 @@ fn told_by_world(of: usize, ask: Ask) -> Option<Told> {
     })
 }
 
-fn answer_from_world(table: &mut Table<u64>, questions: &Questions) {
+fn answer_from_world(table: &mut Table, questions: &Questions) {
     for question in questions.iter() {
         let (from, way) = match question {
             Question::Fact(of, ask) => {
@@ -268,12 +288,12 @@ fn every_ported_rule_is_judged_to_its_end_for_every_control_of_a_world() {
         let words = Words::of(rule);
         for own in 0..WORLD.len() {
             for happened in events(rule, &words) {
-                let mut table = Table::new(WINDOWS_BUILD, same, id(own), Some(5));
+                let (mut table, own) = table(id(own), Some(5));
                 drive(
                     &name,
                     rule,
                     happened.as_ref(),
-                    &mut table,
+                    (&mut table, own),
                     answer_from_world,
                 );
             }
@@ -450,11 +470,11 @@ impl Words {
 fn answer_to_suit(
     words: &Words,
     next: &Cell<u64>,
-    is_possible: impl Fn(&Table<u64>) -> bool,
-    table: &mut Table<u64>,
+    is_possible: impl Fn(&Table) -> bool,
+    table: &mut Table,
     questions: &Questions,
 ) {
-    let tell = |table: &mut Table<u64>, of, ask| {
+    let tell = |table: &mut Table, of, ask| {
         let suits = words.answers(ask).into_iter().find(|told| {
             let mut tried = table.clone();
             tried.tell(of, told.clone());
@@ -529,15 +549,15 @@ fn every_ported_rule_applies_where_its_facts_hold() {
         let applies = events(rule, &words).iter().any(|happened| {
             [Some(1), None].into_iter().any(|focus| {
                 let happened = happened.as_ref();
-                let mut table = Table::new(WINDOWS_BUILD, same, 0, focus);
-                let is_possible = |table: &Table<u64>| {
-                    let outcome = judged(rule, happened, table);
+                let (mut table, own) = table(0, focus);
+                let is_possible = |table: &Table| {
+                    let outcome = judged(rule, happened, table, own);
                     matches!(outcome, Outcome::Open(_) | Outcome::Matched(()))
                 };
-                let answer = |table: &mut Table<u64>, questions: &Questions| {
+                let answer = |table: &mut Table, questions: &Questions| {
                     answer_to_suit(&words, &next, is_possible, table, questions);
                 };
-                let (end, rounds) = drive(&name, rule, happened, &mut table, answer);
+                let (end, rounds) = drive(&name, rule, happened, (&mut table, own), answer);
                 most = most.max(rounds);
                 end == Outcome::Matched(())
             })

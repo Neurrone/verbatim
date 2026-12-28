@@ -66,6 +66,22 @@ crate::names! {
         MenuStart = "menu-start",
     }
 
+    /// The kinds of event UI Automation sends that carry nothing but their
+    /// control: no property, as a change does, and no activity.
+    UiaPlainKind {
+        Focus = "focus",
+        Foreground = "foreground",
+        MenuStart = "menu-start",
+        Alert = "alert",
+        Selection = "selection",
+        SelectionAdd = "selection-add",
+        SelectionRemove = "selection-remove",
+        LiveRegionChange = "live-region-change",
+        WindowOpen = "window-open",
+        ToolTipOpen = "tool-tip-open",
+        TextChange = "text-change",
+    }
+
     /// The property whose change a UI Automation event tells.
     #[derive(serde::Serialize, serde::Deserialize)]
     Property {
@@ -333,9 +349,55 @@ impl UiaKind {
     }
 }
 
+impl UiaPlainKind {
+    /// The same among every kind.
+    #[must_use]
+    pub const fn kind(self) -> UiaKind {
+        match self {
+            Self::Focus => UiaKind::Focus,
+            Self::Foreground => UiaKind::Foreground,
+            Self::MenuStart => UiaKind::MenuStart,
+            Self::Alert => UiaKind::Alert,
+            Self::Selection => UiaKind::Selection,
+            Self::SelectionAdd => UiaKind::SelectionAdd,
+            Self::SelectionRemove => UiaKind::SelectionRemove,
+            Self::LiveRegionChange => UiaKind::LiveRegionChange,
+            Self::WindowOpen => UiaKind::WindowOpen,
+            Self::ToolTipOpen => UiaKind::ToolTipOpen,
+            Self::TextChange => UiaKind::TextChange,
+        }
+    }
+}
+
+impl Property {
+    /// The kind of event that tells its change.
+    #[must_use]
+    pub const fn change(self) -> UiaKind {
+        match self {
+            Self::Name => UiaKind::NameChange,
+            Self::HelpText => UiaKind::DescriptionChange,
+            Self::ItemStatus => UiaKind::ItemStatusChange,
+            Self::Value => UiaKind::ValueChange,
+            Self::ExpandState | Self::ToggleState | Self::IsEnabled => UiaKind::StateChange,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_uia_kind_is_plain_or_a_change_or_a_notification() {
+        for kind in UiaKind::ALL {
+            let plain = UiaPlainKind::ALL.iter().filter(|each| each.kind() == *kind);
+            let changes = Property::ALL.iter().copied();
+            let changes: Vec<_> = changes.filter(|each| each.change() == *kind).collect();
+            assert_eq!(changes, kind.properties(), "{kind:?}");
+            let is_other = *kind == UiaKind::Notification || !changes.is_empty();
+            assert_eq!(plain.count(), usize::from(!is_other), "{kind:?}");
+        }
+    }
 
     #[test]
     fn every_focus_kind_is_sent_by_both_backends() {

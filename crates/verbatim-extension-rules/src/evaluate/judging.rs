@@ -1,8 +1,6 @@
 //! The judging of one rule: the facts of a control, the steps to others, and
 //! the limit of how many of those it looks at.
 
-use std::collections::BTreeSet;
-
 use verbatim_model::{ProgramVersion, State};
 use verbatim_rule_types::{
     ChildCount, ControlPath, MOST_CONTROLS_SEEN, NumberTest, OneOrMore, Relative, Text, TextTest,
@@ -10,7 +8,7 @@ use verbatim_rule_types::{
 
 use super::holds::Holds;
 use super::question::{ControlNumber, Many, NamedBy, Price, Question, Questions, Way};
-use super::table::{Answer, Ask, End, Facts, Known, Led};
+use super::table::{Answer, Ask, End, Facts, Known, Led, Listed};
 use super::truth::{Open, OpenSoFar, Paths, Truth, every};
 use super::values::Passes as _;
 use crate::file::Origin;
@@ -26,8 +24,6 @@ pub(super) enum Subject {
 }
 
 impl Subject {
-    pub(super) const OWN: Self = Self::Here(ControlNumber::OWN);
-
     const fn ask(self, ask: Ask) -> Question {
         match self {
             Self::Here(of) => Question::Fact(of, ask),
@@ -65,20 +61,30 @@ impl Holds<Subject> for Readable {
 /// One rule being judged.
 pub(super) struct Judging<'a> {
     pub(super) known: &'a Known,
+    /// The control, or the window, it is judged for.
+    of: ControlNumber,
     /// Whose rule it is.
     pub(super) origin: Origin,
-    /// The other controls it looked at.
-    looked: BTreeSet<ControlNumber>,
+    /// Whether it looked at each control, by its number, as far as it did.
+    looked: Vec<bool>,
+    /// How many others than its own it looked at.
+    others: u16,
 }
 
 impl<'a> Judging<'a> {
-    pub(super) const fn new(known: &'a Known, origin: Origin) -> Self {
-        let looked = BTreeSet::new();
+    pub(super) const fn new(known: &'a Known, of: ControlNumber, origin: Origin) -> Self {
         Self {
             known,
+            of,
             origin,
-            looked,
+            looked: Vec::new(),
+            others: 0,
         }
+    }
+
+    /// What the rule is judged for.
+    pub(super) const fn own(&self) -> Subject {
+        Subject::Here(self.of)
     }
 
     /// Whether a fact passes `test`. `get` takes it from what is known of a
@@ -146,10 +152,17 @@ impl<'a> Judging<'a> {
 
     /// Counts a control as looked at.
     fn look(&mut self, at: ControlNumber) -> Truth<ControlNumber> {
-        if at != ControlNumber::OWN {
-            self.looked.insert(at);
+        if self.looked.len() <= at.0 {
+            self.looked.resize(at.0.saturating_add(1), false);
         }
-        if self.looked.len() > usize::from(MOST_CONTROLS_SEEN) {
+        if let Some(is_looked) = self.looked.get_mut(at.0)
+            && !*is_looked
+            && at != self.of
+        {
+            *is_looked = true;
+            self.others = self.others.saturating_add(1);
+        }
+        if self.others > MOST_CONTROLS_SEEN {
             Truth::OverLimit
         } else {
             Truth::Yes(at)
@@ -193,12 +206,16 @@ impl<'a> Judging<'a> {
             Relative::Ancestor => self.first(from, Many::Ancestors, matcher, matcher),
             Relative::Child => self.first(from, Many::Children, matcher, matcher),
             Relative::One(_) | Relative::ActiveChild => {
-                self.to(from, relative, matcher).then(|at| {
-                    let within = matcher.holds(self, Subject::Here(at));
-                    within.map(|paths| (at, paths))
+                self.to(from, relative, matcher).then(|at| match at {
+                    Some(at) => {
+                        let within = matcher.holds(self, Subject::Here(at));
+                        within.map(|paths| Some((at, paths)))
+                    }
+                    None => Truth::Yes(None),
                 })
             }
         });
+        let found = found.then(there);
         found.no_cheaper_than(Price::Nearby).map(|(at, paths)| {
             let below = paths.into_iter().map(|(mut path, at)| {
                 path.insert(0, relative);
@@ -211,46 +228,51 @@ impl<'a> Judging<'a> {
     /// Whether there is no control at `relative`.
     pub(super) fn is_missing(&mut self, of: Subject, relative: Relative) -> Truth {
         let found = Self::here(of).then(|from| self.to(from, relative, &Anything));
-        found.map(|_| Paths::new()).not()
+        found.then(|at| Truth::of(at.is_none()))
     }
 
-    /// The control at `relative`, the first of several. `wanted` says what to
-    /// ask with it.
+    /// The control at `relative`, the first of several, or `None` where there is
+    /// none. It is false if `from` no longer answers, when no test of it is true,
+    /// for its absence included. `wanted` says what to ask with it.
     fn to(
         &mut self,
         from: ControlNumber,
         relative: Relative,
         wanted: &dyn Holds<Subject>,
-    ) -> Truth<ControlNumber> {
+    ) -> Truth<Option<ControlNumber>> {
         match relative {
             Relative::One(step) => match self.known.one(from, step) {
                 None => self.ask(from, Way::One(step), wanted),
-                Some(Led::Nowhere) => Truth::No,
-                Some(Led::To(at)) => self.look(at),
+                Some(Led::Unreadable) => Truth::No,
+                Some(Led::Nowhere) => Truth::Yes(None),
+                Some(Led::To(at)) => self.look(at).map(Some),
             },
             Relative::Ancestor => {
                 let first = self.first(from, Many::Ancestors, &Anything, wanted);
-                first.map(|(at, _)| at)
+                first.map(control_of)
             }
             Relative::Child => {
                 let first = self.first(from, Many::Children, &Anything, wanted);
-                first.map(|(at, _)| at)
+                first.map(control_of)
             }
             Relative::ActiveChild => self.active_child(from, wanted),
         }
     }
 
-    /// The first of a list of which `matcher` holds. `wanted` says what to ask
-    /// with the list.
+    /// The first of a list of which `matcher` holds, or `None` where there is
+    /// none, and false if `from` no longer answers. `wanted` says what to ask with
+    /// the list.
     fn first(
         &mut self,
         from: ControlNumber,
         many: Many,
         matcher: &dyn Holds<Subject>,
         wanted: &dyn Holds<Subject>,
-    ) -> Truth<(ControlNumber, Paths)> {
-        let Some(list) = self.known.many(from, many) else {
-            return self.ask(from, Way::Many(many), wanted);
+    ) -> Truth<Option<(ControlNumber, Paths)>> {
+        let list = match self.known.many(from, many) {
+            None => return self.ask(from, Way::Many(many), wanted),
+            Some(Listed::Unreadable) => return Truth::No,
+            Some(Listed::To(list)) => list,
         };
         let mut open = OpenSoFar::default();
         for at in &list.controls {
@@ -258,13 +280,13 @@ impl<'a> Judging<'a> {
             match is_it.then(|at| matcher.holds(self, Subject::Here(at))) {
                 Truth::No => {}
                 // An earlier one that is open may be it instead.
-                Truth::Yes(paths) => return open.or(Truth::Yes((*at, paths))),
+                Truth::Yes(paths) => return open.or(Truth::Yes(Some((*at, paths)))),
                 Truth::Open(more) => open.add(more),
                 Truth::OverLimit => return open.or(Truth::OverLimit),
             }
         }
         open.or(match list.end {
-            End::Whole | End::Unread => Truth::No,
+            End::Whole | End::Unread => Truth::Yes(None),
             End::More => Truth::OverLimit,
         })
     }
@@ -276,13 +298,13 @@ impl<'a> Judging<'a> {
         &mut self,
         from: ControlNumber,
         wanted: &dyn Holds<Subject>,
-    ) -> Truth<ControlNumber> {
+    ) -> Truth<Option<ControlNumber>> {
         let wanted = ActiveAnd(wanted);
         let mut open = OpenSoFar::default();
         for by in [NamedBy::Focus, NamedBy::Selection] {
             let named = match self.known.named(from, by) {
                 None => self.ask(from, Way::Named(by), &wanted),
-                Some(Led::Nowhere) => Truth::No,
+                Some(Led::Nowhere | Led::Unreadable) => Truth::No,
                 Some(Led::To(at)) => self.look(at).then(|at| {
                     let is_active = Active.holds(self, Subject::Here(at));
                     is_active.map(|_| at)
@@ -290,7 +312,7 @@ impl<'a> Judging<'a> {
             };
             match named {
                 Truth::No => {}
-                Truth::Yes(at) => return open.or(Truth::Yes(at)),
+                Truth::Yes(at) => return open.or(Truth::Yes(Some(at))),
                 Truth::Open(more) => open.add(more),
                 Truth::OverLimit => return open.or(Truth::OverLimit),
             }
@@ -298,7 +320,7 @@ impl<'a> Judging<'a> {
         match open.or(Truth::No) {
             Truth::No => {
                 let first = self.first(from, Many::ChildrenToActive, &Active, &wanted);
-                first.map(|(at, _)| at)
+                first.map(control_of)
             }
             other @ (Truth::Yes(_) | Truth::Open(_) | Truth::OverLimit) => other,
         }
@@ -311,8 +333,10 @@ impl<'a> Judging<'a> {
 
     fn counts(&mut self, from: ControlNumber, count: ChildCount) -> Truth {
         let past = Many::ChildrenPast(count);
-        let Some(list) = self.known.many(from, past) else {
-            return Truth::open(Price::Nearby, Question::Way(from, Way::Many(past)));
+        let list = match self.known.many(from, past) {
+            None => return Truth::open(Price::Nearby, Question::Way(from, Way::Many(past))),
+            Some(Listed::Unreadable) => return Truth::No,
+            Some(Listed::To(list)) => list,
         };
         let count = usize::from(count.get());
         for at in list.controls.iter().take(count.saturating_add(1)) {
@@ -334,7 +358,7 @@ impl<'a> Judging<'a> {
     ) -> Truth<ControlNumber> {
         let last = path.steps().count();
         let mut so_far = Vec::new();
-        let mut at = ControlNumber::OWN;
+        let mut at = self.of;
         for step in path.steps() {
             so_far.push(step);
             at = if let Some(found) = found.get(&so_far) {
@@ -345,7 +369,7 @@ impl<'a> Judging<'a> {
                 } else {
                     &Anything
                 };
-                match self.to(at, step, wanted) {
+                match self.to(at, step, wanted).then(there) {
                     Truth::Yes(at) => at,
                     other @ (Truth::No | Truth::Open(_) | Truth::OverLimit) => return other,
                 }
@@ -370,7 +394,7 @@ impl<'a> Judging<'a> {
         let readable = Readable(text);
         let at = match path {
             Some(path) => self.along(path, found, &readable),
-            None => Truth::Yes(ControlNumber::OWN),
+            None => Truth::Yes(self.of),
         };
         at.then(|at| {
             let is_read = readable.holds(self, Subject::Here(at));
@@ -380,6 +404,16 @@ impl<'a> Judging<'a> {
             })
         })
     }
+}
+
+/// The control of what a list gave.
+fn control_of(first: Option<(ControlNumber, Paths)>) -> Option<ControlNumber> {
+    first.map(|(at, _)| at)
+}
+
+/// What a way led to, for what holds only of a control that is there.
+fn there<T>(found: Option<T>) -> Truth<T> {
+    found.map_or(Truth::No, Truth::Yes)
 }
 
 /// Holds of a control that is focused or selected.

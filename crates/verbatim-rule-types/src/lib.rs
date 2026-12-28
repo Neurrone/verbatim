@@ -59,7 +59,7 @@ pub use ids::{ModuleName, RuleId};
 pub use list::OneOrMore;
 pub use names::{
     Behaviour, ControlType, EarlyText, FocusKind, MsaaKind, OneStep, Pattern, Presentation,
-    Property, Relative, SpokenText, Text, Transform, UiaKind,
+    Property, Relative, SpokenText, Text, Transform, UiaKind, UiaPlainKind,
 };
 pub use planned::{ModelName, OfModel, PlannedName, RoleName, StateName};
 pub use rule::{
