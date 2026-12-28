@@ -1,9 +1,10 @@
 //! The speech reducer's parts: played in order, dropped from the middle, cut,
 //! held and lost, each room asked back given back once.
 
+use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
 
-use verbatim_audio::{NotPushed, RING, RoomNumber};
+use verbatim_audio::{NotPushed, PcmFormat, RING, RoomNumber};
 use verbatim_model::SpeechMark;
 
 use crate::rig::{
@@ -473,4 +474,24 @@ fn a_drop_on_an_earlier_source_rewinds_a_later_one() {
     assert_eq!(probe, [Ok(started(1)), Ok(finished(1))]);
     parts.nothing_more();
     assert_frames(&parts.device.written()[10..], &frames(6, 2_000));
+}
+
+/// Each thing given wakes the audio thread once, however many records it fills, and
+/// audio that fills none does not: 240 frames are three records, and one of 44,100 Hz
+/// is held by its converter.
+#[test]
+fn each_thing_given_wakes_the_audio_thread_once() {
+    let mut harness = harness();
+    let format = PcmFormat::mono(NonZeroU32::new(44_100).unwrap());
+    let wakes = [
+        harness.wakes(|harness| harness.register(1)),
+        harness.wakes(|harness| harness.audio(1, 240, 1_000)),
+        harness.wakes(|harness| harness.lane.frames(part(1), format, &[1_000]).unwrap()),
+        harness.wakes(|harness| harness.mark(1, 1)),
+        harness.wakes(|harness| harness.finish(1)),
+        harness.wakes(|harness| harness.lane.room(RoomNumber(1)).unwrap()),
+        harness.wakes(|harness| harness.control.pause(true)),
+        harness.wakes(|harness| harness.control.lowest(part(2))),
+    ];
+    assert_eq!(wakes, [1, 1, 0, 1, 1, 1, 1, 1]);
 }

@@ -88,6 +88,8 @@ pub(super) struct DeviceState {
     opening: Opening,
     /// Whether it plays white noise, as the mixer last said.
     pub(super) noise: Noise,
+    /// How many times the mixer's lanes and controls have woken the audio thread.
+    pub(super) wakes: u32,
 }
 
 impl DeviceState {
@@ -393,7 +395,10 @@ impl ManualDevice {
 impl DeviceEvents for ManualDevice {
     fn waker(&self) -> Waker {
         let device = self.clone();
-        Arc::new(move || device.play(0))
+        Arc::new(move || {
+            device.state.0.lock().unwrap().wakes += 1;
+            device.play(0);
+        })
     }
 }
 
@@ -902,6 +907,13 @@ impl Harness {
         self.device.settle();
         self.delivered();
         assert_eq!(self.told.try_recv(), Err(mpsc::TryRecvError::Empty));
+    }
+
+    /// How many times `push` wakes the audio thread.
+    pub(super) fn wakes(&mut self, push: impl FnOnce(&mut Self)) -> u32 {
+        let before = self.device.state.0.lock().unwrap().wakes;
+        push(self);
+        self.device.state.0.lock().unwrap().wakes - before
     }
 
     pub(super) fn stops(&self) -> u32 {

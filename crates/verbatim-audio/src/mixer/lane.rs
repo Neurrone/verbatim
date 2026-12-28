@@ -21,14 +21,31 @@ pub struct Lane {
 }
 
 impl Lane {
-    /// Pushes `record` and wakes the audio thread.
+    /// Pushes `record` and wakes the audio thread, whatever it waits for: how far it
+    /// has got, and so whether it would look by itself, is known on it alone.
     pub(super) fn push(&mut self, record: Record) -> Result<(), NotPushed> {
+        self.push_all([record])
+    }
+
+    /// Pushes `records`, up to the first that is refused, and wakes the audio thread
+    /// once if any went.
+    pub(super) fn push_all(
+        &mut self,
+        records: impl IntoIterator<Item = Record>,
+    ) -> Result<(), NotPushed> {
         if self.shared.stopped() {
             return Err(NotPushed::Stopped);
         }
-        self.records.push(record).map_err(|_full| NotPushed::Full)?;
-        (self.shared.waker)();
-        Ok(())
+        let mut any = false;
+        let pushed = records.into_iter().try_for_each(|record| {
+            self.records.push(record).map_err(|_full| NotPushed::Full)?;
+            any = true;
+            Ok(())
+        });
+        if any {
+            (self.shared.waker)();
+        }
+        pushed
     }
 
     /// `sound` in the mixer's format, at `gain`.

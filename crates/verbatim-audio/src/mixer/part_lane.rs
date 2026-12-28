@@ -191,37 +191,34 @@ impl PartLane {
         frames.clear();
         converter.push(samples, &mut frames);
         self.converter = Some(converter);
-        let pushed = self.blocks(generation, &frames);
+        let pushed = self
+            .blocks(generation, &frames)
+            .and_then(|blocks| self.lane.push_all(blocks));
         self.converted = frames;
         pushed
     }
 
-    /// Pushes `frames`, converted, a block to a record. A block is never more
+    /// The records of `frames`, converted, a block to each. A block is never more
     /// than half of what the source may hold, so that each finds room there.
-    fn blocks(
-        &mut self,
-        generation: OutputGeneration,
-        mut frames: &[f32],
-    ) -> Result<(), NotPushed> {
+    fn blocks<'a>(
+        &self,
+        part: OutputGeneration,
+        mut frames: &'a [f32],
+    ) -> Result<impl Iterator<Item = Record> + use<'a>, NotPushed> {
         let format = self.lane.shared.format;
         let framing = Framing::of(format.channels.get()).ok_or_else(|| {
             NotPushed::Unconvertible(format!("{} channels do not fit a record", format.channels))
         })?;
         let most = usize::try_from(source_capacity(format) / 2).unwrap_or(usize::MAX);
         let most = most.max(1).saturating_mul(framing.channels().get());
-        while !frames.is_empty() {
+        Ok(std::iter::from_fn(move || {
             let (piece, _) = frames.split_at(most.min(frames.len()));
             let (block, _) = Block::fill(piece, framing);
             let taken = block.samples().len();
-            if taken == 0 {
-                // A partial frame, which a converter never gives.
-                return Ok(());
-            }
             frames = frames.get(taken..).unwrap_or_default();
-            let part = generation;
-            self.push(Record::Frames { part, block })?;
-        }
-        Ok(())
+            // None is left, or a partial frame, which a converter never gives.
+            (taken > 0).then_some(Record::Frames { part, block })
+        }))
     }
 
     /// Places `mark` at the end of `generation`'s audio so far. A few frames
@@ -270,8 +267,9 @@ impl PartLane {
         if let Some(converter) = &mut self.converter {
             converter.finish(&mut tail);
         }
-        self.blocks(generation, &tail)?;
-        self.push(Record::Finish { part: generation })
+        let blocks = self.blocks(generation, &tail)?;
+        let finish = Record::Finish { part: generation };
+        self.lane.push_all(blocks.chain([finish]))
     }
 
     /// Asks `room` back once all pushed so far has played, or its part is
