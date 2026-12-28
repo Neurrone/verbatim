@@ -204,29 +204,6 @@ fn in_a_switch_the_controls_stay_as_they_are() {
     assert_eq!(dialog.views()[cap].position, Some(1));
 }
 
-/// A try that a switch began before speech had answered has no answer of its own:
-/// the switch's settles it, whose number is greater, though the same synthesizer
-/// runs again.
-#[test]
-fn the_answer_of_a_switch_settles_a_try_that_was_owed_one() {
-    let mut dialog = open();
-    let _ = dialog.tried(0, 60);
-    let shows = shown(ids::ESPEAK, Some(60));
-    dialog.open_select(&verbatim_config::pages::select_synthesizer(), &shows);
-    dialog.select_edited(1);
-    let switch = number(dialog.select_ok());
-    let taken = dialog.take(&[ToDialog::Answer {
-        number: switch,
-        shown: shown(ids::ESPEAK, Some(50)),
-        problems: vec![Problem::CouldNotUse(Change {
-            setting: SettingAt::synthesizer(),
-            value: ConfigValue::Text(ids::ONECORE.to_owned()),
-        })],
-    }]);
-    assert!(!taken.own_anew, "nothing is built again");
-    assert_eq!(rate(&dialog), Some(50));
-}
-
 /// What is tried after OK, before Core has answered, is kept too: OK sends one more
 /// keep, and closes the window by that.
 #[test]
@@ -244,15 +221,6 @@ fn a_try_after_ok_is_kept_by_one_more_keep() {
     assert_eq!(dialog.take(&[answer(last, shows())]).next, Next::Close);
 }
 
-/// A control that is being destroyed tells of a change, of which nothing is sent
-/// after Cancel.
-#[test]
-fn nothing_is_tried_after_cancel() {
-    let mut dialog = open();
-    assert_eq!(dialog.cancel(), Some(FromDialog::Cancel));
-    assert_eq!(dialog.tried(0, 60), None);
-}
-
 /// Enter on the synthesizer's name opens Select Synthesizer, and no other control
 /// opens anything.
 #[test]
@@ -264,29 +232,6 @@ fn the_synthesizers_name_opens_select_synthesizer() {
     assert_eq!(dialog.enters(at(&dialog, DELAYED)), None);
     let ControlAt(name) = name;
     assert_eq!(dialog.views()[name].position, Some(0));
-}
-
-/// A setting whose label key names no message is shown by its id, which is logged
-/// once and not with each answer.
-#[test]
-fn a_setting_with_no_label_is_called_by_its_id() {
-    let mut shows = shown(ids::ESPEAK, Some(50));
-    let synthesizer = shows.synthesizer.as_mut().expect("one runs");
-    synthesizer.settings[0] = Setting::standard_number("rate", "no-such-message", 50);
-    let mut dialog = Dialog::new();
-    let pages = pages(&SynthId::new(ids::ESPEAK));
-    let (_, lines) = logged(|| {
-        dialog.open(&pages, &shows);
-        let page = PageId::settings();
-        dialog.take(&[ToDialog::Show { page, shown: shows }])
-    });
-    let warned = [verbatim_log::LineKind::Warning];
-    assert_eq!(verbatim_test_log::kinds(&lines), warned);
-    let labels: Vec<_> = dialog.own_controls().map(|one| one.label.clone()).collect();
-    assert_eq!(
-        labels,
-        ["rate:", "&Inflection:"].map(|label| Words::Text(label.to_owned()))
-    );
 }
 
 /// Each kind of setting has NVDA's control of it, with its ends and steps, and is

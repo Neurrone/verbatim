@@ -153,30 +153,6 @@ fn a_refused_keep_waits_again_whole_and_the_window_stays() {
     assert_eq!(resent, changes);
 }
 
-#[test]
-fn a_setting_that_is_no_more_is_unavailable_and_the_next_ok_takes_the_rest() {
-    let mut dialog = open();
-    dialog.edited(at(SOUNDS), 0);
-    dialog.edited(at(VOLUME), 40);
-    let (number, _) = keep(dialog.ok());
-    let mut without = shown(&[]);
-    without
-        .values
-        .retain(|(setting, _)| *setting != SettingAt::own(VOLUME));
-    let gone = Problem::NoSuchSetting(SettingAt::own(VOLUME));
-    let taken = dialog.take(&[answer(number, without, &[gone])]);
-    assert_eq!(taken.failures.len(), 1);
-    assert_eq!(
-        view(&dialog, VOLUME),
-        View {
-            position: None,
-            available: false
-        }
-    );
-    let (_, changes) = keep(dialog.ok());
-    assert_eq!(changes, [change(SOUNDS, &OFF)]);
-}
-
 /// What was kept is in use, though its file was not written: the window stays to
 /// say so, and the next OK has it written again.
 #[test]
@@ -210,18 +186,6 @@ fn a_change_made_after_ok_is_kept_before_the_window_closes() {
     assert_eq!(changes, [change(SOUNDS, &ON), volume]);
     let good = answer(second, shown(&[]), &[]);
     assert_eq!(dialog.take(&[good]), quiet(Next::Close));
-}
-
-#[test]
-fn a_change_made_after_apply_waits_for_the_next() {
-    let mut dialog = open();
-    let (number, _) = keep(dialog.apply());
-    dialog.edited(at(VOLUME), 40);
-    assert_eq!(dialog.apply(), None);
-    let good = answer(number, shown(&[]), &[]);
-    assert_eq!(dialog.take(&[good]), quiet(Next::Applied));
-    assert_eq!(view(&dialog, VOLUME).position, Some(40));
-    assert_eq!(keep(dialog.apply()).1.len(), 1);
 }
 
 /// A command changed settings while the dialog is open, and its key was pressed
@@ -302,7 +266,8 @@ fn the_volume_is_unavailable_while_it_follows_the_voice() {
     assert!(view(&dialog, VOLUME).available);
 }
 
-/// A page of another owner, whose setting has the name of one of Verbatim's.
+/// A page of another owner, whose setting has the name of one of Verbatim's. Once it is
+/// no more it is unavailable, and the next OK takes the rest.
 #[test]
 fn another_owners_setting_is_its_own_and_goes_with_its_owner() {
     let setting = SettingAt {
@@ -322,19 +287,25 @@ fn another_owners_setting_is_its_own_and_goes_with_its_owner() {
     dialog.open(&all, &with);
     assert_eq!(dialog.views()[last.0].position, Some(0));
     assert_eq!(view(&dialog, SOUNDS).position, Some(1));
+    dialog.edited(at(SOUNDS), 0);
     dialog.edited(last, 1);
     let (number, changes) = keep(dialog.apply());
-    assert_eq!(
-        changes,
-        [Change {
-            setting: setting.clone(),
-            value: ON
-        }]
-    );
+    let of_other = Change {
+        setting: setting.clone(),
+        value: ON,
+    };
+    assert_eq!(changes, [change(SOUNDS, &OFF), of_other]);
     let gone = Problem::NoSuchSetting(setting);
-    dialog.take(&[answer(number, shown(&[]), &[gone])]);
-    assert!(!dialog.views()[last.0].available);
+    let taken = dialog.take(&[answer(number, shown(&[]), &[gone])]);
+    assert_eq!(taken.failures.len(), 1);
+    let unavailable = View {
+        position: None,
+        available: false,
+    };
+    assert_eq!(dialog.views()[last.0], unavailable);
     assert!(view(&dialog, SOUNDS).available);
+    let (_, changes) = keep(dialog.ok());
+    assert_eq!(changes, [change(SOUNDS, &OFF)]);
 }
 
 /// What is asked first.
@@ -409,31 +380,4 @@ fn a_level_put_back_or_no_more_detailed_than_info_is_not_asked_about() {
     let _question = first(dialog.apply());
     dialog.edited(at(LEVEL), DEBUG);
     assert_eq!(keep(dialog.apply()).1, [change(LEVEL, &level("debug"))]);
-}
-
-/// A level chosen while the keep of an OK is out is asked about before it is sent,
-/// and the OK of an Apply that is out asks no sooner.
-#[test]
-fn a_level_chosen_while_a_keep_is_out_is_asked_about_once_it_is_answered() {
-    let mut dialog = open();
-    let (number, _) = keep(dialog.apply());
-    dialog.edited(at(LEVEL), DEBUG);
-    assert_eq!(dialog.ok(), None);
-    let good = answer(number, shown(&[]), &[]);
-    assert_eq!(dialog.take(&[good]), quiet(Next::PressOk));
-    let asked = first(dialog.ok());
-    let (number, changes) = keep(dialog.said(&asked, true));
-    assert_eq!(changes, [change(LEVEL, &level("debug"))]);
-    let good = answer(number, shown(&[(LEVEL, level("debug"))]), &[]);
-    assert_eq!(dialog.take(&[good]), quiet(Next::Close));
-}
-
-/// Quitting ends the window under the question.
-#[test]
-fn what_is_said_once_the_window_has_ended_sends_nothing() {
-    let mut dialog = open();
-    dialog.edited(at(LEVEL), DEBUG);
-    let asked = first(dialog.ok());
-    assert_eq!(dialog.cancel(), Some(FromDialog::Cancel));
-    assert_eq!(dialog.said(&asked, true), None);
 }

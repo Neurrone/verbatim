@@ -303,57 +303,88 @@ mod tests {
         assert_eq!(verbatim_test_log::kinds(&lines), defect);
     }
 
-    /// NVDA's words (`nvda/source/core.py` 156 to 169, `nvda/source/gui/__init__.py` 246
-    /// to 262), on two lines and as a warning where the file failed to load.
+    /// The title, text and icon of the box for each failure, a warning or an error, in
+    /// NVDA's words where it has the box: `nvda/source/core.py` 156 to 169,
+    /// `nvda/source/gui/__init__.py` 246 to 262, and `_synthWarningDialog` and
+    /// `KeyboardSettingsPanel.isValid` of `nvda/source/gui/settingsDialogs.py`. A device's
+    /// say that the original choice remains (Dickson, 2026-12-28). A refusal names each
+    /// control without its mnemonic.
     #[test]
-    fn cores_own_boxes_have_nvdas_words() {
-        let box_of = |failure| {
-            let shown = failure_box(&failure);
-            (shown.title, shown.text, shown.warning)
+    fn each_failure_has_its_box() {
+        let pages = espeak_pages();
+        let Part::CheckList(list) = &pages[3].parts[1] else {
+            panic!("not the list");
         };
-        let text = "Your configuration file contains errors. Your configuration has been \
-                    reset to factory defaults.\nMore details about the errors can be found in \
-                    the log file.";
-        let title = "Configuration File Error";
-        let failed = (title.to_owned(), text.to_owned(), true);
-        assert_eq!(box_of(Failure::SettingsFileFailed), failed);
-        let text = "Could not save configuration - probably read only file system";
-        let not_saved = |text: &str| ("Error".to_owned(), text.to_owned(), false);
-        let of_command = |why| box_of(Failure::ConfigurationNotSaved(why));
-        assert_eq!(of_command(SaveFailure::Denied), not_saved(text));
-        assert_eq!(box_of(Failure::NotSaved), not_saved(text));
-        let text = "Could not save configuration; see the log for more details.";
-        assert_eq!(of_command(SaveFailure::Other), not_saved(text));
-    }
-
-    /// NVDA's words and its warning (`nvda/source/gui/settingsDialogs.py`,
-    /// `_synthWarningDialog`).
-    #[test]
-    fn a_synthesizer_that_did_not_start_is_told_of_as_nvda_does() {
-        let name = Words::Message("synth-name-onecore".into());
-        let told = failure_box(&Failure::CouldNotStart(name));
-        assert_eq!(told.title, "Synthesizer Error");
-        let text = told.text.replace(['\u{2068}', '\u{2069}'], "");
-        assert_eq!(
-            text,
-            "Could not load the Windows OneCore voices synthesizer."
-        );
-        assert!(told.warning);
-    }
-
-    /// The box of a device: an error, in words that say the original choice remains
-    /// (Dickson, 2026-12-28).
-    #[test]
-    fn a_device_that_did_not_open_is_told_of_in_an_error_box() {
-        let told = failure_box(&Failure::DeviceNotOpened);
-        assert_eq!(told.title, "Audio Device Error");
-        let text = "Switching to another output device failed, because the audio device \
-                    could not be opened. The original choice remains.";
-        assert_eq!((told.text.as_str(), told.warning), (text, false));
-        let told = failure_box(&Failure::DeviceStillChanging);
-        let text = "The output device could not be changed, because an earlier change of it has \
-                    not ended.";
-        assert_eq!((told.text.as_str(), told.warning), (text, false));
+        let no_key = Failure::AgainstRule {
+            rule: list.rule.clone(),
+            page: pages[3].title.clone(),
+            list: list.label.clone(),
+        };
+        let labels = pages[0].controls().map(|one| one.label.clone());
+        let read_only = "Could not save configuration - probably read only file system";
+        for (failure, title, text, warning) in [
+            (
+                Failure::SettingsFileFailed,
+                "Configuration File Error",
+                "Your configuration file contains errors. Your configuration has been reset \
+                 to factory defaults.\nMore details about the errors can be found in the log \
+                 file.",
+                true,
+            ),
+            (
+                Failure::ConfigurationNotSaved(SaveFailure::Denied),
+                "Error",
+                read_only,
+                false,
+            ),
+            (Failure::NotSaved, "Error", read_only, false),
+            (
+                Failure::ConfigurationNotSaved(SaveFailure::Other),
+                "Error",
+                "Could not save configuration; see the log for more details.",
+                false,
+            ),
+            (
+                Failure::CouldNotStart(Words::Message("synth-name-onecore".into())),
+                "Synthesizer Error",
+                "Could not load the Windows OneCore voices synthesizer.",
+                true,
+            ),
+            (
+                Failure::DeviceNotOpened,
+                "Audio Device Error",
+                "Switching to another output device failed, because the audio device could \
+                 not be opened. The original choice remains.",
+                false,
+            ),
+            (
+                Failure::DeviceStillChanging,
+                "Audio Device Error",
+                "The output device could not be changed, because an earlier change of it has \
+                 not ended.",
+                false,
+            ),
+            (
+                no_key,
+                "Invalid configuration",
+                "At least one key must be used as the Verbatim key.\n\nCategory: \
+                 \"Keyboard\"\nOption: \"Select Verbatim Modifier Keys\"",
+                false,
+            ),
+            (
+                Failure::NotTaken(labels.collect()),
+                "Error",
+                "Nothing was saved, since these settings could not be changed: Play sounds \
+                 when starting or exiting Verbatim, Logging level",
+                false,
+            ),
+        ] {
+            let shown = failure_box(&failure);
+            // Fluent marks what it puts in, for text of either direction.
+            let said = shown.text.replace(['\u{2068}', '\u{2069}'], "");
+            let told = (shown.title.as_str(), said.as_str(), shown.warning);
+            assert_eq!(told, (title, text, warning), "{failure:?}");
+        }
     }
 
     /// Each word of each page is a message that exists, or building the dialog
@@ -384,32 +415,6 @@ mod tests {
         assert_eq!(keys.title, "&Select Verbatim Modifier Keys");
         let names = keys.controls.iter().map(|check| check.name.as_str());
         assert!(names.eq(["caps lock", "numpad insert", "insert"]));
-    }
-
-    /// NVDA's words for its own key (`nvda/source/gui/settingsDialogs.py`,
-    /// `KeyboardSettingsPanel.isValid`).
-    #[test]
-    fn no_verbatim_key_is_told_of_as_nvda_does() {
-        let page = espeak_pages().remove(3);
-        let Part::CheckList(list) = &page.parts[1] else {
-            panic!("not the list");
-        };
-        let told = failure_box(&Failure::AgainstRule {
-            rule: list.rule.clone(),
-            page: page.title.clone(),
-            list: list.label.clone(),
-        });
-        assert_eq!(
-            (told.title.as_str(), told.warning),
-            ("Invalid configuration", false)
-        );
-        // Fluent marks what it puts in, for text of either direction.
-        let text = told.text.replace(['\u{2068}', '\u{2069}'], "");
-        assert_eq!(
-            text,
-            "At least one key must be used as the Verbatim key.\n\n\
-             Category: \"Keyboard\"\nOption: \"Select Verbatim Modifier Keys\""
-        );
     }
 
     #[test]
@@ -445,23 +450,6 @@ mod tests {
             "Setting the logging level above info may record sensitive information such as \
              typed input, speech output, or other private data in the log. Only enable higher \
              logging levels temporarily while troubleshooting. Do you want to continue?"
-        );
-    }
-
-    #[test]
-    fn a_refusal_names_each_control_without_its_mnemonic() {
-        let general = espeak_pages().remove(0);
-        let labels = general.controls().map(|one| one.label.clone());
-        let labels = labels.collect();
-        let told = failure_box(&Failure::NotTaken(labels));
-        let (title, text) = (told.title, told.text);
-        assert_eq!(title, "Error");
-        // Fluent marks what it puts in, for text of either direction.
-        let text = text.replace(['\u{2068}', '\u{2069}'], "");
-        assert_eq!(
-            text,
-            "Nothing was saved, since these settings could not be changed: \
-             Play sounds when starting or exiting Verbatim, Logging level"
         );
     }
 }

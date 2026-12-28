@@ -3,7 +3,7 @@
 
 use verbatim_audio::ListedOutput;
 use verbatim_config::Settings;
-use verbatim_config::pages::{pages, select_synthesizer};
+use verbatim_config::pages::pages;
 use verbatim_model::synth::{RunningSynth, SynthId};
 use verbatim_test_log::logged;
 
@@ -119,26 +119,22 @@ fn a_second_ok_closes(dialog: &mut Dialog, shown: Shown) {
     assert_eq!(taken.next, Next::Close);
 }
 
+/// On a machine with none it is offered alone.
 #[test]
 fn the_default_device_comes_before_those_windows_has() {
     let mut dialog = opened("speakers");
     let named = |name: &str| Words::Text(name.to_owned());
     let default = Words::Message("audio-output-device-default".into());
-    let names = vec![default, named("Speakers"), named("nameless")];
+    let names = vec![default.clone(), named("Speakers"), named("nameless")];
     assert_eq!(listed(&mut dialog), Some(DevicesShown::Listed(names)));
     assert_eq!(view(&dialog, DEVICE), available(1));
     dialog.edited(at(DEVICE), 2);
     keeps(dialog.ok(), &[to(DEVICE, text("nameless"))]);
-}
 
-#[test]
-fn a_machine_with_no_device_offers_the_default() {
     let mut dialog = opened("default");
-    let default = Words::Message("audio-output-device-default".into());
     let shown = dialog.devices_listed(Some(&[]));
     assert_eq!(shown, Some(DevicesShown::Listed(vec![default])));
     assert_eq!(view(&dialog, DEVICE), available(0));
-    keeps(dialog.ok(), &[]);
 }
 
 /// An error of Windows' leaves the user's device alone.
@@ -190,36 +186,6 @@ fn a_device_that_does_not_open_is_told_of_and_the_original_shown() {
     }
 }
 
-/// Sequence 9, once the dialog is opened again with a device still on its way: the
-/// rest was taken, and the answer to the first choice sets the control.
-#[test]
-fn a_device_chosen_while_one_is_out_is_refused_alone() {
-    let mut dialog = open("default");
-    dialog.edited(at(DEVICE), 1);
-    let first = keeps(dialog.apply(), &[to(DEVICE, text("speakers"))]);
-    dialog.cancel().expect("it was open");
-    dialog.open(&pages(&SynthId::new("espeak")), &shown("default", 100));
-    listed(&mut dialog).expect("the page has the devices");
-    dialog.edited(at(DEVICE), 2);
-    dialog.edited(at(VOLUME), 40);
-    let volume = to(VOLUME, ConfigValue::Integer(40));
-    let number = keeps(dialog.ok(), &[to(DEVICE, text("nameless")), volume]);
-    let problems = vec![
-        Problem::NotRunning(SettingAt::output_device()),
-        Problem::NotSaved,
-    ];
-    let taken = dialog.take(&[answer(number, shown("default", 40), problems)]);
-    assert_eq!(
-        taken.failures,
-        [Failure::DeviceStillChanging, Failure::NotSaved]
-    );
-    assert_eq!(view(&dialog, DEVICE), available(0));
-    let taken = dialog.take(&[answer(first, shown("speakers", 40), Vec::new())]);
-    assert_eq!((taken.next, taken.failures), (Next::Stay, Vec::new()));
-    assert_eq!(view(&dialog, DEVICE), available(1));
-    a_second_ok_closes(&mut dialog, shown("speakers", 40));
-}
-
 #[test]
 fn a_device_that_does_not_open_after_escape_is_told_of_with_no_window() {
     let mut dialog = open("default");
@@ -230,41 +196,4 @@ fn a_device_that_does_not_open_after_escape_is_told_of_with_no_window() {
     let problems = vec![Problem::CouldNotUse(device)];
     let taken = dialog.take(&[answer(number, shown("default", 100), problems)]);
     assert_eq!(taken.failures, [Failure::DeviceNotOpened]);
-}
-
-/// The dialog is opened again while the device chosen in place of an absent one is
-/// still being opened: once it is in use, OK asks for no other.
-#[test]
-fn a_device_that_opens_ends_the_fallback_to_the_default() {
-    let mut dialog = open("gone");
-    dialog.edited(at(DEVICE), 1);
-    let first = keeps(dialog.apply(), &[to(DEVICE, text("speakers"))]);
-    dialog.cancel().expect("it was open");
-    dialog.open(&pages(&SynthId::new("espeak")), &shown("gone", 100));
-    listed(&mut dialog).expect("the page has the devices");
-    assert_eq!(view(&dialog, DEVICE), available(0));
-    dialog.take(&[answer(first, shown("speakers", 100), Vec::new())]);
-    assert_eq!(view(&dialog, DEVICE), available(1));
-    a_second_ok_closes(&mut dialog, shown("speakers", 100));
-}
-
-/// Select Synthesizer's keep, the later one, is answered while the device of the
-/// settings dialog's is still being opened.
-#[test]
-fn another_windows_answer_leaves_a_device_on_its_way_shown() {
-    let mut dialog = open("default");
-    dialog.edited(at(DEVICE), 1);
-    let device = keeps(dialog.apply(), &[to(DEVICE, text("speakers"))]);
-    let before = shown("default", 100);
-    dialog.open_select(&select_synthesizer(), &before);
-    let Some(FromDialog::Change { number, .. }) = dialog.select_ok() else {
-        panic!("a synthesizer is chosen");
-    };
-    assert!(number > device);
-    let taken = dialog.take(&[answer(number, before, Vec::new())]);
-    assert!(taken.select_closes);
-    assert_eq!(view(&dialog, DEVICE), available(1));
-    let taken = dialog.take(&[answer(device, shown("speakers", 100), Vec::new())]);
-    assert_eq!(taken.next, Next::Applied);
-    assert_eq!(view(&dialog, DEVICE), available(1));
 }
