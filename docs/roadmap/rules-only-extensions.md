@@ -54,7 +54,6 @@ Before the corrections in code are moved:
   - *Not read yet:* the child that a UI Automation element names as selected. `Relation::Names` answers "not there" for an element.
   - *Not reachable yet:* an ancestor in another program, which Start's results need; it waits for the walk past the edge of the program, above.
   - *To show in the tests:* that a control no rule names costs no further call, by the counts of a focus's calls, and the calls of each kind of rule against "What it costs" in the rules of extensions.
-- [ ] Every committed recording made again, once loading, the reload and the matcher have landed, since they change the messages and the reads (Dickson, 2026-12-29). Each scenario's speech is compared with its old recording's, and any difference is reported.
 
 ### What a rule's author sees
 
@@ -74,9 +73,9 @@ Before the first corrections are tried, since each is written from it (Dickson, 
   - `help-keyword-list-focus`, in HTML Help's index;
   - `web-block-quote`, in Firefox and Chrome, and `chromium-figure`, in Chrome and Visual Studio Code. In a dialog's text both read IAccessible2's attributes, which the walk does not ask of its controls: a request of their own, of its sections and groups, brings them.
 
-  Two that need Office are tried with [Word and Outlook](office-word-outlook.md). uTorrent's `list-focus-every-second` is not tried in its program: it has its unit tests, and its comment says so (Dickson, 2026-12-29).
+  Two that need Office are tried with [Word and Outlook](office-word-outlook.md). uTorrent's `list-focus-every-second` is not tried in its program, and its comment says so (Dickson, 2026-12-29).
 
-Corrections in code today that have a rule. The code goes in the change that ships its rule, or one fact has two owners. The old recordings hold no rule files, so the moves are made as one batch, after which every recording is made again and its speech compared with the old one's (Dickson, 2026-12-29); any difference is reported.
+Corrections in code today that have a rule. The code goes in the change that ships its rule, or one fact has two owners.
 
 - [ ] `crates/verbatim-window-classes/src/lib.rs`:
   - `CLASS_MAP`, `inner_name` and `normalize`: `windows-forms-class`, `atl-class`, `toolkit-edit-class`, `toolkit-rich-edit-class`, `toolkit-rich-edit-20-class`, `rich-edit-50-class` and `scintilla-class`;
@@ -92,8 +91,13 @@ Corrections in code today that have a rule. The code goes in the change that shi
 - [ ] `crates/verbatim-core-rewrite/src/features/own_program.rs`: `own-invisible-unknowns` and `own-invisible-unknowns-state`. Core tests its own process, the rule a program's name.
 - [ ] A terminal's notifications, which repeat its output, are dropped in the listener (ADR 0003). `console-notifications` and `terminal-notifications` are the one place.
 
+### Recordings
+
+- [ ] Every committed recording made again, in one round, as the last work of the phase (Dickson, 2026-12-29): the rules' messages, the matcher's reads and the rule files of the corrections moved out of the code each change what a recording holds. The change that first stops the old recordings replaying deletes them and lists their scenarios in `crates/verbatim-scenario-replay/awaiting-recording.txt`; until the round, those scenarios are judged by their live runs. Each one's speech is then compared with its old recording's, from git, and any difference is reported.
+
 ## Verification
 
+- No shipped rule has a unit test of its own, which would only say the rule again (Dickson, 2026-12-29): one test loads every file that ships, and a rule is judged in its program or by a scenario.
 - The matcher and the layers by unit tests; the generations by tests of Core with a listener and an outpost that change over at different times, a focus told on each side of the change among them; the facts by the real-API matrix.
 - One scenario that edits a rule, reloads it and hears the difference, with the focus moving during the reload.
 
