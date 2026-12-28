@@ -858,7 +858,10 @@ mod tests {
     #[test]
     fn a_misspelt_setting_is_refused() {
         for (node, setting) in [
-            (r#"{"id":"a","role":"button","descripton":"b"}"#, "descripton"),
+            (
+                r#"{"id":"a","role":"button","descripton":"b"}"#,
+                "descripton",
+            ),
             (
                 r#"{"id":"a","role":"list_item","cell":{"row":0,"column":0,"grid":"a","colum_span":2}}"#,
                 "colum_span",
