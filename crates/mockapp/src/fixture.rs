@@ -82,6 +82,7 @@ impl std::error::Error for FixtureError {}
 
 /// Where a node is in a grid (`cell` in a fixture).
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct FixtureCell {
     /// The zero-based row.
     pub(crate) row: u32,
@@ -176,6 +177,7 @@ pub(crate) struct FixtureIa2 {
 /// The raw JSON shape, deserialized before role and state names are
 /// validated against the normalized vocabulary.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each flag is an independent fixture option"
@@ -848,6 +850,28 @@ mod tests {
             let mut seen = std::collections::HashSet::new();
             let error = convert(raw, &mut seen).unwrap_err();
             assert_eq!(error.to_string(), refused);
+        }
+    }
+
+    /// A setting that no node and no cell has, such as a mistyped one, is
+    /// refused by name, in the root and below it.
+    #[test]
+    fn a_misspelt_setting_is_refused() {
+        for (node, setting) in [
+            (r#"{"id":"a","role":"button","descripton":"b"}"#, "descripton"),
+            (
+                r#"{"id":"a","role":"list_item","cell":{"row":0,"column":0,"grid":"a","colum_span":2}}"#,
+                "colum_span",
+            ),
+        ] {
+            let below = format!(r#"{{"id":"root","role":"window","children":[{node}]}}"#);
+            for text in [node, below.as_str()] {
+                let Err(error) = parse(text) else {
+                    panic!("{text} is a fixture");
+                };
+                let refused = format!("could not parse fixture JSON: unknown field `{setting}`");
+                assert!(error.to_string().starts_with(&refused), "{text}: {error}");
+            }
         }
     }
 }
