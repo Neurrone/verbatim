@@ -486,12 +486,10 @@ fn a_recording_whose_core_copies_no_more_stops_by_itself() {
     guardian.end(&names);
 }
 
-/// The base priority of a normal process's thread at normal priority.
-const NORMAL: i32 = 8;
-
 /// A recording process killed as it reads the logs into its database leaves them whole:
 /// the finalize command refuses while the recording runs, and after the quit seals it
-/// from the logs. It reads them at no less than normal priority.
+/// from the logs. It reads them at no lower a priority than Core's own thread has, which
+/// is what Windows hands on to both from the program that started Verbatim.
 #[test]
 fn a_recording_process_killed_as_it_follows_loses_nothing() {
     on_own_desktop!();
@@ -505,7 +503,11 @@ fn a_recording_process_killed_as_it_follows_loses_nothing() {
     asker.works(20);
     let pid = following.pid().expect("its id");
     let priority = base_priority(pid, "main");
-    assert!(priority >= NORMAL, "a stop waits for it: {priority}");
+    let cores = base_priority(core, "main");
+    assert!(
+        priority >= cores,
+        "a stop waits for it: {priority}, not {cores}"
+    );
     kill(pid);
     guardian.recorder_exited(&following, &folder);
     assert!(part.exists(), "it had begun its database");
