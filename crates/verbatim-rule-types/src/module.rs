@@ -33,3 +33,16 @@ pub struct Module {
     /// Its rules on controls, the later of two that conflict winning.
     pub control_rules: Vec<Rule<ControlRule>>,
 }
+
+impl Module {
+    /// How many rules it has, of every kind.
+    #[must_use]
+    pub const fn rule_count(&self) -> usize {
+        let on_events = self.refusals.len().saturating_add(self.event_rules.len());
+        let on_others = self
+            .window_rules
+            .len()
+            .saturating_add(self.control_rules.len());
+        on_events.saturating_add(on_others)
+    }
+}

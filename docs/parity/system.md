@@ -67,6 +67,12 @@ Verbatim:
 - Shows NVDA's box, in NVDA's words, once a synthesizer runs to say it. A page of the settings asked for before that opens then too, with the box over it, since the user asked before there was a box; one asked for while the box is up is refused as above. NVDA has its synthesizer before it shows any window, so no page can be asked for before the box. As in NVDA, the words are the same where another program only held the file. Such a file is left as it was while it is held, though the box says it was reset; the first save after that moves it to the backup. **Approved** (Dickson, 2026-12-28).
 - One bad value fails the whole file, where NVDA keeps the other values; a number out of range costs only its own setting, used as the nearer end of the range. **Approved** (Dickson, 2026-12-28) until [the configuration profiles phase](../roadmap/profiles.md).
 
+### A built-in module that fails to load
+
+NVDA loads an application's module as it first meets the program, and says "Error in appModule explorer" at once, ahead of other speech, where that fails (`fetchAppModule`, `appModuleHandler.py` 291 to 319). The program then has the base module.
+
+Verbatim reads every built-in module as it starts, and then says "Built-in module Excel failed to load" for each that is refused, or "Built-in modules failed to load" where their folder cannot be read, after the recording's announcement and before the first focus. The reasons are in the log. **Pending** (Claude, 2026-12-29).
+
 ### The language before one is chosen
 
 NVDA follows Windows' language until the user chooses another (`general.language`, `Windows` by default, `config/configSpec.py` 24; `languageHandler.py` 336 to 337).

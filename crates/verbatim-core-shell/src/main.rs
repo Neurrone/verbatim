@@ -50,6 +50,7 @@ use verbatim_core_shell::shell::{Dumps, Item, RunStart, ShellStart, Unstarted, r
 use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored, system};
 use verbatim_core_shell::{Lost, core_exit};
+use verbatim_core_shell_logic::modules::LoadedModules;
 use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::{FromGui, ListOutputs, LoopEnd};
 use verbatim_live::Live;
@@ -210,6 +211,10 @@ fn main() -> ExitCode {
     }
     let speech = SpeechStart::new(&folder, &settings.audio.player, (audio, record));
     let renderer = renderer(settings, &folder, recorder);
+    // Read here, before Core's thread is, which never reads the disk. The read
+    // is recorded as what it gave, in the hand-off below.
+    let Ok(modules) = LoadedModules::read(&mut Disk, &folder);
+    modules.log();
     let saver = match Saver::start(RealDisk, folder, loaded, recorder) {
         Ok(saver) => saver,
         Err(error) => {
@@ -229,6 +234,7 @@ fn main() -> ExitCode {
         own_integrity,
         windows: windows(),
         announcement: announcement(&arguments.recording),
+        modules,
         recording: dumps.recording_folder().cloned(),
     });
     let start = RunStart {

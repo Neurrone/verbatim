@@ -53,6 +53,13 @@ impl ModuleName {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Whether the two name one folder, as Windows compares names: without
+    /// case. A folder made to be told apart by case can hold two such.
+    #[must_use]
+    pub fn is_same_folder(&self, other: &Self) -> bool {
+        self.0.to_lowercase() == other.0.to_lowercase()
+    }
 }
 
 impl TryFrom<String> for ModuleName {

@@ -18,6 +18,7 @@
 //! - `inbox` items are one type for the form Core writes and the form the replay reads, generic over `Parts`: the shell fills them with live parts, the replay with what a line holds of them.
 //! - `child` names what crosses a child's pipe and the child's log, once for both sides.
 //! - `items` is the one body that turns what Core's thread takes into inputs, and `effects` the one that applies what the reducer gives. What they reach is `outside::Outside`, which has no default method: the live shell implements it over Windows, the replay over a recording. A call the recording lacks ends the replayed Core there.
+//! - `modules` is what Core's shell read of the built-in modules' folder, `extensions/builtin` beside the program, written as it came from the disk and parsed by the one body that live and replay share.
 //! - `not_ended` is the line of a child Windows would not end, for debugging alone.
 //! - `recording` is whether Core records, one value for the live shell and the replay, and what each request, answer and saved rest about it comes to. What it is told is one type, `ToRecording`, and what it has done another, `RecordingAct`.
 //! - `serve::Shell`, which the loop runs, is sealed and has one implementation, over `Outside`, so neither side can take an item or apply an effect by rules of its own.
@@ -48,6 +49,7 @@ pub mod child;
 pub mod effects;
 pub mod inbox;
 pub mod items;
+pub mod modules;
 pub mod not_ended;
 pub mod outside;
 pub mod recording;

@@ -9,9 +9,9 @@
 //! Done through the linker, so the workspace gains no build dependency and
 //! the ARM64 build works the same way.
 //!
-//! It puts the shared sounds beside the executables too, since Core's shell
-//! loads the theme's sounds from its folder, and records the commit Core
-//! is built from, which its recording's header names.
+//! It puts the shared sounds and the built-in modules beside the executables
+//! too, since Core's shell reads both from its folder, and records the commit
+//! Core is built from, which its recording's header names.
 
 // A build script reports a failure by panicking, which fails the build.
 #![allow(
@@ -26,14 +26,15 @@ use std::path::PathBuf;
 
 #[path = "../../build-support/artifact_dir.rs"]
 mod artifact_dir;
-#[path = "../../build-support/sounds.rs"]
-mod sounds;
+#[path = "../../build-support/beside.rs"]
+mod beside;
 #[path = "../../build-support/source_commit.rs"]
 mod source_commit;
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));
-    sounds::copy_sounds(&manifest_dir.join("../../sounds"));
+    beside::put_beside(&manifest_dir.join("../../sounds"), "sounds");
+    beside::put_beside(&manifest_dir.join("../../extensions"), "extensions");
     source_commit::source_commit(&manifest_dir);
     let manifest = manifest_dir.join("verbatim-core.exe.manifest");
     println!("cargo:rerun-if-changed=verbatim-core.exe.manifest");

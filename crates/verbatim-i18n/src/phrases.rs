@@ -230,6 +230,12 @@ pub fn phrase_text(loader: &FluentLanguageLoader, phrase: &verbatim_model::Phras
             chosen = synthesizer_name(loader, chosen),
             used = synthesizer_name(loader, used)
         ),
+        Phrase::BuiltInModuleFailed(module) => {
+            i18n_embed_fl::fl!(loader, "built-in-module-failed", module = module.as_str())
+        }
+        Phrase::BuiltInModulesFailed => {
+            i18n_embed_fl::fl!(loader, "built-in-modules-failed")
+        }
         Phrase::SynthSetting { id, value } => i18n_embed_fl::fl!(
             loader,
             "phrase-synth-setting",

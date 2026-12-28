@@ -447,6 +447,13 @@ pub enum Phrase {
         /// The one that speaks.
         used: crate::synth::SynthId,
     },
+    /// The built-in module of this name was refused as Verbatim started:
+    /// "Built-in module Excel failed to load", for NVDA's "Error in appModule
+    /// excel" as it meets the program.
+    BuiltInModuleFailed(String),
+    /// The folder of the built-in modules could not be read as Verbatim
+    /// started: "Built-in modules failed to load". NVDA has none.
+    BuiltInModulesFailed,
     /// One of the running synthesizer's settings with its value, as the
     /// commands of the synthesizer settings ring say it: NVDA's "Rate 55".
     SynthSetting {

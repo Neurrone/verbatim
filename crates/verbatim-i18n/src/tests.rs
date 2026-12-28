@@ -385,6 +385,22 @@ fn shell_phrases_are_worded() {
     }
 }
 
+/// The words of `docs/design/extensions.md`, "Loading".
+#[test]
+fn a_built_in_module_that_failed_is_said_by_its_name() {
+    use verbatim_model::Phrase;
+
+    let one = Phrase::BuiltInModuleFailed("Excel".to_owned());
+    assert_eq!(
+        phrase_text(loader(), &one),
+        "Built-in module Excel failed to load"
+    );
+    assert_eq!(
+        phrase_text(loader(), &Phrase::BuiltInModulesFailed),
+        "Built-in modules failed to load"
+    );
+}
+
 /// NVDA's words: `"%s %s"` of the setting's name in the ring and its value
 /// (`globalCommands.py` 518 to 619).
 #[test]

@@ -4,9 +4,9 @@
 //! 0.2 to 0.7 seconds by its size, twice that on a busy machine, which for the
 //! six programs took 2.6 to 5 of a test's 9 seconds; a new link to a file
 //! started before starts at once (Claude, 2026-12-28). Every copy with
-//! a Core has the synthesizer host and eSpeak NG's data beside it, as an
-//! installed Verbatim has, so eSpeak NG speaks; it has no sounds, so each is
-//! spoken by its words.
+//! a Core has the synthesizer host, eSpeak NG's data and the built-in modules
+//! beside it, as an installed Verbatim has, so eSpeak NG speaks, and nothing is
+//! said to be missing; it has no sounds, so each is spoken by its words.
 //!
 //! Only a test on a desktop of its own runs a copy ([`copy_into`] holds it to
 //! that). Of a program whose window is on the desktop that is shown, Explorer
@@ -27,6 +27,9 @@ const SYNTH_HOST: &str = "verbatim-synth-host.exe";
 /// eSpeak NG's data, which the host's build puts beside it.
 const ESPEAK_DATA: &str = "espeak-ng-data";
 
+/// The built-in modules, which Core's build puts beside it.
+const EXTENSIONS: &str = "extensions";
+
 /// Copies the guardian alone to `names`'s own folder: the copy.
 pub fn copied_alone(names: &Names) -> PathBuf {
     let copies = names.copies();
@@ -34,7 +37,7 @@ pub fn copied_alone(names: &Names) -> PathBuf {
     copy_into(Path::new(GUARDIAN), &copies)
 }
 
-/// Copies the guardian, Core and its synthesizer to `names`'s own folder: the
+/// Copies the guardian, Core, its synthesizer and its modules to `names`'s own folder: the
 /// guardian's copy.
 pub fn copied_without_readers(names: &Names) -> PathBuf {
     let copies = names.copies();
@@ -43,6 +46,7 @@ pub fn copied_without_readers(names: &Names) -> PathBuf {
     copy_into(&core, &copies);
     copy_into(&core.with_file_name(SYNTH_HOST), &copies);
     copy_folder(&core.with_file_name(ESPEAK_DATA), &copies.join(ESPEAK_DATA));
+    copy_folder(&core.with_file_name(EXTENSIONS), &copies.join(EXTENSIONS));
     copy_into(Path::new(GUARDIAN), &copies)
 }
 

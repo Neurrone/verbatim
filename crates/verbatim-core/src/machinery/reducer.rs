@@ -38,6 +38,7 @@ use super::pump::Urgency;
 use super::queue::Jobs;
 #[cfg(any(test, feature = "sim"))]
 use super::queue::{Arrival, Awaiting};
+use super::rules::BuiltInModules;
 use super::settings::dialog;
 use super::settings::speech::SpeechSettings;
 use super::tickets::{Notice, Timers, Wake, after};
@@ -162,6 +163,9 @@ pub struct ReducerStart {
     /// The message that announces the recording at its level, owed to the
     /// first focus Core commits: none when nothing is recorded.
     pub announcement: Option<verbatim_model::Message>,
+    /// The built-in modules, those that loaded being the first generation of
+    /// rules, and the others said after the recording's message.
+    pub modules: BuiltInModules,
     /// What the user is told of in a box once speech can say it: a settings file
     /// that failed to load, whose place the defaults in `settings` take.
     pub notice: Option<verbatim_settings::dialog::Notice>,
@@ -185,6 +189,7 @@ impl ReducerStart {
             windows: None,
             generation: NonZeroU32::MIN,
             announcement: None,
+            modules: BuiltInModules::none(),
             notice: None,
         }
     }
@@ -233,7 +238,8 @@ pub(crate) struct ReducerFacts {
     /// Whether Core quits.
     pub(super) lifetime: Lifetime,
     /// What Core says of its start, in order: the recording's message of its
-    /// level, then a synthesizer that could not be started. Owed until the
+    /// level, the built-in modules that failed to load, then a synthesizer
+    /// that could not be started. Owed until the
     /// first focus Core commits, which says each after its cancel and before
     /// its own speech, so nothing cuts it; Core's startup always commits a
     /// focus before it says it is ready.
@@ -242,12 +248,12 @@ pub(crate) struct ReducerFacts {
 }
 
 impl ReducerFacts {
-    /// Core's at its start, each argument the field of [`ReducerStart`] of its
-    /// name.
+    /// Core's at its start, with what it is to say of it, each other argument
+    /// the field of [`ReducerStart`] of its name.
     pub(crate) fn new(
         own_integrity: Integrity,
         windows: Option<u32>,
-        announcement: Option<verbatim_model::Message>,
+        owed: Vec<SegmentContent>,
         notice: Option<verbatim_settings::dialog::Notice>,
     ) -> Self {
         Self {
@@ -264,10 +270,7 @@ impl ReducerFacts {
                 open: None,
             },
             lifetime: Lifetime::Running,
-            owed: announcement
-                .map(SegmentContent::Message)
-                .into_iter()
-                .collect(),
+            owed,
             _not_send: NotSend::default(),
         }
     }

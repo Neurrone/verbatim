@@ -1,5 +1,5 @@
-//! The committed rules load: NVDA's corrections under
-//! `docs/porting/rules/`, and every example of the design, the
+//! The committed rules load: the built-in modules of `extensions/builtin/`,
+//! NVDA's corrections under `docs/porting/rules/`, and every example of the design, the
 //! porting guide and the Extensions guide.
 //!
 //! What a file needs of a later step is refused as not supported yet. Those
@@ -202,6 +202,18 @@ fn every_rule_for_nvdas_corrections_loads() {
     // As the folder's readme counts them, so that a folder read wrongly
     // does not pass. The count falls as rules move into built-in modules.
     assert_eq!(rules, 274);
+}
+
+/// The modules that ship are written as the rest are. That each loads in the
+/// Verbatim it ships with is tested by Core's own loader
+/// (`verbatim_core_shell_logic::modules`).
+#[test]
+fn every_built_in_module_loads() {
+    for path in files(&repository().join("extensions/builtin"), "module.toml") {
+        let text = fs::read_to_string(&path).unwrap();
+        let place = path.display().to_string();
+        assert_eq!(loaded(&place, &text).warnings, [], "{place}");
+    }
 }
 
 /// The TOML blocks of a page that hold rules, each with whether the text

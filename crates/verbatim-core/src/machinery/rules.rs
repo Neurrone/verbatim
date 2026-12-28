@@ -6,12 +6,60 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use verbatim_extension_rules::Supported;
+use verbatim_model::Phrase;
 use verbatim_rule_types::{
     ForPrograms, ListenerRules, Module, ModuleName, Named, ProgramName, Rule, RulesGeneration,
     WindowRules,
 };
 
-use crate::core::NotSend;
+use crate::core::{Core, NotSend};
+
+impl Core {
+    /// What Core and its readers can act on of a module's file, the one place
+    /// that says so: a rule that needs more is refused as its file is loaded.
+    /// Nothing judges a rule yet, so none is supported.
+    #[must_use]
+    pub fn supported() -> Supported {
+        Supported::default()
+    }
+}
+
+/// The built-in modules as Core starts with them, read before its thread is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BuiltInModules {
+    /// Their folder is missing or could not be read.
+    Unlisted,
+    /// What their folder held.
+    Listed {
+        /// Those that loaded, Core's first generation.
+        loaded: BTreeMap<ModuleName, Arc<Module>>,
+        /// The names of those that were refused, in the order they are said in.
+        refused: Vec<String>,
+    },
+}
+
+impl BuiltInModules {
+    /// A folder that holds none.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self::Listed {
+            loaded: BTreeMap::new(),
+            refused: Vec::new(),
+        }
+    }
+
+    /// The first generation's modules, and what is said of the others.
+    pub(crate) fn into_parts(self) -> (BTreeMap<ModuleName, Arc<Module>>, Vec<Phrase>) {
+        match self {
+            Self::Unlisted => (BTreeMap::new(), vec![Phrase::BuiltInModulesFailed]),
+            Self::Listed { loaded, refused } => {
+                let said = refused.into_iter().map(Phrase::BuiltInModuleFailed);
+                (loaded, said.collect())
+            }
+        }
+    }
+}
 
 /// The rules of every module running at one time. What a reader is sent is
 /// worked out from it at each send, never kept beside it.
@@ -25,6 +73,12 @@ impl Generation {
     /// Its number, by which a message names it.
     pub(crate) const fn number(&self) -> RulesGeneration {
         self.number
+    }
+
+    /// How many modules it holds, for a test.
+    #[cfg(test)]
+    pub(crate) fn count(&self) -> usize {
+        self.modules.len()
     }
 
     /// What the listener judges by.

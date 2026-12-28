@@ -128,6 +128,13 @@ synth-error-title = Synthesizer Error
 # $chosen, failed or took too long to start, so another, $used, speaks.
 synth-not-started = { $chosen } could not be started. Using { $used }.
 
+# The rules that correct what an application reports are in files that come with
+# Verbatim, one module for each application or group of them.
+# $module (String): the module's name, such as Excel, which is not translated.
+built-in-module-failed = Built-in module { $module } failed to load
+# Said when none of them could be found or read.
+built-in-modules-failed = Built-in modules failed to load
+
 ## Synthesizer display names.
 
 synth-name-onecore = Windows OneCore voices

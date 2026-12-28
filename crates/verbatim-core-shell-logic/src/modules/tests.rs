@@ -1,0 +1,240 @@
+//! The built-in modules read from a scripted disk, and what ships.
+
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::path::{Path, PathBuf};
+
+use verbatim_core::BuiltInModules;
+use verbatim_extension_rules::{Action, Fact, Supported};
+use verbatim_recording::files::Disk;
+use verbatim_rule_types::ModuleName;
+use verbatim_windows_calls::api::{
+    EntryKind, FilesApi, FilesObjects, FolderEntry, FolderRead, Misses,
+};
+use verbatim_windows_calls::start::FileRead;
+use verbatim_windows_calls::utf16::Utf16;
+
+use super::{LoadedModule, LoadedModules, ModuleFile, ModuleFolder, OnDisk, parsed};
+
+/// A module with no rule, which needs nothing of Core.
+const GOOD: &str = "applications = [\"notepad\"]\n";
+
+/// A disk that holds the folder of built-in modules alone.
+struct Scripted {
+    listing: FolderRead,
+    /// By module; any other file is missing.
+    files: BTreeMap<&'static str, FileRead<Vec<u8>>>,
+}
+
+impl Misses for Scripted {
+    type Miss = Infallible;
+}
+
+impl FilesObjects for Scripted {
+    type Blob = Vec<u8>;
+}
+
+impl FilesApi for Scripted {
+    fn read(&mut self, path: &Utf16) -> Result<FileRead<Vec<u8>>, Infallible> {
+        let is_of = |name: &str| *path == at(&format!("extensions/builtin/{name}/module.toml"));
+        let found = self.files.iter().find(|(name, _)| is_of(name));
+        Ok(found.map_or(FileRead::Code(2), |(_, read)| read.clone()))
+    }
+
+    fn list(&mut self, folder: &Utf16) -> Result<FolderRead, Infallible> {
+        assert_eq!(*folder, at("extensions/builtin"));
+        Ok(self.listing.clone())
+    }
+}
+
+/// The path `inside` Core's own folder.
+fn at(inside: &str) -> Utf16 {
+    let path = inside
+        .split('/')
+        .fold(OWN.into(), |path: PathBuf, name| path.join(name));
+    Utf16::of_path(&path).expect("text")
+}
+
+const OWN: &str = "program";
+
+fn read(files: &mut impl FilesApi<Blob = Vec<u8>, Miss = Infallible>, own: &str) -> LoadedModules {
+    let Ok(loaded) = LoadedModules::read(files, Path::new(own));
+    loaded
+}
+
+/// Each module by its folder, with its refusals.
+fn outcomes(loaded: &LoadedModules) -> Vec<(&str, Vec<String>)> {
+    let modules = loaded.modules().expect("the folder was listed");
+    let reasons = |module: &LoadedModule| match &module.outcome {
+        Ok(_) => Vec::new(),
+        Err(refusals) => refusals.iter().map(ToString::to_string).collect(),
+    };
+    let each = modules.iter();
+    each.map(|module| (module.folder.as_str(), reasons(module)))
+        .collect()
+}
+
+/// It is written as what the disk gave, and reads back as the same.
+fn reads_back(loaded: &LoadedModules) {
+    let written = serde_json::to_string(loaded).expect("it is written");
+    let read: LoadedModules = serde_json::from_str(&written).expect("it reads back");
+    assert_eq!(&read, loaded);
+}
+
+/// A bad file, one that is not text and one that cannot be read each refuse
+/// their own module alone. A file beside the folders is no module, and neither
+/// is a folder without a module's file.
+#[test]
+fn a_module_that_cannot_be_loaded_leaves_the_others() {
+    let text = |text: &str| FileRead::Blob(text.as_bytes().to_vec());
+    let files = BTreeMap::from([
+        ("Word", text(GOOD)),
+        ("Excel", text("applications = 3\nother = 1\n")),
+        ("Latin", FileRead::Blob(b"# caf\xe9\n".to_vec())),
+        ("Locked", FileRead::Code(5)),
+        ("Notepad", text(GOOD)),
+        // Listed as a file, so never opened.
+        ("readme.md", text("applications = 3")),
+    ]);
+    let kinds = files.keys().map(|name| match *name {
+        "readme.md" => (*name, EntryKind::File),
+        _ => (*name, EntryKind::Folder),
+    });
+    let kinds = kinds.chain([("Empty", EntryKind::Folder)]);
+    let entries = kinds.map(|(name, kind)| FolderEntry {
+        name: name.into(),
+        kind,
+    });
+    let listing = FolderRead::Entries(entries.collect());
+    let loaded = read(&mut Scripted { listing, files }, OWN);
+    let denied = std::io::Error::from_raw_os_error(5);
+    assert_eq!(
+        outcomes(&loaded),
+        [
+            (
+                "Excel",
+                vec![
+                    "other: is not a key of `module.toml`".to_owned(),
+                    "applications: must be \"any\" or a list of one or more program names"
+                        .to_owned()
+                ]
+            ),
+            ("Latin", vec!["the file is not UTF-8 text".to_owned()]),
+            (
+                "Locked",
+                vec![format!("the file could not be read: {denied}")]
+            ),
+            ("Notepad", vec![]),
+            ("Word", vec![]),
+        ]
+    );
+    reads_back(&loaded);
+    let ((), log) = verbatim_test_log::logged(|| loaded.log());
+    // One line a reason, and the count.
+    assert_eq!(log.len(), 5, "{log:?}");
+    assert!(format!("{:?}", log[0]).contains("Excel"), "{log:?}");
+    let BuiltInModules::Listed { loaded, refused } = loaded.into_built_in() else {
+        panic!("the folder was listed");
+    };
+    let names: Vec<&str> = loaded.keys().map(ModuleName::as_str).collect();
+    assert_eq!(names, ["Notepad", "Word"]);
+    assert_eq!(refused, ["Excel", "Latin", "Locked"]);
+}
+
+/// A folder that cannot be listed is a failed read, never an empty one.
+#[test]
+fn a_folder_that_cannot_be_listed_is_no_empty_one() {
+    let read = |listing| {
+        let files = BTreeMap::new();
+        read(&mut Scripted { listing, files }, OWN)
+    };
+    for listing in [FolderRead::Code(3), FolderRead::Text("no code".into())] {
+        let loaded = read(listing);
+        assert!(loaded.modules().is_none(), "{loaded:?}");
+        reads_back(&loaded);
+        let ((), log) = verbatim_test_log::logged(|| loaded.log());
+        assert_eq!(log.len(), 1, "{log:?}");
+        assert_eq!(loaded.into_built_in(), BuiltInModules::Unlisted);
+    }
+    let empty = read(FolderRead::Entries(Vec::new()));
+    assert_eq!(empty.into_built_in(), BuiltInModules::none());
+}
+
+/// The folders `names`, each with a good file.
+fn listed(names: &[&str]) -> OnDisk {
+    let folder = |name: &&str| ModuleFolder {
+        name: Utf16::from(*name),
+        file: ModuleFile::Text(GOOD.to_owned()),
+    };
+    OnDisk::Listed(names.iter().map(folder).collect())
+}
+
+/// A folder may hold two names that differ by case alone, where it was made to
+/// tell them apart. Which of them would win is nobody's to guess.
+#[test]
+fn names_that_differ_by_case_are_both_refused() {
+    let loaded = LoadedModules::from(listed(&["excel", "Word", "Excel", "bad."]));
+    let twice = "another module's folder has the same name but for its case, so neither is loaded";
+    assert_eq!(
+        outcomes(&loaded),
+        [
+            ("Excel", vec![twice.to_owned()]),
+            ("Word", vec![]),
+            (
+                "bad.",
+                vec!["the folder's name cannot be a module's".to_owned()]
+            ),
+            ("excel", vec![twice.to_owned()]),
+        ]
+    );
+}
+
+/// Core judges no rule yet, so a module with one is refused; the same file
+/// loads once what it needs is supported.
+#[test]
+fn a_rule_is_refused_until_core_supports_it() {
+    let text = "applications = \"any\"\n[[window-rules]]\nid = \"a\"\n[window-rules.match]\n\
+                window-class = \"b\"\n[window-rules.action]\nread-with = \"uia\"\n";
+    let disk = OnDisk::Listed(vec![ModuleFolder {
+        name: Utf16::from("Module"),
+        file: ModuleFile::Text(text.to_owned()),
+    }]);
+    let not_yet = "is not supported by this version of Verbatim yet";
+    let today = LoadedModules::from(disk.clone());
+    let reasons = ["action.read-with", "match.window-class"];
+    let reasons = reasons.map(|key| format!("rule \"a\": {key}: {not_yet}"));
+    assert_eq!(outcomes(&today), [("Module", reasons.to_vec())]);
+    let supported = Supported {
+        actions: Action::all().collect(),
+        facts: [Fact::WindowClass].into(),
+        ..Supported::default()
+    };
+    let later = parsed(disk, &supported);
+    assert_eq!(outcomes(&later), [("Module", vec![])]);
+    let good = later.modules().expect("listed")[0].outcome.as_ref();
+    assert_eq!(good.expect("good").module.rule_count(), 1);
+}
+
+/// Every module that ships loads by Core's own loader, with nothing its author
+/// should change.
+#[test]
+fn every_module_that_ships_loads() {
+    let repository = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let shipped = read(&mut Disk, repository);
+    let modules = shipped.modules().expect("extensions/builtin is read");
+    for LoadedModule { folder, outcome } in modules {
+        let good = outcome.as_ref();
+        let good = good.unwrap_or_else(|refusals| panic!("{folder}: {refusals:#?}"));
+        assert_eq!(good.warnings, [], "{folder}");
+    }
+    // Each folder there is one: a file by another name would load nothing.
+    let folder = Path::new(repository).join("extensions/builtin");
+    let Ok(FolderRead::Entries(entries)) = Disk.list(&Utf16::of_path(&folder).expect("text"))
+    else {
+        panic!("it is listed");
+    };
+    let folders = entries
+        .iter()
+        .filter(|entry| entry.kind == EntryKind::Folder);
+    assert_eq!(modules.len(), folders.count());
+}

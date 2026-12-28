@@ -5,6 +5,7 @@ mod plain;
 mod replaced;
 mod told;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -16,6 +17,7 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     ListenerTell, Outcome, ProcessKey, PropertyRead, PropertySet, WinEvent, fixtures,
 };
+use verbatim_rule_types::{Applications, Module, ModuleName};
 use verbatim_settings::{ConfigValue, SpeechConfig};
 
 use super::APP;
@@ -23,7 +25,7 @@ use super::drain::{SWITCHED, answers_object, under_top};
 use super::rig::{Did, Rig};
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::work::{FocusWindowRead, WorkDone};
-use crate::{Input, Peer};
+use crate::{BuiltInModules, Input, Peer};
 
 /// The work that reads the window NVDA's `objectWithFocus` starts from.
 pub(super) const READS: &str = "work FocusWindow(Focus)";
@@ -261,6 +263,59 @@ fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
     assert!(rig.read(|core| core.reducer.owes_nothing()));
 }
 
+/// A built-in module that failed to load is owed to the first focus, after the
+/// recording's announcement and before the synthesizer's; those that loaded are
+/// the first generation. A folder that could not be read is said once, and
+/// leaves the generation empty.
+#[test]
+fn a_module_that_failed_is_said_after_the_recordings_announcement() {
+    let word = ModuleName::new("Word").expect("a name");
+    let module = Arc::new(Module {
+        applications: Applications::Any,
+        window_rules: Vec::new(),
+        refusals: Vec::new(),
+        event_rules: Vec::new(),
+        control_rules: Vec::new(),
+    });
+    let listed = BuiltInModules::Listed {
+        loaded: [(word, module)].into(),
+        refused: vec!["Excel".to_owned(), "Outlook".to_owned()],
+    };
+    let one = |name: &str| format!("say BuiltInModuleFailed(\"{name}\")");
+    for (modules, held, said) in [
+        (listed, 1, vec![one("Excel"), one("Outlook")]),
+        (
+            BuiltInModules::Unlisted,
+            0,
+            vec!["say BuiltInModulesFailed".to_owned()],
+        ),
+    ] {
+        let mut rig = unanswered_of(crate::ReducerStart {
+            announcement: Some(verbatim_model::Message::RecordingEnabled),
+            modules,
+            ..crate::ReducerStart::of_test()
+        });
+        assert_eq!(rig.read(|core| core.rules.newest().count()), held);
+        rig.listening();
+        rig.step(super::effects::runs(fixtures::request(1), ids::ESPEAK))
+            .nothing();
+        assert_eq!(rig.step(Input::Hooked), [READS]);
+        assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+        rig.read.take().expect("a read was asked");
+        let did = draws(&mut rig, 20, super::drain::ids(9, -4, 0));
+        let mut wanted = vec![
+            "work FocusWindow(Foreground)".to_owned(),
+            "ready".to_owned(),
+            "stop all speech".to_owned(),
+            "say RecordingEnabled".to_owned(),
+        ];
+        wanted.extend(said);
+        wanted.extend([FELL_BACK.to_owned(), "say c20".to_owned()]);
+        assert_eq!(did, wanted);
+        assert!(rig.read(|core| core.reducer.owes_nothing()));
+    }
+}
+
 /// Speech's settings with `chosen`, each named synthesizer with a rate.
 fn choosing(chosen: Option<&str>, rates: &[(&str, i32)]) -> SpeechConfig {
     let rate = |rate| ("rate".to_owned(), ConfigValue::Integer(rate));
@@ -310,13 +365,20 @@ fn unanswered() -> Rig {
 
 /// The same, with the recording's `announcement` owed.
 fn unanswered_announcing(announcement: Option<verbatim_model::Message>) -> Rig {
+    unanswered_of(crate::ReducerStart {
+        announcement,
+        ..crate::ReducerStart::of_test()
+    })
+}
+
+/// The same, started otherwise as `start`.
+fn unanswered_of(start: crate::ReducerStart) -> Rig {
     let mut rig = Rig::starting(crate::ReducerStart {
         settings: verbatim_settings::Settings {
             speech: choosing(Some(ids::ONECORE), &[]),
             ..verbatim_settings::Settings::default()
         },
-        announcement,
-        ..crate::ReducerStart::of_test()
+        ..start
     });
     rig.synthesizer = super::rig::Synthesizer::Awaited;
     rig.pool_up("apply speech onecore, espeak")

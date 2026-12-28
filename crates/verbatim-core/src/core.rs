@@ -2,11 +2,10 @@
 //! running job changes; the reducer's own it changes as things arrive. What
 //! runs on them, the queue's jobs, is the reducer's `Shared`, not a record.
 
-use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
-use verbatim_model::{Backend, Origin, WindowHandle};
+use verbatim_model::{Backend, Origin, SegmentContent, WindowHandle};
 use verbatim_protocol::peer::batch::Verdict;
 use verbatim_protocol::peer::{ProcessRun, RequestNumber, Time};
 
@@ -96,8 +95,13 @@ impl Core {
             windows,
             generation,
             announcement,
+            modules,
             notice,
         } = start;
+        let (modules, failed) = modules.into_parts();
+        let message = announcement.map(SegmentContent::Message);
+        let failed = failed.into_iter().map(SegmentContent::Phrase);
+        let owed = message.into_iter().chain(failed).collect();
         Self {
             _not_send: NotSend::default(),
             peers: Peers::default(),
@@ -109,9 +113,7 @@ impl Core {
             names: ProgramNames::default(),
             presses: Presses::default(),
             settings: Settings::new(settings),
-            // TODO(port): the built-in modules, once their files are read
-            // (`docs/roadmap/rules-only-extensions.md`).
-            rules: Generations::first(BTreeMap::new()),
+            rules: Generations::first(modules),
             queue: Queue::new(Origin::Core(generation)),
             keys: UnsentKeys::default(),
             links: Links::default(),
@@ -120,7 +122,7 @@ impl Core {
             verdicts: Verdicts::default(),
             now,
             own,
-            reducer: ReducerFacts::new(own_integrity, windows, announcement, notice),
+            reducer: ReducerFacts::new(own_integrity, windows, owed, notice),
             harness: Harness::default(),
             last_request: SPEECH_REQUEST.0,
         }

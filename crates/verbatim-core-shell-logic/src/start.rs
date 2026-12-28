@@ -19,12 +19,14 @@ use verbatim_windows_calls::api::{Hands, ProcessApi, Turn, Turns, Witnessed};
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::act::{Act, Acted};
+use crate::modules::LoadedModules;
 use crate::{RunOpened, Windows};
 use verbatim_windows_calls::start::CoreStart;
 
 /// What Core's reducer starts from but for the settings file, which live and
 /// replay each parse from the read in Core's `Start` ([`Loaded::of`]): Core's
-/// own process and integrity level, and the recording's announcement. It is a
+/// own process and integrity level, the recording's announcement and the
+/// built-in modules. It is a
 /// hand-off like any other, written in a `send` line by the thread that
 /// builds Core's start and named by Core's thread's `take` before the
 /// reducer's first step, which the replay reads back.
@@ -41,6 +43,9 @@ pub struct Reducing {
     /// The words the recording's level is announced with, owed to the
     /// first focus, or none when the generation records nothing.
     pub announcement: Option<Message>,
+    /// What was read of the built-in modules, whose rules are Core's first
+    /// generation.
+    pub modules: LoadedModules,
     /// The folder this generation records into from its start, if it records,
     /// for the shell alone.
     pub recording: Option<Utf16>,
@@ -72,6 +77,7 @@ impl Reducing {
             own_integrity,
             windows,
             announcement,
+            modules,
             recording: _,
         } = self;
         let (settings, notice) = begins.into_parts();
@@ -83,6 +89,7 @@ impl Reducing {
             windows,
             generation,
             announcement,
+            modules: modules.into_built_in(),
             notice,
         };
         Ok(Reducer::new(now, start))
@@ -314,6 +321,7 @@ mod tests {
             own_integrity: Integrity::Unreadable,
             windows: Some(26100),
             announcement: None,
+            modules: crate::modules::LoadedModules::none(),
             recording: None,
         };
         let generation = std::num::NonZeroU32::MIN;

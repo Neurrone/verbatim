@@ -32,9 +32,11 @@ start. Building `verbatim-synth-host` also puts eSpeak NG's compiled
 data, the `espeak-ng-data` directory, in `target\debug`, where the host
 looks for it; a copy of Verbatim run from another folder needs that
 directory beside the host. Building `verbatim-core-shell` likewise copies the
-top-level `sounds` folder, the default theme's sounds, into
-`target\debug`; a copy run without it speaks each sound's indication
-instead.
+top-level `sounds` folder, the default theme's sounds, and the
+`extensions` folder, whose `builtin` holds the built-in modules, into
+`target\debug`. A copy run without the first speaks each sound's
+indication instead, and one without the second says that the built-in
+modules failed to load.
 
 Then, in a second terminal, run `verbatim-inspect` subcommands against it.
 Every subcommand accepts a global `--connect <ADDRESS>` option before the

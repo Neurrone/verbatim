@@ -303,7 +303,8 @@ fn copy_into_stage(source_dir: &Path, stage_dir: &Path, images: &Images) -> io::
         }
     }
     copy_dir_into_stage(&source_dir.join(ESPEAK_DATA), &stage_dir.join(ESPEAK_DATA))?;
-    copy_dir_into_stage(&source_dir.join(SOUNDS), &stage_dir.join(SOUNDS))
+    copy_dir_into_stage(&source_dir.join(SOUNDS), &stage_dir.join(SOUNDS))?;
+    copy_dir_into_stage(&source_dir.join(EXTENSIONS), &stage_dir.join(EXTENSIONS))
 }
 
 /// eSpeak NG's data directory, which the synthesizer host reads next to
@@ -316,16 +317,33 @@ const ESPEAK_DATA: &str = "espeak-ng-data";
 /// asserting sounds need them staged.
 const SOUNDS: &str = "sounds";
 
-/// Copies a directory tree into the stage, file by file, skipping files
-/// that already match.
+/// The built-in modules, which Core reads next to itself as it starts;
+/// `verbatim-core-shell`'s build puts them there too. A run without them would
+/// say that they failed to load.
+const EXTENSIONS: &str = "extensions";
+
+/// Makes a directory of the stage the same as `source`, file by file: skips
+/// files that already match, and removes what `source` lacks, since Core would
+/// load a module that is there no more.
 fn copy_dir_into_stage(source: &Path, destination: &Path) -> io::Result<()> {
     if !source.is_dir() {
         return Err(io::Error::other(format!(
-            "{} not found; building verbatim-synth-host builds eSpeak NG's data, and building verbatim-core-shell copies the sounds",
+            "{} not found; building verbatim-synth-host builds eSpeak NG's data, and building verbatim-core-shell copies the sounds and the built-in modules",
             source.display()
         )));
     }
     fs::create_dir_all(destination)?;
+    for entry in fs::read_dir(destination)? {
+        let entry = entry?;
+        let kept = source.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            if !kept.is_dir() {
+                fs::remove_dir_all(entry.path())?;
+            }
+        } else if !kept.is_file() {
+            fs::remove_file(entry.path())?;
+        }
+    }
     for entry in fs::read_dir(source)? {
         let entry = entry?;
         let target = destination.join(entry.file_name());
@@ -437,7 +455,19 @@ mod tests {
         fs::create_dir_all(source_dir.join(SOUNDS)).expect("seed the sounds folder");
         fs::write(source_dir.join(SOUNDS).join("exit.wav"), b"sound").expect("seed a sound");
 
+        let module = |dir: &Path, name: &str| dir.join(EXTENSIONS).join("builtin").join(name);
+        fs::create_dir_all(module(&source_dir, "Word")).expect("seed a module's folder");
+        fs::write(module(&source_dir, "Word").join("module.toml"), b"new").expect("seed a module");
+        // One that was renamed since the last run.
+        fs::create_dir_all(module(&stage_dir, "Winword")).expect("an old module's folder");
+        fs::write(module(&stage_dir, "Winword").join("module.toml"), b"old").expect("its file");
+
         copy_into_stage(&source_dir, &stage_dir, &REWRITE).expect("first copy");
+        assert_eq!(
+            fs::read(module(&stage_dir, "Word").join("module.toml")).expect("the staged module"),
+            b"new"
+        );
+        assert!(!module(&stage_dir, "Winword").exists());
         assert_eq!(
             fs::read(stage_dir.join(SOUNDS).join("exit.wav")).expect("read the staged sound"),
             b"sound"

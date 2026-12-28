@@ -502,6 +502,7 @@ pub use machinery::reducer::{
     PlanFault, Quiet, Reducer, ReducerStart, Restored, Saying, Severity, Sounded, Spent, Stepped,
     Unopened, WatchEnd,
 };
+pub use machinery::rules::BuiltInModules;
 pub use machinery::saved::{AnswerSink, RestoredStray, Restoring, Saved, Unrestorable, Unsaved};
 pub use machinery::settings;
 pub use machinery::speech::{Marked, Span, Speech};
