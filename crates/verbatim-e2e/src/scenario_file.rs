@@ -296,15 +296,31 @@ impl Window {
     ) -> io::Result<Self> {
         let front = scenario.agent().foreground_info()?.foreground;
         match front {
-            Some(front) if front.title.contains(&title) => Ok(Self {
-                fixture,
-                title,
-                root_owner: front.root_owner,
-                pid: front.pid,
-            }),
+            Some(front) if front.title.contains(&title) => Ok(Self::of(fixture, title, &front)),
             other => Err(io::Error::other(format!(
                 "the window in front is not titled {title:?}: {other:?}"
             ))),
+        }
+    }
+
+    /// The window that `fixture` opened titled with `title`, wherever it is: a box of
+    /// the reader's own may be in front of it as soon as the reader has started.
+    fn shown(scenario: &mut ScenarioRun, fixture: &'static str, title: String) -> io::Result<Self> {
+        let windows = scenario.top_level_windows()?;
+        match windows.iter().find(|window| window.title.contains(&title)) {
+            Some(window) => Ok(Self::of(fixture, title, window)),
+            None => Err(io::Error::other(format!(
+                "no window is titled {title:?}: {windows:?}"
+            ))),
+        }
+    }
+
+    const fn of(fixture: &'static str, title: String, window: &WindowInfo) -> Self {
+        Self {
+            fixture,
+            title,
+            root_owner: window.root_owner,
+            pid: window.pid,
         }
     }
 }
@@ -573,7 +589,7 @@ impl Live {
             let fixture = found.scenario.fixtures.first();
             let started_on = fixture.map(|fixture| {
                 let title = window_title(fixture, &window_name(found, fixture));
-                Window::in_front(scenario, fixture.name(), title)
+                Window::shown(scenario, fixture.name(), title)
             });
             return Ok(Self {
                 found,
