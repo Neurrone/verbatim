@@ -7,9 +7,33 @@
 //! writes them as, by NVDA's `splitIA2Attribs`
 //! (`IAccessibleHandler/__init__.py` 1226 to 1299).
 
+use super::OfIa2;
+use crate::platform::{Apis, Call};
+use crate::values::Msaa;
 use std::collections::BTreeMap;
+use verbatim_model::property::{Attribute, Attributes, props};
 
-use verbatim_model::property::{Attribute, Attributes};
+impl OfIa2 for props::Ia2Attributes {
+    fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<Attributes>> {
+        from.attributes().map(Some)
+    }
+}
+
+impl<P: Apis> Msaa<'_, P> {
+    /// `IAccessible2`'s attributes, read once per read of the object, none for
+    /// an object without it.
+    pub(crate) fn attributes(&mut self) -> Call<Attributes> {
+        if let Some(read) = &self.attributes {
+            return read.clone();
+        }
+        let read = match self.object.ia2() {
+            Some(ia2) => self.platform.ia2_attributes(ia2).map(|text| split(&text)),
+            None => Ok(Attributes::default()),
+        };
+        self.attributes = Some(read.clone());
+        read
+    }
+}
 
 /// As long as this, a text has its images' data left out
 /// (`ATTRIBS_STRING_BASE64_THRESHOLD`, 1222).
@@ -19,7 +43,7 @@ const LONG: usize = 4096;
 /// one with parts, a backslash before a character that stands for itself. A
 /// text that breaks these rules is no failure, but its attributes may be
 /// strange.
-pub(super) fn split(written: &str) -> Attributes {
+fn split(written: &str) -> Attributes {
     let long = written.chars().count() >= LONG;
     let mut attributes = BTreeMap::new();
     let mut one = Reading::default();
@@ -152,3 +176,6 @@ mod tests {
         assert_eq!(texts(&format!("id:{data};")), pairs(&[("id", &data)]));
     }
 }
+
+#[cfg(test)]
+mod read_tests;

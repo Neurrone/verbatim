@@ -8,6 +8,7 @@ mod objects;
 
 use crate::api_reads::{MsaaRead, msaa};
 use crate::event_source::{Source as KindSource, source};
+use crate::facts::ObjectRule;
 use verbatim_model::class::Class;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{PROPERTIES, PropertyId};
@@ -348,12 +349,15 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
         }
         // Fruit is a simple child, which is not asked what is inside it; an
         // object that is asked and gone is in `values/tests/msaa_values.rs`.
-        if msaa(entry.id)
-            .is_some_and(|read| read.calls_the_object() && read != MsaaRead::FocusInside)
-        {
+        if msaa(entry.id).is_some_and(|read| {
+            read.calls_the_object() && read != MsaaRead::Rule(ObjectRule::FocusInside)
+        }) {
             place(reader.script(), IN_TREE, true);
             // A name or a value reads the role first, judged beside it.
-            if matches!(msaa(entry.id), Some(MsaaRead::Name | MsaaRead::Value)) {
+            if matches!(
+                msaa(entry.id),
+                Some(MsaaRead::Rule(ObjectRule::Name | ObjectRule::Value))
+            ) {
                 let role = Ok::<_, CallError>(Value::I4(10));
                 reader.script().field(el("fruit"), Field::Role, role);
             }
@@ -366,7 +370,15 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
             // The states, and a place by its role, take a failed call as 0, as
             // NVDA does (`NVDAObjects/IAccessible/__init__.py` 1044 to 1061 and
             // 1081 to 1086), so the object has none.
-            if matches!(msaa(entry.id), Some(MsaaRead::State | MsaaRead::Place(_))) {
+            if matches!(
+                msaa(entry.id),
+                Some(MsaaRead::Rule(
+                    ObjectRule::States
+                        | ObjectRule::PositionInSet
+                        | ObjectRule::SetSize
+                        | ObjectRule::Level
+                ))
+            ) {
                 let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
                     panic!("{:?}: {outcomes:?}", entry.id);
                 };
@@ -388,29 +400,18 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
     assert!(asked > 0);
 }
 
-/// The field an MSAA read of a property calls first.
+/// The field an MSAA read of a property calls first: the role, for a rule that names
+/// no other here.
 fn first_field(read: Option<MsaaRead>) -> Field {
     match read {
-        Some(MsaaRead::Name) => Field::Name,
-        Some(MsaaRead::Value) => Field::Value,
+        Some(MsaaRead::Rule(ObjectRule::Name)) => Field::Name,
+        Some(MsaaRead::Rule(ObjectRule::Value)) => Field::Value,
+        Some(MsaaRead::Rule(ObjectRule::States)) => Field::State,
         Some(MsaaRead::Description) => Field::Description,
         Some(MsaaRead::KeyboardShortcut) => Field::Shortcut,
         Some(MsaaRead::Location) => Field::Location,
-        Some(
-            MsaaRead::Role
-            | MsaaRead::Place(_)
-            | MsaaRead::ListShortcut
-            | MsaaRead::ClientChildCount,
-        ) => Field::Role,
-        Some(MsaaRead::State) => Field::State,
-        other @ (None
-        | Some(
-            MsaaRead::OfWindow(_)
-            | MsaaRead::TreeViewChildCount
-            | MsaaRead::WindowLineCount
-            | MsaaRead::Address
-            | MsaaRead::FocusInside,
-        )) => {
+        Some(MsaaRead::Rule(rule)) if rule.about().calls_the_object => Field::Role,
+        other @ (None | Some(MsaaRead::OfWindow(_) | MsaaRead::Address | MsaaRead::Rule(_))) => {
             panic!("{other:?} calls no field")
         }
     }

@@ -1,16 +1,15 @@
 //! What a read of a UI Automation element that fails, whole or at one property,
 //! costs.
 
+use super::{BUTTON, LIST_ITEM, by_worker, element, of_uia, readings, shown, states, text};
+use crate::platform::{CallError, GoneBy, Value};
+use crate::scripted::el;
+use crate::values::uia;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::object::ObjectId;
-
-use super::{BUTTON, LIST_ITEM, by_worker, element, of_uia, readings, shown, states, text};
-use crate::platform::{CallError, GoneBy, Value};
-use crate::scripted::el;
-use crate::values::uia;
 
 #[test]
 fn a_property_that_could_not_be_cached_carries_its_failure_and_the_rest_are_read() {

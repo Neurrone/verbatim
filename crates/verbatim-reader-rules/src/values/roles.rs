@@ -4,7 +4,7 @@
 use verbatim_model::{Role, State, StateSet};
 
 /// NVDA's `UIAControlTypesToNVDARoles`, from control type 50000 up.
-pub(super) fn role_of_type(control_type: i32) -> Role {
+pub(crate) fn role_of_type(control_type: i32) -> Role {
     const ROLES: [Role; 39] = [
         Role::Button,
         Role::Calendar,
@@ -57,7 +57,7 @@ pub(super) fn role_of_type(control_type: i32) -> Role {
 }
 
 /// `transformRoleStates`: a half-checked progress bar shows activity.
-pub(super) fn transform_role_states(role: Role, mut states: StateSet) -> (Role, StateSet) {
+pub(crate) fn transform_role_states(role: Role, mut states: StateSet) -> (Role, StateSet) {
     if role == Role::ProgressBar && states.contains(State::Mixed) {
         states.remove(State::Mixed);
         return (Role::BusyIndicator, states);
@@ -69,7 +69,7 @@ pub(super) fn transform_role_states(role: Role, mut states: StateSet) -> (Role, 
 /// `role`, which is an MSAA role or one of its own, from `IA2_ROLE_CANVAS`
 /// up. NVDA has none for `IA2_ROLE_COMPLEMENTARY_CONTENT` and
 /// `IA2_ROLE_LEVEL_BAR`.
-fn role_of_ia2(role: i32) -> Option<Role> {
+pub(crate) fn role_of_ia2(role: i32) -> Option<Role> {
     const FIRST: i32 = 0x401;
     const ROLES: [Role; 52] = [
         Role::Canvas,
@@ -130,7 +130,7 @@ fn role_of_ia2(role: i32) -> Option<Role> {
 }
 
 /// NVDA's `IAccessibleRolesToNVDARoles`, from role 1 up.
-pub(super) fn role_of_msaa(role: i32) -> Role {
+pub(crate) fn role_of_msaa(role: i32) -> Role {
     const ROLES: [Role; 64] = [
         Role::TitleBar,
         Role::MenuBar,
@@ -236,10 +236,10 @@ pub(crate) fn states_of_msaa(bits: i32) -> StateSet {
 
 /// `IA2_STATE_DEFUNCT`, which NVDA takes for states that could not be asked
 /// (`NVDAObjects/IAccessible/__init__.py` 2243 to 2250).
-pub(super) const IA2_STATE_DEFUNCT: i32 = 0x4;
+pub(crate) const IA2_STATE_DEFUNCT: i32 = 0x4;
 
 /// NVDA's `IAccessible2StatesToNVDAStates`.
-pub(super) fn states_of_ia2(bits: i32) -> StateSet {
+pub(crate) fn states_of_ia2(bits: i32) -> StateSet {
     const STATES: [(i32, State); 10] = [
         (IA2_STATE_DEFUNCT, State::Defunct),
         (0x8, State::Editable),
@@ -256,7 +256,7 @@ pub(super) fn states_of_ia2(bits: i32) -> StateSet {
 }
 
 /// The states of `table` whose bit is in `bits`.
-fn states_by_bit(table: &[(i32, State)], bits: i32) -> StateSet {
+pub(crate) fn states_by_bit(table: &[(i32, State)], bits: i32) -> StateSet {
     let set = table.iter().filter(|(bit, _)| bits & bit != 0);
     set.fold(StateSet::new(), |states, (_, state)| states.with(*state))
 }

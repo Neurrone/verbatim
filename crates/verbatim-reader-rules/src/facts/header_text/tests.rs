@@ -1,30 +1,51 @@
-//! What a cell says of its table: the grid it is in and its headers' texts.
+//! Tests of the fact's reads.
 
+use crate::platform::{ReadsBy, Value};
+use crate::scripted::{Script, Scripted, el, most, uia_gone};
+use crate::values::tests::{
+    WINDOW, element, element_reading, gone, ids, key, of_uia, readings, shown, text,
+};
+use crate::values::{ControlReads, Told, cache_for, uia};
 use verbatim_model::MAX_RANGE_BYTES;
-use verbatim_model::objects::{ElementKey, RuntimeId};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
 use verbatim_windows_calls::api::program::ProgramFailure;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::{cache_for, element, element_reading, of_uia, readings, shown, text, uia};
-use crate::platform::{CallError, GoneBy, ReadsBy, Value};
-use crate::scripted::{Script, Scripted, el, most, uia_gone};
-use crate::values::{ControlReads, Told};
-
-/// How a call on what has gone fails its property.
-fn gone() -> AppFailure {
-    let CallError::Gone(GoneBy::Answer(code)) = uia_gone() else {
-        panic!("an element gone is told by its code");
-    };
-    AppFailure::Code(code)
-}
-
-/// The runtime id of the element named `name`.
-fn key(name: &str) -> ElementKey {
-    let id: Vec<i32> = name.bytes().map(i32::from).collect();
-    verbatim_protocol::peer::fixtures::element_key(&id)
+/// What cells `e` and `f` say of their columns where a program answers `told` of
+/// the headers they name, each asked once though both name "size" and `f` is one
+/// of them, and what that took. The calls that follow are `then`'s.
+fn two_cells(
+    reads: ReadsBy,
+    told: impl FnOnce(&mut Script),
+    then: impl FnOnce(&mut Scripted),
+) -> ([Result<Option<PropertyValue>, AppFailure>; 2], u32) {
+    let mut script = element_reading(reads, &[]);
+    let world = script.world();
+    let named = |names: &[&'static str]| Ok(Some(names.iter().copied().map(el).collect()));
+    world
+        .cached_elements(el("e"), uia::COLUMN_HEADER_ITEMS, named(&["size", "f"]))
+        .cached_elements(
+            el("f"),
+            uia::COLUMN_HEADER_ITEMS,
+            named(&["f", "text", "size"]),
+        );
+    world.runtime_id(el("e"), Ok(key("e")));
+    told(world);
+    then(&mut script);
+    let set = ReadSet::<NodeRef>::of(&[PropertyId::ColumnHeaderText]);
+    let mut lines = ControlReads::new(&set);
+    let cells = [el("e"), el("f")];
+    lines
+        .read_headers(&mut script, WINDOW, cells.iter())
+        .expect("no refusal");
+    let read = cells.map(|cell| {
+        let read = lines.read(&mut script, &cell, WINDOW, Told::none());
+        read.expect("a read").0.remove(0).value
+    });
+    assert!(script.world().done(), "{script:?}");
+    (read, script.take_counts().uia)
 }
 
 /// Element `header`, no other than the cell, caching `values` once refilled.
@@ -107,53 +128,11 @@ fn a_cells_headers_are_their_texts_but_its_own() {
     }
 }
 
-/// The runtime ids of the headers that the two cells name.
-fn ids(world: &mut Script) {
-    for name in ["f", "size", "text"] {
-        world.runtime_id(el(name), Ok(key(name)));
-    }
-}
-
-/// What cells `e` and `f` say of their columns where a program answers `told` of
-/// the headers they name, each asked once though both name "size" and `f` is one
-/// of them, and what that took. The calls that follow are `then`'s.
-fn two_cells(
-    reads: ReadsBy,
-    told: impl FnOnce(&mut Script),
-    then: impl FnOnce(&mut Scripted),
-) -> ([Result<Option<PropertyValue>, AppFailure>; 2], u32) {
-    let mut script = element_reading(reads, &[]);
-    let world = script.world();
-    let named = |names: &[&'static str]| Ok(Some(names.iter().copied().map(el).collect()));
-    world
-        .cached_elements(el("e"), uia::COLUMN_HEADER_ITEMS, named(&["size", "f"]))
-        .cached_elements(
-            el("f"),
-            uia::COLUMN_HEADER_ITEMS,
-            named(&["f", "text", "size"]),
-        );
-    world.runtime_id(el("e"), Ok(key("e")));
-    told(world);
-    then(&mut script);
-    let set = ReadSet::<NodeRef>::of(&[PropertyId::ColumnHeaderText]);
-    let mut lines = ControlReads::new(&set);
-    let cells = [el("e"), el("f")];
-    lines
-        .read_headers(&mut script, super::WINDOW, cells.iter())
-        .expect("no refusal");
-    let read = cells.map(|cell| {
-        let read = lines.read(&mut script, &cell, super::WINDOW, Told::none());
-        read.expect("a read").0.remove(0).value
-    });
-    assert!(script.world().done(), "{script:?}");
-    (read, script.take_counts().uia)
-}
-
 /// The headers of a line's cells are read by one program, each once, from what it
 /// cached of them and the text it read, with no call.
 #[test]
 fn a_lines_headers_are_read_by_one_program() {
-    let cache = super::super::table_facts::header_cache();
+    let cache = super::header_cache();
     let read = two_cells(
         ReadsBy::Programs,
         |world| {
@@ -184,7 +163,7 @@ fn a_lines_headers_are_read_by_one_program() {
 /// none runs, are read by calls.
 #[test]
 fn a_header_no_program_read_is_read_by_calls() {
-    let cache = super::super::table_facts::header_cache();
+    let cache = super::header_cache();
     let headers = || vec![el("size"), el("f"), el("text")];
     let calls = |script: &mut Scripted| {
         header(script, "size", &[(uia::NAME, text("Size"))]);
@@ -241,108 +220,6 @@ fn what_is_no_cell_has_no_headers_and_no_grid() {
         .cached_elements(el("e"), uia::ROW_HEADER_ITEMS, none)
         .runtime_id(el("e"), Ok(key("e")));
     assert_eq!(readings(&mut script, &set[..1]), [Ok(Some(shown("")))]);
-}
-
-/// A cell's grid is told by its runtime id.
-#[test]
-fn a_cells_grid_is_its_runtime_id() {
-    let mut script = element(&[]);
-    let key = verbatim_protocol::peer::fixtures::element_key(&[42, 4]);
-    let id: RuntimeId = key.clone().into();
-    script
-        .world()
-        .cached_elements(el("e"), uia::CONTAINING_GRID, Ok(Some(vec![el("grid")])))
-        .runtime_id(el("grid"), Ok(key));
-    assert_eq!(
-        readings(&mut script, &[PropertyId::ContainingGrid]),
-        [Ok(Some(PropertyValue::RuntimeId(id)))]
-    );
-}
-
-/// How many are selected beside an item is its container's count, by one call on it:
-/// none for one that names no container, or one that has no count; one that is gone
-/// fails the property alone.
-#[test]
-fn how_many_are_selected_is_what_the_container_counts() {
-    let read = |named: Option<Vec<_>>, count: Option<Value>| {
-        let mut script = element(&[]);
-        let world = script.world();
-        if named.as_ref().is_some_and(|named| !named.is_empty()) {
-            let filled = count.as_ref().map(|_| el("list")).ok_or_else(uia_gone);
-            world.refresh(el("list"), &[uia::SELECTED_COUNT], filled);
-        }
-        if let Some(count) = count {
-            world.caches("list", uia::SELECTED_COUNT, &count);
-        }
-        world.cached_elements(el("e"), uia::SELECTION_CONTAINER, Ok(named));
-        readings(&mut script, &[PropertyId::SelectedInContainer])
-    };
-    let list = || Some(vec![el("list")]);
-    for count in [1, 2] {
-        let told = Ok(Some(PropertyValue::Count(count)));
-        let count = Value::I4(i32::try_from(count).expect("a count"));
-        assert_eq!(read(list(), Some(count)), [told]);
-    }
-    assert_eq!(read(list(), Some(Value::Absent)), [Ok(None)]);
-    for none in [None, Some(Vec::new())] {
-        assert_eq!(read(none, None), [Ok(None)]);
-    }
-    assert_eq!(read(list(), None), [Err(gone())]);
-}
-
-/// What an element controls is told by the runtime ids of the elements its cache
-/// names, in order: none for one that names none, and one gone among them fails
-/// the property alone.
-#[test]
-fn what_an_element_controls_is_its_runtime_ids() {
-    let key = |last| verbatim_protocol::peer::fixtures::element_key(&[42, last]);
-    let controls = |named: Option<Vec<_>>, second| {
-        let mut script = element(&[(uia::NAME, text("Search"))]);
-        let world = script.world();
-        if named.as_ref().is_some_and(|named| !named.is_empty()) {
-            world
-                .runtime_id(el("list"), Ok(key(4)))
-                .runtime_id(el("pane"), second);
-        }
-        world.cached_elements(el("e"), uia::CONTROLLER_FOR, Ok(named));
-        readings(&mut script, &[PropertyId::Name, PropertyId::ControllerFor])
-    };
-    let name = Ok(Some(shown("Search")));
-    let both = Some(vec![el("list"), el("pane")]);
-    let ids = vec![key(4).into(), key(5).into()];
-    assert_eq!(
-        controls(both.clone(), Ok(key(5))),
-        [name.clone(), Ok(Some(PropertyValue::RuntimeIds(ids)))]
-    );
-    assert_eq!(controls(both, Err(uia_gone())), [name.clone(), Err(gone())]);
-    for none in [None, Some(Vec::new())] {
-        assert_eq!(controls(none, Ok(key(5))), [name.clone(), Ok(None)]);
-    }
-}
-
-/// An element that controls more than 16 is told to control the first 16, with
-/// one log line, and no call is made for the rest.
-#[test]
-fn an_element_that_controls_very_many_is_told_with_the_first() {
-    let key = |last| verbatim_protocol::peer::fixtures::element_key(&[42, last]);
-    let named = |count: usize| {
-        let mut script = element(&[]);
-        let world = script.world();
-        world.runtime_id(el("item"), Ok(key(4)));
-        world.cached_elements(
-            el("e"),
-            uia::CONTROLLER_FOR,
-            Ok(Some(vec![el("item"); count])),
-        );
-        let (read, lines) =
-            verbatim_test_log::logged(|| readings(&mut script, &[PropertyId::ControllerFor]));
-        let Some(Ok(Some(PropertyValue::RuntimeIds(ids)))) = read.into_iter().next() else {
-            panic!("the ids are read");
-        };
-        (ids.len(), lines.len())
-    };
-    assert_eq!(named(16), (16, 0));
-    assert_eq!(named(17), (16, 1));
 }
 
 /// A header, a grid or a list of them that has gone fails its property, never

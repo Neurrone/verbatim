@@ -4,44 +4,38 @@
 
 mod asked;
 mod controls;
-mod ia2_attributes;
-mod msaa_values;
-mod roles;
-mod table_facts;
-mod uia_values;
+pub(crate) mod msaa_values;
+pub(crate) mod roles;
+pub(crate) mod uia_values;
 
-use verbatim_log::{self as log, Category};
+use crate::answers::windows::thread_focus;
+use crate::api_reads::{MsaaRead, WindowRead, cached_read, msaa_read, uia_read};
+use crate::facts::PlainRule;
+use crate::facts::header_text::Headers;
+use crate::platform::{
+    Access, Ancestor, Apis, Call, CallError, CallErrorExt as _, CallbackApis, GoneBy, MsaaObject,
+    PlainFacts, Platform, Read, Value, WindowNow, Windows,
+};
+use ::verbatim_log::{self as log};
+use verbatim_log::Category;
 use verbatim_model::objects::{ElementKey, HeldIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
-use verbatim_model::{Rect, Role, State, StateSet, WindowHandle};
+use verbatim_model::{Rect, WindowHandle};
 use verbatim_protocol::peer::{
     AppFailure, CachedId, CommonProperty, Ia2Property, MsaaProperty, NodeRef, PropertyRead,
     PropertyReads, ReadSet, UiaProperty,
 };
 use verbatim_windows_calls::api::uia::UiaPropertyId;
-use verbatim_windows_calls::api::{UiaCacheApi, Witnessed};
-
-use crate::answers::windows::thread_focus;
-use crate::api_reads::{
-    MsaaRead, UiaConversion, UiaRead, WindowRead, cached_read, msaa_read, uia_read,
-};
-use crate::platform::{
-    Access, Ancestor, Call, CallError, CallErrorExt as _, GoneBy, LineCount, PlainFacts, Platform,
-    Read, Value, WindowNow, Windows,
-};
-use crate::platform::{Apis, CallbackApis, MsaaObject};
-use verbatim_windows_calls::api::Missed;
+use verbatim_windows_calls::api::{Missed, UiaCacheApi, Witnessed};
 
 pub use asked::Asked;
 pub(crate) use asked::alone;
 pub(crate) use controls::{ControlReads, WindowsMet};
-use msaa_values::Msaa;
 pub(crate) use msaa_values::is_client_object;
+pub(crate) use msaa_values::{Msaa, beside};
 pub(crate) use roles::states_of_msaa;
-use table_facts::Headers;
-use uia_values::{Cached, Uia};
-pub(crate) use uia_values::{Told, text_of};
+pub(crate) use uia_values::{Cached, Told, Uia, answered, flag_of, number_of, text_of};
 
 /// UI Automation's numbers for the properties the rules name.
 pub mod uia {
@@ -161,84 +155,6 @@ impl<P: Apis> Clone for Object<P> {
     }
 }
 
-/// What the role rule (`Uia::role`) reads.
-const ROLE: &[UiaPropertyId] = &[
-    uia::CONTROL_TYPE,
-    uia::TOGGLE_STATE,
-    uia::CLASS_NAME,
-    uia::IS_DIALOG,
-    uia::NATIVE_WINDOW,
-];
-
-/// What the states rule (`Uia::states`) reads beyond its entry's ids:
-/// the role rule's, which it asks, whether it is off screen, and whether it
-/// has the text a worker asks for its read-only state.
-const STATES: &[UiaPropertyId] = &[
-    uia::CONTROL_TYPE,
-    uia::TOGGLE_STATE,
-    uia::CLASS_NAME,
-    uia::IS_DIALOG,
-    uia::NATIVE_WINDOW,
-    uia::IS_OFFSCREEN,
-    uia::HAS_TEXT,
-];
-
-/// What the value rule (`Uia::value`) reads beyond its entry's id.
-const VALUE: &[UiaPropertyId] = &[
-    uia::RANGE_VALUE,
-    uia::RANGE_MINIMUM,
-    uia::RANGE_MAXIMUM,
-    uia::CLASS_NAME,
-    uia::CONTROL_TYPE,
-    uia::IS_VALUE_PATTERN_AVAILABLE,
-];
-
-/// What the rule of `read` reads beyond its entry's own ids: the one list
-/// the cache is made from and the rule reads, so that no property's cache
-/// can miss what its rule asks.
-const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
-    let conversion = match read {
-        UiaRead::Cached(_, read) => read.conversion,
-        UiaRead::Value => return VALUE,
-        UiaRead::TextCanBeSelected | UiaRead::WindowLineCount => return ROLE,
-        UiaRead::RuntimeId
-        | UiaRead::Suggestions
-        | UiaRead::ContainingGrid
-        | UiaRead::SelectedInContainer
-        | UiaRead::ControllerFor
-        | UiaRead::RowHeaderText
-        | UiaRead::ColumnHeaderText => return &[],
-    };
-    match conversion {
-        UiaConversion::ControlTypeToRole
-        | UiaConversion::ValueFromSelection
-        | UiaConversion::ListShortcut => ROLE,
-        UiaConversion::States => STATES,
-        UiaConversion::Text
-        | UiaConversion::FirstText
-        | UiaConversion::Shortcut
-        | UiaConversion::Count
-        | UiaConversion::Flag
-        | UiaConversion::Rect
-        | UiaConversion::Window
-        | UiaConversion::Process
-        | UiaConversion::Number
-        | UiaConversion::Cell
-        | UiaConversion::TableCounts
-        | UiaConversion::NearestWindowClass
-        | UiaConversion::WinFormsComboBoxList
-        | UiaConversion::NearestWindowShown
-        | UiaConversion::ControlAndContent
-        | UiaConversion::ControlType
-        | UiaConversion::LandmarkType
-        | UiaConversion::NearestWindowControlId
-        | UiaConversion::NearestWindowParentClass
-        | UiaConversion::NearestWindowTopLevelClass
-        | UiaConversion::Integer
-        | UiaConversion::LiveSetting => &[],
-    }
-}
-
 /// The UI Automation properties cached to answer `set`: each property's
 /// entry names the several ids its conversion reads, so the cache is made
 /// from the entries, never one id per property.
@@ -250,7 +166,7 @@ pub fn cache_for(set: &[UiaProperty]) -> Vec<UiaPropertyId> {
     for property in set {
         if let Some(read) = uia_read(*property) {
             cache.extend_from_slice(read.ids());
-            cache.extend_from_slice(rule_reads(read));
+            cache.extend_from_slice(read.also());
         }
     }
     cache.sort_unstable();
@@ -360,71 +276,70 @@ pub(crate) fn read_among<P: Apis>(
 /// # Errors
 ///
 /// [`CallError`] when a read of its window's facts was refused.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "a test holds what is answered here, for every property"
-)]
 pub fn read_plain<P: Apis>(
     platform: &mut Platform<P>,
     window: WindowHandle,
     facts: &PlainFacts,
     set: impl IntoIterator<Item = CommonProperty>,
 ) -> Call<PropertyReads> {
-    // The role and the states are both judged from it, read once.
-    let mut field = None;
-    let mut plain_field = |platform: &mut Platform<P>| match field {
-        Some(field) => Ok(field),
-        None => plain_field(platform, window).map(|read| *field.insert(read)),
+    // One reader for the whole set, so that its edit field is read once.
+    let mut plain = Plain {
+        platform,
+        window,
+        facts,
+        field: None,
     };
     let read = answers(set.into_iter().map(|p| (p.id(), p)), |property| {
-        Ok(match property.id() {
-            PropertyId::Name => {
-                (!facts.text.is_empty()).then(|| PropertyValue::Text(facts.text.clone()))
-            }
-            PropertyId::Role => {
-                let field = plain_field(platform)?;
-                Some(PropertyValue::Role(
-                    field.map_or(Role::Window, |_| Role::EditableText),
-                ))
-            }
-            PropertyId::States => {
-                let mut states = StateSet::new();
-                if !facts.visible {
-                    states.insert(State::Invisible);
-                }
-                if facts.disabled {
-                    states.insert(State::Disabled);
-                }
-                let multiline = match plain_field(platform)? {
-                    Some(PlainField::Edit) => facts.multiline,
-                    Some(PlainField::Scintilla) => true,
-                    None => false,
-                };
-                if multiline {
-                    states.insert(State::Multiline);
-                }
-                Some(PropertyValue::States(states))
-            }
-            // Its class is its window's alone, though MSAA answers both by it.
-            PropertyId::ClassName => None,
-            _ => match msaa_read(property.into()) {
-                Some(MsaaRead::OfWindow(fact)) => read_window(platform, window, fact)?,
-                _ => None,
-            },
-        })
+        let id = property.id();
+        if let Some(rule) = PlainRule::of(id) {
+            return rule.read(&mut plain);
+        }
+        // Its class is its window's alone, though MSAA answers both by it.
+        if id == PropertyId::ClassName {
+            return Ok(None);
+        }
+        match msaa_read(property.into()) {
+            Some(MsaaRead::OfWindow(fact)) => read_window(plain.platform, window, fact),
+            _ => Ok(None),
+        }
     });
     read.map_err(CallError::from)
 }
 
+/// A window's properties as NVDA's plain `Window` reads them ([`read_plain`]).
+pub(crate) struct Plain<'a, P: Apis> {
+    pub(crate) platform: &'a mut Platform<P>,
+    pub(crate) window: WindowHandle,
+    /// What the window's style and text say.
+    pub(crate) facts: &'a PlainFacts,
+    /// The edit field it is, once read: its role and its states are both judged
+    /// from it.
+    field: Option<PlainField>,
+}
+
+impl<P: Apis> Plain<'_, P> {
+    /// The edit field it is to NVDA, if one.
+    pub(crate) fn field(&mut self) -> Call<PlainField> {
+        if let Some(field) = self.field {
+            return Ok(field);
+        }
+        let read = plain_field(self.platform, self.window)?;
+        self.field = Some(read);
+        Ok(read)
+    }
+}
+
 /// An edit field NVDA makes of a plain window by its class alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PlainField {
+pub(crate) enum PlainField {
     /// An `EditBase`, multiline by its style (`NVDAObjects/window/edit.py` 1021
     /// to 1034; `akelEdit.py` 146).
     Edit,
     /// A `Scintilla`, always multiline (`NVDAObjects/window/scintilla.py` 331
     /// to 339).
     Scintilla,
+    /// None: any other window.
+    NoField,
 }
 
 /// The edit field `window` is to NVDA, which adds its window classes to a plain
@@ -434,21 +349,18 @@ enum PlainField {
 // TODO(port): a window of another class that holds its thread's caret, NVDA's
 // `DisplayModelEditableText` (149 to 157; `docs/parity/focus-events.md`,
 // "Reads of the focus NVDA makes itself").
-fn plain_field<P: Apis>(
-    platform: &mut Platform<P>,
-    window: WindowHandle,
-) -> Call<Option<PlainField>> {
+fn plain_field<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<PlainField> {
     let Some(facts) = platform.window(window)? else {
-        return Ok(None);
+        return Ok(PlainField::NoField);
     };
     Ok(
         match facts.class.name().map(verbatim_window_classes::normalize) {
             Some(
                 "Edit" | "RichEdit" | "RichEdit20" | "REComboBox20W" | "RICHEDIT50W" | "AkelEditW"
                 | "AkelEditA",
-            ) => Some(PlainField::Edit),
-            Some("Scintilla" | "TScintilla") => Some(PlainField::Scintilla),
-            _ => None,
+            ) => PlainField::Edit,
+            Some("Scintilla" | "TScintilla") => PlainField::Scintilla,
+            _ => PlainField::NoField,
         },
     )
 }
@@ -644,19 +556,10 @@ impl WindowSet {
             .map(|property| match msaa_read(property)? {
                 MsaaRead::OfWindow(fact) => Some((property.id(), WindowAnswer::Fact(fact))),
                 MsaaRead::Address => Some((property.id(), WindowAnswer::Address)),
-                MsaaRead::Name
-                | MsaaRead::Role
-                | MsaaRead::Value
-                | MsaaRead::State
+                MsaaRead::Rule(_)
                 | MsaaRead::Description
                 | MsaaRead::KeyboardShortcut
-                | MsaaRead::ListShortcut
-                | MsaaRead::ClientChildCount
-                | MsaaRead::WindowLineCount
-                | MsaaRead::FocusInside
-                | MsaaRead::Location
-                | MsaaRead::TreeViewChildCount
-                | MsaaRead::Place(_) => None,
+                | MsaaRead::Location => None,
             });
         facts.collect::<Option<_>>().map(Self)
     }
@@ -724,52 +627,11 @@ fn cached<A: UiaCacheApi + Witnessed>(
 /// # Errors
 ///
 /// [`CallError::Gone`] when it does not exist.
-fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowNow> {
+pub(crate) fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowNow> {
     platform
         .window(window)
         .map_err(|miss| CallError::Missed(miss.into()))?
         .ok_or(CallError::Gone(GoneBy::Check))
-}
-
-/// How many lines `window` says it has, when its caret is in it and blinks and
-/// its class does not edit text, else none: the reads NVDA makes to tell an edit
-/// field it does not know, and drawn text, whose window has no lines
-/// (`nvda/source/NVDAObjects/window/__init__.py` 138 to 148). The caret is
-/// Windows' to say; the lines are the application's, by a message with no time
-/// limit of its own: Core withdraws the request once Windows calls the window
-/// hung or the user has left, or as [`HANDLING_DEADLINE`] passes. NVDA sends the
-/// same message at the same point and waits too, but ends it at once for a window
-/// already hung and after 10 seconds at most for any other
-/// (`nvda/nvdaHelper/local/nvdaHelperLocal.cpp` 61 to 101) (Claude, 2026-12-25).
-/// NVDA takes a message that failed as no lines
-/// (`watchdog.py` 429 to 445), which here is a failure.
-///
-/// # Errors
-///
-/// The message's failure, and [`CallError::Gone`] for a window that is gone.
-///
-/// [`HANDLING_DEADLINE`]: verbatim_model::HANDLING_DEADLINE
-fn window_line_count<P: Apis>(
-    platform: &mut Platform<P>,
-    window: WindowHandle,
-) -> Call<Option<u32>> {
-    let facts = facts(platform, window)?;
-    if facts
-        .class
-        .name()
-        .is_some_and(verbatim_window_classes::edits_text)
-    {
-        return Ok(None);
-    }
-    let caret = crate::answers::windows::blinking_caret(platform.api(), facts.thread)
-        .map_err(|miss| CallError::Missed(miss.into()))?;
-    if caret != Some(window) {
-        return Ok(None);
-    }
-    Ok(Some(match platform.edit_line_count(window)? {
-        LineCount::Lines(lines) => lines.get(),
-        LineCount::NoLines => 0,
-    }))
 }
 
 /// The class name of `window`'s `ancestor`, its parent or its top-level
@@ -864,4 +726,4 @@ fn rect(sides: &[f64]) -> Option<Rect> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

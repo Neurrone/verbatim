@@ -7,9 +7,9 @@ use verbatim_protocol::peer::UiaProperty;
 use verbatim_protocol::peer::batch::ReadSet;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use super::table_facts::Headers;
 use super::uia_values::{Told, Uia};
 use super::{alone, answers, cache_for};
+use crate::facts::header_text::Headers;
 use crate::platform::{Apis, Call, CallError, Platform};
 use verbatim_protocol::peer::PropertyReads;
 

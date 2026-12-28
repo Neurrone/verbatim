@@ -3,11 +3,6 @@
 //! makes of that failure alone, its line in `NVDAObjects/UIA/__init__.py`
 //! beside it. The role and the states have theirs in `uia_failures`.
 
-use verbatim_model::property::{Number, PropertyId, PropertyValue};
-use verbatim_model::{CellPosition, TableCounts};
-use verbatim_windows_calls::api::uia::UiaPropertyId;
-use verbatim_windows_calls::object::ObjectId;
-
 use super::{
     ACCELERATOR_KEY, ACCESS_KEY, BUTTON, COMBO_BOX, GRID_COLUMN_COUNT, GRID_ITEM_COLUMN,
     GRID_ITEM_ROW, GRID_ROW_COUNT, IS_CONTENT_ELEMENT, IS_CONTROL_ELEMENT, LIST, POSITION_IN_SET,
@@ -16,6 +11,10 @@ use super::{
 use crate::platform::{Access, CallError, Value};
 use crate::scripted::{Scripted, el, uia_gone};
 use crate::values::uia;
+use verbatim_model::property::{Number, PropertyId, PropertyValue};
+use verbatim_model::{CellPosition, TableCounts};
+use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::object::ObjectId;
 
 /// What is read when a property fails.
 #[derive(Clone, Debug, PartialEq)]

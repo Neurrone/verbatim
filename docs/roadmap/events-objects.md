@@ -29,7 +29,7 @@ The format, its matcher and the corrections in code that have a rule are built b
 
 Corrections in code that no rule covers yet. Each goes in the change that ships its rule, or stays with its reason:
 
-- [ ] `read_place` in `crates/verbatim-reader-rules/src/values/msaa_values.rs`: items of the window classes `ATL:SysListView32` and `TPTShellList` have a place in their list. No rule covers it.
+- [ ] `read_place` in `crates/verbatim-reader-rules/src/facts/place.rs`: items of the window classes `ATL:SysListView32` and `TPTShellList` have a place in their list. No rule covers it.
 - [ ] `plain_field` in `crates/verbatim-reader-rules/src/values.rs`: `AkelEditW`, `AkelEditA` and `TScintilla` are edit fields. `scintilla-class` covers the last; AkelPad's has a rule that is not shipped, since AkelPad is out of scope (`akel-edit-is-an-edit-field` in `docs/porting/rules/not-shipped.rules.toml`).
 - [ ] `is_word_document` in `crates/verbatim-core/src/objects/behaviours.rs`: a Word document is known by the class `_WwG` or by its automation id, and an input method's caret events on it are dropped. No rule covers it.
 

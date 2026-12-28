@@ -27,7 +27,7 @@ Designs: owed before the build, a short one of the generations of rules and the 
 Before the corrections in code are moved:
 
 - [x] The reader rules' `WindowNow` is the one description of a window as read, holding the protocol's own type for each fact.
-- [ ] One file for each fact with a rule of its own in `verbatim-reader-rules`: a row declares a property, and a rule's file holds its reads for each API and its tests. The compiler refuses a rule that leaves an API out by oversight, and only a row can make a rule's id.
+- [x] One file for each fact with a rule of its own in `verbatim-reader-rules` (`src/facts/`): a row declares a property, and a rule's file holds its reads for each API and its tests. The compiler refuses a rule that leaves an API out by oversight, and only a row can make a rule's id.
 
 ### Loading and reloading
 
@@ -82,8 +82,8 @@ Corrections in code today that have a rule. The code goes in the change that shi
   - `GOOD`, `BAD` and `SHELL_ROOTS`: `windows-read-by-uia`, `windows-read-by-msaa` and `shell-windows-use-uia`. Core applies the last in every process, the rule in Explorer only.
 - [ ] `provider_used` in `crates/verbatim-reader-rules/src/node/choice.rs`: `list-views-by-msaa`. The code asks for the prefix `WindowsForms10.`, the rule for `WindowsForms`.
 - [ ] The listener's drops in `crates/verbatim-reader-rules/src/win_event.rs`: `excel-cells-proxied-events`, `ime-candidate-menus`, `desktop-and-taskbar-foreground` and `messenger-hidden-window`.
-- [ ] `crates/verbatim-reader-rules/src/values/uia_values.rs`: `dialogs-known-by-class`, `terminals-are-terminals` (not the console's half), `looping-selector-value`, and `search-fields-are-edit-fields` in part.
-- [ ] `value_of` in `crates/verbatim-core/src/objects/uia.rs`: `items-view-value-uia`. The reader answers the value, which a dump of the tree shows, and Core leaves it out, of the focus, its ancestors, a dialog's texts and a change of the value. `text_of` in `crates/verbatim-reader-rules/src/values/table_facts.rs` leaves it out of a cell's header text too, which the reader joins.
+- [ ] `facts/role.rs`, `facts/value.rs`, `facts/value_from_selection.rs` and `facts/suggestions.rs` in `crates/verbatim-reader-rules/src`: `dialogs-known-by-class`, `terminals-are-terminals` (not the console's half), `looping-selector-value`, and `search-fields-are-edit-fields` in part.
+- [ ] `value_of` in `crates/verbatim-core/src/objects/uia.rs`: `items-view-value-uia`. The reader answers the value, which a dump of the tree shows, and Core leaves it out, of the focus, its ancestors, a dialog's texts and a change of the value. `text_of` in `crates/verbatim-reader-rules/src/facts/header_text.rs` leaves it out of a cell's header text too, which the reader joins.
 - [ ] `TOAST_PARENT` in `crates/verbatim-core/src/machinery/acceptance.rs` and `SHOW_CLASSES` in `verbatim-window-classes`: `notices-are-heard-to-appear` and `toasts-are-heard`.
 - [ ] `focus_event`'s test of `bosa_sdm` in `crates/verbatim-core/src/machinery/drain.rs`: `sdm-child-windows-are-not-focused`.
 - [ ] `crates/verbatim-core/src/objects/iaccessible.rs`: `tree-menu-item-is-a-tree-item`, in part, and `msi-dialog`. `is_generic_client` there names about 40 window classes whose clients are no generic ones; once rules or Core claim those clients, that they are claimed is the test, not their names.

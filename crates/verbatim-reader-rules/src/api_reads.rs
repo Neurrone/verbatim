@@ -1,6 +1,7 @@
 //! How each API reads each property: the readers' half of the property
 //! table (`verbatim_model::property`), a match for each API over the
-//! properties it reads, held by a check made as the crate compiles to agree
+//! properties whose read is plain, an id and a conversion, and the rule of each
+//! whose read is not ([`crate::facts`]). They are held by a check made as the crate compiles to agree
 //! with each entry's `apis`: a new property that an API reads names its read
 //! here or does not compile, and one it does not read is not listed.
 //!
@@ -15,6 +16,7 @@ use verbatim_model::property::{PROPERTIES, PropertyId, UiaBy, ValueKind};
 use verbatim_protocol::peer::{CachedId, Ia2Property, MsaaProperty, UiaProperty};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
+use crate::facts::{CacheRule, ElementRule, Ia2Rule, ObjectRule};
 use crate::values::uia;
 
 /// How UI Automation reads a property: from the element's cache and the
@@ -24,37 +26,8 @@ use crate::values::uia;
 pub enum UiaRead {
     /// From the cache, as [`cached`] says.
     Cached(CachedId, CachedRead),
-    /// The `Value` pattern's value, else the range value as text: from the
-    /// cache, but for a combo box or a looping selector's list with no
-    /// `Value` pattern, whose value is the live name of its first selected
-    /// element.
-    Value,
-    /// The runtime id, by `GetRuntimeId`.
-    RuntimeId,
-    /// Absent unless the text pattern is available or the automation id
-    /// is `SearchTextBox` or `TextBox`; then whether the controller-for
-    /// relation names any element.
-    Suggestions,
-    /// The runtime id, by `GetRuntimeId`, of the grid the cache names, with no
-    /// call into the application.
-    ContainingGrid,
-    /// How many are selected in the selection container the cache names, by one
-    /// call on it.
-    SelectedInContainer,
-    /// Whether its text can be selected, by a call for its text pattern and one
-    /// on it, of an element whose cache says it has one and no navigable role.
-    TextCanBeSelected,
-    /// The lines its window says it has, of an element that is a window whose
-    /// caret blinks and that nothing else makes one that edits text.
-    WindowLineCount,
-    /// The runtime id of each element the controller-for relation names in the cache,
-    /// absent when it names none.
-    ControllerFor,
-    /// The text of each header of its row the cache names but itself, by calls
-    /// on each header.
-    RowHeaderText,
-    /// The same of its column's headers.
-    ColumnHeaderText,
+    /// By a rule of its own ([`crate::facts`]).
+    Rule(ElementRule),
 }
 
 impl UiaRead {
@@ -63,16 +36,19 @@ impl UiaRead {
     #[must_use]
     pub const fn ids(self) -> &'static [UiaPropertyId] {
         match self {
-            Self::Cached(_, read) => read.ids,
-            Self::Value => &[uia::VALUE],
-            Self::RuntimeId => &[],
-            Self::Suggestions => &[uia::HAS_TEXT, uia::AUTOMATION_ID, uia::CONTROLLER_FOR],
-            Self::ContainingGrid => &[uia::CONTAINING_GRID],
-            Self::SelectedInContainer => &[uia::SELECTION_CONTAINER],
-            Self::TextCanBeSelected | Self::WindowLineCount => &[uia::HAS_TEXT],
-            Self::ControllerFor => &[uia::CONTROLLER_FOR],
-            Self::RowHeaderText => &[uia::ROW_HEADER_ITEMS],
-            Self::ColumnHeaderText => &[uia::COLUMN_HEADER_ITEMS],
+            Self::Cached(_, read) => read.ids(),
+            Self::Rule(rule) => rule.about().ids,
+        }
+    }
+
+    /// What its rule asks of the cache beyond them, so that no property's cache can
+    /// miss what its rule asks.
+    #[must_use]
+    pub const fn also(self) -> &'static [UiaPropertyId] {
+        match self {
+            Self::Cached(_, CachedRead::Rule(rule)) => rule.about().also,
+            Self::Cached(_, CachedRead::Row { .. }) => &[],
+            Self::Rule(rule) => rule.about().also,
         }
     }
 
@@ -80,12 +56,8 @@ impl UiaRead {
     #[must_use]
     pub const fn gives(self) -> ValueKind {
         match self {
-            Self::Cached(_, read) => read.conversion.gives(),
-            Self::Value | Self::RowHeaderText | Self::ColumnHeaderText => ValueKind::Text,
-            Self::RuntimeId | Self::ContainingGrid => ValueKind::RuntimeId,
-            Self::ControllerFor => ValueKind::RuntimeIds,
-            Self::SelectedInContainer | Self::WindowLineCount => ValueKind::Count,
-            Self::Suggestions | Self::TextCanBeSelected => ValueKind::Flag,
+            Self::Cached(_, read) => read.gives(),
+            Self::Rule(rule) => rule.id().entry().kind,
         }
     }
 
@@ -117,14 +89,37 @@ impl UiaRead {
     }
 }
 
-/// How a property is read from the cache: the UI Automation property ids
-/// cached for it, and how their values become the property's.
+/// How a property is read from the cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CachedRead {
-    /// The ids, in the order the conversion reads them.
-    pub ids: &'static [UiaPropertyId],
-    /// How their values become the property's value.
-    pub conversion: UiaConversion,
+pub enum CachedRead {
+    /// By the UI Automation property ids cached for it, and how their values become
+    /// the property's.
+    Row {
+        /// The ids, in the order the conversion reads them.
+        ids: &'static [UiaPropertyId],
+        /// How their values become the property's value.
+        conversion: UiaConversion,
+    },
+    /// By a rule of its own ([`crate::facts`]).
+    Rule(CacheRule),
+}
+
+impl CachedRead {
+    /// The ids its property is read from.
+    const fn ids(self) -> &'static [UiaPropertyId] {
+        match self {
+            Self::Row { ids, .. } => ids,
+            Self::Rule(rule) => rule.about().ids,
+        }
+    }
+
+    /// The kind of value it gives.
+    const fn gives(self) -> ValueKind {
+        match self {
+            Self::Row { conversion, .. } => conversion.gives(),
+            Self::Rule(rule) => rule.id().entry().kind,
+        }
+    }
 }
 
 /// How cached UI Automation values become a property's value.
@@ -136,14 +131,6 @@ pub enum UiaConversion {
     FirstText,
     /// The access key and the accelerator key, without one that is empty.
     Shortcut,
-    /// As [`Self::Shortcut`], of an element whose role is a list; absent
-    /// for any other.
-    ListShortcut,
-    /// The control type mapped to a [`verbatim_model::Role`].
-    ControlTypeToRole,
-    /// The state properties and pattern availabilities mapped to a
-    /// [`verbatim_model::StateSet`].
-    States,
     /// The one integer, absent when zero, as a count.
     Count,
     /// The one boolean.
@@ -160,18 +147,9 @@ pub enum UiaConversion {
     Cell,
     /// The grid's row and column counts.
     TableCounts,
-    /// A combo box's control type with no `Value` pattern, or a list whose
-    /// class name holds `LoopingSelector`.
-    ValueFromSelection,
     /// The class name of the native window handle's window, else of the
     /// nearest ancestor's window the reader knows, by `GetClassName`.
     NearestWindowClass,
-    /// NVDA's test for a classic .NET Framework Windows Forms combo box:
-    /// a combo box's control type, framework `WinForm`, its window's class
-    /// normalized to `COMBOBOX`, a provider description naming
-    /// `System.Windows.Forms, Version=4.0.0.0`, the `Value` pattern and no
-    /// `Selection` pattern; then its window's `GetComboBoxInfo` list.
-    WinFormsComboBoxList,
     /// Whether the native window handle's window, else the nearest
     /// ancestor's window the reader knows, is visible, by
     /// `IsWindowVisible`.
@@ -208,7 +186,6 @@ impl UiaConversion {
             Self::Text
             | Self::FirstText
             | Self::Shortcut
-            | Self::ListShortcut
             | Self::NearestWindowClass
             | Self::NearestWindowParentClass
             | Self::NearestWindowTopLevelClass => ValueKind::Text,
@@ -217,15 +194,10 @@ impl UiaConversion {
             | Self::NearestWindowControlId
             | Self::Integer => ValueKind::Integer,
             Self::LiveSetting => ValueKind::LiveSetting,
-            Self::ControlTypeToRole => ValueKind::Role,
-            Self::States => ValueKind::States,
             Self::Count => ValueKind::Count,
-            Self::Flag
-            | Self::ValueFromSelection
-            | Self::NearestWindowShown
-            | Self::ControlAndContent => ValueKind::Flag,
+            Self::Flag | Self::NearestWindowShown | Self::ControlAndContent => ValueKind::Flag,
             Self::Rect => ValueKind::Rect,
-            Self::Window | Self::WinFormsComboBoxList => ValueKind::Window,
+            Self::Window => ValueKind::Window,
             Self::Process => ValueKind::Process,
             Self::Number => ValueKind::Number,
             Self::Cell => ValueKind::Cell,
@@ -238,56 +210,20 @@ impl UiaConversion {
 /// window the object is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MsaaRead {
-    /// `accName`.
-    Name,
-    /// `accRole`, mapped to a [`verbatim_model::Role`].
-    Role,
-    /// `accValue`.
-    Value,
-    /// `accState`, mapped to a [`verbatim_model::StateSet`].
-    State,
+    /// By a rule of its own ([`crate::facts`]).
+    Rule(ObjectRule),
     /// `accDescription`.
     Description,
     /// `accKeyboardShortcut`.
     KeyboardShortcut,
-    /// `accKeyboardShortcut` of an object whose role is a list, its role
-    /// read first; absent for any other.
-    ListShortcut,
-    /// The lines its window says it has, of a window's client object whose
-    /// caret blinks in it and whose class does not edit text.
-    WindowLineCount,
-    /// `accChildCount` of a generic client, its role read first; absent for
-    /// any other object.
-    ClientChildCount,
-    /// Whether `accFocus` names something but the object itself; false for a
-    /// simple child, which holds nothing, with no call.
-    FocusInside,
     /// `accLocation`.
     Location,
     /// A fact of the window the object is in, read from the window alone,
     /// so that it needs no object.
     OfWindow(WindowRead),
-    /// A `SysTreeView32` item's children, counted by the control's
-    /// messages from its first child (`TVGN_CHILD`) through each next
-    /// sibling (`TVGN_NEXT`); absent for any other object.
-    TreeViewChildCount,
     /// The ids the object was reached at, with the child id it is held by:
     /// no call.
     Address,
-    /// A part of an item's place among its siblings and its level, for the
-    /// classes NVDA gives one: a list view's item and a tree view's item.
-    Place(PlacePart),
-}
-
-/// A part of an MSAA item's place ([`MsaaRead::Place`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PlacePart {
-    /// Its place among its siblings, from 1.
-    Index,
-    /// How many siblings it has, itself included.
-    Total,
-    /// Its level: from 0 in Windows' tree view, and from 1 in `IAccessible2`.
-    Level,
 }
 
 /// A fact of an object's window that MSAA reads ([`MsaaRead::OfWindow`]).
@@ -321,29 +257,20 @@ impl MsaaRead {
     #[must_use]
     pub const fn gives(self) -> ValueKind {
         match self {
-            Self::Name
-            | Self::Value
-            | Self::Description
+            Self::Rule(rule) => rule.id().entry().kind,
+            Self::Description
             | Self::KeyboardShortcut
-            | Self::ListShortcut
             | Self::OfWindow(
                 WindowRead::Class | WindowRead::ParentClass | WindowRead::TopLevelClass,
             ) => ValueKind::Text,
             Self::OfWindow(WindowRead::ControlId) => ValueKind::Integer,
-            Self::Role => ValueKind::Role,
-            Self::State => ValueKind::States,
             Self::Location => ValueKind::Rect,
             Self::OfWindow(WindowRead::Handle) => ValueKind::Window,
             Self::OfWindow(WindowRead::Process) => ValueKind::Process,
-            Self::FocusInside
-            | Self::OfWindow(WindowRead::Shown | WindowRead::SystemMenu | WindowRead::Focused) => {
+            Self::OfWindow(WindowRead::Shown | WindowRead::SystemMenu | WindowRead::Focused) => {
                 ValueKind::Flag
             }
             Self::OfWindow(WindowRead::Provider) => ValueKind::Probe,
-            Self::TreeViewChildCount
-            | Self::ClientChildCount
-            | Self::WindowLineCount
-            | Self::Place(_) => ValueKind::Count,
             Self::Address => ValueKind::MsaaAddress,
         }
     }
@@ -355,19 +282,25 @@ impl MsaaRead {
     /// time, and the parent's class, as a window may have no parent.
     #[must_use]
     pub const fn can_miss(self) -> bool {
-        !matches!(
-            self,
+        match self {
+            Self::Rule(rule) => rule.about().can_miss,
+            Self::OfWindow(
+                WindowRead::Process | WindowRead::Provider | WindowRead::ParentClass,
+            )
+            | Self::Description
+            | Self::KeyboardShortcut
+            | Self::Location => true,
             Self::OfWindow(
                 WindowRead::Handle
-                    | WindowRead::Class
-                    | WindowRead::Shown
-                    | WindowRead::SystemMenu
-                    | WindowRead::ControlId
-                    | WindowRead::TopLevelClass
-                    | WindowRead::Focused
-            ) | Self::Address
-                | Self::FocusInside
-        )
+                | WindowRead::Class
+                | WindowRead::Shown
+                | WindowRead::SystemMenu
+                | WindowRead::ControlId
+                | WindowRead::TopLevelClass
+                | WindowRead::Focused,
+            )
+            | Self::Address => false,
+        }
     }
 
     /// Whether the read is a call to the object itself, so that it fails as
@@ -376,10 +309,11 @@ impl MsaaRead {
     /// window's messages.
     #[must_use]
     pub const fn calls_the_object(self) -> bool {
-        !matches!(
-            self,
-            Self::OfWindow(_) | Self::Address | Self::TreeViewChildCount | Self::WindowLineCount
-        )
+        match self {
+            Self::Rule(rule) => rule.about().calls_the_object,
+            Self::Description | Self::KeyboardShortcut | Self::Location => true,
+            Self::OfWindow(_) | Self::Address => false,
+        }
     }
 }
 
@@ -389,8 +323,8 @@ impl MsaaRead {
 /// `IAccessible2` object through it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ia2Read {
-    /// `attributes`, taken apart as NVDA's `splitIA2Attribs` does.
-    Attributes,
+    /// By a rule of its own ([`crate::facts`]).
+    Rule(Ia2Rule),
     /// `uniqueID`.
     UniqueId,
 }
@@ -400,7 +334,7 @@ impl Ia2Read {
     #[must_use]
     pub const fn gives(self) -> ValueKind {
         match self {
-            Self::Attributes => ValueKind::Attributes,
+            Self::Rule(rule) => rule.id().entry().kind,
             Self::UniqueId => ValueKind::Integer,
         }
     }
@@ -413,28 +347,11 @@ impl Ia2Read {
     reason = "the check below holds what is read here to the table's `apis`"
 )]
 pub const fn cached(id: PropertyId) -> Option<CachedRead> {
+    if let Some(rule) = CacheRule::of(id) {
+        return Some(CachedRead::Rule(rule));
+    }
     let (ids, conversion): (&'static [UiaPropertyId], UiaConversion) = match id {
         PropertyId::Name => (&[uia::NAME], UiaConversion::Text),
-        PropertyId::Role => (&[uia::CONTROL_TYPE], UiaConversion::ControlTypeToRole),
-        PropertyId::States => (
-            &[
-                uia::HAS_KEYBOARD_FOCUS,
-                uia::IS_KEYBOARD_FOCUSABLE,
-                uia::IS_ENABLED,
-                uia::TOGGLE_STATE,
-                uia::EXPAND_STATE,
-                uia::IS_SELECTION_ITEM_PATTERN_AVAILABLE,
-                uia::IS_SELECTED,
-                uia::CAN_SELECT_MULTIPLE,
-                uia::IS_PASSWORD,
-                uia::IS_REQUIRED,
-                uia::IS_DATA_VALID,
-                uia::VALUE_IS_READ_ONLY,
-                uia::ANNOTATION_TYPES,
-                uia::IS_GRABBED,
-            ],
-            UiaConversion::States,
-        ),
         PropertyId::Description => (
             &[uia::FULL_DESCRIPTION, uia::HELP_TEXT],
             UiaConversion::FirstText,
@@ -462,36 +379,13 @@ pub const fn cached(id: PropertyId) -> Option<CachedRead> {
             &[uia::GRID_ROW_COUNT, uia::GRID_COLUMN_COUNT],
             UiaConversion::TableCounts,
         ),
-        PropertyId::ValueFromSelection => (
-            &[
-                uia::CONTROL_TYPE,
-                uia::CLASS_NAME,
-                uia::IS_VALUE_PATTERN_AVAILABLE,
-            ],
-            UiaConversion::ValueFromSelection,
-        ),
         PropertyId::HasValuePattern => (&[uia::IS_VALUE_PATTERN_AVAILABLE], UiaConversion::Flag),
         PropertyId::ValueIsReadOnly => (&[uia::VALUE_IS_READ_ONLY], UiaConversion::Flag),
         PropertyId::WindowClass => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowClass),
-        PropertyId::ComboBoxList => (
-            &[
-                uia::CONTROL_TYPE,
-                uia::FRAMEWORK_ID,
-                uia::NATIVE_WINDOW,
-                uia::PROVIDER_DESCRIPTION,
-                uia::IS_VALUE_PATTERN_AVAILABLE,
-                uia::IS_SELECTION_PATTERN_AVAILABLE,
-            ],
-            UiaConversion::WinFormsComboBoxList,
-        ),
         PropertyId::WindowShown => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowShown),
         PropertyId::IsContent => (
             &[uia::IS_CONTROL_ELEMENT, uia::IS_CONTENT_ELEMENT],
             UiaConversion::ControlAndContent,
-        ),
-        PropertyId::ListShortcut => (
-            &[uia::ACCESS_KEY, uia::ACCELERATOR_KEY, uia::CONTROL_TYPE],
-            UiaConversion::ListShortcut,
         ),
         PropertyId::FrameworkId => (&[uia::FRAMEWORK_ID], UiaConversion::Text),
         PropertyId::ProviderDescription => (&[uia::PROVIDER_DESCRIPTION], UiaConversion::Text),
@@ -522,32 +416,19 @@ pub const fn cached(id: PropertyId) -> Option<CachedRead> {
         PropertyId::LegacyDescription => (&[uia::LEGACY_DESCRIPTION], UiaConversion::Text),
         _ => return None,
     };
-    Some(CachedRead { ids, conversion })
+    Some(CachedRead::Row { ids, conversion })
 }
 
 /// How UI Automation reads `id`, `None` when it does not.
 #[must_use]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the check below holds what is read here to the table's `apis`"
-)]
 pub const fn uia(id: PropertyId) -> Option<UiaRead> {
-    Some(match id {
-        PropertyId::Value => UiaRead::Value,
-        PropertyId::RuntimeId => UiaRead::RuntimeId,
-        PropertyId::Suggestions => UiaRead::Suggestions,
-        PropertyId::ContainingGrid => UiaRead::ContainingGrid,
-        PropertyId::SelectedInContainer => UiaRead::SelectedInContainer,
-        PropertyId::TextCanBeSelected => UiaRead::TextCanBeSelected,
-        PropertyId::WindowLineCount => UiaRead::WindowLineCount,
-        PropertyId::RowHeaderText => UiaRead::RowHeaderText,
-        PropertyId::ColumnHeaderText => UiaRead::ColumnHeaderText,
-        PropertyId::ControllerFor => UiaRead::ControllerFor,
-        _ => match (CachedId::of(id), cached(id)) {
-            (Some(id), Some(read)) => UiaRead::Cached(id, read),
-            _ => return None,
-        },
-    })
+    if let Some(rule) = ElementRule::of(id) {
+        return Some(UiaRead::Rule(rule));
+    }
+    match (CachedId::of(id), cached(id)) {
+        (Some(id), Some(read)) => Some(UiaRead::Cached(id, read)),
+        _ => None,
+    }
 }
 
 /// How MSAA reads `id`, `None` when it does not.
@@ -557,30 +438,21 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
     reason = "the check below holds what is read here to the table's `apis`"
 )]
 pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
+    if let Some(rule) = ObjectRule::of(id) {
+        return Some(MsaaRead::Rule(rule));
+    }
     Some(match id {
-        PropertyId::Name => MsaaRead::Name,
-        PropertyId::Role => MsaaRead::Role,
-        PropertyId::Value => MsaaRead::Value,
-        PropertyId::States => MsaaRead::State,
         PropertyId::Description => MsaaRead::Description,
         PropertyId::KeyboardShortcut => MsaaRead::KeyboardShortcut,
-        PropertyId::PositionInSet => MsaaRead::Place(PlacePart::Index),
-        PropertyId::SetSize => MsaaRead::Place(PlacePart::Total),
-        PropertyId::Level => MsaaRead::Place(PlacePart::Level),
         PropertyId::Rect => MsaaRead::Location,
         PropertyId::ClassName | PropertyId::WindowClass => MsaaRead::OfWindow(WindowRead::Class),
         PropertyId::NativeWindow => MsaaRead::OfWindow(WindowRead::Handle),
         PropertyId::Process => MsaaRead::OfWindow(WindowRead::Process),
-        PropertyId::ChildCount => MsaaRead::TreeViewChildCount,
         PropertyId::MsaaAddress => MsaaRead::Address,
         PropertyId::WindowShown => MsaaRead::OfWindow(WindowRead::Shown),
         PropertyId::SystemMenu => MsaaRead::OfWindow(WindowRead::SystemMenu),
         PropertyId::UiaProvider => MsaaRead::OfWindow(WindowRead::Provider),
-        PropertyId::ClientChildCount => MsaaRead::ClientChildCount,
-        PropertyId::WindowLineCount => MsaaRead::WindowLineCount,
-        PropertyId::FocusInside => MsaaRead::FocusInside,
         PropertyId::WindowFocused => MsaaRead::OfWindow(WindowRead::Focused),
-        PropertyId::ListShortcut => MsaaRead::ListShortcut,
         PropertyId::WindowControlId => MsaaRead::OfWindow(WindowRead::ControlId),
         PropertyId::ParentWindowClass => MsaaRead::OfWindow(WindowRead::ParentClass),
         PropertyId::TopLevelWindowClass => MsaaRead::OfWindow(WindowRead::TopLevelClass),
@@ -597,9 +469,11 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
 )]
 pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
     match id {
-        PropertyId::Ia2Attributes => Some(Ia2Read::Attributes),
         PropertyId::Ia2UniqueId => Some(Ia2Read::UniqueId),
-        _ => None,
+        _ => match Ia2Rule::of(id) {
+            Some(rule) => Some(Ia2Read::Rule(rule)),
+            None => None,
+        },
     }
 }
 
@@ -703,7 +577,7 @@ mod tests {
     fn only_the_runtime_id_caches_nothing() {
         for entry in PROPERTIES {
             if let Some(read) = uia(entry.id) {
-                let live = read == UiaRead::RuntimeId;
+                let live = read == UiaRead::Rule(ElementRule::RuntimeId);
                 assert_eq!(read.ids().is_empty(), live, "{}", entry.name);
             }
         }

@@ -3,35 +3,34 @@
 //! platform: each conversion as the table describes it
 //! (`crate::api_reads::UiaConversion`), each answer asserted whole.
 
-mod focus_alone;
-mod ia2_values;
-mod msaa_values;
-mod uia_failures;
-mod uia_headers;
-mod uia_programs;
-mod uia_table;
-mod uia_values;
-
-use verbatim_model::class::Class;
-use verbatim_model::objects::{HeldIds, MsaaIds};
-use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{State, StateSet, WindowHandle};
-use verbatim_protocol::peer::{AppFailure, CachedId, NodeRef, PropertyReads, ReadSet, UiaProperty};
-use verbatim_windows_calls::api::uia::UiaPropertyId;
-
-use super::{
-    Nearest, Object, Source, WindowSet, WindowsMet, cache_for, read, read_among, read_element, uia,
-};
+use super::{Nearest, WindowSet, WindowsMet, cache_for, read_among, read_element};
 use crate::api_reads::{UiaRead, uia as uia_of};
-use crate::platform::Field;
-use crate::platform::ReadsBy;
-use crate::platform::{Ancestor, CallError, GoneBy, Value, WindowNow};
-use crate::scripted::{Apis, Scripted, el, scripted, scripted_reading, window_now};
+use crate::facts::CacheRule;
+use crate::facts::role::ROLE;
+use crate::platform::{Ancestor, Call, CallError, Field, GoneBy, ReadsBy, Value, WindowNow};
+use crate::scripted::{
+    Apis, Script, Scripted, el, scripted, scripted_reading, uia_gone, window_now,
+};
+use crate::values::{Object, Source, read, uia};
+use verbatim_model::class::Class;
+use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, State, StateSet, WindowHandle};
+use verbatim_protocol::peer::{AppFailure, CachedId, NodeRef, PropertyReads, ReadSet, UiaProperty};
+use verbatim_windows_calls::api::msaa::Ia2Call;
+use verbatim_windows_calls::api::program::{
+    ProgramAnswer, ProgramFailure, Shape, Shapes, StepAnswer, StepRead,
+};
+use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::object::ObjectId;
 
-use msaa_values::msaa;
+pub(crate) mod msaa_values;
+pub(crate) mod uia_failures;
+pub(crate) mod uia_table;
+pub(crate) mod uia_values;
 
 /// `ids` as UI Automation reads them, each one it has a read of.
-fn of_uia(ids: &[PropertyId]) -> Vec<UiaProperty> {
+pub(crate) fn of_uia(ids: &[PropertyId]) -> Vec<UiaProperty> {
     let each = ids
         .iter()
         .map(|&id| UiaProperty::of(id).expect("a UI Automation property"));
@@ -39,42 +38,42 @@ fn of_uia(ids: &[PropertyId]) -> Vec<UiaProperty> {
 }
 
 /// The window the elements and objects are read in.
-const WINDOW: WindowHandle = WindowHandle::of::<0x100>();
+pub(crate) const WINDOW: WindowHandle = WindowHandle::of::<0x100>();
 
 /// UI Automation's numbers for the properties `uia` does not name.
-const BOUNDING_RECTANGLE: UiaPropertyId = UiaPropertyId(30001);
-const PROCESS_ID: UiaPropertyId = UiaPropertyId(30002);
-const ACCELERATOR_KEY: UiaPropertyId = UiaPropertyId(30006);
-const ACCESS_KEY: UiaPropertyId = UiaPropertyId(30007);
-const HELP_TEXT: UiaPropertyId = UiaPropertyId(30013);
-const IS_CONTROL_ELEMENT: UiaPropertyId = UiaPropertyId(30016);
-const IS_CONTENT_ELEMENT: UiaPropertyId = UiaPropertyId(30017);
-const IS_VALUE_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30043);
-const VALUE_VALUE: UiaPropertyId = UiaPropertyId(30045);
-const GRID_ROW_COUNT: UiaPropertyId = UiaPropertyId(30062);
-const GRID_COLUMN_COUNT: UiaPropertyId = UiaPropertyId(30063);
-const GRID_ITEM_ROW: UiaPropertyId = UiaPropertyId(30064);
-const GRID_ITEM_COLUMN: UiaPropertyId = UiaPropertyId(30065);
-const POSITION_IN_SET: UiaPropertyId = UiaPropertyId(30152);
-const FULL_DESCRIPTION: UiaPropertyId = UiaPropertyId(30159);
+pub(crate) const BOUNDING_RECTANGLE: UiaPropertyId = UiaPropertyId(30001);
+pub(crate) const PROCESS_ID: UiaPropertyId = UiaPropertyId(30002);
+pub(crate) const ACCELERATOR_KEY: UiaPropertyId = UiaPropertyId(30006);
+pub(crate) const ACCESS_KEY: UiaPropertyId = UiaPropertyId(30007);
+pub(crate) const HELP_TEXT: UiaPropertyId = UiaPropertyId(30013);
+pub(crate) const IS_CONTROL_ELEMENT: UiaPropertyId = UiaPropertyId(30016);
+pub(crate) const IS_CONTENT_ELEMENT: UiaPropertyId = UiaPropertyId(30017);
+pub(crate) const IS_VALUE_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30043);
+pub(crate) const VALUE_VALUE: UiaPropertyId = UiaPropertyId(30045);
+pub(crate) const GRID_ROW_COUNT: UiaPropertyId = UiaPropertyId(30062);
+pub(crate) const GRID_COLUMN_COUNT: UiaPropertyId = UiaPropertyId(30063);
+pub(crate) const GRID_ITEM_ROW: UiaPropertyId = UiaPropertyId(30064);
+pub(crate) const GRID_ITEM_COLUMN: UiaPropertyId = UiaPropertyId(30065);
+pub(crate) const POSITION_IN_SET: UiaPropertyId = UiaPropertyId(30152);
+pub(crate) const FULL_DESCRIPTION: UiaPropertyId = UiaPropertyId(30159);
 
 /// UI Automation's control types the tests name.
-const BUTTON: i32 = 50000;
-const CHECK_BOX: i32 = 50002;
-const COMBO_BOX: i32 = 50003;
-const LIST_ITEM: i32 = 50007;
-const LIST: i32 = 50008;
-const RADIO_BUTTON: i32 = 50013;
-const SEPARATOR: i32 = 50038;
+pub(crate) const BUTTON: i32 = 50000;
+pub(crate) const CHECK_BOX: i32 = 50002;
+pub(crate) const COMBO_BOX: i32 = 50003;
+pub(crate) const LIST_ITEM: i32 = 50007;
+pub(crate) const LIST: i32 = 50008;
+pub(crate) const RADIO_BUTTON: i32 = 50013;
+pub(crate) const SEPARATOR: i32 = 50038;
 
 /// A platform whose element `e` caches `values`, and every other property
 /// a role or state read looks at as absent.
-fn element(values: &[(UiaPropertyId, Value)]) -> Scripted {
+pub(crate) fn element(values: &[(UiaPropertyId, Value)]) -> Scripted {
     element_reading(ReadsBy::Calls, values)
 }
 
 /// The same in an outpost that reads as `reads` says.
-fn element_reading(reads: ReadsBy, values: &[(UiaPropertyId, Value)]) -> Scripted {
+pub(crate) fn element_reading(reads: ReadsBy, values: &[(UiaPropertyId, Value)]) -> Scripted {
     let mut script = scripted_reading(reads);
     for property in [
         uia::CONTROL_TYPE,
@@ -108,19 +107,10 @@ fn element_reading(reads: ReadsBy, values: &[(UiaPropertyId, Value)]) -> Scripte
 
 /// `ids` as the cache answers them, none when the read of one calls into
 /// the application.
-fn of_cache(ids: &[PropertyId]) -> Option<Vec<CachedId>> {
+pub(crate) fn of_cache(ids: &[PropertyId]) -> Option<Vec<CachedId>> {
     let each = ids.iter().map(|&id| match uia_of(id)? {
         UiaRead::Cached(id, _) => Some(id),
-        UiaRead::Value
-        | UiaRead::RuntimeId
-        | UiaRead::Suggestions
-        | UiaRead::ContainingGrid
-        | UiaRead::SelectedInContainer
-        | UiaRead::TextCanBeSelected
-        | UiaRead::WindowLineCount
-        | UiaRead::ControllerFor
-        | UiaRead::RowHeaderText
-        | UiaRead::ColumnHeaderText => None,
+        UiaRead::Rule(_) => None,
     });
     each.collect()
 }
@@ -128,7 +118,7 @@ fn of_cache(ids: &[PropertyId]) -> Option<Vec<CachedId>> {
 /// `set` of element `e` in `script`, each property's reading in order: as a
 /// handler reads its sender when the cache answers every one, else as a
 /// worker reads an object.
-fn readings(
+pub(crate) fn readings(
     script: &mut Scripted,
     set: &[PropertyId],
 ) -> Vec<Result<Option<PropertyValue>, AppFailure>> {
@@ -146,13 +136,16 @@ fn readings(
 }
 
 /// `set` of element `e` in `script`, as a worker reads it.
-fn by_worker(script: &mut Scripted, set: &[PropertyId]) -> Result<PropertyReads, CallError> {
+pub(crate) fn by_worker(
+    script: &mut Scripted,
+    set: &[PropertyId],
+) -> Result<PropertyReads, CallError> {
     let object = Object::Uia(el("e"));
     read(script, WINDOW, Source::Object(&object, &ReadSet::of(set)))
 }
 
 /// The one property `id` of an element caching `values`.
-fn one(values: &[(UiaPropertyId, Value)], id: PropertyId) -> Option<PropertyValue> {
+pub(crate) fn one(values: &[(UiaPropertyId, Value)], id: PropertyId) -> Option<PropertyValue> {
     let mut script = element(values);
     let [reading] = readings(&mut script, &[id])
         .try_into()
@@ -160,15 +153,15 @@ fn one(values: &[(UiaPropertyId, Value)], id: PropertyId) -> Option<PropertyValu
     reading.expect("a reading that did not fail")
 }
 
-fn text(text: &str) -> Value {
+pub(crate) fn text(text: &str) -> Value {
     Value::Text(text.to_owned())
 }
 
-fn shown(text: &str) -> PropertyValue {
+pub(crate) fn shown(text: &str) -> PropertyValue {
     PropertyValue::Text(text.to_owned())
 }
 
-fn states(states: &[State]) -> PropertyValue {
+pub(crate) fn states(states: &[State]) -> PropertyValue {
     let mut set = StateSet::new();
     for &state in states {
         set.insert(state);
@@ -176,7 +169,7 @@ fn states(states: &[State]) -> PropertyValue {
     PropertyValue::States(set)
 }
 
-fn facts(class: &str, visible: bool) -> WindowNow {
+pub(crate) fn facts(class: &str, visible: bool) -> WindowNow {
     WindowNow {
         class: Class::of(class),
         visible,
@@ -308,90 +301,115 @@ fn a_window_set_is_only_of_the_windows_own_facts() {
 #[test]
 fn a_propertys_cache_holds_what_its_rule_reads() {
     let cache = super::cache_for(&of_uia(&[PropertyId::ValueFromSelection]));
-    for read in super::ROLE {
+    for read in ROLE {
         assert!(cache.contains(read), "{read} in {cache:?}");
-        assert!(super::STATES.contains(read), "{read} in the states rule's");
+        assert!(
+            CacheRule::States.about().also.contains(read),
+            "{read} in the states rule's"
+        );
     }
 }
 
 /// The ids of an object held at child 0.
-const WHOLE: HeldIds = HeldIds {
+pub(crate) const WHOLE: HeldIds = HeldIds {
     event: None,
     held_child: 0,
 };
 
-/// NVDA's UI Automation `ProgressBar` (`NVDAObjects/UIA/__init__.py` 2933 to
-/// 2952): its range value as a percentage of its range, rounded half to
-/// even as Python's `round`, then "%"; with no range the raw value; with no
-/// range value the `Value` pattern's text.
-#[test]
-fn a_progress_bars_value_is_its_range_as_a_percentage() {
-    let bar = |range: Value, low: Value, high: Value| {
-        one(
-            &[
-                (uia::CONTROL_TYPE, Value::I4(uia::PROGRESS_BAR_TYPE)),
-                (VALUE_VALUE, text("busy")),
-                (uia::RANGE_VALUE, range),
-                (uia::RANGE_MINIMUM, low),
-                (uia::RANGE_MAXIMUM, high),
-            ],
-            PropertyId::Value,
-        )
-    };
-    let r = Value::R8;
-    assert_eq!(bar(r(45.0), r(0.0), r(100.0)), Some(shown("45%")));
-    assert_eq!(bar(r(1.0), r(0.0), r(8.0)), Some(shown("12%")));
-    assert_eq!(bar(r(2.5), r(0.0), r(100.0)), Some(shown("2%")));
-    assert_eq!(bar(r(3.5), r(0.0), r(100.0)), Some(shown("4%")));
-    assert_eq!(bar(r(7.0), r(5.0), r(5.0)), Some(shown("7%")));
-    assert_eq!(bar(Value::Absent, r(0.0), r(100.0)), Some(shown("busy")));
-    // A bound not given is UI Automation's default, 0, which NVDA reads
-    // (2941 and 2942).
-    assert_eq!(bar(r(100.0), Value::Absent, r(200.0)), Some(shown("50%")));
-    assert_eq!(bar(r(4.0), r(8.0), Value::Absent), Some(shown("50%")));
-    assert_eq!(bar(r(7.0), Value::Absent, Value::Absent), Some(shown("7%")));
-    // Only the number to be rounded need be finite.
-    assert_eq!(bar(r(1.0), r(0.0), r(f64::INFINITY)), Some(shown("0%")));
+/// The ids of the object `o`.
+pub(crate) const O: MsaaIds = MsaaIds {
+    window: WINDOW,
+    object: -4,
+    child: 0,
+};
+
+/// The object `o`, whose `IAccessible2` is `i`.
+pub(crate) fn document() -> Scripted {
+    let mut script = scripted();
+    script
+        .world()
+        .object(O, Ok(el("o")))
+        .ia2(el("o"), Ok(Some(el("i"))));
+    script
 }
 
-/// A list's shortcut is read only of a list, its role read first in the same
-/// read, as an entered ancestor's speech says no other's: UI
-/// Automation's from its cache, MSAA's by one `accKeyboardShortcut` call made
-/// only for a list.
-#[test]
-fn a_lists_shortcut_is_read_only_of_a_list() {
-    let shortcut = |control: i32| {
-        let values = [
-            (uia::CONTROL_TYPE, Value::I4(control)),
-            (ACCESS_KEY, text("Alt+L")),
-            (ACCELERATOR_KEY, Value::Absent),
-        ];
-        one(&values, PropertyId::ListShortcut)
-    };
-    assert_eq!(shortcut(LIST), Some(shown("Alt+L")));
-    assert_eq!(shortcut(BUTTON), None);
-    let msaa_shortcut = |role: i32, calls: &[(Field, Value)]| {
-        let mut script = scripted();
+/// `set` of `o` in `script`, each property's reading in order, with how many
+/// calls into the application they took.
+pub(crate) fn values(
+    script: &mut Scripted,
+    set: &[PropertyId],
+) -> (Vec<Result<Option<PropertyValue>, AppFailure>>, u64) {
+    let object = Object::Msaa(script.object(O).expect("the object"));
+    script.take_counts();
+    let set = ReadSet::<NodeRef>::of(set);
+    let reads = read(script, WINDOW, Source::Object(&object, &set)).expect("a read");
+    let calls = script.take_counts().msaa;
+    let reads = reads.0.into_iter().map(|read| read.value).collect();
+    (reads, u64::from(calls))
+}
+
+/// The role of an object whose `IAccessible2` answers `number`, and whose
+/// `accRole`, asked only when `msaa`, is a pane.
+pub(crate) fn role(number: Call<i32>, msaa: bool) -> (Role, u64) {
+    let mut script = document();
+    let of = Ia2Call::Role { object: el("i") };
+    script
+        .world()
+        .ia2_answers(of, number)
+        .field(el("o"), Field::State, Ok(Value::I4(0)));
+    if msaa {
         script
             .world()
-            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)));
-        script
-            .world()
-            .field(el("o"), Field::State, Ok::<_, CallError>(Value::Absent));
-        for (field, value) in calls {
-            script
-                .world()
-                .field(el("o"), *field, Ok::<_, CallError>(value.clone()));
-        }
-        let read = msaa(&mut script, &[PropertyId::ListShortcut]);
-        assert!(
-            script.world().done(),
-            "every scripted call made: {script:?}"
-        );
-        read
+            .field(el("o"), Field::Role, Ok(Value::I4(16)));
+    }
+    let (values, calls) = values(&mut script, &[PropertyId::Role]);
+    let [Ok(Some(PropertyValue::Role(role)))] = values.as_slice() else {
+        panic!("{values:?}");
     };
-    // ROLE_SYSTEM_LIST and ROLE_SYSTEM_PUSHBUTTON.
-    let list = msaa_shortcut(0x21, &[(Field::Shortcut, text("Alt+L"))]);
-    assert_eq!(list, [Ok(Some(shown("Alt+L")))]);
-    assert_eq!(msaa_shortcut(0x2B, &[]), [Ok(None)]);
+    (*role, calls)
+}
+
+/// How a call on what has gone fails its property.
+pub(crate) fn gone() -> AppFailure {
+    let CallError::Gone(GoneBy::Answer(code)) = uia_gone() else {
+        panic!("an element gone is told by its code");
+    };
+    AppFailure::Code(code)
+}
+
+/// The runtime id of the element named `name`.
+pub(crate) fn key(name: &str) -> ElementKey {
+    let id: Vec<i32> = name.bytes().map(i32::from).collect();
+    verbatim_protocol::peer::fixtures::element_key(&id)
+}
+
+/// The runtime ids of the headers that the two cells name.
+pub(crate) fn ids(world: &mut Script) {
+    for name in ["f", "size", "text"] {
+        world.runtime_id(el(name), Ok(key(name)));
+    }
+}
+
+/// `property` of an element that caches `values`, in an outpost whose program of
+/// `shape` answers `told`, with `calls` scripted, and how many calls into the
+/// application were made.
+pub(crate) fn by_program(
+    values: &[(UiaPropertyId, Value)],
+    (shape, told): (Shape, Result<StepRead<ObjectId>, ProgramFailure>),
+    calls: impl FnOnce(&mut Script),
+    property: PropertyId,
+) -> (Option<PropertyValue>, u32) {
+    let mut script = element_reading(ReadsBy::Programs, values);
+    let mut shapes = Shapes::new();
+    shapes.push(shape).expect("a step of no point");
+    let answer = told.map(|read| ProgramAnswer {
+        text: Ok(false),
+        steps: vec![StepAnswer { ran: None, read }],
+    });
+    script.world().ran((el("e"), Vec::new()), &shapes, &answer);
+    calls(script.world());
+    let read = by_worker(&mut script, &[property]).expect("a read");
+    assert!(script.world().done(), "{script:?}");
+    let value = read.0.into_iter().next().expect("one value").value;
+    (value.expect("a value"), script.take_counts().uia)
 }

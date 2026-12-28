@@ -1,7 +1,7 @@
 //! The property table: every property a reader reads for Core, declared
 //! once, in one line of `property/table.rs`, with its name, its type and which
 //! APIs can read it (ADR 0003, "Properties, event kinds and requests"). How each API reads a property
-//! is the readers' (`verbatim-reader-rules`'s `api_reads`), which
+//! is the readers' (`verbatim-reader-rules`'s `api_reads` and `facts`), which
 //! the compiler holds to agree with this table's `apis`.
 //!
 //! A read names a set of properties fixed at compile time, a struct with one

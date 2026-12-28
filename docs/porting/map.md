@@ -17,7 +17,7 @@ Part of [the porting guide](readme.md). Where each NVDA module's behaviour lives
 - Its lines there, each where it applies: a variant of `Job` and its name in `entries!`; a field of `Features` and its line in `Features::filters`, the kinds of event it wants; a `CommandName` variant and its table in `COMMANDS`; and `focus_text`, for a behaviour that changes what text the focus has. Its event handlers go in the kinds' lists in `features/events.rs`.
 - A feature folder holds its rules, its record, its own `Job` enum, its behaviours and their facts if it has any (`Composed`, [the state plan](state.md#core-the-focus)), its commands, its phrases, its record tests, and a `scenarios/` folder with each scenario file, its recordings and its snapshot. The scenario runner finds scenarios by walking `features/*/scenarios/` and the built-ins' `scenarios/` folders, so no registry is edited.
 - Each feature folder's module comment names the NVDA files it mirrors, with their pinned paths, and describes its mechanism, which is where a reviewer looks first.
-- A reader never gets a feature folder. A new property's parse is one change in each backend's one parse at the boundary, an allowed outside touch; a new step is a contract touch ([Asking the readers](readers.md)).
+- A reader never gets a feature folder. A new property's read is an allowed outside touch: a plain one, an id and a conversion, is a row for each API in `crates/verbatim-reader-rules/src/api_reads.rs`; one with a rule of its own is a line and a file of `crates/verbatim-reader-rules/src/facts.rs`, whose docs say how, with the reads of every API and the tests in that file; a new step is a contract touch ([Asking the readers](readers.md)).
 
 ## The map
 
@@ -85,7 +85,7 @@ GPL-tier feature code is written so a reviewer can hold it beside NVDA's file an
 
 A change is measured by its outside touches and its spread (the homes it touches against the files NVDA touches for the same behaviour). Both figures were chosen in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "How the source is organized". Outside touches are the files an item edits outside its home, the folder its port-list entry names:
 
-- Allowed, and listed apart: the item's lines in `features.rs`; a new property's line in the property table, its parse in each backend and its matrix cells; and the contract touches, each a reviewed decision: a batch step, a message type or an extension import.
+- Allowed, and listed apart: the item's lines in `features.rs`; a new property's line in the property table, its rows in `api_reads.rs` or its file under `facts/`, and its matrix cells; and the contract touches, each a reviewed decision: a batch step, a message type or an extension import.
 - Not counted: its checkbox in its phase file, and the documents CLAUDE.md requires.
 - Every other one counts.
 
