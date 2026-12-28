@@ -382,4 +382,17 @@ mod tests {
         let at = at.checked_sub(Duration::from_millis(5));
         assert_eq!(told, [started, Played::Heard { generation, at }]);
     }
+
+    /// A sound waits for room for the start it may add, as audio does.
+    #[test]
+    fn a_sound_is_taken_only_with_room_for_its_start() {
+        let mut store = SourceState::new(true, PcmFormat::parse(1_000, 1).unwrap());
+        let generation = OutputGeneration(1);
+        store.register(generation);
+        assert!(store.admits_sound());
+        while store.admits_event() {
+            store.mark(generation, verbatim_model::SpeechMark(0));
+        }
+        assert!(!store.admits_sound());
+    }
 }

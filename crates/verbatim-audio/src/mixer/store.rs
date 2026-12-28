@@ -267,8 +267,13 @@ impl SourceState {
         self.events.len() < EVENTS
     }
 
-    pub(crate) fn admits_voice(&self) -> bool {
+    fn admits_voice(&self) -> bool {
         self.voices.len() < VOICES
+    }
+
+    /// Whether a part's sound fits, with the start event it may add.
+    pub(crate) fn admits_sound(&self) -> bool {
+        self.admits_voice() && self.admits_event()
     }
 
     /// Whether a sound whose end is told fits, with that end.
