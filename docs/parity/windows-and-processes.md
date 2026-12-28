@@ -25,3 +25,13 @@ NVDA gives a console window's events to the client's app module whatever the eve
 Verbatim routes them to the console host's outpost, and drops them when the host cannot be read from the event's thread, so that no outpost but the console host's reads its window ([the listener without connections](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/explanation/design/listener-without-connections.md), section 10, step 3).
 
 **Approved**.
+
+### A program that denies access has no name
+
+NVDA names a process from a snapshot of all processes, which opens none (`appModuleHandler.py`, `getAppNameFromProcessID`), so a program that denies it access still gets its application module.
+
+Verbatim: a name is read from the opened process, so a program Windows lets it not open, such as one of the system's or of another account's, has only the rules for every program (`program` in `verbatim_reader_rules::answers::windows`).
+
+What users hear: nothing yet, since no rule ships; later, such a program without its own rules.
+
+**Pending** (Claude, 2026-12-29).

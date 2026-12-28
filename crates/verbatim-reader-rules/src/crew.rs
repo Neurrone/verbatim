@@ -232,7 +232,7 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
     }
 
     /// Releases all that a batch holds, which is not to be answered.
-    pub fn discard(&mut self, slot: Slot, run: Run) {
+    pub fn discard<R>(&mut self, slot: Slot, run: Run<R>) {
         let ids = run.leavings();
         if !ids.is_empty() {
             self.give(slot, Job::Release(ids, Vec::new()));
@@ -592,7 +592,7 @@ mod tests {
         assert_eq!(crew.withdraw(request(3), CancelReason::Withdrawn), None);
         crew.close(slot);
         assert_eq!(dispatched(&mut crew), "[]");
-        let ran = crew.completed(FIRST, Outcome::Ran(run(3)));
+        let ran = crew.completed(FIRST, Outcome::Ran(run(3).returned()));
         assert_eq!(format!("{ran:?}"), "None");
         assert_eq!(dispatched(&mut crew), ended());
     }
@@ -619,11 +619,11 @@ mod tests {
             Effect::End(next, Outcome::Done),
         ];
         assert_eq!(dispatched(&mut crew), text(&replaced));
-        let ran = crew.completed(FIRST, Outcome::Ran(run(3)));
+        let ran = crew.completed(FIRST, Outcome::Ran(run(3).returned()));
         assert_eq!(format!("{ran:?}"), "None");
         // The abandoned worker ends, its outcome let go with it.
         let late: &Effects = &[
-            Effect::End(FIRST, Outcome::Ran(run(3))),
+            Effect::End(FIRST, Outcome::Ran(run(3).returned())),
             Effect::Log(Some(TRACE), "an abandoned worker's answer"),
         ];
         assert_eq!(dispatched(&mut crew), text(&late));
@@ -644,10 +644,10 @@ mod tests {
         let next = WorkerId::mint(1);
         let replaced: &Effects = &[Effect::Start(next), Effect::Abandon(FIRST)];
         assert_eq!(dispatched(&mut crew), text(&replaced));
-        let ran = crew.completed(FIRST, Outcome::Abandoned(run(3)));
+        let ran = crew.completed(FIRST, Outcome::Abandoned(run(3).returned()));
         assert_eq!(format!("{ran:?}"), "None");
         let late: &Effects = &[
-            Effect::End(FIRST, Outcome::Abandoned(run(3))),
+            Effect::End(FIRST, Outcome::Abandoned(run(3).returned())),
             Effect::Log(Some(TRACE), "an abandoned worker's answer"),
         ];
         assert_eq!(dispatched(&mut crew), text(&late));
@@ -661,7 +661,8 @@ mod tests {
         let slot = opened(&mut crew);
         crew.give(slot, steps(3));
         assert_eq!(dispatched(&mut crew), given(steps(3)));
-        let Some((_, Completed::Ran(run))) = crew.completed(FIRST, Outcome::Abandoned(run(3)))
+        let Some((_, Completed::Ran(run))) =
+            crew.completed(FIRST, Outcome::Abandoned(run(3).returned()))
         else {
             panic!("the run is passed on");
         };

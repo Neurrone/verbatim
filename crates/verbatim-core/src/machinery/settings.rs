@@ -320,8 +320,9 @@ impl ProfileName {
     }
 }
 
-/// The executable that hosts Verbatim's own windows, `verbatim.exe`, in
-/// which `verbatim-gui` runs. NVDA's is `nvda`
+/// The name every reader gives Verbatim's own program, whose file is
+/// `verbatim-core.exe` (`app_name` in `verbatim_reader_rules::answers::windows`)
+/// and in which `verbatim-gui` runs. NVDA's is `nvda`
 /// (`appModuleHandler.py` 150 to 153).
 const VERBATIM: &str = "verbatim";
 

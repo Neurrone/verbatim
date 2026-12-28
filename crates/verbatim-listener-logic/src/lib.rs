@@ -444,7 +444,11 @@ impl<E: Clone + Debug> Listener<E> {
         now: Time,
     ) {
         match outcome {
-            Completed::Ran(run) => self.advance(slot, run, worked),
+            Completed::Ran(run) => {
+                if let Some(run) = self.reader.goes_on(slot, run, None, Spent::Worker(worked)) {
+                    self.advance(slot, run, worked);
+                }
+            }
             Completed::Own(checked) => self.checked(slot, *checked, worked, now),
             Completed::Done => {}
         }

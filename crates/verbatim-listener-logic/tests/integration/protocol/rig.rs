@@ -392,7 +392,7 @@ impl Listening {
 
     /// Worker `worker` ran `run`'s steps.
     pub(super) fn ran(&mut self, worker: u64, run: Run) {
-        self.complete(worker, Ran::Ran(run));
+        self.complete(worker, Ran::Ran(run.returned()));
     }
 
     /// Worker `worker` runs the release given first, of `ids` objects it

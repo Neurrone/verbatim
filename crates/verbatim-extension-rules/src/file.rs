@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use toml::de::DeTable;
 use toml::{Table, Value};
 use verbatim_rule_types::{
-    Applications, Behaviour, ControlRule, Event, EventRule, NoProgramName, OneOrMore, Origin,
-    ProgramName, Rule, RuleId, WindowRule,
+    Applications, Behaviour, ControlRule, Event, EventRule, OneOrMore, Origin, ProgramName, Rule,
+    RuleId, WindowRule,
 };
 
 use crate::early::early_refusal;
@@ -184,16 +184,25 @@ fn applications(report: &mut Report, table: &Table) -> Parsed<Applications> {
     })
 }
 
-/// One program's name, or why it is none.
+/// One program's name as an author must write it, or why it is not so. A program
+/// can be named `any`, or `setup.exe` where its file is `setup.exe.tmp`, but a
+/// file that names one so is taken for a mistake.
 fn program(value: &Value) -> Result<ProgramName, String> {
-    // No text at all is no name either.
-    ProgramName::new(value.as_str().unwrap_or_default()).map_err(|why| match why {
-        NoProgramName::Empty => format!("{} is not a program name", shown(value)),
-        NoProgramName::HasEnding => {
-            format!("{} must be written without its ending", shown(value))
-        }
-        NoProgramName::IsAny => "\"any\" must stand alone, not in a list".to_owned(),
-    })
+    let name = value
+        .as_str()
+        .and_then(ProgramName::new)
+        .ok_or_else(|| format!("{} is not a program name", shown(value)))?;
+    let ending = name.as_str().rsplit_once('.').map(|(_, ending)| ending);
+    if matches!(ending, Some("exe" | "bin")) {
+        return Err(format!(
+            "{} must be written without its ending",
+            shown(value)
+        ));
+    }
+    if name.as_str() == "any" {
+        return Err("\"any\" must stand alone, not in a list".to_owned());
+    }
+    Ok(name)
 }
 
 /// What to write for rules that TOML does not take for a list of them.

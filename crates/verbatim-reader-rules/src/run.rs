@@ -11,7 +11,7 @@ use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::Named;
 use verbatim_protocol::peer::batch::{Batch, Done, Op, PointOf, StepOutcome, StepPlace};
 use verbatim_protocol::peer::{Failure, Id, NamesIds, RequestNumber, Time};
-use verbatim_rule_types::WindowRules;
+use verbatim_rule_types::{RulesGeneration, WindowRules};
 
 use crate::event::Programs;
 use crate::node::AnswerPrograms;
@@ -54,9 +54,24 @@ pub struct Opened<E> {
     pub group: FollowGroup,
 }
 
-/// A batch with what it has answered so far.
+/// The rules an outpost's run is judged by: the outpost's as it took the run's
+/// message, whatever it is given since. Written as their generation, which the
+/// outpost was sent whole, so that no hand-off grows with the rules.
+#[derive(Debug)]
+pub struct Judging(Arc<WindowRules>);
+
+impl serde::Serialize for Judging {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.generation.serialize(serializer)
+    }
+}
+
+/// A batch with what it has answered so far: `R` is what it holds of an
+/// outpost's rules. A worker is given one that holds them, and gives one back
+/// that names their generation ([`Self::returned`]), to which the root gives
+/// the rules again ([`Run::judged_by`]).
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
-pub struct Run {
+pub struct Run<R = Judging> {
     /// Its request.
     pub number: RequestNumber,
     /// The trace it is asked for.
@@ -72,7 +87,7 @@ pub struct Run {
     /// Core's, and the others are released ([`Self::unnamed`]).
     pub(crate) kept: Vec<Id>,
     /// Which reader's it is.
-    pub(crate) of: Of,
+    pub(crate) of: Of<R>,
     /// The programs it has read, so that it reads each process once: its own
     /// scratch, dropped with it.
     pub(crate) reads: AnswerPrograms,
@@ -80,13 +95,12 @@ pub struct Run {
 
 /// Which reader's a run is, with what only that reader's has.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
-pub(crate) enum Of {
+pub(crate) enum Of<R> {
     /// The listener's, which alone tells Core of programs: those the windows
     /// its outcomes name are served by and of.
     Listener(Programs),
-    /// An outpost's: the rules its outpost used as it took the run's message,
-    /// which it judges by to its end, whatever its outpost is given since.
-    Outpost(Arc<WindowRules>),
+    /// An outpost's, with the rules it is judged by to its end.
+    Outpost(R),
 }
 
 impl Run {
@@ -100,7 +114,7 @@ impl Run {
         trace: TraceId,
         rules: Arc<WindowRules>,
     ) -> Self {
-        Self::begun(number, deadline, batch, trace, Of::Outpost(rules))
+        Self::begun(number, deadline, batch, trace, Of::Outpost(Judging(rules)))
     }
 
     fn begun(
@@ -108,7 +122,7 @@ impl Run {
         deadline: Option<Time>,
         mut batch: Batch,
         trace: TraceId,
-        of: Of,
+        of: Of<Judging>,
     ) -> Self {
         let mut ids = Vec::new();
         batch.names_ids(&mut |named| ids.push(named.id()));
@@ -144,7 +158,53 @@ impl Run {
     pub const fn rules(&self) -> Option<&Arc<WindowRules>> {
         match &self.of {
             Of::Listener(_) => None,
-            Of::Outpost(rules) => Some(rules),
+            Of::Outpost(Judging(rules)) => Some(rules),
+        }
+    }
+
+    /// The run as its worker gives it back.
+    #[must_use]
+    pub fn returned(mut self) -> Run<RulesGeneration> {
+        let of = match &mut self.of {
+            Of::Listener(programs) => Of::Listener(std::mem::take(programs)),
+            Of::Outpost(Judging(rules)) => Of::Outpost(rules.generation),
+        };
+        self.with(of)
+    }
+}
+
+impl Run<RulesGeneration> {
+    /// The run, to go on by `rules`, those its root holds: `None` for the
+    /// listener's, whose runs have none.
+    ///
+    /// # Errors
+    ///
+    /// The run itself, whose rules are not those.
+    pub fn judged_by(mut self, rules: Option<&Arc<WindowRules>>) -> Result<Run, Box<Self>> {
+        let of = match (&mut self.of, rules) {
+            (Of::Listener(programs), _) => Of::Listener(std::mem::take(programs)),
+            (Of::Outpost(generation), Some(rules)) if rules.generation == *generation => {
+                Of::Outpost(Judging(Arc::clone(rules)))
+            }
+            (Of::Outpost(_), _) => return Err(Box::new(self)),
+        };
+        Ok(self.with(of))
+    }
+}
+
+impl<R> Run<R> {
+    /// The same run, whose reader's is `of`.
+    fn with<S>(self, of: Of<S>) -> Run<S> {
+        Run {
+            number: self.number,
+            trace: self.trace,
+            batch: self.batch,
+            ids: self.ids,
+            deadline: self.deadline,
+            answered: self.answered,
+            kept: self.kept,
+            of,
+            reads: self.reads,
         }
     }
 

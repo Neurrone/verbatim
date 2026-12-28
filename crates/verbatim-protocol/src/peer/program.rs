@@ -56,13 +56,12 @@ pub enum AppName {
     /// Its executable's, as a rule and a profile's trigger name a program.
     Read(ProgramName),
     /// None was read: its process is one Windows lets no one open, its name
-    /// is one that names no program, such as an empty one or `any`, or the
-    /// window it names was made by Core and not read.
+    /// is empty, or the window it names was made by Core and not read.
     NotRead,
 }
 
 impl AppName {
-    /// `name`, whatever its case, `NotRead` for one that names no program.
+    /// `name`, whatever its case, `NotRead` for an empty one.
     #[must_use]
     pub fn of(name: &str) -> Self {
         ProgramName::new(name).map_or(Self::NotRead, Self::Read)

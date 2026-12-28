@@ -313,7 +313,7 @@ fn abandoned(
         panic!("a batch's job: {job:?}");
     };
     let figures = Worked::between(NOW, NOW, 0).unwrap();
-    let late = Item::Completed(worker, Outcome::Abandoned(run), figures);
+    let late = Item::Completed(worker, Outcome::Abandoned(run.returned()), figures);
     (worker, sent, late)
 }
 

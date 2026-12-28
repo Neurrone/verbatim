@@ -633,7 +633,7 @@ mod tests {
         let word = reads::<crate::Word>;
         assert!(word(r#""a""#) && !word(r#""a b""#) && !word(r#""""#));
         let program = reads::<crate::ProgramName>;
-        assert!(program(r#""code""#) && !program(r#""code.exe""#) && !program(r#""any""#));
+        assert!(program(r#""code""#) && !program(r#""""#));
         // A rule for every event says so.
         let on_every = r#"{"action": "UseInnerWindow", "when": null}"#;
         assert!(reads::<EventRule>(on_every));

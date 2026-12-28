@@ -2,14 +2,16 @@
 //! holds ids of, and their messages to Core.
 
 use std::fmt::Debug;
+use std::sync::Arc;
 
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::batch::{Results, Vitals};
 use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{
-    CancelReason, Handled, HeldView, Id, NamesIds, Outcome as Ending, ReaderRef, RequestNumber,
-    Spent, Token,
+    CancelReason, Failure, Handled, HeldView, Id, NamesIds, Outcome as Ending, ReaderRef,
+    RequestNumber, Spent, Token,
 };
+use verbatim_rule_types::{RulesGeneration, WindowRules};
 
 use crate::arena::Names;
 use crate::crew::{Crew, Posted, Retired, Retirement, Slot, WorkerId};
@@ -116,11 +118,34 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
         self.send(M::steps(number, outcome, spent));
     }
 
+    /// The batch that `slot`'s worker gave back, to go on by `rules`, those its
+    /// root holds for it ([`Run::judged_by`]). One judged by others is no
+    /// hand-off of this root's: it is answered here, its steps still to run
+    /// failing as its defect.
+    pub fn goes_on(
+        &mut self,
+        slot: Slot,
+        run: Run<RulesGeneration>,
+        rules: Option<&Arc<WindowRules>>,
+        spent: Spent,
+    ) -> Option<Run> {
+        match run.judged_by(rules) {
+            Ok(run) => Some(run),
+            Err(mut run) => {
+                let unheld = "a run came back judged by rules its reader does not hold";
+                self.effect(Effect::Defect(Some(run.trace), unheld));
+                run.fail_rest(Failure::Defect);
+                self.answer(slot, *run, spent);
+                None
+            }
+        }
+    }
+
     /// Answers a batch whose every step has its outcome, with what was spent
     /// on it: the worker job that gave the last of them, or none when the
     /// root answered every step. Core now has what it names, and `slot`,
     /// whose worker it ran on, releases the rest.
-    pub fn answer(&mut self, slot: Slot, mut run: Run, spent: Spent) {
+    pub fn answer<R>(&mut self, slot: Slot, mut run: Run<R>, spent: Spent) {
         let number = run.number;
         let unnamed = run.unnamed();
         if !unnamed.is_empty() {

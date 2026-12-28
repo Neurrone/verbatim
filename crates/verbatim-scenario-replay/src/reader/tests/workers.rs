@@ -107,13 +107,16 @@ fn a_workers_end_is_the_one_its_root_sent() {
             subject: fixtures::focus_subject(),
             set: ReadSet::new(),
         }));
-        Outcome::<Element, FromListener>::Ran(Run::new(
-            RequestNumber(NonZeroU64::MIN),
-            None,
-            Batch::new(vec![read], Vec::new()).unwrap(),
-            TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
-        ))
+        Outcome::<Element, FromListener>::Ran(
+            Run::new(
+                RequestNumber(NonZeroU64::MIN),
+                None,
+                Batch::new(vec![read], Vec::new()).unwrap(),
+                TRACE,
+                verbatim_protocol::peer::fixtures::held_rules(),
+            )
+            .returned(),
+        )
     };
     // What the root sent it, and how many misses and departures that lists:
     // another's content differs as it is sent, and as it is taken.

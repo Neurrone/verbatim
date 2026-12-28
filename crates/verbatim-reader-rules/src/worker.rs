@@ -6,6 +6,7 @@ use std::fmt::Debug;
 
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::{Follow, Id, NamesIds, RequestNumber};
+use verbatim_rule_types::RulesGeneration;
 
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
@@ -92,7 +93,7 @@ impl Opening {
 ))]
 pub enum Outcome<E: Debug, M: Role<E>> {
     /// A batch, some steps further on.
-    Ran(Run),
+    Ran(Run<RulesGeneration>),
     /// What a job only this reader gives gave.
     Own(M::Done),
     /// Nothing to tell.
@@ -101,7 +102,7 @@ pub enum Outcome<E: Debug, M: Role<E>> {
     /// worker was abandoned: no step answers the refusal, and the crew
     /// drops an abandoned worker's outcome. A live worker's is a defect,
     /// whose steps still to run the crew fails.
-    Abandoned(Run),
+    Abandoned(Run<RulesGeneration>),
 }
 
 /// A live worker's outcome as the crew passes it on to its role: a refusal
@@ -109,7 +110,7 @@ pub enum Outcome<E: Debug, M: Role<E>> {
 #[derive(Debug)]
 pub enum Completed<E: Debug, M: Role<E>> {
     /// A batch, some steps further on.
-    Ran(Run),
+    Ran(Run<RulesGeneration>),
     /// What a job only this reader gives gave.
     Own(M::Done),
     /// Nothing to tell.
@@ -336,12 +337,12 @@ impl<P: Apis> Worker<P> {
                 // No step runs after a refusal, so what no answer names is
                 // let go now, as at a run's end.
                 self.arena.release(&run.unnamed());
-                return Outcome::Abandoned(run);
+                return Outcome::Abandoned(run.returned());
             }
         }
         if run.next().is_none() {
             self.arena.release(&run.unnamed());
         }
-        Outcome::Ran(run)
+        Outcome::Ran(run.returned())
     }
 }

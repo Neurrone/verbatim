@@ -6,20 +6,22 @@ use crate::served::{
     failed, focus, followed, found, gave, hang, idle, kept_by, kept_by_root, missing, node_read,
     pong, read, told,
 };
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
+use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::fixtures::{self, request, text, window_of_class};
 use verbatim_protocol::peer::{
-    Answer, AppFailure, CancelReason, Failure, FromOutpost, Outcome, OutpostAsk, OutpostResult,
-    ReaderRef, UiaNode,
+    Answer, AppFailure, CancelReason, Failure, FromOutpost, Outcome as Ending, OutpostAsk,
+    OutpostResult, ReaderRef, UiaNode,
 };
 use verbatim_reader_rules::execute::Unanswered;
 use verbatim_reader_rules::platform::{CallError, GoneBy};
 use verbatim_reader_rules::rig::Element;
-use verbatim_reader_rules::worker::Job;
-use verbatim_rule_types::RulesGeneration;
+use verbatim_reader_rules::worker::{Job, Outcome};
+use verbatim_rule_types::{
+    Matcher, ModuleName, Named, RuleId, RulesGeneration, WindowFact, WindowRule, WindowRules,
+};
 
 /// The focus, read by request 1 as the reading worker's first object,
 /// followed as request 20.
@@ -112,6 +114,88 @@ fn a_run_takes_its_outposts_rules() {
     let why = Failure::Call(AppFailure::TimedOut);
     served.ran(taken, 1, vec![failed(why)]);
     assert_eq!(served.did(), [answered(1, vec![StepOutcome::Failed(why)])]);
+}
+
+/// Rules of the generation after the first, with one rule.
+fn one_rule() -> WindowRules {
+    WindowRules {
+        generation: RulesGeneration::FIRST.next().expect("a second"),
+        rules: vec![Named {
+            module: ModuleName::new("module").expect("a module's name"),
+            id: RuleId::new("rule".to_owned()).expect("a rule's name"),
+            rule: WindowRule::ReadWith {
+                backend: Backend::Msaa,
+                when: Matcher::Fact(WindowFact::MissingApplicationVersion),
+            },
+        }],
+    }
+}
+
+/// What a hand-off of an outpost's run writes of its rules is their generation,
+/// so it does not grow with them: a recording holds every hand-off whole.
+#[test]
+fn a_hand_off_of_a_run_does_not_grow_with_the_rules() {
+    let written = |rules: WindowRules| {
+        let mut served = Served::with_rules(0, rules);
+        served.send(1, vec![focus()]);
+        assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
+        let taken = served.job();
+        let Job::Steps(mut run) = taken.job else {
+            panic!("not a run");
+        };
+        let given = serde_json::to_string(&run).expect("a run is written");
+        run.fail_rest(Failure::Defect);
+        let run = run.returned();
+        let back = serde_json::to_string(&run).expect("a run is written");
+        served.complete(taken.worker, Outcome::Ran(run));
+        let failure = StepOutcome::Failed(Failure::Defect);
+        assert_eq!(served.did(), [answered(1, vec![failure])]);
+        (given, back)
+    };
+    let none = WindowRules {
+        rules: Vec::new(),
+        ..one_rule()
+    };
+    assert_eq!(written(one_rule()), written(none));
+}
+
+/// A run its worker gives back, as live or as a replay reads it, goes on by the
+/// rules its outpost holds; one judged by a generation the outpost does not hold
+/// is a defect, whose steps fail, and never goes on by others.
+#[test]
+fn a_run_given_back_goes_on_by_the_rules_of_its_generation() {
+    let begun = || {
+        let mut served = Served::with_rules(0, one_rule());
+        served.send(1, vec![focus(), focus()]);
+        assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
+        let taken = served.job();
+        let Job::Steps(mut run) = taken.job else {
+            panic!("not a run");
+        };
+        run.answer(StepOutcome::Failed(Failure::Defect));
+        let run = serde_json::to_value(run.returned()).expect("a run is written");
+        (served, taken.worker, run)
+    };
+    let read = |run| serde_json::from_value(run).expect("a run is read");
+
+    let (mut served, worker, run) = begun();
+    served.complete(worker, Outcome::Ran(read(run)));
+    assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
+    let taken = served.job();
+    let Job::Steps(run) = &taken.job else {
+        panic!("not a run: {:?}", taken.job);
+    };
+    assert_eq!(run.rules().map(|held| &**held), Some(&one_rule()));
+    served.ran(taken, 1, vec![failed(Failure::Defect)]);
+    let failures = || [Failure::Defect; 2].map(StepOutcome::Failed).into();
+    assert_eq!(served.did(), [answered(1, failures())]);
+
+    let (mut served, worker, mut run) = begun();
+    let first = serde_json::to_value(RulesGeneration::FIRST).expect("a generation is written");
+    *run.pointer_mut("/of/Outpost").expect("an outpost's run") = first;
+    served.complete(worker, Outcome::Ran(read(run)));
+    let unheld = "a run came back judged by rules its reader does not hold";
+    assert_eq!(served.did(), [Did::Defect(unheld), answered(1, failures())]);
 }
 
 #[test]
@@ -396,7 +480,7 @@ fn a_follow_that_cannot_be_registered_ends() {
         let (mut served, _) = come_to(Stage::Registers);
         let _ = served.registration(20);
         served.registered(20, Err(error));
-        let over = ending(20, Outcome::Ended);
+        let over = ending(20, Ending::Ended);
         assert_eq!(served.did(), [Did::Unregisters(20), over], "{error:?}");
         served.unregistered(20);
         // It has no record left to end.
@@ -411,17 +495,17 @@ fn a_follow_that_cannot_be_registered_ends() {
 #[test]
 fn a_follow_whose_opening_finds_nothing_ends_by_why() {
     let whys = [
-        (Unanswered::NotThere(Missing::Id), Outcome::NotThere),
-        (Unanswered::NotThere(Missing::Object), Outcome::NotThere),
+        (Unanswered::NotThere(Missing::Id), Ending::NotThere),
+        (Unanswered::NotThere(Missing::Object), Ending::NotThere),
         (
             Unanswered::Refused(StepRefusal::Unsupported),
-            Outcome::Refused,
+            Ending::Refused,
         ),
         (
             Unanswered::Failed(Failure::Call(AppFailure::Unreadable)),
-            Outcome::Ended,
+            Ending::Ended,
         ),
-        (Unanswered::Skipped, Outcome::Ended),
+        (Unanswered::Skipped, Ending::Ended),
     ];
     for (why, outcome) in whys {
         let mut served = Served::new(0);
@@ -601,7 +685,7 @@ fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
         let effects = outpost.unassigned(&ping, verbatim_outpost_logic::hold_nothing);
         let answer = FromOutpost::Answer(Answer {
             number: request(number),
-            outcome: Outcome::Result(OutpostResult::Pong(Vitals { abandoned: 0 })),
+            outcome: Ending::Result(OutpostResult::Pong(Vitals { abandoned: 0 })),
             spent: verbatim_protocol::peer::Spent::NoWorker,
         });
         let sent = [Effect::<Element, FromOutpost>::Send(answer)];
@@ -631,7 +715,7 @@ fn an_outpost_takes_only_what_its_state_can() {
     assert_eq!(text(&started), "[Start(WorkerId(0))]");
     // A `Ping`'s answer, `number`.
     let vitals = |number| {
-        let outcome = Outcome::Result(OutpostResult::Pong(Vitals { abandoned: 0 }));
+        let outcome = Ending::Result(OutpostResult::Pong(Vitals { abandoned: 0 }));
         let answer = FromOutpost::Answer(Answer {
             number: request(number),
             outcome,

@@ -450,7 +450,7 @@ impl Served {
         for step in steps {
             run.answer_kept(step.outcome, &step.kept, step.holds);
         }
-        self.complete(worker, Outcome::Ran(run));
+        self.complete(worker, Outcome::Ran(run.returned()));
     }
 
     /// Takes the next job, request `number`'s steps, and answers it.

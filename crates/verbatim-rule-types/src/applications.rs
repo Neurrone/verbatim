@@ -41,33 +41,17 @@ impl Applications {
 #[serde(try_from = "String", into = "NonEmptyString")]
 pub struct ProgramName(NonEmptyString);
 
-/// Why a text is no program's name.
+/// An empty text, which is no program's name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoProgramName {
-    /// It is empty.
-    Empty,
-    /// It has the ending of the program's file.
-    HasEnding,
-    /// It is `any`, which stands for every program.
-    IsAny,
-}
+pub struct EmptyName;
 
 impl ProgramName {
-    /// The program `name` names, whatever its case.
-    ///
-    /// # Errors
-    ///
-    /// Why it names none.
-    pub fn new(name: &str) -> Result<Self, NoProgramName> {
-        let name = NonEmptyString::new(name.to_lowercase()).ok_or(NoProgramName::Empty)?;
-        let ending = name.as_str().rsplit_once('.').map(|(_, ending)| ending);
-        if matches!(ending, Some("exe" | "bin")) {
-            return Err(NoProgramName::HasEnding);
-        }
-        if name.as_str() == "any" {
-            return Err(NoProgramName::IsAny);
-        }
-        Ok(Self(name))
+    /// The program `name` names, whatever its case. Every text but an empty one
+    /// is a name a program can have, `any` and one with another ending
+    /// included: [`Applications::Any`] is what stands for every program.
+    #[must_use]
+    pub fn new(name: &str) -> Option<Self> {
+        NonEmptyString::new(name.to_lowercase()).map(Self)
     }
 
     /// The name.
@@ -78,10 +62,10 @@ impl ProgramName {
 }
 
 impl TryFrom<String> for ProgramName {
-    type Error = NoProgramName;
+    type Error = EmptyName;
 
     fn try_from(name: String) -> Result<Self, Self::Error> {
-        Self::new(&name)
+        Self::new(&name).ok_or(EmptyName)
     }
 }
 
@@ -91,13 +75,9 @@ impl From<ProgramName> for NonEmptyString {
     }
 }
 
-impl fmt::Display for NoProgramName {
+impl fmt::Display for EmptyName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Empty => "an empty program name",
-            Self::HasEnding => "a program name with its file's ending",
-            Self::IsAny => "`any` where one program is required",
-        })
+        f.write_str("an empty program name")
     }
 }
 
@@ -118,5 +98,15 @@ mod tests {
         };
         assert_eq!(included(&programs), [true, false, false]);
         assert_eq!(included(&Applications::Any), [true; 3]);
+    }
+
+    /// A program may be named as an author may not write it: `tool.bin.exe` runs
+    /// as `tool.bin`, and `any.exe` as `any`, which is one program.
+    #[test]
+    fn a_program_has_any_name_but_an_empty_one() {
+        for name in ["tool.bin", "setup.exe", "any"] {
+            assert_eq!(ProgramName::new(name).expect("a name").as_str(), name);
+        }
+        assert_eq!(ProgramName::new(""), None);
     }
 }

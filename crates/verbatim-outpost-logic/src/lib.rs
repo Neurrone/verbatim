@@ -451,7 +451,16 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
     fn completed(&mut self, outcome: Completed<E, FromOutpost>, worked: Worked) {
         match outcome {
             Completed::Own(opened) => self.opened(opened, worked),
-            Completed::Ran(run) => self.advance(run, Spent::Worker(worked)),
+            Completed::Ran(run) => {
+                let rules = match &self.program {
+                    Program::Unassigned => None,
+                    Program::Assigned { rules, .. } => Some(rules),
+                };
+                let spent = Spent::Worker(worked);
+                if let Some(run) = self.reader.goes_on(self.reading, run, rules, spent) {
+                    self.advance(run, spent);
+                }
+            }
             Completed::Done => {}
         }
     }

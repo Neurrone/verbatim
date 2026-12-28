@@ -12,7 +12,7 @@ A package is a zip file ending in `.vext`, made by hand: this file, a `locale/` 
 
 ## `module.toml`
 
-- `applications`: program names without `.exe` or `.bin`, or `"any"`.
+- `applications`: program names without their file's last ending, such as `.exe`, `.bin` or `.tmp`, or `"any"`.
 - `sleep-mode`: Verbatim stays silent in those programs. Refused with `"any"`.
 - `typing-echo = true`: typed keys are spoken outside edit fields too.
 - `[[window-rules]]`, `[[event-rules]]` and `[[control-rules]]`: [Rules](rules.md).

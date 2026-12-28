@@ -497,10 +497,12 @@ mod tests {
         named(r"C:\Tools\My.Tool.exe", "my.tool");
         named(r"C:\Tools\plain", "plain");
         named(&format!(r"C:\Verbatim\{CORE}.exe"), "verbatim");
-        // Each of these names no program a rule could name.
-        for unnamed in ["", r"C:\Tools\.exe", r"C:\Tools\any.exe"] {
-            assert_eq!(app_name(unnamed), AppName::NotRead, "{unnamed}");
-        }
+        // What an author may not write is a name all the same.
+        named(r"C:\Tools\tool.bin.exe", "tool.bin");
+        named(r"C:\Temp\setup.exe.tmp", "setup.exe");
+        named(r"C:\Tools\.exe", ".exe");
+        named(r"C:\Tools\any.exe", "any");
+        assert_eq!(app_name(""), AppName::NotRead);
     }
 
     #[test]

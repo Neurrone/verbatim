@@ -54,7 +54,7 @@ mod sent;
 mod values;
 mod vocabulary;
 
-pub use applications::{Applications, NoProgramName, ProgramName};
+pub use applications::{Applications, EmptyName, ProgramName};
 pub use early::{EarlyRefusal, MsaaEarlyFact, UiaEarlyFact, UiaElementKind};
 pub use event::{Event, FocusEvent};
 pub use ids::{ModuleName, RuleId};
