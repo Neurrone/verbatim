@@ -362,6 +362,46 @@ pub enum Refusal {
     Destroy,
 }
 
+impl Refusal {
+    /// Whether a focus, a foreground or a menu refused so leaves a later focus
+    /// on the last queued item a repeat of it, since the refusal says nothing of
+    /// where the user went (ADR 0004, "MSAA candidates"). Any other ends that,
+    /// so that the return to the item is said.
+    pub(in crate::machinery) const fn leaves_repeats(self) -> bool {
+        match self {
+            // Refused by its window or its event alone, with its object not
+            // asked for.
+            Self::MenuBar
+            | Self::Followed
+            | Self::NotNative
+            | Self::Acceptance(_)
+            | Self::Sdm
+            | Self::UiaWindow
+            | Self::Due
+            | Self::Hung
+            | Self::Ignored
+            | Self::Unserved
+            // The last queued focus again, or its own window's foreground.
+            | Self::Repeat
+            | Self::FocusWithin
+            | Self::SameIds
+            // An event that is no try of a focus.
+            | Self::ShowObject
+            | Self::WordDocument
+            | Self::Ia2Focus
+            | Self::NoQueuedFocus
+            | Self::Cursor
+            | Self::Destroy => true,
+            Self::NoKeyboardFocus
+            | Self::Unclassed
+            | Self::Unread(_)
+            | Self::NotFocused
+            | Self::NotInFront
+            | Self::NotMenu => false,
+        }
+    }
+}
+
 /// Why an event was dropped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dropped {

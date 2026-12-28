@@ -48,7 +48,7 @@ fn draws(rig: &mut Rig, number: u64, ids: verbatim_model::objects::MsaaIds) -> D
 
 /// How long after a return to the user's desktop its job runs: NVDA's 200
 /// ms, then the delayed pump that `callLater`'s queued function asks for.
-const RETURN: Duration = Duration::from_millis(210);
+pub(super) const RETURN: Duration = Duration::from_millis(210);
 
 /// A millisecond short of [`RETURN`].
 const SHORT: Duration = Duration::from_millis(209);
@@ -755,7 +755,7 @@ fn the_desktop_window_and_a_ghost_in_front_are_read_plain_and_said() {
 }
 
 /// The listener's tell of a switch to the user's desktop.
-fn back() -> ListenerTell {
+pub(super) fn back() -> ListenerTell {
     let back = WinEvent::DesktopSwitch {
         input_desktop_open: true,
     };

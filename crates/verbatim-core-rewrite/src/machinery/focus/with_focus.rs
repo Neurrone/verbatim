@@ -65,10 +65,7 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
     let (object, queued, api) = match object_with_focus(&mut cx).await {
         Ok(found) => found,
         Err(none) => {
-            cx.with(false, |shared| {
-                shared.core.queue.last_focus.tried_another();
-            });
-            cx.note(Decision::NoObject(none));
+            not_queued(&mut cx, Decision::NoObject(none));
             return Ok(());
         }
     };
@@ -83,7 +80,7 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
             Err(Unforced::NotFocused) => Some(Decision::Refused(Refusal::NotFocused)),
         };
         if let Some(why) = why {
-            cx.note(why);
+            not_queued(&mut cx, why);
             return Ok(());
         }
     }
@@ -178,8 +175,17 @@ pub(in crate::machinery) async fn queue_object_with_focus(cx: &mut Cx) {
 fn queue_read(cx: &mut Cx, read: WithFocus) {
     match read {
         Ok((object, queued, _)) => cx.queue_focus(queued, object.node),
-        Err(none) => cx.note(Decision::NoObject(none)),
+        Err(none) => not_queued(cx, Decision::NoObject(none)),
     }
+}
+
+/// The focus was read and nothing is queued, for `why`, which is logged and told
+/// to the last queued focus.
+fn not_queued(cx: &mut Cx, why: Decision) {
+    cx.with(false, |shared| {
+        shared.core.queue.last_focus.not_joined(&why);
+    });
+    cx.note(why);
 }
 
 /// How the object with the focus was read: through an API, or as NVDA's

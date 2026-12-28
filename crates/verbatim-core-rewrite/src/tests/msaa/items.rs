@@ -9,9 +9,7 @@ use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{AppFailure, EventKind, Failure, Outcome};
 
-use super::{
-    MSAA_READ, answers, candidate, client, drawn, msaa_focus, msaa_tell, object, provider, unread,
-};
+use super::{MSAA_READ, answers, candidate, client, drawn, msaa_focus, msaa_tell, object};
 use crate::Input;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
@@ -62,7 +60,7 @@ pub(in crate::tests) fn answers_focus(rig: &mut Rig, read: NodeRead) -> Did {
 /// A focus on the item told, tried and at its turn read as `read`, node
 /// `number`: what Core said.
 #[track_caller]
-fn focused_as(rig: &mut Rig, number: u64, read: NodeRead) -> Vec<String> {
+pub(in crate::tests) fn focused_as(rig: &mut Rig, number: u64, read: NodeRead) -> Vec<String> {
     let ids = client(ITEM);
     assert_eq!(msaa_focus(rig, ids, "Edit"), ["ask 40 Read"]);
     drawn(rig, number, ids);
@@ -70,7 +68,7 @@ fn focused_as(rig: &mut Rig, number: u64, read: NodeRead) -> Vec<String> {
 }
 
 /// What the item says.
-const SAID: [&str; 1] = ["say Bin Selected 3 of 5"];
+pub(in crate::tests) const SAID: [&str; 1] = ["say Bin Selected 3 of 5"];
 
 /// Core with the item said.
 fn on_item() -> Rig {
@@ -161,48 +159,13 @@ fn an_item_focused_again_after_a_key_is_said_again() {
     said_again(&mut rig);
 }
 
-/// The return to an item after another control, which an MSAA or a UI
-/// Automation focus committed.
+/// The return to an item after another control, which an MSAA focus committed.
 #[test]
 fn an_item_focused_again_after_another_control_is_said_again() {
     let mut rig = on_item();
     let other = super::repeats::takes(&mut rig, client(4), 21);
     assert_eq!(other.said(), ["say c21"]);
     said_again(&mut rig);
-}
-
-/// A click elsewhere whose object's read failed, or found no focus, may have
-/// taken the user there, so the return to the item is said (ADR 0004,
-/// 2026-11-18).
-#[test]
-fn an_item_focused_again_after_a_failed_try_is_said_again() {
-    let mut rig = on_item();
-    assert_eq!(msaa_focus(&mut rig, client(4), "Edit"), ["ask 40 Read"]);
-    rig.answer(APP, Outcome::NotThere).nothing();
-    assert_eq!(rig.decided(), ["refused Unread(Unanswered(NotThere))"]);
-    said_again(&mut rig);
-
-    let mut rig = on_item();
-    assert_eq!(msaa_focus(&mut rig, client(4), "Edit"), ["ask 40 Read"]);
-    let unfocused = vec![Done::Read(candidate(21, client(4), false))];
-    assert_eq!(answers(&mut rig, unfocused), ["ask 40 Ancestors"]);
-    let above = walk(vec![unread(5)], ReaderCrossingWalkEnd::Exhausted);
-    answers(&mut rig, vec![above]).nothing();
-    assert_eq!(rig.decided(), ["refused NotFocused"]);
-    said_again(&mut rig);
-}
-
-/// A focus refused before its object is asked for says nothing of where the
-/// user went: a UI Automation window's.
-#[test]
-fn an_item_focused_again_after_a_focus_refused_unasked_is_said_once() {
-    let mut rig = on_item();
-    let window = "Windows.UI.Core.CoreWindow";
-    assert_eq!(msaa_focus(&mut rig, client(4), window), ["ask 40 Read"]);
-    let began = rig.now.0;
-    provider(&mut rig, true, began).nothing();
-    assert_eq!(rig.decided(), ["refused UiaWindow"]);
-    unsaid_again(&mut rig, 21);
 }
 
 /// The first focus's own read failed, so nothing was said of it.
@@ -288,18 +251,6 @@ fn an_item_found_after_a_menu_and_told_is_said_once() {
     assert_eq!(rig.decided(), ["repeat"]);
 }
 
-/// The read after a menu that finds nothing leaves the item to be said again.
-#[test]
-fn an_item_focused_again_after_a_menus_failed_read_is_said_again() {
-    let mut rig = on_item();
-    menu_ends(&mut rig);
-    assert_eq!(rig.pass(FAKE), [READS]);
-    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    rig.answer(APP, Outcome::NotThere).nothing();
-    rig.decided();
-    said_again(&mut rig);
-}
-
 /// The unsaid focus is where the focus is, so the read a menu's end asked for
 /// is needless, as after a commit of the same control.
 #[test]
@@ -310,9 +261,8 @@ fn an_unsaid_focus_drops_the_waiting_read_after_a_menu() {
     rig.pass(FAKE).nothing();
 }
 
-/// A focus that joins in the drain of a key's own effect repeats nothing said
-/// before the key, though the item's first focus was raised before it: that
-/// one joined after the key, whose cut does not reach it.
+/// The item's first focus was raised before a key and joined after it, so its
+/// speech is not cut by that key: a second focus with no key since is unsaid.
 #[test]
 fn an_item_whose_first_focus_joined_after_a_key_is_said_once_after_it() {
     let mut rig = Rig::listening_with(&[APP]);

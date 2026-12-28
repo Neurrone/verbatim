@@ -22,6 +22,7 @@ use crate::machinery::queue::last_focus::{
     CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
 };
 use crate::machinery::work::FocusWindowRead;
+use crate::tests::effects::Reply;
 use crate::{Input, Peer};
 
 /// Core ready, its focus the object 20, child 5 of window 9's client, which the
@@ -421,6 +422,16 @@ fn the_control_behind_an_open_menu_is_not_said() {
     }
 }
 
+/// The first focus the new listener tells, on the item `ids`, which reads as it
+/// did: what Core said.
+#[track_caller]
+fn item_told(rig: &mut Rig, ids: verbatim_model::objects::MsaaIds) -> Vec<String> {
+    let did = msaa::msaa_focus(rig, ids, "Edit");
+    assert_eq!(did, ["watch 40 created 1", "ask 40 Read"]);
+    msaa::drawn(rig, 22, ids);
+    drain::answers_object(rig, 20, ids).said()
+}
+
 /// A list item found again once the listener was replaced, whose own focus is told
 /// after: what came between while none heard is not known, so it is a return to
 /// the item, which is said.
@@ -432,9 +443,22 @@ fn an_item_found_again_and_then_told_is_said_again() {
     let ids = drain::ids(9, -4, 5);
     found(&mut rig, 21, ids).nothing();
     assert_eq!(rig.decided(), ["repeat"]);
-    let did = msaa::msaa_focus(&mut rig, ids, "Edit");
-    assert_eq!(did, ["watch 40 created 1", "ask 40 Read"]);
-    msaa::drawn(&mut rig, 22, ids);
-    let said = drain::answers_object(&mut rig, 20, ids).said();
-    assert_eq!(said, ["say c20"]);
+    assert_eq!(item_told(&mut rig, ids), ["say c20"]);
+}
+
+/// The same item told by the new listener, whose hooks are in, before its
+/// registration has the focus read again: said, and then found committed.
+#[test]
+fn an_item_told_before_the_focus_is_read_again_is_said_again() {
+    let mut rig = ready();
+    relaunched(&mut rig);
+    rig.deaf.insert(rig.generation(Peer::Listener));
+    rig.listening();
+    let ids = drain::ids(9, -4, 5);
+    assert_eq!(item_told(&mut rig, ids), ["say c20"]);
+    assert_eq!(rig.answer(Peer::Listener, Reply::Idle), [READS]);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    rig.decided();
+    found(&mut rig, 23, ids).nothing();
+    assert_eq!(rig.decided(), ["repeat"]);
 }

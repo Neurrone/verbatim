@@ -316,23 +316,23 @@ fn item_focused(rig: &mut Rig, number: u64) -> Vec<String> {
 }
 
 /// A foreground of the window `window`, in front, whose acceptance facts are
-/// `read`: refused, as `refused` says, with nothing asked.
+/// `read`, or were not read: refused, as `refused` says, with nothing asked.
 #[track_caller]
-fn refuses_foreground(rig: &mut Rig, window: u64, read: crate::WindowRead, refused: &str) {
+fn refuses_foreground(rig: &mut Rig, window: u64, read: Option<crate::WindowRead>, refused: &str) {
     told(rig, EventKind::Foreground, ids(window, objid::CLIENT, 0)).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
     assert_eq!(front_is(rig, window), [reads(&[window])]);
     let work = rig.work.expect("a work was begun");
     let window = WindowHandle::try_from(window).expect("a window");
-    let done = crate::WorkDone::Acceptance(vec![(window, read)]);
-    rig.step(Input::worked(work, Some(done))).nothing();
+    let done = read.map(|read| crate::WorkDone::Acceptance(vec![(window, read)]));
+    rig.step(Input::worked(work, done)).nothing();
     // The limiter keeps a foreground's two copies.
     assert_eq!(rig.decided(), [refused, refused]);
 }
 
 /// The user went to another window and back to the item with the mouse: it is
-/// said again though that window's foreground was refused, hung, gone or no more
-/// in front as it is.
+/// said again though that window's foreground was refused, hung, gone, no more
+/// in front or not read as it is.
 #[test]
 fn an_item_focused_again_after_another_windows_refused_foreground_is_said_again() {
     let program = ProcessKey::Run(fixtures::RUN);
@@ -345,9 +345,10 @@ fn an_item_focused_again_after_another_windows_refused_foreground_is_said_again(
         program,
     };
     for (read, refused) in [
-        (hung, "refused Hung"),
-        (behind, "refused Acceptance(Unrelated)"),
-        (crate::WindowRead::Gone, "dropped WindowGone"),
+        (Some(hung), "refused Hung"),
+        (Some(behind), "refused Acceptance(Unrelated)"),
+        (Some(crate::WindowRead::Gone), "dropped WindowGone"),
+        (None, "dropped Unread"),
     ] {
         let mut rig = Rig::listening_with(&[APP]);
         let said = item_focused(&mut rig, 20);
@@ -368,7 +369,7 @@ fn an_item_focused_again_after_its_own_windows_foreground_is_said_once() {
         facts: under_top(TOP),
         program: ProcessKey::Run(fixtures::RUN),
     };
-    refuses_foreground(&mut rig, TOP, own, "refused FocusWithin");
+    refuses_foreground(&mut rig, TOP, Some(own), "refused FocusWithin");
     assert_eq!(item_focused(&mut rig, 21), [""; 0]);
     assert_eq!(rig.decided(), ["repeat"]);
 }

@@ -1,0 +1,391 @@
+//! The return to a list item, with no key since, after something else was tried
+//! as the focus: said where the user may have been elsewhere, and once where
+//! what was tried says nothing of it (ADR 0004, "MSAA candidates").
+
+use verbatim_model::property::PropertyId;
+use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
+use verbatim_protocol::peer::batch::Done;
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_protocol::peer::{
+    AppFailure, EventKind, ListenerTell, Outcome, ProcessKey, ReaderUiaFocusTell, fixtures,
+};
+
+use super::items::{SAID, focused_as, item};
+use super::{UNDECIDED, WINDOW, answers, candidate, client, provider, uia_focus, unread};
+use crate::machinery::work::FocusWindowRead;
+use crate::tests::drain::{SWITCHED, accepts, reads, switch, win};
+use crate::tests::inputs::{checked, focus_of, walk};
+use crate::tests::rig::{Did, Rig};
+use crate::tests::startup::{FAKE, READS, RETURN, answered, back, menu_ends, program};
+use crate::tests::{APP, OTHER};
+use crate::{Defect, Input, Peer, WindowRead, WorkDone};
+
+/// What is tried between the item's two focuses.
+type Tried = fn(&mut Rig);
+
+/// What a return to the item after a try says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Return {
+    /// The item again, since the try ended the check.
+    Said,
+    /// Nothing, since the try left the check open.
+    Unsaid,
+}
+
+/// [`WINDOW`], of `class`, as `program`'s.
+fn found(class: &str, program: crate::AppOutpost) -> WindowRead {
+    WindowRead::Found {
+        facts: fixtures::window_of_class(WINDOW, class),
+        program: ProcessKey::Run(program.run()),
+    }
+}
+
+/// The listener tells of `kind` on another object of [`WINDOW`], whose
+/// acceptance facts the shell answers with `read`, or not at all: what Core did.
+#[track_caller]
+fn told(rig: &mut Rig, kind: EventKind, read: Option<WindowRead>) -> Did {
+    let heard = rig.heard(win(kind, client(4)));
+    let asked = rig.pumped(heard);
+    assert_eq!(asked, [reads(&[WINDOW])]);
+    let work = rig.work.expect("the window's acceptance was asked");
+    let window = WindowHandle::of::<WINDOW>();
+    let done = read.map(|read| WorkDone::Acceptance(vec![(window, read)]));
+    rig.step(Input::worked(work, done))
+}
+
+/// The same, which asks the application of the object or of its window.
+#[track_caller]
+fn asks(rig: &mut Rig, kind: EventKind, class: &str) {
+    let did = told(rig, kind, Some(found(class, APP)));
+    assert_eq!(did, ["ask 40 Read"]);
+}
+
+/// The application finds the object asked for not focused, nor any above it.
+#[track_caller]
+fn unfocused(rig: &mut Rig) {
+    let read = vec![Done::Read(candidate(21, client(4), false))];
+    assert_eq!(answers(rig, read), ["ask 40 Ancestors"]);
+    let above = walk(vec![unread(5)], ReaderCrossingWalkEnd::Exhausted);
+    answers(rig, vec![above]).nothing();
+}
+
+/// The read after a menu's end asks the application for its focus.
+#[track_caller]
+fn reads_after_a_menu(rig: &mut Rig) {
+    menu_ends(rig);
+    assert_eq!(rig.pass(FAKE), [READS]);
+    assert_eq!(answered(rig, program("Edit")), ["ask 40 Read"]);
+}
+
+/// The user goes to a secure desktop and returns from it.
+#[track_caller]
+fn returns_from_a_secure_desktop(rig: &mut Rig) {
+    for (desktop, did) in [(switch(), &SWITCHED[..]), (back(), &[])] {
+        assert_eq!(rig.heard_pumped(desktop), [reads(&[WINDOW])]);
+        assert_eq!(accepts(rig, &[WINDOW]), did);
+    }
+    assert_eq!(rig.pass(RETURN), [READS]);
+}
+
+/// A UI Automation focus in another control of the item's top-level window, told
+/// as `told` makes it, and nothing is asked.
+#[track_caller]
+fn uia_told(rig: &mut Rig, told: impl FnOnce(&mut ReaderUiaFocusTell)) {
+    let mut tell = focus_of(4, WINDOW, Some(checked(None)));
+    tell.window = fixtures::window_of_class(WINDOW, "RAIL_WINDOW");
+    told(&mut tell);
+    rig.heard(ListenerTell::UiaFocus(tell)).nothing();
+}
+
+/// The facts of `window` once another top-level window is in front and active.
+fn put_behind(window: &mut WindowFacts) {
+    use verbatim_model::objects::WindowRelation::Outside;
+    let front = window.foreground.as_mut().expect("a window in front");
+    (front.window_is, front.root_owner_is) = (Outside, Outside);
+    front.same_root_owner = false;
+    window.active.as_mut().expect("an active window").window_is = Outside;
+}
+
+/// Each try of each kind, with how it is logged. The rows are those of the
+/// ruling of 2026-11-18, "a read tried and found gone or not focused, or whose
+/// reader ended, ends it", and each refusal made before the object is asked for.
+const TRIES: [(&str, Tried, &str, Return); 25] = [
+    (
+        "a focus on an object gone",
+        |rig| {
+            asks(rig, EventKind::MsaaFocus, "Edit");
+            rig.answer(APP, Outcome::NotThere).nothing();
+        },
+        "refused Unread(Unanswered(NotThere))",
+        Return::Said,
+    ),
+    (
+        "a focus whose reader ended",
+        |rig| {
+            let did = told(rig, EventKind::MsaaFocus, Some(found("Edit", OTHER)));
+            assert_eq!(did, ["ask 50 Read"]);
+            let ended = rig.step(Input::PipeEnded(rig.generation(OTHER)));
+            assert_eq!(ended, ["close gone"]);
+            assert_eq!(rig.ended(), ["50 Deliberate(PipeClosed)"]);
+            let again = rig.pass(std::time::Duration::ZERO);
+            assert_eq!(again, ["open 50", "launch Outpost"]);
+        },
+        "refused Unread(Unanswered(ReaderEnded))",
+        Return::Said,
+    ),
+    (
+        "a focus on an object not focused",
+        |rig| {
+            asks(rig, EventKind::MsaaFocus, "Edit");
+            unfocused(rig);
+        },
+        "refused NotFocused",
+        Return::Said,
+    ),
+    (
+        "a focus whose program did not answer",
+        |rig| {
+            asks(rig, EventKind::MsaaFocus, "Edit");
+            assert_eq!(rig.pass(HANDLING_DEADLINE), ["cancel 40 Withdrawn"]);
+        },
+        "refused Unread(Unanswered(NotResponding))",
+        Return::Said,
+    ),
+    (
+        "a focus whose window's probe found it gone",
+        |rig| {
+            asks(rig, EventKind::MsaaFocus, UNDECIDED);
+            rig.answer(APP, Outcome::NotThere).nothing();
+        },
+        "refused Unread(Unanswered(NotThere))",
+        Return::Said,
+    ),
+    (
+        "a focus in a window gone",
+        |rig| {
+            told(rig, EventKind::MsaaFocus, Some(WindowRead::Gone)).nothing();
+        },
+        "dropped WindowGone",
+        Return::Said,
+    ),
+    (
+        "a focus whose window's facts had no answer",
+        |rig| {
+            told(rig, EventKind::MsaaFocus, None).nothing();
+        },
+        "dropped Unread",
+        Return::Said,
+    ),
+    (
+        "a focus in a UI Automation window",
+        |rig| {
+            asks(rig, EventKind::MsaaFocus, UNDECIDED);
+            let began = rig.now.0;
+            provider(rig, true, began).nothing();
+        },
+        "refused UiaWindow",
+        Return::Unsaid,
+    ),
+    (
+        "a focus in a hung window",
+        |rig| {
+            let facts = fixtures::window_of_class(WINDOW, "Edit");
+            let program = ProcessKey::Run(APP.run());
+            let hung = WindowRead::Hung { facts, program };
+            told(rig, EventKind::MsaaFocus, Some(hung)).nothing();
+        },
+        "refused Hung",
+        Return::Unsaid,
+    ),
+    (
+        "a focus not accepted",
+        |rig| {
+            let mut facts = fixtures::window_of_class(WINDOW, "Edit");
+            put_behind(&mut facts);
+            let program = ProcessKey::Run(APP.run());
+            let behind = WindowRead::Found { facts, program };
+            told(rig, EventKind::MsaaFocus, Some(behind)).nothing();
+        },
+        "refused Acceptance(Unrelated)",
+        Return::Unsaid,
+    ),
+    (
+        "a focus in a window no reader reads",
+        |rig| {
+            told(rig, EventKind::MsaaFocus, Some(WindowRead::Unserved)).nothing();
+        },
+        "refused Unserved",
+        Return::Unsaid,
+    ),
+    (
+        "a menu start on no menu",
+        |rig| {
+            asks(rig, EventKind::MenuStart, "Edit");
+            let read = vec![Done::Read(candidate(21, client(4), true))];
+            answers(rig, read).nothing();
+        },
+        "refused NotMenu",
+        Return::Said,
+    ),
+    (
+        "a menu start whose menu is gone",
+        |rig| {
+            asks(rig, EventKind::PopupStart, "Edit");
+            rig.answer(APP, Outcome::NotThere).nothing();
+        },
+        "refused Unread(Unanswered(NotThere))",
+        Return::Said,
+    ),
+    (
+        "a menu start whose window's probe found it gone",
+        |rig| {
+            asks(rig, EventKind::MenuStart, UNDECIDED);
+            rig.answer(APP, Outcome::NotThere).nothing();
+        },
+        "refused Unread(Unanswered(NotThere))",
+        Return::Said,
+    ),
+    (
+        "a menu start in a window gone",
+        |rig| {
+            told(rig, EventKind::MenuStart, Some(WindowRead::Gone)).nothing();
+        },
+        "dropped WindowGone",
+        Return::Said,
+    ),
+    (
+        "a state change on an object gone",
+        |rig| {
+            told(rig, EventKind::StateChange, Some(WindowRead::Gone)).nothing();
+        },
+        "dropped WindowGone",
+        Return::Unsaid,
+    ),
+    (
+        "the read after a menu, of nothing",
+        |rig| {
+            reads_after_a_menu(rig);
+            rig.answer(APP, Outcome::NotThere).nothing();
+        },
+        "no object Unread(Unanswered(NotThere))",
+        Return::Said,
+    ),
+    (
+        "the read after a menu, of an object not focused",
+        |rig| {
+            reads_after_a_menu(rig);
+            unfocused(rig);
+        },
+        "refused NotFocused",
+        Return::Said,
+    ),
+    (
+        "the read after a secure desktop, of nothing",
+        |rig| {
+            returns_from_a_secure_desktop(rig);
+            assert_eq!(answered(rig, program("Edit")), ["ask 40 Read"]);
+            rig.answer(APP, Outcome::NotThere).nothing();
+        },
+        "no object Unread(Unanswered(NotThere))",
+        Return::Said,
+    ),
+    (
+        "the read after a secure desktop, of a window gone",
+        |rig| {
+            returns_from_a_secure_desktop(rig);
+            answered(rig, FocusWindowRead::Gone).nothing();
+        },
+        "no object Gone",
+        Return::Said,
+    ),
+    (
+        "a UI Automation focus on an element not focused",
+        |rig| {
+            uia_told(rig, |tell| tell.checked.keyboard_focus = Some(Ok(false)));
+        },
+        "refused NoKeyboardFocus",
+        Return::Said,
+    ),
+    (
+        "a UI Automation focus whose type was not read",
+        |rig| {
+            uia_told(rig, |tell| {
+                let unread = Err(AppFailure::TimedOut);
+                tell.cached = fixtures::recached(&tell.cached, PropertyId::Role, unread);
+            });
+        },
+        "refused Unclassed",
+        Return::Said,
+    ),
+    (
+        "a UI Automation focus told without what it caches",
+        |rig| {
+            rig.defects.push(Defect::Uncached);
+            uia_told(rig, |tell| {
+                tell.cached = verbatim_protocol::peer::Cached::default();
+            });
+        },
+        "",
+        Return::Said,
+    ),
+    (
+        "a UI Automation focus on an element not native",
+        |rig| {
+            let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
+            uia_focus(rig, 4, undecided, Some(false));
+        },
+        "refused NotNative",
+        Return::Unsaid,
+    ),
+    (
+        "a UI Automation focus not accepted",
+        |rig| {
+            uia_told(rig, |tell| put_behind(&mut tell.window));
+        },
+        "refused Acceptance(Unrelated)",
+        Return::Unsaid,
+    ),
+];
+
+#[test]
+fn a_return_to_an_item_is_said_unless_what_was_tried_since_was_refused_unasked() {
+    let mut wrong = Vec::new();
+    for (tried, script, logged, expected) in TRIES {
+        let mut rig = Rig::listening_with(&[APP, OTHER]);
+        assert_eq!(focused_as(&mut rig, 20, item(20)), SAID, "{tried}");
+        rig.decided();
+        script(&mut rig);
+        let decided = rig.decided();
+        assert!(
+            logged.is_empty() || decided.iter().any(|it| it == logged),
+            "{tried}: {decided:?}"
+        );
+        let said = focused_as(&mut rig, 29, item(29));
+        let returned = if said == SAID {
+            Return::Said
+        } else {
+            assert_eq!(said, [""; 0], "{tried}");
+            assert_eq!(rig.decided(), ["repeat"], "{tried}");
+            Return::Unsaid
+        };
+        if returned != expected {
+            wrong.push((tried, returned));
+        }
+    }
+    assert_eq!(wrong, []);
+}
+
+/// A UI Automation focus that joined is the last queued focus, whatever its read
+/// then finds, so the item after it repeats nothing.
+#[test]
+fn a_return_to_an_item_after_a_ui_automation_focus_that_gave_up_is_said() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focused_as(&mut rig, 20, item(20)), SAID);
+    let window = fixtures::window_of_class(WINDOW, "RAIL_WINDOW");
+    let did = super::uia_tell(&mut rig, 4, window, None);
+    assert_eq!(did, ["ask Listener Read Ancestors"]);
+    rig.answer(Peer::Listener, Outcome::NotThere).nothing();
+    rig.decided();
+    assert_eq!(focused_as(&mut rig, 29, item(29)), SAID);
+}

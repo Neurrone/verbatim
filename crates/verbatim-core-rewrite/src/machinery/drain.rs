@@ -243,7 +243,7 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
                 // The menu or switch event held for the end goes with them.
                 if let Some(fake) = fake {
                     cx.with(false, |shared| {
-                        shared.fate(fake.heard.cause(), Decision::Dropped(Dropped::Unread));
+                        refused(shared, &fake.heard, Decision::Dropped(Dropped::Unread));
                     });
                 }
                 return;
@@ -394,10 +394,22 @@ async fn read_windows(
     };
     cx.with(false, |shared| {
         for heard in events {
-            shared.fate(heard.cause(), failed.clone());
+            refused(shared, heard, failed.clone());
         }
     });
     None
+}
+
+/// `heard` joins nothing, for `why`, which is logged on it; the last queued
+/// focus is told, when `heard` is an event the drain tries as a focus.
+fn refused(shared: &mut Shared, heard: &Heard, why: Decision) {
+    if matches!(
+        heard.tell().event,
+        WinEvent::Focus | WinEvent::Foreground | WinEvent::MenuStart | WinEvent::PopupStart
+    ) {
+        shared.core.queue.last_focus.not_joined(&why);
+    }
+    shared.fate(heard.cause(), why);
 }
 
 /// Whether `heard` is accepted by the facts `reads` of its window, its
@@ -408,7 +420,7 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
     let ids = heard.tell().ids;
     let kind = heard.tell().event.kind();
     let fate = |decision| {
-        cx.with(false, |shared| shared.fate(heard.cause(), decision));
+        cx.with(false, |shared| refused(shared, heard, decision));
         false
     };
     let facts = match reads.get(&ids.window) {
@@ -448,7 +460,7 @@ fn hung(
     (teller, reported): (Teller, &mut BTreeSet<WindowHandle>),
 ) {
     cx.with(false, |shared| {
-        shared.fate(heard.cause(), Decision::Refused(Refusal::Hung));
+        refused(shared, heard, Decision::Refused(Refusal::Hung));
     });
     let window = seen.facts.window.handle;
     if !reported.insert(window) {
@@ -475,14 +487,14 @@ async fn try_run(
     while let Some((candidacy, heard)) = run.pop() {
         if runs.due {
             cx.with(false, |shared| {
-                shared.fate(heard.cause(), Decision::Refused(Refusal::Due));
+                refused(shared, &heard, Decision::Refused(Refusal::Due));
             });
             continue;
         }
         let Some(seen) = Seen::of(reads, heard.tell().ids) else {
             // Its window went between the drain's reads.
             cx.with(false, |shared| {
-                shared.fate(heard.cause(), Decision::Dropped(Dropped::WindowGone));
+                refused(shared, &heard, Decision::Dropped(Dropped::WindowGone));
             });
             continue;
         };
@@ -520,7 +532,7 @@ async fn try_run(
             if past && matches!(why, Decision::Refused(why) if why == unread) {
                 runs.due = true;
             }
-            cx.with(false, |shared| shared.fate(heard.cause(), why));
+            cx.with(false, |shared| refused(shared, &heard, why));
             continue;
         }
         runs.valid = true;
@@ -709,7 +721,7 @@ async fn menu_start(
         // A start's window is there at acceptance, but went between the
         // drain's reads.
         cx.with(false, |shared| {
-            shared.fate(fake.cause(), Decision::Dropped(Dropped::WindowGone));
+            refused(shared, fake, Decision::Dropped(Dropped::WindowGone));
         });
         return;
     };
@@ -734,6 +746,6 @@ async fn menu_start(
         Candidate::Refused(why) => Some(Decision::Refused(why)),
     };
     if let Some(ended) = ended {
-        cx.with(false, |shared| shared.fate(fake.cause(), ended));
+        cx.with(false, |shared| refused(shared, fake, ended));
     }
 }

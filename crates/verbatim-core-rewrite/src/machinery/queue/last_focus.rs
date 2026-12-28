@@ -66,8 +66,9 @@ enum Repeatable {
     /// joined: the one its speech is cut by, so a focus is unsaid only
     /// where no key since could have cut the first.
     Until(KeySeq),
-    /// No more: a focus tried since failed, another window came to the front,
-    /// or the focus is one whose join is not known.
+    /// No more: another focus was tried since and did not join
+    /// ([`LastQueuedFocus::not_joined`]), another window came to the front, a
+    /// listener ended, or the focus is one whose join is not known.
     Ended,
 }
 
@@ -281,6 +282,7 @@ impl Shared {
         cause: Cause,
     ) -> Result<(), Decision> {
         let job = LastQueuedFocus::join(&mut self.core, joining).inspect_err(|why| {
+            self.core.queue.last_focus.not_joined(why);
             // The committed focus may be told again as its program answers.
             if matches!(why, Decision::Refused(Refusal::Repeat)) {
                 self.look_again(cause.trace());
@@ -361,16 +363,18 @@ impl LastQueuedFocus {
     /// names an ended generation's id. Its focus stays, as an object with its
     /// identity, so that the next listener's tell of it is a repeat if it was
     /// committed, before the end or since. One never committed was not said,
-    /// and [`Self::uia_repeat`] finds no repeat of it.
+    /// and [`Self::uia_repeat`] finds no repeat of it. What the user did while
+    /// none hears is not known, so no later focus repeats an item either.
     pub(crate) fn listener_ended(&mut self, generation: PeerGeneration) {
         self.0 = self.0.take().map(|(instance, focus)| match focus {
             QueuedFocus::Element { ref token, .. } if token.object().of() == generation => {
                 let object = focus.into_object();
                 (instance, QueuedFocus::Object(object, Repeatable::Ended))
             }
-            QueuedFocus::Element { .. } | QueuedFocus::Object(..) | QueuedFocus::GaveUp(_) => {
-                (instance, focus)
+            QueuedFocus::Object(object, _) => {
+                (instance, QueuedFocus::Object(object, Repeatable::Ended))
             }
+            QueuedFocus::Element { .. } | QueuedFocus::GaveUp(_) => (instance, focus),
         });
     }
 
@@ -394,10 +398,20 @@ impl LastQueuedFocus {
             .map(|(instance, object)| (instance, QueuedFocus::Object(object, Repeatable::Ended)));
     }
 
-    /// A focus was tried and its object's read failed, or found it not focused:
-    /// the user may have been elsewhere, so a later focus on the same item is a
-    /// return to it, which is said.
-    pub(in crate::machinery) fn tried_another(&mut self) {
+    /// A focus, a foreground, a menu or a read of the focus was tried and did not
+    /// join, for `why`: the user may have been elsewhere, so a later focus on the
+    /// same item is a return to it, which is said (Dickson's ruling of
+    /// 2026-11-18, ADR 0004). Only a repeat, and the refusals
+    /// [`Refusal::leaves_repeats`] names, say nothing of where the user was.
+    pub(in crate::machinery) fn not_joined(&mut self, why: &Decision) {
+        let repeat = matches!(why, Decision::Repeat);
+        if !repeat && !matches!(why, Decision::Refused(why) if why.leaves_repeats()) {
+            self.end_repeats();
+        }
+    }
+
+    /// No later focus repeats this one.
+    fn end_repeats(&mut self) {
         if let Some((_, QueuedFocus::Object(_, repeatable))) = &mut self.0 {
             *repeatable = Repeatable::Ended;
         }
@@ -405,10 +419,10 @@ impl LastQueuedFocus {
 
     /// The window of `ids` came to the front, whatever becomes of its
     /// foreground: when that is not the focus's own, a later focus on the same
-    /// item is a return to it, as after [`Self::tried_another`].
+    /// item is a return to it, as after [`Self::not_joined`].
     pub(in crate::machinery) fn window_in_front(&mut self, ids: MsaaIds) {
         if self.drops_foreground(ids).is_none() {
-            self.tried_another();
+            self.end_repeats();
         }
     }
 

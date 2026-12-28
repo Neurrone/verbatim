@@ -70,14 +70,7 @@ pub(in crate::machinery) async fn candidate(
     let asked = of_msaa_event::<CandidateRead>(ids, redirect);
     let object = match cx.ask_prepared(about, asked).await {
         Ok(object) => object,
-        Err(why) => {
-            if tests == Tests::Focus {
-                cx.with(false, |shared| {
-                    shared.core.queue.last_focus.tried_another();
-                });
-            }
-            return Candidate::Refused(Refusal::Unread(why));
-        }
+        Err(why) => return Candidate::Refused(Refusal::Unread(why)),
     };
     if tests == Tests::Focus {
         match unforced(cx, &object).await {
@@ -134,9 +127,6 @@ pub(in crate::machinery) async fn unforced(
     if allowed {
         Ok(())
     } else {
-        cx.with(false, |shared| {
-            shared.core.queue.last_focus.tried_another();
-        });
         Err(Unforced::NotFocused)
     }
 }

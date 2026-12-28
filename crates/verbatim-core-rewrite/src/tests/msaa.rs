@@ -6,6 +6,7 @@
 
 pub(super) mod items;
 mod repeats;
+mod returns;
 mod verdicts;
 
 use verbatim_model::objects::ProviderAnswer;
