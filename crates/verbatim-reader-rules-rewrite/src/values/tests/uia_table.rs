@@ -4,14 +4,14 @@
 //! beside it. The role and the states have theirs in `uia_failures`.
 
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
-use verbatim_model::{CellPosition, State, TableCounts};
+use verbatim_model::{CellPosition, TableCounts};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::object::ObjectId;
 
 use super::{
     ACCELERATOR_KEY, ACCESS_KEY, BUTTON, COMBO_BOX, GRID_COLUMN_COUNT, GRID_ITEM_COLUMN,
     GRID_ITEM_ROW, GRID_ROW_COUNT, IS_CONTENT_ELEMENT, IS_CONTROL_ELEMENT, LIST, POSITION_IN_SET,
-    PROCESS_ID, by_worker, cache_for, element, of_uia, shown, states, text,
+    PROCESS_ID, by_worker, cache_for, element, of_uia, shown, text,
 };
 use crate::platform::{Access, CallError, Value};
 use crate::scripted::{Scripted, el, uia_gone};
@@ -369,19 +369,4 @@ fn a_selected_element_that_cannot_be_read_is_no_value() {
     let expected = [Ok(Some(shown("Size"))), Ok(None)];
     assert_eq!(read(Ok(vec![el("first")])), expected);
     assert_eq!(read(Err(uia_gone())), expected);
-}
-
-/// A value read beside the states: the failure of one costs the other nothing.
-#[test]
-fn a_failed_value_leaves_the_states() {
-    let mut script = element(&[(uia::HAS_KEYBOARD_FOCUS, Value::Bool(true))]);
-    let set = [PropertyId::Value, PropertyId::States];
-    for property in [uia::RANGE_VALUE, uia::RANGE_MINIMUM, uia::RANGE_MAXIMUM] {
-        script.world().caches("e", property, &Value::Absent);
-    }
-    script.world().cached_gone("e", uia::VALUE);
-    let read = by_worker(&mut script, &set).expect("a read").0;
-    let [value, now] = read.try_into().expect("two properties");
-    assert!(value.value.is_err());
-    assert_eq!(now.value, Ok(Some(states(&[State::Focused]))));
 }

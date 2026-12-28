@@ -104,11 +104,6 @@ fn caret_at(caret: u64, held: u64) -> String {
     )
 }
 
-/// A read's nearest window and the values it read, as text.
-fn shown(read: &ReaderNodeAnswer<NodeRef>) -> String {
-    format!("{:?} {:?}", at(read).handle, read.values)
-}
-
 /// Where a node read is.
 fn at(read: &ReaderNodeAnswer<NodeRef>) -> NodeWindow {
     read.node.window().expect("a node's window")

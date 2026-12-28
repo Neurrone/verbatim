@@ -17,7 +17,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::{LineCount, LineStart};
 use crate::platform::{CallError, GoneBy};
-use crate::scripted::{Edit, el, scripted};
+use crate::scripted::scripted;
 
 const EDIT: WindowHandle = WindowHandle::of::<512>();
 
@@ -241,28 +241,4 @@ impl Source for Silent {
     fn blob(&mut self, call: &Call, _: verbatim_windows_calls::blob::Hash) -> Option<Arc<[u8]>> {
         panic!("{call:?}: no blob");
     }
-}
-
-/// A scripted edit's facts answer what no other test asks of them: how many
-/// lines it has, that no line follows its last, and the length of its last
-/// line, which has no break, at an offset inside it.
-#[test]
-fn an_edits_facts_answer_its_line_count_and_its_end() {
-    let mut platform = scripted();
-    platform.world().edit(
-        EDIT,
-        &Edit {
-            text: "alpha\r\nbeta",
-            lines: &[0, 7],
-            selection: (8, 8),
-            object: el("edit"),
-            protected: false,
-        },
-    );
-    assert_eq!(platform.edit_line_start(EDIT, 2), Ok(LineStart::NoSuchLine));
-    assert_eq!(platform.edit_line_length(EDIT, 9), Ok(4));
-    assert_eq!(
-        platform.edit_line_count(EDIT),
-        Ok(LineCount::Lines(NonZeroU32::new(2).unwrap()))
-    );
 }

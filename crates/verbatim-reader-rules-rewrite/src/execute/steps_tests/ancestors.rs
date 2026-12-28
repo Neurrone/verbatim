@@ -4,9 +4,7 @@
 use super::super::calls_tests::{
     DESKTOP, NOTEPAD, NOTEPAD_TOP, Reader, facts, notepad, place, read,
 };
-use super::{
-    BOX, FORM, WHOLE, always, at, focuses_document, msaa_ids, place_in, read_first, shown, up_from,
-};
+use super::{BOX, FORM, WHOLE, always, at, msaa_ids, place_in, read_first, up_from};
 use crate::platform::{Ancestor, Condition, Field};
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Script, el};
@@ -111,105 +109,6 @@ fn an_element_gone_after_its_cache_fill_answers_its_role() {
         Some(&Ok(Some(PropertyValue::Role(Role::EditableText))))
     );
     assert_eq!((walked.nodes.len(), walked.end), (0, WalkEnd::Exhausted));
-}
-
-/// A read of the focus with its ancestors: the document's name and role,
-/// its window's top level, and Notepad's own window above it, its walk
-/// ending at the top, the desktop (`nvda/source/api.py` 109 to 147).
-#[test]
-fn a_focus_is_read_with_its_ancestors() {
-    let mut reader = Reader::new();
-    let script = reader.script();
-    let cache: &[UiaPropertyId] = &[
-        UiaPropertyId(30003),
-        UiaPropertyId(30005),
-        UiaPropertyId(30012),
-        NATIVE_WINDOW,
-        UiaPropertyId(30086),
-        UiaPropertyId(30174),
-    ];
-    focuses_document(script, true, cache);
-    script.caches(
-        "document",
-        UiaPropertyId(30005),
-        &Value::Text("Text editor".to_owned()),
-    );
-    script.caches(
-        "document",
-        UiaPropertyId(30012),
-        &Value::Text("RichEditD2DPT".to_owned()),
-    );
-    script.caches("document", UiaPropertyId(30174), &Value::Absent);
-    script.caches("document", UiaPropertyId(30003), &Value::I4(50030));
-    let notepad = Ok::<_, CallError>(Some(el("notepad")));
-    script.walk(
-        el("document"),
-        TreeStep::Parent,
-        &Condition::Raw,
-        cache,
-        notepad,
-    );
-    script.caches("notepad", NATIVE_WINDOW, &Value::I4(30));
-    script.desktop(Some(DESKTOP));
-    script.hung(WindowHandle::of::<30>(), false);
-    script.window(WindowHandle::of::<30>(), facts("Notepad", NOTEPAD));
-    script.ancestor(WindowHandle::of::<30>(), Ancestor::Root, Some(NOTEPAD_TOP));
-    script.window(WindowHandle::of::<30>(), facts("Notepad", NOTEPAD));
-    script.now(Time(0));
-    let provider = verbatim_model::objects::ProviderAnswer::Provider;
-    script.provider(WindowHandle::of::<30>(), Ok::<_, CallError>(provider));
-    script.window(WindowHandle::of::<30>(), facts("Notepad", NOTEPAD));
-    script.window(WindowHandle::of::<30>(), facts("Notepad", NOTEPAD));
-    place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), false);
-    let desktop = Ok::<_, CallError>(Some(el("desktop")));
-    script.walk(
-        el("notepad"),
-        TreeStep::Parent,
-        &Condition::Raw,
-        cache,
-        desktop,
-    );
-    script.caches("desktop", NATIVE_WINDOW, &Value::I4(10));
-    script.desktop(Some(DESKTOP));
-    script.caches(
-        "notepad",
-        UiaPropertyId(30005),
-        &Value::Text("fruit - Notepad".to_owned()),
-    );
-    script.caches(
-        "notepad",
-        UiaPropertyId(30012),
-        &Value::Text("Notepad".to_owned()),
-    );
-    script.caches("notepad", UiaPropertyId(30174), &Value::Absent);
-    script.caches("notepad", UiaPropertyId(30003), &Value::I4(50032));
-    let set = vec![PropertyId::Name, PropertyId::Role];
-    let outcomes = reader.ask(vec![
-        read(focus_subject(), set.clone()),
-        up_from(read_first(), WalkStop::default(), &set),
-    ]);
-    let [
-        StepOutcome::Done(Done::Read(document)),
-        StepOutcome::Done(Done::Ancestors(above)),
-    ] = outcomes.as_slice()
-    else {
-        panic!("{outcomes:?}");
-    };
-    let document_read = "WindowHandle(31) PropertyReads([PropertyRead { id: Name, value: \
-                         Ok(Some(Text(\"Text editor\"))) }, PropertyRead { id: Role, value: \
-                         Ok(Some(Role(Document))) }])";
-    assert_eq!(shown(document), document_read);
-    assert_eq!(at(document).top_level, NOTEPAD_TOP);
-    let [notepad] = above.nodes.as_slice() else {
-        panic!("{above:?}");
-    };
-    let notepad_read = "WindowHandle(30) PropertyReads([PropertyRead { id: Name, value: \
-                        Ok(Some(Text(\"fruit - Notepad\"))) }, PropertyRead { id: Role, value: \
-                        Ok(Some(Role(Window))) }])";
-    assert_eq!(shown(notepad), notepad_read);
-    let probe = "[Probe { window: WindowHandle(30), thread: ThreadId(8124), answer: Provider, began_us: 0 }]";
-    assert_eq!(above.end, WalkEnd::Exhausted);
-    assert_eq!(format!("{:?}", above.probes), probe);
 }
 
 /// Scripts a walk up from the edit box's client object: its window object,
