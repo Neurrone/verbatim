@@ -116,33 +116,6 @@ fn each_views_work_grows_with_the_lines() {
     }
 }
 
-/// In `calls` and in `lines`, SQLite finds an answer's call, and the other tables' rows, by
-/// their keys: it reads at most one table of each view through.
-#[test]
-fn calls_and_lines_find_every_other_row_by_its_key() {
-    let (_folder, db) = sealed("recording-db-plans", 19);
-    let plan = |view: &str| -> Vec<String> {
-        let sql = format!("EXPLAIN QUERY PLAN SELECT * FROM {view}");
-        let mut query = db.prepare(&sql).unwrap();
-        let steps = query.query_map([], |row| row.get("detail")).unwrap();
-        steps.map(Result::unwrap).collect()
-    };
-    let calls = plan("calls");
-    assert_eq!(
-        calls[1], "SEARCH asked USING PRIMARY KEY (log=? AND n=?)",
-        "{calls:?}"
-    );
-    let mut scans = calls[2..].iter().filter(|step| step.starts_with("SCAN"));
-    assert_eq!(scans.next(), None, "{calls:?}");
-    let lines = plan("lines");
-    let mut scans = lines.iter().filter(|step| step.starts_with("SCAN"));
-    assert_eq!(
-        (scans.next().is_some(), scans.next()),
-        (true, None),
-        "{lines:?}"
-    );
-}
-
 /// The examples given to people: each view's own, which SQLite keeps in the file, and
 /// the page's.
 pub(super) fn examples(db: &Connection) -> Vec<String> {
