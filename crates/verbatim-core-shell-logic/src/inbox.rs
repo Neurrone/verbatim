@@ -18,6 +18,7 @@ use verbatim_protocol::speech::FromSpeech;
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::child::FromChild;
+use crate::modules::LoadedModules;
 use crate::recording::ToRecording;
 
 /// The parts of an item that differ between Core's shell, which holds
@@ -25,6 +26,8 @@ use crate::recording::ToRecording;
 pub trait Parts {
     /// A launch's ticket, written as its generation.
     type Ticket: Debug + Serialize;
+    /// The ticket of a read of the built-in modules, never written.
+    type ModulesTicket: Debug;
     /// A launched child's resources, written as a [`LaunchedChild`].
     type Launched: Debug + Serialize;
     /// A closing child's exit, written as its generation.
@@ -59,13 +62,24 @@ pub enum Waking<P: Parts> {
 #[serde(bound(
     serialize = "",
     deserialize = "P::Ticket: Deserialize<'de>, P::Launched: Deserialize<'de>, \
-                   P::Exit: Deserialize<'de>, P::Lost: Deserialize<'de>, P::Reply: Default"
+                   P::Exit: Deserialize<'de>, P::Lost: Deserialize<'de>, P::Reply: Default, \
+                   P::ModulesTicket: Default"
 ))]
 pub enum Item<P: Parts> {
     /// A launch's child started, with its resources.
     Launched(P::Ticket, P::Launched),
     /// A launch's child could not be started.
     LaunchFailed(P::Ticket),
+    /// The built-in modules were read again, as a reload asked, or could not be:
+    /// posted by the loader's thread.
+    ModulesRead {
+        /// The read's ticket.
+        #[serde(skip)]
+        ticket: P::ModulesTicket,
+        /// What the disk gave, which is what the line holds, with what it came
+        /// to.
+        modules: LoadedModules,
+    },
     /// A child's pipe ended, after every frame the child wrote before its
     /// end: told by the I/O thread, which read it.
     Ended(PeerGeneration),
@@ -143,6 +157,7 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
             Self::Hooked => verbatim_windows_calls::api::route::Route::CoreStart,
             Self::Launched(..)
             | Self::LaunchFailed(_)
+            | Self::ModulesRead { .. }
             | Self::Ended(_)
             | Self::Exited(_)
             | Self::ProgramExited(_)

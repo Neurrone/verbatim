@@ -22,6 +22,7 @@ pub enum Line {}
 
 impl Parts for Line {
     type Ticket = PeerGeneration;
+    type ModulesTicket = ();
     type Launched = LaunchedChild;
     type Exit = PeerGeneration;
     type Lost = Lost;

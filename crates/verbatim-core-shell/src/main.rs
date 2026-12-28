@@ -45,6 +45,7 @@ use verbatim_core_shell::first;
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::{Launcher, announcement};
+use verbatim_core_shell::loader::Loader;
 use verbatim_core_shell::saver::Saver;
 use verbatim_core_shell::shell::{Dumps, Item, RunStart, ShellStart, Unstarted, run_core};
 use verbatim_core_shell::speech::SpeechStart;
@@ -215,6 +216,7 @@ fn main() -> ExitCode {
     // is recorded as what it gave, in the hand-off below.
     let Ok(modules) = LoadedModules::read(&mut Disk, &folder);
     modules.log();
+    let loader = Loader::new(folder.clone());
     let saver = match Saver::start(RealDisk, folder, loaded, recorder) {
         Ok(saver) => saver,
         Err(error) => {
@@ -240,6 +242,7 @@ fn main() -> ExitCode {
     let start = RunStart {
         shell: ShellStart {
             launcher,
+            loader,
             ignored,
             renderer,
             pipe: pipe.clone(),

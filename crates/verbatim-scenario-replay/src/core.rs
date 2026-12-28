@@ -199,6 +199,7 @@ impl Core {
                 ready: (started.ready, Replayed::new(Turns(Rc::clone(&world)))),
                 world,
                 tickets: BTreeMap::new(),
+                modules_ticket: None,
                 children: replaying::Children::default(),
                 hook,
                 view: None,

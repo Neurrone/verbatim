@@ -28,6 +28,9 @@ pub enum Route {
     /// A launch Core asks its launcher for, which no line takes: its answer is
     /// an item of Core's inbox.
     CoreToLauncher,
+    /// The read of the built-in modules a reload has Core's loader make, which no
+    /// line takes: what was read is an item of Core's inbox.
+    CoreToLoader,
     /// Core's close of a child's pipe, or its end of the child's process, which
     /// no line takes: the child's exit is an item of Core's inbox.
     CoreEndsChild,
@@ -119,6 +122,7 @@ impl Route {
             | Self::CoreToReader
             | Self::ReaderToCore
             | Self::CoreToLauncher
+            | Self::CoreToLoader
             | Self::CoreEndsChild
             | Self::CoreToHook
             | Self::CoreWatches

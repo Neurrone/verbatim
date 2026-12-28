@@ -42,6 +42,7 @@ pub mod first;
 pub mod harness;
 pub mod keys;
 pub mod launch;
+pub mod loader;
 pub mod log;
 pub mod menu;
 pub mod saver;

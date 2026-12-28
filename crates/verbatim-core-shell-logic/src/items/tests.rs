@@ -35,13 +35,14 @@ use crate::recording::{Recording, RecordingAct};
 use crate::serve::{Lost, Steps, Taken};
 use crate::start::Ignored;
 use crate::{Composing, ExitRead};
-use verbatim_core::Exit;
+use verbatim_core::{Exit, ModulesTicket};
 
 #[derive(Debug)]
 pub(crate) enum Noted {}
 
 impl Parts for Noted {
     type Ticket = LaunchTicket;
+    type ModulesTicket = ModulesTicket;
     type Launched = LaunchedChild;
     type Exit = PeerGeneration;
     type Lost = Lost;
@@ -333,6 +334,14 @@ impl Outside for Noting {
 
     fn launch(&mut self, _: LaunchTicket, kind: ChildKind, _: Acted) {
         self.see(kind);
+    }
+
+    fn read_modules(&mut self, _: ModulesTicket, _: Acted) {
+        self.see("read modules");
+    }
+
+    fn modules_ticket(&mut self, named: ModulesTicket) -> Result<ModulesTicket, Exit> {
+        Ok(named)
     }
 
     fn write(

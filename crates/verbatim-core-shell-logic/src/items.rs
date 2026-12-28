@@ -71,6 +71,10 @@ fn item_taken<O: Outside, D: Steps>(
             vec![Input::Launched(open, pid)]
         }
         Item::LaunchFailed(ticket) => vec![Input::LaunchFailed(outside.ticket(ticket)?)],
+        Item::ModulesRead { ticket, modules } => {
+            let ticket = outside.modules_ticket(ticket)?;
+            vec![Input::ModulesRead(ticket, modules.into_built_in())]
+        }
         Item::Exited(exit) => exited(outside, exit)?,
         // Always an input: the run exited, whether or not its watch is held.
         Item::ProgramExited(run) => {

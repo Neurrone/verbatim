@@ -196,9 +196,9 @@ fn applied<O: Outside>(
             });
         }
         Effect::Reminded => inline.extend(recording::reminded(outside, by)),
-        // No request asks for a reload yet, so Core never has it read.
-        Effect::ReadModules(_) => {
-            outside.defect(Defect::UnbuiltWork("ReadModules"));
+        Effect::ReadModules(ticket) => {
+            let line = Act::ReadModules.told(by);
+            outside.read_modules(ticket, line);
         }
         // No command presses a chord yet.
         Effect::Press(_) => {

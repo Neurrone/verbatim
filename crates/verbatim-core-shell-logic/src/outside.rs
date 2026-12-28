@@ -6,7 +6,8 @@
 use verbatim_config::Settings;
 use verbatim_config::dialog::{ToDialog, WaitingKeep};
 use verbatim_core::{
-    ChildKind, Decision, DumpAnswer, Exit, Idleness, LaunchTicket, Reply, Started, ToChild,
+    ChildKind, Decision, DumpAnswer, Exit, Idleness, LaunchTicket, ModulesTicket, Reply, Started,
+    ToChild,
 };
 use verbatim_input::RaisedGesture;
 use verbatim_input::{TableGeneration, ToHook};
@@ -172,6 +173,20 @@ pub trait Outside {
 
     /// Starts a child of `kind`, whose launch answers with `ticket`.
     fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind, line: Acted) -> Self::Judged;
+
+    /// Has the built-in modules read again, off this thread, which answers with
+    /// `ticket`, once.
+    fn read_modules(&mut self, ticket: ModulesTicket, line: Acted) -> Self::Judged;
+
+    /// The ticket of the read of the modules that an item answers.
+    ///
+    /// # Errors
+    ///
+    /// Core asked no such read.
+    fn modules_ticket(
+        &mut self,
+        named: <Self::Parts as Parts>::ModulesTicket,
+    ) -> Result<ModulesTicket, Self::Exited>;
 
     /// Writes `message`, whose frame's body is `body`, to the child of
     /// `generation`, its `send` line by `by`.

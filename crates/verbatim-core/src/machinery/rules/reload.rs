@@ -78,6 +78,16 @@ pub type ReloadAnswer = Result<RulesReloaded, NotReloaded>;
 #[derive(Debug)]
 pub struct ModulesTicket(());
 
+/// Only a test of a shell, which runs no reducer, asks by itself.
+#[cfg(feature = "sim")]
+impl ModulesTicket {
+    /// The ticket of a read that no reducer asked for.
+    #[must_use]
+    pub const fn fixture() -> Self {
+        Self(())
+    }
+}
+
 /// The reload under way, the reducer's own. One under way has no saved form,
 /// since its reply has none, so Core is not quiet meanwhile.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]

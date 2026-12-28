@@ -10,8 +10,8 @@ use verbatim_core::Exit;
 use verbatim_core::commands::hook_rules;
 use verbatim_core::commands::{Refused, Resolved};
 use verbatim_core::{
-    ChildKind, DumpAnswer, Effect, Idleness, Input, Integrity, LaunchTicket, Peer, Press, Reducer,
-    ReducerStart, Reply, ToChild, sim,
+    ChildKind, DumpAnswer, Effect, Idleness, Input, Integrity, LaunchTicket, ModulesTicket, Peer,
+    Press, Reducer, ReducerStart, Reply, ToChild, sim,
 };
 use verbatim_core_shell_logic::act::{Acted, ToAudio};
 use verbatim_core_shell_logic::child::FromChild;
@@ -275,6 +275,7 @@ enum Rigged {}
 
 impl Parts for Rigged {
     type Ticket = LaunchTicket;
+    type ModulesTicket = ModulesTicket;
     type Launched = LaunchedChild;
     type Exit = PeerGeneration;
     type Lost = Lost;
@@ -412,6 +413,14 @@ impl Outside for Commits {
 
     fn close(&mut self, _: PeerGeneration, _: Acted, _: &impl Hands) -> Result<(), NotOpen> {
         Ok(())
+    }
+
+    fn read_modules(&mut self, _: ModulesTicket, _: Acted) {
+        panic!("no reload is asked");
+    }
+
+    fn modules_ticket(&mut self, named: ModulesTicket) -> Result<ModulesTicket, Exit> {
+        Ok(named)
     }
 
     fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind, _: Acted) {

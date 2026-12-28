@@ -8,7 +8,7 @@ use verbatim_config::Settings;
 use verbatim_config::dialog::{ToDialog, WaitingKeep};
 use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core::Exit;
-use verbatim_core::{ChildKind, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild};
+use verbatim_core::{ChildKind, DumpAnswer, Idleness, LaunchTicket, ModulesTicket, Reply, ToChild};
 use verbatim_core_shell_logic::act::{Acted, ToAudio};
 use verbatim_core_shell_logic::inbox::{Read, Stop};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
@@ -146,6 +146,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind, _: Acted) {
         let recording = self.facts.recording.folder().cloned();
         (self.launcher).launch(ticket, kind, recording, self.inbox.outside());
+    }
+
+    fn read_modules(&mut self, ticket: ModulesTicket, _: Acted) {
+        self.loader.read(ticket, self.inbox.outside());
+    }
+
+    fn modules_ticket(&mut self, named: ModulesTicket) -> Result<ModulesTicket, Exit> {
+        Ok(named)
     }
 
     fn write(

@@ -17,9 +17,14 @@ impl verbatim_core_shell_logic::inbox::Parts for Line {
     type Ticket = verbatim_protocol::peer::PeerGeneration;
     type Launched = verbatim_core_shell_logic::inbox::LaunchedChild;
     type Exit = verbatim_protocol::peer::PeerGeneration;
+    type ModulesTicket = ModulesTicket;
     type Lost = verbatim_core_shell_logic::serve::Lost;
     type Reply = ();
 }
+
+/// The live ticket's stand-in, shown as it is: a line holds nothing of it.
+#[derive(Debug, Default)]
+struct ModulesTicket(());
 
 /// Sorts every kind of item: those no test makes by itself, since their live parts
 /// come from a real child or thread, and those the test below makes one of.
@@ -50,6 +55,7 @@ kinds! {
     }
     made here {
         Item::Ended(_),
+        Item::ModulesRead { .. },
         Item::Strayed(_),
         Item::ProgramExited(_),
         Item::Unwaited(_),
@@ -83,7 +89,13 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
     let generation = verbatim_protocol::peer::PeerGeneration(
         verbatim_protocol::peer::RequestNumber(std::num::NonZeroU64::new(5).unwrap()),
     );
+    // What a folder of modules reads back as is the test of `modules`.
+    let unread = Item::ModulesRead {
+        ticket: verbatim_core::ModulesTicket::fixture(),
+        modules: verbatim_core_shell_logic::modules::LoadedModules::Code(3),
+    };
     let items = [
+        unread,
         Item::Ended(generation),
         Item::Strayed(generation),
         Item::ProgramExited(verbatim_protocol::peer::ProcessRun {

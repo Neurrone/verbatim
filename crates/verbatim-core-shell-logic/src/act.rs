@@ -1,5 +1,5 @@
 //! What Core's thread has done outside its own thread that no other line of
-//! its log holds: a launch asked, a child's pipe closed, its process ended, a
+//! its log holds: a launch asked, the built-in modules to be read again, a child's pipe closed, its process ended, a
 //! program watched and no longer watched, the view and the table the keyboard hook
 //! has and its stop, the settings file saved, and what the audio thread is told. Each is written as a hand-off, in a
 //! `send` line of the turn that does it, just before it is done, so that the replay
@@ -28,6 +28,9 @@ pub enum Act {
         /// What it is.
         kind: ChildKind,
     },
+    /// The built-in modules are to be read again, which the loader answers in an
+    /// item.
+    ReadModules,
     /// The process of a child is to be ended, held or not. One that Core's
     /// shell ends because its exit cannot be waited for is no act of these:
     /// its `Unwaited` item says so.
@@ -76,6 +79,7 @@ impl HandOff for Act {
     fn route(&self) -> Route {
         match self {
             Self::Launch { .. } => Route::CoreToLauncher,
+            Self::ReadModules => Route::CoreToLoader,
             Self::ClosePipe(_) | Self::EndChild { .. } => Route::CoreEndsChild,
             Self::Audio(_) => Route::CoreToAudio,
             Self::Hook(_) => Route::CoreToHook,

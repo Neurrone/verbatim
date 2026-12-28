@@ -63,6 +63,7 @@ use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
 
 use crate::harness::{Acts, Fault, ReadyEvent};
 use crate::launch::Launcher;
+use crate::loader::Loader;
 use crate::windows::Windows;
 use crate::{Ended, Lost};
 use verbatim_core_shell_logic::table::Table;
@@ -108,6 +109,7 @@ pub struct CoreShell<W, D> {
     /// takes the id while Core still holds a record of the run.
     stepped_exits: Vec<ExitWait>,
     launcher: Launcher,
+    loader: Loader,
     /// What it holds that a root part keeps whole.
     facts: Facts,
     windows: W,
@@ -308,6 +310,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     ) -> Result<Self, Unstarted> {
         let ShellStart {
             launcher,
+            loader,
             ignored,
             renderer,
             pipe,
@@ -338,6 +341,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             programs: std::collections::BTreeMap::new(),
             stepped_exits: Vec::new(),
             launcher,
+            loader,
             facts: Facts {
                 recording,
                 ignored,
@@ -524,6 +528,8 @@ mod crash_tests;
 mod exit_tests;
 #[cfg(test)]
 mod frames_tests;
+#[cfg(test)]
+mod loader_tests;
 #[cfg(test)]
 mod passes_tests;
 #[cfg(test)]

@@ -47,6 +47,8 @@ pub struct RunStart {
 pub struct ShellStart {
     /// What each launch is given.
     pub launcher: Launcher,
+    /// What reads the built-in modules again.
+    pub loader: crate::loader::Loader,
     /// The processes Verbatim ignores, held open.
     pub ignored: IgnoredProcesses,
     /// What Core's words and sounds are rendered with.
@@ -70,12 +72,13 @@ pub struct ShellStart {
 #[cfg(test)]
 impl ShellStart {
     /// A shell's that runs alone, on a pipe of the test's own: its launcher's
-    /// readers are in no folder of theirs, it ignores no process, sets no event,
+    /// readers and its modules are in no folder of theirs, it ignores no process, sets no event,
     /// has no hook, fault, dumps or recording, and its settings file is in
     /// memory. A test sets the fields it is about.
     pub(crate) fn of_test() -> Self {
         Self {
             launcher: super::tests::launcher(&std::env::temp_dir()),
+            loader: crate::loader::Loader::new("no such folder".into()),
             ignored: IgnoredProcesses::none(),
             renderer: Renderer::builtin(),
             pipe: test_pipe(),

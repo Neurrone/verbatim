@@ -1,5 +1,5 @@
-//! What Core does outside its thread, held against its own lines: a launch, an
-//! end of a child, a close of its pipe, a program watched and no longer watched,
+//! What Core does outside its thread, held against its own lines: a launch, a
+//! read of the modules, an end of a child, a close of its pipe, a program watched and no longer watched,
 //! the keyboard hook's view, table and stop, and the settings file saved.
 
 use std::num::NonZeroU64;
@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use verbatim_config::dialog::{ChangeNumber, Problem, SettingAt, WaitingKeep};
 use verbatim_config::{AwakeSeconds, Settings};
-use verbatim_core::{ChildKind, Effect, LaunchTicket};
+use verbatim_core::{BuiltInModules, ChildKind, Effect, Input, LaunchTicket, ModulesTicket};
 use verbatim_core_shell_logic::act::{Act, ToAudio};
 use verbatim_core_shell_logic::inbox::{Item, Waking};
 use verbatim_core_shell_logic::serve::{Shell, Taken};
@@ -23,7 +23,7 @@ use verbatim_windows_calls::api::route::Route;
 
 use super::read_back::Line;
 use super::stop_tests::{CHILD, GENERATION, running_to};
-use super::{Core, State};
+use super::{Core, State, Stopped};
 
 const OTHER: PeerGeneration = PeerGeneration(RequestNumber(NonZeroU64::MAX));
 
@@ -73,6 +73,7 @@ fn table(gestures: &[(&str, KeyUse)]) -> Act {
 fn does(core: &mut Core, act: Act) {
     let effect = match act {
         Act::Launch { generation, kind } => Effect::Launch(LaunchTicket::fixture(generation), kind),
+        Act::ReadModules => Effect::ReadModules(ModulesTicket::fixture()),
         Act::EndChild { generation, why } => Effect::EndChild(generation, why),
         Act::Watch(run) => Effect::Watch(NonEmpty::of(run, [])),
         Act::Audio(ToAudio::OpenDevice { request, device }) => {
@@ -168,6 +169,7 @@ fn acts_done_as_recorded_list_nothing() {
     let recorded = [
         view(FocusTextKind::Field),
         launch(ChildKind::Outpost),
+        Act::ReadModules,
         end(GENERATION, EndWhy::Hung),
         view(FocusTextKind::None),
         end(OTHER, EndWhy::Unwanted),
@@ -228,6 +230,7 @@ fn an_act_that_differs_departs() {
 fn an_extra_or_a_missing_act_is_listed() {
     for act in [
         launch(ChildKind::Outpost),
+        Act::ReadModules,
         end(GENERATION, EndWhy::Hung),
         view(FocusTextKind::Field),
         watch(1),
@@ -365,6 +368,39 @@ fn an_extra_or_a_missing_save_is_listed() {
     assert_eq!(saves(vec![line()], 0), (0, 0, true));
     let (misses, departures, _) = saves(vec![line()], 2);
     assert_eq!(misses + departures, 1);
+}
+
+/// What was read of the modules is the replayed Core's as its line holds it, for
+/// a read that Core asked and once: another is listed, and stops it.
+#[test]
+fn the_modules_read_are_taken_for_a_read_that_core_asked() {
+    let line = serde_json::json!({ "ModulesRead": { "modules": { "listed": [
+        { "name": "Notepad", "file": { "text": "applications = \"any\"\n" } },
+    ] } } });
+    let item = || serde_json::from_value::<Item<Line>>(line.clone()).unwrap();
+    let records = |recorder: &Recorder| {
+        let _ = recorder.send(Route::CoreToLoader, Act::ReadModules);
+    };
+    let listed = listed_of(records, |core| {
+        does(core, Act::ReadModules);
+        let State::Running(reducer) = &core.state else {
+            panic!("it runs: {:?}", core.state);
+        };
+        let mut take = || (core.shell).take(Waking::Item(item()), &**reducer, &core.turns);
+        let Ok(Taken::Inputs(inputs)) = take() else {
+            panic!("it is taken");
+        };
+        let [Input::ModulesRead(_, BuiltInModules::Listed(read))] = inputs.as_slice() else {
+            panic!("{inputs:?}");
+        };
+        let [notepad] = read.as_slice() else {
+            panic!("{read:?}");
+        };
+        assert_eq!(notepad.folder(), "Notepad");
+        assert!(notepad.outcome().is_ok(), "{notepad:?}");
+        assert!(matches!(take(), Err(Stopped::Unread)));
+    });
+    assert_eq!(listed, (1, 0, false));
 }
 
 /// Two acts done in the other order, one earlier than it was recorded, are

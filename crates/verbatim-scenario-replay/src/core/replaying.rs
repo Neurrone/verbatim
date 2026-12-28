@@ -8,7 +8,9 @@ use std::rc::Rc;
 
 use verbatim_config::dialog::{ToDialog, WaitingKeep};
 use verbatim_core::Exit;
-use verbatim_core::{ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild};
+use verbatim_core::{
+    ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, ModulesTicket, Reply, ToChild,
+};
 use verbatim_core_shell_logic::act::{Acted, ToAudio};
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::child_log;
@@ -56,6 +58,9 @@ pub(super) struct Replaying {
     /// shell makes it and answered from it.
     pub(super) menu: Replayed<Turns>,
     pub(super) tickets: BTreeMap<PeerGeneration, LaunchTicket>,
+    /// The ticket of the read of the modules that Core asked for and that no
+    /// item has answered yet.
+    pub(super) modules_ticket: Option<ModulesTicket>,
     pub(super) children: Children,
     pub(super) hook: Hook,
     /// The view the replayed Core last gave the keyboard hook.
@@ -381,6 +386,20 @@ impl Outside for Replaying {
     fn launch(&mut self, ticket: LaunchTicket, _: ChildKind, line: Acted) -> Judged {
         self.tickets.insert(ticket.generation(), ticket);
         Judged::ByItsLine(line)
+    }
+
+    /// The thread that reads them is not replayed: what it read comes as
+    /// recorded.
+    fn read_modules(&mut self, ticket: ModulesTicket, line: Acted) -> Judged {
+        self.modules_ticket = Some(ticket);
+        Judged::ByItsLine(line)
+    }
+
+    fn modules_ticket(&mut self, (): ()) -> Result<ModulesTicket, Stopped> {
+        self.modules_ticket.take().ok_or_else(|| {
+            self.wrong("the modules read again, which Core never asked");
+            Stopped::Unread
+        })
     }
 
     /// Kept for the scheduler, which holds its place against the recorded
