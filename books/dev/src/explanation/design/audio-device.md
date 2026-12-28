@@ -11,7 +11,7 @@ In Verbatim only the audio thread knows that a device exists. Everything is mixe
 The stream is one value the audio thread owns ([`state.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/mixer/state.rs)):
 
 - **Closed**: at the start, and after a failure or once the awake time is over, with nothing to be kept awake.
-- **Fresh**: opened for what is held now, or to be kept awake, and has played nothing.
+- **Fresh**: opened for what is held now, to be kept awake, or as another device chosen, and has played nothing.
 - **Rested**: the same, once there was nothing to play.
 - **Used**: has played, or was given something once it had rested.
 - **Reopening**: the last one failed as it played, and another is opened once, by a set time.
@@ -62,7 +62,7 @@ The audio thread is made with three values: the device, the awake time and the w
 
 **Another device** cuts what plays and starts afresh, between two passes (`recover.rs`, `change_over`) (Dickson, 2026-12-28):
 
-- **What plays and what waits is lost**, as by an open that fails, so say-all stops. Speech is told before the device is opened, so nothing waits for it. Paused speech is kept, as through any loss, and its resume plays on the device then in use (Claude, 2026-12-28).
+- **What plays and what waits is lost**, as by an open that fails, so say-all stops. Speech is told before the device is opened, so nothing waits for it. Paused speech is kept, as through any loss, and its resume plays on the device then in use (Dickson, 2026-12-28).
 - **The new device is opened at once, as at the start**: with nothing to play too, so that one that cannot open is told of, and left stopped. The awake time ends with the old stream, and runs again after the next sound (Claude, 2026-12-28).
 - **If it does not open**, the old one is chosen again, and opened for the next thing said.
 - **What is said while it opens** waits, and is heard on whichever device is then in use.
@@ -159,7 +159,7 @@ Each is a case of the mixer's [`choice.rs`](https://github.com/Neurrone/verbatim
 ## Limits
 
 - A driver that hangs in the open of a chosen device leaves speech silent, as in any open.
-- What is said between a loss, a choice's among them, and speech's taking it, or given to the audio thread while the open that fails runs, ends with what was lost. Each is a few milliseconds.
+- What is said between a loss, a choice's among them, and speech's taking it, or given to the audio thread while an open runs that fails or has a choice waiting behind it, ends with what was lost. The first is a few milliseconds, the second as long as the open.
 - How long after an unplugged device fails Windows names the next default was not measured. If it is longer than the wait, what was being said is lost. NVDA has the same limit, and may lose less of a long line. A recording's lines show it: each stream opened or closed, and each change of the default.
 - A sound whose open fails takes unpaused speech with it, and speech a sound, since both play through one stream.
 - While another program holds the chosen device alone, everything said is lost, as in NVDA.

@@ -13,7 +13,7 @@ use crate::mixer::part_lane::{OutputGeneration, Played, Read, RoomNumber};
 use crate::mixer::records::{Outbound, SoundEnd};
 
 /// Which parts are live, as this thread last read the controls and as streams
-/// that did not open have lost them.
+/// that did not open, or a choice of another output device, have lost them.
 pub(crate) struct Live {
     pub(super) lowest: OutputGeneration,
     dropped: Range<OutputGeneration>,
@@ -189,7 +189,8 @@ impl SourceState {
     }
 
     /// Loses every part held, and all taken up to the newest, since no stream
-    /// opened to play them. The loss goes on until [`Self::loss_over`].
+    /// opened to play them or another output device was chosen. The loss goes on until
+    /// [`Self::loss_over`].
     pub(crate) fn lose_parts(&mut self) {
         if let Some(through) = self.live.latest.filter(|_| !self.tracked.is_empty()) {
             self.live.loss = Loss::GoingOn(through);

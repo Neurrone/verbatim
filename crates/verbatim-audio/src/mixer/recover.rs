@@ -64,8 +64,8 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
     audio.end_pass();
 }
 
-/// Plays from here on on the output device of `choice`, and answers it. What is held is
-/// lost, as where none opened, and told before the device is opened as at the start,
+/// Plays from here on on the output device of `choice`, and answers it. All that is held
+/// and not paused is lost, as where none opened, and told before the device is opened as at the start,
 /// so that what is said meanwhile is kept for it. Where it does not open, the one before
 /// is chosen again, which opens for what is said next.
 pub(crate) fn change_over(audio: &mut AudioLoop, device: &mut Timed, choice: DeviceChoice) {
@@ -185,9 +185,9 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32, this: T
 }
 
 /// All that the sources not paused hold is lost, their sounds ended as `sounds`, and
-/// what stands in their lanes with it, or each would try an open of its own. The cuts and pauses made while
-/// the open ran are carried out first, as a pass does, so what a key has cut ends
-/// by the key and what is paused is kept.
+/// what stands in their lanes with it, or each would try an open of its own. The cuts
+/// and pauses made until then are carried out first, as a pass does, so what a key has
+/// cut ends by the key and what is paused is kept.
 ///
 /// The loss is told once, when the lanes hold no more of it: speech says more as soon
 /// as it knows, and that is to have a try of its own. The rooms are given back in

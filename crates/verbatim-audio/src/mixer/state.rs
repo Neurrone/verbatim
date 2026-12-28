@@ -29,8 +29,8 @@ pub(crate) enum Stream {
     /// None, and none is to be kept awake: at the start, and after a failure or once
     /// the awake time is over. One is opened when something wants to play.
     Closed,
-    /// Opened by this try, for what is held now or to be kept awake, and has played
-    /// nothing: if it fails, the try has failed.
+    /// Opened by this try, for what is held now, to be kept awake or as another output
+    /// device chosen, and has played nothing: if it fails, the try has failed.
     Fresh(NonZeroU32, Try),
     /// Opened by this try, has been given nothing since a pass found nothing wanting
     /// to play, and never played a frame. If it fails with nothing to play, the try
@@ -120,7 +120,8 @@ impl Stream {
 pub(crate) enum Change {
     /// One opened, its buffer of this many frames, on this device.
     Opened(NonZeroU32, OpenedOn),
-    /// It was let go of, for this reason; what is held goes on in the next.
+    /// It was let go of, for this reason. What is held goes on in the next, but where
+    /// another output device was chosen, which loses it.
     Closed(String),
     /// It failed before it had played, for this reason: what wanted to play is lost.
     Unplayed(String),
