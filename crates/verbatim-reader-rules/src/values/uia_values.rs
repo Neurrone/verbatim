@@ -20,7 +20,7 @@ use crate::answers::{self, Attribute};
 use crate::api_reads::{CachedRead, UiaConversion, UiaRead, uia_read};
 use crate::platform::{
     Access, Ancestor, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally,
-    Value, WindowFacts, WindowReads,
+    Value, WindowNow, WindowReads,
 };
 
 /// `value` as a text that no element is without, empty for one that gives
@@ -78,7 +78,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     ///
     /// [`CallError::Gone`] when it does not exist, and
     /// [`Self::nearest_window`]'s.
-    fn nearest_facts(&mut self) -> Call<WindowFacts> {
+    fn nearest_facts(&mut self) -> Call<WindowNow> {
         let window = self.nearest_window()?;
         facts(&mut WindowReads::new(&mut *self.api), window)
     }
@@ -254,7 +254,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                     && self.lacks_value_pattern()?
             })),
             UiaConversion::NearestWindowClass => {
-                Some(PropertyValue::Text(self.nearest_facts()?.class))
+                Some(PropertyValue::Text(self.nearest_facts()?.class.into_text()))
             }
             UiaConversion::NearestWindowShown => {
                 Some(PropertyValue::Flag(self.nearest_facts()?.visible))

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use verbatim_model::{EditSelection, WindowHandle};
 use verbatim_reader_rules::platform::{
-    LineCount, LineStart, PlainFacts, PlainRead, WindowFacts, Windows as _,
+    LineCount, LineStart, PlainFacts, PlainRead, WindowNow, Windows as _,
 };
 use verbatim_win32::window::{
     Readability, ghost_of, hung_window_from_ghost, input_desktop_opens, readability,
@@ -530,12 +530,7 @@ fn the_users_desktop_opens() {
 }
 
 /// Checks what was read of an enabled window whose style is visible.
-fn assert_window(
-    (plain, facts): (PlainRead, WindowFacts),
-    class: &str,
-    text: &str,
-    multiline: bool,
-) {
+fn assert_window((plain, facts): (PlainRead, WindowNow), class: &str, text: &str, multiline: bool) {
     let expected = PlainFacts {
         text: text.to_owned(),
         visible: true,
@@ -543,5 +538,5 @@ fn assert_window(
         multiline,
     };
     assert_eq!(plain, PlainRead::Found(expected));
-    assert_eq!(facts.class, class);
+    assert_eq!(facts.class.name(), Some(class));
 }

@@ -16,6 +16,7 @@ mod relations;
 mod windows;
 
 use verbatim_model::Role;
+use verbatim_model::class::Class;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::api::uia::{ConditionValue, UiaAttributeId};
@@ -271,7 +272,7 @@ pub fn place<P: Apis>(
         program: program.map_or(ProgramOf::Unreadable, ProgramOf::Owner),
         thread: facts.thread,
     };
-    Ok((window, facts.class))
+    Ok((window, facts.class.into_text()))
 }
 
 /// The process `process` names as a message names it: unreadable when
@@ -326,7 +327,7 @@ pub fn backend_by_class<P: Apis>(
     let Some(root) = platform.window(root)?.map(|facts| facts.class) else {
         return Ok(None);
     };
-    Ok(verbatim_window_classes::by_class(
+    Ok(verbatim_window_classes::by_classes(
         &class,
         &root,
         &UiaLists::DEFAULT,
@@ -340,8 +341,9 @@ fn usable<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Read<boo
     let Some(facts) = platform.window(window)? else {
         return Ok(false);
     };
-    if verbatim_window_classes::normalize(&facts.class) != CONSOLE_WINDOW_CLASS {
-        return Ok(provider_used(&facts.class));
+    let class = facts.class.name();
+    if class.map(verbatim_window_classes::normalize) != Some(CONSOLE_WINDOW_CLASS) {
+        return Ok(class.is_none_or(provider_used));
     }
     Ok(match platform.runs() {
         Runs::Outpost(_) => console_formatted(platform, window)?,
@@ -565,7 +567,7 @@ impl<P: Apis> Finder<'_, P> {
             })
             .flatten();
         let class = self.platform.window(ids.window)?.map(|facts| facts.class);
-        if !names_a_list(ids, role.as_ref(), class.as_deref()) {
+        if !names_a_list(ids, role.as_ref(), class.as_ref().and_then(Class::name)) {
             return Ok(None);
         }
         let focus = or_none(self.platform.object_focus(object), "a list's focus read").flatten();

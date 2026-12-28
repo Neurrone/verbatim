@@ -275,9 +275,9 @@ fn measure_a_followed_events_local_calls() {
         });
         let running = mean(|| drop(black_box(reads.program(process))));
         println!(
-            "a window of class {}: API made {made:?}, acceptance {accepted:?}, \
+            "a window of class {:?}: API made {made:?}, acceptance {accepted:?}, \
              hang check {hung:?}, process read {running:?}",
-            facts.class
+            facts.class.name()
         );
         api.into_api().end().leave();
     })

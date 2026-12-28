@@ -30,6 +30,16 @@ impl Class {
         }
     }
 
+    /// Its name as text that has no variant for a missing one, such as a
+    /// property's: empty when it has none.
+    #[must_use]
+    pub fn into_text(self) -> String {
+        match self {
+            Self::Named(name) => name.into(),
+            Self::Unnamed => String::new(),
+        }
+    }
+
     /// Whether its name is `name`.
     #[must_use]
     pub fn is(&self, name: &str) -> bool {

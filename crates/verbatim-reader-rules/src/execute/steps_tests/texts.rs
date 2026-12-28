@@ -3,10 +3,10 @@
 use super::super::calls_tests::{DESKTOP, Reader, node, read};
 use super::{caret, element, focus, focuses_document, moved, read_first, read_text, units};
 use crate::platform::{Ancestor, Condition, TextLength};
-use crate::platform::{CallError, Value, WindowFacts};
-use crate::scripted::{Script, el, most};
+use crate::platform::{CallError, Value, WindowNow};
+use crate::scripted::{Script, el, most, window_now};
 use crate::values::uia::NATIVE_WINDOW;
-use verbatim_model::ThreadId;
+use verbatim_model::class::Class;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, TextMovement, TextUnit, WindowHandle};
 use verbatim_protocol::peer::batch::{
@@ -600,15 +600,11 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
 /// text).
 #[test]
 fn a_terminals_screen_is_read_as_the_lines_it_shows() {
-    let facts = Some(WindowFacts {
-        control_id: 0,
-        class: "CASCADIA_HOSTING_WINDOW_CLASS".to_owned(),
+    let facts = Some(WindowNow {
+        class: Class::of("CASCADIA_HOSTING_WINDOW_CLASS"),
         process: ServingProcess::Process(Pid::of::<9000>()),
         program: Pid::of::<9000>(),
-        thread: ThreadId::new(9004).expect("a thread"),
-        visible: true,
-        topmost: false,
-        style: crate::platform::Style(0),
+        ..window_now()
     });
     let program = Some(Program {
         key: ProcessKey::Run(ProcessRun {

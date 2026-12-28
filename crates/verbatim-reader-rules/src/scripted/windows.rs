@@ -1,6 +1,7 @@
 //! The answers a test scripts for calls on windows and processes.
 
 use serde::Serialize;
+use verbatim_model::class::Class;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
@@ -18,7 +19,25 @@ use super::{
     ACCESS_DENIED, CONSOLE, DISABLED, ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE_CODE,
     INVALID_PARAMETER, MULTILINE, Script, TOPMOST, VISIBLE, id_of,
 };
-use crate::platform::{Ancestor, Call as Answer, CallError, PlainRead, ThreadWindows, WindowFacts};
+use crate::platform::{
+    Ancestor, Call as Answer, CallError, PlainRead, Style, ThreadWindows, WindowNow,
+};
+
+/// A visible window of an application, which a test changes what it is about
+/// in with `..window_now()`.
+pub(crate) fn window_now() -> WindowNow {
+    let pid = Pid::of::<8120>();
+    WindowNow {
+        class: Class::of("Fruit"),
+        process: ServingProcess::Process(pid),
+        program: pid,
+        thread: ThreadId::new(8124).expect("a thread"),
+        visible: true,
+        topmost: false,
+        style: Style(0),
+        control_id: 0,
+    }
+}
 
 impl Script {
     /// A remote program of `shapes` run on `element`'s text with `ranges`
@@ -195,7 +214,7 @@ impl Script {
 
     /// `window`'s facts, none for a window that does not exist.
     #[track_caller]
-    pub(crate) fn window(&mut self, window: WindowHandle, facts: Option<WindowFacts>) -> &mut Self {
+    pub(crate) fn window(&mut self, window: WindowHandle, facts: Option<WindowNow>) -> &mut Self {
         let fact = self.fact(format!("window({}): {facts:?}", window.get()));
         let w = window;
         let Some(facts) = facts else {
@@ -211,7 +230,7 @@ impl Script {
             &Call::Windows(WindowsCall::IsWindow { window: w }),
             &true,
         );
-        let class = Utf16::from(facts.class.as_str());
+        let class = Utf16::from(facts.class.name().unwrap_or_default());
         self.put(
             fact,
             &Call::Windows(WindowsCall::ClassName { window: w }),
@@ -226,7 +245,7 @@ impl Script {
             &Call::Windows(WindowsCall::Owner { window: w }),
             &owner,
         );
-        if facts.class == CONSOLE {
+        if facts.class.is(CONSOLE) {
             let host = match facts.process {
                 ServingProcess::Process(host) => Some(host),
                 ServingProcess::UnreadConsole => None,

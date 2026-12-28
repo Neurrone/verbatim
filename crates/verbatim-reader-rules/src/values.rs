@@ -28,7 +28,7 @@ use crate::api_reads::{
 };
 use crate::platform::{
     Access, Ancestor, Call, CallError, CallErrorExt as _, GoneBy, LineCount, PlainFacts, Platform,
-    Read, Value, WindowFacts, Windows,
+    Read, Value, WindowNow, Windows,
 };
 use crate::platform::{Apis, CallbackApis, MsaaObject};
 use verbatim_windows_calls::api::Missed;
@@ -441,12 +441,16 @@ fn plain_field<P: Apis>(
     let Some(facts) = platform.window(window)? else {
         return Ok(None);
     };
-    Ok(match verbatim_window_classes::normalize(&facts.class) {
-        "Edit" | "RichEdit" | "RichEdit20" | "REComboBox20W" | "RICHEDIT50W" | "AkelEditW"
-        | "AkelEditA" => Some(PlainField::Edit),
-        "Scintilla" | "TScintilla" => Some(PlainField::Scintilla),
-        _ => None,
-    })
+    Ok(
+        match facts.class.name().map(verbatim_window_classes::normalize) {
+            Some(
+                "Edit" | "RichEdit" | "RichEdit20" | "REComboBox20W" | "RICHEDIT50W" | "AkelEditW"
+                | "AkelEditA",
+            ) => Some(PlainField::Edit),
+            Some("Scintilla" | "TScintilla") => Some(PlainField::Scintilla),
+            _ => None,
+        },
+    )
 }
 
 /// The properties `set` of a UI Automation element from its cache, as an
@@ -720,7 +724,7 @@ fn cached<A: UiaCacheApi + Witnessed>(
 /// # Errors
 ///
 /// [`CallError::Gone`] when it does not exist.
-fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowFacts> {
+fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowNow> {
     platform
         .window(window)
         .map_err(|miss| CallError::Missed(miss.into()))?
@@ -750,7 +754,11 @@ fn window_line_count<P: Apis>(
     window: WindowHandle,
 ) -> Call<Option<u32>> {
     let facts = facts(platform, window)?;
-    if verbatim_window_classes::edits_text(&facts.class) {
+    if facts
+        .class
+        .name()
+        .is_some_and(verbatim_window_classes::edits_text)
+    {
         return Ok(None);
     }
     let caret = crate::answers::windows::blinking_caret(platform.api(), facts.thread)
@@ -786,7 +794,7 @@ fn class_above<P: Windows>(
         return facts(platform, window).map(|_| None);
     };
     let above = platform.window(above).map_err(miss)?;
-    Ok(above.map(|above| above.class))
+    Ok(above.map(|above| above.class.into_text()))
 }
 
 /// `fact` of `window`, read from the window alone.
@@ -805,7 +813,9 @@ fn read_window<P: Apis>(
                 return Err(CallError::Failed(AppFailure::Unreadable));
             }
         },
-        WindowRead::Class => Some(PropertyValue::Text(facts(platform, window)?.class)),
+        WindowRead::Class => Some(PropertyValue::Text(
+            facts(platform, window)?.class.into_text(),
+        )),
         WindowRead::Shown => Some(PropertyValue::Flag(facts(platform, window)?.visible)),
         WindowRead::SystemMenu => Some(PropertyValue::Flag(
             facts(platform, window)?.style.system_menu(),

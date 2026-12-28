@@ -8,6 +8,7 @@
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::ThreadId;
+use verbatim_model::class::Class;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
@@ -18,7 +19,7 @@ use verbatim_windows_calls::utf16::Utf16;
 use verbatim_model::{Pid, WindowHandle};
 
 use crate::platform::{
-    Ancestor, CallError, GoneBy, PlainFacts, PlainRead, Style, ThreadWindows, WindowFacts,
+    Ancestor, CallError, GoneBy, PlainFacts, PlainRead, Style, ThreadWindows, WindowNow,
 };
 
 /// The class of a console window, whose provider is its console host.
@@ -295,7 +296,7 @@ pub fn hang_state<A: WindowsApi + Witnessed>(
 pub fn window_facts<A: WindowsApi + Witnessed>(
     api: &mut A,
     window: WindowHandle,
-) -> Result<Option<WindowFacts>, A::Miss> {
+) -> Result<Option<WindowNow>, A::Miss> {
     if !api.is_window(&window)? {
         return Ok(None);
     }
@@ -316,8 +317,8 @@ pub fn window_facts<A: WindowsApi + Witnessed>(
         return Ok(None);
     };
     let control_id = api.control_id(&window)?;
-    Ok(Some(WindowFacts {
-        class,
+    Ok(Some(WindowNow {
+        class: Class::of(class),
         process: serving,
         program: process,
         thread,
@@ -646,8 +647,8 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(
-            (facts.class.as_str(), facts.topmost, facts.style),
-            ("", false, Style::of(0))
+            (facts.class, facts.topmost, facts.style),
+            (Class::Unnamed, false, Style::of(0))
         );
         let script = Script::default()
             .answers(WindowsCall::IsWindow { window }, &true)

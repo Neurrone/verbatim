@@ -95,7 +95,10 @@ impl<P: Apis> Msaa<'_, P> {
             return Ok(false);
         }
         let facts = facts(self.platform, self.window)?;
-        Ok(verbatim_window_classes::is_tree_view(&facts.class))
+        Ok(facts
+            .class
+            .name()
+            .is_some_and(verbatim_window_classes::is_tree_view))
     }
 
     /// Whether this object is the edit field of a combo box with a name,
@@ -323,8 +326,8 @@ impl<P: Apis> Msaa<'_, P> {
             return Ok(false);
         }
         let facts = facts(self.platform, self.window)?;
-        let class = verbatim_window_classes::normalize(&facts.class);
-        Ok(EDITS.contains(&class) && facts.style.multiline())
+        let class = facts.class.name().map(verbatim_window_classes::normalize);
+        Ok(class.is_some_and(|class| EDITS.contains(&class)) && facts.style.multiline())
     }
 
     /// Whether this is a list whose window's style lets several of its items be
@@ -341,10 +344,12 @@ impl<P: Apis> Msaa<'_, P> {
             return Ok(false);
         };
         let facts = facts(self.platform, self.window)?;
-        Ok(match verbatim_window_classes::normalize(&facts.class) {
-            "SysListView32" => facts.style.list_view_takes_several(),
-            _ => role == LIST && facts.style.list_box_takes_several(),
-        })
+        Ok(
+            match facts.class.name().map(verbatim_window_classes::normalize) {
+                Some("SysListView32") => facts.style.list_view_takes_several(),
+                _ => role == LIST && facts.style.list_box_takes_several(),
+            },
+        )
     }
 
     /// Whether this is its window's client object at child 0 that is not
@@ -381,7 +386,7 @@ impl<P: Apis> Msaa<'_, P> {
         if !self.is_client()? {
             return Ok(None);
         }
-        if facts(self.platform, self.window)?.class == "DirectUIHWND"
+        if facts(self.platform, self.window)?.class.is("DirectUIHWND")
             && self.role_field()? == Some(ROLE_TEXT)
         {
             return Ok(None);
@@ -544,10 +549,10 @@ impl<P: Apis> Msaa<'_, P> {
         // `IAccessible2` object its own place.
         let role = beside(self.role_field())?;
         let facts = facts(self.platform, self.window)?;
-        let class = verbatim_window_classes::normalize(&facts.class);
+        let class = facts.class.name().map(verbatim_window_classes::normalize);
         let list_item = match role {
-            Some(role) if class == "SysListView32" => LIST_VIEW_ROLES.contains(&role),
-            Some(LIST_ITEM) => matches!(class, "ATL:SysListView32" | "TPTShellList"),
+            Some(role) if class == Some("SysListView32") => LIST_VIEW_ROLES.contains(&role),
+            Some(LIST_ITEM) => matches!(class, Some("ATL:SysListView32" | "TPTShellList")),
             Some(_) | None => false,
         };
         if list_item {
@@ -640,7 +645,12 @@ impl<P: Apis> Msaa<'_, P> {
             return Err(CallError::Gone(GoneBy::Check));
         };
         // NVDA asks by the child id of the event.
-        if !verbatim_window_classes::is_tree_view(&facts.class) || self.child_id()? <= 0 {
+        if !facts
+            .class
+            .name()
+            .is_some_and(verbatim_window_classes::is_tree_view)
+            || self.child_id()? <= 0
+        {
             return Ok(None);
         }
         let Some(item) = self.tree_item()? else {

@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::class::Class;
 use verbatim_model::objects::{ElementKey, Probe, probe_stands};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
@@ -259,11 +258,5 @@ pub(super) fn facet<P: Windows>(
     platform: &mut P,
     handle: WindowHandle,
 ) -> Result<Option<Facet>, P::Miss> {
-    Ok(platform.window(handle)?.map(|facts| Facet {
-        handle,
-        class: Class::of(facts.class),
-        process: facts.process,
-        thread: facts.thread,
-        control_id: facts.control_id,
-    }))
+    Ok(platform.window(handle)?.map(|now| now.facet(handle)))
 }

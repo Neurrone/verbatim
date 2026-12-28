@@ -18,7 +18,7 @@ use super::{
     POSITION_IN_SET, PROCESS_ID, RADIO_BUTTON, SEPARATOR, VALUE_VALUE, WINDOW, by_worker, element,
     facts, one, readings, shown, states, text,
 };
-use crate::platform::{Access, Ancestor, CallError, GoneBy, Value, WindowFacts};
+use crate::platform::{Access, Ancestor, CallError, GoneBy, Value, WindowNow};
 use crate::scripted::el;
 use crate::values::{ControlReads, Nearest, Told, Unread, own_window, read_element, uia};
 
@@ -581,7 +581,7 @@ fn the_desktops_top_level_window_is_itself() {
 fn the_nearest_windows_control_id_and_its_parents_class_are_windows_own() {
     let window = WindowHandle::of::<256>();
     let parent = WindowHandle::of::<512>();
-    let child = WindowFacts {
+    let child = WindowNow {
         control_id: -7,
         ..facts("Edit", true)
     };
@@ -610,7 +610,7 @@ fn the_nearest_windows_control_id_and_its_parents_class_are_windows_own() {
     script
         .world()
         .ancestor(window, Ancestor::Parent, None)
-        .window(window, None::<WindowFacts>);
+        .window(window, None::<WindowNow>);
     assert_eq!(
         read_element(
             script.api(),
@@ -819,7 +819,7 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
     let mut script = element(&[]);
     script
         .world()
-        .window(WindowHandle::of::<256>(), None::<WindowFacts>);
+        .window(WindowHandle::of::<256>(), None::<WindowNow>);
     assert_eq!(
         read_element(
             script.api(),

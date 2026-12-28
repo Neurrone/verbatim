@@ -26,7 +26,7 @@ Designs: owed before the build, a short one of the generations of rules and the 
 
 Before the corrections in code are moved:
 
-- [ ] The reader rules' `WindowFacts` becomes `WindowNow`, the one description of a window as read, holding the protocol's own type for each fact.
+- [x] The reader rules' `WindowNow` is the one description of a window as read, holding the protocol's own type for each fact.
 - [ ] One file for each fact with a rule of its own in `verbatim-reader-rules`: a row declares a property, and a rule's file holds its reads for each API and its tests. The compiler refuses a rule that leaves an API out by oversight, and only a row can make a rule's id.
 
 ### Loading and reloading

@@ -35,7 +35,7 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::object::ObjectId;
 
 use super::{
-    Ancestor, Call, CallError, Opens, PlainRead, Read, ThreadWindows, WindowFacts, WindowReads,
+    Ancestor, Call, CallError, Opens, PlainRead, Read, ThreadWindows, WindowNow, WindowReads,
     Windows,
 };
 use crate::answers::windows as facts;
@@ -529,7 +529,7 @@ impl<A: Apis> Platform<A> {
 impl<A: Apis> Windows for Platform<A> {
     type Miss = Missed;
 
-    fn window(&mut self, window: WindowHandle) -> Read<Option<WindowFacts>> {
+    fn window(&mut self, window: WindowHandle) -> Read<Option<WindowNow>> {
         self.reads().window(window).map_err(Into::into)
     }
 

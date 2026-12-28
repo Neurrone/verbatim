@@ -237,13 +237,6 @@ pub fn edits_text(class: &str) -> bool {
     )
 }
 
-/// [`by_classes`] for class names as Windows gives them, an empty name
-/// being none.
-#[must_use]
-pub fn by_class(class: &str, root_class: &str, lists: &UiaLists) -> Option<Backend> {
-    by_classes(&Class::of(class), &Class::of(root_class), lists)
-}
-
 /// The verdict a window's classes give by `lists`, in NVDA's order
 /// (`UIAHandler/__init__.py` 1206 to 1241): a normalized class on the good
 /// list is UI Automation; then a window whose root's class is a shell root,
@@ -270,6 +263,10 @@ pub fn by_classes(class: &Class, root_class: &Class, lists: &UiaLists) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn by_class(class: &str, root_class: &str, lists: &UiaLists) -> Option<Backend> {
+        by_classes(&Class::of(class), &Class::of(root_class), lists)
+    }
 
     fn by_default(class: &str, root_class: &str) -> Option<Backend> {
         by_class(class, root_class, &UiaLists::DEFAULT)

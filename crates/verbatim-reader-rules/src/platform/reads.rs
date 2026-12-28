@@ -7,7 +7,7 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{Program, Time};
 use verbatim_windows_calls::api::{ClockApi, Misses, ProcessApi, WindowsApi, Witnessed};
 
-use super::{Ancestor, PlainRead, ThreadWindows, WindowFacts, Windows};
+use super::{Ancestor, PlainRead, ThreadWindows, WindowNow, Windows};
 use crate::answers::windows as facts;
 
 /// The window, process and clock reads over `A`, each miss, which only the
@@ -108,7 +108,7 @@ impl<A: WindowsApi + Witnessed> WindowReads<'_, A> {
 impl<A: WindowsApi + Witnessed> Windows for WindowReads<'_, A> {
     type Miss = A::Miss;
 
-    fn window(&mut self, window: WindowHandle) -> Result<Option<WindowFacts>, A::Miss> {
+    fn window(&mut self, window: WindowHandle) -> Result<Option<WindowNow>, A::Miss> {
         facts::window_facts(self.0, window)
     }
 

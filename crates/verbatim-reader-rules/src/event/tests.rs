@@ -115,18 +115,13 @@ fn focus_checked_with(
         BTreeMap<verbatim_model::WindowHandle, Probe>,
     ),
 ) -> CheckedEvent<ObjectId> {
-    use crate::platform::{Ancestor, Style, WindowFacts};
-    use verbatim_model::window::ServingProcess;
-    use verbatim_model::{ThreadId, WindowHandle};
-    let facts = |class: &str| WindowFacts {
-        control_id: 0,
-        class: class.to_owned(),
-        process: ServingProcess::Process(Pid::of::<8120>()),
-        program: Pid::of::<8120>(),
-        thread: ThreadId::new(8124).expect("a thread"),
-        visible: true,
-        topmost: false,
-        style: Style(0),
+    use crate::platform::{Ancestor, WindowNow};
+    use crate::scripted::window_now;
+    use verbatim_model::WindowHandle;
+    use verbatim_model::class::Class;
+    let facts = |class: &str| WindowNow {
+        class: Class::of(class),
+        ..window_now()
     };
     let mut script = scripted();
     let world = script.world();

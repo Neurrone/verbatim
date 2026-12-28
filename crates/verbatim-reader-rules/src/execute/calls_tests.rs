@@ -8,7 +8,7 @@ mod objects;
 
 use crate::api_reads::{MsaaRead, msaa};
 use crate::event_source::{Source as KindSource, source};
-use verbatim_model::ThreadId;
+use verbatim_model::class::Class;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{PROPERTIES, PropertyId};
 use verbatim_model::window::ServingProcess;
@@ -31,9 +31,9 @@ use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::event::{Brought, uia_cache, uia_heard};
 use crate::platform::Ancestor;
-use crate::platform::{CallError, Field, GoneBy, ReadsBy, Value, WindowFacts};
+use crate::platform::{CallError, Field, GoneBy, ReadsBy, Value, WindowNow};
 use crate::run::Run;
-use crate::scripted::{Apis, MayBlock, Script, el, scripted, scripted_reading};
+use crate::scripted::{Apis, MayBlock, Script, el, scripted, scripted_reading, window_now};
 use crate::values::cache_for;
 use crate::worker::{Job, Outcome, Worker};
 use verbatim_windows_calls::object::ObjectId;
@@ -50,16 +50,12 @@ pub(super) const NOTEPAD: Pid = Pid::of::<8120>();
 pub(super) const REUSER: Pid = Pid::of::<8121>();
 
 #[expect(clippy::unnecessary_wraps, reason = "the platform's answer")]
-pub(super) fn facts(class: &str, process: Pid) -> Option<WindowFacts> {
-    Some(WindowFacts {
-        control_id: 0,
-        class: class.to_owned(),
+pub(super) fn facts(class: &str, process: Pid) -> Option<WindowNow> {
+    Some(WindowNow {
+        class: Class::of(class),
         process: ServingProcess::Process(process),
         program: process,
-        thread: ThreadId::new(8124).expect("a thread"),
-        visible: true,
-        topmost: false,
-        style: crate::platform::Style(0),
+        ..window_now()
     })
 }
 

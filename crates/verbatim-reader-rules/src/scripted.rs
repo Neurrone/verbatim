@@ -21,6 +21,8 @@ mod msaa;
 mod uia;
 mod windows;
 
+pub(crate) use windows::window_now;
+
 pub(crate) use edit::Edit;
 
 use std::cell::RefCell;

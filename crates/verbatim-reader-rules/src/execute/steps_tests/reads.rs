@@ -124,10 +124,9 @@ fn taking_the_focus_sets_an_elements_focus_and_fails_with_its_call() {
 #[test]
 fn a_window_that_is_not_there_is_no_object() {
     let mut reader = Reader::new();
-    reader.script().window(
-        WindowHandle::of::<99>(),
-        None::<crate::platform::WindowFacts>,
-    );
+    reader
+        .script()
+        .window(WindowHandle::of::<99>(), None::<crate::platform::WindowNow>);
     let window = Subject::<MsaaNodeRef>::window(WindowHandle::of::<99>()).into();
     let outcomes = reader.ask(vec![read(window, Vec::new())]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");

@@ -292,7 +292,7 @@ impl Front {
                 .map(|facts| -> Result<Foreground, P::Miss> {
                     Ok(Foreground {
                         handle,
-                        class: Class::of(facts.class),
+                        class: facts.class,
                         process: facts.process,
                         root_owner: platform.ancestor(handle, Ancestor::RootOwner)?,
                     })
@@ -726,9 +726,7 @@ fn facts<P: Windows>(
     let parent = platform.ancestor(window, Ancestor::Parent)?;
     let front = Front::read(platform)?;
     let parent_class = match parent {
-        Some(parent) => platform
-            .window(parent)?
-            .map(|parent| Class::of(parent.class)),
+        Some(parent) => platform.window(parent)?.map(|parent| parent.class),
         None => None,
     };
     let Some(root_facts) = platform.window(root)? else {

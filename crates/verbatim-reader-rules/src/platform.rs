@@ -6,9 +6,11 @@ use std::fmt::Debug;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::ThreadId;
+use verbatim_model::class::Class;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::window::Facet;
 use verbatim_protocol::peer::{AppFailure, NoAnswer};
 use verbatim_windows_calls::api::Missed;
 
@@ -185,11 +187,13 @@ pub enum Condition {
     Not(Box<Self>),
 }
 
-/// What Windows says of a window, with no call into its application.
+/// A window as read now: what Windows says of it, with no call into its
+/// application. The one description of a window here, which a message's facts
+/// of a window are made from.
 #[derive(Clone, Debug)]
-pub struct WindowFacts {
-    /// Its class's name, empty when Windows gives none.
-    pub class: String,
+pub struct WindowNow {
+    /// Its class.
+    pub class: Class,
     /// The process that serves it, a console window's being its console
     /// host.
     pub process: ServingProcess,
@@ -206,6 +210,20 @@ pub struct WindowFacts {
     pub style: Style,
     /// Its control id, 0 for a window with none.
     pub control_id: i32,
+}
+
+impl WindowNow {
+    /// It as a tell names it, `handle` being its own.
+    #[must_use]
+    pub fn facet(self, handle: WindowHandle) -> Facet {
+        Facet {
+            handle,
+            class: self.class,
+            process: self.process,
+            thread: self.thread,
+            control_id: self.control_id,
+        }
+    }
 }
 
 /// A window's style word, as `GetWindowLongW(GWL_STYLE)` answers it.
@@ -360,7 +378,7 @@ pub trait Windows {
     /// # Errors
     ///
     /// Its miss.
-    fn window(&mut self, window: WindowHandle) -> Result<Option<WindowFacts>, Self::Miss>;
+    fn window(&mut self, window: WindowHandle) -> Result<Option<WindowNow>, Self::Miss>;
     /// A window's ancestor.
     ///
     /// # Errors

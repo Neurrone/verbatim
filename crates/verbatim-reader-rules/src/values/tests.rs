@@ -12,11 +12,10 @@ mod uia_programs;
 mod uia_table;
 mod uia_values;
 
-use verbatim_model::ThreadId;
+use verbatim_model::class::Class;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::window::ServingProcess;
-use verbatim_model::{Pid, State, StateSet, WindowHandle};
+use verbatim_model::{State, StateSet, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, CachedId, NodeRef, PropertyReads, ReadSet, UiaProperty};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -26,8 +25,8 @@ use super::{
 use crate::api_reads::{UiaRead, uia as uia_of};
 use crate::platform::Field;
 use crate::platform::ReadsBy;
-use crate::platform::{Ancestor, CallError, GoneBy, Value, WindowFacts};
-use crate::scripted::{Apis, Scripted, el, scripted, scripted_reading};
+use crate::platform::{Ancestor, CallError, GoneBy, Value, WindowNow};
+use crate::scripted::{Apis, Scripted, el, scripted, scripted_reading, window_now};
 
 use msaa_values::msaa;
 
@@ -177,16 +176,11 @@ fn states(states: &[State]) -> PropertyValue {
     PropertyValue::States(set)
 }
 
-fn facts(class: &str, visible: bool) -> WindowFacts {
-    WindowFacts {
-        class: class.to_owned(),
-        process: ServingProcess::Process(Pid::of::<9000>()),
-        program: Pid::of::<9000>(),
-        thread: ThreadId::new(9004).expect("a thread"),
+fn facts(class: &str, visible: bool) -> WindowNow {
+    WindowNow {
+        class: Class::of(class),
         visible,
-        topmost: false,
-        style: crate::platform::Style(0),
-        control_id: 0,
+        ..window_now()
     }
 }
 
@@ -226,7 +220,7 @@ fn a_window_gone_fails_a_read_of_its_facts() {
         let set = WindowSet::of(&ReadSet::<NodeRef>::of(&[id])).expect("the window's facts");
         let mut script = scripted();
         let world = script.world();
-        world.window(WindowHandle::of::<256>(), None::<WindowFacts>);
+        world.window(WindowHandle::of::<256>(), None::<WindowNow>);
         if id == PropertyId::TopLevelWindowClass {
             // With no window above it, it is asked whether it is the desktop.
             world.ancestor(WINDOW, Ancestor::Root, None).desktop(None);

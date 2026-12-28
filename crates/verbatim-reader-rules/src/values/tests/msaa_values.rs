@@ -8,7 +8,7 @@ use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::object::ObjectId;
 
 use super::{WHOLE, WINDOW, facts, shown, states, text};
-use crate::platform::{Ancestor, CallError, Field, GoneBy, Value, WindowFacts};
+use crate::platform::{Ancestor, CallError, Field, GoneBy, Value, WindowNow};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::{Object, Source, read};
 
@@ -305,7 +305,7 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
     let mut script = scripted();
     script
         .world()
-        .window(WindowHandle::of::<256>(), None::<WindowFacts>);
+        .window(WindowHandle::of::<256>(), None::<WindowNow>);
     let object = Object::Msaa(script.world().object_of(el("o")));
     assert_eq!(
         read(
@@ -331,7 +331,7 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
         .window(WindowHandle::of::<256>(), Some(facts("Button", false)))
         .window(
             WindowHandle::of::<256>(),
-            Some(WindowFacts {
+            Some(WindowNow {
                 control_id: 1001,
                 ..facts("Button", false)
             }),
@@ -364,7 +364,7 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
         // The common properties first, then MSAA's own.
         [
             Ok(Some(PropertyValue::Window(WINDOW))),
-            Ok(Some(PropertyValue::Process(Pid::of::<9000>()))),
+            Ok(Some(PropertyValue::Process(Pid::of::<8120>()))),
             Ok(Some(shown("Button"))),
             Ok(Some(PropertyValue::Integer(1001))),
             Ok(Some(shown("#32770"))),

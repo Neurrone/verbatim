@@ -68,7 +68,7 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_reader_rules::answers::windows::{self as compose, Readability};
-use verbatim_reader_rules::platform::{Ancestor, PlainRead, ThreadWindows, WindowFacts};
+use verbatim_reader_rules::platform::{Ancestor, PlainRead, ThreadWindows, WindowNow};
 use verbatim_windows_calls::api::{Missed, ProcessApi, WindowsApi, Witnessed};
 use verbatim_windows_calls::ended::{RunState, run_state};
 
@@ -318,7 +318,7 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
 impl<A: WindowsApi + Witnessed> verbatim_reader_rules::platform::Windows for Composing<A> {
     type Miss = A::Miss;
 
-    fn window(&mut self, window: WindowHandle) -> Result<Option<WindowFacts>, A::Miss> {
+    fn window(&mut self, window: WindowHandle) -> Result<Option<WindowNow>, A::Miss> {
         compose::window_facts(&mut self.0, window)
     }
 

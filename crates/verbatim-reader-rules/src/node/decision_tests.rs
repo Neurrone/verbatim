@@ -21,26 +21,22 @@ use crate::platform::Value;
 /// connection, counts it unchecked.
 #[test]
 fn a_consoles_provider_is_used_only_when_it_reports_formatting() {
-    use verbatim_model::ThreadId;
+    use verbatim_model::class::Class;
     use verbatim_model::window::ServingProcess;
     use verbatim_protocol::peer::Time;
     use verbatim_windows_calls::api::uia::{ConditionValue, TreeStep};
     use verbatim_windows_calls::utf16::Utf16;
 
     use super::{AUTOMATION_ID_TEXT_AREA, FONT_NAME, probe};
-    use crate::platform::{CallError, Condition, GoneBy, Style, WindowFacts};
-    use crate::scripted::{Scripted, el, scripted, scripted_listener};
+    use crate::platform::{CallError, Condition, GoneBy, WindowNow};
+    use crate::scripted::{Scripted, el, scripted, scripted_listener, window_now};
 
     let console = WindowHandle::of::<40>();
-    let facts = Some(WindowFacts {
-        control_id: 0,
-        class: "ConsoleWindowClass".to_owned(),
+    let facts = Some(WindowNow {
+        class: Class::of("ConsoleWindowClass"),
         process: ServingProcess::Process(Pid::of::<70>()),
         program: Pid::of::<71>(),
-        thread: ThreadId::new(72).expect("a thread"),
-        visible: true,
-        topmost: false,
-        style: Style(0),
+        ..window_now()
     });
     let world = |platform: &mut Scripted| {
         let script = platform.world();
