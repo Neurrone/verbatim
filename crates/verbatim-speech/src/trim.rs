@@ -17,7 +17,7 @@ use verbatim_audio::PcmFormat;
 
 /// A sample this close to zero is silence: 31, the greatest sample over 1,024, as
 /// in NVDA (`nvda/nvdaHelper/local/silenceDetect.h`, `defaultThreshold`). It is no
-/// higher because a word can begin fainter than that: at twice this level NVDA cut
+/// higher because a word can begin only a little louder: at twice this level NVDA cut
 /// the first "f" and "v" of words that German Eloquence spoke (nvaccess/nvda
 /// #18003).
 const QUIET: u16 = i16::MAX.unsigned_abs() / 1_024;

@@ -2,7 +2,7 @@
 //! carries in, and the records the outbound ring carries out to the
 //! delivery thread.
 
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU16, NonZeroUsize};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -84,10 +84,10 @@ pub(crate) struct Framing {
 }
 
 impl Framing {
-    /// The framing of `channels` channels, or `None` when there are none or
-    /// one frame is larger than a block.
-    pub(crate) fn of(channels: u16) -> Option<Self> {
-        let channels = NonZeroUsize::new(usize::from(channels))?;
+    /// The framing of `channels` channels, or `None` when one frame is
+    /// larger than a block.
+    pub(crate) fn of(channels: NonZeroU16) -> Option<Self> {
+        let channels = NonZeroUsize::from(channels);
         let frames = NonZeroUsize::new(BLOCK / channels)?;
         Some(Self { channels, frames })
     }
@@ -168,7 +168,7 @@ mod tests {
     /// holds, and the rest is given back to cut next.
     #[test]
     fn a_block_takes_whole_frames_up_to_its_size_and_gives_back_the_rest() {
-        let framing = Framing::of(3).unwrap();
+        let framing = Framing::of(NonZeroU16::new(3).unwrap()).unwrap();
         assert_eq!(framing.frames.get(), 160);
         let frames: Vec<f32> = (0..1_000_u16).map(f32::from).collect();
 
@@ -187,12 +187,12 @@ mod tests {
         assert_eq!(rest, &frames[999..]);
     }
 
-    /// A format with no channels, or whose one frame is larger than a
-    /// block, has no framing, so a block always has room for a frame.
+    /// A format whose one frame is larger than a block has no framing, so a
+    /// block always has room for a frame.
     #[test]
     fn a_frame_larger_than_a_block_has_no_framing() {
-        assert!(Framing::of(0).is_none());
-        assert_eq!(Framing::of(480).unwrap().frames.get(), 1);
-        assert!(Framing::of(481).is_none());
+        let of = |channels| Framing::of(NonZeroU16::new(channels).unwrap());
+        assert_eq!(of(480).unwrap().frames.get(), 1);
+        assert!(of(481).is_none());
     }
 }

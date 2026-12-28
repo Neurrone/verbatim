@@ -398,7 +398,7 @@ mod tests {
         let mut store = SourceState::new(format);
         let (mut out, mut ring) = RingBuffer::new(8);
         let generation = OutputGeneration(1);
-        let (block, _) = Block::fill(&[0.5; 20], Framing::of(1).unwrap());
+        let (block, _) = Block::fill(&[0.5; 20], Framing::of(format.channels).unwrap());
         store.register(generation);
         store.frames(generation, &block);
         store.mix_into(20, 0, &mut [0.0; 20]);

@@ -212,7 +212,7 @@ impl PartLane {
         mut frames: &'a [f32],
     ) -> Result<impl Iterator<Item = Record> + use<'a>, NotPushed> {
         let format = self.lane.shared.format;
-        let framing = Framing::of(format.channels.get()).ok_or_else(|| {
+        let framing = Framing::of(format.channels).ok_or_else(|| {
             NotPushed::Unconvertible(format!("{} channels do not fit a record", format.channels))
         })?;
         let most = usize::try_from(source_capacity(format) / 2).unwrap_or(usize::MAX);

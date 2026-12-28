@@ -172,10 +172,10 @@ of their own.
 The built-in default theme speaks everything as NVDA speaks it and plays
 sounds where NVDA plays them by default, with NVDA's own sounds: the
 browse and focus mode sounds, suggestions appearing and going away,
-errors, start and exit, and the spelling error sound alongside the words
-"spelling error". Verbatim adds tones of its own for an application that
-is not responding, for terminal output skipped as too much to read, and
-for progress bars. It cannot be changed; a changed version of it is a new
+errors, and start and exit. Verbatim adds NVDA's spelling error sound
+alongside the words "spelling error", which NVDA by default only speaks,
+and tones of its own for an application that is not responding, for
+terminal output skipped as too much to read, and for progress bars. It cannot be changed; a changed version of it is a new
 theme. Every other theme stores only where it differs from the default,
 so anything it does not mention, including what later versions of
 Verbatim add, is reported as the default theme reports it.
