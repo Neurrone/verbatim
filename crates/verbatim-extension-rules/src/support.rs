@@ -72,7 +72,7 @@ impl Supported {
         let one = OneStep::ALL.iter().copied().map(Relative::One);
         let judges = Judges {
             actions: Action::all().collect(),
-            facts: Fact::ALL.iter().copied().collect(),
+            facts: Fact::all().collect(),
             patterns: Pattern::ALL.iter().copied().collect(),
             relatives: one
                 .chain([Relative::Ancestor, Relative::Child, Relative::ActiveChild])

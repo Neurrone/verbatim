@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use verbatim_model::window::RawWindow;
 use verbatim_model::{Backend, ProgramVersion, class};
-use verbatim_rule_types::{ClassPart, ClassStep, Origin, WindowRule};
+use verbatim_rule_types::{ClassPart, ClassStep, Origin, WindowRule, window_facts};
 
 use crate::question::{ControlNumber, Question};
 use crate::table::{Answer, Ask, Class, Table, Told};
@@ -27,6 +27,33 @@ impl<'a> KnownWindow<'a> {
         }
     }
 }
+
+/// Tells each row of [`window_facts`] that [`RawWindow`] holds.
+macro_rules! tells {
+    (
+        window { $(
+            $(#[$doc:meta])+
+            $fact:ident = $name:literal: $test:ty, $field:ident: $answer:ty;
+        )+ }
+        $($others:tt)*
+    ) => {
+        impl KnownWindow<'_> {
+            /// Each fact that Windows tells with the window itself, beside its
+            /// class.
+            fn further(self) -> [Told; [$(stringify!($fact)),+].len()] {
+                let read = match self {
+                    Self::Read(window) => Some(window),
+                    Self::OfClass(_) => None,
+                };
+                [$(Told::$fact(read.map_or(Answer::Unreadable, |read| {
+                    Answer::Is(read.$field.to_owned())
+                }))),+]
+            }
+        }
+    };
+}
+
+window_facts! { tells! {} }
 
 /// Another window that a rule may name the class of.
 #[derive(Clone, Copy, Debug)]
@@ -133,14 +160,9 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
         let mut table = self.empty();
         let own = table.control(());
         table.tell(own, Told::RawWindowClass(text(window.class())));
-        let id = match window {
-            KnownWindow::Read(RawWindow {
-                class: _,
-                control_id,
-            }) => Answer::Is(*control_id),
-            KnownWindow::OfClass(_) => Answer::Unreadable,
-        };
-        table.tell(own, Told::WindowControlId(id));
+        for told in window.further() {
+            table.tell(own, told);
+        }
         if let Some(version) = self.version {
             table.tell(own, Told::ApplicationVersion(version.clone()));
         }

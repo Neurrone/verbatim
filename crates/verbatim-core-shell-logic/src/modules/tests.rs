@@ -223,7 +223,10 @@ fn a_rule_is_refused_until_core_supports_it() {
     let before = supporting(&[Fact::WindowClass]);
     let reason = format!("rule \"a\": match.windows-build: {not_yet}");
     assert_eq!(outcomes(&before), [("Module", vec![reason])]);
-    let later = supporting(&[Fact::WindowClass, Fact::WindowsBuild]);
+    let later = supporting(&[
+        Fact::WindowClass,
+        Fact::Further(verbatim_rule_types::FurtherName::WindowsBuild),
+    ]);
     assert_eq!(outcomes(&later), [("Module", vec![])]);
     let good = later.modules().expect("listed")[0].outcome();
     assert_eq!(good.expect("good").module().rule_count(), 1);

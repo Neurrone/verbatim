@@ -1,7 +1,7 @@
 //! Whether one value passes its tests.
 
 use verbatim_model::ProgramVersion;
-use verbatim_rule_types::{NumberTest, OneOrMore, TextTest, VersionTest};
+use verbatim_rule_types::{NumberTest, OneOrMore, OrMissing, TextTest, VersionTest};
 
 /// A test of a `T`.
 pub(super) trait Passes<T: ?Sized> {
@@ -34,6 +34,28 @@ impl Passes<i64> for NumberTest {
             Self::Is(numbers) => numbers.iter().any(|one| one == number),
             Self::AtLeast(least) => number >= least,
             Self::Below(end) => number < end,
+        }
+    }
+}
+
+impl Passes<i32> for NumberTest {
+    fn passes(&self, number: &i32) -> bool {
+        self.passes(&i64::from(*number))
+    }
+}
+
+impl Passes<u32> for NumberTest {
+    fn passes(&self, number: &u32) -> bool {
+        self.passes(&i64::from(*number))
+    }
+}
+
+/// None passes no test but that there is none.
+impl<T, P: Passes<T>> Passes<Option<T>> for OrMissing<P> {
+    fn passes(&self, value: &Option<T>) -> bool {
+        match self {
+            Self::Is(tests) => value.as_ref().is_some_and(|value| tests.passes(value)),
+            Self::Missing => value.is_none(),
         }
     }
 }

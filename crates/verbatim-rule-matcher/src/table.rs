@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::{ProgramVersion, Role, StateSet};
-use verbatim_rule_types::{ControlType, OneStep, Pattern, Presentation, Text};
+use verbatim_model::{Role, StateSet};
+use verbatim_rule_types::{ControlType, OneStep, Pattern, Presentation, Text, window_facts};
 
 use super::question::{ControlNumber, Many, NamedBy, Price, Question, Questions, Way};
 
@@ -29,8 +29,32 @@ pub struct Class {
 
 /// Declares the facts of a control: how each is asked, what answers it and
 /// where the table keeps that, so that no answer is of another type than its
-/// question. A `keyed` fact is one of several of its kind.
+/// question. A `keyed` fact is one of several of its kind. The rows of
+/// [`window_facts`] join the others, but for what Windows tells of itself, which
+/// is asked of no control.
 macro_rules! facts {
+    (
+        facts { $($own:tt)* }
+        keyed { $($keyed:tt)* }
+        window { $(
+            $(#[doc = $doc:literal])+
+            $ask:ident = $name:literal: $test:ty, $field:ident: $answer:ty;
+        )+ }
+        program { $(
+            $(#[doc = $program_doc:literal])+
+            $program:ident = $program_name:literal: $program_test:ty,
+                $program_field:ident: $program_answer:ty;
+        )+ }
+        windows { $($windows:tt)* }
+    ) => {
+        facts! {
+            $($own)*
+            $($(#[doc = $doc])+ $ask, $field: $answer, Own;)+
+            $($(#[doc = $program_doc])+ $program, $program_field: $program_answer, Version;)+
+            keyed
+            $($keyed)*
+        }
+    };
     (
         $($(#[doc = $doc:literal])+ $ask:ident, $field:ident: $answer:ty, $price:ident;)+
         keyed
@@ -95,7 +119,7 @@ macro_rules! facts {
     };
 }
 
-facts! {
+window_facts! { facts! { facts {
     /// Its window's real class.
     RawWindowClass, raw_window_class: String, Own;
     /// That after a part is taken of it, which only a rule that renames a class
@@ -107,8 +131,6 @@ facts! {
     ParentWindowClass, parent_window_class: Option<Class>, Own;
     /// Its top-level window's.
     TopLevelWindowClass, top_level_window_class: Class, Own;
-    /// Its window's control id, 0 for none.
-    WindowControlId, window_control_id: i32, Own;
     /// Its role.
     Role, role: Role, Own;
     /// Its states.
@@ -129,16 +151,12 @@ facts! {
     WindowFocused, window_focused: bool, Own;
     /// Whether it says that something inside it has the focus.
     FocusInside, focus_inside: bool, Nearby;
-    /// The version of the program that owns its window, if it has one.
-    ApplicationVersion, application_version: Option<ProgramVersion>, Version;
-
-    keyed
-
+} keyed {
     /// One of its texts.
     Text(Text), texts: Option<String>;
     /// Whether it offers this UI Automation pattern.
     Supports(Pattern), supports: bool;
-}
+} } }
 
 /// How a list of controls ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

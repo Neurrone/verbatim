@@ -1,7 +1,7 @@
 //! The names that only reading a rule file needs: the facts, the headings,
 //! and the name an author meant by a wrong one.
 
-use verbatim_rule_types::{Text, names};
+use verbatim_rule_types::{FurtherName, Text, Vocabulary, names};
 
 /// What one fact belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,14 +27,48 @@ pub(crate) enum FactOf {
 /// The facts, each below what it belongs to.
 macro_rules! facts {
     ($($of:ident { $($variant:ident = $name:literal,)+ })+) => {
-        names! {
-            /// A fact a rule can match.
-            Fact { $($($variant = $name,)+)+ }
+        /// A fact a rule can match.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub enum Fact {
+            $($(#[doc = concat!("`", $name, "`.")] $variant,)+)+
+            /// One of its window beside the classes.
+            Further(FurtherName),
         }
 
         impl Fact {
+            /// Every one.
+            pub fn all() -> impl Iterator<Item = Self> {
+                let further = FurtherName::ALL.iter().copied().map(Self::Further);
+                [$($(Self::$variant),+),+].into_iter().chain(further)
+            }
+
+            /// Its name in a rule file.
+            #[must_use]
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $($(Self::$variant => $name,)+)+
+                    Self::Further(fact) => fact.name(),
+                }
+            }
+
             pub(crate) const fn of(self) -> FactOf {
-                match self { $($(Self::$variant)|+ => FactOf::$of,)+ }
+                match self {
+                    $($(Self::$variant)|+ => FactOf::$of,)+
+                    Self::Further(_) => FactOf::Window,
+                }
+            }
+        }
+
+        impl Vocabulary for Fact {
+            fn named(name: &str) -> Option<Self> {
+                match name {
+                    $($($name => Some(Self::$variant),)+)+
+                    _ => FurtherName::named(name).map(Self::Further),
+                }
+            }
+
+            fn names() -> Vec<String> {
+                Self::all().map(|each| each.name().to_owned()).collect()
             }
         }
     };
@@ -47,9 +81,6 @@ facts! {
         UnwrappedWindowClass = "unwrapped-window-class",
         TopLevelWindowClass = "top-level-window-class",
         ParentWindowClass = "parent-window-class",
-        WindowControlId = "window-control-id",
-        ApplicationVersion = "application-version",
-        WindowsBuild = "windows-build",
     }
     Control {
         Role = "role",
@@ -238,8 +269,6 @@ fn distance(a: &str, b: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_rule_types::Vocabulary as _;
-
     use super::*;
 
     #[test]

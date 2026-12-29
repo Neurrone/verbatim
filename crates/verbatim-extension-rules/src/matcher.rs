@@ -9,7 +9,7 @@ use verbatim_rule_types::{
     Step, Text, TextTest, Vocabulary as _, WindowClass, WindowFact,
 };
 
-use crate::absence::{Absence, Tested, is_only_absence, split};
+use crate::absence::{Absence, Tested, is_only_absence, missing_of_window, split};
 use crate::action::{OnWindow, Subject, is_event_word, kind_with};
 use crate::advice::{by_one_of_identifying, denial, denied_child, outside};
 use crate::built_in::seen_by_built_in_rules;
@@ -23,7 +23,7 @@ use crate::raw::{
 };
 use crate::refusal::{Parsed, Refused, Report};
 use crate::uses::{Used, Uses as _};
-use crate::values::{Condition, OneOf, tests};
+use crate::values::{Condition, OneOf, further, tests};
 
 /// How many of `not` and `any-of` may stand inside each other, relatives
 /// and `all-of` between them or not: what NVDA's corrections need.
@@ -517,12 +517,8 @@ impl MatchParser<'_, '_> {
             ))
             .into(),
             Fact::UnwrappedWindowClass => Atom::UnwrappedClass(self.tests(fact, value, path)?),
-            Fact::WindowControlId => {
-                WindowFact::WindowControlId(self.tests(fact, value, path)?).into()
-            }
-            Fact::WindowsBuild => WindowFact::WindowsBuild(self.tests(fact, value, path)?).into(),
-            Fact::ApplicationVersion => {
-                WindowFact::ApplicationVersion(self.tests(fact, value, path)?).into()
+            Fact::Further(name) => {
+                WindowFact::Further(further(self.report, name, value, path)?).into()
             }
             Fact::Role => ObjectFact::Role(self.one_of(fact, value, path)?).into(),
             Fact::States => ObjectFact::States(self.tests(fact, value, path)?).into(),
@@ -725,11 +721,12 @@ impl MatchParser<'_, '_> {
             self.never_missing(fact, is, &here)?;
         }
         self.backends?;
-        match (fact, SpokenText::named(name)) {
-            (Fact::ParentWindowClass, _) => Ok(WindowFact::Class(ClassFact::MissingParent).into()),
-            (Fact::ApplicationVersion, _) => Ok(WindowFact::MissingApplicationVersion.into()),
-            (_, Some(text)) => Ok(ObjectFact::Missing(text).into()),
-            (_, None) => Err(self
+        if let Some(missing) = missing_of_window(fact) {
+            return Ok(missing.into());
+        }
+        match SpokenText::named(name) {
+            Some(text) => Ok(ObjectFact::Missing(text).into()),
+            None => Err(self
                 .report
                 .refuse(&here, format!("`{name}` is never missing"))),
         }

@@ -8,7 +8,7 @@ use verbatim_extension_rules::{
 };
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    Event, FocusKind, MsaaKind, OneStep, Origin, Pattern, Relative, UiaKind,
+    Event, FocusKind, FurtherName, MsaaKind, OneStep, Origin, Pattern, Relative, UiaKind,
 };
 
 use crate::cases::file;
@@ -27,7 +27,7 @@ enum Thing {
 /// Every one: what the format gains is here by its own list, and does not
 /// compile until [`sample`] says how a rule uses it.
 fn things() -> Vec<Thing> {
-    let facts = Fact::ALL.iter().copied().filter(|fact| {
+    let facts = Fact::all().filter(|fact| {
         // Its own part of what is supported, the events.
         *fact != Fact::Kind
     });
@@ -85,9 +85,12 @@ fn sample(thing: Thing) -> Line {
                 Fact::States => "\"checked\"",
                 Fact::Presentation => "\"content\"",
                 Fact::Property => "\"name\"",
-                Fact::WindowControlId | Fact::ObjectId | Fact::ChildId | Fact::ChildCount => "3",
-                Fact::WindowsBuild => "{ at-least = 22000 }",
-                Fact::ApplicationVersion => "{ at-least = \"1.0\" }",
+                Fact::Further(FurtherName::WindowControlId)
+                | Fact::ObjectId
+                | Fact::ChildId
+                | Fact::ChildCount => "3",
+                Fact::Further(FurtherName::WindowsBuild) => "{ at-least = 22000 }",
+                Fact::Further(FurtherName::ApplicationVersion) => "{ at-least = \"1.0\" }",
                 Fact::Supports => "\"text\"",
                 Fact::Attributes => "{ tag = \"a\" }",
                 Fact::IsWindowContent

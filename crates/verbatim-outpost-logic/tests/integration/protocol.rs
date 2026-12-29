@@ -21,8 +21,8 @@ use verbatim_reader_rules::platform::{CallError, GoneBy};
 use verbatim_reader_rules::rig::Element;
 use verbatim_reader_rules::worker::{Job, Outcome, OutpostJob};
 use verbatim_rule_types::{
-    Applications, ForPrograms, Matcher, ModuleName, Named, RuleId, RulesGeneration, WindowFact,
-    WindowRule, WindowRules,
+    Applications, ForPrograms, FurtherFact, Matcher, ModuleName, Named, OrMissing, RuleId,
+    RulesGeneration, WindowFact, WindowRule, WindowRules,
 };
 
 /// The focus, read by request 1 as the reading worker's first object,
@@ -167,7 +167,9 @@ fn one_rule() -> WindowRules {
                 id: RuleId::new("rule".to_owned()).expect("a rule's name"),
                 rule: WindowRule::ReadWith {
                     backend: Backend::Msaa,
-                    when: Matcher::Fact(WindowFact::MissingApplicationVersion),
+                    when: Matcher::Fact(WindowFact::Further(FurtherFact::ApplicationVersion(
+                        OrMissing::Missing,
+                    ))),
                 },
             },
         }],

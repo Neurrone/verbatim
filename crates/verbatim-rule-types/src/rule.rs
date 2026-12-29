@@ -11,6 +11,7 @@ use verbatim_model::class::NonEmptyString;
 use verbatim_model::required::present;
 
 use crate::event::{Event, FocusEvent};
+use crate::further::FurtherFact;
 use crate::ids::RuleId;
 use crate::list::OneOrMore;
 use crate::names::{
@@ -18,7 +19,7 @@ use crate::names::{
     Transform, UiaKind,
 };
 use crate::planned::{RoleName, StateName};
-use crate::values::{NumberTest, TextTest, VersionTest};
+use crate::values::{NumberTest, TextTest};
 
 /// One rule, which is about a window, an event or a control: `R` is its
 /// [`WindowRule`], [`EventRule`] or [`ControlRule`].
@@ -164,14 +165,8 @@ pub enum ClassFact {
 pub enum WindowFact {
     /// One of a class.
     Class(ClassFact),
-    /// The window's control id, 0 for a window without one.
-    WindowControlId(OneOrMore<NumberTest>),
-    /// Windows' build.
-    WindowsBuild(OneOrMore<NumberTest>),
-    /// The program's version; a program with none matches no test.
-    ApplicationVersion(OneOrMore<VersionTest>),
-    /// The program has no version.
-    MissingApplicationVersion,
+    /// One of another kind.
+    Further(FurtherFact),
 }
 
 /// What a [`WindowRule::Rename`] can test.
@@ -179,14 +174,8 @@ pub enum WindowFact {
 pub enum RenameFact {
     /// The name its [`ClassStep`] says.
     Class(OneOrMore<TextTest>),
-    /// See [`WindowFact::WindowControlId`].
-    WindowControlId(OneOrMore<NumberTest>),
-    /// See [`WindowFact::WindowsBuild`].
-    WindowsBuild(OneOrMore<NumberTest>),
-    /// See [`WindowFact::ApplicationVersion`].
-    ApplicationVersion(OneOrMore<VersionTest>),
-    /// See [`WindowFact::MissingApplicationVersion`].
-    MissingApplicationVersion,
+    /// See [`WindowFact::Further`].
+    Further(FurtherFact),
 }
 
 /// A test of a fact that holds several names at once.

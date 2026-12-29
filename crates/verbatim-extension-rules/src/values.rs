@@ -4,7 +4,8 @@ use toml::Value;
 use verbatim_model::ProgramVersion;
 use verbatim_model::class::NonEmptyString;
 use verbatim_rule_types::{
-    NumberTest, OneOrMore, SetTest, TextTest, VersionTest, Vocabulary, Word, names,
+    FurtherFact, FurtherName, NumberTest, OneOrMore, OrMissing, SetTest, TextTest, VersionTest,
+    Vocabulary, Word, names, window_facts,
 };
 
 use crate::absence::Absence;
@@ -328,3 +329,46 @@ fn listed<C: Condition>(
         .ok_or_else(|| report.refuse(path, "is an empty list, which can never match"))?
         .try_map(|each| C::item(report, fact, each, path))
 }
+
+/// How a fact of a window is tested, read as its type has it. That it is
+/// missing is read apart, as of every fact.
+trait FurtherTest: Sized {
+    fn read(report: &mut Report, fact: Fact, value: &Value, path: &str) -> Parsed<Self>;
+}
+
+impl<C: Condition> FurtherTest for OneOrMore<C> {
+    fn read(report: &mut Report, fact: Fact, value: &Value, path: &str) -> Parsed<Self> {
+        tests(report, fact, value, path)
+    }
+}
+
+impl<C: Condition> FurtherTest for OrMissing<C> {
+    fn read(report: &mut Report, fact: Fact, value: &Value, path: &str) -> Parsed<Self> {
+        tests(report, fact, value, path).map(Self::Is)
+    }
+}
+
+/// Reads each row of [`window_facts`] by the type of its test.
+macro_rules! read_further {
+    ($($group:ident { $(
+        $(#[$doc:meta])+
+        $fact:ident = $name:literal: $test:ty, $field:ident: $answer:ty;
+    )+ })+) => {
+        /// The value of a fact of a window beside its classes.
+        pub(crate) fn further(
+            report: &mut Report,
+            name: FurtherName,
+            value: &Value,
+            path: &str,
+        ) -> Parsed<FurtherFact> {
+            let fact = Fact::Further(name);
+            match name {
+                $($(FurtherName::$fact => {
+                    <$test>::read(report, fact, value, path).map(FurtherFact::$fact)
+                })+)+
+            }
+        }
+    };
+}
+
+window_facts! { read_further! {} }

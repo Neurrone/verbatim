@@ -2,8 +2,8 @@
 
 use verbatim_rule_types::{
     AttributeFact, AttributeTest, ClassFact, ClassStep, EventFact, EventRuleFact, FocusTest,
-    Matcher, ModelName, NearFact, ObjectFact, OneOrMore, Origin, RenameFact, RuleFact, SetTest,
-    Step, TextTest, WindowClass, WindowFact,
+    FurtherFact, Matcher, ModelName, NearFact, ObjectFact, OneOrMore, Origin, RenameFact, RuleFact,
+    SetTest, Step, TextTest, WindowClass, WindowFact, window_facts,
 };
 
 use super::Happened;
@@ -75,21 +75,14 @@ impl Holds<ClassStep> for RenameFact {
                     |class| tests.passes(class),
                 ),
             },
-            Self::WindowControlId(tests) => judging.window_control_id(own, tests),
-            Self::WindowsBuild(tests) => judging.windows_build(tests),
-            Self::ApplicationVersion(tests) => {
-                judging.version(own, |version| version.is_some_and(|one| tests.passes(one)))
-            }
-            Self::MissingApplicationVersion => judging.version(own, |version| version.is_none()),
+            Self::Further(fact) => fact.holds(judging, own),
         }
     }
 
     fn price(&self) -> Price {
         match self {
-            Self::Class(_) | Self::WindowControlId(_) | Self::WindowsBuild(_) => Price::Own,
-            Self::ApplicationVersion(_) | Self::MissingApplicationVersion => {
-                Ask::ApplicationVersion.price()
-            }
+            Self::Class(_) => Price::Own,
+            Self::Further(fact) => fact.price(),
         }
     }
 }
@@ -156,24 +149,74 @@ impl Holds<Subject> for WindowFact {
     fn holds(&self, judging: &mut Judging<'_>, of: Subject) -> Truth {
         match self {
             Self::Class(fact) => fact.holds(judging, of),
-            Self::WindowControlId(tests) => judging.window_control_id(of, tests),
-            Self::WindowsBuild(tests) => judging.windows_build(tests),
-            Self::ApplicationVersion(tests) => {
-                judging.version(of, |version| version.is_some_and(|one| tests.passes(one)))
-            }
-            Self::MissingApplicationVersion => judging.version(of, |version| version.is_none()),
+            Self::Further(fact) => fact.holds(judging, of),
         }
     }
 
     fn price(&self) -> Price {
         match self {
-            Self::Class(_) | Self::WindowControlId(_) | Self::WindowsBuild(_) => Price::Own,
-            Self::ApplicationVersion(_) | Self::MissingApplicationVersion => {
-                Ask::ApplicationVersion.price()
-            }
+            Self::Class(_) => Price::Own,
+            Self::Further(fact) => fact.price(),
         }
     }
 }
+
+/// Judges each row of [`window_facts`]: of a window by what its control's facts
+/// hold, and of Windows by what is known before any control.
+macro_rules! further_holds {
+    (
+        window { $(
+            $(#[$doc:meta])+
+            $fact:ident = $name:literal: $test:ty, $field:ident: $answer:ty;
+        )+ }
+        program { $(
+            $(#[$program_doc:meta])+
+            $program:ident = $program_name:literal: $program_test:ty,
+                $program_field:ident: $program_answer:ty;
+        )+ }
+        windows { $(
+            $(#[$windows_doc:meta])+
+            $windows:ident = $windows_name:literal: $windows_test:ty,
+                $windows_field:ident: $windows_answer:ty;
+        )+ }
+    ) => {
+        impl Holds<Subject> for FurtherFact {
+            fn holds(&self, judging: &mut Judging<'_>, of: Subject) -> Truth {
+                match self {
+                    $(Self::$fact(test) => {
+                        judging.told(
+                            of,
+                            Ask::$fact,
+                            |facts| facts.$field.as_ref(),
+                            |is| test.passes(is),
+                        )
+                    })+
+                    $(Self::$program(test) => {
+                        judging.told(
+                            of,
+                            Ask::$program,
+                            |facts| facts.$program_field.as_ref(),
+                            |is| test.passes(is),
+                        )
+                    })+
+                    $(Self::$windows(test) => {
+                        judging.of_windows(|known| &known.$windows_field, |is| test.passes(is))
+                    })+
+                }
+            }
+
+            fn price(&self) -> Price {
+                match self {
+                    $(Self::$fact(_) => Ask::$fact.price(),)+
+                    $(Self::$program(_) => Ask::$program.price(),)+
+                    $(Self::$windows(_) => Price::Own,)+
+                }
+            }
+        }
+    };
+}
+
+window_facts! { further_holds! {} }
 
 /// Whether a set in which `holds` says what there is passes a test of it.
 fn in_set<T>(test: &SetTest<T>, holds: impl FnMut(&T) -> Truth) -> Truth {

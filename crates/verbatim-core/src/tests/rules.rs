@@ -11,8 +11,8 @@ use verbatim_protocol::peer::{
     ProgramOf, PropertySet as _, ReaderUiaFocusTell, fixtures,
 };
 use verbatim_rule_types::{
-    Applications, Matcher, Module, ModuleName, OneOrMore, ProgramName, Rule, RuleId,
-    RulesGeneration, RulesInUse, WindowFact, WindowRule,
+    Applications, FurtherFact, Matcher, Module, ModuleName, OneOrMore, OrMissing, ProgramName,
+    Rule, RuleId, RulesGeneration, RulesInUse, WindowFact, WindowRule,
 };
 
 use super::rig::{Rig, module_of, named};
@@ -168,7 +168,9 @@ fn begin_for_programs(rig: &mut Rig) {
     let module = |name: &str, applications| {
         let rule = WindowRule::ReadWith {
             backend: verbatim_model::Backend::Msaa,
-            when: Matcher::Fact(WindowFact::MissingApplicationVersion),
+            when: Matcher::Fact(WindowFact::Further(FurtherFact::ApplicationVersion(
+                OrMissing::Missing,
+            ))),
         };
         let module = Module {
             applications,

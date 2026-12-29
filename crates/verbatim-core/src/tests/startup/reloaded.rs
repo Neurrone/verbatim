@@ -10,8 +10,8 @@ use verbatim_extension_rules::Refusal;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::FromListener;
 use verbatim_rule_types::{
-    Applications, Matcher, Module, ModuleName, Rule, RuleId, RulesGeneration, RulesInUse,
-    WindowFact, WindowRule,
+    Applications, FurtherFact, Matcher, Module, ModuleName, OrMissing, Rule, RuleId,
+    RulesGeneration, RulesInUse, WindowFact, WindowRule,
 };
 
 use super::super::control::{answered as given, await_idle};
@@ -39,7 +39,9 @@ fn good(folder: &str, rule: &str) -> ReadModule {
         id: RuleId::new(rule.to_owned()).expect("a rule's name"),
         rule: WindowRule::ReadWith {
             backend: verbatim_model::Backend::Msaa,
-            when: Matcher::Fact(WindowFact::MissingApplicationVersion),
+            when: Matcher::Fact(WindowFact::Further(FurtherFact::ApplicationVersion(
+                OrMissing::Missing,
+            ))),
         },
     };
     let module = Module {

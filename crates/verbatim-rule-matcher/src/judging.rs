@@ -1,10 +1,9 @@
 //! The judging of one rule: the facts of a control, the steps to others, and
 //! the limit of how many of those it looks at.
 
-use verbatim_model::{ProgramVersion, State};
+use verbatim_model::State;
 use verbatim_rule_types::{
-    ChildCount, ControlPath, MOST_CONTROLS_SEEN, NumberTest, OneOrMore, Origin, Relative, Text,
-    TextTest,
+    ChildCount, ControlPath, MOST_CONTROLS_SEEN, OneOrMore, Origin, Relative, Text, TextTest,
 };
 
 use super::holds::Holds;
@@ -131,26 +130,16 @@ impl<'a> Judging<'a> {
         self.told(of, Ask::RawWindowClass, get, |raw| tests.passes(raw))
     }
 
-    pub(super) fn window_control_id(&self, of: Subject, tests: &OneOrMore<NumberTest>) -> Truth {
-        let get = |facts: &'a Facts| facts.window_control_id.as_ref();
-        let passes = |id: &i32| tests.passes(&i64::from(*id));
-        self.told(of, Ask::WindowControlId, get, passes)
-    }
-
-    pub(super) fn windows_build(&self, tests: &OneOrMore<NumberTest>) -> Truth {
-        match self.known.windows_build {
-            Answer::Is(build) => Truth::of(tests.passes(&i64::from(build))),
+    /// Whether what Windows tells of itself passes `test`.
+    pub(super) fn of_windows<T: 'a>(
+        &self,
+        get: impl FnOnce(&'a Known) -> &'a Answer<T>,
+        test: impl FnOnce(&'a T) -> bool,
+    ) -> Truth {
+        match get(self.known) {
+            Answer::Is(value) => Truth::of(test(value)),
             Answer::Unreadable => Truth::No,
         }
-    }
-
-    pub(super) fn version(
-        &self,
-        of: Subject,
-        test: impl FnOnce(Option<&'a ProgramVersion>) -> bool,
-    ) -> Truth {
-        let get = |facts: &'a Facts| facts.application_version.as_ref();
-        self.told(of, Ask::ApplicationVersion, get, |is| test(is.as_ref()))
     }
 
     /// Counts a control as looked at.

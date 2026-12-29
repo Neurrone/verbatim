@@ -44,6 +44,7 @@
 mod applications;
 mod early;
 mod event;
+mod further;
 mod ids;
 mod list;
 mod module;
@@ -57,6 +58,7 @@ mod vocabulary;
 pub use applications::{Applications, EmptyName, ProgramName};
 pub use early::{EarlyRefusal, MsaaEarlyFact, UiaEarlyFact, UiaElementKind};
 pub use event::{Event, FocusEvent};
+pub use further::{FurtherFact, FurtherName, OrMissing};
 pub use ids::{ModuleName, RuleId};
 pub use list::OneOrMore;
 pub use module::{Module, Origin};

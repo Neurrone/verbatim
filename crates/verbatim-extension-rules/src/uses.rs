@@ -40,11 +40,7 @@ impl Uses for WindowFact {
                 Fact::ParentWindowClass
             }
             Self::Class(ClassFact::Is(WindowClass::TopLevel, _)) => Fact::TopLevelWindowClass,
-            Self::WindowControlId(_) => Fact::WindowControlId,
-            Self::WindowsBuild(_) => Fact::WindowsBuild,
-            Self::ApplicationVersion(_) | Self::MissingApplicationVersion => {
-                Fact::ApplicationVersion
-            }
+            Self::Further(fact) => Fact::Further(fact.name()),
         }));
     }
 }
@@ -54,11 +50,7 @@ impl Uses for RenameFact {
         see(Used::Fact(match self {
             // The real one if no part was taken.
             Self::Class(_) => Fact::UnwrappedWindowClass,
-            Self::WindowControlId(_) => Fact::WindowControlId,
-            Self::WindowsBuild(_) => Fact::WindowsBuild,
-            Self::ApplicationVersion(_) | Self::MissingApplicationVersion => {
-                Fact::ApplicationVersion
-            }
+            Self::Further(fact) => Fact::Further(fact.name()),
         }));
     }
 }

@@ -80,13 +80,7 @@ flat!(RenameFact, atom => match atom {
     | Atom::Object(ObjectFact::Window(WindowFact::Class(ClassFact::Is(WindowClass::Raw, tests)))) => {
         Some(Self::Class(tests))
     }
-    Atom::Object(ObjectFact::Window(fact)) => match fact {
-        WindowFact::WindowControlId(tests) => Some(Self::WindowControlId(tests)),
-        WindowFact::WindowsBuild(tests) => Some(Self::WindowsBuild(tests)),
-        WindowFact::ApplicationVersion(tests) => Some(Self::ApplicationVersion(tests)),
-        WindowFact::MissingApplicationVersion => Some(Self::MissingApplicationVersion),
-        WindowFact::Class(_) => None,
-    },
+    Atom::Object(ObjectFact::Window(WindowFact::Further(fact))) => Some(Self::Further(fact)),
     Atom::Object(_) | Atom::Event(_) => None,
 });
 

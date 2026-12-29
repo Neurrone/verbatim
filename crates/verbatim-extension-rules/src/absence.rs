@@ -2,7 +2,7 @@
 //! beside the tests of its value.
 
 use toml::{Table, Value};
-use verbatim_rule_types::{Text, Vocabulary as _, names};
+use verbatim_rule_types::{ClassFact, Text, Vocabulary as _, WindowFact, names};
 
 use crate::names::Fact;
 use crate::refusal::{Parsed, Report};
@@ -20,10 +20,19 @@ impl Absence {
     pub(crate) fn is_of(self, fact: Fact) -> bool {
         let is_text =
             Text::named(fact.name()).is_some() || matches!(fact, Fact::Activity | Fact::Attributes);
-        is_text
-            || (self == Self::Missing
-                && matches!(fact, Fact::ParentWindowClass | Fact::ApplicationVersion))
+        is_text || (self == Self::Missing && missing_of_window(fact).is_some())
     }
+}
+
+/// The test that this fact is missing, for one that a window can lack.
+pub(crate) fn missing_of_window(fact: Fact) -> Option<WindowFact> {
+    if fact == Fact::ParentWindowClass {
+        return Some(WindowFact::Class(ClassFact::MissingParent));
+    }
+    let Fact::Further(name) = fact else {
+        return None;
+    };
+    name.missing().map(WindowFact::Further)
 }
 
 /// A fact's value, taken apart.
