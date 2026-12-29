@@ -62,7 +62,7 @@ fn a_waiting_job_is_replaced_by_a_newer_event_alone() {
             if let (Kind::Event(..), Kind::Event(..)) = (older, newer) {
                 assert_eq!(
                     (waiting, logged),
-                    (1, super::effects::lines(&[Decision::Replaced(listener)]))
+                    (1, rig.lines(&[Decision::Replaced(listener)]))
                 );
             } else {
                 assert_eq!((waiting, logged), (2, vec![]), "{older:?}, {newer:?}");
@@ -102,10 +102,7 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
             let after = rig.reducer.dump();
             if withdraws && name == "caret watch" {
                 let ended = before.awaited().expect("it awaits the watch");
-                assert_eq!(
-                    rig.decided(),
-                    super::effects::lines(&[Decision::Aborted(ended)])
-                );
+                assert_eq!(rig.decided(), rig.lines(&[Decision::Aborted(ended)]));
                 let did = ["say Withdrawn", "say command", "cancel 40 Withdrawn"];
                 assert_eq!(arrived, did, "{name}, {kind:?}");
                 assert!(rig.idle());
@@ -144,7 +141,7 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
         "say command",
     ];
     assert_eq!(rig.answer(APP, activated()), did);
-    assert_eq!(rig.decided(), ["aborted 10"]);
+    assert_eq!(rig.decided(), ["aborted a request never sent"]);
 }
 
 #[test]

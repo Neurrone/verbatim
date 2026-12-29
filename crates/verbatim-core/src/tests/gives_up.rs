@@ -305,16 +305,20 @@ fn endings() -> [(On, On, Endings); 5] {
 /// left, answered malformed or whose reader ended, and a caret pass a
 /// command aborted.
 fn logged(group: usize, place: usize) -> (&'static [&'static str], &'static [&'static str]) {
-    const READER_ENDED: &[&str] = &["ended 40 6", "watch 9 ended Unanswered(ReaderEnded)"];
-    const EXITED: &[&str] = &["exited 6 Deliberate(PipeClosed)"];
+    const READER_ENDED: &[&str] = &[
+        "ended 40.1",
+        "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
+    ];
+    const EXITED: &[&str] = &["exited 40.1 Deliberate(PipeClosed)"];
     match (group, place) {
-        (0, 5) => (&["left 10"], &[]),
-        (1, 5) => (&["left 12"], &[]),
-        (4, 2) => (&["left 13"], &[]),
-        (0 | 1, 6) => (&["malformed 6 Some(Kind)"], &[]),
-        (0 | 1, 11) => (&["malformed 6 Some(StepCount)"], &[]),
+        (0, 5) => (&["left request 3 of 40.1"], &[]),
+        (1, 5) => (&["left request 5 of 40.1"], &[]),
+        (4, 2) => (&["left work 1"], &[]),
+        (0 | 1, 6) => (&["malformed 40.1 Some(Kind)"], &[]),
+        (0 | 1, 11) => (&["malformed 40.1 Some(StepCount)"], &[]),
         (0 | 1, 12) => (READER_ENDED, EXITED),
-        (2 | 3, 0) => (&["aborted 12"], &[]),
+        (2, 0) => (&["aborted request 5 of 40.1"], &[]),
+        (3, 0) => (&["aborted a request never sent"], &[]),
         _ => (&[], &[]),
     }
 }
@@ -330,11 +334,11 @@ fn a_job_that_gives_up_at_any_wait_sends_its_key_once_and_says_nothing() {
             let mut rig = waiting(from);
             let ended = end(&mut rig);
             let next = ended.and(rig.step(Input::Probe(says("next"))));
-            let gave_up = super::effects::lines(&[Decision::GaveUp("probe", at, *why)]);
+            let gave_up = rig.lines(&[Decision::GaveUp("probe", at, *why)]);
             let (before, after) = logged(group, place);
             let logged = [before, &[gave_up[0].as_str()], after].concat();
             // The outpost whose reader ended is logged as ended once it exits.
-            let exited = after == ["exited 6 Deliberate(PipeClosed)"];
+            let exited = after == ["exited 40.1 Deliberate(PipeClosed)"];
             let ended: &[&str] = if exited {
                 &["40 Deliberate(PipeClosed)"]
             } else {
@@ -366,7 +370,7 @@ fn a_job_that_never_waited_gives_up_at_no_place() {
     rig.probe(move |_cx| async move { Err(failed) }).nothing();
     assert_eq!(
         rig.decided(),
-        super::effects::lines(&[Decision::GaveUp("probe", None, failed)])
+        rig.lines(&[Decision::GaveUp("probe", None, failed)])
     );
 }
 
@@ -437,7 +441,7 @@ fn sending_a_key_fails_only_when_it_will_never_be_sent() {
             let why = GaveUp::from(crate::NeverSent);
             assert_eq!(
                 rig.decided(),
-                super::effects::lines(&[Decision::GaveUp("probe", None, why)])
+                rig.lines(&[Decision::GaveUp("probe", None, why)])
             );
         } else {
             assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"], "{key:?}");
@@ -500,7 +504,7 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
             // before the queued focus job; that job gives up on the gone
             // element.
             let aborted = match (key, command, focus) {
-                (Key::Held, true, _) => Some("aborted 11"),
+                (Key::Held, true, _) => Some("aborted a request never sent"),
                 _ => None,
             };
             let gave_up =

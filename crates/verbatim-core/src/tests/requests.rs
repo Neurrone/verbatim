@@ -84,11 +84,11 @@ fn call(rig: &mut Rig) -> Did {
 fn every_ending_of_a_request_reaches_the_job_once() {
     // What each pass logs, in order.
     let mut each_logged = [
-        &["late 6"] as &[&str],
-        &["late 6"] as &[&str],
-        &["late 6"] as &[&str],
-        &["malformed 4 Some(Kind)", "late 6"] as &[&str],
-        &["late 6"] as &[&str],
+        &["late request 1 of 40.1"] as &[&str],
+        &["late request 1 of 40.1"] as &[&str],
+        &["late request 1 of 40.1"] as &[&str],
+        &["malformed 40.1 Some(Kind)", "late request 1 of 40.1"] as &[&str],
+        &["late request 1 of 40.1"] as &[&str],
     ]
     .into_iter();
     for (outcome, said) in [
@@ -122,7 +122,7 @@ fn an_answer_that_does_not_fit_is_refused_and_its_reader_kept() {
     rig.step(Input::Undecoded(outpost)).nothing();
     assert_eq!(
         rig.decided(),
-        ["malformed 4 Some(StepCount)", "malformed 4 None"]
+        ["malformed 40.1 Some(StepCount)", "malformed 40.1 None"]
     );
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
 }
@@ -133,8 +133,8 @@ fn an_answer_that_does_not_fit_is_refused_and_its_reader_kept() {
 fn a_message_that_is_late_or_does_not_decode_is_counted() {
     // What each pass logs, in order.
     let mut each_logged = [
-        &["ended Listener 2", "late 6"] as &[&str],
-        &["malformed 4 None"] as &[&str],
+        &["ended Listener.1", "late request 1 of 40.1"] as &[&str],
+        &["malformed 40.1 None"] as &[&str],
     ]
     .into_iter();
     let kept = [true, false].map(|late| {
@@ -188,7 +188,7 @@ fn a_chain_of_requests_shares_one_due_time_from_the_first() {
             "launch Listener"
         ]
     );
-    assert_eq!(rig.decided(), ["ended Listener 2"]);
+    assert_eq!(rig.decided(), ["ended Listener.1"]);
 }
 
 #[test]
@@ -231,9 +231,9 @@ fn a_question_to_a_reader_that_waits_to_be_run_again_ends_at_once() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 4",
-            "exited 4 Deliberate(PipeClosed)",
-            "ended 40 6"
+            "ended 40.1",
+            "exited 40.1 Deliberate(PipeClosed)",
+            "ended 40.2"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -253,7 +253,7 @@ fn reading<F: Future<Output = Result<(), GaveUp>> + 'static>(
 fn a_command_alone_ends_a_caret_pass() {
     type Arrives = fn(&mut Rig) -> Did;
     // What each pass logs, in order.
-    let mut each_logged = [&["aborted 11"] as &[&str], &[], &[]].into_iter();
+    let mut each_logged = [&["aborted request 4 of 40.1"] as &[&str], &[], &[]].into_iter();
     let arrivals: [(Arrives, _); 3] = [
         (|rig| unheld(rig, says("later")), Some("say later")),
         // A focus waits for the next pass, which sees it
@@ -305,7 +305,7 @@ fn a_caret_watch_asked_behind_a_command_is_never_sent() {
     let did = ["keys held 1", "say Withdrawn", "say later"];
     assert_eq!(rig.answer(APP, caret_read()), did);
     let aborted = Decision::Aborted(fixtures::request(11));
-    assert_eq!(rig.decided(), super::effects::lines(&[aborted]));
+    assert_eq!(rig.decided(), rig.lines(&[aborted]));
 }
 
 /// The question is no watch, so the waiting command does not end it.
@@ -331,7 +331,7 @@ fn a_job_may_ask_again_after_its_caret_watch_ended() {
         ["ask 40 Activate"]
     );
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say later"]);
-    assert_eq!(rig.decided(), ["aborted 11"]);
+    assert_eq!(rig.decided(), ["aborted request 4 of 40.1"]);
 }
 
 /// A reader with nothing asked of it hears how far Core is once its window
@@ -440,7 +440,7 @@ fn core_and_its_peers_agree_on_the_requests_out() {
     requests_agree(&rig, "its reader ended");
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }

@@ -184,9 +184,9 @@ fn a_key_held_as_the_focuss_outpost_ends_keeps_keys_held() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
+            "ended 40.1",
+            "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
+            "exited 40.1 Deliberate(PipeClosed)"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -230,9 +230,9 @@ fn a_key_queued_as_the_focuss_outpost_ends_goes_by_its_release_with_the_keys_beh
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
+            "ended 40.1",
+            "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
+            "exited 40.1 Deliberate(PipeClosed)"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);

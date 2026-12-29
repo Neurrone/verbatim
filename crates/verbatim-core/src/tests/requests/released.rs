@@ -44,7 +44,7 @@ fn a_malformed_answers_nodes_are_let_go_of() {
         ["say Err(Malformed)", "ask 40 Activate"]
     );
     assert_eq!(rig.keeps(APP), ids(&[]));
-    assert_eq!(rig.decided(), ["malformed 4 Some(Kind)"]);
+    assert_eq!(rig.decided(), ["malformed 40.1 Some(Kind)"]);
 }
 
 /// Nothing of Core's takes the node a terminal's change names, nor the
@@ -139,7 +139,7 @@ fn a_question_refused_or_never_sent_lets_go_of_what_it_names() {
             assert_eq!(rig.keeps(APP), ids(&[1]));
             let refused = ["say Err(Unanswered(Malformed))", "ask 50 Activate"];
             assert_eq!(rig.answer(APP, Outcome::Refused), refused);
-            assert_eq!(rig.decided(), ["malformed 4 Some(Kind)"]);
+            assert_eq!(rig.decided(), ["malformed 40.1 Some(Kind)"]);
         } else {
             let unsent = ["say Err(Unanswered(NotThere))", "ask 50 Activate"];
             assert_eq!(rig.answer(APP, found(1)), unsent);
@@ -169,8 +169,8 @@ fn an_ended_readers_element_in_a_record_is_held_of_no_later_run() {
     assert_eq!(
         rig.decided(),
         [
-            "ended Listener 2",
-            "exited 2 Deliberate(PipeClosed)",
+            "ended Listener.1",
+            "exited Listener.1 Deliberate(PipeClosed)",
             "no object Gone"
         ]
     );

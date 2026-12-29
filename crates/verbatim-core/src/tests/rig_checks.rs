@@ -44,7 +44,7 @@ fn an_outpost_ending_no_test_read_fails_at_the_rigs_end() {
     rig.step(Input::Exited(outpost, closed)).nothing();
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
     );
 }
 

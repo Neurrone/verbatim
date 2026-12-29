@@ -224,7 +224,7 @@ fn a_reader_ended_mid_round_answers_its_barrier() {
     assert_eq!(answered(&answers), None);
     assert_eq!(
         rig.decided(),
-        ["ended 50 8", "exited 8 Deliberate(PipeClosed)"]
+        ["ended 50.1", "exited 50.1 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["50 Deliberate(PipeClosed)"]);
 }
@@ -336,7 +336,7 @@ fn a_quit_cuts_speech_then_exits_with_the_exit_sound() {
     );
     rig.step(Input::Quit(Leaving::Quit)).nothing();
     rig.step(Input::Quit(Leaving::Replaced)).nothing();
-    assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 6"]);
+    assert_eq!(rig.decided(), ["ended Listener.1", "ended 40.1"]);
 }
 
 /// With the start and exit sounds off, Core plays neither, and a quit still
@@ -382,7 +382,7 @@ fn a_replacement_exits_with_no_sound() {
     let did = rig.step(Input::Quit(Leaving::Replaced));
     assert_eq!(did, ["close gone", "close gone", "exit silently"]);
     rig.step(Input::Quit(Leaving::Quit)).nothing();
-    assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 6"]);
+    assert_eq!(rig.decided(), ["ended Listener.1", "ended 40.1"]);
 }
 
 /// With no focus committed, the report has none, and the queue nothing
@@ -593,7 +593,7 @@ fn a_quit_releases_the_keys_held_before_it_exits() {
             "exit with the exit sound"
         ]
     );
-    assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 6"]);
+    assert_eq!(rig.decided(), ["ended Listener.1", "ended 40.1"]);
 }
 
 /// A child whose launch is still asked at the quit does not hold Core's

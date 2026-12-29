@@ -287,7 +287,7 @@ fn empty_speech_and_speech_about_a_control_the_focus_left_are_not_said() {
     rig.does(move |cx| cx.say_about(&older, "late")).nothing();
     assert_eq!(
         rig.decided(),
-        super::effects::lines(&[Decision::NotFocused(NotKept::Speech)])
+        rig.lines(&[Decision::NotFocused(NotKept::Speech)])
     );
     assert_eq!(kept(&rig), (3, 3));
 }
@@ -637,7 +637,7 @@ fn speech_about_a_menu_item_the_focus_left_is_said_while_its_menu_is_focused() {
     rig.does(move |cx| cx.say_about(&item, "later")).nothing();
     assert_eq!(
         rig.decided(),
-        super::effects::lines(&[Decision::NotFocused(NotKept::Speech)])
+        rig.lines(&[Decision::NotFocused(NotKept::Speech)])
     );
 }
 

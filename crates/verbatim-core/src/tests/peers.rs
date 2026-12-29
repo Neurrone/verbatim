@@ -56,7 +56,7 @@ fn an_answer_from_a_peer_the_request_did_not_go_to_is_dropped() {
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let number = rig.last(APP);
     rig.late().answers(OTHER, number, activated()).nothing();
-    assert_eq!(rig.decided(), ["late 8"]);
+    assert_eq!(rig.decided(), ["late request 1 of 40.1"]);
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
 }
 
@@ -75,7 +75,7 @@ fn a_request_waiting_for_its_reader_is_answered_at_the_readers_start_deadline() 
     ];
     assert_eq!(rig.pass(verbatim_model::HANDLING_DEADLINE), given_up);
     assert_eq!(rig.ready(APP), ["assign 40"]);
-    assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 4"]);
+    assert_eq!(rig.decided(), ["ended Listener.1", "ended 40.1"]);
 }
 
 /// A peer that fails is run again at once, then after a wait that doubles.
@@ -93,7 +93,7 @@ fn a_peer_that_fails_before_its_ready_ends_what_waited_and_is_run_again() {
         rig.pass(just_under(Duration::from_secs(wait))).nothing();
         assert_eq!(rig.pass(Duration::from_micros(1)), again);
     }
-    assert_eq!(rig.decided(), ["ended 40 4", "ended 40 6", "ended 40 7"]);
+    assert_eq!(rig.decided(), ["ended 40.1", "ended 40.2", "ended 40.3"]);
 }
 
 #[test]
@@ -132,9 +132,9 @@ fn a_peer_served_while_its_replacement_waits_is_run_once_the_wait_ends() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 4",
-            "exited 4 Deliberate(PipeClosed)",
-            "ended 40 6"
+            "ended 40.1",
+            "exited 40.1 Deliberate(PipeClosed)",
+            "ended 40.2"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -176,24 +176,24 @@ fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_ag
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "exited 6 Deliberate(PipeClosed)",
-            "ended 40 10",
-            "exited 10 Deliberate(PipeClosed)",
-            "ended 40 12",
-            "exited 12 Deliberate(PipeClosed)",
-            "ended 40 16",
-            "exited 16 Deliberate(PipeClosed)",
-            "ended 40 20",
-            "exited 20 Deliberate(PipeClosed)",
-            "ended 40 28",
-            "exited 28 Deliberate(PipeClosed)",
-            "ended 40 40",
-            "exited 40 Deliberate(PipeClosed)",
-            "ended 40 62",
-            "exited 62 Deliberate(PipeClosed)",
-            "ended 40 84",
-            "exited 84 Deliberate(PipeClosed)"
+            "ended 40.1",
+            "exited 40.1 Deliberate(PipeClosed)",
+            "ended 40.2",
+            "exited 40.2 Deliberate(PipeClosed)",
+            "ended 40.3",
+            "exited 40.3 Deliberate(PipeClosed)",
+            "ended 40.4",
+            "exited 40.4 Deliberate(PipeClosed)",
+            "ended 40.5",
+            "exited 40.5 Deliberate(PipeClosed)",
+            "ended 40.6",
+            "exited 40.6 Deliberate(PipeClosed)",
+            "ended 40.7",
+            "exited 40.7 Deliberate(PipeClosed)",
+            "ended 40.8",
+            "exited 40.8 Deliberate(PipeClosed)",
+            "ended 40.9",
+            "exited 40.9 Deliberate(PipeClosed)"
         ]
     );
     assert_eq!(
@@ -233,7 +233,9 @@ fn a_new_generation_starts_afresh() {
     let told = rig.read(|core| format!("{:?}", core.features.probe.told()));
     assert_eq!(
         told,
-        r#"[Happened { kind: UiaElementSelected, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(2))") }]"#
+        format!(
+            "[Happened {{ kind: UiaElementSelected, to: Some(\"Id {{ keeper: Root, number: 7 }} of {old:?}\") }}]"
+        )
     );
     assert_eq!(
         rig.probe(|mut cx| async move {
@@ -252,7 +254,10 @@ fn a_new_generation_starts_afresh() {
     assert_eq!(rig.peers[&new].held, held);
     assert_eq!(
         rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "ended Listener.1",
+            "exited Listener.1 Deliberate(PipeClosed)"
+        ]
     );
 }
 
@@ -280,21 +285,23 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     let told = rig.read(|core| format!("{:?}", core.features.probe.told()));
     assert_eq!(
         told,
-        r#"[Happened { kind: UiaElementSelected, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(2))") }]"#
+        format!(
+            "[Happened {{ kind: UiaElementSelected, to: Some(\"Id {{ keeper: Root, number: 7 }} of {listener:?}\") }}]"
+        )
     );
     let watch = format!(
-        "watch {} ended Unanswered(ReaderEnded)",
-        super::rig::number(watch)
+        "watch by {} ended Unanswered(ReaderEnded)",
+        rig.names.request(watch)
     );
     let logged = [
-        "ended Listener 2",
-        "exited 2 Deliberate(PipeClosed)",
-        "ended 40 6",
+        "ended Listener.1",
+        "exited Listener.1 Deliberate(PipeClosed)",
+        "ended 40.1",
         &watch,
     ];
     assert_eq!(
         rig.decided(),
-        [&logged[..], &["exited 6 Deliberate(PipeClosed)"]].concat()
+        [&logged[..], &["exited 40.1 Deliberate(PipeClosed)"]].concat()
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -315,13 +322,13 @@ fn a_readers_end_ends_its_follow_once() {
             rig.step(Input::Outpost(outpost, late)),
             ["open 40", "launch Outpost"]
         );
-        let follow = super::rig::number(follow);
-        let ended = format!("watch {follow} ended Unanswered(ReaderEnded)");
+        let follow = rig.names.request(follow);
+        let ended = format!("watch by {follow} ended Unanswered(ReaderEnded)");
         let late = format!("late {follow}");
         let logged = [
-            "ended 40 4",
+            "ended 40.1",
             &ended,
-            "exited 4 Deliberate(PipeClosed)",
+            "exited 40.1 Deliberate(PipeClosed)",
             &late,
         ];
         assert_eq!(rig.decided(), logged, "told {told}");
@@ -371,8 +378,8 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     assert_eq!(
         rig.decided(),
         [
-            "ended Listener 2",
-            "exited 2 Deliberate(PipeClosed)",
+            "ended Listener.1",
+            "exited Listener.1 Deliberate(PipeClosed)",
             "no object Gone"
         ]
     );
@@ -403,7 +410,7 @@ fn a_probed_peer_that_stays_silent_is_ended_and_run_again() {
     );
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -413,11 +420,11 @@ fn a_probed_peer_whose_answer_is_malformed_is_ended() {
     // What each pass logs, in order.
     let mut each_logged = [
         &[
-            "malformed 4 Some(Kind)",
-            "ended 40 4",
-            "exited 4 Deliberate(PipeClosed)",
+            "malformed 40.1 Some(Kind)",
+            "ended 40.1",
+            "exited 40.1 Deliberate(PipeClosed)",
         ] as &[&str],
-        &["ended 40 4", "exited 4 Deliberate(PipeClosed)"] as &[&str],
+        &["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"] as &[&str],
     ]
     .into_iter();
     let mut each_ended = [
@@ -454,7 +461,10 @@ fn a_probed_peer_that_sends_a_message_is_waited_for_again() {
     assert_eq!(rig.pass(Duration::from_micros(1)), did);
     assert_eq!(
         rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "ended Listener.1",
+            "exited Listener.1 Deliberate(PipeClosed)"
+        ]
     );
 }
 
@@ -463,11 +473,11 @@ fn a_peer_is_ended_for_its_vitals() {
     // What each pass logs, in order.
     let mut each_logged = [
         &[],
-        &["ended 40 4", "exited 4 Deliberate(PipeClosed)"] as &[&str],
+        &["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"] as &[&str],
         &[
-            "malformed 4 Some(Kind)",
-            "ended 40 4",
-            "exited 4 Deliberate(PipeClosed)",
+            "malformed 40.1 Some(Kind)",
+            "ended 40.1",
+            "exited 40.1 Deliberate(PipeClosed)",
         ] as &[&str],
     ]
     .into_iter();
@@ -508,9 +518,9 @@ fn an_applications_exit_lets_go_of_its_outpost() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "exited 6 Deliberate(PipeClosed)",
-            "not opened 40 10 Gone"
+            "ended 40.1",
+            "exited 40.1 Deliberate(PipeClosed)",
+            "not opened 40.2 Gone"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -533,7 +543,11 @@ fn a_message_of_an_ended_generation_is_dropped() {
     rig.step(Input::Outpost(outpost, answer)).nothing();
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)", "late 6"]
+        [
+            "ended 40.1",
+            "exited 40.1 Deliberate(PipeClosed)",
+            "late request 1 of 40.1"
+        ]
     );
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let held = &rig.peers[&rig.generation(APP)].held;
@@ -552,7 +566,7 @@ fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     assert_eq!(
         rig.decided(),
-        super::effects::lines(&[
+        rig.lines(&[
             Decision::Malformed(outpost, Some(Malformed::Kind)),
             Decision::Ended(APP.peer(), outpost),
             Decision::Exited(outpost, closed),
@@ -592,7 +606,7 @@ fn a_time_that_has_come_is_asked_for_again() {
     assert_eq!(rig.reducer.next_due().map(Wake::at), Some(due));
     assert_eq!(
         rig.decided(),
-        super::effects::lines(&[
+        rig.lines(&[
             Decision::Ended(APP.peer(), outpost),
             Decision::Exited(outpost, closed)
         ])
@@ -631,10 +645,7 @@ fn a_message_its_pair_or_request_does_not_carry_is_refused() {
     let tell = super::inputs::follow_change(EventKind::NameChange, 7);
     rig.followed(APP, call, tell).nothing();
     let malformed = Decision::Malformed(outpost, Some(Malformed::Kind));
-    assert_eq!(
-        rig.decided(),
-        super::effects::lines(&[malformed.clone(), malformed])
-    );
+    assert_eq!(rig.decided(), rig.lines(&[malformed.clone(), malformed]));
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
 }
 
@@ -657,7 +668,7 @@ fn a_starting_childs_answer_to_another_request_is_malformed() {
     let other = fixtures::outpost(fixtures::ended(fixtures::request(77), activated()));
     rig.step(Input::Outpost(outpost, other)).nothing();
     let malformed = Decision::Malformed(outpost, Some(Malformed::Kind));
-    assert_eq!(rig.decided(), super::effects::lines(&[malformed]));
+    assert_eq!(rig.decided(), rig.lines(&[malformed]));
 }
 
 /// The listener takes no follow, which is the outposts' alone:
@@ -727,7 +738,10 @@ fn the_listener_ending_under_a_plain_focus_retakes_nothing() {
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
     assert_eq!(
         rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "ended Listener.1",
+            "exited Listener.1 Deliberate(PipeClosed)"
+        ]
     );
     assert!(super::focus::held(&mut rig).detached);
     assert_eq!(
@@ -736,7 +750,7 @@ fn the_listener_ending_under_a_plain_focus_retakes_nothing() {
     );
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     assert_eq!(rig.ready(APP), ["assign 40"]);
-    let ended = ["ended 40 6", "exited 6 Deliberate(PipeClosed)"];
+    let ended = ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"];
     assert_eq!(rig.decided(), ended);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
     assert!(super::focus::held(&mut rig).detached);

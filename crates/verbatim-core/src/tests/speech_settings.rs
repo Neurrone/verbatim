@@ -280,7 +280,7 @@ fn quick_steps_are_saved_once_by_the_newest_answer() {
         ]
     );
     answered(&mut rig, first, &but(&[("rate", "55")])).nothing();
-    assert_eq!(rig.decided(), [format!("late {first}")]);
+    assert_eq!(rig.decided(), ["late speech 2"]);
     let wanted = [("rate", "60"), ("pitch", "45")];
     assert_eq!(ring(&mut rig), rung(&but(&wanted)));
     let newest = last(&rig);
@@ -295,7 +295,7 @@ fn quick_steps_are_saved_once_by_the_newest_answer() {
         ]
     );
     answered(&mut rig, newest, &but(&wanted)).nothing();
-    assert_eq!(rig.decided(), [format!("late {newest}")]);
+    assert_eq!(rig.decided(), ["late speech 4"]);
 }
 
 /// Up and back down: the second starts from the value asked, so it is sent,
@@ -332,7 +332,7 @@ fn an_answer_that_waits_behind_a_newer_step_is_late() {
     let did = answered(&mut rig, first, &but(&[("rate", "55")]));
     assert_eq!(did, ["apply speech espeak rate Number(60), onecore"]);
     rig.pass(PUMP_MAX_DELAY).nothing();
-    assert_eq!(rig.decided(), [format!("late {first}")]);
+    assert_eq!(rig.decided(), ["late speech 2"]);
 }
 
 /// A value the answer gives otherwise was refused, clamped or dropped at a

@@ -350,7 +350,7 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
         );
         // Logged once, as the count first passes the most.
         let logged: &[&str] = if read == 4 {
-            &["many held 4 16384"]
+            &["many held 40.1 16384"]
         } else {
             &[]
         };
@@ -518,7 +518,7 @@ fn a_queued_jobs_question_is_not_sent_when_the_reader_it_names_ends() {
     );
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }

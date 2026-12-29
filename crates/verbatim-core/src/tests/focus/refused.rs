@@ -91,7 +91,7 @@ fn a_focus_left_while_its_program_hangs_leaves_the_record_as_it_was() {
     assert_eq!(
         rig.decided(),
         [
-            "left 13",
+            "left request 3 of 40.1",
             "gave up focus after waiting: GaveUp(Unanswered(Left))"
         ]
     );

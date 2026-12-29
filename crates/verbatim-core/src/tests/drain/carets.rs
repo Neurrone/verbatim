@@ -277,7 +277,7 @@ fn an_msaa_caret_event_runs_on_its_focus_of_other_ids_after_a_reattach() {
         crate::tests::pump::watched(&mut rig),
         [EventKind::SystemCaret]
     );
-    let ends = ["ended 40 6", "exited 6 Deliberate(PipeClosed)"];
+    let ends = ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"];
     assert_eq!(rig.decided(), ends);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -475,9 +475,9 @@ fn a_drawn_focus_whose_reader_ends_before_its_turn_read_is_answered_ends_logged(
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
+            "ended 40.1",
             "gave up focus after waiting: GaveUp(Unanswered(ReaderEnded))",
-            "exited 6 Deliberate(PipeClosed)"
+            "exited 40.1 Deliberate(PipeClosed)"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -507,7 +507,7 @@ fn an_msaa_focus_is_attached_again_silently_at_its_programs_new_outpost() {
     // Its WinEvents are heard without a watch at its outpost.
     answers(&mut rig, vec![Done::Read(found)]).nothing();
     assert!(rig.read(|core| core.focus().caret_focus().is_some()));
-    let ends = ["ended 40 6", "exited 6 Deliberate(PipeClosed)"];
+    let ends = ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"];
     assert_eq!(rig.decided(), ends);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }

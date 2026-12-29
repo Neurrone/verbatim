@@ -300,7 +300,10 @@ fn a_reload_is_answered_once_whatever_becomes_of_its_listener() {
     rig.listening_asking([READS]);
     let listener = rig.generation(Peer::Listener);
     assert_eq!(rig.rules.get(&listener), Some(&number(2)));
-    let ended = ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"];
+    let ended = [
+        "ended Listener.1",
+        "exited Listener.1 Deliberate(PipeClosed)",
+    ];
     assert_eq!(rig.decided(), ended);
 
     // Launched, not yet up.
@@ -329,7 +332,7 @@ fn a_reload_is_answered_once_whatever_becomes_of_its_listener() {
     assert_eq!(did[2..], [EXCEL, "launch Listener"]);
     let decided = rig.decided();
     assert!(
-        decided.contains(&"ended Listener 2".to_owned()),
+        decided.contains(&"ended Listener.1".to_owned()),
         "{decided:?}"
     );
     assert_eq!(done(&answers).0, 2);
@@ -360,7 +363,7 @@ fn a_reload_waits_for_no_outpost() {
     ends(&mut rig, 2, &[READS]);
     answered(&mut rig, FocusWindowRead::Gone).nothing();
     assert_eq!(done(&answers).0, 2);
-    assert_eq!(rig.decided(), ["ended 40 6", "no object Gone"]);
+    assert_eq!(rig.decided(), ["ended 40.1", "no object Gone"]);
 }
 
 /// A second reload is refused while one is read or waits for the listener, and
@@ -651,5 +654,5 @@ fn a_reload_under_way_is_neither_quiet_nor_idle() {
     assert!(past_answer(uses(&mut rig, 3, 2)).0);
     assert_eq!(done(&answers).0, 3);
     assert_eq!(uses(&mut rig, 2, 2), ["close gone"]);
-    assert_eq!(rig.decided()[0], "malformed 2 Some(Generation)");
+    assert_eq!(rig.decided()[0], "malformed Listener.1 Some(Generation)");
 }

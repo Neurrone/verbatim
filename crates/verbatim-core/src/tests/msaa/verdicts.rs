@@ -462,7 +462,7 @@ fn a_ui_automation_focus_whose_completion_fails_keeps_its_judgement_as_it_arrive
     assert_eq!(standing(&mut rig), None);
     assert_eq!(
         rig.decided(),
-        ["refused UiaWindow", "malformed 6 Some(StepCount)"]
+        ["refused UiaWindow", "malformed 40.1 Some(StepCount)"]
     );
 }
 
@@ -679,7 +679,7 @@ fn an_answer_that_does_not_parse_writes_no_probe() {
     assert_eq!(
         rig.decided(),
         [
-            "malformed 6 Some(StepCount)",
+            "malformed 40.1 Some(StepCount)",
             "refused Unread(Unanswered(Malformed))"
         ]
     );

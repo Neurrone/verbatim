@@ -454,15 +454,16 @@ fn a_synthesizer_fallen_back_to_is_said_before_the_first_focus_or_in_turn_after_
 #[test]
 fn an_answer_about_speech_that_core_does_not_await_is_late() {
     let mut rig = unanswered();
-    let answer = |of| super::effects::runs(fixtures::request(of), ids::ESPEAK);
-    rig.step(answer(9)).nothing();
-    assert_eq!(rig.decided(), ["late 9"]);
+    let asked = rig.speech_asked.expect("speech was asked");
+    let answer = |of| super::effects::runs(of, ids::ESPEAK);
+    rig.step(answer(fixtures::request(99))).nothing();
+    assert_eq!(rig.decided(), ["late a request never sent"]);
     assert!(rig.read(|core| core.reducer.owes_nothing()));
-    rig.step(answer(1)).nothing();
+    rig.step(answer(asked)).nothing();
     // One that comes once a synthesizer runs is judged in its job's turn.
-    rig.step(answer(1)).nothing();
+    rig.step(answer(asked)).nothing();
     rig.pass(Duration::from_millis(10)).nothing();
-    assert_eq!(rig.decided(), ["late 1"]);
+    assert_eq!(rig.decided(), ["late speech 1"]);
 }
 
 /// What the shell has said is said by a job of its own, in the queue's turn and

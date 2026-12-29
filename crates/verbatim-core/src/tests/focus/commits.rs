@@ -119,9 +119,9 @@ fn a_node_search_a_commit_overtook_has_the_focus_read_again() {
 
 /// What Core logs of the end of the committed focus's outpost.
 const ENDED: [&str; 3] = [
-    "ended 40 6",
-    "watch 10 ended Unanswered(ReaderEnded)",
-    "exited 6 Deliberate(PipeClosed)",
+    "ended 40.1",
+    "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
+    "exited 40.1 Deliberate(PipeClosed)",
 ];
 
 /// The committed focus's outpost ends.

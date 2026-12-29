@@ -320,7 +320,7 @@ fn a_device_named_while_one_is_out_is_refused_alone() {
         assert_eq!(device_answered(&mut rig, 9, true), ["save for 1"]);
         assert_eq!(devices_saved(&rig), ["default", "default", "speakers"]);
         device_answered(&mut rig, 9, false).nothing();
-        assert_eq!(rig.decided(), ["late 9"]);
+        assert_eq!(rig.decided(), ["late a request never sent"]);
         // Nothing is out any more.
         let did = keeps(&mut rig, 3, &[(DEVICE, text("headset"))]);
         assert_eq!(did, ["save", &opens_device(10, "headset")]);

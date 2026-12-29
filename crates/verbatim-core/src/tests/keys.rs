@@ -268,7 +268,7 @@ fn a_key_goes_once_however_its_job_ends() {
         &[],
         &[],
         &[],
-        &["ended 40 4", "exited 4 Deliberate(PipeClosed)"] as &[&str],
+        &["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"] as &[&str],
     ]
     .into_iter();
     let mut each_ended = [
@@ -391,7 +391,10 @@ fn an_unsent_caret_key_as_its_reader_ends_goes_once() {
     assert_eq!(rig.pass(Duration::from_secs(1)), ["launch Listener"]);
     assert_eq!(
         rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "ended Listener.1",
+            "exited Listener.1 Deliberate(PipeClosed)"
+        ]
     );
 }
 

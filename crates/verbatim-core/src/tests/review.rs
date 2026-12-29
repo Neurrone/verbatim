@@ -110,7 +110,7 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
     assert_eq!(review(&mut rig), "unset");
     assert_eq!(
         rig.decided(),
-        super::effects::lines(&[Decision::NotFocused(NotKept::Review)])
+        rig.lines(&[Decision::NotFocused(NotKept::Review)])
     );
     assert!(!holds_anchor(&mut rig));
     // The newer commit's range, then an unset for the older: left, unlogged.
@@ -143,9 +143,9 @@ fn the_end_of_the_focuss_reader_drops_the_review_position() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
+            "ended 40.1",
+            "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
+            "exited 40.1 Deliberate(PipeClosed)"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);

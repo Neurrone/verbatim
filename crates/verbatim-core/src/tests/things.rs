@@ -159,7 +159,7 @@ fn a_question_about_what_no_reader_has_is_never_sent() {
     }
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -175,7 +175,7 @@ fn a_question_about_a_program_that_is_gone_opens_it_each_time() {
     }
     assert_eq!(
         rig.decided(),
-        ["not opened 40 5 Gone", "not opened 40 7 Gone"]
+        ["not opened 40.1 Gone", "not opened 40.2 Gone"]
     );
 }
 
@@ -237,13 +237,13 @@ fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
     );
     assert_eq!(
         rig.decided(),
-        super::effects::lines(&[Decision::Ended(APP.peer(), outpost)])
+        rig.lines(&[Decision::Ended(APP.peer(), outpost)])
     );
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
     assert!(!rig.reducer.core().peers().wants(APP.peer()));
-    assert_eq!(rig.decided(), ["exited 6 Deliberate(PipeClosed)"]);
+    assert_eq!(rig.decided(), ["exited 40.1 Deliberate(PipeClosed)"]);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
@@ -254,11 +254,11 @@ fn an_exit_told_before_its_readers_end_or_after_it_leaves_the_same() {
         // Told after it left, the exit is of a program whose outpost Core
         // had begun to run again, which it ends unlaunched.
         let again: &[&str] = if told == 2 {
-            &["not opened 40 8 Gone"]
+            &["not opened 40.2 Gone"]
         } else {
             &[]
         };
-        let logged = [&["ended 40 6", "exited 6 Deliberate(PipeClosed)"], again].concat();
+        let logged = [&["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"], again].concat();
         assert_eq!(rig.decided(), logged, "told {told}");
         assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"], "told {told}");
         let peers = format!("{:?}", rig.reducer.core().peers());
@@ -277,7 +277,7 @@ fn a_program_with_a_closed_ones_number_gets_its_own_reader() {
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     assert_eq!(
         rig.decided(),
-        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -301,7 +301,7 @@ fn a_reader_that_hangs_as_it_starts_is_ended_and_run_again() {
         Decision::Ended(Peer::Listener, started[0]),
         Decision::Ended(APP.peer(), started[1]),
     ];
-    assert_eq!(rig.decided(), super::effects::lines(&ended));
+    assert_eq!(rig.decided(), rig.lines(&ended));
 }
 
 /// A reader launched that does not answer its first `Ping` by its deadline
@@ -321,7 +321,7 @@ fn a_reader_launched_that_never_answers_is_closed_and_run_again() {
     assert_ne!(rig.generation(APP), started);
     assert_eq!(
         rig.decided(),
-        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }

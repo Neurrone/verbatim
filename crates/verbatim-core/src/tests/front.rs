@@ -104,7 +104,7 @@ fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front()
     rig.goes_to(&[3]);
     assert_eq!(rig.pass(SWITCHED), ["say next"]);
     assert_eq!(rig.ready(APP), ["assign 40"]);
-    assert_eq!(rig.decided(), ["left 5"]);
+    assert_eq!(rig.decided(), ["left a request never sent"]);
 }
 
 /// The user was in its window, and goes to another, whose read waits.
@@ -123,7 +123,7 @@ fn a_withdrawn_call_in_the_way_is_stopped_once() {
     rig.answer(APP, activated()).nothing();
     assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
     rig.pass(SWITCHED).nothing();
-    assert_eq!(rig.decided(), ["ended Listener 2"]);
+    assert_eq!(rig.decided(), ["ended Listener.1"]);
 }
 
 /// Work that failed is told from work the user left, of which the command that
@@ -134,7 +134,10 @@ fn work_that_failed_is_said_and_work_that_was_left_is_not() {
     // What each pass logs, in order.
     let mut each_logged = [
         &[],
-        &["left 10", "gave up probe after waiting: GaveUp(WorkLeft)"] as &[&str],
+        &[
+            "left work 1",
+            "gave up probe after waiting: GaveUp(WorkLeft)",
+        ] as &[&str],
     ]
     .into_iter();
     let endings: [(Ends, &[&str]); 2] = [
@@ -175,7 +178,7 @@ fn late_blocking_work_is_not_the_next_works_answer() {
         .nothing();
     let work = rig.work.expect("work began");
     assert_eq!(rig.step(Input::worked(work, work::DONE)), ["say None"]);
-    assert_eq!(rig.decided(), ["left 8", "late 8"]);
+    assert_eq!(rig.decided(), ["left work 1", "late work 1"]);
 }
 
 /// Two pieces of held work are out, the first left: its answer, though it holds a
@@ -206,7 +209,7 @@ fn late_held_work_is_not_the_next_works_answer() {
         ["say Ok(Whole(\"new\"))"]
     );
     let left = "gave up probe after waiting: GaveUp(WorkLeft)";
-    assert_eq!(rig.decided(), ["left 8", left, "late 8"]);
+    assert_eq!(rig.decided(), ["left work 1", left, "late work 1"]);
     assert_eq!(rig.probe(reads), [begun]);
     let work = rig.work.expect("work began");
     assert_eq!(answers(&mut rig, work, None), ["say Err(Failed)"]);
@@ -221,7 +224,7 @@ fn work_goes_on_while_the_user_stays() {
     rig.pass(HANDLING_DEADLINE * 2).nothing();
     let work = rig.work.expect("work began");
     assert_eq!(rig.step(Input::worked(work, work::DONE)), ["say None"]);
-    assert_eq!(rig.decided(), ["ended Listener 2"]);
+    assert_eq!(rig.decided(), ["ended Listener.1"]);
 }
 
 /// Running what is pending, or blocking work, starts a chain's time again.
@@ -229,8 +232,8 @@ fn work_goes_on_while_the_user_stays() {
 fn another_kind_of_wait_starts_the_time_again() {
     // What each pass logs, in order.
     let mut each_logged = [
-        &["ended Listener 2"] as &[&str],
-        &["ended Listener 2"] as &[&str],
+        &["ended Listener.1"] as &[&str],
+        &["ended Listener.1"] as &[&str],
     ]
     .into_iter();
     for pumps in [true, false] {
@@ -294,11 +297,11 @@ fn a_read_goes_on_under_a_pop_up_its_window_owns() {
 fn a_wait_is_given_up_once_neither_window_is_in_use() {
     // What each pass logs, in order.
     let mut each_logged = [
-        &["left 8"] as &[&str],
-        &["left 10"] as &[&str],
-        &["ended Listener 2"] as &[&str],
-        &["ended Listener 2"] as &[&str],
-        &["ended Listener 2"] as &[&str],
+        &["left request 1 of 40.1"] as &[&str],
+        &["left request 3 of 40.1"] as &[&str],
+        &["ended Listener.1"] as &[&str],
+        &["ended Listener.1"] as &[&str],
+        &["ended Listener.1"] as &[&str],
     ]
     .into_iter();
     let left = ["say Left", "cancel 40 Withdrawn"];
@@ -346,17 +349,17 @@ fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
     // What each pass logs, in order.
     let mut each_logged = [
         &[],
-        &["left 8"] as &[&str],
+        &["left request 1 of 40.1"] as &[&str],
         &[
-            "ended 50 6",
-            "watch 9 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)",
+            "ended 50.1",
+            "watch by request 2 of 50.1 ended Unanswered(ReaderEnded)",
+            "exited 50.1 Deliberate(PipeClosed)",
         ] as &[&str],
         &[
-            "ended 50 6",
-            "watch 9 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)",
-            "left 11",
+            "ended 50.1",
+            "watch by request 2 of 50.1 ended Unanswered(ReaderEnded)",
+            "exited 50.1 Deliberate(PipeClosed)",
+            "left request 1 of 40.1",
         ] as &[&str],
     ]
     .into_iter();
@@ -417,7 +420,7 @@ fn a_job_waiting_behind_a_slow_read_still_reads() {
         ["say Left", "ask 50 Activate", "cancel 40 Withdrawn"]
     );
     assert_eq!(rig.answer(OTHER, activated()), ["say Ok(None)"]);
-    assert_eq!(rig.decided(), ["left 8"]);
+    assert_eq!(rig.decided(), ["left request 1 of 40.1"]);
 }
 
 /// As the shell list's walk does, which its record asks for.
@@ -430,7 +433,7 @@ fn giving_up_ends_no_records_request() {
     assert_eq!(rig.pass(SWITCHED), ["say Left", "cancel 50 Withdrawn"]);
     rig.answer(APP, activated()).nothing();
     assert_eq!(rig.woke(), [Woke::Answered]);
-    assert_eq!(rig.decided(), ["left 9"]);
+    assert_eq!(rig.decided(), ["left request 1 of 50.1"]);
 }
 
 /// The check is due already, for a record's request.
@@ -445,7 +448,7 @@ fn a_wait_is_given_half_a_second_of_its_own() {
     let asked = rig.last(OTHER);
     assert_eq!(rig.checked, [[called, asked]]);
     assert_eq!(rig.pass(CHECK), ["say Left", "cancel 50 Withdrawn"]);
-    assert_eq!(rig.decided(), ["left 9"]);
+    assert_eq!(rig.decided(), ["left request 1 of 50.1"]);
 }
 
 #[test]
@@ -494,8 +497,8 @@ fn a_switch_ends_no_healthy_work() {
 fn work_with_no_focus_ends_at_the_deadline() {
     // What each pass logs, in order.
     let mut each_logged = [
-        &["ended Listener 2", "left 8"] as &[&str],
-        &["ended Listener 2"] as &[&str],
+        &["ended Listener.1", "left work 1"] as &[&str],
+        &["ended Listener.1"] as &[&str],
     ]
     .into_iter();
     for focused in [false, true] {
@@ -532,7 +535,7 @@ fn a_check_waits_for_the_last_ones_answer() {
 #[test]
 fn a_checks_answer_is_taken_in_order() {
     // What each pass logs, in order.
-    let mut each_logged = [&["left 9"] as &[&str], &[]].into_iter();
+    let mut each_logged = [&["left request 2 of 40.1"] as &[&str], &[]].into_iter();
     for (hung, said) in [(false, "say Left"), (true, "say NotResponding")] {
         let mut rig = in_window(3);
         assert_eq!(call(&mut rig, 1), ["ask 40 Activate"]);
@@ -554,12 +557,12 @@ fn a_checks_answer_is_taken_in_order() {
 fn an_older_request_is_stopped_when_it_is_in_the_way() {
     // What each pass logs, in order.
     let mut each_logged = [
-        &["left 8"] as &[&str],
-        &["left 10"] as &[&str],
+        &["left request 1 of 40.1"] as &[&str],
+        &["left request 1 of 40.1"] as &[&str],
         &[],
         &[],
         &[],
-        &["left 10"] as &[&str],
+        &["left request 3 of 40.1"] as &[&str],
         &[],
     ]
     .into_iter();
@@ -625,7 +628,7 @@ fn a_request_frees_its_reader_half_a_second_after_it_was_sent() {
     let (called, read) = (rig.asked[rig.asked.len() - 2].1, rig.last(APP));
     assert_eq!(rig.checked, [[called, read]; 2]);
     assert_eq!(rig.pass(CHECK), ["cancel 40 ForegroundStop"]);
-    assert_eq!(rig.decided(), ["left 5"]);
+    assert_eq!(rig.decided(), ["left request 1 of 40.1"]);
 }
 
 /// What withdraws a request about window 1.
@@ -636,8 +639,8 @@ fn a_withdrawn_request_in_the_way_is_stopped_whatever_withdrew_it() {
     // What each pass logs, in order.
     let mut each_logged = [
         &[],
-        &["left 8"] as &[&str],
-        &["ended Listener 2"] as &[&str],
+        &["left request 1 of 40.1"] as &[&str],
+        &["ended Listener.1"] as &[&str],
         &[],
     ]
     .into_iter();
@@ -766,7 +769,7 @@ fn calls_of(rig: &mut Rig) {
 #[test]
 fn the_listener_is_freed_by_program_and_not_by_window() {
     // What each pass logs, in order.
-    let mut each_logged = [&["left 10"] as &[&str], &[]].into_iter();
+    let mut each_logged = [&["left request 1 of Listener.1"] as &[&str], &[]].into_iter();
     for (newer, stops) in [(60, true), (70, false)] {
         let mut rig = in_window(3);
         rig.listening();
@@ -825,7 +828,7 @@ fn an_older_result_forgets_no_newer_withdrawn_request() {
     rig.answers(APP, older, activated()).nothing();
     assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
     assert_eq!(rig.pass(CHECK), ["cancel 40 ForegroundStop"]);
-    assert_eq!(rig.decided(), ["left 9"]);
+    assert_eq!(rig.decided(), ["left request 2 of 40.1"]);
 }
 
 #[test]
@@ -851,7 +854,7 @@ fn an_outpost_that_ends_a_watch_is_kept() {
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     rig.answer(APP, Outcome::Ended).nothing();
     let ended = Decision::WatchEnded(rig.last(APP), WatchEnd::Followed);
-    assert_eq!(rig.decided(), super::effects::lines(&[ended]));
+    assert_eq!(rig.decided(), rig.lines(&[ended]));
     assert_eq!(rig.woke(), []);
 }
 
@@ -890,7 +893,7 @@ fn another_window_of_a_frozen_program_speaks_within_a_second() {
         ]
     );
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
-    assert_eq!(rig.decided(), ["left 8"]);
+    assert_eq!(rig.decided(), ["left request 1 of 40.1"]);
 }
 
 /// A record's call to a frozen window of the focus's program stops nothing

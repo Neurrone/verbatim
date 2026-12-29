@@ -66,7 +66,7 @@ fn a_late_result_for_an_older_commit_is_dropped_and_logged() {
     // The old watch and the late call, cancelled together.
     assert_eq!(
         rig.decided(),
-        crate::tests::effects::lines(&[Decision::NotFocused(NotKept::Late(FocusSlot::Probe))])
+        rig.lines(&[Decision::NotFocused(NotKept::Late(FocusSlot::Probe))])
     );
     // A fixture commit leaves the last focus accepted as it was.
     let fixture = Held {

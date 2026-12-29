@@ -26,7 +26,8 @@ use verbatim_settings::dialog::{ChangeNumber, Problem, ToDialog, WaitingKeep};
 use verbatim_settings::gui::ToGui;
 
 use super::inputs::{reasons, vitals, watched};
-use super::rig::{Did, Rig, Synthesizer, number, stray};
+use super::names::Names;
+use super::rig::{Did, Rig, Synthesizer, stray};
 use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
 use crate::probe::{self, Job};
 use crate::{
@@ -101,6 +102,7 @@ impl Rig {
             }
             Effect::Act(ShellAct::Work(work)) => {
                 let (number, _, work) = work.into_parts();
+                self.names.works("work", number);
                 self.work = Some(number);
                 format!("held {work:?}")
             }
@@ -138,6 +140,7 @@ impl Rig {
             Effect::Speech(SpeechAsk::DropStaleSpeech(utterances)) => dropped_stale(&utterances),
             Effect::Speech(SpeechAsk::ApplySpeech { request, asked }) => {
                 self.speech_asked = Some(request);
+                self.names.works("speech", request);
                 let (applied, first) = applied(asked);
                 if self.synthesizer == Synthesizer::RunsAtOnce {
                     self.shell.push_back(runs(request, &first.synthesizer.0));
@@ -177,6 +180,7 @@ impl Rig {
             Effect::Work(work) => {
                 let number = work.number();
                 self.sent_on.push(work.trace());
+                self.names.works("work", number);
                 let work = work.asked();
                 let foreground = matches!(
                     work,
@@ -298,6 +302,7 @@ impl Rig {
             | ToChild::Assigned(ToAssignedOutpost::HeldView(_))
             | ToChild::Unassigned(ToUnassignedOutpost::Handled(_)) => format!("held view {peer}"),
             ToChild::Unassigned(ToUnassignedOutpost::Assign(assigned)) => {
+                self.names.serves(to, Peer::Outpost(assigned.program));
                 let program = assigned.program.pid.get();
                 format!("assign {program}{}", by(&assigned.rules))
             }
@@ -360,6 +365,7 @@ impl Rig {
         self.judged = judged;
         self.deadlines.push(ask.deadline);
         self.asked.push((to, ask.number));
+        self.names.asks(ask.number, to);
         let focus_reads = std::mem::take(&mut self.focus_reads_of);
         self.focus_reads.insert(ask.number, focus_reads);
         Some(format!("ask {peer} {asked}"))
@@ -441,6 +447,13 @@ impl Rig {
         if pooled {
             self.pooled.insert(generation);
         }
+        if own {
+            self.names.serves(generation, Peer::Outpost(OWN));
+        } else if pooled {
+            self.names.serves(generation, Peer::UnassignedOutpost);
+        } else if matches!(kind, ChildKind::Listener) {
+            self.names.serves(generation, Peer::Listener);
+        }
         if own || (pooled && !self.hold_pool) {
             self.shell
                 .push_back(Input::Launched(ticket.launched(stray), CHILD));
@@ -453,6 +466,7 @@ impl Rig {
     /// A program to open for its outpost: it is opened, unless it is to be
     /// found gone.
     fn open(&mut self, generation: PeerGeneration, run: ProcessRun) -> String {
+        self.names.serves(generation, Peer::Outpost(run));
         let opened = if self.unopenable.contains(&run.pid.get()) {
             Input::Unopened(generation, crate::Unopened::Gone)
         } else {
@@ -533,22 +547,17 @@ fn applied(asked: SynthRequest) -> (String, Wanted) {
     )
 }
 
-/// A decision Core logged, as a line: a peer by its name, a job that gave
-/// up by its name and whether it had waited, with no line of code.
-pub(super) fn decision(decision: &Decision) -> String {
-    let generation = |generation: &PeerGeneration| number(generation.0);
-    let peer_name = |peer: &Peer| match peer {
-        Peer::Outpost(run) => run.pid.get().to_string(),
-        Peer::Listener | Peer::UnassignedOutpost => format!("{peer:?}"),
-    };
+/// A decision Core logged, as a line: a child and a request by `names`, a job that
+/// gave up by its name and whether it had waited, with no line of code.
+pub(super) fn decision(names: &Names, decision: &Decision) -> String {
     match decision {
-        Decision::Late(of) => format!("late {}", number(*of)),
-        Decision::Malformed(by, why) => format!("malformed {} {why:?}", generation(by)),
-        Decision::Untaken(of) => format!("untaken {}", number(*of)),
+        Decision::Late(of) => format!("late {}", names.request(*of)),
+        Decision::Malformed(by, why) => format!("malformed {} {why:?}", names.child(*by)),
+        Decision::Untaken(of) => format!("untaken {}", names.request(*of)),
         Decision::Replaced(teller) => format!("replaced {teller:?}"),
-        Decision::WatchEnded(of, end) => format!("watch {} ended {end:?}", number(*of)),
-        Decision::Aborted(of) => format!("aborted {}", number(*of)),
-        Decision::Left(of) => format!("left {}", number(*of)),
+        Decision::WatchEnded(of, end) => format!("watch by {} ended {end:?}", names.request(*of)),
+        Decision::Aborted(of) => format!("aborted {}", names.request(*of)),
+        Decision::Left(of) => format!("left {}", names.request(*of)),
         Decision::GaveUp(job, waited, why) => {
             let waited = if waited.is_some() {
                 " after waiting"
@@ -558,12 +567,12 @@ pub(super) fn decision(decision: &Decision) -> String {
             format!("gave up {job}{waited}: {why:?}")
         }
         Decision::NotFocused(kept) => format!("not focused {kept:?}"),
-        Decision::Ended(peer, by) => format!("ended {} {}", peer_name(peer), generation(by)),
+        Decision::Ended(peer, by) => format!("ended {}", names.of(*peer, *by)),
         Decision::NotOpened(peer, by, why) => {
-            format!("not opened {} {} {why:?}", peer_name(peer), generation(by))
+            format!("not opened {} {why:?}", names.of(*peer, *by))
         }
-        Decision::Exited(by, end) => format!("exited {} {end:?}", generation(by)),
-        Decision::ManyHeld(by, count) => format!("many held {} {count}", generation(by)),
+        Decision::Exited(by, end) => format!("exited {} {end:?}", names.child(*by)),
+        Decision::ManyHeld(by, count) => format!("many held {} {count}", names.child(*by)),
         Decision::Refused(why) => format!("refused {why:?}"),
         Decision::NoObject(why) => format!("no object {why:?}"),
         Decision::NoForeground(why) => format!("no foreground {why:?}"),
@@ -604,11 +613,6 @@ pub(super) fn decision(decision: &Decision) -> String {
 /// An outpost Core said ended, as a line: its program's process and why.
 pub(super) fn outpost_ended((run, end): &(ProcessRun, ChildEnd)) -> String {
     format!("{} {end:?}", run.pid.get())
-}
-
-/// Decisions a test expects, as [`Rig::decided`] gives them.
-pub(super) fn lines(decisions: &[Decision]) -> Vec<String> {
-    decisions.iter().map(decision).collect()
 }
 
 /// The longest time shorter than `time`.

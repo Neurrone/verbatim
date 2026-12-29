@@ -77,7 +77,7 @@ fn the_status_lists_a_programs_outpost_in_each_state() {
     assert_eq!(outposts(&rig), [(APP.run(), Starting { outpost: None })]);
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -99,7 +99,7 @@ fn an_outpost_exited_behind_a_waiting_job_is_listed_restarting() {
     assert_eq!(outposts(&rig), listed);
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -140,7 +140,7 @@ fn a_programs_outpost_is_told_ended_at_its_exit() {
         assert_eq!(rig.ended(), [""; 0], "{end:?}");
         rig.step(Input::Exited(outpost, end)).nothing();
         assert_eq!(rig.ended(), [format!("40 {end:?}")], "{end:?}");
-        let logged = ["ended 40 4".to_owned(), format!("exited 4 {end:?}")];
+        let logged = ["ended 40.1".to_owned(), format!("exited 40.1 {end:?}")];
         assert_eq!(rig.decided(), logged, "{end:?}");
         let gone = end == ChildEnd::Deliberate(ReaderEnd::ProgramGone);
         let listed: &[_] = if gone {

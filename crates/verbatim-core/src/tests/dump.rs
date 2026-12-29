@@ -611,11 +611,11 @@ fn each_failed_ending_of_a_tree_dump_gives_its_answer() {
     assert_eq!(
         rig.decided(),
         [
-            "malformed 6 Some(Kind)",
-            "malformed 6 Some(Walk)",
-            "malformed 6 Some(Kind)",
-            "ended 40 6",
-            "exited 6 Deliberate(PipeClosed)"
+            "malformed 40.1 Some(Kind)",
+            "malformed 40.1 Some(Walk)",
+            "malformed 40.1 Some(Kind)",
+            "ended 40.1",
+            "exited 40.1 Deliberate(PipeClosed)"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);

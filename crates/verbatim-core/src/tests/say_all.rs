@@ -154,9 +154,9 @@ fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent(
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
+            "ended 40.1",
+            "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
+            "exited 40.1 Deliberate(PipeClosed)"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);

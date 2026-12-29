@@ -27,6 +27,7 @@ mod keys;
 mod kinds;
 mod latency;
 mod msaa;
+mod names;
 mod nvda;
 mod own_program;
 mod peers;

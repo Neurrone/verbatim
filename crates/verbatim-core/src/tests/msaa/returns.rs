@@ -155,7 +155,7 @@ const TRIES: [(&str, Tried, &str, Return); 32] = [
             rig.answer(APP, Outcome::NotThere).nothing();
             assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
         },
-        "exited 6 Deliberate(PipeClosed)",
+        "exited 40.1 Deliberate(PipeClosed)",
         Return::Said,
     ),
     (

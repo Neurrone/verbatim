@@ -27,6 +27,7 @@ use verbatim_settings::SpeechConfig;
 
 use super::effects::{Said, at, decision, outpost_ended};
 use super::inputs::{node_found, vitals};
+use super::names::Names;
 use super::{APP, OWN, WATCHES_OWN};
 use crate::machinery::reducer::SILENT_FOR;
 use crate::machinery::tickets::{Wake, after};
@@ -65,6 +66,8 @@ pub(super) struct Rig {
     pub(super) peers: BTreeMap<PeerGeneration, Side>,
     /// Every request sent, in order.
     pub(super) asked: Vec<(PeerGeneration, RequestNumber)>,
+    /// The name of each child and request.
+    pub(super) names: Names,
     /// What the step under way has done so far.
     did: Vec<String>,
     /// The steps whose effects went unasserted, which the rig's end fails.
@@ -446,6 +449,7 @@ impl Rig {
             asked: Vec::new(),
             focus_reads: BTreeMap::new(),
             focus_reads_of: Vec::new(),
+            names: Names::default(),
             did: Vec::new(),
             unasserted: Ledger::default(),
             decisions: Vec::new(),
@@ -668,7 +672,13 @@ impl Rig {
     /// list's run, each as a line ([`decision`]).
     pub(super) fn decided(&mut self) -> Vec<String> {
         let decisions = std::mem::take(&mut self.decisions);
-        decisions.iter().map(decision).collect()
+        self.lines(&decisions)
+    }
+
+    /// Decisions a test expects, as [`Self::decided`] gives them.
+    pub(super) fn lines(&self, decisions: &[Decision]) -> Vec<String> {
+        let line = |it| decision(&self.names, it);
+        decisions.iter().map(line).collect()
     }
 
     /// The outposts Core said ended since this was last asked, each as a
@@ -747,7 +757,7 @@ impl Drop for Rig {
         if std::thread::panicking() {
             return;
         }
-        let decisions: Vec<_> = self.decisions.iter().map(decision).collect();
+        let decisions = self.lines(&self.decisions);
         let ended: Vec<_> = self.outposts_ended.iter().map(outpost_ended).collect();
         let unread = (decisions, ended, &self.defects);
         assert_eq!(self.carried, 0, "reports of facts carried across a commit");

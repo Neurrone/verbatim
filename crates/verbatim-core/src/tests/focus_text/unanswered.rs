@@ -208,7 +208,7 @@ fn a_key_on_a_focus_with_no_node_goes_and_asks_nothing() {
         assert_eq!(ended, [&["close gone"], &WITH_NO_TEXT[..]].concat());
         assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
         assert!(rig.read(|core| core.focus().detached()));
-        let ends = ["ended 40 6", "exited 6 Deliberate(PipeClosed)"];
+        let ends = ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"];
         assert_eq!(rig.decided(), ends);
         assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
         rig

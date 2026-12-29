@@ -44,7 +44,7 @@ fn a_read_of_the_window_in_front_that_is_left_is_no_defect() {
     // The drain's own time is over with the read's.
     accepts(&mut rig, &[TOP]).nothing();
     let late = "refused Unread(Unanswered(NotResponding))";
-    assert_eq!(rig.decided(), ["left 8", late, "refused Due"]);
+    assert_eq!(rig.decided(), ["left work 1", late, "refused Due"]);
 }
 
 /// The drain's failures, each a fate logged on the event's trace:

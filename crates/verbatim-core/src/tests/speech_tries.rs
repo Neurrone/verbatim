@@ -90,7 +90,7 @@ fn a_try_is_asked_answered_once_it_runs_and_never_saved() {
         asked(" rate Number(64)")
     );
     answered(&mut rig, second, &but(&[("rate", "62")])).nothing();
-    assert_eq!(rig.decided(), [format!("late {second}")]);
+    assert_eq!(rig.decided(), ["late speech 3"]);
     assert_eq!(answers(&mut rig, &[("rate", "64")]), ["dialog answer 3"]);
     assert_eq!(ring(&mut rig), rung(&but(&[("rate", "64")])));
     assert_eq!(in_file(&mut rig), section(&[("rate", "50")]));

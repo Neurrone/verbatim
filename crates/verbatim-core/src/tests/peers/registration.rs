@@ -72,7 +72,7 @@ fn a_listener_whose_registration_is_not_answered_is_run_again_once() {
         let passed = ended.and(rig.pass(Duration::from_micros(1)));
         assert_eq!(
             rig.decided(),
-            crate::tests::effects::lines(&run_again(listener, wrong)),
+            rig.lines(&run_again(listener, wrong)),
             "{label}"
         );
         assert_eq!(passed, RESTARTS, "{label}");
@@ -127,7 +127,7 @@ fn a_new_listener_is_asked_no_watch_of_the_programs_core_holds() {
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     assert_eq!(
         rig.decided(),
-        crate::tests::effects::lines(&[
+        rig.lines(&[
             Decision::Ended(Peer::Listener, first_listener),
             Decision::Exited(first_listener, closed),
         ])
@@ -155,7 +155,10 @@ fn a_program_told_of_as_its_listener_ends_is_watched_as_its_record_is_made() {
     assert_eq!(starts(&mut rig), opening());
     assert_eq!(
         rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "ended Listener.1",
+            "exited Listener.1 Deliberate(PipeClosed)"
+        ]
     );
 }
 

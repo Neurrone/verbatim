@@ -82,7 +82,7 @@ fn a_step_of_the_volume_is_followed_before_its_answer() {
     answered(&mut rig, dropped, &[("volume", 100)]).nothing();
     assert_eq!(volume(&mut rig), Some(100));
     let not = "not taken espeak volume Number(65), runs Some(Number(100))";
-    assert_eq!(rig.decided(), [format!("late {first}").as_str(), not]);
+    assert_eq!(rig.decided(), ["late speech 2", not]);
 }
 
 /// The loudness of what a run says and plays at `sound_volume` 90: the start's

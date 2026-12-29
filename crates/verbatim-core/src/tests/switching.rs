@@ -167,7 +167,7 @@ fn a_switch_writes_no_step_and_no_try() {
     let values = but(&[("rate", "75"), ("pitch", "55")]);
     answer(&mut rig, unanswered, &values).nothing();
     rig.pass(PUMP_MAX_DELAY).nothing();
-    assert_eq!(rig.decided(), [format!("late {unanswered}")]);
+    assert_eq!(rig.decided(), ["late speech 3"]);
 
     assert_eq!(now_runs(&mut rig, "onecore", &AT_START), ["save for 3"]);
     let own = file(&mut rig).speech.synth_settings;

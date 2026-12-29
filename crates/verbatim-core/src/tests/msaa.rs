@@ -406,7 +406,7 @@ fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_ancestry() {
     );
     assert_eq!(
         rig.decided(),
-        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }

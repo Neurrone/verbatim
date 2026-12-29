@@ -16,7 +16,6 @@ use crate::features::StatesRead;
 use crate::machinery::kinds::Teller;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
-use crate::tests::effects::lines;
 use crate::tests::inputs::{answered, answers, finds, first, focuses, hears, identified};
 use crate::tests::rig::{Did, Rig};
 use crate::{Decision, Goes, Input, KeySpeech, Press};
@@ -237,7 +236,7 @@ fn a_change_told_again_after_a_focus_elsewhere_is_said_before_that_focus() {
     focuses(&mut rig, 4, 1).nothing();
     changes(&mut rig, watch, PropertyId::Description);
     let replaced = Decision::Replaced(Teller::Follow(watch));
-    assert_eq!(rig.decided(), lines(&[replaced]));
+    assert_eq!(rig.decided(), rig.lines(&[replaced]));
     let did = reads(&mut rig, PropertyId::Name, Ok(Some(text("new"))));
     assert_eq!(did, ["say new", READ[0]]);
     let did = reads(&mut rig, PropertyId::Description, Ok(Some(text("newest"))));
@@ -271,7 +270,7 @@ fn a_change_told_again_after_a_key_is_said_for_that_key() {
     assert_eq!(did, ["say newest"]);
     assert_eq!(rig.latest_key, key);
     let replaced = Decision::Replaced(Teller::Follow(watch));
-    assert_eq!(rig.decided(), lines(&[replaced]));
+    assert_eq!(rig.decided(), rig.lines(&[replaced]));
 }
 
 /// A change told again while nothing runs is claimed for the coming round, as
@@ -287,7 +286,7 @@ fn a_change_told_again_while_nothing_runs_is_not_replaced_before_the_pump() {
     changes(&mut rig, watch, PropertyId::Description);
     changes(&mut rig, watch, PropertyId::Description);
     let replaced = Decision::Replaced(Teller::Follow(watch));
-    assert_eq!(rig.decided(), lines(&[replaced]));
+    assert_eq!(rig.decided(), rig.lines(&[replaced]));
     assert_eq!(rig.pass(PUMP_MAX_DELAY), READ);
     let did = reads(&mut rig, PropertyId::Description, Ok(Some(text("newest"))));
     assert_eq!(did, ["say newest", READ[0]]);

@@ -44,7 +44,11 @@ fn a_node_the_listener_answered_is_of_the_program_it_was_asked_about() {
         );
         asks_of(&mut rig, 1);
         assert_eq!(rig.pass(CHECK), stopped, "{newer}");
-        let left: &[&str] = if newer == 60 { &["left 11"] } else { &[] };
+        let left: &[&str] = if newer == 60 {
+            &["left request 2 of Listener.1"]
+        } else {
+            &[]
+        };
         assert_eq!(rig.decided(), left);
     }
 }

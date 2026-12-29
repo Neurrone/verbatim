@@ -72,10 +72,10 @@ fn an_unassigned_outpost_that_ends_is_replaced_after_its_exit_and_the_backoff() 
     assert_eq!(
         rig.decided(),
         [
-            "ended UnassignedOutpost 5",
-            "exited 5 Deliberate(PipeClosed)",
-            "ended UnassignedOutpost 6",
-            "exited 6 Deliberate(PipeClosed)"
+            "ended UnassignedOutpost.1",
+            "exited UnassignedOutpost.1 Deliberate(PipeClosed)",
+            "ended UnassignedOutpost.2",
+            "exited UnassignedOutpost.2 Deliberate(PipeClosed)"
         ]
     );
 }
@@ -157,8 +157,8 @@ fn core_is_not_ready_while_the_pool_has_fewer_than_two_up() {
     assert_eq!(
         rig.decided(),
         [
-            "ended UnassignedOutpost 5",
-            "exited 5 Deliberate(PipeClosed)"
+            "ended UnassignedOutpost.1",
+            "exited UnassignedOutpost.1 Deliberate(PipeClosed)"
         ]
     );
 }

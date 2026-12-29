@@ -251,9 +251,9 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
+            "ended 40.1",
+            "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
+            "exited 40.1 Deliberate(PipeClosed)"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);

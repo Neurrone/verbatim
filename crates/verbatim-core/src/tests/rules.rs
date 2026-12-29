@@ -69,8 +69,8 @@ fn a_new_listener_is_told_the_newest_rules_first() {
     assert_eq!(
         ended,
         [
-            "ended Listener 2",
-            "exited 2 Deliberate(PipeClosed)",
+            "ended Listener.1",
+            "exited Listener.1 Deliberate(PipeClosed)",
             "no object Gone"
         ]
     );
@@ -84,7 +84,7 @@ fn an_event_of_rules_core_does_not_hold_is_dropped() {
     let unknown: RulesGeneration = serde_json::from_str("2").expect("a generation");
     rig.tells(told(unknown)).nothing();
     let decided = rig.decided();
-    assert_eq!(decided, ["malformed 2 Some(Generation)"]);
+    assert_eq!(decided, ["malformed Listener.1 Some(Generation)"]);
     rig.pass(PUMP_MAX_DELAY).nothing();
     assert_eq!(events(&mut rig), 0);
     assert_eq!(begin(&mut rig), unknown);
@@ -118,9 +118,9 @@ fn the_generations_a_listener_uses_no_more_are_dropped() {
         [
             "no object Gone",
             "no object Gone",
-            "malformed 2 Some(Generation)",
-            "ended Listener 2",
-            "exited 2 Deliberate(PipeClosed)"
+            "malformed Listener.1 Some(Generation)",
+            "ended Listener.1",
+            "exited Listener.1 Deliberate(PipeClosed)"
         ]
     );
 }
@@ -139,7 +139,7 @@ fn a_listener_that_goes_back_to_older_rules_is_replaced() {
     let did = rig.tells(says(third));
     super::startup::read_again_finds_none(&mut rig, &did);
     assert_eq!(rig.tells(says(second)), ["close gone"]);
-    assert_eq!(rig.decided()[1], "malformed 2 Some(Generation)");
+    assert_eq!(rig.decided()[1], "malformed Listener.1 Some(Generation)");
 }
 
 /// An event waiting unsorted is saved with the rules it was judged by, which

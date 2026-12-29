@@ -42,9 +42,9 @@ fn a_records_request_wakes_it_with_each_ending() {
     assert_eq!(
         rig.decided(),
         [
-            "ended Listener 2",
-            "ended 40 4",
-            "exited 4 Deliberate(PipeClosed)"
+            "ended Listener.1",
+            "ended 40.1",
+            "exited 40.1 Deliberate(PipeClosed)"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -66,7 +66,7 @@ fn a_records_request_waiting_for_its_reader_is_sent_at_its_ready() {
 #[test]
 fn a_records_request_dropped_or_out_of_time_before_its_reader_starts_is_never_sent() {
     // What each pass logs, in order.
-    let mut each_logged = [&[], &["ended Listener 2", "ended 40 4"] as &[&str]].into_iter();
+    let mut each_logged = [&[], &["ended Listener.1", "ended 40.1"] as &[&str]].into_iter();
     for dropped in [true, false] {
         let mut rig = Rig::new();
         assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
@@ -131,7 +131,7 @@ fn a_watchs_ending_alone_is_logged_as_one() {
     assert_eq!(rig.decided(), [""; 0]);
     rig.answer(APP, Outcome::Ended).nothing();
     let ended = Decision::WatchEnded(watch, WatchEnd::Followed);
-    assert_eq!(rig.decided(), crate::tests::effects::lines(&[ended]));
+    assert_eq!(rig.decided(), rig.lines(&[ended]));
     assert_eq!(rig.woke(), []);
 }
 
@@ -159,12 +159,9 @@ fn a_watch_that_cannot_be_opened_ends_and_is_logged() {
             let outpost = rig.generation(APP);
             logged.insert(0, Decision::Malformed(outpost, Some(Malformed::Kind)));
         }
-        assert_eq!(rig.decided(), crate::tests::effects::lines(&logged));
+        assert_eq!(rig.decided(), rig.lines(&logged));
         rig.late().answer(APP, Outcome::Ended).nothing();
-        assert_eq!(
-            rig.decided(),
-            crate::tests::effects::lines(&[Decision::Late(watch)])
-        );
+        assert_eq!(rig.decided(), rig.lines(&[Decision::Late(watch)]));
         assert_eq!(rig.woke(), []);
     }
 }

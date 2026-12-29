@@ -531,7 +531,7 @@ fn a_reattach_leaves_the_ancestors_with_no_node() {
     assert_eq!(told(&mut rig, EventKind::StateChange, client(1)), [READ]);
     let asked = rig.read.take().expect("a read was asked");
     assert!(asked.contains("number: 31 }"), "{asked}");
-    let ends = ["ended 40 6", "exited 6 Deliberate(PipeClosed)"];
+    let ends = ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"];
     assert_eq!(rig.decided(), ends);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
