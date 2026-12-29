@@ -42,7 +42,11 @@ fn run_child(fault: GuiFault) -> ! {
     let _armed = arm(Fault::GuiFails, move |at: &GuiFault| *at == fault, 1);
     let (handle, menu_loop) = menu();
     let _ = handle.tell(ToGui::Menu(MenuAt::Pointer));
-    let ended = menu_loop.run(GuiOutside::unasked());
+    let outside = GuiOutside {
+        tell: Box::new(|told| panic!("nothing asks Core for anything: {told:?}")),
+        list_outputs: Box::new(|| Ok(Vec::new())),
+    };
+    let ended = menu_loop.run(outside);
     panic!("the GUI's loop returned: {ended:?}");
 }
 

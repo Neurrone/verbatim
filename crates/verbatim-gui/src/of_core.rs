@@ -41,24 +41,6 @@ pub struct GuiOutside {
     pub list_outputs: ListOutputs,
 }
 
-impl GuiOutside {
-    /// For a test that uses none of it: no audio device.
-    ///
-    /// # Panics
-    ///
-    /// Never itself: what it makes does, on the GUI's thread, at anything told to
-    /// Core.
-    #[cfg(any(test, feature = "test-support"))]
-    #[must_use]
-    #[expect(clippy::panic, reason = "for tests alone")]
-    pub fn unasked() -> Self {
-        Self {
-            tell: Box::new(|told| panic!("nothing asks Core for anything: {told:?}")),
-            list_outputs: Box::new(|| Ok(Vec::new())),
-        }
-    }
-}
-
 /// What only the GUI that runs for Core holds.
 pub(super) struct OfCore {
     outside: GuiOutside,

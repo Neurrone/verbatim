@@ -6,10 +6,6 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
-[features]
-# What a test that asks nothing of the GUI runs it with.
-test-support = []
-
 [dependencies]
 crossbeam-channel.workspace = true
 cxx.workspace = true
@@ -24,8 +20,6 @@ verbatim-process.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
-# Its tests in `tests` run it with `GuiOutside::unasked`.
-verbatim-gui = { path = ".", features = ["test-support"] }
 verbatim-faults.workspace = true
 verbatim-test-log.workspace = true
 

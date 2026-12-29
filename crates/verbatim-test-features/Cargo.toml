@@ -14,7 +14,6 @@ doctest = false
 verbatim-audio = { workspace = true, features = ["test-support"] }
 verbatim-config = { workspace = true, features = ["fixtures"] }
 verbatim-core = { workspace = true, features = ["sim"] }
-verbatim-gui = { workspace = true, features = ["test-support"] }
 verbatim-input = { workspace = true, features = ["fixtures"] }
 verbatim-process = { workspace = true, features = ["test-support"] }
 verbatim-protocol = { workspace = true, features = ["fixtures"] }

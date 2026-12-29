@@ -25,9 +25,11 @@ fn the_guis_start_leaves_the_chosen_error_mode() {
     unsafe { SetErrorMode(SEM_FAILCRITICALERRORS) };
     let (handle, menu_loop) = menu();
     let _ending = handle.end();
-    let ended = menu_loop
-        .run(GuiOutside::unasked())
-        .expect("wxWidgets starts");
+    let outside = GuiOutside {
+        tell: Box::new(|told| panic!("nothing asks Core for anything: {told:?}")),
+        list_outputs: Box::new(|| Ok(Vec::new())),
+    };
+    let ended = menu_loop.run(outside).expect("wxWidgets starts");
     assert_eq!(ended, LoopEnd::Asked);
     // SAFETY: no arguments; reads this process's error mode.
     let mode = unsafe { GetErrorMode() };

@@ -3,6 +3,7 @@
 
 #![allow(
     clippy::expect_used,
+    clippy::panic,
     clippy::wildcard_enum_match_arm,
     reason = "a test"
 )]
@@ -20,9 +21,11 @@ use verbatim_gui::{GuiOutside, LoopEnd, menu};
 fn an_end_posted_before_the_gui_runs_ends_it_as_asked() {
     let (handle, menu_loop) = menu();
     let ending = handle.end();
-    let ended = menu_loop
-        .run(GuiOutside::unasked())
-        .expect("wxWidgets starts");
+    let outside = GuiOutside {
+        tell: Box::new(|told| panic!("nothing asks Core for anything: {told:?}")),
+        list_outputs: Box::new(|| Ok(Vec::new())),
+    };
+    let ended = menu_loop.run(outside).expect("wxWidgets starts");
     assert_eq!(ended, LoopEnd::Asked);
     assert_eq!(ending.wait(Instant::now()), MenuEnded::Gone);
 }
