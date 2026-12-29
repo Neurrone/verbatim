@@ -121,7 +121,7 @@ Limits: a window switch between that read and the bar's turn, a few milliseconds
 
 ### Flood limiters and the merge
 
-- A limiter in a reader makes no guess about the focus: it merges only waiting events of one object, kind and raising thread, and caps their number only if a measurement misses the budget (not built yet: the readers merge nothing). NVDA's whole MSAA limiter runs in Core, where the focus is known, on the events waiting for a pump. Reason: a limiter that guessed the focus could drop the focused object's change, and the backlog behind a slow read builds in Core's queue, not on the listener's pipe.
+- A limiter in a reader makes no guess about the focus: it merges only waiting events of one object, kind and raising thread, and caps their number only if a measurement misses the budget (no cap is built). NVDA's whole MSAA limiter runs in Core, where the focus is known, on the events waiting for a pump. Reason: a limiter that guessed the focus could drop the focused object's change, and the backlog behind a slow read builds in Core's queue, not on the listener's pipe.
 - Core's queue merges a kind only where NVDA, handling both events, says what the newer says. So property changes, caret tells and selections of one element merge (selections, Dickson, 2026-12-25, since NVDA cuts all but the last), while focuses, notifications, alerts, tooltips, live regions and drag and drop effects do not. Reason: NVDA's event queue merges nothing. Where each kind merges is declared with it ([`EVENT_KINDS`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-protocol/src/peer/tell/event_kinds.rs)).
 
 ### The secure desktop and the lock state

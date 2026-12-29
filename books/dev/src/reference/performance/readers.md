@@ -18,7 +18,7 @@ Measured on this machine on 2026-12-07 in a release build by `measure_a_followed
 
 The check of a UI Automation notification runs ahead of a focus raised after it, and delays it by a few milliseconds at most. As Windows Terminal opens its command palette it answers no call for about 60 to 120 ms, with or without notifications, and the first call made then waits, whichever event it is for. In ten openings a side right after a listing of 5,000 lines (2026-12-25), speech followed the end of that wait by a median of 16 ms without notifications and 19 ms with them, and followed the focus's event by 92 to 132 ms without and 96 to 140 ms with. In File Explorer, none of the desktop-wide events delayed a focus past 20 ms.
 
-Those figures were taken while UI Automation's callback dropped a terminal's notifications. The rules refuse them in the event's check, so each now costs the callback the read of its process and window's hang, and then a check. That is to be measured when a terminal scenario can run.
+The rules refuse a terminal's own notifications in the event's check, which makes no call for one: 14 µs at the median and 44 at most, over 316 of them in a release build (2026-12-29). In 20 openings of the palette, ten right after a listing of 5,000 lines and ten with its key sent straight after the one that began the listing, none of them stood ahead of the palette's focus. It waited behind the palette's own notification and selection, whose checks do call Windows Terminal. Nothing in the tree pins these figures.
 
 ## Event caches
 
