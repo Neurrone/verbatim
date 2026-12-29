@@ -54,7 +54,7 @@ use crate::reach::Workspace;
 use crate::tiers::{self, TIERS, Tier, WORKSPACE_HACK};
 #[cfg(windows)]
 use instrumented::target;
-use instrumented::{Variables, instrumented, sharing_profiles};
+use instrumented::{Variables, instrumented, sharing_profiles, unit_variables};
 
 mod instrumented;
 
@@ -226,7 +226,7 @@ fn check_tools() -> Result<(), String> {
 fn measure() -> Result<(), String> {
     check_tools()?;
     let workspace = Workspace::from_metadata(&tiers::metadata(&workspace())?)?;
-    let variables = instrumented()?;
+    let variables = unit_variables()?;
     let out = output_dir();
     if out.exists() {
         std::fs::remove_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;

@@ -54,6 +54,18 @@ pub(super) fn sharing_profiles(mut variables: Variables) -> Result<Variables, St
     Ok(variables)
 }
 
+/// The environment of the unit level's steps on Windows.
+#[cfg(windows)]
+pub(super) fn unit_variables() -> Result<Variables, String> {
+    instrumented()
+}
+
+/// The environment of the unit level's steps on another host: the gate's.
+#[cfg(not(windows))]
+pub(super) fn unit_variables() -> Result<Variables, String> {
+    sharing_profiles(instrumented()?)
+}
+
 /// The variables of `cargo llvm-cov show-env --sh`'s output, each line an
 /// `export NAME=value` for a POSIX shell, which quotes a value in single
 /// quotes on any host.
