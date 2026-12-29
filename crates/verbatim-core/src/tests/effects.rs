@@ -652,10 +652,9 @@ pub(super) fn text(speech: &Speech) -> String {
                 Some(size) => format!("{position} of {size}"),
                 None => format!("{position}"),
             },
-            SegmentContent::Level(level) => format!("level {level}"),
-            SegmentContent::Row(row) => format!("row {row}"),
-            SegmentContent::Column(column) => format!("column {column}"),
             SegmentContent::Mark(_) | SegmentContent::Format(_) => return None,
+            // Any other is shown as it is, so that a new kind has no arm here.
+            other => format!("{other:?}"),
         };
         Some((false, piece))
     });

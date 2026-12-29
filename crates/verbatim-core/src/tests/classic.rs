@@ -167,7 +167,7 @@ fn a_tree_items_level_of_zero_is_said() {
     let read = control(NODE, (Role::TreeItem, "SysTreeView32"), &[], level);
     let walked = walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
     let said = answers(&mut rig, vec![committed_read(read), walked]).said();
-    assert!(said.concat().contains("level 0"), "{said:?}");
+    assert!(said.concat().contains("Level(0)"), "{said:?}");
 }
 
 /// A check box ticked, told again, and unticked: its states alone are read, and
