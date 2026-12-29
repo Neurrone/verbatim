@@ -230,93 +230,52 @@ pub fn role_name(loader: &FluentLanguageLoader, role: verbatim_model::Role) -> S
     }
 }
 
-/// The localized spoken name of a state, or `None` for states that are
-/// not announced (focusable, selectable, checkable, and those read ahead of the
-/// features that announce them).
+/// The localized spoken name of a state, or `None` for one that is never said
+/// (`verbatim_model::states!`).
 #[must_use]
 pub fn state_name(loader: &FluentLanguageLoader, state: verbatim_model::State) -> Option<String> {
-    use verbatim_model::State;
-    Some(match state {
-        State::Focused => i18n_embed_fl::fl!(loader, "state-focused"),
-        State::Offscreen => i18n_embed_fl::fl!(loader, "state-offscreen"),
-        State::Selected => i18n_embed_fl::fl!(loader, "state-selected"),
-        State::Checked => i18n_embed_fl::fl!(loader, "state-checked"),
-        State::Mixed => i18n_embed_fl::fl!(loader, "state-mixed"),
-        State::HalfPressed => i18n_embed_fl::fl!(loader, "state-half-pressed"),
-        State::Disabled => i18n_embed_fl::fl!(loader, "state-disabled"),
-        State::ReadOnly => i18n_embed_fl::fl!(loader, "state-read-only"),
-        State::Multiline => i18n_embed_fl::fl!(loader, "state-multi-line"),
-        State::Expanded => i18n_embed_fl::fl!(loader, "state-expanded"),
-        State::Collapsed => i18n_embed_fl::fl!(loader, "state-collapsed"),
-        State::Invisible => i18n_embed_fl::fl!(loader, "state-invisible"),
-        State::Pressed => i18n_embed_fl::fl!(loader, "state-pressed"),
-        State::HasPopup => i18n_embed_fl::fl!(loader, "state-has-popup"),
-        State::Busy => i18n_embed_fl::fl!(loader, "state-busy"),
-        State::Protected => i18n_embed_fl::fl!(loader, "state-protected"),
-        State::Required => i18n_embed_fl::fl!(loader, "state-required"),
-        State::InvalidEntry => i18n_embed_fl::fl!(loader, "state-invalid-entry"),
-        State::Visited => i18n_embed_fl::fl!(loader, "state-visited"),
-        State::Linked => i18n_embed_fl::fl!(loader, "state-linked"),
-        State::Autocomplete => i18n_embed_fl::fl!(loader, "state-autocomplete"),
-        State::Iconified => i18n_embed_fl::fl!(loader, "state-iconified"),
-        State::Editable => i18n_embed_fl::fl!(loader, "state-editable"),
-        State::Pinned => i18n_embed_fl::fl!(loader, "state-pinned"),
-        State::On => i18n_embed_fl::fl!(loader, "state-on"),
-        State::Focusable
-        | State::Selectable
-        | State::Checkable
-        | State::MultiSelectable
-        | State::HasComment
-        | State::Dragging
-        | State::Modal
-        | State::Defunct => return None,
-    })
+    macro_rules! said {
+        (unsaid) => {
+            None
+        };
+        ($is:literal) => {
+            Some(i18n_embed_fl::fl!(loader, $is))
+        };
+    }
+    macro_rules! texts {
+        ($($(#[$doc:meta])* $state:ident = $number:literal, $is:tt $(or $is_not:literal)?;)+) => {
+            match state {
+                $(verbatim_model::State::$state => said!($is),)+
+            }
+        };
+    }
+    verbatim_model::states!(texts)
 }
 
 /// The localized announcement for the notable absence of a state — "not
 /// checked" for an unchecked check box — or `None` when the absence is not
-/// announced.
+/// announced (`verbatim_model::states!`).
 #[must_use]
 pub fn negated_state_name(
     loader: &FluentLanguageLoader,
     state: verbatim_model::State,
 ) -> Option<String> {
-    use verbatim_model::State;
-    Some(match state {
-        State::Checked => i18n_embed_fl::fl!(loader, "state-not-checked"),
-        State::Selected => i18n_embed_fl::fl!(loader, "state-not-selected"),
-        State::Pressed => i18n_embed_fl::fl!(loader, "state-not-pressed"),
-        State::On => i18n_embed_fl::fl!(loader, "state-not-on"),
-        State::Focused
-        | State::Focusable
-        | State::Selectable
-        | State::Mixed
-        | State::Disabled
-        | State::ReadOnly
-        | State::Expanded
-        | State::Collapsed
-        | State::HasPopup
-        | State::Offscreen
-        | State::Busy
-        | State::Protected
-        | State::Required
-        | State::InvalidEntry
-        | State::Checkable
-        | State::Multiline
-        | State::Visited
-        | State::Linked
-        | State::Invisible
-        | State::HalfPressed
-        | State::MultiSelectable
-        | State::HasComment
-        | State::Dragging
-        | State::Editable
-        | State::Modal
-        | State::Autocomplete
-        | State::Iconified
-        | State::Pinned
-        | State::Defunct => return None,
-    })
+    macro_rules! said {
+        () => {
+            None
+        };
+        ($is_not:literal) => {
+            Some(i18n_embed_fl::fl!(loader, $is_not))
+        };
+    }
+    macro_rules! texts {
+        ($($(#[$doc:meta])* $state:ident = $number:literal, $is:tt $(or $is_not:literal)?;)+) => {
+            match state {
+                $(verbatim_model::State::$state => said!($($is_not)?),)+
+            }
+        };
+    }
+    verbatim_model::states!(texts)
 }
 
 /// The localized "2 of 5" phrase for a position within a set.

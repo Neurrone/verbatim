@@ -471,129 +471,144 @@ impl Role {
     ];
 }
 
-/// One state a node can carry; combined in a [`StateSet`], whose number holds
-/// each at its own, so a state's number never changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[repr(u8)]
-pub enum State {
-    /// Has keyboard focus right now.
-    Focused = 0,
-    /// Can accept keyboard focus.
-    Focusable = 1,
-    /// Selected within its container.
-    Selected = 2,
-    /// Can be selected within its container.
-    Selectable = 3,
-    /// Checked (check box, menu item, toggle).
-    Checked = 4,
-    /// In the indeterminate, half-checked state.
-    Mixed = 5,
-    /// Disabled or unavailable.
-    Disabled = 6,
-    /// Read-only.
-    ReadOnly = 7,
-    /// Expanded (combo box, tree item, expander).
-    Expanded = 8,
-    /// Collapsed.
-    Collapsed = 9,
-    /// Pressed (toggle button).
-    Pressed = 10,
-    /// Opens a submenu or popup.
-    HasPopup = 11,
-    /// Scrolled or positioned out of view.
-    Offscreen = 12,
-    /// Busy loading or updating.
-    Busy = 13,
-    /// Its contents are hidden, as a password field's are.
-    Protected = 14,
-    /// Must be filled in before a form is submitted.
-    Required = 15,
-    /// Its contents are not valid.
-    InvalidEntry = 16,
-    /// Can be checked, though its role does not say so (a list item or
-    /// menu item with a check box).
-    Checkable = 17,
-    /// Edits more than one line: a standard edit control made multi-line,
-    /// spoken "multi line" as NVDA speaks it.
-    Multiline = 18,
-    /// A link that has been visited (MSAA `STATE_SYSTEM_TRAVERSED`).
-    Visited = 19,
-    /// Linked to other objects (MSAA `STATE_SYSTEM_LINKED`).
-    Linked = 20,
-    /// Not visible: MSAA `STATE_SYSTEM_INVISIBLE` on an object read
-    /// through MSAA, and the plain window of a ghost destroyed while it
-    /// was the focus; a window that exists, read from Windows' own state,
-    /// never carries it. Spoken only for a query (Insert+Tab, report
-    /// navigator object); an invisible ancestor is not presented as an
-    /// entered container, as in NVDA (`nvda/source/NVDAObjects/__init__.py`
-    /// 910 to 913, `_get_presentationType`, and 1164 to 1170,
-    /// `_get_isPresentableFocusAncestor`). UI Automation's `IsOffscreen` is [`State::Offscreen`],
-    /// not this.
-    Invisible = 21,
-    /// A toggle button in its indeterminate state, spoken "half pressed"
-    /// as NVDA speaks it.
-    HalfPressed = 22,
-    /// More than one of its items can be selected at once.
-    MultiSelectable = 23,
-    /// Has a comment attached.
-    HasComment = 24,
-    /// Is being dragged.
-    Dragging = 25,
-    /// Its text can be edited, by `IAccessible2`'s word.
-    Editable = 26,
-    /// Takes all input until it is closed.
-    Modal = 27,
-    /// Offers completions of what is typed.
-    Autocomplete = 28,
-    /// Minimised.
-    Iconified = 29,
-    /// Pinned in its place, as a browser's tab.
-    Pinned = 30,
-    /// No longer stands for anything on the screen, by `IAccessible2`'s word
-    /// or because its states could not be asked.
-    Defunct = 31,
-    /// On, of a switch.
-    On = 32,
+/// Hands to the macro `$then` each state, with its number, which never changes since a
+/// [`StateSet`] holds each at its own, and its words: the text of `verbatim-i18n` that
+/// says it, then, after `or`, the one that says it is absent, where its absence is ever
+/// said; or `unsaid`, for one that is never said. When one is said is Core's (its
+/// `features/announcement/speech.rs`), which does not compile without its place among
+/// the others.
+#[macro_export]
+macro_rules! states {
+    ($then:ident) => {
+        $then! {
+            /// Has keyboard focus right now.
+            Focused = 0, "state-focused";
+            /// Can accept keyboard focus.
+            Focusable = 1, unsaid;
+            /// Selected within its container.
+            Selected = 2, "state-selected" or "state-not-selected";
+            /// Can be selected within its container.
+            Selectable = 3, unsaid;
+            /// Checked (check box, menu item, toggle).
+            Checked = 4, "state-checked" or "state-not-checked";
+            /// In the indeterminate, half-checked state.
+            Mixed = 5, "state-mixed";
+            /// Disabled or unavailable.
+            Disabled = 6, "state-disabled";
+            /// Read-only.
+            ReadOnly = 7, "state-read-only";
+            /// Expanded (combo box, tree item, expander).
+            Expanded = 8, "state-expanded";
+            /// Collapsed.
+            Collapsed = 9, "state-collapsed";
+            /// Pressed (toggle button).
+            Pressed = 10, "state-pressed" or "state-not-pressed";
+            /// Opens a submenu or popup.
+            HasPopup = 11, "state-has-popup";
+            /// Scrolled or positioned out of view.
+            Offscreen = 12, "state-offscreen";
+            /// Busy loading or updating.
+            Busy = 13, "state-busy";
+            /// Its contents are hidden, as a password field's are.
+            Protected = 14, "state-protected";
+            /// Must be filled in before a form is submitted.
+            Required = 15, "state-required";
+            /// Its contents are not valid.
+            InvalidEntry = 16, "state-invalid-entry";
+            /// Can be checked, though its role does not say so (a list item or
+            /// menu item with a check box).
+            Checkable = 17, unsaid;
+            /// Edits more than one line: a standard edit control made multi-line,
+            /// spoken "multi line" as NVDA speaks it.
+            Multiline = 18, "state-multi-line";
+            /// A link that has been visited (MSAA `STATE_SYSTEM_TRAVERSED`).
+            Visited = 19, "state-visited";
+            /// Linked to other objects (MSAA `STATE_SYSTEM_LINKED`).
+            Linked = 20, "state-linked";
+            /// Not visible: MSAA `STATE_SYSTEM_INVISIBLE` on an object read
+            /// through MSAA, and the plain window of a ghost destroyed while it
+            /// was the focus; a window that exists, read from Windows' own state,
+            /// never carries it. Spoken only for a query (Insert+Tab, report
+            /// navigator object); an invisible ancestor is not presented as an
+            /// entered container, as in NVDA (`nvda/source/NVDAObjects/__init__.py`
+            /// 910 to 913, `_get_presentationType`, and 1164 to 1170,
+            /// `_get_isPresentableFocusAncestor`). UI Automation's `IsOffscreen` is [`State::Offscreen`],
+            /// not this.
+            Invisible = 21, "state-invisible";
+            /// A toggle button in its indeterminate state, spoken "half pressed"
+            /// as NVDA speaks it.
+            HalfPressed = 22, "state-half-pressed";
+            // TODO(port): its words, with NVDA's `reportMultiSelect`, which is off by default
+            // (`controlTypes/processAndLabelStates.py` 39 to 47).
+            /// More than one of its items can be selected at once.
+            MultiSelectable = 23, unsaid;
+            // TODO(port): NVDA's "has comment", with the feature that needs it. Read already, so
+            // that recordings hold it; so is the next.
+            /// Has a comment attached.
+            HasComment = 24, unsaid;
+            // TODO(port): NVDA's "dragging".
+            /// Is being dragged.
+            Dragging = 25, unsaid;
+            /// Its text can be edited, by `IAccessible2`'s word.
+            Editable = 26, "state-editable";
+            /// Takes all input until it is closed.
+            Modal = 27, unsaid;
+            /// Offers completions of what is typed.
+            Autocomplete = 28, "state-autocomplete";
+            /// Minimised.
+            Iconified = 29, "state-iconified";
+            /// Pinned in its place, as a browser's tab.
+            Pinned = 30, "state-pinned";
+            /// No longer stands for anything on the screen, by `IAccessible2`'s word
+            /// or because its states could not be asked.
+            Defunct = 31, unsaid;
+            /// On, of a switch.
+            On = 32, "state-on" or "state-not-on";
+        }
+    };
 }
 
-impl State {
-    /// Every state, in declaration order; the basis for [`StateSet::iter`].
-    pub const ALL: [State; 33] = [
-        State::Focused,
-        State::Focusable,
-        State::Selected,
-        State::Selectable,
-        State::Checked,
-        State::Mixed,
-        State::Disabled,
-        State::ReadOnly,
-        State::Expanded,
-        State::Collapsed,
-        State::Pressed,
-        State::HasPopup,
-        State::Offscreen,
-        State::Busy,
-        State::Protected,
-        State::Required,
-        State::InvalidEntry,
-        State::Checkable,
-        State::Multiline,
-        State::Visited,
-        State::Linked,
-        State::Invisible,
-        State::HalfPressed,
-        State::MultiSelectable,
-        State::HasComment,
-        State::Dragging,
-        State::Editable,
-        State::Modal,
-        State::Autocomplete,
-        State::Iconified,
-        State::Pinned,
-        State::Defunct,
-        State::On,
-    ];
+/// Makes [`State`] of `states!`' list.
+macro_rules! state_names {
+    ($($(#[$doc:meta])* $state:ident = $number:literal, $is:tt $(or $is_not:literal)?;)+) => {
+        /// One state a node can carry, a row of [`states!`](crate::states); combined in
+        /// a [`StateSet`].
+        #[derive(
+            Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+        )]
+        #[repr(u8)]
+        pub enum State {
+            $($(#[$doc])* $state = $number,)+
+        }
 
+        impl State {
+            /// Every state, in declaration order; the basis for [`StateSet::iter`].
+            pub const ALL: [Self; [$(Self::$state,)+].len()] = [$(Self::$state,)+];
+
+            /// Whether it has words, and so is ever said.
+            #[must_use]
+            pub const fn has_words(self) -> bool {
+                match self {
+                    $(Self::$state => has_words!($is),)+
+                }
+            }
+        }
+    };
+}
+
+/// Whether a row's words are any.
+macro_rules! has_words {
+    (unsaid) => {
+        false
+    };
+    ($is:literal) => {
+        true
+    };
+}
+
+states!(state_names);
+
+impl State {
     /// The state's bit in a [`StateSet`]: its number where it is declared.
     #[expect(
         clippy::as_conversions,

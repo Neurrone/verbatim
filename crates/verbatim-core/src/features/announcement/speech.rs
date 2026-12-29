@@ -337,16 +337,16 @@ pub(super) fn label_states(
 ) -> Vec<Span> {
     let positive = positive_states(role, states, reason, positive);
     let negative = negative_states(role, states, reason, lost);
-    let mut labelled: Vec<(u8, Span)> = Vec::new();
-    for state in State::ALL {
+    let label = |state| {
         if positive.contains(state) {
-            labelled.push((nvda_order(state), Span::state(state)));
+            Some(Span::state(state))
         } else if negative.contains(state) {
-            labelled.push((nvda_order(state), Span::lacks(state)));
+            Some(Span::lacks(state))
+        } else {
+            None
         }
-    }
-    labelled.sort_by_key(|(order, _)| *order);
-    labelled.into_iter().map(|(_, span)| span).collect()
+    };
+    STATE_ORDER.into_iter().filter_map(label).collect()
 }
 
 /// Whether a selectable control of `role` says "selected" at a change alone
@@ -361,24 +361,11 @@ const fn drops_selected(role: Role) -> bool {
 /// `_processPositiveStates` (`controlTypes/processAndLabelStates.py` 14 to
 /// 88).
 fn positive_states(role: Role, states: StateSet, reason: Reason, positive: StateSet) -> StateSet {
-    let mut said = positive;
+    // NVDA never says some, and others not yet (`verbatim_model::states!`).
+    let mut said: StateSet = positive.iter().filter(|it| it.has_words()).collect();
     if role != Role::Link {
         said.remove(State::Visited);
     }
-    said.remove(State::Selectable);
-    said.remove(State::Focusable);
-    said.remove(State::Checkable);
-    // NVDA says it only with `reportMultiSelect`, which is off by default
-    // (39 to 47).
-    // TODO(port): that setting.
-    said.remove(State::MultiSelectable);
-    // TODO(port): NVDA says "has comment" and "dragging". Read already, so
-    // that recordings hold them, and said with the features that need them.
-    said.remove(State::HasComment);
-    said.remove(State::Dragging);
-    // NVDA says neither (64 and 65).
-    said.remove(State::Defunct);
-    said.remove(State::Modal);
     // An edit field is editable by its role, and what cannot take the focus is
     // not edited (31, 32, 92 and 93).
     if role == Role::EditableText || !states.contains(State::Focusable) {
@@ -472,45 +459,56 @@ fn negative_states(
     }
 }
 
-/// The place of `state` in NVDA's `State` (`controlTypes/state.py` 48 to
-/// 105), by which its labels are sorted.
-const fn nvda_order(state: State) -> u8 {
-    match state {
-        State::Disabled => 0,
-        State::Focused => 1,
-        State::Selected => 2,
-        State::Busy => 3,
-        State::Pressed => 4,
-        State::Checked => 5,
-        State::Mixed => 6,
-        State::ReadOnly => 7,
-        State::Expanded => 8,
-        State::Collapsed => 9,
-        State::Invisible => 10,
-        State::Visited => 11,
-        State::Linked => 12,
-        State::HasPopup => 13,
-        State::Protected => 14,
-        State::Required => 15,
-        State::InvalidEntry => 17,
-        State::Multiline => 20,
-        State::Offscreen => 22,
-        State::Selectable => 23,
-        State::Focusable => 24,
-        State::Checkable => 27,
-        State::Dragging => 29,
-        State::Defunct => 16,
-        State::Modal => 18,
-        State::Autocomplete => 19,
-        State::Iconified => 21,
-        State::Editable => 26,
-        State::Pinned => 35,
-        State::HasComment => 37,
-        State::HalfPressed => 45,
-        State::On => 46,
-        State::MultiSelectable => 52,
+/// Every state in the order of NVDA's `State` (`controlTypes/state.py` 48 to 105), in
+/// which its labels are said. One with no place does not compile: the array is then short.
+const STATE_ORDER: [State; State::ALL.len()] = [
+    State::Disabled,
+    State::Focused,
+    State::Selected,
+    State::Busy,
+    State::Pressed,
+    State::Checked,
+    State::Mixed,
+    State::ReadOnly,
+    State::Expanded,
+    State::Collapsed,
+    State::Invisible,
+    State::Visited,
+    State::Linked,
+    State::HasPopup,
+    State::Protected,
+    State::Required,
+    State::Defunct,
+    State::InvalidEntry,
+    State::Modal,
+    State::Autocomplete,
+    State::Multiline,
+    State::Iconified,
+    State::Offscreen,
+    State::Selectable,
+    State::Focusable,
+    State::Editable,
+    State::Checkable,
+    State::Dragging,
+    State::Pinned,
+    State::HasComment,
+    State::HalfPressed,
+    State::On,
+    State::MultiSelectable,
+];
+
+const _: () = {
+    let mut placed = StateSet::new();
+    let mut rest = STATE_ORDER.as_slice();
+    while let [state, after @ ..] = rest {
+        assert!(
+            !placed.contains(*state),
+            "a state has two places in `STATE_ORDER`"
+        );
+        placed.insert(*state);
+        rest = after;
     }
-}
+};
 
 /// A piece of a shortcut's speech: text, or one key said as a character.
 #[derive(Debug, PartialEq, Eq)]
