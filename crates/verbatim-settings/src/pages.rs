@@ -261,19 +261,18 @@ fn check(setting: &str, label: &'static str) -> Control {
     Control::new(setting, label, Kind::Check)
 }
 
-/// A choice of one of `all`, each by its value and its label.
+/// A choice of one of `all`, every one that its type has, each by its word in the
+/// file, `name`, and its label.
 fn choice<T: Copy>(
     setting: &str,
     label: &'static str,
     all: &[T],
-    option: impl Fn(T) -> (&'static str, &'static str),
+    name: impl Fn(T) -> &'static str,
+    label_of: impl Fn(T) -> &'static str,
 ) -> Control {
-    let options = all.iter().map(|&one| {
-        let (value, label) = option(one);
-        Choice {
-            value: value.to_owned(),
-            label: message(label),
-        }
+    let options = all.iter().map(|&one| Choice {
+        value: name(one).to_owned(),
+        label: message(label_of(one)),
     });
     Control::new(setting, label, Kind::Choice(options.collect()))
 }
@@ -344,11 +343,11 @@ fn speech(SynthId(running): &SynthId) -> Page {
     }
 }
 
-/// A keyboard layout and its label.
-const fn layout(layout: KeyboardLayout) -> (&'static str, &'static str) {
+/// A keyboard layout's label.
+const fn layout(layout: KeyboardLayout) -> &'static str {
     match layout {
-        KeyboardLayout::Desktop => ("desktop", "keyboard-layout-desktop"),
-        KeyboardLayout::Laptop => ("laptop", "keyboard-layout-laptop"),
+        KeyboardLayout::Desktop => "keyboard-layout-desktop",
+        KeyboardLayout::Laptop => "keyboard-layout-laptop",
     }
 }
 
@@ -360,9 +359,14 @@ const fn layout(layout: KeyboardLayout) -> (&'static str, &'static str) {
 /// keys, the sound for spelling errors, skim reading and keys from other applications
 /// (`docs/roadmap/keys.md`).
 fn keyboard() -> Page {
-    let layouts = [KeyboardLayout::Desktop, KeyboardLayout::Laptop];
-    let layout = choice("keyboard.layout", "keyboard-layout", &layouts, layout)
-        .explained("keyboard-layout-explained");
+    let layout = choice(
+        "keyboard.layout",
+        "keyboard-layout",
+        &KeyboardLayout::ALL,
+        KeyboardLayout::name,
+        layout,
+    )
+    .explained("keyboard-layout-explained");
     let verbatim_keys = CheckList {
         label: message("keyboard-verbatim-keys"),
         checks: vec![
@@ -407,17 +411,16 @@ fn keyboard() -> Page {
     }
 }
 
-/// A log level and its label, in NVDA's words and order
+/// A log level's label, in NVDA's words
 /// (`nvda/source/config/configFlags.py`, `LoggingLevel`).
-const fn level(level: Level) -> (&'static str, &'static str) {
-    let label = match level {
+const fn level(level: Level) -> &'static str {
+    match level {
         Level::Disabled => "log-level-disabled",
         Level::Info => "log-level-info",
         Level::DebugWarning => "log-level-debug-warning",
         Level::InputOutput => "log-level-input-output",
         Level::Debug => "log-level-debug",
-    };
-    (level.name(), label)
+    }
 }
 
 /// Whether a level is asked about before it is kept, as each that writes more than
@@ -458,9 +461,15 @@ pub fn pages(running: &SynthId) -> Vec<Page> {
                     "general.play_start_and_exit_sounds",
                     "general-start-and-exit-sounds",
                 ),
-                choice("log_level", "general-log-level", &Level::ALL, level)
-                    .explained("general-log-level-explained")
-                    .asking(more_detailed_levels()),
+                choice(
+                    "log_level",
+                    "general-log-level",
+                    &Level::ALL,
+                    Level::name,
+                    level,
+                )
+                .explained("general-log-level-explained")
+                .asking(more_detailed_levels()),
             ])],
         },
         speech(running),

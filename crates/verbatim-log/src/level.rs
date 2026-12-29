@@ -3,24 +3,28 @@
 //! with the lines it writes as a filter.
 
 use serde::{Deserialize, Serialize};
+use verbatim_model::choices;
 
 use crate::{Category, LineKind};
 
-/// How much is logged, each level adding to the one before it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Level {
-    /// Nothing.
-    Disabled,
-    /// Errors, defects, warnings, and starts, stops and launches.
-    #[default]
-    Info,
-    /// What went wrong and Verbatim coped with.
-    DebugWarning,
-    /// Gestures, spoken text and the latency line.
-    InputOutput,
-    /// Routine detail: that of [`Category::General`], and of no other
-    /// category until it is switched on ([`Level::filter`]).
-    Debug,
+choices! {
+    /// How much is logged, from the least to the most, each level adding to the one
+    /// before it.
+    #[derive(Default)]
+    pub enum Level {
+        /// Nothing.
+        Disabled = "disabled",
+        /// Errors, defects, warnings, and starts, stops and launches.
+        #[default]
+        Info = "info",
+        /// What went wrong and Verbatim coped with.
+        DebugWarning = "debug_warning",
+        /// Gestures, spoken text and the latency line.
+        InputOutput = "input_output",
+        /// Routine detail: that of [`Category::General`], and of no other
+        /// category until it is switched on ([`Level::filter`]).
+        Debug = "debug",
+    }
 }
 
 /// The start of every target of Verbatim's own, which each level's filter
@@ -30,27 +34,6 @@ const OWN: &str = "verbatim";
 const IO: &str = "verbatim::io";
 
 impl Level {
-    /// Every level, from the least written to the most.
-    pub const ALL: [Self; 5] = [
-        Self::Disabled,
-        Self::Info,
-        Self::DebugWarning,
-        Self::InputOutput,
-        Self::Debug,
-    ];
-
-    /// Its name in `settings.toml`.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Disabled => "disabled",
-            Self::Info => "info",
-            Self::DebugWarning => "debug_warning",
-            Self::InputOutput => "input_output",
-            Self::Debug => "debug",
-        }
-    }
-
     /// The level `name` names.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {

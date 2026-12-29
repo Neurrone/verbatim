@@ -5,6 +5,32 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Declares a setting that is one of a few, each with the word the settings file has
+/// for it. A control that offers them takes them all, in this order, from `ALL`.
+#[macro_export]
+macro_rules! choices {
+    ($(#[$meta:meta])* pub enum $choice:ident {
+        $($(#[$doc:meta])* $one:ident = $word:literal,)+
+    }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+        pub enum $choice {
+            $($(#[$doc])* #[serde(rename = $word)] $one,)+
+        }
+
+        impl $choice {
+            /// Every one, in the order they are offered in.
+            pub const ALL: [Self; [$($word),+].len()] = [$(Self::$one),+];
+
+            /// Its word in `settings.toml`.
+            #[must_use]
+            pub const fn name(self) -> &'static str {
+                match self { $(Self::$one => $word),+ }
+            }
+        }
+    };
+}
+
 /// The keys that act as the Verbatim modifier: at least one of the three, as
 /// NVDA's setting of its modifier keys takes (`nvda/source/config/configSpec.py`
 /// 201), since with none no command of Verbatim's could be given.
@@ -100,30 +126,32 @@ impl From<OutputDevice> for String {
     }
 }
 
-/// Which keyboard layout's gesture bindings are active: NVDA's desktop
-/// (numpad-based) and laptop (no numpad assumed, shift and control chords
-/// on the main key block instead) layouts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum KeyboardLayout {
-    /// The numpad-based layout, and the default.
-    #[default]
-    Desktop,
-    /// The layout for keyboards without a numpad.
-    Laptop,
+choices! {
+    /// Which keyboard layout's gesture bindings are active: NVDA's desktop
+    /// (numpad-based) and laptop (no numpad assumed, shift and control chords
+    /// on the main key block instead) layouts.
+    #[derive(Default)]
+    pub enum KeyboardLayout {
+        /// The numpad-based layout, and the default.
+        #[default]
+        Desktop = "desktop",
+        /// The layout for keyboards without a numpad.
+        Laptop = "laptop",
+    }
 }
 
-/// When typed characters or words are echoed: NVDA's "Speak typed
-/// characters" and "Speak typed words" choices.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TypingEcho {
-    /// Never.
-    Off,
-    /// Only in edit controls and other places text can be typed.
-    EditControls,
-    /// Always.
-    Always,
+choices! {
+    /// When typed characters or words are echoed: NVDA's "Speak typed
+    /// characters" and "Speak typed words" choices.
+    #[derive(Hash)]
+    pub enum TypingEcho {
+        /// Never.
+        Off = "off",
+        /// Only in edit controls and other places text can be typed.
+        EditControls = "edit_controls",
+        /// Always.
+        Always = "always",
+    }
 }
 
 impl TypingEcho {
@@ -139,18 +167,19 @@ impl TypingEcho {
     }
 }
 
-/// The unit say-all reads by: NVDA's "Say all reads by" setting.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SayAllUnit {
-    /// Sentence by sentence where the text can be split into sentences, and
-    /// line by line otherwise (UIA text, terminals). The default.
-    #[default]
-    Sentence,
-    /// Paragraph by paragraph, line by line where there are no paragraphs.
-    Paragraph,
-    /// Line by line.
-    Line,
+choices! {
+    /// The unit say-all reads by: NVDA's "Say all reads by" setting.
+    #[derive(Default, Hash)]
+    pub enum SayAllUnit {
+        /// Sentence by sentence where the text can be split into sentences, and
+        /// line by line otherwise (UIA text, terminals). The default.
+        #[default]
+        Sentence = "sentence",
+        /// Paragraph by paragraph, line by line where there are no paragraphs.
+        Paragraph = "paragraph",
+        /// Line by line.
+        Line = "line",
+    }
 }
 
 /// The most lines either terminal limit may be set to, and so the most an

@@ -96,7 +96,7 @@ The GUI builds its windows from [`crates/verbatim-settings/src/pages.rs`](https:
 
 **A setting:**
 
-1. Its row in its section, in `crates/verbatim-settings/src/lib.rs`: its docs, its field, whose name is its key, its type, its default, and how it stands to NVDA's. The field, the check of a number's range and the check against NVDA's are made of the row. The type holds only valid values: a number is a `Bounded`, and a new type of any other kind joins `no_number!` there. A key that is not one of NVDA's settings is Dickson's to decide. What a row holds beyond that is its section's:
+1. Its row in its section, in `crates/verbatim-settings/src/lib.rs`: its docs, its field, whose name is its key, its type, its default, and how it stands to NVDA's. The field, the check of a number's range and the check against NVDA's are made of the row. The type holds only valid values: a number is a `Bounded`, one of a few is declared by `choices!` (`crates/verbatim-model/src/settings.rs`) with its words in the file, and a new type of any kind but a number joins `no_number!` there. A key that is not one of NVDA's settings is Dickson's to decide. What a row holds beyond that is its section's:
    - `[reader]`, `reader_settings!`: the row begins with a key, by which Core reads the setting through the profiles, so its type is `Copy`. The type is written with `$crate`, since Core names it too, and one of `verbatim-model`'s joins the `pub use` there. Core's keys come only from this section until a second one needs them.
    - `[audio]` and `[theme]`: a setting that the audio device and the audio thread start with is also a field of `PlayerConfig`, and one that the renderer is given a field of `ThemeOptions`.
    - `[speech]`: what every synthesizer has a value of its own for is a row of `SpellingConfig`, not of `SpeechConfig`.
@@ -107,7 +107,7 @@ The GUI builds its windows from [`crates/verbatim-settings/src/pages.rs`](https:
 
 A new section is a `section!` and its row in `Settings`.
 
-**A control** is one line of a page: a call that names the setting, the message of its label (`crates/verbatim-i18n/i18n/en/verbatim.ftl`) and its kind. With it can go a text that explains it (`explained`), a question before some of its values are kept (`asking`) and a check box that makes it unavailable (`off_while`). A synthesizer's own controls need no line, since they are made from what it describes.
+**A control** is one line of a page: a call that names the setting, the message of its label (`crates/verbatim-i18n/i18n/en/verbatim.ftl`) and its kind. A choice (`choice`) takes its values, with their words and order, from the setting's type, and beside it goes a function that gives each its label, in which the compiler asks for a new one. With a control can go a text that explains it (`explained`), a question before some of its values are kept (`asking`) and a check box that makes it unavailable (`off_while`). A synthesizer's own controls need no line, since they are made from what it describes.
 
 **A new kind of control** is a variant of `Kind`. Then the compiler asks for its value in `dialog.rs` and its form in `dialog/window.rs`, a variant of `ControlKind` (`bridge.rs`). It asks for nothing in `cpp/gui.cpp`, where `Build` makes the widget and `ShowPosition` gives it its value: `Build` ends Verbatim at a kind it does not know, and `ShowPosition` passes over a widget it does not know.
 
