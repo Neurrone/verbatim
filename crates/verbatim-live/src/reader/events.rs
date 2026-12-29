@@ -486,7 +486,7 @@ impl Hooks {
     }
 
     /// Writes `refusals` in a `send` line by `by`, and has the thread judge by them
-    /// once the events its queue holds are heard, and hand the root
+    /// once its queue holds no event ([`HookThread::wake`]), and hand the root
     /// [`Listened::RefusalsTaken`] as it does.
     ///
     /// # Errors

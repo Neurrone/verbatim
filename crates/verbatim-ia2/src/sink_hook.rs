@@ -227,8 +227,8 @@ impl HookThread {
 }
 
 impl HookThread {
-    /// Has the thread run its `woken` between two events, once the events its queue
-    /// already holds are heard.
+    /// Has the thread run its `woken` between two events, once its queue holds none:
+    /// events that keep coming faster than they are heard go first.
     ///
     /// # Errors
     ///
