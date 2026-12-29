@@ -26,7 +26,7 @@ use verbatim_win32::threads::{MayBlock, Mta};
 use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_FOCUS, EVENT_OBJECT_LOCATIONCHANGE};
 
 use super::{
-    Contained, Hearing, HookRefusals, Hooks, LoopEnded, Refusing, Serving, forbid_com, sink,
+    Contained, Hearing, HookRefusals, Hooks, NotTaken, Refusing, Serving, forbid_com, sink,
     win_event_sink,
 };
 use crate::System;
@@ -115,7 +115,7 @@ fn a_hook_thread_that_ended_takes_no_refusals() {
         thread: None,
     };
     let sent = hooks.change(HookRefusals::of(&rules()), &by());
-    assert_eq!(sent, Err(LoopEnded));
+    assert_eq!(sent, Err(NotTaken::Ended));
 }
 
 /// Each `WinEvent` writes one line under its own trace, the one the

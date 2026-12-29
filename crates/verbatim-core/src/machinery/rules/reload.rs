@@ -1,6 +1,6 @@
 //! The reload of the rules: the files read again off Core's thread, a new
 //! generation begun by one job of Core's queue, and its answer once the
-//! listener judges by it or has ended.
+//! listener has taken it, its hook thread perhaps not yet, or has ended.
 //!
 //! Core waits for no outpost. A pipe keeps order, so what an outpost is asked
 //! after its rules is read under them.

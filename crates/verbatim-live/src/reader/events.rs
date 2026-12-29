@@ -29,7 +29,7 @@ use std::sync::mpsc;
 use crate::Charge;
 use crate::{CallbackCalls, Live, System};
 use verbatim_ia2::event_clock;
-use verbatim_ia2::sink_hook::{HookThread, LoopEnded};
+use verbatim_ia2::sink_hook::HookThread;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Origin, Tenths};
 use verbatim_process::panics::catching;
@@ -491,12 +491,22 @@ impl Hooks {
     ///
     /// # Errors
     ///
-    /// [`LoopEnded`]: the thread never takes them, so the root would wait for ever.
-    pub fn change(&self, refusals: HookRefusals, by: &impl Hands) -> Result<(), LoopEnded> {
+    /// Why the thread never takes them, so that the root would wait for ever.
+    pub fn change(&self, refusals: HookRefusals, by: &impl Hands) -> Result<(), NotTaken> {
         let sent = self.refusals.send(by.send(refusals));
-        sent.map_err(|_unsent| LoopEnded)?;
-        self.thread.as_ref().map_or(Ok(()), HookThread::wake)
+        sent.map_err(|_unsent| NotTaken::Ended)?;
+        let woken = self.thread.as_ref().map_or(Ok(()), HookThread::wake);
+        woken.map_err(NotTaken::Unwoken)
     }
+}
+
+/// Why the hook thread takes no more refusals.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NotTaken {
+    /// It has ended.
+    Ended,
+    /// Windows refused the message that wakes it, with this error.
+    Unwoken(windows::core::Error),
 }
 
 /// What the hook thread holds until its loop is over: the hooks first, with the reads

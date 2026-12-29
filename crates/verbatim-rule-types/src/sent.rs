@@ -41,10 +41,10 @@ impl RulesGeneration {
     }
 }
 
-/// Which generations the listener uses: the newest, which it judges by, and
-/// the oldest that a check under way, or waiting, or the thread of its `WinEvent` hooks
-/// still judges by. No event it
-/// tells later names an older one.
+/// Which generations the listener uses: the newest it was given, by which it judges all
+/// but what the oldest still covers, and the oldest that a check under way, or waiting,
+/// or the thread of its `WinEvent` hooks still judges by. No event it tells later names
+/// an older one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "(RulesGeneration, RulesGeneration)")]
 #[serde(into = "(RulesGeneration, RulesGeneration)")]
@@ -71,7 +71,7 @@ impl RulesInUse {
         }
     }
 
-    /// The one new events are judged by.
+    /// The newest it was given, by which new UI Automation events are judged.
     #[must_use]
     pub const fn newest(self) -> RulesGeneration {
         self.newest

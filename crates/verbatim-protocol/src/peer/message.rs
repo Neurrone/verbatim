@@ -304,8 +304,9 @@ pub enum FromListener {
     Answer(Answer<ListenerResult>),
     /// An event.
     Event {
-        /// The rules the listener judged it by, those it used as it took the
-        /// event, whatever rules it has been given since.
+        /// The rules the listener judged it by, whatever rules it has been given
+        /// since: for a UI Automation event those it had as it took the event, for a
+        /// `WinEvent` those whose refusals its hook thread held.
         rules: RulesGeneration,
         /// What it tells.
         tell: Box<ListenerTell>,

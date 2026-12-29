@@ -143,11 +143,6 @@ unsafe extern "system" fn sink_proc(
     }
 }
 
-/// The hook thread's loop has ended, or its queue takes no more messages, so it does
-/// no more work.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LoopEnded;
-
 /// A thread that runs a message loop for the hooks its start sets, at the
 /// event thread's priority; dropping it ends the loop, and the thread drops
 /// what its start made, removing its hooks there.
@@ -237,11 +232,11 @@ impl HookThread {
     ///
     /// # Errors
     ///
-    /// [`LoopEnded`]: Windows refused the message.
-    pub fn wake(&self) -> Result<(), LoopEnded> {
+    /// Windows' own, as it refused the message: the thread has ended, or its queue is
+    /// full, so it does no more work.
+    pub fn wake(&self) -> windows::core::Result<()> {
         // SAFETY: a message with no pointers, posted to a thread by its id.
         unsafe { PostThreadMessageW(self.thread_id, WAKE, WPARAM(0), LPARAM(0)) }
-            .map_err(|_refused| LoopEnded)
     }
 }
 
@@ -271,6 +266,7 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
+    use windows::Win32::Foundation::ERROR_INVALID_THREAD_ID;
     use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::Accessibility::NotifyWinEvent;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -410,6 +406,16 @@ mod tests {
             assert_eq!(thread.wake(), Ok(()));
             assert_eq!(next(), None);
         }
+    }
+
+    /// A wake that Windows refuses says why: here that no thread has the id.
+    #[test]
+    fn a_refused_wake_keeps_windows_error() {
+        let gone = HookThread {
+            thread_id: 0,
+            join: None,
+        };
+        assert_eq!(gone.wake(), Err(ERROR_INVALID_THREAD_ID.into()));
     }
 
     /// The loop goes on but for its quit, and never ends quietly for want of a message.
