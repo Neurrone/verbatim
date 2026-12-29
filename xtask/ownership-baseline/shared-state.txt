@@ -134,6 +134,10 @@ crates/verbatim-process/src/port_queue.rs: Shared.items, Shared.open, Shared.pos
 # What its threads and callbacks handed its root, until the root takes it, is
 # the bench's too, one list that each sink names.
 crates/verbatim-reader-rules/src/bench.rs: Bench.did, Bench.posted, Channel.did, Channel.posted, Handed.0
+# reason: the hook thread's refusals, changed between two callbacks by the thread
+# that every one of its hooks' sinks reads them on: Windows calls a sink with nothing of
+# its caller's, so they cannot be passed to it.
+crates/verbatim-reader-rules/src/callbacks.rs: Refusing.0
 # reason: the reader rules' rig's checks that a root releases no element as
 # it steps, and that no element in transit is dropped on its way, which a
 # drop can be told only through the thread.

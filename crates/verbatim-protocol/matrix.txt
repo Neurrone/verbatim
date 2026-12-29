@@ -733,6 +733,10 @@ system keyboard hook
   another program's layout and input method are read: planned ime
   no release is given across a switch to the secure desktop: planned events-objects
 
+system WinEvent hooks
+  a window has a class exactly while it is there, as it is destroyed too: supported verbatim-api-matrix system::win_event::a_window_has_a_class_exactly_while_it_is_there
+  a message posted to a hook's thread is taken between two events: supported verbatim-api-matrix system::win_event::the_hook_thread_judges_by_the_refusals_it_took_last
+
 system session
   the screen reader flag is seen by another process and put back: planned installed-copy
   Restart Manager closes the guardian by the messages it handles: planned installed-copy

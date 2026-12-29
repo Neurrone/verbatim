@@ -499,12 +499,11 @@ impl Hooks {
     }
 }
 
-/// What the hook thread holds until its loop is over: the hooks first, then the reads
+/// What the hook thread holds until its loop is over: the hooks first, with the reads
 /// their sinks share, and then the loop is over, with nothing of it left to be
 /// removed.
 struct HookSide {
     _hooks: Vec<<Recorded<System> as WinEventApi>::Hook>,
-    _api: Rc<RefCell<Recorded<System>>>,
     _over: UntilDropped,
     /// What its sinks judge by.
     refusing: Rc<Refusing>,
@@ -537,7 +536,6 @@ impl HookSide {
         hearing.deliver(Listened::HooksSet(desktop));
         Ok(Self {
             _hooks: hooks,
-            _api: api,
             _over: over,
             refusing,
             sent,

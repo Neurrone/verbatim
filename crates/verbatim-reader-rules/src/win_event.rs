@@ -386,9 +386,15 @@ pub fn listened(
     let there = match window {
         Some(window) => match reads.class(window)? {
             Ok(class) => Some((window, class)),
-            Err(code) if reads.is_window(window)? => Some((window, unnamed(code))),
-            Err(_) if !ends => return Ok(None),
-            Err(_) => None,
+            Err(code) => {
+                if reads.is_window(window)? {
+                    Some((window, unnamed(code)))
+                } else if ends {
+                    None
+                } else {
+                    return Ok(None);
+                }
+            }
         },
         None => None,
     };
