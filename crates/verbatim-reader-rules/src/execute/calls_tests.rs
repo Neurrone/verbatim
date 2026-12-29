@@ -419,7 +419,8 @@ fn first_field(read: Option<MsaaRead>) -> Field {
 /// Every UI Automation event kind's sender is read from its cache alone,
 /// its runtime id with it, with no call into the application, so its read
 /// is never gone nor refused: the platform answers only the calls scripted
-/// here, and each kind's event is heard. A followed property's change, which
+/// here, and each kind's event is heard as that kind, so that one no arm of
+/// [`uia_heard`]'s takes fails here. A followed property's change, which
 /// is heard by no handler without its change, has tests of its own.
 #[test]
 fn no_event_kind_reads_its_sender_by_a_call() {
@@ -479,7 +480,7 @@ fn no_event_kind_reads_its_sender_by_a_call() {
             brought,
             verbatim_protocol::peer::fixtures::TRACE,
         );
-        assert!(heard.is_ok(), "{kind:?}: {heard:?}");
+        assert_eq!(heard.map(|heard| heard.about.kind()), Ok(kind));
         assert!(script.world().done(), "{kind:?}: {script:?}");
     }
 }

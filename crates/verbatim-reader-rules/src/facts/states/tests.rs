@@ -2,6 +2,7 @@
 
 use crate::platform::{Call, CallError, Field, TextField, Value};
 use crate::scripted::{Script, el, scripted};
+use crate::values::roles::{states_of_ia2, states_of_msaa};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{
     BUTTON, CHECK_BOX, LIST_ITEM, RADIO_BUTTON, WHOLE, WINDOW, by_program, by_worker, document,
@@ -88,6 +89,35 @@ fn ia2s_states_join_msaas() {
     let failed = Err(CallError::Failed(AppFailure::TimedOut));
     let defunct = states(&[State::Focused, State::Defunct]);
     assert_eq!(added(role::TEXT, state::FOCUSED, failed), defunct);
+}
+
+/// Every state is read by an API or worked out by Core: MSAA's and
+/// `IAccessible2`'s of every bit, and UI Automation's of an element with what the
+/// others have no bit for. One that nothing reads would never be said.
+#[test]
+fn every_state_is_read_or_worked_out() {
+    // Core's, of a switch's checked state.
+    const WORKED_OUT: [State; 1] = [State::On];
+    let element = [
+        (uia::CONTROL_TYPE, Value::I4(BUTTON)),
+        (
+            uia::TOGGLE_STATE,
+            Value::I4(uia::toggle_state::INDETERMINATE),
+        ),
+        (
+            uia::ANNOTATION_TYPES,
+            Value::I4s(vec![uia::annotation::COMMENT]),
+        ),
+        (uia::IS_GRABBED, Value::Bool(true)),
+    ];
+    let Some(PropertyValue::States(of_uia)) = one(&element, PropertyId::States) else {
+        panic!("an element has states");
+    };
+    let read = [states_of_msaa(-1), states_of_ia2(-1), of_uia];
+    for state in State::ALL {
+        let is_read = read.iter().any(|states| states.contains(state));
+        assert_ne!(is_read, WORKED_OUT.contains(&state), "{state:?}");
+    }
 }
 
 #[test]

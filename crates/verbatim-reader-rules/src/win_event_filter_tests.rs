@@ -6,19 +6,20 @@ use verbatim_model::objects::MsaaIds;
 
 use super::*;
 
-/// Every event the listener hooks is told as a kind the model gives the
-/// hook as its teller, from a `WinEvent`.
+/// The listener hooks an event for each kind the protocol gives its hook to tell,
+/// and for no other, and each comes from a `WinEvent`. A kind with no row in
+/// [`LISTENER_EVENTS`] would never be heard.
 #[test]
-fn the_hook_tells_only_the_hooks_kinds() {
+fn the_hook_tells_each_of_the_hooks_kinds_and_no_other() {
     use crate::event_source::{Source, source};
-    use verbatim_protocol::peer::Teller;
-    for (event, told) in LISTENER_EVENTS {
-        let kind = told.kind();
-        assert_eq!(kind.entry().teller, Teller::ListenerHook, "{event:#x}");
-        assert!(
-            matches!(source(kind), Source::WinEvent | Source::WinEventOfObject),
-            "{event:#x}"
-        );
+    use std::collections::BTreeSet;
+    use verbatim_protocol::peer::{Teller, tell::EVENT_KINDS};
+    let hooked = BTreeSet::from(LISTENER_EVENTS.map(|(_, told)| told.kind()));
+    for kind in EVENT_KINDS {
+        let of_the_hook = kind.entry().teller == Teller::ListenerHook;
+        assert_eq!(hooked.contains(kind), of_the_hook, "{kind:?}");
+        let win_event = matches!(source(*kind), Source::WinEvent | Source::WinEventOfObject);
+        assert!(win_event || !of_the_hook, "{kind:?}");
     }
 }
 
