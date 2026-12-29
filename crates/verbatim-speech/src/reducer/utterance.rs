@@ -161,14 +161,9 @@ impl Utterance {
     /// Its last mark, if it was not reached.
     pub(super) fn last_mark_unreached(&self) -> Option<SpeechMark> {
         let items = self.items.iter().enumerate().rev();
-        let mut marks = items.filter_map(|(at, item)| match item {
-            SpeechItem::Mark(IndexMark::Speech(mark)) => Some((at, *mark)),
-            SpeechItem::Mark(IndexMark::Sound(_))
-            | SpeechItem::Text(_)
-            | SpeechItem::Character(_)
-            | SpeechItem::Break { .. }
-            | SpeechItem::Pitch(_)
-            | SpeechItem::Sound(_) => None,
+        let mut marks = items.filter_map(|(at, item)| match item.mark()? {
+            IndexMark::Speech(mark) => Some((at, mark)),
+            IndexMark::Sound(_) => None,
         });
         let (at, mark) = marks.next()?;
         (at >= self.from.item).then_some(mark)
@@ -176,14 +171,7 @@ impl Utterance {
 
     /// The sound at the place [`Piece::sequence`] gives the mark `index`.
     pub(super) fn sound(&self, index: u32) -> Option<&SoundCue> {
-        let sounds = self.items.iter().filter_map(|item| match item {
-            SpeechItem::Sound(cue) => Some(cue),
-            SpeechItem::Text(_)
-            | SpeechItem::Character(_)
-            | SpeechItem::Break { .. }
-            | SpeechItem::Mark(_)
-            | SpeechItem::Pitch(_) => None,
-        });
+        let sounds = self.items.iter().filter_map(SpeechItem::sound);
         sounds.into_iter().nth(usize::try_from(index).ok()?)
     }
 
@@ -193,41 +181,18 @@ impl Utterance {
     /// change at a cut goes with the piece after it.
     pub(super) fn piece(&self, from: Place) -> Piece {
         let rest = self.cut_after(from);
-        let mut items = Vec::new();
-        if let Some(pitch) = self.pitch_at(from) {
-            items.push(SpeechItem::Pitch(pitch));
-        }
+        let mut items = SpeechItem::in_force(self.items.get(..from.item).unwrap_or_default());
         let mut sound: u32 = 0;
         for (at, item) in self.items.iter().enumerate() {
             let starts = if at == from.item { from.offset } else { 0 };
             let ends = rest.filter(|rest| rest.item == at);
             let within = at >= from.item
                 && rest.is_none_or(|rest| at < rest.item || (at == rest.item && rest.offset > 0));
-            match item {
-                SpeechItem::Text(text) if within => {
-                    let ends = ends.map_or(text.len(), |rest| rest.offset);
-                    let text = text.get(starts..ends).unwrap_or_default();
-                    items.push(SpeechItem::Text(text.to_owned()));
-                }
-                SpeechItem::Sound(_) => {
-                    if within {
-                        items.push(SpeechItem::Mark(IndexMark::Sound(sound)));
-                    }
-                    sound = sound.saturating_add(1);
-                }
-                SpeechItem::Character(_)
-                | SpeechItem::Break { .. }
-                | SpeechItem::Mark(_)
-                | SpeechItem::Pitch(_)
-                    if within =>
-                {
-                    items.push(item.clone());
-                }
-                SpeechItem::Text(_)
-                | SpeechItem::Character(_)
-                | SpeechItem::Break { .. }
-                | SpeechItem::Mark(_)
-                | SpeechItem::Pitch(_) => {}
+            if within {
+                items.push(item.given(starts, ends.map(|rest| rest.offset), sound));
+            }
+            if item.sound().is_some() {
+                sound = sound.saturating_add(1);
             }
         }
         Piece {
@@ -239,20 +204,6 @@ impl Utterance {
             },
             rest,
         }
-    }
-
-    /// The pitch change in force at `place`, none for the configured pitch.
-    fn pitch_at(&self, place: Place) -> Option<i32> {
-        let before = self.items.get(..place.item)?;
-        let pitch = before.iter().rev().find_map(|item| match item {
-            SpeechItem::Pitch(pitch) => Some(*pitch),
-            SpeechItem::Text(_)
-            | SpeechItem::Character(_)
-            | SpeechItem::Break { .. }
-            | SpeechItem::Mark(_)
-            | SpeechItem::Sound(_) => None,
-        });
-        pitch.filter(|pitch| *pitch != 0)
     }
 
     /// Where the piece that starts at `from` ends, none where it is the

@@ -101,6 +101,63 @@ impl SpeechItem {
             Self::Break { .. } | Self::Mark(_) | Self::Pitch(_) | Self::Sound(_) => None,
         }
     }
+
+    /// The point it has reported, if it is one.
+    #[must_use]
+    pub const fn mark(&self) -> Option<IndexMark> {
+        if let Self::Mark(mark) = self {
+            Some(*mark)
+        } else {
+            None
+        }
+    }
+
+    /// The sound it plays, if it is one.
+    pub(crate) const fn sound(&self) -> Option<&SoundCue> {
+        if let Self::Sound(cue) = self {
+            Some(cue)
+        } else {
+            None
+        }
+    }
+
+    /// What a synthesizer is given of it in a piece of an utterance: of a text, what
+    /// stands from the byte `starts` to `ends`, or to its end; of the utterance's
+    /// sound numbered `sound`, a mark of its place; of any other, all.
+    pub(crate) fn given(&self, starts: usize, ends: Option<usize>, sound: u32) -> Self {
+        match self {
+            Self::Text(text) => {
+                let ends = ends.unwrap_or(text.len());
+                Self::Text(text.get(starts..ends).unwrap_or_default().to_owned())
+            }
+            Self::Sound(_) => Self::Mark(IndexMark::Sound(sound)),
+            Self::Character(_) | Self::Break { .. } | Self::Mark(_) | Self::Pitch(_) => {
+                self.clone()
+            }
+        }
+    }
+
+    /// What `before` leaves in force for all that follows it, as the items that say so
+    /// again: speech divided there says the rest with these first.
+    #[must_use]
+    pub fn in_force(before: &[Self]) -> Vec<Self> {
+        let mut pitch = 0;
+        for item in before {
+            match item {
+                Self::Pitch(offset) => pitch = *offset,
+                Self::Text(_)
+                | Self::Character(_)
+                | Self::Break { .. }
+                | Self::Mark(_)
+                | Self::Sound(_) => {}
+            }
+        }
+        let mut again = Vec::new();
+        if pitch != 0 {
+            again.push(Self::Pitch(pitch));
+        }
+        again
+    }
 }
 
 /// A sound in a [`SpeechSequence`], or an event's: which indication it reports, the

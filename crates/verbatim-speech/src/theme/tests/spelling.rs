@@ -69,16 +69,16 @@ fn a_capital_s_pitch_is_changed_by_the_amount_and_cap_is_said_within_it() {
     assert_eq!(capital_a(told(0, false)), ["character A"]);
     assert_eq!(
         capital_a(told(30, false)),
-        ["pitch 30", "character A", "pitch 0"]
+        ["Pitch(30)", "character A", "Pitch(0)"]
     );
     assert_eq!(
         capital_a(told(-20, false)),
-        ["pitch -20", "character A", "pitch 0"]
+        ["Pitch(-20)", "character A", "Pitch(0)"]
     );
     assert_eq!(capital_a(told(0, true)), ["cap ", "character A"]);
     assert_eq!(
         capital_a(told(30, true)),
-        ["pitch 30", "cap ", "character A", "pitch 0"]
+        ["Pitch(30)", "cap ", "character A", "Pitch(0)"]
     );
     assert_eq!(
         said(&plain(), told(30, true), [character("a")]),
@@ -95,7 +95,7 @@ fn a_theme_says_whether_a_capital_is_told_of_by_a_sound_by_speech_or_by_neither(
         (Presentation::Sound, vec![sound, "character A"]),
         (
             Presentation::SpeechAndSound,
-            vec![sound, "pitch 30", "cap ", "character A", "pitch 0"],
+            vec![sound, "Pitch(30)", "cap ", "character A", "Pitch(0)"],
         ),
         (Presentation::Off, vec!["character A"]),
     ] {
@@ -116,7 +116,7 @@ fn a_theme_s_words_for_a_capital_are_said_in_place_of_cap() {
     for say_cap in [true, false] {
         assert_eq!(
             said(&renderer, told(30, say_cap), [character("A")]),
-            ["pitch 30", "big ", "character A", "pitch 0"]
+            ["Pitch(30)", "big ", "character A", "Pitch(0)"]
         );
     }
 }
@@ -176,7 +176,7 @@ fn without_the_spelling_functionality_a_character_is_text() {
     let spelling = as_text(told(30, true));
     assert_eq!(
         said(&plain(), spelling, [character("A")]),
-        ["pitch 30", "cap A", "pitch 0"]
+        ["Pitch(30)", "cap A", "Pitch(0)"]
     );
     assert_eq!(
         said(&plain(), spelling, [character(","), character("x")]),
@@ -195,7 +195,7 @@ fn a_selected_character_is_text_and_a_capital_among_them_is_told_of() {
     };
     assert_eq!(
         selected("A", told(30, true)),
-        ["pitch 30", "cap A", "pitch 0", "selected"]
+        ["Pitch(30)", "cap A", "Pitch(0)", "selected"]
     );
     assert_eq!(selected("A", told(0, false)), ["A selected"]);
     assert_eq!(selected("a", told(30, true)), ["a selected"]);
@@ -278,7 +278,7 @@ fn a_delayed_description_is_a_pause_and_the_description_or_nothing() {
     assert_eq!(says(told(30, true), "b"), ["break 1000", "Bravo"]);
     assert_eq!(
         says(told(30, true), "B"),
-        ["break 1000", "pitch 30", "Bravo", "pitch 0"]
+        ["break 1000", "Pitch(30)", "Bravo", "Pitch(0)"]
     );
     assert_eq!(says(told(0, true), "B"), ["break 1000", "Bravo"]);
     for none in [",", " ", "\u{e9}", "\u{c9}", "5", "\u{1f600}"] {
@@ -324,6 +324,6 @@ fn a_character_s_description_is_said_as_the_character_is() {
         said(&plain(), told(30, true), [content])
     };
     assert_eq!(says("b"), ["Bravo"]);
-    assert_eq!(says("B"), ["pitch 30", "cap Bravo", "pitch 0"]);
+    assert_eq!(says("B"), ["Pitch(30)", "cap Bravo", "Pitch(0)"]);
     assert_eq!(says("5"), ["character 5"]);
 }

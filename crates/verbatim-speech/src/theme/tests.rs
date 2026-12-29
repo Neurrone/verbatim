@@ -82,8 +82,8 @@ fn shape(sequence: &SpeechSequence) -> Vec<String> {
             SpeechItem::Character(character) => format!("character {character}"),
             SpeechItem::Break { milliseconds } => format!("break {milliseconds}"),
             SpeechItem::Sound(cue) => format!("sound: {}", cue.indication),
-            SpeechItem::Mark(mark) => format!("mark {}", mark.number()),
-            SpeechItem::Pitch(pitch) => format!("pitch {pitch}"),
+            // Any other is shown as it is, so that a new kind has no arm here.
+            other => format!("{other:?}"),
         })
         .collect()
 }
@@ -526,7 +526,7 @@ fn words_replace_or_precede_and_a_voice_style_changes_the_pitch() {
     ]);
     assert_eq!(
         shape(&presenter.flatten(&utterance, UtteranceId(1), Rendering::fixture())),
-        ["OK", "pitch -20", "btn", "pitch 0", "item 1 of 2"]
+        ["OK", "Pitch(-20)", "btn", "Pitch(0)", "item 1 of 2"]
     );
 }
 

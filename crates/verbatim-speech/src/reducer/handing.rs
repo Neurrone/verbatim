@@ -10,7 +10,7 @@ use super::messages::{Control, Effect, Record, ToHost};
 use super::non_empty::NonEmpty;
 use super::utterance::{Place, Utterance, UtteranceEnd};
 use super::{OutputGeneration, Pause, State, Step};
-use crate::driver::{IndexMark, SpeechItem};
+use crate::driver::IndexMark;
 
 /// The most parts handed on at once: half of what a source of the mixer
 /// tracks.
@@ -135,18 +135,11 @@ impl Step<'_> {
             return;
         }
         for item in piece.sequence.items {
-            match item {
-                SpeechItem::Mark(mark) => {
-                    if matches!(mark, IndexMark::Sound(_)) {
-                        self.state.latency.sound(id, self.now);
-                    }
-                    self.place(generation, mark);
+            if let Some(mark) = item.mark() {
+                if matches!(mark, IndexMark::Sound(_)) {
+                    self.state.latency.sound(id, self.now);
                 }
-                SpeechItem::Text(_)
-                | SpeechItem::Character(_)
-                | SpeechItem::Break { .. }
-                | SpeechItem::Pitch(_)
-                | SpeechItem::Sound(_) => {}
+                self.place(generation, mark);
             }
         }
         self.finish_part(generation);

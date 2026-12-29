@@ -733,17 +733,7 @@ impl EspeakSynth {
         sink: &mut dyn SynthSink,
         end_pause: bool,
     ) -> Result<ControlFlow<()>, SynthError> {
-        let marks: Vec<IndexMark> = items
-            .iter()
-            .filter_map(|item| match item {
-                SpeechItem::Mark(mark) => Some(*mark),
-                SpeechItem::Text(_)
-                | SpeechItem::Character(_)
-                | SpeechItem::Break { .. }
-                | SpeechItem::Pitch(_)
-                | SpeechItem::Sound(_) => None,
-            })
-            .collect();
+        let marks: Vec<IndexMark> = items.iter().filter_map(SpeechItem::mark).collect();
         // U+0001 is deleted on both paths, so text cannot give eSpeak NG an
         // embedded command. The plain path is given without eSpeak NG's
         // SSML flag, under which alone it reads entities, so it is not
@@ -764,13 +754,7 @@ impl EspeakSynth {
         // synthesis, as SSML, as NVDA's eSpeak NG driver speaks them
         // (`nvda/source/synthDrivers/espeak.py` 193 to 222); otherwise the
         // text is plain.
-        let markup = items.iter().any(|item| match item {
-            SpeechItem::Mark(_)
-            | SpeechItem::Pitch(_)
-            | SpeechItem::Character(_)
-            | SpeechItem::Break { .. } => true,
-            SpeechItem::Text(_) | SpeechItem::Sound(_) => false,
-        });
+        let markup = items.iter().any(is_tag);
         let pitch = self.pitch;
         let (text, mut flags) = if markup {
             // The new pitch as a percentage of the configured one (0 to
@@ -856,18 +840,10 @@ fn syntheses(items: &[SpeechItem]) -> Vec<Vec<SpeechItem>> {
     let mut piece = Vec::new();
     // Only whitespace and tags stand between the last full stop and here.
     let mut full_stop = false;
-    let mut pitch = 0;
-    let mut rest = items;
-    while let Some((item, after)) = rest.split_first() {
-        let tag = match item {
-            SpeechItem::Mark(_) | SpeechItem::Pitch(_) | SpeechItem::Character(_) => true,
-            SpeechItem::Text(_) | SpeechItem::Break { .. } | SpeechItem::Sound(_) => false,
-        };
-        if full_stop && tag && ends_the_clause(rest) {
-            pieces.push(std::mem::take(&mut piece));
-            if pitch != 0 {
-                piece.push(SpeechItem::Pitch(pitch));
-            }
+    for (at, item) in items.iter().enumerate() {
+        if full_stop && is_tag(item) && ends_the_clause(items.get(at..).unwrap_or_default()) {
+            let again = SpeechItem::in_force(items.get(..at).unwrap_or_default());
+            pieces.push(std::mem::replace(&mut piece, again));
             full_stop = false;
         }
         match item {
@@ -878,16 +854,25 @@ fn syntheses(items: &[SpeechItem]) -> Vec<Vec<SpeechItem>> {
                     full_stop = text.ends_with('.');
                 }
             }
-            SpeechItem::Pitch(offset) => pitch = *offset,
             // A full stop that is spelled ends no clause.
             SpeechItem::Character(_) | SpeechItem::Break { .. } => full_stop = false,
-            SpeechItem::Mark(_) | SpeechItem::Sound(_) => {}
+            SpeechItem::Mark(_) | SpeechItem::Pitch(_) | SpeechItem::Sound(_) => {}
         }
         piece.push(item.clone());
-        rest = after;
     }
     pieces.push(piece);
     pieces
+}
+
+/// Whether eSpeak NG is given `item` as a tag of SSML.
+const fn is_tag(item: &SpeechItem) -> bool {
+    match item {
+        SpeechItem::Mark(_)
+        | SpeechItem::Pitch(_)
+        | SpeechItem::Character(_)
+        | SpeechItem::Break { .. } => true,
+        SpeechItem::Text(_) | SpeechItem::Sound(_) => false,
+    }
 }
 
 /// Whether eSpeak NG ends the clause at a full stop that the tag at the start
