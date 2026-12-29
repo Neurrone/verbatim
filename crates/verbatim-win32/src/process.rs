@@ -488,6 +488,7 @@ mod tests {
     fn an_ended_process_still_gives_its_path_and_one_that_denies_access_is_not_opened() {
         let (mut child, process) = sort();
         denies_all(&child);
+        verbatim_test_temp::give_up_debugging();
         assert_eq!(QueryHandle::open(child.id()).err(), Some(E_ACCESSDENIED.0));
         drop(child.stdin.take());
         child.wait().expect("the child ends");

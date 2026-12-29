@@ -185,7 +185,7 @@ impl Drop for Boxed {
 fn a_launch_the_running_verbatim_declines_shows_why() {
     on_own_desktop!();
     let names = Names::new("declined");
-    give_up_debugging();
+    verbatim_test_temp::give_up_debugging();
     let (mut old, recorder, folder) = recording(&names, None);
     let core = old.core_started();
     let guardian = Held::hold(old.child.id());
@@ -211,36 +211,6 @@ fn a_launch_the_running_verbatim_declines_shows_why() {
         .map(|line| pid_of(line))
         .collect();
     assert_eq!(starts, [core], "the running Core was replaced");
-}
-
-/// Turns off this process's right to open any process, which it and the
-/// guardians it starts may have from an elevated shell.
-fn give_up_debugging() {
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::Security::{
-        AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_DEBUG_NAME,
-        TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
-    };
-    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-    let mut off = TOKEN_PRIVILEGES {
-        PrivilegeCount: 1,
-        Privileges: [LUID_AND_ATTRIBUTES::default()],
-    };
-    let mut token = HANDLE::default();
-    // SAFETY: a local for the privilege's id.
-    unsafe { LookupPrivilegeValueW(None, SE_DEBUG_NAME, &raw mut off.Privileges[0].Luid) }
-        .expect("the privilege is known");
-    // SAFETY: this process's pseudo handle.
-    let this = unsafe { GetCurrentProcess() };
-    // SAFETY: a local for the token, closed below.
-    unsafe { OpenProcessToken(this, TOKEN_ADJUST_PRIVILEGES, &raw mut token) }
-        .expect("its token opens");
-    // SAFETY: the token opened to adjust, and one privilege with no
-    // attributes, which turns it off; a token without it is left alone.
-    unsafe { AdjustTokenPrivileges(token, false, Some(&raw const off), 0, None, None) }
-        .expect("it is turned off");
-    // SAFETY: the token opened above, closed once.
-    unsafe { CloseHandle(token) }.expect("it closes");
 }
 
 /// Gives `child`'s process an access list that lets no one open it.
