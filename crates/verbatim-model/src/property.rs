@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 pub use crate::objects::RuntimeId;
 
 pub use row::{MsaaRow, UiaConversion, UiaPropertyId, UiaRow, WindowRead};
-pub use table::{PROPERTIES, Plain, PropertyId, Spoken, TextField, props, uia_ids};
+pub use table::{PROPERTIES, Plain, PropertyId, TextField, props, uia_ids};
 pub use value::{Attribute, Attributes, Number, PropertyValue};
 
 impl PropertyId {

@@ -70,7 +70,7 @@ const _: () = {
         }
         assert!(
             !kept.is_empty(),
-            "`FocusRead` keeps no property that `spoken!` says plainly"
+            "`FocusRead` keeps no property that `said_plainly!` lists"
         );
         rest = after;
     }
@@ -80,7 +80,7 @@ impl FocusRead {
     /// What is said plainly of it: each property's text or digits, but one empty.
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "`spoken!` takes no other kind of value for one said plainly"
+        reason = "`said_plainly!` takes no other kind of value"
     )]
     pub(crate) fn plain(&self) -> BTreeMap<Plain, String> {
         let said = |plain: &Plain| match self.value_of(plain.property())? {

@@ -30,7 +30,7 @@ A foreground the drain chooses joins as a focus on its window's object, as NVDA 
 
 ## Focus speech
 
-Focus speech ports `getObjectPropertiesSpeech`, `_objectSpeech_calculateAllowedProps`, `getPropertiesSpeech` and `processAndLabelStates` in their order and names (`features/announcement/speech.rs`; the order of the properties is `spoken!`'s, in `crates/verbatim-model/src/property/table.rs`), with the keyboard shortcut spelled key by key as `getKeyboardShortcutsSpeech` does. Each presentable ancestor the focus enters is spoken outermost first, as `event_focusEntered` speaks each for which `isPresentableFocusAncestor` holds (`NVDAObjects/__init__.py` 1358 to 1363). An entered ancestor is read with `EnteredRead`, which holds only what its speech, presentation and behaviours need, since an entered ancestor says no value, level or shortcut but a list's.
+Focus speech ports `getObjectPropertiesSpeech`, `_objectSpeech_calculateAllowedProps`, `getPropertiesSpeech` and `processAndLabelStates` in their order and names (`features/announcement/speech.rs`; the order of the properties is its `ORDER`), with the keyboard shortcut spelled key by key as `getKeyboardShortcutsSpeech` does. Each presentable ancestor the focus enters is spoken outermost first, as `event_focusEntered` speaks each for which `isPresentableFocusAncestor` holds (`NVDAObjects/__init__.py` 1358 to 1363). An entered ancestor is read with `EnteredRead`, which holds only what its speech, presentation and behaviours need, since an entered ancestor says no value, level or shortcut but a list's.
 
 ## Changes of a classic control
 

@@ -490,30 +490,20 @@ properties! {
     WindowFocused, "window focused", Flag, MSAA, msaa [OfWindow(Focused)];
 }
 
-/// Hands to the macro `$then` the properties that are said of a control, in the
-/// order of NVDA's `getPropertiesSpeech` (`nvda/source/speech/speech.py` 2013 to
-/// 2223): their place in this list is when they are said, and nothing else names it,
-/// but that the level of a tree's or a list's item is said first when it is new (its
-/// rule, 2191 to 2204).
+/// Hands to the macro `$then` the properties that are said plainly, each with its
+/// words: a text or a count of which nothing is said but its value, in those words.
+/// When one is said is Core's (its `features/announcement/speech.rs`), which does not
+/// compile without a place for each; a property that needs a rule to say it is said
+/// there alone, and is not here.
 ///
-/// - In brackets are those Core says by a rule of their own (its
-///   `features/announcement/speech.rs`), the position with the size of its set.
-/// - Any other is plain: a text or a count that is said unless it is none or empty, of
-///   the focus and of each control entered on the way to it. One that NVDA says only
-///   sometimes has a rule: a placeholder, of an empty field alone (834 to 847), an
-///   error message, of an invalid entry (730 to 732), or a cell's headers, as the row
-///   or the column changes (2099 to 2124).
-///   `(as Kind)` says it with no words of its own, a span of that kind of
-///   [`SegmentContent`](crate::SegmentContent), `Text` for one that is no more than
-///   words. `(in "text")` says it in a text of `verbatim-i18n`, whose `$value` it is.
-///   Core reads it with a control's other facts (its `FocusRead`).
+/// `(as Kind)` says it with no words of its own, a span of that kind of
+/// [`SegmentContent`], `Text` for one that is no more than
+/// words. `(in "text")` says it in a text of `verbatim-i18n`, whose `$value` it is.
 #[macro_export]
-macro_rules! spoken {
+macro_rules! said_plainly {
     ($then:ident) => {
         $then! {
-            [Name Role Value States]
-            Description (as Description)
-            [KeyboardShortcut PositionInSet Level]
+            Description (as Description),
         }
     };
 }
@@ -528,46 +518,30 @@ macro_rules! plain_content {
     };
 }
 
-/// Makes [`Spoken`] and [`Plain`] of `spoken!`'s list.
-macro_rules! spoken_properties {
-    ($([$($rule:ident)*] $($plain:ident ($($form:tt)+))*)+) => {
-        /// A property said of a control.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum Spoken {
-            $($(
-                #[doc = concat!("[`PropertyId::", stringify!($rule), "`], by a rule of its own.")]
-                $rule,
-            )*)+
-            /// One said by no rule.
-            Plain(Plain),
-        }
-
-        impl Spoken {
-            /// Each of them, in the order said.
-            pub const ORDER: &'static [Self] =
-                &[$($(Self::$rule,)* $(Self::Plain(Plain::$plain),)*)+];
-        }
-
-        /// A property said by no rule: a text, or a count's digits.
+/// Makes [`Plain`] of `said_plainly!`'s list.
+macro_rules! plain_properties {
+    ($($plain:ident ($($form:tt)+),)+) => {
+        /// A property said plainly: a text, or a count's digits, in the words that its
+        /// line of [`said_plainly!`](crate::said_plainly) gives.
         #[derive(
             Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
         )]
         pub enum Plain {
-            $($(
+            $(
                 #[doc = concat!("[`PropertyId::", stringify!($plain), "`].")]
                 $plain,
-            )*)+
+            )+
         }
 
         impl Plain {
-            /// Each of them, in the order said.
-            pub const ALL: &'static [Self] = &[$($(Self::$plain,)*)+];
+            /// Each of them, in no order that means anything.
+            pub const ALL: &'static [Self] = &[$(Self::$plain,)+];
 
             /// The property.
             #[must_use]
             pub const fn property(self) -> PropertyId {
                 match self {
-                    $($(Self::$plain => PropertyId::$plain,)*)+
+                    $(Self::$plain => PropertyId::$plain,)+
                 }
             }
 
@@ -575,18 +549,18 @@ macro_rules! spoken_properties {
             #[must_use]
             pub const fn content(self, value: String) -> SegmentContent {
                 match self {
-                    $($(Self::$plain => plain_content!($plain, value, $($form)+),)*)+
+                    $(Self::$plain => plain_content!($plain, value, $($form)+),)+
                 }
             }
         }
 
-        $($(
+        $(
             const _: () = assert!(
                 matches!(PropertyId::$plain.entry().kind, ValueKind::Text | ValueKind::Count),
                 concat!("`", stringify!($plain), "` is said plainly, and is neither a text nor a count")
             );
-        )*)+
+        )+
     };
 }
 
-spoken!(spoken_properties);
+said_plainly!(plain_properties);

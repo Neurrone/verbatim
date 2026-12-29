@@ -428,8 +428,8 @@ pub enum Phrase {
     /// The number of items a tree view item holds, said once it has been
     /// expanded: NVDA's "1 item" and "52 items".
     Items(u32),
-    /// The value of a property said plainly, in the words its line of the property
-    /// table names ([`spoken!`](crate::spoken)): its text, or its digits.
+    /// The value of a property said plainly, in the words that its line of
+    /// [`said_plainly!`](crate::said_plainly) names: its text, or its digits.
     Property(crate::property::Plain, String),
     /// A lock key's new state: NVDA's "caps lock on".
     LockKeyState {

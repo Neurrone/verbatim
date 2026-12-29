@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
-use verbatim_model::property::{Plain, Spoken};
+use verbatim_model::property::Plain;
 use verbatim_model::{Message, Role, State, StateSet};
 
 use super::{Allowed, Fetched, Name, PlainAllowed, Presented, Reason, TextContent, Values};
@@ -166,9 +166,64 @@ impl Values {
     }
 }
 
+/// What `getPropertiesSpeech` says of a control: a property, or what else has a place
+/// among them.
+#[derive(Clone, Copy)]
+enum Said {
+    Name,
+    Role,
+    Value,
+    States,
+    /// One said unless it is none or empty, of the focus and of each control entered
+    /// on the way to it. One that NVDA says only sometimes has a rule here instead: a
+    /// placeholder, of an empty field alone (`speech/speech.py` 834 to 847), an error
+    /// message, of an invalid entry (730 to 732), or a cell's headers, as the row or
+    /// the column changes (2099 to 2124).
+    Plain(Plain),
+    KeyboardShortcut,
+    Position,
+    Level,
+}
+
+/// When each is said: the order of `getPropertiesSpeech` (`speech/speech.py` 2013 to
+/// 2223), but that the level of a tree's or a list's item is said first when it is new
+/// (its rule, 2191 to 2204).
+const ORDER: &[Said] = &[
+    Said::Name,
+    Said::Role,
+    Said::Value,
+    Said::States,
+    Said::Plain(Plain::Description),
+    Said::KeyboardShortcut,
+    Said::Position,
+    Said::Level,
+];
+
+// Each property said plainly has one place.
+const _: () = {
+    let mut rest = Plain::ALL;
+    while let [plain, after @ ..] = rest {
+        let mut places = 0;
+        let mut order = ORDER;
+        while let [said, others @ ..] = order {
+            if let Said::Plain(placed) = said
+                && placed.property().is(plain.property())
+            {
+                places += 1;
+            }
+            order = others;
+        }
+        assert!(
+            places == 1,
+            "a property that `said_plainly!` lists has no place in `ORDER`, or two"
+        );
+        rest = after;
+    }
+};
+
 /// NVDA's `getPropertiesSpeech` over `values`, for `reason`, with the tree
-/// level last put first `level_first`: the spans, in the order the property table
-/// gives ([`Spoken::ORDER`]), and the level now put first when one is.
+/// level last put first `level_first`: the spans, in the order of
+/// [`ORDER`], and the level now put first when one is.
 pub(super) fn properties_speech(
     reason: Reason,
     values: &Values,
@@ -191,10 +246,10 @@ pub(super) fn properties_speech(
     let value = value.filter(|it| !it.is_empty() && !silent_value(judged));
     let on_focus = matches!(reason, Reason::Focus | Reason::FocusEntered);
     let mut first = None;
-    for property in Spoken::ORDER {
-        match property {
-            Spoken::Name => spans.extend(name.as_ref().map(Name::span)),
-            Spoken::Role => {
+    for said in ORDER {
+        match said {
+            Said::Name => spans.extend(name.as_ref().map(Name::span)),
+            Said::Role => {
                 if spoken
                     && let Some(role) = role
                     && (!on_focus || (name.is_none() && value.is_none()) || !silent_on_focus(role))
@@ -207,8 +262,8 @@ pub(super) fn properties_speech(
                     }
                 }
             }
-            Spoken::Value => spans.extend(value.clone().map(Span::value)),
-            Spoken::States => {
+            Said::Value => spans.extend(value.clone().map(Span::value)),
+            Said::States => {
                 if let Some(states) = values.states.got() {
                     let lost = (reason == Reason::Change).then_some(values.lost);
                     spans.extend(label_states(
@@ -229,18 +284,18 @@ pub(super) fn properties_speech(
                     ));
                 }
             }
-            Spoken::Plain(plain) => {
+            Said::Plain(plain) => {
                 let value = values.plain.get(plain).cloned().flatten();
                 let value = value.filter(|it| !it.is_empty());
                 spans.extend(value.map(|value| Span::plain(*plain, value)));
             }
-            Spoken::KeyboardShortcut => {
+            Said::KeyboardShortcut => {
                 let shortcut = values.shortcut.got().cloned().flatten();
                 if let Some(shortcut) = shortcut.filter(|it| !it.is_empty()) {
                     spans.extend(shortcut_spans(&shortcut));
                 }
             }
-            Spoken::PositionInSet => {
+            Said::Position => {
                 if let Some(Some(Position {
                     index,
                     of: Some(total),
@@ -250,7 +305,7 @@ pub(super) fn properties_speech(
                     spans.push(Span::position(index.get(), Some(total.get())));
                 }
             }
-            Spoken::Level => {
+            Said::Level => {
                 if let Some(Some(level)) = values.level.got() {
                     let level = *level;
                     let tree = matches!(

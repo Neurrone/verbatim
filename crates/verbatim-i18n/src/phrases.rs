@@ -87,7 +87,7 @@ pub fn message_text(loader: &FluentLanguageLoader, message: verbatim_model::Mess
 }
 
 /// `value` of a property said plainly, in the text its line of
-/// `verbatim_model::spoken!` names, which does not compile without that text; as it
+/// `verbatim_model::said_plainly!` names, which does not compile without that text; as it
 /// is for one with no words of its own.
 fn property_text(
     loader: &FluentLanguageLoader,
@@ -104,13 +104,13 @@ fn property_text(
         };
     }
     macro_rules! texts {
-        ($([$($rule:ident)*] $($plain:ident ($($form:tt)+))*)+) => {
+        ($($plain:ident ($($form:tt)+),)+) => {
             match property {
-                $($(verbatim_model::property::Plain::$plain => said!($($form)+),)*)+
+                $(verbatim_model::property::Plain::$plain => said!($($form)+),)+
             }
         };
     }
-    verbatim_model::spoken!(texts)
+    verbatim_model::said_plainly!(texts)
 }
 
 /// "3 rows", or "1 row".
