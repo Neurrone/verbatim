@@ -30,8 +30,8 @@ Part of [the porting guide](readme.md). For a change that adds one thing, the fi
 
 ## An event
 
-- **Already told to Core, and now to be spoken:** its row in `nvda_events!` (`verbatim-core/src/machinery/named.rs`) moves out of `untaken` and names its list of handlers; the list goes in `features/events.rs`; and the handler, NVDA's `event_` function, in the feature or object that owns it. A row in `told` carries what the tell brought, and needs its type in `machinery/what/carrying.rs`. A handler that must read the control first reads it in the job, as `system_alert` does in the trial.
-- **New to the protocol,** before that: its line in `event_kinds!` (`verbatim-protocol/src/peer/tell/event_kinds.rs`); where it comes from, in `verbatim-reader-rules/src/event_source.rs`, and what its tell brings, in `event.rs` beside it; what its kind decides in Core, a row in `machinery/kinds.rs`; its name in `nvda_events!`, if NVDA has one that is not there; and its row in `verbatim-protocol/matrix.txt`, with its test, `event_<kind>.rs`, in the matrix.
+- **Already told to Core, and now to be spoken:** its row in `nvda_events!` (`verbatim-core/src/machinery/named.rs`) moves out of `untaken` and names its list of handlers; the list goes in `features/events.rs`; and the handler, NVDA's `event_` function, in the feature or object that owns it. A row in `told` carries what the tell brought, and needs its type in `machinery/what/carrying.rs`. A handler that must read the control first reads it in the job.
+- **New to the protocol,** before that: its line in `event_kinds!` (`verbatim-protocol/src/peer/tell/event_kinds.rs`); where it comes from, in `verbatim-reader-rules/src/event_source.rs`, and what its tell brings, in `event.rs` beside it; what its kind decides in Core, a row in `machinery/kinds.rs`; its name in `nvda_events!`, if NVDA has one that is not there; and its row in `verbatim-protocol/matrix.txt`, which names its test module in `verbatim-api-matrix`.
 - **Tests:** under `verbatim-core/src/tests/events/`.
 - **Trial:** `core-events/spoken-events.patch` (two events already told).
 
