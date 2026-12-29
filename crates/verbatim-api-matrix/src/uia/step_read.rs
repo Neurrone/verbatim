@@ -11,8 +11,8 @@ use verbatim_reader_rules::values::uia;
 
 use crate::common::control::{self, Controls};
 use crate::common::{
-    Api, Child, MockApp, Reader, Taskbar, after_gone, answer, hung, hung_after, on_platform,
-    raw_window, read, role, text, values,
+    Api, Child, MockApp, Reader, Taskbar, after_gone, answer, hung, hung_after, on_platform, read,
+    role, text, values,
 };
 
 use super::event_uia_focus::in_front;
@@ -30,17 +30,17 @@ fn value() {
     }
     let taskbar = Taskbar::find();
     let mut reader = Reader::new();
-    let set = [PropertyId::Name, PropertyId::Role, PropertyId::RawWindow];
+    let set = [
+        PropertyId::Name,
+        PropertyId::Role,
+        PropertyId::TopLevelWindowClass,
+    ];
     let mut outcomes = reader.keep(vec![read(taskbar.subject(Api::Uia), &set)]);
     let read = values(&outcomes[0]);
     reader.release(&mut outcomes);
     assert_eq!(
         read,
-        [
-            text("Taskbar"),
-            role(Role::Pane),
-            raw_window("Shell_TrayWnd", 0)
-        ]
+        [text("Taskbar"), role(Role::Pane), text("Shell_TrayWnd")]
     );
     drop(taskbar);
     real_controls();
