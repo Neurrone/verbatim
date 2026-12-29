@@ -758,12 +758,8 @@ fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
     assert_eq!(text(&started), "[Start(WorkerId(0))]");
     let mut handled = Handled::NoneYet;
     for number in 1..=200 {
-        let ping = ToUnassignedOutpost::Ping {
-            trace: verbatim_protocol::peer::fixtures::TRACE,
-            number: request(number),
-            deadline: None,
-            handled,
-        };
+        let ping =
+            ToUnassignedOutpost::ping(verbatim_protocol::peer::fixtures::head(number), handled);
         let effects = outpost.unassigned(&ping, verbatim_outpost_logic::hold_nothing);
         let answer = FromOutpost::Answer(Answer {
             number: request(number),
@@ -787,9 +783,7 @@ fn an_outpost_takes_only_what_its_state_can() {
     use verbatim_outpost_logic::{Outpost, Refused, Stage, Untaken, hold_nothing};
     use verbatim_protocol::peer::batch::Vitals;
     use verbatim_protocol::peer::fixtures::RUN;
-    use verbatim_protocol::peer::{
-        Ask, Assignment, Handled, HeldView, ToAssignedOutpost, ToUnassignedOutpost,
-    };
+    use verbatim_protocol::peer::{Assignment, ToAssignedOutpost, ToUnassignedOutpost};
     use verbatim_reader_rules::reader::Effect;
 
     let mut outpost = Outpost::<Element>::default();
@@ -805,28 +799,13 @@ fn an_outpost_takes_only_what_its_state_can() {
         });
         text(&[Effect::<Element, FromOutpost>::Send(answer)])
     };
-    let asked = || {
-        ToAssignedOutpost::Ask(Ask {
-            trace: verbatim_protocol::peer::fixtures::TRACE,
-            number: request(1),
-            deadline: None,
-            held: HeldView {
-                handled: Handled::NoneYet,
-                ids: std::collections::BTreeSet::new(),
-            },
-            ask: OutpostAsk::Ping,
-        })
-    };
+    let asked =
+        || ToAssignedOutpost::Ask(verbatim_protocol::peer::fixtures::ask(1, OutpostAsk::Ping));
     assert_eq!(
         outpost.assigned(asked()).map(|_| ()),
         Err(Untaken(Stage::Unassigned))
     );
-    let unassigned = ToUnassignedOutpost::Ping {
-        trace: verbatim_protocol::peer::fixtures::TRACE,
-        number: request(2),
-        deadline: None,
-        handled: Handled::NoneYet,
-    };
+    let unassigned = verbatim_protocol::peer::fixtures::ping(2);
     let replies = outpost.unassigned(&unassigned, hold_nothing);
     assert_eq!(text(&replies.expect("it takes a ping")), vitals(2));
     let assign = || {

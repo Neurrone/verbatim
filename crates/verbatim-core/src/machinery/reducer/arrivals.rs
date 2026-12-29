@@ -65,7 +65,7 @@ impl Shared {
                 } else {
                     // Its rules are not known, so nothing can judge it.
                     let why = Decision::Malformed(from, Some(Malformed::Generation));
-                    self.log_of(tell.trace(), why);
+                    self.log_of(tell.stamp().trace, why);
                 }
             }
             FromListener::RulesInUse(used) => self.rules_in_use(from, used),
@@ -302,14 +302,13 @@ impl Shared {
                 | Owner::Control(_) => None,
             }
         });
-        let (at, trace) = match &tell {
-            ReaderOutpostTell::Uia(tell) => (tell.at, tell.trace),
-            ReaderOutpostTell::Terminal(tell) => (tell.at, tell.trace),
-            ReaderOutpostTell::Hung(tell) => (tell.at, tell.trace),
-        };
+        let stamp = tell.stamp();
         let Some((watcher, objects)) = watch else {
             // Only a watch is a follow, whose events these are.
-            self.log_of(trace, Decision::Malformed(from, Some(Malformed::Kind)));
+            self.log_of(
+                stamp.trace,
+                Decision::Malformed(from, Some(Malformed::Kind)),
+            );
             return;
         };
         let kind = Kind::of_event(Teller::Follow(follow), tell.kind(), tell.merge_key());
@@ -317,11 +316,7 @@ impl Shared {
         let tell = tell.into_core(&mut objects.holding(Some(program)));
         match watcher.job(tell, rules) {
             Some(job) => {
-                let began = Began::Event {
-                    at,
-                    check: Check::Unchecked,
-                };
-                let cause = self.told_cause(trace, began);
+                let cause = self.told_cause(stamp, Check::Unchecked);
                 self.arrive(Arrival {
                     kind,
                     job,
@@ -329,7 +324,7 @@ impl Shared {
                     cause,
                 });
             }
-            None => self.log_of(trace, Decision::Untaken(follow)),
+            None => self.log_of(stamp.trace, Decision::Untaken(follow)),
         }
     }
 
@@ -347,7 +342,7 @@ impl Shared {
         match tell {
             ListenerTell::WinEvent(tell) => self.win_event(from, tell, rules),
             ListenerTell::UiaFocus(tell) => {
-                let Some(tell) = self.turned(from, (tell.process, tell.trace), tell) else {
+                let Some(tell) = self.turned(from, (tell.process, tell.stamp.trace), tell) else {
                     return;
                 };
                 if tell.checked.kept.several()
@@ -357,7 +352,7 @@ impl Shared {
                 }
                 self.core.verdicts.write(tell.checked.probe, self.core.now);
                 let check = Check::Checked(tell.checked.worked);
-                let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
+                let cause = self.told_cause(tell.stamp, check);
                 let trace = cause.trace();
                 let joining = Joining::Arrived {
                     tell,
@@ -371,12 +366,12 @@ impl Shared {
             }
             ListenerTell::Uia { tell, checked } => {
                 let kind = Kind::of_event(teller, tell.event.kind(), tell.merge_key());
-                let Some(tell) = self.turned(from, (tell.process, tell.trace), tell) else {
+                let Some(tell) = self.turned(from, (tell.process, tell.stamp.trace), tell) else {
                     return;
                 };
                 self.core.verdicts.write(checked.probe, self.core.now);
                 let check = Check::Checked(checked.worked);
-                let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
+                let cause = self.told_cause(tell.stamp, check);
                 let judged = focus::judge_event(&tell, background, &Requested::default());
                 if let Err(why) = judged {
                     return self.log_of(cause.trace(), why);
@@ -391,8 +386,7 @@ impl Shared {
                 });
             }
             ListenerTell::Hung(tell) => {
-                let check = Check::Unchecked;
-                let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
+                let cause = self.told_cause(tell.stamp, Check::Unchecked);
                 let kind = Kind::of_event(teller, EventKind::HungWindow, tell.merge_key());
                 let event = Event::hung(tell.window, tell.process, rules);
                 let job = lists::Job::new(event.map(On::Element)).into();
@@ -426,8 +420,7 @@ impl Shared {
     /// nothing for, and a console's events, which no hook of the listener's
     /// hears.
     fn win_event(&mut self, from: PeerGeneration, tell: WinEventTell, rules: Arc<Generation>) {
-        let check = Check::Unchecked;
-        let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
+        let cause = self.told_cause(tell.stamp, Check::Unchecked);
         let trace = cause.trace();
         let kind = tell.event.kind();
         if kind.entry().teller != HeardBy::ListenerHook {

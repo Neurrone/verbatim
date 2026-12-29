@@ -27,20 +27,12 @@ fn each_message_core_sends_travels_and_returns_the_same() {
         let read = step::Read::<Named>::of(&node).prepare();
         read.into_batch().0.unwrap()
     };
-    let ask = |ask| Ask {
-        number,
+    let head = RequestHead {
         deadline: Some(Time(9)),
-        held: held.clone(),
-        ask,
-        trace: fixtures::TRACE,
+        ..fixtures::head(3)
     };
-    let asked = |ask| Ask {
-        number,
-        deadline: Some(Time(9)),
-        held: held.clone(),
-        ask,
-        trace: fixtures::TRACE,
-    };
+    let ask = |ask| Ask::new(head, held.clone(), ask);
+    let asked = |ask| Ask::new(head, held.clone(), ask);
     let cancel = || Cancel {
         cancelled: vec![(number, CancelReason::ForegroundStop)],
         held: held.clone(),
@@ -83,12 +75,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
             program: fixtures::RUN,
             rules: fixtures::window_rules(),
         }),
-        ToUnassignedOutpost::Ping {
-            number,
-            deadline: None,
-            handled: held.handled,
-            trace: fixtures::TRACE,
-        },
+        ToUnassignedOutpost::ping(head, held.handled),
         ToUnassignedOutpost::Handled(held.handled),
     ];
     for message in unassigned {
@@ -128,15 +115,7 @@ fn a_message_an_outposts_state_cannot_take_does_not_decode() {
         handled: Handled::NoneYet,
         ids: BTreeSet::new(),
     };
-    let asked = |ask| {
-        encoded(&ToAssignedOutpost::Ask(Ask {
-            number: request(3),
-            deadline: None,
-            held: held.clone(),
-            ask,
-            trace: fixtures::TRACE,
-        }))
-    };
+    let asked = |ask| encoded(&ToAssignedOutpost::Ask(fixtures::ask(3, ask)));
     let before = [
         asked(OutpostAsk::Steps(Addressed::fixture(
             step::Read::<Named>::of(focus_subject::<NodeRef>())

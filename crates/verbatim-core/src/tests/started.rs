@@ -9,7 +9,7 @@ use verbatim_model::{GestureId, KeySeq, Pid, TextUnit, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{
     Cached, EventKind, FromListener, HungTell, Id, Keeper, ListenerTell, NoAnswer, ProcessKey,
-    ReaderNodeRef, ReaderOutpostTell, ReaderRef, ReaderTerminalTell, ServedBy, Time, fixtures,
+    ReaderNodeRef, ReaderOutpostTell, ReaderRef, ReaderTerminalTell, ServedBy, fixtures,
 };
 
 use super::APP;
@@ -106,12 +106,11 @@ fn an_event_with_no_window_is_told_apart_from_one_whose_window_was_not_read() {
         let watch = rig.last(APP);
         rig.starts();
         let terminal = ReaderTerminalTell {
-            trace: fixtures::TRACE,
             node: fixtures::sent(9, 1),
             cached: Cached::default(),
             window,
             process: ProcessKey::Run(fixtures::RUN),
-            at: Time(0),
+            stamp: fixtures::STAMP,
         };
         let tell = ReaderOutpostTell::Terminal(terminal);
         rig.followed_pumped(APP, watch, tell).nothing();
@@ -126,10 +125,9 @@ fn an_event_of_the_desktop_window_is_of_no_program() {
     let mut rig = Rig::listening_with(&[APP]);
     rig.starts();
     let hung = HungTell {
-        trace: fixtures::TRACE,
         window: fixtures::window_of_class(1, "#32769"),
         process: ProcessKey::Run(fixtures::RUN),
-        at: Time(0),
+        stamp: fixtures::STAMP,
     };
     rig.heard_pumped(ListenerTell::Hung(hung)).nothing();
     let name = EventKind::HungWindow.entry().name;

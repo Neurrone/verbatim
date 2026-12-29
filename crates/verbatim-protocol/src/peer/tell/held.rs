@@ -5,16 +5,15 @@
 
 use super::super::failure::NoAnswer;
 use super::super::identity::Identity;
-use super::super::message::{Time, Worked};
+use super::super::message::Worked;
 use super::super::program::ProcessKey;
 use super::super::read::Cached;
 use super::super::reference::{CoreRef, Holding, IntoCore, Token};
 use super::super::window::{TellWindow, WindowFacts};
 use super::{
-    EventKind, HungTell, ReaderChecked, ReaderKept, ReaderOutpostTell, ReaderTerminalTell,
-    ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, UiaEvent,
+    EventKind, EventStamp, HungTell, ReaderChecked, ReaderKept, ReaderOutpostTell,
+    ReaderTerminalTell, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, UiaEvent,
 };
-use verbatim_model::TraceId;
 use verbatim_model::objects::{ElementKey, Probe};
 
 /// A UI Automation focus, as the listener checked it.
@@ -30,10 +29,8 @@ pub struct UiaFocusTell {
     pub checked: Checked,
     /// The program that serves it.
     pub process: ProcessKey,
-    /// When the reader received it.
-    pub at: Time,
-    /// The trace its event began.
-    pub trace: TraceId,
+    /// What the reader's callback stamped on it.
+    pub stamp: EventStamp,
 }
 
 impl IntoCore for ReaderUiaFocusTell {
@@ -46,8 +43,7 @@ impl IntoCore for ReaderUiaFocusTell {
             window,
             checked,
             process,
-            at,
-            trace,
+            stamp,
         } = self;
         UiaFocusTell {
             element: element.into_core(by),
@@ -55,8 +51,7 @@ impl IntoCore for ReaderUiaFocusTell {
             window,
             checked: checked.into_core(by),
             process,
-            at,
-            trace,
+            stamp,
         }
     }
 }
@@ -75,10 +70,8 @@ pub struct UiaTell {
     pub window: TellWindow,
     /// The program that serves it.
     pub process: ProcessKey,
-    /// When the reader received it.
-    pub at: Time,
-    /// The trace its event began.
-    pub trace: TraceId,
+    /// What the reader's callback stamped on it.
+    pub stamp: EventStamp,
 }
 
 impl IntoCore for ReaderUiaTell {
@@ -91,8 +84,7 @@ impl IntoCore for ReaderUiaTell {
             cached,
             window,
             process,
-            at,
-            trace,
+            stamp,
         } = self;
         UiaTell {
             event,
@@ -100,8 +92,7 @@ impl IntoCore for ReaderUiaTell {
             cached,
             window,
             process,
-            at,
-            trace,
+            stamp,
         }
     }
 }
@@ -116,10 +107,8 @@ pub struct TerminalTell {
     pub window: TellWindow,
     /// The program that serves it.
     pub process: ProcessKey,
-    /// When the reader received it.
-    pub at: Time,
-    /// The trace its event began.
-    pub trace: TraceId,
+    /// What the reader's callback stamped on it.
+    pub stamp: EventStamp,
 }
 
 impl IntoCore for ReaderTerminalTell {
@@ -131,15 +120,13 @@ impl IntoCore for ReaderTerminalTell {
             cached,
             window,
             process,
-            at,
-            trace,
+            stamp,
         } = self;
         TerminalTell {
             cached,
             window,
             process,
-            at,
-            trace,
+            stamp,
         }
     }
 }

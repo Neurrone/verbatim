@@ -321,7 +321,7 @@ fn a_tells_utterance_carries_its_time_and_check() {
     probe::script([(|cx, on, data| Box::pin(says(cx, on, data))) as probe::EntryScript]);
     wait(&mut rig, 5_000);
     let tell = ReaderUiaTell {
-        at: Time(rig.now.0 - 250),
+        stamp: fixtures::stamp_at(Time(rig.now.0 - 250)),
         ..fixtures::uia(UiaEvent::ElementSelected, 1)
     };
     let worked = fixtures::worked(rig.now.0 - 200, 120, 4);
@@ -331,7 +331,7 @@ fn a_tells_utterance_carries_its_time_and_check() {
         keyboard_focus: None,
         kept: std::iter::empty().collect(),
     };
-    let told = tell.at;
+    let told = tell.stamp.at;
     let tell = ListenerTell::Uia { tell, checked };
     assert_eq!(rig.heard_pumped(tell), ["say shown"]);
     let path = path(&rig, 0);

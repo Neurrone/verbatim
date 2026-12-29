@@ -7,8 +7,8 @@ use std::num::{NonZeroU32, NonZeroU64};
 use super::batch::{Done, DonePart, Results, StepOutcome};
 use super::ids::{Id, Keeper, NamesIds, PeerGeneration};
 use super::message::{
-    Answer, FromListener, FromOutpost, Handled, HeldView, ListenerResult, Outcome, OutpostResult,
-    RequestNumber, Spent, Time, Worked,
+    Answer, Ask, FromListener, FromOutpost, Handled, HeldView, ListenerResult, Outcome,
+    OutpostResult, RequestHead, RequestNumber, Spent, Time, ToUnassignedOutpost, Worked,
 };
 use super::position::{Counted, Position, WINDOW};
 use super::program::{AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
@@ -19,8 +19,8 @@ use super::reference::{
 };
 use super::subject::{Slot, Subject, SubjectSeal};
 use super::tell::{
-    EventKind, EventThread, HungTell, ListenerTell, ReaderChecked, ReaderOutpostTell, ReaderTold,
-    ReaderUiaFocusTell, ReaderUiaTell, UiaEvent, WinEvent, WinEventTell,
+    EventKind, EventStamp, EventThread, HungTell, ListenerTell, ReaderChecked, ReaderOutpostTell,
+    ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, UiaEvent, WinEvent, WinEventTell,
 };
 use super::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer, SubtreeAnswer};
 use super::window::{Active, Facet, InFront, Topmost, WindowFacts};
@@ -339,6 +339,46 @@ pub const TRACE: TraceId = TraceId::new(
     NonZeroU64::MIN,
 );
 
+/// What a test's request `number` carries: no deadline, on [`TRACE`].
+#[must_use]
+pub fn head(number: u64) -> RequestHead {
+    RequestHead {
+        number: request(number),
+        deadline: None,
+        trace: TRACE,
+    }
+}
+
+/// Core as it holds nothing of a reader's and has stepped none of its messages.
+#[must_use]
+pub const fn nothing_held() -> HeldView {
+    HeldView {
+        handled: Handled::NoneYet,
+        ids: BTreeSet::new(),
+    }
+}
+
+/// The request `number`, which asks `ask` of a reader Core holds nothing of.
+#[must_use]
+pub fn ask<A>(number: u64, ask: A) -> Ask<A> {
+    Ask::new(head(number), nothing_held(), ask)
+}
+
+/// The `Ping` `number`, of an outpost with no program.
+#[must_use]
+pub fn ping(number: u64) -> ToUnassignedOutpost {
+    ToUnassignedOutpost::ping(head(number), Handled::NoneYet)
+}
+
+/// What a test's event is stamped with, where the test is not about it.
+pub const STAMP: EventStamp = stamp_at(Time(0));
+
+/// The stamp of a test's event heard at `at`.
+#[must_use]
+pub const fn stamp_at(at: Time) -> EventStamp {
+    EventStamp { at, trace: TRACE }
+}
+
 /// A UI Automation event of process 40, on an element the reader keeps as
 /// token `token`, in no window.
 #[must_use]
@@ -349,8 +389,7 @@ pub fn uia(event: UiaEvent, token: u64) -> ReaderUiaTell {
         element: told(token),
         window: Ok(None),
         process: ProcessKey::Run(RUN),
-        at: Time(0),
-        trace: TRACE,
+        stamp: STAMP,
     }
 }
 
@@ -365,8 +404,7 @@ pub fn focus(token: u64) -> ReaderUiaFocusTell {
         window: window_of_class(1, "RAIL_WINDOW"),
         checked: checked(),
         process: ProcessKey::Run(RUN),
-        at: Time(0),
-        trace: TRACE,
+        stamp: STAMP,
     }
 }
 
@@ -377,8 +415,7 @@ pub const fn win(event: WinEvent, ids: MsaaIds) -> WinEventTell {
         event,
         ids,
         thread: EventThread::NotReported,
-        at: Time(0),
-        trace: TRACE,
+        stamp: STAMP,
     }
 }
 
@@ -512,8 +549,7 @@ pub fn tell(kind: EventKind, token: u64) -> ListenerTell {
         (None, None) if kind == EventKind::HungWindow => ListenerTell::Hung(HungTell {
             window: window_of_class(1, "Window"),
             process: ProcessKey::Run(RUN),
-            at: Time(0),
-            trace: TRACE,
+            stamp: STAMP,
         }),
         (None, None) => panic!("no listener tells {kind:?}"),
     }

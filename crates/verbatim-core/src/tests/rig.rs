@@ -637,15 +637,15 @@ impl Rig {
     fn begun(&mut self, mut said: Said) -> Said {
         let trace = match &mut said {
             Said::Listener(FromListener::Event { tell, .. }) => match &mut **tell {
-                ListenerTell::WinEvent(tell) => &mut tell.trace,
-                ListenerTell::UiaFocus(tell) => &mut tell.trace,
-                ListenerTell::Uia { tell, .. } => &mut tell.trace,
-                ListenerTell::Hung(tell) => &mut tell.trace,
+                ListenerTell::WinEvent(tell) => &mut tell.stamp.trace,
+                ListenerTell::UiaFocus(tell) => &mut tell.stamp.trace,
+                ListenerTell::Uia { tell, .. } => &mut tell.stamp.trace,
+                ListenerTell::Hung(tell) => &mut tell.stamp.trace,
             },
             Said::Outpost(FromOutpost::Event { tell, .. }) => match &mut **tell {
-                ReaderOutpostTell::Uia(tell) => &mut tell.trace,
-                ReaderOutpostTell::Terminal(tell) => &mut tell.trace,
-                ReaderOutpostTell::Hung(tell) => &mut tell.trace,
+                ReaderOutpostTell::Uia(tell) => &mut tell.stamp.trace,
+                ReaderOutpostTell::Terminal(tell) => &mut tell.stamp.trace,
+                ReaderOutpostTell::Hung(tell) => &mut tell.stamp.trace,
             },
             Said::Listener(
                 FromListener::Answer(_) | FromListener::Process(_) | FromListener::RulesInUse(_),

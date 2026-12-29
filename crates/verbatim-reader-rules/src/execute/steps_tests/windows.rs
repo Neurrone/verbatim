@@ -29,7 +29,7 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{
     Batch, BatchStep, Done, Op, Read, ReadSet, Redirect, StepOutcome, Subject,
 };
-use verbatim_protocol::peer::fixtures::{self, TRACE, request};
+use verbatim_protocol::peer::fixtures::{self, head};
 use verbatim_protocol::peer::walk::{
     Ancestors, NamedChild, PathFrom, RawPath, Relation, StepMove, Steps, UpBy, WalkStop,
 };
@@ -236,7 +236,7 @@ fn listeners_path(
     }
     let relations = [StepMove::FirstChild, StepMove::Next].map(Relation::Move);
     let batch = Batch::new(vec![path_from(start, &relations)], Vec::new()).expect("a batch");
-    let run = Run::reading_owners(request(1), None, batch, TRACE, rules);
+    let run = Run::reading_owners(head(1), batch, rules);
     let outcome = worker.run(
         Job::<_, verbatim_protocol::peer::FromListener>::Steps(run),
         Names::new(),
@@ -385,7 +385,7 @@ read-with = "uia"
             set: ReadSet::of(&set),
         }));
         let batch = Batch::new(vec![step], Vec::new()).expect("a batch");
-        let run = Run::reading_owners(request(1), None, batch, TRACE, rules_of(modules));
+        let run = Run::reading_owners(head(1), batch, rules_of(modules));
         let job = Job::<_, verbatim_protocol::peer::FromListener>::Steps(run);
         let Outcome::Ran(run) = worker.run(job, names) else {
             panic!("the steps ran");

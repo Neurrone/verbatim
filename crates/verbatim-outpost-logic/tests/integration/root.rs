@@ -14,7 +14,7 @@ use verbatim_protocol::peer::batch::Vitals;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::fixtures::{RUN, request, text};
 use verbatim_protocol::peer::{
-    Answer, AppName, Ask, Assignment, FromOutpost, Handled, HeldView, Outcome, OutpostAsk,
+    Answer, AppName, Assignment, FromOutpost, Handled, HeldView, Outcome, OutpostAsk,
     OutpostResult, Position, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost, WINDOW,
 };
 use verbatim_reader_rules::reader::Effect;
@@ -143,12 +143,7 @@ fn frame<M: Serialize>(message: &M) -> Vec<u8> {
 }
 
 fn ping(number: u64) -> Vec<u8> {
-    frame(&ToUnassignedOutpost::Ping {
-        trace: verbatim_protocol::peer::fixtures::TRACE,
-        number: request(number),
-        deadline: None,
-        handled: Handled::NoneYet,
-    })
+    frame(&verbatim_protocol::peer::fixtures::ping(number))
 }
 
 fn assign() -> Vec<u8> {
@@ -162,16 +157,9 @@ fn assign() -> Vec<u8> {
 }
 
 fn asked(number: u64) -> Vec<u8> {
-    frame(&ToAssignedOutpost::Ask(Ask {
-        trace: verbatim_protocol::peer::fixtures::TRACE,
-        number: request(number),
-        deadline: None,
-        held: HeldView {
-            handled: Handled::NoneYet,
-            ids: BTreeSet::new(),
-        },
-        ask: OutpostAsk::Ping,
-    }))
+    frame(&ToAssignedOutpost::Ask(
+        verbatim_protocol::peer::fixtures::ask(number, OutpostAsk::Ping),
+    ))
 }
 
 /// A `Ping`'s answer, `number`.

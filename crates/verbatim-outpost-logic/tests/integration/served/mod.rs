@@ -18,7 +18,9 @@ use verbatim_protocol::peer::batch::{
     Subject, UncheckedChunk, Vitals,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
-use verbatim_protocol::peer::fixtures::{RUN, ended, outpost, program, request, uia, window};
+use verbatim_protocol::peer::fixtures::{
+    RUN, ended, outpost, program, request, stamp_at, uia, window,
+};
 use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
@@ -227,7 +229,7 @@ fn said(kind: EventKind) -> Said {
 pub fn told(follow: u64, kind: EventKind, at: u64, element: ReaderTold) -> Did<FromOutpost> {
     let event = UiaEvent::example(kind).expect("a follow hears it");
     let tell = ReaderUiaTell {
-        at: Time(at),
+        stamp: stamp_at(Time(at)),
         element,
         // The events these tests hear carry no cached value.
         cached: Cached::default(),
@@ -243,12 +245,11 @@ pub fn told(follow: u64, kind: EventKind, at: u64, element: ReaderTold) -> Did<F
 /// at `at`.
 pub fn terminal_told(follow: u64, at: u64, node: ReaderRef<UiaNode>) -> Did<FromOutpost> {
     let tell = ReaderTerminalTell {
-        trace: verbatim_protocol::peer::fixtures::TRACE,
         node,
         cached: Cached::default(),
         window: Ok(None),
         process: ProcessKey::Run(RUN),
-        at: Time(at),
+        stamp: stamp_at(Time(at)),
     };
     Did::Sent(FromOutpost::Event {
         follow: request(follow),
@@ -275,10 +276,9 @@ pub fn element(number: u64) -> ReaderTold {
 /// at `at`.
 pub fn hang(follow: u64, at: u64, facts: &WindowFacts) -> Did<FromOutpost> {
     let tell = HungTell {
-        trace: verbatim_protocol::peer::fixtures::TRACE,
         window: Box::new(facts.clone()),
         process: ProcessKey::Run(RUN),
-        at: Time(at),
+        stamp: stamp_at(Time(at)),
     };
     Did::Sent(FromOutpost::Event {
         follow: request(follow),
@@ -382,13 +382,11 @@ impl Served {
 
     /// Asks `ask` as request `number`, with no deadline.
     pub fn ask_for(&mut self, number: u64, ask: OutpostAsk) {
-        self.core(ToAssignedOutpost::Ask(Ask {
-            trace: verbatim_protocol::peer::fixtures::TRACE,
-            number: request(number),
-            deadline: None,
-            held: self.held.clone(),
+        self.core(ToAssignedOutpost::Ask(Ask::new(
+            verbatim_protocol::peer::fixtures::head(number),
+            self.held.clone(),
             ask,
-        }));
+        )));
     }
 
     /// Asks for the steps `steps` as request `number`.

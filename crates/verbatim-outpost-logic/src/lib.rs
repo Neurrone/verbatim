@@ -38,7 +38,7 @@ use std::sync::Arc;
 
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
-    Answer, AppName, Ask, Assignment, CancelReason, EventKind, FromOutpost, HeldView, Id,
+    Answer, AppName, Assignment, CancelReason, EventKind, FromOutpost, HeldView, Id,
     Outcome as Ending, OutpostAsk, OutpostResult, ProcessKey, ReaderOutpostTell,
     ReaderTerminalTell, ReaderTold, ReaderUiaTell, RequestNumber, Spent, ToAssignedOutpost,
     ToUnassignedOutpost, UiaNode, Worked,
@@ -345,17 +345,13 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         known: AnswerPrograms,
     ) {
         match message {
-            ToAssignedOutpost::Ask(Ask {
-                number,
-                deadline,
-                held,
-                ask,
-                trace,
-            }) => {
-                self.reader.held(&held);
-                match ask {
+            ToAssignedOutpost::Ask(asked) => {
+                let head = asked.head();
+                let number = head.number;
+                self.reader.held(&asked.held);
+                match asked.ask {
                     OutpostAsk::Steps(batch) => {
-                        let run = Run::new(number, deadline, batch.question(), trace, rules, known);
+                        let run = Run::new(head, batch.question(), rules, known);
                         self.advance(run, Spent::NoWorker);
                     }
                     OutpostAsk::Follow(follow) => {
@@ -363,7 +359,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                         // Core holds the node as long as the follow lasts.
                         let following = Request::Following(follow.node.id(), Follow::Opening);
                         self.requests.insert(number, following);
-                        let opening = Opening::new(number, follow, trace, known);
+                        let opening = Opening::new(number, follow, head.trace, known);
                         self.reader
                             .crew
                             .give(self.reading, Job::Own(OutpostJob::Open(opening)));
@@ -563,13 +559,8 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             let tell = Box::new(ReaderOutpostTell::Hung(hang));
             self.reader.send(FromOutpost::Event { follow, tell });
         }
-        let About {
-            said,
-            at,
-            cached,
-            trace,
-            ..
-        } = about;
+        let stamp = about.stamp();
+        let About { said, cached, .. } = about;
         let event = match said {
             Said::Uia(event) => event,
             // A terminal's change is told as the node its follow follows,
@@ -581,8 +572,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                     cached,
                     window,
                     process: program,
-                    at,
-                    trace,
+                    stamp,
                 };
                 let tell = Box::new(ReaderOutpostTell::Terminal(tell));
                 return self.reader.send(FromOutpost::Event { follow, tell });
@@ -590,7 +580,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             Said::Focus => {
                 self.reader.crew.release(self.reading, vec![element]);
                 let focus = "a follow heard a focus, which only the listener hears";
-                return self.reader.effect(Effect::Defect(Some(trace), focus));
+                return self.reader.effect(Effect::Defect(Some(stamp.trace), focus));
             }
         };
         let caret = event.kind() == EventKind::UiaTextSelectionChanged;
@@ -602,8 +592,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 cached,
                 window,
                 process: program,
-                at,
-                trace,
+                stamp,
             })),
         };
         let kept = self.reader.ids.kept_node(node.id());

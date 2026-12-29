@@ -54,7 +54,7 @@ Each item lands by itself.
 - [ ] A small list that several crates write again has one owner: the faults injected for tests, the directions of a tree, the kinds of a property's value.
 - [ ] A new Windows call is declared, made and scripted once each: a macro writes what `verbatim-live` only passes on, and the tests share one stand-in that still refuses a call nobody scripted.
 - [x] Measured, then narrowed the same way: a new event kind that is spoken; a command with its phrase.
-- [ ] What every event carries (its time and trace) is one value, and so is the head of every request (its number, trace and deadline).
+- [x] What every event carries (its time and trace) is one value, and so is the head of every request (its number, trace and deadline).
 
 ### Tests and documents
 

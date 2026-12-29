@@ -6,7 +6,8 @@ use verbatim_model::objects::Probe;
 use verbatim_protocol::cause::Began;
 use verbatim_protocol::peer::batch::Malformed;
 use verbatim_protocol::peer::{
-    CancelReason, HeldView, PeerGeneration, ProcessKey, RequestNumber, Spent, Time, Unanswered,
+    CancelReason, HeldView, PeerGeneration, ProcessKey, RequestHead, RequestNumber, Spent, Time,
+    Unanswered,
 };
 
 use super::acts::Tell;
@@ -371,7 +372,11 @@ impl Shared {
             self.deliver(out, number, (None, None), Err(ended));
             return;
         };
-        let trace = out.trace;
+        let head = RequestHead {
+            number,
+            deadline,
+            trace: out.trace,
+        };
         let held = match window {
             // The shell may refuse to send it, so it tells the peer nothing
             // for certain.
@@ -379,7 +384,7 @@ impl Shared {
             None => tell_held(generation, linked, &mut self.effects),
         };
         linked.out.insert(number, out);
-        let message = ask.message(number, deadline, held, trace);
+        let message = ask.message(head, held);
         open.send(&mut self.effects, message, window);
     }
 }

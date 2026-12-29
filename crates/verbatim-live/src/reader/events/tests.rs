@@ -127,7 +127,7 @@ fn each_win_event_kept_or_dropped_writes_one_line_under_its_trace() {
     let hearing: Hearing<Listened<Element>> = Hearing::new(
         std::sync::Arc::new(move |heard| {
             if let Listened::WinEvent(hooked) = heard {
-                let _ = handed.send(hooked.trace);
+                let _ = handed.send(hooked.stamp.trace);
             }
         }),
         TRACE.origin(),

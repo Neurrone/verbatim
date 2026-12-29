@@ -2,10 +2,8 @@
 //! asked, in order.
 
 use verbatim_core::{Acceptance, Effect, Input, LaunchTicket, Reducer, ToChild, probe};
-use verbatim_protocol::peer::fixtures::{TRACE, request};
-use verbatim_protocol::peer::message::{
-    Cancel, CancelReason, Handled, HeldView, ToListener, ToUnassignedOutpost,
-};
+use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::message::{Cancel, CancelReason, Handled, HeldView, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, Time};
 use verbatim_recording::recorder::testing::by;
 use verbatim_windows_calls::json::MAX_BODY_BYTES;
@@ -33,12 +31,7 @@ fn applied(outside: &mut Noting, effect: Effect) -> (Vec<Input>, Vec<String>) {
 /// A ping, of a request on a window, then its pipe's close.
 fn ping() -> Vec<Effect> {
     let open = LaunchTicket::fixture(PeerGeneration(request(1))).launched(|_| {});
-    let ping = ToChild::Unassigned(ToUnassignedOutpost::Ping {
-        number: request(5),
-        deadline: None,
-        handled: Handled::NoneYet,
-        trace: TRACE,
-    });
+    let ping = ToChild::Unassigned(verbatim_protocol::peer::fixtures::ping(5));
     let mut effects = Vec::new();
     open.send(&mut effects, ping, Some(WINDOW));
     effects.push(Effect::ClosePipe(open));

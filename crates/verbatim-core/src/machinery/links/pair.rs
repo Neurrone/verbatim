@@ -6,8 +6,8 @@ use verbatim_protocol::peer::batch::{Batch, ListenerBatch, Results, Vitals};
 use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{
     Addressed, Ask, Assignment, Cancel, Follow, HeldView, ListenerAsk, ListenerResult, OutpostAsk,
-    OutpostResult, PeerGeneration, ProcessRun, RequestNumber, Taken, Time, ToAssignedOutpost,
-    ToListener, ToUnassignedOutpost, ToUnstartedListener,
+    OutpostResult, PeerGeneration, ProcessRun, RequestHead, RequestNumber, Taken,
+    ToAssignedOutpost, ToListener, ToUnassignedOutpost, ToUnstartedListener,
 };
 use verbatim_rule_types::WindowRules;
 
@@ -140,36 +140,16 @@ pub(in crate::machinery) enum Paired {
 }
 
 impl Paired {
-    /// The request `number`, with its deadline, the trace of the work that
-    /// asks it and what Core holds of the child's.
-    pub(in crate::machinery) fn message(
-        self,
-        number: RequestNumber,
-        deadline: Option<Time>,
-        held: HeldView,
-        trace: TraceId,
-    ) -> ToChild {
+    /// The request of `head` that asks it, with what Core holds of the child's.
+    pub(in crate::machinery) fn message(self, head: RequestHead, held: HeldView) -> ToChild {
         match self {
-            Self::Listener(ask) => ToChild::Listener(ToListener::Ask(Ask {
-                number,
-                deadline,
-                held,
-                trace,
-                ask,
-            })),
-            Self::UnassignedPing => ToChild::Unassigned(ToUnassignedOutpost::Ping {
-                number,
-                deadline,
-                handled: held.handled,
-                trace,
-            }),
-            Self::Assigned(ask) => ToChild::Assigned(ToAssignedOutpost::Ask(Ask {
-                number,
-                deadline,
-                held,
-                trace,
-                ask,
-            })),
+            Self::Listener(ask) => ToChild::Listener(ToListener::Ask(Ask::new(head, held, ask))),
+            Self::UnassignedPing => {
+                ToChild::Unassigned(ToUnassignedOutpost::ping(head, held.handled))
+            }
+            Self::Assigned(ask) => {
+                ToChild::Assigned(ToAssignedOutpost::Ask(Ask::new(head, held, ask)))
+            }
         }
     }
 }
@@ -190,33 +170,35 @@ pub enum ToChild {
 }
 
 impl ToChild {
+    /// What it carries as every request does, if it asks one.
+    #[must_use]
+    pub const fn head(&self) -> Option<RequestHead> {
+        match self {
+            Self::Listener(ToListener::Ask(ask)) => Some(ask.head()),
+            Self::Assigned(ToAssignedOutpost::Ask(ask)) => Some(ask.head()),
+            Self::Unassigned(message) => message.head(),
+            Self::UnstartedListener(_)
+            | Self::Listener(_)
+            | Self::Assigned(_)
+            | Self::Recording(_) => None,
+        }
+    }
+
     /// The request it asks, if it asks one.
     #[must_use]
     pub const fn asks(&self) -> Option<RequestNumber> {
-        match self {
-            Self::Listener(ToListener::Ask(Ask { number, .. }))
-            | Self::Unassigned(ToUnassignedOutpost::Ping { number, .. })
-            | Self::Assigned(ToAssignedOutpost::Ask(Ask { number, .. })) => Some(*number),
-            Self::UnstartedListener(_)
-            | Self::Listener(_)
-            | Self::Unassigned(_)
-            | Self::Assigned(_)
-            | Self::Recording(_) => None,
+        match self.head() {
+            Some(head) => Some(head.number),
+            None => None,
         }
     }
 
     /// The trace of the work it asks for, `None` when it asks none.
     #[must_use]
     pub const fn trace(&self) -> Option<TraceId> {
-        match self {
-            Self::Listener(ToListener::Ask(Ask { trace, .. }))
-            | Self::Unassigned(ToUnassignedOutpost::Ping { trace, .. })
-            | Self::Assigned(ToAssignedOutpost::Ask(Ask { trace, .. })) => Some(*trace),
-            Self::UnstartedListener(_)
-            | Self::Listener(_)
-            | Self::Unassigned(_)
-            | Self::Assigned(_)
-            | Self::Recording(_) => None,
+        match self.head() {
+            Some(head) => Some(head.trace),
+            None => None,
         }
     }
 

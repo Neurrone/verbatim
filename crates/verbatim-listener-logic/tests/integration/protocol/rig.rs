@@ -194,13 +194,11 @@ impl Listening {
     }
 
     fn ask(&mut self, number: u64, ask: ListenerAsk) {
-        let ask = ToListener::Ask(Ask {
-            trace: verbatim_protocol::peer::fixtures::TRACE,
-            number: request(number),
-            deadline: None,
-            held: self.held.clone(),
+        let ask = ToListener::Ask(Ask::new(
+            verbatim_protocol::peer::fixtures::head(number),
+            self.held.clone(),
             ask,
-        });
+        ));
         self.input(Input::Core(ask));
     }
 
@@ -287,7 +285,6 @@ impl Listening {
         (window, object): (WindowHandle, i32),
     ) -> WinEventTell {
         let tell = WinEventTell {
-            trace: verbatim_protocol::peer::fixtures::TRACE,
             event,
             ids: MsaaIds {
                 window,
@@ -295,7 +292,7 @@ impl Listening {
                 child: 0,
             },
             thread: EventThread::of(41),
-            at: Time(self.now),
+            stamp: verbatim_protocol::peer::fixtures::stamp_at(Time(self.now)),
         };
         self.input(Input::WinEvent(tell));
         tell
@@ -315,10 +312,9 @@ impl Listening {
         did.extend(process.map(crate::protocol::process));
         did.extend(told.map(|process| {
             event(ListenerTell::Hung(HungTell {
-                trace: verbatim_protocol::peer::fixtures::TRACE,
                 window: in_front(NOTEPAD),
                 process,
-                at: Time(self.now),
+                stamp: verbatim_protocol::peer::fixtures::stamp_at(Time(self.now)),
             }))
         }));
         assert_eq!(self.did(), did);

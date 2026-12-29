@@ -27,10 +27,10 @@ use verbatim_protocol::peer::fixtures::{self, request};
 use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
 use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
-    Answer, AppName, Cached, FromListener, Id, Keeper, ListenerResult, ListenerTell, NodeWindow,
-    Outcome, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads, ReaderChecked, ReaderKept,
-    ReaderNodeRef, ReaderRef, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, ServedBy, Spent, Time,
-    Token, Worked, WorkerId,
+    Answer, AppName, Cached, EventStamp, FromListener, Id, Keeper, ListenerResult, ListenerTell,
+    NodeWindow, Outcome, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads, ReaderChecked,
+    ReaderKept, ReaderNodeRef, ReaderRef, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, ServedBy,
+    Spent, Token, Worked, WorkerId,
 };
 use verbatim_reader_rules::arena::Lent;
 use verbatim_reader_rules::event::{About, CheckedElement, CheckedEvent, Foreground, Front, Said};
@@ -213,7 +213,7 @@ struct Expected {
     window: TellWindow,
     checked: ReaderChecked,
     process: ProcessKey,
-    at: Time,
+    stamp: EventStamp,
 }
 
 impl From<Expected> for ListenerTell {
@@ -225,27 +225,25 @@ impl From<Expected> for ListenerTell {
             window,
             checked,
             process,
-            at,
+            stamp,
         } = expected;
         match said {
             Said::Focus => Self::UiaFocus(ReaderUiaFocusTell {
-                trace: verbatim_protocol::peer::fixtures::TRACE,
                 element,
                 cached,
                 window: window.expect("a focus's window").expect("a focus's window"),
                 checked,
                 process,
-                at,
+                stamp,
             }),
             Said::Uia(event) => {
                 let tell = ReaderUiaTell {
-                    trace: verbatim_protocol::peer::fixtures::TRACE,
                     event,
                     element,
                     cached,
                     window,
                     process,
-                    at,
+                    stamp,
                 };
                 Self::Uia { tell, checked }
             }
@@ -272,7 +270,7 @@ fn focus_told(about: &About, process: ProcessKey, n: u64, kept: ReaderKept) -> E
             worked: job_worked(),
         },
         process,
-        at: about.at,
+        stamp: about.stamp(),
     }
 }
 

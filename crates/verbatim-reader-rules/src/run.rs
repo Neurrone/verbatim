@@ -10,7 +10,7 @@ use verbatim_model::objects::FollowGroup;
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::Named;
 use verbatim_protocol::peer::batch::{Batch, Done, Op, PointOf, StepOutcome, StepPlace};
-use verbatim_protocol::peer::{Failure, Id, NamesIds, RequestNumber, Time};
+use verbatim_protocol::peer::{Failure, Id, NamesIds, RequestHead, RequestNumber, Time};
 use verbatim_rule_types::{RulesGeneration, WindowRules};
 
 use crate::event::Programs;
@@ -110,25 +110,26 @@ impl Run {
     /// `rules` and knows the programs `reads` holds.
     #[must_use]
     pub fn new(
-        number: RequestNumber,
-        deadline: Option<Time>,
+        head: RequestHead,
         batch: Batch,
-        trace: TraceId,
         rules: Arc<WindowRules>,
         reads: AnswerPrograms,
     ) -> Self {
         let judging = (rules, reads);
-        Self::begun(number, deadline, batch, trace, Of::Outpost, judging)
+        Self::begun(head, batch, Of::Outpost, judging)
     }
 
     fn begun(
-        number: RequestNumber,
-        deadline: Option<Time>,
+        head: RequestHead,
         mut batch: Batch,
-        trace: TraceId,
         of: Of,
         (rules, reads): (Arc<WindowRules>, AnswerPrograms),
     ) -> Self {
+        let RequestHead {
+            number,
+            deadline,
+            trace,
+        } = head;
         let mut ids = Vec::new();
         batch.names_ids(&mut |named| ids.push(named.id()));
         Self {
@@ -149,16 +150,10 @@ impl Run {
     /// programs of the windows its outcomes name, each of which the listener
     /// tells Core of before the answer that names it.
     #[must_use]
-    pub fn reading_owners(
-        number: RequestNumber,
-        deadline: Option<Time>,
-        batch: Batch,
-        trace: TraceId,
-        rules: Arc<WindowRules>,
-    ) -> Self {
+    pub fn reading_owners(head: RequestHead, batch: Batch, rules: Arc<WindowRules>) -> Self {
         let of = Of::Listener(Programs::new());
         let judging = (rules, AnswerPrograms::default());
-        Self::begun(number, deadline, batch, trace, of, judging)
+        Self::begun(head, batch, of, judging)
     }
 
     /// The rules it judges by.
@@ -182,9 +177,9 @@ impl Run {
     /// that hold none, and knowing no program.
     #[must_use]
     pub fn of_test(number: u64, batch: Batch) -> Self {
-        use verbatim_protocol::peer::fixtures::{TRACE, held_rules, request};
+        use verbatim_protocol::peer::fixtures::{head, held_rules};
         let reads = AnswerPrograms::default();
-        Self::new(request(number), None, batch, TRACE, held_rules(), reads)
+        Self::new(head(number), batch, held_rules(), reads)
     }
 
     /// The same, due by `deadline`.
@@ -496,7 +491,7 @@ mod tests {
         use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
         use verbatim_protocol::peer::fixtures;
         use verbatim_protocol::peer::fixtures::focus_subject;
-        use verbatim_protocol::peer::fixtures::{TRACE, request};
+        use verbatim_protocol::peer::fixtures::head;
 
         use super::{ReadsNoOwners, Run};
 
@@ -511,10 +506,8 @@ mod tests {
         let mut outposts = Run::of_test(1, batch());
         assert_eq!(outposts.read_owner(program.clone()), Err(ReadsNoOwners));
         let mut listeners = Run::reading_owners(
-            request(2),
-            None,
+            head(2),
             batch(),
-            TRACE,
             verbatim_protocol::peer::fixtures::held_rules(),
         );
         assert_eq!(listeners.read_owner(program), Ok(()));

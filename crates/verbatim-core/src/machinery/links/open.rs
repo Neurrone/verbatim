@@ -103,16 +103,11 @@ impl Open {
     /// ```
     /// # use std::num::NonZeroU64;
     /// # use verbatim_core::{Effect, LaunchTicket, ToChild};
-    /// # use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
     /// # use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
     /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
-    /// # let number = RequestNumber(NonZeroU64::MIN);
-    /// # let handled = Handled::NoneYet;
-    /// # let trace = verbatim_protocol::peer::fixtures::TRACE;
     /// let open = LaunchTicket::fixture(generation).launched(|_| {});
     /// let mut effects = Vec::new();
-    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled, trace };
-    /// let ping = ToChild::Unassigned(ping);
+    /// let ping = ToChild::Unassigned(verbatim_protocol::peer::fixtures::ping(2));
     /// open.send(&mut effects, ping, None);
     /// effects.push(Effect::ClosePipe(open));
     /// ```

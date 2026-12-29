@@ -107,23 +107,21 @@ fn a_change_of_the_focus_is_diffed_against_what_was_said_of_it_before_the_defaul
 #[test]
 fn hung_windows_and_terminal_changes_run_their_lists_saying_nothing() {
     use crate::machinery::event::Said;
-    use verbatim_protocol::peer::{HungTell, ListenerTell, ProcessKey, ReaderTerminalTell, Time};
+    use verbatim_protocol::peer::{HungTell, ListenerTell, ProcessKey, ReaderTerminalTell};
     let mut rig = Rig::listening_with(&[APP]);
     crate::tests::inputs::first(&mut rig);
     let watch = rig.last(crate::tests::APP);
     let hung = || HungTell {
-        trace: fixtures::TRACE,
         window: fixtures::window_of_class(1, "Window"),
         process: ProcessKey::Run(fixtures::RUN),
-        at: Time(0),
+        stamp: fixtures::STAMP,
     };
     let terminal = ReaderTerminalTell {
-        trace: fixtures::TRACE,
         node: fixtures::sent(9, 1),
         cached: Cached::default(),
         window: Ok(None),
         process: ProcessKey::Run(fixtures::RUN),
-        at: Time(0),
+        stamp: fixtures::STAMP,
     };
     let mut did = rig.followed_pumped(crate::tests::APP, watch, ReaderOutpostTell::Hung(hung()));
     did.push(rig.followed_pumped(

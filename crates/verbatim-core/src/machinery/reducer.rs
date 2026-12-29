@@ -24,9 +24,11 @@ use std::time::Duration;
 
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{Earcon, HookForeground, Pid, SegmentContent, TraceId};
-use verbatim_protocol::cause::{Began, Cause};
+use verbatim_protocol::cause::{Began, Cause, Check};
 use verbatim_protocol::peer::Backwards;
-use verbatim_protocol::peer::{PeerGeneration, ProcessKey, ProcessRun, ServedBy, Time, Unanswered};
+use verbatim_protocol::peer::{
+    EventStamp, PeerGeneration, ProcessKey, ProcessRun, ServedBy, Time, Unanswered,
+};
 use verbatim_protocol::speech::SpeechAsk;
 
 #[cfg(any(test, feature = "sim"))]
@@ -633,10 +635,11 @@ impl Shared {
         cause
     }
 
-    /// The cause of a tell whose reader began the trace `trace`, taken at
-    /// this step.
-    const fn told_cause(&self, trace: TraceId, began: Began) -> Cause {
-        Cause::new(trace, began, self.core.now)
+    /// The cause of an event stamped with `stamp`, which the listener checked
+    /// as `check` says, taken at this step.
+    const fn told_cause(&self, stamp: EventStamp, check: Check) -> Cause {
+        let EventStamp { at, trace } = stamp;
+        Cause::new(trace, Began::Event { at, check }, self.core.now)
     }
 
     /// A cause of Core's own, made at this step.

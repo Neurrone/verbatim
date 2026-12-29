@@ -514,7 +514,7 @@ fn a_message_to_a_broken_pipe_has_its_send_line() {
 fn a_message_after_its_pipes_close_has_no_send_line() {
     use verbatim_core::ToChild;
     use verbatim_core_shell_logic::outside::{NotOpen, Outside as _};
-    use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
+
     use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
     use verbatim_recording::line::{Kind, Sent};
     use verbatim_windows_calls::json::Body;
@@ -541,12 +541,9 @@ fn a_message_after_its_pipes_close_has_no_send_line() {
     };
     shell.table.insert(GENERATION, writer, child);
     let ping = || {
-        ToChild::Unassigned(ToUnassignedOutpost::Ping {
-            number: GENERATION.0,
-            deadline: None,
-            handled: Handled::NoneYet,
-            trace: verbatim_protocol::peer::fixtures::TRACE,
-        })
+        ToChild::Unassigned(verbatim_protocol::peer::fixtures::ping(
+            GENERATION.0.0.get(),
+        ))
     };
     let by = Carrier::<carrier::Start>::of(memory.recorder);
     let body = Body::of(&()).expect("a body");

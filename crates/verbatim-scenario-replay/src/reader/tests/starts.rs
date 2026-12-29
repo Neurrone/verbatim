@@ -19,7 +19,7 @@ use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet, Subject};
 use verbatim_protocol::peer::fixtures::{TRACE, request, window};
 use verbatim_protocol::peer::{
-    Addressed, Ask, Cancel, CancelReason, CoreRef, FromListener, Handled, HeldView, Id, Keeper,
+    Addressed, Cancel, CancelReason, CoreRef, FromListener, Handled, HeldView, Id, Keeper,
     ListenerAsk, ListenerTell, PlainWindow, Time, ToListener, ToUnstartedListener, Worked,
 };
 use verbatim_reader_rules::bench::Element;
@@ -271,13 +271,10 @@ fn plain_ask(number: u64) -> ToListener {
         set: ReadSet::new(),
     }));
     let batch = Batch::new(vec![plain], Vec::new()).unwrap();
-    ToListener::Ask(Ask {
-        trace: TRACE,
-        number: request(number),
-        deadline: None,
-        held: nothing_held(),
-        ask: ListenerAsk::Steps(Addressed::fixture(batch).into()),
-    })
+    ToListener::Ask(verbatim_protocol::peer::fixtures::ask(
+        number,
+        ListenerAsk::Steps(Addressed::fixture(batch).into()),
+    ))
 }
 
 /// `root` gives a plain read, request `number`, to its plain worker, and

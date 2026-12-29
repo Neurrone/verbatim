@@ -237,8 +237,10 @@ fn a_hooked_event_is_told_with_its_thread_and_time_unless_a_read_missed() {
                 child: CHILDID_SELF,
             },
             thread: EventThread::of(7),
-            at: Time(1234),
-            trace: TRACE,
+            stamp: EventStamp {
+                at: Time(1234),
+                trace: TRACE,
+            },
         })
     );
     let script = Script::default().answers(Call::Windows(WindowsCall::Desktop {}), &Some(desktop));

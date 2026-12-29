@@ -28,10 +28,9 @@ use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
 use verbatim_protocol::peer::batch::{Batch, BatchStep, ListenerBatch, Op, Read, ReadSet, Subject};
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::fixtures::{self, TRACE, request};
+use verbatim_protocol::peer::fixtures::{self, TRACE};
 use verbatim_protocol::peer::{
-    Addressed, Ask, FromListener, Handled, HeldView, ListenerAsk, ProcessKey, ToListener,
-    ToUnstartedListener,
+    Addressed, FromListener, ListenerAsk, ProcessKey, ToListener, ToUnstartedListener,
 };
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::platform::Runs;
@@ -227,14 +226,6 @@ pub(super) fn posting(id: WorkerId, thread: &WorkerThread) {
     }
 }
 
-/// What Core holds, as it tells the listener.
-fn held() -> HeldView {
-    HeldView {
-        handled: Handled::NoneYet,
-        ids: std::collections::BTreeSet::new(),
-    }
-}
-
 /// Core's request `number`: a read of window 10 as NVDA's plain `Window`,
 /// which the plain worker runs.
 fn plain_read(number: u64) -> ToListener {
@@ -246,26 +237,20 @@ fn plain_read(number: u64) -> ToListener {
             .into(),
             set: ReadSet::new(),
         }));
-    ToListener::Ask(Ask {
-        number: request(number),
-        deadline: None,
-        held: held(),
-        ask: ListenerAsk::Steps(ListenerBatch::from(Addressed::fixture(
+    ToListener::Ask(verbatim_protocol::peer::fixtures::ask(
+        number,
+        ListenerAsk::Steps(ListenerBatch::from(Addressed::fixture(
             Batch::new(vec![read], Vec::new()).expect("a batch"),
         ))),
-        trace: TRACE,
-    })
+    ))
 }
 
 /// Core's `Ping`, request `number`.
 fn ping(number: u64) -> ToListener {
-    ToListener::Ask(Ask {
-        number: request(number),
-        deadline: None,
-        held: held(),
-        ask: ListenerAsk::Ping,
-        trace: TRACE,
-    })
+    ToListener::Ask(verbatim_protocol::peer::fixtures::ask(
+        number,
+        ListenerAsk::Ping,
+    ))
 }
 
 /// A sink appending each line to a file.

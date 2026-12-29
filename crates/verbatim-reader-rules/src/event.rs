@@ -22,8 +22,9 @@ use verbatim_model::{
 };
 use verbatim_protocol::peer::window::{Active, InFront, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
-    AppFailure, Cached, CachedId, Changed, EventKind, HungTell, NodeWindow, ProcessKey, Program,
-    ProgramOf, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaProperty, WinEventTell,
+    AppFailure, Cached, CachedId, Changed, EventKind, EventStamp, HungTell, NodeWindow, ProcessKey,
+    Program, ProgramOf, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaProperty,
+    WinEventTell,
 };
 
 use crate::node::{AnswerPrograms, top};
@@ -306,9 +307,17 @@ impl About {
         Some(HungTell {
             window,
             process,
+            stamp: self.stamp(),
+        })
+    }
+
+    /// What Core is told with every event.
+    #[must_use]
+    pub const fn stamp(&self) -> EventStamp {
+        EventStamp {
             at: self.at,
             trace: self.trace,
-        })
+        }
     }
 }
 

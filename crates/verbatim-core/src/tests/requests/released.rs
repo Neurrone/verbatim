@@ -9,8 +9,7 @@ use verbatim_protocol::peer::batch::{Candidates, Done, StepOutcome};
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
 use verbatim_protocol::peer::{
     Cached, EventKind, Id, Keeper, ListenerTell, NodeWindow, Outcome, Plan, ProcessKey,
-    ReaderChecked, ReaderNodeRef, ReaderOutpostTell, ReaderTerminalTell, ServedBy, Time, UiaEvent,
-    step,
+    ReaderChecked, ReaderNodeRef, ReaderOutpostTell, ReaderTerminalTell, ServedBy, UiaEvent, step,
 };
 
 use super::{act, found, node, read};
@@ -58,12 +57,11 @@ fn what_no_reader_of_a_tell_takes_is_let_go_of() {
     let watch = rig.last(APP);
     let before = rig.kept(APP);
     let terminal = ReaderTerminalTell {
-        trace: fixtures::TRACE,
         node: fixtures::sent(30, 1),
         cached: Cached::default(),
         window: Ok(None),
         process: ProcessKey::Run(fixtures::RUN),
-        at: Time(0),
+        stamp: fixtures::STAMP,
     };
     rig.followed(APP, watch, ReaderOutpostTell::Terminal(terminal))
         .nothing();

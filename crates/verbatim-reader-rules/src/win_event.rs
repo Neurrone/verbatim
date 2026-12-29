@@ -11,7 +11,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::class::Class;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{TraceId, WindowHandle};
-use verbatim_protocol::peer::{EventThread, Time, WinEvent as Told, WinEventTell};
+use verbatim_protocol::peer::{EventStamp, EventThread, Time, WinEvent as Told, WinEventTell};
 use verbatim_rule_matcher::{
     Answer as FactAnswer, EarlyEvent, EarlyWindow, Happened, WindowJudge, WindowOutcome,
 };
@@ -422,8 +422,10 @@ pub(crate) fn hooked_tell<A: WindowsApi + ClockApi + Witnessed>(
         event: told,
         ids,
         thread: EventThread::of(thread),
-        at: Time(api.now().ok()?),
-        trace,
+        stamp: EventStamp {
+            at: Time(api.now().ok()?),
+            trace,
+        },
     })
 }
 

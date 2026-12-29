@@ -13,9 +13,9 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::ToUnstartedListener;
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::fixtures::{request, text};
+use verbatim_protocol::peer::fixtures::text;
 use verbatim_protocol::peer::fixtures::{rules, window_rules};
-use verbatim_protocol::peer::{AppFailure, Ask, Handled, HeldView, ListenerAsk, Time, ToListener};
+use verbatim_protocol::peer::{AppFailure, ListenerAsk, Time, ToListener};
 use verbatim_protocol::peer::{WinEvent, fixtures};
 use verbatim_reader_rules::platform::CallError;
 use verbatim_reader_rules::rig::Element;
@@ -31,16 +31,10 @@ fn frame<M: Serialize>(message: &M) -> Vec<u8> {
 }
 
 fn ping(number: u64) -> ToListener {
-    ToListener::Ask(Ask {
-        trace: verbatim_protocol::peer::fixtures::TRACE,
-        number: request(number),
-        deadline: None,
-        held: HeldView {
-            handled: Handled::NoneYet,
-            ids: BTreeSet::new(),
-        },
-        ask: ListenerAsk::Ping,
-    })
+    ToListener::Ask(verbatim_protocol::peer::fixtures::ask(
+        number,
+        ListenerAsk::Ping,
+    ))
 }
 
 fn ignored() -> BTreeSet<Pid> {

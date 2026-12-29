@@ -20,7 +20,6 @@
     clippy::wildcard_enum_match_arm
 )]
 
-use std::collections::BTreeSet;
 use std::io::{BufReader, Write};
 use std::path::Path;
 use std::time::Duration;
@@ -28,11 +27,9 @@ use std::time::Duration;
 use std::num::{NonZeroU32, NonZeroU64};
 use verbatim_model::{Pid, ReaderGeneration};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_protocol::peer::fixtures::TRACE;
 use verbatim_protocol::peer::message::{
-    Answer, Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult,
-    OutpostAsk, OutpostResult, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
-    ToUnstartedListener,
+    Answer, Ask, FromListener, FromOutpost, ListenerAsk, ListenerResult, OutpostAsk, OutpostResult,
+    ToAssignedOutpost, ToListener, ToUnassignedOutpost, ToUnstartedListener,
 };
 use verbatim_protocol::peer::{Outcome, ProcessRun, RequestNumber, Spent};
 
@@ -125,16 +122,7 @@ fn request(number: u64) -> RequestNumber {
 }
 
 fn ask<A>(number: u64, ask: A) -> Ask<A> {
-    Ask {
-        number: request(number),
-        deadline: None,
-        held: HeldView {
-            handled: Handled::NoneYet,
-            ids: BTreeSet::new(),
-        },
-        ask,
-        trace: TRACE,
-    }
+    verbatim_protocol::peer::fixtures::ask(number, ask)
 }
 
 /// The listener's next message that is not a tell, `None` at its pipe's
@@ -238,12 +226,7 @@ fn a_ping_is_answered_and_the_pipes_end_ends_the_listener() {
 #[test]
 fn an_outpost_answers_pings_before_and_after_its_program() {
     let mut started = start(Reader::Outpost);
-    let ping = ToUnassignedOutpost::Ping {
-        number: request(1),
-        deadline: None,
-        handled: Handled::NoneYet,
-        trace: TRACE,
-    };
+    let ping = verbatim_protocol::peer::fixtures::ping(1);
     started.send(&ping);
     let answered = |started: &mut Started, of| {
         let reply = started.read::<FromOutpost>();
@@ -283,12 +266,7 @@ fn an_outpost_with_a_bad_crash_link_warns_and_runs() {
         // One an earlier process of this id left would be appended to.
         let _ = std::fs::remove_file(&log);
         let mut started = start_as(Reader::Outpost, generation, Some(crash));
-        started.send(&ToUnassignedOutpost::Ping {
-            number: request(1),
-            deadline: None,
-            handled: Handled::NoneYet,
-            trace: TRACE,
-        });
+        started.send(&verbatim_protocol::peer::fixtures::ping(1));
         let reply = started.read::<FromOutpost>();
         assert!(
             matches!(&reply, FromOutpost::Answer(Answer { number, .. }) if *number == request(1)),

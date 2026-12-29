@@ -15,10 +15,10 @@ use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Pid, TraceId, WindowHandle};
 use verbatim_protocol::peer::fixtures::{self, TRACE};
 use verbatim_protocol::peer::message::{
-    Ask, Handled, HeldView, ListenerAsk, ToListener, ToUnassignedOutpost, ToUnstartedListener,
+    Handled, HeldView, ListenerAsk, ToListener, ToUnassignedOutpost, ToUnstartedListener,
 };
 use verbatim_protocol::peer::{
-    Assignment, FromListener, Id, Keeper, ProcessRun, RequestNumber, WinEvent, WinEventTell,
+    Assignment, EventStamp, FromListener, Id, Keeper, ProcessRun, WinEvent, WinEventTell,
 };
 use verbatim_reader_rules::bench::{Bench, Did, Element};
 use verbatim_reader_rules::crew::WorkerId;
@@ -341,7 +341,10 @@ fn heard_focus(number: u64) -> Item<Element, FromListener> {
         child: 0,
     };
     Item::Delivered(Listened::WinEvent(WinEventTell {
-        trace: TraceId::new(TRACE.origin(), NonZeroU64::new(number).unwrap()),
+        stamp: EventStamp {
+            trace: TraceId::new(TRACE.origin(), NonZeroU64::new(number).unwrap()),
+            ..fixtures::STAMP
+        },
         ..fixtures::win(WinEvent::Focus, ids)
     }))
 }
@@ -585,16 +588,7 @@ fn a_message_whose_calls_the_log_lacks_is_judged_once() {
 /// where the log ends, and a miss where it goes on.
 #[test]
 fn a_message_is_stepped_at_its_lines_time() {
-    let ping = ToChild::Listener(ToListener::Ask(Ask {
-        number: RequestNumber(NonZeroU64::MIN),
-        deadline: None,
-        held: HeldView {
-            handled: Handled::NoneYet,
-            ids: std::collections::BTreeSet::new(),
-        },
-        trace: TRACE,
-        ask: ListenerAsk::Ping,
-    }));
+    let ping = ToChild::Listener(ToListener::Ask(fixtures::ask(1, ListenerAsk::Ping)));
     let start = Start::Listener {
         windows_crash_dumps: false,
         ignored: Vec::new(),

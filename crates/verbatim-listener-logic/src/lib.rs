@@ -44,7 +44,7 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
-    Answer, Ask, CancelReason, EventKind, FromListener, HungTell, ListenerAsk, ListenerResult,
+    Answer, CancelReason, EventKind, FromListener, HungTell, ListenerAsk, ListenerResult,
     ListenerTell, Outcome as Ending, ProcessKey, Program, ReaderChecked, ReaderTold,
     ReaderUiaFocusTell, ReaderUiaTell, RequestNumber, Spent, Time, ToListener, WinEventTell,
     Worked,
@@ -347,21 +347,15 @@ impl<E: Clone + Debug> Listener<E> {
 
     fn message(&mut self, message: ToListener) {
         match message {
-            ToListener::Ask(Ask {
-                number,
-                deadline,
-                held,
-                ask,
-                trace,
-            }) => {
-                self.reader.held(&held);
-                match ask {
+            ToListener::Ask(asked) => {
+                let head = asked.head();
+                let number = head.number;
+                self.reader.held(&asked.held);
+                match asked.ask {
                     ListenerAsk::Steps(batch) => {
                         let run = Run::reading_owners(
-                            number,
-                            deadline,
+                            head,
                             batch.into_batch(),
-                            trace,
                             Arc::clone(&self.rules.windows),
                         );
                         self.start(run);
@@ -700,13 +694,8 @@ impl<E: Clone + Debug> Listener<E> {
             worked,
         };
         self.know_programs(programs);
-        let About {
-            said,
-            at,
-            cached,
-            trace,
-            ..
-        } = about;
+        let stamp = about.stamp();
+        let About { said, cached, .. } = about;
         let told = move |tell| FromListener::Event {
             rules,
             tell: Box::new(tell),
@@ -722,14 +711,13 @@ impl<E: Clone + Debug> Listener<E> {
                         window,
                         checked,
                         process: key,
-                        at,
-                        trace,
+                        stamp,
                     };
                     told(ListenerTell::UiaFocus(tell))
                 }),
                 Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
                     let unplaced = "a focus in no window found is not told";
-                    self.reader.effect(Effect::Log(Some(trace), unplaced));
+                    self.reader.effect(Effect::Log(Some(stamp.trace), unplaced));
                     return self.reader.crew.release(slot, vec![unkept(element)]);
                 }
             },
@@ -740,14 +728,14 @@ impl<E: Clone + Debug> Listener<E> {
                     cached,
                     window,
                     process: key,
-                    at,
-                    trace,
+                    stamp,
                 };
                 told(ListenerTell::Uia { tell, checked })
             }),
             Said::Terminal => {
                 let terminal = "the listener heard a terminal's change, which only a follow hears";
-                self.reader.effect(Effect::Defect(Some(trace), terminal));
+                self.reader
+                    .effect(Effect::Defect(Some(stamp.trace), terminal));
                 return self.reader.crew.release(slot, vec![unkept(element)]);
             }
         };

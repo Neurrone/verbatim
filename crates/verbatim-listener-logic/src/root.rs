@@ -186,11 +186,9 @@ mod tests {
 
     use verbatim_model::objects::{Probe, ProviderAnswer};
     use verbatim_model::{Pid, ThreadId, WindowHandle};
-    use verbatim_protocol::peer::fixtures::{RUN, TRACE, request, rules, text, window_rules};
+    use verbatim_protocol::peer::fixtures::{RUN, rules, text, window_rules};
     use verbatim_protocol::peer::recording::ToReader;
-    use verbatim_protocol::peer::{
-        Ask, Handled, HeldView, ListenerAsk, ProcessKey, Time, ToListener, ToUnstartedListener,
-    };
+    use verbatim_protocol::peer::{ListenerAsk, ProcessKey, Time, ToListener, ToUnstartedListener};
     use verbatim_reader_rules::event::Listened;
     use verbatim_reader_rules::role::ListenerAnswer;
     use verbatim_reader_rules::saved::{NotQuiet, Quiets, Saves};
@@ -211,16 +209,7 @@ mod tests {
     const NOW: Time = Time(1_000);
 
     fn ask(number: u64, ask: ListenerAsk) -> Vec<u8> {
-        let message = ToListener::Ask(Ask {
-            trace: TRACE,
-            number: request(number),
-            deadline: None,
-            held: HeldView {
-                handled: Handled::NoneYet,
-                ids: BTreeSet::new(),
-            },
-            ask,
-        });
+        let message = ToListener::Ask(verbatim_protocol::peer::fixtures::ask(number, ask));
         serde_json::to_vec(&message).expect("a frame")
     }
 

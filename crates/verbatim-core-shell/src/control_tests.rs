@@ -23,8 +23,8 @@ use verbatim_core::{
 use verbatim_faults::{Fault, Guard, arm};
 use verbatim_input::{RaisedGesture, ToHook};
 use verbatim_model::{GestureId, Pid, TraceId};
-use verbatim_protocol::peer::fixtures::request;
-use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
+use verbatim_protocol::peer::fixtures::{self, request};
+use verbatim_protocol::peer::message::{Ask, ListenerAsk, RequestHead, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_protocol::speech::FromSpeech;
 use verbatim_speech::EventSound;
@@ -593,16 +593,14 @@ fn a_line_written_making_an_effect_shows_its_trace() {
     let trace: TraceId = "listener-1.1:7".parse().expect("a trace id");
     let generation = PeerGeneration(request(1));
     let open = LaunchTicket::fixture(generation).launched(|_| {});
-    let ask = ToChild::Listener(ToListener::Ask(Ask {
-        number: request(5),
-        held: HeldView {
-            handled: Handled::NoneYet,
-            ids: std::collections::BTreeSet::new(),
+    let ask = ToChild::Listener(ToListener::Ask(Ask::new(
+        RequestHead {
+            trace,
+            ..fixtures::head(5)
         },
-        deadline: None,
-        trace,
-        ask: ListenerAsk::Ping,
-    }));
+        fixtures::nothing_held(),
+        ListenerAsk::Ping,
+    )));
     let mut effects = vec![
         Effect::Tell(Tell::Decided(Some(trace), Decision::DialogTextTooLong)),
         Effect::Tell(Tell::Gesture(

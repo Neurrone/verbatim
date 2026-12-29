@@ -125,6 +125,17 @@ impl EventThread {
     }
 }
 
+/// What every event carries, whatever its kind: the callback that heard it
+/// makes it, Core's arrival of the event reads it, and all between pass it on
+/// whole. A message holds its fields among the tell's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventStamp {
+    /// When the reader received the event.
+    pub at: Time,
+    /// The trace the event began.
+    pub trace: TraceId,
+}
+
 /// A `WinEvent` as the hook heard it: the event's own arguments, nothing
 /// read for it but what NVDA's callback reads, so a fact about its window
 /// is read only by Core's drain, after the event is drained. A desktop switch
@@ -139,10 +150,9 @@ pub struct WinEventTell {
     pub ids: MsaaIds,
     /// The thread that raised it.
     pub thread: EventThread,
-    /// When the hook received it.
-    pub at: Time,
-    /// The trace its event began.
-    pub trace: TraceId,
+    /// What the reader's callback stamped on it.
+    #[serde(flatten)]
+    pub stamp: EventStamp,
 }
 
 impl WinEventTell {
@@ -168,10 +178,9 @@ pub struct ReaderUiaFocusTell {
     pub checked: ReaderChecked,
     /// The program that serves it.
     pub process: ProcessKey,
-    /// When the reader received it.
-    pub at: Time,
-    /// The trace its event began.
-    pub trace: TraceId,
+    /// What the reader's callback stamped on it.
+    #[serde(flatten)]
+    pub stamp: EventStamp,
 }
 
 /// A UI Automation event other than a focus, from the listener or an
@@ -188,10 +197,9 @@ pub struct ReaderUiaTell {
     pub window: TellWindow,
     /// The program that serves it.
     pub process: ProcessKey,
-    /// When the reader received it.
-    pub at: Time,
-    /// The trace its event began.
-    pub trace: TraceId,
+    /// What the reader's callback stamped on it.
+    #[serde(flatten)]
+    pub stamp: EventStamp,
 }
 
 impl ReaderUiaTell {
@@ -210,10 +218,9 @@ pub struct HungTell {
     pub window: Box<WindowFacts>,
     /// The program that serves it.
     pub process: ProcessKey,
-    /// When the reader received the event.
-    pub at: Time,
-    /// The trace its event began.
-    pub trace: TraceId,
+    /// What the reader's callback stamped on the event.
+    #[serde(flatten)]
+    pub stamp: EventStamp,
 }
 
 impl HungTell {
@@ -237,10 +244,9 @@ pub struct ReaderTerminalTell {
     pub window: TellWindow,
     /// The program that serves it.
     pub process: ProcessKey,
-    /// When the reader received it.
-    pub at: Time,
-    /// The trace its event began.
-    pub trace: TraceId,
+    /// What the reader's callback stamped on it.
+    #[serde(flatten)]
+    pub stamp: EventStamp,
 }
 
 impl ReaderTerminalTell {
@@ -273,14 +279,14 @@ pub enum ListenerTell {
 }
 
 impl ListenerTell {
-    /// The trace its event began.
+    /// What its reader's callback stamped on it.
     #[must_use]
-    pub const fn trace(&self) -> TraceId {
+    pub const fn stamp(&self) -> EventStamp {
         match self {
-            Self::WinEvent(tell) => tell.trace,
-            Self::UiaFocus(tell) => tell.trace,
-            Self::Uia { tell, .. } => tell.trace,
-            Self::Hung(tell) => tell.trace,
+            Self::WinEvent(tell) => tell.stamp,
+            Self::UiaFocus(tell) => tell.stamp,
+            Self::Uia { tell, .. } => tell.stamp,
+            Self::Hung(tell) => tell.stamp,
         }
     }
 
@@ -333,6 +339,16 @@ pub enum ReaderOutpostTell {
 }
 
 impl ReaderOutpostTell {
+    /// What its reader's callback stamped on it.
+    #[must_use]
+    pub const fn stamp(&self) -> EventStamp {
+        match self {
+            Self::Uia(tell) => tell.stamp,
+            Self::Terminal(tell) => tell.stamp,
+            Self::Hung(tell) => tell.stamp,
+        }
+    }
+
     /// The program its element is of.
     #[must_use]
     pub const fn program(&self) -> ProcessKey {
@@ -488,7 +504,7 @@ impl FromIterator<(ReaderRef<Token>, Result<bool, NoAnswer>)> for ReaderKept {
     }
 }
 
-names_no_ids!(Time, Worked, ElementKey, WinEventTell, UiaEvent);
+names_no_ids!(Time, Worked, ElementKey, EventStamp, WinEventTell, UiaEvent);
 
 #[cfg(test)]
 mod tests {
@@ -579,7 +595,8 @@ mod tests {
     }
 
     /// A tell with a cached value of another kind than its property's, or
-    /// with no trace, does not decode.
+    /// with no trace, does not decode. Its text holds the stamp's fields among
+    /// its own.
     #[test]
     fn a_tell_of_a_wrong_kind_or_no_trace_does_not_decode() {
         use verbatim_model::property::PropertyValue;
@@ -597,7 +614,8 @@ mod tests {
         assert!(serde_json::from_str::<ReaderUiaFocusTell>(&wire).is_ok());
         let named = serde_json::to_string(&cached(text("Save"))).unwrap();
         let flagged = serde_json::to_string(&cached(PropertyValue::Flag(true))).unwrap();
-        let trace = format!(",\"trace\":\"{}\"", tell.trace);
+        let trace = format!(",\"trace\":\"{}\"", tell.stamp.trace);
+        assert!(wire.ends_with(&format!(",\"at\":0{trace}}}")), "{wire}");
         for (part, broken) in [(named.as_str(), flagged.as_str()), (trace.as_str(), "")] {
             assert!(wire.contains(part), "{wire}");
             let wire = wire.replacen(part, broken, 1);
@@ -628,8 +646,7 @@ mod tests {
         let hung = ReaderOutpostTell::Hung(HungTell {
             window: window_of_class(1, "Window"),
             process: run,
-            at: Time(0),
-            trace: super::super::fixtures::TRACE,
+            stamp: super::super::fixtures::STAMP,
         });
         assert_eq!((hung.kind(), hung.program()), (EventKind::HungWindow, run));
         let terminal = ReaderOutpostTell::Terminal(ReaderTerminalTell {
@@ -637,8 +654,7 @@ mod tests {
             cached: Cached::default(),
             window: Ok(None),
             process: run,
-            at: Time(0),
-            trace: super::super::fixtures::TRACE,
+            stamp: super::super::fixtures::STAMP,
         });
         assert_eq!(
             (terminal.kind(), terminal.program()),
@@ -669,8 +685,7 @@ mod tests {
             event,
             ids,
             thread: EventThread::NotReported,
-            at: Time(0),
-            trace: super::super::fixtures::TRACE,
+            stamp: super::super::fixtures::STAMP,
         };
         assert_eq!(
             tell(WinEvent::NameChange).merge_key(),

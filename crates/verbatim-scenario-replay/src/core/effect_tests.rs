@@ -6,7 +6,6 @@ use verbatim_config::gui::{MenuAt, ToGui};
 use verbatim_core::{Decision, Defect, Effect, Input, LaunchTicket, Tell, ToChild, probe, sim};
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_protocol::peer::Time;
-use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
 use verbatim_recording::line::Kind;
 use verbatim_recording::recorder::testing::{TestLines as _, by};
 use verbatim_windows_calls::api::route::Route;
@@ -109,12 +108,7 @@ fn what_the_replay_adds_to_cores_last_turn_is_a_miss_where_core_quit() {
 fn a_message() -> Effect {
     let open = LaunchTicket::fixture(GENERATION).launched(|_| {});
     let mut sends = Vec::new();
-    let ping = ToUnassignedOutpost::Ping {
-        number: GENERATION.0,
-        deadline: None,
-        handled: Handled::NoneYet,
-        trace: "core-1:1".parse().unwrap(),
-    };
+    let ping = verbatim_protocol::peer::fixtures::ping(GENERATION.0.0.get());
     open.send(&mut sends, ToChild::Unassigned(ping), None);
     sends.pop().unwrap()
 }
@@ -184,12 +178,7 @@ fn a_message_after_its_pipes_close_takes_no_place() {
     });
     let open = LaunchTicket::fixture(GENERATION).launched(|_| {});
     let mut sends = Vec::new();
-    let ping = ToUnassignedOutpost::Ping {
-        number: GENERATION.0,
-        deadline: None,
-        handled: Handled::NoneYet,
-        trace: "core-1:1".parse().unwrap(),
-    };
+    let ping = verbatim_protocol::peer::fixtures::ping(GENERATION.0.0.get());
     open.send(&mut sends, ToChild::Unassigned(ping), None);
     let (closed, _) = apply(&mut core, Effect::ClosePipe(open));
     assert!(closed.is_ok(), "{closed:?}");

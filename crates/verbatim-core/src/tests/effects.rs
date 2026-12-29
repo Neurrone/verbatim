@@ -284,22 +284,10 @@ impl Rig {
                 };
                 return self.ask(to, &peer, &mut ask, outpost_names, &asked, judged);
             }
-            ToChild::Unassigned(ToUnassignedOutpost::Ping {
-                number,
-                deadline,
-                handled,
-                trace,
-            }) => {
-                let mut ping = Ask {
-                    number,
-                    deadline,
-                    held: HeldView {
-                        handled,
-                        ids: BTreeSet::new(),
-                    },
-                    trace,
-                    ask: (),
-                };
+            ToChild::Unassigned(ref message @ ToUnassignedOutpost::Ping { handled, .. }) => {
+                let head = message.head().expect("a ping is a request");
+                let ids = BTreeSet::new();
+                let mut ping = Ask::new(head, HeldView { handled, ids }, ());
                 return self.ask(to, &peer, &mut ping, |unit| unit, &Asked::Ping, judged);
             }
             ToChild::Listener(ToListener::Cancel(cancel))

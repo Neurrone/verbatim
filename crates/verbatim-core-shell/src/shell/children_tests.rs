@@ -7,7 +7,6 @@
 //! The readers' executables must be built first:
 //! `cargo verbatim-build`.
 
-use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
 use verbatim_core::{
@@ -17,8 +16,8 @@ use verbatim_model::Pid;
 use verbatim_process::run::{ProcessRead, read_process};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::message::{
-    Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,
-    ToListener, ToUnassignedOutpost, ToUnstartedListener,
+    FromListener, FromOutpost, ListenerAsk, ListenerResult, OutpostResult, ToListener,
+    ToUnstartedListener,
 };
 use verbatim_protocol::peer::{
     Answer, Outcome, PeerGeneration, ProcessRun, RequestNumber, fixtures,
@@ -41,24 +40,11 @@ fn request(number: u64) -> RequestNumber {
 /// A ping, as a child of `kind` is first asked one: the listener's, or an
 /// outpost's with no program.
 fn ping(kind: ChildKind, number: u64) -> ToChild {
-    let number = request(number);
     match kind {
-        ChildKind::Listener => ToChild::Listener(ToListener::Ask(Ask {
-            trace: fixtures::TRACE,
-            number,
-            deadline: None,
-            held: HeldView {
-                handled: Handled::NoneYet,
-                ids: BTreeSet::new(),
-            },
-            ask: ListenerAsk::Ping,
-        })),
-        ChildKind::Outpost => ToChild::Unassigned(ToUnassignedOutpost::Ping {
-            trace: fixtures::TRACE,
-            number,
-            deadline: None,
-            handled: Handled::NoneYet,
-        }),
+        ChildKind::Listener => {
+            ToChild::Listener(ToListener::Ask(fixtures::ask(number, ListenerAsk::Ping)))
+        }
+        ChildKind::Outpost => ToChild::Unassigned(fixtures::ping(number)),
     }
 }
 

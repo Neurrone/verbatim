@@ -11,8 +11,8 @@ use verbatim_process::link::WriterState;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingWriter, put_frame};
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
-use verbatim_protocol::peer::{FromListener, RequestNumber, Time};
+use verbatim_protocol::peer::message::{ListenerAsk, ToListener};
+use verbatim_protocol::peer::{FromListener, Time};
 use verbatim_reader_rules::platform::Runs;
 use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::role::ListenerAnswer;
@@ -317,16 +317,7 @@ fn a_write_after_cores_close_is_recorded_as_failed() {
 /// message, `serde_json`'s writing of it, is that too.
 #[test]
 fn a_frame_core_writes_is_recorded_as_its_body() {
-    let message = ToListener::Ask(Ask {
-        number: RequestNumber(NonZeroU64::MIN),
-        deadline: None,
-        held: HeldView {
-            handled: Handled::NoneYet,
-            ids: std::collections::BTreeSet::new(),
-        },
-        trace: verbatim_protocol::peer::fixtures::TRACE,
-        ask: ListenerAsk::Ping,
-    });
+    let message = ToListener::Ask(verbatim_protocol::peer::fixtures::ask(1, ListenerAsk::Ping));
     let replayed = serde_json::to_vec(&message).expect("written");
     let frame = verbatim_process::link::encode(&message).expect("framed");
     let (body, recorded) = std::thread::spawn(move || {

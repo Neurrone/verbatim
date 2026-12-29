@@ -171,6 +171,20 @@ pub enum Spent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RequestNumber(pub NonZeroU64);
 
+/// What every request carries, whatever it asks: Core makes it as it sends the
+/// request, the reader's code that uses a part of it reads it, and all between
+/// pass it on whole. A message holds its fields among its own, in the order its
+/// text has always had, so only this file names them all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RequestHead {
+    /// Its number.
+    pub number: RequestNumber,
+    /// When Core stops awaiting it, `None` for no deadline.
+    pub deadline: Option<Time>,
+    /// The trace it is asked for.
+    pub trace: TraceId,
+}
+
 /// A request of the pair's asks.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Ask<A> {
@@ -185,6 +199,35 @@ pub struct Ask<A> {
     pub ask: A,
     /// The trace it is asked for.
     pub trace: TraceId,
+}
+
+impl<A> Ask<A> {
+    /// The request of `head` that asks `ask`, Core holding `held` as it is sent.
+    #[must_use]
+    pub fn new(head: RequestHead, held: HeldView, ask: A) -> Self {
+        let RequestHead {
+            number,
+            deadline,
+            trace,
+        } = head;
+        Self {
+            number,
+            deadline,
+            held,
+            ask,
+            trace,
+        }
+    }
+
+    /// What it carries as every request does.
+    #[must_use]
+    pub const fn head(&self) -> RequestHead {
+        RequestHead {
+            number: self.number,
+            deadline: self.deadline,
+            trace: self.trace,
+        }
+    }
 }
 
 /// A request's one answer, of the pair's results.
@@ -341,6 +384,43 @@ pub enum ToUnassignedOutpost {
     Handled(Handled),
     /// To start or stop recording.
     Recording(ToReader),
+}
+
+impl ToUnassignedOutpost {
+    /// The `Ping` of `head`, Core having stepped the outpost's messages as far as
+    /// `handled` says.
+    #[must_use]
+    pub const fn ping(head: RequestHead, handled: Handled) -> Self {
+        let RequestHead {
+            number,
+            deadline,
+            trace,
+        } = head;
+        Self::Ping {
+            number,
+            deadline,
+            handled,
+            trace,
+        }
+    }
+
+    /// What it carries as every request does, `None` for one that asks nothing.
+    #[must_use]
+    pub const fn head(&self) -> Option<RequestHead> {
+        match *self {
+            Self::Ping {
+                number,
+                deadline,
+                handled: _,
+                trace,
+            } => Some(RequestHead {
+                number,
+                deadline,
+                trace,
+            }),
+            Self::Assign(_) | Self::Handled(_) | Self::Recording(_) => None,
+        }
+    }
 }
 
 /// What Core writes an outpost with its program.
