@@ -170,14 +170,10 @@ pub(super) fn restore_into(kept: &Rig, twin: &mut Rig, holds: &[&str], supplied:
         );
     }
     let restored = Reducer::restore(&saving, supplied).expect("restored");
-    let (reducer, tickets) = restored.into_parts();
+    let (reducer, launches) = restored.into_parts();
     twin.reducer = reducer;
     assert_eq!(saved(twin), saving, "saved again, the same");
-    let launches = tickets.iter().map(|ticket| {
-        let launch = ticket.downcast_ref::<LaunchTicket>();
-        launch.expect("a launch's").generation()
-    });
-    let launches: Vec<_> = launches.collect();
+    let launches: Vec<_> = launches.iter().map(LaunchTicket::generation).collect();
     let pending: Vec<_> = kept.launches.keys().copied().collect();
     assert_eq!(launches, pending, "each launch still out is awaited");
 }

@@ -2,9 +2,10 @@
 //! thread posts it back: each declared here, whole, and carried so by Core's
 //! shell, the replay and the tests, which name none that they only pass on.
 //!
-//! A new act is a [`ShellAct`], with its route and whether it carries a ticket, done
-//! by the live shell alone (`Outside::act`); its answer is a [`Posted`], taken in
-//! [`Shared::posted`]. An act that names its [`RequestNumber`] needs no ticket. One
+//! A new act is a [`ShellAct`], with the ticket it carries and the trace it is made
+//! for, if any, done by the live shell alone (`Outside::act`); its answer is a
+//! [`Posted`], taken in [`Shared::posted`]. Which thread takes either is the shell's to
+//! say, and Core names none. An act that names its [`RequestNumber`] needs no ticket. One
 //! whose doing the shell's shared body must know of, as a close of a pipe that may
 //! not be open, or a call answered in the same turn, is an [`Effect`] of its own. One that
 //! the shell alone does, as it takes an item, is none of these: its logic declares it,
@@ -12,7 +13,6 @@
 //!
 //! [`Effect`]: super::Effect
 
-use std::any::Any;
 use std::fmt::Debug;
 
 use serde::{Deserialize, Serialize};
@@ -24,8 +24,6 @@ use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_settings::dialog::{FromDialog, SaveOutcome, WaitingKeep};
 use verbatim_settings::{AwakeSeconds, Settings};
-use verbatim_windows_calls::api::HandOff;
-use verbatim_windows_calls::api::route::Route;
 
 use super::decisions::Decision;
 use super::{Effect, Readiness, Shared};
@@ -125,28 +123,28 @@ pub enum ToAudio {
     KeepAwake(AwakeSeconds),
 }
 
-impl HandOff for ShellAct {
-    fn route(&self) -> Route {
-        match self {
-            Self::Launch { .. } => Route::CoreToLauncher,
-            Self::ReadModules(_) => Route::CoreToLoader,
-            Self::EndChild { .. } => Route::CoreEndsChild,
-            Self::Watch(_) => Route::CoreWatches,
-            Self::Save(_) => Route::CoreToSaver,
-            Self::Audio(_) => Route::CoreToAudio,
-        }
-    }
-}
-
 impl ShellAct {
     /// The ticket it carries, which its answer gives back once: kept by a shell that
     /// reads the answer from a line, which holds the ticket's name alone.
     #[must_use]
-    pub fn ticket(self) -> Option<Box<dyn Any>> {
+    pub fn ticket(self) -> Option<ActTicket> {
         match self {
-            Self::Launch { ticket, .. } => Some(Box::new(ticket)),
-            Self::ReadModules(ticket) => Some(Box::new(ticket)),
+            Self::Launch { ticket, .. } => Some(ActTicket::Launch(ticket)),
+            Self::ReadModules(ticket) => Some(ActTicket::Modules(ticket)),
             Self::EndChild { .. } | Self::Watch(_) | Self::Save(_) | Self::Audio(_) => None,
+        }
+    }
+
+    /// The trace it is made for, none for one that is of no one trace.
+    pub(super) const fn trace(&self) -> Option<TraceId> {
+        match self {
+            // None of these holds the trace of the work that asked it.
+            Self::Launch { .. }
+            | Self::ReadModules(_)
+            | Self::EndChild { .. }
+            | Self::Watch(_)
+            | Self::Save(_)
+            | Self::Audio(_) => None,
         }
     }
 
@@ -167,27 +165,43 @@ impl ShellAct {
     }
 }
 
+/// The ticket that a [`ShellAct`] carries, of whichever kind.
+#[derive(Debug)]
+pub enum ActTicket {
+    /// Of a [`ShellAct::Launch`].
+    Launch(LaunchTicket),
+    /// Of a [`ShellAct::ReadModules`].
+    Modules(ModulesTicket),
+}
+
 /// A ticket of an act's, which its answer gives back.
-pub trait Ticketed: Debug + Serialize + Sized + 'static {
+pub trait Ticketed: Debug + Serialize + Sized {
     /// What the answer's line holds of it.
     type Name: Debug + PartialEq + Serialize;
 
-    /// Its name.
-    fn name(&self) -> Self::Name;
-
     /// The act that the one of `name` is of, as a miss says it.
     fn act(name: &Self::Name) -> String;
+
+    /// The one of `name`, where `kept` is it.
+    ///
+    /// # Errors
+    ///
+    /// `kept`, given back, where it is another.
+    fn out_of(kept: ActTicket, name: &Self::Name) -> Result<Self, ActTicket>;
 }
 
 impl Ticketed for LaunchTicket {
     type Name = PeerGeneration;
 
-    fn name(&self) -> PeerGeneration {
-        self.generation()
-    }
-
     fn act(name: &PeerGeneration) -> String {
         format!("a launch of generation {}", name.0.0)
+    }
+
+    fn out_of(kept: ActTicket, name: &PeerGeneration) -> Result<Self, ActTicket> {
+        match kept {
+            ActTicket::Launch(ticket) if ticket.generation() == *name => Ok(ticket),
+            other @ (ActTicket::Launch(_) | ActTicket::Modules(_)) => Err(other),
+        }
     }
 }
 
@@ -195,10 +209,15 @@ impl Ticketed for LaunchTicket {
 impl Ticketed for ModulesTicket {
     type Name = ();
 
-    fn name(&self) {}
-
     fn act((): &()) -> String {
         "a read of the modules".to_owned()
+    }
+
+    fn out_of(kept: ActTicket, (): &()) -> Result<Self, ActTicket> {
+        match kept {
+            ActTicket::Modules(ticket) => Ok(ticket),
+            other @ ActTicket::Launch(_) => Err(other),
+        }
     }
 }
 
@@ -275,18 +294,6 @@ pub enum Posted {
         /// The trace the line was written in, if any.
         line: Option<TraceId>,
     },
-}
-
-impl HandOff for Posted {
-    fn route(&self) -> Route {
-        match self {
-            Self::Hooked => Route::CoreStart,
-            Self::Dialog(_)
-            | Self::Saved { .. }
-            | Self::DeviceOpened { .. }
-            | Self::ErrorLogged { .. } => Route::CoreInbox,
-        }
-    }
 }
 
 impl Shared {

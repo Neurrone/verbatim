@@ -11,7 +11,7 @@ use verbatim_core::{
     BuiltInModules, ChildKind, Effect, Input, LaunchTicket, ModulesTicket, Reducer, ReducerStart,
     Save, ShellAct, ToAudio,
 };
-use verbatim_core_shell_logic::act::OwnAct;
+use verbatim_core_shell_logic::act::{OwnAct, ShellActLine};
 use verbatim_core_shell_logic::inbox::{Item, Waking};
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_core_shell_logic::serve::{Shell, Steps as _, Taken};
@@ -56,7 +56,10 @@ impl Act {
     /// Writes its line.
     fn recorded(&self, recorder: &Recorder) {
         match (self.0)() {
-            Made::Shell(act) => drop(recorder.send(act.route(), act)),
+            Made::Shell(act) => {
+                let line = ShellActLine(&act);
+                let _ = recorder.send(line.route(), line);
+            }
             Made::Own(act) => drop(recorder.send(act.route(), act)),
         }
     }

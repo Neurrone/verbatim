@@ -2020,7 +2020,6 @@ dependencies = [
  "verbatim-settings",
  "verbatim-text",
  "verbatim-window-classes",
- "verbatim-windows-calls",
  "workspace-hack",
 ]
 

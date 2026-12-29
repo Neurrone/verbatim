@@ -314,8 +314,8 @@ impl Effect {
             Self::Work(work) => Some(work.trace()),
             Self::Play(sounded) => Some(sounded.trace),
             Self::Send(sending) => sending.message().trace(),
-            Self::Act(_)
-            | Self::ClosePipe(_)
+            Self::Act(act) => act.trace(),
+            Self::ClosePipe(_)
             | Self::Open(..)
             | Self::Check(_)
             | Self::Ready

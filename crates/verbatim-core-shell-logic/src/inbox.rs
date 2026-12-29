@@ -125,8 +125,14 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
     fn route(&self) -> verbatim_windows_calls::api::route::Route {
         match self {
             Self::Speech(_) => verbatim_windows_calls::api::route::Route::SpeechToCore,
-            Self::Posted(posted) => posted.route(),
-            Self::Launched(..)
+            Self::Posted(Posted::Hooked) => verbatim_windows_calls::api::route::Route::CoreStart,
+            Self::Posted(
+                Posted::Dialog(_)
+                | Posted::Saved { .. }
+                | Posted::DeviceOpened { .. }
+                | Posted::ErrorLogged { .. },
+            )
+            | Self::Launched(..)
             | Self::LaunchFailed(_)
             | Self::ModulesRead { .. }
             | Self::Ended(_)

@@ -2,7 +2,6 @@
 //! restored from its saved form (`books/dev/src/explanation/design/dumps.md`,
 //! "The quiet turn").
 
-use std::any::Any;
 use std::cell::RefCell;
 use std::marker::PhantomData;
 use std::rc::Rc;
@@ -117,10 +116,8 @@ impl Reducer {
     pub fn restore(saved: &Saved, supplied: Restoring) -> Result<Restored, Unrestorable> {
         let (notice, notices) = channel();
         let core = Core::restore(saved, notice, supplied)?;
-        let mut tickets = Vec::<Box<dyn Any>>::new();
-        for launch in core.links.launches_pending() {
-            tickets.push(Box::new(LaunchTicket::new(launch)));
-        }
+        let launches = core.links.launches_pending().into_iter();
+        let launches = launches.map(LaunchTicket::new).collect();
         let shared = Shared {
             core,
             jobs: Jobs::default(),
@@ -134,24 +131,23 @@ impl Reducer {
             reducer: Self {
                 shared: Rc::new(RefCell::new(shared)),
             },
-            tickets,
+            launches,
         })
     }
 }
 
-/// Core restored ([`Reducer::restore`]): its reducer, and the tickets it
-/// still awaits, each answered once as a live act's is, in the form
-/// [`ShellAct::ticket`](super::ShellAct::ticket) gives.
+/// Core restored ([`Reducer::restore`]): its reducer, and the tickets of the
+/// launches it still awaits, each answered once as a live act's is.
 #[derive(Debug)]
 pub struct Restored {
     reducer: Reducer,
-    tickets: Vec<Box<dyn Any>>,
+    launches: Vec<LaunchTicket>,
 }
 
 impl Restored {
-    /// The reducer, and the tickets it awaits.
+    /// The reducer, and the tickets of the launches it awaits.
     #[must_use]
-    pub fn into_parts(self) -> (Reducer, Vec<Box<dyn Any>>) {
-        (self.reducer, self.tickets)
+    pub fn into_parts(self) -> (Reducer, Vec<LaunchTicket>) {
+        (self.reducer, self.launches)
     }
 }

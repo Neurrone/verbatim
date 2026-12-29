@@ -1,7 +1,7 @@
 //! Core's acts outside its own thread as their lines are written: a hand-off's
 //! `send` line, in the turn that does the act and just before it is done
-//! ([`Acted`]). An act that is only handed on is a [`ShellAct`], and this crate names
-//! only the one it makes itself: [`Outside::act`](crate::outside::Outside::act) does each. The two
+//! ([`Acted`]). An act that is only handed on is a [`ShellAct`], whose route is said
+//! here ([`ShellActLine`]) and which [`Outside::act`](crate::outside::Outside::act) does. The two
 //! whose doing the shared bodies must know of, and the one that Core's reducer must not
 //! make, are [`OwnAct`]s. An event reported is
 //! written alike, by the renderer that decides its sound
@@ -40,6 +40,25 @@ impl HandOff for OwnAct {
     }
 }
 
+/// The line of a [`ShellAct`], which is the act as Core serializes it, on the route
+/// to the thread that does it.
+#[derive(Debug, serde::Serialize)]
+#[serde(transparent)]
+pub struct ShellActLine<'a>(pub &'a ShellAct);
+
+impl HandOff for ShellActLine<'_> {
+    fn route(&self) -> Route {
+        match self.0 {
+            ShellAct::Launch { .. } => Route::CoreToLauncher,
+            ShellAct::ReadModules(_) => Route::CoreToLoader,
+            ShellAct::EndChild { .. } => Route::CoreEndsChild,
+            ShellAct::Watch(_) => Route::CoreWatches,
+            ShellAct::Save(_) => Route::CoreToSaver,
+            ShellAct::Audio(_) => Route::CoreToAudio,
+        }
+    }
+}
+
 /// An act whose line is written: only this crate makes one, as it writes the line,
 /// and whatever does the act takes the act out of it.
 #[derive(Debug)]
@@ -70,7 +89,7 @@ fn written<A>(act: A, line: impl HandOff, by: &impl Hands) -> Acted<A> {
 
 /// `act`, its line written by `by`.
 pub(crate) fn told(act: ShellAct, by: &impl Hands) -> Acted<ShellAct> {
-    let _ = by.send(&act);
+    let _ = by.send(ShellActLine(&act));
     let line = Written(());
     Acted { act, line }
 }

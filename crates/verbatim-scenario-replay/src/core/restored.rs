@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use verbatim_core::{Answered, Idleness, Reducer, Restoring, Saved, Unrestorable};
+use verbatim_core::{ActTicket, Answered, Idleness, Reducer, Restoring, Saved, Unrestorable};
 use verbatim_core_shell_logic::checkpoint::{RootState, ShellFacts};
 use verbatim_core_shell_logic::serve::Steps as _;
 use verbatim_protocol::peer::RequestNumber;
@@ -143,8 +143,8 @@ impl Replaying {
             // What a restore that failed had made, dropped as it stopped.
             self.finished.discard();
         })?;
-        let (reducer, tickets) = restored.into_parts();
-        self.tickets = tickets;
+        let (reducer, launches) = restored.into_parts();
+        self.tickets = launches.into_iter().map(ActTicket::Launch).collect();
         Ok(reducer)
     }
 }

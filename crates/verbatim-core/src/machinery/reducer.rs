@@ -51,7 +51,7 @@ pub use self::check::InUse;
 #[cfg(test)]
 pub(crate) use verbatim_protocol::peer::end::{SHUTDOWN_LIMIT, TERMINATED_BOUND};
 
-pub use acts::{Posted, Save, ShellAct, Tell, Ticketed, ToAudio};
+pub use acts::{ActTicket, Posted, Save, ShellAct, Tell, Ticketed, ToAudio};
 pub use decisions::{
     Decision, Defect, Dropped, NoDialogText, NoObject, NotKept, PlanFault, Refusal, Severity,
     WatchEnd,

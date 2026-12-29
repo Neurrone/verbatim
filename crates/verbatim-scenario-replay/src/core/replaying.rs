@@ -1,7 +1,6 @@
 //! Core's shell's replayed half: what it reaches outside its thread, over the
 //! recording ([`Outside`]).
 
-use std::any::Any;
 use std::cell::RefCell;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
@@ -9,7 +8,7 @@ use std::rc::Rc;
 use verbatim_config::dialog::ToDialog;
 use verbatim_core::Exit;
 use verbatim_core::{
-    Decision, DumpAnswer, Idleness, ReloadAnswer, Reply, ShellAct, Ticketed, ToChild,
+    ActTicket, Decision, DumpAnswer, Idleness, ReloadAnswer, Reply, ShellAct, Ticketed, ToChild,
 };
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
@@ -58,7 +57,7 @@ pub(super) struct Replaying {
     pub(super) menu: Replayed<Turns>,
     /// Tickets of Core's acts, each kept from its act, or from Core's restore, until
     /// its answer's line names it.
-    pub(super) tickets: Vec<Box<dyn Any>>,
+    pub(super) tickets: Vec<ActTicket>,
     pub(super) children: Children,
     pub(super) hook: Hook,
     /// The view the replayed Core last gave the keyboard hook.
@@ -325,19 +324,17 @@ impl Outside for Replaying {
     }
 
     fn ticket<T: Ticketed>(&mut self, named: T::Name) -> Result<T, Stopped> {
-        let is_named = |kept: &Box<dyn Any>| {
-            let ticket = kept.downcast_ref::<T>();
-            ticket.is_some_and(|ticket| ticket.name() == named)
-        };
-        let kept = self.tickets.iter().position(is_named);
-        let ticket = kept.and_then(|at| self.tickets.remove(at).downcast().ok());
-        ticket.map(|ticket| *ticket).ok_or_else(|| {
-            self.wrong(format_args!(
-                "an answer to {}, which Core never asked",
-                T::act(&named)
-            ));
-            Stopped::Unread
-        })
+        for at in 0..self.tickets.len() {
+            match T::out_of(self.tickets.remove(at), &named) {
+                Ok(ticket) => return Ok(ticket),
+                Err(other) => self.tickets.insert(at, other),
+            }
+        }
+        self.wrong(format_args!(
+            "an answer to {}, which Core never asked",
+            T::act(&named)
+        ));
+        Err(Stopped::Unread)
     }
 
     fn stray(&self) -> impl Fn(PeerGeneration) + Send + Sync + 'static {
