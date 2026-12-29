@@ -5,8 +5,8 @@ use std::fmt;
 
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    ControlRule, Event, EventAction, EventRule, FocusAction, FocusEvent, FocusKind, Origin,
-    Pattern, Property, Relative, UiaKind, WindowRule,
+    ControlRule, Event, EventAction, EventRule, FocusAction, FocusEvent, FocusKind, MsaaKnown,
+    Origin, Property, Relative, UiaKind, UiaKnown, WindowRule,
 };
 
 use crate::action::{EventWord, OnEvent};
@@ -105,30 +105,23 @@ impl Moment {
 
     /// Why this moment of an event lacks what a rule asks for, or `None` if it has it.
     pub(crate) fn lacks(self, used: Used) -> Option<String> {
-        let of = match used {
-            Used::Fact(fact) => Some(fact.of()),
+        let row = match used {
+            Used::Fact(fact) => Some(fact.row()),
             Used::Pattern(_) | Used::Relative(_) | Used::CurrentFocus => None,
         };
         let why = |reason: &str| Some(reason.to_owned());
-        match self.event() {
-            Some(event) if used == Used::Fact(Fact::Property) && self.properties().is_empty() => {
-                return Some(format!(
-                    "a \"{}\" event has no property; only a change has",
-                    event.name()
-                ));
-            }
-            Some(event)
-                if used == Used::Fact(Fact::Activity)
-                    && event != Event::Uia(UiaKind::Notification) =>
-            {
-                return Some(format!(
-                    "a \"{}\" event has no activity; only a notification has",
-                    event.name()
-                ));
-            }
-            Some(_) | None => {}
+        if let (Used::Fact(fact), Some(event)) = (used, self.event())
+            && let Some(only) = fact.row().only
+            && !only.has(event)
+        {
+            return Some(format!(
+                "a \"{}\" event has no {}; only {} has",
+                event.name(),
+                fact.name(),
+                only.an_event
+            ));
         }
-        if of == Some(FactOf::Focus) && !matches!(self, Self::FocusRead(_)) {
+        if row.is_some_and(|row| row.of == FactOf::Focus) && !matches!(self, Self::FocusRead(_)) {
             return why("it describes a focus before it is accepted, so it is not known");
         }
         match self {
@@ -136,7 +129,6 @@ impl Moment {
             // The whole rule says that, as an `EarlyRefusal` or as none.
             Self::Early(_) => why("the listener judges only what it has before it tells Core"),
             Self::Arrived(event) if is_carried(event, used) => None,
-            Self::FocusRead(_) if is_carried_by_all(used) => None,
             Self::Arrived(Event::Uia(UiaKind::Foreground)) => {
                 why("Windows tells it of a window, so only the window's facts are known")
             }
@@ -148,12 +140,10 @@ impl Moment {
                  `child-id` and `is-window-content` are known",
             ),
             Self::FocusRead(_) => match used {
-                Used::Fact(Fact::Name | Fact::Value | Fact::Description | Fact::Presentation) => {
-                    why(
-                        "name, value, description and presentation are not read before an MSAA \
-                     focus is accepted",
-                    )
-                }
+                Used::Fact(fact) if is_after_focus(fact) => Some(format!(
+                    "{} are not read before an MSAA focus is accepted",
+                    all_after_focus()
+                )),
                 Used::Relative(Relative::One(_)) => why(
                     "of other controls only `ancestor`, `child` and `active-child` are known there",
                 ),
@@ -166,39 +156,33 @@ impl Moment {
     }
 }
 
-/// Whether it is a fact of the window.
-fn is_of_window(used: Used) -> bool {
-    matches!(used, Used::Fact(fact) if fact.of() == FactOf::Window)
+/// Whether an MSAA focus is accepted before this fact is read.
+fn is_after_focus(fact: Fact) -> bool {
+    fact.row().msaa == Some(MsaaKnown::Turn)
 }
 
-/// Whether every event carries it: what is of the window, or the event's own.
-fn is_carried_by_all(used: Used) -> bool {
-    let is_of_event = matches!(used, Used::Fact(fact)
-        if matches!(fact.of(), FactOf::Event | FactOf::UiaEvent | FactOf::MsaaEvent));
-    is_of_window(used) || is_of_event || used == Used::Fact(Fact::IsWindowContent)
+/// Every such fact, as a refusal lists them.
+fn all_after_focus() -> String {
+    let names: Vec<_> = Fact::all()
+        .filter(|fact| is_after_focus(*fact))
+        .map(Fact::name)
+        .collect();
+    match names.split_last() {
+        Some((last, before)) if !before.is_empty() => format!("{} and {last}", before.join(", ")),
+        Some(_) | None => names.concat(),
+    }
 }
 
-/// Whether the event carries it ("What each kind of event carries" in the
-/// design).
+/// Whether the event carries it.
 fn is_carried(event: Event, used: Used) -> bool {
-    is_carried_by_all(used)
-        || match event {
-            // Windows tells it of a window, with no element.
+    match used {
+        Used::Fact(fact) => fact.row().is_carried_by(event),
+        Used::Pattern(pattern) => match event {
             Event::Msaa(_) | Event::Uia(UiaKind::Foreground) => false,
-            Event::Uia(_) => matches!(
-                used,
-                Used::Fact(
-                    Fact::Role
-                        | Fact::ControlType
-                        | Fact::Name
-                        | Fact::UiaClassName
-                        | Fact::AutomationId
-                        | Fact::Framework
-                        | Fact::ProviderDescription
-                        | Fact::Supports
-                ) | Used::Pattern(Pattern::Text)
-            ),
-        }
+            Event::Uia(_) => pattern.known() == UiaKnown::Event,
+        },
+        Used::Relative(_) | Used::CurrentFocus => false,
+    }
 }
 
 /// What a rule file writes for this action.

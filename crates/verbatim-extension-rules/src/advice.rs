@@ -6,7 +6,7 @@ use verbatim_rule_types::{Relative, Vocabulary as _};
 
 use crate::denial::only_denied;
 use crate::names::Fact;
-use crate::raw::{IDENTIFYING, key_path};
+use crate::raw::key_path;
 
 /// What a fact that says which controls a rule is about may not be.
 pub(crate) const NOT_COUNTED: &str =
@@ -149,10 +149,10 @@ pub(crate) fn of_two_lines(key: &str) -> String {
 /// How a rule that reads another control says which controls it is about, of
 /// the facts it can name.
 pub(crate) fn by_one_of_identifying(is_known: impl Fn(Fact) -> bool) -> String {
-    let known = IDENTIFYING.iter().filter(|fact| is_known(**fact));
+    let known = Fact::all().filter(|fact| fact.row().says.is_which() && is_known(*fact));
     let names: Vec<String> = known
         .map(|fact| {
-            let is_true = if *fact == Fact::IsWindowContent {
+            let is_true = if fact == Fact::IsWindowContent {
                 " = true"
             } else {
                 ""

@@ -1,5 +1,6 @@
 //! The closed lists of names a rule file may use, each once.
 
+use crate::known::UiaKnown;
 use crate::vocabulary::Vocabulary;
 
 crate::names! {
@@ -263,6 +264,27 @@ impl From<SpokenText> for Text {
             SpokenText::Name => Self::Name,
             SpokenText::Value => Self::Value,
             SpokenText::Description => Self::Description,
+        }
+    }
+}
+
+impl Pattern {
+    /// Whether asking for it is a request of its own, which the element's
+    /// other facts do not come with.
+    #[must_use]
+    pub const fn is_own_request(self) -> bool {
+        match self {
+            Self::Selection | Self::Table => true,
+            Self::Value | Self::Text => false,
+        }
+    }
+
+    /// The earliest that it is known whether an element has it.
+    #[must_use]
+    pub const fn known(self) -> UiaKnown {
+        match self {
+            Self::Text => UiaKnown::Event,
+            Self::Value | Self::Selection | Self::Table => UiaKnown::Turn,
         }
     }
 }

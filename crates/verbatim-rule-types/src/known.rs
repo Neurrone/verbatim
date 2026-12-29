@@ -1,0 +1,61 @@
+//! What a fact's row says of it beside its name: when each interface has it,
+//! and what it says of the control.
+
+/// The earliest that a fact of a UI Automation element is known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiaKnown {
+    /// As an event of the element arrives, which brings it.
+    Event,
+    /// At the event's turn, when it is read.
+    Turn,
+}
+
+/// The earliest that a fact of an MSAA object is known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MsaaKnown {
+    /// As an event of the object arrives.
+    Event,
+    /// By the one read before a focus is accepted.
+    Focus,
+    /// At the event's turn, when it is read.
+    Turn,
+}
+
+/// What a test of a fact says of the control a rule is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Says {
+    /// Which controls it is about, so that a fact read on demand is not asked
+    /// of others.
+    Which,
+    /// Where to look for it, so that a rule for every application is quick to
+    /// find.
+    Where,
+    /// Both.
+    WhichAndWhere,
+    /// Neither.
+    Nothing,
+    /// Neither, and it is itself read on demand, so another that says which must
+    /// stand beside it. A fact keeps this word whatever it costs at some
+    /// moment, so that no file that loads is refused for it later.
+    Asks,
+}
+
+impl Says {
+    /// Whether it says which controls a rule is about.
+    #[must_use]
+    pub const fn is_which(self) -> bool {
+        match self {
+            Self::Which | Self::WhichAndWhere => true,
+            Self::Where | Self::Nothing | Self::Asks => false,
+        }
+    }
+
+    /// Whether it says where to look for them.
+    #[must_use]
+    pub const fn is_where(self) -> bool {
+        match self {
+            Self::Where | Self::WhichAndWhere => true,
+            Self::Which | Self::Nothing | Self::Asks => false,
+        }
+    }
+}

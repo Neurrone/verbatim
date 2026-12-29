@@ -47,6 +47,7 @@ mod early;
 mod event;
 mod further;
 mod ids;
+mod known;
 mod list;
 mod module;
 mod names;
@@ -61,6 +62,7 @@ pub use early::{EarlyRefusal, MsaaEarlyFact, UiaEarlyFact, UiaElementKind};
 pub use event::{Event, FocusEvent};
 pub use further::{FurtherFact, FurtherName, OrMissing, ToldBy};
 pub use ids::{ModuleName, RuleId};
+pub use known::{MsaaKnown, Says, UiaKnown};
 pub use list::OneOrMore;
 pub use module::{Module, Origin};
 pub use names::{

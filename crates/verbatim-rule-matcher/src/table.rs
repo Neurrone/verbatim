@@ -108,9 +108,7 @@ macro_rules! facts {
         impl Ask {
             pub(super) const fn price(self) -> Price {
                 match self {
-                    // Each asks whether the element has the pattern, which
-                    // its other facts do not come with.
-                    Self::Supports(Pattern::Selection | Pattern::Table) => Price::Nearby,
+                    Self::Supports(pattern) if pattern.is_own_request() => Price::Nearby,
                     $(Self::$ask => Price::$price,)+
                     $(Self::$keyed(_) => Price::Own,)+
                 }

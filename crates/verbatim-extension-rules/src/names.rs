@@ -1,7 +1,9 @@
 //! The names that only reading a rule file needs: the facts, the headings,
 //! and the name an author meant by a wrong one.
 
-use verbatim_rule_types::{FurtherName, Text, Vocabulary, names};
+use verbatim_rule_types::{
+    Event, FurtherName, MsaaKnown, Says, Text, UiaKind, UiaKnown, Vocabulary, names,
+};
 
 /// What one fact belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,9 +26,113 @@ pub(crate) enum FactOf {
     Focus,
 }
 
-/// The facts, each below what it belongs to.
+/// What is known of one fact beside its name.
+#[derive(Clone, Copy)]
+pub(crate) struct Row {
+    pub(crate) of: FactOf,
+    /// When UI Automation has it, or `None` if it never does.
+    uia: Option<UiaKnown>,
+    /// When MSAA has it, or `None` if it never does.
+    pub(crate) msaa: Option<MsaaKnown>,
+    pub(crate) says: Says,
+    /// Which events have it, for one that some of a backend's lack.
+    pub(crate) only: Option<Only>,
+}
+
+impl Row {
+    /// Whether it is known as this event arrives ("What each kind of event
+    /// carries" in the design).
+    pub(crate) fn is_carried_by(self, event: Event) -> bool {
+        match event {
+            // Windows tells a foreground of a window, with no element.
+            Event::Msaa(_) | Event::Uia(UiaKind::Foreground) => self.msaa == Some(MsaaKnown::Event),
+            Event::Uia(_) => self.uia == Some(UiaKnown::Event),
+        }
+    }
+}
+
+/// The UI Automation events that alone have a fact.
+#[derive(Clone, Copy)]
+pub(crate) struct Only {
+    is_one: fn(UiaKind) -> bool,
+    /// Such an event, as a refusal names it.
+    pub(crate) an_event: &'static str,
+}
+
+impl Only {
+    pub(crate) fn has(self, event: Event) -> bool {
+        match event {
+            Event::Uia(kind) => (self.is_one)(kind),
+            Event::Msaa(_) => false,
+        }
+    }
+}
+
+/// The [`Row`] of a fact, from what it belongs to and its words: when each
+/// interface that has it knows it, and what it says.
+macro_rules! row {
+    ($of:ident, $uia:expr, $msaa:expr, $says:ident, $only:expr) => {
+        Row {
+            of: FactOf::$of,
+            uia: $uia,
+            msaa: $msaa,
+            says: Says::$says,
+            only: $only,
+        }
+    };
+    // Of the window or the event itself, so known as the event arrives.
+    ($of:ident, $says:ident, $only:expr) => {
+        row!(
+            $of,
+            Some(UiaKnown::Event),
+            Some(MsaaKnown::Event),
+            $says,
+            $only
+        )
+    };
+    (Window($says:ident)) => {
+        row!(Window, $says, None)
+    };
+    (Event($says:ident)) => {
+        row!(Event, $says, None)
+    };
+    (MsaaEvent($says:ident)) => {
+        row!(MsaaEvent, $says, None)
+    };
+    (UiaEvent($says:ident, $is_one:expr, $an_event:literal)) => {
+        row!(
+            UiaEvent,
+            $says,
+            Some(Only {
+                is_one: $is_one,
+                an_event: $an_event
+            })
+        )
+    };
+    (Control($uia:ident, $msaa:ident, $says:ident)) => {
+        row!(
+            Control,
+            Some(UiaKnown::$uia),
+            Some(MsaaKnown::$msaa),
+            $says,
+            None
+        )
+    };
+    (UiaControl($uia:ident, $says:ident)) => {
+        row!(UiaControl, Some(UiaKnown::$uia), None, $says, None)
+    };
+    (MsaaControl($msaa:ident, $says:ident)) => {
+        row!(MsaaControl, None, Some(MsaaKnown::$msaa), $says, None)
+    };
+    (Focus($says:ident)) => {
+        row!(Focus, None, Some(MsaaKnown::Focus), $says, None)
+    };
+}
+
+/// The facts, each below what it belongs to, with the words of its [`row!`]: of a
+/// control, when UI Automation knows it, when MSAA does, and what it says.
 macro_rules! facts {
-    ($($of:ident { $($variant:ident = $name:literal,)+ })+) => {
+    ($($of:ident { $($variant:ident = $name:literal: $words:tt,)+ })+) => {
         /// A fact a rule can match.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub enum Fact {
@@ -51,11 +157,15 @@ macro_rules! facts {
                 }
             }
 
-            pub(crate) const fn of(self) -> FactOf {
+            pub(crate) const fn row(self) -> Row {
                 match self {
-                    $($(Self::$variant)|+ => FactOf::$of,)+
-                    Self::Further(_) => FactOf::Window,
+                    $($(Self::$variant => row!($of $words),)+)+
+                    Self::Further(_) => row!(Window(Nothing)),
                 }
+            }
+
+            pub(crate) const fn of(self) -> FactOf {
+                self.row().of
             }
         }
 
@@ -76,49 +186,50 @@ macro_rules! facts {
 
 facts! {
     Window {
-        WindowClass = "window-class",
-        RawWindowClass = "raw-window-class",
-        UnwrappedWindowClass = "unwrapped-window-class",
-        TopLevelWindowClass = "top-level-window-class",
-        ParentWindowClass = "parent-window-class",
+        WindowClass = "window-class": (Where),
+        RawWindowClass = "raw-window-class": (Where),
+        UnwrappedWindowClass = "unwrapped-window-class": (Where),
+        TopLevelWindowClass = "top-level-window-class": (Where),
+        ParentWindowClass = "parent-window-class": (Where),
     }
     Control {
-        Role = "role",
-        States = "states",
-        Name = "name",
-        Value = "value",
-        Description = "description",
-        Presentation = "presentation",
-        IsWindowContent = "is-window-content",
-        ChildCount = "child-count",
+        Role = "role": (Event, Focus, Which),
+        States = "states": (Turn, Focus, Which),
+        Name = "name": (Event, Turn, Which),
+        Value = "value": (Turn, Turn, Which),
+        Description = "description": (Turn, Turn, Nothing),
+        Presentation = "presentation": (Turn, Turn, Which),
+        IsWindowContent = "is-window-content": (Event, Event, Which),
+        ChildCount = "child-count": (Turn, Focus, Asks),
     }
     UiaControl {
-        AutomationId = "automation-id",
-        UiaClassName = "uia-class-name",
-        Framework = "framework",
-        ProviderDescription = "provider-description",
-        ControlType = "control-type",
-        Supports = "supports",
+        AutomationId = "automation-id": (Event, WhichAndWhere),
+        UiaClassName = "uia-class-name": (Event, WhichAndWhere),
+        Framework = "framework": (Event, Where),
+        ProviderDescription = "provider-description": (Event, Nothing),
+        ControlType = "control-type": (Event, Which),
+        // For a pattern that is a request of its own, `needs_identifying` asks more.
+        Supports = "supports": (Event, Nothing),
     }
     MsaaControl {
-        Attributes = "attributes",
+        Attributes = "attributes": (Focus, Which),
     }
     Event {
-        Kind = "kind",
+        Kind = "kind": (Nothing),
     }
     UiaEvent {
-        Property = "property",
-        Activity = "activity",
+        Property = "property": (Nothing, |kind| !kind.properties().is_empty(), "a change"),
+        Activity = "activity": (Where, |kind| matches!(kind, UiaKind::Notification), "a notification"),
     }
     MsaaEvent {
-        ObjectId = "object-id",
-        ChildId = "child-id",
+        ObjectId = "object-id": (Nothing),
+        ChildId = "child-id": (Nothing),
     }
     Focus {
-        IsCurrentFocus = "is-current-focus",
-        InCurrentFocusWindow = "in-current-focus-window",
-        FocusInside = "focus-inside",
-        WindowFocused = "window-focused",
+        IsCurrentFocus = "is-current-focus": (Nothing),
+        InCurrentFocusWindow = "in-current-focus-window": (Nothing),
+        FocusInside = "focus-inside": (Asks),
+        WindowFocused = "window-focused": (Nothing),
     }
 }
 
