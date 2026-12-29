@@ -12,6 +12,7 @@ use verbatim_protocol::peer::{
 };
 use verbatim_rule_matcher::{KnownWindow, SeenClass};
 
+use super::announcement::dialog::ChildRead;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::rules::ProgramRules;
 use crate::objects::{behaviours, uia};
@@ -474,6 +475,13 @@ const _: () = {
         rest = after;
     }
 };
+
+// A dialog's descendant would be read without its window and nothing would say so,
+// since no rule is judged there yet.
+const _: () = assert!(
+    holds(ChildRead::PROPERTIES, PropertyId::RawWindow),
+    "`ChildRead` asks for nothing of a descendant's window"
+);
 
 property_set! {
     /// What Core reads of the parent of an event's control outside the focus

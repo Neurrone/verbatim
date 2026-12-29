@@ -47,7 +47,7 @@ Each item lands by itself.
 - [ ] What Core does with a kind of event is one row: whom it is accepted from and what it becomes.
 - [x] Rules are asked about a window, as it was read, not about its class and control id apart, so that a new fact edits no caller that holds a window as it was read. The name of the window's program is still given beside it: it chooses which modules' rules are asked, before any is judged, and it is read from the process, not the window.
 - [x] What a rule can name of a window as Windows tells it is one type that travels whole (`RawWindow`, `crates/verbatim-model`), and the rules' format states each fact beside the classes in one row (`window_facts!`, `crates/verbatim-rule-types`).
-- [ ] A fact of a window that a rule can name of a control is read with it as a property of its own, so it is written again as a property and in Core's sets of reads. The window's facts as one property would spare that, and would change what is read and recorded.
+- [x] What Windows tells of a control's window is one property (`RawWindow`), so that a new fact of a window is its field, its read and its row, for a rule on a window and on a control alike.
 - [x] A kind of reading step is declared once: what it needs is stated there, and each crate has the code of the steps in one place. A text read and then its controls and formatting are one mechanism, for a unit and for a range.
 - [ ] A request of the control protocol travels whole from the plane to what answers it, under the protocol's own type. The protocol's form does not change.
 - [ ] Every fact a rule can name, of a window, an object or an event, is one row.
