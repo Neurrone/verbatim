@@ -5,19 +5,30 @@
 //! Which steps run as one program is the readers' logic's choice; building
 //! the program from these steps and reading its registers is the live API's
 //! one call; what the values mean is the logic's again.
+//!
+//! All that a new kind of step adds to this crate goes in this file, however it
+//! grows; the read of a range's controls and formatting has its types in
+//! `program/fields.rs`.
+
+mod failure;
+mod fields;
 
 use std::cell::RefCell;
 use std::convert::Infallible;
-use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::uia::{TextUnit, UiaAttributeId, UiaObjects, UiaPropertyId};
+use super::uia::{TextUnit, UiaObjects};
 use super::{Recorded, Records, Replays, Shape as ApiShape, ShapeIn, Wire, Writes};
 use crate::blob::Hash;
 use crate::object::ObjectId;
 use crate::raw::Raw;
 use crate::utf16::Utf16;
+
+pub use self::failure::ProgramFailure;
+pub use self::fields::{
+    FieldPiece, Fields, FieldsAnswer, FieldsEnd, FieldsFrame, FieldsFrom, FieldsPlace,
+};
 
 /// Where a step's point is, for its program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -65,17 +76,24 @@ impl Of {
     /// Whether a step of `shape` reads it.
     #[must_use]
     pub const fn read_by(self, shape: &Shape) -> bool {
-        matches!(
-            (self, shape),
-            (
-                Self::Caret | Self::SelectionStart | Self::SelectionEnd | Self::Selection,
-                Shape::Caret { .. }
-            ) | (
-                Self::ChunkStart | Self::ChunkEnd | Self::Chunk,
-                Shape::ReadText { .. }
-            ) | (Self::VisibleStart | Self::VisibleEnd, Shape::Visible)
-                | (Self::Moved, Shape::Move { .. })
-        )
+        match shape {
+            Shape::Caret { .. } => matches!(
+                self,
+                Self::Caret | Self::SelectionStart | Self::SelectionEnd | Self::Selection
+            ),
+            Shape::ReadText { .. } => {
+                matches!(self, Self::ChunkStart | Self::ChunkEnd | Self::Chunk)
+            }
+            Shape::Visible => matches!(self, Self::VisibleStart | Self::VisibleEnd),
+            Shape::Move { .. } => matches!(self, Self::Moved),
+            Shape::ReadRange(_)
+            | Shape::Select(_)
+            | Shape::ComparePoints { .. }
+            | Shape::CompareSelection { .. }
+            | Shape::Fields(_)
+            | Shape::ReadOnly
+            | Shape::Selected => false,
+        }
     }
 }
 
@@ -119,66 +137,6 @@ pub enum Reading {
     Span(TextUnit),
     /// One by one, by this unit, never the document.
     Units(TextUnit),
-}
-
-/// A range whose children a `Fields` was reading.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct FieldsFrame<R> {
-    /// It.
-    pub range: R,
-    /// The place of its next child.
-    pub next: u32,
-    /// How many children it has: another number means another list, in which
-    /// `next` says nothing.
-    pub size: u32,
-}
-
-/// Where a `Fields` stopped: what the next one goes on with, so that the two
-/// make the list that one would.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct FieldsPlace<R> {
-    /// A range whose end is where the text is read to.
-    pub reached: R,
-    /// The runtime id of each control open there, outermost first, empty for
-    /// one that has gone.
-    pub open: Vec<Vec<i32>>,
-    /// The ranges it was reading: the unit's, then that of each of the
-    /// innermost controls open, but for those around the unit.
-    pub frames: Vec<FieldsFrame<R>>,
-}
-
-/// Where a `Fields` begins.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FieldsFrom {
-    /// At the start of this range.
-    Start(Spot),
-    /// Where another stopped.
-    Stopped(FieldsPlace<Spot>),
-}
-
-impl FieldsFrom {
-    fn spots(&self) -> Vec<Spot> {
-        match self {
-            Self::Start(range) => vec![*range],
-            Self::Stopped(place) => std::iter::once(place.reached)
-                .chain(place.frames.iter().map(|frame| frame.range))
-                .collect(),
-        }
-    }
-}
-
-/// The read of a range with its controls and formatting.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Fields {
-    /// Where it begins.
-    pub from: FieldsFrom,
-    /// The properties each control's element is answered with in its cache.
-    pub properties: Vec<UiaPropertyId>,
-    /// The attributes read of each run of text.
-    pub attributes: Vec<UiaAttributeId>,
-    /// The most instructions it executes: it stops before.
-    pub lent: u32,
 }
 
 /// One step as its program reads it, or a part of one: `ReadTextWithFormatting`
@@ -376,105 +334,6 @@ impl<'a> IntoIterator for &'a Shapes {
     }
 }
 
-/// Why a program, or a read of one of its registers, gave no answer: the
-/// kind, each with its code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgramFailure {
-    /// Windows could not create a remote operation: the API is missing.
-    Unavailable(i32),
-    /// An element or range could not be imported: a client-side proxy,
-    /// which has no provider process to run in.
-    Import(i32),
-    /// The call to run the program failed before any status came back.
-    Execute(i32),
-    /// A UI Automation call about its result failed.
-    Uia(i32),
-    /// A register's value is not of its register's type.
-    ResultType {
-        /// The register.
-        operand: u32,
-        /// The conversion's code.
-        code: i32,
-    },
-    /// The provider does not support this instruction, by its opcode.
-    Unsupported(i32),
-    /// The run produced no value for this register.
-    MissingResult(u32),
-    /// The program ran and stopped with a failure status.
-    Failed {
-        /// The status.
-        status: i32,
-        /// The failing instruction's `HRESULT`.
-        extended_error: i32,
-        /// That instruction's place in the program, when reported.
-        instruction: Option<u32>,
-        /// Its opcode.
-        opcode: Option<i32>,
-    },
-}
-
-impl ProgramFailure {
-    /// The code behind it, where there is one.
-    #[must_use]
-    pub const fn code(self) -> Option<i32> {
-        match self {
-            Self::Unavailable(code)
-            | Self::Import(code)
-            | Self::Execute(code)
-            | Self::Uia(code)
-            | Self::ResultType { code, .. }
-            | Self::Failed {
-                extended_error: code,
-                ..
-            } => Some(code),
-            Self::Unsupported(_) | Self::MissingResult(_) => None,
-        }
-    }
-}
-
-impl fmt::Display for ProgramFailure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let hex = |code: &i32| format!("{:#010x}", code.cast_unsigned());
-        match self {
-            Self::Unavailable(code) => {
-                write!(f, "remote operations are unavailable: {}", hex(code))
-            }
-            Self::Import(code) => {
-                write!(f, "importing into a remote operation failed: {}", hex(code))
-            }
-            Self::Execute(code) => write!(f, "running a remote operation failed: {}", hex(code)),
-            Self::Uia(code) => write!(f, "a UIA call about the result failed: {}", hex(code)),
-            Self::ResultType { operand, code } => write!(
-                f,
-                "remote operation result {operand} has another type: {}",
-                hex(code)
-            ),
-            Self::Unsupported(opcode) => {
-                write!(f, "the provider does not support instruction {opcode:#x}")
-            }
-            Self::MissingResult(operand) => {
-                write!(f, "remote operation result {operand} is missing")
-            }
-            Self::Failed {
-                status,
-                extended_error,
-                instruction,
-                opcode,
-            } => {
-                write!(f, "remote operation ended with status {status}")?;
-                if let Some(index) = instruction {
-                    write!(f, " at instruction {index}")?;
-                }
-                if let Some(opcode) = opcode {
-                    write!(f, " (opcode {opcode:#x})")?;
-                }
-                write!(f, ", extended error {}", hex(extended_error))
-            }
-        }
-    }
-}
-
 /// A register's value, or why it has none.
 pub type Got<T> = Result<T, ProgramFailure>;
 
@@ -533,36 +392,6 @@ pub enum StepRead<R, E = R> {
     Selected(Got<Result<Raw, i32>>),
 }
 
-/// A `Fields`'s registers: what was read of a range, in reading order.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct FieldsAnswer<R, E = R> {
-    /// How the read ended.
-    pub ended: Got<FieldsEnd>,
-    /// The pieces.
-    pub pieces: Got<Vec<FieldPiece>>,
-    /// The element of each piece that starts a control, with its cache; none
-    /// for one that has gone.
-    pub elements: Got<Vec<Option<E>>>,
-    /// Whether each of them is in a text whose document is read-only, as far as
-    /// the program asked it.
-    pub read_only: Got<Vec<ReadOnly>>,
-    /// The name of the first item selected in each that is a combo box with no
-    /// `Value` pattern, no text where none is selected. None for any other, where
-    /// the program had no room left, and where a read failed; empty where nothing
-    /// was asked of any.
-    pub selected: Got<Vec<Option<Raw>>>,
-    /// Each run of text.
-    pub texts: Got<Vec<Text>>,
-    /// Each run's formatting: the value of each attribute asked, or the code
-    /// their read failed with.
-    pub formats: Got<Vec<Result<Vec<Raw>, i32>>>,
-    /// Where the text is read to: the end of this range.
-    pub reached: RangeGot<R>,
-    /// The ranges it was reading when it ended with no more room, outermost
-    /// first.
-    pub frames: Got<Vec<FieldsFrame<R>>>,
-}
-
 /// Whether the document of an element's own text is read-only, or the code that
 /// its read failed with. None where nothing was asked: its value says whether it
 /// is, or it has no text.
@@ -572,42 +401,6 @@ pub type ReadOnly = Option<Result<bool, i32>>;
 /// pattern's whole text, none for one with no such pattern. None for one that the
 /// program could not read.
 pub type Header<E> = Option<(E, Text)>;
-
-/// How a `Fields` ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FieldsEnd {
-    /// It read the range to its end.
-    Whole,
-    /// It had no room for more: another can go on.
-    NoRoom,
-    /// A control gives no runtime id, by which a program knows one.
-    NoRuntimeId,
-    /// It had no room for the controls around the range.
-    TooDeep,
-}
-
-/// One piece of what a `Fields` read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FieldPiece {
-    /// A run of text.
-    Run,
-    /// A control starts.
-    Start {
-        /// It had started before the range.
-        earlier: bool,
-        /// It has no child but itself.
-        leaf: bool,
-        /// Its range is empty.
-        empty: bool,
-        /// It goes on past the range.
-        later: bool,
-    },
-    /// The innermost control open ends. Those around the range, which the read
-    /// begins with, end with it, and nothing says so.
-    End,
-}
 
 /// A range register's value: a range, or none for a null.
 pub type RangeGot<R> = Got<Option<R>>;
