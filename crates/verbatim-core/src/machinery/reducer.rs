@@ -312,10 +312,14 @@ pub(crate) enum Readiness {
     Said,
 }
 
-impl Readiness {
-    /// Whether the startup's read of the focus is still to be queued.
-    pub(super) const fn waits(self) -> bool {
-        matches!(self, Self::Waiting { .. })
+impl Shared {
+    /// Whether the startup will still read the focus: its job is not queued
+    /// yet, and no focus has joined, which would leave that job nothing to read.
+    /// Until then a read of the focus after a change of the listener, or of its
+    /// rules, is left to it.
+    pub(super) fn startup_will_read_focus(&self) -> bool {
+        matches!(self.core.reducer.readiness, Readiness::Waiting { .. })
+            && !self.core.focus_joined()
     }
 }
 

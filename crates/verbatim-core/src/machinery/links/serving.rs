@@ -115,6 +115,12 @@ impl Peers {
         serving.is_some_and(|serving| matches!(serving.state, ServingState::Served))
     }
 
+    /// Whether the peer has ended since Core first ran it, so that the one run
+    /// now replaced another. A count that starts again starts at one.
+    pub(in crate::machinery) fn has_failed(&self, peer: Peer) -> bool {
+        self.get(peer).is_some_and(|serving| serving.failures > 0)
+    }
+
     /// The programs whose outposts Core wants run, whether or not it waits
     /// out a failure of one.
     pub(in crate::machinery) fn programs(&self) -> impl Iterator<Item = ProcessRun> {

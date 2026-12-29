@@ -532,6 +532,33 @@ fn a_reload_before_the_first_focus_leaves_its_read_to_the_startup() {
     assert_eq!(rig.step(Input::Hooked), [READS]);
 }
 
+/// Once a focus has joined, the startup reads none, so a reload that ends
+/// during the start has the focus read: one that both sides refused is found.
+/// The start that ends meanwhile adds no read, so it is said once.
+#[test]
+fn a_reload_after_a_focus_told_during_the_start_reads_the_focus() {
+    let mut rig = told::said_during_the_start();
+    let _answers = asks(&mut rig);
+    let _asserted_by_its_answer = reads(&mut rig, listed([good("Excel", "a")])).all();
+    let (gave, did) = past_answer(uses(&mut rig, 2, 2));
+    assert!(gave);
+    assert_eq!(did, [READS]);
+    assert_eq!(rig.step(Input::Hooked), ["ready"]);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    let moved = drain::ids(9, -4, 6);
+    assert_eq!(found(&mut rig, 21, moved), ["ask 40 Read Ancestors"]);
+    let said = [
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c21",
+        EXCEL,
+    ];
+    let did = drain::answers_object(&mut rig, 21, moved);
+    assert_eq!(then_said(&mut rig, did), said);
+    assert!(rig.idle());
+}
+
 /// A reload under way keeps Core from being saved and from being idle; Core is
 /// saved and restored once it has ended, and takes another.
 #[test]

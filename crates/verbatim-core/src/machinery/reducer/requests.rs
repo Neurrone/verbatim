@@ -123,12 +123,11 @@ impl Shared {
             }
             Owner::Ping(probed) => self.judge(probed, asked, &ending),
             Owner::Registration(_) if matches!(ending, Ok(Replied::Idle)) => {
-                match &mut self.core.reducer.readiness {
-                    Readiness::Waiting { registered, .. } => *registered = true,
-                    // The startup's read is behind: this listener replaced one.
-                    Readiness::Focusing | Readiness::Said => {
-                        self.queue(focus::Job::retake(focus::RetakenAfter::NewListener).into());
-                    }
+                if let Readiness::Waiting { registered, .. } = &mut self.core.reducer.readiness {
+                    *registered = true;
+                }
+                if self.core.peers.has_failed(Peer::Listener) && !self.startup_will_read_focus() {
+                    self.queue(focus::Job::retake(focus::RetakenAfter::NewListener).into());
                 }
             }
             Owner::Registration(listener) => self.registration_failed(listener, asked, &ending),

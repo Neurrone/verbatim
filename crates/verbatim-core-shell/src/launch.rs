@@ -4,8 +4,9 @@
 //! (`books/dev/src/explanation/design/dumps.md`, "The ring"), starts it, hands
 //! Core's thread the resources in `Launched`, and ends. Its one answer is its
 //! reply token: posted as `Launched` when the launch hands it its resources, and
-//! as `LaunchFailed` when it is dropped unanswered, by a failed launch, a panic
-//! or a thread that never started.
+//! as `LaunchFailed` when it is dropped unanswered, by a failed launch or a
+//! thread that never started. A panic of the thread ends Core, as any does, and
+//! answers nothing.
 
 use std::ffi::OsString;
 use std::num::{NonZeroU32, NonZeroU64};

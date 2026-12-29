@@ -20,7 +20,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::tests::{apply, detached, detached_into, until};
 use super::{CoreShell, Detached, ShellStart};
-use crate::loader::{Loader, UNFINISHED};
+use crate::loader::{Loader, Reply as LoaderReply, UNFINISHED};
 use crate::windows::System;
 
 /// What the shell takes from the loader of a read asked of it.
@@ -135,12 +135,15 @@ fn a_failed_read_is_answered_once_and_not_tried_again() {
     }
 }
 
-/// A read that panics is answered as a folder that could not be read.
+/// A reply dropped unanswered, as by a thread that could not start, answers as a
+/// folder that could not be read.
 #[test]
-fn a_read_that_ends_midway_is_answered_as_failed() {
+fn a_reply_dropped_unanswered_answers_as_failed() {
     let mut shell = detached(ShellStart::of_test());
-    let panics = Lists(|| panic!("the read panics, as this test has it"));
-    (shell.loader).read_from(panics, ModulesTicket::fixture(), shell.inbox.outside());
+    drop(LoaderReply::new(
+        shell.inbox.outside(),
+        ModulesTicket::fixture(),
+    ));
     let unfinished = BuiltInModules::Unlisted(UNFINISHED.to_owned());
     assert_eq!(read(&mut shell), unfinished);
 }

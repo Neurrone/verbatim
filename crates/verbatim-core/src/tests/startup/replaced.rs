@@ -310,6 +310,63 @@ fn a_listener_replaced_during_the_start_leaves_one_read() {
     rig.pass(Duration::from_secs(1)).nothing();
 }
 
+/// Once a focus has joined, the startup reads none, so a listener replaced
+/// during the start has the focus read as one replaced later does: the object
+/// found is said once, and the start then reads no more.
+#[test]
+fn a_listener_replaced_after_a_focus_told_during_the_start_has_the_focus_read() {
+    let mut rig = told::said_during_the_start();
+    replaced(&mut rig);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    let moved = drain::ids(9, -4, 6);
+    assert_eq!(found(&mut rig, 21, moved), ["ask 40 Read Ancestors"]);
+    let said = [
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c21",
+    ];
+    assert_eq!(drain::answers_object(&mut rig, 21, moved), said);
+    assert_eq!(rig.step(Input::Hooked), ["ready"]);
+    assert!(rig.idle());
+}
+
+/// The same where that read finds none: the start does not read it again, which
+/// would say the focus held once more.
+#[test]
+fn a_focus_said_during_the_start_is_not_said_again_as_it_ends() {
+    let mut rig = told::said_during_the_start();
+    replaced(&mut rig);
+    answered(&mut rig, FocusWindowRead::Hung(WindowHandle::of::<9>())).nothing();
+    assert_eq!(rig.decided(), ["no object Hung"]);
+    assert_eq!(rig.step(Input::Hooked), ["ready"]);
+    assert!(rig.idle());
+}
+
+/// The first listener replaced none, so its registration has no focus read, also
+/// where a focus was told before it was made.
+#[test]
+fn the_first_listeners_registration_reads_no_focus() {
+    let mut rig = Rig::pooled();
+    rig.knows(APP);
+    let first = rig.generation(Peer::Listener);
+    rig.deaf.insert(first);
+    rig.listening();
+    let registration = rig.last(Peer::Listener);
+    let asked = inputs::focuses(&mut rig, 7, 1);
+    assert_eq!(asked, [told::LISTENER_READ]);
+    rig.answers(Peer::Listener, registration, inputs::registered())
+        .nothing();
+    // A read of the focus would wait behind the one told.
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    assert_eq!(
+        inputs::hears(&mut rig, 7, 1, &[], end),
+        ["open 40", "assign 40", "ask 40 Read", "launch Outpost"]
+    );
+    assert_eq!(inputs::finds(&mut rig, 7, 1), SAID);
+    assert!(rig.idle());
+}
+
 /// A focus drawn by a read begun before the listener ended can be older than
 /// where the focus is now: it is said, and the focus is read behind it.
 #[test]

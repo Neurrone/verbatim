@@ -51,15 +51,19 @@ At its start, and at the return from a secure desktop and the fake focus, Core r
 
 Nothing reads the focus again after the startup's read until the next focus event, so that read alone does one thing more: where the window, or the object with the focus in it, has gone by any read up to that object's, the focus is read once more, never a third time and not where a focus was told meanwhile ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "A frozen window").
 
-## The focus after the listener is replaced
+## The focus after the listener is replaced or changes its rules
 
 A focus that moved while no listener heard was told by no one. So once a listener that replaced another has answered that its registration is made, Core reads the object with the focus again, by the startup's read (`retake`, `machinery/focus/with_focus.rs`). NVDA has one process and no such moment.
+
+The same read is made each time the listener says that its use of the rules of extensions changed, since the two events of one focus can have been refused, one by each side's rules ([the rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md), "After a change"). No event was missed then, so it never writes the last queued focus unless it queues the object found: an event that a hung application held back is still compared with it.
+
+During Core's start both are left to the startup's read while no focus has joined. Once one has, the startup reads none, so this read is made as at any other time. The startup's job comes behind it and reads nothing where a focus was committed, also if this read found none, so nothing is said twice.
 
 - The committed object is kept in silence, with no cut and no new commit: the user has lost nothing. A plain window is known by its handle. An element is known by its runtime id alone here, so a new File Explorer item that took the id of the committed one while no listener heard is not said.
 - An MSAA menu that is still open keeps the focus too. Windows gives a menu no window's focus, so the object found would be the control behind it. Core first asks the committed menu whether it is visible, or the committed item whether it is focused.
 - Any other object is said as a focus move.
 - A focus told during the read is newer, so it alone is said. One queued before the read can be older, drawn by a read begun before the listener ended, so the job runs behind it.
-- Where no object is found, such as in a hung window, nothing is said, and the last queued focus is emptied, so the next focus told is said whatever it is on.
+- Where no object is found, such as in a hung window, no focus is said. After a replacement the last queued focus is then emptied, so the next focus told is said whatever it is on.
 
 A listener's end takes its token out of the last queued focus, which stays there by its identity. So the new listener's tell of it is a repeat if it was committed, before the end or since, and is said if it was not, since its read may have ended with the listener.
 

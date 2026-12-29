@@ -1,12 +1,13 @@
 //! The built-in modules read again for a reload, on a thread of its own, since
 //! Core's never reads the disk. The thread is started for one read, parses what
 //! it read, hands it to Core's inbox and ends. A disk that never answers holds
-//! the thread, and the reload with it, but nothing else: nobody waits for the
+//! the thread and the reload: every later reload is refused, and Core is neither
+//! idle nor saved in a checkpoint. All else goes on: nobody waits for the
 //! thread, and the process's end ends it.
 //!
 //! Its one answer is its reply token: what was read, or, when the token is
-//! dropped unanswered, by a panic or a thread that never started, a folder that
-//! could not be read.
+//! dropped unanswered, as by a thread that could not start, a folder that could
+//! not be read. A panic of the thread ends Core, as any does, and answers nothing.
 
 use std::convert::Infallible;
 use std::path::PathBuf;
@@ -47,9 +48,7 @@ impl Loader {
     where
         F: FilesApi<Miss = Infallible, Blob: AsRef<[u8]>> + Send + 'static,
     {
-        let reply = Reply {
-            answer: Some((inbox, ticket)),
-        };
+        let reply = Reply::new(inbox, ticket);
         let folder = self.folder.clone();
         let spawned = std::thread::Builder::new()
             .name("verbatim-loader".to_owned())
@@ -71,13 +70,19 @@ impl Loader {
 
 /// A read's one answer: what was read, or a failure when it is dropped
 /// unanswered.
-struct Reply {
+pub(crate) struct Reply {
     /// Where it answers, and the read's ticket: taken by the answer, so that the
     /// drop answers only an unanswered reply.
     answer: Option<(OutsideInbox, ModulesTicket)>,
 }
 
 impl Reply {
+    pub(crate) const fn new(inbox: OutsideInbox, ticket: ModulesTicket) -> Self {
+        Self {
+            answer: Some((inbox, ticket)),
+        }
+    }
+
     fn read(mut self, modules: LoadedModules) {
         self.give(modules);
     }

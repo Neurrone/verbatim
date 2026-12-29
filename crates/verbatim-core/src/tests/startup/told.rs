@@ -145,6 +145,30 @@ fn a_focus_told_before_the_startup_read_is_said_with_no_read_of_the_focus() {
     assert!(rig.idle());
 }
 
+/// Core still starting, for its hooks are not in, with the element told
+/// committed and said.
+#[track_caller]
+pub(super) fn said_during_the_start() -> Rig {
+    let mut rig = Rig::pooled();
+    rig.knows(APP);
+    rig.listening();
+    let asked = inputs::focuses(&mut rig, TOLD, WINDOW);
+    assert_eq!(asked, [LISTENER_READ]);
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    assert_eq!(
+        inputs::hears(&mut rig, TOLD, WINDOW, &[], end),
+        ["open 40", "assign 40", "ask 40 Read", "launch Outpost"]
+    );
+    let said = [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c7",
+    ];
+    assert_eq!(inputs::finds(&mut rig, TOLD, WINDOW), said);
+    rig
+}
+
 /// A focus told once the startup focus has joined is said after it.
 #[test]
 fn a_focus_told_after_the_startup_focus_joined_is_said_after_it() {
