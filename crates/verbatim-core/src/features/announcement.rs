@@ -9,9 +9,11 @@ pub(crate) mod focus_text;
 pub(crate) mod presentation;
 mod speech;
 
+use std::collections::BTreeMap;
+
 pub use presentation::Shape;
 pub use speech::Position;
-use verbatim_model::property::Attributes;
+use verbatim_model::property::{Attributes, Plain};
 use verbatim_model::{Landmark, Message, Role, StateSet};
 
 use crate::core::NotSend;
@@ -39,10 +41,22 @@ struct Allowed {
     role: bool,
     value: bool,
     states: bool,
-    description: bool,
+    plain: PlainAllowed,
     shortcut: bool,
     position: bool,
     level: bool,
+}
+
+/// Which of the properties said plainly an announcement fetches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum PlainAllowed {
+    /// None.
+    #[default]
+    None,
+    /// The one that changed.
+    Only(Plain),
+    /// Each.
+    All,
 }
 
 /// A property fetched for an announcement, or not.
@@ -64,7 +78,8 @@ struct Values {
     value: Fetched<Option<String>>,
     states: Fetched<StateSet>,
     lost: StateSet,
-    description: Fetched<Option<String>>,
+    /// Those said plainly that were fetched, each with its value if it has one.
+    plain: BTreeMap<Plain, Option<String>>,
     shortcut: Fetched<Option<String>>,
     position: Fetched<Option<Position>>,
     level: Fetched<Option<u32>>,
@@ -172,7 +187,8 @@ pub struct Presented {
     /// None when it reports none, as NVDA's `NVDAObject.states` is an empty
     /// set.
     states: StateSet,
-    description: Option<String>,
+    /// Its description and whatever else is said plainly, but one with none.
+    plain: BTreeMap<Plain, String>,
     shortcut: Option<String>,
     position: Option<Position>,
     level: Option<u32>,
@@ -207,7 +223,7 @@ impl Presented {
     ) -> Self {
         let mut presented = Self::read(read, placed);
         if let Some(text) = text {
-            presented.description = Some(text.to_owned());
+            presented.set_description(Some(text.to_owned()));
         }
         if let Some(behaviours) = behaviours.known() {
             behaviours::present_by(&mut presented, behaviours, PRESENT);
@@ -229,7 +245,7 @@ impl Presented {
             role: read.role().or_empty().copied(),
             value: said(read.value()),
             states: read.states().or_empty().copied().unwrap_or_default(),
-            description: said(read.description()),
+            plain: read.plain(),
             shortcut: said(Ok(placed.shortcut())),
             position: Position::of(
                 read.position_in_set().or_empty().copied(),
@@ -290,7 +306,15 @@ impl Presented {
     /// Its description.
     #[must_use]
     pub fn description(&self) -> Option<&str> {
-        self.description.as_deref()
+        self.plain.get(&Plain::Description).map(String::as_str)
+    }
+
+    /// Overrides its description.
+    fn set_description(&mut self, description: Option<String>) {
+        match description {
+            Some(description) => self.plain.insert(Plain::Description, description),
+            None => self.plain.remove(&Plain::Description),
+        };
     }
 
     /// Applies a hook's `rewrite`, for this announcement only.
@@ -307,7 +331,9 @@ impl Presented {
         };
         self.value = value.or(self.value.take());
         self.states = states.or(self.states);
-        self.description = description.or(self.description.take());
+        if let Change::To(description) = description {
+            self.set_description(description);
+        }
     }
 }
 
@@ -418,7 +444,9 @@ pub(crate) fn heard(
         ChangedProperty::States => reported.states.heard(&now.states),
         ChangedProperty::Name => reported.name.heard(&now.name),
         ChangedProperty::Value => reported.value.heard(&now.value),
-        ChangedProperty::Description => reported.description.heard(&now.description),
+        ChangedProperty::Description => reported
+            .description
+            .heard(&now.description().map(str::to_owned)),
     })
 }
 
@@ -630,7 +658,9 @@ impl Reported {
         keep(&mut self.name, &values.name);
         keep(&mut self.value, &values.value);
         keep(&mut self.states, &values.states);
-        keep(&mut self.description, &values.description);
+        if let Some(description) = values.plain.get(&Plain::Description) {
+            self.description = LastReported::Was(description.clone());
+        }
     }
 
     /// Leaves out of `values` what the cache holds unchanged, and splits the
@@ -646,7 +676,11 @@ impl Reported {
         }
         drop_same(&self.name, &mut values.name);
         drop_same(&self.value, &mut values.value);
-        drop_same(&self.description, &mut values.description);
+        if let LastReported::Was(was) = &self.description
+            && values.plain.get(&Plain::Description) == Some(was)
+        {
+            values.plain.remove(&Plain::Description);
+        }
         if let (LastReported::Was(was), Some(now)) = (&self.states, values.states.got()) {
             let (was, now) = (*was, *now);
             if was == now {

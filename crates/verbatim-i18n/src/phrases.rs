@@ -86,6 +86,33 @@ pub fn message_text(loader: &FluentLanguageLoader, message: verbatim_model::Mess
     }
 }
 
+/// `value` of a property said plainly, in the text its line of
+/// `verbatim_model::spoken!` names, which does not compile without that text; as it
+/// is for one with no words of its own.
+fn property_text(
+    loader: &FluentLanguageLoader,
+    property: verbatim_model::property::Plain,
+    value: &str,
+) -> String {
+    macro_rules! said {
+        (as $kind:ident) => {{
+            let _no_words = loader;
+            value.to_owned()
+        }};
+        (in $text:literal) => {
+            i18n_embed_fl::fl!(loader, $text, value = value)
+        };
+    }
+    macro_rules! texts {
+        ($([$($rule:ident)*] $($plain:ident ($($form:tt)+))*)+) => {
+            match property {
+                $($(verbatim_model::property::Plain::$plain => said!($($form)+),)*)+
+            }
+        };
+    }
+    verbatim_model::spoken!(texts)
+}
+
 /// "3 rows", or "1 row".
 fn row_count_text(loader: &FluentLanguageLoader, rows: u32) -> String {
     if rows == 1 {
@@ -222,6 +249,7 @@ pub fn phrase_text(loader: &FluentLanguageLoader, phrase: &verbatim_model::Phras
         Phrase::Items(count) => {
             i18n_embed_fl::fl!(loader, "phrase-items", count = count.to_string())
         }
+        Phrase::Property(property, value) => property_text(loader, *property, value),
         Phrase::LockKeyState { key, on } => messages::toggle_key_state(loader, *key, *on),
         Phrase::CopiedToClipboard(text) => messages::clipboard_copied(loader, text),
         Phrase::SynthesizerNotStarted { chosen, used } => i18n_embed_fl::fl!(

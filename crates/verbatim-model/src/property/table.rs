@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::speech::SegmentContent;
+
 use super::{MsaaRow, PropertyApis, PropertyEntry, UiaConversion, UiaRow, ValueKind, WindowRead};
 
 /// The type of the values of a [`ValueKind`], [`PropertyValue`](super::PropertyValue)'s
@@ -487,3 +489,98 @@ properties! {
     /// (`nvda/source/NVDAObjects/IAccessible/msOffice.py` 20 to 25).
     WindowFocused, "window focused", Flag, MSAA, msaa [OfWindow(Focused)];
 }
+
+/// Hands to the macro `$then` the properties that are said of a control, in the
+/// order of NVDA's `getPropertiesSpeech` (`nvda/source/speech/speech.py` 2013 to
+/// 2223): their place in this list is when they are said, and nothing else names it.
+///
+/// - In brackets are those Core says by a rule of their own (its
+///   `features/announcement/speech.rs`), the position with the size of its set.
+/// - Any other is plain: a text or a count that is said unless it is none or empty.
+///   `(as Kind)` says it with no words of its own, a span of that kind of
+///   [`SegmentContent`](crate::SegmentContent), `Text` for one that is no more than
+///   words. `(in "text")` says it in a text of `verbatim-i18n`, whose `$value` it is.
+///   Core reads it with a control's other facts (its `FocusRead`).
+#[macro_export]
+macro_rules! spoken {
+    ($then:ident) => {
+        $then! {
+            [Name Role Value States]
+            Description (as Description)
+            [KeyboardShortcut PositionInSet Level]
+        }
+    };
+}
+
+/// What a [`Plain`] is said by.
+macro_rules! plain_content {
+    ($id:ident, $value:ident, as $kind:ident) => {
+        SegmentContent::$kind($value)
+    };
+    ($id:ident, $value:ident, in $text:literal) => {
+        SegmentContent::Phrase(crate::speech::Phrase::Property(Plain::$id, $value))
+    };
+}
+
+/// Makes [`Spoken`] and [`Plain`] of `spoken!`'s list.
+macro_rules! spoken_properties {
+    ($([$($rule:ident)*] $($plain:ident ($($form:tt)+))*)+) => {
+        /// A property said of a control.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Spoken {
+            $($(
+                #[doc = concat!("[`PropertyId::", stringify!($rule), "`], by a rule of its own.")]
+                $rule,
+            )*)+
+            /// One said by no rule.
+            Plain(Plain),
+        }
+
+        impl Spoken {
+            /// Each of them, in the order said.
+            pub const ORDER: &'static [Self] =
+                &[$($(Self::$rule,)* $(Self::Plain(Plain::$plain),)*)+];
+        }
+
+        /// A property said by no rule: a text, or a count's digits.
+        #[derive(
+            Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+        )]
+        pub enum Plain {
+            $($(
+                #[doc = concat!("[`PropertyId::", stringify!($plain), "`].")]
+                $plain,
+            )*)+
+        }
+
+        impl Plain {
+            /// Each of them, in the order said.
+            pub const ALL: &'static [Self] = &[$($(Self::$plain,)*)+];
+
+            /// The property.
+            #[must_use]
+            pub const fn property(self) -> PropertyId {
+                match self {
+                    $($(Self::$plain => PropertyId::$plain,)*)+
+                }
+            }
+
+            /// What says `value` of it.
+            #[must_use]
+            pub const fn content(self, value: String) -> SegmentContent {
+                match self {
+                    $($(Self::$plain => plain_content!($plain, value, $($form)+),)*)+
+                }
+            }
+        }
+
+        $($(
+            const _: () = assert!(
+                matches!(PropertyId::$plain.entry().kind, ValueKind::Text | ValueKind::Count),
+                concat!("`", stringify!($plain), "` is said plainly, and is neither a text nor a count")
+            );
+        )*)+
+    };
+}
+
+spoken!(spoken_properties);

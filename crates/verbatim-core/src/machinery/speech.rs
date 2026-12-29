@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use verbatim_model::property::Plain;
 use verbatim_model::{
     CallerUtteranceId, Message, Phrase, Role, SegmentContent, SpeechMark, State, TraceId,
     UtteranceId, UtteranceSegment,
@@ -42,10 +43,10 @@ impl Span {
         Self::new(SegmentContent::Value(value.into()))
     }
 
-    /// An object's description.
+    /// A property of an object that is said by no rule, with `value`.
     #[must_use]
-    pub fn description(description: impl Into<String>) -> Self {
-        Self::new(SegmentContent::Description(description.into()))
+    pub fn plain(property: Plain, value: impl Into<String>) -> Self {
+        Self::new(property.content(value.into()))
     }
 
     /// An object's keyboard shortcut.

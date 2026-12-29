@@ -102,7 +102,7 @@ pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation 
         | None => Presentation::Layout,
         Some(role) => {
             let unnamed = presented.name.as_ref().is_none_or(Name::is_blank)
-                && blank(presented.description.as_deref());
+                && blank(presented.description());
             let container = matches!(
                 role,
                 Role::Window

@@ -9,11 +9,13 @@
 // TODO(port): needs a design for the selection container's count: the
 // "only one item selected" rule (`speech/speech.py` 797 to 816).
 
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
+use verbatim_model::property::{Plain, Spoken};
 use verbatim_model::{Message, Role, State, StateSet};
 
-use super::{Allowed, Fetched, Presented, Reason, TextContent, Values};
+use super::{Allowed, Fetched, Name, PlainAllowed, Presented, Reason, TextContent, Values};
 use crate::machinery::named::ChangedProperty;
 use crate::machinery::speech::Span;
 
@@ -27,7 +29,9 @@ impl Allowed {
             ChangedProperty::States => only.states = true,
             ChangedProperty::Name => only.name = true,
             ChangedProperty::Value => only.value = true,
-            ChangedProperty::Description => only.description = true,
+            ChangedProperty::Description => {
+                only.plain = PlainAllowed::Only(Plain::Description);
+            }
         }
         only
     }
@@ -45,7 +49,7 @@ pub(super) fn allowed(reason: Reason, text: TextContent, role: Option<Role>) -> 
         role: true,
         value: true,
         states: true,
-        description: true,
+        plain: PlainAllowed::All,
         shortcut: true,
         position: true,
         level: true,
@@ -82,6 +86,19 @@ impl Position {
         let index = NonZeroU32::new(index?)?;
         let of = size.and_then(NonZeroU32::new);
         Some(Self { index, of })
+    }
+}
+
+impl PlainAllowed {
+    /// What it fetches of the values `presented`.
+    fn of(self, presented: &BTreeMap<Plain, String>) -> BTreeMap<Plain, Option<String>> {
+        let fetched = match self {
+            Self::None => &[],
+            Self::Only(changed) => &[changed][..],
+            Self::All => Plain::ALL,
+        };
+        let value = |plain: &Plain| (*plain, presented.get(plain).cloned());
+        fetched.iter().map(value).collect()
     }
 }
 
@@ -130,7 +147,7 @@ impl Values {
             value: Fetched::when(allowed.value, || presented.value.clone()),
             states: Fetched::when(allowed.states, || presented.states),
             lost: StateSet::new(),
-            description: Fetched::when(allowed.description, || presented.description.clone()),
+            plain: allowed.plain.of(&presented.plain),
             shortcut: Fetched::when(allowed.shortcut, || presented.shortcut.clone()),
             position: Fetched::when(allowed.position, || presented.position),
             level: Fetched::when(allowed.level, || presented.level),
@@ -138,23 +155,20 @@ impl Values {
             landmark: presented.landmark,
             real_states: presented.states,
         };
-        let description = values.description.got().cloned().flatten();
-        let named_alike = description.as_deref().is_some_and(|it| !it.is_empty())
-            && values.name.got().is_some_and(|name| {
-                name.as_ref()
-                    .zip(description.as_deref())
-                    .is_some_and(|(name, description)| name.is_read(description))
-            });
+        let description = presented.description().filter(|it| !it.is_empty());
+        let name = values.name.got().and_then(Option::as_ref);
+        let named_alike =
+            (name.zip(description)).is_some_and(|(name, description)| name.is_read(description));
         if named_alike && reason != Reason::Change {
-            values.description = Fetched::Not;
+            values.plain.remove(&Plain::Description);
         }
         values
     }
 }
 
 /// NVDA's `getPropertiesSpeech` over `values`, for `reason`, with the tree
-/// level last put first `level_first`: the spans, and the level now put
-/// first when one is.
+/// level last put first `level_first`: the spans, in the order the property table
+/// gives ([`Spoken::ORDER`]), and the level now put first when one is.
 pub(super) fn properties_speech(
     reason: Reason,
     values: &Values,
@@ -167,9 +181,6 @@ pub(super) fn properties_speech(
         .cloned()
         .flatten()
         .filter(|it| !it.is_empty());
-    if let Some(name) = &name {
-        spans.push(name.span());
-    }
     // The role spoken, and the one judged: `_role`, or the unknown role.
     let (spoken, role) = match values.role.got() {
         Some(role) => (true, *role),
@@ -179,67 +190,81 @@ pub(super) fn properties_speech(
     let value = values.value.got().cloned().flatten();
     let value = value.filter(|it| !it.is_empty() && !silent_value(judged));
     let on_focus = matches!(reason, Reason::Focus | Reason::FocusEntered);
-    if spoken
-        && let Some(role) = role
-        && (!on_focus || (name.is_none() && value.is_none()) || !silent_on_focus(role))
-    {
-        if let Some(landmark) = values.landmark {
-            spans.push(Span::message(Message::Landmark(landmark)));
-            spans.push(Span::role(Role::Landmark));
-        } else {
-            spans.push(Span::role(role));
-        }
-    }
-    if let Some(value) = value {
-        spans.push(Span::value(value));
-    }
-    if let Some(states) = values.states.got() {
-        let lost = (reason == Reason::Change).then_some(values.lost);
-        spans.extend(label_states(
-            judged,
-            values.real_states,
-            reason,
-            *states,
-            lost,
-        ));
-    } else if !values.lost.is_empty() {
-        let lost = Some(values.lost);
-        spans.extend(label_states(
-            judged,
-            values.real_states,
-            reason,
-            StateSet::new(),
-            lost,
-        ));
-    }
-    let description = values.description.got().cloned().flatten();
-    if let Some(description) = description.filter(|it| !it.is_empty()) {
-        spans.push(Span::description(description));
-    }
-    let shortcut = values.shortcut.got().cloned().flatten();
-    if let Some(shortcut) = shortcut.filter(|it| !it.is_empty()) {
-        spans.extend(shortcut_spans(&shortcut));
-    }
-    if let Some(Some(Position {
-        index,
-        of: Some(total),
-    })) = values.position.got()
-        && index <= total
-    {
-        spans.push(Span::position(index.get(), Some(total.get())));
-    }
     let mut first = None;
-    if let Some(Some(level)) = values.level.got() {
-        let level = *level;
-        let tree = matches!(
-            values.role.got(),
-            Some(Some(Role::TreeItem | Role::ListItem))
-        );
-        if tree && Some(level) != level_first {
-            spans.insert(0, Span::level(level));
-            first = Some(level);
-        } else {
-            spans.push(Span::level(level));
+    for property in Spoken::ORDER {
+        match property {
+            Spoken::Name => spans.extend(name.as_ref().map(Name::span)),
+            Spoken::Role => {
+                if spoken
+                    && let Some(role) = role
+                    && (!on_focus || (name.is_none() && value.is_none()) || !silent_on_focus(role))
+                {
+                    if let Some(landmark) = values.landmark {
+                        spans.push(Span::message(Message::Landmark(landmark)));
+                        spans.push(Span::role(Role::Landmark));
+                    } else {
+                        spans.push(Span::role(role));
+                    }
+                }
+            }
+            Spoken::Value => spans.extend(value.clone().map(Span::value)),
+            Spoken::States => {
+                if let Some(states) = values.states.got() {
+                    let lost = (reason == Reason::Change).then_some(values.lost);
+                    spans.extend(label_states(
+                        judged,
+                        values.real_states,
+                        reason,
+                        *states,
+                        lost,
+                    ));
+                } else if !values.lost.is_empty() {
+                    let lost = Some(values.lost);
+                    spans.extend(label_states(
+                        judged,
+                        values.real_states,
+                        reason,
+                        StateSet::new(),
+                        lost,
+                    ));
+                }
+            }
+            Spoken::Plain(plain) => {
+                let value = values.plain.get(plain).cloned().flatten();
+                let value = value.filter(|it| !it.is_empty());
+                spans.extend(value.map(|value| Span::plain(*plain, value)));
+            }
+            Spoken::KeyboardShortcut => {
+                let shortcut = values.shortcut.got().cloned().flatten();
+                if let Some(shortcut) = shortcut.filter(|it| !it.is_empty()) {
+                    spans.extend(shortcut_spans(&shortcut));
+                }
+            }
+            Spoken::PositionInSet => {
+                if let Some(Some(Position {
+                    index,
+                    of: Some(total),
+                })) = values.position.got()
+                    && index <= total
+                {
+                    spans.push(Span::position(index.get(), Some(total.get())));
+                }
+            }
+            Spoken::Level => {
+                if let Some(Some(level)) = values.level.got() {
+                    let level = *level;
+                    let tree = matches!(
+                        values.role.got(),
+                        Some(Some(Role::TreeItem | Role::ListItem))
+                    );
+                    if tree && Some(level) != level_first {
+                        spans.insert(0, Span::level(level));
+                        first = Some(level);
+                    } else {
+                        spans.push(Span::level(level));
+                    }
+                }
+            }
         }
     }
     (spans, first)

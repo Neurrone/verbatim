@@ -1,6 +1,7 @@
 //! NVDA's object speech rules, each at its boundary, from
 //! `speech/speech.py` and `controlTypes/processAndLabelStates.py`.
 
+use verbatim_model::property::Plain;
 use verbatim_model::{Landmark, Message, Role, State, StateSet};
 
 use super::{Position, Values, allowed, label_states, properties_speech, shortcut_spans};
@@ -109,7 +110,7 @@ fn an_empty_text_says_what_a_missing_one_does() {
         let empty = Presented {
             name: Some(Name::read(String::new())),
             value: Some(String::new()),
-            description: Some(String::new()),
+            plain: [(Plain::Description, String::new())].into(),
             shortcut: Some(String::new()),
             ..missing.clone()
         };
@@ -169,7 +170,7 @@ fn a_silent_values_role_says_no_value() {
 fn the_properties_are_said_in_nvdas_order() {
     let mut item = named("Open", Role::Button, &[State::Disabled]);
     item.value = Some("v".to_owned());
-    item.description = Some("Opens it".to_owned());
+    item.plain = [(Plain::Description, "Opens it".to_owned())].into();
     item.shortcut = Some("Alt+O".to_owned());
     item.position = Position::of(Some(2), Some(5));
     let said = [
@@ -177,7 +178,7 @@ fn the_properties_are_said_in_nvdas_order() {
         Span::role(Role::Button),
         Span::value("v"),
         Span::state(State::Disabled),
-        Span::description("Opens it"),
+        Span::plain(Plain::Description, "Opens it"),
         Span::shortcut("Alt+"),
         Span::shortcut_key('O'),
         Span::position(2, Some(5)),

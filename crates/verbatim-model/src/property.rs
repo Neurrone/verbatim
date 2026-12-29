@@ -20,10 +20,20 @@ use serde::{Deserialize, Serialize};
 pub use crate::objects::RuntimeId;
 
 pub use row::{MsaaRow, UiaConversion, UiaPropertyId, UiaRow, WindowRead};
-pub use table::{PROPERTIES, PropertyId, TextField, props, uia_ids};
+pub use table::{PROPERTIES, Plain, PropertyId, Spoken, TextField, props, uia_ids};
 pub use value::{Attribute, Attributes, Number, PropertyValue};
 
 impl PropertyId {
+    /// Whether it is `other`, for a check made as a crate compiles.
+    #[must_use]
+    #[expect(
+        clippy::as_conversions,
+        reason = "a derived comparison is not const, and an id's number is its place"
+    )]
+    pub const fn is(self, other: Self) -> bool {
+        self as u8 == other as u8
+    }
+
     /// The property whose entry is named `name`, as an extension names it
     /// at run time; `None` for a name the table does not declare.
     #[must_use]

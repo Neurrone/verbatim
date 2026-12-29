@@ -1,7 +1,7 @@
 //! What an announcement fetches and caches, and when a change was
 //! already heard.
 
-use verbatim_model::property::{Attribute, Attributes};
+use verbatim_model::property::{Attribute, Attributes, Plain};
 use verbatim_model::{Landmark, Role, State, StateSet};
 
 use super::Values;
@@ -105,7 +105,7 @@ fn save() -> Presented {
     Presented {
         name: Some(Name::read("Save".to_owned())),
         value: Some("on".to_owned()),
-        description: Some("Save".to_owned()),
+        plain: [(Plain::Description, "Save".to_owned())].into(),
         ..Presented::default()
     }
 }
@@ -144,7 +144,7 @@ fn a_focus_caches_no_description_that_is_its_name_and_a_change_does() {
         Heard::Already
     );
     let other = Presented {
-        description: Some("Keep".to_owned()),
+        plain: [(Plain::Description, "Keep".to_owned())].into(),
         ..save()
     };
     remember(&mut reported, &other, focus, object, plain);

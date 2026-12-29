@@ -15,8 +15,11 @@ pub mod say_all;
 pub mod speech_commands;
 pub mod synth_settings_ring;
 
+use std::collections::BTreeMap;
+
 use verbatim_model::FocusTextKind;
 use verbatim_model::class::Class;
+use verbatim_model::property::{Plain, PropertyValue};
 use verbatim_protocol::peer::set::{PropertyId, PropertyReads, SetMismatch};
 use verbatim_protocol::peer::{
     AppFailure, Failure, Identity, NodeApi, PropertySet, StepFailed, property_set, props,
@@ -54,41 +57,38 @@ property_set! {
     }
 }
 
-impl FocusReadFields {
-    /// Nothing read: each is missing.
-    pub(crate) const fn unread() -> Self {
-        Self {
-            name: Ok(None),
-            role: Ok(None),
-            value: Ok(None),
-            states: Ok(None),
-            description: Ok(None),
-            position_in_set: Ok(None),
-            set_size: Ok(None),
-            is_content: Ok(None),
-            system_menu: Ok(None),
-            automation_id: Ok(None),
-            ia2_attributes: Ok(None),
+// A property said plainly that Core does not keep would never be said.
+const _: () = {
+    let mut rest = Plain::ALL;
+    while let [plain, after @ ..] = rest {
+        let mut kept = FocusRead::PROPERTIES;
+        while let [id, others @ ..] = kept {
+            if id.is(plain.property()) {
+                break;
+            }
+            kept = others;
         }
+        assert!(
+            !kept.is_empty(),
+            "`FocusRead` keeps no property that `spoken!` says plainly"
+        );
+        rest = after;
     }
-}
+};
 
 impl FocusRead {
-    /// A copy of what was read, to change.
-    pub(crate) fn copied(&self) -> FocusReadFields {
-        FocusReadFields {
-            name: self.name().map(<Option<&_>>::cloned),
-            role: self.role().map(<Option<&_>>::copied),
-            value: self.value().map(<Option<&_>>::cloned),
-            states: self.states().map(<Option<&_>>::copied),
-            description: self.description().map(<Option<&_>>::cloned),
-            position_in_set: self.position_in_set().map(<Option<&_>>::copied),
-            set_size: self.set_size().map(<Option<&_>>::copied),
-            is_content: self.is_content().map(<Option<&_>>::copied),
-            system_menu: self.system_menu().map(<Option<&_>>::copied),
-            automation_id: self.automation_id().map(<Option<&_>>::cloned),
-            ia2_attributes: self.ia2_attributes().map(<Option<&_>>::cloned),
-        }
+    /// What is said plainly of it: each property's text or digits, but one empty.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "`spoken!` takes no other kind of value for one said plainly"
+    )]
+    pub(crate) fn plain(&self) -> BTreeMap<Plain, String> {
+        let said = |plain: &Plain| match self.value_of(plain.property())? {
+            PropertyValue::Text(text) if !text.is_empty() => Some((*plain, text)),
+            PropertyValue::Count(count) => Some((*plain, count.to_string())),
+            _ => None,
+        };
+        Plain::ALL.iter().filter_map(said).collect()
     }
 
     /// The same read, with `held` in place of each property a change reads

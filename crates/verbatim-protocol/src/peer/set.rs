@@ -71,6 +71,15 @@ macro_rules! peer_property_set {
             )+
         }
 
+        impl $fields {
+            /// Nothing read: each is missing.
+            #[must_use]
+            #[allow(dead_code, reason = "a set made only of what was read leaves it unused")]
+            $vis const fn unread() -> Self {
+                Self { $( $field: ::core::result::Result::Ok(::core::option::Option::None), )+ }
+            }
+        }
+
         $(#[$doc])*
         #[derive(Debug, ::serde::Serialize, ::serde::Deserialize)]
         $vis struct $set {
@@ -82,6 +91,32 @@ macro_rules! peer_property_set {
             #[must_use]
             $vis const fn new(fields: $fields) -> Self {
                 Self { fields }
+            }
+
+            /// A copy of its fields, to change.
+            #[must_use]
+            #[allow(dead_code, reason = "a set no caller remakes leaves it unused")]
+            $vis fn copied(&self) -> $fields {
+                self.fields.clone()
+            }
+
+            /// What was read of `property`: none for one with no value, whose read
+            /// failed or that the set does not name.
+            #[must_use]
+            #[allow(dead_code, reason = "a set asked by its fields alone leaves it unused")]
+            $vis fn value_of(
+                &self,
+                property: $crate::model::property::PropertyId,
+            ) -> ::core::option::Option<$crate::model::property::PropertyValue> {
+                $(
+                    if property == <$property as $crate::model::property::Property>::ID {
+                        return ::core::clone::Clone::clone(&self.fields.$field)
+                            .ok()
+                            .flatten()
+                            .map(<$property as $crate::model::property::Property>::give);
+                    }
+                )+
+                ::core::option::Option::None
             }
 
             /// Its fields, to make another set from.
