@@ -102,7 +102,7 @@ fn watch(created: u64) -> Act {
 }
 
 fn unwatch(created: u64) -> Act {
-    act(move || ShellAct::Unwatch(run(created)))
+    own(OwnAct::Unwatch(run(created)))
 }
 
 fn view(focus_text: FocusTextKind) -> Act {
@@ -126,7 +126,7 @@ fn table(gestures: &[(&str, KeyUse)]) -> Act {
 /// Has `core` do `act` by its shell's shared body, as a step of its loop does.
 fn does(core: &mut Core, act: &Act) {
     let effect = match (act.0)() {
-        Made::Shell(ShellAct::Unwatch(run)) => return takes(core, Item::ProgramExited(run)),
+        Made::Own(OwnAct::Unwatch(run)) => return takes(core, Item::ProgramExited(run)),
         Made::Shell(act) => Effect::Act(act),
         Made::Own(OwnAct::Hook(ToHook::HookTable(table))) => {
             Effect::KeyTable(Box::new(table.rules))
@@ -180,6 +180,15 @@ fn listed_of(
     records: impl FnOnce(&Recorder) + Send + 'static,
     does: impl FnOnce(&mut Core),
 ) -> (usize, usize, bool) {
+    let (misses, departures, unused) = missed(records, does);
+    (misses.len(), departures, unused)
+}
+
+/// [`listed_of`], its misses as they are written.
+fn missed(
+    records: impl FnOnce(&Recorder) + Send + 'static,
+    does: impl FnOnce(&mut Core),
+) -> (Vec<String>, usize, bool) {
     let (mut core, judge) = running_to(false, move |recorder| {
         recorder.input();
         let posted = serde_json::json!({ "ReleaseHeldKeys": "GuiLoopEnded" });
@@ -203,9 +212,9 @@ fn listed_of(
         let mut lines = world.process().lines.iter();
         lines.rposition(|line| matches!(line.kind, Kind::Take(_)))
     };
-    let misses = judge.borrow().misses.len();
+    let misses = judge.borrow().misses.clone();
     world.borrow_mut().enter(thread, next.unwrap());
-    let unused = judge.borrow().misses.len() > misses;
+    let unused = judge.borrow().misses.len() > misses.len();
     let judge = judge.borrow();
     assert!(judge.notes.is_empty(), "{judge:?}");
     (misses, judge.departures.len(), unused)
@@ -430,7 +439,7 @@ fn the_modules_read_are_taken_for_a_read_that_core_asked() {
             ShellAct::ReadModules(ModulesTicket::fixture()),
         );
     };
-    let listed = listed_of(records, |core| {
+    let (misses, departures, unused) = missed(records, |core| {
         does(core, &read_modules());
         let State::Running(reducer) = &core.state else {
             panic!("it runs: {:?}", core.state);
@@ -449,7 +458,9 @@ fn the_modules_read_are_taken_for_a_read_that_core_asked() {
         assert!(notepad.outcome().is_ok(), "{notepad:?}");
         assert!(matches!(take(), Err(Stopped::Unread)));
     });
-    assert_eq!(listed, (1, 0, false));
+    assert_eq!((misses.len(), departures, unused), (1, 0, false));
+    let named = "an answer to a read of the modules, which Core never asked";
+    assert!(misses[0].contains(named), "{misses:?}");
 }
 
 /// An answer gives back the ticket of the act it names, whichever was asked first, and
@@ -469,7 +480,7 @@ fn an_answer_gives_back_its_own_acts_ticket_once() {
             launch.recorded(recorder);
         }
     };
-    let listed = listed_of(records, |core| {
+    let (misses, departures, unused) = missed(records, |core| {
         for launch in launches() {
             does(core, &launch);
         }
@@ -482,7 +493,12 @@ fn an_answer_gives_back_its_own_acts_ticket_once() {
         }
         assert!(ticket(OTHER).is_err());
     });
-    assert_eq!(listed, (1, 0, false));
+    assert_eq!((misses.len(), departures, unused), (1, 0, false));
+    let named = format!(
+        "an answer to a launch of generation {}, which Core never asked",
+        OTHER.0.0
+    );
+    assert!(misses[0].contains(&named), "{misses:?}");
 }
 
 /// Two acts done in the other order, one earlier than it was recorded, are

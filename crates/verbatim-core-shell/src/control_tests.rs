@@ -23,7 +23,6 @@ use verbatim_core::{
 use verbatim_faults::{Fault, Guard, arm};
 use verbatim_input::{RaisedGesture, ToHook};
 use verbatim_model::{GestureId, Pid, TraceId};
-use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
@@ -268,46 +267,6 @@ fn a_reload_is_stepped_and_its_token_answers_the_client() {
         };
         assert_eq!(message, expected);
     }
-}
-
-/// An outpost's end is posted once to the plane, which writes it to an
-/// event subscriber.
-#[test]
-fn an_outposts_end_reaches_an_event_subscriber() {
-    let (mut shell, pipe) = shell();
-    let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
-    let subscribed = client
-        .request(Request::SubscribeEvents)
-        .expect("subscribed");
-    assert!(
-        matches!(
-            subscribed,
-            Frame::Reply {
-                payload: ReplyPayload::Ok,
-                ..
-            }
-        ),
-        "{subscribed:?}"
-    );
-    let program = ProcessRun {
-        pid: Pid::of::<40>(),
-        created: 30_000,
-    };
-    let end = ChildEnd::Deliberate(ReaderEnd::ProgramGone);
-    let mut inline = Vec::new();
-    shell
-        .apply(
-            Effect::Tell(Tell::OutpostEnded(program, end)),
-            crate::tests::now(),
-            &by(),
-            &mut inline,
-        )
-        .expect("Core goes on");
-    assert!(inline.is_empty());
-    assert_eq!(
-        client.next_frame().expect("a frame"),
-        Frame::OutpostEnded { program, end }
-    );
 }
 
 /// What Core's shell asked of the devices, in order.

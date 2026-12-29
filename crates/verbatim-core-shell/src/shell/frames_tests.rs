@@ -1,6 +1,6 @@
 //! The frames Core's shell posts the control plane as it applies an effect: an
 //! utterance's as it is said, with its place among what the plane sends one
-//! client, and an entry's as its job starts.
+//! client, an entry's as its job starts, and an outpost's end.
 
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
@@ -11,7 +11,8 @@ use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_core::{ControlInput, Effect, Idleness, Input, Saying, Sounded, Span, Tell, Unsaid};
 use verbatim_model::{CallerUtteranceId, Earcon, Pid, TraceId, UtteranceId};
 use verbatim_protocol::cause::{Began, Cause};
-use verbatim_protocol::peer::Time;
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::{ProcessRun, Time};
 use verbatim_recording::recorder::testing::by;
 
 use super::control_tests::{reducer, shell, starting_shell, taken};
@@ -20,7 +21,7 @@ use crate::Shell as _;
 use crate::windows::System;
 
 /// How long a test waits for a frame before it fails.
-const BOUND: Duration = Duration::from_secs(10);
+const BOUND: Duration = Duration::from_secs(5);
 
 /// When the key was pressed.
 const PRESSED: Time = Time(5_000_000);
@@ -52,6 +53,16 @@ fn heard(pipe: &str) -> Client {
         .request(Request::SubscribeSpeech)
         .expect("subscribed");
     client
+}
+
+/// What a client of the shell serving `pipe`, subscribed to events, is sent.
+fn events(pipe: &str) -> Receiver<Frame> {
+    let mut client = Client::connect_pipe_named(pipe).expect("the client connects");
+    let subscribed = client.request(Request::SubscribeEvents);
+    let subscribed = subscribed.expect("subscribed");
+    let ok = matches!(&subscribed, Frame::Reply { payload, .. } if *payload == ReplyPayload::Ok);
+    assert!(ok, "{subscribed:?}");
+    sent(client)
 }
 
 /// What `client` is sent from now on, read on a thread of its own, so that a
@@ -180,6 +191,24 @@ fn an_idle_answer_follows_the_frame_of_all_said_before_it() {
     assert_eq!(said, ["one", "two", "three"]);
 }
 
+/// An outpost's end is posted once to the plane, which writes it to an
+/// event subscriber.
+#[test]
+fn an_outposts_end_reaches_an_event_subscriber() {
+    let (mut shell, pipe) = shell();
+    let sent = events(&pipe);
+    let program = ProcessRun {
+        pid: Pid::of::<40>(),
+        created: 30_000,
+    };
+    let end = ChildEnd::Deliberate(ReaderEnd::ProgramGone);
+    apply(&mut shell, Effect::Tell(Tell::OutpostEnded(program, end)));
+    assert_eq!(
+        sent.recv_timeout(BOUND).expect("the outpost's end in time"),
+        Frame::OutpostEnded { program, end }
+    );
+}
+
 /// An entry's start is posted once to the plane, which writes it to an event
 /// subscriber with every field.
 #[test]
@@ -190,10 +219,7 @@ fn an_entrys_start_reaches_an_event_subscriber() {
     use verbatim_protocol::peer::{EventKind, NoAnswer, ProcessKey, ServedBy, Time};
 
     let (mut shell, pipe) = shell();
-    let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
-    client
-        .request(Request::SubscribeEvents)
-        .expect("subscribed");
+    let sent = events(&pipe);
     let program = ProcessKey::Unopenable(Pid::of::<40>());
     let served = ServedBy::Process(program);
     let window = WindowHandle::of::<9>();
@@ -216,13 +242,9 @@ fn an_entrys_start_reaches_an_event_subscriber() {
         let started = Started::fixture((trace, Time(5)), "a job", event, place);
         let effect = Effect::Tell(Tell::Started(started));
         assert_eq!(effect.trace(), Some(trace));
-        let mut inline = Vec::new();
-        shell
-            .apply(effect, crate::tests::now(), &by(), &mut inline)
-            .expect("Core goes on");
-        assert!(inline.is_empty());
+        apply(&mut shell, effect);
         assert_eq!(
-            client.next_frame().expect("a frame"),
+            sent.recv_timeout(BOUND).expect("the job's start in time"),
             Frame::JobStarted {
                 trace_id: trace,
                 at: Time(5),

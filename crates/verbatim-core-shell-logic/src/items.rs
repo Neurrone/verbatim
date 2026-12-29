@@ -12,11 +12,11 @@ use verbatim_protocol::speech::{FromSpeech, SpeechAnswer};
 use verbatim_windows_calls::api::{Hands, MenuAt, Sends};
 
 use crate::Windows as _;
-use crate::effects;
 use crate::inbox::{Control, Item, Parts, Stop, Waking};
 use crate::outside::{Defect, Outside, Told};
 use crate::recording;
 use crate::serve::{Steps, Taken};
+use crate::{act, effects};
 
 /// How long Core waits at its exit, from the exit's start: for the exit's
 /// sound or words and its readers' exits, until the one deadline the exit
@@ -78,7 +78,7 @@ fn item_taken<O: Outside, D: Steps>(
         Item::Exited(exit) => exited(outside, exit)?,
         // Always an input: the run exited, whether or not its watch is held.
         Item::ProgramExited(run) => {
-            effects::act(outside, ShellAct::Unwatch(run), by);
+            outside.unwatch(act::unwatching(run, by));
             vec![Input::ProgramExited(run)]
         }
         // Core's shell ended it as its pipe closed.

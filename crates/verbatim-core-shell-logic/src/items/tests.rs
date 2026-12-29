@@ -256,6 +256,10 @@ impl Outside for Noting {
         self.see(act);
     }
 
+    fn unwatch(&mut self, ended: Acted<ProcessRun>) {
+        self.see(format_args!("unwatch {:?}", ended.into_parts().0));
+    }
+
     fn hook(&mut self, told: Acted<ToHook>) {
         match told.into_parts().0 {
             ToHook::HookView(_) => panic!("no item or effect publishes"),
@@ -527,7 +531,7 @@ fn an_item_of_the_shells_own_steps_only_what_the_reducer_is_told() {
         matches!(inputs.as_slice(), [Input::ProgramExited(run)] if *run == RUN),
         "{inputs:?}"
     );
-    assert_eq!(seen, [format!("{:?}", ShellAct::Unwatch(RUN))]);
+    assert_eq!(seen, [format!("unwatch {RUN:?}")]);
 }
 
 /// Finalizing a recording reads a launch's item by its text alone, so it knows

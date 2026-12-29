@@ -364,6 +364,10 @@ impl Outside for Commits {
         self.woken.push_back(Waking::Item(launched));
     }
 
+    fn unwatch(&mut self, ended: Acted<ProcessRun>) {
+        panic!("its programs do not exit: {ended:?}")
+    }
+
     fn hook(&mut self, told: Acted<ToHook>) {
         match told.into_parts().0 {
             ToHook::HookView(view) => self.publisher.set(view),

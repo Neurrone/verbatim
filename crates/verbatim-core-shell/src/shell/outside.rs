@@ -65,7 +65,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             ShellAct::ReadModules(ticket) => self.loader.read(ticket, self.inbox.outside()),
             ShellAct::EndChild { generation, why } => self.end_process(generation, why),
             ShellAct::Watch(run) => self.watch_run(run, by),
-            ShellAct::Unwatch(run) => self.end_watch(run),
             ShellAct::Save(save) => {
                 let (settings, keep) = save.into_parts();
                 let waits = keep.map(|keep| Waits::new(keep, self.inbox.outside()));
@@ -73,6 +72,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             }
             ShellAct::Audio(told) => self.devices.audio(told),
         }
+    }
+
+    fn unwatch(&mut self, ended: Acted<ProcessRun>) {
+        self.end_watch(ended.into_parts().0);
     }
 
     fn hook(&mut self, told: Acted<ToHook>) {

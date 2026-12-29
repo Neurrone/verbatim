@@ -37,7 +37,7 @@ Each item lands by itself.
 
 ### Other kinds
 
-- [ ] What Core does outside its thread, and what comes back, travels whole from its declaration to the place that does it: the shell's logic, the replay and the tests name no single act, effect told or answer that they only pass on.
+- [x] What Core does outside its thread, and what comes back, travels whole from its declaration to the place that does it: the shell's logic, the replay and the tests name no single act, effect told or answer that they only pass on.
 - [ ] What the replay keeps of Core's state a second time is found, and each copy goes or has its reason.
 - [ ] A sound in the mixer's store is added, started, dropped and released in one place, tried and kept only if it is simpler (`crates/verbatim-audio/src/mixer/store/`).
 - [ ] The code between a control's record and the handle that outlives a wait (`Control` and `ControlRef`, `crates/verbatim-core/src/machinery/`) names none of the facts that both hold.

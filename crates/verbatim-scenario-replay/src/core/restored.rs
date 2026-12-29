@@ -18,7 +18,7 @@ use super::{Core, State};
 
 impl Core {
     /// Restores Core from its root part, its thread's line at `place`, as
-    /// its start point: the reducer, its pending launches' tickets, and
+    /// its start point: the reducer, the tickets it awaits, and
     /// the shell's facts. Its thread's turns go on from there.
     pub(super) fn restore_at(&mut self, place: usize) {
         let Some(Kind::Checkpoint(Checkpoint {
@@ -80,7 +80,7 @@ impl Core {
 
     /// The checkpoint check: at a quiet turn, Core is restored from its
     /// own saved form and goes on with it. The replaced reducer and its
-    /// launches' tickets are forgotten, a test's leak, so that none of
+    /// tickets are forgotten, a test's leak, so that none of
     /// their tokens answers. Each restore is counted
     /// ([`Self::restored`]), so that a check shows it restored at all.
     pub(super) fn restore_quiet(&mut self) {
@@ -131,8 +131,8 @@ impl Core {
 }
 
 impl Replaying {
-    /// Core's reducer restored from `saved`, its pending launches'
-    /// tickets held for their `Launched` or `LaunchFailed`, its restored
+    /// Core's reducer restored from `saved`, the tickets it awaits held
+    /// for their answers, its restored
     /// pipes and idle waiters telling what launched and asked ones tell
     /// ([`super::finished`]).
     pub(super) fn restored(&mut self, saved: &Saved) -> Result<Reducer, Unrestorable> {
@@ -143,8 +143,8 @@ impl Replaying {
             // What a restore that failed had made, dropped as it stopped.
             self.finished.discard();
         })?;
-        let (reducer, launches) = restored.into_parts();
-        self.tickets = Tickets::of_launches(launches);
+        let (reducer, awaited) = restored.into_parts();
+        self.tickets = Tickets::of_restored(awaited);
         Ok(reducer)
     }
 }

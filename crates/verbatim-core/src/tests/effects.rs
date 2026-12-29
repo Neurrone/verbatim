@@ -105,7 +105,6 @@ impl Rig {
             Effect::Act(ShellAct::Audio(ToAudio::KeepAwake(seconds))) => {
                 format!("keep awake {}", seconds.get())
             }
-            Effect::Act(act) => format!("{act:?}"),
             Effect::Dialog(told) => {
                 let told = match *told {
                     ToDialog::Show { page, shown } => {

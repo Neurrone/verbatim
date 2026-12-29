@@ -498,7 +498,7 @@ pub use machinery::links::{
 pub use machinery::named::ChangedProperty;
 pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
 pub use machinery::reducer::{
-    Busy, Decision, Defect, Dump, Effect, Exit, InUse, Input, Leaving, NotKept, NotQuiet,
+    Awaited, Busy, Decision, Defect, Dump, Effect, Exit, InUse, Input, Leaving, NotKept, NotQuiet,
     PlanFault, Posted, Quiet, Reducer, ReducerStart, Restored, Save, Saying, Severity, ShellAct,
     Sounded, Spent, Stepped, Tell, Ticketed, ToAudio, Unopened, WatchEnd,
 };

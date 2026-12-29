@@ -1,14 +1,15 @@
 //! Core's acts outside its own thread as their lines are written: a hand-off's
 //! `send` line, in the turn that does the act and just before it is done
 //! ([`Acted`]). An act that is only handed on is a [`ShellAct`], and this crate names
-//! only those it makes itself: [`Outside::act`](crate::outside::Outside::act) does each. The two
-//! whose doing the shared bodies must know of are [`OwnAct`]s. An event reported is
+//! only the one it makes itself: [`Outside::act`](crate::outside::Outside::act) does each. The two
+//! whose doing the shared bodies must know of, and the one that Core's reducer must not
+//! make, are [`OwnAct`]s. An event reported is
 //! written alike, by the renderer that decides its sound
 //! (`verbatim_speech::Renderer::event`).
 
 use verbatim_core::ShellAct;
 use verbatim_input::ToHook;
-use verbatim_protocol::peer::PeerGeneration;
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{HandOff, Hands};
 
@@ -20,6 +21,9 @@ pub enum OwnAct {
     /// application's reader: written of one with no open pipe too, whose close is
     /// a defect, so the shared body needs its answer.
     ClosePipe(PeerGeneration),
+    /// This run's exit is watched for no more, since Core takes it. Made as the exit is
+    /// taken and nowhere else: of a run still watched, the exit would be lost.
+    Unwatch(ProcessRun),
     /// The keyboard hook is to be told this, whose line is its own. The view and the
     /// table it was last given are read back by the shared bodies.
     #[serde(untagged)]
@@ -30,6 +34,7 @@ impl HandOff for OwnAct {
     fn route(&self) -> Route {
         match self {
             Self::ClosePipe(_) => Route::CoreEndsChild,
+            Self::Unwatch(_) => Route::CoreWatches,
             Self::Hook(_) => Route::CoreToHook,
         }
     }
@@ -73,6 +78,11 @@ pub(crate) fn told(act: ShellAct, by: &impl Hands) -> Acted<ShellAct> {
 /// The close of the pipe of the child of `generation`, its line written by `by`.
 pub(crate) fn closing(generation: PeerGeneration, by: &impl Hands) -> Acted<PeerGeneration> {
     written(generation, OwnAct::ClosePipe(generation), by)
+}
+
+/// The end of the watch of `run`, whose exit is taken, its line written by `by`.
+pub(crate) fn unwatching(run: ProcessRun, by: &impl Hands) -> Acted<ProcessRun> {
+    written(run, OwnAct::Unwatch(run), by)
 }
 
 /// What the keyboard hook is to be told, its line written by `by`.

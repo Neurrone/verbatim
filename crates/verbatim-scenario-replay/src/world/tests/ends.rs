@@ -98,7 +98,7 @@ fn a_turn_a_saved_part_follows_is_not_its_threads_last() {
     ] {
         let part = Kind::Checkpoint(Checkpoint { minted: 0, part });
         for (kinds, found) in [(vec![part], (1, 0, 0)), (vec![], (0, 0, 1))] {
-            let log = took(id, &name, &serde_json::json!("Hooked"), kinds);
+            let log = took(id, &name, &serde_json::json!({ "Posted": "Hooked" }), kinds);
             assert_eq!(lacking_an_open(log), found, "{name}");
         }
     }

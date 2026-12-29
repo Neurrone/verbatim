@@ -6,7 +6,9 @@
 //! by the live shell alone (`Outside::act`); its answer is a [`Posted`], taken in
 //! [`Shared::posted`]. An act that names its [`RequestNumber`] needs no ticket. One
 //! whose doing the shell's shared body must know of, as a close of a pipe that may
-//! not be open, or a call answered in the same turn, is an [`Effect`] of its own.
+//! not be open, or a call answered in the same turn, is an [`Effect`] of its own. One that
+//! the shell alone does, as it takes an item, is none of these: its logic declares it,
+//! where the reducer cannot name it.
 //!
 //! [`Effect`]: super::Effect
 
@@ -63,10 +65,6 @@ pub enum ShellAct {
     /// gone; a run watched already is not watched twice, and one that cannot be opened
     /// is not watched.
     Watch(ProcessRun),
-    /// Watch for this run's exit no more, since Core takes it: made by Core's shell
-    /// alone, as it takes the exit. No type keeps the reducer from making one: of a run
-    /// still watched, it would lose the exit, and nothing would log it.
-    Unwatch(ProcessRun),
     /// Save the settings file.
     #[serde(untagged)]
     Save(Save),
@@ -133,7 +131,7 @@ impl HandOff for ShellAct {
             Self::Launch { .. } => Route::CoreToLauncher,
             Self::ReadModules(_) => Route::CoreToLoader,
             Self::EndChild { .. } => Route::CoreEndsChild,
-            Self::Watch(_) | Self::Unwatch(_) => Route::CoreWatches,
+            Self::Watch(_) => Route::CoreWatches,
             Self::Save(_) => Route::CoreToSaver,
             Self::Audio(_) => Route::CoreToAudio,
         }
@@ -148,11 +146,7 @@ impl ShellAct {
         match self {
             Self::Launch { ticket, .. } => Some(Box::new(ticket)),
             Self::ReadModules(ticket) => Some(Box::new(ticket)),
-            Self::EndChild { .. }
-            | Self::Watch(_)
-            | Self::Unwatch(_)
-            | Self::Save(_)
-            | Self::Audio(_) => None,
+            Self::EndChild { .. } | Self::Watch(_) | Self::Save(_) | Self::Audio(_) => None,
         }
     }
 
@@ -167,7 +161,6 @@ impl ShellAct {
             | Self::ReadModules(_)
             | Self::EndChild { .. }
             | Self::Watch(_)
-            | Self::Unwatch(_)
             | Self::Save(_)
             | Self::Audio(_) => None,
         }
@@ -181,6 +174,21 @@ pub trait Ticketed: Debug + Serialize + Sized + 'static {
 
     /// Its name.
     fn name(&self) -> Self::Name;
+
+    /// The act that the one of `name` is of, as a miss says it.
+    fn act(name: &Self::Name) -> String;
+
+    /// Those of its kind that a restored Core still awaits: none for a kind that is out
+    /// only while Core is not quiet ([`Busy`](super::Busy)), so in no saved Core.
+    fn awaited(restored: &mut Awaited) -> Option<&mut Vec<Self>>;
+}
+
+/// The tickets a restored Core still awaits ([`Restored`](super::Restored)), taken by
+/// their kind ([`Ticketed::awaited`]).
+#[derive(Debug, Default)]
+pub struct Awaited {
+    /// Of the launches its records hold pending.
+    pub(super) launches: Vec<LaunchTicket>,
 }
 
 impl Ticketed for LaunchTicket {
@@ -189,6 +197,14 @@ impl Ticketed for LaunchTicket {
     fn name(&self) -> PeerGeneration {
         self.generation()
     }
+
+    fn act(name: &PeerGeneration) -> String {
+        format!("a launch of generation {}", name.0.0)
+    }
+
+    fn awaited(restored: &mut Awaited) -> Option<&mut Vec<Self>> {
+        Some(&mut restored.launches)
+    }
 }
 
 /// Its line holds nothing of it, since one read is asked at a time.
@@ -196,6 +212,15 @@ impl Ticketed for ModulesTicket {
     type Name = ();
 
     fn name(&self) {}
+
+    fn act((): &()) -> String {
+        "a read of the modules".to_owned()
+    }
+
+    /// A reload under way keeps Core from being quiet.
+    fn awaited(_: &mut Awaited) -> Option<&mut Vec<Self>> {
+        None
+    }
 }
 
 /// What Core only tells, for its log or the control plane's event subscribers:

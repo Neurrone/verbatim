@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::mpsc::channel;
 
-use super::{Reducer, Shared};
+use super::{Awaited, Reducer, Shared};
 use crate::core::Core;
 use crate::machinery::links::{LaunchTicket, Owner, Watcher};
 use crate::machinery::queue::Jobs;
@@ -133,24 +133,23 @@ impl Reducer {
             reducer: Self {
                 shared: Rc::new(RefCell::new(shared)),
             },
-            launches,
+            awaited: Awaited { launches },
         })
     }
 }
 
-/// Core restored ([`Reducer::restore`]): its reducer, and the ticket of
-/// each launch its records hold pending, each answered once as a live
-/// launch's is.
+/// Core restored ([`Reducer::restore`]): its reducer, and the tickets it
+/// still awaits, each answered once as a live act's is.
 #[derive(Debug)]
 pub struct Restored {
     reducer: Reducer,
-    launches: Vec<LaunchTicket>,
+    awaited: Awaited,
 }
 
 impl Restored {
-    /// The reducer, and the pending launches' tickets.
+    /// The reducer, and the tickets it awaits.
     #[must_use]
-    pub fn into_parts(self) -> (Reducer, Vec<LaunchTicket>) {
-        (self.reducer, self.launches)
+    pub fn into_parts(self) -> (Reducer, Awaited) {
+        (self.reducer, self.awaited)
     }
 }

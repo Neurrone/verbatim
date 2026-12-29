@@ -77,6 +77,9 @@ pub trait Outside {
     /// Does `act`. What it posts to Core's inbox in this turn, `by` writes.
     fn act(&mut self, act: Acted<ShellAct>, by: &impl Hands) -> Self::Judged;
 
+    /// Watches for the exit of the run `ended` names no more, since it is taken.
+    fn unwatch(&mut self, ended: Acted<ProcessRun>) -> Self::Judged;
+
     /// Tells the keyboard hook `told`. The view and the table it is given are what
     /// [`Outside::published`] and [`Outside::table_generation`] give next.
     fn hook(&mut self, told: Acted<ToHook>) -> Self::Judged;

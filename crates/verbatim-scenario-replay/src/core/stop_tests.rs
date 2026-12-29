@@ -9,7 +9,7 @@ use std::rc::Rc;
 use verbatim_windows_calls::api::route::Route;
 
 use verbatim_config::{Loaded, Settings};
-use verbatim_core::{Input, Reducer, ReducerStart, sim};
+use verbatim_core::{Input, Posted, Reducer, ReducerStart, sim};
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_model::Pid;
 use verbatim_model::stroke::{SentTransition, Stroke};
@@ -95,7 +95,7 @@ pub(super) fn running_in(
         let writes = core.spawn_scoped(scope, move || {
             write(recorder);
             if went_on {
-                recorder.take(recorder.send(Route::CoreStart, "Hooked"));
+                recorder.take(recorder.send(Route::CoreStart, Posted::Hooked));
             }
         });
         writes.unwrap().join().unwrap();
