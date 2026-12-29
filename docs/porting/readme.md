@@ -29,10 +29,10 @@ The guide and the documents beside it cite the old product's code two ways. `leg
 - [Where NVDA's code goes](map.md): the map from NVDA's modules to Verbatim's homes, the folder layout, and how names and order follow NVDA's.
 - [The state plan](state.md): every planned record, process by process, with its Rust shape, the shared shapes, and the invariants no type holds.
 - [Mappings](mappings.md): tables from NVDA's roles, states, events and API calls to Verbatim's.
-- The control-flow idioms, NVDA's 101 recurring patterns, each with NVDA's shape, Verbatim's one expression and the trap it avoids:
-  - [Waiting, timers, threads and events](idioms-flow.md): 33 patterns.
-  - [Focus, output and extension points](idioms-focus.md): 34 patterns.
-  - [State, caches, lifecycles and reads](idioms-state.md): 34 patterns.
+- The control-flow idioms, NVDA's recurring patterns, each with NVDA's shape, Verbatim's one expression and the trap it avoids:
+  - [Waiting, timers, threads and events](idioms-flow.md).
+  - [Focus, output and extension points](idioms-focus.md).
+  - [State, caches, lifecycles and reads](idioms-state.md).
 - [Asking the readers](readers.md): the batch, per-read types, named misses, record-owned requests, and the held caret key.
 - [Text](text.md): how NVDA's `TextInfo` code is ported over [the text interface](../design/rewrite/text-interface.md).
 - [Speech and phrases](speech.md): composing speech in Core, phrases, and what the speech reducer owns.

@@ -1,6 +1,6 @@
 # Idioms: state, caches, lifecycles and reads
 
-Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as NVDA's shape with its pinned citation, Verbatim's one expression, with a sketch where no other example shows it, and the trap a literal translation falls into. Where the area audits proposed two expressions, the one chosen is marked "(Claude, 2026-12-03)" with its reason. The records named are [the state plan](state.md)'s; the sketch conventions are in [the guide's index](readme.md#sketch-conventions).
+Part of [the porting guide](readme.md). NVDA's recurring patterns, each as NVDA's shape with its pinned citation, Verbatim's one expression, with a sketch where no other example shows it, and the trap a literal translation falls into. Where the area audits proposed two expressions, the one chosen is marked "(Claude, 2026-12-03)" with its reason. The records named are [the state plan](state.md)'s; the sketch conventions are in [the guide's index](readme.md#sketch-conventions).
 
 ## Caches and memos
 

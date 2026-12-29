@@ -129,7 +129,7 @@ An IAccessible2 attribute that is not there matches no test of its text. `attrib
 
 "Free" means that Verbatim holds the fact by then whether or not a rule names it.
 
-**What this page promises an author** is which facts a rule may name at each moment, what they mean, and which of them must stand beside another. It promises nothing on when a fact is asked, or in which request (Dickson, 2026-12-25). So a fact that is rarely used or slow can move to a later request with no change to the format. Sentences that begin "Today" say how Verbatim reads now, and no file may rely on them.
+**What this page promises an author** is which facts a rule may name at each moment, what they mean, and which of them must stand beside another. It promises nothing on when a fact is asked, or in which request (Dickson, 2026-12-25). So a fact that is rarely used or slow can move to a later request with no change to the format. What Core reads of a control, and when, is declared in `crates/verbatim-core/src/features/reads.rs`, and no file may rely on it.
 
 **A window, in any rule; Windows answers all of these without calling the application:**
 
@@ -140,7 +140,7 @@ An IAccessible2 attribute that is not there matches no test of its text. `attrib
 
 **A control, in both backends:**
 
-- `role`, `states`, `name`, `value`, `description`. Today they are read with every control Core reads to speak it, and with the focus and its ancestors.
+- `role`, `states`, `name`, `value`, `description`.
 - `presentation`, `layout` or `content`: worked out from the raw facts.
 - `is-window-content = true`: the control is what fills its window, not something inside. In MSAA it is the window's client object with child id 0; for an event, by the event's ids, and otherwise by the object's own identity, which is one more question, and false if the object has none. In UI Automation it is an element with a window handle of its own, which is read with it.
 
@@ -151,9 +151,9 @@ An IAccessible2 attribute that is not there matches no test of its text. `attrib
   - *When it is asked:* only when a rule needs it, and beside an identifying fact, as a relative. Counting can stop one past the number named.
   - *Its users:* Qt's client with one widget (`qt.py` 35 to 57), an Office tool bar around one control (`msOffice.py` 93 to 98) and Explorer's status bar (`explorer.py` 348 and 354).
 
-**A control, with `backend = "uia"`:** `automation-id`, `uia-class-name`, `framework`, `provider-description`, `control-type`, and `supports` (the control patterns it offers) with `value`, `text`, `selection` or `table`. `provider-description` also names the process it was read from, so test a part of it, with `contains`. Today all but the last two are read with the control: with the focus and its ancestors, and with each control inside a dialog whose text is read.
+**A control, with `backend = "uia"`:** `automation-id`, `uia-class-name`, `framework`, `provider-description`, `control-type`, and `supports` (the control patterns it offers) with `value`, `text`, `selection` or `table`. `provider-description` also names the process it was read from, so test a part of it, with `contains`.
 
-**A control, with `backend = "msaa"`:** `attributes`, a table of IAccessible2's own attributes, never the page's HTML attributes, which a browser must not be asked for too early ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md)). Each is tested as any text: `attributes.tag = "blockquote"`, `attributes.xml-roles.has-word = "treegrid"`. Today they are read with the focus, its ancestors and the caret's containers; for a focus not yet accepted they are one call more, made only when a rule needs them. Their names are open, so a misspelt one cannot be refused; the focus report lists the ones a control has.
+**A control, with `backend = "msaa"`:** `attributes`, a table of IAccessible2's own attributes, never the page's HTML attributes, which a browser must not be asked for too early ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md)). Each is tested as any text: `attributes.tag = "blockquote"`, `attributes.xml-roles.has-word = "treegrid"`. For a focus not yet accepted they are one call more, made only when a rule needs them. Their names are open, so a misspelt one cannot be refused; the focus report lists the ones a control has.
 
 **An event:** `kind`, always written at the top of the match; `"any"` covers every kind of version 1.0 that the rule's backend sends, and with no `backend` those of each. It covers none added later, or an old file that refuses any event could silence the caret once caret events have a kind (Dickson, 2026-12-28). A fact must be known for every kind a rule covers. So in UI Automation a rule with `"any"` may name only what a `foreground` has. With `backend = "uia"`, also `property` for a change and `activity` for a notification. With `backend = "msaa"`, also `object-id` and `child-id`.
 
@@ -166,10 +166,10 @@ An IAccessible2 attribute that is not there matches no test of its text. `attrib
 **What needs an identifying fact beside it.** A rule that uses a relative, `child-count`, `focus-inside`, `supports` with `selection` or `table`, a text copied from a relative or `redirect-focus` (Dickson, 2026-12-29) must also directly say which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. It is refused otherwise. A test of only `missing` or `blank` does not count: true, it holds for nearly every control, and the rule would read a relative of each one. An attribute's `missing = false` or `blank = false` does count, since few controls have a given attribute (Dickson, 2026-12-28; `blank = false`: Claude, 2026-12-29). A window's class or control id is not enough, since everything in the window shares it: a rule for Excel's sheet that named only a `child` would have read the children of every cell you arrow to.
 
 - *Both lists belong to the format,* and not to what is read first. A fact that moves to a later request keeps its place in them, so no file that loads is refused for it.
-- *Today* what needs an identifying fact is read on demand: asked for only once everything else in the rule matches.
+- *The reason is the cost:* what needs an identifying fact is read on demand, asked for only once everything else in the rule matches.
 
 - *Where it must stand:* in the same table as the read, or in one around it. An `any-of` standing there counts if every entry names one. What stands inside a `not` counts only for a read inside that same `not`.
-- *One exception:* a rule on a focus, foreground or menu start may name `ancestor` without it, and `parent` too where its action allows one, which is after the focus is accepted (`silent`, `silent-in-speech`). A `redirect-focus` always needs one. There is one such control for each event, and its parents are few. Before the focus is accepted this is still a read today; "Refusing a focus" gives its cost.
+- *One exception:* a rule on a focus, foreground or menu start may name `ancestor` without it, and `parent` too where its action allows one, which is after the focus is accepted (`silent`, `silent-in-speech`). A `redirect-focus` always needs one. There is one such control for each event, and its parents are few. Before the focus is accepted this is still a read; "Refusing a focus" gives its cost.
 
 ## Names
 
@@ -191,7 +191,7 @@ Roles and states have the names the theme files already use: Verbatim's own, in 
 
 ## What each kind of event carries
 
-These lists are closed, one per backend, and Core and the readers share them. For an author they say what a rule may name as the event arrives. That the event itself brings each fact is how it is done today. A rule naming a kind its backend never sends is refused; with no `backend`, both must send it. One a version does not hear yet is refused too.
+These lists are closed, one per backend, and Core and the readers share them. For an author they say what a rule may name as the event arrives. Whether the event itself brings a fact or Core reads it is no part of the format. A rule naming a kind its backend never sends is refused; with no `backend`, both must send it. One a version does not hear yet is refused too.
 
 **MSAA:** every event carries the window's facts, `object-id`, `child-id`, and so `is-window-content`. Its kinds: `focus`, `foreground`, `menu-start` and `menu-end` (a popup's included), `alert`, `name-change`, `value-change`, `state-change`, `description-change`, `selection`, `selection-add`, `selection-remove`, `selection-within`, `show`, `hide`, `destroy`, `live-region-change`.
 
@@ -276,8 +276,8 @@ A rule whose match finds no such control does nothing. Changes that must apply w
 
 - *What you hear:* that ancestor, with its own corrections, as any focus, after the containers around it that the focus enters. Nothing is said of the control that reported the focus, or of those between the two, since NVDA changes the control before it works out the ancestors (`eventHandler.py` 331, 351 and 418). An ancestor that already has the focus is said again: NVDA's test for a repeat compares the control that reported the focus (`UIAHandler/__init__.py` 902 to 910), not the one it goes to.
 - *How far it looks:* at every ancestor in the same program that Verbatim reads with the focus, at most 99 (`MOST_ANCESTORS`). A group box around an MSAA control's window is one of them. NVDA's one climb of this kind stops at the fourth parent (`NVDAObjects/UIA/__init__.py` 2910 to 2919), so a menu farther up takes the focus here and not in NVDA. A window of another program, the desktop included, never takes it.
-- *What it costs today:* nothing while no ancestor matches. The one that matches is then read as a focus is, in one request. If it no longer answers, the focus stays.
-- *An ancestor the last focus had too,* today, is not read again with the new focus. Of it Core holds the role, automation id and `attributes`. If the match names another fact of it, one request reads that for every such ancestor that no nearer match rules out, since the name, value, description and states may have changed.
+- *What it costs:* nothing while no ancestor matches. The one that matches is then read as a focus is, in one request. If it no longer answers, the focus stays.
+- *An ancestor the last focus had too* is not read again with the new focus. If the match names a fact of it that Core did not keep, or one that may have changed since, such as its name or states, one request reads that for every such ancestor that no nearer match rules out.
 
 ## Raw or corrected
 
@@ -390,11 +390,11 @@ event = "refuse"
 
 That is uTorrent's correction, without its exceptions for the list's own window and for the items of one list. The rest are in [the rules for NVDA's corrections](../porting/rules/readme.md). `current-focus` needs no other fact to say which controls the rule is about: it is one control, asked at most once a focus. As in NVDA, a rule covers a foreground change or a menu's start only when `kind` names it.
 
-**What Core has then, and what a rule adds, today.** Before a focus is accepted, Core has what the event carried and one read of the object: its role, states, window class, class name, automation id and whether it has text (`CandidateRead`, `features/reads.rs`). It has no ancestor, child or attribute. Rules get theirs in that same read:
+**What Core has then, and what a rule adds.** Before a focus is accepted, Core has what the event carried and one read of the object (`CandidateRead`, `crates/verbatim-core/src/features/reads.rs`). It has no ancestor, child or attribute. Rules get theirs in that same read:
 
 - Core first tests what the event itself carries: the program, the window and the ids. Rules these rule out ask for nothing.
 - For the rest, Core adds to its request the `ancestor`, `child`, `child-count`, `focus-inside`, `attributes`, `window-focused` or `current-focus` states they name. A step of a request can already run only if an earlier step found an object with a given role and states (`Test` and `Condition`, `verbatim-protocol/src/peer/condition.rs` and `matcher.rs`; run by `runs` in the reader's `execute.rs`). So the outpost asks for each only if they leave its rule possible. Such a test reads the role and states again, two calls in MSAA, because no step reuses what another read; rules with the same test share it. It can test for equal values only, so a rule's `prefix`, `contains` and `has-word` are judged by Core on the answer. Rules share one walk up and one list of children, whose length is `child-count`, and a request holds 16 steps.
-- So today there is no second request, no new kind of request and no new waiting state. The steps and conditions exist. New are three answers, asked only when a rule needs them (Dickson, 2026-12-24): whether the focus is inside an object (`focus-inside`), whether its window has the keyboard (`window-focused`), and which child is selected (`active-child`).
+- So there is no second request, no kind of request of their own and no waiting state. Three answers are asked only when a rule needs them (Dickson, 2026-12-24): whether the focus is inside an object (`focus-inside`), whether its window has the keyboard (`window-focused`), and which child is selected (`active-child`).
 
 What it costs, in calls to the application inside that request, beside the two of a test:
 
@@ -483,7 +483,7 @@ Kindle's own refusal matches on the `attributes` of the current focus, which Cor
 - An installed rule never applies to Verbatim's own windows and menu ([the extension system](extensions.md), "An installed extension").
 - `refuse` from any layer stands, and beats `allow-any-source`, `trust-focus` and `allow-repeat`. `silent` beats `silent-in-speech`.
 - **The choice of backend ignores layers.** Any matching `read-with = "uia"` wins; otherwise any matching `"msaa"`; otherwise the window is asked. The result is the same as NVDA's (`UIAHandler/__init__.py` 1206 to 1241): an extension cannot force MSAA on a class listed as good.
-- **Today the relatives of all controls in one read are asked for in one request.** So a list of forty rows costs one more request, not forty. Each request to an outpost costs 1 to 1.5 ms by an old figure.
+- **The relatives of all controls in one read are asked for in one request.** So a list of forty rows costs one more request, not forty. Each request to an outpost costs 1 to 1.5 ms by an old figure.
 
 ## When the rules change while Verbatim runs
 
@@ -578,6 +578,6 @@ Until 1.0 a name may still change, and built-in files change with it (Dickson, 2
 ## Limits
 
 - **A misspelt text loads without a word,** wherever only the program knows the right one: the program's own name, a window's class, an automation id, a UI Automation class name, a framework, an attribute, an activity, or any other text. None can be checked, since the program may not be installed. The focus report shows them as Verbatim sees them. The same for two children where one is meant ("Matchers").
-- **No rule for NVDA's corrections has met a running application:** all were written from NVDA's source.
+- **A rule in [the rules for NVDA's corrections](../porting/rules/readme.md) has not met its application:** it was written from NVDA's source, and moves into its module once it is tried.
 - **Some corrections fit awkwardly.** Refusing a focus takes five facts beyond the object's own, and Office's dialogs an action with one user.
 - **A wrong built-in `refuse` cannot be undone by an extension.** It needs an update.

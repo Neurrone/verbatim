@@ -1,6 +1,6 @@
 # Idioms: focus, output and extension points
 
-Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as NVDA's shape with its pinned citation, Verbatim's one expression, with a sketch where no other example shows it, and the trap a literal translation falls into. Where the area audits proposed two expressions, the one chosen is marked "(Claude, 2026-12-03)" with its reason. The sketch conventions and stand-ins are in [the guide's index](readme.md#sketch-conventions), and the records' shapes are in [the state plan](state.md).
+Part of [the porting guide](readme.md). NVDA's recurring patterns, each as NVDA's shape with its pinned citation, Verbatim's one expression, with a sketch where no other example shows it, and the trap a literal translation falls into. Where the area audits proposed two expressions, the one chosen is marked "(Claude, 2026-12-03)" with its reason. The sketch conventions and stand-ins are in [the guide's index](readme.md#sketch-conventions), and the records' shapes are in [the state plan](state.md).
 
 ## Focus judgement
 
