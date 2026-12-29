@@ -16,21 +16,34 @@ use verbatim_model::{CellPosition, LiveSetting, Pid, Rect, TableCounts, WindowHa
 use verbatim_protocol::peer::{AppFailure, CachedId};
 
 /// No text but the value is ever missing: an element that gives none has an
-/// empty one.
+/// empty one. Each is asked by the id that has the property's own name.
 #[test]
 fn a_text_an_element_does_not_give_is_empty() {
-    let texts = PROPERTIES.iter().filter_map(|entry| match entry.uia? {
-        UiaRow {
-            ids: &[property],
-            conversion: UiaConversion::Text,
-        } => Some((property, entry.id)),
-        _ => None,
-    });
-    for (property, id) in texts {
-        for (given, read) in [(text("a"), "a"), (text(""), ""), (Value::Absent, "")] {
-            assert_eq!(one(&[(property, given)], id), Some(shown(read)), "{id:?}");
-        }
+    macro_rules! ids {
+        ($($name:ident = $windows:ident($id:literal),)+) => {
+            [$((stringify!($name), uia::$name)),+]
+        };
     }
+    let ids = verbatim_model::uia_properties!(ids);
+    let mut read_so = Vec::new();
+    for entry in PROPERTIES {
+        let Some(UiaRow {
+            ids: &[asked],
+            conversion: UiaConversion::Text,
+        }) = entry.uia
+        else {
+            continue;
+        };
+        let own_name = entry.name.to_uppercase().replace(' ', "_");
+        let named = ids.iter().find(|(name, _)| *name == own_name);
+        assert_eq!(named, Some(&(own_name.as_str(), asked)));
+        for (given, read) in [(text("a"), "a"), (text(""), ""), (Value::Absent, "")] {
+            let answer = one(&[(asked, given)], entry.id);
+            assert_eq!(answer, Some(shown(read)), "{:?}", entry.id);
+        }
+        read_so.push(entry.id);
+    }
+    assert!(read_so.contains(&PropertyId::Name), "{read_so:?}");
 }
 
 #[test]
