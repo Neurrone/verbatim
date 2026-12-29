@@ -21,10 +21,25 @@ use super::{iaccessible, uia, window};
 use crate::features::announcement::{Presented, Rewrite};
 use crate::features::own_program;
 
-/// A behaviour, by its number in Core's saved form. A new one is placed in
-/// [`Is::ALL`], in [`Is::needs`], in [`Composed::has`] and in [`choose`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Is {
+/// Declares [`Is`] and makes [`Is::ALL`] from the same lines.
+macro_rules! behaviours {
+    ($($(#[$doc:meta])* $is:ident = $number:literal,)+) => {
+        /// A behaviour, by its number in Core's saved form. A new one is placed
+        /// in [`Is::needs`] and in [`Composed::has`], for which the compiler
+        /// asks, and in [`choose`].
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Is {
+            $($(#[$doc])* $is = $number,)+
+        }
+
+        impl Is {
+            /// Every behaviour, in the order they are declared.
+            pub const ALL: [Self; [$(Self::$is,)+].len()] = [$(Self::$is,)+];
+        }
+    };
+}
+
+behaviours! {
     /// Editable text with a caret: `EditableTextWithAutoSelectDetection`
     /// and its bases (`NVDAObjects/behaviors.py` 239 to 360,
     /// `editableText.py`).
@@ -85,24 +100,6 @@ pub enum Is {
 }
 
 impl Is {
-    /// Every behaviour.
-    pub const ALL: [Self; 14] = [
-        Self::EditableText,
-        Self::SelectionDetected,
-        Self::TreeViewItem,
-        Self::ListViewItem,
-        Self::ProgressBar,
-        Self::Desktop,
-        Self::Dialog,
-        Self::GenericClient,
-        Self::ChromiumToggleButton,
-        Self::PageObject,
-        Self::Region,
-        Self::Switch,
-        Self::SuggestionItem,
-        Self::OwnMenu,
-    ];
-
     /// The behaviours this one brings, as an NVDA class brings its bases.
     #[must_use]
     pub const fn needs(self) -> &'static [Self] {
