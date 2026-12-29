@@ -238,14 +238,14 @@ pub fn state_name(loader: &FluentLanguageLoader, state: verbatim_model::State) -
         (unsaid) => {
             None
         };
-        ($is:literal) => {
+        ($is:literal $(or $is_not:literal)?) => {
             Some(i18n_embed_fl::fl!(loader, $is))
         };
     }
     macro_rules! texts {
         ($($(#[$doc:meta])* $state:ident = $number:literal, $is:tt $(or $is_not:literal)?;)+) => {
             match state {
-                $(verbatim_model::State::$state => said!($is),)+
+                $(verbatim_model::State::$state => said!($is $(or $is_not)?),)+
             }
         };
     }
@@ -261,17 +261,20 @@ pub fn negated_state_name(
     state: verbatim_model::State,
 ) -> Option<String> {
     macro_rules! said {
-        () => {
+        (unsaid) => {
             None
         };
-        ($is_not:literal) => {
+        ($is:literal) => {
+            None
+        };
+        ($is:literal or $is_not:literal) => {
             Some(i18n_embed_fl::fl!(loader, $is_not))
         };
     }
     macro_rules! texts {
         ($($(#[$doc:meta])* $state:ident = $number:literal, $is:tt $(or $is_not:literal)?;)+) => {
             match state {
-                $(verbatim_model::State::$state => said!($($is_not)?),)+
+                $(verbatim_model::State::$state => said!($is $(or $is_not)?),)+
             }
         };
     }

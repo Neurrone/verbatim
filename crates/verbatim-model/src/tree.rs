@@ -585,30 +585,44 @@ macro_rules! state_names {
             /// Every state, in declaration order; the basis for [`StateSet::iter`].
             pub const ALL: [Self; [$(Self::$state,)+].len()] = [$(Self::$state,)+];
 
-            /// Whether it has words, and so is ever said.
-            #[must_use]
-            pub const fn has_words(self) -> bool {
+            /// Whether it has words, and whether its absence has.
+            const fn words(self) -> (bool, bool) {
                 match self {
-                    $(Self::$state => has_words!($is),)+
+                    $(Self::$state => words!($is $(or $is_not)?),)+
                 }
             }
         }
     };
 }
 
-/// Whether a row's words are any.
-macro_rules! has_words {
+/// Whether a row has words for its state, and for its absence.
+macro_rules! words {
     (unsaid) => {
-        false
+        (false, false)
     };
     ($is:literal) => {
-        true
+        (true, false)
+    };
+    ($is:literal or $is_not:literal) => {
+        (true, true)
     };
 }
 
 states!(state_names);
 
 impl State {
+    /// Whether it has words, and so is ever said.
+    #[must_use]
+    pub const fn has_words(self) -> bool {
+        self.words().0
+    }
+
+    /// Whether its absence has words, and so is ever said.
+    #[must_use]
+    pub const fn absence_has_words(self) -> bool {
+        self.words().1
+    }
+
     /// The state's bit in a [`StateSet`]: its number where it is declared.
     #[expect(
         clippy::as_conversions,
