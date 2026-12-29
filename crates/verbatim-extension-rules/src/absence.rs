@@ -2,8 +2,9 @@
 //! beside the tests of its value.
 
 use toml::{Table, Value};
-use verbatim_rule_types::{ClassFact, Vocabulary as _, WindowFact, names};
+use verbatim_rule_types::{ClassFact, EventFact, ObjectFact, Vocabulary as _, WindowFact, names};
 
+use crate::level::Atom;
 use crate::names::Fact;
 use crate::refusal::{Parsed, Report};
 
@@ -18,9 +19,21 @@ names! {
 impl Absence {
     /// Whether a fact can be tested so.
     pub(crate) fn is_of(self, fact: Fact) -> bool {
-        let is_text = matches!(fact, Fact::Text(_) | Fact::Activity | Fact::Attributes);
+        let is_text = blank(fact).is_some() || fact == Fact::Attributes;
         is_text || (self == Self::Missing && missing_of_window(fact).is_some())
     }
+}
+
+/// The test that this fact is blank, for one that is a text. Those of
+/// `attributes` are each tested by their names.
+pub(crate) fn blank(fact: Fact) -> Option<Atom> {
+    if fact == Fact::Activity {
+        return Some(EventFact::BlankActivity.into());
+    }
+    let Fact::Text(text) = fact else {
+        return None;
+    };
+    Some(ObjectFact::Blank(text).into())
 }
 
 /// The test that this fact is missing, for one that a window can lack.

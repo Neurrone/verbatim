@@ -53,23 +53,44 @@ names! {
         RemoveBehaviours = "remove-behaviours",
     }
 
-    /// What `set` can change.
+    /// What `set` can change beside the spoken texts.
     Settable {
         Role = "role",
-        Name = "name",
-        Value = "value",
-        Description = "description",
         Presentation = "presentation",
         Level = "level",
         AnnouncedAsContainer = "announced-as-container",
     }
 
-    /// What `clear` can empty.
+    /// What `clear` can empty beside the spoken texts.
     Cleared {
-        Name = "name",
-        Value = "value",
-        Description = "description",
         Position = "position",
+    }
+}
+
+/// A spoken text or one of `T`'s: what `set` and `clear` take, so that every
+/// spoken text can be set and cleared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TextOr<T> {
+    Text(SpokenText),
+    Other(T),
+}
+
+impl<T: Vocabulary> Vocabulary for TextOr<T> {
+    fn named(name: &str) -> Option<Self> {
+        SpokenText::named(name)
+            .map(Self::Text)
+            .or_else(|| T::named(name).map(Self::Other))
+    }
+
+    fn names() -> Vec<String> {
+        [SpokenText::names(), T::names()].concat()
+    }
+
+    fn is_planned(self) -> bool {
+        match self {
+            Self::Text(text) => text.is_planned(),
+            Self::Other(other) => other.is_planned(),
+        }
     }
 }
 
@@ -551,7 +572,7 @@ impl<'a, 's> Changing<'a, 's> {
                     self.each_property(value, "transform", Self::transform);
                 }
                 ControlKey::Clear => {
-                    for cleared in self.listed::<Cleared>(value, &path) {
+                    for cleared in self.listed::<TextOr<Cleared>>(value, &path) {
                         self.clear(cleared);
                     }
                 }
@@ -609,11 +630,15 @@ impl<'a, 's> Changing<'a, 's> {
     }
 
     fn set(&mut self, what: &str, value: &Value, path: &str) {
-        let Some(settable) = Settable::named(what) else {
-            self.unknown_property(path, &Settable::names());
+        let Some(settable) = TextOr::<Settable>::named(what) else {
+            self.unknown_property(path, &TextOr::<Settable>::names());
             return;
         };
         self.change(format!("`{what}`"), &format!("set.{what}"));
+        let settable = match settable {
+            TextOr::Text(text) => return self.text(text, value, path),
+            TextOr::Other(settable) => settable,
+        };
         match settable {
             Settable::Role => {
                 self.changes.role = self.name::<RoleName>(value, path, "a role");
@@ -629,9 +654,6 @@ impl<'a, 's> Changing<'a, 's> {
                 }
             }
             Settable::Level => self.changes.level = self.level(value, path).ok(),
-            Settable::Name => self.text(SpokenText::Name, value, path),
-            Settable::Value => self.text(SpokenText::Value, value, path),
-            Settable::Description => self.text(SpokenText::Description, value, path),
         }
     }
 
@@ -777,20 +799,20 @@ impl<'a, 's> Changing<'a, 's> {
         }
     }
 
-    fn clear(&mut self, cleared: Cleared) {
-        if !self.change(format!("`{}`", cleared.name()), "clear") {
+    fn clear(&mut self, cleared: TextOr<Cleared>) {
+        let name = match cleared {
+            TextOr::Text(text) => text.name(),
+            TextOr::Other(other) => other.name(),
+        };
+        if !self.change(format!("`{name}`"), "clear") {
             return;
         }
-        let text = match cleared {
-            Cleared::Name => SpokenText::Name,
-            Cleared::Value => SpokenText::Value,
-            Cleared::Description => SpokenText::Description,
-            Cleared::Position => {
-                self.changes.clears_position = true;
-                return;
+        match cleared {
+            TextOr::Text(text) => {
+                self.changes.texts.insert(text, TextChange::Clear);
             }
-        };
-        self.changes.texts.insert(text, TextChange::Clear);
+            TextOr::Other(Cleared::Position) => self.changes.clears_position = true,
+        }
     }
 
     fn states(&mut self, value: &Value, path: &str, change: Change) {

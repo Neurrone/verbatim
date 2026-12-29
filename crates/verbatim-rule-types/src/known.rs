@@ -21,6 +21,16 @@ pub enum MsaaKnown {
     Turn,
 }
 
+/// Whether UI Automation gives a text that is spoken for every element, so that
+/// a rule judged there cannot ask for one that lacks it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiaGives {
+    /// For every element, an empty one where the program gives none.
+    Always,
+    /// Only for some elements.
+    Sometimes,
+}
+
 /// What a test of a fact says of the control a rule is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Says {

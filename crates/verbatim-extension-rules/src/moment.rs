@@ -5,12 +5,13 @@ use std::fmt;
 
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    ControlRule, Event, EventAction, EventRule, FocusAction, FocusEvent, FocusKind, MsaaKnown,
-    Origin, Property, Relative, UiaKind, UiaKnown, WindowRule,
+    Backends, ControlRule, Event, EventAction, EventRule, FocusAction, FocusEvent, FocusKind,
+    MsaaKnown, Origin, Property, Relative, UiaKind, UiaKnown, WindowRule,
 };
 
 use crate::action::{EventWord, OnEvent};
 use crate::early::early_refusal;
+use crate::matcher::is_of;
 use crate::names::{Fact, FactOf};
 use crate::uses::{Used, Uses};
 
@@ -135,10 +136,10 @@ impl Moment {
             Self::Arrived(Event::Uia(_)) => {
                 why("Core makes no read there, so only what the event carries is known")
             }
-            Self::Arrived(Event::Msaa(_)) => why(
-                "it is judged before any read, so only facts of the window, `object-id`, \
-                 `child-id` and `is-window-content` are known",
-            ),
+            Self::Arrived(event @ Event::Msaa(_)) => Some(format!(
+                "it is judged before any read, so only facts of the window, {} are known",
+                all_carried_by(event)
+            )),
             Self::FocusRead(_) => match used {
                 Used::Fact(fact) if is_after_focus(fact) => Some(format!(
                     "{} are not read before an MSAA focus is accepted",
@@ -163,10 +164,26 @@ fn is_after_focus(fact: Fact) -> bool {
 
 /// Every such fact, as a refusal lists them.
 fn all_after_focus() -> String {
-    let names: Vec<_> = Fact::all()
-        .filter(|fact| is_after_focus(*fact))
-        .map(Fact::name)
-        .collect();
+    let after = Fact::all().filter(|fact| is_after_focus(*fact));
+    and(&after.map(|fact| fact.name().to_owned()).collect::<Vec<_>>())
+}
+
+/// Every fact that an MSAA event brings of itself, then of its control, as a
+/// refusal lists them after those of the window. Every event rule names the kind.
+fn all_carried_by(event: Event) -> String {
+    let msaa = Ok(Backends::Only(Backend::Msaa));
+    let (of_control, of_event): (Vec<_>, Vec<_>) = Fact::all()
+        .filter(|fact| fact.row().is_carried_by(event) && is_of(fact.of(), msaa))
+        .filter(|fact| fact.of() != FactOf::Window && *fact != Fact::Kind)
+        .partition(|fact| matches!(fact.of(), FactOf::Control | FactOf::MsaaControl));
+    let names = of_event.into_iter().chain(of_control);
+    and(&names
+        .map(|fact| format!("`{}`", fact.name()))
+        .collect::<Vec<_>>())
+}
+
+/// These names as one list in a sentence.
+fn and(names: &[String]) -> String {
     match names.split_last() {
         Some((last, before)) if !before.is_empty() => format!("{} and {last}", before.join(", ")),
         Some(_) | None => names.concat(),

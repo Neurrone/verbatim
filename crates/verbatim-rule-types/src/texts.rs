@@ -2,14 +2,15 @@
 
 use verbatim_model::property::PropertyId;
 
-use crate::known::{MsaaKnown, Says, UiaKnown};
+use crate::known::{MsaaKnown, Says, UiaGives, UiaKnown};
 
 /// Makes [`Text`], and [`SpokenText`] and [`EarlyText`] of its first two groups.
-/// A text stands in the group of who has it.
+/// A text stands in the group of who has it. One of both interfaces that is not
+/// spoken, or of MSAA alone, has none yet: it needs a new group.
 macro_rules! texts {
     (
         Spoken { $($spoken:ident = $spoken_name:literal:
-            $spoken_property:ident, $spoken_known:ident, $spoken_says:ident;)+ }
+            $spoken_property:ident, $spoken_known:ident, $spoken_given:ident, $spoken_says:ident;)+ }
         Listener { $($early:ident = $early_name:literal:
             $early_property:ident, $early_says:ident;)+ }
         Uia { $($uia:ident = $uia_name:literal:
@@ -65,6 +66,16 @@ macro_rules! texts {
                 }
             }
 
+            /// Whether UI Automation always gives it. Only a spoken text can be
+            /// tested for being missing, so the others count as always given.
+            #[must_use]
+            pub const fn uia_gives(self) -> UiaGives {
+                match self {
+                    $(Self::$spoken => UiaGives::$spoken_given,)+
+                    $(Self::$early)|+ | $(Self::$uia)|+ => UiaGives::Always,
+                }
+            }
+
             /// What a test of it says of the control.
             #[must_use]
             pub const fn says(self) -> Says {
@@ -104,13 +115,14 @@ macro_rules! texts {
 }
 
 // A row: the text's name in a rule file; the property that holds it; when UI
-// Automation has it; and what a test of it says of the control.
+// Automation has it; whether it always gives it, for a spoken one; and what a test
+// of it says of the control.
 texts! {
     // Of a control in both interfaces, and spoken.
     Spoken {
-        Name = "name": Name, Event, Which;
-        Value = "value": Value, Turn, Which;
-        Description = "description": Description, Turn, Nothing;
+        Name = "name": Name, Event, Always, Which;
+        Value = "value": Value, Turn, Sometimes, Which;
+        Description = "description": Description, Turn, Always, Nothing;
     }
     // Of a UI Automation element alone, and brought by every event the listener
     // hears, so that a refusal of Verbatim's own that names it is judged there.
@@ -122,5 +134,24 @@ texts! {
     Uia {
         Framework = "framework": FrameworkId, Event, Where;
         ProviderDescription = "provider-description": ProviderDescription, Event, Nothing;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::property::PROPERTIES;
+
+    use super::Text;
+
+    /// A text named as a property is held by that one. The others have a name of
+    /// their own in rule files.
+    #[test]
+    fn a_text_with_a_propertys_name_is_held_by_it() {
+        for text in Text::ALL {
+            let name = text.name().replace('-', " ");
+            if let Some(named) = PROPERTIES.iter().find(|each| each.name == name) {
+                assert_eq!(text.property(), named.id, "{name}");
+            }
+        }
     }
 }

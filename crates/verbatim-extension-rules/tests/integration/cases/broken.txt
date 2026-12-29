@@ -124,23 +124,23 @@ action.backend: is not an action; the line `backend = ...` must stand above `[co
 
 # an any-application rule that names no class
 any both | role = "pane"
-match: in an any-application file must directly name a class, framework, automation id or activity; one inside a `not` does not count, nor one with only `missing` or `blank`
+match: in an any-application file must directly name one of automation-id, uia-class-name, framework, window-class, raw-window-class, unwrapped-window-class, top-level-window-class, parent-window-class, activity; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # an any-application rule that names no class only on a relative
 any both | role = "pane" ; parent = { window-class = "a" }
-match: in an any-application file must directly name a class, framework, automation id or activity; one inside a `not` does not count, nor one with only `missing` or `blank`
+match: in an any-application file must directly name one of automation-id, uia-class-name, framework, window-class, raw-window-class, unwrapped-window-class, top-level-window-class, parent-window-class, activity; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # an any-application rule that names no class only in a denial
 any both | not = { window-class = "a" }
-match: in an any-application file must directly name a class, framework, automation id or activity; one inside a `not` does not count, nor one with only `missing` or `blank`
+match: in an any-application file must directly name one of automation-id, uia-class-name, framework, window-class, raw-window-class, unwrapped-window-class, top-level-window-class, parent-window-class, activity; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # an any-application rule that names no class only in one of two branches
 any both | any-of = [{ window-class = "a" }, { role = "pane" }]
-match: in an any-application file must directly name a class, framework, automation id or activity; one inside a `not` does not count, nor one with only `missing` or `blank`
+match: in an any-application file must directly name one of automation-id, uia-class-name, framework, window-class, raw-window-class, unwrapped-window-class, top-level-window-class, parent-window-class, activity; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # an any-application rule that names no class only as missing
 any both | parent-window-class.missing = true
-match: in an any-application file must directly name a class, framework, automation id or activity; one inside a `not` does not count, nor one with only `missing` or `blank`
+match: in an any-application file must directly name one of automation-id, uia-class-name, framework, window-class, raw-window-class, unwrapped-window-class, top-level-window-class, parent-window-class, activity; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # no kind
 both | role = "pane" | event = "refuse"
@@ -692,7 +692,7 @@ action.read-class-as: must be a class name, or a part of one: { after = ..., bef
 
 # set, an unknown property
 both | role = "pane" | set.states = "busy"
-action.set.states: cannot be changed; there are role, name, value, description, presentation, level, announced-as-container
+action.set.states: cannot be changed; there are name, value, description, role, presentation, level, announced-as-container
 
 # transform, a property it cannot change
 both | role = "pane" | transform.role = "strip-ampersand"

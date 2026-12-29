@@ -6,10 +6,10 @@ use verbatim_model::Backend;
 use verbatim_rule_types::{
     AttributeFact, AttributeTest, Backends, ChildCount, ClassFact, EventFact, EventRuleFact,
     FocusTest, MOST_STEPS, Matcher, ObjectFact, OneOrMore, OneStep, Origin, Relative, SpokenText,
-    Step, Text, TextTest, Vocabulary as _, WindowClass, WindowFact,
+    Step, Text, TextTest, UiaGives, Vocabulary as _, WindowClass, WindowFact,
 };
 
-use crate::absence::{Absence, Tested, is_only_absence, missing_of_window, split};
+use crate::absence::{Absence, Tested, blank, is_only_absence, missing_of_window, split};
 use crate::action::{OnWindow, Subject, is_event_word, kind_with};
 use crate::advice::{by_one_of_identifying, denial, denied_child, outside};
 use crate::built_in::seen_by_built_in_rules;
@@ -696,16 +696,12 @@ impl MatchParser<'_, '_> {
         let name = fact.name();
         let here = format!("{path}.{}", absence.name());
         if absence == Absence::Blank {
-            return if let Fact::Text(text) = fact {
-                Ok(ObjectFact::Blank(text).into())
-            } else if fact == Fact::Activity {
-                Ok(EventFact::BlankActivity.into())
-            } else {
+            return blank(fact).ok_or_else(|| {
                 let reason = format!("`{name}` is not a text, so it cannot be blank");
-                Err(self.report.refuse(&here, reason))
-            };
+                self.report.refuse(&here, reason)
+            });
         }
-        if matches!(fact, Fact::Text(_) | Fact::Activity) {
+        if blank(fact).is_some() {
             self.never_missing(fact, is, &here)?;
         }
         self.backends?;
@@ -810,7 +806,9 @@ impl MatchParser<'_, '_> {
             Ok(Backends::Both) => text.of() == FactOf::Control,
             Ok(Backends::Only(Backend::Msaa)) | Err(Refused { .. }) => false,
         };
-        text != Fact::Text(Text::Value) && is_judged_there
+        let is_sometimes_given =
+            matches!(text, Fact::Text(text) if text.uia_gives() == UiaGives::Sometimes);
+        is_judged_there && !is_sometimes_given
     }
 
     /// Refuses `missing` for a text UI Automation always gives, if the rule

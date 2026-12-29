@@ -30,9 +30,12 @@ pub(crate) enum FactOf {
 #[derive(Clone, Copy)]
 pub(crate) struct Row {
     pub(crate) of: FactOf,
-    /// When UI Automation has it, or `None` if it never does.
+    /// When a UI Automation element or its event has it, or `None` for a fact of
+    /// MSAA's controls alone. It is the moment only: a fact of an MSAA event has one
+    /// here too, and `of` tells the interface.
     uia: Option<UiaKnown>,
-    /// When MSAA has it, or `None` if it never does.
+    /// When an MSAA object or its event has it, or `None` for a fact of UI
+    /// Automation's controls alone. It is the moment only, as `uia` is.
     pub(crate) msaa: Option<MsaaKnown>,
     pub(crate) says: Says,
     /// Which events have it, for one that some of a backend's lack.

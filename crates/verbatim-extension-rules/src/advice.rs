@@ -146,6 +146,14 @@ pub(crate) fn of_two_lines(key: &str) -> String {
     )
 }
 
+/// The facts of which a rule for every application names one, each saying where to
+/// look for its control.
+pub(crate) fn one_of_findable() -> String {
+    let findable = Fact::all().filter(|fact| fact.row().says.is_where());
+    let names: Vec<_> = findable.map(Fact::name).collect();
+    format!("one of {}; {NOT_COUNTED}", names.join(", "))
+}
+
 /// How a rule that reads another control says which controls it is about, of
 /// the facts it can name.
 pub(crate) fn by_one_of_identifying(is_known: impl Fn(Fact) -> bool) -> String {

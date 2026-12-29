@@ -11,7 +11,7 @@ use verbatim_rule_types::{
 use crate::action::{
     self, EventAct, EventWord, OnEvent, Subject, WindowAction, backend, kind_with,
 };
-use crate::advice::{NOT_COUNTED, by_one_of_identifying, is_control};
+use crate::advice::{by_one_of_identifying, is_control, one_of_findable};
 use crate::kinds::KindParser;
 use crate::matcher::{MatchParser, is_of};
 use crate::moment::{Judged, Moment};
@@ -228,8 +228,8 @@ impl<'s> RuleParser<'_, 's> {
             && !names_directly(matched, is_findable)
         {
             let reason = format!(
-                "in an any-application file must directly name a class, framework, automation id \
-                 or activity; {NOT_COUNTED}"
+                "in an any-application file must directly name {}",
+                one_of_findable()
             );
             self.report.refuse("match", reason);
         }
