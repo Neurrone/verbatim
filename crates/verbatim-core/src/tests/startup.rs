@@ -72,8 +72,8 @@ pub(super) fn answered(rig: &mut Rig, read: FocusWindowRead) -> Did {
 /// What Core `did` was to read the focus again for the listener, before any is
 /// committed: it finds none, which it logs.
 #[track_caller]
-pub(super) fn read_again_finds_none(rig: &mut Rig, did: Did) {
-    assert_eq!(did, [READS]);
+pub(super) fn read_again_finds_none(rig: &mut Rig, did: &Did) {
+    assert_eq!(*did, [READS]);
     answered(rig, FocusWindowRead::Gone).nothing();
 }
 

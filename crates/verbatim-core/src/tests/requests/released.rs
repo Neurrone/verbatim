@@ -164,7 +164,7 @@ fn an_ended_readers_element_in_a_record_is_held_of_no_later_run() {
     assert_eq!(rig.step(Input::PipeEnded(ended)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
     let did = rig.ready(Peer::Listener);
-    crate::tests::startup::read_again_finds_none(&mut rig, did);
+    crate::tests::startup::read_again_finds_none(&mut rig, &did);
     let kept = rig.read(|core| core.features.probe.elements()[0].0.object().of());
     assert_eq!(kept, ended, "the record has it yet");
     assert_eq!(rig.kept(Peer::Listener), ids(&[]));

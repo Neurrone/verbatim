@@ -78,7 +78,7 @@ fn a_listener_whose_registration_is_not_answered_is_run_again_once() {
         assert_eq!(passed, RESTARTS, "{label}");
         assert_eq!(starts(&mut rig), opening(), "{label}");
         let did = rig.answer(Peer::Listener, registered());
-        crate::tests::startup::read_again_finds_none(&mut rig, did);
+        crate::tests::startup::read_again_finds_none(&mut rig, &did);
         assert_eq!(rig.decided(), ["no object Gone"], "{label}");
         rig.pass(Duration::from_mins(1)).nothing();
     }
