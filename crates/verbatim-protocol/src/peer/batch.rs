@@ -14,7 +14,7 @@ use verbatim_names_ids::NamesIds;
 pub use super::condition::{
     BatchStep, Condition, Conditioned, Guard, Holds, StepHolds, TextCondition, When,
 };
-use super::declare::{Field, Ruled, Rules, job_step, no_probes, only_points, steps, unbounded};
+use super::declare::{Field, Ruled, Rules, job_step, steps};
 pub use super::fields::{
     ControlStart, EndEdge, FormattedText, Inner, ListedText, MAX_CONTROLS, MAX_OPENING, MAX_RUNS,
     Piece, PlainText, ReaderFields, ReaderFormattedChunks, StartEdge, TextRun,
@@ -22,8 +22,8 @@ pub use super::fields::{
 use super::ids::names_no_ids;
 pub use super::matcher::Matcher;
 use super::message::Time;
-use super::outcome::Probes as _;
 pub use super::outcome::{Missing, Results, StepOutcome};
+use super::outcome::{Probes, no_probes};
 use super::program::NonEmpty;
 pub use super::properties::ReadSet;
 use super::reference::{
@@ -202,11 +202,8 @@ steps! {
             /// The properties.
             set: ReadSet<NodeRef>,
         } => ReaderNodeAnswer<NodeRef> [by_hand]: Rules {
-            within: unbounded,
-            needs: only_points,
             gives: Gives::Nodes,
-            probes: |read| read.probe().into_iter().collect(),
-            acts: false,
+            ..Rules::reads()
         },
         /// Whether the subject matches.
         Test {
@@ -215,11 +212,8 @@ steps! {
             /// The test.
             matcher: Matcher,
         } => ReaderTested [turned Tested]: Rules {
-            within: unbounded,
-            needs: only_points,
             gives: Gives::Nodes,
-            probes: |tested| tested.node.probe().into_iter().collect(),
-            acts: false,
+            ..Rules::reads()
         },
         /// Which of the nodes Core names the subject is, by its place among
         /// them.
@@ -229,11 +223,8 @@ steps! {
             /// The nodes, at least one.
             candidates: Candidates,
         } => Option<u32> [same]: Rules {
-            within: unbounded,
-            needs: only_points,
             gives: Gives::Found,
-            probes: no_probes,
-            acts: false,
+            ..Rules::reads()
         },
         /// The subject's default action.
         Activate {
@@ -257,11 +248,8 @@ steps! {
             /// Whether the caret's character offset is answered.
             char_offset: bool,
         } => ReaderCaretAt [turned CaretAt]: Rules {
-            within: unbounded,
-            needs: only_points,
             gives: Gives::Found,
-            probes: no_probes,
-            acts: false,
+            ..Rules::reads()
         },
         /// Units of text from a point.
         ReadText {
@@ -283,11 +271,8 @@ steps! {
             /// Whether the first chunk's character offset is answered.
             char_offset: bool,
         } => ReaderChunks [turned Chunks]: Rules {
-            within: |step| (1..=if step.whole { MAX_WHOLE_UNITS } else { MAX_UNITS }).contains(&step.count),
-            needs: only_points,
-            gives: Gives::Nothing,
-            probes: no_probes,
-            acts: false,
+            within: Some(|step| (1..=if step.whole { MAX_WHOLE_UNITS } else { MAX_UNITS }).contains(&step.count)),
+            ..Rules::reads()
         },
         /// Units of text with the controls they are in and their formatting:
         /// NVDA's `getTextWithFields` (`textInfos/__init__.py` 449).
@@ -308,11 +293,8 @@ steps! {
             /// Whether the first chunk's character offset is answered.
             char_offset: bool,
         } => ReaderFormattedChunks [by_hand]: Rules {
-            within: |step| (1..=MAX_UNITS).contains(&step.count),
-            needs: only_points,
-            gives: Gives::Nothing,
-            probes: |read| read.probes(),
-            acts: false,
+            within: Some(|step| (1..=MAX_UNITS).contains(&step.count)),
+            ..Rules::reads()
         },
         /// The text between two points.
         ReadRange {
@@ -340,17 +322,14 @@ steps! {
             /// words, once an end has moved.
             whole: bool,
         } => SelectionDifference [same]: Rules {
-            within: unbounded,
-            needs: |step| {
+            needs: Some(|step| {
                 let before = match step.before {
                     Before::SelectionOf(place) => Some((place, OpKind::Caret)),
                     Before::Baseline(_) => None,
                 };
                 [(step.after, OpKind::Caret)].into_iter().chain(before).collect()
-            },
-            gives: Gives::Nothing,
-            probes: no_probes,
-            acts: false,
+            }),
+            ..Rules::reads()
         },
         /// Select the text between two points; two equal ones move the caret.
         /// Answers when the selection began.
@@ -397,11 +376,8 @@ steps! {
             /// Whether the landing's character offset is answered.
             char_offset: bool,
         } => ReaderMoved [turned Moved]: Rules {
-            within: unbounded,
-            needs: only_points,
             gives: Gives::Found,
-            probes: no_probes,
-            acts: false,
+            ..Rules::reads()
         },
         /// Search the text from a point, the nearest match first.
         FindText {
@@ -423,15 +399,12 @@ steps! {
             /// The most calls, at least one and at most [`MAX_FIND_CALLS`].
             calls: NonZeroU8,
         } => Vec<FoundText> [same]: Rules {
-            within: |step| {
+            within: Some(|step| {
                 step.read >= 1
                     && step.limit.get() <= MAX_FIND_MATCHES
                     && step.calls.get() <= MAX_FIND_CALLS
-            },
-            needs: only_points,
-            gives: Gives::Nothing,
-            probes: no_probes,
-            acts: false,
+            }),
+            ..Rules::reads()
         },
         /// A terminal's colours, by its screen's rows, read through UI
         /// Automation's text alone (`matrix.txt`, its row), so its subject is an
@@ -444,11 +417,8 @@ steps! {
             /// The [`ReadText`] of its top line, whose length is a row's.
             top: StepPlace,
         } => Vec<Vec<TerminalColourRun>> [same]: Rules {
-            within: unbounded,
-            needs: |step| vec![(step.screen, OpKind::Visible), (step.top, OpKind::ReadText)],
-            gives: Gives::Nothing,
-            probes: no_probes,
-            acts: false,
+            needs: Some(|step| vec![(step.screen, OpKind::Visible), (step.top, OpKind::ReadText)]),
+            ..Rules::reads()
         },
         /// Whether a point lies before, at or after another.
         ComparePoints {
@@ -661,4 +631,22 @@ names_no_ids!(
     Vitals,
     Verdict,
     EffectTest,
+);
+
+no_probes!(
+    (),
+    u32,
+    Time,
+    Order,
+    Located,
+    RangeText,
+    FoundText,
+    ActionName,
+    ReaderMoved,
+    ReaderChunks,
+    ReaderCaretAt,
+    ReaderVisibleText,
+    ReaderSentenceMoved,
+    TerminalColourRun,
+    SelectionDifference,
 );

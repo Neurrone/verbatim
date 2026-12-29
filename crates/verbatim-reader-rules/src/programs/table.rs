@@ -25,9 +25,7 @@
 //!    fields, its answer, the form Core has it in, and its rules. One that answers a
 //!    point a later step may start from adds it to `PointOf`.
 //! 2. `crates/verbatim-windows-calls/src/api/program.rs`: its `Shape` and its
-//!    `StepRead`, and for such a point, its `Of`, and the shape that reads it in
-//!    `Of::read_by`. Only here is a miss unnamed: a point left out there starts no
-//!    step.
+//!    `StepRead`, and for such a point, its `Of`, which `Of::read_by` says its shape reads.
 //! 3. `crates/verbatim-live/src/program/steps.rs`: its instructions and registers.
 //! 4. `crates/verbatim-reader-rules/src/execute/steps.rs`: its line in the table,
 //!    `always_fits` or `goes_on`, its shape, and its reads by calls and by window

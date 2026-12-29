@@ -4,7 +4,6 @@
 
 use std::num::NonZeroU8;
 
-use verbatim_model::objects::Probe;
 use verbatim_model::{FormatSet, TextMovement, TextUnit};
 
 use super::batch::{Before, Candidates, Gives, Matcher, OpKind, Point, StepPlace, Through};
@@ -12,32 +11,33 @@ use super::properties::ReadSet;
 use super::reference::ReaderRef;
 use super::subject::{Slot, Subject};
 
-/// What a batch must hold for a step `S` answered `A`, beside its points, which
-/// its fields' types name.
-pub(super) struct Rules<S, A> {
+/// The earlier steps that a step `S` names beside its points, each with its kind.
+type Needs<S> = fn(&S) -> Vec<(StepPlace, OpKind)>;
+
+/// What a batch must hold for a step `S`, beside its points, which its fields'
+/// types name. The crate does not compile when a field's type asks for a rule
+/// that is `None` here ([`Field::ASKS`]).
+pub(super) struct Rules<S> {
     /// Whether its counts, depths and times are within their bounds.
-    pub within: fn(&S) -> bool,
-    /// The earlier steps it names beside its points, each with its kind.
-    pub needs: fn(&S) -> Vec<(StepPlace, OpKind)>,
+    pub within: Option<fn(&S) -> bool>,
+    /// The earlier steps it names beside its points.
+    pub needs: Option<Needs<S>>,
     /// What of its answer a later step may name.
     pub gives: Gives,
-    /// The provider probes its answer carries.
-    pub probes: fn(&A) -> Vec<Probe>,
     /// Whether it acts on the application: it begins a job of its own, so that a
     /// `Cancel` read before it is in time, it fails once its request's due has
     /// passed, and a program that runs it ends after it.
     pub acts: bool,
 }
 
-impl<S, A> Rules<S, A> {
-    /// A step that only reads: no bound, no earlier step but by its points,
-    /// nothing a later step may name but its points, and no probe.
+impl<S> Rules<S> {
+    /// A step that only reads: nothing to bound, no earlier step but by its
+    /// points, and nothing a later step may name but its points.
     pub(super) const fn reads() -> Self {
         Self {
-            within: unbounded,
-            needs: only_points,
+            within: None,
+            needs: None,
             gives: Gives::Nothing,
-            probes: no_probes,
             acts: false,
         }
     }
@@ -45,59 +45,70 @@ impl<S, A> Rules<S, A> {
     /// The same of a step that acts on the application.
     pub(super) const fn acts() -> Self {
         Self {
-            within: unbounded,
-            needs: only_points,
+            within: None,
+            needs: None,
             gives: Gives::Nothing,
-            probes: no_probes,
             acts: true,
+        }
+    }
+
+    /// Whether they hold what a field of the step asks.
+    pub(super) const fn answer(&self, asks: Asks) -> bool {
+        match asks {
+            Asks::Nothing => true,
+            Asks::Bound => self.within.is_some(),
+            Asks::Steps => self.needs.is_some(),
         }
     }
 }
 
-/// [`Rules::within`] of a step with no count, depth or time to bound.
-pub(super) const fn unbounded<S>(_: &S) -> bool {
-    true
-}
-
-/// [`Rules::needs`] of a step that names earlier ones only by its points.
-pub(super) const fn only_points<S>(_: &S) -> Vec<(StepPlace, OpKind)> {
-    Vec::new()
-}
-
-/// [`Rules::probes`] of a step whose answer holds no node.
-pub(super) const fn no_probes<A>(_: &A) -> Vec<Probe> {
-    Vec::new()
+/// Which rule a field asks its step for, by its type.
+#[derive(Clone, Copy)]
+pub(super) enum Asks {
+    /// None: each of its values may travel.
+    Nothing,
+    /// [`Rules::within`]: it is a number.
+    Bound,
+    /// [`Rules::needs`]: it names an earlier step, and not by a point.
+    Steps,
 }
 
 /// A step's rules, from its row.
 pub(super) trait Ruled: Sized {
-    /// Its answer, as a reader writes it.
-    type Told;
     /// Its rules.
-    const RULES: Rules<Self, Self::Told>;
+    const RULES: Rules<Self>;
     /// The points its fields name.
     fn points(&self) -> Vec<&Point>;
 }
 
-/// A field of a step, by the points it names.
+/// A field of a step, by what its type says of the step.
 pub(super) trait Field {
+    /// The rule it asks for.
+    const ASKS: Asks;
+
     /// Its points, added to `points`.
     fn name<'a>(&'a self, points: &mut Vec<&'a Point>);
 }
 
 impl Field for Point {
+    const ASKS: Asks = Asks::Nothing;
+
     fn name<'a>(&'a self, points: &mut Vec<&'a Point>) {
         points.push(self);
     }
 }
 
 impl Field for Through {
+    const ASKS: Asks = Asks::Nothing;
+
     fn name<'a>(&'a self, points: &mut Vec<&'a Point>) {
         points.extend([&self.start, &self.end]);
     }
 }
 
 impl<F: Field> Field for Option<F> {
+    const ASKS: Asks = F::ASKS;
+
     fn name<'a>(&'a self, points: &mut Vec<&'a Point>) {
         if let Some(field) = self {
             field.name(points);
@@ -105,19 +116,23 @@ impl<F: Field> Field for Option<F> {
     }
 }
 
-/// Fields that name no point.
+/// Fields that name no point, by the rule they ask for.
 macro_rules! no_points {
-    ($($type:ident $(<$param:ident $(: $bound:ident)?>)?),+ $(,)?) => {
+    ($asks:ident: $($type:ident $(<$param:ident $(: $bound:ident)?>)?),+ $(,)?) => {
         $(impl $(<$param $(: $bound)?>)? Field for $type $(<$param>)? {
+            const ASKS: Asks = Asks::$asks;
+
             fn name<'a>(&'a self, _points: &mut Vec<&'a Point>) {}
         })+
     };
 }
 
 no_points!(
-    bool, u8, u16, String, NonZeroU8, FormatSet, TextMovement, TextUnit, StepPlace, Before,
-    Candidates, Matcher, Subject<R: Slot>, ReaderRef<R>, ReadSet<R>,
+    Nothing: bool, String, FormatSet, TextMovement, TextUnit, Candidates, Matcher,
+    Subject<R: Slot>, ReaderRef<R>, ReadSet<R>,
 );
+no_points!(Bound: u8, u16, NonZeroU8);
+no_points!(Steps: StepPlace, Before);
 
 /// Implements [`Step`](super::step::Step) for a step whose answer Core takes as
 /// it comes (`same`), or whose references Core then holds (`turned`). One that
@@ -309,8 +324,8 @@ macro_rules! steps {
             /// Whether its counts, depths and times are within their bounds.
             pub(super) fn within_bounds(&self) -> bool {
                 match self {
-                    $( Self::$object(step) => (<$object as Ruled>::RULES.within)(step), )+
-                    $( Self::$text(step) => (<$text as Ruled>::RULES.within)(step), )+
+                    $( Self::$object(step) => <$object as Ruled>::RULES.within.is_none_or(|within| within(step)), )+
+                    $( Self::$text(step) => <$text as Ruled>::RULES.within.is_none_or(|within| within(step)), )+
                     // A walk's bounds are its types' own.
                     $( Self::$walk(_) => true, )+
                 }
@@ -328,8 +343,8 @@ macro_rules! steps {
             /// The earlier steps it names beside its points and its subject.
             pub(super) fn needs(&self) -> Vec<(StepPlace, OpKind)> {
                 match self {
-                    $( Self::$object(step) => (<$object as Ruled>::RULES.needs)(step), )+
-                    $( Self::$text(step) => (<$text as Ruled>::RULES.needs)(step), )+
+                    $( Self::$object(step) => <$object as Ruled>::RULES.needs.map(|needs| needs(step)).unwrap_or_default(), )+
+                    $( Self::$text(step) => <$text as Ruled>::RULES.needs.map(|needs| needs(step)).unwrap_or_default(), )+
                     $( Self::$walk(_) => Vec::new(), )+
                 }
             }
@@ -339,8 +354,8 @@ macro_rules! steps {
             /// The provider probes this answer carries.
             pub(super) fn probes(&self) -> Vec<Probe> {
                 match self {
-                    $( Self::$object(done) => (<$object as Ruled>::RULES.probes)(done), )+
-                    $( Self::$text(done) => (<$text as Ruled>::RULES.probes)(done), )+
+                    $( Self::$object(done) => done.probes(), )+
+                    $( Self::$text(done) => done.probes(), )+
                     $( Self::$walk(done) => done.probes(), )+
                 }
             }
@@ -374,8 +389,7 @@ macro_rules! steps {
         }
 
         impl Ruled for $step {
-            type Told = $answer;
-            const RULES: Rules<Self, $answer> = $rules;
+            const RULES: Rules<Self> = $rules;
 
             fn points(&self) -> Vec<&Point> {
                 let mut points = Vec::new();
@@ -383,6 +397,12 @@ macro_rules! steps {
                 points
             }
         }
+
+        $( const _: () = assert!(
+            <$step as Ruled>::RULES.answer(<$type as Field>::ASKS),
+            concat!("the rules of `", stringify!($step), "` do not say what its field `",
+                stringify!($field), "` asks: `within` of a number, `needs` of an earlier step"),
+        ); )*
 
         job_step!($step, $answer, $($core)+);
     )+ };

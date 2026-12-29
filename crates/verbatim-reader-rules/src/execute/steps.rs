@@ -213,9 +213,19 @@ pub(crate) fn fusable(step: &Op) -> Option<Fused<'_>> {
     if !matches!(step.when(), When::Always) {
         return None;
     }
-    // A step that is no text's runs by calls.
-    let Part::Text(op) = step.part() else {
-        return None;
+    let op = match step.part() {
+        Part::Text(op) => op,
+        // They run by calls.
+        Part::Read(_)
+        | Part::Test(_)
+        | Part::IsOneOf(_)
+        | Part::Activate(_)
+        | Part::TakeFocus(_)
+        | Part::PathFrom(_)
+        | Part::UiaControllerFor(_)
+        | Part::Ancestors(_)
+        | Part::Subtree(_)
+        | Part::Resume(_) => return None,
     };
     Some(match op {
         TextOp::Caret(caret) => Fused::Caret(caret),

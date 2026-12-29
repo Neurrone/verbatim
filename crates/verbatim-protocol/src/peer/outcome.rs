@@ -12,7 +12,7 @@ use super::failure::Failure;
 use super::ids::names_no_ids;
 use super::reference::NodeRef;
 use super::subject::Slot;
-use super::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer, SubtreeAnswer};
+use super::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer, ReaderTested, SubtreeAnswer};
 
 /// What a step found not there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,9 +65,8 @@ impl Results {
     }
 }
 
-impl ReaderPathAnswer<NodeRef> {
-    /// The provider probes this answer carries.
-    pub(super) fn probes(&self) -> Vec<Probe> {
+impl Probes for ReaderPathAnswer<NodeRef> {
+    fn probes(&self) -> Vec<Probe> {
         match self {
             Self::Missed { .. } | Self::Msaa { .. } => Vec::new(),
             Self::Node(node) => node.probe().into_iter().collect(),
@@ -75,38 +74,66 @@ impl ReaderPathAnswer<NodeRef> {
     }
 }
 
-/// The probes of nodes' reads.
+/// The provider probes an answer carries, said of each answer's type, so that a
+/// step whose answer holds a node cannot leave them out.
 pub(super) trait Probes {
     /// Them.
     fn probes(&self) -> Vec<Probe>;
 }
 
-impl<R: Slot> Probes for Vec<ReaderNodeAnswer<R>> {
+/// Answers that hold no node.
+macro_rules! no_probes {
+    ($($type:ty),+ $(,)?) => {
+        $(impl $crate::peer::outcome::Probes for $type {
+            fn probes(&self) -> Vec<Probe> {
+                Vec::new()
+            }
+        })+
+    };
+}
+pub(super) use no_probes;
+
+impl<T: Probes> Probes for Vec<T> {
     fn probes(&self) -> Vec<Probe> {
-        self.iter().filter_map(ReaderNodeAnswer::probe).collect()
+        self.iter().flat_map(Probes::probes).collect()
     }
 }
 
-impl super::fields::ReaderFormattedChunks {
-    /// The provider probes this answer carries.
-    pub(super) fn probes(&self) -> Vec<Probe> {
+impl<T: Probes> Probes for Option<T> {
+    fn probes(&self) -> Vec<Probe> {
+        self.iter().flat_map(Probes::probes).collect()
+    }
+}
+
+impl<R: Slot> Probes for ReaderNodeAnswer<R> {
+    fn probes(&self) -> Vec<Probe> {
+        self.probe().into_iter().collect()
+    }
+}
+
+impl Probes for ReaderTested {
+    fn probes(&self) -> Vec<Probe> {
+        self.node.probes()
+    }
+}
+
+impl Probes for super::fields::ReaderFormattedChunks {
+    fn probes(&self) -> Vec<Probe> {
         let chunks = self.chunks.iter();
         let controls = chunks.flat_map(|chunk| chunk.fields().controls());
         controls.filter_map(ReaderNodeAnswer::probe).collect()
     }
 }
 
-impl super::walk_answers::ReaderCrossingWalkAnswer {
-    /// The provider probes this answer carries.
-    pub(super) fn probes(&self) -> Vec<Probe> {
+impl Probes for super::walk_answers::ReaderCrossingWalkAnswer {
+    fn probes(&self) -> Vec<Probe> {
         let read = self.nodes.iter().filter_map(ReaderNodeAnswer::probe);
         self.probes.iter().copied().chain(read).collect()
     }
 }
 
-impl SubtreeAnswer {
-    /// The provider probes this answer carries.
-    pub(super) fn probes(&self) -> Vec<Probe> {
+impl Probes for SubtreeAnswer {
+    fn probes(&self) -> Vec<Probe> {
         match self {
             Self::Tree(tree) => {
                 let read = tree.nodes.iter().filter_map(|each| each.node.probe());
