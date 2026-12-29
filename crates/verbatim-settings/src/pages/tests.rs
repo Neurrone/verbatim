@@ -36,6 +36,18 @@ fn each_setting_is_on_one_page_or_has_a_reason_for_none() {
     assert_eq!(placed, keys);
 }
 
+/// Each setting's key is named on the page of the file's format, as code. A key that
+/// another section has too is found by either's name.
+#[test]
+fn each_setting_is_named_on_the_page_of_the_files_format() {
+    const PAGE: &str = "books/dev/src/reference/settings-format.md";
+    let text = include_str!("../../../../books/dev/src/reference/settings-format.md");
+    for (key, _) in settings() {
+        let name = key.rsplit('.').next().unwrap();
+        assert!(text.contains(&format!("`{name}`")), "{PAGE} lacks {key}");
+    }
+}
+
 /// The settings take every value a control gives, and refuse one past an end of a
 /// number, so that a control neither fails on OK nor leaves out a value.
 #[test]

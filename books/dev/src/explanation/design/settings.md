@@ -103,7 +103,7 @@ The GUI builds its windows from [`crates/verbatim-settings/src/pages.rs`](https:
    - Any section: a row whose type is itself a section ends with that type's `keys` in place of how it stands to NVDA's.
 2. A control on a page, or its line in `NO_CONTROL` with the reason.
 3. What reads it, which no test can tell: the review checks that something does. A part that holds a copy is told from `Shared::replace_file`. One that can refuse the value needs a request and an answer, as the audio device has.
-4. Its line in `crates/verbatim-config/src/defaults.toml`, which pins the file's text, and its entry in [Settings file format](../../reference/settings-format.md).
+4. Its line in `crates/verbatim-config/src/defaults.toml`, which pins the file's text, and its entry in [Settings file format](../../reference/settings-format.md), which a test asks for.
 
 A new section is a `section!` and its row in `Settings`.
 

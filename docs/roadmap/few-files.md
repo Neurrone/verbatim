@@ -43,7 +43,7 @@ Each item lands by itself.
 - [ ] What the replay keeps of Core's state a second time is found, and each copy goes or has its reason.
 - [ ] A sound in the mixer's store is added, started, dropped and released in one place, tried and kept only if it is simpler (`crates/verbatim-audio/src/mixer/store/`).
 - [ ] The code between a control's record and the handle that outlives a wait (`Control` and `ControlRef`, `crates/verbatim-core/src/machinery/`) names none of the facts that both hold.
-- [ ] A setting is declared once: its field, default, key and NVDA's name, then its range check. The settings file's format does not change. The box in the dialog stays in the pages' table.
+- [x] A setting is declared once: its field, default, key and NVDA's name, then its range check. The settings file's format does not change. The box in the dialog stays in the pages' table.
 - [ ] What Core does with a kind of event is one row: whom it is accepted from and what it becomes.
 - [ ] Rules are asked about a window, not a program's name, so that a new fact of a window edits no caller.
 - [ ] The further facts of a window, beside its class and control id, are one type that travels whole, and the rules' format states each fact it can name in one row. A new fact of a window that a rule can name takes 39 code files today; with the first of the two and the item above it, about 14, and a new Windows call and its rule come on top. The row is measured before either is built.
