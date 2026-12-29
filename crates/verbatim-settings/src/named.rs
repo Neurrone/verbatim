@@ -7,7 +7,7 @@ use verbatim_log::LevelSetting;
 use verbatim_model::synth::{SettingId, SynthId};
 
 use crate::dialog::{Change, Owner, Problem, SettingAt};
-use crate::nvda::{Against, MANY, SETTINGS};
+use crate::nvda::{Against, MANY, settings};
 use crate::pages::{Page, windows};
 use crate::{ConfigValue, KeysChoice, Settings};
 
@@ -15,10 +15,10 @@ use crate::{ConfigValue, KeysChoice, Settings};
 const OF_SYNTHESIZERS: &str = "speech.synth_settings";
 
 /// The key a name names.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Place<'a> {
-    /// The key as [`SETTINGS`] has it.
-    key: &'static str,
+    /// The key as [`settings`] has it.
+    key: String,
     /// How it stands to NVDA's.
     pub(crate) against: Against,
     /// The synthesizer it is of, where the key stands for one of each.
@@ -29,7 +29,7 @@ impl<'a> Place<'a> {
     /// The key `name` names. A synthesizer's id is all that stands between the
     /// key's known start and end, whatever is in it.
     pub(crate) fn of(name: &'a str) -> Option<Self> {
-        SETTINGS.iter().find_map(|&(key, against)| {
+        settings().into_iter().find_map(|(key, against)| {
             let many = match key.split_once(MANY) {
                 None if name == key => None,
                 None => return None,
@@ -43,8 +43,8 @@ impl<'a> Place<'a> {
     }
 
     /// The sections it is in, then its own name.
-    fn path(self) -> impl Iterator<Item = &'a str> {
-        let part = move |part| match self.many {
+    fn path(&self) -> impl Iterator<Item = &str> {
+        let part = |part| match self.many {
             Some(many) if part == MANY => many,
             Some(_) | None => part,
         };
@@ -52,12 +52,12 @@ impl<'a> Place<'a> {
     }
 
     /// Its value in the file's `tree`.
-    fn read(self, tree: &Value) -> Option<&Value> {
+    fn read<'tree>(&self, tree: &'tree Value) -> Option<&'tree Value> {
         self.path().try_fold(tree, |at, part| at.get(part))
     }
 
     /// `tree` with `value` there; none where what should be a section is none.
-    fn write(self, mut tree: Value, value: Value) -> Option<Value> {
+    fn write(&self, mut tree: Value, value: Value) -> Option<Value> {
         let place = self.path().try_fold(&mut tree, |at, part| {
             // A synthesizer may have no section yet.
             if at.is_null() {
@@ -256,9 +256,9 @@ impl Settings {
         let keys = self.verbatim_keys.keys.in_layout(self.keyboard.layout);
         used.verbatim_keys.keys = KeysChoice::Chosen(keys);
         let (tree, beyond) = (used.tree(), used.out_of_range());
-        let settings = SETTINGS.iter();
+        let settings = settings().into_iter();
         let settings = settings.filter(|(key, _)| *key != OF_SYNTHESIZERS);
-        let in_use = settings.filter_map(|&(key, against)| {
+        let in_use = settings.filter_map(|(key, against)| {
             let name = key.replace(MANY, synthesizer);
             let many = key.contains(MANY).then_some(synthesizer);
             let value = Place { key, against, many }.read(&tree)?;

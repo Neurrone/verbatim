@@ -12,8 +12,11 @@
 //! - A number beyond its setting's range costs only that setting, which
 //!   reads as the nearer end of the range; a save keeps the number written
 //!   ([`Bounded`]).
-//! - [`nvda::SETTINGS`] says how every key stands to NVDA's settings; a key
-//!   left out of it fails the check that Core's tests make of it.
+//! - A setting is declared once, as a row of its section, whose macros
+//!   (`declare.rs`) make of it the field, the default, its key among
+//!   [`nvda::settings`] and the check of its range. A section is itself a row of
+//!   [`Settings`]. The rows of `[reader]` are
+//!   [`verbatim_model::reader_settings`], since Core makes its keys of them too.
 //! - A setting is read and changed by its name through [`Settings::shown`] and
 //!   [`Settings::with`] alone, for the settings dialog, whose messages with Core
 //!   are [`dialog`]'s.
@@ -23,12 +26,13 @@
 //! - The Verbatim keys are the user's own or the keyboard layout's default
 //!   ([`KeysChoice`]), never none: a file that turns all three off has the
 //!   default, and [`FileRead`] says so for a warning.
-//! - The reader settings' type and the set of keys the hook acts on,
-//!   `ModifierKeys`, are `verbatim-model`'s, and the log level's is
-//!   `verbatim-log`'s, since other processes use them.
+//! - The set of keys the hook acts on, `ModifierKeys`, is `verbatim-model`'s, and
+//!   the log level's type is `verbatim-log`'s, since other processes use them. The
+//!   type of `[reader]` is `verbatim-model`'s too.
 
 #![forbid(unsafe_code)]
 
+mod declare;
 pub mod dialog;
 mod keys;
 mod named;
@@ -42,51 +46,57 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 pub use verbatim_log::LevelSetting;
 use verbatim_model::synth::{SettingValue, WholeSpeech};
-use verbatim_model::{Bounded, KeyboardLayout, OutputDevice, ReaderSettings};
+use verbatim_model::{
+    Bounded, KeyboardLayout, OutputDevice, ReaderSettings, SayAllUnit, TypingEcho,
+};
 
+use crate::declare::{Held, file, grouped_section, key, no_number, section};
+use crate::keys::WrittenKeys;
 pub use crate::keys::{KeysChoice, VerbatimKeys};
 pub use crate::named::Judge;
+use crate::nvda::{Against, MANY, Nvda, Ours, Values, same};
 pub use crate::read::FileRead;
 
-/// The `[general]` section of `settings.toml`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct GeneralConfig {
-    /// NVDA's "Play sounds when starting or exiting NVDA"
-    /// (`nvda/source/config/configSpec.py`, `playStartAndExitSounds`): whether
-    /// Verbatim plays a sound as it starts and as it exits.
-    pub play_start_and_exit_sounds: bool,
-}
-
-impl Default for GeneralConfig {
-    fn default() -> Self {
-        Self {
-            play_start_and_exit_sounds: true,
-        }
+section! {
+    /// The `[general]` section of `settings.toml`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(default)]
+    pub struct GeneralConfig {
+        /// NVDA's "Play sounds when starting or exiting NVDA"
+        /// (`nvda/source/config/configSpec.py`, `playStartAndExitSounds`): whether
+        /// Verbatim plays a sound as it starts and as it exits.
+        play_start_and_exit_sounds: bool = true,
+            same("general.playStartAndExitSounds");
     }
 }
 
-/// Keyboard configuration within `settings.toml`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct KeyboardConfig {
-    /// The active gesture-binding layout.
-    pub layout: KeyboardLayout,
-    /// NVDA's "Speech interrupt for typed characters", on by default: a
-    /// typed character cuts speech off and Shift pauses it. Off, typing
-    /// leaves speech alone and Shift no longer pauses it
-    /// (`nvda/source/keyboardHandler.py` 719 to 738,
-    /// `_get_speechEffectWhenExecuted`).
-    pub speech_interrupt_for_characters: bool,
-    /// NVDA's "Speech interrupt for Enter key", on by default: Enter cuts
-    /// speech off. Off, Enter leaves speech alone.
-    pub speech_interrupt_for_enter: bool,
-    /// NVDA's "Multiple key press timeout"
-    /// (`nvda/source/config/configSpec.py`, `multiPressTimeout`), in
-    /// milliseconds: how soon a press counts with the one before it, for a
-    /// command that differs by how often it is pressed and for the double tap
-    /// that passes a Verbatim key on.
-    pub multi_press_timeout_ms: MultiPressMs,
+section! {
+    /// Keyboard configuration within `settings.toml`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(default)]
+    pub struct KeyboardConfig {
+        /// The active gesture-binding layout.
+        layout: KeyboardLayout = KeyboardLayout::Desktop,
+            same("keyboard.keyboardLayout");
+        /// NVDA's "Speech interrupt for typed characters", on by default: a
+        /// typed character cuts speech off and Shift pauses it. Off, typing
+        /// leaves speech alone and Shift no longer pauses it
+        /// (`nvda/source/keyboardHandler.py` 719 to 738,
+        /// `_get_speechEffectWhenExecuted`).
+        speech_interrupt_for_characters: bool = true,
+            same("keyboard.speechInterruptForCharacters");
+        /// NVDA's "Speech interrupt for Enter key", on by default: Enter cuts
+        /// speech off. Off, Enter leaves speech alone.
+        speech_interrupt_for_enter: bool = true,
+            same("keyboard.speechInterruptForEnter");
+        /// NVDA's "Multiple key press timeout"
+        /// (`nvda/source/config/configSpec.py`, `multiPressTimeout`), in
+        /// milliseconds: how soon a press counts with the one before it, for a
+        /// command that differs by how often it is pressed and for the double tap
+        /// that passes a Verbatim key on.
+        multi_press_timeout_ms: MultiPressMs = MultiPressMs::new(500),
+            same("keyboard.multiPressTimeout");
+    }
 }
 
 /// How soon a press counts with the one before it, in milliseconds.
@@ -100,37 +110,20 @@ impl KeyboardConfig {
     }
 }
 
-impl Default for KeyboardConfig {
-    fn default() -> Self {
-        Self {
-            layout: KeyboardLayout::Desktop,
-            speech_interrupt_for_characters: true,
-            speech_interrupt_for_enter: true,
-            multi_press_timeout_ms: MultiPressMs::new(500),
-        }
-    }
-}
-
-/// UIA configuration within `settings.toml`, for developers: the defaults
-/// are what Verbatim should do, and a setting here is for diagnosing a
-/// provider or measuring. Read at startup
-/// and handed to each outpost as it is spawned.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct UiaConfig {
-    /// Whether outposts read a UIA focus's ancestors with a remote
-    /// operation, one round trip run inside the application's provider,
-    /// where the provider supports one (`verbatim-uia-rops`). On by
-    /// default; off forces the classic walk, one round trip per ancestor,
-    /// for diagnosing a provider and for before-and-after measurements.
-    pub remote_operations: bool,
-}
-
-impl Default for UiaConfig {
-    fn default() -> Self {
-        Self {
-            remote_operations: true,
-        }
+section! {
+    /// UIA configuration within `settings.toml`, for developers: the defaults
+    /// are what Verbatim should do, and a setting here is for diagnosing a
+    /// provider or measuring. Read at startup
+    /// and handed to each outpost as it is spawned.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(default)]
+    pub struct UiaConfig {
+        /// Whether outposts read a UIA focus's ancestors with a remote
+        /// operation, one round trip run inside the application's provider,
+        /// where the provider supports one (`verbatim-uia-rops`). On by
+        /// default; off forces the classic walk, one round trip per ancestor,
+        /// for diagnosing a provider and for before-and-after measurements.
+        remote_operations: bool = true, Against::Own;
     }
 }
 
@@ -201,30 +194,49 @@ impl From<SettingValue> for ConfigValue {
     }
 }
 
-/// Speech configuration within the base or a profile.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SpeechConfig {
-    /// Active synthesizer id, such as `onecore`.
-    pub synthesizer: Option<String>,
-    /// NVDA's "Attempt to cancel speech for expired focus events", on by
-    /// default: a focus's announcement is dropped once the focus has left it.
-    /// Off, only what stops all speech cuts it, a key or a change of window
-    /// (`nvda/source/speech/manager.py` 34 to 36,
-    /// `_shouldCancelExpiredFocusEvents`).
-    pub drop_stale_focus_speech: bool,
-    /// NVDA's "Trim leading silence in speech audio", on by default: the
-    /// silence a synthesizer starts each part of its speech with is not
-    /// played. A change holds from the next part asked for on, where NVDA's holds
-    /// from the next player it makes (`nvda/source/nvwave.py` 259 to 264).
-    pub trim_leading_silence: bool,
-    /// Per-synthesizer setting values, keyed by synthesizer id and then by
-    /// setting id, so switching synths never loses the other synth's values.
-    pub synth_settings: BTreeMap<String, BTreeMap<String, ConfigValue>>,
-    /// How each synthesizer says characters, keyed by synthesizer id
-    /// ([`Self::spelling_of`]). They are apart from `synth_settings`, each of
-    /// which is given to the synthesizer.
-    pub spelling: BTreeMap<String, SpellingConfig>,
+section! {
+    /// Speech configuration within the base or a profile.
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+    #[serde(default)]
+    pub struct SpeechConfig {
+        /// Active synthesizer id, such as `onecore`. Core tries eSpeak NG first
+        /// until one is chosen.
+        synthesizer: Option<String> = None,
+            Against::Nvda(
+                Nvda::matched("speech.synth", Values::Words(&[("null", "espeak")])).differs(
+                    "docs/parity/speech-audio.md#the-synthesizer-before-one-is-chosen",
+                    &[Ours::Default("null")],
+                ),
+            );
+        /// NVDA's "Attempt to cancel speech for expired focus events", on by
+        /// default: a focus's announcement is dropped once the focus has left it.
+        /// Off, only what stops all speech cuts it, a key or a change of window
+        /// (`nvda/source/speech/manager.py` 34 to 36,
+        /// `_shouldCancelExpiredFocusEvents`). NVDA's 0 is its default, which
+        /// cancels.
+        drop_stale_focus_speech: bool = true,
+            Against::Nvda(Nvda::matched(
+                "featureFlag.cancelExpiredFocusSpeech",
+                Values::Words(&[("true", "0"), ("true", "1"), ("false", "2")]),
+            ));
+        /// NVDA's "Trim leading silence in speech audio", on by default: the
+        /// silence a synthesizer starts each part of its speech with is not
+        /// played. A change holds from the next part asked for on, where NVDA's holds
+        /// from the next player it makes (`nvda/source/nvwave.py` 259 to 264).
+        trim_leading_silence: bool = true,
+            same("speech.trimLeadingSilence");
+        /// Per-synthesizer setting values, keyed by synthesizer id and then by
+        /// setting id, so switching synths never loses the other synth's values.
+        /// What they are is the synthesizer's to say, not this file's, so the
+        /// check against NVDA's does not reach them.
+        synth_settings: BTreeMap<String, BTreeMap<String, ConfigValue>> = BTreeMap::new(),
+            Against::Own;
+        /// How each synthesizer says characters, keyed by synthesizer id
+        /// ([`Self::spelling_of`]). They are apart from `synth_settings`, each of
+        /// which is given to the synthesizer.
+        spelling: BTreeMap<String, SpellingConfig> = BTreeMap::new(),
+            |at: &str| SpellingConfig::keys(&key(at, MANY));
+    }
 }
 
 impl SpeechConfig {
@@ -243,170 +255,76 @@ impl SpeechConfig {
     }
 }
 
-/// How a synthesizer says characters, the `[speech.spelling.<synthesizer>]`
-/// sections: NVDA's settings of the same names, each with its default
-/// (`nvda/source/config/configSpec.py` 56 to 59). The theme's `capital`
-/// indication says whether a capital is told of in speech, by a sound, or not
-/// at all, which covers NVDA's `beepForCapitals`; these say how speech tells it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SpellingConfig {
-    /// How far the pitch setting is raised, or lowered, for a capital.
-    pub capital_pitch_change: PitchChange,
-    /// Whether "cap" is said before a capital, unless the theme has its own
-    /// words for one, which are said instead.
-    pub say_cap_for_capitals: bool,
-    /// Whether a synthesizer that can say a character as a character is told
-    /// that it is one.
-    pub use_spelling_functionality: bool,
-}
-
-impl Default for SpellingConfig {
-    fn default() -> Self {
-        Self {
-            capital_pitch_change: PitchChange::new(30),
-            say_cap_for_capitals: false,
-            use_spelling_functionality: true,
-        }
+section! {
+    /// How a synthesizer says characters, the `[speech.spelling.<synthesizer>]`
+    /// sections: NVDA's settings of the same names, each with its default
+    /// (`nvda/source/config/configSpec.py` 56 to 59). The theme's `capital`
+    /// indication says whether a capital is told of in speech, by a sound, or not
+    /// at all, which covers NVDA's `beepForCapitals`; these say how speech tells it.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(default)]
+    pub struct SpellingConfig {
+        /// How far the pitch setting is raised, or lowered, for a capital.
+        capital_pitch_change: PitchChange = PitchChange::new(30),
+            same("speech.__many__.capPitchChange");
+        /// Whether "cap" is said before a capital, unless the theme has its own
+        /// words for one, which are said instead.
+        say_cap_for_capitals: bool = false,
+            same("speech.__many__.sayCapForCapitals");
+        /// Whether a synthesizer that can say a character as a character is told
+        /// that it is one.
+        use_spelling_functionality: bool = true,
+            same("speech.__many__.useSpellingFunctionality");
     }
 }
 
 /// A change of a synthesizer's pitch setting.
 pub type PitchChange = Bounded<-100, 100>;
 
-impl Default for SpeechConfig {
-    fn default() -> Self {
-        Self {
-            synthesizer: None,
-            drop_stale_focus_speech: true,
-            trim_leading_silence: true,
-            synth_settings: BTreeMap::new(),
-            spelling: BTreeMap::new(),
-        }
-    }
-}
+grouped_section! {
+    /// The `[audio]` section of `settings.toml`: the sounds Verbatim plays, and the
+    /// audio device. The volume of speech is each synthesizer's own setting, and
+    /// there is no volume over both (Dickson, 2026-12-27).
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(from = "WrittenAudio", into = "WrittenAudio")]
+    pub struct AudioConfig, written WrittenAudio;
 
-/// The `[audio]` section of `settings.toml`: the sounds Verbatim plays, and the
-/// audio device. The volume of speech is each synthesizer's own setting, and
-/// there is no volume over both (Dickson, 2026-12-27).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "WrittenAudio", into = "WrittenAudio")]
-pub struct AudioConfig {
-    /// The volume of sounds, in percent of how loud each is recorded.
-    pub sound_volume: SoundVolume,
-    /// NVDA's "Volume of NVDA sounds follows voice volume"
-    /// (`nvda/source/config/configSpec.py`, `soundVolumeFollowsVoice`): sounds
-    /// are as loud as the running synthesizer's volume says, in place of
-    /// `sound_volume`. [`SoundSettings::heard_at`] has the rule.
-    pub sound_volume_follows_voice: bool,
     /// What the audio device and the audio thread are made from.
-    pub player: PlayerConfig,
-}
+    player:
+    /// What the audio device and the audio thread are made from, part of the
+    /// `[audio]` section. It is given to them once, as Verbatim starts; the mixer can
+    /// change the device and the awake time after that, each by itself. It goes to
+    /// them whole, so a setting added here needs no line on the way.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct PlayerConfig;
 
-impl Default for AudioConfig {
-    fn default() -> Self {
-        Self {
-            sound_volume: SoundVolume::new(100),
-            sound_volume_follows_voice: false,
-            player: PlayerConfig::default(),
-        }
-    }
-}
-
-/// The `[audio]` section as the file has it: its keys, in their order, each read
-/// where it stands, so that a value of the wrong type is told of at its own line,
-/// which serde's `flatten` would lose.
-#[derive(Serialize, Deserialize)]
-#[serde(default)]
-struct WrittenAudio {
-    output_device: OutputDevice,
-    sound_volume: SoundVolume,
-    sound_volume_follows_voice: bool,
-    awake_seconds: AwakeSeconds,
-    white_noise_volume: WhiteNoiseVolume,
-}
-
-impl Default for WrittenAudio {
-    fn default() -> Self {
-        AudioConfig::default().into()
-    }
-}
-
-impl From<AudioConfig> for WrittenAudio {
-    fn from(audio: AudioConfig) -> Self {
-        let AudioConfig {
-            sound_volume,
-            sound_volume_follows_voice,
-            player:
-                PlayerConfig {
-                    output_device,
-                    awake_seconds,
-                    white_noise_volume,
-                },
-        } = audio;
-        Self {
-            output_device,
-            sound_volume,
-            sound_volume_follows_voice,
-            awake_seconds,
-            white_noise_volume,
-        }
-    }
-}
-
-impl From<WrittenAudio> for AudioConfig {
-    fn from(written: WrittenAudio) -> Self {
-        let WrittenAudio {
-            output_device,
-            sound_volume,
-            sound_volume_follows_voice,
-            awake_seconds,
-            white_noise_volume,
-        } = written;
-        Self {
-            sound_volume,
-            sound_volume_follows_voice,
-            player: PlayerConfig {
-                output_device,
-                awake_seconds,
-                white_noise_volume,
-            },
-        }
-    }
-}
-
-/// What the audio device and the audio thread are made from, part of the
-/// `[audio]` section. It is given to them once, as Verbatim starts; the mixer can
-/// change the device and the awake time after that, each by itself. It goes to them whole, so a setting added here needs no
-/// line on the way: it is named in the section as the file has it
-/// (`WrittenAudio`, whose conversions do not compile without it), in
-/// [`nvda::SETTINGS`], in [`Settings::out_of_range`] where it is a number, and
-/// where it is used.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PlayerConfig {
-    /// The device that speech and sounds are played on, NVDA's "Audio output
-    /// device" (`nvda/source/config/configSpec.py`, `outputDevice`).
-    pub output_device: OutputDevice,
-    /// NVDA's "Time to keep audio device awake after speech"
-    /// (`nvda/source/config/configSpec.py`, `audioAwakeTime`): how long after
-    /// the last sound the audio device is kept awake, in seconds, so that one
-    /// that sleeps does not lose the start of what is said next. 0 never keeps
-    /// it awake.
-    pub awake_seconds: AwakeSeconds,
-    /// NVDA's `whiteNoiseVolume` (`nvda/source/config/configSpec.py`), which its
-    /// settings dialog does not show: how loud white noise is, from speech or a
-    /// sound to the end of the time the audio device is kept awake, for a device
-    /// that sleeps through silence. 0 is silence.
-    pub white_noise_volume: WhiteNoiseVolume,
-}
-
-impl Default for PlayerConfig {
-    fn default() -> Self {
-        Self {
-            output_device: OutputDevice::Default,
-            awake_seconds: AwakeSeconds::new(30),
-            white_noise_volume: WhiteNoiseVolume::new(0),
-        }
+    {
+        /// The device that speech and sounds are played on, NVDA's "Audio output
+        /// device" (`nvda/source/config/configSpec.py`, `outputDevice`).
+        in player output_device: OutputDevice = OutputDevice::Default,
+            same("audio.outputDevice");
+        /// The volume of sounds, in percent of how loud each is recorded.
+        sound_volume: SoundVolume = SoundVolume::new(100),
+            same("audio.soundVolume");
+        /// NVDA's "Volume of NVDA sounds follows voice volume"
+        /// (`nvda/source/config/configSpec.py`, `soundVolumeFollowsVoice`): sounds
+        /// are as loud as the running synthesizer's volume says, in place of
+        /// `sound_volume`. [`SoundSettings::heard_at`] has the rule.
+        sound_volume_follows_voice: bool = false,
+            same("audio.soundVolumeFollowsVoice");
+        /// NVDA's "Time to keep audio device awake after speech"
+        /// (`nvda/source/config/configSpec.py`, `audioAwakeTime`): how long after
+        /// the last sound the audio device is kept awake, in seconds, so that one
+        /// that sleeps does not lose the start of what is said next. 0 never keeps
+        /// it awake.
+        in player awake_seconds: AwakeSeconds = AwakeSeconds::new(30),
+            same("audio.audioAwakeTime");
+        /// NVDA's `whiteNoiseVolume` (`nvda/source/config/configSpec.py`), which its
+        /// settings dialog does not show: how loud white noise is, from speech or a
+        /// sound to the end of the time the audio device is kept awake, for a device
+        /// that sleeps through silence. 0 is silence.
+        in player white_noise_volume: WhiteNoiseVolume = WhiteNoiseVolume::new(0),
+            same("audio.whiteNoiseVolume");
     }
 }
 
@@ -458,18 +376,33 @@ pub type AwakeSeconds = Bounded<0, 3600>;
 /// How loud the white noise that keeps the audio device awake is, in percent.
 pub type WhiteNoiseVolume = Bounded<0, 100>;
 
-/// The theme in use and the settings that go with it, the `[theme]`
-/// section of `settings.toml`:
-/// the id of a theme in the `themes` folder, or
-/// `default` for the built-in default theme, plus the say-all and learning
-/// checkboxes, which are ordinary settings.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "WrittenTheme", into = "WrittenTheme")]
-pub struct ThemeConfig {
-    /// The theme's id.
-    pub id: String,
+grouped_section! {
+    /// The theme in use and the settings that go with it, the `[theme]`
+    /// section of `settings.toml`:
+    /// the id of a theme in the `themes` folder, or
+    /// `default` for the built-in default theme, plus the say-all and learning
+    /// checkboxes, which are ordinary settings.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(from = "WrittenTheme", into = "WrittenTheme")]
+    pub struct ThemeConfig, written WrittenTheme;
+
     /// Say-all sounds, and speaking sounded indications.
-    pub options: ThemeOptions,
+    options:
+    /// Settings that go with the theme but are not part of it: ordinary
+    /// settings that a configuration profile may change, like the theme's
+    /// choice itself.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ThemeOptions;
+
+    {
+        /// The theme's id.
+        id: String = ThemeConfig::DEFAULT_ID.to_owned(), Against::Own;
+        /// Whether sounds play during say-all.
+        in options sounds_during_say_all: bool = true, Against::Own;
+        /// Whether indications reported by sound alone are spoken as well, to
+        /// learn a theme's sounds.
+        in options speak_sounded_indications: bool = false, Against::Own;
+    }
 }
 
 impl ThemeConfig {
@@ -477,122 +410,59 @@ impl ThemeConfig {
     pub const DEFAULT_ID: &'static str = "default";
 }
 
-impl Default for ThemeConfig {
-    fn default() -> Self {
-        Self {
-            id: Self::DEFAULT_ID.to_owned(),
-            options: ThemeOptions::default(),
-        }
-    }
-}
-
-/// The `[theme]` section as the file has it, each key read where it stands, as
-/// [`WrittenAudio`]'s are.
-#[derive(Serialize, Deserialize)]
-#[serde(default)]
-struct WrittenTheme {
-    id: String,
-    sounds_during_say_all: bool,
-    speak_sounded_indications: bool,
-}
-
-impl Default for WrittenTheme {
-    fn default() -> Self {
-        ThemeConfig::default().into()
-    }
-}
-
-impl From<ThemeConfig> for WrittenTheme {
-    fn from(theme: ThemeConfig) -> Self {
-        let ThemeConfig {
-            id,
-            options:
-                ThemeOptions {
-                    sounds_during_say_all,
-                    speak_sounded_indications,
-                },
-        } = theme;
-        Self {
-            id,
-            sounds_during_say_all,
-            speak_sounded_indications,
-        }
-    }
-}
-
-impl From<WrittenTheme> for ThemeConfig {
-    fn from(written: WrittenTheme) -> Self {
-        let WrittenTheme {
-            id,
-            sounds_during_say_all,
-            speak_sounded_indications,
-        } = written;
-        Self {
-            id,
-            options: ThemeOptions {
-                sounds_during_say_all,
-                speak_sounded_indications,
-            },
-        }
-    }
-}
-
-/// The contents of `settings.toml`. A read of the file is a [`FileRead`].
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(from = "read::Written")]
-pub struct Settings {
-    /// Requested UI and speech language, a BCP 47 tag such as `de`; `None`
-    /// is embedded English.
-    pub locale: Option<String>,
-    /// How much is logged, a [`Level`](verbatim_log::Level)'s name.
-    pub log_level: LevelSetting,
-    /// Whether Windows keeps its own crash dumps of Core and its readers
-    /// (`LocalDumps`, where the machine is set to keep any), off by default:
-    /// with it, Windows Error Reporting holds each that fails fast for
-    /// seconds before Verbatim can replace it. Read by Core alone, as
-    /// Verbatim starts, and handed to each reader on its command line.
-    pub windows_crash_dumps: bool,
-    /// What belongs to no other section.
-    pub general: GeneralConfig,
-    /// The Verbatim modifier keys.
-    pub verbatim_keys: VerbatimKeys,
-    /// The active keyboard layout.
-    pub keyboard: KeyboardConfig,
-    /// Developer settings for the UIA client.
-    pub uia: UiaConfig,
-    /// The speech configuration.
-    pub speech: SpeechConfig,
-    /// The configuration of sounds and of the audio device.
-    pub audio: AudioConfig,
-    /// The reader settings the reducer reads, the `[reader]` section:
-    /// typing echo, whether the review cursor follows the caret, say-all's
-    /// reading unit, keeping the display on during say-all, and the
-    /// Terminal settings (speaking passwords, reporting new output, and the
-    /// flood policy's two limits), each with NVDA's default where NVDA has
-    /// the setting ([`ReaderSettings`]).
-    pub reader: ReaderSettings,
-    /// The theme and the settings that go with it.
-    pub theme: ThemeConfig,
-}
-
-/// Settings that go with the theme but are not part of it: ordinary
-/// settings that a configuration profile may change, like the theme's
-/// choice itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ThemeOptions {
-    /// Whether sounds play during say-all.
-    pub sounds_during_say_all: bool,
-    /// Whether indications reported by sound alone are spoken as well, to
-    /// learn a theme's sounds.
-    pub speak_sounded_indications: bool,
-}
-
-impl Default for ThemeOptions {
-    fn default() -> Self {
-        Self {
-            sounds_during_say_all: true,
-            speak_sounded_indications: false,
-        }
+file! {
+    /// The contents of `settings.toml`. A read of the file is a [`FileRead`].
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+    #[serde(from = "Written")]
+    pub struct Settings, written Written, its VerbatimKeys read last {
+        /// Requested UI and speech language, a BCP 47 tag such as `de`; `None`
+        /// is embedded English, and Verbatim's words are that until one is chosen.
+        locale: Option<String> = None,
+            Against::Nvda(
+                Nvda::matched("general.language", Values::Words(&[("null", "en")])).differs(
+                    "docs/parity/system.md#the-language-before-one-is-chosen",
+                    &[Ours::Default("null")],
+                ),
+            );
+        /// How much is logged, a [`Level`](verbatim_log::Level)'s name.
+        log_level: LevelSetting = LevelSetting::default(),
+            Against::Nvda(Nvda::matched(
+                "general.loggingLevel",
+                Values::Words(&[
+                    ("disabled", "OFF"),
+                    ("info", "INFO"),
+                    ("debug_warning", "DEBUGWARNING"),
+                    ("input_output", "IO"),
+                    ("debug", "DEBUG"),
+                ]),
+            ));
+        /// Whether Windows keeps its own crash dumps of Core and its readers
+        /// (`LocalDumps`, where the machine is set to keep any), off by default:
+        /// with it, Windows Error Reporting holds each that fails fast for
+        /// seconds before Verbatim can replace it. Read by Core alone, as
+        /// Verbatim starts, and handed to each reader on its command line.
+        windows_crash_dumps: bool = false, Against::Own;
+        /// What belongs to no other section.
+        general: GeneralConfig = GeneralConfig::default(), GeneralConfig::keys;
+        /// The Verbatim modifier keys.
+        verbatim_keys: VerbatimKeys as WrittenKeys = VerbatimKeys::default(), WrittenKeys::keys;
+        /// The active keyboard layout.
+        keyboard: KeyboardConfig = KeyboardConfig::default(), KeyboardConfig::keys;
+        /// Developer settings for the UIA client.
+        uia: UiaConfig = UiaConfig::default(), UiaConfig::keys;
+        /// The speech configuration.
+        speech: SpeechConfig = SpeechConfig::default(), SpeechConfig::keys;
+        /// The configuration of sounds and of the audio device.
+        audio: AudioConfig = AudioConfig::default(), AudioConfig::keys;
+        /// The reader settings the reducer reads, the `[reader]` section:
+        /// typing echo, whether the review cursor follows the caret, say-all's
+        /// reading unit, keeping the display on during say-all, and the
+        /// Terminal settings (speaking passwords, reporting new output, and the
+        /// flood policy's two limits), each with NVDA's default where NVDA has
+        /// the setting ([`ReaderSettings`]).
+        reader: ReaderSettings = ReaderSettings::default(), ReaderSettings::keys;
+        /// The theme and the settings that go with it.
+        theme: ThemeConfig = ThemeConfig::default(), ThemeConfig::keys;
     }
 }
 
@@ -628,6 +498,21 @@ impl Rendering {
     }
 }
 
+// Each type of a setting that is no number the file judges. A new one says so here.
+no_number!(
+    bool,
+    Option<bool>,
+    String,
+    Option<String>,
+    LevelSetting,
+    KeyboardLayout,
+    OutputDevice,
+    SayAllUnit,
+    TypingEcho,
+    // The synthesizer's own, judged by it.
+    BTreeMap<String, BTreeMap<String, ConfigValue>>,
+);
+
 /// A number the settings file holds beyond its setting's range.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutOfRange {
@@ -644,32 +529,10 @@ impl Settings {
     /// own numbers are judged by [`ConfigValue::taken`] and the synthesizer.
     #[must_use]
     pub fn out_of_range(&self) -> Vec<OutOfRange> {
-        fn judged<const LEAST: i16, const MOST: i16>(
-            setting: &str,
-            number: Bounded<LEAST, MOST>,
-        ) -> Option<OutOfRange> {
-            number.beyond().map(|written| OutOfRange {
-                setting: setting.to_owned(),
-                written,
-                used: number.get(),
-            })
-        }
-        let (reader, audio) = (&self.reader, &self.audio);
-        let spelling = self.speech.spelling.iter().map(|(synth, spelling)| {
-            let setting = format!("speech.spelling.{synth}.capital_pitch_change");
-            judged(&setting, spelling.capital_pitch_change)
-        });
-        let sections = [
-            judged(
-                "keyboard.multi_press_timeout_ms",
-                self.keyboard.multi_press_timeout_ms,
-            ),
-            judged("audio.sound_volume", audio.sound_volume),
-            judged("audio.awake_seconds", audio.player.awake_seconds),
-            judged("audio.white_noise_volume", audio.player.white_noise_volume),
-            judged("reader.terminal_full_lines", reader.terminal_full_lines),
-            judged("reader.terminal_last_lines", reader.terminal_last_lines),
-        ];
-        spelling.chain(sections).flatten().collect()
+        let mut told = Vec::new();
+        self.beyond("", &mut told);
+        // Those of the synthesizers' own sections first.
+        told.sort_by_key(|number| !number.setting.starts_with("speech.spelling."));
+        told
     }
 }

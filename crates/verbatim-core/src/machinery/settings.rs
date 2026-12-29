@@ -17,7 +17,6 @@ use std::time::Duration;
 use verbatim_model::FormatAttribute;
 use verbatim_model::FormatSet;
 use verbatim_model::synth::{SettingId, SettingValue, SynthId, SynthRequest, Wanted, ids};
-use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 pub(crate) use verbatim_protocol::peer::AppName;
 use verbatim_rule_types::ProgramName;
 use verbatim_settings::Settings as SettingsFile;
@@ -54,14 +53,17 @@ pub trait Filed: Setting {
 }
 
 /// Declares each key as a type with its value, [`Profile`], which holds one
-/// optional value for each, and [`Unfiled`]. The keys of `file` are the
-/// settings file's `[reader]` fields, all of them, by the same names, each
-/// [`Filed`]; those of
+/// optional value for each, and [`Unfiled`]. The keys of `reader` are the
+/// settings file's `[reader]` fields, as [`verbatim_model::reader_settings`] has
+/// them, each [`Filed`]; those of
 /// `unfiled` are the ones it has no field for yet, each with NVDA's default.
 macro_rules! settings {
     (
-        file { $( $(#[$doc:meta])* $key:ident, $field:ident: $ty:ty; )* }
-        unfiled { $( $(#[$udoc:meta])* $ukey:ident, $ufield:ident: $uty:ty = $default:expr; )* }
+        unfiled { $( $(#[$udoc:meta])* $ukey:ident, $ufield:ident: $uty:ty = $udefault:expr; )* }
+        reader { $(
+            $(#[$doc:meta])*
+            $key:ident, $field:ident: $ty:ty = $default:expr, $stands:expr;
+        )* }
     ) => {
         $( settings!(@key [$(#[$doc])*] $key, $field: $ty, [.file().reader]); )*
         $( impl Filed for $key {
@@ -88,12 +90,9 @@ macro_rules! settings {
 
         impl Default for Unfiled {
             fn default() -> Self {
-                Self { $( $ufield: $default, )* }
+                Self { $( $ufield: $udefault, )* }
             }
         }
-
-        // The file's section named whole, so that a field it gains has a key.
-        const _: fn(ReaderSettings) = |ReaderSettings { $( $field: _, )* }| ();
     };
     (@key [$(#[$doc:meta])*] $key:ident, $field:ident: $ty:ty, [$($place:tt)+]) => {
         $(#[$doc])*
@@ -115,33 +114,7 @@ macro_rules! settings {
     };
 }
 
-settings! {
-    file {
-        /// Speak typed characters (`keyboard.speakTypedCharacters`).
-        SpeakTypedCharacters, speak_typed_characters: TypingEcho;
-        /// Speak typed words (`keyboard.speakTypedWords`).
-        SpeakTypedWords, speak_typed_words: TypingEcho;
-        /// The review cursor follows the caret (`reviewCursor.followCaret`).
-        FollowCaret, follow_caret: bool;
-        /// Describe a character after a pause as the caret moves by one
-        /// (`speech.delayedCharacterDescriptions`).
-        DelayedCharacterDescriptions, delayed_character_descriptions: bool;
-        /// The unit say-all reads by.
-        SayAllBy, say_all_unit: SayAllUnit;
-        /// Keep the display on while say-all reads.
-        KeepDisplayOn, keep_display_on: bool;
-        /// Speak passwords in terminals (`terminals.speakPasswords`).
-        SpeakTerminalPasswords, speak_terminal_passwords: bool;
-        /// Speak new output in terminals.
-        ReportTerminalOutput, report_terminal_output: bool;
-        /// Lines of terminal output spoken in full.
-        TerminalFullLines, terminal_full_lines: TerminalLines;
-        /// The last lines of terminal output spoken.
-        TerminalLastLines, terminal_last_lines: TerminalLines;
-        /// Report progress bars in background windows
-        /// (`presentation.progressBarUpdates.reportBackgroundProgressBars`).
-        ReportBackgroundProgressBars, report_background_progress_bars: bool;
-    }
+verbatim_model::reader_settings! { settings {
     unfiled {
         /// Whether say-all goes on after a command that moves the caret
         /// (`keyboard.allowSkimReadingInSayAll`, `config/configSpec.py` 211: off).
@@ -151,7 +124,7 @@ settings! {
         // phase's settings of formatting.
         ReportFormats, report_formats: FormatSet = FormatSet::BY_DEFAULT;
     }
-}
+} }
 
 /// Each setting no file holds yet, by its key: how it stands to NVDA's, and
 /// whether what it says is on by default. One left out does not compile.

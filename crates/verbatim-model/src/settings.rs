@@ -158,55 +158,102 @@ pub enum SayAllUnit {
     Line,
 }
 
-/// The reader settings the reducer reads, with NVDA's defaults.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent settings, each a checkbox the user sets on its own"
-)]
-pub struct ReaderSettings {
-    /// Speak typed characters (NVDA's default: only in edit controls).
-    pub speak_typed_characters: TypingEcho,
-    /// Speak typed words (NVDA's default: off).
-    pub speak_typed_words: TypingEcho,
-    /// The review cursor follows the caret ("caret moves review cursor",
-    /// NVDA's default: on).
-    pub follow_caret: bool,
-    /// Describe a character after a pause as the caret moves by one: "b", then
-    /// "Bravo" (NVDA's "Delayed descriptions for characters on cursor
-    /// movement", default off).
-    pub delayed_character_descriptions: bool,
-    /// The unit say-all reads by (NVDA's default: sentence where possible).
-    pub say_all_unit: SayAllUnit,
-    /// Keep the display on while say-all reads (NVDA's "Prevent display from
-    /// turning off during say all", default on).
-    pub keep_display_on: bool,
-    /// Speak characters typed into a terminal at once, before the terminal
-    /// shows them (NVDA's "Speak passwords in all enhanced terminals",
-    /// default off): when off, they wait until the terminal's text changes,
-    /// so a password prompt that echoes nothing speaks nothing.
-    pub speak_terminal_passwords: bool,
-    /// Speak new output in terminals ("Report new output", toggled with
-    /// Verbatim+5, default on; `docs/parity/system.md`, "The terminal
-    /// settings"). NVDA's nearest setting is "Report dynamic content
-    /// changes"; this one covers terminals until live regions arrive.
-    pub report_terminal_output: bool,
-    /// "Lines spoken in full": up to this many lines of terminal output
-    /// waiting to be spoken are all spoken (default 30).
-    pub terminal_full_lines: TerminalLines,
-    /// "Last lines to speak": when more terminal output is waiting than
-    /// [`Self::terminal_full_lines`], the older lines are replaced by
-    /// "skipped N lines" and this many of the newest are kept (default 30).
-    pub terminal_last_lines: TerminalLines,
-    /// Indicate a progress bar in a background window as well as one in the
-    /// foreground (NVDA's `reportBackgroundProgressBars`, default off;
-    /// `nvda/source/config/configSpec.py` 147, and
-    /// `nvda/source/NVDAObjects/behaviors.py` 60 to 61,
-    /// `ProgressBar.event_valueChange`). Core alone
-    /// reads it: no reader is told it.
-    pub report_background_progress_bars: bool,
+/// The settings of `[reader]`, in the file's order, given to the macro named: once
+/// each, for all that is made of them. A row is a setting's docs, its key for Core's
+/// profile stack, its field, type and default, and how it stands to NVDA's, an
+/// expression that `verbatim-settings` alone reads
+/// (`verbatim_settings::nvda::Against`). What is written in braces after the macro's
+/// name goes before the rows.
+#[macro_export]
+macro_rules! reader_settings {
+    ($with:ident $({ $($before:tt)* })?) => {
+        $with! { $($($before)*)? reader {
+            /// Speak typed characters, by default only in edit controls.
+            SpeakTypedCharacters, speak_typed_characters: $crate::TypingEcho
+                = TypingEcho::EditControls,
+                Against::Nvda(Nvda::matched("keyboard.speakTypedCharacters", TYPING_ECHO));
+            /// Speak typed words, by default never.
+            SpeakTypedWords, speak_typed_words: $crate::TypingEcho = TypingEcho::Off,
+                Against::Nvda(Nvda::matched("keyboard.speakTypedWords", TYPING_ECHO));
+            /// The review cursor follows the caret ("caret moves review cursor").
+            FollowCaret, follow_caret: bool = true,
+                same("reviewCursor.followCaret");
+            /// Describe a character after a pause as the caret moves by one: "b", then
+            /// "Bravo" (NVDA's "Delayed descriptions for characters on cursor
+            /// movement").
+            DelayedCharacterDescriptions, delayed_character_descriptions: bool = false,
+                same("speech.delayedCharacterDescriptions");
+            /// The unit say-all reads by, the sentence where possible, as NVDA's
+            /// `DEFAULT` is.
+            SayAllBy, say_all_unit: $crate::SayAllUnit = SayAllUnit::Sentence,
+                Against::Nvda(Nvda::matched(
+                    "speech.sayAllReadingUnit",
+                    Values::Words(&[
+                        ("sentence", "DEFAULT"),
+                        ("sentence", "SENTENCE"),
+                        ("paragraph", "PARAGRAPH"),
+                        ("line", "LINE"),
+                    ]),
+                ));
+            /// Keep the display on while say-all reads (NVDA's "Prevent display from
+            /// turning off during say all").
+            KeepDisplayOn, keep_display_on: bool = true,
+                same("general.preventDisplayTurningOff");
+            /// Speak characters typed into a terminal at once, before the terminal
+            /// shows them (NVDA's "Speak passwords in all enhanced terminals"): when
+            /// off, they wait until the terminal's text changes, so a password prompt
+            /// that echoes nothing speaks nothing.
+            SpeakTerminalPasswords, speak_terminal_passwords: bool = false,
+                same("terminals.speakPasswords");
+            /// Speak new output in terminals ("Report new output", toggled with
+            /// Verbatim+5; `docs/parity/system.md`, "The terminal settings"). NVDA's
+            /// nearest setting is "Report dynamic content changes"; this one covers
+            /// terminals until live regions arrive.
+            ReportTerminalOutput, report_terminal_output: bool = true,
+                same("presentation.reportDynamicContentChanges");
+            /// "Lines spoken in full": up to this many lines of terminal output
+            /// waiting to be spoken are all spoken.
+            TerminalFullLines, terminal_full_lines: $crate::TerminalLines
+                = TerminalLines::new(DEFAULT_TERMINAL_LINES.into()),
+                Against::Own;
+            /// "Last lines to speak": when more terminal output is waiting than
+            /// `terminal_full_lines`, the older lines are replaced by "skipped N
+            /// lines" and this many of the newest are kept.
+            TerminalLastLines, terminal_last_lines: $crate::TerminalLines
+                = TerminalLines::new(DEFAULT_TERMINAL_LINES.into()),
+                Against::Own;
+            /// Indicate a progress bar in a background window as well as one in the
+            /// foreground (`nvda/source/config/configSpec.py` 147, and
+            /// `nvda/source/NVDAObjects/behaviors.py` 60 to 61,
+            /// `ProgressBar.event_valueChange`). Core alone reads it: no reader is
+            /// told it.
+            ReportBackgroundProgressBars, report_background_progress_bars: bool = false,
+                same("presentation.progressBarUpdates.reportBackgroundProgressBars");
+        } }
+    };
 }
+
+macro_rules! declare {
+    (reader { $(
+        $(#[$doc:meta])*
+        $key:ident, $field:ident: $type:ty = $default:expr, $stands:expr;
+    )* }) => {
+        /// The reader settings the reducer reads, with NVDA's defaults.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(default)]
+        pub struct ReaderSettings {
+            $( $(#[$doc])* pub $field: $type, )*
+        }
+
+        impl Default for ReaderSettings {
+            fn default() -> Self {
+                Self { $( $field: $default, )* }
+            }
+        }
+    };
+}
+
+reader_settings!(declare);
 
 /// The most lines either terminal limit may be set to, and so the most an
 /// outpost reads for one change: more than either terminal's history holds
@@ -269,24 +316,6 @@ impl ReaderSettings {
     #[must_use]
     pub fn last_lines(&self) -> usize {
         usize::from(self.terminal_last_lines.get().unsigned_abs())
-    }
-}
-
-impl Default for ReaderSettings {
-    fn default() -> Self {
-        Self {
-            speak_typed_characters: TypingEcho::EditControls,
-            speak_typed_words: TypingEcho::Off,
-            follow_caret: true,
-            delayed_character_descriptions: false,
-            say_all_unit: SayAllUnit::Sentence,
-            keep_display_on: true,
-            speak_terminal_passwords: false,
-            report_terminal_output: true,
-            terminal_full_lines: TerminalLines::new(DEFAULT_TERMINAL_LINES.into()),
-            terminal_last_lines: TerminalLines::new(DEFAULT_TERMINAL_LINES.into()),
-            report_background_progress_bars: false,
-        }
     }
 }
 

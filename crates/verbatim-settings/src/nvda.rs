@@ -1,7 +1,9 @@
-//! How each setting of the file stands to NVDA's settings, which a test of
+//! How each setting of the file stands to NVDA's settings, as its row says, which a test of
 //! Core's (`tests::nvda` of `verbatim-core`) checks against NVDA's
 //! list at the pinned commit, `docs/porting/port-list/items.tsv`.
 
+use crate::Settings;
+use crate::declare::Section;
 use crate::named::Place;
 
 /// How a setting or a command of Verbatim's stands to NVDA's.
@@ -127,11 +129,12 @@ pub(crate) const MANY: &str = "__many__";
 
 /// NVDA's "Speak typed characters" and "Speak typed words" choices
 /// (`TypingEcho`, `nvda/source/config/configFlags.py` 55 to 65).
-const TYPING_ECHO: Values = Values::Words(&[("off", "0"), ("edit_controls", "1"), ("always", "2")]);
+pub(crate) const TYPING_ECHO: Values =
+    Values::Words(&[("off", "0"), ("edit_controls", "1"), ("always", "2")]);
 
 /// One of NVDA's modifier keys (`NVDAKey`, `nvda/source/config/configFlags.py`
 /// 29 to 40). By default Caps Lock is one too in the laptop layout.
-const fn modifier(bit: i64) -> Against {
+pub(crate) const fn modifier(bit: i64) -> Against {
     Against::Nvda(
         Nvda::matched("keyboard.NVDAModifierKeys", Values::Bit(bit)).differs(
             "docs/parity/input.md#spoken-vocabulary-and-key-layouts",
@@ -141,154 +144,17 @@ const fn modifier(bit: i64) -> Against {
 }
 
 /// A setting that is NVDA's `name`, value for value.
-const fn same(name: &'static str) -> Against {
+pub(crate) const fn same(name: &'static str) -> Against {
     Against::Nvda(Nvda::same(name))
 }
 
 /// Every key of the settings file, in its order, and how it stands to NVDA's.
-/// The check fails on a key left out of it.
-pub const SETTINGS: &[(&str, Against)] = &[
-    (
-        "locale",
-        // Verbatim's words are English until one is chosen.
-        Against::Nvda(
-            Nvda::matched("general.language", Values::Words(&[("null", "en")])).differs(
-                "docs/parity/system.md#the-language-before-one-is-chosen",
-                &[Ours::Default("null")],
-            ),
-        ),
-    ),
-    (
-        "log_level",
-        Against::Nvda(Nvda::matched(
-            "general.loggingLevel",
-            Values::Words(&[
-                ("disabled", "OFF"),
-                ("info", "INFO"),
-                ("debug_warning", "DEBUGWARNING"),
-                ("input_output", "IO"),
-                ("debug", "DEBUG"),
-            ]),
-        )),
-    ),
-    ("windows_crash_dumps", Against::Own),
-    (
-        "general.play_start_and_exit_sounds",
-        same("general.playStartAndExitSounds"),
-    ),
-    ("verbatim_keys.caps_lock", modifier(1)),
-    ("verbatim_keys.insert", modifier(4)),
-    ("verbatim_keys.numpad_insert", modifier(2)),
-    ("verbatim_keys.share_modifier", Against::Own),
-    ("keyboard.layout", same("keyboard.keyboardLayout")),
-    (
-        "keyboard.speech_interrupt_for_characters",
-        same("keyboard.speechInterruptForCharacters"),
-    ),
-    (
-        "keyboard.speech_interrupt_for_enter",
-        same("keyboard.speechInterruptForEnter"),
-    ),
-    (
-        "keyboard.multi_press_timeout_ms",
-        same("keyboard.multiPressTimeout"),
-    ),
-    ("uia.remote_operations", Against::Own),
-    (
-        "speech.synthesizer",
-        // Core tries eSpeak NG first until one is chosen.
-        Against::Nvda(
-            Nvda::matched("speech.synth", Values::Words(&[("null", "espeak")])).differs(
-                "docs/parity/speech-audio.md#the-synthesizer-before-one-is-chosen",
-                &[Ours::Default("null")],
-            ),
-        ),
-    ),
-    (
-        "speech.drop_stale_focus_speech",
-        // NVDA's 0 is its default, which cancels.
-        Against::Nvda(Nvda::matched(
-            "featureFlag.cancelExpiredFocusSpeech",
-            Values::Words(&[("true", "0"), ("true", "1"), ("false", "2")]),
-        )),
-    ),
-    (
-        "speech.trim_leading_silence",
-        same("speech.trimLeadingSilence"),
-    ),
-    // What a synthesizer's own settings are is the synthesizer's to say, not
-    // this file's, so the check does not reach them.
-    ("speech.synth_settings", Against::Own),
-    // The check gives the file a synthesizer of NVDA's name for each one.
-    (
-        "speech.spelling.__many__.capital_pitch_change",
-        same("speech.__many__.capPitchChange"),
-    ),
-    (
-        "speech.spelling.__many__.say_cap_for_capitals",
-        same("speech.__many__.sayCapForCapitals"),
-    ),
-    (
-        "speech.spelling.__many__.use_spelling_functionality",
-        same("speech.__many__.useSpellingFunctionality"),
-    ),
-    ("audio.output_device", same("audio.outputDevice")),
-    ("audio.sound_volume", same("audio.soundVolume")),
-    (
-        "audio.sound_volume_follows_voice",
-        same("audio.soundVolumeFollowsVoice"),
-    ),
-    ("audio.awake_seconds", same("audio.audioAwakeTime")),
-    ("audio.white_noise_volume", same("audio.whiteNoiseVolume")),
-    (
-        "reader.speak_typed_characters",
-        Against::Nvda(Nvda::matched("keyboard.speakTypedCharacters", TYPING_ECHO)),
-    ),
-    (
-        "reader.speak_typed_words",
-        Against::Nvda(Nvda::matched("keyboard.speakTypedWords", TYPING_ECHO)),
-    ),
-    ("reader.follow_caret", same("reviewCursor.followCaret")),
-    (
-        "reader.delayed_character_descriptions",
-        same("speech.delayedCharacterDescriptions"),
-    ),
-    (
-        "reader.say_all_unit",
-        // NVDA's `DEFAULT` is the sentence.
-        Against::Nvda(Nvda::matched(
-            "speech.sayAllReadingUnit",
-            Values::Words(&[
-                ("sentence", "DEFAULT"),
-                ("sentence", "SENTENCE"),
-                ("paragraph", "PARAGRAPH"),
-                ("line", "LINE"),
-            ]),
-        )),
-    ),
-    (
-        "reader.keep_display_on",
-        same("general.preventDisplayTurningOff"),
-    ),
-    (
-        "reader.speak_terminal_passwords",
-        same("terminals.speakPasswords"),
-    ),
-    // For terminals alone until live regions arrive.
-    (
-        "reader.report_terminal_output",
-        same("presentation.reportDynamicContentChanges"),
-    ),
-    ("reader.terminal_full_lines", Against::Own),
-    ("reader.terminal_last_lines", Against::Own),
-    (
-        "reader.report_background_progress_bars",
-        same("presentation.progressBarUpdates.reportBackgroundProgressBars"),
-    ),
-    ("theme.id", Against::Own),
-    ("theme.sounds_during_say_all", Against::Own),
-    ("theme.speak_sounded_indications", Against::Own),
-];
+/// `__many__` stands for a synthesizer's name; the check against NVDA's gives the file
+/// a synthesizer of that name.
+#[must_use]
+pub fn settings() -> Vec<(String, Against)> {
+    Settings::keys("")
+}
 
 #[cfg(test)]
 mod tests {

@@ -320,7 +320,8 @@ mod tests {
             page: pages[3].title.clone(),
             list: list.label.clone(),
         };
-        let labels = pages[0].controls().map(|one| one.label.clone());
+        let labels = ["general-start-and-exit-sounds", "general-log-level"];
+        let labels = labels.map(|label| Words::Message(label.into()));
         let read_only = "Could not save configuration - probably read only file system";
         for (failure, title, text, warning) in [
             (
@@ -372,7 +373,7 @@ mod tests {
                 false,
             ),
             (
-                Failure::NotTaken(labels.collect()),
+                Failure::NotTaken(labels.into()),
                 "Error",
                 "Nothing was saved, since these settings could not be changed: Play sounds \
                  when starting or exiting Verbatim, Logging level",

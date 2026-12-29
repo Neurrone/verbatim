@@ -3,7 +3,7 @@
 //! of its own.
 //!
 //! A line of a page is a call of a plain function, which names the setting by
-//! its path. The tests hold that each key of [`SETTINGS`](crate::nvda::SETTINGS)
+//! its path. The tests hold that each key of [`settings`](crate::nvda::settings)
 //! is on exactly one page or in [`NO_CONTROL`], and that the settings take every
 //! value a control gives and none beyond a number's ends. That something reads
 //! the setting is for the review of a page.
@@ -533,7 +533,7 @@ pub enum Without {
 }
 
 /// The settings that are on no page, each by its key as
-/// [`SETTINGS`](crate::nvda::SETTINGS) has it.
+/// [`settings`](crate::nvda::settings) has it.
 pub const NO_CONTROL: &[(&str, Without)] = {
     use Without::{Always, Until};
     const TYPING: Without = Until("typed characters and words (docs/roadmap/keys.md)");

@@ -96,11 +96,12 @@ The GUI builds its windows from [`crates/verbatim-settings/src/pages.rs`](https:
 
 **A setting:**
 
-1. A field of the file's types in `crates/verbatim-settings/src/lib.rs`, of a type that holds only valid values. A number is a `Bounded`, with its line in `Settings::out_of_range`. The `[reader]` section's type is `ReaderSettings` (`crates/verbatim-model/src/settings.rs`), and each field of it has its key in `settings!` (`machinery/settings.rs`), by which Core reads it through the profiles. A key that is not one of NVDA's settings is Dickson's to decide.
-2. Its row in `SETTINGS` (`nvda.rs`), which says how it stands to NVDA's.
-3. A control on a page, or its line in `NO_CONTROL` with the reason.
-4. What reads it, which no test can tell: the review checks that something does. A part that holds a copy is told from `Shared::replace_file`. One that can refuse the value needs a request and an answer, as the audio device has.
-5. Its entry in [Settings file format](../../reference/settings-format.md).
+1. Its row in its section, in `crates/verbatim-settings/src/lib.rs`: its docs, its field, whose name is its key, its type, its default, and how it stands to NVDA's. The field, the check of a number's range and the check against NVDA's are made of the row. The type holds only valid values: a number is a `Bounded`, and a new type of any other kind joins `no_number!` there. The rows of `[reader]` are `reader_settings!` (`crates/verbatim-model/src/settings.rs`) and name a key too, by which Core reads the setting through the profiles. A key that is not one of NVDA's settings is Dickson's to decide.
+2. A control on a page, or its line in `NO_CONTROL` with the reason.
+3. What reads it, which no test can tell: the review checks that something does. A part that holds a copy is told from `Shared::replace_file`. One that can refuse the value needs a request and an answer, as the audio device has.
+4. Its line in `crates/verbatim-config/src/defaults.toml`, which pins the file's text, and its entry in [Settings file format](../../reference/settings-format.md).
+
+A new section is a `section!` and its row in `Settings`.
 
 **A control** is one line of a page: a call that names the setting, the message of its label (`crates/verbatim-i18n/i18n/en/verbatim.ftl`) and its kind. With it can go a text that explains it (`explained`), a question before some of its values are kept (`asking`) and a check box that makes it unavailable (`off_while`). A synthesizer's own controls need no line, since they are made from what it describes.
 

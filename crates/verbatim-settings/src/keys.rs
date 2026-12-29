@@ -4,6 +4,10 @@
 use serde::{Deserialize, Serialize};
 use verbatim_model::{KeyboardLayout, ModifierKeys};
 
+use crate::OutOfRange;
+use crate::declare::{Held, section};
+use crate::nvda::{Against, modifier};
+
 /// The `[verbatim_keys]` section. It is read only with the whole file
 /// ([`FileRead`](crate::FileRead)), since what a missing key comes to is the
 /// file's keyboard layout's to say.
@@ -43,19 +47,27 @@ impl KeysChoice {
     }
 }
 
-/// The section as the file writes it: the three keys are left out while the user
-/// has chosen none.
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct WrittenKeys {
-    /// Caps Lock acts as the Verbatim key.
-    caps_lock: Option<bool>,
-    /// The Insert key apart from the numpad does.
-    insert: Option<bool>,
-    /// The numpad's Insert key does.
-    numpad_insert: Option<bool>,
-    /// [`VerbatimKeys::share_modifier`].
-    share_modifier: bool,
+impl Held for VerbatimKeys {
+    fn beyond(&self, key: &str, told: &mut Vec<OutOfRange>) {
+        WrittenKeys::from(*self).beyond(key, told);
+    }
+}
+
+section! {
+    /// The section as the file writes it: the three keys are left out while the user
+    /// has chosen none.
+    #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+    #[serde(default)]
+    pub(crate) struct WrittenKeys {
+        /// Caps Lock acts as the Verbatim key.
+        caps_lock: Option<bool> = None, modifier(1);
+        /// The Insert key apart from the numpad does.
+        insert: Option<bool> = None, modifier(4);
+        /// The numpad's Insert key does.
+        numpad_insert: Option<bool> = None, modifier(2);
+        /// [`VerbatimKeys::share_modifier`].
+        share_modifier: bool = false, Against::Own;
+    }
 }
 
 impl WrittenKeys {

@@ -63,8 +63,8 @@ fn every_setting_is_in_use_by_its_name_at_a_value_it_takes() {
     let file = Settings::default();
     let in_use = file.in_use("my.synth");
     let names: Vec<&str> = in_use.iter().map(|(at, _)| at.name.as_str()).collect();
-    let keys = SETTINGS
-        .iter()
+    let keys = settings()
+        .into_iter()
         .map(|(key, _)| key.replace(MANY, "my.synth"));
     let keys: Vec<String> = keys
         .filter(|key| !["locale", OF_SYNTHESIZERS].contains(&key.as_str()))

@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 use verbatim_model::{KeyboardLayout, ModifierKeys};
-use verbatim_settings::nvda::{Against, Nvda, Ours, SETTINGS, Values};
+use verbatim_settings::nvda::{self, Against, Nvda, Ours, Values};
 use verbatim_settings::{KeysChoice, LevelSetting, Settings, SpellingConfig};
 
 use crate::features;
@@ -337,7 +337,7 @@ fn takes(settings: &Settings, bits: &[Bit<'_>], written: i64) -> bool {
 /// What fails of `settings`, its keys declared by `declared`, against `items`.
 /// One synthesizer has its settings for characters written, by NVDA's name for
 /// each synthesizer.
-fn wrong_settings(settings: &Settings, declared: &[(&str, Against)], items: &str) -> Vec<String> {
+fn wrong_settings(settings: &Settings, declared: &[(String, Against)], items: &str) -> Vec<String> {
     let mut settings = settings.clone();
     let spelling = &mut settings.speech.spelling;
     spelling.insert("__many__".to_owned(), SpellingConfig::default());
@@ -351,13 +351,13 @@ fn wrong_settings(settings: &Settings, declared: &[(&str, Against)], items: &str
     let held: BTreeMap<_, _> = held.into_iter().collect();
     let undeclared = held
         .keys()
-        .filter(|key| !declared.iter().any(|(name, _)| name == key));
+        .filter(|key| !declared.iter().any(|(name, _)| name == *key));
     let mut wrong: Vec<_> = undeclared
         .map(|key| format!("{key}: neither compared with NVDA's nor said to be Verbatim's own"))
         .collect();
     let mut bits: BTreeMap<&str, (Nvda, Vec<Bit>)> = BTreeMap::new();
     for (key, against) in declared {
-        let Some(default) = held.get(*key) else {
+        let Some(default) = held.get(key) else {
             wrong.push(format!("{key}: no such setting"));
             continue;
         };
@@ -540,7 +540,10 @@ const NONE: [String; 0] = [];
 
 #[test]
 fn the_settings_are_nvdas_or_differ_by_a_parity_entry() {
-    assert_eq!(wrong_settings(&Settings::default(), SETTINGS, ITEMS), NONE);
+    assert_eq!(
+        wrong_settings(&Settings::default(), &nvda::settings(), ITEMS),
+        NONE
+    );
     assert_eq!(wrong_unfiled(ITEMS), NONE);
 }
 
@@ -608,11 +611,13 @@ fn changed(from: &str, to: &str) -> String {
     ITEMS.replace(from, to)
 }
 
-/// `SETTINGS` with `key` declared as `against`, or left out.
-fn declared(key: &str, against: Option<Against>) -> Vec<(&'static str, Against)> {
-    let others = SETTINGS.iter().copied().filter(|(name, _)| *name != key);
-    let named = SETTINGS
-        .iter()
+/// [`nvda::settings`] with `key` declared as `against`, or left out.
+fn declared(key: &str, against: Option<Against>) -> Vec<(String, Against)> {
+    let others = nvda::settings()
+        .into_iter()
+        .filter(|(name, _)| *name != key);
+    let named = nvda::settings()
+        .into_iter()
         .find(|(name, _)| *name == key)
         .expect("a key")
         .0;
@@ -671,7 +676,7 @@ fn a_setting_that_differs_fails_the_check() {
         ),
     ] {
         assert_eq!(
-            wrong_settings(&settings, SETTINGS, &changed(from, to)),
+            wrong_settings(&settings, &nvda::settings(), &changed(from, to)),
             [says]
         );
     }
@@ -754,8 +759,12 @@ fn a_setting_declared_wrongly_fails_the_check() {
     }
     // One modifier alone, so that both its default and its range differ.
     let mut alone = declared("verbatim_keys.caps_lock", Some(Against::Nvda(modifiers)));
-    alone
-        .retain(|(key, _)| !matches!(*key, "verbatim_keys.insert" | "verbatim_keys.numpad_insert"));
+    alone.retain(|(key, _)| {
+        !matches!(
+            key.as_str(),
+            "verbatim_keys.insert" | "verbatim_keys.numpad_insert"
+        )
+    });
     let wrong = wrong_settings(&Settings::default(), &alone, ITEMS);
     assert!(
         wrong
@@ -779,7 +788,7 @@ fn a_difference_other_than_the_one_stated_fails_the_check() {
     settings.locale = Some("de".to_owned());
     let language = "docs/parity/system.md#the-language-before-one-is-chosen";
     assert_eq!(
-        wrong_settings(&settings, SETTINGS, ITEMS),
+        wrong_settings(&settings, &nvda::settings(), ITEMS),
         [
             format!(
                 "locale: its default is de, and NVDA's windows, which is not stated with {language}"

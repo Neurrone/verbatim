@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::dialog::{Change, Problem};
-use crate::nvda::{MANY, SETTINGS};
+use crate::nvda::{MANY, settings};
 use crate::{ConfigValue, Settings};
 
 /// Every window, with the settings of each synthesizer by their keys.
@@ -31,7 +31,7 @@ fn each_setting_is_on_one_page_or_has_a_reason_for_none() {
     let mut placed: Vec<String> = controls().map(|control| control.setting.name).collect();
     placed.extend(NO_CONTROL.iter().map(|&(key, _)| key.to_owned()));
     placed.sort();
-    let mut keys: Vec<&str> = SETTINGS.iter().map(|&(key, _)| key).collect();
+    let mut keys: Vec<String> = settings().into_iter().map(|(key, _)| key).collect();
     keys.sort_unstable();
     assert_eq!(placed, keys);
 }
