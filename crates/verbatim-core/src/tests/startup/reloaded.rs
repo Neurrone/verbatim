@@ -5,7 +5,7 @@
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use verbatim_control_protocol::{ModuleReload, ReloadOutcome};
+use verbatim_control_protocol::{ModuleReload, ReloadOutcome, ReplyPayload};
 use verbatim_extension_rules::Refusal;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::objid;
@@ -24,8 +24,8 @@ use super::{READS, answered, program, told};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::work::FocusWindowRead;
 use crate::{
-    Answered, BuiltInModules, Busy, ControlInput, GoodModule, Input, Leaving, NotReloaded, Peer,
-    Posted, ReadModule, Reducer, ReloadAnswer, ReloadOf, Reply,
+    Answered, BuiltInModules, Busy, ControlInput, ForClient, GoodModule, Input, Leaving,
+    NotReloaded, Peer, Posted, ReadModule, Reducer, ReloadAnswer, ReloadOf, Reply,
 };
 
 type Answers = Receiver<Answered<ReloadAnswer>>;
@@ -126,11 +126,14 @@ fn uses(rig: &mut Rig, newest: u64, oldest: u64) -> Did {
 #[track_caller]
 fn done(answers: &Answers) -> (u64, Vec<ModuleReload>) {
     match given(answers) {
-        Some(Answered::Given(Ok(done))) => {
-            let (generation, modules) = done.into_parts();
-            (generation.get(), modules)
-        }
-        other => panic!("a reload was carried out: {other:?}"),
+        Some(Answered::Given(answer)) => match answer.payload() {
+            Ok(ReplyPayload::RulesReloaded {
+                generation,
+                modules,
+            }) => (generation, modules),
+            other => panic!("a reload was carried out: {other:?}"),
+        },
+        other => panic!("a reload was answered: {other:?}"),
     }
 }
 

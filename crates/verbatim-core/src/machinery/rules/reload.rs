@@ -31,17 +31,10 @@ pub type ReloadOf = verbatim_control_protocol::ReloadOf<ModuleName>;
 /// What a reload that was carried out came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RulesReloaded {
+    /// The generation in force, whether or not this reload began it.
     generation: RulesGeneration,
+    /// Each module it was of.
     modules: Vec<ModuleReload>,
-}
-
-impl RulesReloaded {
-    /// The generation in force, whether or not this reload began it, and each
-    /// module it was of.
-    #[must_use]
-    pub fn into_parts(self) -> (RulesGeneration, Vec<ModuleReload>) {
-        (self.generation, self.modules)
-    }
 }
 
 /// Why a reload was not carried out: nothing changed.
