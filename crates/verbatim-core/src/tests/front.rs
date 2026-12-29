@@ -41,7 +41,7 @@ fn reads(window: u64) -> Job {
 
 /// Waits for work, and says how that went if it ended by itself.
 pub(super) async fn works(mut cx: Cx) -> Result<(), GaveUp> {
-    if let Ok(done) = cx.blocking(work::SOME).await {
+    if let Ok(Ok(done)) = cx.blocking(work::SOME).await {
         cx.say(format!("{done:?}"));
     }
     Ok(())
@@ -123,12 +123,17 @@ fn a_withdrawn_call_in_the_way_is_stopped_once() {
     assert_eq!(rig.decided(), ["ended Listener 2"]);
 }
 
-/// Work that failed is told from work the user left.
+/// Work that failed is told from work the user left, of which the command that
+/// reports it says nothing in the window the user went to.
 #[test]
-fn each_way_blocking_work_fails_reaches_its_job() {
+fn work_that_failed_is_said_and_work_that_was_left_is_not() {
     type Ends = fn(&mut Rig, RequestNumber) -> Did;
     // What each pass logs, in order.
-    let mut each_logged = [&[], &["left 10"] as &[&str]].into_iter();
+    let mut each_logged = [
+        &[],
+        &["left 10", "gave up probe after waiting: GaveUp(WorkLeft)"] as &[&str],
+    ]
+    .into_iter();
     let endings: [(Ends, &[&str]); 2] = [
         (
             |rig, work| rig.step(Input::worked(work, Err(WorkFailed::Failed))),
@@ -139,7 +144,7 @@ fn each_way_blocking_work_fails_reaches_its_job() {
                 rig.goes_to(&[3]);
                 rig.pass(SWITCHED)
             },
-            &[work::BEGUN, "say Err(Left)"],
+            &[work::BEGUN],
         ),
     ];
     for (ends, said) in endings {

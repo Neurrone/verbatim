@@ -64,13 +64,17 @@ impl From<Unanswered> for KeyEffect {
     }
 }
 
-/// Why [`Cx::blocking`](crate::Cx::blocking) has no answer.
+/// The user left what a job's blocking work was about, so the job no longer waits
+/// for it. It is no [`WorkFailed`], so that a command that says that its work failed
+/// says nothing in the window the user went to: it leaves by `?`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkLeft;
+
+/// Why blocking work a job waited for to its end gave nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkFailed {
     /// The work failed.
     Failed,
-    /// The user left what it was about.
-    Left,
     /// Another work's answer came: only a defect of Core's own could make
     /// it, since the shell answers each work through its own kind's
     /// [`WorkAnswer`](crate::WorkAnswer).
@@ -90,6 +94,7 @@ enum Why {
     NeverSent,
     Key(KeyEffect),
     Work(WorkFailed),
+    WorkLeft,
     TooDeep,
     NoPlace(NoPlace),
     Clock(Backwards),
@@ -110,6 +115,7 @@ impl GaveUp {
             | Why::NeverSent
             | Why::Key(_)
             | Why::Work(_)
+            | Why::WorkLeft
             | Why::TooDeep
             | Why::Clock(_) => None,
         }
@@ -159,6 +165,12 @@ impl From<Backwards> for GaveUp {
 impl From<KeyEffect> for GaveUp {
     fn from(why: KeyEffect) -> Self {
         Self(Why::Key(why))
+    }
+}
+
+impl From<WorkLeft> for GaveUp {
+    fn from(_left: WorkLeft) -> Self {
+        Self(Why::WorkLeft)
     }
 }
 

@@ -16,7 +16,7 @@ use verbatim_protocol::peer::window::WindowFacts;
 use super::{Job, RetakenAfter, Thing, Unforced, unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::{GaveUp, OrEmpty as _, WorkFailed};
+use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::Jobs;
 use crate::machinery::queue::last_focus::{
     CaretEvents, CaretTarget, JoinRule, LastQueuedFocus, QueuedObject,
@@ -133,7 +133,8 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
     }
     let read = match focus_window(cx).await {
         Ok(FocusWindowRead::Hung(_)) => Err(NoObject::Hung),
-        window => object_in(cx, window).await,
+        Ok(window) => object_in(cx, window).await,
+        Err(none) => Err(none),
     };
     if cx.queued(Jobs::focus_waits) {
         cx.note(Decision::Skipped);
@@ -230,8 +231,8 @@ type WithFocus = Result<(Found<CandidateRead>, QueuedObject, Served), NoObject>;
 
 /// The window with the focus, from the foreground's thread, read in Core's
 /// shell.
-async fn focus_window(cx: &mut Cx) -> Result<FocusWindowRead, WorkFailed> {
-    cx.blocking(FocusWindow(StartWindow::Focus)).await
+async fn focus_window(cx: &mut Cx) -> Result<FocusWindowRead, NoObject> {
+    Ok(cx.blocking(FocusWindow(StartWindow::Focus)).await??)
 }
 
 /// NVDA's `objectWithFocus`: the window from the foreground's thread, read in
@@ -242,7 +243,7 @@ async fn focus_window(cx: &mut Cx) -> Result<FocusWindowRead, WorkFailed> {
 /// its node and what its judgements read, its ancestors at its job's turn.
 // TODO(port): the object's `focusRedirect`.
 async fn object_with_focus(cx: &mut Cx) -> WithFocus {
-    let window = focus_window(cx).await;
+    let window = focus_window(cx).await?;
     object_in(cx, window).await
 }
 
@@ -257,11 +258,8 @@ pub(super) enum AskedAs {
 
 impl AskedAs {
     /// What the window Core's shell found is asked as.
-    pub(super) async fn of(
-        cx: &mut Cx,
-        found: Result<FocusWindowRead, WorkFailed>,
-    ) -> Result<Self, NoObject> {
-        let (facts, program, owner) = match found.map_err(NoObject::Failed)? {
+    pub(super) async fn of(cx: &mut Cx, found: FocusWindowRead) -> Result<Self, NoObject> {
+        let (facts, program, owner) = match found {
             FocusWindowRead::Program {
                 facts,
                 program,
@@ -288,7 +286,7 @@ impl AskedAs {
 }
 
 /// The object with the focus in `window`, as [`object_with_focus`] reads it.
-async fn object_in(cx: &mut Cx, window: Result<FocusWindowRead, WorkFailed>) -> WithFocus {
+async fn object_in(cx: &mut Cx, window: FocusWindowRead) -> WithFocus {
     let (facts, about, api) = match AskedAs::of(cx, window).await? {
         AskedAs::Object(facts, about, api) => (facts, about, api),
         AskedAs::Plain(window) => return plain_with_focus(cx, window).await,

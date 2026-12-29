@@ -486,7 +486,7 @@ pub use machinery::events::{
     Because, Cause, Ended, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome, Refocused,
     RuleId, Ruling, Start, Verdict,
 };
-pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed};
+pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed, WorkLeft};
 pub use machinery::focus::{AncestorNode, Focus, FocusHandle, FocusNode, Review};
 pub use machinery::harness::{Answer, Answered, ControlInput, HarnessNumber, Idleness, Reply};
 pub use machinery::keys::{Goes, KeySpeech, KeyState, Press, UnsentKeys, hooked};

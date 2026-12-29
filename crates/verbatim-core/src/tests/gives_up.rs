@@ -18,7 +18,7 @@ use super::{APP, OTHER};
 use crate::machinery::keys::RELEASE_AFTER;
 use crate::machinery::reducer::CHECK;
 use crate::probe::Job;
-use crate::{Cx, Decision, GaveUp, Input, KeyEffect, Peer, WorkDone, WorkFailed};
+use crate::{Cx, Decision, GaveUp, Input, KeyEffect, Peer, WorkDone, WorkFailed, WorkLeft};
 
 /// Waits in every way there is, and gives up if any wait has no answer.
 async fn waits(mut cx: Cx) -> Result<(), GaveUp> {
@@ -37,7 +37,7 @@ async fn waits(mut cx: Cx) -> Result<(), GaveUp> {
         .about_text(caret_step)
         .expect("the focus has a text");
     cx.caret_pass(question).await?.get(caret)?;
-    cx.blocking(super::work::SOME).await?;
+    cx.blocking(super::work::SOME).await??;
     cx.say("went on");
     Ok(())
 }
@@ -226,20 +226,27 @@ const NEVER_ASKED: [(KeyEffect, End, Said); 3] = [
     ),
 ];
 
+/// How blocking work ended with no answer.
+#[derive(Clone, Copy)]
+enum WorkEnd {
+    Failed(WorkFailed),
+    Left,
+}
+
 /// Each way blocking work ends with no answer.
-const WORK_ENDS: [(WorkFailed, End, Said); 3] = [
+const WORK_ENDS: [(WorkEnd, End, Said); 3] = [
     (
-        WorkFailed::Failed,
+        WorkEnd::Failed(WorkFailed::Failed),
         |rig| worked(rig, Err(WorkFailed::Failed)),
         NEXT,
     ),
     (
-        WorkFailed::Malformed,
+        WorkEnd::Failed(WorkFailed::Malformed),
         |rig| worked(rig, super::work::ANOTHERS),
         NEXT,
     ),
     (
-        WorkFailed::Left,
+        WorkEnd::Left,
         |rig| {
             rig.goes_to(&[3]);
             rig.pass(HANDLING_DEADLINE + CHECK)
@@ -279,7 +286,10 @@ fn endings() -> [(On, On, Endings); 5] {
         ends.map(|(why, end, did)| (GaveUp::from(*why), *end, *did))
             .collect()
     };
-    let work = WORK_ENDS.map(|(why, end, did)| (GaveUp::from(why), end, did));
+    let work = WORK_ENDS.map(|(why, end, did)| match why {
+        WorkEnd::Failed(why) => (GaveUp::from(why), end, did),
+        WorkEnd::Left => (GaveUp::from(WorkLeft), end, did),
+    });
     // A wait refused at once waited at the call after the read that led to it.
     [
         (On::Question, On::Question, asked.to_vec()),

@@ -34,7 +34,7 @@ pub(super) async fn foreground_steps(cx: &mut Cx, outermost: ControlRef<()>) {
 /// plain for the desktop window, a ghost or a hung window, as
 /// `kwargsFromSuper` makes them (`NVDAObjects/window/__init__.py` 84 to 98).
 async fn object_in_foreground(cx: &mut Cx) -> Result<ControlRef<()>, NoObject> {
-    let front = cx.blocking(FocusWindow(StartWindow::Foreground)).await;
+    let front = cx.blocking(FocusWindow(StartWindow::Foreground)).await??;
     let (about, subject): (_, Subject<NodeRef>) = match AskedAs::of(cx, front).await? {
         AskedAs::Object(facts, about, api) => {
             let handle = facts.window.handle;

@@ -415,7 +415,7 @@ impl Shared {
         });
         match taken {
             Some((deliver, trace, counted)) => {
-                deliver(done);
+                deliver(Ok(done));
                 self.spoiled(trace, counted);
             }
             None => self.log_own(Decision::Late(number)),

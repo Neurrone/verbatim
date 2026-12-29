@@ -29,7 +29,7 @@ use super::control::{ControlRef, NodePlan};
 use super::drain::{Drain, drain_unsorted};
 use super::event::EventElement;
 use super::events::Nesting;
-use super::failure::{KeyEffect, NeverSent, WorkFailed};
+use super::failure::{KeyEffect, NeverSent, WorkFailed, WorkLeft};
 use super::focus::{AncestorNode, FocusCommit, FocusHandle, FocusNode};
 use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
@@ -46,7 +46,7 @@ use crate::core::Core;
 use crate::features::{FocusSlot, Job};
 
 /// Hands blocking work's ending to the job.
-pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, WorkFailed>)>;
+pub(crate) type Worked = Box<dyn FnOnce(Result<Result<WorkDone, WorkFailed>, WorkLeft>)>;
 
 /// What a job may read from Core's records.
 #[cfg(not(feature = "sim"))]
@@ -835,18 +835,19 @@ impl Cx {
         })
     }
 
-    /// Waits for blocking work of Core's own side: an error says that it
-    /// failed, or that the user left what it was about.
+    /// Waits for blocking work of Core's own side: what it gave or how it failed,
+    /// or that the user left what it was about first, for which a job says
+    /// nothing.
     #[track_caller]
     pub fn blocking<W: Blocking>(
         &mut self,
         work: W,
-    ) -> impl Future<Output = Result<W::Done, WorkFailed>> {
+    ) -> impl Future<Output = Result<Result<W::Done, WorkFailed>, WorkLeft>> {
         let at = Location::caller();
         self.wait(true, move |shared, turn, answer| {
             let deliver: Worked = Box::new(move |outcome| {
-                let outcome = outcome.and_then(|done| W::done(done).ok_or(WorkFailed::Malformed));
-                let _ = answer.send(outcome);
+                let given = |done| W::done(done).ok_or(WorkFailed::Malformed);
+                let _ = answer.send(outcome.map(|outcome| outcome.and_then(given)));
             });
             shared.begin_work(turn, at, work, deliver);
         })

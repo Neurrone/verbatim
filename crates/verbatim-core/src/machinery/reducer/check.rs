@@ -9,7 +9,7 @@ use verbatim_protocol::peer::NodeWindow;
 use verbatim_protocol::peer::{CancelReason, RequestNumber, Time, Unanswered};
 
 use super::{CHECK, Decision, Effect, Shared};
-use crate::machinery::failure::WorkFailed;
+use crate::machinery::failure::WorkLeft;
 use crate::machinery::links::{CallPlace, GenerationRecord};
 use crate::machinery::queue::Waits;
 use crate::machinery::tickets::{Due, Timed, after};
@@ -160,7 +160,7 @@ impl Shared {
             drop(turn);
             self.spoiled(trace, counted);
             self.log_of(trace, Decision::Left(number));
-            deliver(Err(WorkFailed::Left));
+            deliver(Err(WorkLeft));
         } else if let Waits::Answer { number, began } | Waits::CaretPass { number, began } =
             turn.run.waits
         {

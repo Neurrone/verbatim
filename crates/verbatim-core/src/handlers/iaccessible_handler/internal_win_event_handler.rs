@@ -4,8 +4,6 @@
 
 use verbatim_model::WindowHandle;
 
-use crate::WorkFailed;
-
 /// `MAX_FOREGROUND_DEFERS` (`internalWinEventHandler.py` 30).
 const MAX_DEFERS: DeferTries = DeferTries::Twice;
 
@@ -48,8 +46,8 @@ impl DeferTries {
 pub(crate) enum InFront {
     /// This window, or none.
     Read(Option<WindowHandle>),
-    /// The read failed, for this reason.
-    Failed(WorkFailed),
+    /// The read failed or was left.
+    Unread,
 }
 
 /// What a drain does about the deferral.
@@ -81,7 +79,7 @@ impl Defer {
         };
         let front = match front {
             InFront::Read(front) => front,
-            InFront::Failed(WorkFailed::Failed | WorkFailed::Left | WorkFailed::Malformed) => {
+            InFront::Unread => {
                 *self = Self::None;
                 return Deferral::Take;
             }

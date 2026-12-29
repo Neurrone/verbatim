@@ -21,7 +21,7 @@ use super::cx::Cx;
 use super::desktop;
 use super::event::{Event, EventMsaa, EventObject};
 use super::events as lists;
-use super::failure::{GaveUp, WorkFailed};
+use super::failure::{GaveUp, WorkFailed, WorkLeft};
 use super::focus::{self, Candidate, Tests, WhichControl};
 use super::kinds::{Kind, Teller};
 use super::named::Named;
@@ -165,14 +165,12 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
         let front = cx.blocking(ForegroundWindow).await;
         cx.chain_from(start);
         let front = match front {
-            Ok(front) => InFront::Read(front),
-            // Only a fault of the shell is a defect: the user leaving is a
-            // reason of its own.
-            Err(why @ (WorkFailed::Failed | WorkFailed::Malformed)) => {
+            Ok(Ok(front)) => InFront::Read(front),
+            Ok(Err(WorkFailed::Failed | WorkFailed::Malformed)) => {
                 cx.note(Decision::Defect(Defect::ForegroundFailed));
-                InFront::Failed(why)
+                InFront::Unread
             }
-            Err(why @ WorkFailed::Left) => InFront::Failed(why),
+            Err(WorkLeft) => InFront::Unread,
         };
         let judged = cx.with(false, |shared| shared.core.queue.judge_defer(front));
         if let Deferral::Read(_) = judged {
@@ -378,7 +376,7 @@ async fn read_windows(
     let read = cx.blocking(work::Acceptance(windows)).await;
     cx.chain_from(start);
     let failed = match read {
-        Ok(read) => {
+        Ok(Ok(read)) => {
             // Each program a window names is recorded as the listener's
             // `Process` is.
             let recorded = |Program { key, name }| Program {
@@ -404,8 +402,8 @@ async fn read_windows(
             let read = read.into_iter().map(|(window, read)| (window, named(read)));
             return Some(read.collect());
         }
-        Err(WorkFailed::Left) => Decision::Dropped(Dropped::Unread),
-        Err(WorkFailed::Failed | WorkFailed::Malformed) => {
+        Err(WorkLeft) => Decision::Dropped(Dropped::Unread),
+        Ok(Err(WorkFailed::Failed | WorkFailed::Malformed)) => {
             cx.note(Decision::Defect(Defect::AcceptanceFailed));
             Decision::Dropped(Dropped::Unread)
         }

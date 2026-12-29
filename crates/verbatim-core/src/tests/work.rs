@@ -22,9 +22,10 @@ pub(super) async fn waits(mut cx: Cx) -> Result<(), GaveUp> {
     Ok(())
 }
 
-/// Waits for [`SOME`], and says what it gave or why it gave nothing.
+/// Waits for [`SOME`], and says what it gave or how it failed, as a command
+/// that reports its work does.
 pub(super) async fn says(mut cx: Cx) -> Result<(), GaveUp> {
-    let done = cx.blocking(SOME).await;
+    let done = cx.blocking(SOME).await?;
     cx.say(format!("{done:?}"));
     Ok(())
 }

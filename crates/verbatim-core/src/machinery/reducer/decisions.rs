@@ -19,6 +19,7 @@ use crate::machinery::failure::GaveUp;
 use crate::machinery::kinds::Teller;
 use verbatim_settings::dialog::{ChangeNumber, How, Problem, SettingAt};
 
+use crate::machinery::failure::{WorkFailed, WorkLeft};
 use crate::machinery::links::Peer;
 use crate::machinery::queue::WaitPoint;
 use crate::machinery::what::On;
@@ -278,7 +279,9 @@ pub enum NoObject {
     /// reader serves it.
     ConsoleHostUnread,
     /// Core's shell's read of the window failed.
-    Failed(crate::machinery::failure::WorkFailed),
+    Failed(WorkFailed),
+    /// The user left before Core's shell had read the window.
+    Left,
     /// The program's read had no answer, so.
     Unread(NotRead),
 }
@@ -294,8 +297,24 @@ impl NoObject {
             | Self::Unread(
                 NotRead::Unanswered(Unanswered::NotThere) | NotRead::Step(StepFailed::NotThere),
             ) => true,
-            Self::Hung | Self::ConsoleHostUnread | Self::Failed(_) | Self::Unread(_) => false,
+            Self::Hung
+            | Self::ConsoleHostUnread
+            | Self::Failed(_)
+            | Self::Left
+            | Self::Unread(_) => false,
         }
+    }
+}
+
+impl From<WorkFailed> for NoObject {
+    fn from(why: WorkFailed) -> Self {
+        Self::Failed(why)
+    }
+}
+
+impl From<WorkLeft> for NoObject {
+    fn from(_left: WorkLeft) -> Self {
+        Self::Left
     }
 }
 
