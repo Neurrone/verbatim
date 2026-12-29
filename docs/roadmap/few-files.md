@@ -62,7 +62,7 @@ Each item lands by itself.
 - [x] A test covers the readers that have not answered when a waiter's time runs out (`outstanding`, `crates/verbatim-core/src/machinery/harness.rs`).
 - [x] The prediction of what each rule reads went: only tests called it, and the matcher knows what it asks. The moment each rule is judged at stays. The warning on a `refuse` with `not` was never built: it belongs to the lines that the log is to say as rules load.
 - [x] No document holds a number or a remark that every later change must edit: a page names the declaration or the test that holds it.
-- [ ] What each kind of change costs is written once, beside [the porting map](../porting/map.md), as the files an author opens.
+- [ ] What each kind of change touches is written once, beside the porting map, as the files an author opens ([the page](../porting/changes.md)). Left: the kinds whose trials are under way, a step that reads text, a property read as an event is handled, and a behaviour that holds something of the focus.
 
 ## Verification
 
