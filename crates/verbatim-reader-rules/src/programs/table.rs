@@ -1,6 +1,6 @@
 //! The emitter table ([`TABLE`], whose rows are in `execute/steps.rs`): the kinds
-//! of step that join a remote program, each with its bound ([`Bound`]). The tests of `crates/verbatim-live/src/program` hold
-//! it to what the emitters build. The contract suite holds a case for each kind
+//! of step that join a remote program, each with its bound ([`Bound`]). The tests of
+//! `crates/verbatim-live/src/program` hold it to what the emitters build. The contract suite holds a case for each kind
 //! (`crates/verbatim-api-matrix/src/contract/`), and `cargo xtask ci` fails
 //! for a kind with none.
 //!
@@ -18,20 +18,22 @@
 //!
 //! # Adding a kind
 //!
-//! A new step that reads a text edits these files, in this order. After each, the
-//! compiler names every place in the next.
+//! A new step that reads a text edits these files, in this order. Once the first is
+//! done, the compiler asks what the readers do with the step, in the fourth; the
+//! second is the author's to begin, and then the compiler asks for the third.
 //!
 //! 1. `crates/verbatim-protocol/src/peer/batch.rs`: its row in `steps!`, with its
 //!    fields, its answer, the form Core has it in, and its rules, which a number or an
 //!    earlier step among its fields asks for. One that answers a
-//!    point a later step may start from adds it to `PointOf`.
+//!    point a later step may start from adds it to `PointOf`. A field of a type that
+//!    no step has had says in `declare.rs`, beside it, which rule it asks for.
 //! 2. `crates/verbatim-windows-calls/src/api/program.rs`: its `Shape` and its
 //!    `StepRead`, and for such a point, its `Of`, which `Of::read_by` says its shape reads.
 //! 3. `crates/verbatim-live/src/program/steps.rs`: its instructions and registers.
 //! 4. `crates/verbatim-reader-rules/src/execute/steps.rs`: its line in the table,
 //!    `always_fits` or `goes_on`, its shape, and its reads by calls and by window
-//!    messages and its answer. A new point has its arm in
-//!    `point_of`.
+//!    messages and its answer. A new point has its arm in `point_of`, and the answer
+//!    keeps it among the points found, for which the compiler does not ask.
 //!
 //! A step that no program runs skips the second and the third, and one that no
 //! reader has yet is refused in the fourth. A text read with its controls and

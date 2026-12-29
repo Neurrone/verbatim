@@ -1,7 +1,7 @@
-//! The executor's steps over a text. Each step reads what it needs into a
-//! [`Raw`], by calls ([`Segment::gather`]) or by a remote program, or from
-//! an edit control by window messages (`execute/edit_text.rs`), and one
-//! assembly makes its answer from it ([`Segment::assemble`]).
+//! What the executor's steps over a text are made of: the points they name, reads by
+//! calls, and how the places read are kept. What each step
+//! does is in `execute/steps.rs`, and an edit control's text is in
+//! `execute/edit_text.rs`.
 
 use std::cmp::Ordering;
 use verbatim_log::{self as log, Category};
