@@ -85,7 +85,7 @@ GPL-tier feature code is written so a reviewer can hold it beside NVDA's file an
 
 A change is measured by its outside touches and its spread (the homes it touches against the files NVDA touches for the same behaviour). Both figures were chosen in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "How the source is organized". Outside touches are the files an item edits outside its home, the folder its port-list entry names:
 
-- Allowed, and listed apart: the item's lines in `features.rs`; a new property's line in the property table, its file under `facts/` when a rule reads it, and its matrix cells; and the contract touches, each a reviewed decision: a batch step, a message type or an extension import.
+- Allowed, and listed apart: the item's lines in `features.rs`; a new property's line in the property table, its file under `facts/` when a rule reads it, its place in `spoken!` and its text when it is said, and its matrix tests; and the contract touches, each a reviewed decision: a batch step, a message type or an extension import.
 - Not counted: its checkbox in its phase file, and the documents CLAUDE.md requires.
 - Every other one counts.
 

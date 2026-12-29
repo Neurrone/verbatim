@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use verbatim_model::{Role, State, StateSet};
 
-use crate::fixture::{FixtureCell, FixtureNode, Web};
+use crate::fixture::{Answers, FixtureCell, FixtureNode};
 
 /// Where a node is in a grid.
 #[derive(Clone, Copy)]
@@ -39,15 +39,11 @@ pub(crate) struct NodeData {
     pub(crate) name: Option<String>,
     /// The UIA class name (`ClassName`).
     pub(crate) class_name: Option<String>,
-    /// The UIA framework id (`FrameworkId`).
-    pub(crate) framework_id: Option<String>,
-    /// The UIA item status (`ItemStatus`).
-    pub(crate) item_status: Option<String>,
     pub(crate) legacy: Option<crate::fixture::Legacy>,
     /// Whether UIA has its value by the `RangeValue` pattern alone.
     pub(crate) range_only: bool,
-    /// What it says of itself as an element of a web page.
-    pub(crate) web: Web,
+    /// What it answers for properties of UI Automation by name.
+    pub(crate) answers: Answers,
     pub(crate) value: Option<String>,
     pub(crate) states: StateSet,
     /// Accessible description (UIA `FullDescription`, MSAA `accDescription`).
@@ -300,11 +296,9 @@ fn insert(
         role: node.role,
         name: node.name,
         class_name: node.class_name,
-        framework_id: node.framework_id,
-        item_status: node.item_status,
         legacy: node.legacy,
         range_only: node.range_only,
-        web: node.web,
+        answers: node.answers,
         row_headers: Vec::new(),
         column_headers: Vec::new(),
         table: false,
@@ -431,10 +425,8 @@ mod tests {
             control_id: 0,
             window_class: None,
             class_name: None,
-            framework_id: None,
-            item_status: None,
             legacy: None,
-            web: Web::default(),
+            answers: Answers::default(),
             columns: Vec::new(),
             range_only: false,
             state_images: false,

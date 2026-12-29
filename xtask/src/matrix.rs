@@ -13,7 +13,10 @@
 //!   are those the crate compiles: each `mod <name>;` from `lib.rs` down,
 //!   in `<name>.rs` or `<name>/mod.rs` beside its parent's file, or in its
 //!   parent's folder for `lib.rs` and `mod.rs`. A module written inline,
-//!   `mod <name> { ... }`, is refused, as its tests are not read.
+//!   `mod <name> { ... }`, is refused, as its tests are not read, but for a row of
+//!   plain reads (`reads!`), which is a module with the tests that it names.
+//! - A read that the file leaves out has its module for each API that the property
+//!   table reads it by ([`file::unwritten`]).
 //! - Each test in the matrix crate is in a module a cell names, under one
 //!   of that row kind's outcomes, but for a column's `facts` module
 //!   (`<column>::facts`, such as `messages::facts`, and `contract::facts`
@@ -61,10 +64,11 @@ pub fn check(root: &Path) -> Result<(), String> {
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
     };
     let text = read(&root.join(FILE))?;
-    let (rows, problems) = parse(&text);
+    let (mut rows, problems) = parse(&text);
     if !problems.is_empty() {
         return Err(problems.join("\n"));
     }
+    rows.extend(file::unwritten(&rows));
     let crate_root = root.join(CRATE);
     let (modules, mut problems) = crate_modules(&crate_root.join("lib.rs"), &|path| {
         std::fs::read_to_string(path).ok()
@@ -134,19 +138,45 @@ fn crate_modules(
             };
             pending.push((child, found, inner));
         }
+        for (name, tests) in plain_reads(&source) {
+            modules.insert(format!("{path}::{name}"), tests);
+        }
         modules.insert(path, source);
     }
     (modules, problems)
 }
 
-/// The module a line declares, and whether it is written inline.
+/// The modules that `source`'s rows of plain reads make, `reads! {` to the `}` at the
+/// start of a line, each with the tests of its outcomes as a module of its own would
+/// hold them.
+fn plain_reads(source: &str) -> Vec<(String, String)> {
+    let mut made: Vec<(String, String)> = Vec::new();
+    let rows = source.lines().skip_while(|line| *line != "reads! {");
+    for line in rows.skip(1).take_while(|line| *line != "}") {
+        if let Some(row) = line.trim().strip_suffix(" {") {
+            let module = row.split(' ').next().unwrap_or_default();
+            made.push((module.to_owned(), String::new()));
+        } else if let Some((outcome, _)) = line.trim().split_once(':')
+            && outcome.chars().all(|c| c.is_ascii_lowercase())
+            && let Some((_, tests)) = made.last_mut()
+        {
+            tests.extend(["#[test]\n#[ignore]\nfn ", outcome, "() {}\n"]);
+        }
+    }
+    made
+}
+
+/// The module a line declares, and whether it is written inline; none for one that a
+/// macro's rows name ([`plain_reads`]).
 fn declared(line: &str) -> Option<(&str, bool)> {
     let line = line.trim();
     let line = ["pub(crate) ", "pub(super) ", "pub "]
         .iter()
         .find_map(|visibility| line.strip_prefix(visibility))
         .unwrap_or(line);
-    let rest = line.strip_prefix("mod ")?;
+    let rest = line
+        .strip_prefix("mod ")
+        .filter(|rest| !rest.starts_with('$'))?;
     if let Some(name) = rest.strip_suffix(';') {
         return Some((name.trim(), false));
     }
@@ -188,14 +218,19 @@ fn table_kinds(source: &str) -> Vec<String> {
 /// The contract suite's module of a kind of step: `contract::step_` and
 /// the kind's name in snake case.
 fn contract_module(kind: &str) -> String {
-    let mut module = String::from("contract::step");
-    for character in kind.chars() {
+    format!("contract::step{}", snake(kind))
+}
+
+/// `name` in snake case, an underscore before each of its words.
+fn snake(name: &str) -> String {
+    let mut words = String::new();
+    for character in name.chars() {
         if character.is_uppercase() {
-            module.push('_');
+            words.push('_');
         }
-        module.extend(character.to_lowercase());
+        words.extend(character.to_lowercase());
     }
-    module
+    words
 }
 
 /// A `#[test]` function.
@@ -232,6 +267,8 @@ fn tests(source: &str) -> (Vec<Test>, Vec<usize>) {
                 .map(|(name, _)| name.trim())
                 .filter(|name| !name.is_empty());
             match name {
+                // A macro's, which its rows name ([`plain_reads`]).
+                Some(name) if name.starts_with('$') => {}
                 Some(name) => found.push(Test {
                     name: name.to_owned(),
                     ignored,
@@ -287,7 +324,10 @@ fn scan(
         named.entry(module).or_default().push(CASE);
     }
     for row in rows {
-        let at = format!("{FILE}:{}: `{} {}`", row.line, row.kind.word(), row.name);
+        let at = match row.line {
+            Some(line) => format!("{FILE}:{line}: `{} {}`", row.kind.word(), row.name),
+            None => format!("{FILE} leaves out `{} {}`", row.kind.word(), row.name),
+        };
         for (column, cell) in row.cells.iter().enumerate() {
             if cell == &Status::SupportedContract && !kinds.contains(&row.name) {
                 problems.push(format!(
@@ -423,7 +463,7 @@ mod tests {
         Row {
             kind,
             name: name.to_owned(),
-            line: 3,
+            line: Some(3),
             cells: [cell, na(), na(), na(), na(), na(), na()],
             live: live.iter().map(|&heading| heading.to_owned()).collect(),
         }
@@ -440,6 +480,69 @@ mod tests {
             .iter()
             .map(|&(path, source)| (path.to_owned(), source.to_owned()))
             .collect()
+    }
+
+    /// The file and the matrix crate as they stand agree, so that a new property with
+    /// no test of its read fails here too.
+    #[test]
+    fn the_workspaces_matrix_has_no_problem() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        assert_eq!(check(&root), Ok(()));
+    }
+
+    /// A row of plain reads is a module with a test for each outcome it names; the
+    /// macro's own `mod` and `fn` are none.
+    #[test]
+    fn a_row_of_plain_reads_is_a_module_with_its_tests() {
+        let uia = "mod facts;\n\nreads! {\n    Uia:\n    read_name Name start {\n        /// None: empty.\n        missing: Bare => text(\"value: {\");\n    }\n    read_cell Cell start {\n        value:\n            Level => cell(1);\n        missing: Bare => None;\n    }\n}\n";
+        let files = |path: &Path| match path.to_str()?.replace('\\', "/").as_str() {
+            "src/lib.rs" => Some("mod uia;\nmod plain;\n".to_owned()),
+            "src/uia/mod.rs" => Some(uia.to_owned()),
+            "src/uia/facts.rs" => Some(String::new()),
+            "src/plain.rs" => Some(
+                "macro_rules! reads {\n mod $module {\n#[test]\nfn $outcome() {}\n}\n}\n"
+                    .to_owned(),
+            ),
+            _ => None,
+        };
+        let (modules, problems) = crate_modules(Path::new("src/lib.rs"), &files);
+        assert_eq!(problems, Vec::<String>::new());
+        let names = |module: &str| {
+            let (held, unread) = tests(modules.get(module).expect("the module"));
+            assert_eq!(unread, Vec::<usize>::new());
+            held.into_iter().map(|test| test.name).collect::<Vec<_>>()
+        };
+        assert_eq!(names("uia::read_name"), ["missing"]);
+        assert_eq!(names("uia::read_cell"), ["value", "missing"]);
+        assert_eq!(names("plain"), [""; 0]);
+    }
+
+    /// A read that the file leaves out still needs its module and each of its tests,
+    /// for each API that the property table reads it by and no other.
+    #[test]
+    fn a_read_left_out_of_the_file_needs_its_tests() {
+        let step = |name: &str| format!("{name}::step_read");
+        let mut rows = vec![row(RowKind::Step, "Read", supported(&step("uia")), &[])];
+        rows[0].cells[2] = supported(&step("msaa"));
+        let left_out = file::unwritten(&rows).into_iter();
+        rows.extend(left_out.filter(|row| ["Description", "ItemStatus"].contains(&&*row.name)));
+        let modules = modules(&[
+            ("uia::step_read", STEP_READ_TESTS),
+            ("msaa::step_read", STEP_READ_TESTS),
+            ("uia::read_description", "#[test]\nfn value() {}\n"),
+            ("msaa::read_description", READ_TESTS),
+        ]);
+        assert_eq!(
+            scan(&rows, &[], &modules, &[], &[]),
+            [
+                format!(
+                    "{FILE} leaves out `read Description`: module `uia::read_description` has no test `missing`, which a read row needs"
+                ),
+                format!(
+                    "{FILE} leaves out `read ItemStatus`: names module `uia::read_item_status`, which is not in {CRATE}"
+                ),
+            ]
+        );
     }
 
     /// A UI Automation read's tests: its `gone` is `step Read`'s.

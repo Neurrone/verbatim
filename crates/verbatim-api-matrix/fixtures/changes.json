@@ -9,7 +9,7 @@
       "name": "Notes",
       "value": "Milk",
       "description": "What to buy",
-      "item_status": "Saved",
+      "answers": { "ItemStatus": "Saved" },
       "controller_for": "level",
       "states": ["focusable", "focused"]
     },

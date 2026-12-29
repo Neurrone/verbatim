@@ -15,7 +15,7 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 
 ## Reading properties
 
-- Each property is declared once in the property table, `properties!` in `crates/verbatim-model/src/property/table.rs`, which makes its id, its entry and its type. A new property is a table line, its parse in each backend's one parse at the boundary, and its matrix cells.
+- Each property is declared once in the property table, `properties!` in `crates/verbatim-model/src/property/table.rs`, which makes its id, its entry and its type. A new property is a table line that says how each API reads it plainly, or a rule of its own ([where it goes](map.md)), and its tests in the matrix. One that is said joins the list `spoken!` below it, at its place among the others, with its text.
 - A feature declares the properties a read asks for, and a generated type holds exactly those with `property_set!`, used as the type of `step::Read<S>` ([`set.rs`](../../crates/verbatim-protocol/src/peer/set.rs)). A property not asked for does not compile; tests build the type through its one generated constructor.
 - Each field of a read type is given or absent; "not asked" has no value, and nothing defaults.
 

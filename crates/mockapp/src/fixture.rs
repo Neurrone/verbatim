@@ -17,10 +17,12 @@
 //! and `children` (an array of nested nodes). The root node conceptually corresponds to the host
 //! window itself.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 
 use serde::Deserialize;
+use verbatim_model::property::{PropertyId, UiaPropertyId};
 use verbatim_model::{Role, State, StateSet};
 
 pub(crate) use crate::edit::EditKind;
@@ -105,20 +107,52 @@ pub(crate) struct FixtureCell {
     pub(crate) column_headers: Vec<String>,
 }
 
-/// What an element of a web page says of itself (`web` in a fixture).
+/// What a node answers for properties of UI Automation, by the property's name
+/// in `verbatim_model::property` (`answers` in a fixture): each a property whose
+/// line there asks one id, with the value UI Automation is given. A fixture that
+/// names another is refused. A property that shapes more of a node than its own
+/// answer has a field of its own instead.
 #[derive(Clone, Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub(crate) struct Web {
-    /// UIA's `LocalizedControlType`.
-    pub(crate) localized_control_type: Option<String>,
-    /// UIA's `AriaRole`.
-    pub(crate) aria_role: Option<String>,
-    /// UIA's `AriaProperties`.
-    pub(crate) aria_properties: Option<String>,
-    /// UIA's `LandmarkType`.
-    pub(crate) landmark_type: Option<i32>,
-    /// UIA's `LiveSetting`.
-    pub(crate) live_setting: Option<i32>,
+#[serde(try_from = "BTreeMap<PropertyId, Answer>")]
+pub(crate) struct Answers(BTreeMap<PropertyId, Answer>);
+
+/// The one id UI Automation is asked for `property`, if it is read so.
+fn asked(property: PropertyId) -> Option<UiaPropertyId> {
+    match property.entry().uia?.ids {
+        [id] => Some(*id),
+        _ => None,
+    }
+}
+
+impl TryFrom<BTreeMap<PropertyId, Answer>> for Answers {
+    type Error = String;
+
+    fn try_from(answers: BTreeMap<PropertyId, Answer>) -> Result<Self, String> {
+        match answers.keys().find(|property| asked(**property).is_none()) {
+            Some(property) => Err(format!("`answers`: {property:?} is not read by one id")),
+            None => Ok(Self(answers)),
+        }
+    }
+}
+
+impl Answers {
+    /// What is answered for UI Automation's property `id`, if anything is.
+    pub(crate) fn of(&self, id: i32) -> Option<&Answer> {
+        let mut answers = self.0.iter();
+        answers.find_map(|(property, answer)| {
+            (asked(*property) == Some(UiaPropertyId(id))).then_some(answer)
+        })
+    }
+}
+
+/// One of [`Answers`].
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Answer {
+    /// A number, given as a `VT_I4`.
+    Number(i32),
+    /// A text, given as a `VT_BSTR`.
+    Text(String),
 }
 
 /// What a text pattern's `SupportedTextSelection` answers (`text_selection` in
@@ -262,15 +296,11 @@ struct RawNode {
     window_class: Option<String>,
     #[serde(default)]
     class_name: Option<String>,
-    #[serde(default)]
-    framework_id: Option<String>,
-    #[serde(default)]
-    item_status: Option<String>,
     /// Its legacy MSAA pattern's answers.
     #[serde(default)]
     legacy: Option<Legacy>,
     #[serde(default)]
-    web: Web,
+    answers: Answers,
     #[serde(default)]
     columns: Vec<(String, i32)>,
     #[serde(default)]
@@ -463,14 +493,10 @@ pub(crate) struct FixtureNode {
     /// The UIA class name the node reports (`TermControl` for a terminal
     /// as Windows Terminal's control is known).
     pub(crate) class_name: Option<String>,
-    /// The UIA framework id the node reports.
-    pub(crate) framework_id: Option<String>,
-    /// The UIA item status the node reports.
-    pub(crate) item_status: Option<String>,
     /// What its legacy MSAA pattern answers.
     pub(crate) legacy: Option<Legacy>,
-    /// What it says of itself as an element of a web page.
-    pub(crate) web: Web,
+    /// What it answers for properties of UI Automation by name.
+    pub(crate) answers: Answers,
     /// A real list view's columns, each its header and width in pixels.
     pub(crate) columns: Vec<(String, i32)>,
     /// Whether UIA has the node's `value` by the `RangeValue` pattern and not
@@ -674,10 +700,8 @@ fn convert(
         control_id: raw.control_id,
         window_class: raw.window_class,
         class_name: raw.class_name,
-        framework_id: raw.framework_id,
-        item_status: raw.item_status,
         legacy: raw.legacy,
-        web: raw.web,
+        answers: raw.answers,
         columns: raw.columns,
         range_only: raw.range_only,
         state_images: raw.state_images,

@@ -25,12 +25,9 @@ mod facts;
 mod read_child_count;
 mod read_class_name;
 mod read_client_child_count;
-mod read_description;
 mod read_focus_inside;
 mod read_keyboard_shortcut;
 mod read_level;
-mod read_list_shortcut;
-mod read_name;
 mod read_native_window;
 mod read_parent_window_class;
 mod read_position_in_set;
@@ -51,3 +48,28 @@ mod step_path_from;
 mod step_read;
 mod step_resume;
 mod step_subtree;
+
+use crate::common::text;
+use crate::plain::reads;
+
+reads! {
+    Msaa:
+    read_description Description start {
+        /// The value the fixture gives the node.
+        value: Notes => text("What to remember");
+        /// A node with no description, which answers no string, and beside it one
+        /// whose description is empty, told apart across the processes.
+        missing: Bare => None, Level => text("");
+    }
+    read_list_shortcut ListShortcut start_details {
+        /// A list's shortcut.
+        value: Notes => text("Alt+F");
+        /// A shortcut of a control that is no list is not read, as NVDA says an
+        /// entered list's alone.
+        missing: Level => None;
+    }
+    read_name Name start {
+        /// A node with no name.
+        missing: Bare => None;
+    }
+}

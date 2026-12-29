@@ -29,11 +29,12 @@ Each item lands by itself.
 
 ### A property
 
-- [ ] Tests of a focus's facts start from an empty set, so that a new fact edits none of them.
-- [ ] A property's row says how UI Automation reads it, and MSAA where one plain call answers.
-- [ ] MSAA's texts are one read that names its text, in place of a variant for each and two copies of the list of texts (Dickson, 2026-12-29).
-- [ ] What is said of a property is stated once: its text and its place in NVDA's order. Properties said with no words of their own have a form too.
-- [ ] A plain read in the real-API matrix is a row of a table, for each API, and needs no line in `matrix.txt`; mockapp's plain answers come from its fixture. Each row keeps its named tests. Tests that repeat another's check merge then.
+- [x] Tests of a focus's facts start from an empty set, so that a new fact edits none of them.
+- [x] A property's row says how UI Automation reads it, and MSAA where one plain call answers.
+- [x] MSAA's texts are one read that names its text, in place of a variant for each and two copies of the list of texts (Dickson, 2026-12-29).
+- [x] What is said of a property is stated once: its text and its place in NVDA's order. Properties said with no words of their own have a form too.
+- [x] A plain read in the real-API matrix is a row of a table, for each API, and needs no line in `matrix.txt`; mockapp's plain answers come from its fixture. Each row keeps its named tests.
+- [ ] Tests of the matrix that repeat another's check merge.
 
 ### Other kinds
 

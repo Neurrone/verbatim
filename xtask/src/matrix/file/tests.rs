@@ -269,12 +269,9 @@ fn a_rows_live_lines_follow_its_cells() {
             "  live: A second bug",
             "  alive: A second bug"
         )),
-        [
-            format!(
-                "matrix.txt:{at}: after its cells a row holds only `live: <heading>` lines, not `alive: A second bug`"
-            ),
-            "matrix.txt: no row `read UiaProvider`".to_owned(),
-        ]
+        [format!(
+            "matrix.txt:{at}: after its cells a row holds only `live: <heading>` lines, not `alive: A second bug`"
+        ),]
     );
 }
 
@@ -292,7 +289,7 @@ fn a_reads_outcomes_leave_out_what_cannot_miss_and_what_step_read_covers() {
         Row {
             kind,
             name,
-            line: 1,
+            line: Some(1),
             cells: [const { Status::NotApplicable }; 7],
             live: Vec::new(),
         }

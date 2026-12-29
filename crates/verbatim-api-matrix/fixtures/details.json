@@ -10,15 +10,15 @@
       "keyboard_shortcut": "Alt+F",
       "class_name": "DetailList",
       "automation_id": "FileList",
-      "framework_id": "MockFramework",
-      "item_status": "3 new files",
       "default_action": "Open",
-      "web": {
-        "localized_control_type": "file list",
-        "aria_role": "main list",
-        "aria_properties": "roledescription=files;current=true",
-        "landmark_type": 80002,
-        "live_setting": 2
+      "answers": {
+        "FrameworkId": "MockFramework",
+        "ItemStatus": "3 new files",
+        "LocalizedControlType": "file list",
+        "AriaRole": "main list",
+        "AriaProperties": "roledescription=files;current=true",
+        "LandmarkType": 80002,
+        "LiveSetting": 2
       }
     },
     {

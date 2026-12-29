@@ -16,7 +16,8 @@
 //!   order, `<column>: <cell>`: all seven of a step or an ask, and of a read,
 //!   an event or an act only those that apply, since most do not
 //!   ([`RowKind::leaves_out_cells`]): at least one, and of a read those of
-//!   each API the property table reads it by.
+//!   each API the property table reads it by. A read is left out where that is all,
+//!   each cell the module of the read's name ([`unwritten`]).
 //! - Then any number of `live: <heading>` lines, also indented.
 //!
 //! A line starting with `#` is a comment; blank lines are ignored. The rows end
@@ -128,8 +129,9 @@ pub struct Row {
     pub kind: RowKind,
     /// The name, as the build names it.
     pub name: String,
-    /// Its heading's line, counted from 1.
-    pub line: usize,
+    /// Its heading's line, counted from 1; none for a read that the file leaves out
+    /// ([`unwritten`]).
+    pub line: Option<usize>,
     /// One cell per column, in [`COLUMNS`]' order.
     pub cells: [Status; 7],
     /// The headings of `books/dev/src/reference/uia-bugs.md` its `live:`
@@ -287,6 +289,46 @@ pub fn parse(text: &str) -> (Vec<Row>, Vec<String>) {
     (rows, problems)
 }
 
+/// The rows of the reads that the file, whose rows are `written`, leaves out: each
+/// API that the property table reads one by does, in the module of its name.
+#[must_use]
+pub fn unwritten(written: &[Row]) -> Vec<Row> {
+    let names = PROPERTIES.iter().map(|entry| format!("{:?}", entry.id));
+    let left_out = names.filter(|name| {
+        let mut reads = written.iter().filter(|row| row.kind == RowKind::Read);
+        !reads.any(|row| row.name == *name)
+    });
+    let row = |name: String| Row {
+        kind: RowKind::Read,
+        line: None,
+        cells: COLUMNS.map(|column| {
+            if read_by(&name, column) {
+                Status::Supported {
+                    module: format!("{column}::read{}", super::snake(&name)),
+                }
+            } else {
+                Status::NotApplicable
+            }
+        }),
+        live: Vec::new(),
+        name,
+    };
+    left_out.map(row).collect()
+}
+
+/// Whether the property table reads the property `name` by `column`'s API.
+fn read_by(name: &str, column: &str) -> bool {
+    let entry = PROPERTIES
+        .iter()
+        .find(|entry| format!("{:?}", entry.id) == name);
+    entry.is_some_and(|entry| match column {
+        "uia" => entry.apis.uia.is_some(),
+        "msaa" => entry.apis.msaa,
+        "ia2" => entry.apis.ia2,
+        _ => false,
+    })
+}
+
 fn parse_row(block: &Block<'_>) -> Result<Row, Vec<String>> {
     let at = block.line;
     let mut problems = Vec::new();
@@ -302,18 +344,6 @@ fn parse_row(block: &Block<'_>) -> Result<Row, Vec<String>> {
             block.heading
         )]);
     };
-    let apis = PROPERTIES
-        .iter()
-        .find(|entry| kind == RowKind::Read && format!("{:?}", entry.id) == name)
-        .map(|entry| entry.apis);
-    let reads_by = |column| {
-        apis.is_some_and(|apis| match column {
-            "uia" => apis.uia.is_some(),
-            "msaa" => apis.msaa,
-            "ia2" => apis.ia2,
-            _ => false,
-        })
-    };
     let mut any = false;
     let mut lines = block.body.iter().peekable();
     let mut cells = Vec::with_capacity(COLUMNS.len());
@@ -323,7 +353,7 @@ fn parse_row(block: &Block<'_>) -> Result<Row, Vec<String>> {
                 .is_some_and(|(found, _)| found == column)
         };
         if kind.leaves_out_cells() && !lines.peek().is_some_and(|(_, line)| written(line)) {
-            if reads_by(column) {
+            if kind == RowKind::Read && read_by(name, column) {
                 problems.push(format!(
                     "matrix.txt:{at}: row `{} {name}` leaves out its `{column}` cell, an API the property table reads it by",
                     kind.word()
@@ -373,7 +403,7 @@ fn parse_row(block: &Block<'_>) -> Result<Row, Vec<String>> {
     Ok(Row {
         kind,
         name: name.to_owned(),
-        line: at,
+        line: Some(at),
         cells,
         live,
     })
@@ -437,8 +467,14 @@ fn parse_cell(column: &str, cell: &str) -> Result<Status, String> {
     ))
 }
 
+/// Whether `rows` has the row of `member`.
+#[cfg(test)]
+fn has_row(rows: &[Row], (kind, name): (RowKind, &str)) -> bool {
+    rows.iter().any(|row| row.kind == kind && row.name == name)
+}
+
 /// Every problem with the file `text`, one line each: a line that does not
-/// parse, one of `members` with no row, a row that is no member
+/// parse, one of `members` but a read ([`unwritten`]) with no row, a row that is no member
 /// or is there twice, rows out of the lists' order, and a planned cell
 /// whose phase is not one of `phases`, the stems of the files in
 /// `docs/roadmap/` with their text; an item that no open item of its phase
@@ -450,19 +486,17 @@ fn parse_cell(column: &str, cell: &str) -> Result<Status, String> {
 pub fn check(text: &str, phases: &[(&str, &str)], members: &[(RowKind, String)]) -> Vec<String> {
     let (rows, mut problems) = parse(text);
     for (kind, name) in members {
-        if !rows
-            .iter()
-            .any(|row| row.kind == *kind && row.name == *name)
-        {
+        if *kind != RowKind::Read && !has_row(&rows, (*kind, name)) {
             problems.push(format!("matrix.txt: no row `{} {name}`", kind.word()));
         }
     }
     for (place, row) in rows.iter().enumerate() {
+        let line = row.line.unwrap_or_default();
         let key = (row.kind, row.name.clone());
         if !members.contains(&key) {
             problems.push(format!(
                 "matrix.txt:{}: `{} {}` is no member of its list",
-                row.line,
+                line,
                 row.kind.word(),
                 row.name
             ));
@@ -474,7 +508,7 @@ pub fn check(text: &str, phases: &[(&str, &str)], members: &[(RowKind, String)])
         {
             problems.push(format!(
                 "matrix.txt:{}: `{} {}` is a second row of one member",
-                row.line,
+                line,
                 row.kind.word(),
                 row.name
             ));
@@ -486,7 +520,7 @@ pub fn check(text: &str, phases: &[(&str, &str)], members: &[(RowKind, String)])
             let Some((_, roadmap)) = phases.iter().find(|(stem, _)| stem == phase) else {
                 problems.push(format!(
                     "matrix.txt:{}: `{} {}`'s `{column}` cell plans phase `{phase}`, which has no file in docs/roadmap/",
-                    row.line,
+                    line,
                     row.kind.word(),
                     row.name
                 ));
@@ -500,7 +534,7 @@ pub fn check(text: &str, phases: &[(&str, &str)], members: &[(RowKind, String)])
             if let Some(item) = item.as_ref().filter(|item| !open(item)) {
                 problems.push(format!(
                     "matrix.txt:{}: `{} {}`'s `{column}` cell: no open item of docs/roadmap/{phase}.md contains `{item}`",
-                    row.line,
+                    line,
                     row.kind.word(),
                     row.name
                 ));
@@ -515,21 +549,26 @@ pub fn check(text: &str, phases: &[(&str, &str)], members: &[(RowKind, String)])
         {
             problems.push(format!(
                 "matrix.txt:{}: `step {}` is over a text and UI Automation does it, so a remote program can: its `{CONTRACT_COLUMN}` cell is `supported contract` or `planned <phase>: <item>`",
-                row.line, row.name
+                line, row.name
             ));
         }
     }
-    // Once every member has one row and nothing else, a row whose place
+    // Once every member that needs a row has one, and nothing else has, a row whose place
     // holds another member is out of order.
     if problems.is_empty()
         && let Some((row, _)) = rows
             .iter()
-            .zip(members)
+            .zip(
+                members
+                    .iter()
+                    .filter(|(kind, name)| has_row(&rows, (*kind, name))),
+            )
             .find(|(row, (kind, name))| row.kind != *kind || row.name != *name)
     {
+        let line = row.line.unwrap_or_default();
         problems.push(format!(
             "matrix.txt:{}: `{} {}` is out of the lists' order: steps, reads, events and acts, each in its list's order",
-            row.line,
+            line,
             row.kind.word(),
             row.name
         ));

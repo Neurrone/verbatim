@@ -1,6 +1,6 @@
 //! The facts whose read is a rule of its own, a file for each with its reads for
-//! every API and its tests. A plain read, a property id and a conversion, is a row
-//! of [`crate::api_reads`] instead.
+//! every API and its tests. A plain read, UI Automation's ids and a conversion or one
+//! call of MSAA's, is said in the property's line of the property table instead.
 //!
 //! A new fact with a rule is a property of `verbatim_model::property`, a line of
 //! `facts!` below and a file here. The line says of each API how the fact is
@@ -11,7 +11,8 @@
 //!   the element's cache and Windows' own facts alone ([`OfCache`]), so that an
 //!   event can bring it, and `calls` for one that may call the application
 //!   ([`OfElement`]).
-//! - `row`: by its row of [`crate::api_reads`].
+//! - `row`: by its line of the property table, or for `IAccessible2` its row of
+//!   [`crate::api_reads`].
 //! - `no`: not at all.
 //!
 //! The line makes each rule's id, a variant of [`CacheRule`], [`ElementRule`],
