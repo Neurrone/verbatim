@@ -18,7 +18,8 @@ The easy way to add a thing is then the right one, so nothing measures or police
 ## Rules
 
 - The aim is about 5 product files for a change that adds one thing, with its tests and documents reported beside them, and at most 15 files in all (Dickson, 2026-12-29). One file is not reachable, since Windows' code and the logic are in separate crates. Each file holds something of the change; none only passes it on or repeats it, and no test of something else changes.
-- A kind of change is judged by adding one: a made-up example, whole and working, before and after its preparation. A count made by reading alone has been wrong by three times. For a design, its data types and function signatures are compiled alone, and the files the compiler names are counted; then the tests are run, since one that states today's list or rule fails only there, and documents are added by hand.
+- A kind of change is judged by adding one, whole and working, before and after its preparation: real work of the phases to come, nearest first, with the reads, conditions, order and tests that it needs, and nothing made up (Dickson, 2026-12-29). A count made by reading alone has been wrong by three times. For a design, its data types and function signatures are compiled alone, and the files the compiler names are counted; then the tests are run, since one that states today's list or rule fails only there, and documents are added by hand.
+- A lower count never costs the architecture's invariants or the crates' boundaries: where it could fall only by bending one, the count stays, and the reason names the invariant (Dickson, 2026-12-29).
 - That nothing on the roadmap needs a kind of change yet is no reason to leave it wide, since rules and later code serve applications nobody has thought of (Dickson, 2026-12-29).
 - Speech, calls into applications and the messages to readers stay as they are. An invalid state stays impossible to write, and each fact has one owner.
 - A test that is changed still catches every fault its old form caught: each is listed and tried.
@@ -64,7 +65,7 @@ Each item lands by itself.
 
 ## Verification
 
-- For each kind, the made-up example added after its preparation, with its files by name.
+- For each kind, the real work added after its preparation, with its files by name.
 - `cargo xtask check`, the whole real-API matrix, and the live scenarios for what the shell does.
 
 ## Exit
