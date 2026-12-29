@@ -69,8 +69,8 @@ impl Shared {
                 }
             }
             FromListener::RulesInUse(used) => self.rules_in_use(from, used),
-            FromListener::Process(program) => {
-                let made = applications::Job(applications::Told::Started(program.key));
+            FromListener::Process(key) => {
+                let made = applications::Job(applications::Told::Started(key));
                 self.queue(made.into());
             }
         }

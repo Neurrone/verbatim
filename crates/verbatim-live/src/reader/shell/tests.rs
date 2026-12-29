@@ -76,7 +76,7 @@ impl Root<Element> for Overdue {
         let effects = match body {
             b"ok" => Vec::new(),
             b"send" => vec![Effect::Send(FromListener::Process(
-                verbatim_protocol::peer::fixtures::program(verbatim_protocol::peer::ProcessRun {
+                verbatim_protocol::peer::ProcessKey::Run(verbatim_protocol::peer::ProcessRun {
                     pid: verbatim_model::Pid::of::<7>(),
                     created: 1,
                 }),

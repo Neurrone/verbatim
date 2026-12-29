@@ -30,7 +30,7 @@ use verbatim_protocol::peer::batch::{Batch, BatchStep, ListenerBatch, Op, Read, 
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::fixtures::{self, TRACE, request};
 use verbatim_protocol::peer::{
-    Addressed, Ask, FromListener, Handled, HeldView, ListenerAsk, ProcessKey, Program, ToListener,
+    Addressed, Ask, FromListener, Handled, HeldView, ListenerAsk, ProcessKey, ToListener,
     ToUnstartedListener,
 };
 use verbatim_reader_rules::crew::WorkerId;
@@ -418,8 +418,8 @@ fn play_core(
             }
         }
         if exits && let Some(process) = message.get("Process") {
-            let program: Program = serde_json::from_value(process.clone()).expect("a program");
-            let ProcessKey::Run(run) = program.key else {
+            let program: ProcessKey = serde_json::from_value(process.clone()).expect("a program");
+            let ProcessKey::Run(run) = program else {
                 panic!("the focus's process could not be opened: {process}");
             };
             send(&mut core, &ToListener::Exited(run));

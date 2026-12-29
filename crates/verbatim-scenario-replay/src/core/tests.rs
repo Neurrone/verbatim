@@ -149,7 +149,7 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
     let process = Rc::new(process);
     let message = || {
         FromChild::from(FromListener::Process(
-            verbatim_protocol::peer::fixtures::program(ProcessRun {
+            verbatim_protocol::peer::ProcessKey::Run(ProcessRun {
                 pid: Pid::of::<7>(),
                 created: 1,
             }),
@@ -214,7 +214,7 @@ fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
     };
     let message = |created| {
         FromChild::from(FromListener::Process(
-            verbatim_protocol::peer::fixtures::program(ProcessRun {
+            verbatim_protocol::peer::ProcessKey::Run(ProcessRun {
                 pid: Pid::of::<7>(),
                 created,
             }),

@@ -6,7 +6,7 @@
 //!
 //! - The desktop's follow is one value, `Desktop`; a second is refused.
 //! - Each application heard from through UI Automation has two workers, so a stuck one holds up no other: one makes the calls for its events, the other reads its elements for Core. A plain-slot worker, tied to no application and never closed, runs every batch that reads a window as NVDA's plain `Window`, with calls to Windows alone, so a hung application cannot hold it.
-//! - Core is told of a process, by its key and its name, before its first event, and of a window's owner before the first event or answer that names the window. The listener keeps one record per process id and is never told an exit by a read; Core tells it a run's exit, and it forgets the record only if it is that run.
+//! - Core is told of a process, by its key, before its first event, and of a window's owner before the first event or answer that names the window. The listener keeps one record per process id and is never told an exit by a read; Core tells it a run's exit, and it forgets the record only if it is that run.
 //! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window but its class: those by the class are rules, which the root judges, as the check of a UI Automation event does before its other calls. Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
 //! - It reads only elements it was told of: a batch that names none is refused. A UI Automation event from a hung window is dropped and reported as `HungWindow`.
 //! - Its root has a stage before its rules, which takes them and a recording's messages alone, and one after: it hears nothing without rules, since setting the desktop's hooks, and then registering for UI Automation, is what it does as they come. Each event is told with the generation of the rules the root had as it took the event, and an event's check holds those rules itself, so one that waits behind a stuck check keeps them.
@@ -593,7 +593,7 @@ impl<E: Clone + Debug> Listener<E> {
         }
         let workers = None;
         self.apps.insert(pid, ListenedApp { key: read, workers });
-        self.reader.send(FromListener::Process(program.clone()));
+        self.reader.send(FromListener::Process(read));
         Some(read)
     }
 

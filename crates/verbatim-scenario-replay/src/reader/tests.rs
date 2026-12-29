@@ -183,7 +183,7 @@ fn bench(world: &Rc<RefCell<World>>) -> Bench<FromListener, Turns> {
 
 /// What the listener tells Core of a program.
 fn told() -> FromListener {
-    FromListener::Process(verbatim_protocol::peer::fixtures::program(ProcessRun {
+    FromListener::Process(verbatim_protocol::peer::ProcessKey::Run(ProcessRun {
         pid: Pid::of::<7>(),
         created: 1,
     }))

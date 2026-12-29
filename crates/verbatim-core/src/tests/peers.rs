@@ -624,9 +624,7 @@ fn a_message_its_pair_or_request_does_not_carry_is_refused() {
     super::inputs::first(&mut rig);
     assert_eq!(rig.decided(), [""; 0]);
     let outpost = rig.generation(super::APP);
-    let process = FromListener::Process(crate::tests::rig::named(ProcessKey::Run(
-        super::rig::run(77),
-    )));
+    let process = FromListener::Process(ProcessKey::Run(super::rig::run(77)));
     rig.step(Input::Listener(outpost, process)).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let call = rig.last(APP);

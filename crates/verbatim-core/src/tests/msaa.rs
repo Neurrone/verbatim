@@ -134,7 +134,7 @@ pub(super) fn named(ids: MsaaIds) -> crate::EventObject {
 /// already holds, so it keeps its verdicts, and nothing more is done.
 #[track_caller]
 fn told_of(rig: &mut Rig) {
-    let process = FromListener::Process(crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)));
+    let process = FromListener::Process(ProcessKey::Run(fixtures::RUN));
     rig.tells(process).nothing();
 }
 

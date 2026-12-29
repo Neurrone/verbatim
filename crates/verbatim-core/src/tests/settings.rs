@@ -74,9 +74,7 @@ pub(super) fn words(echo: TypingEcho) -> Profile {
 /// The listener tells of process `pid`'s run, which Core has it watch.
 #[track_caller]
 fn process(rig: &mut Rig, pid: u32) {
-    let told = rig.tells(FromListener::Process(crate::tests::rig::named(
-        ProcessKey::Run(super::rig::run(pid)),
-    )));
+    let told = rig.tells(FromListener::Process(ProcessKey::Run(super::rig::run(pid))));
     assert_eq!(told, [format!("watch {pid} created 1")]);
 }
 

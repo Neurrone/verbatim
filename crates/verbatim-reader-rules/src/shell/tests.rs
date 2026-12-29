@@ -594,7 +594,7 @@ fn a_due_wake_steps_the_root_with_due() {
 /// A message for Core: a program's record.
 fn process() -> Effect<E, FromListener> {
     Effect::Send(FromListener::Process(
-        verbatim_protocol::peer::fixtures::program(verbatim_protocol::peer::ProcessRun {
+        verbatim_protocol::peer::ProcessKey::Run(verbatim_protocol::peer::ProcessRun {
             pid: verbatim_model::Pid::of::<7>(),
             created: 1,
         }),

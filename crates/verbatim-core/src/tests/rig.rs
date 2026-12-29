@@ -377,7 +377,7 @@ impl Rig {
     /// watched.
     #[track_caller]
     fn records(&mut self, app: AppOutpost) {
-        let process = FromListener::Process(crate::tests::rig::named(ProcessKey::Run(app.run())));
+        let process = FromListener::Process(ProcessKey::Run(app.run()));
         let watched = format!(
             "watch {} created {}",
             app.run().pid.get(),

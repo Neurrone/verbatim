@@ -304,7 +304,7 @@ fn named(key: ProcessKey) -> Program {
 }
 
 fn process(key: ProcessKey) -> Did {
-    Did::Sent(FromListener::Process(named(key)))
+    Did::Sent(FromListener::Process(key))
 }
 
 /// Every worker job's figures, as the tests' workers give them.

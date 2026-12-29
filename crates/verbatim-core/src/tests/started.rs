@@ -346,8 +346,7 @@ fn a_programs_start_names_it() {
     let mut rig = Rig::listening_with(&[]);
     rig.starts();
     let key = ProcessKey::Unopenable(Pid::of::<50>());
-    rig.tells(FromListener::Process(crate::tests::rig::named(key)))
-        .nothing();
+    rig.tells(FromListener::Process(key)).nothing();
     assert_eq!(
         rig.starts(),
         ["applications, no event, program unopenable 50"]

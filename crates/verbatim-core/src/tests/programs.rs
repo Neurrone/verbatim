@@ -13,7 +13,7 @@ use verbatim_protocol::peer::{
 use super::APP;
 use super::inputs::ask;
 use super::peers::{opening, starts};
-use super::rig::{Rig, named};
+use super::rig::Rig;
 use crate::{AppOutpost, Input, Peer};
 
 /// Process 40's run created at `created`.
@@ -28,7 +28,7 @@ fn run(created: u64) -> ProcessRun {
 /// watched, whoever listens.
 #[track_caller]
 fn told_run(rig: &mut Rig, created: u64) {
-    let item = FromListener::Process(named(ProcessKey::Run(run(created))));
+    let item = FromListener::Process(ProcessKey::Run(run(created)));
     assert_eq!(rig.tells(item), [format!("watch 40 created {created}")]);
 }
 
@@ -120,7 +120,7 @@ fn a_runs_exit_is_told_to_no_listener_whose_pipe_is_not_open() {
 #[test]
 fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
     let mut rig = Rig::listening_with(&[]);
-    let unopenable = named(ProcessKey::Unopenable(Pid::of::<40>()));
+    let unopenable = ProcessKey::Unopenable(Pid::of::<40>());
     let unopenable = FromListener::Process(unopenable);
     // It is never watched.
     rig.tells(unopenable).nothing();

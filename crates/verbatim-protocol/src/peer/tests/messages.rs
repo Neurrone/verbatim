@@ -233,7 +233,7 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
     }
     let told = [
         encoded(&told(event())),
-        encoded(&FromListener::Process(fixtures::program(fixtures::RUN))),
+        encoded(&FromListener::Process(ProcessKey::Run(fixtures::RUN))),
         encoded(&FromListener::RulesInUse(RulesInUse::only(
             RulesGeneration::FIRST,
         ))),
@@ -300,7 +300,7 @@ fn no_message_reads_as_a_frame_that_did_not_decode() {
         next = match message {
             FromListener::Answer(_) => Some(told(Box::new(tell(EventKind::UiaFocus, 5)))),
             FromListener::Event { .. } => {
-                Some(FromListener::Process(fixtures::program(fixtures::RUN)))
+                Some(FromListener::Process(ProcessKey::Run(fixtures::RUN)))
             }
             FromListener::Process(_) => Some(FromListener::RulesInUse(RulesInUse::only(
                 RulesGeneration::FIRST,

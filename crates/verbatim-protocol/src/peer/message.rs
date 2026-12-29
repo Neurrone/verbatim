@@ -310,9 +310,9 @@ pub enum FromListener {
         /// What it tells.
         tell: Box<ListenerTell>,
     },
-    /// A program with its name, before the first message naming it, as the
+    /// A program's run, before the first message naming it, as the
     /// listener's record of its process is made or changes to a later run.
-    Process(Program),
+    Process(ProcessKey),
     /// Which rules it uses, told as that changes and behind every event judged
     /// by any it uses no more; never of its first rules, which Core chose.
     RulesInUse(RulesInUse),
