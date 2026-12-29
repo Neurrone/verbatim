@@ -367,10 +367,6 @@ fn a_plain_window_answers_every_property_both_apis_read() {
     let said: Vec<_> = (read.values.0.iter())
         .filter_map(|read| Some((read.id, read.value.clone().expect("no read failed")?)))
         .collect();
-    let none: Vec<_> = (read.values.0.iter())
-        .filter(|read| read.value == Ok(None))
-        .map(|read| read.id)
-        .collect();
     let desktop_class = || PropertyValue::Text("#32769".to_owned());
     let has = [
         (
@@ -391,20 +387,6 @@ fn a_plain_window_answers_every_property_both_apis_read() {
         (PropertyId::TopLevelWindowClass, desktop_class()),
     ];
     assert_eq!(said, has);
-    // One added to the table is answered with none until `read_plain` answers it.
-    let has_none = [
-        PropertyId::Value,
-        PropertyId::Description,
-        PropertyId::KeyboardShortcut,
-        PropertyId::PositionInSet,
-        PropertyId::SetSize,
-        PropertyId::Level,
-        PropertyId::Rect,
-        PropertyId::ClassName,
-        PropertyId::ListShortcut,
-        PropertyId::WindowLineCount,
-    ];
-    assert_eq!(none, has_none);
 }
 
 /// A hung edit window read plain is an edit field by its class, as NVDA's

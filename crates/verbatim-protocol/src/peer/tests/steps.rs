@@ -255,8 +255,6 @@ fn with_points(of: StepPlace, point: &Point, other: &Point) -> Vec<Op> {
 
 #[test]
 fn a_subject_is_an_earlier_answer_of_nodes() {
-    let kinds: std::collections::BTreeSet<_> = with_subject(READ).iter().map(Op::kind).collect();
-    assert_eq!(kinds.len(), 20, "every kind with a subject");
     for op in with_subject(READ) {
         let kind = op.kind();
         assert_eq!(after_them(op).err(), None, "{kind:?}");

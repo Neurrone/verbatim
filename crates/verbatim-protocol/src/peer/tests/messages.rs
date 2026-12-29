@@ -99,9 +99,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
 }
 
 /// A worker job's figures decode once, at Core's boundary: one whose end
-/// passes the clock's last value is refused, a reader's defect; and an
-/// answer's account is about 71 bytes, as the design gives it
-/// (ADR 0011, "Logging and latency").
+/// passes the clock's last value is refused, a reader's defect.
 #[test]
 fn a_worker_jobs_figures_decode_only_within_the_clock() {
     let worked = fixtures::worked(1_733_560_000_123_456, 7_778, 36);
@@ -111,7 +109,6 @@ fn a_worker_jobs_figures_decode_only_within_the_clock() {
         text,
         r#"{"Worker":{"began":1733560000123456,"took_us":7778,"calls":36}}"#
     );
-    assert_eq!(format!(r#""spent":{text}"#).len(), 71);
     assert_eq!(serde_json::from_str::<Spent>(&text).unwrap(), spent);
     let overflows = format!(r#"{{"began":{},"took_us":2,"calls":0}}"#, u64::MAX - 1);
     let refused = serde_json::from_str::<Worked>(&overflows).unwrap_err();

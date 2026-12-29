@@ -1,6 +1,6 @@
 //! The check's tests: what each reads, and what it tells when a read fails.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_log::LineKind;
 use verbatim_model::class::Class;
@@ -482,15 +482,13 @@ fn an_acceptance_reads_each_window_once() {
     }
 }
 
-/// The calls of a focus's check, all told, those that read its window's class,
-/// and those that read a program. The rules add none, though those of one
+/// A focus's check makes the same calls with rules as with none, though those of one
 /// program are among them: the program's name came with the event, or is what
-/// the check reads to place the element, by the four calls of one read. The
-/// refusals ask for a window's class, its parent's and its program, but none is
-/// possible, by the event's kind or by what it brought. Only a
-/// window of Explorer has its top-level window read as well. The class is worked
-/// out once, so its reads are the judging's, the probe's, the acceptance's and
-/// the placing's; a window that a rule says how to read has no probe.
+/// the check reads to place the element. The refusals ask for a window's class, its
+/// parent's and its program, but none is possible, by the event's kind or by what it
+/// brought. Only a window of Explorer, for whose rule it is asked, has its top-level
+/// window read as well; and a window that a rule says how to read has no probe, so it
+/// is compared with that rule alone.
 #[test]
 fn a_focus_is_checked_with_no_call_for_the_rules() {
     use crate::platform::{Ancestor, WindowNow};
@@ -532,88 +530,97 @@ event = "refuse"
 "#;
     let own = Pid::of::<8120>();
     // The event's own program, whose name came with it, or another's window.
-    let checked = |class: &str, provider: Option<ProviderAnswer>, named: Option<&str>| {
-        let program = if named.is_some() {
-            Pid::of::<9000>()
-        } else {
-            own
+    let calls =
+        |modules: &[&str], class: &str, provider: Option<ProviderAnswer>, named: Option<&str>| {
+            let program = if named.is_some() {
+                Pid::of::<9000>()
+            } else {
+                own
+            };
+            let (window, top) = (WindowHandle::of::<31>(), WindowHandle::of::<30>());
+            let mut script = scripted();
+            let world = script.world();
+            world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
+            for (window, class) in [(window, class), (top, "Notepad")] {
+                let facts = WindowNow {
+                    class: Class::of(class),
+                    program,
+                    ..window_now()
+                };
+                world.window(window, Some(facts));
+                world.ancestor(window, Ancestor::RootOwner, Some(top));
+            }
+            world.ancestor(window, Ancestor::Root, Some(top));
+            world.ancestor(window, Ancestor::Parent, Some(top));
+            world.desktop(Some(WindowHandle::of::<10>()));
+            world.foreground(Some(top));
+            world.foreground_thread(None);
+            if let Some(name) = named {
+                let run = ProcessRun {
+                    pid: program,
+                    created: 1,
+                };
+                let read = Program {
+                    key: ProcessKey::Run(run),
+                    name: AppName::of(name),
+                };
+                world.program(program, Some(read));
+            }
+            if let Some(provider) = provider {
+                world.now(Time(0));
+                world.provider(window, Ok::<_, CallError>(provider));
+            }
+            world.current(
+                el("sender"),
+                uia::HAS_KEYBOARD_FOCUS,
+                Access::DefaultIfLacking,
+                Ok(Value::Bool(true)),
+            );
+            let check = EventCheck {
+                rules: listener_rules_of(modules),
+                about: About {
+                    said: Said::Focus,
+                    process: own,
+                    program: None,
+                    at: Time(0),
+                    hung: None,
+                    cached: Cached::new(PropertyReads::default()).unwrap(),
+                    trace: verbatim_protocol::peer::fixtures::TRACE,
+                },
+                element: UnopenedElement::of::<Apis>(el("sender")),
+                runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
+                probes: BTreeMap::new(),
+            };
+            let found = check.run(&mut script, &Names::new(), &MayBlock);
+            assert_eq!(found.probe.is_some(), provider.is_some(), "{class}");
+            script.world().made().to_vec()
         };
-        let (window, top) = (WindowHandle::of::<31>(), WindowHandle::of::<30>());
-        let mut script = scripted();
-        let world = script.world();
-        world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
-        for (window, class) in [(window, class), (top, "Notepad")] {
-            let facts = WindowNow {
-                class: Class::of(class),
-                program,
-                ..window_now()
-            };
-            world.window(window, Some(facts));
-            world.ancestor(window, Ancestor::RootOwner, Some(top));
-        }
-        world.ancestor(window, Ancestor::Root, Some(top));
-        world.ancestor(window, Ancestor::Parent, Some(top));
-        world.desktop(Some(WindowHandle::of::<10>()));
-        world.foreground(Some(top));
-        world.foreground_thread(None);
-        if let Some(name) = named {
-            let run = ProcessRun {
-                pid: program,
-                created: 1,
-            };
-            let read = Program {
-                key: ProcessKey::Run(run),
-                name: AppName::of(name),
-            };
-            world.program(program, Some(read));
-        }
-        if let Some(provider) = provider {
-            world.now(Time(0));
-            world.provider(window, Ok::<_, CallError>(provider));
-        }
-        world.current(
-            el("sender"),
-            uia::HAS_KEYBOARD_FOCUS,
-            Access::DefaultIfLacking,
-            Ok(Value::Bool(true)),
-        );
-        let check = EventCheck {
-            rules: listener_rules_of(&[FOR_EVERY_PROGRAM, OF_ANOTHER, REFUSALS]),
-            about: About {
-                said: Said::Focus,
-                process: own,
-                program: None,
-                at: Time(0),
-                hung: None,
-                cached: Cached::new(PropertyReads::default()).unwrap(),
-                trace: verbatim_protocol::peer::fixtures::TRACE,
-            },
-            element: UnopenedElement::of::<Apis>(el("sender")),
-            runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
-            probes: BTreeMap::new(),
-        };
-        let found = check.run(&mut script, &Names::new(), &MayBlock);
-        assert_eq!(found.probe.is_some(), provider.is_some(), "{class}");
-        let made = script.world().made();
-        let count = |name: &str| made.iter().filter(|call| call.contains(name)).count();
-        (
-            made.len(),
-            count("windows class_name\",31"),
-            count("process "),
-        )
-    };
     let uia = Some(ProviderAnswer::Provider);
     let none = Some(ProviderAnswer::NoProvider);
-    assert_eq!(
-        [
-            checked("Fruit", none, None),
-            checked("Fruit", none, Some("notepad")),
-            checked("Fruit", none, Some("explorer")),
-            checked("TEdit", None, None),
-            checked("RichEditD2DPT", uia, None),
-        ],
-        [(48, 4, 0), (52, 4, 4), (60, 4, 4), (40, 3, 0), (48, 4, 0)]
-    );
+    let every = [FOR_EVERY_PROGRAM, OF_ANOTHER, REFUSALS];
+    let on_window: &[&str] = &[FOR_EVERY_PROGRAM];
+    for (class, provider, named, without) in [
+        ("Fruit", none, None, &[][..]),
+        ("Fruit", none, Some("notepad"), &[]),
+        ("TEdit", None, None, on_window),
+        ("RichEditD2DPT", uia, None, &[]),
+    ] {
+        let made = calls(&every, class, provider, named);
+        let without = calls(without, class, provider, named);
+        assert_eq!(made, without, "{class} {named:?}");
+        let reads_program = made.iter().any(|call| call.contains("process "));
+        assert_eq!(reads_program, named.is_some(), "{class}: {made:?}");
+    }
+    let mut made = calls(&every, "Fruit", none, Some("explorer"));
+    for call in calls(&[], "Fruit", none, Some("explorer")) {
+        let at = made.iter().position(|each| *each == call);
+        made.remove(at.unwrap_or_else(|| panic!("{call} is not made")));
+    }
+    // One read of the top-level window, once it is found.
+    let of_top = |call: &String| call.ends_with(",30]") || call.ends_with(",31,\"root\"]");
+    assert!(made.iter().all(of_top), "{made:?}");
+    let once: BTreeSet<_> = made.iter().collect();
+    assert!(!once.is_empty() && once.len() == made.len(), "{made:?}");
 }
 
 /// What a notification of the element "sender" brings.

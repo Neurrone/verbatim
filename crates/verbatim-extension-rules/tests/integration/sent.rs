@@ -5,13 +5,16 @@ use std::fmt::Debug;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use verbatim_extension_rules::{Judged as _, Moment, early_refusal};
+use verbatim_extension_rules::{early_refusal, load};
 use verbatim_rule_types::{
-    EarlyRefusal, EventRule, ForPrograms, ListenerRules, ModuleName, Named, Origin, Rule, RuleId,
-    RulesGeneration, WindowRules,
+    ClassFact, EarlyRefusal, EarlyText, Event, EventRule, ForPrograms, ListenerRules, Matcher,
+    ModuleName, MsaaEarlyFact, MsaaKind, Named, NumberTest, OneOrMore, Origin, Rule, RuleId,
+    RulesGeneration, TextTest, UiaEarlyFact, UiaElementKind, UiaKind, WindowClass, WindowRules,
 };
 
+use crate::cases::file;
 use crate::files::ported;
+use crate::supported::all;
 
 fn is_the_same_read_back<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T) {
     let written = serde_json::to_string(value).unwrap();
@@ -32,7 +35,7 @@ fn named<R: Clone>(rule: &Rule<R>) -> Named<R> {
 fn every_ported_rule_is_the_same_written_and_read_back() {
     let mut windows = Vec::new();
     let mut refusals = Vec::new();
-    for (_, written) in ported().0 {
+    for (_, written) in ported() {
         let ids = |rules: &[Rule<EventRule>]| -> Vec<RuleId> {
             rules.iter().map(|rule| rule.id.clone()).collect()
         };
@@ -67,36 +70,50 @@ fn every_ported_rule_is_the_same_written_and_read_back() {
     });
 }
 
+/// A refusal of Verbatim's own goes to the listener with the facts it has: a
+/// window's classes, an MSAA event's ids, a UI Automation element's texts. One that
+/// asks more, or that anyone else wrote, is Core's.
 #[test]
 fn the_listener_judges_the_refusals_it_has_every_fact_for() {
-    // By the window, by MSAA's events and by UI Automation's.
-    let mut counts = [0; 3];
-    for (place, module) in ported().0 {
-        for rule in &module.event_rules {
-            let id = rule.id.as_str();
-            let early = early_refusal(&rule.rule, Origin::BuiltIn);
-            let is_early = |moment: &Moment| matches!(moment, Moment::Early(_));
-            let moments = rule.rule.moments(Origin::BuiltIn);
-            assert_eq!(
-                moments.iter().any(is_early),
-                early.is_some(),
-                "{place} {id}"
-            );
-            assert_eq!(
-                moments.iter().all(is_early),
-                early.is_some(),
-                "{place} {id}"
-            );
-            assert_eq!(early_refusal(&rule.rule, Origin::Installed), None, "{id}");
-            let Some(early) = early else { continue };
-            let of = match early {
-                EarlyRefusal::ByWindow { .. } => 0,
-                EarlyRefusal::ByMsaa { .. } => 1,
-                EarlyRefusal::ByUia { .. } => 2,
-            };
-            counts[of] += 1;
-        }
+    let is = |text: &str| OneOrMore::one(TextTest::Is(OneOrMore::one(text.to_owned())));
+    let uia = OneOrMore::one(UiaElementKind::new(UiaKind::Notification).unwrap());
+    let cases = [
+        (
+            ("both", "kind = \"focus\"\nwindow-class = \"x\""),
+            Some(EarlyRefusal::ByWindow {
+                events: OneOrMore::new([Event::Uia(UiaKind::Focus), Event::Msaa(MsaaKind::Focus)])
+                    .unwrap(),
+                when: Some(Matcher::Fact(ClassFact::Is(WindowClass::Own, is("x")))),
+            }),
+        ),
+        (
+            ("msaa", "kind = \"show\"\nobject-id = 3"),
+            Some(EarlyRefusal::ByMsaa {
+                kinds: OneOrMore::one(MsaaKind::Show),
+                when: Matcher::Fact(MsaaEarlyFact::ObjectId(OneOrMore::one(NumberTest::Is(
+                    OneOrMore::one(3),
+                )))),
+            }),
+        ),
+        (
+            ("uia", "kind = \"notification\"\nautomation-id = \"x\""),
+            Some(EarlyRefusal::ByUia {
+                kinds: uia,
+                when: Matcher::Fact(UiaEarlyFact::Text(EarlyText::AutomationId, is("x"))),
+            }),
+        ),
+        (("uia", "kind = \"focus\"\nname = \"x\""), None),
+    ];
+    for ((backend, matched), wanted) in cases {
+        let text = file(
+            "applications = [\"a\"]",
+            backend,
+            matched,
+            "event = \"refuse\"",
+        );
+        let module = load(&text, Origin::BuiltIn, &all()).unwrap();
+        let rule = &module.event_rules.first().unwrap().rule;
+        assert_eq!(early_refusal(rule, Origin::BuiltIn), wanted, "{matched}");
+        assert_eq!(early_refusal(rule, Origin::Installed), None, "{matched}");
     }
-    // A count falls as its rules move into built-in modules.
-    assert_eq!(counts, [4, 2, 3]);
 }

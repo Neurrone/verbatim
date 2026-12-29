@@ -176,12 +176,14 @@ fn modules(collection: &str) -> Vec<String> {
     modules
 }
 
-/// Every module of NVDA's corrections with where it is written, and how many
-/// rules are written in them.
-pub fn ported() -> (Vec<(String, Module)>, usize) {
+/// Every module of NVDA's corrections with where it is written. A file with no
+/// rule was read wrongly.
+pub fn ported() -> Vec<(String, Module)> {
     let mut found = Vec::new();
-    let mut rules = 0;
-    for path in files(&repository().join("docs/porting/rules"), ".rules.toml") {
+    let files = files(&repository().join("docs/porting/rules"), ".rules.toml");
+    assert_ne!(files, Vec::<PathBuf>::new());
+    for path in files {
+        let mut rules = 0;
         let collection = fs::read_to_string(&path).unwrap();
         for (number, text) in (1..).zip(modules(&collection)) {
             let place = format!("{}, file {number}", path.display());
@@ -192,16 +194,14 @@ pub fn ported() -> (Vec<(String, Module)>, usize) {
             rules += written;
             found.push((place, module));
         }
+        assert_ne!(rules, 0, "{}", path.display());
     }
-    (found, rules)
+    found
 }
 
 #[test]
 fn every_rule_for_nvdas_corrections_loads() {
-    let (_, rules) = ported();
-    // As the folder's readme counts them, so that a folder read wrongly
-    // does not pass. The count falls as rules move into built-in modules.
-    assert_eq!(rules, 257);
+    ported();
 }
 
 /// The modules that ship are written as the rest are. That each loads in the

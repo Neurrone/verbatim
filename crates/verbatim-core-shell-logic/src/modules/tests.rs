@@ -197,8 +197,8 @@ fn names_that_differ_by_case_are_both_refused() {
     );
 }
 
-/// Nothing in Core reads Windows' build yet, so a module with a rule that asks
-/// it is refused; the same file loads once what it needs is supported.
+/// A module with a rule that asks a fact that Core does not support is refused; the
+/// same file loads once it is.
 #[test]
 fn a_rule_is_refused_until_core_supports_it() {
     let text = "applications = \"any\"\n[[window-rules]]\nid = \"a\"\n[window-rules.match]\n\
@@ -208,19 +208,22 @@ fn a_rule_is_refused_until_core_supports_it() {
         file: ModuleFile::Text(text.to_owned()),
     }];
     let not_yet = "is not supported by this version of Verbatim yet";
-    let today = LoadedModules::Listed(folders.clone().into());
+    let supporting = |facts: &[Fact]| {
+        let judges = Judges {
+            actions: Action::all().collect(),
+            facts: facts.iter().copied().collect(),
+            ..Judges::default()
+        };
+        let supported = Supported {
+            judged: [(Moment::BackendChosen, judges)].into(),
+            ..Supported::default()
+        };
+        LoadedModules::Listed(Listed::parsed(folders.clone(), &supported))
+    };
+    let before = supporting(&[Fact::WindowClass]);
     let reason = format!("rule \"a\": match.windows-build: {not_yet}");
-    assert_eq!(outcomes(&today), [("Module", vec![reason])]);
-    let judges = Judges {
-        actions: Action::all().collect(),
-        facts: [Fact::WindowClass, Fact::WindowsBuild].into(),
-        ..Judges::default()
-    };
-    let supported = Supported {
-        judged: [(Moment::BackendChosen, judges)].into(),
-        ..Supported::default()
-    };
-    let later = LoadedModules::Listed(Listed::parsed(folders, &supported));
+    assert_eq!(outcomes(&before), [("Module", vec![reason])]);
+    let later = supporting(&[Fact::WindowClass, Fact::WindowsBuild]);
     assert_eq!(outcomes(&later), [("Module", vec![])]);
     let good = later.modules().expect("listed")[0].outcome();
     assert_eq!(good.expect("good").module().rule_count(), 1);

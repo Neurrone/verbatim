@@ -438,7 +438,7 @@ fn parse_cell(column: &str, cell: &str) -> Result<Status, String> {
 }
 
 /// Every problem with the file `text`, one line each: a line that does not
-/// parse, a member of the four lists with no row, a row that is no member
+/// parse, one of `members` with no row, a row that is no member
 /// or is there twice, rows out of the lists' order, and a planned cell
 /// whose phase is not one of `phases`, the stems of the files in
 /// `docs/roadmap/` with their text; an item that no open item of its phase
@@ -447,10 +447,9 @@ fn parse_cell(column: &str, cell: &str) -> Result<Status, String> {
 /// of UI Automation.
 #[cfg(test)]
 #[must_use]
-pub fn check(text: &str, phases: &[(&str, &str)]) -> Vec<String> {
+pub fn check(text: &str, phases: &[(&str, &str)], members: &[(RowKind, String)]) -> Vec<String> {
     let (rows, mut problems) = parse(text);
-    let members = members();
-    for (kind, name) in &members {
+    for (kind, name) in members {
         if !rows
             .iter()
             .any(|row| row.kind == *kind && row.name == *name)
@@ -525,7 +524,7 @@ pub fn check(text: &str, phases: &[(&str, &str)]) -> Vec<String> {
     if problems.is_empty()
         && let Some((row, _)) = rows
             .iter()
-            .zip(&members)
+            .zip(members)
             .find(|(row, (kind, name))| row.kind != *kind || row.name != *name)
     {
         problems.push(format!(

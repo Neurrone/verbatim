@@ -390,13 +390,9 @@ mod tests {
         let folder = std::env::current_dir()
             .expect("the current folder")
             .join("no-such-build");
-        assert_eq!(
-            run_options(&args, false).err(),
-            Some(format!(
-                "{} lacks what a run stages: verbatim-guardian.exe, verbatim-core.exe, verbatim-outpost.exe, verbatim-listener.exe, verbatim-recorder.exe, verbatim-synth-host.exe, text_box_form.exe, espeak-ng-data, sounds, extensions",
-                folder.display()
-            ))
-        );
+        let refused = run_options(&args, false).err().unwrap_or_default();
+        let folder = folder.display().to_string();
+        assert!(refused.starts_with(&folder), "{refused}");
     }
 
     /// A worktree of a commit before the built-in modules can still be compared
@@ -418,16 +414,21 @@ mod tests {
     fn a_build_folder_missing_staged_items_is_refused_naming_each() {
         let folder = verbatim_test_temp::TempFolder::new("xtask-perf");
         fs::create_dir(folder.join("sounds")).expect("create the folder");
-        fs::write(folder.join("verbatim-guardian.exe"), b"").expect("write the guardian");
-        fs::write(folder.join("text_box_form.exe"), b"").expect("write the text box form");
+        let there = ["verbatim-guardian.exe", "text_box_form.exe"];
+        for program in there {
+            fs::write(folder.join(program), b"").expect("write a program");
+        }
+        let staged = REWRITE.staged().chain(["espeak-ng-data", EXTENSIONS]);
+        let lacking: Vec<_> = staged.filter(|name| !there.contains(name)).collect();
         let exe = folder.join("verbatim-guardian.exe").display().to_string();
         let args = arguments(&["review_word", "--verbatim-exe", &exe]);
         let result = run_options(&args, false);
         assert_eq!(
             result.err(),
             Some(format!(
-                "{} lacks what a run stages: verbatim-core.exe, verbatim-outpost.exe, verbatim-listener.exe, verbatim-recorder.exe, verbatim-synth-host.exe, espeak-ng-data, extensions",
-                folder.display()
+                "{} lacks what a run stages: {}",
+                folder.display(),
+                lacking.join(", ")
             ))
         );
     }

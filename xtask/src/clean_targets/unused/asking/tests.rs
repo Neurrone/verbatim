@@ -9,8 +9,8 @@ fn words(command: &str) -> Vec<String> {
     command.split_whitespace().map(str::to_owned).collect()
 }
 
-/// Every step of `ci` that builds, and both aliases of this repository, are
-/// asked about once each, the tests as cargo-nextest builds them.
+/// Every step of `ci`, the replay alone and both aliases of this repository are
+/// asked about, each once.
 #[test]
 fn the_usual_commands_are_asked_about() {
     let own = |name: &str, own: &[&str]| {
@@ -23,34 +23,46 @@ fn the_usual_commands_are_asked_about() {
         ..Workspace::default()
     };
     let config = include_str!("../../../../../.cargo/config.toml");
-    let config = config.replace("\r\n", "\n");
-    let json = "--message-format=json-render-diagnostics";
-    let product = config
-        .lines()
-        .find_map(|line| line.strip_prefix("verbatim-build = \""))
-        .expect("the alias")
-        .trim_end_matches('"');
-    let expected = [
-        format!("clippy --workspace --all-targets {json} -- -D warnings"),
-        format!("clippy -p verbatim-core --lib {json} -- -D warnings"),
-        format!("test --no-run --workspace --exclude tests {json}"),
-        format!("build -p app -p verbatim-test-features --bin program {json}"),
-        format!("test --no-run -p tests -p verbatim-test-features {json}"),
-        format!("build --quiet --bin {REPLAY} {json}"),
-        format!("build --workspace --lib {json}"),
-        format!("build --quiet --package {REPLAY} {json}"),
-        format!("{product} {json}"),
-        format!("build --package xtask {json}"),
-    ];
-    let asked = commands(&workspace, &config).expect("every command is known");
-    let sorted = |mut commands: Vec<Vec<String>>| {
-        commands.sort();
-        commands
-    };
+    let steps = Part::ALL.map(|part| part.steps(&workspace)).concat();
+    let usual = steps.into_iter().map(|(_, command)| command);
+    let usual = usual.chain([replay::command(REPLAY, &[])]);
+    let usual = usual.chain(aliases(config).expect("the aliases"));
+    let builds = usual.filter_map(|command| asked(&command).expect("a known command"));
+    let found = commands(&workspace, config).expect("every command is known");
     assert_eq!(
-        sorted(asked),
-        sorted(expected.iter().map(|command| words(command)).collect())
+        found.iter().collect::<BTreeSet<_>>(),
+        builds.collect::<Vec<_>>().iter().collect()
     );
+    let once: BTreeSet<_> = found.iter().collect();
+    assert_eq!(once.len(), found.len(), "{found:?}");
+}
+
+/// A command is asked about by what builds the same and runs nothing, the tests as
+/// cargo-nextest builds them; one that builds nothing is not asked about.
+#[test]
+fn a_command_is_asked_about_by_what_it_builds() {
+    let json = "--message-format=json-render-diagnostics";
+    for (command, builds) in [
+        ("fmt --all", None),
+        ("hakari generate", None),
+        ("build -p a", Some(format!("build -p a {json}"))),
+        (
+            "clippy -p a -- -D warnings",
+            Some(format!("clippy -p a {json} -- -D warnings")),
+        ),
+        (
+            "nextest run -p a --test-threads 1 -E x",
+            Some(format!("test --no-run -p a {json}")),
+        ),
+        (
+            "run --quiet --bin a -- --checks",
+            Some(format!("build --quiet --bin a {json}")),
+        ),
+        ("test -p a --doc", Some(format!("build -p a --lib {json}"))),
+    ] {
+        let builds = builds.map(|command| words(&command));
+        assert_eq!(asked(&words(command)), Ok(builds), "{command}");
+    }
 }
 
 /// A command of a kind not known here is an error, never left out.

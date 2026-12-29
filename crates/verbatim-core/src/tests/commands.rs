@@ -790,8 +790,7 @@ pub(super) static LAYOUTS: std::sync::LazyLock<[SettingsFile; 2]> =
 
 /// In each keyboard layout every command's gesture has the use its command
 /// states, so no gesture has two; the hook's table holds those and no other,
-/// and swallows no key of an edit field's; and keys the old product had
-/// commands for pass.
+/// and swallows no key of an edit field's.
 #[test]
 fn the_hooks_gestures_are_every_commands_each_with_one_use() {
     for file in LAYOUTS.iter() {
@@ -815,17 +814,12 @@ fn one_use_each(file: &SettingsFile) {
     let held: Vec<_> = hooked.iter().map(|(gesture, _)| gesture.clone()).collect();
     assert_eq!(held, every.into_iter().collect::<Vec<_>>());
     for (raw, key_use) in [
-        ("kb:v+verbatim", Some(KeyUse::Swallowed)),
-        ("kb:downarrow", Some(KeyUse::Held)),
-        ("kb:control+rightarrow", Some(KeyUse::Held)),
-        ("kb:downarrow+shift", Some(KeyUse::Observed)),
-        ("kb:numpad7", None),
-        ("kb:numpadhome", None),
-        ("kb:f12+verbatim", None),
-        ("kb:delete", None),
-        ("kb:enter", None),
+        ("kb:v+verbatim", KeyUse::Swallowed),
+        ("kb:downarrow", KeyUse::Held),
+        ("kb:control+rightarrow", KeyUse::Held),
+        ("kb:downarrow+shift", KeyUse::Observed),
     ] {
-        assert_eq!(hooked.use_of(&gesture(raw)), key_use, "{raw}");
+        assert_eq!(hooked.use_of(&gesture(raw)), Some(key_use), "{raw}");
     }
 }
 

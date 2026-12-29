@@ -349,10 +349,9 @@ read-with = "msaa"
     assert!(worker.platform.world().done(), "{:?}", worker.platform);
 }
 
-/// The calls of the listener's read of a focused element that is a window, all
-/// told and those that read a program: the rules add none, though those of one
-/// program are among them, since the element is kept with the program its
-/// window is of.
+/// The listener's read of a focused element that is a window makes the same calls
+/// with the rules of one program as with none, and none reads a program, since the
+/// element is kept with the program its window is of.
 #[test]
 fn a_focused_window_element_is_read_with_no_call_for_the_rules() {
     const OF_ANOTHER: &str = r#"
@@ -364,50 +363,54 @@ window-class = "Drawn"
 [window-rules.action]
 read-with = "uia"
 "#;
-    let mut worker = Worker::new(WorkerId::mint(1), scripted_listener(), MayBlock);
-    let focused = Id::mint(Keeper::Root, 1);
-    let window = NodeWindow {
-        program: ProgramOf::Owner(notepad().expect("a program")),
-        ..fixtures::window(35)
+    let calls = |modules: &[&str]| {
+        let mut worker = Worker::new(WorkerId::mint(1), scripted_listener(), MayBlock);
+        let focused = Id::mint(Keeper::Root, 1);
+        let window = NodeWindow {
+            program: ProgramOf::Owner(notepad().expect("a program")),
+            ..fixtures::window(35)
+        };
+        let names = Names::from([(
+            focused,
+            Lent::new(UnopenedElement::of::<Apis>(el("focused")), window.clone()),
+        )]);
+        let script = worker.platform.world();
+        let set = [PropertyId::WindowLineCount];
+        let cached = cache_for(&of_uia(&set));
+        script.refresh(el("focused"), &cached, Ok::<_, CallError>(el("focused")));
+        for (property, value) in [
+            (NATIVE_WINDOW, Value::I4(35)),
+            (uia::HAS_TEXT, Value::Bool(false)),
+        ] {
+            script.caches("focused", property, &value);
+        }
+        script.window(INNER, facts("Drawn", NOTEPAD));
+        script.blinking_caret(window_now().thread, None);
+        let subject = Subject::from(&ReaderRef::<UiaNode>::sent(focused, Some(window)));
+        let step = Op::Read(BatchStep::boxed(Read {
+            subject,
+            set: ReadSet::of(&set),
+        }));
+        let batch = Batch::new(vec![step], Vec::new()).expect("a batch");
+        let run = Run::reading_owners(request(1), None, batch, TRACE, rules_of(modules));
+        let job = Job::<_, verbatim_protocol::peer::FromListener>::Steps(run);
+        let Outcome::Ran(run) = worker.run(job, names) else {
+            panic!("the steps ran");
+        };
+        let outcomes = run.finish();
+        let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
+            panic!("{outcomes:?}");
+        };
+        let [lines] = read.values.0.as_slice() else {
+            panic!("{read:?}");
+        };
+        assert_eq!(lines.value, Ok(None));
+        worker.platform.world().made().to_vec()
     };
-    let names = Names::from([(
-        focused,
-        Lent::new(UnopenedElement::of::<Apis>(el("focused")), window.clone()),
-    )]);
-    let script = worker.platform.world();
-    let set = [PropertyId::WindowLineCount];
-    let cached = cache_for(&of_uia(&set));
-    script.refresh(el("focused"), &cached, Ok::<_, CallError>(el("focused")));
-    for (property, value) in [
-        (NATIVE_WINDOW, Value::I4(35)),
-        (uia::HAS_TEXT, Value::Bool(false)),
-    ] {
-        script.caches("focused", property, &value);
-    }
-    script.window(INNER, facts("Drawn", NOTEPAD));
-    script.blinking_caret(window_now().thread, None);
-    let subject = Subject::from(&ReaderRef::<UiaNode>::sent(focused, Some(window)));
-    let step = Op::Read(BatchStep::boxed(Read {
-        subject,
-        set: ReadSet::of(&set),
-    }));
-    let batch = Batch::new(vec![step], Vec::new()).expect("a batch");
-    let run = Run::reading_owners(request(1), None, batch, TRACE, rules_of(&[OF_ANOTHER]));
-    let job = Job::<_, verbatim_protocol::peer::FromListener>::Steps(run);
-    let Outcome::Ran(run) = worker.run(job, names) else {
-        panic!("the steps ran");
-    };
-    let outcomes = run.finish();
-    let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
-        panic!("{outcomes:?}");
-    };
-    let [lines] = read.values.0.as_slice() else {
-        panic!("{read:?}");
-    };
-    assert_eq!(lines.value, Ok(None));
-    let made = worker.platform.world().made();
+    let made = calls(&[OF_ANOTHER]);
+    assert_eq!(made, calls(&[]));
     let of_programs = made.iter().filter(|call| call.contains("process "));
-    assert_eq!((made.len(), of_programs.count()), (12, 0), "{made:?}");
+    assert_eq!(of_programs.count(), 0, "{made:?}");
 }
 
 /// The windows beside the edit box: hidden, hung, then one NVDA steps to.

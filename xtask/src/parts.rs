@@ -148,48 +148,25 @@ mod tests {
         assert!(named(&args(&["lints", "units"])).is_err());
     }
 
-    /// The parts together are the whole of `ci`'s steps on Windows, each kind
-    /// of step in the parts that must have it. The replay names no recording
-    /// and the doctests no package, since either would leave the others out.
+    /// The replay names no recording and the doctests no package, since either would
+    /// leave the others out.
     #[test]
-    fn the_parts_together_are_the_whole() {
+    fn the_replay_and_the_doctests_leave_nothing_out() {
         let workspace = workspace(&["app", "library"], &["app"]);
-        let names = |part: Part| -> Vec<&str> {
-            let steps = part.steps(&workspace);
-            steps.into_iter().map(|(name, _)| name).collect()
-        };
-        let tests = ["unit tests that run one at a time", "unit tests"];
-        assert_eq!(
-            names(Part::Lints),
-            [
-                "workspace-hack",
-                "workspace-hack dependencies",
-                "rustfmt",
-                "clippy",
-                "clippy without the sim feature",
-            ]
-        );
-        assert_eq!(names(Part::Units), tests);
-        assert_eq!(
-            names(Part::Programs),
-            [
-                &["programs the tests run"],
-                &tests[..],
-                &["scenario replay", "doctests"]
-            ]
-            .concat()
-        );
         let programs = Part::Programs.steps(&workspace);
-        assert_eq!(
-            programs[programs.len() - 2..],
-            [
-                (
-                    "scenario replay",
-                    args(&["run", "--quiet", "--bin", "verbatim-scenario-replay", "--"]),
-                ),
-                ("doctests", args(&["test", "--workspace", "--doc"])),
-            ]
-        );
+        for (name, command) in [
+            (
+                "scenario replay",
+                "run --quiet --bin verbatim-scenario-replay --",
+            ),
+            ("doctests", "test --workspace --doc"),
+        ] {
+            let step = programs.iter().find(|(step, _)| *step == name);
+            assert_eq!(
+                step.map(|(_, args)| args.join(" ")).as_deref(),
+                Some(command)
+            );
+        }
     }
 
     /// Each package's unit tests run in one part and no other: the packages

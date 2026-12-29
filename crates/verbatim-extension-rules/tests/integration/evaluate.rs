@@ -121,14 +121,14 @@ fn drive(
     happened: Option<&Happened>,
     (table, own): (&mut Table, ControlNumber),
     mut answer: impl FnMut(&mut Table, &Questions),
-) -> (Outcome<()>, usize) {
+) -> Outcome<()> {
     let mut asked = BTreeSet::new();
     let mut rounds = 0;
     loop {
         let questions = match judged(rule, happened, table, own) {
             Outcome::Open(questions) => questions,
             end @ (Outcome::Matched(()) | Outcome::Not | Outcome::OverLimit) => {
-                return (end, rounds);
+                return end;
             }
         };
         rounds += 1;
@@ -282,10 +282,7 @@ fn answer_from_world(table: &mut Table, questions: &Questions) {
 
 #[test]
 fn every_ported_rule_is_judged_to_its_end_for_every_control_of_a_world() {
-    let (modules, count) = ported();
-    let rules = all_rules(&modules);
-    assert_eq!(rules.len(), count);
-    for (name, rule) in rules {
+    for (name, rule) in all_rules(&ported()) {
         let words = Words::of(rule);
         for own in 0..WORLD.len() {
             for happened in events(rule, &words) {
@@ -541,10 +538,8 @@ fn answer_to_suit(
 
 #[test]
 fn every_ported_rule_applies_where_its_facts_hold() {
-    let (modules, _) = ported();
     let mut never = Vec::new();
-    let mut most = 0;
-    for (name, rule) in all_rules(&modules) {
+    for (name, rule) in all_rules(&ported()) {
         let words = Words::of(rule);
         let next = Cell::new(1);
         let applies = events(rule, &words).iter().any(|happened| {
@@ -558,8 +553,7 @@ fn every_ported_rule_applies_where_its_facts_hold() {
                 let answer = |table: &mut Table, questions: &Questions| {
                     answer_to_suit(&words, &next, is_possible, table, questions);
                 };
-                let (end, rounds) = drive(&name, rule, happened, (&mut table, own), answer);
-                most = most.max(rounds);
+                let end = drive(&name, rule, happened, (&mut table, own), answer);
                 end == Outcome::Matched(())
             })
         });
@@ -568,5 +562,4 @@ fn every_ported_rule_applies_where_its_facts_hold() {
         }
     }
     assert_eq!(never, Vec::<String>::new());
-    assert_eq!(most, MOST_ROUNDS);
 }

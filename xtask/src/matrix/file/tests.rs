@@ -1,39 +1,55 @@
 use super::*;
-use verbatim_model::act::Act;
-use verbatim_protocol::peer::batch::OpKind;
-use verbatim_protocol::peer::tell::EVENT_KINDS;
 
-const FILE: &str = include_str!("../../../../crates/verbatim-protocol/matrix.txt");
+/// A small file, which each test of the check breaks in one place.
+const TEXT: &str = "\
+step Read
+  uia: supported uia::step_read
+  uia-remote: not applicable, run by calls
+  msaa: supported msaa::step_read
+  messages: not applicable, no message walks
+  ia2: planned later
+  java: planned later
+  office: not applicable, no object model walks
 
-/// The phases the roadmap's index links to, each a file in
-/// `docs/roadmap/`, as `cargo xtask docs` holds every link to resolve.
-fn phases() -> Vec<String> {
-    let index = include_str!("../../../../docs/roadmap.md");
-    let mut phases: Vec<String> = index
-        .split("](roadmap/")
-        .skip(1)
-        .filter_map(|rest| rest.split_once(".md").map(|(stem, _)| stem.to_owned()))
-        .collect();
-    phases.sort();
-    phases.dedup();
-    phases
-}
+step Caret
+  uia: supported uia::step_caret
+  uia-remote: supported contract
+  msaa: not applicable, no text interface
+  messages: planned later
+  ia2: planned later
+  java: planned later
+  office: planned later
 
-fn check_with_phases(text: &str) -> Vec<String> {
-    let phases = phases();
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/roadmap");
-    let phases: Vec<(String, String)> = phases
-        .into_iter()
-        .map(|stem| {
-            let text = std::fs::read_to_string(folder.join(format!("{stem}.md"))).unwrap();
-            (stem, text)
-        })
-        .collect();
-    let phases: Vec<(&str, &str)> = phases
-        .iter()
-        .map(|(stem, text)| (stem.as_str(), text.as_str()))
-        .collect();
-    check(text, &phases)
+step FindText
+  uia: planned later
+  uia-remote: planned later: An open item
+  msaa: not applicable, no text interface
+  messages: planned later
+  ia2: planned later
+  java: planned later
+  office: planned later
+
+read UiaProvider
+  msaa: supported msaa::read_uia_provider
+  live: A first bug
+  live: A second bug
+
+act MovePointer
+  messages: planned later
+";
+
+/// The problems with `text`, a file of [`TEXT`]'s members and one phase.
+fn problems_of(text: &str) -> Vec<String> {
+    let phases = [("later", "- [ ] An open item.\n- [x] A done item.\n")];
+    let members = [
+        (RowKind::Step, "Read"),
+        (RowKind::Step, "Caret"),
+        (RowKind::Step, "FindText"),
+        (RowKind::Read, "UiaProvider"),
+        (RowKind::Act, "MovePointer"),
+    ];
+    let members = members.map(|(kind, name)| (kind, name.to_owned()));
+    check(text, &phases, &members)
 }
 
 /// The line, counted from 1, of the first line of `text` equal to `line`.
@@ -52,36 +68,42 @@ fn with_line(text: &str, from: &str, to: &str) -> String {
     lines.join("\n") + "\n"
 }
 
+/// The repository's file, against the phases that the roadmap's index links to, each
+/// a file that `cargo xtask docs` holds to be there.
 #[test]
-fn the_file_holds_each_member_of_the_four_lists_once_each_well_formed() {
-    assert_eq!(check_with_phases(FILE), Vec::<String>::new());
-    let (rows, problems) = parse(FILE);
-    assert_eq!(problems, Vec::<String>::new());
-    assert_eq!(
-        rows.iter()
-            .map(|row| (row.kind, row.name.clone()))
-            .collect::<Vec<_>>(),
-        members()
-    );
-    assert_eq!(
-        members().len(),
-        OpKind::ALL.len() + ASKS.len() + PROPERTIES.len() + EVENT_KINDS.len() + Act::ALL.len()
-    );
+fn the_file_holds_each_member_of_the_lists_once_each_well_formed() {
+    let index = include_str!("../../../../docs/roadmap.md");
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/roadmap");
+    let links = index.split("](roadmap/").skip(1);
+    let phases: std::collections::BTreeMap<&str, String> = links
+        .filter_map(|rest| rest.split_once(".md"))
+        .map(|(stem, _)| {
+            let text = std::fs::read_to_string(folder.join(format!("{stem}.md")));
+            (stem, text.unwrap())
+        })
+        .collect();
+    let phases: Vec<_> = phases
+        .iter()
+        .map(|(&stem, text)| (stem, text.as_str()))
+        .collect();
+    let file = include_str!("../../../../crates/verbatim-protocol/matrix.txt");
+    assert_eq!(check(file, &phases, &members()), Vec::<String>::new());
+}
+
+#[test]
+fn a_well_formed_file_has_no_problem() {
+    assert_eq!(problems_of(TEXT), Vec::<String>::new());
 }
 
 #[test]
 fn a_cell_that_is_no_kind_of_cell_fails_the_check() {
-    let broken = with_line(
-        FILE,
-        "  uia: supported uia::step_read",
-        "  uia: plan browse",
-    );
-    let at = line_of(FILE, "  uia: supported uia::step_read");
+    let cell = "  uia: supported uia::step_read";
+    let at = line_of(TEXT, cell);
     assert_eq!(
-        check_with_phases(&broken),
-        vec![
+        problems_of(&with_line(TEXT, cell, "  uia: plan later")),
+        [
             format!(
-                "matrix.txt:{at}: the `uia` cell `plan browse` is none of `supported <module>`, `supported contract`, `planned <phase>` and `not applicable, <reason>`"
+                "matrix.txt:{at}: the `uia` cell `plan later` is none of `supported <module>`, `supported contract`, `planned <phase>` and `not applicable, <reason>`"
             ),
             "matrix.txt: no row `step Read`".to_owned(),
         ]
@@ -90,17 +112,13 @@ fn a_cell_that_is_no_kind_of_cell_fails_the_check() {
 
 #[test]
 fn a_cell_in_another_columns_place_fails_the_check() {
-    let broken = with_line(
-        FILE,
-        "  uia-remote: supported contract",
-        "  msaa: planned browse",
-    );
-    let at = line_of(FILE, "  uia-remote: supported contract");
+    let cell = "  uia-remote: supported contract";
+    let at = line_of(TEXT, cell);
     assert_eq!(
-        check_with_phases(&broken),
-        vec![
+        problems_of(&with_line(TEXT, cell, "  msaa: planned later")),
+        [
             format!(
-                "matrix.txt:{at}: row `step Caret` has `msaa: planned browse` where its `uia-remote` cell goes"
+                "matrix.txt:{at}: row `step Caret` has `msaa: planned later` where its `uia-remote` cell goes"
             ),
             "matrix.txt: no row `step Caret`".to_owned(),
         ]
@@ -109,11 +127,10 @@ fn a_cell_in_another_columns_place_fails_the_check() {
 
 #[test]
 fn a_row_that_is_no_member_fails_the_check() {
-    let broken = with_line(FILE, "act MovePointer", "act MovePointers");
-    let at = line_of(FILE, "act MovePointer");
+    let at = line_of(TEXT, "act MovePointer");
     assert_eq!(
-        check_with_phases(&broken),
-        vec![
+        problems_of(&with_line(TEXT, "act MovePointer", "act MovePointers")),
+        [
             "matrix.txt: no row `act MovePointer`".to_owned(),
             format!("matrix.txt:{at}: `act MovePointers` is no member of its list"),
         ]
@@ -122,34 +139,28 @@ fn a_row_that_is_no_member_fails_the_check() {
 
 #[test]
 fn a_phase_with_no_file_in_the_roadmap_fails_the_check() {
-    let broken = with_line(FILE, "  ia2: planned browse", "  ia2: planned browsing");
-    let at = line_of(FILE, "step Read");
+    let at = line_of(TEXT, "step Read");
     assert_eq!(
-        check_with_phases(&broken),
-        vec![format!(
-            "matrix.txt:{at}: `step Read`'s `ia2` cell plans phase `browsing`, which has no file in docs/roadmap/"
+        problems_of(&with_line(
+            TEXT,
+            "  ia2: planned later",
+            "  ia2: planned never"
+        )),
+        [format!(
+            "matrix.txt:{at}: `step Read`'s `ia2` cell plans phase `never`, which has no file in docs/roadmap/"
         )]
     );
 }
 
 #[test]
 fn rows_out_of_the_lists_order_fail_the_check() {
-    let read = FILE.find("\nstep Read\n").unwrap() + 1;
-    let test = FILE.find("\nstep Test\n").unwrap() + 1;
-    let next = FILE.find("\nstep IsOneOf\n").unwrap() + 1;
-    let swapped = format!(
-        "{}{}{}{}",
-        &FILE[..read],
-        &FILE[test..next],
-        &FILE[read..test],
-        &FILE[next..]
-    );
-    let at = line_of(&swapped, "step Test");
+    let mut rows: Vec<&str> = TEXT.split("\n\n").collect();
+    rows.swap(0, 1);
     assert_eq!(
-        check_with_phases(&swapped),
-        vec![format!(
-            "matrix.txt:{at}: `step Test` is out of the lists' order: steps, reads, events and acts, each in its list's order"
-        )]
+        problems_of(&rows.join("\n\n")),
+        [
+            "matrix.txt:1: `step Caret` is out of the lists' order: steps, reads, events and acts, each in its list's order"
+        ]
     );
 }
 
@@ -248,29 +259,19 @@ fn only_a_read_an_event_and_an_act_leave_out_cells() {
 
 #[test]
 fn a_rows_live_lines_follow_its_cells() {
-    let (rows, _) = parse(FILE);
-    let provider = rows
-        .iter()
-        .find(|row| row.kind == RowKind::Read && row.name == "UiaProvider")
-        .unwrap();
+    let (rows, _) = parse(TEXT);
+    let provider = rows.iter().find(|row| row.name == "UiaProvider").unwrap();
+    assert_eq!(provider.live, ["A first bug", "A second bug"]);
+    let at = line_of(TEXT, "  live: A second bug");
     assert_eq!(
-        provider.live,
-        vec![
-            "UiaHasServerSideProvider says no for a new conhost window while another process has an event handler".to_owned(),
-            "A new connection fails while another process's remote operation is queued".to_owned(),
-        ]
-    );
-    let broken = FILE.replace(
-        "  live: A new connection fails while another process's remote operation is queued\n\nread ListShortcut",
-        "  alive: A new connection\n\nread ListShortcut",
-    );
-    assert_ne!(broken, FILE);
-    let at = line_of(&broken, "  alive: A new connection");
-    assert_eq!(
-        check_with_phases(&broken),
-        vec![
+        problems_of(&with_line(
+            TEXT,
+            "  live: A second bug",
+            "  alive: A second bug"
+        )),
+        [
             format!(
-                "matrix.txt:{at}: after its cells a row holds only `live: <heading>` lines, not `alive: A new connection`"
+                "matrix.txt:{at}: after its cells a row holds only `live: <heading>` lines, not `alive: A second bug`"
             ),
             "matrix.txt: no row `read UiaProvider`".to_owned(),
         ]
@@ -285,13 +286,12 @@ fn a_rows_live_lines_follow_its_cells() {
 /// kind's in every column.
 #[test]
 fn a_reads_outcomes_leave_out_what_cannot_miss_and_what_step_read_covers() {
-    let (rows, problems) = parse(FILE);
-    assert_eq!(problems, Vec::<String>::new());
-    let row = |kind: RowKind, name: &str| {
-        rows.iter()
-            .find(|row| row.kind == kind && row.name == name)
-            .unwrap()
-            .clone()
+    let row = |kind: RowKind, name: &str| Row {
+        kind,
+        name: name.to_owned(),
+        line: 1,
+        cells: [const { Status::NotApplicable }; 7],
+        live: Vec::new(),
     };
     let (uia, msaa) = (0, 2);
     let outcomes = |kind, name, column| row(kind, name).outcomes(column).to_vec();
@@ -312,43 +312,31 @@ fn a_reads_outcomes_leave_out_what_cannot_miss_and_what_step_read_covers() {
     );
 }
 
-/// The `uia-remote` cell of `step FindText` made `cell`, and the problems.
+/// The problems when `step FindText`'s `uia-remote` cell is `cell`.
 fn with_find_text_remote(cell: &str) -> Vec<String> {
-    let (before, row) = FILE.split_once("step FindText\n").unwrap();
-    let (uia, rest) = row.split_once("\n  uia-remote: ").unwrap();
-    let (_, rest) = rest.split_once('\n').unwrap();
-    check_with_phases(&format!(
-        "{before}step FindText\n{uia}\n  uia-remote: {cell}\n{rest}"
-    ))
+    let was = "  uia-remote: planned later: An open item";
+    problems_of(&with_line(TEXT, was, &format!("  uia-remote: {cell}")))
 }
 
 #[test]
 fn a_planned_program_names_an_open_item_of_its_phase() {
-    let line = line_of(FILE, "step FindText");
-    // No such item, and one that is done.
-    for (phase, item) in [
-        ("terminals", "No such item"),
-        ("logging-tools", "User-facing log levels"),
-    ] {
+    let line = line_of(TEXT, "step FindText");
+    for item in ["No such item", "A done item"] {
         assert_eq!(
-            with_find_text_remote(&format!("planned {phase}: {item}")),
+            with_find_text_remote(&format!("planned later: {item}")),
             [format!(
-                "matrix.txt:{line}: `step FindText`'s `uia-remote` cell: no open item of docs/roadmap/{phase}.md contains `{item}`"
+                "matrix.txt:{line}: `step FindText`'s `uia-remote` cell: no open item of docs/roadmap/later.md contains `{item}`"
             )]
         );
     }
-    let unnamed = with_find_text_remote("planned terminals");
-    assert!(
-        unnamed
-            .iter()
-            .any(|problem| problem.contains("names its item")),
-        "{unnamed:?}"
-    );
+    let unnamed = with_find_text_remote("planned later");
+    let names = |problem: &String| problem.contains("names its item");
+    assert!(unnamed.iter().any(names), "{unnamed:?}");
 }
 
 #[test]
 fn a_text_step_of_ui_automations_is_never_said_impossible_for_a_program() {
-    let line = line_of(FILE, "step FindText");
+    let line = line_of(TEXT, "step FindText");
     assert_eq!(
         with_find_text_remote("not applicable, run by calls"),
         [format!(

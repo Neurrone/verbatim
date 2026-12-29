@@ -2,11 +2,11 @@
 //! becomes.
 
 use crate::cases::{file, rule};
-use crate::supported::{all, core_of_today};
+use crate::supported::all;
 use verbatim_extension_rules::{Module, Supported, load};
 use verbatim_rule_types::{
-    Backends, Behaviour, ControlPath, EventAction, Origin, Relative, SpokenText, Text, TextChange,
-    TextSource,
+    Backends, Behaviour, ControlPath, Event, EventAction, MsaaKind, Origin, Relative, SpokenText,
+    StateName, Text, TextChange, TextSource, UiaKind, Vocabulary as _,
 };
 
 /// What is refused, each as an author reads it but without the name of a
@@ -67,33 +67,32 @@ fn an_action_only_for_built_in_rules() {
     }
 }
 
-/// Core has three of the format's behaviours today, and hears a part of its
-/// events. A rule that names another one is refused by that name.
+/// A rule that names a behaviour or an event that the Verbatim loading it does not
+/// have is refused by that name.
 #[test]
 fn what_core_does_not_have_yet_is_refused_by_name() {
-    let today = |text: &str| {
-        let refusals = load(text, Origin::BuiltIn, &core_of_today()).err();
+    let supported = Supported {
+        behaviours: [Behaviour::Dialog].into(),
+        events: [Event::Uia(UiaKind::Focus), Event::Msaa(MsaaKind::Focus)].into(),
+        ..all()
+    };
+    let refused = |text: &str| {
+        let refusals = load(text, Origin::BuiltIn, &supported).err();
         let refusals = refusals.unwrap_or_default().into_iter();
         refusals.map(|each| each.to_string()).collect::<Vec<_>>()
     };
-    let three = "[\"editable-text\", \"tree-view-item\", \"dialog\"]";
     for key in ["add-behaviours", "remove-behaviours"] {
-        let change = |names: &str| rule("role = \"pane\"", &format!("{key} = {names}"));
-        assert_eq!(today(&change(three)), [""; 0]);
-        for fourth in Behaviour::ALL {
-            if !core_of_today().behaviours.contains(fourth) {
-                let name = fourth.name();
-                assert_eq!(
-                    today(&change(&format!("[\"dialog\", \"{name}\"]"))),
-                    [format!(
-                        "rule \"a\": action.{key}: `{name}` is not supported by this version of \
-                         Verbatim yet"
-                    )]
-                );
-            }
-        }
+        let change = |names: &str| refused(&rule("role = \"pane\"", &format!("{key} = {names}")));
+        assert_eq!(change("[\"dialog\"]"), [""; 0]);
+        assert_eq!(
+            change("[\"dialog\", \"tree-view-item\"]"),
+            [format!(
+                "rule \"a\": action.{key}: `tree-view-item` is not supported by this version of \
+                 Verbatim yet"
+            )]
+        );
     }
-    let heard = |matched| today(&rule(matched, "event = \"refuse\""));
+    let heard = |matched| refused(&rule(matched, "event = \"refuse\""));
     assert_eq!(heard("kind = \"focus\""), [""; 0]);
     // Every kind is a rule on those that come, and names none.
     assert_eq!(heard("kind = \"any\"\nwindow-class = \"a\""), [""; 0]);
@@ -150,18 +149,29 @@ fn a_verbatim_that_supports_nothing_refuses_every_rule() {
     assert_eq!(sleeps(false), [""; 0]);
 }
 
-/// A role or a state of the design that the model lacks is refused by name, in
-/// a match and in an action: no control has it.
+/// A state of the design that the model lacks is refused by name, in a match and in
+/// an action: no control has it.
 #[test]
 fn a_name_the_model_lacks_is_refused() {
-    let text = rule("states = \"clickable\"", "add-states = \"clickable\"");
+    let is_planned = |name: &String| StateName::named(name).is_some_and(StateName::is_planned);
+    let mut names = StateName::names().into_iter();
+    let name = names.find(is_planned);
+    let name = name.expect("when the model has every state, nothing is planned and this can go");
+    let text = rule(
+        &format!("states = \"{name}\""),
+        &format!("add-states = \"{name}\""),
+    );
     good(&text);
-    let refusals = load(&text, Origin::BuiltIn, &core_of_today()).unwrap_err();
+    let supported = Supported {
+        planned_names: false,
+        ..all()
+    };
+    let refusals = load(&text, Origin::BuiltIn, &supported).unwrap_err();
     let refusals: Vec<String> = refusals.iter().map(ToString::to_string).collect();
     assert_eq!(
         refusals,
         ["action.add-states", "match.states"].map(|key| format!(
-            "rule \"a\": {key}: `clickable` is not supported by this version of Verbatim yet"
+            "rule \"a\": {key}: `{name}` is not supported by this version of Verbatim yet"
         ))
     );
 }

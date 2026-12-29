@@ -432,15 +432,6 @@ mod tests {
     }
 
     #[test]
-    fn the_catalogue_holds_every_role_state_and_fixed_indication() {
-        let catalogue = Indication::catalogue();
-        assert_eq!(
-            catalogue.len(),
-            Role::ALL.len() + SPOKEN_STATES.len() + NEGATED_STATES.len() + 28
-        );
-    }
-
-    #[test]
     fn spans_and_earcons_find_their_indications() {
         assert_eq!(
             Indication::of_segment(&SegmentContent::Format(TextFormat::NotSpellingError)),

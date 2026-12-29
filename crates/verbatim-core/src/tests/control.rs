@@ -4,7 +4,9 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use verbatim_control_protocol::{AncestryEntry, AskedOf, AskedRequest, CommittedFocus, HeldIds};
+use verbatim_control_protocol::{
+    AncestryEntry, AskedOf, AskedRequest, CommittedFocus, HeldIds, Outstanding,
+};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{HANDLING_DEADLINE, Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
@@ -47,6 +49,15 @@ pub(super) fn answered<T: std::fmt::Debug>(answers: &Receiver<Answered<T>>) -> O
     let first = answers.try_recv().ok();
     assert!(answers.try_recv().is_err(), "answered once");
     first
+}
+
+/// What was outstanding, in the one answer given so far.
+#[track_caller]
+fn not_idle(answers: &Receiver<Answered<Idleness>>) -> Outstanding {
+    let Some(Answered::Given(Idleness::NotIdle(outstanding))) = answered(answers) else {
+        panic!("answered not idle");
+    };
+    outstanding
 }
 
 const LONG: Duration = Duration::from_secs(60);
@@ -170,16 +181,10 @@ fn a_barrier_given_up_answers_not_idle_naming_its_reader() {
     rig.answer(APP, Said::Idle).nothing();
     // Its reader answers its pings, but not the barrier, which is
     // withdrawn at its deadline.
-    assert_eq!(
-        rig.pass(HANDLING_DEADLINE),
-        [
-            "answer NotIdle(Outstanding { awaited_input: None, handled_input: None, unanswered: [Pid(1000)], queue: 0, front: None, requests: 0, unsettled: 0, utterances: 0, dues: 0 })",
-            "cancel 50 Withdrawn"
-        ]
-    );
-    let Some(Answered::Given(Idleness::NotIdle(outstanding))) = answered(&answers) else {
-        panic!("answered not idle");
-    };
+    let did = rig.pass(HANDLING_DEADLINE);
+    let outstanding = not_idle(&answers);
+    let answer = format!("answer NotIdle({outstanding:?})");
+    assert_eq!(did, [answer.as_str(), "cancel 50 Withdrawn"]);
     assert_eq!(outstanding.unanswered, [CHILD]);
 }
 
@@ -225,19 +230,15 @@ fn a_waiters_due_answers_not_idle_with_what_was_outstanding() {
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let (input, answers) = await_idle(Some(2), Duration::from_millis(100));
     rig.step(input).nothing();
-    assert_eq!(
-        rig.pass(Duration::from_millis(100)),
-        [
-            "answer NotIdle(Outstanding { awaited_input: Some(2), handled_input: Some(1), unanswered: [], queue: 1, front: Some(\"probe\"), requests: 1, unsettled: 0, utterances: 0, dues: 0 })"
-        ]
-    );
-    let Some(Answered::Given(Idleness::NotIdle(outstanding))) = answered(&answers) else {
-        panic!("answered not idle");
-    };
-    assert_eq!(
-        format!("{outstanding:?}"),
-        "Outstanding { awaited_input: Some(2), handled_input: Some(1), unanswered: [], queue: 1, front: Some(\"probe\"), requests: 1, unsettled: 0, utterances: 0, dues: 0 }"
-    );
+    let did = rig.pass(Duration::from_millis(100));
+    let outstanding = not_idle(&answers);
+    assert_eq!(did, [format!("answer NotIdle({outstanding:?})")]);
+    let inputs = (outstanding.awaited_input, outstanding.handled_input);
+    assert_eq!(inputs, (Some(2), Some(1)));
+    assert_eq!(outstanding.unanswered, []);
+    let front = outstanding.front.as_deref();
+    assert_eq!((outstanding.queue, front), (1, Some("probe")));
+    assert_eq!(outstanding.requests, 1);
 }
 
 /// Each count of what was outstanding is of its own records: here each is a
@@ -271,9 +272,7 @@ fn each_count_of_what_was_outstanding_is_its_own() {
     let (input, answers) = await_idle(Some(7), Duration::from_millis(1));
     rig.step(input).nothing();
     let did = rig.pass(Duration::from_millis(1));
-    let Some(Answered::Given(Idleness::NotIdle(outstanding))) = answered(&answers) else {
-        panic!("answered not idle");
-    };
+    let outstanding = not_idle(&answers);
     assert_eq!(did, [format!("answer NotIdle({outstanding:?})")]);
     let inputs = (outstanding.awaited_input, outstanding.handled_input);
     assert_eq!(inputs, (Some(7), Some(6)));
