@@ -198,7 +198,7 @@ fn names_that_differ_by_case_are_both_refused() {
 }
 
 /// A module with a rule that asks a fact that Core does not support is refused; the
-/// same file loads once it is.
+/// same file loads once it is. The loader judges by what Core supports.
 #[test]
 fn a_rule_is_refused_until_core_supports_it() {
     let text = "applications = \"any\"\n[[window-rules]]\nid = \"a\"\n[window-rules.match]\n\
@@ -227,6 +227,9 @@ fn a_rule_is_refused_until_core_supports_it() {
     assert_eq!(outcomes(&later), [("Module", vec![])]);
     let good = later.modules().expect("listed")[0].outcome();
     assert_eq!(good.expect("good").module().rule_count(), 1);
+    let by_core = Listed::parsed(folders.clone(), &verbatim_core::Core::supported());
+    let loaded = LoadedModules::Listed(folders.into());
+    assert_eq!(outcomes(&loaded), outcomes(&LoadedModules::Listed(by_core)));
 }
 
 /// Every module that ships loads by Core's own loader, with nothing its author
