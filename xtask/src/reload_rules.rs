@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::mpsc;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 use std::{fs, io, thread};
 
@@ -54,7 +54,9 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
             }
         }
         Ok(Err(error)) => failed(&error.to_string()),
-        Err(_) => failed(&format!(
+        // The thread's panic has said why.
+        Err(RecvTimeoutError::Disconnected) => failed("the reload's thread ended unanswered"),
+        Err(RecvTimeoutError::Timeout) => failed(&format!(
             "Verbatim did not answer within {} seconds; the reload may still be carried out",
             ANSWER_LIMIT.as_secs()
         )),
