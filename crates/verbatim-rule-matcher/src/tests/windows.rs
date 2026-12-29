@@ -117,6 +117,31 @@ fn ui_automation_is_chosen_before_msaa_whichever_rule_is_first() {
     }
 }
 
+/// A class renamed for a control id is renamed where the window has it, and in no
+/// window whose control id was not read, whichever id the rule names.
+#[test]
+fn a_rename_by_control_id_holds_only_where_the_id_was_read() {
+    for named in [0, 7] {
+        let matched = format!("raw-window-class = \"Host\"\nwindow-control-id = {named}");
+        let rules = rules(&[(&matched, "read-class-as = \"Pane\"")]);
+        let host = Name::of("Host");
+        let unread = RawWindow {
+            class: &host,
+            control_id: None,
+        };
+        for (window, is) in [
+            (raw(&host, named), "Pane"),
+            (raw(&host, 3), "Host"),
+            (unread, "Host"),
+        ] {
+            let WindowOutcome::Judged(seen) = judge(&rules, None).seen(window) else {
+                panic!("no rule asks for more");
+            };
+            assert_eq!(seen.name(), Some(is), "{named} of {window:?}");
+        }
+    }
+}
+
 /// Another window is asked for only by a rule that is still possible, and its
 /// class is seen by its own control id.
 #[test]
