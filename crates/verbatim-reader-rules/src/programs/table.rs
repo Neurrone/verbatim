@@ -22,7 +22,8 @@
 //! compiler names every place in the next.
 //!
 //! 1. `crates/verbatim-protocol/src/peer/batch.rs`: its row in `steps!`, with its
-//!    fields, its answer, the form Core has it in, and its rules. One that answers a
+//!    fields, its answer, the form Core has it in, and its rules, which a number or an
+//!    earlier step among its fields asks for. One that answers a
 //!    point a later step may start from adds it to `PointOf`.
 //! 2. `crates/verbatim-windows-calls/src/api/program.rs`: its `Shape` and its
 //!    `StepRead`, and for such a point, its `Of`, which `Of::read_by` says its shape reads.
@@ -34,7 +35,9 @@
 //!
 //! A step that no program runs skips the second and the third, and one that no
 //! reader has yet is refused in the fourth. A text read with its controls and
-//! formatting is two shapes ([`TextThenFields`]).
+//! formatting is two shapes ([`TextThenFields`]): its answer's own types are in
+//! `crates/verbatim-protocol/src/peer/fields.rs`, the form a job asks it in is in
+//! `step.rs` beside them, and its two answers are made in `execute/formatted.rs`.
 //!
 //! Then its tests: its costliest shapes (`crates/verbatim-live/src/program/tests.rs`),
 //! its case in the contract suite with how two reads of it are compared

@@ -45,7 +45,7 @@ Each item lands by itself.
 - [ ] What Core does with a kind of event is one row: whom it is accepted from and what it becomes.
 - [ ] Rules are asked about a window, not a program's name, so that a new fact of a window edits no caller.
 - [ ] The further facts of a window, beside its class and control id, are one type that travels whole, and the rules' format states each fact it can name in one row. A new fact of a window that a rule can name takes 39 code files today; with the first of the two and the item above it, about 14, and a new Windows call and its rule come on top. The row is measured before either is built.
-- [ ] A kind of reading step is declared once: what it needs is stated there, and each crate has the code of the steps in one place. A text read and then its controls and formatting are one mechanism, for a unit and for a range.
+- [x] A kind of reading step is declared once: what it needs is stated there, and each crate has the code of the steps in one place. A text read and then its controls and formatting are one mechanism, for a unit and for a range.
 - [ ] A request of the control protocol travels whole from the plane to what answers it, under the protocol's own type. The protocol's form does not change.
 - [ ] Every fact a rule can name, of a window, an object or an event, is one row.
 - [ ] A small list that several crates write again has one owner: the faults injected for tests, the directions of a tree, the kinds of a property's value.
