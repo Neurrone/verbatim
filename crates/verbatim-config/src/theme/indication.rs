@@ -8,36 +8,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::presentation::{IndicationSetting, Presentation, SoundSource, Tone};
 use verbatim_model::{Earcon, Message, Phrase, Role, SegmentContent, State, TextFormat};
 
-/// The states that are indications, which a theme can sound, reword or
-/// silence. The reducer never speaks focusable, selectable or checkable, so
-/// they have none. Focused, offscreen and invisible are spoken only on a
-/// query, and always then, so they deliberately have no entry either. The
-/// states a web page adds that are spoken, on, editable, having auto
-/// completion, iconified and pinned, are not listed here, but a theme file may
-/// name them, on's absence too, as [`Indication::from_id`] takes any state.
-const SPOKEN_STATES: [State; 17] = [
-    State::Selected,
-    State::Checked,
-    State::Mixed,
-    State::Disabled,
-    State::ReadOnly,
-    State::Multiline,
-    State::Expanded,
-    State::Collapsed,
-    State::Pressed,
-    State::HalfPressed,
-    State::HasPopup,
-    State::Busy,
-    State::Protected,
-    State::Required,
-    State::InvalidEntry,
-    State::Visited,
-    State::Linked,
-];
-
-/// The states whose absence is spoken: "not checked", "not selected", "not
-/// pressed".
-const NEGATED_STATES: [State; 3] = [State::Checked, State::Selected, State::Pressed];
+/// The states that have words and yet no entry in the catalogue: they are spoken
+/// only when asked for, and always then, so a theme does not choose how.
+const SAID_WHEN_ASKED: [State; 3] = [State::Focused, State::Offscreen, State::Invisible];
 
 /// One kind of thing Verbatim can report: an entry of the indication
 /// catalogue. Each has a stable id ([`id`](Self::id)), which theme files
@@ -151,16 +124,23 @@ const FIXED: [(Indication, &str); 28] = [
 ];
 
 impl Indication {
-    /// The whole catalogue: the roles, the states, then the rest.
+    /// The whole catalogue: the roles; each state that has words, but those
+    /// said only when asked for, and its absence where that has words; then the
+    /// rest.
     #[must_use]
     pub fn catalogue() -> Vec<Self> {
         let mut all = Vec::with_capacity(Role::ALL.len().saturating_add(40));
         all.extend(Role::ALL.iter().map(|role| Self::Role(*role)));
-        for state in SPOKEN_STATES {
-            all.push(Self::State(state));
-            if NEGATED_STATES.contains(&state) {
-                all.push(Self::NegatedState(state));
+        for state in State::ALL {
+            if SAID_WHEN_ASKED.contains(&state) {
+                continue;
             }
+            all.extend(state.has_words().then_some(Self::State(state)));
+            all.extend(
+                state
+                    .absence_has_words()
+                    .then_some(Self::NegatedState(state)),
+            );
         }
         all.extend(FIXED.iter().map(|(indication, _)| *indication));
         all
@@ -430,17 +410,65 @@ mod tests {
         assert_eq!(Indication::from_id("state-unheard-of"), None);
     }
 
-    /// A state that is said negated is one that is spoken: the catalogue has it
-    /// beside its state.
     #[test]
-    fn the_catalogue_holds_every_role_state_and_fixed_indication() {
+    fn the_catalogue_holds_every_role_and_fixed_indication() {
         let catalogue = Indication::catalogue();
         let roles = Role::ALL.iter().copied().map(Indication::Role);
-        let states = SPOKEN_STATES.into_iter().map(Indication::State);
-        let negated = NEGATED_STATES.into_iter().map(Indication::NegatedState);
         let fixed = FIXED.iter().map(|(indication, _)| *indication);
-        for each in roles.chain(states).chain(negated).chain(fixed) {
+        for each in roles.chain(fixed) {
             assert!(catalogue.contains(&each), "{each:?}");
+        }
+    }
+
+    /// A state is in the catalogue when it has words, one that a web page alone
+    /// has too, and so is its absence; but one said only when asked for is not.
+    #[test]
+    fn the_catalogue_holds_the_states_a_theme_can_report() {
+        let catalogue = Indication::catalogue();
+        let has = |id: &str| catalogue.iter().any(|each| each.id() == id);
+        for id in [
+            "state-selected",
+            "state-not-selected",
+            "state-checked",
+            "state-not-checked",
+            "state-pressed",
+            "state-not-pressed",
+            "state-on",
+            "state-not-on",
+            "state-multiline",
+            "state-linked",
+            "state-editable",
+            "state-autocomplete",
+            "state-iconified",
+            "state-pinned",
+        ] {
+            assert!(has(id), "{id}");
+        }
+        for id in [
+            "state-focused",
+            "state-offscreen",
+            "state-invisible",
+            "state-focusable",
+            "state-defunct",
+            "state-not-disabled",
+            "state-not-focusable",
+        ] {
+            assert!(!has(id), "{id}");
+        }
+    }
+
+    /// The built-in theme gives every state, and every absence of one, its words
+    /// alone, in the catalogue or not.
+    #[test]
+    fn a_state_is_by_default_its_words_alone() {
+        let words_alone = IndicationSetting {
+            report: Presentation::Speech,
+            ..IndicationSetting::default()
+        };
+        for state in State::ALL {
+            for each in [Indication::State(state), Indication::NegatedState(state)] {
+                assert_eq!(each.default_setting(), words_alone, "{each}");
+            }
         }
     }
 
