@@ -12,9 +12,11 @@ use crate::common::{Api, Child, MockApp, property};
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
     let app = MockApp::start_details(Api::Uia);
+    let grid = property(&app, Child::Notes, PropertyId::RuntimeId);
+    assert!(grid.is_some());
     assert_eq!(
         property(&app, Child::Level, PropertyId::ContainingGrid),
-        property(&app, Child::Notes, PropertyId::RuntimeId)
+        grid
     );
 }
 

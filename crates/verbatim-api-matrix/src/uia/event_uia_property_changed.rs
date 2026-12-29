@@ -1,6 +1,7 @@
 //! `event UiaPropertyChanged`: UI Automation's change of a property, heard by a
 //! follow of the element whose property it is.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, mpsc};
 
 use verbatim_live::reader::platform::Element;
@@ -77,6 +78,7 @@ fn delivered() {
     let follows = Follows::of(&app, &[Child::Notes, Child::Level, Child::Bare]);
     let milk = || Some(text("Milk"));
     let mut wrong = Vec::new();
+    let mut raised = BTreeSet::new();
     let states = Changed::States;
     for (node, number, other, expected, now) in [
         (
@@ -115,6 +117,7 @@ fn delivered() {
             "level" => Child::Level,
             _ => Child::Bare,
         };
+        raised.insert(number);
         for value in ["", other] {
             app.apply(format!("raise {node} {number} {value}").trim());
             let told = follows.next();
@@ -140,7 +143,8 @@ fn delivered() {
     assert!(states.contains(State::Checked), "{states:?}");
     assert!(!states.contains(State::Disabled), "{states:?}");
     assert_eq!(wrong, [""; 0]);
-    assert_eq!(FOLLOWED.len(), 9, "each followed property is raised here");
+    let followed = FOLLOWED.iter().map(|(property, _)| property.0);
+    assert_eq!(raised, followed.collect());
     follows.end();
     drop(app);
     a_progress_bars_new_value();

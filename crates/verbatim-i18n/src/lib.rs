@@ -17,7 +17,7 @@
 //! - The loader disables Fluent's bidi argument isolation globally, since the invisible isolate marks would leak into spoken text, dictionary and symbol processing and braille; languages loaded from a locale folder come with isolation on again, so `Language::load_into` turns it off after loading them.
 //! - The words that speech renders (`role_name`, `message_text`, `phrase_text` and the like) take their loader as an argument: Core's shell renders on its own thread with a loader that it alone holds, and the replay of its recording with one made from the recorded reads, while the GUI and the rest speak through `loader()`.
 //! - Character names and descriptions are data: the `character-name-` and `character-description-` messages of each locale's Fluent file, one per code point in lowercase hexadecimal, looked up in the composed form. English is the only table shipped, from NVDA's English symbol names; NVDA's translations are never imported (the provenance rule).
-//! - The resource file keeps every message on a single line, because the pseudo-locale test parses the `.ftl` line by line; that test proves no string bypasses the loader.
+//! - The resource file keeps every message on a single line, because the pseudo-locale test parses the `.ftl` line by line; that test shows that a language's file replaces every message.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

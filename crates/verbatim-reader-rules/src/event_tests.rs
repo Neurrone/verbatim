@@ -102,13 +102,17 @@ fn every_events_cache_holds_its_senders_runtime_id() {
     }
 }
 
-/// A followed property's change is cached with its control's facts alone, not
-/// with the property, which Core reads as it handles the change.
+/// A followed property's change is not cached with the property, which Core reads as
+/// it handles the change, but for the two that every control's facts hold: its name,
+/// and the toggle that its role is told by.
 #[test]
-fn a_change_is_cached_with_its_controls_facts_alone() {
+fn a_change_is_not_cached_with_what_changed() {
+    use crate::values::uia::{NAME, TOGGLE_STATE};
     use verbatim_protocol::peer::tell::EventKind;
-    let change = super::uia_cache(EventKind::UiaPropertyChanged);
-    assert_eq!(change, super::uia_cache(EventKind::UiaMenuOpened));
+    let mut cache = super::uia_cache(EventKind::UiaPropertyChanged);
+    cache.retain(|cached| super::FOLLOWED.iter().any(|(each, _)| each == cached));
+    cache.sort_by_key(|cached| cached.0);
+    assert_eq!(cache, [NAME, TOGGLE_STATE]);
 }
 
 /// How urgent a live region is comes with its change's cache, and with no

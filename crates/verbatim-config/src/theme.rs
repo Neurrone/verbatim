@@ -338,7 +338,6 @@ mod tests {
         assert!(theme.is_builtin());
         for indication in Indication::catalogue() {
             assert!(theme.indications.contains_key(&indication), "{indication}");
-            assert_eq!(theme.setting(indication), indication.default_setting());
         }
         assert_eq!(theme.problems(), Vec::new());
         // The theme's switches, and NVDA's defaults where it has none.

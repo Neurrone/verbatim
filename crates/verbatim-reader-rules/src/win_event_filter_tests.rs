@@ -261,7 +261,7 @@ fn a_desktop_switch_carries_whether_the_input_desktop_opens() {
     }
 }
 
-/// Every event NVDA hooks is told as its own kind, and an id it does not
+/// Every event the listener hooks is told as its own kind, and an id it does not
 /// hook is dropped unread.
 #[test]
 fn each_listened_event_is_told_as_its_own_kind() {

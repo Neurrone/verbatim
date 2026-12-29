@@ -125,10 +125,10 @@ fn every_event(mut script: Script) -> Script {
     script
 }
 
-/// The listener's hooks are one per raw event NVDA hooks, over every
-/// process, in the list's order.
+/// The listener sets one hook for each event of its list, over every process, in the
+/// list's order. That the list is NVDA's is `win_event_filter_tests.rs`'s.
 #[test]
-fn the_listener_hooks_each_event_nvda_hooks() {
+fn the_listener_sets_a_hook_for_each_event_of_its_list() {
     let mut api = Replayed::new(every_event(Script::default()));
     let (hooks, desktop) = set_hooks(&mut api, || {
         WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(()))

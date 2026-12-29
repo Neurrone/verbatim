@@ -13,7 +13,9 @@ use verbatim_uia::{ById, Held, LackTold, Uia, lack_told, raw_variant};
 use verbatim_uia_rops::{Builder, Error};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, TreeScope_Subtree, UIA_ProviderDescriptionPropertyId,
+    IUIAutomationElement, TreeScope_Subtree, UIA_HasKeyboardFocusPropertyId,
+    UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
+    UIA_NativeWindowHandlePropertyId, UIA_ProcessIdPropertyId, UIA_ProviderDescriptionPropertyId,
 };
 
 use crate::common::{Api, MockApp};
@@ -105,10 +107,12 @@ fn a_property_that_is_lacking_is_told_as_by_a_call() {
     let (mut lacking, mut had) = (BTreeSet::new(), BTreeSet::new());
     for app in apps {
         let app = app();
+        let mut compared = 0;
         for element in all(&client, &app) {
             let Some(found) = by_program(&element, &asked) else {
                 continue;
             };
+            compared += 1;
             let called = request.fill(&element).expect("the call");
             for id in &ids {
                 let (call, program) = (read(&called, *id), read(&found, *id));
@@ -128,9 +132,25 @@ fn a_property_that_is_lacking_is_told_as_by_a_call() {
                 }
             }
         }
+        assert_ne!(compared, 0, "no element was read by a program");
     }
     println!("RESULT {} lacking, {} there", lacking.len(), had.len());
     assert!(wrong.is_empty(), "{wrong:#?}");
+    // Those whose default is taken as none were each lacked by some control, but for
+    // what UI Automation has of every one.
+    let every_control_has = [
+        UIA_HasKeyboardFocusPropertyId,
+        UIA_IsKeyboardFocusablePropertyId,
+        UIA_IsPasswordPropertyId,
+        UIA_IsOffscreenPropertyId,
+        UIA_ProcessIdPropertyId,
+        UIA_NativeWindowHandlePropertyId,
+        UIA_ProviderDescriptionPropertyId,
+    ];
+    let mut as_none = ids.clone();
+    as_none.retain(|id| lack_told(*id) == LackTold::AsNone);
+    as_none.retain(|id| !lacking.contains(id) && !every_control_has.map(|it| it.0).contains(id));
+    assert_eq!(as_none, [0; 0], "no control was seen to lack these");
     // Asked of a control that lacks it, every one but what each control has.
     let always: Vec<_> = ids.iter().filter(|id| !lacking.contains(id)).collect();
     println!("RESULT never lacking: {always:?}");

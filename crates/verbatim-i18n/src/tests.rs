@@ -55,8 +55,8 @@ fn english_message_ids() -> Vec<&'static str> {
 }
 
 /// The pseudo-locale test: every message resolves through a generated
-/// pseudo-locale, proving no string bypasses the loader and every id is
-/// translatable. Each resolves to exactly its English text, as the embedded
+/// pseudo-locale, so every id is translatable. A string of the product that is not
+/// in the file is not found here. Each resolves to exactly its English text, as the embedded
 /// English resolves it, inside the pseudo-locale's brackets: no argument is
 /// dropped, no isolation mark added, and no message takes another's text.
 #[test]
