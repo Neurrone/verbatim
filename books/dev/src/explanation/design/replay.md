@@ -84,7 +84,7 @@ Each process is judged by its own log, and a thread's replay stops at its last l
 
 ## What a developer writes
 
-- **A new act outside Core's thread**: one variant of `ShellAct`, with the ticket and the trace it has or has not; and in Core's shell, its route in `act.rs` and its doing. Its answer is one variant of `Posted`, which names the act's request, and its route is said in `inbox.rs`. The replay holds every act by its line and takes every answer from its own, so it names neither. An act has a method of its own in `Outside` only where the shared body or the replay needs more of it than its line, or where Core's reducer must not be able to make it, as the end of a watch.
+- **A new act outside Core's thread**: one variant of `ShellAct`, with the ticket and the trace it has or has not; its route in `act.rs` of `verbatim-core-shell-logic`; and its doing in `verbatim-core-shell`. Its answer is one variant of `Posted`, which names the act's request, and its route is said in `inbox.rs`. The replay holds every act by its line and takes every answer from its own, so it names neither. An act has a method of its own in `Outside` only where the shared body or the replay needs more of it than its line, or where Core's reducer must not be able to make it, as the end of a watch.
 - **A new Windows call**: one line in its `api!` list, which says whether it `reads` or `acts`. Leaving that out does not compile.
 - **A new message between processes**: its variant and its arms. No replay code.
 - **A new item between threads**: its variant, its route, and its arm in the one shared body. One of Core's inbox that the body only passes on is a variant of `Posted`, with what Core does with it beside it, its route in `inbox.rs`, and no arm there.

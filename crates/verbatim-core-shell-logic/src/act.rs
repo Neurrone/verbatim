@@ -1,7 +1,8 @@
 //! Core's acts outside its own thread as their lines are written: a hand-off's
 //! `send` line, in the turn that does the act and just before it is done
 //! ([`Acted`]). An act that is only handed on is a [`ShellAct`], whose route is said
-//! here ([`ShellActLine`]) and which [`Outside::act`](crate::outside::Outside::act) does. The two
+//! here ([`ShellActLine`]) and which [`Outside::act`](crate::outside::Outside::act) does;
+//! the shared bodies make one themselves, the end of a strayed child. The two
 //! whose doing the shared bodies must know of, and the one that Core's reducer must not
 //! make, are [`OwnAct`]s. An event reported is
 //! written alike, by the renderer that decides its sound
