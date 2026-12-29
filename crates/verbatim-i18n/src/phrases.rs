@@ -13,77 +13,23 @@ use verbatim_model::synth::{SettingId, SynthId, ids};
 #[must_use]
 pub fn message_text(loader: &FluentLanguageLoader, message: verbatim_model::Message) -> String {
     use verbatim_model::{Landmark, Message};
-    match message {
-        Message::NoNextObject => i18n_embed_fl::fl!(loader, "message-no-next-object"),
-        Message::NoPreviousObject => i18n_embed_fl::fl!(loader, "message-no-previous-object"),
-        Message::NoContainingObject => i18n_embed_fl::fl!(loader, "message-no-containing-object"),
-        Message::NoObjectsInside => i18n_embed_fl::fl!(loader, "message-no-objects-inside"),
-        Message::Landmark(landmark) => match landmark {
-            Landmark::Banner => i18n_embed_fl::fl!(loader, "landmark-banner"),
-            Landmark::Complementary => i18n_embed_fl::fl!(loader, "landmark-complementary"),
-            Landmark::ContentInfo => i18n_embed_fl::fl!(loader, "landmark-content-info"),
-            Landmark::Main => i18n_embed_fl::fl!(loader, "landmark-main"),
-            Landmark::Navigation => i18n_embed_fl::fl!(loader, "landmark-navigation"),
-            Landmark::Search => i18n_embed_fl::fl!(loader, "landmark-search"),
-            Landmark::Form => i18n_embed_fl::fl!(loader, "landmark-form"),
-        },
-        Message::Desktop => i18n_embed_fl::fl!(loader, "message-desktop"),
-        Message::Top => i18n_embed_fl::fl!(loader, "message-top"),
-        Message::Bottom => i18n_embed_fl::fl!(loader, "message-bottom"),
-        Message::Left => i18n_embed_fl::fl!(loader, "message-left"),
-        Message::Right => i18n_embed_fl::fl!(loader, "message-right"),
-        Message::Blank => i18n_embed_fl::fl!(loader, "message-blank"),
-        Message::MoveToFocus => i18n_embed_fl::fl!(loader, "message-move-to-focus"),
-        Message::NoNavigatorObject => i18n_embed_fl::fl!(loader, "message-no-navigator-object"),
-        Message::NoFocus => i18n_embed_fl::fl!(loader, "message-no-focus"),
-        Message::Activate => i18n_embed_fl::fl!(loader, "message-activate"),
-        Message::NoAction => i18n_embed_fl::fl!(loader, "message-no-action"),
-        Message::Invoke => i18n_embed_fl::fl!(loader, "message-invoke"),
-        Message::Space => i18n_embed_fl::fl!(loader, "message-space"),
-        Message::StartMarked => i18n_embed_fl::fl!(loader, "message-start-marked"),
-        Message::NoStartMarker => i18n_embed_fl::fl!(loader, "message-no-start-marker"),
-        Message::NoStatusBarInformation => {
-            i18n_embed_fl::fl!(loader, "message-no-status-bar-information")
-        }
-        Message::NoStatusLineFound => i18n_embed_fl::fl!(loader, "message-no-status-line-found"),
-        Message::PressTwiceToCopy => i18n_embed_fl::fl!(loader, "message-press-twice-to-copy"),
-        Message::CaretMovesReview => i18n_embed_fl::fl!(loader, "message-caret-moves-review"),
-        Message::CaretDoesNotMoveReview => {
-            i18n_embed_fl::fl!(loader, "message-caret-does-not-move-review")
-        }
-        Message::NotSupported => i18n_embed_fl::fl!(loader, "message-not-supported"),
-        Message::CannotSelect => i18n_embed_fl::fl!(loader, "message-cannot-select"),
-        Message::NoCaret => i18n_embed_fl::fl!(loader, "message-no-caret"),
-        Message::SecureDesktop => i18n_embed_fl::fl!(loader, "message-secure-desktop"),
-        Message::ReportNewOutputOn => i18n_embed_fl::fl!(loader, "message-report-new-output-on"),
-        Message::ReportNewOutputOff => {
-            i18n_embed_fl::fl!(loader, "message-report-new-output-off")
-        }
-        Message::TerminalLineCut => i18n_embed_fl::fl!(loader, "message-terminal-line-cut"),
-        Message::SelectionRemoved => i18n_embed_fl::fl!(loader, "message-selection-removed"),
-        Message::UnableToCopy => i18n_embed_fl::fl!(loader, "clipboard-copy-failed"),
-        Message::NoSettings => i18n_embed_fl::fl!(loader, "message-no-settings"),
-        Message::DelayedCharacterDescriptionsOn => {
-            i18n_embed_fl::fl!(loader, "message-delayed-character-descriptions-on")
-        }
-        Message::DelayedCharacterDescriptionsOff => {
-            i18n_embed_fl::fl!(loader, "message-delayed-character-descriptions-off")
-        }
-        Message::ConfigurationSaved => i18n_embed_fl::fl!(loader, "message-configuration-saved"),
-        Message::DialogRequiresResponse => {
-            i18n_embed_fl::fl!(loader, "message-dialog-requires-response")
-        }
-        Message::RecordingEnabled => i18n_embed_fl::fl!(loader, "recording-enabled"),
-        Message::RecordingVideoEnabled => i18n_embed_fl::fl!(loader, "recording-video-enabled"),
-        Message::RecordingVideoFailed => i18n_embed_fl::fl!(loader, "recording-video-failed"),
-        Message::RecordingFailed => i18n_embed_fl::fl!(loader, "recording-failed"),
-        Message::RecordingStopped => i18n_embed_fl::fl!(loader, "recording-stopped"),
-        Message::RecordingSaving => i18n_embed_fl::fl!(loader, "recording-saving"),
-        Message::RecordingSaved => i18n_embed_fl::fl!(loader, "recording-saved"),
-        Message::RecordingPartlySaved => i18n_embed_fl::fl!(loader, "recording-partly-saved"),
-        Message::RecordingNotSaved => i18n_embed_fl::fl!(loader, "recording-not-saved"),
-        Message::RecordingStillSaving => i18n_embed_fl::fl!(loader, "recording-still-saving"),
+    macro_rules! texts {
+        ($($(#[$doc:meta])* $message:ident $text:literal,)+) => {
+            match message {
+                Message::Landmark(landmark) => match landmark {
+                    Landmark::Banner => i18n_embed_fl::fl!(loader, "landmark-banner"),
+                    Landmark::Complementary => i18n_embed_fl::fl!(loader, "landmark-complementary"),
+                    Landmark::ContentInfo => i18n_embed_fl::fl!(loader, "landmark-content-info"),
+                    Landmark::Main => i18n_embed_fl::fl!(loader, "landmark-main"),
+                    Landmark::Navigation => i18n_embed_fl::fl!(loader, "landmark-navigation"),
+                    Landmark::Search => i18n_embed_fl::fl!(loader, "landmark-search"),
+                    Landmark::Form => i18n_embed_fl::fl!(loader, "landmark-form"),
+                },
+                $(Message::$message => i18n_embed_fl::fl!(loader, $text),)+
+            }
+        };
     }
+    verbatim_model::fixed_messages!(texts)
 }
 
 /// `value` of a property said plainly, in the text its line of
@@ -159,131 +105,120 @@ fn table_counts(loader: &FluentLanguageLoader, rows: u32, columns: u32) -> Strin
 #[must_use]
 pub fn phrase_text(loader: &FluentLanguageLoader, phrase: &verbatim_model::Phrase) -> String {
     use verbatim_model::Phrase;
-    match phrase {
-        Phrase::Selected(text) => {
-            i18n_embed_fl::fl!(
-                loader,
-                "phrase-selected",
-                text = selection_text(loader, text)
-            )
-        }
-        Phrase::Unselected(text) => {
-            i18n_embed_fl::fl!(
-                loader,
-                "phrase-unselected",
-                text = selection_text(loader, text)
-            )
-        }
-        Phrase::SelectedInstead(text) => i18n_embed_fl::fl!(
-            loader,
-            "phrase-selected-instead",
-            text = selection_text(loader, text)
-        ),
-        Phrase::Preselected(text) => {
-            i18n_embed_fl::fl!(
-                loader,
-                "phrase-preselected",
-                text = selection_text(loader, text)
-            )
-        }
-        Phrase::Positioned { x, y } => i18n_embed_fl::fl!(
-            loader,
-            "phrase-positioned",
-            x = x.to_string(),
-            y = y.to_string()
-        ),
-        Phrase::OffsetPositioned {
-            offset,
-            length,
-            point,
-        } => {
-            let percent = offset_percent(*offset, *length);
-            match point {
-                Some((x, y)) => i18n_embed_fl::fl!(
+    macro_rules! texts {
+        ($(
+            $(#[$doc:meta])*
+            $phrase:ident
+            $(($($value:ident: $of:ty),+))?
+            $({$($(#[$field_doc:meta])* $field:ident: $field_of:ty,)+})?
+            $text:literal,
+        )+) => {
+            match phrase {
+                Phrase::Selected(text) => {
+                    i18n_embed_fl::fl!(
+                        loader,
+                        "phrase-selected",
+                        text = selection_text(loader, text)
+                    )
+                }
+                Phrase::Unselected(text) => {
+                    i18n_embed_fl::fl!(
+                        loader,
+                        "phrase-unselected",
+                        text = selection_text(loader, text)
+                    )
+                }
+                Phrase::SelectedInstead(text) => i18n_embed_fl::fl!(
                     loader,
-                    "phrase-offset-percent-at",
-                    percent = percent,
-                    x = x.to_string(),
-                    y = y.to_string()
+                    "phrase-selected-instead",
+                    text = selection_text(loader, text)
                 ),
-                None => i18n_embed_fl::fl!(loader, "phrase-offset-percent", percent = percent),
+                Phrase::Preselected(text) => {
+                    i18n_embed_fl::fl!(
+                        loader,
+                        "phrase-preselected",
+                        text = selection_text(loader, text)
+                    )
+                }
+                Phrase::OffsetPositioned {
+                    offset,
+                    length,
+                    point,
+                } => {
+                    let percent = offset_percent(*offset, *length);
+                    match point {
+                        Some((x, y)) => i18n_embed_fl::fl!(
+                            loader,
+                            "phrase-offset-percent-at",
+                            percent = percent,
+                            x = x.to_string(),
+                            y = y.to_string()
+                        ),
+                        None => i18n_embed_fl::fl!(loader, "phrase-offset-percent", percent = percent),
+                    }
+                }
+                Phrase::SpeakTypedCharacters(mode) => i18n_embed_fl::fl!(
+                    loader,
+                    "phrase-speak-typed-characters",
+                    mode = typing_echo_name(loader, *mode)
+                ),
+                Phrase::SpeakTypedWords(mode) => i18n_embed_fl::fl!(
+                    loader,
+                    "phrase-speak-typed-words",
+                    mode = typing_echo_name(loader, *mode)
+                ),
+                Phrase::TableCounts { rows, columns } => table_counts(loader, *rows, *columns),
+                Phrase::SkippedLines(1) => {
+                    i18n_embed_fl::fl!(loader, "phrase-skipped-line", count = "1")
+                }
+                Phrase::SkippedLines(count) => {
+                    i18n_embed_fl::fl!(loader, "phrase-skipped-lines", count = count.to_string())
+                }
+                Phrase::SkippedMoreThanLines(1) => {
+                    i18n_embed_fl::fl!(loader, "phrase-skipped-more-than-line", count = "1")
+                }
+                Phrase::SkippedMoreThanLines(count) => i18n_embed_fl::fl!(
+                    loader,
+                    "phrase-skipped-more-than-lines",
+                    count = count.to_string()
+                ),
+                Phrase::SkippedAboutLines(1) => {
+                    i18n_embed_fl::fl!(loader, "phrase-skipped-about-line", count = "1")
+                }
+                Phrase::SkippedAboutLines(count) => i18n_embed_fl::fl!(
+                    loader,
+                    "phrase-skipped-about-lines",
+                    count = count.to_string()
+                ),
+                Phrase::Items(1) => i18n_embed_fl::fl!(loader, "phrase-item", count = "1"),
+                Phrase::Items(count) => {
+                    i18n_embed_fl::fl!(loader, "phrase-items", count = count.to_string())
+                }
+                Phrase::Property(property, value) => property_text(loader, *property, value),
+                Phrase::LockKeyState { key, on } => messages::toggle_key_state(loader, *key, *on),
+                Phrase::CopiedToClipboard(text) => messages::clipboard_copied(loader, text),
+                Phrase::SynthesizerNotStarted { chosen, used } => i18n_embed_fl::fl!(
+                    loader,
+                    "synth-not-started",
+                    chosen = synthesizer_name(loader, chosen),
+                    used = synthesizer_name(loader, used)
+                ),
+                Phrase::SynthSetting { id, value } => i18n_embed_fl::fl!(
+                    loader,
+                    "phrase-synth-setting",
+                    name = setting_name(loader, id),
+                    value = shown_value(loader, value)
+                ),
+                $(Phrase::$phrase $(($($value),+))? $({$($field),+})? => i18n_embed_fl::fl!(
+                    loader,
+                    $text
+                    $($(, $value = $value.to_string())+)?
+                    $($(, $field = $field.to_string())+)?
+                ),)+
             }
-        }
-        Phrase::SpeakTypedCharacters(mode) => i18n_embed_fl::fl!(
-            loader,
-            "phrase-speak-typed-characters",
-            mode = typing_echo_name(loader, *mode)
-        ),
-        Phrase::SpeakTypedWords(mode) => i18n_embed_fl::fl!(
-            loader,
-            "phrase-speak-typed-words",
-            mode = typing_echo_name(loader, *mode)
-        ),
-        Phrase::TableCounts { rows, columns } => table_counts(loader, *rows, *columns),
-        Phrase::SkippedLines(1) => {
-            i18n_embed_fl::fl!(loader, "phrase-skipped-line", count = "1")
-        }
-        Phrase::SkippedLines(count) => {
-            i18n_embed_fl::fl!(loader, "phrase-skipped-lines", count = count.to_string())
-        }
-        Phrase::SkippedUncountedLines => {
-            i18n_embed_fl::fl!(loader, "phrase-skipped-uncounted-lines")
-        }
-        Phrase::SkippedMoreThanLines(1) => {
-            i18n_embed_fl::fl!(loader, "phrase-skipped-more-than-line", count = "1")
-        }
-        Phrase::SkippedMoreThanLines(count) => i18n_embed_fl::fl!(
-            loader,
-            "phrase-skipped-more-than-lines",
-            count = count.to_string()
-        ),
-        Phrase::SkippedAboutLines(1) => {
-            i18n_embed_fl::fl!(loader, "phrase-skipped-about-line", count = "1")
-        }
-        Phrase::SkippedAboutLines(count) => i18n_embed_fl::fl!(
-            loader,
-            "phrase-skipped-about-lines",
-            count = count.to_string()
-        ),
-        Phrase::Items(1) => i18n_embed_fl::fl!(loader, "phrase-item", count = "1"),
-        Phrase::Items(count) => {
-            i18n_embed_fl::fl!(loader, "phrase-items", count = count.to_string())
-        }
-        Phrase::Property(property, value) => property_text(loader, *property, value),
-        Phrase::LockKeyState { key, on } => messages::toggle_key_state(loader, *key, *on),
-        Phrase::CopiedToClipboard(text) => messages::clipboard_copied(loader, text),
-        Phrase::SynthesizerNotStarted { chosen, used } => i18n_embed_fl::fl!(
-            loader,
-            "synth-not-started",
-            chosen = synthesizer_name(loader, chosen),
-            used = synthesizer_name(loader, used)
-        ),
-        Phrase::BuiltInModuleFailed(module) => {
-            i18n_embed_fl::fl!(loader, "built-in-module-failed", module = module.as_str())
-        }
-        Phrase::BuiltInModulesFailed => {
-            i18n_embed_fl::fl!(loader, "built-in-modules-failed")
-        }
-        Phrase::RulesReloaded => i18n_embed_fl::fl!(loader, "rules-reloaded"),
-        Phrase::ModuleReloaded(module) => {
-            i18n_embed_fl::fl!(loader, "module-reloaded", module = module.as_str())
-        }
-        Phrase::ModuleReloadFailed { module, reason } => i18n_embed_fl::fl!(
-            loader,
-            "module-reload-failed",
-            module = module.as_str(),
-            reason = reason.as_str()
-        ),
-        Phrase::ReloadFailed(reason) => {
-            i18n_embed_fl::fl!(loader, "reload-failed", reason = reason.as_str())
-        }
-        Phrase::SynthSetting { id, value } => i18n_embed_fl::fl!(
-            loader,
-            "phrase-synth-setting",
-            name = setting_name(loader, id),
-            value = shown_value(loader, value)
-        ),
+        };
     }
+    verbatim_model::worded_phrases!(texts)
 }
 
 /// The name the ring gives the setting `id`: NVDA's `displayName` of it
