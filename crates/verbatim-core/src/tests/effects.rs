@@ -30,7 +30,7 @@ use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
 use crate::probe::{self, Job};
 use crate::{
     AppOutpost, ChildKind, Core, Cx, Decision, Defect, Effect, GaveUp, Input, Integrity,
-    LaunchTicket, Open, Peer, ShellAct, Speech, Tell, ToAudio, ToChild,
+    LaunchTicket, Open, Peer, ShellAct, Speech, Tell, ToChild,
 };
 
 /// The rules on windows a reader is given, but for the rig's own, by name.
@@ -94,17 +94,13 @@ impl Rig {
                     Some(WaitingKeep::Command(command)) => format!("save for {command:?}"),
                 }
             }
-            Effect::Act(ShellAct::Audio(ToAudio::OpenDevice { request, device })) => {
-                format!("open device {} {}", request.0, String::from(device))
-            }
             Effect::Act(ShellAct::ReadModules(ticket)) => {
                 let before = self.modules_read.replace(ticket);
                 assert!(before.is_none(), "one read at a time");
                 "read modules".to_owned()
             }
-            Effect::Act(ShellAct::Audio(ToAudio::KeepAwake(seconds))) => {
-                format!("keep awake {}", seconds.get())
-            }
+            // Any other is shown as it is, so that a new act has no arm here.
+            Effect::Act(act) => format!("{act:?}"),
             Effect::Dialog(told) => {
                 let told = match *told {
                     ToDialog::Show { page, shown } => {

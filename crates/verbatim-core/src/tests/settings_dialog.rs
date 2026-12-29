@@ -4,20 +4,20 @@
 use std::num::NonZeroU64;
 
 use verbatim_model::synth::Setting;
-use verbatim_model::{GestureId, KeySeq};
+use verbatim_model::{GestureId, KeySeq, OutputDevice};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::ConfigValue::{self, Flag, Integer};
-use verbatim_settings::Settings;
 use verbatim_settings::dialog::{
     Change, ChangeNumber, FromDialog, How, Notice, Owner, PageId, Problem, SaveFailure,
     SaveOutcome, SavingCommand, SettingAt, WaitingKeep, Words,
 };
+use verbatim_settings::{AwakeSeconds, Settings};
 
 use super::rig::{Did, Rig, Synthesizer};
 use super::speech_settings::{AT_START, answer, asks, runs, runs_as};
 use crate::commands::{Gate, Help, Session, Sleep, UserMap, resolve_in};
 use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::{Goes, Input, KeySpeech, Posted, Press, ReducerStart};
+use crate::{Goes, Input, KeySpeech, Posted, Press, ReducerStart, ShellAct, ToAudio};
 
 /// What the dialog says, and what its job does in the queue's next round.
 pub(super) fn says(rig: &mut Rig, said: FromDialog) -> Did {
@@ -178,6 +178,16 @@ fn the_next_sound_is_played_at_a_volume_just_kept() {
     assert_eq!(sound.loudness.get(), 35);
 }
 
+/// What an act of the audio thread's shows as.
+fn audio(told: ToAudio) -> String {
+    format!("{:?}", ShellAct::Audio(told))
+}
+
+/// What a keep of 5 as the awake time has it do.
+fn keeps_awake() -> String {
+    audio(ToAudio::KeepAwake(AwakeSeconds::new(5)))
+}
+
 /// A keep that changes how long the audio device is kept awake has the audio thread
 /// told, and saves it; one that leaves it as it is tells it nothing, whatever else it
 /// changes.
@@ -186,7 +196,7 @@ fn a_changed_awake_time_is_told_to_the_audio_thread_and_saved() {
     let mut rig = runs(None, &[], &AT_START);
     let awake = ("audio.awake_seconds", Integer(5));
     let did = keeps(&mut rig, 1, std::slice::from_ref(&awake));
-    assert_eq!(did, ["keep awake 5", "save for 1"]);
+    assert_eq!(did, [keeps_awake().as_str(), "save for 1"]);
     assert_eq!(file(&mut rig).audio.player.awake_seconds.get(), 5);
     let volume = ("audio.sound_volume", Integer(40));
     assert_eq!(keeps(&mut rig, 2, &[awake, volume]), ["save for 2"]);
@@ -214,6 +224,13 @@ pub(super) fn device_answered(rig: &mut Rig, request: u64, opened: bool) -> Did 
     rig.pass(PUMP_MAX_DELAY)
 }
 
+/// What the request numbered `request` has the audio thread do: open the device `named`.
+fn opens_device(request: u64, named: &str) -> String {
+    let request = verbatim_protocol::peer::fixtures::request(request);
+    let device = OutputDevice::Chosen(named.to_owned());
+    audio(ToAudio::OpenDevice { request, device })
+}
+
 /// A rig whose keep 1 names the audio device "speakers", asked for as request 9.
 pub(super) fn a_device_is_out() -> Rig {
     let mut rig = runs(None, &[], &AT_START);
@@ -222,7 +239,7 @@ pub(super) fn a_device_is_out() -> Rig {
         (DEVICE, text("speakers")),
     ];
     let did = keeps(&mut rig, 1, &named);
-    assert_eq!(did, ["save", "open device 9 speakers"]);
+    assert_eq!(did, ["save", &opens_device(9, "speakers")]);
     rig
 }
 
@@ -296,7 +313,7 @@ fn a_device_named_while_one_is_out_is_refused_alone() {
         ];
         let refused = "not running audio.output_device";
         let did = keeps(&mut rig, 2, &named);
-        assert_eq!(did, ["keep awake 5", &format!("save for 2, {refused}")]);
+        assert_eq!(did, [keeps_awake(), format!("save for 2, {refused}")]);
         assert_eq!(rig.decided(), [format!("refused change 2: {refused}")]);
         assert!(!file(&mut rig).reader.follow_caret);
         assert_eq!(devices_saved(&rig), ["default"; 2]);
@@ -306,7 +323,7 @@ fn a_device_named_while_one_is_out_is_refused_alone() {
         assert_eq!(rig.decided(), ["late 9"]);
         // Nothing is out any more.
         let did = keeps(&mut rig, 3, &[(DEVICE, text("headset"))]);
-        assert_eq!(did, ["save", "open device 10 headset"]);
+        assert_eq!(did, ["save", &opens_device(10, "headset")]);
     }
 }
 

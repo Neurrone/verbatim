@@ -198,7 +198,7 @@ impl Core {
                 menu: Replayed::new(Turns(Rc::clone(&world))),
                 ready: (started.ready, Replayed::new(Turns(Rc::clone(&world)))),
                 world,
-                tickets: replaying::Tickets::default(),
+                tickets: Vec::new(),
                 children: replaying::Children::default(),
                 hook,
                 view: None,

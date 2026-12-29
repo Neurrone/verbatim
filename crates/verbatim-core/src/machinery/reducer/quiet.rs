@@ -2,12 +2,13 @@
 //! restored from its saved form (`books/dev/src/explanation/design/dumps.md`,
 //! "The quiet turn").
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::mpsc::channel;
 
-use super::{Awaited, Reducer, Shared};
+use super::{Reducer, Shared};
 use crate::core::Core;
 use crate::machinery::links::{LaunchTicket, Owner, Watcher};
 use crate::machinery::queue::Jobs;
@@ -99,7 +100,9 @@ impl Reducer {
     /// Core restored from `saved`, at a quiet turn, with what `supplied`
     /// supplies; its time is set by its first step. With it come the
     /// tickets of the launches its records hold pending, which only a
-    /// restore makes again, since a live Core is never restored.
+    /// restore makes again, since a live Core is never restored. A kind of
+    /// ticket that may be out at a quiet turn is given here; any other
+    /// keeps Core from being quiet, by a [`Busy`] of its own.
     ///
     /// # Errors
     ///
@@ -114,12 +117,10 @@ impl Reducer {
     pub fn restore(saved: &Saved, supplied: Restoring) -> Result<Restored, Unrestorable> {
         let (notice, notices) = channel();
         let core = Core::restore(saved, notice, supplied)?;
-        let launches = core
-            .links
-            .launches_pending()
-            .into_iter()
-            .map(LaunchTicket::new)
-            .collect();
+        let mut tickets = Vec::<Box<dyn Any>>::new();
+        for launch in core.links.launches_pending() {
+            tickets.push(Box::new(LaunchTicket::new(launch)));
+        }
         let shared = Shared {
             core,
             jobs: Jobs::default(),
@@ -133,23 +134,24 @@ impl Reducer {
             reducer: Self {
                 shared: Rc::new(RefCell::new(shared)),
             },
-            awaited: Awaited { launches },
+            tickets,
         })
     }
 }
 
 /// Core restored ([`Reducer::restore`]): its reducer, and the tickets it
-/// still awaits, each answered once as a live act's is.
+/// still awaits, each answered once as a live act's is, in the form
+/// [`ShellAct::ticket`](super::ShellAct::ticket) gives.
 #[derive(Debug)]
 pub struct Restored {
     reducer: Reducer,
-    awaited: Awaited,
+    tickets: Vec<Box<dyn Any>>,
 }
 
 impl Restored {
     /// The reducer, and the tickets it awaits.
     #[must_use]
-    pub fn into_parts(self) -> (Reducer, Awaited) {
-        (self.reducer, self.awaited)
+    pub fn into_parts(self) -> (Reducer, Vec<Box<dyn Any>>) {
+        (self.reducer, self.tickets)
     }
 }

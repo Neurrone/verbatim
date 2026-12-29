@@ -177,18 +177,6 @@ pub trait Ticketed: Debug + Serialize + Sized + 'static {
 
     /// The act that the one of `name` is of, as a miss says it.
     fn act(name: &Self::Name) -> String;
-
-    /// Those of its kind that a restored Core still awaits: none for a kind that is out
-    /// only while Core is not quiet ([`Busy`](super::Busy)), so in no saved Core.
-    fn awaited(restored: &mut Awaited) -> Option<&mut Vec<Self>>;
-}
-
-/// The tickets a restored Core still awaits ([`Restored`](super::Restored)), taken by
-/// their kind ([`Ticketed::awaited`]).
-#[derive(Debug, Default)]
-pub struct Awaited {
-    /// Of the launches its records hold pending.
-    pub(super) launches: Vec<LaunchTicket>,
 }
 
 impl Ticketed for LaunchTicket {
@@ -201,10 +189,6 @@ impl Ticketed for LaunchTicket {
     fn act(name: &PeerGeneration) -> String {
         format!("a launch of generation {}", name.0.0)
     }
-
-    fn awaited(restored: &mut Awaited) -> Option<&mut Vec<Self>> {
-        Some(&mut restored.launches)
-    }
 }
 
 /// Its line holds nothing of it, since one read is asked at a time.
@@ -215,11 +199,6 @@ impl Ticketed for ModulesTicket {
 
     fn act((): &()) -> String {
         "a read of the modules".to_owned()
-    }
-
-    /// A reload under way keeps Core from being quiet.
-    fn awaited(_: &mut Awaited) -> Option<&mut Vec<Self>> {
-        None
     }
 }
 

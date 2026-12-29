@@ -13,7 +13,7 @@ use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_windows_calls::object::ObjectId;
 
-use super::replaying::{Replaying, Tickets, ToChildPipe};
+use super::replaying::{Replaying, ToChildPipe};
 use super::{Core, State};
 
 impl Core {
@@ -143,8 +143,8 @@ impl Replaying {
             // What a restore that failed had made, dropped as it stopped.
             self.finished.discard();
         })?;
-        let (reducer, awaited) = restored.into_parts();
-        self.tickets = Tickets::of_restored(awaited);
+        let (reducer, tickets) = restored.into_parts();
+        self.tickets = tickets;
         Ok(reducer)
     }
 }

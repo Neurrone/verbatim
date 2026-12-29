@@ -9,7 +9,7 @@ use std::rc::Rc;
 use verbatim_config::dialog::ToDialog;
 use verbatim_core::Exit;
 use verbatim_core::{
-    Awaited, Decision, DumpAnswer, Idleness, ReloadAnswer, Reply, ShellAct, Ticketed, ToChild,
+    Decision, DumpAnswer, Idleness, ReloadAnswer, Reply, ShellAct, Ticketed, ToChild,
 };
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
@@ -56,8 +56,9 @@ pub(super) struct Replaying {
     /// The GUI's menu, each post checked against Core's log where the
     /// shell makes it and answered from it.
     pub(super) menu: Replayed<Turns>,
-    /// The tickets of Core's acts that no item has given back yet.
-    pub(super) tickets: Tickets,
+    /// Tickets of Core's acts, each kept from its act, or from Core's restore, until
+    /// its answer's line names it.
+    pub(super) tickets: Vec<Box<dyn Any>>,
     pub(super) children: Children,
     pub(super) hook: Hook,
     /// The view the replayed Core last gave the keyboard hook.
@@ -90,39 +91,6 @@ pub(super) struct Replaying {
     pub(super) finished: Finished,
     /// Core broken on purpose ([`crate::Options::drop_pipes_at`]).
     pub(super) breaking: Breaking,
-}
-
-/// Tickets of Core's acts, each kept from its act, or from Core's restore, until its
-/// answer's line names it.
-#[derive(Debug, Default)]
-pub(super) struct Tickets {
-    asked: Vec<Box<dyn Any>>,
-    restored: Awaited,
-}
-
-impl Tickets {
-    /// Those a restored Core still awaits.
-    pub(super) const fn of_restored(restored: Awaited) -> Self {
-        Self {
-            asked: Vec::new(),
-            restored,
-        }
-    }
-
-    /// The one of `T`'s kind named `name`, kept no longer.
-    fn take<T: Ticketed>(&mut self, name: &T::Name) -> Option<T> {
-        if let Some(restored) = T::awaited(&mut self.restored)
-            && let Some(at) = restored.iter().position(|ticket| ticket.name() == *name)
-        {
-            return Some(restored.remove(at));
-        }
-        let named = |kept: &Box<dyn Any>| {
-            let ticket = kept.downcast_ref::<T>();
-            ticket.is_some_and(|ticket| ticket.name() == *name)
-        };
-        let at = self.asked.iter().position(named)?;
-        self.asked.remove(at).downcast().ok().map(|ticket| *ticket)
-    }
 }
 
 /// The children Core launched, as the replay's shell holds them: the live
@@ -297,7 +265,7 @@ impl Outside for Replaying {
     /// of it comes as recorded, and gives back the ticket the act carried.
     fn act(&mut self, act: Acted<ShellAct>, _: &impl Hands) -> Judged {
         let (act, line) = act.into_parts();
-        self.tickets.asked.extend(act.ticket());
+        self.tickets.extend(act.ticket());
         Judged::ByItsLine(line)
     }
 
@@ -357,7 +325,13 @@ impl Outside for Replaying {
     }
 
     fn ticket<T: Ticketed>(&mut self, named: T::Name) -> Result<T, Stopped> {
-        self.tickets.take(&named).ok_or_else(|| {
+        let is_named = |kept: &Box<dyn Any>| {
+            let ticket = kept.downcast_ref::<T>();
+            ticket.is_some_and(|ticket| ticket.name() == named)
+        };
+        let kept = self.tickets.iter().position(is_named);
+        let ticket = kept.and_then(|at| self.tickets.remove(at).downcast().ok());
+        ticket.map(|ticket| *ticket).ok_or_else(|| {
             self.wrong(format_args!(
                 "an answer to {}, which Core never asked",
                 T::act(&named)
