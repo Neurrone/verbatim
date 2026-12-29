@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use crate::scenario_file::{says, spoken_here};
 use crate::timeline::Timeline;
 use serde::Deserialize;
-use verbatim_scenario::scenario::{Action, Evidence, Keys, Step};
+use verbatim_scenario::scenario::{Action, Evidence, Step};
 use verbatim_scenario::speech::Line;
 
 const PLUGIN: &str = include_str!("../nvda/verbatimCapture.py");
@@ -131,39 +131,16 @@ impl Log {
             })
             .collect();
         let typed = pressed.concat();
-        let wanted = step.actions().map(|action| match action {
-            Action::Press(keys) => keys.iter().map(Keys::count).sum(),
-            Action::Hold(_, times) => *times as usize,
-            Action::Type(text) => text.chars().count(),
-            Action::Front(_)
-            | Action::Close
-            | Action::Hang(_)
-            | Action::Recover(_)
-            | Action::StartReader
-            | Action::QuitReader
-            | Action::Unheard(_)
-            | Action::Fault(_)
-            | Action::Reload(_) => 0,
-        });
+        let wanted: usize = step.actions().map(Action::keys).sum();
         // Only for some objects does a typed character come from NVDA's hook;
         // for others its helper in the application sends it
         // (`keyboardHandler.internal_keyDownEvent`, `shouldUseToUnicodeEx`).
         // The keys always pass the hook.
-        let input = pressed.len() >= wanted.sum()
-            && step.actions().all(|action| match action {
-                Action::Type(text) => typed.contains(text),
-                Action::Press(_)
-                | Action::Hold(..)
-                | Action::Front(_)
-                | Action::Close
-                | Action::Hang(_)
-                | Action::Recover(_)
-                | Action::StartReader
-                | Action::QuitReader
-                | Action::Unheard(_)
-                | Action::Fault(_)
-                | Action::Reload(_) => true,
-            });
+        let input = pressed.len() >= wanted
+            && step
+                .actions()
+                .filter_map(Action::typed)
+                .all(|text| typed.contains(text));
         let event = match &step.until {
             // `eventHandler.executeEvent` runs each focus event, and its
             // object's `event_gainFocus` speaks it (`NVDAObjects/__init__.py`).

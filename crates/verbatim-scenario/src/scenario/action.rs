@@ -253,6 +253,46 @@ impl Action {
         }
     }
 
+    /// How many keys the one who runs it presses, each auto-repeat among them: a
+    /// typed character is a key. None of an `unheard` step's are counted, since
+    /// only Verbatim runs one.
+    #[must_use]
+    pub fn keys(&self) -> usize {
+        match self {
+            Self::Press(keys) => keys.iter().map(Keys::count).sum(),
+            Self::Hold(_, times) => usize::try_from(*times).unwrap_or(usize::MAX),
+            Self::Type(text) => text.chars().count(),
+            Self::Front(_)
+            | Self::Close
+            | Self::Hang(_)
+            | Self::Recover(_)
+            | Self::StartReader
+            | Self::QuitReader
+            | Self::Fault(_)
+            | Self::Reload(_)
+            | Self::Unheard(_) => 0,
+        }
+    }
+
+    /// The text it types, if it types any.
+    #[must_use]
+    pub fn typed(&self) -> Option<&str> {
+        match self {
+            Self::Type(text) => Some(text),
+            Self::Press(_)
+            | Self::Hold(..)
+            | Self::Front(_)
+            | Self::Close
+            | Self::Hang(_)
+            | Self::Recover(_)
+            | Self::StartReader
+            | Self::QuitReader
+            | Self::Fault(_)
+            | Self::Reload(_)
+            | Self::Unheard(_) => None,
+        }
+    }
+
     /// Its verb.
     #[must_use]
     pub fn verb(&self) -> &'static str {

@@ -167,101 +167,17 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
         };
 
         if !hello_seen {
-            match envelope.request {
-                Request::Hello { protocol_version }
-                    if protocol_version == AGENT_PROTOCOL_VERSION =>
-                {
-                    hello_seen = true;
-                    let reply = Frame::Reply {
-                        to: envelope.id,
-                        payload: ReplyPayload::Hello {
-                            protocol_version: AGENT_PROTOCOL_VERSION,
-                        },
-                    };
-                    if write_message(&mut writer, &reply).is_err() {
-                        return;
-                    }
-                    continue;
-                }
-                Request::Hello { protocol_version } => {
-                    let _ = write_message(
-                        &mut writer,
-                        &Frame::Error {
-                            to: envelope.id,
-                            message: format!(
-                                "agent speaks protocol version {AGENT_PROTOCOL_VERSION}, client offered {protocol_version}"
-                            ),
-                        },
-                    );
-                    return;
-                }
-                Request::LaunchProcess { .. }
-                | Request::KillProcess { .. }
-                | Request::CrashProcess { .. }
-                | Request::SuspendProcess { .. }
-                | Request::ResumeProcess { .. }
-                | Request::EndLaunched { .. }
-                | Request::EndLaunch { .. }
-                | Request::EndLaunchedProcess { .. }
-                | Request::ChildProcesses { .. }
-                | Request::SetForeground { .. }
-                | Request::WaitForWindow { .. }
-                | Request::MinimizeAll { .. }
-                | Request::KeyToggled { .. }
-                | Request::NvdaRunning
-                | Request::LaunchVerbatim { .. }
-                | Request::ReadCounter
-                | Request::WaitForJobProcess { .. }
-                | Request::WaitForLastShownLine { .. }
-                | Request::CaretOffset { .. }
-                | Request::FocusNamed { .. }
-                | Request::CloseEmptyUntitledTabs { .. }
-                | Request::JobExits { .. }
-                | Request::WaitForJobEmpty { .. }
-                | Request::TakeForeignTerminalWindows
-                | Request::WaitForExit { .. }
-                | Request::WaitForFile { .. }
-                | Request::WaitForOtherContents { .. }
-                | Request::CreateEvent { .. }
-                | Request::WaitForEvent { .. }
-                | Request::ForegroundInfo
-                | Request::WaitChains { .. }
-                | Request::CloseProcessWindows { .. }
-                | Request::ProcessDiagnostics { .. }
-                | Request::RunnerLoad { .. }
-                | Request::CloseWindow { .. }
-                | Request::RecordWindows
-                | Request::WaitForNewWindowsGone { .. }
-                | Request::CloseAbandonedWindows { .. }
-                | Request::WriteFile { .. }
-                | Request::AppendFile { .. }
-                | Request::DeleteFile { .. }
-                | Request::DeleteFolder { .. }
-                | Request::SessionInfo
-                | Request::ReadFile { .. }
-                | Request::ReadFileChunk { .. }
-                | Request::ListFiles { .. }
-                | Request::ListFolders { .. }
-                | Request::SendKeys { .. }
-                | Request::PressKey { .. }
-                | Request::ReleaseKey { .. }
-                | Request::TypeText { .. }
-                | Request::RepeatKey { .. }
-                | Request::OpenControlTunnel => {
-                    let _ = write_message(
-                        &mut writer,
-                        &Frame::Error {
-                            to: envelope.id,
-                            message: "first request on a connection must be Hello".to_owned(),
-                        },
-                    );
-                    return;
-                }
+            let answer = hello(&envelope.request);
+            hello_seen = answer.is_ok();
+            let written = write_message(&mut writer, &answered(envelope.id, answer));
+            if written.is_err() || !hello_seen {
+                return;
             }
+            continue;
         }
 
-        let frame = match dispatch(&mut connection, envelope.id, envelope.request) {
-            Dispatched::Answer(frame) => frame,
+        let frame = match dispatch(&mut connection, envelope.request) {
+            Dispatched::Answer(answer) => answered(envelope.id, answer),
             Dispatched::Tunnel => match tunnel::open(pipe_name) {
                 Ok(pipe) => {
                     let reply = Frame::Reply {
@@ -292,10 +208,39 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
     }
 }
 
+/// The answer to a connection's first request, which must be a
+/// [`Request::Hello`] of this version: after an error the connection closes.
+fn hello(request: &Request) -> io::Result<ReplyPayload> {
+    let Request::Hello { protocol_version } = request else {
+        return Err(io::Error::other(
+            "first request on a connection must be Hello",
+        ));
+    };
+    if *protocol_version != AGENT_PROTOCOL_VERSION {
+        return Err(io::Error::other(format!(
+            "agent speaks protocol version {AGENT_PROTOCOL_VERSION}, client offered {protocol_version}"
+        )));
+    }
+    Ok(ReplyPayload::Hello {
+        protocol_version: AGENT_PROTOCOL_VERSION,
+    })
+}
+
+/// The frame that answers request `id`.
+fn answered(id: u64, answer: io::Result<ReplyPayload>) -> Frame {
+    match answer {
+        Ok(payload) => Frame::Reply { to: id, payload },
+        Err(error) => Frame::Error {
+            to: id,
+            message: error.to_string(),
+        },
+    }
+}
+
 /// What a request made on a connection comes to.
 pub(super) enum Dispatched {
-    /// A [`Frame`] reply or error.
-    Answer(Frame),
+    /// What the request asked for, or why not.
+    Answer(io::Result<ReplyPayload>),
     /// [`Request::OpenControlTunnel`], which the connection's loop opens,
     /// since the tunnel takes the connection over.
     Tunnel,

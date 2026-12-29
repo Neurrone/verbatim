@@ -15,7 +15,7 @@ use verbatim_model::Pid;
 
 use super::*;
 use crate::process::test_child::{self, Role};
-use crate::protocol::{KillOutcome, KillReach, ProcessState, RequestEnvelope};
+use crate::protocol::{Frame, KillOutcome, KillReach, ProcessState, RequestEnvelope};
 
 /// Starts an agent listening on an ephemeral loopback port, pointed at
 /// `pipe_name`, and returns its address. The accept loop runs on a
@@ -265,12 +265,18 @@ fn a_launch_names_the_processes_to_ignore_or_none() {
         // The launch only keeps the handles, so any will do.
         let handle = || std::fs::File::open("NUL").expect("NUL opens").into();
         let held = pids.iter().map(|pid| (*pid, handle())).collect();
-        let launched = launch_ignoring(1, launch_writing_pids(&stderr), held);
-        let Frame::Reply {
-            payload: ReplyPayload::Launched { pid, ignored, .. },
+        let Request::LaunchVerbatim {
+            command,
+            args,
+            env,
+            stderr_to,
             ..
-        } = launched
+        } = launch_writing_pids(&stderr)
         else {
+            panic!("a launch of Verbatim's");
+        };
+        let launched = launch_ignoring(&command, &args, None, env, stderr_to.as_deref(), held);
+        let Ok(ReplyPayload::Launched { pid, ignored, .. }) = launched else {
             panic!("expected a Launched reply, got {launched:?}");
         };
         assert_eq!(ignored, pids);

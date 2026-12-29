@@ -7,24 +7,24 @@
 //! synchronize, so each connection's handling is entirely self-contained.
 
 mod connection;
-mod desktop_requests;
 mod holds;
 mod input;
-mod state;
 
 use std::io;
+use std::os::windows::io::OwnedHandle;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use verbatim_model::pids::IGNORE_PIDS_ENV;
 
-use crate::protocol::{AGENT_PROTOCOL_VERSION, Frame, KillOutcome, ReplyPayload, Request};
-use crate::{desktop, diagnostics, events, files, jobs, process, runner_load, session, wait_chain};
+use crate::protocol::{AGENT_PROTOCOL_VERSION, ReplyPayload, Request};
+use crate::{
+    desktop, diagnostics, events, evidence, files, jobs, keys, notepad, process, runner_load,
+    scenario_windows, session, terminals, wait_chain,
+};
 pub use connection::serve;
 use connection::{Connection, Dispatched};
-use desktop_requests::{desktop_request, scenario_windows_request};
 use input::{key_transition, repeat_key, send_keys, type_text};
-use state::{evidence_reply, list_reply, state_request};
 
 /// The number the next key stroke or typed character the agent injects
 /// carries for the end-to-end harness (`verbatim_input::harness`), shared by
@@ -36,377 +36,169 @@ static NEXT_INPUT: AtomicU64 = AtomicU64::new(1);
 /// ([`scenario_windows`](crate::scenario_windows)).
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 
-/// Dispatches one already-validated (post-`Hello`) request, made on
-/// `connection`.
-fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatched {
+/// Answers one request made on `connection` after its `Hello`. The one match
+/// on every request: a new one is an arm here and a function of its own.
+fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
     Dispatched::Answer(match request {
-        Request::Hello { .. } => Frame::Reply {
-            to: id,
-            payload: ReplyPayload::Hello {
-                protocol_version: AGENT_PROTOCOL_VERSION,
-            },
-        },
-        request @ Request::LaunchProcess { .. } => launch(id, request),
-        request @ Request::LaunchVerbatim { .. } => launch_verbatim(connection, id, request),
-        Request::KillProcess { pid, reach } => killed(id, process::kill(pid, reach)),
-        Request::CrashProcess { pid } => killed(id, process::crash(pid)),
-        Request::SuspendProcess { pid } => killed(id, connection.hold_still(pid)),
-        Request::ResumeProcess { pid } => killed(id, connection.let_run(pid)),
-        request @ (Request::EndLaunched { .. }
-        | Request::EndLaunch { .. }
-        | Request::EndLaunchedProcess { .. }
-        | Request::ChildProcesses { .. }
-        | Request::JobExits { .. }
-        | Request::WaitForJobEmpty { .. }
-        | Request::WaitForExit { .. }
-        | Request::WaitForFile { .. }
-        | Request::WaitForOtherContents { .. }
-        | Request::CreateEvent { .. }
-        | Request::WaitForEvent { .. }
-        | Request::WaitForJobProcess { .. }) => process_request(id, request),
-        Request::SessionInfo => match session::current() {
-            Ok(info) => Frame::Reply {
-                to: id,
-                payload: ReplyPayload::SessionInfo(info),
-            },
-            Err(error) => error_frame(id, &io::Error::other(error)),
-        },
-        Request::ReadFile { path } => match files::read_base64(&path) {
-            Ok(data_base64) => Frame::Reply {
-                to: id,
-                payload: ReplyPayload::FileContents { data_base64 },
-            },
-            Err(error) => error_frame(id, &error),
-        },
-        Request::ReadFileChunk { path, offset } => match files::read_chunk_base64(&path, offset) {
-            Ok(data_base64) => Frame::Reply {
-                to: id,
-                payload: ReplyPayload::FileContents { data_base64 },
-            },
-            Err(error) => error_frame(id, &error),
-        },
-        Request::ProcessDiagnostics {
+        Request::Hello { .. } => Ok(ReplyPayload::Hello {
+            protocol_version: AGENT_PROTOCOL_VERSION,
+        }),
+        Request::LaunchProcess {
+            command,
+            args,
+            working_dir,
+            env,
+            stderr_to,
+            console_title,
+            minimized,
+            withhold_foreground,
+            stdin_piped,
+        } => {
+            let launch = process::launch(
+                &command,
+                &args,
+                working_dir.as_deref(),
+                &env,
+                stderr_to.as_deref(),
+                console_title.as_deref(),
+                (minimized, withhold_foreground, stdin_piped),
+            );
+            launched(launch, Vec::new())
+        }
+        Request::LaunchVerbatim {
+            command,
+            args,
+            working_dir,
+            env,
+            stderr_to,
+        } => hold_windows(connection)
+            .and_then(|()| process::foreign_terminal_processes())
+            .and_then(|terminals| {
+                launch_ignoring(
+                    &command,
+                    &args,
+                    working_dir.as_deref(),
+                    env,
+                    stderr_to.as_deref(),
+                    terminals,
+                )
+            }),
+        Request::KillProcess { pid, reach } => process::kill(pid, reach).map(ReplyPayload::Killed),
+        Request::CrashProcess { pid } => process::crash(pid).map(ReplyPayload::Killed),
+        Request::SuspendProcess { pid } => connection.hold_still(pid).map(ReplyPayload::Killed),
+        Request::ResumeProcess { pid } => connection.let_run(pid).map(ReplyPayload::Killed),
+        Request::EndLaunched { timeout_us } => {
+            process::end_launched(Duration::from_micros(timeout_us))
+                .map(|ended| ReplyPayload::EndedLaunched { ended })
+        }
+        Request::EndLaunch {
             pid,
-            dump_path,
+            wait_us,
+            ended_wait_us,
+        } => process::end_launch(
+            pid,
+            Duration::from_micros(wait_us),
+            Duration::from_micros(ended_wait_us),
+        )
+        .map(ReplyPayload::LaunchEnd),
+        Request::EndLaunchedProcess { pid, timeout_us } => {
+            process::end_launched_process(pid, Duration::from_micros(timeout_us))
+                .map(ReplyPayload::LaunchedProcessEnd)
+        }
+        Request::ChildProcesses { pid } => {
+            process::child_processes(pid).map(|processes| ReplyPayload::Processes { processes })
+        }
+        Request::SetForeground {
+            window,
+            from_minimized,
+        } => Ok(ReplyPayload::Foreground(desktop::set_foreground(
+            window,
+            from_minimized,
+        ))),
+        Request::WaitForWindow {
+            condition,
             timeout_us,
         } => {
-            match diagnostics::diagnostics_within(pid, dump_path, Duration::from_micros(timeout_us))
-            {
-                Ok(read) => Frame::Reply {
-                    to: id,
-                    payload: ReplyPayload::ProcessDiagnostics(read),
-                },
-                Err(message) => Frame::Error { to: id, message },
-            }
+            let (met, desktop) = desktop::wait_for(&condition, Duration::from_micros(timeout_us));
+            Ok(ReplyPayload::WindowState { met, desktop })
         }
-        Request::CloseProcessWindows { pid, timeout_us } => {
-            if process::in_launched_job(pid) {
-                Frame::Reply {
-                    to: id,
-                    payload: ReplyPayload::WindowsClosed {
-                        remaining: desktop::close_process_windows(
-                            pid,
-                            Duration::from_micros(timeout_us),
-                        ),
-                    },
-                }
-            } else {
-                Frame::Error {
-                    to: id,
-                    message: format!(
-                        "process {pid} is not in the job of a program the agent launched, so its windows are not closed by its process"
-                    ),
-                }
-            }
+        Request::MinimizeAll { timeout_us } => {
+            let (taskbar, outcome, desktop) =
+                desktop::minimize_all(Duration::from_micros(timeout_us));
+            Ok(ReplyPayload::Minimized {
+                taskbar,
+                outcome,
+                desktop,
+            })
         }
-        Request::RunnerLoad {
-            interval_us,
+        Request::KeyToggled { key } => {
+            keys::toggled(&key).map(|on| ReplyPayload::KeyToggled { on })
+        }
+        Request::NvdaRunning => Ok(ReplyPayload::NvdaRunning {
+            running: session::nvda_running(),
+        }),
+        Request::ReadCounter => Ok(ReplyPayload::Counter {
+            count: verbatim_process::clock::counter(),
+        }),
+        Request::WaitForJobProcess {
+            pid,
+            image,
+            known,
             timeout_us,
-        } => Frame::Reply {
-            to: id,
-            payload: ReplyPayload::RunnerLoad(runner_load::runner_load(
-                Duration::from_micros(interval_us),
-                Duration::from_micros(timeout_us),
-            )),
-        },
-        Request::WaitChains { windows, pids } => {
-            match wait_chain::wait_chains_within(windows, pids, wait_chain::WAIT_CHAINS_TIMEOUT) {
-                Ok(chains) => Frame::Reply {
-                    to: id,
-                    payload: ReplyPayload::WaitChains { chains },
-                },
-                Err(message) => Frame::Error { to: id, message },
-            }
+        } => jobs::wait_for_joined(pid, &image, &known, Duration::from_micros(timeout_us)).map(
+            |(joined, before)| ReplyPayload::Joined {
+                pid: joined,
+                before,
+            },
+        ),
+        Request::WaitForLastShownLine { line, timeout_us } => connection
+            .follower()
+            .and_then(|follower| {
+                let timeout = Duration::from_micros(timeout_us);
+                evidence::wait_for_last_shown_line(follower, &line, timeout)
+            })
+            .map(|(met, last, element)| ReplyPayload::LastShownLine { met, last, element }),
+        Request::CaretOffset { want, timeout_us } => connection
+            .follower()
+            .and_then(|follower| {
+                evidence::caret_offset(follower, want, Duration::from_micros(timeout_us))
+            })
+            .map(|(offset, element)| ReplyPayload::CaretOffset { offset, element }),
+        Request::FocusNamed { name, timeout_us } => {
+            let still = connection.still.clone();
+            connection
+                .follower()
+                .and_then(|follower| {
+                    let timeout = Duration::from_micros(timeout_us);
+                    evidence::focus_named(follower, &name, &still, timeout)
+                })
+                .map(|(name, element)| ReplyPayload::FocusNamed { name, element })
         }
-        request @ (Request::ForegroundInfo
-        | Request::SetForeground { .. }
-        | Request::WaitForWindow { .. }
-        | Request::MinimizeAll { .. }
-        | Request::TakeForeignTerminalWindows
-        | Request::WriteFile { .. }
-        | Request::AppendFile { .. }
-        | Request::DeleteFile { .. }
-        | Request::DeleteFolder { .. }) => desktop_request(id, request),
-        request @ (Request::RecordWindows
-        | Request::CloseWindow { .. }
-        | Request::WaitForNewWindowsGone { .. }
-        | Request::CloseAbandonedWindows { .. }) => {
-            // A scenario begins: its focus is followed before its reader
-            // starts, whichever reader that is.
-            if matches!(request, Request::RecordWindows)
-                && let Err(error) = connection.follower()
-            {
-                return Dispatched::Answer(error_frame(id, &error));
-            }
-            scenario_windows_request(connection.id, id, request)
-        }
-        request @ (Request::KeyToggled { .. }
-        | Request::NvdaRunning
-        | Request::WaitForLastShownLine { .. }
-        | Request::CaretOffset { .. }
-        | Request::FocusNamed { .. }
-        | Request::ReadCounter) => state_request(connection, id, request),
         Request::CloseEmptyUntitledTabs {
             window,
             pid,
             class,
             timeout_us,
         } => {
-            let closed = crate::notepad::close_empty_untitled_tabs(
-                window,
-                pid,
-                &class,
-                Duration::from_micros(timeout_us),
-            );
-            evidence_reply(id, closed.map(|closed| ReplyPayload::TabsClosed { closed }))
+            let timeout = Duration::from_micros(timeout_us);
+            notepad::close_empty_untitled_tabs(window, pid, &class, timeout)
+                .map(|closed| ReplyPayload::TabsClosed { closed })
         }
-        Request::ListFiles { path } => list_reply(id, files::list(&path)),
-        Request::ListFolders { path } => list_reply(id, files::list_folders(&path)),
-        Request::SendKeys { keys } => send_keys(id, &keys),
-        Request::PressKey { key } => key_transition(&mut connection.held, id, &key, false),
-        Request::ReleaseKey { key } => key_transition(&mut connection.held, id, &key, true),
-        Request::TypeText { text } => type_text(id, &text),
-        Request::RepeatKey {
-            key,
-            delay_us,
-            interval_us,
-            repeats,
-        } => repeat_key(
-            &mut connection.held,
-            id,
-            &key,
-            (delay_us, interval_us),
-            repeats,
-        ),
-        Request::OpenControlTunnel => return Dispatched::Tunnel,
-    })
-}
-
-/// Answers [`Request::LaunchProcess`].
-fn launch(id: u64, request: Request) -> Frame {
-    let Request::LaunchProcess {
-        command,
-        args,
-        working_dir,
-        env,
-        stderr_to,
-        console_title,
-        minimized,
-        withhold_foreground,
-        stdin_piped,
-    } = request
-    else {
-        return error_frame(id, &io::Error::other("not a launch request"));
-    };
-    let launched = process::launch(
-        &command,
-        &args,
-        working_dir.as_deref(),
-        &env,
-        stderr_to.as_deref(),
-        console_title.as_deref(),
-        (minimized, withhold_foreground, stdin_piped),
-    );
-    launched_reply(id, launched, Vec::new())
-}
-
-/// Answers [`Request::LaunchVerbatim`]: holds the scenario's windows on
-/// the connection's first Verbatim launch ([`holds`]), then launches
-/// Verbatim, to ignore the terminals the agent did not launch
-/// ([`launch_ignoring`]).
-fn launch_verbatim(connection: &mut Connection, id: u64, request: Request) -> Frame {
-    if connection.holds.is_none() {
-        match holds::Holds::take(connection.id) {
-            Ok(holds) => connection.holds = Some(holds),
-            Err(error) => {
-                return error_frame(
-                    id,
-                    &io::Error::other(format!("Verbatim was not launched: {error}")),
-                );
-            }
-        }
-    }
-    match process::foreign_terminal_processes() {
-        Ok(terminals) => launch_ignoring(id, request, terminals),
-        Err(error) => error_frame(id, &error),
-    }
-}
-
-/// Launches the Verbatim `request` names, telling it to ignore the
-/// processes `held`, which are held open with the launch: an empty list
-/// when there are none.
-fn launch_ignoring(
-    id: u64,
-    request: Request,
-    held: Vec<(u32, std::os::windows::io::OwnedHandle)>,
-) -> Frame {
-    let Request::LaunchVerbatim {
-        command,
-        args,
-        working_dir,
-        mut env,
-        stderr_to,
-    } = request
-    else {
-        return error_frame(id, &io::Error::other("not a Verbatim launch request"));
-    };
-    let pids: Vec<String> = held.iter().map(|(pid, _)| pid.to_string()).collect();
-    env.push((IGNORE_PIDS_ENV.to_owned(), pids.join(",")));
-    let launched = process::launch(
-        &command,
-        &args,
-        working_dir.as_deref(),
-        &env,
-        stderr_to.as_deref(),
-        None,
-        (false, false, false),
-    );
-    launched_reply(id, launched, held)
-}
-
-/// Answers a launch with the process and the pids it was told to ignore,
-/// whose `held` handles are kept with it.
-fn launched_reply(
-    id: u64,
-    launched: io::Result<(u32, bool)>,
-    held: Vec<(u32, std::os::windows::io::OwnedHandle)>,
-) -> Frame {
-    match launched {
-        Ok((pid, foreground_allowed)) => {
-            let ignored: Vec<u32> = held.iter().map(|(pid, _)| *pid).collect();
-            process::keep_with_launch(pid, held.into_iter().map(|(_, handle)| handle));
-            Frame::Reply {
-                to: id,
-                payload: ReplyPayload::Launched {
-                    pid,
-                    foreground_allowed,
-                    ignored,
-                },
-            }
-        }
-        Err(error) => error_frame(id, &error),
-    }
-}
-
-/// Answers [`Request::EndLaunch`].
-fn end_launch(id: u64, pid: u32, wait_us: u64, ended_wait_us: u64) -> Frame {
-    match process::end_launch(
-        pid,
-        Duration::from_micros(wait_us),
-        Duration::from_micros(ended_wait_us),
-    ) {
-        Ok(end) => Frame::Reply {
-            to: id,
-            payload: ReplyPayload::LaunchEnd(end),
-        },
-        Err(error) => error_frame(id, &error),
-    }
-}
-
-/// Answers the requests about processes and the evidence they leave:
-/// ending the launched children, listing a process's children or a job's
-/// exits, and waiting for a process to exit, a file to appear, or an event
-/// to be set.
-fn process_request(id: u64, request: Request) -> Frame {
-    match request {
-        Request::EndLaunched { timeout_us } => {
-            match process::end_launched(Duration::from_micros(timeout_us)) {
-                Ok(ended) => Frame::Reply {
-                    to: id,
-                    payload: ReplyPayload::EndedLaunched { ended },
-                },
-                Err(error) => error_frame(id, &error),
-            }
-        }
-        Request::ChildProcesses { pid } => match process::child_processes(pid) {
-            Ok(processes) => Frame::Reply {
-                to: id,
-                payload: ReplyPayload::Processes { processes },
-            },
-            Err(error) => error_frame(id, &error),
-        },
-        Request::JobExits { pid } => match jobs::exits(pid) {
-            Ok(exits) => Frame::Reply {
-                to: id,
-                payload: ReplyPayload::Exits { exits },
-            },
-            Err(error) => error_frame(id, &error),
-        },
-        Request::WaitForJobProcess {
-            pid,
-            image,
-            known,
-            timeout_us,
-        } => match jobs::wait_for_joined(pid, &image, &known, Duration::from_micros(timeout_us)) {
-            Ok((joined, before)) => Frame::Reply {
-                to: id,
-                payload: ReplyPayload::Joined {
-                    pid: joined,
-                    before,
-                },
-            },
-            Err(error) => error_frame(id, &error),
-        },
+        Request::JobExits { pid } => jobs::exits(pid).map(|exits| ReplyPayload::Exits { exits }),
         Request::WaitForJobEmpty { pid, timeout_us } => {
-            match process::wait_until_job_empty(pid, Duration::from_micros(timeout_us)) {
-                Ok(exits) => Frame::Reply {
-                    to: id,
-                    payload: ReplyPayload::Exits { exits },
-                },
-                Err(error) => error_frame(id, &error),
-            }
+            process::wait_until_job_empty(pid, Duration::from_micros(timeout_us))
+                .map(|exits| ReplyPayload::Exits { exits })
         }
-        Request::EndLaunch {
-            pid,
-            wait_us,
-            ended_wait_us,
-        } => end_launch(id, pid, wait_us, ended_wait_us),
-        Request::EndLaunchedProcess { pid, timeout_us } => {
-            match process::end_launched_process(pid, Duration::from_micros(timeout_us)) {
-                Ok(end) => Frame::Reply {
-                    to: id,
-                    payload: ReplyPayload::LaunchedProcessEnd(end),
-                },
-                Err(error) => error_frame(id, &error),
-            }
+        Request::TakeForeignTerminalWindows => {
+            terminals::take_foreign().map(|windows| ReplyPayload::TerminalWindows { windows })
         }
         Request::WaitForExit { pid, timeout_us } => {
-            match process::wait_for_exit(pid, Duration::from_micros(timeout_us)) {
-                Ok(state) => Frame::Reply {
-                    to: id,
-                    payload: ReplyPayload::ProcessStatus(state),
-                },
-                Err(error) => error_frame(id, &error),
-            }
+            process::wait_for_exit(pid, Duration::from_micros(timeout_us))
+                .map(ReplyPayload::ProcessStatus)
         }
         Request::WaitForFile { path, timeout_us } => {
-            match files::wait_for(&path, Duration::from_micros(timeout_us)) {
-                Ok(exists) => Frame::Reply {
-                    to: id,
-                    payload: ReplyPayload::FileExists { exists },
-                },
-                Err(error) => error_frame(id, &error),
-            }
+            files::wait_for(&path, Duration::from_micros(timeout_us))
+                .map(|exists| ReplyPayload::FileExists { exists })
         }
         Request::WaitForOtherContents {
             path,
@@ -414,97 +206,169 @@ fn process_request(id: u64, request: Request) -> Frame {
             timeout_us,
         } => {
             let timeout = Duration::from_micros(timeout_us);
-            match files::wait_for_other(&path, than_base64.as_deref(), timeout) {
-                Ok(data_base64) => Frame::Reply {
-                    to: id,
-                    payload: ReplyPayload::ContentsNow { data_base64 },
-                },
-                Err(error) => error_frame(id, &error),
-            }
+            files::wait_for_other(&path, than_base64.as_deref(), timeout)
+                .map(|data_base64| ReplyPayload::ContentsNow { data_base64 })
         }
-        Request::CreateEvent { name } => match events::create(&name) {
-            Ok(()) => Frame::Reply {
-                to: id,
-                payload: ReplyPayload::EventCreated,
-            },
-            Err(error) => error_frame(id, &error),
-        },
+        Request::CreateEvent { name } => events::create(&name).map(|()| ReplyPayload::EventCreated),
         Request::WaitForEvent {
             name,
             pid,
             timeout_us,
-        } => match events::wait(&name, pid, Duration::from_micros(timeout_us)) {
-            Ok(outcome) => Frame::Reply {
-                to: id,
-                payload: ReplyPayload::EventWait(outcome),
-            },
-            Err(error) => error_frame(id, &error),
-        },
-        other @ (Request::Hello { .. }
-        | Request::LaunchProcess { .. }
-        | Request::KillProcess { .. }
-        | Request::CrashProcess { .. }
-        | Request::SuspendProcess { .. }
-        | Request::ResumeProcess { .. }
-        | Request::SetForeground { .. }
-        | Request::WaitForWindow { .. }
-        | Request::MinimizeAll { .. }
-        | Request::KeyToggled { .. }
-        | Request::NvdaRunning
-        | Request::LaunchVerbatim { .. }
-        | Request::ReadCounter
-        | Request::WaitForLastShownLine { .. }
-        | Request::CaretOffset { .. }
-        | Request::FocusNamed { .. }
-        | Request::CloseEmptyUntitledTabs { .. }
-        | Request::TakeForeignTerminalWindows
-        | Request::ForegroundInfo
-        | Request::WaitChains { .. }
-        | Request::CloseProcessWindows { .. }
-        | Request::ProcessDiagnostics { .. }
-        | Request::RunnerLoad { .. }
-        | Request::CloseWindow { .. }
-        | Request::RecordWindows
-        | Request::WaitForNewWindowsGone { .. }
-        | Request::CloseAbandonedWindows { .. }
-        | Request::WriteFile { .. }
-        | Request::AppendFile { .. }
-        | Request::DeleteFile { .. }
-        | Request::DeleteFolder { .. }
-        | Request::SessionInfo
-        | Request::ReadFile { .. }
-        | Request::ReadFileChunk { .. }
-        | Request::ListFiles { .. }
-        | Request::ListFolders { .. }
-        | Request::SendKeys { .. }
-        | Request::PressKey { .. }
-        | Request::ReleaseKey { .. }
-        | Request::TypeText { .. }
-        | Request::RepeatKey { .. }
-        | Request::OpenControlTunnel) => Frame::Error {
-            to: id,
-            message: format!("not a process request: {other:?}"),
-        },
-    }
+        } => {
+            events::wait(&name, pid, Duration::from_micros(timeout_us)).map(ReplyPayload::EventWait)
+        }
+        Request::ForegroundInfo => Ok(ReplyPayload::ForegroundInfo(desktop::foreground_info())),
+        Request::WaitChains { windows, pids } => {
+            wait_chain::wait_chains_within(windows, pids, wait_chain::WAIT_CHAINS_TIMEOUT)
+                .map(|chains| ReplyPayload::WaitChains { chains })
+                .map_err(io::Error::other)
+        }
+        Request::CloseProcessWindows { pid, timeout_us } => {
+            close_process_windows(pid, Duration::from_micros(timeout_us))
+        }
+        Request::ProcessDiagnostics {
+            pid,
+            dump_path,
+            timeout_us,
+        } => diagnostics::diagnostics_within(pid, dump_path, Duration::from_micros(timeout_us))
+            .map(ReplyPayload::ProcessDiagnostics)
+            .map_err(io::Error::other),
+        Request::RunnerLoad {
+            interval_us,
+            timeout_us,
+        } => Ok(ReplyPayload::RunnerLoad(runner_load::runner_load(
+            Duration::from_micros(interval_us),
+            Duration::from_micros(timeout_us),
+        ))),
+        Request::CloseWindow {
+            window,
+            pid,
+            class,
+            timeout_us,
+        } => {
+            let timeout = Duration::from_micros(timeout_us);
+            scenario_windows::close_window(connection.id, window, pid, &class, timeout).map(
+                |left| ReplyPayload::WindowsClosed {
+                    remaining: left.into_iter().collect(),
+                },
+            )
+        }
+        Request::RecordWindows => record_windows(connection),
+        Request::WaitForNewWindowsGone { timeout_us } => {
+            scenario_windows::wait_for_new_gone(connection.id, Duration::from_micros(timeout_us))
+                .map(|remaining| ReplyPayload::NewWindows { remaining })
+        }
+        Request::CloseAbandonedWindows { timeout_us } => {
+            scenario_windows::close_abandoned(connection.id, Duration::from_micros(timeout_us))
+                .map(|(found, remaining)| ReplyPayload::AbandonedWindows { found, remaining })
+        }
+        Request::WriteFile { path, data_base64 } => {
+            files::write_base64(&path, &data_base64).map(|()| ReplyPayload::FileWritten)
+        }
+        Request::AppendFile { path, data_base64 } => {
+            files::append_base64(&path, &data_base64).map(|()| ReplyPayload::FileWritten)
+        }
+        Request::DeleteFile { path } => files::delete(&path).map(|()| ReplyPayload::FileDeleted),
+        Request::DeleteFolder { path } => {
+            files::delete_folder(&path).map(|()| ReplyPayload::FolderDeleted)
+        }
+        Request::SessionInfo => session::current()
+            .map(ReplyPayload::SessionInfo)
+            .map_err(io::Error::other),
+        Request::ReadFile { path } => {
+            files::read_base64(&path).map(|data_base64| ReplyPayload::FileContents { data_base64 })
+        }
+        Request::ReadFileChunk { path, offset } => files::read_chunk_base64(&path, offset)
+            .map(|data_base64| ReplyPayload::FileContents { data_base64 }),
+        Request::ListFiles { path } => {
+            files::list(&path).map(|names| ReplyPayload::FileNames { names })
+        }
+        Request::ListFolders { path } => {
+            files::list_folders(&path).map(|names| ReplyPayload::FileNames { names })
+        }
+        Request::SendKeys { keys } => send_keys(&keys),
+        Request::PressKey { key } => key_transition(&mut connection.held, &key, false),
+        Request::ReleaseKey { key } => key_transition(&mut connection.held, &key, true),
+        Request::TypeText { text } => type_text(&text),
+        Request::RepeatKey {
+            key,
+            delay_us,
+            interval_us,
+            repeats,
+        } => repeat_key(&mut connection.held, &key, (delay_us, interval_us), repeats),
+        Request::OpenControlTunnel => return Dispatched::Tunnel,
+    })
 }
 
-/// The answer to a request that ends a process, `KillProcess` or
-/// `CrashProcess`.
-fn killed(id: u64, outcome: io::Result<KillOutcome>) -> Frame {
-    match outcome {
-        Ok(outcome) => Frame::Reply {
-            to: id,
-            payload: ReplyPayload::Killed(outcome),
-        },
-        Err(error) => error_frame(id, &error),
+/// Holds the scenario's windows on the connection's first Verbatim launch
+/// ([`holds`]).
+fn hold_windows(connection: &mut Connection) -> io::Result<()> {
+    if connection.holds.is_none() {
+        let holds = holds::Holds::take(connection.id)
+            .map_err(|error| io::Error::other(format!("Verbatim was not launched: {error}")))?;
+        connection.holds = Some(holds);
     }
+    Ok(())
 }
 
-fn error_frame(id: u64, error: &io::Error) -> Frame {
-    Frame::Error {
-        to: id,
-        message: error.to_string(),
+/// Launches Verbatim, telling it to ignore the processes `held`, those of the
+/// terminals the agent did not launch, which are held open with the launch: an
+/// empty list when there are none.
+fn launch_ignoring(
+    command: &str,
+    args: &[String],
+    working_dir: Option<&str>,
+    mut env: Vec<(String, String)>,
+    stderr_to: Option<&str>,
+    held: Vec<(u32, OwnedHandle)>,
+) -> io::Result<ReplyPayload> {
+    let pids: Vec<String> = held.iter().map(|(pid, _)| pid.to_string()).collect();
+    env.push((IGNORE_PIDS_ENV.to_owned(), pids.join(",")));
+    let launch = process::launch(
+        command,
+        args,
+        working_dir,
+        &env,
+        stderr_to,
+        None,
+        (false, false, false),
+    );
+    launched(launch, held)
+}
+
+/// Answers a launch with the process and the pids it was told to ignore,
+/// whose `held` handles are kept with it.
+fn launched(
+    launch: io::Result<(u32, bool)>,
+    held: Vec<(u32, OwnedHandle)>,
+) -> io::Result<ReplyPayload> {
+    let (pid, foreground_allowed) = launch?;
+    let ignored = held.iter().map(|(pid, _)| *pid).collect();
+    process::keep_with_launch(pid, held.into_iter().map(|(_, handle)| handle));
+    Ok(ReplyPayload::Launched {
+        pid,
+        foreground_allowed,
+        ignored,
+    })
+}
+
+/// Closes the windows of a process the agent launched, and of no other.
+fn close_process_windows(pid: u32, timeout: Duration) -> io::Result<ReplyPayload> {
+    if !process::in_launched_job(pid) {
+        return Err(io::Error::other(format!(
+            "process {pid} is not in the job of a program the agent launched, so its windows are not closed by its process"
+        )));
     }
+    Ok(ReplyPayload::WindowsClosed {
+        remaining: desktop::close_process_windows(pid, timeout),
+    })
+}
+
+/// Begins a scenario: its focus is followed before its reader starts,
+/// whichever reader that is, and its starting windows are recorded.
+fn record_windows(connection: &mut Connection) -> io::Result<ReplyPayload> {
+    connection.follower()?;
+    scenario_windows::record(connection.id).map(|count| ReplyPayload::WindowsRecorded { count })
 }
 
 #[cfg(test)]

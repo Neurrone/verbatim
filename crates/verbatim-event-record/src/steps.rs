@@ -129,62 +129,22 @@ impl Agent {
     /// Returns a message if it does not come to the front.
     pub(crate) fn bring_forward(&mut self, hwnd: isize) -> Result<(), String> {
         let window = u64::from_ne_bytes(hwnd.to_ne_bytes());
-        match self
+        let answer = self
             .request(Request::SetForeground {
                 window,
                 from_minimized: false,
             })
-            .map_err(|error| format!("the agent could not bring the window forward: {error}"))?
-        {
-            ReplyPayload::Foreground(ForegroundOutcome::InFront) => Ok(()),
-            ReplyPayload::Foreground(outcome) => Err(format!(
-                "the agent could not bring the window forward: {}",
-                outcome.describe()
-            )),
-            other @ (ReplyPayload::Hello { .. }
-            | ReplyPayload::Launched { .. }
-            | ReplyPayload::Killed(_)
-            | ReplyPayload::LaunchEnd(_)
-            | ReplyPayload::LaunchedProcessEnd(_)
-            | ReplyPayload::EndedLaunched { .. }
-            | ReplyPayload::Processes { .. }
-            | ReplyPayload::Minimized { .. }
-            | ReplyPayload::WindowState { .. }
-            | ReplyPayload::FileExists { .. }
-            | ReplyPayload::ContentsNow { .. }
-            | ReplyPayload::EventCreated
-            | ReplyPayload::KeyToggled { .. }
-            | ReplyPayload::NvdaRunning { .. }
-            | ReplyPayload::Counter { .. }
-            | ReplyPayload::Joined { .. }
-            | ReplyPayload::LastShownLine { .. }
-            | ReplyPayload::CaretOffset { .. }
-            | ReplyPayload::FocusNamed { .. }
-            | ReplyPayload::TabsClosed { .. }
-            | ReplyPayload::ProcessDiagnostics(_)
-            | ReplyPayload::RunnerLoad(_)
-            | ReplyPayload::TerminalWindows { .. }
-            | ReplyPayload::Exits { .. }
-            | ReplyPayload::EventWait(_)
-            | ReplyPayload::ProcessStatus(_)
-            | ReplyPayload::SessionInfo(_)
-            | ReplyPayload::FileContents { .. }
-            | ReplyPayload::ForegroundInfo(_)
-            | ReplyPayload::WaitChains { .. }
-            | ReplyPayload::WindowsClosed { .. }
-            | ReplyPayload::WindowsRecorded { .. }
-            | ReplyPayload::NewWindows { .. }
-            | ReplyPayload::AbandonedWindows { .. }
-            | ReplyPayload::FileWritten
-            | ReplyPayload::FileDeleted
-            | ReplyPayload::FolderDeleted
-            | ReplyPayload::FileNames { .. }
-            | ReplyPayload::KeysSent { .. }
-            | ReplyPayload::TextTyped { .. }
-            | ReplyPayload::TunnelReady) => {
-                Err(format!("the agent answered SetForeground with {other:?}"))
-            }
+            .map_err(|error| format!("the agent could not bring the window forward: {error}"))?;
+        let ReplyPayload::Foreground(outcome) = answer else {
+            return Err(format!("the agent answered SetForeground with {answer:?}"));
+        };
+        if outcome == ForegroundOutcome::InFront {
+            return Ok(());
         }
+        Err(format!(
+            "the agent could not bring the window forward: {}",
+            outcome.describe()
+        ))
     }
 
     /// Runs one step that goes through the agent.
