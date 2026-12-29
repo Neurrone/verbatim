@@ -9,6 +9,7 @@ pub mod elements;
 mod emit;
 pub mod fields;
 mod pieces;
+mod steps;
 
 use windows::Win32::Foundation::E_NOINTERFACE;
 use windows::Win32::System::Variant::{
@@ -20,17 +21,13 @@ use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia_rops::{Error, Import, Outcome, ProgramCache, Read, Reg, StrRead, Value, kind};
 use verbatim_windows_calls::api::program::{
-    CaretAnswer, FieldsAnswer, FieldsFrame, Got, Header, MoveAnswer, ProgramAnswer, ProgramFailure,
-    RangeGot, ReadOnly, SelectionAnswer, Shape, Shapes, StepAnswer, StepRead, Text, TextAnswer,
-    UnitAnswer, VisibleAnswer,
+    FieldsAnswer, FieldsFrame, Got, Header, ProgramAnswer, ProgramFailure, RangeGot, ReadOnly,
+    Shape, Shapes, StepAnswer, Text, UnitAnswer,
 };
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use self::emit::{
-    CaretRegisters, Gathered, MoveRegisters, Registers, SelectionRegisters, TextRegisters,
-    UnitRegisters, VisibleRegisters,
-};
-
+use self::emit::Registers;
+use self::steps::{UnitRegisters, read};
 use crate::{Element, Range};
 use verbatim_uia::ById;
 
@@ -178,109 +175,6 @@ fn unit(outcome: &Outcome, registers: &UnitRegisters) -> UnitAnswer<Range> {
 struct Held<'a> {
     properties: &'a [UiaPropertyId],
     by: &'a dyn Fn(ById) -> Element,
-}
-
-/// Each register of one step's program, read raw.
-fn read(outcome: &Outcome, read: &Gathered, held: &Held<'_>) -> StepRead<Range, Element> {
-    match read {
-        Gathered::Caret(CaretRegisters {
-            has,
-            range: selection,
-            caret,
-            empty,
-            end,
-            from_top,
-            before,
-            ..
-        }) => StepRead::Caret(CaretAnswer {
-            has: got(outcome, *has),
-            range: range(outcome, *selection),
-            caret: range(outcome, *caret),
-            empty: got(outcome, *empty),
-            end: range(outcome, *end),
-            from_top: got(outcome, *from_top),
-            before: texts(outcome, *before),
-        }),
-        Gathered::ReadText(TextRegisters {
-            moved,
-            first,
-            rest,
-            found,
-            ended,
-            span,
-            end,
-            before,
-        }) => StepRead::ReadText(TextAnswer {
-            moved: got(outcome, *moved),
-            first: unit(outcome, first),
-            rest: rest
-                .iter()
-                .map(|registers| unit(outcome, registers))
-                .collect(),
-            found: found.iter().map(|found| got(outcome, *found)).collect(),
-            ended: ended.iter().map(|ended| got(outcome, *ended)).collect(),
-            span: span.map(|(went, asked)| (got(outcome, went), asked)),
-            end: range(outcome, *end),
-            before: texts(outcome, *before),
-        }),
-        Gathered::ReadRange(read) => StepRead::ReadRange(text(outcome, *read)),
-        Gathered::Select => StepRead::Select,
-        Gathered::Visible(VisibleRegisters {
-            start,
-            end,
-            from_top,
-            text: shown,
-        }) => StepRead::Visible(VisibleAnswer {
-            start: range(outcome, *start),
-            end: range(outcome, *end),
-            from_top: got(outcome, *from_top),
-            text: text(outcome, *shown),
-        }),
-        Gathered::Move(MoveRegisters {
-            from,
-            to,
-            moved,
-            before,
-        }) => StepRead::Move(MoveAnswer {
-            from: range(outcome, *from),
-            to: range(outcome, *to),
-            moved: got(outcome, *moved),
-            before: texts(outcome, *before),
-        }),
-        Gathered::ComparePoints(order) => StepRead::ComparePoints(got(outcome, *order)),
-        Gathered::CompareSelection(SelectionRegisters {
-            start,
-            end,
-            new_length,
-            old_length,
-            start_to_end,
-            end_to_start,
-            new,
-            old,
-            start_part,
-            end_part,
-            whole,
-        }) => StepRead::CompareSelection(SelectionAnswer {
-            start: got(outcome, *start),
-            end: got(outcome, *end),
-            new_length: got(outcome, *new_length),
-            old_length: got(outcome, *old_length),
-            start_to_end: got(outcome, *start_to_end),
-            end_to_start: got(outcome, *end_to_start),
-            new: text(outcome, *new),
-            old: text(outcome, *old),
-            start_part: text(outcome, *start_part),
-            end_part: text(outcome, *end_part),
-            whole: *whole,
-        }),
-        Gathered::Fields(registers) => StepRead::Fields(fields_of(outcome, registers, held)),
-        Gathered::ReadOnly(told) => {
-            StepRead::ReadOnly(one(outcome, *told, |told| read_only(&told)))
-        }
-        Gathered::Selected(told) => StepRead::Selected(one(outcome, *told, |told| {
-            Some(int(&told).map_or_else(|| Ok(attribute(told)), Err))
-        })),
-    }
 }
 
 /// The registers of a range's controls and formatting.
