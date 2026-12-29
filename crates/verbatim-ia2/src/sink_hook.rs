@@ -5,7 +5,9 @@
 //! arrive through that thread's message loop, never during another call.
 //! The hook procedure has no context of its own, so the calling thread
 //! keeps each hook's sink by the hook's handle ([`SINKS`]). A hook decides
-//! nothing: what it was set for is its sink's, and the filter runs there.
+//! nothing: what it was set for is its sink's, and the filter runs there. Another
+//! thread has the loop's thread do its own work between two events by a posted
+//! thread message ([`HookThread::wake`]).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -18,7 +20,7 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-    TranslateMessage, WINEVENT_OUTOFCONTEXT, WM_QUIT,
+    TranslateMessage, WINEVENT_OUTOFCONTEXT, WM_APP, WM_QUIT,
 };
 
 use windows::Win32::System::SystemInformation::GetTickCount;
@@ -33,6 +35,9 @@ use verbatim_windows_calls::api::{MsaaCallback, WinEventSink};
 /// microseconds per wake. The event recorder's `WinEvent` thread runs at it
 /// too.
 pub const EVENT_THREAD_PRIORITY: ThreadPriority = ThreadPriority::Highest;
+
+/// The thread message that wakes the loop for its thread's own work.
+const WAKE: u32 = WM_APP;
 
 /// The clock `WinEvent`s are stamped with: milliseconds since the system
 /// started, `GetTickCount`, which advances in ticks of about 15.6
@@ -138,6 +143,11 @@ unsafe extern "system" fn sink_proc(
     }
 }
 
+/// The hook thread's loop has ended, or its queue takes no more messages, so it does
+/// no more work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoopEnded;
+
 /// A thread that runs a message loop for the hooks its start sets, at the
 /// event thread's priority; dropping it ends the loop, and the thread drops
 /// what its start made, removing its hooks there.
@@ -149,7 +159,13 @@ pub struct HookThread {
 
 impl HookThread {
     /// Starts the thread, named `name`, which runs `start` and keeps what it
-    /// made while its loop runs.
+    /// made while its loop runs, running `woken` over it for each
+    /// [`wake`](Self::wake), between two events: a hook's sink runs only as the loop
+    /// asks for its next message.
+    ///
+    /// The loop ends as this is dropped alone. Were Windows to fail to give it a
+    /// message, the thread would panic outside any catch, which ends the process: a
+    /// quiet end would leave nothing heard and nobody told.
     ///
     /// # Errors
     ///
@@ -157,6 +173,7 @@ impl HookThread {
     pub fn spawn<S: 'static>(
         name: &str,
         start: impl FnOnce() -> Result<S, String> + Send + 'static,
+        woken: impl Fn(&mut S) + Send + 'static,
     ) -> Result<Self, String> {
         let (started_tx, started) = mpsc::channel();
         let join = std::thread::Builder::new()
@@ -171,7 +188,7 @@ impl HookThread {
                 let _ = unsafe { PeekMessageW(&raw mut message, None, 0, 0, PM_NOREMOVE) };
                 // SAFETY: always sound.
                 let thread_id = unsafe { GetCurrentThreadId() };
-                let made = match start() {
+                let mut made = match start() {
                     Ok(made) => made,
                     Err(error) => {
                         let _ = started_tx.send(Err(error));
@@ -182,8 +199,12 @@ impl HookThread {
                 loop {
                     // SAFETY: a standard message loop over an owned message.
                     let result = unsafe { GetMessageW(&raw mut message, None, 0, 0) };
-                    if result.0 <= 0 {
-                        break; // WM_QUIT (0) or an error (-1).
+                    if !goes_on(result.0) {
+                        break;
+                    }
+                    if message.hwnd.is_invalid() && message.message == WAKE {
+                        woken(&mut made);
+                        continue;
                     }
                     // SAFETY: translating an owned message.
                     let _ = unsafe { TranslateMessage(&raw const message) };
@@ -208,6 +229,30 @@ impl HookThread {
             }
         }
     }
+}
+
+impl HookThread {
+    /// Has the thread run its `woken` between two events, once the events its queue
+    /// already holds are heard.
+    ///
+    /// # Errors
+    ///
+    /// [`LoopEnded`]: Windows refused the message.
+    pub fn wake(&self) -> Result<(), LoopEnded> {
+        // SAFETY: a message with no pointers, posted to a thread by its id.
+        unsafe { PostThreadMessageW(self.thread_id, WAKE, WPARAM(0), LPARAM(0)) }
+            .map_err(|_refused| LoopEnded)
+    }
+}
+
+/// Whether the loop goes on after `GetMessageW` gave `result`: not after `WM_QUIT`, 0.
+///
+/// # Panics
+///
+/// At its failure, -1.
+fn goes_on(result: i32) -> bool {
+    assert!(result >= 0, "the WinEvent hooks' loop was given no message");
+    result != 0
 }
 
 impl Drop for HookThread {
@@ -253,6 +298,30 @@ mod tests {
         }
     }
 
+    /// Such a window, made on this thread.
+    fn message_only() -> Result<Window, String> {
+        // SAFETY: a message-only window of a system class, with no
+        // parameter that points anywhere, on this thread.
+        let made = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!(""),
+                WINDOW_STYLE::default(),
+                0,
+                0,
+                0,
+                0,
+                Some(HWND_MESSAGE),
+                None,
+                None,
+                None,
+            )
+        }
+        .map_err(|error| error.to_string())?;
+        Ok(Window(made))
+    }
+
     /// A hook set on the hook thread delivers each event raised to it to
     /// its sink on that thread, with the event's own arguments; one scoped
     /// to another process hears nothing.
@@ -260,50 +329,35 @@ mod tests {
     fn a_hook_delivers_each_event_to_its_own_sink() {
         let (heard_tx, heard) = mpsc::channel();
         let (window_tx, window) = mpsc::channel();
-        let thread = HookThread::spawn("sink-hook-test", move || {
-            // SAFETY: a message-only window of a system class, with no
-            // parameter that points anywhere, on this thread.
-            let made = unsafe {
-                CreateWindowExW(
-                    WINDOW_EX_STYLE::default(),
-                    w!("STATIC"),
-                    w!(""),
-                    WINDOW_STYLE::default(),
-                    0,
-                    0,
-                    0,
-                    0,
-                    Some(HWND_MESSAGE),
-                    None,
-                    None,
-                    None,
+        let thread = HookThread::spawn(
+            "sink-hook-test",
+            move || {
+                let made = message_only()?;
+                // SAFETY: always sound.
+                let process = unsafe { GetCurrentProcessId() };
+                let ours = set(
+                    EVENT,
+                    process,
+                    WinEventSink::new(std::sync::Arc::default(), move |callback, _| {
+                        let _ = heard_tx.send(callback);
+                        Ok(())
+                    }),
                 )
-            }
-            .map_err(|error| error.to_string())?;
-            let made = Window(made);
-            // SAFETY: always sound.
-            let process = unsafe { GetCurrentProcessId() };
-            let ours = set(
-                EVENT,
-                process,
-                WinEventSink::new(std::sync::Arc::default(), move |callback, _| {
-                    let _ = heard_tx.send(callback);
-                    Ok(())
-                }),
-            )
-            .ok_or("the hook was refused")?;
-            // Another process's events only: never this test's.
-            let theirs = set(
-                EVENT,
-                process.wrapping_add(4),
-                WinEventSink::new(std::sync::Arc::default(), |callback, _| {
-                    panic!("a hook scoped to another process heard {callback:?}");
-                }),
-            )
-            .ok_or("the second hook was refused")?;
-            let _ = window_tx.send(handle_value(made.0));
-            Ok((ours, theirs, made))
-        })
+                .ok_or("the hook was refused")?;
+                // Another process's events only: never this test's.
+                let theirs = set(
+                    EVENT,
+                    process.wrapping_add(4),
+                    WinEventSink::new(std::sync::Arc::default(), |callback, _| {
+                        panic!("a hook scoped to another process heard {callback:?}");
+                    }),
+                )
+                .ok_or("the second hook was refused")?;
+                let _ = window_tx.send(handle_value(made.0));
+                Ok((ours, theirs, made))
+            },
+            |_| {},
+        )
         .unwrap();
         let hwnd = window.recv().unwrap();
         // SAFETY: raising an event only names the window.
@@ -322,6 +376,51 @@ mod tests {
         assert!(heard.recv().is_err());
     }
 
+    /// A posted wake runs the thread's work between two events: after one raised before
+    /// it, whose sink has returned, and before one raised after.
+    #[test]
+    fn a_wake_runs_between_two_events() {
+        const WAKING: u32 = EVENT + 2;
+        let (did, does) = mpsc::channel();
+        let (window_tx, window) = mpsc::channel();
+        let woke = did.clone();
+        let start = move || {
+            let made = message_only()?;
+            // SAFETY: always sound.
+            let process = unsafe { GetCurrentProcessId() };
+            let sink = WinEventSink::new(std::sync::Arc::default(), move |callback, _| {
+                let MsaaCallback::WinEvent { child, .. } = callback;
+                let _ = did.send(Some(child));
+                Ok(())
+            });
+            let hook = set(WAKING, process, sink).ok_or("the hook was refused")?;
+            let _ = window_tx.send(handle_value(made.0));
+            Ok((hook, made))
+        };
+        let woken = move |_: &mut _| {
+            let _ = woke.send(None);
+        };
+        let thread = HookThread::spawn("sink-hook-wake-test", start, woken).unwrap();
+        let hwnd = window.recv().unwrap();
+        for child in [1, 2] {
+            // SAFETY: raising an event only names the window.
+            unsafe { NotifyWinEvent(WAKING, verbatim_win32::window::hwnd(hwnd), -4, child) };
+            let next = || does.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert_eq!(next(), Some(child));
+            assert_eq!(thread.wake(), Ok(()));
+            assert_eq!(next(), None);
+        }
+    }
+
+    /// The loop goes on but for its quit, and never ends quietly for want of a message.
+    #[test]
+    #[should_panic(expected = "was given no message")]
+    fn a_loop_given_no_message_panics() {
+        assert!(goes_on(1));
+        assert!(!goes_on(0));
+        goes_on(-1);
+    }
+
     /// An event whose sink panics is dropped, caught in the procedure, and
     /// the next event on the same hook is delivered.
     #[test]
@@ -329,43 +428,28 @@ mod tests {
         const PANICKING: u32 = EVENT + 1;
         let (heard_tx, heard) = mpsc::channel();
         let (window_tx, window) = mpsc::channel();
-        let thread = HookThread::spawn("sink-hook-panic-test", move || {
-            // SAFETY: a message-only window of a system class, with no
-            // parameter that points anywhere, on this thread.
-            let made = unsafe {
-                CreateWindowExW(
-                    WINDOW_EX_STYLE::default(),
-                    w!("STATIC"),
-                    w!(""),
-                    WINDOW_STYLE::default(),
-                    0,
-                    0,
-                    0,
-                    0,
-                    Some(HWND_MESSAGE),
-                    None,
-                    None,
-                    None,
+        let thread = HookThread::spawn(
+            "sink-hook-panic-test",
+            move || {
+                let made = message_only()?;
+                // SAFETY: always sound.
+                let process = unsafe { GetCurrentProcessId() };
+                let first = std::cell::Cell::new(true);
+                let hook = set(
+                    PANICKING,
+                    process,
+                    WinEventSink::new(std::sync::Arc::default(), move |callback, _| {
+                        assert!(!first.replace(false), "a sink's panic, on purpose");
+                        let _ = heard_tx.send(callback);
+                        Ok(())
+                    }),
                 )
-            }
-            .map_err(|error| error.to_string())?;
-            let made = Window(made);
-            // SAFETY: always sound.
-            let process = unsafe { GetCurrentProcessId() };
-            let first = std::cell::Cell::new(true);
-            let hook = set(
-                PANICKING,
-                process,
-                WinEventSink::new(std::sync::Arc::default(), move |callback, _| {
-                    assert!(!first.replace(false), "a sink's panic, on purpose");
-                    let _ = heard_tx.send(callback);
-                    Ok(())
-                }),
-            )
-            .ok_or("the hook was refused")?;
-            let _ = window_tx.send(handle_value(made.0));
-            Ok((hook, made))
-        })
+                .ok_or("the hook was refused")?;
+                let _ = window_tx.send(handle_value(made.0));
+                Ok((hook, made))
+            },
+            |_| {},
+        )
         .unwrap();
         let hwnd = window.recv().unwrap();
         for child in [1, 2] {

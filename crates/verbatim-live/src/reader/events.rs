@@ -5,8 +5,9 @@
 //! `verbatim_reader_rules::event`) and handing it to the root's
 //! inbox.
 //!
-//! A callback decides nothing: it stamps what Windows says now and sends
-//! it. Each UI Automation handler runs on a thread of the apartment over
+//! A callback stamps what Windows says now and sends it. A hook's alone decides
+//! anything: it drops a `WinEvent` that NVDA's callback drops, by the refusals its
+//! thread holds, so that a flood of refused ones costs the root nothing. Each UI Automation handler runs on a thread of the apartment over
 //! [`CallbackCalls`], which has its event's cache and Windows' own facts
 //! and no call into an application; the hook thread runs over [`System`].
 //! A panic in a UI Automation handler is caught
@@ -28,24 +29,25 @@ use std::sync::mpsc;
 use crate::Charge;
 use crate::{CallbackCalls, Live, System};
 use verbatim_ia2::event_clock;
+use verbatim_ia2::sink_hook::{HookThread, LoopEnded};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Origin, Tenths};
 use verbatim_process::panics::catching;
 use verbatim_protocol::peer::EventKind;
-use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks};
+use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks, Refusing};
 use verbatim_reader_rules::event::{EventTraces, Listened};
 use verbatim_reader_rules::job::{Catch, Unwound};
 use verbatim_reader_rules::registration::{Asked, Of, Registers, Registrar, Serving};
 use verbatim_reader_rules::saved::{Saved, Unsaved};
 use verbatim_reader_rules::shell::Item;
-use verbatim_reader_rules::win_event::set_hooks;
+use verbatim_reader_rules::win_event::{HookRefusals, set_hooks};
 use verbatim_recording::line::{Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, carrier};
 use verbatim_win32::calls;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{
-    EventNumbers, Hands, LiveTurns, MsaaCallback, Over, Recorded, Refusal, Turn, UiaSink,
-    WinEventSink,
+    EventNumbers, Hands, LiveTurns, MsaaCallback, Over, Recorded, Refusal, Stamped, Turn, UiaSink,
+    UntilDropped, WinEventApi, WinEventSink,
 };
 
 use crate::reader::platform::{Element, WinApis};
@@ -438,12 +440,15 @@ fn registration_part(saved: Result<Saved, Unsaved>, root: NonZeroU64, recorder: 
 /// whose hooks are the listener's events over the desktop, each set through
 /// the recorded API with a sink that filters what it heard by NVDA's
 /// callback's reads alone, over [`System`], which has no call into an
-/// application to make. Dropping it ends the
+/// application to make, and by the refusals the root sent the thread last.
+/// Dropping it ends the
 /// thread, which removes the hooks. An outpost has none: the listener alone
 /// watches a window's destruction.
 pub struct Hooks {
-    /// `None` only for a test's, which hear nothing.
-    _thread: Option<verbatim_ia2::sink_hook::HookThread>,
+    /// The refusals the thread is to judge by next.
+    refusals: mpsc::Sender<Stamped<HookRefusals>>,
+    /// `None` only for a test's, which hears nothing and waits on the channel.
+    thread: Option<HookThread>,
 }
 
 impl std::fmt::Debug for Hooks {
@@ -454,59 +459,123 @@ impl std::fmt::Debug for Hooks {
 
 impl Hooks {
     /// Starts the hook thread and sets the listener's hooks, over the
-    /// desktop. The thread hands `hearing`'s root each hook's event and
+    /// desktop, which judge by `refusals`. The thread hands `hearing`'s root each
+    /// hook's event and
     /// recording id, which the root's part holds, before it hears an event.
     ///
     /// # Errors
     ///
     /// Why the thread could not start or the hooks could not be set.
-    pub fn start(hearing: &Hearing<Listened<Element>>) -> Result<Self, String> {
+    pub fn start(
+        refusals: HookRefusals,
+        hearing: &Hearing<Listened<Element>>,
+    ) -> Result<Self, String> {
         let hearing = hearing.clone();
         let events = verbatim_recording::threads::EVENTS;
-        let set = move || set_here(&hearing);
-        let thread = verbatim_ia2::sink_hook::HookThread::spawn(events, set)?;
+        let (sends, sent) = mpsc::channel();
+        let set = move || HookSide::set_here(refusals, sent, hearing);
+        let thread = HookThread::spawn(events, set, |side| {
+            while let Ok(refusals) = side.sent.try_recv() {
+                side.take(refusals);
+            }
+        })?;
         Ok(Self {
-            _thread: Some(thread),
+            refusals: sends,
+            thread: Some(thread),
         })
+    }
+
+    /// Writes `refusals` in a `send` line by `by`, and has the thread judge by them
+    /// once the events its queue holds are heard, and hand the root
+    /// [`Listened::RefusalsTaken`] as it does.
+    ///
+    /// # Errors
+    ///
+    /// [`LoopEnded`]: the thread never takes them, so the root would wait for ever.
+    pub fn change(&self, refusals: HookRefusals, by: &impl Hands) -> Result<(), LoopEnded> {
+        let sent = self.refusals.send(by.send(refusals));
+        sent.map_err(|_unsent| LoopEnded)?;
+        self.thread.as_ref().map_or(Ok(()), HookThread::wake)
     }
 }
 
-/// Sets the listener's hooks on the calling thread, the hook thread, and hands
-/// the root each one's event and recording id: what the thread holds until its
-/// loop is over.
-fn set_here(hearing: &Hearing<Listened<Element>>) -> Result<impl Sized + use<>, String> {
-    // Windows' and the processes' reads alone: no API here can make
-    // a call into an application.
-    let api = Rc::new(RefCell::new(Recorded::new(System, hearing.recorder())));
-    let over = Carrier::<carrier::Start>::of(hearing.recorder()).until_dropped();
-    forbid_com();
-    let (hooks, desktop) = set_hooks(&mut *api.borrow_mut(), || win_event_sink(&api, hearing))
-        .map_err(|failed| format!("the listener's hooks could not be set: {failed:?}"))?;
-    // Before the loop runs, so ahead of every event of theirs.
-    hearing.deliver(Listened::HooksSet(desktop));
-    // The hooks first, then the reads their sinks share, and then
-    // the loop is over, with nothing of it left to be removed.
-    Ok((hooks, api, over))
+/// What the hook thread holds until its loop is over: the hooks first, then the reads
+/// their sinks share, and then the loop is over, with nothing of it left to be
+/// removed.
+struct HookSide {
+    _hooks: Vec<<Recorded<System> as WinEventApi>::Hook>,
+    _api: Rc<RefCell<Recorded<System>>>,
+    _over: UntilDropped,
+    /// What its sinks judge by.
+    refusing: Rc<Refusing>,
+    /// What the root sent it to judge by next.
+    sent: mpsc::Receiver<Stamped<HookRefusals>>,
+    turns: LiveTurns<System>,
+    hearing: Hearing<Listened<Element>>,
+}
+
+impl HookSide {
+    /// Sets the listener's hooks on the calling thread, the hook thread, and hands
+    /// the root each one's event and recording id.
+    fn set_here(
+        refusals: HookRefusals,
+        sent: mpsc::Receiver<Stamped<HookRefusals>>,
+        hearing: Hearing<Listened<Element>>,
+    ) -> Result<Self, String> {
+        // Windows' and the processes' reads alone: no API here can make
+        // a call into an application.
+        let api = Rc::new(RefCell::new(Recorded::new(System, hearing.recorder())));
+        let over = Carrier::<carrier::Start>::of(hearing.recorder()).until_dropped();
+        let turns = LiveTurns::of_thread(System, Carrier::of(hearing.recorder()))
+            .map_err(|_start| "the hook thread already has its turns".to_owned())?;
+        let refusing = Rc::new(Refusing::new(refusals));
+        forbid_com();
+        let sink = || win_event_sink(&api, &refusing, &hearing);
+        let (hooks, desktop) = set_hooks(&mut *api.borrow_mut(), sink)
+            .map_err(|failed| format!("the listener's hooks could not be set: {failed:?}"))?;
+        // Before the loop runs, so ahead of every event of theirs.
+        hearing.deliver(Listened::HooksSet(desktop));
+        Ok(Self {
+            _hooks: hooks,
+            _api: api,
+            _over: over,
+            refusing,
+            sent,
+            turns,
+            hearing,
+        })
+    }
+
+    /// Has its sinks judge by `refusals`, a turn of the thread's, between two events.
+    fn take(&mut self, refusals: Stamped<HookRefusals>) {
+        let Ok((refusals, _turn)) = Turn::start(&mut self.turns, refusals);
+        self.hearing.deliver(self.refusing.take(refusals));
+    }
 }
 
 /// Sets the listener's hooks on a hook thread with no message loop, which Windows
-/// delivers nothing to, for a test whose events must not depend on the desktop.
-/// The thread holds them until the process ends.
+/// delivers nothing to, for a test whose events must not depend on the desktop. The
+/// thread takes the refusals it is sent, and holds the hooks until its `Hooks` are
+/// dropped.
 #[cfg(test)]
-pub(super) fn set_unheard(hearing: &Hearing<Listened<Element>>) -> Hooks {
+pub(super) fn set_unheard(refusals: HookRefusals, hearing: &Hearing<Listened<Element>>) -> Hooks {
     let hearing = hearing.clone();
+    let (sends, sent) = mpsc::channel();
     let (set_tx, set) = mpsc::channel();
     let thread = std::thread::Builder::new().name(verbatim_recording::threads::EVENTS.to_owned());
     let sets = move || {
-        let _held = set_here(&hearing).expect("the hooks are set");
+        let mut side = HookSide::set_here(refusals, sent, hearing).expect("the hooks are set");
         set_tx.send(()).expect("the test waits for them");
-        loop {
-            std::thread::park();
+        while let Ok(refusals) = side.sent.recv() {
+            side.take(refusals);
         }
     };
     let _thread = thread.spawn(sets).expect("the hook thread");
     set.recv().expect("the hooks set");
-    Hooks { _thread: None }
+    Hooks {
+        refusals: sends,
+        thread: None,
+    }
 }
 
 /// The callbacks of the listener's `WinEvent` hooks, on the hook thread,
@@ -571,18 +640,20 @@ impl HookCallbacks<Listened<Element>> for WinEventCallbacks {
 }
 
 /// The sink of one of the listener's `WinEvent` hooks: it filters each event
-/// over `api`, hands the root one it keeps, and writes one line for each,
-/// kept or dropped, under the event's trace.
+/// over `api`, hands the root one it keeps and `refusing` does not refuse, and writes
+/// one line for each, kept or dropped, under the event's trace.
 fn win_event_sink(
     api: &Rc<RefCell<Recorded<System>>>,
+    refusing: &Rc<Refusing>,
     hearing: &Hearing<Listened<Element>>,
 ) -> WinEventSink {
     let callbacks = WinEventCallbacks {
         api: Rc::clone(api),
         hearing: hearing.clone(),
     };
+    let refusing = Rc::clone(refusing);
     WinEventSink::new(hearing.numbers(), move |callback, number| {
-        callbacks::win_event(&callbacks, callback, number)
+        callbacks::win_event(&callbacks, &refusing, callback, number)
     })
 }
 

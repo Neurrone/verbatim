@@ -91,7 +91,11 @@ pub enum Route {
     RootToRegistration,
     /// The registration thread's answer to its root.
     RegistrationToRoot,
-    /// What a callback heard, for its reader's root.
+    /// The refusals the listener's root sends its hook thread, for its events to be
+    /// judged by.
+    RootToHooks,
+    /// What a callback heard, for its reader's root, or the hook thread's word that it
+    /// judges by the refusals it was sent.
     CallbackToRoot,
     /// What a reader's root posts itself as its copying begins in mid-run, which
     /// only a live one does.
@@ -138,6 +142,7 @@ impl Route {
             | Self::WorkerToRoot
             | Self::RootToRegistration
             | Self::RegistrationToRoot
+            | Self::RootToHooks
             | Self::CallbackToRoot => false,
         }
     }

@@ -1,20 +1,27 @@
 //! The `WinEvent` hook's filter, in neutral code: the event each raw
 //! `WinEvent` is told as, which events NVDA's tests before any window's class
-//! drop and the object an event is delivered on; and the listener's hooks, each set
-//! through the recorded API with a sink that runs the filter there. The
+//! drop, the object an event is delivered on, and the rules that refuse one; and the
+//! listener's hooks, each set through the recorded API with a sink that runs the filter there. The
 //! filter's reads go through `WindowsApi`, recorded live and answered from
 //! a recording in replay, so one copy of each rule runs live and replayed.
+
+use std::convert::Infallible;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::class::Class;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::{EventThread, Time, WinEvent as Told, WinEventTell};
-use verbatim_rule_matcher::Happened;
-use verbatim_rule_types::MsaaKind;
+use verbatim_rule_matcher::{
+    Answer as FactAnswer, EarlyEvent, EarlyWindow, Happened, WindowJudge, WindowOutcome,
+};
+use verbatim_rule_types::{
+    Applications, EarlyRefusal, Event, ListenerRules, MsaaKind, Named, RulesGeneration,
+};
+use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
-    ClockApi, Held, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink, WindowsApi,
-    Witnessed,
+    ClockApi, HandOff, Held, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink,
+    WindowsApi, Witnessed,
 };
 
 use verbatim_windows_calls::object::ObjectId;
@@ -92,64 +99,129 @@ pub struct RawWinEvent {
     pub id_child: i32,
 }
 
-/// A `WinEvent` a hook of the listener's kept, as it hands it to the root,
-/// which judges the refusals of the rules by it.
+/// The refusals a hook of the listener's judges a `WinEvent` by, made of the rules the
+/// listener was given: those for any program, whose program the hook does not know,
+/// that name a kind of MSAA's.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Hooked {
-    /// What Core is told, unless a rule refuses it.
-    pub tell: WinEventTell,
-    /// Its window's real class, `None` for a destroy, whose window is not read.
-    pub class: Option<Class>,
+pub struct HookRefusals {
+    generation: RulesGeneration,
+    refusals: Vec<Named<EarlyRefusal>>,
 }
 
-impl Hooked {
-    /// What the rules know of it, `None` for a kind that no rule is judged on (a
-    /// destroy, by `Core::supported`, or one that none can name), which a rule
-    /// for `any` kind leaves too, where NVDA's drops by class alone take
-    /// it. None of these has an object id above 0 in an Excel window, where a
-    /// caret's and a scroll bar's are below it, and a console's window has a
-    /// class of its own.
-    #[must_use]
-    pub const fn happened(&self) -> Option<Happened> {
-        let kind = match self.tell.event {
-            Told::Focus => MsaaKind::Focus,
-            Told::Foreground => MsaaKind::Foreground,
-            Told::MenuStart | Told::PopupStart => MsaaKind::MenuStart,
-            Told::MenuEnd | Told::PopupEnd => MsaaKind::MenuEnd,
-            Told::Alert => MsaaKind::Alert,
-            Told::NameChange => MsaaKind::NameChange,
-            Told::ValueChange => MsaaKind::ValueChange,
-            Told::StateChange => MsaaKind::StateChange,
-            Told::DescriptionChange => MsaaKind::DescriptionChange,
-            Told::Selection => MsaaKind::Selection,
-            Told::SelectionAdd => MsaaKind::SelectionAdd,
-            Told::SelectionRemove => MsaaKind::SelectionRemove,
-            Told::SelectionWithin => MsaaKind::SelectionWithin,
-            Told::Show => MsaaKind::Show,
-            Told::Hide => MsaaKind::Hide,
-            Told::LiveRegionChange => MsaaKind::LiveRegionChange,
-            Told::DesktopSwitch { .. }
-            | Told::Destroy
-            | Told::ScrollingStart
-            | Told::SwitchEnd
-            | Told::SystemCaret
-            | Told::Ia2CaretMoved
-            | Told::Ia2DocumentLoadComplete
-            | Told::Ia2AttributeChanged
-            | Told::Ia2PageChanged
-            | Told::ConsoleCaret
-            | Told::ConsoleUpdateRegion
-            | Told::ConsoleUpdateSimple
-            | Told::ConsoleUpdateScroll
-            | Told::ConsoleLayout => return None,
-        };
-        let ids = self.tell.ids;
-        Some(Happened::Msaa {
-            kind,
-            object_id: ids.object,
-            child_id: ids.child,
-        })
+/// The refusals a hand-over from the listener's root to its hook thread carries.
+impl HandOff for HookRefusals {
+    fn route(&self) -> Route {
+        Route::RootToHooks
     }
+}
+
+/// An outpost sets no hook, and so has none.
+impl From<Infallible> for HookRefusals {
+    fn from(none: Infallible) -> Self {
+        match none {}
+    }
+}
+
+impl HookRefusals {
+    /// Those of `rules`.
+    #[must_use]
+    pub fn of(rules: &ListenerRules) -> Self {
+        let any = |programs: &Applications| *programs == Applications::Any;
+        let refusals = rules.refusals.iter();
+        let refusals = refusals.filter(|each| any(&each.programs) && names_msaa(&each.rule.rule));
+        Self {
+            generation: rules.windows.generation,
+            refusals: refusals.map(|each| each.rule.clone()).collect(),
+        }
+    }
+
+    /// The generation of the rules they are of.
+    #[must_use]
+    pub const fn generation(&self) -> RulesGeneration {
+        self.generation
+    }
+
+    /// Whether a rule refuses the event `told` of `ids`, whose window's real class is
+    /// `class`, with no call. One that a rule cannot decide by those is told:
+    /// `Core::supported` lets no rule ask for more.
+    fn refuse(&self, told: Told, ids: MsaaIds, class: &Class) -> bool {
+        if self.refusals.is_empty() {
+            return false;
+        }
+        let Some(happened) = happened(told, ids) else {
+            return false;
+        };
+        let event = EarlyEvent {
+            happened: &happened,
+            window: EarlyWindow::Raw(class),
+            texts: &[],
+        };
+        let judge = WindowJudge {
+            rules: std::iter::empty(),
+            windows_build: FactAnswer::Unreadable,
+            version: None,
+        };
+        matches!(
+            judge.refusal(event, self.refusals.iter()),
+            WindowOutcome::Judged(Some(_))
+        )
+    }
+}
+
+/// Whether a refusal names a kind of MSAA's events.
+fn names_msaa(refusal: &EarlyRefusal) -> bool {
+    match refusal {
+        EarlyRefusal::ByWindow { events, .. } => {
+            events.iter().any(|event| matches!(event, Event::Msaa(_)))
+        }
+        EarlyRefusal::ByMsaa { .. } => true,
+        EarlyRefusal::ByUia { .. } => false,
+    }
+}
+
+/// What the rules know of the event `told` of `ids`, `None` for a kind that no rule
+/// is judged on (a destroy, by `Core::supported`, or one that none can name), which a
+/// rule for `any` kind leaves too, where NVDA's drops by class alone take it. None of
+/// these has an object id above 0 in an Excel window, where a caret's and a scroll
+/// bar's are below it, and a console's window has a class of its own.
+const fn happened(told: Told, ids: MsaaIds) -> Option<Happened> {
+    let kind = match told {
+        Told::Focus => MsaaKind::Focus,
+        Told::Foreground => MsaaKind::Foreground,
+        Told::MenuStart | Told::PopupStart => MsaaKind::MenuStart,
+        Told::MenuEnd | Told::PopupEnd => MsaaKind::MenuEnd,
+        Told::Alert => MsaaKind::Alert,
+        Told::NameChange => MsaaKind::NameChange,
+        Told::ValueChange => MsaaKind::ValueChange,
+        Told::StateChange => MsaaKind::StateChange,
+        Told::DescriptionChange => MsaaKind::DescriptionChange,
+        Told::Selection => MsaaKind::Selection,
+        Told::SelectionAdd => MsaaKind::SelectionAdd,
+        Told::SelectionRemove => MsaaKind::SelectionRemove,
+        Told::SelectionWithin => MsaaKind::SelectionWithin,
+        Told::Show => MsaaKind::Show,
+        Told::Hide => MsaaKind::Hide,
+        Told::LiveRegionChange => MsaaKind::LiveRegionChange,
+        Told::DesktopSwitch { .. }
+        | Told::Destroy
+        | Told::ScrollingStart
+        | Told::SwitchEnd
+        | Told::SystemCaret
+        | Told::Ia2CaretMoved
+        | Told::Ia2DocumentLoadComplete
+        | Told::Ia2AttributeChanged
+        | Told::Ia2PageChanged
+        | Told::ConsoleCaret
+        | Told::ConsoleUpdateRegion
+        | Told::ConsoleUpdateSimple
+        | Told::ConsoleUpdateScroll
+        | Told::ConsoleLayout => return None,
+    };
+    Some(Happened::Msaa {
+        kind,
+        object_id: ids.object,
+        child_id: ids.child,
+    })
 }
 
 /// The `WinEvent`s the listener hooks, each by its raw id with the event it
@@ -231,13 +303,14 @@ pub trait HookReads {
     /// [`Missed`] for a replayed read the recording lacks, which stops the
     /// filter.
     fn desktop(&mut self) -> Read<Option<WindowHandle>>;
-    /// The window's class.
+    /// The window's class, or Windows' code where it gives none, as for a window
+    /// that is gone.
     ///
     /// # Errors
     ///
     /// [`Missed`] for a replayed read the recording lacks, which stops the
     /// filter.
-    fn class(&mut self, window: WindowHandle) -> Read<Class>;
+    fn class(&mut self, window: WindowHandle) -> Read<Result<Class, i32>>;
     /// Whether the input desktop can be opened: the user's, not a secure
     /// one.
     ///
@@ -258,8 +331,14 @@ pub trait HookReads {
 /// the desktop, and any other gone window's event dropped. `None` for an
 /// event dropped, or of an id the listener does not hook. The window's class
 /// goes with it, `None` for a destroy: NVDA's drops by it are rules, which the
-/// listener's root judges ([`Hooked`]). Every other fact of the window is
+/// hook judges next ([`HookRefusals`]). Every other fact of the window is
 /// Core's drain's to read.
+///
+/// The class is read first, and `IsWindow` asked only where it cannot be, where
+/// NVDA asks `IsWindow` first (113) and then the class (138): Windows gives a class
+/// exactly for a window that is there, so one read answers both. Only a window
+/// that ends between the two reads is met otherwise, and then its event is as one
+/// just before or just after its end.
 ///
 /// # Errors
 ///
@@ -283,7 +362,7 @@ pub fn listened(
     if event == EVENT_OBJECT_LOCATIONCHANGE && id_object != objid::CARET {
         return Ok(None);
     }
-    let own = id_object == objid::WINDOW && id_child == CHILDID_SELF;
+    let window_itself = id_object == objid::WINDOW && id_child == CHILDID_SELF;
     let window = WindowHandle::new(hwnd);
     if event == EVENT_OBJECT_DESTROY {
         let ids = |window| MsaaIds {
@@ -292,27 +371,35 @@ pub fn listened(
             child: CHILDID_SELF,
         };
         return Ok(window
-            .filter(|_| own)
+            .filter(|_| window_itself)
             .map(|window| (Told::Destroy, ids(window), None)));
     }
-    let object = if own { objid::CLIENT } else { id_object };
+    let object = if window_itself {
+        objid::CLIENT
+    } else {
+        id_object
+    };
     let ends = matches!(
         event,
         EVENT_SYSTEM_SWITCHEND | EVENT_SYSTEM_MENUEND | EVENT_SYSTEM_MENUPOPUPEND
     );
-    let exists = match window {
-        Some(window) => reads.is_window(window)?,
-        None => false,
-    };
-    let window = match window {
-        Some(window) if exists => window,
-        Some(_) if !ends => return Ok(None),
-        Some(_) | None => match reads.desktop()? {
-            Some(desktop) => desktop,
-            None => return Ok(None),
+    let there = match window {
+        Some(window) => match reads.class(window)? {
+            Ok(class) => Some((window, class)),
+            Err(code) if reads.is_window(window)? => Some((window, unnamed(code))),
+            Err(_) if !ends => return Ok(None),
+            Err(_) => None,
         },
+        None => None,
     };
-    let class = reads.class(window)?;
+    let (window, class) = if let Some(there) = there {
+        there
+    } else {
+        let Some(desktop) = reads.desktop()? else {
+            return Ok(None);
+        };
+        (desktop, reads.class(desktop)?.unwrap_or_else(unnamed))
+    };
     let told = if let Told::DesktopSwitch { .. } = told {
         Told::DesktopSwitch {
             input_desktop_open: reads.input_desktop_opens()?,
@@ -328,18 +415,30 @@ pub fn listened(
     Ok(Some((told, ids, Some(class))))
 }
 
+/// No class, of a window that is there and whose class Windows does not give, with
+/// `code`, as NVDA's `getClassName` gives an empty name.
+fn unnamed(code: i32) -> Class {
+    log::handled!(
+        Category::Events,
+        code,
+        "a window's class could not be read, taken as none"
+    );
+    Class::Unnamed
+}
+
 /// What a sink of the listener's hooks hands the root of `callback`, which
-/// began `trace`: the event [`listened`] keeps, stamped with the time and
+/// began `trace`: the event [`listened`] keeps and none of `refusals` refuses, stamped with the time and
 /// the thread that raised it, a console window's real thread, where
 /// `GetWindowThreadProcessId` names its client's (NVDA's
 /// `consoleWindowsToThreadIDs`); nothing
-/// for an event dropped, or one whose filter stopped at a replayed read the
+/// for an event dropped or refused, for which no clock is read, or one whose filter stopped at a replayed read the
 /// recording lacks, which the replay listed.
 pub(crate) fn hooked_tell<A: WindowsApi + ClockApi + Witnessed>(
     api: &mut A,
     callback: MsaaCallback,
     trace: TraceId,
-) -> Option<Hooked> {
+    refusals: &HookRefusals,
+) -> Option<WinEventTell> {
     let MsaaCallback::WinEvent {
         event,
         window,
@@ -355,14 +454,16 @@ pub(crate) fn hooked_tell<A: WindowsApi + ClockApi + Witnessed>(
         id_child: child,
     };
     let (told, ids, class) = listened(raw, &mut ApiReads::new(api)).ok()??;
-    let tell = WinEventTell {
+    if class.is_some_and(|class| refusals.refuse(told, ids, &class)) {
+        return None;
+    }
+    Some(WinEventTell {
         event: told,
         ids,
         thread: EventThread::of(thread),
         at: Time(api.now().ok()?),
         trace,
-    };
-    Some(Hooked { tell, class })
+    })
 }
 
 /// Why the listener's hooks could not be set.
@@ -487,21 +588,9 @@ impl<A: WindowsApi> HookReads for ApiReads<'_, A> {
         self.api.desktop().map_err(Into::into)
     }
 
-    fn class(&mut self, window: WindowHandle) -> Read<Class> {
+    fn class(&mut self, window: WindowHandle) -> Read<Result<Class, i32>> {
         let class = self.api.class_name(&window).map_err(Into::<Missed>::into)?;
-        Ok(match class {
-            Ok(class) => Class::of(class.lossy()),
-            // A window whose class Windows does not give, one gone, has
-            // none, as NVDA's `getClassName` gives an empty name.
-            Err(code) => {
-                log::handled!(
-                    Category::Events,
-                    code,
-                    "a window's class could not be read, taken as none"
-                );
-                Class::Unnamed
-            }
-        })
+        Ok(class.map(|class| Class::of(class.lossy())))
     }
 
     fn input_desktop_opens(&mut self) -> Read<bool> {

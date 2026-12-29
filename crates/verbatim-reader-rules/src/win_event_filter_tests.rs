@@ -63,10 +63,12 @@ fn each_hooked_event_is_told_as_its_own_kind() {
 }
 
 /// The hook's reads, scripted: the windows that exist with their classes,
-/// the desktop window, the input desktop, and every read made, in order.
+/// one that is there but has no class Windows gives, the desktop window, the input
+/// desktop, and every read made, in order.
 #[derive(Default)]
 struct Desk {
     windows: Vec<(WindowHandle, &'static str)>,
+    nameless: Option<WindowHandle>,
     desktop: Option<WindowHandle>,
     input_opens: bool,
     made: Vec<&'static str>,
@@ -75,7 +77,8 @@ struct Desk {
 impl HookReads for Desk {
     fn is_window(&mut self, window: WindowHandle) -> Read<bool> {
         self.made.push("is window");
-        Ok(self.windows.iter().any(|(each, _)| *each == window))
+        let named = self.windows.iter().any(|(each, _)| *each == window);
+        Ok(named || self.nameless == Some(window))
     }
 
     fn desktop(&mut self) -> Read<Option<WindowHandle>> {
@@ -83,10 +86,10 @@ impl HookReads for Desk {
         Ok(self.desktop)
     }
 
-    fn class(&mut self, window: WindowHandle) -> Read<Class> {
+    fn class(&mut self, window: WindowHandle) -> Read<Result<Class, i32>> {
         self.made.push("class");
         let class = self.windows.iter().find(|(each, _)| *each == window);
-        Ok(class.map_or(Class::Unnamed, |(_, class)| Class::of(*class)))
+        Ok(class.map_or(Err(1400), |(_, class)| Ok(Class::of(*class))))
     }
 
     fn input_desktop_opens(&mut self) -> Read<bool> {
@@ -172,7 +175,8 @@ fn the_hooks_objects_and_windows_are_nvdas() {
         told,
         Some((Told::Focus, ids(WindowHandle::of::<42>(), objid::CLIENT, 0)))
     );
-    assert_eq!(reads.made, ["is window", "class"]);
+    // Its class says that it is there.
+    assert_eq!(reads.made, ["class"]);
     let mut reads = desk("Notepad");
     for object in [objid::ALERT, -11] {
         assert_eq!(heard(&mut reads, EVENT_OBJECT_FOCUS, 42, (object, 0)), None);
@@ -197,16 +201,15 @@ fn the_hooks_objects_and_windows_are_nvdas() {
         EVENT_SYSTEM_MENUPOPUPEND,
         EVENT_SYSTEM_SWITCHEND,
     ] {
-        let told = heard(&mut desk("Notepad"), end, 77, (objid::CLIENT, 0));
+        let mut reads = desk("Notepad");
+        let told = heard(&mut reads, end, 77, (objid::CLIENT, 0));
         assert_eq!(told.map(|(_, ids)| ids.window), Some(DESK), "{end:#x}");
+        assert_eq!(reads.made, ["class", "is window", "desktop", "class"]);
     }
-    let gone = heard(
-        &mut desk("Notepad"),
-        EVENT_OBJECT_FOCUS,
-        77,
-        (objid::CLIENT, 0),
-    );
+    let mut reads = desk("Notepad");
+    let gone = heard(&mut reads, EVENT_OBJECT_FOCUS, 77, (objid::CLIENT, 0));
     assert_eq!(gone, None);
+    assert_eq!(reads.made, ["class", "is window"]);
     let none = heard(
         &mut desk("Notepad"),
         EVENT_SYSTEM_SWITCHEND,
@@ -214,6 +217,29 @@ fn the_hooks_objects_and_windows_are_nvdas() {
         (objid::CLIENT, 0),
     );
     assert_eq!(none.map(|(_, ids)| ids.window), Some(DESK));
+}
+
+/// A window that is there and whose class Windows does not give is told with none, as
+/// NVDA's empty name, and an end of it is its own.
+#[test]
+fn a_window_with_no_class_is_told_unnamed() {
+    let window = WindowHandle::of::<43>();
+    for event in [EVENT_OBJECT_FOCUS, EVENT_SYSTEM_MENUEND] {
+        let mut reads = Desk {
+            nameless: Some(window),
+            ..desk("Notepad")
+        };
+        let raw = RawWinEvent {
+            event,
+            hwnd: 43,
+            id_object: objid::CLIENT,
+            id_child: 0,
+        };
+        let kept = listened(raw, &mut reads).expect("the scripted reads never miss");
+        let (_, told, class) = kept.expect("the window is there");
+        assert_eq!((told.window, class), (window, Some(Class::Unnamed)));
+        assert_eq!(reads.made, ["class", "is window"]);
+    }
 }
 
 /// A desktop switch carries whether the input desktop opens, read as it

@@ -22,16 +22,16 @@ use verbatim_model::{
 use verbatim_protocol::peer::window::{Active, InFront, ParentWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
     AppFailure, Cached, CachedId, Changed, EventKind, HungTell, NodeWindow, ProcessKey, Program,
-    ProgramOf, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaProperty,
+    ProgramOf, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaProperty, WinEventTell,
 };
 
 use crate::node::{AnswerPrograms, top};
 use crate::platform::{Access, Ancestor, CallErrorExt, UnopenedElement, Value, WindowNow, Windows};
 use crate::platform::{CallError, CallbackApis, WindowReads, cached};
 use crate::values::{self, Nearest, Unread, uia};
-use crate::win_event::{DesktopHook, Hooked};
+use crate::win_event::DesktopHook;
 use verbatim_rule_matcher::{Answer, Happened};
-use verbatim_rule_types::{EarlyText, UiaPlainKind};
+use verbatim_rule_types::{EarlyText, RulesGeneration, UiaPlainKind};
 use verbatim_windows_calls::api::{
     ClockApi, EventNumbers, Missed, Misses, ProcessApi, WindowsApi, Witnessed,
 };
@@ -144,12 +144,16 @@ impl About {
 pub enum Listened<E> {
     /// A UI Automation event.
     Uia(Heard<E>),
-    /// A `WinEvent`, as the hook heard it.
-    WinEvent(Hooked),
+    /// A `WinEvent` that the hook kept and no rule refused.
+    WinEvent(WinEventTell),
     /// The desktop's hooks the root asked for are set
     /// ([`crate::role::ListenerAsks::SetHooks`]): ahead of every event of
     /// theirs, since the hook thread hears none until it has set them all.
     HooksSet(Vec<DesktopHook>),
+    /// The hook thread judges by the refusals of this generation
+    /// ([`crate::role::ListenerAsks::ChangeRefusals`]): behind every event it judged by
+    /// older ones, and ahead of every one it judges by these.
+    RefusalsTaken(RulesGeneration),
 }
 
 /// What a UI Automation event says, by its kind.

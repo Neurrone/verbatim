@@ -497,8 +497,7 @@ fn delivered_once(log: Log) {
     let Item::Delivered(Listened::WinEvent(heard)) = heard_focus(1) else {
         unreachable!("an event");
     };
-    // Core is told all but the class the hook read for the root.
-    let tell = serde_json::to_value(ListenerTell::WinEvent(heard.tell)).unwrap();
+    let tell = serde_json::to_value(ListenerTell::WinEvent(heard)).unwrap();
     assert_eq!(told["Event"]["tell"], tell);
     assert_eq!(told["Event"]["rules"], 1);
 }
@@ -569,8 +568,16 @@ fn a_restored_reader_holds_the_workers_its_root_abandoned() {
 /// A listener's root given its rules, whose hooks `hooks` are set, all it did
 /// for them taken.
 pub(super) fn listening(hooks: Vec<DesktopHook>) -> ListenerRoot<Element> {
+    listening_by(verbatim_protocol::peer::fixtures::rules(), hooks)
+}
+
+/// The same, given `rules`.
+fn listening_by(
+    rules: verbatim_rule_types::ListenerRules,
+    hooks: Vec<DesktopHook>,
+) -> ListenerRoot<Element> {
     let mut root = ListenerRoot::<Element>::new(BTreeSet::new());
-    let rules = ToUnstartedListener::Rules(verbatim_protocol::peer::fixtures::rules());
+    let rules = ToUnstartedListener::Rules(rules);
     let rules = serde_json::to_vec(&rules).unwrap();
     drop(root.message(&rules, &mut At(NOW.0).turn()).unwrap());
     let set = ShellInput::Delivered(verbatim_reader_rules::event::Listened::HooksSet(hooks));
@@ -714,7 +721,9 @@ fn a_hand_off_a_replayed_thread_does_not_make_is_listed() {
     called_back(&mut threads);
     threads.on(EVENTS, |recorder| {
         let mut api = Recorded::new(Fake::default(), recorder);
-        assert_eq!(api.is_window(&WindowHandle::of::<0x10>()), Ok(false));
+        let gone = WindowHandle::of::<0x10>();
+        assert_eq!(api.class_name(&gone), Ok(Err(1400)));
+        assert_eq!(api.is_window(&gone), Ok(false));
     });
     let unmade = threads.send(EVENTS, Route::CallbackToRoot, content(&heard_focus(2)));
     let line = memory.log().unwrap().lines.last().unwrap().n;
@@ -820,3 +829,5 @@ fn a_hand_off_of_a_callback_whose_job_panicked_after_it_is_listed() {
     let misses = &judge.borrow().misses;
     assert_eq!(misses.len(), 1, "{misses:?}");
 }
+
+mod refusals;

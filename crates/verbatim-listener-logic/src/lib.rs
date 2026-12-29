@@ -7,7 +7,7 @@
 //! - The desktop's follow is one value, `Desktop`; a second is refused.
 //! - Each application heard from through UI Automation has two workers, so a stuck one holds up no other: one makes the calls for its events, the other reads its elements for Core. A plain-slot worker, tied to no application and never closed, runs every batch that reads a window as NVDA's plain `Window`, with calls to Windows alone, so a hung application cannot hold it.
 //! - Core is told of a process, by its key, before its first event, and of a window's owner before the first event or answer that names the window. The listener keeps one record per process id and is never told an exit by a read; Core tells it a run's exit, and it forgets the record only if it is that run.
-//! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window but its class: those by the class are rules, which the root judges, as the check of a UI Automation event does before its other calls. Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
+//! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window but its class: those by the class are rules, which the hook's thread judges by the refusals the root sends it, as the check of a UI Automation event does by the root's before its other calls. Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
 //! - It reads only elements it was told of: a batch that names none is refused. A UI Automation event from a hung window is dropped and reported as `HungWindow`.
 //! - Its root has a stage before its rules, which takes them and a recording's messages alone, and one after: it hears nothing without rules, since setting the desktop's hooks, and then registering for UI Automation, is what it does as they come. Each event is told with the generation of the rules the root had as it took the event, and an event's check holds those rules itself, so one that waits behind a stuck check keeps them.
 //! - Its root's part, written only by its `Saves::saved`, which pairs the root's own quiet token with its save, holds the listener with its rules, which of them Core knows it uses, its probes and its desktop's `WinEvent` hooks, which the event thread sets once; neither the root nor the listener has a `Serialize` of its own, and neither is quiet until those hooks are set.
@@ -46,7 +46,8 @@ use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
     Answer, Ask, CancelReason, EventKind, FromListener, HungTell, ListenerAsk, ListenerResult,
     ListenerTell, Outcome as Ending, ProcessKey, Program, ReaderChecked, ReaderTold,
-    ReaderUiaFocusTell, ReaderUiaTell, RequestNumber, Spent, Time, ToListener, Worked,
+    ReaderUiaFocusTell, ReaderUiaTell, RequestNumber, Spent, Time, ToListener, WinEventTell,
+    Worked,
 };
 use verbatim_reader_rules::arena::Lent;
 use verbatim_reader_rules::crew::{Retired, Slot, WorkerId};
@@ -58,12 +59,9 @@ use verbatim_reader_rules::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules::role::ListenerAsks;
 use verbatim_reader_rules::run::Run;
 use verbatim_reader_rules::saved::{NotQuiet, Quiet, Scoped};
-use verbatim_reader_rules::win_event::{DesktopHook, Hooked};
+use verbatim_reader_rules::win_event::{DesktopHook, HookRefusals};
 use verbatim_reader_rules::worker::{Completed, Job, Outcome};
-use verbatim_rule_matcher::{
-    Answer as FactAnswer, EarlyEvent, EarlyWindow, WindowJudge, WindowOutcome,
-};
-use verbatim_rule_types::{Applications, ListenerRules, RulesGeneration, RulesInUse};
+use verbatim_rule_types::{ListenerRules, RulesGeneration, RulesInUse};
 
 /// How many of an application's reading workers may be abandoned to calls
 /// that never return.
@@ -84,11 +82,13 @@ pub enum Input<E: Debug> {
     Registered(Call<()>),
     /// A UI Automation event.
     Heard(Heard<E>),
-    /// A `WinEvent` the hook kept, told at once unless a rule refuses it:
-    /// Core's drain reads its window.
-    WinEvent(Hooked),
+    /// A `WinEvent` the hook kept and no rule refused, told at once: Core's drain
+    /// reads its window.
+    WinEvent(WinEventTell),
     /// Its desktop's hooks are set: these.
     HooksSet(Vec<DesktopHook>),
+    /// The hook thread judges by the refusals of this generation from here on.
+    RefusalsTaken(RulesGeneration),
 }
 
 /// What the listener hears the desktop by, made as it starts: its hooks, and
@@ -169,8 +169,11 @@ pub struct Listener<E: Debug> {
     /// The processes whose events and programs are never told, from the
     /// launch line, the same for the whole run.
     ignored: BTreeSet<Pid>,
-    /// The rules it judges by.
+    /// The rules it judges by, the newest.
     rules: Arc<ListenerRules>,
+    /// The generation whose refusals judged the `WinEvent`s it takes now, which the
+    /// hook thread's word changes, behind the last event judged by older ones.
+    hook_uses: RulesGeneration,
     /// What Core knows of the rules it uses: its first alone, or what it last
     /// told.
     in_use: RulesInUse,
@@ -196,13 +199,16 @@ impl<E: Clone + Debug> Listener<E> {
     ) -> (Self, Vec<Effect<E, FromListener>>) {
         let mut reader = Reader::default();
         reader.crew.most_abandoned = Some(MOST_ABANDONED_EACH);
-        reader.effect(Effect::Own(ListenerAsks::SetHooks));
+        reader.effect(Effect::Own(ListenerAsks::SetHooks(HookRefusals::of(
+            &rules,
+        ))));
         let plain = reader.crew.open();
         let mut listener = Self {
             scoped: Scoped::default(),
             reader,
             ignored,
             in_use: RulesInUse::only(rules.windows.generation),
+            hook_uses: rules.windows.generation,
             rules: Arc::new(rules),
             desktop: Desktop::Hooking,
             barriers: BTreeSet::new(),
@@ -214,16 +220,19 @@ impl<E: Clone + Debug> Listener<E> {
     }
 
     /// The token it is saved with, given only when no post holds a job
-    /// ([`Crew::quiet`](verbatim_reader_rules::crew::Crew::quiet)) and its
-    /// hooks are set.
+    /// ([`Crew::quiet`](verbatim_reader_rules::crew::Crew::quiet)), its
+    /// hooks are set and they judge by its newest rules.
     ///
     /// # Errors
     ///
     /// [`NotQuiet`]: a job is under way, effects wait, or its hooks are being
-    /// set.
+    /// set or judge by older rules.
     pub fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
         match self.desktop {
             Desktop::Hooking => Err(NotQuiet::Starting),
+            Desktop::Registering(_) | Desktop::Registered(_) if self.hook_is_behind() => {
+                Err(NotQuiet::Refusals)
+            }
             Desktop::Registering(_) | Desktop::Registered(_) => self.reader.crew.quiet(),
         }
     }
@@ -235,6 +244,18 @@ impl<E: Clone + Debug> Listener<E> {
             Desktop::Hooking => &[],
             Desktop::Registering(hooks) | Desktop::Registered(hooks) => hooks,
         }
+    }
+
+    /// Whether its hook thread still judges by older refusals than the newest.
+    fn hook_is_behind(&self) -> bool {
+        self.hook_uses != self.rules.windows.generation
+    }
+
+    /// What its hooks refuse, by its newest rules: what its hook thread holds of a
+    /// quiet one.
+    #[must_use]
+    pub fn hook_refusals(&self) -> HookRefusals {
+        HookRefusals::of(&self.rules)
     }
 
     /// Takes an input, and says what to do.
@@ -270,70 +291,29 @@ impl<E: Clone + Debug> Listener<E> {
                 return Err(StartFailed);
             }
             Input::Heard(heard) => self.heard(heard),
-            // Every `WinEvent` the hook keeps and no rule refuses is told, its
-            // window's facts, run, hang and ignored process Core's drain's to
-            // read.
-            Input::WinEvent(hooked) => {
-                if !self.refuses(&hooked) {
-                    self.tell(
-                        self.rules.windows.generation,
-                        ListenerTell::WinEvent(hooked.tell),
-                    );
-                }
-            }
+            // Every `WinEvent` handed on is told, its window's facts, run, hang
+            // and ignored process Core's drain's to read.
+            Input::WinEvent(tell) => self.tell(self.hook_uses, ListenerTell::WinEvent(tell)),
             Input::HooksSet(hooks) => self.hooked(hooks),
+            Input::RefusalsTaken(generation) => self.refusals_taken(generation),
         }
         self.tell_rules_in_use();
         self.go_on();
         Ok(self.reader.finish())
     }
 
-    /// Whether a rule refuses a `WinEvent`, by the real class the hook read and
-    /// what the event itself says, with no call. One that a rule cannot decide
-    /// by those is told: the program is not known here, nor any other fact of
-    /// the window, so `Core::supported` lets no rule ask for them.
-    fn refuses(&self, hooked: &Hooked) -> bool {
-        let refusals = &self.rules.refusals;
-        let refusals = refusals
-            .iter()
-            .filter(|refusal| refusal.programs == Applications::Any);
-        let mut refusals = refusals.map(|refusal| &refusal.rule).peekable();
-        if refusals.peek().is_none() {
-            return false;
-        }
-        let Some(happened) = hooked.happened() else {
-            return false;
-        };
-        let event = EarlyEvent {
-            happened: &happened,
-            window: hooked
-                .class
-                .as_ref()
-                .map_or(EarlyWindow::NotAsked, EarlyWindow::Raw),
-            texts: &[],
-        };
-        let judge = WindowJudge {
-            rules: std::iter::empty(),
-            windows_build: FactAnswer::Unreadable,
-            version: None,
-        };
-        matches!(
-            judge.refusal(event, refusals),
-            WindowOutcome::Judged(Some(_))
-        )
-    }
-
     /// Tells Core which rules it uses as that changes, behind each event the
-    /// step told. The oldest is worked out only while a check may have older
-    /// rules than the newest.
+    /// step told: the oldest is that of a check or of the hook thread's refusals. It is
+    /// worked out only while one of them may have older rules than the newest.
     fn tell_rules_in_use(&mut self) {
         let newest = self.rules.windows.generation;
         if self.in_use == RulesInUse::only(newest) {
             return;
         }
         // A check has the rules of its event's time, never newer ones.
-        let oldest = self.reader.crew.oldest_check();
-        let used = oldest.and_then(|oldest| RulesInUse::new(newest, oldest));
+        let check = self.reader.crew.oldest_check();
+        let oldest = check.map_or(self.hook_uses, |check| check.min(self.hook_uses));
+        let used = RulesInUse::new(newest, oldest);
         let used = used.unwrap_or(RulesInUse::only(newest));
         if self.in_use != used {
             self.in_use = used;
@@ -406,7 +386,13 @@ impl<E: Clone + Debug> Listener<E> {
             ToListener::Recording(message) => {
                 self.reader.effect(Effect::Recording(message));
             }
-            ToListener::Rules(rules) => self.rules = Arc::new(rules),
+            // At once: what Core asks after them is read by them. The hook thread
+            // takes its refusals between two events.
+            ToListener::Rules(rules) => {
+                self.rules = Arc::new(rules);
+                let changes = ListenerAsks::ChangeRefusals(self.hook_refusals());
+                self.reader.effect(Effect::Own(changes));
+            }
             // Only the run that exited: a later run of its id stays.
             ToListener::Exited(run) => {
                 let held = self.apps.get(&run.pid).map(|app| app.key);
@@ -429,10 +415,12 @@ impl<E: Clone + Debug> Listener<E> {
     }
 
     /// Answers each `Barrier`, while no work is left: no event held, no
-    /// worker's job but a release, and the desktop registered.
+    /// worker's job but a release, the desktop registered, and its hooks judging by
+    /// the newest rules.
     fn go_on(&mut self) {
-        let works =
-            !matches!(self.desktop, Desktop::Registered(_)) || self.reader.crew.unfinished();
+        let works = !matches!(self.desktop, Desktop::Registered(_))
+            || self.hook_is_behind()
+            || self.reader.crew.unfinished();
         if works {
             return;
         }
@@ -488,6 +476,17 @@ impl<E: Clone + Debug> Listener<E> {
                 let twice = "the desktop's hooks set a second time";
                 self.reader.effect(Effect::Defect(None, twice));
             }
+        }
+    }
+
+    /// The hook thread took the refusals of `generation`: every `WinEvent` after this
+    /// was judged by them. It takes each it was sent once, in order.
+    fn refusals_taken(&mut self, generation: RulesGeneration) {
+        if generation > self.hook_uses && generation <= self.rules.windows.generation {
+            self.hook_uses = generation;
+        } else {
+            let unsent = "the hook thread took refusals it was not sent";
+            self.reader.effect(Effect::Defect(None, unsent));
         }
     }
 

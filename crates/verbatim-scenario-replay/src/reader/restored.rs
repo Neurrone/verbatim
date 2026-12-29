@@ -19,6 +19,7 @@ use verbatim_model::Origin;
 use verbatim_outpost_logic::root::OutpostRoot;
 use verbatim_protocol::peer::{FromListener, FromOutpost};
 use verbatim_reader_rules::bench::{Element, Handed};
+use verbatim_reader_rules::callbacks::Refusing;
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::event::EventTraces;
 use verbatim_reader_rules::platform::{CallbackApis, ReadsBy, Runs};
@@ -201,7 +202,9 @@ where
             return;
         }
         let saved = match self.root.saved() {
-            Err(NotQuiet::Job | NotQuiet::Effects | NotQuiet::Starting) => return,
+            Err(NotQuiet::Job | NotQuiet::Effects | NotQuiet::Starting | NotQuiet::Refusals) => {
+                return;
+            }
             Ok(Ok(saved)) => saved,
             Ok(Err(unsaved)) => {
                 self.world.borrow().wrong(unsaved);
@@ -258,14 +261,19 @@ impl Reader {
 }
 
 /// Gives each of the listener's desktop hooks, as its restored root holds
-/// them, its sink, as the live event thread set them at its start.
+/// them, its sink, as the live event thread set them at its start, which judges by the
+/// refusals of its root's rules: a saved root's hook thread holds the newest.
 fn seed_hooks(reading: &Reading<ListenerRoot<Element>>, traces: &Rc<EventTraces>) -> Hooks {
     let mut source = Turns(Rc::clone(&reading.world));
+    let Some(listener) = reading.root.listener() else {
+        return Hooks::Unasked;
+    };
+    let refusing = Rc::new(Refusing::new(listener.hook_refusals()));
     for hook in reading.root.hooks() {
         match hook.hook {
             Some(id) => source.hooked(
                 id,
-                hook_sink(&reading.world, traces, reading.bench.handed()),
+                hook_sink(&reading.world, traces, reading.bench.handed(), &refusing),
             ),
             None => reading.world.borrow().wrong(format_args!(
                 "the desktop hook for event {:#x} has no recorded id",
@@ -273,7 +281,7 @@ fn seed_hooks(reading: &Reading<ListenerRoot<Element>>, traces: &Rc<EventTraces>
             )),
         }
     }
-    Hooks::Set
+    Hooks::Set(refusing)
 }
 
 /// Checks the root part's place of Core's next message against the log:

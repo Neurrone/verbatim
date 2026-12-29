@@ -18,6 +18,7 @@ use crate::platform::Apis;
 use crate::platform::{Call, Opens};
 use crate::registration::{FollowHeard, Following};
 use crate::run::Run;
+use crate::win_event::HookRefusals;
 use crate::worker::{OpenedFollow, Outcome, OutpostJob, Worker};
 
 /// A reader's role over its elements `E`, named by the message it writes
@@ -88,10 +89,13 @@ pub enum ListenerAsks {
     /// Have the registration thread register for the desktop's events,
     /// after everything asked of it before, and answer once it has.
     RegisterDesktop,
-    /// Set the desktop's `WinEvent` hooks, on a hook thread that hands the
-    /// root [`Listened::HooksSet`] once it has. One that cannot be set ends
-    /// the reader.
-    SetHooks,
+    /// Set the desktop's `WinEvent` hooks, on a hook thread that judges their events
+    /// by these and hands the root [`Listened::HooksSet`] once it has. One that
+    /// cannot be set ends the reader.
+    SetHooks(HookRefusals),
+    /// Have the hook thread judge by these in place of those it has, between two
+    /// events, and hand the root [`Listened::RefusalsTaken`] as it does.
+    ChangeRefusals(HookRefusals),
 }
 
 /// What the listener's process answers.

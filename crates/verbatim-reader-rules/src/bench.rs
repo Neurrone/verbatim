@@ -27,6 +27,7 @@ use crate::platform::{Platform, ReplayMayBlock, Runs};
 use crate::registration::{Asked, AskedOf, Handler, Of, Registers, Registrar, Serving};
 use crate::rig::Shown;
 use crate::saved::Saved;
+use crate::win_event::HookRefusals;
 use verbatim_protocol::peer::EventKind;
 use verbatim_windows_calls::api::{
     Hands, Missed, Refusal, Replayed, ReplayedSink, ReplayedTurns, Sends, Source, Stamp, Stamped,
@@ -176,8 +177,10 @@ pub struct Bench<M: Pair, S: Source + Clone> {
     did: Rc<RefCell<Vec<Did<M>>>>,
     /// The places of its messages to Core, which the shell counts.
     places: SentPlaces,
-    /// That its root asked for its hooks, until the replay sets them.
-    hooks: Option<M::SetsHooks>,
+    /// What the hooks its root asked for are to refuse, until the replay sets them.
+    hooks: Option<HookRefusals>,
+    /// The refusals its root sent its hook thread, which has not taken them.
+    refusals: VecDeque<HookRefusals>,
 }
 
 /// What a bench's workers were sent, with the worker of each.
@@ -253,6 +256,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             did: Rc::default(),
             places: SentPlaces::FIRST,
             hooks: None,
+            refusals: VecDeque::new(),
         }
     }
 
@@ -442,10 +446,15 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
         }
     }
 
-    /// Whether its root asked for its hooks since this was last asked: the
+    /// What the hooks its root asked for since this was last asked are to refuse: the
     /// replay sets them then, and hands what it set to the root.
-    pub fn takes_hooks(&mut self) -> bool {
-        self.hooks.take().is_some()
+    pub const fn takes_hooks(&mut self) -> Option<HookRefusals> {
+        self.hooks.take()
+    }
+
+    /// The first refusals its root sent its hook thread and that has not taken.
+    pub fn takes_refusals(&mut self) -> Option<HookRefusals> {
+        self.refusals.pop_front()
     }
 
     /// The traces its events begin.
@@ -523,7 +532,12 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
                 let _ = by.send(&asked);
                 self.registry.push_back(asked);
             }
-            AskedOf::Hooks(sets) => self.hooks = Some(sets),
+            AskedOf::Hooks(refusals) => self.hooks = Some(refusals.into()),
+            AskedOf::Refusals(refusals) => {
+                let refusals = refusals.into();
+                let _ = by.send(&refusals);
+                self.refusals.push_back(refusals);
+            }
         }
     }
 

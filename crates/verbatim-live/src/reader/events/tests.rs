@@ -13,17 +13,22 @@ use verbatim_windows_calls::api::{MsaaCallback, Recorded, UiaApi as _, UiaCallba
 use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{FollowGroup, objid};
 use verbatim_model::{TraceId, WindowHandle};
-use verbatim_protocol::peer::fixtures::{TRACE, request};
+use verbatim_protocol::peer::fixtures::{TRACE, request, rules};
 use verbatim_protocol::peer::{EventKind, FromOutpost};
 use verbatim_reader_rules::registration::{Asked, Follow, FollowHeard, Following, Registrar};
 use verbatim_reader_rules::shell::Item;
+use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::{Carrier, carrier, unrecorded};
+use verbatim_rule_types::ListenerRules;
 use verbatim_test_log::{Line, logged};
 use verbatim_win32::threads::{MayBlock, Mta};
 
 use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_FOCUS, EVENT_OBJECT_LOCATIONCHANGE};
 
-use super::{Contained, Hearing, Serving, forbid_com, sink, win_event_sink};
+use super::{
+    Contained, Hearing, HookRefusals, Hooks, LoopEnded, Refusing, Serving, forbid_com, sink,
+    win_event_sink,
+};
 use crate::System;
 use crate::reader::platform::{Element, WinApis};
 
@@ -72,6 +77,47 @@ fn a_dropped_events_line_shows_the_events_trace() {
     assert!(last.is_some() && last != first, "{lines:?}");
 }
 
+/// What the hook thread judges by, given the rules `rules`.
+fn refusing(rules: &ListenerRules) -> Rc<Refusing> {
+    Rc::new(Refusing::new(HookRefusals::of(rules)))
+}
+
+/// Refusals sent to an idle hook thread are taken with no event of theirs arriving, and
+/// the root is handed their generation.
+#[test]
+fn an_idle_hook_thread_takes_the_refusals_it_is_sent() {
+    let (handed, heard) = std::sync::mpsc::channel();
+    let hand = move |heard| {
+        let _ = handed.send(heard);
+    };
+    let hearing: Hearing<Listened<Element>> =
+        Hearing::new(std::sync::Arc::new(hand), TRACE.origin(), unrecorded());
+    let refusals = HookRefusals::of(&rules());
+    let hooks = Hooks::start(refusals.clone(), &hearing).expect("the hooks");
+    assert_eq!(hooks.change(refusals.clone(), &by()), Ok(()));
+    // The desktop's own events may come first.
+    let limit = std::time::Duration::from_secs(10);
+    let taken = loop {
+        if let Listened::RefusalsTaken(taken) = heard.recv_timeout(limit).expect("its word") {
+            break taken;
+        }
+    };
+    assert_eq!(taken, refusals.generation());
+}
+
+/// Refusals sent to a hook thread that has ended are refused, which its shell ends the
+/// reader for.
+#[test]
+fn a_hook_thread_that_ended_takes_no_refusals() {
+    let (sends, _) = std::sync::mpsc::channel();
+    let hooks = Hooks {
+        refusals: sends,
+        thread: None,
+    };
+    let sent = hooks.change(HookRefusals::of(&rules()), &by());
+    assert_eq!(sent, Err(LoopEnded));
+}
+
 /// Each `WinEvent` writes one line under its own trace, the one the
 /// listener's filter drops too: here a move of the desktop window's
 /// client, which it drops, then a focus on it, which it keeps.
@@ -81,7 +127,7 @@ fn each_win_event_kept_or_dropped_writes_one_line_under_its_trace() {
     let hearing: Hearing<Listened<Element>> = Hearing::new(
         std::sync::Arc::new(move |heard| {
             if let Listened::WinEvent(hooked) = heard {
-                let _ = handed.send(hooked.tell.trace);
+                let _ = handed.send(hooked.trace);
             }
         }),
         TRACE.origin(),
@@ -91,7 +137,7 @@ fn each_win_event_kept_or_dropped_writes_one_line_under_its_trace() {
     let desktop = desktop.expect("the desktop window");
     let window = isize::try_from(desktop.get()).expect("a handle");
     let api = Rc::new(RefCell::new(Recorded::new(System, unrecorded())));
-    let sink = win_event_sink(&api, &hearing);
+    let sink = win_event_sink(&api, &refusing(&rules()), &hearing);
     let ((), lines) = logged(|| {
         for event in [EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_FOCUS] {
             sink.deliver(MsaaCallback::WinEvent {

@@ -41,8 +41,9 @@ impl RulesGeneration {
     }
 }
 
-/// Which generations the listener uses: the one it judges new events by, and
-/// the oldest that a check under way, or waiting, still judges by. No event it
+/// Which generations the listener uses: the newest, which it judges by, and
+/// the oldest that a check under way, or waiting, or the thread of its `WinEvent` hooks
+/// still judges by. No event it
 /// tells later names an older one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "(RulesGeneration, RulesGeneration)")]
@@ -53,7 +54,8 @@ pub struct RulesInUse {
 }
 
 impl RulesInUse {
-    /// `newest` for new events, and `oldest` the oldest a check has: `None`
+    /// `newest` for new events, and `oldest` the oldest a check or the hooks' thread
+    /// has: `None`
     /// where `oldest` is the newer of the two, which none can be.
     #[must_use]
     pub fn new(newest: RulesGeneration, oldest: RulesGeneration) -> Option<Self> {
@@ -75,7 +77,7 @@ impl RulesInUse {
         self.newest
     }
 
-    /// The oldest one that a check has.
+    /// The oldest one that a check or the hooks' thread has.
     #[must_use]
     pub const fn oldest(self) -> RulesGeneration {
         self.oldest

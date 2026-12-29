@@ -1,10 +1,12 @@
 //! The event sinks' one body each, which the live callbacks and the
 //! replay's both run: a UI Automation handler's ([`uia`]) and a hook's
-//! ([`win_event`]). Each builds what was heard under its event's trace and
+//! ([`win_event`]), which judges the event by the refusals the hook's thread holds
+//! ([`Refusing`]). Each builds what was heard under its event's trace and
 //! hands it to the root. What a side gives is where a callback reads and
 //! where it hands what it heard ([`Callbacks`]). What builds an event is
 //! private to this crate, so neither side can write a sink of its own.
 
+use std::cell::RefCell;
 use std::num::NonZeroU64;
 
 use verbatim_log::{self as log, SpanKind};
@@ -16,7 +18,7 @@ use verbatim_windows_calls::api::{
 use crate::event::{EventTraces, Listened};
 use crate::platform::CallbackApis;
 use crate::registration::{self, Of};
-use crate::win_event::hooked_tell;
+use crate::win_event::{HookRefusals, hooked_tell};
 
 /// Where a reader's callbacks read and hand what they heard, `D`. An API
 /// whose calls no line of a recording holds, as `verbatim_live::System`,
@@ -47,6 +49,30 @@ pub trait HookCallbacks<D>: Callbacks<D> {
     fn received(&self, callback: MsaaCallback) -> impl FnOnce(bool);
 }
 
+/// The refusals the listener's hooks judge by: the hook thread's own, which every sink
+/// of its hooks judges by and which nothing else reads. Each side has one, so what a
+/// sink judges by is what the root was told is in use.
+#[derive(Debug)]
+pub struct Refusing(RefCell<HookRefusals>);
+
+impl Refusing {
+    /// A thread's that judges by `refusals` from its hooks' first event on.
+    #[must_use]
+    pub const fn new(refusals: HookRefusals) -> Self {
+        Self(RefCell::new(refusals))
+    }
+
+    /// Judges by `refusals`, which the root sent, from the next callback on: it is
+    /// called between two. Gives what the thread is to hand the root, which stands
+    /// behind every event judged before it.
+    #[must_use = "the root waits for it"]
+    pub fn take<E>(&self, refusals: HookRefusals) -> Listened<E> {
+        let taken = Listened::RefusalsTaken(refusals.generation());
+        self.0.replace(refusals);
+        taken
+    }
+}
+
 /// An invocation of a handler of `of`'s that hears events of `kind`, its
 /// event numbered `number`.
 ///
@@ -70,13 +96,14 @@ pub fn uia<O: Of, A: CallbackApis + Witnessed>(
 }
 
 /// A `WinEvent` one of the listener's hooks heard, its event numbered
-/// `number`.
+/// `number`, dropped where `refusing` refuses it.
 ///
 /// # Errors
 ///
 /// Why it was dropped with nothing read.
 pub fn win_event<E, C>(
     callbacks: &C,
+    refusing: &Refusing,
     callback: MsaaCallback,
     number: NonZeroU64,
 ) -> Result<(), Refusal>
@@ -86,7 +113,10 @@ where
     let trace = callbacks.traces().of(number);
     log::under(SpanKind::Event, trace, || {
         let received = callbacks.received(callback);
-        let tell = callbacks.reading(|api| hooked_tell(api, callback, trace));
+        let tell = {
+            let refusals = refusing.0.borrow();
+            callbacks.reading(|api| hooked_tell(api, callback, trace, &refusals))
+        };
         received(matches!(tell, Ok(Some(_))));
         if let Some(tell) = tell? {
             callbacks.hand(Listened::WinEvent(tell));

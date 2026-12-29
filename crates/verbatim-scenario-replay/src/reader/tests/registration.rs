@@ -9,7 +9,7 @@ use verbatim_windows_calls::api::route::Route;
 
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_reader_rules::bench::Handed;
-use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks};
+use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks, Refusing};
 use verbatim_reader_rules::event::Listened;
 use verbatim_reader_rules::shell::{Ending, PanickedOn};
 use verbatim_recording::line::{Line, Refused};
@@ -542,6 +542,12 @@ fn an_event_a_hook_dropped_inside_a_call_is_dropped_in_the_replay() {
     }
 }
 
+/// What a hook thread judges by that refuses nothing.
+fn refusing() -> Refusing {
+    let rules = verbatim_protocol::peer::fixtures::rules();
+    Refusing::new(verbatim_reader_rules::win_event::HookRefusals::of(&rules))
+}
+
 /// The log of an event thread whose hook's set delivers one event inside
 /// itself, dropped or read as `drops` says.
 fn hooked_event(drops: bool) -> verbatim_recording::load::Log {
@@ -556,7 +562,7 @@ fn hooked_event(drops: bool) -> verbatim_recording::load::Log {
             reads: (!drops).then_some(recorder),
         };
         let sink = WinEventSink::new(numbers, move |callback, number| {
-            callbacks::win_event(&hearing, callback, number)
+            callbacks::win_event(&hearing, &refusing(), callback, number)
         });
         super::starts::CALLS_BACK.set(true);
         let mut api = Recorded::new(Fake::default(), recorder);
@@ -578,7 +584,7 @@ fn replay_hook(log: verbatim_recording::load::Log) -> Judge {
     world.borrow_mut().from_start(events);
     let traces = Rc::new(EventTraces::new(TRACE.origin()));
     let handed = Handed::default();
-    let sink = hook_sink(&world, &traces, &handed);
+    let sink = hook_sink(&world, &traces, &handed, &Rc::new(refusing()));
     let mut api = Replayed::new(Turns(Rc::clone(&world)));
     let hook = api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink);
     assert!(hook.is_err() || hook.is_ok_and(|hook| hook.is_some()));

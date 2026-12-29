@@ -93,7 +93,8 @@ impl<E: Clone + Debug> ListenerRoot<E> {
 /// Its part: the listener's state with its outbox's data, its rules, its
 /// probes and its hooks, each element as its recording id.
 impl<E: Clone + Debug + serde::Serialize> Quiets for ListenerRoot<E> {
-    /// Given only once its hooks are set and no post holds a job.
+    /// Given only once its hooks are set and judge by its newest rules, and no post
+    /// holds a job.
     fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
         match self {
             Self::Unstarted { .. } => Err(NotQuiet::Starting),
@@ -162,8 +163,11 @@ impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
             ShellInput::Panicked(worker) => Input::Panicked(worker),
             ShellInput::Answered(ListenerAnswer::Registered(made)) => Input::Registered(made),
             ShellInput::Delivered(Listened::Uia(heard)) => Input::Heard(heard),
-            ShellInput::Delivered(Listened::WinEvent(hooked)) => Input::WinEvent(hooked),
+            ShellInput::Delivered(Listened::WinEvent(tell)) => Input::WinEvent(tell),
             ShellInput::Delivered(Listened::HooksSet(hooks)) => Input::HooksSet(hooks),
+            ShellInput::Delivered(Listened::RefusalsTaken(generation)) => {
+                Input::RefusalsTaken(generation)
+            }
         };
         // Only the desktop's registration, made at its start, fails it.
         listener
@@ -182,7 +186,7 @@ mod tests {
 
     use verbatim_model::objects::{Probe, ProviderAnswer};
     use verbatim_model::{Pid, ThreadId, WindowHandle};
-    use verbatim_protocol::peer::fixtures::{RUN, TRACE, request, rules, text};
+    use verbatim_protocol::peer::fixtures::{RUN, TRACE, request, rules, text, window_rules};
     use verbatim_protocol::peer::recording::ToReader;
     use verbatim_protocol::peer::{
         Ask, Handled, HeldView, ListenerAsk, ProcessKey, Time, ToListener, ToUnstartedListener,
@@ -193,6 +197,7 @@ mod tests {
     use verbatim_reader_rules::shell::{Root, ShellInput, Stop};
     use verbatim_reader_rules::win_event::DesktopHook;
 
+    use verbatim_rule_types::{ListenerRules, RulesGeneration, WindowRules};
     use verbatim_windows_calls::api::At;
 
     use super::ListenerRoot;
@@ -231,6 +236,23 @@ mod tests {
         serde_json::to_vec(&ToUnstartedListener::Rules(rules())).expect("a frame")
     }
 
+    fn generation(number: u64) -> RulesGeneration {
+        serde_json::from_value(number.into()).expect("a generation")
+    }
+
+    /// The first rules again, as those of generation `number`.
+    fn rules_of(number: u64) -> Vec<u8> {
+        let windows = WindowRules {
+            generation: generation(number),
+            ..window_rules()
+        };
+        let rules = ListenerRules {
+            windows: windows.into(),
+            ..rules()
+        };
+        serde_json::to_vec(&ToListener::Rules(rules)).expect("a frame")
+    }
+
     /// A listener given its rules, whose hooks `hooks` are set.
     fn started(ignored: BTreeSet<Pid>, hooks: Vec<DesktopHook>) -> Listening {
         let mut root = Listening::new(ignored);
@@ -257,18 +279,22 @@ mod tests {
         let recorded = text(&root.message(&stop, &mut At(NOW.0).turn()));
         assert_eq!(recorded, "Ok([Recording(StopRecording)])");
         let begun = text(&root.message(&first_rules(), &mut At(NOW.0).turn()));
-        assert!(begun.contains("Own(SetHooks)"), "{begun}");
+        assert!(begun.contains("Own(SetHooks(HookRefusals"), "{begun}");
         assert!(!begun.contains("RegisterDesktop"), "{begun}");
-        // Any that come later are taken as those it judges by from then on.
-        let again = text(&root.message(&first_rules(), &mut At(NOW.0).turn()));
-        assert_eq!(again, "Ok([])");
+        // Any that come later are its from then on, before its hooks are set too, and
+        // its hook thread is sent their refusals.
+        let again = text(&root.message(&rules_of(2), &mut At(NOW.0).turn()));
+        assert!(again.contains("Own(ChangeRefusals(HookRefusals"), "{again}");
         let waits = text(&root.message(&ask(2, ListenerAsk::Barrier), &mut At(NOW.0).turn()));
         assert_eq!(waits, "Ok([])");
         let set = ShellInput::Delivered(Listened::HooksSet(vec![hook()]));
         let registers = text(&root.step(set, &mut At(NOW.0).turn()));
         assert_eq!(registers, "Ok([Own(RegisterDesktop)])");
         let registered = ShellInput::Answered(ListenerAnswer::Registered(Ok(())));
-        let idle = text(&root.step(registered, &mut At(NOW.0).turn()));
+        let waits = text(&root.step(registered, &mut At(NOW.0).turn()));
+        assert_eq!(waits, "Ok([])");
+        let taken = ShellInput::Delivered(Listened::RefusalsTaken(generation(2)));
+        let idle = text(&root.step(taken, &mut At(NOW.0).turn()));
         assert!(idle.contains("Send(Answer"), "{idle}");
     }
 
@@ -352,7 +378,8 @@ mod tests {
         );
     }
 
-    /// A root with no rules or whose hooks are not set is not quiet, and its own
+    /// A root with no rules, or whose hooks are not set or judge by older ones, is not
+    /// quiet, and its own
     /// `serialize`, which `remote` makes an inherent function, refuses
     /// outside its save, inside a restore too.
     #[test]
@@ -364,6 +391,13 @@ mod tests {
         assert_eq!(root.quiet().err(), Some(NotQuiet::Starting));
         let set = ShellInput::Delivered(Listened::HooksSet(Vec::new()));
         root.step(set, &mut At(NOW.0).turn()).expect("its hooks");
+        assert!(root.quiet().is_ok());
+        root.message(&rules_of(2), &mut At(NOW.0).turn())
+            .expect("new rules");
+        assert_eq!(root.quiet().err(), Some(NotQuiet::Refusals));
+        let taken = ShellInput::Delivered(Listened::RefusalsTaken(generation(2)));
+        root.step(taken, &mut At(NOW.0).turn())
+            .expect("its hook thread has them");
         assert!(root.quiet().is_ok());
         let mut text = Vec::new();
         let outside = Listening::serialize(&root, &mut serde_json::Serializer::new(&mut text));

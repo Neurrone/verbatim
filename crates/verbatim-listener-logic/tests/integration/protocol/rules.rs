@@ -17,6 +17,13 @@ fn given_rules(listening: &mut Listening, number: u64) {
     listening.input(Input::Core(ToListener::Rules(rules_of(number))));
 }
 
+/// The hook thread takes the refusals it was sent.
+fn hook_follows(listening: &mut Listening) -> Vec<String> {
+    let told = told_of_rules(listening);
+    listening.refusals_taken();
+    [told, told_of_rules(listening)].concat()
+}
+
 /// The rules of generation `number`, which hold none.
 fn rules_of(number: u64) -> ListenerRules {
     let windows = WindowRules {
@@ -36,8 +43,12 @@ fn generation(number: u64) -> RulesGeneration {
 /// What it has told since this was last asked of rules: the generation of each
 /// event, and each word on those it uses.
 fn told_of_rules(listening: &mut Listening) -> Vec<String> {
-    let did = listening.did().into_iter();
-    let told = did.filter_map(|did| match did {
+    told_in(listening.did())
+}
+
+/// The same in `did`.
+fn told_in(did: Vec<Did>) -> Vec<String> {
+    let told = did.into_iter().filter_map(|did| match did {
         Did::Sent(FromListener::Event { rules, .. }) => Some(format!("event {rules}")),
         Did::Sent(FromListener::RulesInUse(used)) => {
             Some(format!("uses {} {}", used.newest(), used.oldest()))
@@ -62,7 +73,7 @@ fn a_run_keeps_the_rules_it_was_asked_under() {
         }
         listening.ran(READING, run);
     }
-    assert_eq!(told_of_rules(&mut listening), ["uses 2 2"]);
+    assert_eq!(hook_follows(&mut listening), ["uses 2 1", "uses 2 2"]);
 }
 
 /// An event waiting behind a stuck check keeps the rules it was heard under, and
@@ -75,7 +86,8 @@ fn a_check_keeps_its_rules_and_core_is_told_which_are_in_use() {
     let waiting = listening.uia(EventKind::UiaElementSelected, "waiting");
     assert_eq!(told_of_rules(&mut listening), [""; 0]);
     given_rules(&mut listening, 2);
-    assert_eq!(told_of_rules(&mut listening), ["uses 2 1"]);
+    // The hook thread's word changes nothing while the checks of the older last.
+    assert_eq!(hook_follows(&mut listening), ["uses 2 1"]);
     let later = listening.uia(EventKind::UiaFocus, "later");
     listening.win_event(WinEvent::Focus, (TERMINAL, -4));
     assert_eq!(told_of_rules(&mut listening), ["event 2"]);
@@ -121,30 +133,30 @@ fn a_check_keeps_the_refusals_it_was_heard_under() {
     listening.input(Input::Core(ToListener::Rules(refusing.clone())));
     listening.uia(EventKind::UiaFocus, "stuck");
     listening.uia(EventKind::UiaElementSelected, "waiting");
+    assert_eq!(hook_follows(&mut listening), ["uses 2 1", "uses 2 2"]);
     given_rules(&mut listening, 3);
+    assert_eq!(hook_follows(&mut listening), ["uses 3 2"]);
     assert_eq!(*listening.check_rules(CHECK), refusing);
     listening.panics(CHECK);
     assert_eq!(*listening.check_rules(NEXT), refusing);
     listening.panics(NEXT);
-    assert_eq!(
-        told_of_rules(&mut listening),
-        ["uses 2 2", "uses 3 2", "uses 3 3"]
-    );
+    assert_eq!(told_of_rules(&mut listening), ["uses 3 3"]);
 }
 
 /// A check that ends with no event, as its job panics or a later event of the
 /// same kind takes the place of its own, uses no rules any more; with no check
-/// of older rules, the new ones alone are in use at once.
+/// of older rules, the new ones alone are in use once the hook thread has theirs.
 #[test]
 fn a_check_that_tells_nothing_leaves_its_rules() {
     let mut listening = Listening::started(&[]);
     given_rules(&mut listening, 2);
-    assert_eq!(told_of_rules(&mut listening), ["uses 2 2"]);
+    assert_eq!(hook_follows(&mut listening), ["uses 2 1", "uses 2 2"]);
     listening.uia(EventKind::UiaFocus, "stuck");
     given_rules(&mut listening, 3);
+    assert_eq!(hook_follows(&mut listening), ["uses 3 2"]);
     listening.uia(EventKind::UiaLayoutInvalidated, "waiting");
     given_rules(&mut listening, 4);
-    assert_eq!(told_of_rules(&mut listening), ["uses 3 2", "uses 4 2"]);
+    assert_eq!(hook_follows(&mut listening), ["uses 4 2"]);
     assert_eq!(
         listening.check_rules(CHECK).windows.generation,
         generation(2)
@@ -164,4 +176,56 @@ fn a_check_that_tells_nothing_leaves_its_rules() {
     };
     listening.checked(NEXT, found);
     assert_eq!(told_of_rules(&mut listening), ["event 4"]);
+}
+
+/// Until its hook thread has the new refusals, a `WinEvent` names the older rules, by
+/// which that thread judged it, and a UI Automation event is judged by the new ones;
+/// Core is told at once that both are in use, and a `Barrier` waits. Rules given
+/// meanwhile are taken in their turn.
+#[test]
+fn a_win_event_names_the_rules_the_hook_thread_has() {
+    let mut listening = Listening::started(&[]);
+    given_rules(&mut listening, 2);
+    given_rules(&mut listening, 3);
+    listening.win_event(WinEvent::Focus, (TERMINAL, -4));
+    assert_eq!(
+        told_of_rules(&mut listening),
+        ["uses 2 1", "uses 3 1", "event 1"]
+    );
+    listening.uia(EventKind::UiaFocus, "later");
+    listening.barrier(9);
+    let _ = listening.did();
+    assert_eq!(
+        listening.check_rules(CHECK).windows.generation,
+        generation(3)
+    );
+    listening.panics(CHECK);
+    let _ = listening.did();
+    for (uses, idles) in [(2, false), (3, true)] {
+        listening.refusals_taken();
+        listening.win_event(WinEvent::Focus, (TERMINAL, -4));
+        let did = listening.did();
+        let idle = did
+            .iter()
+            .any(|did| matches!(did, Did::Sent(FromListener::Answer(_))));
+        assert_eq!(idle, idles, "{did:?}");
+        assert_eq!(
+            told_in(did),
+            [format!("uses 3 {uses}"), format!("event {uses}")]
+        );
+    }
+}
+
+/// Refusals the hook thread was not sent, or took before, are a defect logged, and
+/// change nothing.
+#[test]
+fn refusals_never_sent_are_a_defect() {
+    let mut listening = Listening::started(&[]);
+    for unsent in [1, 2] {
+        listening.input(Input::RefusalsTaken(generation(unsent)));
+        let did = listening.did();
+        assert!(matches!(did[..], [Did::Defect(_)]), "{did:?}");
+    }
+    listening.win_event(WinEvent::Focus, (TERMINAL, -4));
+    assert_eq!(told_of_rules(&mut listening), ["event 1"]);
 }

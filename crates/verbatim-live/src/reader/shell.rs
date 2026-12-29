@@ -52,6 +52,7 @@ use verbatim_reader_rules::shell::workers::{Workers, Works};
 use verbatim_reader_rules::shell::{
     self as neutral, Ending, Item, Link, PanickedOn, Reading, Root, SentPlaces, Unsent, Waits, Woke,
 };
+use verbatim_reader_rules::win_event::HookRefusals;
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, LiveTurns, Sends, Untaken};
 use verbatim_windows_calls::json::Body;
@@ -80,30 +81,33 @@ pub trait Served:
     + Sized
     + 'static
 {
-    /// Sets the desktop's hooks, as its root asked, waiting until they are
-    /// set, which calls no application: `hearing`'s root is handed them.
+    /// Sets the desktop's hooks, as its root asked, which refuse `refusals`, waiting
+    /// until they are set, which calls no application: `hearing`'s root is handed them.
     ///
     /// # Errors
     ///
     /// Why they could not be set.
     fn set_hooks(
-        asked: Self::SetsHooks,
+        refusals: Self::Refuses,
         hearing: &Hearing<Self::Delivered>,
     ) -> Result<Hooks, String>;
 }
 
 impl Served for FromListener {
-    fn set_hooks((): (), hearing: &Hearing<Self::Delivered>) -> Result<Hooks, String> {
+    fn set_hooks(
+        refusals: HookRefusals,
+        hearing: &Hearing<Self::Delivered>,
+    ) -> Result<Hooks, String> {
         #[cfg(test)]
-        return Ok(crate::reader::events::set_unheard(hearing));
+        return Ok(crate::reader::events::set_unheard(refusals, hearing));
         #[cfg(not(test))]
-        Hooks::start(hearing)
+        Hooks::start(refusals, hearing)
     }
 }
 
 impl Served for FromOutpost {
-    fn set_hooks(asked: Infallible, _: &Hearing<Self::Delivered>) -> Result<Hooks, String> {
-        match asked {}
+    fn set_hooks(none: Infallible, _: &Hearing<Self::Delivered>) -> Result<Hooks, String> {
+        match none {}
     }
 }
 
@@ -152,11 +156,17 @@ impl<S: Served> Posts<S> {
                     Category::Processes,
                     %error, "the reader's port refused a post; the reader ends"
                 );
-                handshake(CrashReason::Panicked);
-                end_without_detach(ReaderEnd::Panicked.code());
+                end_for_what_is_lost();
             }
         }
     }
+}
+
+/// Ends the reader, which Core starts again: a thread would wait for ever for what
+/// another could not be given.
+fn end_for_what_is_lost() -> ! {
+    handshake(CrashReason::Panicked);
+    end_without_detach(ReaderEnd::Panicked.code())
 }
 
 /// A worker's channel: each job and end is written in a `send` line by
@@ -659,7 +669,7 @@ impl<S: Served> Link<Element, S> for Shell<S> {
     fn ask(&mut self, asks: S::Asks, by: &impl Sends) {
         match S::to_ask(asks) {
             AskedOf::Registration(asked) => self.process.registering.ask(asked, by),
-            AskedOf::Hooks(asked) => match S::set_hooks(asked, &self.process.hearing) {
+            AskedOf::Hooks(refusals) => match S::set_hooks(refusals, &self.process.hearing) {
                 Ok(hooks) => self.hooks = Some(hooks),
                 Err(error) => {
                     verbatim_log::error!(
@@ -669,6 +679,19 @@ impl<S: Served> Link<Element, S> for Shell<S> {
                     end_without_detach(ReaderEnd::StartFailed.code());
                 }
             },
+            // Its root asked for its hooks first, which are set as it asks.
+            AskedOf::Refusals(refusals) => {
+                let hooks = self.hooks.as_ref();
+                let sent = hooks.map(|hooks| hooks.change(refusals.into(), by));
+                if sent != Some(Ok(())) {
+                    verbatim_log::defect!(
+                        Category::Processes,
+                        ?sent,
+                        "the hook thread takes no refusals; the reader ends"
+                    );
+                    end_for_what_is_lost();
+                }
+            }
         }
     }
 

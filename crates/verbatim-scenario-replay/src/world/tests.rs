@@ -105,11 +105,12 @@ impl WindowsApi for Fake {
     }
 
     fn class_name(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
-        Ok(Ok(Utf16::from(if *window == DESKTOP {
-            "#32769"
-        } else {
-            "Notepad"
-        })))
+        // Windows gives a class for a window that is there alone.
+        Ok(match *window {
+            DESKTOP => Ok(Utf16::from("#32769")),
+            FRONT => Ok(Utf16::from("Notepad")),
+            _ => Err(1400),
+        })
     }
 
     fn owner(&mut self, _: &WindowHandle) -> Result<Option<WindowOwner>, Infallible> {

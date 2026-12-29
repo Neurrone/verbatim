@@ -118,6 +118,9 @@ pub enum NotQuiet {
     Effects,
     /// The listener has no rules yet, or its hooks are being set.
     Starting,
+    /// The listener's hook thread has not taken the newest refusals, so nothing says
+    /// which it holds.
+    Refusals,
 }
 
 /// A saved form: its JSON text.

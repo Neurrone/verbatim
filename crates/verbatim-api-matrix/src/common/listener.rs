@@ -14,8 +14,9 @@ use verbatim_reader_rules::event::{Heard, Listened};
 use verbatim_reader_rules::registration::Asked;
 use verbatim_reader_rules::role::ListenerAnswer;
 use verbatim_reader_rules::shell::Item;
-use verbatim_reader_rules::win_event::Hooked;
+use verbatim_reader_rules::win_event::HookRefusals;
 use verbatim_recording::recorder::testing::by;
+use verbatim_rule_types::ListenerRules;
 use verbatim_win32::threads::Mta;
 
 use windows::Win32::Foundation::HWND;
@@ -40,7 +41,13 @@ impl Listener {
     /// When Windows refuses a hook.
     pub fn hooks() -> Self {
         let (heard, hearing) = hearing();
-        let hooks = Hooks::start(&hearing).expect("the listener's hooks are set");
+        // None refused, so that a test hears all that Windows raises.
+        let rules = ListenerRules {
+            windows: verbatim_extension_rules::built_in_window_rules(),
+            refusals: Vec::new(),
+        };
+        let hooks =
+            Hooks::start(HookRefusals::of(&rules), &hearing).expect("the listener's hooks are set");
         let set = heard.recv_timeout(WAIT).expect("the hooks set");
         assert!(matches!(set, Listened::HooksSet(_)), "{set:?}");
         Self {
@@ -49,6 +56,20 @@ impl Listener {
             registering: None,
             mta: None,
         }
+    }
+
+    /// Has the hook thread judge by `refusals`, and waits until it does. What it hears
+    /// before is left out.
+    ///
+    /// # Panics
+    ///
+    /// When it does not within [`WAIT`], or this has no hooks.
+    pub fn refuses(&self, refusals: HookRefusals) {
+        let hooks = self.hooks.as_ref().expect("it has hooks");
+        hooks.change(refusals, &by()).expect("the hook thread runs");
+        self.next(1, |heard| {
+            matches!(heard, Listened::RefusalsTaken(_)).then_some(())
+        });
     }
 
     /// The listener's registration for the desktop's UI Automation events,
@@ -100,12 +121,15 @@ impl Listener {
         count: usize,
     ) -> Vec<WinEventTell> {
         self.next(count, |heard| match heard {
-            Listened::WinEvent(Hooked { tell, .. })
+            Listened::WinEvent(tell)
                 if windows.contains(&tell.ids.window) && kinds.contains(&tell.event.kind()) =>
             {
                 Some(tell)
             }
-            Listened::WinEvent(_) | Listened::Uia(_) | Listened::HooksSet(_) => None,
+            Listened::WinEvent(_)
+            | Listened::Uia(_)
+            | Listened::HooksSet(_)
+            | Listened::RefusalsTaken(_) => None,
         })
     }
 
@@ -137,7 +161,7 @@ impl Listener {
         }
         let left = std::cell::RefCell::new(Vec::new());
         self.next(1, |heard| {
-            let Listened::WinEvent(Hooked { tell, .. }) = heard else {
+            let Listened::WinEvent(tell) = heard else {
                 return None;
             };
             let last = (EventKind::Alert, marked, LAST);
@@ -169,12 +193,15 @@ impl Listener {
         let thread = verbatim_win32::window::window_thread(isize::from(window));
         let thread = EventThread::Known(thread.expect("the window has a thread"));
         self.next(count, |heard| match heard {
-            Listened::WinEvent(Hooked { tell, .. })
+            Listened::WinEvent(tell)
                 if tell.thread == thread && kinds.contains(&tell.event.kind()) =>
             {
                 Some(tell)
             }
-            Listened::WinEvent(_) | Listened::Uia(_) | Listened::HooksSet(_) => None,
+            Listened::WinEvent(_)
+            | Listened::Uia(_)
+            | Listened::HooksSet(_)
+            | Listened::RefusalsTaken(_) => None,
         })
     }
 
@@ -192,7 +219,10 @@ impl Listener {
             {
                 Some(heard)
             }
-            Listened::Uia(_) | Listened::WinEvent(_) | Listened::HooksSet(_) => None,
+            Listened::Uia(_)
+            | Listened::WinEvent(_)
+            | Listened::HooksSet(_)
+            | Listened::RefusalsTaken(_) => None,
         })
     }
 
@@ -214,7 +244,10 @@ impl Listener {
             {
                 Some(heard)
             }
-            Listened::Uia(_) | Listened::WinEvent(_) | Listened::HooksSet(_) => None,
+            Listened::Uia(_)
+            | Listened::WinEvent(_)
+            | Listened::HooksSet(_)
+            | Listened::RefusalsTaken(_) => None,
         })
     }
 
@@ -232,7 +265,8 @@ impl Listener {
             });
             came.push(match &heard {
                 Listened::HooksSet(_) => "the hooks set".to_owned(),
-                Listened::WinEvent(Hooked { tell, .. }) => {
+                Listened::RefusalsTaken(_) => "refusals taken".to_owned(),
+                Listened::WinEvent(tell) => {
                     format!("{:?} of {:?}", tell.event.kind(), tell.ids)
                 }
                 Listened::Uia(heard) => {

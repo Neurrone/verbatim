@@ -2,6 +2,7 @@
 
 use std::num::NonZeroU32;
 
+use verbatim_protocol::peer::fixtures::{TRACE, rules};
 use verbatim_windows_calls::api::{Asked, Call, Registration, Replayed, Source, WindowsCall};
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::ObjectId;
@@ -166,7 +167,7 @@ fn a_refused_or_missed_hook_fails_the_hooks() {
 }
 
 /// The hook's reads go through the API: a foreground of a window that
-/// exists reads it and its class; a read the recording lacks is passed
+/// is there reads its class; a read the recording lacks is passed
 /// on as a miss.
 #[test]
 fn the_hooks_reads_go_through_the_api_and_pass_a_miss_on() {
@@ -179,9 +180,8 @@ fn the_hooks_reads_go_through_the_api_and_pass_a_miss_on() {
     };
     let class: Result<verbatim_windows_calls::utf16::Utf16, i32> =
         Ok(verbatim_windows_calls::utf16::Utf16::from("Notepad"));
-    let script = Script::default()
-        .answers(Call::Windows(WindowsCall::IsWindow { window }), &true)
-        .answers(Call::Windows(WindowsCall::ClassName { window }), &class);
+    let script =
+        Script::default().answers(Call::Windows(WindowsCall::ClassName { window }), &class);
     let mut api = Replayed::new(script);
     let kept = listened(raw, &mut ApiReads::new(&mut api)).unwrap();
     let ids = MsaaIds {
@@ -224,33 +224,26 @@ fn a_hooked_event_is_told_with_its_thread_and_time_unless_a_read_missed() {
         .answers(Call::Windows(WindowsCall::InputDesktopOpens {}), &false);
     script.clock = Some(1234);
     let mut api = Replayed::new(script);
-    let told = hooked_tell(&mut api, callback, verbatim_protocol::peer::fixtures::TRACE);
+    let told = hooked_tell(&mut api, callback, TRACE, &none());
     assert_eq!(
         told,
-        Some(Hooked {
-            tell: WinEventTell {
-                event: Told::DesktopSwitch {
-                    input_desktop_open: false
-                },
-                ids: MsaaIds {
-                    window: desktop,
-                    object: objid::CLIENT,
-                    child: CHILDID_SELF,
-                },
-                thread: EventThread::of(7),
-                at: Time(1234),
-                trace: verbatim_protocol::peer::fixtures::TRACE,
+        Some(WinEventTell {
+            event: Told::DesktopSwitch {
+                input_desktop_open: false
             },
-            class: Some(Class::of("#32769")),
+            ids: MsaaIds {
+                window: desktop,
+                object: objid::CLIENT,
+                child: CHILDID_SELF,
+            },
+            thread: EventThread::of(7),
+            at: Time(1234),
+            trace: TRACE,
         })
     );
     let script = Script::default().answers(Call::Windows(WindowsCall::Desktop {}), &Some(desktop));
     assert_eq!(
-        hooked_tell(
-            &mut Replayed::new(script),
-            callback,
-            verbatim_protocol::peer::fixtures::TRACE
-        ),
+        hooked_tell(&mut Replayed::new(script), callback, TRACE, &none()),
         None
     );
 }
@@ -279,8 +272,117 @@ fn a_first_read_missed_stops_the_filter() {
             &class,
         );
     let mut api = Replayed::new(script);
-    let told = hooked_tell(&mut api, callback, verbatim_protocol::peer::fixtures::TRACE);
+    let told = hooked_tell(&mut api, callback, TRACE, &none());
     assert_eq!(told, None);
-    let made = vec![Call::Windows(WindowsCall::IsWindow { window })];
+    let made = vec![Call::Windows(WindowsCall::ClassName { window })];
     assert_eq!(api.source().made, made);
+}
+
+/// The refusals of rules with none.
+fn none() -> HookRefusals {
+    HookRefusals::of(&rules())
+}
+
+/// The refusals of a listener's rules with `refusals`.
+fn refusals(refusals: serde_json::Value) -> HookRefusals {
+    HookRefusals::of(&ListenerRules {
+        refusals: serde_json::from_value(refusals).expect("refusals"),
+        ..rules()
+    })
+}
+
+/// A refusal of the rules', for `programs`.
+fn refusal(programs: &serde_json::Value, rule: &serde_json::Value) -> serde_json::Value {
+    let rule = serde_json::json!({"module": "Test", "id": "a", "rule": rule});
+    serde_json::json!({"programs": programs, "rule": rule})
+}
+
+/// A test that the class of `window` is `name`.
+fn is_class(window: &str, name: &str) -> serde_json::Value {
+    serde_json::json!({"Fact": {"Class": {"Is": [window, [{"Is": [name]}]]}}})
+}
+
+/// The refusal of a focus and a menu's start of a numbered object of a grid.
+fn of_a_grid() -> serde_json::Value {
+    let numbered = serde_json::json!({"All": [
+        is_class("Raw", "Grid"),
+        {"Fact": {"ObjectId": [{"AtLeast": 1}]}},
+    ]});
+    let kinds = ["Focus", "MenuStart"];
+    refusal(
+        &"Any".into(),
+        &serde_json::json!({"ByMsaa": {"kinds": kinds, "when": numbered}}),
+    )
+}
+
+/// The hook refuses a `WinEvent` by its window's real class and its ids, for every
+/// program: it hands nothing on, and reads no clock. One a rule cannot decide so, by
+/// another window's class, is told, as is every destroy, which Core drops itself.
+#[test]
+fn a_hook_refuses_an_event_by_its_class_and_ids() {
+    let parent = serde_json::json!({"ByMsaa": {
+        "kinds": ["Focus"], "when": is_class("Parent", "Basket"),
+    }});
+    let destroys = serde_json::json!({"ByWindow": {"events": [{"Msaa": "Destroy"}], "when": null}});
+    let held = refusals(serde_json::json!([
+        of_a_grid(),
+        refusal(&"Any".into(), &parent),
+        refusal(&"Any".into(), &destroys),
+    ]));
+    let window = WindowHandle::of::<0x20>();
+    let is_told = |event, class: &str, object| {
+        let class: Result<verbatim_windows_calls::utf16::Utf16, i32> =
+            Ok(verbatim_windows_calls::utf16::Utf16::from(class));
+        let mut script =
+            Script::default().answers(Call::Windows(WindowsCall::ClassName { window }), &class);
+        script.clock = Some(1234);
+        let callback = MsaaCallback::WinEvent {
+            event,
+            window: 0x20,
+            object,
+            child: CHILDID_SELF,
+            thread: 7,
+            time: 0,
+        };
+        let mut api = Replayed::new(script);
+        let told = hooked_tell(&mut api, callback, TRACE, &held).is_some();
+        assert_eq!(
+            api.source().clock.is_none(),
+            told,
+            "the clock read for one told alone"
+        );
+        told
+    };
+    assert!(!is_told(EVENT_OBJECT_FOCUS, "Grid", 1));
+    // A popup's start is a menu's.
+    assert!(!is_told(EVENT_SYSTEM_MENUPOPUPSTART, "Grid", 3));
+    for (event, class, object) in [
+        (EVENT_OBJECT_FOCUS, "Grid", objid::CLIENT),
+        (EVENT_OBJECT_NAMECHANGE, "Grid", 1),
+        (EVENT_OBJECT_FOCUS, "Pear", 1),
+        (EVENT_OBJECT_DESTROY, "Grid", objid::WINDOW),
+    ] {
+        assert!(is_told(event, class, object), "{event:#x} {class} {object}");
+    }
+}
+
+/// The hook's thread is given the refusals it can judge by alone: none for some
+/// programs, whose program it does not know, and none that names no kind of MSAA's.
+#[test]
+fn the_hooks_refusals_are_those_for_any_program_of_msaas_kinds() {
+    let some = serde_json::json!({"Programs": {"names": ["word"], "sleep_mode": false}});
+    let every = |events: serde_json::Value| serde_json::json!({"ByWindow": {"events": events, "when": null}});
+    let kept = serde_json::json!([
+        of_a_grid(),
+        refusal(
+            &"Any".into(),
+            &every(serde_json::json!([{"Uia": "Focus"}, {"Msaa": "Focus"}]))
+        ),
+    ]);
+    let mut all = kept.clone();
+    all.as_array_mut().expect("a list").extend([
+        refusal(&some, &every(serde_json::json!([{"Msaa": "Focus"}]))),
+        refusal(&"Any".into(), &every(serde_json::json!([{"Uia": "Focus"}]))),
+    ]);
+    assert_eq!(refusals(all), refusals(kept));
 }

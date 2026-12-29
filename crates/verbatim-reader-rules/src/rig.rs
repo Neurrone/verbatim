@@ -219,6 +219,8 @@ pub enum Did<M> {
     RegistersDesktop,
     /// The desktop's hooks were asked for.
     SetsHooks,
+    /// The hook thread was sent the refusals of this generation.
+    ChangesRefusals(u64),
     /// This follow's registration was asked for.
     Registers(u64),
     /// This follow's registration was asked to end.
@@ -298,7 +300,10 @@ impl<E: Debug> Shown<E> for FromListener {
     fn asked(asks: &ListenerAsks) -> Did<Self> {
         match asks {
             ListenerAsks::RegisterDesktop => Did::RegistersDesktop,
-            ListenerAsks::SetHooks => Did::SetsHooks,
+            ListenerAsks::SetHooks(_) => Did::SetsHooks,
+            ListenerAsks::ChangeRefusals(refusals) => {
+                Did::ChangesRefusals(refusals.generation().get())
+            }
         }
     }
 }

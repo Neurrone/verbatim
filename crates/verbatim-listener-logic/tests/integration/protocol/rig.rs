@@ -6,7 +6,6 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use verbatim_listener_logic::{Input, Listener, StartFailed};
-use verbatim_model::class::Class;
 use verbatim_model::objects::{ElementKey, MsaaIds, Probe};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{Batch, ListenerBatch, Op};
@@ -22,7 +21,6 @@ use verbatim_reader_rules::platform::Call;
 use verbatim_reader_rules::rig::{Desk, Element, MayBlock, Taken, stepping, unopened};
 use verbatim_reader_rules::role::ListenerAsks;
 use verbatim_reader_rules::run::Run;
-use verbatim_reader_rules::win_event::Hooked;
 use verbatim_reader_rules::worker::{Job, Outcome as Ran};
 use verbatim_rule_types::ListenerRules;
 
@@ -140,7 +138,7 @@ impl Listening {
         let did = self.desk.did();
         for effect in &did {
             match effect {
-                Did::RegistersDesktop | Did::SetsHooks => {
+                Did::RegistersDesktop | Did::SetsHooks | Did::ChangesRefusals(_) => {
                     self.asks.push_back(self.desk.asked());
                 }
                 // An outpost's asks, which the listener never makes, are
@@ -166,11 +164,23 @@ impl Listening {
     #[track_caller]
     pub(super) fn hooks_set(&mut self) {
         match self.asks.pop_front() {
-            Some(ListenerAsks::SetHooks) => {}
+            Some(ListenerAsks::SetHooks(_)) => {}
             asked => panic!("no hooks were asked: {asked:?}"),
         }
         self.input(Input::HooksSet(Vec::new()));
         assert_eq!(self.did(), [Did::RegistersDesktop]);
+    }
+
+    /// The hook thread's word that it judges by the first refusals it was sent and has
+    /// not taken.
+    #[track_caller]
+    pub(super) fn refusals_taken(&mut self) {
+        match self.asks.pop_front() {
+            Some(ListenerAsks::ChangeRefusals(refusals)) => {
+                self.input(Input::RefusalsTaken(refusals.generation()));
+            }
+            asked => panic!("no refusals were sent: {asked:?}"),
+        }
     }
 
     /// The registration thread's answer to the desktop's registration.
@@ -287,8 +297,7 @@ impl Listening {
             thread: EventThread::of(41),
             at: Time(self.now),
         };
-        let class = Some(Class::of("Test"));
-        self.input(Input::WinEvent(Hooked { tell, class }));
+        self.input(Input::WinEvent(tell));
         tell
     }
 

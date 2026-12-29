@@ -24,6 +24,7 @@ use crate::platform::{Apis, UnopenedElement};
 use crate::role::{FollowRegistered, Hears, ListenerAnswer, ListenerAsks, OutpostAsks};
 use crate::saved::{Saved, Unsaved};
 use crate::shell::Item;
+use crate::win_event::HookRefusals;
 
 /// What the registration thread is asked, in order, of a reader whose
 /// elements are `E` and whose registrations are `R`, as its root's `send`
@@ -48,8 +49,10 @@ enum Ask<E, R> {
 pub enum AskedOf<E: Debug, S: Registers<E>> {
     /// The registration thread.
     Registration(Asked<E, S::Registration>),
-    /// A hook thread, to be started: set the desktop's hooks.
-    Hooks(S::SetsHooks),
+    /// A hook thread, to be started: set the desktop's hooks, which judge by these.
+    Hooks(S::Refuses),
+    /// The hook thread: judge by these from now on.
+    Refusals(S::Refuses),
 }
 
 /// What a root asks its registration thread.
@@ -97,9 +100,9 @@ pub trait Registers<E: Debug>: Hears<E> + sealed::Sealed {
     /// Whom its registrations' events are about.
     type Of: Of<Delivered<E> = Self::Delivered> + Send + Sync + 'static;
 
-    /// That its root asked for its `WinEvent` hooks: nothing for the
-    /// listener, and what cannot be for an outpost, which sets none.
-    type SetsHooks: Debug;
+    /// What its `WinEvent` hooks refuse: what cannot be for an outpost, which sets
+    /// none.
+    type Refuses: Debug + Into<HookRefusals>;
 
     /// Which part of the process its root's `asks` ask.
     fn to_ask(asks: Self::Asks) -> AskedOf<E, Self>;
@@ -124,12 +127,13 @@ impl<E: Debug> Registers<E> for FromListener {
     /// The desktop's.
     type Registration = ();
     type Of = Desktop;
-    type SetsHooks = ();
+    type Refuses = HookRefusals;
 
     fn to_ask(asks: ListenerAsks) -> AskedOf<E, Self> {
         match asks {
             ListenerAsks::RegisterDesktop => AskedOf::Registration(Asked::register(())),
-            ListenerAsks::SetHooks => AskedOf::Hooks(()),
+            ListenerAsks::SetHooks(refusals) => AskedOf::Hooks(refusals),
+            ListenerAsks::ChangeRefusals(refusals) => AskedOf::Refusals(refusals),
         }
     }
 
@@ -151,7 +155,7 @@ impl<E: Debug> Registers<E> for FromListener {
 impl<E: Debug> Registers<E> for FromOutpost {
     type Registration = Following<E>;
     type Of = Follow;
-    type SetsHooks = Infallible;
+    type Refuses = Infallible;
 
     fn to_ask(asks: OutpostAsks<E>) -> AskedOf<E, Self> {
         AskedOf::Registration(match asks {

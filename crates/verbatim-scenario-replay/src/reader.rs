@@ -324,6 +324,7 @@ where
                 | Did::Abandoned(_)
                 | Did::RegistersDesktop
                 | Did::SetsHooks
+                | Did::ChangesRefusals(_)
                 | Did::Registers(_)
                 | Did::Unregisters(_)
                 | Did::ReleasesOnRegistration(_)
@@ -921,19 +922,25 @@ impl Reader {
         }
     }
 
-    /// A callback runs: its line at `place` on `thread`.
+    /// A callback runs, or the hook thread takes the refusals its root sent it: its
+    /// line at `place` on `thread`.
     fn callback(&mut self, (thread, place): (ThreadNo, usize)) {
         let world = match self {
             Self::Listener(reading, _) => Rc::clone(&reading.world),
             Self::Outpost(reading) => Rc::clone(&reading.world),
         };
         let line = world.borrow().opener(place).map(|(_, kind)| kind.clone());
-        let Some(Kind::Delivered(delivered)) = line else {
-            return;
+        let delivered = match (line, &mut *self) {
+            (Some(Kind::Delivered(delivered)), _) => delivered,
+            // The hook thread's one item from its root.
+            (Some(Kind::Take(_)), Self::Listener(reading, hooks)) => {
+                return refusals_taken(reading, hooks, (thread, place));
+            }
+            _ => return,
         };
         match (self, &delivered.callback) {
             (Self::Listener(reading, hooks), Callback::Msaa(_)) => {
-                delivered_to_hooks(reading, *hooks, (thread, place), &delivered);
+                delivered_to_hooks(reading, hooks, (thread, place), &delivered);
             }
             (Self::Outpost(_), Callback::Msaa(_)) => {
                 world
@@ -954,13 +961,14 @@ impl Reader {
 /// ask for them, which only its rules do. The live reader ended there, as it
 /// made that effect, where they were not set.
 fn set_asked(reading: &mut Reading<ListenerRoot<Element>>, hooks: &mut Hooks) {
-    if !reading.bench.takes_hooks() {
+    let Some(refusals) = reading.bench.takes_hooks() else {
         return;
-    }
+    };
     *hooks = set_listener_hooks(
         &reading.world,
         reading.bench.traces(),
         reading.bench.handed(),
+        refusals,
     );
     if matches!(hooks, Hooks::Unset) {
         reading.life = Life::Stopped;
@@ -970,7 +978,7 @@ fn set_asked(reading: &mut Reading<ListenerRoot<Element>>, hooks: &mut Hooks) {
 mod hooks;
 mod restored;
 pub use hooks::Hooks;
-use hooks::{delivered_to_hooks, hook_sink, set_listener_hooks};
+use hooks::{delivered_to_hooks, hook_sink, refusals_taken, set_listener_hooks};
 pub use restored::Restores;
 pub(crate) use restored::reads_back;
 

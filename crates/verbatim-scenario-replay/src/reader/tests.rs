@@ -26,7 +26,6 @@ use verbatim_reader_rules::event::{EventTraces, Listened};
 use verbatim_reader_rules::platform::Runs;
 use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::shell::{self, Item, Left, Stopped};
-use verbatim_reader_rules::win_event::Hooked;
 use verbatim_reader_rules::win_event::set_hooks;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{IoFailure, Kind, Over, Sent, Take, Unwritten};
@@ -341,12 +340,9 @@ fn heard_focus(number: u64) -> Item<Element, FromListener> {
         object: 0,
         child: 0,
     };
-    Item::Delivered(Listened::WinEvent(Hooked {
-        tell: WinEventTell {
-            trace: TraceId::new(TRACE.origin(), NonZeroU64::new(number).unwrap()),
-            ..fixtures::win(WinEvent::Focus, ids)
-        },
-        class: None,
+    Item::Delivered(Listened::WinEvent(WinEventTell {
+        trace: TraceId::new(TRACE.origin(), NonZeroU64::new(number).unwrap()),
+        ..fixtures::win(WinEvent::Focus, ids)
     }))
 }
 

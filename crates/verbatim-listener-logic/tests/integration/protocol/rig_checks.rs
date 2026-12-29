@@ -41,7 +41,7 @@ fn a_job_taken_and_never_answered_fails_the_test() {
 
 /// The same for an ask of the process never answered.
 #[test]
-#[should_panic(expected = "asks never answered: [SetHooks]")]
+#[should_panic(expected = "asks never answered: [SetHooks(")]
 fn an_ask_never_answered_fails_the_test() {
     drop(Listening::new(&[]));
 }
