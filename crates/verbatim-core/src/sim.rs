@@ -64,7 +64,7 @@ const fn stroke(vk: u16) -> Stroke {
 }
 
 /// A key press, of which a test names the parts it is about: the rest are of a first
-/// key that no press is held for, no modifier, which leaves speech alone.
+/// press that no key is held for, of no modifier, which leaves speech alone.
 pub(crate) struct Key {
     /// Its number.
     number: u64,

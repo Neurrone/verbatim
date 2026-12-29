@@ -189,7 +189,9 @@ pub enum Reported<S> {
     },
 }
 
-impl<S: Serialize> HandOff for Reported<S> {
+/// Only of an [`EventSound`], so that no other crate can write a sound's line with no
+/// sound behind it.
+impl HandOff for Reported<Option<&EventSound>> {
     fn route(&self) -> Route {
         Route::CoreSound
     }
