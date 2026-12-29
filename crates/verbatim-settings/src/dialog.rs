@@ -1,5 +1,6 @@
-//! The messages between the settings dialog and Core, declared here once: Core,
-//! the recording and the GUI carry the same values whole.
+//! What Core tells the GUI's thread ([`ToGui`]), and the messages between the
+//! settings dialog and Core, declared here once: Core, the recording and the GUI
+//! carry the same values whole.
 //!
 //! The dialog never waits for Core. It posts a [`FromDialog`], and Core's
 //! [`ToDialog`] comes back when it is ready: an [`Open`](FromDialog::Open) is
@@ -17,7 +18,34 @@ use verbatim_model::synth::RunningSynth;
 
 use crate::ConfigValue;
 
-/// What the GUI's thread tells Core.
+/// What Core tells the GUI's thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToGui {
+    /// Pop Verbatim's menu, here.
+    Menu(MenuAt),
+    /// What the settings dialog is told, boxed so that an effect stays small.
+    Dialog(Box<ToDialog>),
+}
+
+impl From<ToDialog> for ToGui {
+    fn from(told: ToDialog) -> Self {
+        Self::Dialog(Box::new(told))
+    }
+}
+
+/// Where the menu pops: NVDA's two ways (`gui/__init__.py` 202 to 207 and 763 to
+/// 775).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuAt {
+    /// At the desktop's centre: the pointer is moved there first, and the menu
+    /// pops at it, as NVDA's `showGui` does for NVDA+N.
+    CentreOfDesktop,
+    /// At the pointer, as a click on the tray icon pops it.
+    Pointer,
+}
+
+/// What the settings dialog tells Core.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FromDialog {
     /// The user asks for this page.
@@ -39,7 +67,7 @@ pub enum FromDialog {
     Cancel,
 }
 
-/// What Core tells the GUI's thread.
+/// What Core tells the settings dialog.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ToDialog {
     /// Open the window at this page, or bring it there.

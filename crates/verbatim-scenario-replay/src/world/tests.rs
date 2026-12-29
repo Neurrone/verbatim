@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::convert::Infallible;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
+use verbatim_config::dialog::MenuAt;
 use verbatim_config::dialog::ToDialog;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
@@ -22,9 +23,9 @@ use verbatim_recording::threads;
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::program::{Ends, Shape as Step, Shapes, Spot};
 use verbatim_windows_calls::api::{
-    Ancestor, GuiThreadOf, Injected, LinkApi, MenuApi, MenuAt, MenuEnded, MenuObjects, MenuPosted,
-    Misses, ProcessApi, ProcessObjects, Recorded, Replayed, ShellApi, Signalled, TestFault,
-    ThreadWindows, UiaObjects, WindowOwner, WindowsApi,
+    Ancestor, GuiThreadOf, Injected, LinkApi, MenuApi, MenuEnded, MenuObjects, MenuPosted, Misses,
+    ProcessApi, ProcessObjects, Recorded, Replayed, ShellApi, Signalled, TestFault, ThreadWindows,
+    UiaObjects, WindowOwner, WindowsApi,
 };
 use verbatim_windows_calls::api::{Call, UiaCall};
 use verbatim_windows_calls::object::ObjectId;

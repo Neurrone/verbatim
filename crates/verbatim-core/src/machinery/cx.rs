@@ -21,6 +21,7 @@ use verbatim_protocol::peer::walk::WalkStop;
 use verbatim_protocol::peer::{
     Answers, Asks, NodeApi, NodeRef, NotRead, PropertySet, StepFailed, Subject, Time, Unanswered,
 };
+use verbatim_settings::dialog::ToGui;
 
 use super::as_of::{AsOf, JudgesIs, JudgesStill};
 use super::commands::{Chord, Emulated};
@@ -398,10 +399,9 @@ impl Cx {
         });
     }
 
-    /// Opens Verbatim's menu, as NVDA's `gui.showGui` does
-    /// (`gui/__init__.py` 202 to 207, 939 to 940).
-    pub fn show_menu(&mut self) {
-        self.with(true, |shared| shared.effects.push(Effect::ShowMenu));
+    /// Has the GUI's thread told `told`.
+    pub fn tell_gui(&mut self, told: ToGui) {
+        self.with(true, |shared| shared.effects.push(Effect::Gui(told)));
     }
 
     /// Speaks the announcement of the committed focus `focus`, unless there

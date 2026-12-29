@@ -7,21 +7,19 @@ use std::time::Instant;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, SendError, Sender, bounded, unbounded};
 
-use verbatim_config::dialog::ToDialog;
+use verbatim_config::dialog::ToGui;
 
 use crate::bridge::ffi;
 use crate::gui_core::GuiCore;
 use crate::lifecycle::Lifecycle;
-use crate::of_core::{ListOutputs, OfCore, TellCore};
-use crate::{GuiError, Placement, gui_thread, run_loop, shell_text};
+use crate::of_core::{GuiOutside, OfCore};
+use crate::{GuiError, gui_thread, run_loop, shell_text};
 
 /// A message on the GUI's channel.
 #[derive(Debug)]
 pub(super) enum GuiMessage {
-    /// Pop the menu, as this says.
-    ShowMenu(Placement),
-    /// What Core tells the settings dialog.
-    Dialog(Box<ToDialog>),
+    /// What Core tells the GUI.
+    Told(ToGui),
     /// Shut the GUI down; the token is dropped once the shutdown has
     /// removed the tray icon and ended the nested loops.
     Shutdown(EndToken),
@@ -93,22 +91,17 @@ pub enum LoopEnd {
     Unasked,
 }
 
-/// Core's handle on its GUI, made before the GUI runs: it can only pop the
-/// menu, tell the settings dialog something or end the GUI. Cloneable and `Send`.
+/// Core's handle on its GUI, made before the GUI runs: it can only tell
+/// the GUI something or end it. Cloneable and `Send`.
 #[derive(Clone, Debug)]
 pub struct MenuHandle {
     sender: Sender<GuiMessage>,
 }
 
 impl MenuHandle {
-    /// Asks the GUI to pop the menu, as `at` says.
-    pub fn show(&self, at: Placement) -> Posted {
-        post(&self.sender, GuiMessage::ShowMenu(at))
-    }
-
-    /// Tells the settings dialog `told`.
-    pub fn tell(&self, told: Box<ToDialog>) -> Posted {
-        post(&self.sender, GuiMessage::Dialog(told))
+    /// Tells the GUI `told`.
+    pub fn tell(&self, told: ToGui) -> Posted {
+        post(&self.sender, GuiMessage::Told(told))
     }
 
     /// Asks the GUI to shut down: its tray icon removed, its nested loops
@@ -138,20 +131,19 @@ pub fn menu() -> (MenuHandle, MenuLoop) {
 }
 
 impl MenuLoop {
-    /// Runs the GUI on the calling thread until its loop ends, calling `tell`
-    /// on this thread with what the user asks of Core, and `list_outputs` as the page
-    /// of the audio devices is first shown.
+    /// Runs the GUI on the calling thread until its loop ends, calling `outside` on
+    /// this thread.
     ///
     /// # Errors
     ///
     /// Returns [`GuiError`] if wxWidgets fails to initialize, or if the GUI
     /// has already run in this process.
-    pub fn run(self, tell: TellCore, list_outputs: ListOutputs) -> Result<LoopEnd, GuiError> {
+    pub fn run(self, outside: GuiOutside) -> Result<LoopEnd, GuiError> {
         let gui = gui_thread()?;
         let core = GuiCore {
             gui,
             receiver: self.receiver,
-            of_core: OfCore::new(tell, list_outputs),
+            of_core: OfCore::new(outside),
             lifecycle: RefCell::new(Lifecycle::new()),
         };
         let text = shell_text();

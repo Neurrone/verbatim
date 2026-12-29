@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{PassRecorder, SoundClosed};
-use verbatim_config::dialog::ToDialog;
+use verbatim_config::dialog::ToGui;
 use verbatim_core::commands::hook_rules;
 use verbatim_gui::MenuHandle;
 use verbatim_input::{HookTable, TableGeneration, ToHook};
@@ -20,7 +20,7 @@ use verbatim_recording::line::PartName;
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, carrier};
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::FromCore;
-use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
+use verbatim_windows_calls::api::{Held, MenuApi, MenuEnded, MenuPosted, Recorded, tell_gui};
 
 use super::to_core::{Inboxes, Item};
 use crate::harness::Keyboard;
@@ -96,11 +96,8 @@ pub trait Devices {
     /// plays.
     fn passes(&self) -> Option<PassRecorder>;
 
-    /// Asks the GUI to pop Verbatim's menu, as `at` says.
-    fn show_menu(&mut self, at: MenuAt) -> MenuPosted;
-
-    /// Tells the settings dialog `told`.
-    fn tell_dialog(&mut self, told: Box<ToDialog>) -> MenuPosted;
+    /// Tells the GUI's thread `told`.
+    fn tell_gui(&mut self, told: &ToGui) -> MenuPosted;
 
     /// Asks the GUI to end, its end to be waited for up to `within` by
     /// [`Devices::menu_ended`], which takes the end this gives.
@@ -120,20 +117,8 @@ impl Menu {
         Self(Recorded::new(Gui::new(menu), recorder))
     }
 
-    #[expect(
-        clippy::borrowed_box,
-        reason = "the recorded call takes its content by reference, as the message has it"
-    )]
-    fn tell(&mut self, told: &Box<ToDialog>) -> MenuPosted {
-        let result = self.0.tell(told);
-        match result {
-            Ok(answer) => answer,
-            Err(never) => match never {},
-        }
-    }
-
-    fn show(&mut self, at: MenuAt) -> MenuPosted {
-        let result = self.0.show(&at);
+    fn tell(&mut self, told: &ToGui) -> MenuPosted {
+        let result = tell_gui(&mut self.0, told);
         match result {
             Ok(answer) => answer,
             Err(never) => match never {},
@@ -385,12 +370,8 @@ impl Devices for Attached {
         self.speech.passes()
     }
 
-    fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
-        self.menu.show(at)
-    }
-
-    fn tell_dialog(&mut self, told: Box<ToDialog>) -> MenuPosted {
-        self.menu.tell(&told)
+    fn tell_gui(&mut self, told: &ToGui) -> MenuPosted {
+        self.menu.tell(told)
     }
 
     fn end_menu(&mut self, within: Duration) -> MenuEnding {
@@ -511,12 +492,8 @@ impl Devices for Detached {
         self.passes.clone()
     }
 
-    fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
-        self.menu.show(at)
-    }
-
-    fn tell_dialog(&mut self, told: Box<ToDialog>) -> MenuPosted {
-        self.menu.tell(&told)
+    fn tell_gui(&mut self, told: &ToGui) -> MenuPosted {
+        self.menu.tell(told)
     }
 
     fn end_menu(&mut self, within: Duration) -> MenuEnding {

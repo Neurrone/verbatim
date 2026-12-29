@@ -146,7 +146,7 @@ fn a_timed_job_and_a_direct_job_holding_presses() {
     let holds = [r#""direct":[{"Timed""#, r#""Runs""#, r#""Gui":"ShowGui""#];
     let (mut kept, mut restored) = twins(make, &holds);
     let direct = alike(kept.pass(SOON), restored.pass(SOON));
-    assert_eq!(direct, ["show menu"]);
+    assert_eq!(direct, ["Menu(CentreOfDesktop)"]);
     // The press count, written as a pressed command's entry starts.
     let pressed = |rig: &mut Rig| {
         let press = Press::new(
@@ -164,7 +164,10 @@ fn a_timed_job_and_a_direct_job_holding_presses() {
         let fired = rig.pass(SOON);
         fired.and(rig.pass(PUMP_MAX_DELAY))
     };
-    assert_eq!(alike(timed(&mut kept), timed(&mut restored)), ["show menu"]);
+    assert_eq!(
+        alike(timed(&mut kept), timed(&mut restored)),
+        ["Menu(CentreOfDesktop)"]
+    );
     ends_alike(&mut kept, &mut restored);
 }
 
@@ -278,7 +281,7 @@ fn an_utterance_sent_with_a_mark() {
     let reached = |rig: &mut Rig| rig.step(mark_reached(1, SpeechMark(1), rig.now));
     alike(reached(&mut kept), reached(&mut restored)).clear();
     let shown = alike(kept.pass(PUMP_MAX_DELAY), restored.pass(PUMP_MAX_DELAY));
-    assert_eq!(shown, ["show menu"]);
+    assert_eq!(shown, ["Menu(CentreOfDesktop)"]);
     ends_alike(&mut kept, &mut restored);
 }
 

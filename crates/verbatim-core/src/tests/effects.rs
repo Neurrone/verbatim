@@ -22,7 +22,7 @@ use verbatim_protocol::peer::{
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 use verbatim_rule_types::{ListenerRules, WindowRules};
 
-use verbatim_settings::dialog::{ChangeNumber, Problem, ToDialog, WaitingKeep};
+use verbatim_settings::dialog::{ChangeNumber, Problem, ToDialog, ToGui, WaitingKeep};
 
 use super::inputs::{reasons, vitals, watched};
 use super::rig::{Did, Rig, Synthesizer, number, stray};
@@ -66,7 +66,6 @@ impl Rig {
                 answer.give();
                 said
             }
-            Effect::ShowMenu => "show menu".to_owned(),
             Effect::Reminded => "reminded".to_owned(),
             Effect::Play(sounded) => {
                 self.played.push(sounded.trace());
@@ -101,7 +100,7 @@ impl Rig {
             }
             // Any other is shown as it is, so that a new act has no arm here.
             Effect::Act(act) => format!("{act:?}"),
-            Effect::Dialog(told) => {
+            Effect::Gui(ToGui::Dialog(told)) => {
                 let told = match *told {
                     ToDialog::Show { page, shown } => {
                         self.dialog = Some(shown);
@@ -121,6 +120,7 @@ impl Rig {
                 };
                 format!("dialog {told}")
             }
+            Effect::Gui(told) => format!("{told:?}"),
             Effect::Tell(Tell::OutpostEnded(run, end)) => {
                 self.outposts_ended.push((run, end));
                 return None;

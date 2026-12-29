@@ -741,7 +741,10 @@ fn verbatim_v_runs_show_gui_and_shows_the_menu() {
         KeySpeech::Cancels,
         false,
     );
-    assert_eq!(rig.step(Input::Pressed(press, runs)), ["show menu"]);
+    assert_eq!(
+        rig.step(Input::Pressed(press, runs)),
+        ["Menu(CentreOfDesktop)"]
+    );
     assert!(rig.idle());
 }
 

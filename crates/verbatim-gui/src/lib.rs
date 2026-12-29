@@ -7,9 +7,9 @@
 //! module). It runs on the process's main thread.
 //!
 //! Its entry is [`menu`], whose [`MenuHandle`] is made before the GUI runs and can
-//! only show the menu, tell the settings dialog what Core says or end the GUI, and
-//! whose [`MenuLoop::run`] runs the loop, telling Core through the closure it is
-//! given what the user asks for ([`FromGui`]; ADR 0007, "The rewrite"). The
+//! only tell the GUI what Core says or end it, and
+//! whose [`MenuLoop::run`] runs the loop, telling Core through the
+//! [`GuiOutside`] it is given what the user asks for ([`FromGui`]; ADR 0007, "The rewrite"). The
 //! settings dialog and Select Synthesizer are built from
 //! `verbatim_settings::pages`; the `dialog` module holds their state
 //! (`books/dev/src/explanation/design/settings.md`).
@@ -118,29 +118,17 @@ use std::fmt;
 
 use bridge::ffi;
 use gui_thread::GuiThread;
+use verbatim_config::dialog::MenuAt;
 
 pub(crate) use gui_core::GuiCore;
 pub use menu_loop::{Ended, Ending, LoopEnd, MenuHandle, MenuLoop, Posted, menu};
-pub use of_core::{FromGui, ListOutputs, TellCore};
+pub use of_core::{FromGui, GuiOutside, ListOutputs, TellCore};
 
-/// Where Verbatim's menu pops: NVDA's two ways (`gui/__init__.py` 202 to
-/// 207 and 763 to 775).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Placement {
-    /// At the desktop's centre: the pointer is moved there first, and the
-    /// menu pops at it, as NVDA's `showGui` does for NVDA+N.
-    CentreOfDesktop,
-    /// At the pointer, as a click on the tray icon pops it.
-    Pointer,
-}
-
-impl Placement {
-    /// The bridge's form.
-    const fn pop_at(self) -> ffi::PopAt {
-        match self {
-            Self::CentreOfDesktop => ffi::PopAt::CentreOfDesktop,
-            Self::Pointer => ffi::PopAt::Pointer,
-        }
+/// Where the menu pops, in the bridge's form.
+const fn pop_at(at: MenuAt) -> ffi::PopAt {
+    match at {
+        MenuAt::CentreOfDesktop => ffi::PopAt::CentreOfDesktop,
+        MenuAt::Pointer => ffi::PopAt::Pointer,
     }
 }
 

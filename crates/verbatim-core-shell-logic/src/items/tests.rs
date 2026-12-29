@@ -3,7 +3,7 @@
 
 use std::convert::Infallible;
 
-use verbatim_config::dialog::ToDialog;
+use verbatim_config::dialog::ToGui;
 use verbatim_core::{
     ChildKind, DumpAnswer, Exit, Idleness, Input, LaunchTicket, Leaving, Posted, ReloadAnswer,
     Reply, ShellAct, Ticketed, ToChild,
@@ -20,7 +20,7 @@ use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::desk::{Desk, Process, Window};
 use verbatim_windows_calls::api::{
-    Hands, Injected, MenuAt, MenuPosted, Misses, Recorded, Sends, ShellApi, Signalled, TestFault,
+    Hands, Injected, MenuPosted, Misses, Recorded, Sends, ShellApi, Signalled, TestFault,
     WindowOwner,
 };
 use verbatim_windows_calls::json::Body;
@@ -289,12 +289,7 @@ impl Outside for Noting {
         (&mut self.windows, &self.ignored)
     }
 
-    fn show_menu(&mut self, at: MenuAt) -> Result<MenuPosted, Infallible> {
-        self.see(at);
-        Ok(MenuPosted::Taken)
-    }
-
-    fn tell_dialog(&mut self, told: Box<ToDialog>) -> Result<MenuPosted, Infallible> {
+    fn tell_gui(&mut self, told: &ToGui) -> Result<MenuPosted, Infallible> {
         self.see(told);
         Ok(MenuPosted::Taken)
     }

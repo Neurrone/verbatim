@@ -9,13 +9,15 @@ use std::io::Read as _;
 use std::os::windows::io::AsRawHandle as _;
 use std::process::{Command, Stdio};
 
+use verbatim_config::dialog::{MenuAt, ToGui};
 use verbatim_faults::{Fault, arm};
 use verbatim_process::panics::{Policy, install};
+
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::WaitForSingleObject;
 
 use super::GuiFault;
-use crate::{Placement, menu};
+use crate::{GuiOutside, menu};
 
 /// Set in a child to the case it runs.
 const CHILD: &str = "VERBATIM_GUI_TERMINATE_TEST_CHILD";
@@ -39,11 +41,8 @@ fn run_child(fault: GuiFault) -> ! {
     install(Policy::Core { release });
     let _armed = arm(Fault::GuiFails, move |at: &GuiFault| *at == fault, 1);
     let (handle, menu_loop) = menu();
-    let _ = handle.show(Placement::Pointer);
-    let ended = menu_loop.run(
-        Box::new(|told| panic!("nothing asks Core for anything: {told:?}")),
-        Box::new(|| Ok(Vec::new())),
-    );
+    let _ = handle.tell(ToGui::Menu(MenuAt::Pointer));
+    let ended = menu_loop.run(GuiOutside::unasked());
     panic!("the GUI's loop returned: {ended:?}");
 }
 

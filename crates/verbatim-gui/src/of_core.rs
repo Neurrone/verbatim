@@ -33,10 +33,35 @@ pub type TellCore = Box<dyn Fn(FromGui) + Send>;
 /// answer.
 pub type ListOutputs = Box<dyn Fn() -> Result<Vec<ListedOutput>, AudioError> + Send>;
 
+/// All that the GUI calls outside itself, each on its own thread.
+pub struct GuiOutside {
+    /// Told what the user asks of Core.
+    pub tell: TellCore,
+    /// Asked for the audio devices as their page is first shown.
+    pub list_outputs: ListOutputs,
+}
+
+impl GuiOutside {
+    /// For a test that uses none of it: no audio device.
+    ///
+    /// # Panics
+    ///
+    /// Never itself: what it makes does, on the GUI's thread, at anything told to
+    /// Core.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    #[expect(clippy::panic, reason = "for tests alone")]
+    pub fn unasked() -> Self {
+        Self {
+            tell: Box::new(|told| panic!("nothing asks Core for anything: {told:?}")),
+            list_outputs: Box::new(|| Ok(Vec::new())),
+        }
+    }
+}
+
 /// What only the GUI that runs for Core holds.
 pub(super) struct OfCore {
-    tell: TellCore,
-    list_outputs: ListOutputs,
+    outside: GuiOutside,
     /// No borrow is held across a call into C++ ([`GuiCore`]).
     dialog: RefCell<Dialog>,
     /// What Core has told the settings dialog and that has not taken, in order
@@ -47,10 +72,9 @@ pub(super) struct OfCore {
 }
 
 impl OfCore {
-    pub(super) const fn new(tell: TellCore, list_outputs: ListOutputs) -> Self {
+    pub(super) const fn new(outside: GuiOutside) -> Self {
         Self {
-            tell,
-            list_outputs,
+            outside,
             dialog: RefCell::new(Dialog::new()),
             told: RefCell::new(Vec::new()),
             later: RefCell::new(VecDeque::new()),
@@ -64,7 +88,7 @@ impl OfCore {
 
     fn say(&self, said: Option<FromDialog>) {
         if let Some(said) = said {
-            (self.tell)(FromGui::Dialog(said));
+            (self.outside.tell)(FromGui::Dialog(said));
         }
     }
 
@@ -108,11 +132,11 @@ impl Act for Acting<'_> {
     }
 
     fn quit(&self) {
-        (self.0.of_core.tell)(FromGui::Quit);
+        (self.0.of_core.outside.tell)(FromGui::Quit);
     }
 
     fn blocked(&self) {
-        (self.0.of_core.tell)(FromGui::Blocked);
+        (self.0.of_core.outside.tell)(FromGui::Blocked);
     }
 }
 
@@ -267,7 +291,7 @@ impl GuiCore {
     /// The page of the audio devices is being built, which it is once in the window's
     /// life: what it shows of those Windows has now.
     pub(super) fn list_audio_devices(&self) -> ffi::DevicesShown {
-        let listed = (self.of_core.list_outputs)().inspect_err(|error| {
+        let listed = (self.of_core.outside.list_outputs)().inspect_err(|error| {
             log::warning!(
                 Category::Gui,
                 %error, "Windows could not list the audio output devices"
@@ -410,13 +434,12 @@ mod tests {
 
     use verbatim_config::ConfigValue;
     use verbatim_config::dialog::{
-        Change, ChangeNumber, Choice, Notice, Problem, SettingAt, Words,
+        Change, ChangeNumber, Choice, MenuAt, Notice, Problem, SettingAt, ToGui, Words,
     };
 
     use verbatim_model::synth::{RunningSynth, SynthId};
 
     use super::*;
-    use crate::Placement;
     use crate::gui_thread::GuiThread;
     use crate::lifecycle::Lifecycle;
     use crate::menu_loop::{Ended, MenuHandle, Posted, menu};
@@ -439,14 +462,17 @@ mod tests {
 
     fn held(list: ListOutputs) -> (GuiCore, Receiver<FromGui>, MenuHandle) {
         let (said, heard) = channel();
-        let tell: TellCore = Box::new(move |told| said.send(told).expect("heard"));
+        let outside = GuiOutside {
+            tell: Box::new(move |told| said.send(told).expect("heard")),
+            list_outputs: list,
+        };
         let (core, menu) = menu();
         let gui = GuiCore {
             // SAFETY: no window exists in this process's tests, and each call these
             // make into the C++ layer returns at once where there is none.
             gui: unsafe { GuiThread::new() },
             receiver: menu.receiver,
-            of_core: OfCore::new(tell, list),
+            of_core: OfCore::new(outside),
             lifecycle: RefCell::new(Lifecycle::new()),
         };
         (gui, heard, core)
@@ -547,9 +573,9 @@ mod tests {
             },
             ToDialog::Notice(Notice::SettingsFileFailed),
         ] {
-            assert_eq!(core.tell(Box::new(told)), Posted::Taken);
+            assert_eq!(core.tell(told.into()), Posted::Taken);
             // The menu's own loop drains too, and one asked for under it is no other.
-            assert_eq!(core.show(Placement::Pointer), Posted::Taken);
+            assert_eq!(core.tell(ToGui::Menu(MenuAt::Pointer)), Posted::Taken);
             gui.drain();
         }
         assert!(selecting(), "the window stays under the menu");
@@ -578,7 +604,7 @@ mod tests {
         window_open(&gui);
         assert!(gui.lifecycle.borrow_mut().request_menu());
         let notice = ToDialog::Notice(Notice::SettingsFileFailed);
-        assert_eq!(core.tell(Box::new(notice)), Posted::Taken);
+        assert_eq!(core.tell(notice.into()), Posted::Taken);
         let ending = core.end();
         gui.drain();
         assert_eq!(ending.wait(std::time::Instant::now()), Ended::Gone);
@@ -671,7 +697,7 @@ mod tests {
         let (gui, heard, core) = driven();
         assert!(gui.lifecycle.borrow_mut().request_menu());
         let notice = ToDialog::Notice(Notice::SettingsFileFailed);
-        assert_eq!(core.tell(Box::new(notice)), Posted::Taken);
+        assert_eq!(core.tell(notice.into()), Posted::Taken);
         gui.drain();
         gui.menu_chosen(ffi::MenuChoice::Settings);
         assert!(heard.try_recv().is_ok(), "the page is asked for");
@@ -687,7 +713,7 @@ mod tests {
                 synthesizer: Some(espeak()),
             },
         };
-        assert_eq!(core.tell(Box::new(show)), Posted::Taken);
+        assert_eq!(core.tell(show.into()), Posted::Taken);
         gui.drain();
         assert!(gui.of_core.dialog.borrow().is_open());
         assert!(!gui.of_core.has_waiting(), "the box was shown");

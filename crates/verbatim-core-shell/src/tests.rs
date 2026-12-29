@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 
-use verbatim_config::dialog::ToDialog;
+use verbatim_config::dialog::ToGui;
 use verbatim_core::Exit;
 use verbatim_core::commands::hook_rules;
 use verbatim_core::commands::{Refused, Resolved};
@@ -43,8 +43,7 @@ use verbatim_test_log::{Line, logged};
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::desk::{Desk, NO_PROCESS, Process};
 use verbatim_windows_calls::api::{
-    Hands, LiveTurns, MenuAt, MenuPosted, Opened, Recorded, Sends, Stamp, Stamped, TestFault, Turn,
-    Untaken,
+    Hands, LiveTurns, MenuPosted, Opened, Recorded, Sends, Stamp, Stamped, TestFault, Turn, Untaken,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
@@ -398,12 +397,8 @@ impl Outside for Commits {
         None
     }
 
-    fn show_menu(&mut self, at: MenuAt) -> Result<MenuPosted, Infallible> {
-        panic!("no menu is asked for: {at:?}")
-    }
-
-    fn tell_dialog(&mut self, told: Box<ToDialog>) -> Result<MenuPosted, Infallible> {
-        panic!("the settings dialog is told nothing: {told:?}")
+    fn tell_gui(&mut self, told: &ToGui) -> Result<MenuPosted, Infallible> {
+        panic!("the GUI is told nothing: {told:?}")
     }
 
     fn ticket<T: Ticketed>(&mut self, named: T) -> Result<T, Exit> {

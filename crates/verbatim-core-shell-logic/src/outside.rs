@@ -3,7 +3,7 @@
 //! rules over it are [`crate::items`]' and [`crate::effects`]' alone, so none
 //! is written twice.
 
-use verbatim_config::dialog::ToDialog;
+use verbatim_config::dialog::ToGui;
 #[cfg(doc)]
 use verbatim_core::Posted;
 use verbatim_core::{
@@ -16,7 +16,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
-    Hands, Injected, MenuAt, MenuPosted, Sends, ShellApi, Signalled, TestFault, Witnessed,
+    Hands, Injected, MenuPosted, Sends, ShellApi, Signalled, TestFault, Witnessed,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
@@ -107,19 +107,12 @@ pub trait Outside {
     /// named one.
     fn ready_event(&self) -> Option<Utf16>;
 
-    /// Asks the GUI to pop Verbatim's menu, as `at` says.
+    /// Has the GUI's thread told `told`: whether the GUI took it.
     ///
     /// # Errors
     ///
     /// The recording holds no such post.
-    fn show_menu(&mut self, at: MenuAt) -> Result<MenuPosted, Self::Miss>;
-
-    /// Has the GUI's thread told what Core tells the settings dialog.
-    ///
-    /// # Errors
-    ///
-    /// The recording holds no such post.
-    fn tell_dialog(&mut self, told: Box<ToDialog>) -> Result<MenuPosted, Self::Miss>;
+    fn tell_gui(&mut self, told: &ToGui) -> Result<MenuPosted, Self::Miss>;
 
     /// The ticket of an act of Core's that its answer names.
     ///
@@ -282,7 +275,7 @@ pub enum Why {
     LetsGo,
     /// It answers a client of the control plane, or makes the dump one asked for.
     /// The replay has no client. The post of the menu that an `OpenMenu` asks for is
-    /// held as a call ([`Outside::show_menu`]).
+    /// held as a call ([`Outside::tell_gui`]).
     ///
     /// Not noticed: a client told something else, or nothing, and a dump not made.
     AnswersAClient,
@@ -330,10 +323,8 @@ pub enum Told {
     Ready,
     /// The harness's ready event of this name was set, or could not be.
     ReadySet(Utf16, Signalled),
-    /// What became of the menu a command asked for.
-    MenuShown(MenuPosted),
-    /// What became of what the settings dialog was told.
-    DialogTold(MenuPosted),
+    /// What the GUI's thread was told for an effect, and what became of it.
+    GuiTold(ToGui, MenuPosted),
     /// What Windows took of the keys sent.
     KeysSent(Injected),
     /// What Windows took of the keys released at Core's exit.

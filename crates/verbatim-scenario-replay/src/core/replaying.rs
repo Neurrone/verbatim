@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
-use verbatim_config::dialog::ToDialog;
+use verbatim_config::dialog::ToGui;
 use verbatim_core::Exit;
 use verbatim_core::{
     ActTicket, Decision, DumpAnswer, Idleness, ReloadAnswer, Reply, ShellAct, Ticketed, ToChild,
@@ -31,7 +31,7 @@ use verbatim_speech::reducer::{FromCore, Say, ToSpeech};
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
-    Hands, MenuApi as _, MenuAt, MenuPosted, Missed, Replayed, Sends, ShellApi as _, TestFault,
+    Hands, MenuApi as _, MenuPosted, Missed, Replayed, Sends, ShellApi as _, TestFault, tell_gui,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::object::ObjectId;
@@ -315,12 +315,8 @@ impl Outside for Replaying {
         (&mut self.windows, &self.facts.ignored)
     }
 
-    fn show_menu(&mut self, at: MenuAt) -> Result<MenuPosted, Missed> {
-        self.menu.show(&at)
-    }
-
-    fn tell_dialog(&mut self, told: Box<ToDialog>) -> Result<MenuPosted, Missed> {
-        self.menu.tell(&told)
+    fn tell_gui(&mut self, told: &ToGui) -> Result<MenuPosted, Missed> {
+        tell_gui(&mut self.menu, told)
     }
 
     fn ticket<T: Ticketed>(&mut self, named: T::Name) -> Result<T, Stopped> {
@@ -499,8 +495,7 @@ impl Outside for Replaying {
             | Told::Opened(..)
             | Told::Ready
             | Told::ReadySet(..)
-            | Told::MenuShown(_)
-            | Told::DialogTold(_)
+            | Told::GuiTold(..)
             | Told::KeysSent(_)
             | Told::KeysReleased { .. } => None,
         };

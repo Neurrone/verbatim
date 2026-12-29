@@ -3,6 +3,7 @@
 //! the settings (3725 to 3732). They live here until the extensions phase places NVDA's global commands.
 
 use verbatim_input::KeyUse;
+use verbatim_settings::dialog::{MenuAt, ToGui};
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda, Ours};
 
@@ -82,13 +83,14 @@ pub const COMMANDS: &[Command] = &[
     ),
 ];
 
-/// `script_showGui`: the menu is opened, NVDA's `gui.showGui`, which moves the
+/// `script_showGui`: the menu is opened, NVDA's `gui.showGui` (`gui/__init__.py`
+/// 202 to 207, 939 to 940), which moves the
 /// pointer to the desktop's centre and pops the menu there; Core's shell does
 /// both as it applies the effect. NVDA's block while a modal dialog is open is
 /// the GUI's own.
 fn show_gui(mut cx: Cx, _press: Pressed) -> Running {
     Box::pin(async move {
-        cx.show_menu();
+        cx.tell_gui(ToGui::Menu(MenuAt::CentreOfDesktop));
         Ok(())
     })
 }

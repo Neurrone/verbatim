@@ -12,9 +12,9 @@ use verbatim_protocol::peer::{
     FromListener, FromOutpost, PeerGeneration, ProcessRun, RequestNumber,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
+use verbatim_settings::dialog::ToGui;
 
 use verbatim_settings::Rendering;
-use verbatim_settings::dialog::ToDialog;
 
 use super::Leaving;
 use super::acts::{Posted, ShellAct, Tell};
@@ -176,17 +176,14 @@ pub enum Effect {
     Ready,
     /// Answer a control request now.
     Answer(harness::Answer),
-    /// Open Verbatim's menu at the desktop's centre, as NVDA's `showGui`
-    /// does (`gui/__init__.py` 202 to 207).
-    ShowMenu,
+    /// Tell the GUI's thread this.
+    Gui(ToGui),
     /// Give the keyboard hook a table of these rules, in place of the one it has:
     /// asked in the step that changes a setting they come from, by the one function
     /// that replaces the settings file. Core's shell numbers the table.
     // TODO(port): asked too when extensions or the user's map change the commands
     // (docs/roadmap/keys.md).
     KeyTable(Box<verbatim_input::HookRules>),
-    /// Tell the settings dialog this.
-    Dialog(Box<ToDialog>),
     /// What the shell asked to be reminded of by [`Input::Remind`] is due.
     Reminded,
     /// Play this sound.
@@ -320,13 +317,12 @@ impl Effect {
             | Self::Check(_)
             | Self::Ready
             | Self::Answer(_)
-            | Self::ShowMenu
+            | Self::Gui(_)
             | Self::Speech(_)
             | Self::SendKeys(_)
             | Self::ReleaseAtExit(_)
             | Self::Reminded
             | Self::KeyTable(_)
-            | Self::Dialog(_)
             | Self::Press(_)
             | Self::AbandonWork(_) => None,
         }
@@ -358,9 +354,8 @@ impl Effect {
             | Self::AbandonWork(_)
             | Self::Ready
             | Self::Answer(_)
-            | Self::ShowMenu
+            | Self::Gui(_)
             | Self::KeyTable(_)
-            | Self::Dialog(_)
             | Self::Reminded
             | Self::Play(_)
             | Self::Tell(_) => None,

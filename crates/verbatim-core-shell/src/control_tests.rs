@@ -5,11 +5,11 @@
 use std::thread::{JoinHandle, ThreadId};
 use std::time::Duration;
 
-use verbatim_config::dialog::ToDialog;
+use verbatim_config::dialog::ToGui;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamp, Stamped, testing::by};
-use verbatim_windows_calls::api::{Hands, LiveTurns, MenuAt, MenuEnded, MenuPosted, Turn};
+use verbatim_windows_calls::api::{Hands, LiveTurns, MenuEnded, MenuPosted, Turn};
 
 use verbatim_control::client::Client;
 use verbatim_control::plane::{ABANDONED, Broadcast, PlaneInbox};
@@ -390,12 +390,8 @@ impl Devices for Noting {
         None
     }
 
-    fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
-        panic!("no test shows the menu: {at:?}");
-    }
-
-    fn tell_dialog(&mut self, told: Box<ToDialog>) -> MenuPosted {
-        panic!("no test tells the settings dialog: {told:?}");
+    fn tell_gui(&mut self, told: &ToGui) -> MenuPosted {
+        panic!("no test tells the GUI: {told:?}");
     }
 
     fn end_menu(&mut self, _: std::time::Duration) {

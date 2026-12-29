@@ -3,13 +3,14 @@
 
 use std::time::Duration;
 
+use verbatim_config::dialog::{MenuAt, ToGui};
 use verbatim_core::{ControlInput, HarnessNumber, Input, Leaving, ShellAct};
 use verbatim_input::{FromHook, ToHook};
 use verbatim_model::Message;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::speech::{FromSpeech, SpeechAnswer};
-use verbatim_windows_calls::api::{Hands, MenuAt, Sends};
+use verbatim_windows_calls::api::{Hands, Sends};
 
 use crate::Windows as _;
 use crate::inbox::{Control, Item, Parts, Stop, Waking};
@@ -206,7 +207,7 @@ fn controlled<O: Outside, D: Steps>(
         // As a click on the tray icon: at the pointer, without Core's queue
         // (`verbatim_control_protocol::Request::OpenMenu`).
         Control::OpenMenu(reply) => {
-            let posted = outside.show_menu(MenuAt::Pointer)?;
+            let posted = outside.tell_gui(&ToGui::Menu(MenuAt::Pointer))?;
             outside.menu_told(reply, posted);
             Vec::new()
         }

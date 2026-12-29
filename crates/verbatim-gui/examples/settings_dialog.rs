@@ -41,10 +41,10 @@ use std::time::Duration;
 use verbatim_audio::{AudioError, ListedOutput};
 use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{
-    Change, Choice, FromDialog, PageId, Problem, SettingAt, Shown, ToDialog, Words,
+    Change, Choice, FromDialog, PageId, Problem, SettingAt, Shown, ToDialog, ToGui, Words,
 };
 use verbatim_config::pages::{Kind, Page, windows};
-use verbatim_gui::{FromGui, menu};
+use verbatim_gui::{FromGui, GuiOutside, menu};
 use verbatim_model::synth::{RunningSynth, Setting, SettingId, SynthId, ids};
 
 /// What becomes of each change.
@@ -220,10 +220,10 @@ fn main() {
         let (core, values) = (core.clone(), Arc::clone(&values));
         after(wait, move || {
             let shown = values.lock().unwrap().clone();
-            let _ = core.tell(Box::new(ToDialog::Show { page, shown }));
+            let _ = core.tell(ToDialog::Show { page, shown }.into());
         });
     }
-    let _ = core.tell(Box::new(ToDialog::Show { page: first, shown }));
+    let _ = core.tell(ToDialog::Show { page: first, shown }.into());
     // Each answer held back has a share of it.
     let held = Arc::new(());
     let tell = Box::new(move |said| match said {
@@ -241,7 +241,7 @@ fn main() {
             };
             let problems = answer(outcome, changes, &mut values);
             let shown = values.clone();
-            let answer = Box::new(ToDialog::Answer {
+            let answer = ToGui::from(ToDialog::Answer {
                 number,
                 shown,
                 problems,
@@ -260,11 +260,11 @@ fn main() {
         FromGui::Quit | FromGui::Dialog(FromDialog::Cancel) => drop(core.end()),
         FromGui::Dialog(FromDialog::Open { page }) => {
             let shown = values.lock().unwrap().clone();
-            let _ = core.tell(Box::new(ToDialog::Show { page, shown }));
+            let _ = core.tell(ToDialog::Show { page, shown }.into());
         }
         FromGui::Blocked => eprintln!("refused, since a message box is up"),
     });
-    let list = Box::new(move || {
+    let list_outputs = Box::new(move || {
         if let Outcome::Unlisted = outcome {
             return Err(AudioError::Device("asked to fail".to_owned()));
         }
@@ -275,7 +275,7 @@ fn main() {
         });
         Ok(outputs.to_vec())
     });
-    match gui.run(tell, list) {
+    match gui.run(GuiOutside { tell, list_outputs }) {
         Ok(end) => eprintln!("the dialog's program ended: {end:?}"),
         Err(error) => eprintln!("the dialog's program failed: {error}"),
     }

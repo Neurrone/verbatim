@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use verbatim_model::Pid;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_settings::dialog::ToDialog;
+use verbatim_settings::dialog::{MenuAt, ToDialog, ToGui};
 
 use std::sync::Arc;
 
@@ -390,14 +390,16 @@ pub enum TestFault {
     Hang,
 }
 
-/// Where the menu pops.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MenuAt {
-    /// At the desktop's centre, as NVDA's `showGui` pops it for NVDA+N.
-    CentreOfDesktop,
-    /// At the pointer, as a click on the tray icon pops it.
-    Pointer,
+/// Posts `told` to `gui`, by the call of its kind.
+///
+/// # Errors
+///
+/// As that call.
+pub fn tell_gui<A: MenuApi>(gui: &mut A, told: &ToGui) -> Result<MenuPosted, A::Miss> {
+    match told {
+        ToGui::Menu(at) => gui.show(at),
+        ToGui::Dialog(told) => gui.tell(told),
+    }
 }
 
 /// Whether a post reached the GUI.

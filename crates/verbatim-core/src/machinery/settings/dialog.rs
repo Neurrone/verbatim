@@ -157,7 +157,7 @@ fn sent(core: &crate::Core, change: &Change, how: How, alone: bool) -> Sent {
 impl Shared {
     /// Has the dialog told `told`.
     pub(super) fn tell_dialog(&mut self, told: ToDialog) {
-        self.effects.push(Effect::Dialog(Box::new(told)));
+        self.effects.push(Effect::Gui(told.into()));
     }
 
     /// Answers the change `number` with what its windows are to show now.

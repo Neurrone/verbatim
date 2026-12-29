@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, TryRecvError};
+use verbatim_config::dialog::{MenuAt, ToGui};
 use verbatim_log::{self as log, Category};
 use verbatim_model::Tenths;
 
@@ -13,7 +14,7 @@ use crate::gui_thread::GuiThread;
 use crate::lifecycle::{BoxShown, Exit, Frame, Lifecycle};
 use crate::menu_loop::GuiMessage;
 use crate::of_core::{Acting, OfCore};
-use crate::{Placement, foreground, hidden_frame, keys, plan, tray};
+use crate::{foreground, hidden_frame, keys, plan, pop_at, tray};
 
 /// The GUI's Rust half: the state behind the widgets, and the methods the
 /// C++ layer calls when the user acts on the menu, the tray icon, the frame
@@ -156,11 +157,11 @@ impl GuiCore {
     pub(super) fn drain(&self) {
         loop {
             match self.receiver.try_recv() {
-                Ok(GuiMessage::ShowMenu(at)) => {
+                Ok(GuiMessage::Told(ToGui::Menu(at))) => {
                     self.take_told();
                     self.show_menu(at);
                 }
-                Ok(GuiMessage::Dialog(one)) => {
+                Ok(GuiMessage::Told(ToGui::Dialog(one))) => {
                     self.of_core.told(*one);
                 }
                 Ok(GuiMessage::Shutdown(token)) => {
@@ -178,7 +179,7 @@ impl GuiCore {
     /// Either button on the tray icon pops the menu at the pointer, as
     /// NVDA binds both to `onActivate` (`gui/__init__.py` 752 to 753).
     pub(super) fn tray_clicked(&self) {
-        self.show_menu(Placement::Pointer);
+        self.show_menu(MenuAt::Pointer);
     }
 
     pub(super) fn menu_chosen(&self, choice: ffi::MenuChoice) {
@@ -243,7 +244,7 @@ impl GuiCore {
 
     /// Pops the Verbatim menu as `at` says, NVDA's `onActivate` between
     /// `prePopup` and `postPopup` (`gui/__init__.py` 763 to 775).
-    fn show_menu(&self, at: Placement) {
+    fn show_menu(&self, at: MenuAt) {
         let pop = self.lifecycle.borrow_mut().request_menu();
         if !pop {
             return;
@@ -259,7 +260,7 @@ impl GuiCore {
         if crate::faults::fail_before_the_menu(self.gui) {
             return;
         }
-        let shown = self.gui.pop_menu(at.pop_at());
+        let shown = self.gui.pop_menu(pop_at(at));
         // Info, not debug: whether the popup actually showed is the first
         // fact needed when diagnosing a menu that opened silently or not at
         // all, and it fires only on an explicit user gesture, so it cannot

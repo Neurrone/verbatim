@@ -6,7 +6,7 @@ use verbatim_input::{HookTable, ToHook};
 use verbatim_protocol::peer::{PeerGeneration, Time};
 use verbatim_speech::Event;
 use verbatim_speech::reducer::{FromCore, Measured, Say};
-use verbatim_windows_calls::api::{Hands, MenuAt, Sends, ShellApi as _};
+use verbatim_windows_calls::api::{Hands, Sends, ShellApi as _};
 use verbatim_windows_calls::json::Body;
 
 use crate::Windows as _;
@@ -169,9 +169,9 @@ fn applied<O: Outside>(
                 outside.tell(Told::ReadySet(name, set));
             }
         }
-        Effect::ShowMenu => {
-            let posted = outside.show_menu(MenuAt::CentreOfDesktop)?;
-            outside.tell(Told::MenuShown(posted));
+        Effect::Gui(told) => {
+            let posted = outside.tell_gui(&told)?;
+            outside.tell(Told::GuiTold(told, posted));
         }
         Effect::SendKeys(keys) => {
             let sent = outside.acts().send_keys(&keys)?;
@@ -195,10 +195,6 @@ fn applied<O: Outside>(
                 rules: *rules,
             };
             hook(outside, ToHook::HookTable(table), by);
-        }
-        Effect::Dialog(told) => {
-            let posted = outside.tell_dialog(told)?;
-            outside.tell(Told::DialogTold(posted));
         }
     }
     Ok(())
