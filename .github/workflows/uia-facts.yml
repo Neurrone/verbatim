@@ -31,6 +31,7 @@ on:
       - "crates/verbatim-reader-rules/**"
       - "crates/verbatim-recording/**"
       - "crates/verbatim-recording-line/**"
+      - "crates/verbatim-rule-matcher/**"
       - "crates/verbatim-rule-types/**"
       - "crates/verbatim-text/**"
       - "crates/verbatim-uia/**"
