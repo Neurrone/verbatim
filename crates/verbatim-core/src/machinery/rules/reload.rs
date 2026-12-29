@@ -65,7 +65,7 @@ impl fmt::Display for NotReloaded {
 /// How a request for a reload is answered.
 pub type ReloadAnswer = Result<RulesReloaded, NotReloaded>;
 
-/// The one answer to an [`ShellAct::ReadModules`](crate::ShellAct::ReadModules), handed back in
+/// The one answer to a [`ShellAct::ReadModules`](crate::ShellAct::ReadModules), handed back in
 /// [`Input::ModulesRead`](crate::Input::ModulesRead) whether or not the
 /// folder could be read. Only a reload makes one, so the files are read for
 /// one at a time.

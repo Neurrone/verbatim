@@ -87,7 +87,7 @@ Each process is judged by its own log, and a thread's replay stops at its last l
 - **A new act outside Core's thread**: one variant of `ShellAct`, beside it its route, and its doing in the live shell. Its answer is one variant of `Posted`, which names the act's request. The replay holds every act by its line and takes every answer from its own, so it names neither. An act has a method of its own in `Outside` only where the shared body or the replay needs more of it than its line.
 - **A new Windows call**: one line in its `api!` list, which says whether it `reads` or `acts`. Leaving that out does not compile.
 - **A new message between processes**: its variant and its arms. No replay code.
-- **A new item between threads**: its variant, its route, and its arm in the one shared body.
+- **A new item between threads**: its variant, its route, and its arm in the one shared body. One of Core's inbox that the body only passes on is a variant of `Posted`, with its route and what Core does with it beside it, and no arm there.
 - **A new effect** that is no act: its variant and its arm in the one shared body. If it reaches something new outside, a method on the trait, which both sides must implement.
 - **A new thread**: a loop over shared functions with its own `Turns`, or a `Carrier` from the closed list. It needs a route for what it sends, and a line above for what only the live run has.
 - **A new field of saved state**: nothing more, where its saved form is derived.

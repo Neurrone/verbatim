@@ -64,8 +64,8 @@ pub enum ShellAct {
     /// is not watched.
     Watch(ProcessRun),
     /// Watch for this run's exit no more, since Core takes it: made by Core's shell
-    /// alone, as it takes the exit. One that the reducer made would be a defect the
-    /// shell logs, of a program not watched, and a line no recording has.
+    /// alone, as it takes the exit. No type keeps the reducer from making one: of a run
+    /// still watched, it would lose the exit, and nothing would log it.
     Unwatch(ProcessRun),
     /// Save the settings file.
     #[serde(untagged)]

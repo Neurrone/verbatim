@@ -1,7 +1,7 @@
 //! Core's acts outside its own thread as their lines are written: a hand-off's
 //! `send` line, in the turn that does the act and just before it is done
-//! ([`Acted`]). An act that is only handed on is a [`ShellAct`], which this crate
-//! names nowhere: [`Outside::act`](crate::outside::Outside::act) does it. The two
+//! ([`Acted`]). An act that is only handed on is a [`ShellAct`], and this crate names
+//! only those it makes itself: [`Outside::act`](crate::outside::Outside::act) does each. The two
 //! whose doing the shared bodies must know of are [`OwnAct`]s. An event reported is
 //! written alike, by the renderer that decides its sound
 //! (`verbatim_speech::Renderer::event`).
