@@ -473,15 +473,12 @@ fn starts(recorder: &'static Recorder) {
 /// Writes the launch of the child `number`, of this kind.
 fn launches(recorder: &'static Recorder, number: u64, kind: verbatim_core::ChildKind) {
     use verbatim_core::{LaunchTicket, ShellAct};
-    use verbatim_core_shell_logic::act::ShellActLine;
-    use verbatim_windows_calls::api::HandOff as _;
     let generation = PeerGeneration(RequestNumber(NonZeroU64::new(number).unwrap()));
     let launch = ShellAct::Launch {
         ticket: LaunchTicket::fixture(generation),
         kind,
     };
-    let line = ShellActLine(&launch);
-    let _ = recorder.send(line.route(), line);
+    let _ = recorder.send(Route::CoreToLauncher, launch);
 }
 
 /// A menu's post the recording does not hold stops Core there.
