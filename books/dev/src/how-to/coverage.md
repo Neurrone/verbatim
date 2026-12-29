@@ -81,8 +81,9 @@ Windows too, as `cargo xtask coverage gate`, with the same pinned
 cargo-llvm-cov.
 
 Under cargo-nextest each test is a process, and each profile is of the whole
-program. The gate's processes therefore merge their profiles into a few files for
-each program (`sharing_profiles` in `xtask/src/coverage/instrumented.rs`).
+program. The processes of the gate, and of the unit level on Linux, therefore merge
+their profiles into a few files for each program (`sharing_profiles` in
+`xtask/src/coverage/instrumented.rs`).
 
 ## Processes that end without exiting
 

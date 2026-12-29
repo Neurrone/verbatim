@@ -1,6 +1,6 @@
-//! A field another process must send even when its value is none: serde
-//! reads a missing `Option` field as `None` unless the field names its own
-//! reader, so such a field names [`present`].
+//! A field that must be there even when its value is none, in what another
+//! process sends or in a recorded line: serde reads a missing `Option` field as
+//! `None` unless the field names its own reader, so such a field names [`present`].
 
 use serde::{Deserialize, Deserializer};
 

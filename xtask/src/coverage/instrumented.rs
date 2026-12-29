@@ -43,7 +43,8 @@ pub(super) fn instrumented() -> Result<Variables, String> {
 /// `variables`, by which the processes of one program merge their profiles into a
 /// few files (`%m` in the name) rather than each write its own (`%p`): under
 /// cargo-nextest each test is a process, whose profile is of its whole program,
-/// so those of the gate's crates would fill gigabytes.
+/// so those of the crates the gate and the unit level on Linux test would fill
+/// gigabytes.
 pub(super) fn sharing_profiles(mut variables: Variables) -> Result<Variables, String> {
     let file = variables
         .iter_mut()

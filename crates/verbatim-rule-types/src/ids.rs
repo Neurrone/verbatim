@@ -114,6 +114,7 @@ mod tests {
             let name = ModuleName::new(good).unwrap();
             assert_eq!(name.as_str(), good);
             let written = serde_json::to_string(&name).unwrap();
+            assert_eq!(written, format!("\"{good}\""));
             assert_eq!(serde_json::from_str::<ModuleName>(&written).unwrap(), name);
         }
         for bad in [

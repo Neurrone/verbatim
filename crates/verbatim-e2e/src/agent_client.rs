@@ -21,6 +21,7 @@ mod reading;
 mod typing;
 mod windows;
 
+use std::fmt::{self, Write as _};
 use std::io::{self, BufReader};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
@@ -246,12 +247,40 @@ fn unexpected(request_name: &str, frame: &Frame) -> io::Error {
     }
 }
 
-/// The name of `request`'s kind, such as `MinimizeAll`, for an error.
+/// The name of `request`'s kind, such as `MinimizeAll`, for an error. Its fields,
+/// which may hold a file's contents, are not formatted.
 fn request_name(request: &Request) -> String {
-    let described = format!("{request:?}");
-    described
-        .split(|character: char| !character.is_alphanumeric())
-        .next()
-        .unwrap_or_default()
-        .to_owned()
+    /// What is written up to the first character of no name, where it fails, which
+    /// ends the formatting.
+    struct Name(String);
+
+    impl fmt::Write for Name {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            let end = text.find(|character: char| !character.is_alphanumeric());
+            let (name, rest) = text.split_at(end.unwrap_or(text.len()));
+            self.0.push_str(name);
+            if rest.is_empty() {
+                Ok(())
+            } else {
+                Err(fmt::Error)
+            }
+        }
+    }
+
+    let mut name = Name(String::new());
+    // It fails for every request that has fields, once its name is written.
+    let _ended = write!(name, "{request:?}");
+    name.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_is_named_by_its_kind_alone() {
+        let path = "a.txt".to_owned();
+        assert_eq!(request_name(&Request::DeleteFile { path }), "DeleteFile");
+        assert_eq!(request_name(&Request::ReadCounter), "ReadCounter");
+    }
 }
