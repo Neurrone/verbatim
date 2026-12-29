@@ -76,10 +76,10 @@ Before the first corrections are tried, since each is written from it (Dickson, 
 
 Corrections in code today that have a rule. The code goes in the change that ships its rule, or one fact has two owners.
 
-- [ ] `crates/verbatim-window-classes/src/lib.rs`:
-  - `CLASS_MAP`, `inner_name` and `normalize`: `windows-forms-class`, `atl-class`, `toolkit-edit-class`, `toolkit-rich-edit-class`, `toolkit-rich-edit-20-class`, `rich-edit-50-class` and `scintilla-class`;
-  - `GOOD`, `BAD` and `SHELL_ROOTS`: `windows-read-by-uia`, `windows-read-by-msaa` and `shell-windows-use-uia`. Core applies the last in every process, the rule in Explorer only.
-- [ ] `provider_used` in `crates/verbatim-reader-rules/src/node/choice.rs`: `list-views-by-msaa`. The code asks for the prefix `WindowsForms10.`, the rule for `WindowsForms`.
+- [x] The class map and the lists of windows read through each API:
+  - the class map and the unwrapping of a class: `windows-forms-class`, `atl-class`, `toolkit-edit-class`, `toolkit-rich-edit-class`, `toolkit-rich-edit-20-class`, `rich-edit-50-class` and `scintilla-class`;
+  - the lists: `windows-read-by-uia`, `windows-read-by-msaa` and `shell-windows-use-uia`, the last in Explorer only.
+- [x] The test for list views in `crates/verbatim-reader-rules/src/node/choice.rs`: `list-views-by-msaa`.
 - [ ] The listener's drops in `crates/verbatim-reader-rules/src/win_event.rs`: `excel-cells-proxied-events`, `ime-candidate-menus`, `desktop-and-taskbar-foreground` and `messenger-hidden-window`.
 - [ ] `facts/role.rs`, `facts/value.rs`, `facts/value_from_selection.rs` and `facts/suggestions.rs` in `crates/verbatim-reader-rules/src`: `dialogs-known-by-class`, `terminals-are-terminals` (not the console's half), `looping-selector-value`, and `search-fields-are-edit-fields` in part.
 - [ ] `value_of` in `crates/verbatim-core/src/objects/uia.rs`: `items-view-value-uia`. The reader answers the value, which a dump of the tree shows, and Core leaves it out, of the focus, its ancestors, a dialog's texts and a change of the value. `text_of` in `crates/verbatim-reader-rules/src/facts/header_text.rs` leaves it out of a cell's header text too, which the reader joins.

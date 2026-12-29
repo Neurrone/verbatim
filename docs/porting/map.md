@@ -55,8 +55,8 @@ The homes ADR 0007 and the source organization study name, and the ones that fol
 | `NVDAObjects/IAccessible/__init__.py` and its class files | `objects/iaccessible.rs`, and `objects/iaccessible/<file>.rs` for each class file | rule |
 | `NVDAObjects/UIA/__init__.py` and its class files | `objects/uia.rs`, and `objects/uia/<file>.rs` for each class file | rule |
 | `NVDAObjects/window/__init__.py` and its class files | `objects/window.rs`, and `objects/window/<file>.rs` for each class file | rule |
-| `NVDAObjects/window/__init__.py`: `windowClassMap` and `normalizeWindowClassName` | `crates/verbatim-window-classes` (`normalize`), which Core and the readers both apply | rule |
-| `UIAHandler/__init__.py`: `isUIAWindow`'s good and bad class lists, with `appModules/explorer.py`'s shell roots | `crates/verbatim-window-classes`: the verdict `by_classes`, taking its lists as an argument, and NVDA's defaults (`UiaLists::DEFAULT`). The lists become Core's data, sent to the readers, once extensions are designed, and the shell roots the built-in Explorer extension's | rule |
+| `NVDAObjects/window/__init__.py`: `windowClassMap` and `normalizeWindowClassName` | the window rules of `extensions/builtin/every-program/module.toml`, judged by `WindowJudge` in `crates/verbatim-rule-matcher`, which Core and the readers both apply | rule |
+| `UIAHandler/__init__.py`: `isUIAWindow`'s good and bad class lists, with `appModules/explorer.py`'s shell roots | the `read-with` rules of the built-in modules `every-program` and `explorer` (`extensions/builtin`), judged by `WindowJudge` | rule |
 | `eventHandler.py`: the show classes of `shouldAcceptEvent` | `crates/verbatim-window-classes` (`SHOW_CLASSES`), judged by Core's `machinery/acceptance.rs` and by the readers' hook (`crates/verbatim-reader-rules/src/win_event.rs`) | rule |
 | `config/`, `config/configSpec.py` | the `Settings` record and `crates/verbatim-config`; speech values in the speech reducer | scope |
 | `gui/` | the GUI shell (`crates/verbatim-gui`) | rule |

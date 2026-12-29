@@ -106,7 +106,7 @@ What users hear: with no extension installed, no difference. With two that corre
 
 NVDA takes a control's real class from the wrapped name by two patterns (`NVDAObjects/window/__init__.py` 25, 26, 338 to 356).
 
-Verbatim: not built. The rules `windows-forms-class` and `atl-class` will also unwrap a name with other characters than digits after `WindowsForms`, and one holding a line break.
+Verbatim: the rules `windows-forms-class` and `atl-class` also unwrap a name with other characters than digits after `WindowsForms`, and one holding a line break.
 
 What users hear: a control with such a name is read by NVDA as a plain window and by Verbatim as its inner class. No program with one is known. [The rules of extensions](../design/extension-rules.md), "Wrapped class names", has the comparison.
 
