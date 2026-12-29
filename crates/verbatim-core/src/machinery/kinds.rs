@@ -40,7 +40,7 @@ pub(crate) struct Facts {
 pub(crate) enum Runs {
     /// Those of its name, if its name has any.
     ItsNames,
-    /// None, though its name may have some: it is not ported yet.
+    /// None, though its name has some: it is not ported yet.
     NoneYet,
 }
 
@@ -97,7 +97,8 @@ impl Facts {
                 runs: Runs::ItsNames,
             }
         }
-        /// The row of a kind that is named and judged, and runs nothing yet.
+        /// The row of a kind that is named and judged, and does not run its name's
+        /// handlers yet. A kind whose name has none takes no such mark.
         const fn not_yet(row: Facts) -> Facts {
             Facts {
                 runs: Runs::NoneYet,

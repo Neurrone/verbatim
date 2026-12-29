@@ -290,9 +290,22 @@ fn role_told(told: &Cached) -> FocusRead {
 #[cfg(test)]
 mod tests {
     use verbatim_protocol::peer::EventKind as K;
-    use verbatim_protocol::peer::tell::{Changed, StateBy};
+    use verbatim_protocol::peer::tell::{Changed, EVENT_KINDS, StateBy};
 
-    use super::{Becomes, ChangedProperty, Named, becomes};
+    use super::{Becomes, ChangedProperty, Facts, Named, Runs, becomes};
+
+    /// A kind is marked as not ported yet only while its name has handlers, which it
+    /// would run without the mark: on the kind of a name with none, the mark would
+    /// silence the handlers that the name comes to have.
+    #[test]
+    fn only_a_kind_whose_name_has_handlers_is_marked_as_not_ported() {
+        for kind in EVENT_KINDS.iter().copied() {
+            if Facts::of(kind).runs == Runs::NoneYet {
+                let named = Becomes::of(Named::of(kind, None));
+                assert!(!matches!(named, Becomes::Nothing), "{kind:?}");
+            }
+        }
+    }
 
     /// Handlers are run for each property that NVDA names a change of, and none for a
     /// kind whose row says that it is not ported yet, though its name has some.
