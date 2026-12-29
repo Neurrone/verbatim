@@ -103,8 +103,9 @@ pub struct Hooked {
 }
 
 impl Hooked {
-    /// What the rules know of it, `None` for a kind that no rule can name, which
-    /// a rule for `any` kind leaves too, where NVDA's drops by class alone take
+    /// What the rules know of it, `None` for a kind that no rule is judged on (a
+    /// destroy, by `Core::supported`, or one that none can name), which a rule
+    /// for `any` kind leaves too, where NVDA's drops by class alone take
     /// it. None of these has an object id above 0 in an Excel window, where a
     /// caret's and a scroll bar's are below it, and a console's window has a
     /// class of its own.
@@ -126,9 +127,9 @@ impl Hooked {
             Told::SelectionWithin => MsaaKind::SelectionWithin,
             Told::Show => MsaaKind::Show,
             Told::Hide => MsaaKind::Hide,
-            Told::Destroy => MsaaKind::Destroy,
             Told::LiveRegionChange => MsaaKind::LiveRegionChange,
             Told::DesktopSwitch { .. }
+            | Told::Destroy
             | Told::ScrollingStart
             | Told::SwitchEnd
             | Told::SystemCaret
@@ -143,15 +144,9 @@ impl Hooked {
             | Told::ConsoleLayout => return None,
         };
         let ids = self.tell.ids;
-        // A rule knows a window's own object as its client's.
-        let object_id = if matches!(self.tell.event, Told::Destroy) {
-            objid::CLIENT
-        } else {
-            ids.object
-        };
         Some(Happened::Msaa {
             kind,
-            object_id,
+            object_id: ids.object,
             child_id: ids.child,
         })
     }

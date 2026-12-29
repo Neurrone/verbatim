@@ -150,7 +150,8 @@ impl<E: Clone> EventCheck<E> {
             kept: Vec::new(),
         };
         // Judged first by what the event brought, so that one refused by that
-        // alone, as each notification of a terminal is, has no call made for it.
+        // alone, as each notification of Windows Terminal is, has no call made by
+        // its check.
         let refused = |platform: &mut Platform<P>, walked| {
             let refused = platform.refuses(&rules.refusals, &about, walked);
             refused.unwrap_or_else(|error| {

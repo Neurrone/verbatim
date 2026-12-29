@@ -16,7 +16,7 @@ use verbatim_model::{Backend, Phrase};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_rule_matcher::{Answer, Near, RawWindow, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{
-    Event, ForPrograms, ListenerRules, Module, ModuleName, Named, ProgramName, Rule,
+    Event, ForPrograms, ListenerRules, Module, ModuleName, MsaaKind, Named, ProgramName, Rule,
     RulesGeneration, RulesInUse, UiaKind, WindowRule, WindowRules,
 };
 
@@ -87,7 +87,10 @@ impl Core {
             UiaKind::ToolTipOpen,
         ]
         .map(Event::Uia);
+        // A destroy is told with no class of its window, and Core drops each, so
+        // no rule has one to judge.
         let hooked = Event::sent_by(Backend::Msaa).into_iter();
+        let hooked = hooked.filter(|event| *event != Event::Msaa(MsaaKind::Destroy));
         let hooked = hooked.chain([Event::Uia(UiaKind::Foreground)]);
         let early: BTreeMap<_, _> = hooked
             .map(|event| (event, of_msaa.clone()))

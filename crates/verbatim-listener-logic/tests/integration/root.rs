@@ -162,7 +162,7 @@ fn an_event_names_its_rules() {
 /// The root refuses a `WinEvent` by its window's real class and its ids, for
 /// every program: Core is told nothing of it. One a rule cannot decide so, for
 /// some programs alone or by another window's class, is told, as is one whose
-/// window was not read.
+/// window was not read, and every destroy, which Core drops itself.
 #[test]
 fn the_root_refuses_an_event_by_its_class_and_ids() {
     let class = |window: &str, name: &str| serde_json::json!({"Fact": {"Class": {"Is": [window, [{"Is": [name]}]]}}});
@@ -187,6 +187,14 @@ fn the_root_refuses_an_event_by_its_class_and_ids() {
             class("Raw", "Pear"),
         ),
         refusal("Any".into(), class("Parent", "Basket")),
+        serde_json::json!({
+            "programs": "Any",
+            "rule": {
+                "module": "Test",
+                "id": "b",
+                "rule": {"ByWindow": {"events": [{"Msaa": "Destroy"}], "when": null}},
+            },
+        }),
     ]);
     let held = ListenerRules {
         refusals: serde_json::from_value(refusals).expect("refusals"),
@@ -214,6 +222,7 @@ fn the_root_refuses_an_event_by_its_class_and_ids() {
         (WinEvent::NameChange, Some("Grid"), 1),
         (WinEvent::Focus, Some("Pear"), 1),
         (WinEvent::Focus, None, 1),
+        (WinEvent::Destroy, None, 0),
     ] {
         assert!(
             is_told(event, class, object),

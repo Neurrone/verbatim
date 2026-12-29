@@ -18,6 +18,8 @@ Measured on this machine on 2026-12-07 in a release build by `measure_a_followed
 
 The check of a UI Automation notification runs ahead of a focus raised after it, and delays it by a few milliseconds at most. As Windows Terminal opens its command palette it answers no call for about 60 to 120 ms, with or without notifications, and the first call made then waits, whichever event it is for. In ten openings a side right after a listing of 5,000 lines (2026-12-25), speech followed the end of that wait by a median of 16 ms without notifications and 19 ms with them, and followed the focus's event by 92 to 132 ms without and 96 to 140 ms with. In File Explorer, none of the desktop-wide events delayed a focus past 20 ms.
 
+Those figures were taken while UI Automation's callback dropped a terminal's notifications. The rules refuse them in the event's check, so each now costs the callback the read of its process and window's hang, and then a check. That is to be measured when a terminal scenario can run.
+
 ## Event caches
 
 UI Automation fills an event registration's cache request inside the application for every event, so each request holds only what is read from it, by property id, and a read of any other id is refused (`crates/verbatim-uia/src/by_id.rs`). A reader registers its subscriptions on an element as one event handler group, in one `AddEventHandlerGroup` call, as NVDA does (`Registrar` in `crates/verbatim-reader-rules/src/registration.rs`).

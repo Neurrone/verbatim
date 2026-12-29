@@ -633,7 +633,9 @@ enum In {
     NoWindow,
     /// A window of this class, of a program of this name.
     Window(&'static str, &'static str),
-    /// The same, where the check goes on to place the element, as no rule
+    /// The same, in a parent of this class and the same program.
+    Inside(&'static str, &'static str, &'static str),
+    /// The same as `Window`, where the check goes on to place the element, as no rule
     /// refuses the event.
     Placed(&'static str, &'static str),
 }
@@ -663,7 +665,7 @@ fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
                 Ok(None),
             );
         }
-        In::Window(class, program) | In::Placed(class, program) => {
+        In::Window(class, program) | In::Placed(class, program) | In::Inside(class, program, _) => {
             world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
             let pid = Pid::of::<9000>();
             let now = WindowNow {
@@ -675,8 +677,17 @@ fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
             let key = ProcessKey::Run(ProcessRun { pid, created: 1 });
             let name = AppName::of(program);
             world.program(pid, Some(Program { key, name }));
+            let (window, above) = (WindowHandle::of::<31>(), WindowHandle::of::<30>());
+            if let In::Inside(_, _, parent) = within {
+                let parent = WindowNow {
+                    class: Class::of(parent),
+                    program: pid,
+                    ..crate::scripted::window_now()
+                };
+                world.ancestor(window, Ancestor::Parent, Some(above));
+                world.window(above, Some(parent));
+            }
             if matches!(within, In::Placed(..)) {
-                let window = WindowHandle::of::<31>();
                 world.ancestor(window, Ancestor::Root, Some(window));
                 world.ancestor(window, Ancestor::RootOwner, Some(window));
                 world.ancestor(window, Ancestor::Parent, None);
@@ -796,6 +807,39 @@ event = "refuse"
     assert!(!refused(&of_words, In::Placed("Basket", "notepad")));
     assert!(refused(&of_words, In::NoWindow));
     assert!(!refused(&pear, In::NoWindow), "its program is not known");
+}
+
+/// A refusal for every program sees the windows about the event's as the rules
+/// for the program that owns them do, its renames among them.
+#[test]
+fn a_refusal_sees_a_parent_by_the_renames_of_its_program() {
+    const RENAME: &str = r#"
+applications = ["notepad"]
+[[window-rules]]
+id = "bar"
+[window-rules.match]
+raw-window-class = "TBar"
+[window-rules.action]
+read-class-as = "Bar"
+"#;
+    const REFUSAL: &str = r#"
+applications = "any"
+[[event-rules]]
+id = "a"
+backend = "uia"
+[event-rules.match]
+kind = "notification"
+parent-window-class = "Bar"
+[event-rules.action]
+event = "refuse"
+"#;
+    let brought = Notified {
+        program: None,
+        automation_id: "",
+        class_name: "",
+    };
+    let within = In::Inside("Basket", "notepad", "TBar");
+    assert!(refused(&[RENAME, REFUSAL], &brought, within));
 }
 
 /// An event in no window has no class and no parent, and is refused only by a

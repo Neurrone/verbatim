@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroU64;
+use std::sync::Arc;
 
 use verbatim_listener_logic::{Input, Listener, StartFailed};
 use verbatim_model::class::Class;
@@ -23,7 +24,7 @@ use verbatim_reader_rules::role::ListenerAsks;
 use verbatim_reader_rules::run::Run;
 use verbatim_reader_rules::win_event::Hooked;
 use verbatim_reader_rules::worker::{Job, Outcome as Ran};
-use verbatim_rule_types::RulesGeneration;
+use verbatim_rule_types::ListenerRules;
 
 use crate::protocol::{
     Did, HOST, NOTEPAD, PLAIN, PROCESS, event, in_front, job_worked, root, runtime_id,
@@ -363,7 +364,7 @@ impl Listening {
             panic!("not a check: {:?}", taken.job);
         };
         let expected = EventCheck {
-            rules: std::sync::Arc::new(rules()),
+            rules: Arc::new(rules()),
             about: about.clone(),
             element: unopened(element),
             runtime_id,
@@ -375,16 +376,16 @@ impl Listening {
     }
 
     /// Takes the job given first, an event's check on worker `worker`, which
-    /// the test answers: the generation of the rules it judges by.
+    /// the test answers: the rules it judges by.
     #[track_caller]
-    pub(super) fn check_rules(&mut self, worker: u64) -> RulesGeneration {
+    pub(super) fn check_rules(&mut self, worker: u64) -> Arc<ListenerRules> {
         let taken = self.job();
         assert_eq!(taken.worker, WorkerId::mint(worker));
         let Job::Own(check) = taken.job else {
             panic!("not a check: {:?}", taken.job);
         };
         drop(check.element.open(&MayBlock));
-        check.rules.windows.generation
+        check.rules
     }
 
     /// Worker `worker`'s check found `found`.

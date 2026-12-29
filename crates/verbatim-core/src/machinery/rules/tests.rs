@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use verbatim_rule_types::{
     Applications, EarlyRefusal, Event, EventAction, EventRule, Module, ModuleName, MsaaKind,
-    OneOrMore, Rule, RuleId, RulesGeneration, RulesInUse,
+    OneOrMore, Origin, Rule, RuleId, RulesGeneration, RulesInUse,
 };
 
 use super::{Generation, Generations};
@@ -40,6 +40,30 @@ fn modules(name: &str) -> BTreeMap<ModuleName, Arc<Module>> {
 
 fn id(id: &str) -> RuleId {
     RuleId::new(id.to_owned()).expect("a rule's name")
+}
+
+/// A rule on `destroy` is refused as its file is loaded, since no reader or Core
+/// would act on it; one of another kind, or of any, loads.
+#[test]
+fn a_refusal_that_nothing_judges_is_refused_at_load() {
+    let is_good = |kind: &str| {
+        let text = format!(
+            r#"
+applications = "any"
+[[event-rules]]
+id = "a"
+backend = "msaa"
+[event-rules.match]
+kind = "{kind}"
+raw-window-class = "Grid"
+[event-rules.action]
+event = "refuse"
+"#
+        );
+        let supported = crate::Core::supported();
+        verbatim_extension_rules::load(&text, Origin::BuiltIn, &supported).is_ok()
+    };
+    assert_eq!(["destroy", "hide", "any"].map(is_good), [false, true, true]);
 }
 
 /// Each generation is numbered one after the last, and an older one stays

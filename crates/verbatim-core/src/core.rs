@@ -52,7 +52,6 @@ pub struct Core {
     pub(crate) desktop: DesktopReturn,
     /// The applications' records, the machinery's own.
     pub(crate) applications: Applications,
-    /// The programs' names, the reducer's own: written as each is told.
     /// The press count, the machinery's own.
     pub(crate) presses: Presses,
     /// The settings and profiles, read through the stack.

@@ -203,8 +203,9 @@ pub(crate) fn top<P: Windows>(
 /// The programs one answer knows, by process id, so that it reads each
 /// process at most once however many of its windows it places and judges.
 /// It is the answer's own scratch, made with the answer and
-/// dropped with it, never a record of a program: no later answer meets it,
-/// so a process id used again is read afresh. It begins with what its reader
+/// dropped with it, never a record of a program: no later answer meets it. A
+/// process id used again is read afresh, but for the program of a kept
+/// element's window, which is the one read as the element was placed. It begins with what its reader
 /// knows already: an outpost's with its own program, an event's check with
 /// the event's. A read that found the process
 /// ended is kept as `None` for the rest of the answer.

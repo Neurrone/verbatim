@@ -655,9 +655,17 @@ impl<E: Clone + Debug> Listener<E> {
             keyboard_focus,
             kept,
         } = checked;
-        if let CheckedElement::Refused(element) = element {
-            return self.reader.crew.release(slot, vec![element]);
-        }
+        let element = match element {
+            CheckedElement::Refused(element) => {
+                return self.reader.crew.release(slot, vec![element]);
+            }
+            // A progress bar's change is spoken from what came with it.
+            CheckedElement::Placed(lent) if about.kind() == EventKind::UiaProgress => {
+                Err(lent.into_element())
+            }
+            CheckedElement::Placed(lent) => Ok(lent),
+            CheckedElement::Unplaced(element) => Err(element),
+        };
         // Judged before its element is kept, so that no element is kept for
         // a message not sent.
         let passes = !self.ignored.contains(&about.process) && !self.root_ignored(&window);
@@ -667,20 +675,13 @@ impl<E: Clone + Debug> Listener<E> {
         // whose record changed to a later run.
         let app = app.filter(|(_, workers)| passes && workers.check == slot);
         let Some((key, workers)) = app else {
-            return self.reader.crew.release(slot, vec![element.into_element()]);
+            return self.reader.crew.release(slot, vec![unkept(element)]);
         };
         workers
             .probes
             .retain(|_, old| probe_stands(old.began_us, now.0));
         let probed = probe.map(|probe| (probe.window, probe));
         workers.probes.extend(probed);
-        // A progress bar's change is spoken from what came with it.
-        let element = match element {
-            CheckedElement::Placed(lent) if about.kind() != EventKind::UiaProgress => Ok(lent),
-            element @ (CheckedElement::Placed(_)
-            | CheckedElement::Unplaced(_)
-            | CheckedElement::Refused(_)) => Err(element.into_element()),
-        };
         let reading = workers.reading;
         // One released since is no one's last focus.
         let kept = kept.into_iter();

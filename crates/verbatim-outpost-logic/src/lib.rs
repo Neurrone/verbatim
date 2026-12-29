@@ -9,7 +9,7 @@
 //! - A follow has its record from when it arrives until it is withdrawn, its node is not found, or its registration fails. Only a follow being registered or registered owes an `Unregister` at its end. A worker's result, or a registration's answer, for a follow with no record is released or dropped.
 //! - The outpost hears nothing of a window's end: the listener alone watches it, and Core withdraws the follow. The elements of the events it tells are released on the reading worker, which also keeps the caret's element.
 //! - An event is told under its program's key, read as it is heard; one whose program had ended by then is dropped and logged.
-//! - Its root's part, written only by its `Saves::saved`, which pairs the root's own quiet token with its save, holds the outpost with its program's run as its recording id and the rules for that program; the restore supplies its API. Neither the root nor the outpost has a `Serialize` of its own.
+//! - Its root's part, written only by its `Saves::saved`, which pairs the root's own quiet token with its save, holds the outpost with its program's run as its recording id and the rules; the restore supplies its API. Neither the root nor the outpost has a `Serialize` of its own.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
