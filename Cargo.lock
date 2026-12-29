@@ -1898,6 +1898,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "verbatim-agent",
+ "verbatim-core",
  "verbatim-extension-rules",
  "verbatim-ia2",
  "verbatim-input",

@@ -5,11 +5,14 @@
 //! `contract/step_read_text_with_formatting.rs`'s.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::marker::PhantomData;
 
+use verbatim_core::features::TextControl;
 use verbatim_live::fields::{Registers, end, least, piece, walk};
-use verbatim_model::property::PropertyId;
-use verbatim_protocol::peer::FormattedTextNodeRef;
-use verbatim_protocol::peer::batch::ReadSet;
+use verbatim_model::{FormatSet, TextUnit};
+use verbatim_protocol::peer::batch::{Op, Point};
+use verbatim_protocol::peer::fixtures::focus_subject;
+use verbatim_protocol::peer::step::{ReadTextWithFormatting, Step as _};
 use verbatim_reader_rules::values::cache_for;
 use verbatim_uia::variant_string;
 use verbatim_uia_rops::{Builder, Outcome, Value, counting, kind};
@@ -24,7 +27,6 @@ use windows::Win32::UI::Accessibility::{
 
 use super::{Page, TEXT, cached, range, runtime_id, span, text};
 use crate::common::MockApp;
-use crate::uia::step_read_text_with_formatting::of_uia;
 
 /// What runs read of one range, each after the first where the last stopped.
 #[derive(Default)]
@@ -479,26 +481,21 @@ const LENT: i32 = 9_800;
 /// language, annotations, the style and links.
 const SPOKEN: [i32; 4] = [40004, 40031, 40034, 40035];
 
-/// The properties that Core's `TextControl` leaves out.
-const OF_NO_CONTROL_OF_A_TEXT: [PropertyId; 8] = [
-    PropertyId::Rect,
-    PropertyId::Suggestions,
-    PropertyId::ItemStatus,
-    PropertyId::LiveSetting,
-    PropertyId::LegacyState,
-    PropertyId::LegacyDescription,
-    PropertyId::TextCanBeSelected,
-    PropertyId::WindowLineCount,
-];
-
-/// What the cache of a text's control holds for every property that UI Automation
-/// answers, but those that Core asks of no control of a text.
+/// What the cache of a text's control holds as Core asks for it.
 fn of_a_control() -> Vec<i32> {
-    let asked = of_uia()
-        .into_iter()
-        .filter(|id| !OF_NO_CONTROL_OF_A_TEXT.contains(id));
-    let set = ReadSet::<FormattedTextNodeRef>::of_an_element(&asked.collect::<Vec<_>>());
-    cache_for(&set.of_uia())
+    let step = ReadTextWithFormatting::<TextControl> {
+        subject: focus_subject(),
+        at: Point::Start,
+        unit: TextUnit::Line,
+        count: 1,
+        formats: FormatSet::NONE,
+        char_offset: false,
+        set: PhantomData,
+    };
+    let Op::ReadTextWithFormatting(asked) = step.op(None) else {
+        panic!("a step of another kind");
+    };
+    cache_for(&asked.step.controls.of_uia())
         .into_iter()
         .map(|id| id.0)
         .collect()
