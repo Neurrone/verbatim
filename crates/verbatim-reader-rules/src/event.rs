@@ -127,7 +127,11 @@ impl About {
             let answer = match self.cached.answer(id).map(|answer| &answer.value) {
                 Some(Ok(Some(PropertyValue::Text(text)))) => Answer::Is(Some(text.clone())),
                 Some(Ok(None)) => Answer::Is(None),
-                Some(Ok(Some(_)) | Err(_)) | None => Answer::Unreadable,
+                Some(
+                    Ok(Some(_))
+                    | Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_)),
+                )
+                | None => Answer::Unreadable,
             };
             (text, answer)
         })

@@ -167,7 +167,13 @@ impl<E: Clone> EventCheck<E> {
         let to = match &walked {
             Ok(Some(window)) => Walked::To(*window),
             Ok(None) => Walked::ToNone,
-            Err(_) => Walked::Failed,
+            Err(
+                CallError::Gone(_)
+                | CallError::Failed(_)
+                | CallError::Refused
+                | CallError::Defect
+                | CallError::Missed(_),
+            ) => Walked::Failed,
         };
         if refused(platform, &mut reads, to) {
             if let Err(error) = walked {
