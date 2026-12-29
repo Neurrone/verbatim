@@ -17,7 +17,10 @@ use super::inputs::{activated, ask, first, gains, joined, reacted};
 use super::rig::{Did, Rig, stray};
 use crate::machinery::harness::{ControlInput, Reply};
 use crate::probe::{self, Job};
-use crate::{Busy, Drain, Input, Pressed, Reducer, ReducerStart, Restoring, Saved};
+use crate::{
+    Busy, Drain, Input, LaunchTicket, Pressed, Reducer, ReducerStart, Restoring, Saved,
+    Ticketed as _,
+};
 
 /// What a test's restore supplies: the rig's stray, and a sink no test
 /// reads.
@@ -159,7 +162,7 @@ fn core_outside_a_save_has_no_saved_form() {
 
 /// `twin`, made as `kept` was, takes the reducer restored with `supplied`
 /// from what `kept` saves at this quiet turn, which holds each of `holds`:
-/// the restored saves the same.
+/// the restored saves the same, and awaits each launch that `kept` does.
 #[track_caller]
 pub(super) fn restore_into(kept: &Rig, twin: &mut Rig, holds: &[&str], supplied: Restoring) {
     let saving = saved(kept);
@@ -169,11 +172,14 @@ pub(super) fn restore_into(kept: &Rig, twin: &mut Rig, holds: &[&str], supplied:
             "{held} is not saved: {saving:?}"
         );
     }
-    twin.reducer = Reducer::restore(&saving, supplied)
-        .expect("restored")
-        .into_parts()
-        .0;
+    let restored = Reducer::restore(&saving, supplied).expect("restored");
+    let (reducer, mut awaited) = restored.into_parts();
+    twin.reducer = reducer;
     assert_eq!(saved(twin), saving, "saved again, the same");
+    let launches = LaunchTicket::awaited(&mut awaited).expect("a launch may wait");
+    let launches: Vec<_> = launches.iter().map(LaunchTicket::generation).collect();
+    let pending: Vec<_> = kept.launches.keys().copied().collect();
+    assert_eq!(launches, pending, "each launch still out is awaited");
 }
 
 /// What a step taken alike did on the kept and the restored, which is the
