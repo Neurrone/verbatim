@@ -14,7 +14,7 @@ use crate::gui_thread::GuiThread;
 use crate::lifecycle::{BoxShown, Exit, Frame, Lifecycle};
 use crate::menu_loop::GuiMessage;
 use crate::of_core::{Acting, OfCore};
-use crate::{foreground, hidden_frame, keys, plan, pop_at, tray};
+use crate::{foreground, keys, plan, pop_at, tray};
 
 /// The GUI's Rust half: the state behind the widgets, and the methods the
 /// C++ layer calls when the user acts on the menu, the tray icon, the frame
@@ -96,16 +96,11 @@ pub(super) fn native_modal_returned(
 }
 
 impl GuiCore {
-    /// The frame, tray icon, and menu exist: marks the frame and wakes the
-    /// loop, so that its first drain, of
-    /// whatever was posted before the GUI ran, runs from the main loop
+    /// The frame, tray icon, and menu exist: wakes the loop, so that its first
+    /// drain, of whatever was posted before the GUI ran, runs from the main loop
     /// once it runs, never inside wxWidgets' start, where a shutdown would
     /// find no main loop to end.
     pub(super) fn ready(&self, tray_icon: bool, refusal: u32) {
-        // Nothing reads the mark; see `hidden_frame`'s module doc.
-        if let Some(hwnd) = foreground::hwnd_of(self.gui.frame_handle()) {
-            hidden_frame::mark(hwnd);
-        }
         // Logged whether or not the shell took the icon.
         log::info!(Category::Gui, tray_icon, "Verbatim's frame and menu are up");
         if let tray::TrayAdd::Refused(error) = tray::TrayAdd::from_native(tray_icon, refusal) {
@@ -296,9 +291,6 @@ impl GuiCore {
     fn shut_down(&self) {
         self.lifecycle.borrow_mut().shut_down();
         self.of_core.shut_down();
-        if let Some(hwnd) = foreground::hwnd_of(self.gui.frame_handle()) {
-            hidden_frame::unmark(hwnd);
-        }
         self.gui.shut_down();
     }
 

@@ -106,7 +106,6 @@ mod faults;
 mod foreground;
 mod gui_core;
 mod gui_thread;
-mod hidden_frame;
 mod keys;
 mod lifecycle;
 mod menu_loop;
