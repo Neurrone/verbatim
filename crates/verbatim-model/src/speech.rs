@@ -8,7 +8,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::TraceId;
 use crate::format::{BulletStyle, LineStyle};
@@ -354,8 +354,9 @@ pub enum SelectionText {
 }
 
 /// Hands to the macro `$then` the phrases that are a text of `verbatim-i18n` with their
-/// plain values in it, each with that text, which does not compile without it or where
-/// its variables are not the values' names here.
+/// plain values in it, each with that text. A row does not compile without its text, nor,
+/// where it has values, if the text's variables are not their names here. A row with no
+/// values whose text has a variable fails a test of `verbatim-i18n`.
 #[macro_export]
 macro_rules! worded_phrases {
     ($then:ident) => {
@@ -555,7 +556,8 @@ impl Landmark {
 }
 
 /// Hands to the macro `$then` the fixed messages, each with the text of `verbatim-i18n`
-/// that words it, which does not compile without that text.
+/// that words it. A row does not compile without its text, and one whose text has a
+/// variable fails a test of `verbatim-i18n`.
 #[macro_export]
 macro_rules! fixed_messages {
     ($then:ident) => {
@@ -709,6 +711,7 @@ fixed_messages!(messages);
 /// What a segment is: a mark, which only who keeps its job makes, or something said.
 /// It is written as what it holds, with no name of its own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "ReadPiece")]
 pub enum Piece {
     /// A point in the utterance to report when playback reaches it, which
     /// say-all moves its position by, as NVDA's say-all moves the caret
@@ -719,6 +722,36 @@ pub enum Piece {
     /// Something said.
     #[serde(untagged)]
     Said(SegmentContent),
+}
+
+/// A [`Piece`] as it is read: what is no mark keeps the error that names its unknown kind,
+/// which serde drops where no variant matches.
+#[derive(Deserialize)]
+enum ReadPiece {
+    Mark(SpeechMark),
+    #[serde(untagged, deserialize_with = "said_or_why_not")]
+    Said(Result<SegmentContent, String>),
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "serde calls it, and says what it returns"
+)]
+fn said_or_why_not<'de, D: Deserializer<'de>>(
+    from: D,
+) -> Result<Result<SegmentContent, String>, D::Error> {
+    Ok(SegmentContent::deserialize(from).map_err(|error| error.to_string()))
+}
+
+impl TryFrom<ReadPiece> for Piece {
+    type Error = String;
+
+    fn try_from(read: ReadPiece) -> Result<Self, String> {
+        match read {
+            ReadPiece::Mark(mark) => Ok(Self::Mark(mark)),
+            ReadPiece::Said(content) => content.map(Self::Said),
+        }
+    }
 }
 
 impl From<SpeechMark> for Piece {
@@ -833,5 +866,15 @@ mod tests {
             assert_eq!(serde_json::to_string(&piece).unwrap(), written);
             assert_eq!(serde_json::from_str::<Piece>(written).unwrap(), piece);
         }
+    }
+
+    /// A kind of segment this version lacks is named by the error.
+    #[test]
+    fn an_unknown_kind_of_piece_is_named() {
+        let error = serde_json::from_str::<Piece>(r#"{"Smell":4}"#).unwrap_err();
+        assert!(
+            error.to_string().starts_with("unknown variant `Smell`"),
+            "{error}"
+        );
     }
 }

@@ -44,6 +44,32 @@ fn each_navigation_and_review_message_is_worded() {
     }
 }
 
+/// The macro that words a row checks a text's variables only where the row has values, so
+/// a variable in the text of a row with none would be said as it is written.
+#[test]
+fn a_row_with_no_values_has_a_text_with_no_variables() {
+    macro_rules! rows {
+        ($(
+            $(#[$doc:meta])*
+            $row:ident
+            $(($($value:ident: $of:ty),+))?
+            $({$($(#[$field_doc:meta])* $field:ident: $field_of:ty,)+})?
+            $text:literal,
+        )+) => {
+            [$((
+                $text,
+                &[$($(stringify!($value),)+)? $($(stringify!($field),)+)?] as &[&str],
+            ),)+]
+        };
+    }
+    let phrases = verbatim_model::worded_phrases!(rows);
+    let messages = verbatim_model::fixed_messages!(rows);
+    for (text, values) in phrases.into_iter().chain(messages) {
+        let said = loader().get(text);
+        assert!(!values.is_empty() || !said.contains("{$"), "{text}: {said}");
+    }
+}
+
 #[test]
 fn a_count_of_one_is_singular() {
     assert_eq!(
