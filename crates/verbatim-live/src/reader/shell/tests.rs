@@ -4,8 +4,9 @@
 
 use std::io::Write as _;
 use std::num::{NonZeroU32, NonZeroU64};
+use std::os::windows::io::OwnedHandle;
 use verbatim_recording::recorder::testing::by;
-use verbatim_recording::recorder::{Carrier, carrier};
+use verbatim_recording::recorder::{Carrier, Recorder, carrier};
 
 use verbatim_process::link::WriterState;
 use verbatim_process::overlapped::{End, Flow, pipe};
@@ -30,6 +31,19 @@ use verbatim_recording::line::{Kind, Sent, Unwritten};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::unrecorded;
 use verbatim_windows_calls::json::Body;
+
+/// A listener's shell over `pipes`, recording to `recorder`.
+pub(super) fn shell_over(
+    pipes: (OwnedHandle, OwnedHandle),
+    recorder: &'static Recorder,
+) -> Shell<FromListener> {
+    let origin = verbatim_protocol::peer::fixtures::TRACE.origin();
+    let started = Started {
+        recorder,
+        ..Started::unrecorded(pipes, origin)
+    };
+    Shell::new(started, Runs::Listener).expect("a shell")
+}
 
 /// Serves `root` over `shell` and the turns its thread has already made.
 fn served<R: Root<Element, Sent = FromListener> + Saves>(
@@ -115,17 +129,7 @@ fn a_passed_due_is_stepped_before_queued_input() {
     let stepped = std::thread::spawn(|| {
         let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = Shell::<FromListener>::new(
-            Started {
-                pipes: (commands, messages),
-                recorder: unrecorded(),
-                own: None,
-                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
-                fault: crate::reader::begin::StartFault::None,
-            },
-            Runs::Listener,
-        )
-        .expect("a shell");
+        let mut shell = shell_over((commands, messages), unrecorded());
         let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
             .expect("the thread's turns");
         shell
@@ -153,17 +157,7 @@ fn an_undecodable_frame_ends_the_reader() {
     let (ending, stepped) = std::thread::spawn(|| {
         let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = Shell::<FromListener>::new(
-            Started {
-                pipes: (commands, messages),
-                recorder: unrecorded(),
-                own: None,
-                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
-                fault: crate::reader::begin::StartFault::None,
-            },
-            Runs::Listener,
-        )
-        .expect("a shell");
+        let mut shell = shell_over((commands, messages), unrecorded());
         let turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
             .expect("the thread's turns");
         let mut frame = Vec::new();
@@ -200,17 +194,7 @@ fn a_write_after_cores_close_ends_the_reader_cleanly() {
     let (ending, stepped) = std::thread::spawn(|| {
         let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = Shell::<FromListener>::new(
-            Started {
-                pipes: (commands, messages),
-                recorder: unrecorded(),
-                own: None,
-                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
-                fault: crate::reader::begin::StartFault::None,
-            },
-            Runs::Listener,
-        )
-        .expect("a shell");
+        let mut shell = shell_over((commands, messages), unrecorded());
         let turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
             .expect("the thread's turns");
         let mut frame = Vec::new();
@@ -251,17 +235,7 @@ fn a_write_after_cores_close_is_recorded_as_failed() {
         let memory = Memory::start(listener).expect("a recorder");
         let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = Shell::<FromListener>::new(
-            Started {
-                pipes: (commands, messages),
-                recorder: memory.recorder,
-                own: None,
-                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
-                fault: crate::reader::begin::StartFault::None,
-            },
-            Runs::Listener,
-        )
-        .expect("a shell");
+        let mut shell = shell_over((commands, messages), memory.recorder);
         let turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
             .expect("the thread's turns");
         let mut frame = Vec::new();
@@ -330,17 +304,7 @@ fn a_frame_core_writes_is_recorded_as_its_body() {
         let memory = Memory::start(listener).expect("a recorder");
         let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = Shell::<FromListener>::new(
-            Started {
-                pipes: (commands, messages),
-                recorder: memory.recorder,
-                own: None,
-                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
-                fault: crate::reader::begin::StartFault::None,
-            },
-            Runs::Listener,
-        )
-        .expect("a shell");
+        let mut shell = shell_over((commands, messages), memory.recorder);
         let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
             .expect("the thread's turns");
         let mut core = BlockingWriter::new(core_writes).expect("a writer");
@@ -383,17 +347,7 @@ fn a_completion_for_no_pipe_of_the_readers_ends_nothing() {
     let (ending, stepped) = std::thread::spawn(|| {
         let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = Shell::<FromListener>::new(
-            Started {
-                pipes: (commands, messages),
-                recorder: unrecorded(),
-                own: None,
-                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
-                fault: crate::reader::begin::StartFault::None,
-            },
-            Runs::Listener,
-        )
-        .expect("a shell");
+        let mut shell = shell_over((commands, messages), unrecorded());
         let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
             .expect("the thread's turns");
         // The read is under way before Core writes, so that what Core writes
@@ -472,17 +426,7 @@ fn a_message_that_does_not_encode_ends_the_reader_unwritten() {
         let memory = Memory::start(listener).expect("a recorder");
         let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = Shell::<FromListener>::new(
-            Started {
-                pipes: (commands, messages),
-                recorder: memory.recorder,
-                own: None,
-                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
-                fault: crate::reader::begin::StartFault::None,
-            },
-            Runs::Listener,
-        )
-        .expect("a shell");
+        let mut shell = shell_over((commands, messages), memory.recorder);
         let before = memory.log().expect("the log loads").lines.len();
         let effects = vec![
             Effect::Send(named(verbatim_windows_calls::json::MAX_BODY_BYTES)),
@@ -521,17 +465,7 @@ fn a_write_failing_in_flight_is_recorded_as_completing() {
         let memory = Memory::start(listener).expect("a recorder");
         let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = Shell::<FromListener>::new(
-            Started {
-                pipes: (commands, messages),
-                recorder: memory.recorder,
-                own: None,
-                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
-                fault: crate::reader::begin::StartFault::None,
-            },
-            Runs::Listener,
-        )
-        .expect("a shell");
+        let mut shell = shell_over((commands, messages), memory.recorder);
         let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
             .expect("the thread's turns");
         shell
@@ -593,13 +527,7 @@ fn a_roots_lines_show_the_trace_it_names() {
         let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
         let mut shell = Shell::<FromListener>::new(
-            Started {
-                pipes: (commands, messages),
-                recorder: unrecorded(),
-                own: None,
-                origin: trace.origin(),
-                fault: crate::reader::begin::StartFault::None,
-            },
+            Started::unrecorded((commands, messages), trace.origin()),
             Runs::Listener,
         )
         .expect("a shell");
@@ -759,17 +687,7 @@ fn a_completed_write_writes_no_line() {
         .expect("a recorder");
         let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = Shell::<FromListener>::new(
-            Started {
-                pipes: (commands, messages),
-                recorder: memory.recorder,
-                own: None,
-                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
-                fault: crate::reader::begin::StartFault::None,
-            },
-            Runs::Listener,
-        )
-        .expect("a shell");
+        let mut shell = shell_over((commands, messages), memory.recorder);
         let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
             .expect("the thread's turns");
         // Too large to finish as it is made, so its completion comes to the
@@ -894,17 +812,7 @@ fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panick
         let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
         // Core's ends stay open, so the reader ends by its panic alone.
         std::mem::forget((core_writes, core_reads));
-        let shell = Shell::<FromListener>::new(
-            Started {
-                pipes: (commands, messages),
-                recorder,
-                own: None,
-                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
-                fault: crate::reader::begin::StartFault::None,
-            },
-            Runs::Listener,
-        )
-        .expect("a shell");
+        let shell = shell_over((commands, messages), recorder);
         eprintln!("the shell serves");
         shell.serve(Panicking(Some(in_flight)));
     }

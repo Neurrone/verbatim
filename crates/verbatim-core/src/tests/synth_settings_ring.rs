@@ -1,7 +1,7 @@
 //! The synthesizer settings ring: what each command asks of speech and says.
 
+use verbatim_model::GestureId;
 use verbatim_model::synth::SettingId;
-use verbatim_model::{GestureId, KeySeq};
 
 use super::rig::{Did, Rig};
 use super::speech_settings::{
@@ -15,7 +15,8 @@ use crate::features::synth_settings_ring::Script::{
     self, Decrease, DecreaseLarge, FirstValue, Increase, IncreaseLarge, LastValue, Next, Previous,
 };
 use crate::features::{self, CommandName};
-use crate::{Input, KeySpeech, Press};
+use crate::sim::Key;
+use crate::{Input, KeySpeech};
 
 fn run(rig: &mut Rig, script: Script) -> Did {
     run_mapped(rig, CommandName::SynthSettingsRing(script))
@@ -39,14 +40,12 @@ pub(super) fn run_mapped(rig: &mut Rig, command: CommandName) -> Did {
         panic!("{runs:?} runs no job");
     };
     assert_eq!(job.command(), Some(command));
-    let seq = KeySeq::new(rig.now.0);
-    let press = Press::new(
-        seq,
-        crate::Goes::NOT_NOW,
-        rig.now,
-        KeySpeech::Cancels,
-        false,
-    );
+    let press = Key {
+        number: rig.now.0,
+        speech: KeySpeech::Cancels,
+        ..Key::at(rig.now)
+    }
+    .press();
     rig.step(Input::Pressed(press, runs))
 }
 

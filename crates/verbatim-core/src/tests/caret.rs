@@ -23,6 +23,7 @@ use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
 use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
 use crate::objects::behaviours::ClassRead;
+use crate::sim::Key;
 
 /// A focused edit field, control 1 in window 1, committed by a focus the
 /// listener told, its speech spoken: its foreground steps wrote the
@@ -624,13 +625,13 @@ fn a_caret_wait_keeps_idle_back_through_its_sleeps_and_passes() {
 #[test]
 fn control_pressed_during_the_wait_queues_a_cut_and_ends_nothing() {
     let mut rig = waiting();
-    let control = crate::Press::new(
-        verbatim_model::KeySeq::new(2),
-        crate::Goes::NOT_NOW,
-        rig.now,
-        crate::KeySpeech::Cancels,
-        true,
-    );
+    let control = Key {
+        number: 2,
+        speech: crate::KeySpeech::Cancels,
+        modifier: true,
+        ..Key::at(rig.now)
+    }
+    .press();
     let passes = Resolved::Refused(crate::commands::Refused::Passes);
     rig.step(Input::Pressed(control, passes)).nothing();
     assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadTextWithFormatting"]);

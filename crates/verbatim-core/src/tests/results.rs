@@ -19,6 +19,7 @@ use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, OTHER};
 use crate::probe::{self, Job, Nothing, Woke};
+use crate::sim::Key;
 use crate::{Core, Cx, Effect, Input, Peer, Span, Speech, Tell, Ticket, Unkept};
 
 /// What a result comes from.
@@ -349,13 +350,11 @@ fn a_results_speech_has_the_newest_key_pressed_before_it_came() {
             let asked = awaits(&mut rig, of, 0, first);
             holds(&mut rig);
             let press = |rig: &mut Rig| {
-                let press = crate::Press::new(
-                    KeySeq::new(9),
-                    crate::Goes::NOT_NOW,
-                    rig.now,
-                    crate::KeySpeech::Untouched,
-                    false,
-                );
+                let press = Key {
+                    number: 9,
+                    ..Key::at(rig.now)
+                }
+                .press();
                 rig.step(Input::Pressed(press, Resolved::Refused(Refused::Unbound)))
                     .nothing();
             };

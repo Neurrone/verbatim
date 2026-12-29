@@ -30,7 +30,8 @@ use crate::features::{self, CommandName, probe};
 use crate::machinery::commands::Job as Machinery;
 use crate::machinery::queue::Entry;
 use crate::objects::behaviours::Is;
-use crate::{Core, Cx, Input, KeySpeech, NeverSent, Press, Pressed, hooked};
+use crate::sim::Key;
+use crate::{Core, Cx, Input, KeySpeech, NeverSent, Pressed, hooked};
 
 /// A probe command's job, named `name`.
 fn job(name: &'static str, press: Pressed) -> features::Job {
@@ -383,13 +384,7 @@ fn says_count(press: Pressed) -> probe::Job {
 #[track_caller]
 pub(super) fn counted(rig: &mut Rig, command: &'static Command) -> Did {
     let job = says_count(Pressed::stamped(command, SayAllAtPress::NotRunning));
-    let key = Press::new(
-        KeySeq::new(1),
-        crate::Goes::NOT_NOW,
-        rig.now,
-        KeySpeech::Untouched,
-        false,
-    );
+    let key = Key::at(rig.now).press();
     rig.step(Input::Pressed(key, Resolved::Runs(job.into())))
 }
 
@@ -415,13 +410,11 @@ fn a_command_run_again_within_the_timeout_is_counted() {
     step(&mut rig, 0, &mut |rig| counted(rig, b));
     // A key bound to nothing forgets the last command.
     step(&mut rig, 0, &mut |rig| {
-        let key = Press::new(
-            KeySeq::new(2),
-            crate::Goes::NOT_NOW,
-            rig.now,
-            KeySpeech::Untouched,
-            false,
-        );
+        let key = Key {
+            number: 2,
+            ..Key::at(rig.now)
+        }
+        .press();
         rig.step(Input::Pressed(key, Resolved::Refused(Refused::Unbound)))
     });
     step(&mut rig, 0, &mut |rig| counted(rig, b));
@@ -429,13 +422,11 @@ fn a_command_run_again_within_the_timeout_is_counted() {
     step(&mut rig, 0, &mut |rig| {
         let mut did = rig.done();
         for (number, refused) in [(3, Refused::Passes), (4, Refused::Described)] {
-            let key = Press::new(
-                KeySeq::new(number),
-                crate::Goes::NOT_NOW,
-                rig.now,
-                KeySpeech::Untouched,
-                false,
-            );
+            let key = Key {
+                number,
+                ..Key::at(rig.now)
+            }
+            .press();
             did.push(rig.step(Input::Pressed(key, Resolved::Refused(refused))));
         }
         did
@@ -578,13 +569,11 @@ fn an_emulated_chord_follows_the_held_key_and_is_never_repeated() {
 /// A press of the user's map entry's emulation of `emulated`.
 #[track_caller]
 fn emulates(rig: &mut Rig, emulated: Emulated) -> Did {
-    let key = Press::new(
-        KeySeq::new(2),
-        crate::Goes::NOT_NOW,
-        rig.now,
-        KeySpeech::Untouched,
-        false,
-    );
+    let key = Key {
+        number: 2,
+        ..Key::at(rig.now)
+    }
+    .press();
     let job = Machinery::Emulate(emulated);
     rig.step(Input::Pressed(key, Resolved::Runs(job.into())))
 }
@@ -698,13 +687,11 @@ fn verbatim_v_runs_show_gui_and_shows_the_menu() {
         Some(CommandName::Gui(features::gui::Script::ShowGui))
     );
     // The hook swallows the gesture its table binds, so holds nothing.
-    let press = Press::new(
-        KeySeq::new(1),
-        crate::Goes::NOT_NOW,
-        rig.now,
-        KeySpeech::Cancels,
-        false,
-    );
+    let press = Key {
+        speech: KeySpeech::Cancels,
+        ..Key::at(rig.now)
+    }
+    .press();
     assert_eq!(
         rig.step(Input::Pressed(press, runs)),
         ["Menu(CentreOfDesktop)"]

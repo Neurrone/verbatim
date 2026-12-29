@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use verbatim_model::{GestureId, KeySeq, Pid, TextUnit, WindowHandle};
+use verbatim_model::{GestureId, Pid, TextUnit, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{
     Cached, EventKind, FromListener, HungTell, Id, Keeper, ListenerTell, NoAnswer, ProcessKey,
@@ -21,7 +21,8 @@ use crate::features::editable_text;
 use crate::machinery::commands::Job as Machinery;
 use crate::machinery::started::{place_of_node, place_of_window};
 use crate::probe::Job;
-use crate::{Cx, Drain, Input, KeySpeech, Peer, Press, Started};
+use crate::sim::Key;
+use crate::{Cx, Drain, Input, KeySpeech, Peer, Started};
 use verbatim_control_protocol::JobPlace;
 
 /// `started` as a test reads it: its job, its event and its place.
@@ -259,7 +260,11 @@ fn a_keys_entries_are_its_cut_and_its_command() {
         let mut rig = Rig::new();
         rig.starts();
         let case = format!("{speech:?}, {resolved:?}");
-        let press = Press::new(KeySeq::new(1), crate::Goes::NOT_NOW, rig.now, speech, false);
+        let press = Key {
+            speech,
+            ..Key::at(rig.now)
+        }
+        .press();
         assert_eq!(rig.step(Input::Pressed(press, resolved)), did, "{case}");
         let jobs: Vec<_> = jobs
             .iter()

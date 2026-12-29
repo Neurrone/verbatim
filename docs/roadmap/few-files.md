@@ -58,7 +58,7 @@ Each item lands by itself.
 
 ### Tests and documents
 
-- [ ] Core's tests name the end of a process by one helper that looks its generation up: 84 tests write generation numbers today, and one more process at start-up would change them. `Press::new` has a helper with defaults.
+- [x] Core's tests name each child and each request by whose it is, so that no test depends on which numbers Core minted, and a press has a helper with defaults (`Key`, `crates/verbatim-core/src/sim.rs`).
 - [ ] A test covers the readers that have not answered when a waiter's time runs out (`outstanding`, `crates/verbatim-core/src/machinery/harness.rs`).
 - [x] The prediction of what each rule reads went: only tests called it, and the matcher knows what it asks. The moment each rule is judged at stays. The warning on a `refuse` with `not` was never built: it belongs to the lines that the log is to say as rules load.
 - [ ] No document holds a number or a remark that every later change must edit: the count in [the rules' readme](../porting/rules/readme.md), and what [the rules of extensions](../design/extension-rules.md) say Verbatim does "today", which moves to the code or goes.

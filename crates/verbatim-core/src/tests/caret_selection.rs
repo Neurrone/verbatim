@@ -20,7 +20,8 @@ use super::settings::caret;
 use crate::commands::{Refused, Resolved};
 use crate::machinery::keys::RELEASE_AFTER;
 use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::{Goes, Input, KeySpeech, Press, probe};
+use crate::sim::Key;
+use crate::{Goes, Input, probe};
 
 /// A caret event's read: the selection, and what it gained and lost.
 const READ: &str = "ask 40 Caret CompareSelection";
@@ -108,8 +109,13 @@ fn presses(rig: &mut Rig, key: u64, modifier: bool) {
 
 /// Key `key`, a `modifier` or not, pressed, which `goes` so.
 fn pressed(rig: &mut Rig, key: u64, goes: Goes, modifier: bool) {
-    let speech = KeySpeech::Untouched;
-    let press = Press::new(KeySeq::new(key), goes, rig.now, speech, modifier);
+    let press = Key {
+        number: key,
+        goes,
+        modifier,
+        ..Key::at(rig.now)
+    }
+    .press();
     let _ = rig.step(Input::Pressed(press, Resolved::Refused(Refused::Unbound)));
 }
 
@@ -289,8 +295,11 @@ fn a_key_the_application_has_not_had_cuts_the_words() {
         in_element(&mut element);
         let mut rig = element.0;
         if way == "command" {
-            let speech = KeySpeech::Untouched;
-            let press = Press::new(KeySeq::new(9), Goes::NOT_NOW, rig.now, speech, false);
+            let press = Key {
+                number: 9,
+                ..Key::at(rig.now)
+            }
+            .press();
             let _ = rig.step(Input::Pressed(press, runs()));
         } else {
             let held = held_by_the_hook(&rig, 8);

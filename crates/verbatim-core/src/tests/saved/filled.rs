@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use verbatim_model::objects::MsaaIds;
-use verbatim_model::{KeySeq, SpeechMark, UtteranceId};
+use verbatim_model::{SpeechMark, UtteranceId};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::step::Caret;
@@ -21,6 +21,7 @@ use crate::features::gui;
 use crate::machinery::commands::{self, Unbound};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::settings::{Profile, ProfileName, Trigger};
+use crate::sim::Key;
 use crate::tests::control::await_idle;
 use crate::tests::drain::win;
 use crate::tests::effects::Reply as Said;
@@ -35,8 +36,8 @@ use crate::tests::speech_tries;
 use crate::tests::switching;
 use crate::tests::{APP, rig};
 use crate::{
-    Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Posted, Press, Pressed, Restoring,
-    Speech, TextPos, probe,
+    Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Posted, Pressed, Restoring, Speech,
+    TextPos, probe,
 };
 
 /// The rig `make` makes, twice: the first kept, the second given the
@@ -149,13 +150,7 @@ fn a_timed_job_and_a_direct_job_holding_presses() {
     assert_eq!(direct, ["Menu(CentreOfDesktop)"]);
     // The press count, written as a pressed command's entry starts.
     let pressed = |rig: &mut Rig| {
-        let press = Press::new(
-            KeySeq::new(1),
-            crate::Goes::NOT_NOW,
-            rig.now,
-            KeySpeech::Untouched,
-            false,
-        );
+        let press = Key::at(rig.now).press();
         rig.step(Input::Pressed(press, Resolved::Runs(shows_menu().into())))
     };
     alike(pressed(&mut kept), pressed(&mut restored)).clear();
@@ -177,13 +172,11 @@ fn a_timed_job_and_a_direct_job_holding_presses() {
 fn the_newest_press_with_its_time() {
     let make = || {
         let mut rig = Rig::with(&[APP]);
-        let press = Press::new(
-            KeySeq::new(3),
-            crate::Goes::NOT_NOW,
-            Time(7),
-            KeySpeech::Untouched,
-            false,
-        );
+        let press = Key {
+            number: 3,
+            ..Key::at(Time(7))
+        }
+        .press();
         let unbound = Resolved::Refused(Refused::Unbound);
         rig.step(Input::Pressed(press, unbound)).nothing();
         rig
@@ -244,13 +237,11 @@ fn say_all_running_with_its_ticket_and_its_range_in_a_profile() {
     let holds = [r#""Running""#, r#""reading""#, r#""apps":{"notepad""#];
     let (mut kept, mut restored) = twins(make, &holds);
     let pressed = |rig: &mut Rig| {
-        let press = Press::new(
-            KeySeq::new(1),
-            crate::Goes::NOT_NOW,
-            rig.now,
-            KeySpeech::Cancels,
-            false,
-        );
+        let press = Key {
+            speech: KeySpeech::Cancels,
+            ..Key::at(rig.now)
+        }
+        .press();
         let job = probe::Job::command("command", crate::Pressed::fixture(), |_cx, _press| async {
             Ok(())
         });

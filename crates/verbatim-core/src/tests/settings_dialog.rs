@@ -3,8 +3,8 @@
 
 use std::num::NonZeroU64;
 
+use verbatim_model::GestureId;
 use verbatim_model::synth::Setting;
-use verbatim_model::{GestureId, KeySeq};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::ConfigValue::{self, Flag, Integer};
 use verbatim_settings::dialog::{
@@ -17,7 +17,8 @@ use super::rig::{Did, Rig, Synthesizer};
 use super::speech_settings::{AT_START, answer, asks, runs, runs_as};
 use crate::commands::{Gate, Help, Session, Sleep, UserMap, resolve_in};
 use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::{Goes, Input, KeySpeech, Posted, Press, ReducerStart, ShellAct, ToAudio};
+use crate::sim::Key;
+use crate::{Input, KeySpeech, Posted, ReducerStart, ShellAct, ToAudio};
 
 /// What the dialog says, and what its job does in the queue's next round.
 pub(super) fn says(rig: &mut Rig, said: FromDialog) -> Did {
@@ -410,13 +411,11 @@ fn saves_by_key(rig: &mut Rig) -> Did {
         &UserMap::default(),
         gate,
     );
-    let press = Press::new(
-        KeySeq::new(1),
-        Goes::NOT_NOW,
-        rig.now,
-        KeySpeech::Cancels,
-        false,
-    );
+    let press = Key {
+        speech: KeySpeech::Cancels,
+        ..Key::at(rig.now)
+    }
+    .press();
     rig.step(Input::Pressed(press, runs))
 }
 

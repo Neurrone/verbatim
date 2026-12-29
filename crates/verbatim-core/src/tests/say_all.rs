@@ -26,7 +26,8 @@ use crate::features::{CommandName, probe};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::queue::Running;
 use crate::machinery::settings::{Profile, ProfileName, Trigger};
-use crate::{Cx, HeldRange, Input, KeptNode, KeySpeech, Press, Pressed, TextPos, hooked};
+use crate::sim::Key;
+use crate::{Cx, HeldRange, Input, KeptNode, KeySpeech, Pressed, TextPos, hooked};
 
 /// How long the ticket say-all keeps waits for its job.
 const MINUTE: Duration = Duration::from_secs(60);
@@ -87,13 +88,13 @@ fn press(
     (speech, modifier): (KeySpeech, bool),
     resolved: Resolved,
 ) -> Did {
-    let press = Press::new(
-        KeySeq::new(key),
-        crate::Goes::NOT_NOW,
-        rig.now,
+    let press = Key {
+        number: key,
         speech,
         modifier,
-    );
+        ..Key::at(rig.now)
+    }
+    .press();
     rig.step(Input::Pressed(press, resolved))
 }
 

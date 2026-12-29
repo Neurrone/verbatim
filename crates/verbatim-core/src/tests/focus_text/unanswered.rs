@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{FocusTextKind, GestureId, KeySeq, Role, State, WindowHandle};
+use verbatim_model::{FocusTextKind, GestureId, Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Outcome, ReaderChecked, UiaEvent, fixtures};
@@ -16,6 +16,7 @@ use crate::commands::Resolved;
 use crate::features::StatesRead;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
+use crate::sim::Key;
 use crate::sim::found;
 use crate::tests::APP;
 use crate::tests::caret::{PASS, moved};
@@ -112,8 +113,12 @@ fn a_program_that_stops_answering_keeps_the_focus_and_its_caret_keys() {
 fn selects(rig: &mut Rig, key: u64) -> Did {
     let gesture = GestureId::parse("kb:shift+rightarrow").expect("a gesture");
     let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
-    let speech = crate::KeySpeech::Untouched;
-    let press = crate::Press::new(KeySeq::new(key), Goes::NOW, rig.now, speech, false);
+    let press = Key {
+        number: key,
+        goes: Goes::NOW,
+        ..Key::at(rig.now)
+    }
+    .press();
     rig.step(Input::Pressed(press, resolved))
 }
 
@@ -232,8 +237,12 @@ fn a_key_on_a_focus_with_no_node_goes_and_asks_nothing() {
 fn space(rig: &mut Rig, key: u64) -> Did {
     let gesture = GestureId::parse("kb:space").expect("a gesture");
     let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
-    let speech = crate::KeySpeech::Untouched;
-    let press = crate::Press::new(KeySeq::new(key), Goes::NOW, rig.now, speech, false);
+    let press = Key {
+        number: key,
+        goes: Goes::NOW,
+        ..Key::at(rig.now)
+    }
+    .press();
     rig.step(Input::Pressed(press, resolved))
 }
 
@@ -320,9 +329,12 @@ fn keys_at_a_silent_program_make_one_search_that_nothing_waits_for() {
     };
     rig.heard(focus_tell(1, 1, Some(still))).nothing();
     assert_eq!(rig.decided(), ["refused Repeat"]);
-
-    let speech = crate::KeySpeech::Untouched;
-    let press = crate::Press::new(KeySeq::new(11), Goes::NOW, rig.now, speech, false);
+    let press = Key {
+        number: 11,
+        goes: Goes::NOW,
+        ..Key::at(rig.now)
+    }
+    .press();
     let title = Resolved::Runs(says("title").into());
     assert_eq!(rig.step(Input::Pressed(press, title)), ["say title"]);
 

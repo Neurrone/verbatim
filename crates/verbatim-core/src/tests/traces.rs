@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use verbatim_input::RaisedGesture;
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{Earcon, GestureId, KeySeq, Origin, SpeechMark, TraceId};
+use verbatim_model::{Earcon, GestureId, Origin, SpeechMark, TraceId};
 use verbatim_protocol::peer::{EventKind, Time, fixtures};
 use verbatim_protocol::speech::SpeechAsk;
 
@@ -21,6 +21,7 @@ use super::rig::{Did, Rig};
 use crate::commands::{Refused, Resolved};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::Job;
+use crate::sim::Key;
 use crate::{
     ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Posted, Press, Reducer,
     ReducerStart, Reply, Sounded, Speech, Tell,
@@ -115,7 +116,11 @@ fn cores_own_asks_each_begin_a_trace_of_cores() {
 
 /// A key's press, which the hook named `kb:verbatim+t`.
 fn named(rig: &Rig, speech: KeySpeech) -> Press {
-    let press = Press::new(KeySeq::new(1), crate::Goes::NOT_NOW, rig.now, speech, false);
+    let press = Key {
+        speech,
+        ..Key::at(rig.now)
+    }
+    .press();
     press.named(raised())
 }
 

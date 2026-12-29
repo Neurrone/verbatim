@@ -18,8 +18,9 @@ use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, OTHER};
 use crate::probe::{self, Job};
+use crate::sim::Key;
 pub(super) use crate::sim::{deferred, held};
-use crate::{Cx, Defect, Input, KeySpeech, KeyState, Peer, Press};
+use crate::{Cx, Defect, Input, KeyState, Peer, Press};
 
 /// Down's virtual-key code.
 const VK_DOWN: u16 = 0x28;
@@ -123,13 +124,11 @@ fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
     let mut rig = Rig::with(&[APP]);
     let press = |key| {
         Input::Pressed(
-            Press::new(
-                KeySeq::new(key),
-                crate::Goes::NOT_NOW,
-                Time(key),
-                KeySpeech::Untouched,
-                false,
-            ),
+            Key {
+                number: key,
+                ..Key::at(Time(key))
+            }
+            .press(),
             Resolved::Refused(Refused::Unbound),
         )
     };

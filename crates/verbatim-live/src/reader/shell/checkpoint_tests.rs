@@ -16,7 +16,6 @@ use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_protocol::peer::FromListener;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_reader_rules::crew::WorkerId;
-use verbatim_reader_rules::platform::Runs;
 use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::registration::Asked;
 use verbatim_reader_rules::saved::{NotQuiet, RootPart, Saved, Saves, Unsaved};
@@ -29,7 +28,8 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, Window, carrier};
 use verbatim_test_log::logged;
 
-use super::super::{Shell, Started};
+use super::super::Shell;
+use super::super::tests::shell_over;
 
 /// A listener's log in memory whose sink's window is 64 KiB.
 fn memory() -> &'static Memory {
@@ -50,17 +50,7 @@ fn memory() -> &'static Memory {
 fn shell(memory: &'static Memory) -> Shell<FromListener> {
     let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
     let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-    Shell::<FromListener>::new(
-        Started {
-            pipes: (commands, messages),
-            recorder: memory.recorder,
-            own: None,
-            origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
-            fault: crate::reader::begin::StartFault::None,
-        },
-        Runs::Listener,
-    )
-    .expect("a shell")
+    shell_over((commands, messages), memory.recorder)
 }
 
 /// Writes lines until a checkpoint is due.

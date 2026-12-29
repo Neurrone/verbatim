@@ -15,10 +15,11 @@ use crate::commands::{Refused, Resolved};
 use crate::features::StatesRead;
 use crate::machinery::kinds::Teller;
 use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::sim::Key;
 use crate::tests::APP;
 use crate::tests::inputs::{answered, answers, finds, first, focuses, hears, identified};
 use crate::tests::rig::{Did, Rig};
-use crate::{Decision, Goes, Input, KeySpeech, Press};
+use crate::{Decision, Input};
 
 const READ: [&str; 1] = ["ask 40 Read"];
 
@@ -259,7 +260,11 @@ fn a_change_told_again_after_a_key_is_said_for_that_key() {
     assert_eq!(rig.pass(PUMP_MAX_DELAY), READ);
     changes(&mut rig, watch, PropertyId::Description);
     let key = KeySeq::new(9);
-    let press = Press::new(key, Goes::NOT_NOW, rig.now, KeySpeech::Untouched, false);
+    let press = Key {
+        number: 9,
+        ..Key::at(rig.now)
+    }
+    .press();
     rig.step(Input::Pressed(press, Resolved::Refused(Refused::Unbound)))
         .nothing();
     changes(&mut rig, watch, PropertyId::Description);

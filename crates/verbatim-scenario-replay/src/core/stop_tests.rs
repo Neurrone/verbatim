@@ -46,6 +46,18 @@ pub(super) const CHILD: LogId = LogId::Reader {
     peer: NonZeroU64::MIN,
 };
 
+/// What the replay starts Core with where the settings file is missing.
+pub(super) fn with_no_file() -> Started {
+    Started {
+        folder: std::path::PathBuf::new(),
+        begins: Loaded::Missing.begins(),
+        ignored: Vec::new(),
+        ready: None,
+        frequency: NonZeroU64::MIN,
+        profile: verbatim_recording::line::Profile::Debug,
+    }
+}
+
 /// A running Core over the lines `write` wrote on its thread, which went on
 /// to another turn, with one launched child, and its judge.
 pub(super) fn running(write: impl FnOnce(&'static Recorder) + Send) -> (Core, Rc<RefCell<Judge>>) {
@@ -107,14 +119,7 @@ pub(super) fn running_in(
         Rc::new(process),
         Rc::clone(&judge),
     )));
-    let started = Started {
-        folder: std::path::PathBuf::new(),
-        begins: Loaded::Missing.begins(),
-        ignored: Vec::new(),
-        ready: None,
-        frequency: NonZeroU64::MIN,
-        profile: verbatim_recording::line::Profile::Debug,
-    };
+    let started = with_no_file();
     let from = (From::Start, false);
     let mut core = Core::holding(
         (CORE, thread),
