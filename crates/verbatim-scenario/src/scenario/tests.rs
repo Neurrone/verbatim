@@ -366,9 +366,9 @@ fn what_is_no_valid_scenario_is_refused() {
     }
 }
 
-/// A fault step holds its fault and reads back as it is written; each
-/// of its places that could not restart Core and speak a fixture's
-/// focus is refused.
+/// A reload step reads back as it is written, its rules are among the
+/// scenario's files, and what follows it waits for nothing; each place it
+/// may not be in is refused.
 #[test]
 fn a_reload_is_the_first_action_of_a_step_in_a_scenario_of_verbatim_alone() {
     const HEAD: &str = "reference none a reload\nfixture notepad text=a.txt\nbody\n";
@@ -415,6 +415,9 @@ fn a_reload_is_the_first_action_of_a_step_in_a_scenario_of_verbatim_alone() {
     }
 }
 
+/// A fault step holds its fault and reads back as it is written; each
+/// of its places that could not restart Core and speak a fixture's
+/// focus is refused.
 #[test]
 fn a_fault_is_a_step_of_its_own_in_a_scenario_of_verbatim_alone() {
     const HEAD: &str = "reference none a restart\nfixture notepad text=a.txt\nbody\n";
