@@ -182,17 +182,22 @@ impl Utterance {
     pub(super) fn piece(&self, from: Place) -> Piece {
         let rest = self.cut_after(from);
         let mut items = SpeechItem::in_force(self.items.get(..from.item).unwrap_or_default());
-        let mut sound: u32 = 0;
+        let mut sounds: u32 = 0;
         for (at, item) in self.items.iter().enumerate() {
             let starts = if at == from.item { from.offset } else { 0 };
             let ends = rest.filter(|rest| rest.item == at);
             let within = at >= from.item
                 && rest.is_none_or(|rest| at < rest.item || (at == rest.item && rest.offset > 0));
+            // A sound's number is counted and given by the one answer, so that the mark
+            // is that of the sound `sound` finds.
+            let place = item.sound().map(|_| {
+                let place = IndexMark::Sound(sounds);
+                sounds = sounds.saturating_add(1);
+                SpeechItem::Mark(place)
+            });
             if within {
-                items.push(item.given(starts, ends.map(|rest| rest.offset), sound));
-            }
-            if item.sound().is_some() {
-                sound = sound.saturating_add(1);
+                let part = || item.part(starts, ends.map(|rest| rest.offset));
+                items.push(place.unwrap_or_else(part));
             }
         }
         Piece {

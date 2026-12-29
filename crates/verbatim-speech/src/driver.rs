@@ -105,35 +105,42 @@ impl SpeechItem {
     /// The point it has reported, if it is one.
     #[must_use]
     pub const fn mark(&self) -> Option<IndexMark> {
-        if let Self::Mark(mark) = self {
-            Some(*mark)
-        } else {
-            None
+        match self {
+            Self::Mark(mark) => Some(*mark),
+            Self::Text(_)
+            | Self::Character(_)
+            | Self::Break { .. }
+            | Self::Pitch(_)
+            | Self::Sound(_) => None,
         }
     }
 
-    /// The sound it plays, if it is one.
+    /// The sound it plays, if it is one: what a piece of an utterance has only a mark
+    /// of, by whose number the sound is found again.
     pub(crate) const fn sound(&self) -> Option<&SoundCue> {
-        if let Self::Sound(cue) = self {
-            Some(cue)
-        } else {
-            None
+        match self {
+            Self::Sound(cue) => Some(cue),
+            Self::Text(_)
+            | Self::Character(_)
+            | Self::Break { .. }
+            | Self::Mark(_)
+            | Self::Pitch(_) => None,
         }
     }
 
-    /// What a synthesizer is given of it in a piece of an utterance: of a text, what
-    /// stands from the byte `starts` to `ends`, or to its end; of the utterance's
-    /// sound numbered `sound`, a mark of its place; of any other, all.
-    pub(crate) fn given(&self, starts: usize, ends: Option<usize>, sound: u32) -> Self {
+    /// The part of it from the byte `starts` to `ends`, or to its end, of a text; of
+    /// any other, all.
+    pub(crate) fn part(&self, starts: usize, ends: Option<usize>) -> Self {
         match self {
             Self::Text(text) => {
                 let ends = ends.unwrap_or(text.len());
                 Self::Text(text.get(starts..ends).unwrap_or_default().to_owned())
             }
-            Self::Sound(_) => Self::Mark(IndexMark::Sound(sound)),
-            Self::Character(_) | Self::Break { .. } | Self::Mark(_) | Self::Pitch(_) => {
-                self.clone()
-            }
+            Self::Character(_)
+            | Self::Break { .. }
+            | Self::Mark(_)
+            | Self::Pitch(_)
+            | Self::Sound(_) => self.clone(),
         }
     }
 
@@ -287,9 +294,7 @@ impl SpeechSequence {
     /// Whether the sequence holds any index mark.
     #[must_use]
     pub fn has_marks(&self) -> bool {
-        self.items
-            .iter()
-            .any(|item| matches!(item, SpeechItem::Mark(_)))
+        self.items.iter().any(|item| item.mark().is_some())
     }
 }
 
