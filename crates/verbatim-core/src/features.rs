@@ -469,16 +469,30 @@ const OF_NO_CONTROL_IN_A_TEXT: &[PropertyId] = &[
     PropertyId::ControllerFor,
     // Browse mode's, which asks a set of its own.
     PropertyId::HasInvokePattern,
+    // A text's control has its shortcut whole.
+    PropertyId::ListShortcut,
 ];
 
 // A property that Core reads of a control and forgets in a text would never be said
 // there.
 const _: () = {
-    let mut rest = ControlRead::PROPERTIES;
+    const fn each_is_placed(mut read: &[PropertyId]) {
+        while let [property, after @ ..] = read {
+            assert!(
+                holds(TextControl::PROPERTIES, *property)
+                    != holds(OF_NO_CONTROL_IN_A_TEXT, *property),
+                "a property of `ControlRead` or `EnteredRead` is in neither `TextControl` nor `OF_NO_CONTROL_IN_A_TEXT`, or in both"
+            );
+            read = after;
+        }
+    }
+    each_is_placed(ControlRead::PROPERTIES);
+    each_is_placed(EnteredRead::PROPERTIES);
+    let mut rest = OF_NO_CONTROL_IN_A_TEXT;
     while let [property, after @ ..] = rest {
         assert!(
-            holds(TextControl::PROPERTIES, *property) != holds(OF_NO_CONTROL_IN_A_TEXT, *property),
-            "a property of `ControlRead` is in neither `TextControl` nor `OF_NO_CONTROL_IN_A_TEXT`, or in both"
+            holds(ControlRead::PROPERTIES, *property) || holds(EnteredRead::PROPERTIES, *property),
+            "`OF_NO_CONTROL_IN_A_TEXT` names a property that neither `ControlRead` nor `EnteredRead` has"
         );
         rest = after;
     }
