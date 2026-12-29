@@ -15,10 +15,10 @@ use crate::further::FurtherFact;
 use crate::ids::RuleId;
 use crate::list::OneOrMore;
 use crate::names::{
-    Behaviour, ControlType, MsaaKind, Pattern, Presentation, Property, Relative, SpokenText, Text,
-    Transform, UiaKind,
+    Behaviour, ControlType, MsaaKind, Pattern, Presentation, Property, Relative, Transform, UiaKind,
 };
 use crate::planned::{RoleName, StateName};
+use crate::texts::{SpokenText, Text};
 use crate::values::{NumberTest, TextTest};
 
 /// One rule, which is about a window, an event or a control: `R` is its

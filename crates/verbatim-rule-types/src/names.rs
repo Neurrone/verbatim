@@ -95,34 +95,6 @@ crate::names! {
         IsEnabled = "is-enabled",
     }
 
-    /// A text of a control.
-    #[derive(serde::Serialize, serde::Deserialize)]
-    Text {
-        Name = "name",
-        Value = "value",
-        Description = "description",
-        AutomationId = "automation-id",
-        UiaClassName = "uia-class-name",
-        Framework = "framework",
-        ProviderDescription = "provider-description",
-    }
-
-    /// A text of a UI Automation element that the listener has with each event.
-    #[derive(serde::Serialize, serde::Deserialize)]
-    EarlyText {
-        AutomationId = "automation-id",
-        UiaClassName = "uia-class-name",
-    }
-
-    /// A text that is spoken: the ones a rule can change, and the ones that
-    /// can be missing.
-    #[derive(serde::Serialize, serde::Deserialize)]
-    SpokenText {
-        Name = "name",
-        Value = "value",
-        Description = "description",
-    }
-
     /// Whether a control is there for its content or only for layout.
     #[derive(serde::Serialize, serde::Deserialize)]
     Presentation {
@@ -255,16 +227,6 @@ impl Vocabulary for Relative {
             Self::ActiveChild.name().to_owned(),
         ]);
         names
-    }
-}
-
-impl From<SpokenText> for Text {
-    fn from(text: SpokenText) -> Self {
-        match text {
-            SpokenText::Name => Self::Name,
-            SpokenText::Value => Self::Value,
-            SpokenText::Description => Self::Description,
-        }
     }
 }
 

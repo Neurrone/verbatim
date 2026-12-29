@@ -4,7 +4,7 @@
 use verbatim_model::class::Class;
 use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_rule_types::{
-    EarlyRefusal, EarlyText, Event, MsaaEarlyFact, Named, Origin, Text, UiaEarlyFact, WindowRule,
+    EarlyRefusal, EarlyText, Event, MsaaEarlyFact, Named, Origin, UiaEarlyFact, WindowRule,
 };
 
 use crate::holds::Holds;
@@ -83,23 +83,15 @@ impl Holds<Subject> for UiaEarlyFact {
     fn holds(&self, judging: &mut Judging<'_>, of: Subject) -> Truth {
         match self {
             Self::Class(fact) => fact.holds(judging, of),
-            Self::Text(text, tests) => judging.text(of, full(*text), |text| {
+            Self::Text(text, tests) => judging.text(of, (*text).into(), |text| {
                 text.is_some_and(|text| tests.passes(text))
             }),
-            Self::Blank(text) => judging.text(of, full(*text), |text| text.is_none_or(is_blank)),
+            Self::Blank(text) => judging.text(of, (*text).into(), |text| text.is_none_or(is_blank)),
         }
     }
 
     fn price(&self) -> Price {
         Price::Own
-    }
-}
-
-/// The same among every text.
-const fn full(text: EarlyText) -> Text {
-    match text {
-        EarlyText::AutomationId => Text::AutomationId,
-        EarlyText::UiaClassName => Text::UiaClassName,
     }
 }
 
@@ -194,7 +186,7 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
             },
         };
         for (text, answer) in event.texts {
-            table.tell(own, Told::Text(full(*text), answer.clone()));
+            table.tell(own, Told::Text((*text).into(), answer.clone()));
         }
         WindowOutcome::Judged((table, own))
     }

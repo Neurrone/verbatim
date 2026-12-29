@@ -2,9 +2,9 @@
 //! each rule is judged" in the design).
 
 use verbatim_rule_types::{
-    ClassFact, EarlyRefusal, EarlyText, Event, EventAction, EventFact, EventRule, EventRuleFact,
-    Matcher, MsaaEarlyFact, MsaaKind, ObjectFact, OneOrMore, Origin, RuleFact, Text, UiaEarlyFact,
-    UiaElementKind, UiaKind, WindowFact,
+    ClassFact, EarlyRefusal, Event, EventAction, EventFact, EventRule, EventRuleFact, Matcher,
+    MsaaEarlyFact, MsaaKind, ObjectFact, OneOrMore, Origin, RuleFact, UiaEarlyFact, UiaElementKind,
+    UiaKind, WindowFact,
 };
 
 /// The rule as the listener judges it, or `None` for one that Core judges: any
@@ -120,22 +120,21 @@ fn by_msaa(fact: &EventRuleFact) -> Option<MsaaEarlyFact> {
 fn by_uia(fact: &EventRuleFact) -> Option<UiaEarlyFact> {
     match own(fact) {
         Some(ObjectFact::Text(text, tests)) => {
-            Some(UiaEarlyFact::Text(early_text(*text)?, tests.clone()))
+            Some(UiaEarlyFact::Text(text.early()?, tests.clone()))
         }
-        Some(ObjectFact::Blank(text)) => early_text(*text).map(UiaEarlyFact::Blank),
-        _ => class(fact).map(UiaEarlyFact::Class),
-    }
-}
-
-/// The text among those that the listener has of each element.
-const fn early_text(text: Text) -> Option<EarlyText> {
-    match text {
-        Text::AutomationId => Some(EarlyText::AutomationId),
-        Text::UiaClassName => Some(EarlyText::UiaClassName),
-        Text::Name
-        | Text::Value
-        | Text::Description
-        | Text::Framework
-        | Text::ProviderDescription => None,
+        Some(ObjectFact::Blank(text)) => text.early().map(UiaEarlyFact::Blank),
+        Some(
+            ObjectFact::Window(_)
+            | ObjectFact::Role(_)
+            | ObjectFact::States(_)
+            | ObjectFact::Missing(_)
+            | ObjectFact::Presentation(_)
+            | ObjectFact::IsWindowContent
+            | ObjectFact::ChildCount(_)
+            | ObjectFact::ControlType(_)
+            | ObjectFact::Supports(_)
+            | ObjectFact::Attribute(_),
+        )
+        | None => class(fact).map(UiaEarlyFact::Class),
     }
 }

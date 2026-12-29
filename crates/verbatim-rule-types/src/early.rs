@@ -5,8 +5,9 @@ use verbatim_model::required::present;
 
 use crate::event::Event;
 use crate::list::OneOrMore;
-use crate::names::{EarlyText, MsaaKind, UiaKind};
+use crate::names::{MsaaKind, UiaKind};
 use crate::rule::{ClassFact, Matcher};
+use crate::texts::EarlyText;
 use crate::values::{NumberTest, TextTest};
 
 /// A built-in rule whose action is `refuse` and which tests only what the

@@ -54,6 +54,7 @@ mod names;
 mod planned;
 mod rule;
 mod sent;
+mod texts;
 mod values;
 mod vocabulary;
 
@@ -66,8 +67,8 @@ pub use known::{MsaaKnown, Says, UiaKnown};
 pub use list::OneOrMore;
 pub use module::{Module, Origin};
 pub use names::{
-    Behaviour, ControlType, EarlyText, FocusKind, MsaaKind, OneStep, Pattern, Presentation,
-    Property, Relative, SpokenText, Text, Transform, UiaKind, UiaPlainKind,
+    Behaviour, ControlType, FocusKind, MsaaKind, OneStep, Pattern, Presentation, Property,
+    Relative, Transform, UiaKind, UiaPlainKind,
 };
 pub use planned::{ModelName, OfModel, PlannedName, RoleName, StateName};
 pub use rule::{
@@ -78,5 +79,6 @@ pub use rule::{
     Step, TextChange, TextSource, WindowClass, WindowFact, WindowRule,
 };
 pub use sent::{ForPrograms, ListenerRules, Named, RulesGeneration, RulesInUse, WindowRules};
+pub use texts::{EarlyText, SpokenText, Text};
 pub use values::{NumberTest, TextTest, VersionTest, Word};
 pub use vocabulary::Vocabulary;

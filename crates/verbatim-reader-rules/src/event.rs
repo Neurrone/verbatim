@@ -15,7 +15,7 @@ use verbatim_windows_calls::api::uia::numbers::{notification_kind, notification_
 use verbatim_model::class::Class;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
-use verbatim_model::property::{PropertyId, PropertyValue, props};
+use verbatim_model::property::{PropertyValue, props};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{
     NotificationKind, NotificationProcessing, Origin, Percent, Pid, Role, TraceId, WindowHandle,
@@ -33,7 +33,7 @@ use crate::platform::{CallError, CallbackApis, WindowReads, cached};
 use crate::values::{self, Nearest, Unread, uia};
 use crate::win_event::DesktopHook;
 use verbatim_rule_matcher::{Answer, Happened};
-use verbatim_rule_types::{EarlyText, RulesGeneration, UiaPlainKind};
+use verbatim_rule_types::{EarlyText, RulesGeneration, Text, UiaPlainKind};
 use verbatim_windows_calls::api::{
     ClockApi, EventNumbers, Missed, Misses, ProcessApi, WindowsApi, Witnessed,
 };
@@ -120,12 +120,9 @@ impl About {
 
     /// The texts of its element that a refusal may name, which every event the
     /// listener hears came with.
-    pub(crate) fn early_texts(&self) -> [(EarlyText, Answer<Option<String>>); 2] {
-        [
-            (EarlyText::AutomationId, PropertyId::AutomationId),
-            (EarlyText::UiaClassName, PropertyId::ClassName),
-        ]
-        .map(|(text, id)| {
+    pub(crate) fn early_texts(&self) -> Vec<(EarlyText, Answer<Option<String>>)> {
+        let answer = |of: &EarlyText| {
+            let id = Text::from(*of).property();
             let answer = match self.cached.answer(id).map(|answer| &answer.value) {
                 Some(Ok(Some(PropertyValue::Text(text)))) => Answer::Is(Some(text.clone())),
                 Some(Ok(None)) => Answer::Is(None),
@@ -135,8 +132,9 @@ impl About {
                 )
                 | None => Answer::Unreadable,
             };
-            (text, answer)
-        })
+            (*of, answer)
+        };
+        EarlyText::ALL.iter().map(answer).collect()
     }
 }
 
