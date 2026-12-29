@@ -35,7 +35,7 @@ Each item lands by itself.
 - [x] MSAA's texts are one read that names its text, in place of a variant for each and two copies of the list of texts (Dickson, 2026-12-29).
 - [x] What is said of a property is stated once: its words in the list of those said plainly, and its place in NVDA's order in Core. Properties said with no words of their own have a form too.
 - [x] A plain read in the real-API matrix is a row of a table, for each API, and needs no line in `matrix.txt`; mockapp's plain answers come from its fixture. Each row keeps its named tests.
-- [ ] Tests of the matrix that repeat another's check merge.
+- [x] Tests of the matrix that repeat another's check are merged into it.
 
 ### Other kinds
 
@@ -59,7 +59,7 @@ Each item lands by itself.
 ### Tests and documents
 
 - [x] Core's tests name each child and each request by whose it is, so that no test depends on which numbers Core minted, and a press has a helper with defaults (`Key`, `crates/verbatim-core/src/sim.rs`).
-- [ ] A test covers the readers that have not answered when a waiter's time runs out (`outstanding`, `crates/verbatim-core/src/machinery/harness.rs`).
+- [x] A test covers the readers that have not answered when a waiter's time runs out (`outstanding`, `crates/verbatim-core/src/machinery/harness.rs`).
 - [x] The prediction of what each rule reads went: only tests called it, and the matcher knows what it asks. The moment each rule is judged at stays. The warning on a `refuse` with `not` was never built: it belongs to the lines that the log is to say as rules load.
 - [ ] No document holds a number or a remark that every later change must edit: the count in [the rules' readme](../porting/rules/readme.md), and what [the rules of extensions](../design/extension-rules.md) say Verbatim does "today", which moves to the code or goes.
 - [ ] What each kind of change costs is written once, beside [the porting map](../porting/map.md), as the files an author opens.
