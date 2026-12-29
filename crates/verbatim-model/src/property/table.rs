@@ -494,8 +494,7 @@ properties! {
 /// order of NVDA's `getPropertiesSpeech` (`nvda/source/speech/speech.py` 2013 to
 /// 2223): their place in this list is when they are said, and nothing else names it,
 /// but that the level of a tree's or a list's item is said first when it is new (its
-/// rule, 2191 to 2204). It is here and not in Core, since `verbatim-i18n`, which gives
-/// the words, reaches no more of Core than this crate (Claude, 2026-12-29).
+/// rule, 2191 to 2204).
 ///
 /// - In brackets are those Core says by a rule of their own (its
 ///   `features/announcement/speech.rs`), the position with the size of its set.
