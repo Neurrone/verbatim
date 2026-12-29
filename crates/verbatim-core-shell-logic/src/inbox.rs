@@ -243,3 +243,96 @@ pub enum Read<R> {
     /// `DumpQueue`.
     Queue(#[serde(skip)] R),
 }
+
+#[cfg(test)]
+mod tests {
+    use verbatim_rule_types::ModuleName;
+    use verbatim_windows_calls::api::TestFault;
+
+    use super::*;
+
+    /// The text each request's line holds of it, and that the text reads back: a
+    /// recording made before a change of these types is read after it.
+    #[test]
+    fn every_request_has_its_recorded_line() {
+        let module = ModuleName::new("explorer").expect("a module's name");
+        for (control, line) in [
+            (Control::Read(Read::Status(())), r#"{"Read":"Status"}"#),
+            (Control::Read(Read::Focus(())), r#"{"Read":"Focus"}"#),
+            (Control::Read(Read::Queue(())), r#"{"Read":"Queue"}"#),
+            (
+                Control::AwaitIdle {
+                    after: Some(HarnessNumber::new(7)),
+                    within: Duration::from_millis(1_500),
+                    reply: (),
+                },
+                r#"{"AwaitIdle":{"after":7,"within":{"secs":1,"nanos":500000000}}}"#,
+            ),
+            (
+                Control::AwaitIdle {
+                    after: None,
+                    within: Duration::from_secs(1),
+                    reply: (),
+                },
+                r#"{"AwaitIdle":{"after":null,"within":{"secs":1,"nanos":0}}}"#,
+            ),
+            (
+                Control::DumpTree {
+                    locations: true,
+                    reply: (),
+                },
+                r#"{"DumpTree":{"locations":true}}"#,
+            ),
+            (
+                Control::ReloadRules {
+                    of: ReloadOf::All,
+                    reply: (),
+                },
+                r#"{"ReloadRules":{"of":"All"}}"#,
+            ),
+            (
+                Control::ReloadRules {
+                    of: ReloadOf::Module(module),
+                    reply: (),
+                },
+                r#"{"ReloadRules":{"of":{"Module":"explorer"}}}"#,
+            ),
+            (Control::Quit, r#""Quit""#),
+            (Control::OpenMenu(()), r#""OpenMenu""#),
+            (Control::DumpRecorder(()), r#""DumpRecorder""#),
+            (
+                Control::StartRecording {
+                    folder: r"C:\kept".to_owned(),
+                    video: false,
+                    reply: (),
+                },
+                r#"{"StartRecording":{"folder":"C:\\kept","video":false}}"#,
+            ),
+            (Control::StopRecording(()), r#""StopRecording""#),
+            (
+                Control::InjectFault(TestFault::PanicCore),
+                r#"{"InjectFault":"panic_core"}"#,
+            ),
+            (
+                Control::InjectFault(TestFault::PanicThread),
+                r#"{"InjectFault":"panic_thread"}"#,
+            ),
+            (
+                Control::InjectFault(TestFault::Crash),
+                r#"{"InjectFault":"crash"}"#,
+            ),
+            (
+                Control::InjectFault(TestFault::FastFail),
+                r#"{"InjectFault":"fast_fail"}"#,
+            ),
+            (
+                Control::InjectFault(TestFault::Hang),
+                r#"{"InjectFault":"hang"}"#,
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&control).expect("written"), line);
+            let read: Control<()> = serde_json::from_str(line).expect("reads back");
+            assert_eq!(format!("{read:?}"), format!("{control:?}"));
+        }
+    }
+}
