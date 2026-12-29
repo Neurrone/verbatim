@@ -30,6 +30,7 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::objects::{MsaaIds, Probe, objid};
+use verbatim_model::window::RawWindow;
 use verbatim_model::window::Same;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Backend, Pid, WindowHandle};
@@ -40,7 +41,7 @@ use crate::answers::windows::CONSOLE_WINDOW_CLASS;
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
     Ancestor, Call, CallError, Condition, Field, GoneBy, PlainFacts, PlainRead, Platform, Read,
-    RealClass, Runs, SeenWindow, Value, Windows, or_none,
+    Runs, SeenWindow, Value, Windows, or_none,
 };
 use crate::platform::{Apis, MsaaObject};
 use crate::values::{Object, own_window, uia};
@@ -246,7 +247,7 @@ impl AnswerPrograms {
 pub fn place<P: Apis>(
     platform: &mut Platform<P>,
     handle: WindowHandle,
-) -> Call<(NodeWindow, RealClass)> {
+) -> Call<(NodeWindow, RawWindow)> {
     let facts = platform
         .window(handle)?
         .ok_or(CallError::Gone(GoneBy::Check))?;
@@ -272,11 +273,7 @@ pub fn place<P: Apis>(
         program: program.map_or(ProgramOf::Unreadable, ProgramOf::Owner),
         thread: facts.thread,
     };
-    let class = RealClass {
-        class: facts.class,
-        control_id: facts.control_id,
-    };
-    Ok((window, class))
+    Ok((window, facts.raw))
 }
 
 /// The process `process` names as a message names it: unreadable when
@@ -455,7 +452,7 @@ impl<P: Apis> Finder<'_, P> {
     }
 
     /// Checks that a window read through MSAA is the one at its handle now.
-    pub(crate) fn still_at(&mut self, was: &NodeWindow, real: &RealClass) -> Call<()> {
+    pub(crate) fn still_at(&mut self, was: &NodeWindow, real: &RawWindow) -> Call<()> {
         let (window, now) = place(self.platform, was.handle)?;
         // A process that cannot be read now or then is not known the same.
         let same = match window.process.same_process(was.process) {
@@ -552,7 +549,10 @@ impl<P: Apis> Finder<'_, P> {
                 )
             })
             .flatten();
-        let class = self.platform.window(ids.window)?.map(|facts| facts.class);
+        let class = self
+            .platform
+            .window(ids.window)?
+            .map(|facts| facts.raw.class);
         if !names_a_list(ids, role.as_ref(), class.as_ref().and_then(Class::name)) {
             return Ok(None);
         }

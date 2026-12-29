@@ -101,7 +101,7 @@ fn a_console_whose_host_is_unread_gives_no_object() {
 /// application's run.
 pub(super) fn program(class: &str) -> FocusWindowRead {
     let mut facts = under_top(9);
-    facts.window.class = verbatim_model::class::Class::of(class);
+    facts.window.raw.class = verbatim_model::class::Class::of(class);
     crate::tests::rig::in_front(
         facts,
         crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),

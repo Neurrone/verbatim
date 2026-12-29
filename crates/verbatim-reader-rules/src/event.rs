@@ -20,7 +20,7 @@ use verbatim_model::window::ServingProcess;
 use verbatim_model::{
     NotificationKind, NotificationProcessing, Origin, Percent, Pid, Role, TraceId, WindowHandle,
 };
-use verbatim_protocol::peer::window::{Active, InFront, ParentWindow, Topmost, WindowFacts};
+use verbatim_protocol::peer::window::{Active, InFront, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
     AppFailure, Cached, CachedId, Changed, EventKind, HungTell, NodeWindow, ProcessKey, Program,
     ProgramOf, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaProperty, WinEventTell,
@@ -368,7 +368,7 @@ impl Front {
                     .map(|facts| -> Result<Foreground, P::Miss> {
                         Ok(Foreground {
                             handle,
-                            class: facts.class,
+                            class: facts.raw.class,
                             process: facts.process,
                             root_owner: platform.ancestor(handle, Ancestor::RootOwner)?,
                         })
@@ -844,10 +844,7 @@ pub fn owned_acceptance<P: Windows>(
     };
     let owner = own.program;
     let mut facts = WindowFacts {
-        parent: parent.map(|parent| ParentWindow {
-            class: parent.class,
-            control_id: parent.control_id,
-        }),
+        parent: parent.map(|parent| parent.raw),
         topmost: Topmost::of(own.topmost, root_now.topmost),
         foreground: None,
         active: None,

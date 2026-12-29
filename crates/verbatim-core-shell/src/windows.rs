@@ -75,7 +75,7 @@ mod tests {
             "{owner:?}"
         );
         assert_eq!(facts.window.handle, window);
-        assert_eq!(facts.window.class, Class::of("ConsoleWindowClass"));
+        assert_eq!(facts.window.raw.class, Class::of("ConsoleWindowClass"));
         assert!(
             matches!(facts.window.process, verbatim_model::window::ServingProcess::Process(pid) if pid.get() == host)
         );

@@ -2,6 +2,7 @@
 //! is read through ("Wrapped class names" in `docs/design/extension-rules.md`).
 
 use serde::{Deserialize, Serialize};
+use verbatim_model::window::RawWindow;
 use verbatim_model::{Backend, ProgramVersion, class};
 use verbatim_rule_types::{ClassPart, ClassStep, Origin, WindowRule};
 
@@ -9,14 +10,22 @@ use crate::question::{ControlNumber, Question};
 use crate::table::{Answer, Ask, Class, Table, Told};
 use crate::{Judge, Outcome};
 
-/// A window as Windows tells of it, before any rule.
+/// A window before any rule, as far as it was read.
 #[derive(Clone, Copy, Debug)]
-pub struct RawWindow<'a> {
-    /// Its real class.
-    pub class: &'a class::Class,
-    /// Its control id, 0 for a window with none, and `None` where it was not
-    /// read, for which no test of it holds.
-    pub control_id: Option<i32>,
+pub enum KnownWindow<'a> {
+    /// All that Windows tells of it.
+    Read(&'a RawWindow),
+    /// Its real class alone: no test of anything else holds.
+    OfClass(&'a class::Class),
+}
+
+impl<'a> KnownWindow<'a> {
+    const fn class(self) -> &'a class::Class {
+        match self {
+            Self::Read(window) => &window.class,
+            Self::OfClass(class) => class,
+        }
+    }
 }
 
 /// Another window that a rule may name the class of.
@@ -27,7 +36,7 @@ pub enum Near<'a> {
     /// There is none.
     None,
     /// This one.
-    Is(RawWindow<'a>),
+    Is(KnownWindow<'a>),
 }
 
 /// The class of a window after the rules that give it another name, which only
@@ -120,11 +129,17 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
         Table::new(self.windows_build, |()| Vec::new(), |(), ()| false, None)
     }
 
-    fn table(&self, window: RawWindow<'_>) -> (OneWindow, ControlNumber) {
+    fn table(&self, window: KnownWindow<'_>) -> (OneWindow, ControlNumber) {
         let mut table = self.empty();
         let own = table.control(());
-        table.tell(own, Told::RawWindowClass(text(window.class)));
-        let id = window.control_id.map_or(Answer::Unreadable, Answer::Is);
+        table.tell(own, Told::RawWindowClass(text(window.class())));
+        let id = match window {
+            KnownWindow::Read(RawWindow {
+                class: _,
+                control_id,
+            }) => Answer::Is(*control_id),
+            KnownWindow::OfClass(_) => Answer::Unreadable,
+        };
         table.tell(own, Told::WindowControlId(id));
         if let Some(version) = self.version {
             table.tell(own, Told::ApplicationVersion(version.clone()));
@@ -153,9 +168,9 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
     }
 
     /// The class the window is seen as, in the design's three steps.
-    pub fn seen(&self, window: RawWindow<'_>) -> WindowOutcome<SeenClass> {
+    pub fn seen(&self, window: KnownWindow<'_>) -> WindowOutcome<SeenClass> {
         let seen = |name: &str| WindowOutcome::Judged(SeenClass(Some(name.to_owned())));
-        let Some(raw) = window.class.name() else {
+        let Some(raw) = window.class().name() else {
             return WindowOutcome::Judged(SeenClass(None));
         };
         let (mut table, own) = self.table(window);
@@ -194,7 +209,7 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
     /// rule's UI Automation, or else any rule's MSAA.
     pub fn backend(
         &self,
-        window: RawWindow<'_>,
+        window: KnownWindow<'_>,
         seen: &SeenClass,
         parent: Near<'_>,
         top_level: Near<'_>,
@@ -221,7 +236,7 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
     /// asked for.
     pub(crate) fn seen_table(
         &self,
-        window: RawWindow<'_>,
+        window: KnownWindow<'_>,
         seen: &SeenClass,
         parent: Near<'_>,
         top_level: Near<'_>,
@@ -292,7 +307,7 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
             WindowOutcome::Judged(SeenClass(seen)) => seen,
             WindowOutcome::Open(open) => return WindowOutcome::Open(open),
         };
-        let raw = window.class.name().map(str::to_owned);
+        let raw = window.class().name().map(str::to_owned);
         let class = raw.zip(seen).map(|(raw, seen)| Class { raw, seen });
         let told = class.map_or(Answer::Unreadable, |class| Answer::Is(Some(class)));
         WindowOutcome::Judged(Some(told))

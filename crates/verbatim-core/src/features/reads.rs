@@ -6,10 +6,12 @@ use std::collections::BTreeMap;
 
 use verbatim_model::class::Class;
 use verbatim_model::property::{Plain, PropertyValue};
+use verbatim_model::window::RawWindow;
 use verbatim_protocol::peer::set::{PropertyId, PropertyReads, SetMismatch};
 use verbatim_protocol::peer::{
     AppFailure, Failure, Identity, NodeApi, PropertySet, StepFailed, property_set, props,
 };
+use verbatim_rule_matcher::{KnownWindow, SeenClass};
 
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::rules::ProgramRules;
@@ -519,32 +521,40 @@ macro_rules! uia_facts {
     };
 }
 
-/// The class that the window of a control read as `$read`, with the control id
-/// `$id`, is seen as by `$rules`, `None` where its real one was not read.
-macro_rules! seen {
-    ($read:expr, $rules:expr, $id:expr) => {
-        $read
-            .window_class()
-            .or_empty()
-            .and_then(|class| $rules.seen(&Class::of(class), $id))
-    };
+/// The class that a control's window of the real class `class` is seen as by
+/// `rules`, `None` where that was not read. `whole` gives all that is known of
+/// the window, `None` where more than its class was not read.
+fn seen(
+    rules: ProgramRules<'_>,
+    class: Option<&String>,
+    whole: impl FnOnce(Class) -> Option<RawWindow>,
+) -> Option<SeenClass> {
+    let class = Class::of(class?);
+    match whole(class.clone()) {
+        Some(window) => rules.seen(KnownWindow::Read(&window)),
+        None => rules.seen(KnownWindow::OfClass(&class)),
+    }
 }
 
 impl CandidateRead {
     /// What a candidate read by UI Automation is told apart by, which its
     /// caret target is judged from: its window's class seen as `rules` have it,
-    /// with the window's control id where Core knows it, since the read asks for
-    /// none.
+    /// with `window` where Core knows it, since the read asks for the class alone.
     #[must_use]
     pub(crate) fn of_element(
         &self,
         rules: ProgramRules<'_>,
-        control_id: Option<i32>,
+        window: Option<&RawWindow>,
     ) -> behaviours::ClassRead {
         behaviours::ClassRead::new(
             NodeApi::Uia,
             self.role().or_empty().copied(),
-            seen!(self, rules, control_id),
+            seen(rules, self.window_class().or_empty(), |class| {
+                window.map(|window| RawWindow {
+                    class,
+                    ..window.clone()
+                })
+            }),
             uia_facts!(self, NodeApi::Uia),
             None,
             None,
@@ -573,7 +583,10 @@ macro_rules! kept {
             behaviours::ClassRead::new(
                 $api,
                 $read.role().or_empty().copied(),
-                seen!($read, $rules, $read.control_id().or_empty().copied()),
+                seen($rules, $read.window_class().or_empty(), |class| {
+                    let control_id = *$read.control_id().or_empty()?;
+                    Some(RawWindow { class, control_id })
+                }),
                 uia_facts!($read, $api),
                 $identity.and_then(Identity::event_ids),
                 $client_children,

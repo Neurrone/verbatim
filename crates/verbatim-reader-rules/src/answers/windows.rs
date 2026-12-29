@@ -10,7 +10,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::ThreadId;
 use verbatim_model::class::Class;
 use verbatim_model::objects::ProviderAnswer;
-use verbatim_model::window::ServingProcess;
+use verbatim_model::window::{RawWindow, ServingProcess};
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
 use verbatim_windows_calls::api::{GuiThreadOf, ProcessApi, WindowOwner, WindowsApi, Witnessed};
 use verbatim_windows_calls::ended::{ProcessState, process_state};
@@ -335,16 +335,17 @@ pub fn window_facts<A: WindowsApi + Witnessed>(
     let (Some(ex_style), Some(style)) = (ex_style, style) else {
         return Ok(None);
     };
-    let control_id = api.control_id(&window)?;
     Ok(Some(WindowNow {
-        class: Class::of(class),
+        raw: RawWindow {
+            class: Class::of(class),
+            control_id: api.control_id(&window)?,
+        },
         process: serving,
         program: process,
         thread,
         visible,
         topmost: ex_style & TOPMOST != 0,
         style: Style::of(style),
-        control_id,
     }))
 }
 
@@ -677,7 +678,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(
-            (facts.class, facts.topmost, facts.style),
+            (facts.raw.class, facts.topmost, facts.style),
             (Class::Unnamed, false, Style::of(0))
         );
         let script = Script::default()

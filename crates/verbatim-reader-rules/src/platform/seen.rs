@@ -4,12 +4,11 @@
 
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
 use verbatim_log::{self as log, Category};
-use verbatim_model::class::Class;
+use verbatim_model::window::RawWindow;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_rule_matcher::{
-    Answer, EarlyEvent, EarlyWindow, Near, OpenWindow, RawWindow, SeenClass, WindowJudge,
+    Answer, EarlyEvent, EarlyWindow, KnownWindow, Near, OpenWindow, SeenClass, WindowJudge,
     WindowOutcome, is_of,
 };
 use verbatim_rule_types::{
@@ -37,34 +36,6 @@ impl SeenWindow {
     #[must_use]
     pub const fn class(&self) -> &SeenClass {
         &self.class
-    }
-}
-
-/// What the class of a window kept from an earlier step is worked out from,
-/// with no call, by the rules of the step that asks.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RealClass {
-    /// Its real class.
-    pub class: Class,
-    /// Its control id, 0 for a window with none.
-    pub control_id: i32,
-}
-
-impl RealClass {
-    const fn raw(&self) -> RawWindow<'_> {
-        RawWindow {
-            class: &self.class,
-            control_id: Some(self.control_id),
-        }
-    }
-}
-
-impl WindowNow {
-    const fn raw(&self) -> RawWindow<'_> {
-        RawWindow {
-            class: &self.class,
-            control_id: Some(self.control_id),
-        }
     }
 }
 
@@ -100,7 +71,7 @@ const fn near(read: Option<&Option<WindowNow>>) -> Near<'_> {
     match read {
         None => Near::NotAsked,
         Some(None) => Near::None,
-        Some(Some(window)) => Near::Is(window.raw()),
+        Some(Some(window)) => Near::Is(KnownWindow::Read(&window.raw)),
     }
 }
 
@@ -144,10 +115,10 @@ impl<A: Apis> Platform<A> {
     /// [`CallError::Defect`] alone.
     pub(crate) fn seen_class(
         &self,
-        real: &RealClass,
+        real: &RawWindow,
         name: Option<&ProgramName>,
     ) -> Call<SeenClass> {
-        match judge(self.job_rules()?.as_ref(), name).seen(real.raw()) {
+        match judge(self.job_rules()?.as_ref(), name).seen(KnownWindow::Read(real)) {
             WindowOutcome::Judged(class) => Ok(class),
             WindowOutcome::Open(open) => Err(unanswerable(open)),
         }
@@ -165,7 +136,7 @@ impl<A: Apis> Platform<A> {
         };
         let rules = self.job_rules()?;
         let name = self.owner_of(&now)?;
-        match judge(&rules, name.as_ref()).seen(now.raw()) {
+        match judge(&rules, name.as_ref()).seen(KnownWindow::Read(&now.raw)) {
             WindowOutcome::Judged(class) => Ok(Some(SeenWindow {
                 handle: window,
                 now,
@@ -186,7 +157,7 @@ impl<A: Apis> Platform<A> {
         let rules = self.job_rules()?;
         let name = self.owner_of(&window.now)?;
         let judge = judge(&rules, name.as_ref());
-        let raw = window.now.raw();
+        let raw = KnownWindow::Read(&window.now.raw);
         self.beside(window, |parent, top_level| {
             judge.backend(raw, window.class(), parent, top_level)
         })
@@ -269,7 +240,7 @@ impl<A: Apis> Platform<A> {
         };
         self.beside(seen, |parent, top_level| {
             let window = EarlyWindow::Seen {
-                window: seen.now.raw(),
+                window: KnownWindow::Read(&seen.now.raw),
                 class: seen.class(),
                 parent,
                 top_level,
@@ -313,9 +284,9 @@ impl<A: Apis> Platform<A> {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::class::Class;
     use verbatim_model::window::ServingProcess;
     use verbatim_model::{Backend, Pid, WindowHandle};
+    use verbatim_protocol::peer::fixtures::raw_window;
     use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
 
     use super::{Ancestor, WindowNow};
@@ -328,7 +299,7 @@ mod tests {
 
     fn of(class: &str) -> WindowNow {
         WindowNow {
-            class: Class::of(class),
+            raw: raw_window(class),
             ..window_now()
         }
     }

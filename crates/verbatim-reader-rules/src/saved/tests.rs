@@ -183,7 +183,7 @@ fn a_workers_arena_restores_to_the_same_bytes() {
         held_child: 3,
     };
     let msaa = MsaaObject::held(id(2), held, b"identity".to_vec());
-    let real = |class: &str| crate::platform::RealClass {
+    let real = |class: &str| verbatim_model::window::RawWindow {
         class: verbatim_model::class::Class::of(class),
         control_id: 7,
     };

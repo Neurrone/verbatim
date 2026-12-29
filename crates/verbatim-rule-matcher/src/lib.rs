@@ -90,7 +90,7 @@ use truth::{OpenSoFar, Paths, Truth};
 pub use early::{EarlyEvent, EarlyWindow, is_of};
 pub use question::{ControlNumber, Many, NamedBy, Question, Questions, Way};
 pub use table::{Answer, Ask, Class, End, NamedChild, Table, Told};
-pub use windows::{Near, OpenWindow, RawWindow, SeenClass, WindowJudge, WindowOutcome};
+pub use windows::{KnownWindow, Near, OpenWindow, SeenClass, WindowJudge, WindowOutcome};
 
 /// What a table says of one rule.
 #[derive(Debug, PartialEq, Eq)]

@@ -6,9 +6,8 @@ use std::fmt::Debug;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::ThreadId;
-use verbatim_model::class::Class;
 use verbatim_model::objects::ElementKey;
-use verbatim_model::window::ServingProcess;
+use verbatim_model::window::{RawWindow, ServingProcess};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::window::Facet;
 use verbatim_protocol::peer::{AppFailure, NoAnswer};
@@ -192,8 +191,8 @@ pub enum Condition {
 /// of a window are made from.
 #[derive(Clone, Debug)]
 pub struct WindowNow {
-    /// Its class.
-    pub class: Class,
+    /// What a rule can name of it.
+    pub raw: RawWindow,
     /// The process that serves it, a console window's being its console
     /// host.
     pub process: ServingProcess,
@@ -208,8 +207,6 @@ pub struct WindowNow {
     pub topmost: bool,
     /// Its style word (`GWL_STYLE`).
     pub style: Style,
-    /// Its control id, 0 for a window with none.
-    pub control_id: i32,
 }
 
 impl WindowNow {
@@ -218,10 +215,9 @@ impl WindowNow {
     pub fn facet(self, handle: WindowHandle) -> Facet {
         Facet {
             handle,
-            class: self.class,
+            raw: self.raw,
             process: self.process,
             thread: self.thread,
-            control_id: self.control_id,
         }
     }
 }
@@ -429,8 +425,8 @@ pub use composed::{
 };
 pub(crate) use composed::{Caches, Classic, saved_object};
 pub use reads::WindowReads;
+pub use seen::SeenWindow;
 pub(crate) use seen::Walked;
-pub use seen::{RealClass, SeenWindow};
 
 /// A proof that the thread may block, which opens an element of `E`: its
 /// platform's [`Apis::MayBlock`].

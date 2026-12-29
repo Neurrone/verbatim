@@ -4,6 +4,7 @@
 
 use verbatim_model::Backend;
 use verbatim_protocol::peer::{CoreRef, Token, UiaFocusTell};
+use verbatim_rule_matcher::KnownWindow;
 
 use super::{CaretTarget, LastQueuedFocus, QueuedFocus};
 use crate::machinery::acceptance::{Acceptance, Background, Requested, should_accept};
@@ -44,7 +45,7 @@ pub(super) fn judge(
     if event::unfocused(tell.checked.keyboard_focus.as_ref()) {
         return Err(Decision::Refused(Refusal::NoKeyboardFocus));
     }
-    let class = rules.seen(&facts.window.class, Some(facts.window.control_id));
+    let class = rules.seen(KnownWindow::Read(&facts.window.raw));
     match class_cached(class, &tell.cached) {
         Ok(class) => Ok(QueuedFocus::Element {
             token: token.clone(),

@@ -121,7 +121,7 @@ impl Requested {
             ServingProcess::UnreadConsole => return false,
         };
         let asked = |request: &Request| {
-            request.event == event && request.process == process && request.class == facet.class
+            request.event == event && request.process == process && request.class == facet.raw.class
         };
         self.0.iter().any(asked)
     }
@@ -148,7 +148,7 @@ pub(crate) fn should_accept(
     if requested.has(event, facts) {
         return Accepted(Why::Requested);
     }
-    let class = &facts.window.class;
+    let class = &facts.window.raw.class;
     match event {
         Named::Change(ChangedProperty::Value) if background == Background::Reported => {
             return Accepted(Why::BackgroundProgress);
@@ -272,6 +272,7 @@ mod tests {
     use verbatim_model::window::ServingProcess;
     use verbatim_model::{Pid, WindowHandle};
     use verbatim_protocol::peer::EventKind;
+    use verbatim_protocol::peer::fixtures::raw_window;
     use verbatim_protocol::peer::tell::EVENT_KINDS;
     use verbatim_protocol::peer::window::{Active, Facet, InFront, Topmost, WindowFacts};
 
@@ -284,9 +285,8 @@ mod tests {
 
     fn facet(handle: u64, class: &str) -> Facet {
         Facet {
-            control_id: 0,
             handle: WindowHandle::try_from(handle).unwrap(),
-            class: Class::of(class),
+            raw: raw_window(class),
             process: ServingProcess::Process(PROCESS),
             thread: verbatim_model::ThreadId::new(41).unwrap(),
         }
@@ -456,7 +456,7 @@ mod tests {
             accept(Named::Bare(Bare::Show), Some(&facts), false),
             Acceptance::Refused(WhyNot::ShowClass)
         );
-        facts.window.class = Class::Unnamed;
+        facts.window.raw.class = Class::Unnamed;
         assert_eq!(
             accept(Named::Bare(Bare::Show), Some(&facts), false),
             Acceptance::Refused(WhyNot::ShowClass)
@@ -466,10 +466,7 @@ mod tests {
     #[test]
     fn an_alert_under_a_toast_window_is_accepted_and_another_background_alert_refused() {
         let mut facts = background("Windows.UI.Core.CoreWindow");
-        facts.parent = Some(verbatim_protocol::peer::window::ParentWindow {
-            class: Class::of(TOAST_PARENT),
-            control_id: 0,
-        });
+        facts.parent = Some(raw_window(TOAST_PARENT));
         assert_eq!(
             accept(Named::Bare(Bare::Alert), Some(&facts), false),
             Acceptance::Accepted(Why::Toast)

@@ -6,13 +6,13 @@ use crate::platform::{Ancestor, Condition, TextLength};
 use crate::platform::{CallError, Value, WindowNow};
 use crate::scripted::{Script, el, most, window_now};
 use crate::values::uia::NATIVE_WINDOW;
-use verbatim_model::class::Class;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, TextMovement, TextUnit, WindowHandle};
 use verbatim_protocol::peer::batch::{
     BatchStep, Done, Earlier, Move, Op, Point, PointOf, ReaderChunk, ReaderChunks, Select,
     StepOutcome, StepPlace, Subject, Visible,
 };
+use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
@@ -601,7 +601,7 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
 #[test]
 fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     let facts = Some(WindowNow {
-        class: Class::of("CASCADIA_HOSTING_WINDOW_CLASS"),
+        raw: raw_window("CASCADIA_HOSTING_WINDOW_CLASS"),
         process: ServingProcess::Process(Pid::of::<9000>()),
         program: Pid::of::<9000>(),
         ..window_now()

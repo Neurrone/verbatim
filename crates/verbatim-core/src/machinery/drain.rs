@@ -572,7 +572,7 @@ async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
             .is_some_and(|name| name.starts_with("bosa_sdm"))
     };
     if ids.child == 0
-        && !sdm(Some(&facts.window.class))
+        && !sdm(Some(&facts.window.raw.class))
         && sdm(facts.parent.as_ref().map(|parent| &parent.class))
     {
         return Candidate::Refused(Refusal::Sdm);

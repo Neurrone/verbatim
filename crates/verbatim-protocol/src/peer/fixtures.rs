@@ -28,6 +28,7 @@ use verbatim_model::ThreadId;
 use verbatim_model::class::Class;
 use verbatim_model::objects::{ElementKey, MsaaIds, WindowRelation, objid};
 use verbatim_model::property::PropertyId;
+use verbatim_model::window::RawWindow;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Origin, Pid, ReaderGeneration, TraceId, WindowHandle};
 
@@ -532,14 +533,23 @@ pub fn foreground(handle: u64) -> WinEventTell {
     win(WinEvent::Foreground, client(handle))
 }
 
+/// What Windows tells of a window of class `class` that a rule can name, with no
+/// control id.
+#[must_use]
+pub fn raw_window(class: &str) -> RawWindow {
+    RawWindow {
+        class: Class::of(class),
+        control_id: 0,
+    }
+}
+
 /// The facts of window `handle` of class `class`, its own root and the
 /// foreground, in process 40.
 #[must_use]
 pub fn window_of_class(handle: u64, class: &str) -> Box<WindowFacts> {
     let facet = || Facet {
-        control_id: 0,
         handle: named(handle),
-        class: Class::of(class),
+        raw: raw_window(class),
         process: ServingProcess::Process(Pid::of::<40>()),
         thread: thread(41),
     };

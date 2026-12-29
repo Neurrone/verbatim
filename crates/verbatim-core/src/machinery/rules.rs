@@ -11,10 +11,9 @@ use std::sync::Arc;
 use verbatim_extension_rules::{
     Action, EventWord, Fact, Judges, Moment, OnEvent, Refusal, Supported, Warning, WindowKey,
 };
-use verbatim_model::class::Class;
 use verbatim_model::{Backend, Phrase};
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_rule_matcher::{Answer, Near, RawWindow, SeenClass, WindowJudge, WindowOutcome};
+use verbatim_rule_matcher::{Answer, KnownWindow, Near, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{
     Event, ForPrograms, ListenerRules, Module, ModuleName, MsaaKind, Named, ProgramName, Rule,
     RulesGeneration, RulesInUse, UiaKind, WindowRule, WindowRules,
@@ -242,7 +241,8 @@ impl Generation {
     /// for a test.
     #[cfg(test)]
     pub(crate) fn unruled(class: &str) -> SeenClass {
-        let seen = Self::none().on(None).seen(&Class::of(class), Some(0));
+        let class = verbatim_model::class::Class::of(class);
+        let seen = Self::none().on(None).seen(KnownWindow::OfClass(&class));
         seen.expect("nothing is left open")
     }
 
@@ -314,11 +314,10 @@ impl<'a> ProgramRules<'a> {
         }
     }
 
-    /// The class a window of the real class `class`, with the control id
-    /// `control_id` where that was read, is seen as. `None` is only for a rule
-    /// that waits for a fact, and none here does.
-    pub(crate) fn seen(self, class: &Class, control_id: Option<i32>) -> Option<SeenClass> {
-        match self.judge().seen(RawWindow { class, control_id }) {
+    /// The class `window` is seen as. `None` is only for a rule that waits for a
+    /// fact, and none here does.
+    pub(crate) fn seen(self, window: KnownWindow<'_>) -> Option<SeenClass> {
+        match self.judge().seen(window) {
             WindowOutcome::Judged(seen) => Some(seen),
             WindowOutcome::Open(_) => None,
         }
@@ -327,17 +326,11 @@ impl<'a> ProgramRules<'a> {
     /// The interface the rules say the window of `facts` is read through, `None`
     /// where none says it and its provider is to be asked.
     pub(crate) fn backend(self, facts: &WindowFacts) -> Option<Backend> {
-        let raw = |class, control_id| RawWindow {
-            class,
-            control_id: Some(control_id),
-        };
-        let window = raw(&facts.window.class, facts.window.control_id);
-        let parent = facts.parent.as_ref();
-        let parent = parent.map_or(Near::None, |parent| {
-            Near::Is(raw(&parent.class, parent.control_id))
-        });
-        let top_level = Near::Is(raw(&facts.root.class, facts.root.control_id));
-        let seen = self.seen(window.class, window.control_id)?;
+        let window = KnownWindow::Read(&facts.window.raw);
+        let parent = facts.parent.as_ref().map(KnownWindow::Read);
+        let parent = parent.map_or(Near::None, Near::Is);
+        let top_level = Near::Is(KnownWindow::Read(&facts.root.raw));
+        let seen = self.seen(window)?;
         match self.judge().backend(window, &seen, parent, top_level) {
             WindowOutcome::Judged(backend) => backend,
             // Every window a rule may name is told.

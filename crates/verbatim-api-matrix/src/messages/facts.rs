@@ -538,5 +538,5 @@ fn assert_window((plain, facts): (PlainRead, WindowNow), class: &str, text: &str
         multiline,
     };
     assert_eq!(plain, PlainRead::Found(expected));
-    assert_eq!(facts.class.name(), Some(class));
+    assert_eq!(facts.raw.class.name(), Some(class));
 }

@@ -235,7 +235,7 @@ fn msaa_focus(rig: &mut Rig, rules: RulesGeneration, owner: ProgramOf) -> Vec<St
         [super::drain::reads(&[9])]
     );
     let mut facts = super::drain::under_top(9);
-    facts.window.class = verbatim_model::class::Class::of("RAIL_WINDOW");
+    facts.window.raw.class = verbatim_model::class::Class::of("RAIL_WINDOW");
     let read = WindowRead::Found {
         facts,
         program: named(ProcessKey::Run(APP.run())),
@@ -392,7 +392,7 @@ fn the_focus_is_judged_by_its_windows_control_id_only_where_that_is_the_one_know
         assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
         let mut found = program("RAIL_WINDOW");
         if let FocusWindowRead::Program { facts, .. } = &mut found {
-            facts.window.control_id = id;
+            facts.window.raw.control_id = id;
         }
         let assigned = "assign 40 by a, b";
         let asked = FOCUS_READ.map(|did| if did == "assign 40" { assigned } else { did });

@@ -1,6 +1,7 @@
 //! The check's tests: what each reads, and what it tells when a read fails.
 
 use std::collections::{BTreeMap, BTreeSet};
+use verbatim_protocol::peer::fixtures::raw_window;
 
 use verbatim_log::LineKind;
 use verbatim_model::class::Class;
@@ -124,9 +125,8 @@ fn focus_checked_with(
     use crate::platform::{Ancestor, WindowNow};
     use crate::scripted::window_now;
     use verbatim_model::WindowHandle;
-    use verbatim_model::class::Class;
     let facts = |class: &str| WindowNow {
-        class: Class::of(class),
+        raw: raw_window(class),
         ..window_now()
     };
     let mut script = scripted();
@@ -414,14 +414,13 @@ impl Windows for Changing {
         let read = self.reads.entry(window).or_default();
         *read += 1;
         Ok(Some(WindowNow {
-            class: Class::of(format!("read {read}")),
+            raw: raw_window(&format!("read {read}")),
             process: ServingProcess::Process(Pid::of::<8120>()),
             program: Pid::of::<8120>(),
             thread: ThreadId::new(7).unwrap(),
             visible: true,
             topmost: false,
             style: crate::platform::Style(0),
-            control_id: 0,
         }))
     }
 
@@ -472,9 +471,9 @@ fn an_acceptance_reads_each_window_once() {
         let front = facts.foreground.expect("a window in front");
         assert_eq!(
             [
-                facts.window.class,
-                facts.root.class,
-                facts.root_owner.class,
+                facts.window.raw.class,
+                facts.root.raw.class,
+                facts.root_owner.raw.class,
                 front.class
             ],
             [first.clone(), first.clone(), first.clone(), first]
@@ -500,7 +499,6 @@ fn a_focus_is_checked_with_no_call_for_the_rules() {
     use crate::scripted::rules::{FOR_EVERY_PROGRAM, listener_rules_of};
     use crate::scripted::window_now;
     use verbatim_model::WindowHandle;
-    use verbatim_model::class::Class;
     use verbatim_model::objects::ProviderAnswer;
     use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
 
@@ -548,7 +546,7 @@ event = "refuse"
             world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
             for (window, class) in [(window, class), (top, "Notepad")] {
                 let facts = WindowNow {
-                    class: Class::of(class),
+                    raw: raw_window(class),
                     program,
                     ..window_now()
                 };
@@ -693,7 +691,7 @@ fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
             world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
             let pid = Pid::of::<9000>();
             let now = WindowNow {
-                class: Class::of(class),
+                raw: raw_window(class),
                 program: pid,
                 ..crate::scripted::window_now()
             };
@@ -704,7 +702,7 @@ fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
             let (window, above) = (WindowHandle::of::<31>(), WindowHandle::of::<30>());
             if let In::Inside(_, _, parent) = within {
                 let parent = WindowNow {
-                    class: Class::of(parent),
+                    raw: raw_window(parent),
                     program: pid,
                     ..crate::scripted::window_now()
                 };

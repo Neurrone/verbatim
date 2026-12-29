@@ -99,9 +99,8 @@ fn facts(
     owner_is_fronts: bool,
 ) -> Box<WindowFacts> {
     let facet = |handle: WindowHandle, process| Facet {
-        control_id: 0,
         handle,
-        class: Class::of("Window"),
+        raw: fixtures::raw_window("Window"),
         process: verbatim_model::window::ServingProcess::Process(process),
         thread: verbatim_model::ThreadId::new(8124).unwrap(),
     };

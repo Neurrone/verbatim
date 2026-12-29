@@ -1,6 +1,7 @@
 //! The class a window is seen as, and its interface.
 
 use verbatim_model::class::Class as Name;
+use verbatim_model::window::RawWindow;
 use verbatim_rule_types::WindowRule;
 
 use super::*;
@@ -41,15 +42,15 @@ fn judge<'a>(
     }
 }
 
-const fn raw(class: &Name, control_id: i32) -> RawWindow<'_> {
+fn raw(class: &str, control_id: i32) -> RawWindow {
     RawWindow {
-        class,
-        control_id: Some(control_id),
+        class: Name::of(class),
+        control_id,
     }
 }
 
 fn seen(rules: &[WindowRule], class: &str) -> Option<String> {
-    match judge(rules, None).seen(raw(&Name::of(class), 0)) {
+    match judge(rules, None).seen(KnownWindow::Read(&raw(class, 0))) {
         WindowOutcome::Judged(seen) => seen.name().map(str::to_owned),
         WindowOutcome::Open(open) => panic!("{open:?}"),
     }
@@ -58,10 +59,11 @@ fn seen(rules: &[WindowRule], class: &str) -> Option<String> {
 /// The interface of a window whose class is judged first, as a caller judges it.
 fn judged_backend(
     judge: &WindowJudge<'_, std::slice::Iter<'_, WindowRule>>,
-    window: RawWindow<'_>,
+    window: &RawWindow,
     parent: Near<'_>,
     top_level: Near<'_>,
 ) -> WindowOutcome<Option<Backend>> {
+    let window = KnownWindow::Read(window);
     match judge.seen(window) {
         WindowOutcome::Judged(seen) => judge.backend(window, &seen, parent, top_level),
         WindowOutcome::Open(open) => WindowOutcome::Open(open),
@@ -109,7 +111,7 @@ fn ui_automation_is_chosen_before_msaa_whichever_rule_is_first() {
     ] {
         let chosen = judged_backend(
             &judge(&rules, None),
-            raw(&Name::of(class), 0),
+            &raw(class, 0),
             Near::NotAsked,
             Near::NotAsked,
         );
@@ -124,15 +126,10 @@ fn a_rename_by_control_id_holds_only_where_the_id_was_read() {
     for named in [0, 7] {
         let matched = format!("raw-window-class = \"Host\"\nwindow-control-id = {named}");
         let rules = rules(&[(&matched, "read-class-as = \"Pane\"")]);
-        let host = Name::of("Host");
-        let unread = RawWindow {
-            class: &host,
-            control_id: None,
-        };
         for (window, is) in [
-            (raw(&host, named), "Pane"),
-            (raw(&host, 3), "Host"),
-            (unread, "Host"),
+            (KnownWindow::Read(&raw("Host", named)), "Pane"),
+            (KnownWindow::Read(&raw("Host", 3)), "Host"),
+            (KnownWindow::OfClass(&Name::of("Host")), "Host"),
         ] {
             let WindowOutcome::Judged(seen) = judge(&rules, None).seen(window) else {
                 panic!("no rule asks for more");
@@ -161,8 +158,7 @@ fn a_window_near_is_asked_for_only_where_a_rule_needs_it() {
         ),
     ]);
     let judge = judge(&rules, None);
-    let (list, host, bar) = (Name::of("List"), Name::of("Host"), Name::of("Bar"));
-    let start = Name::of("Start");
+    let bar = raw("Bar", 0);
     let asked = |parent, top_level| {
         WindowOutcome::Open(OpenWindow {
             window: false,
@@ -171,37 +167,40 @@ fn a_window_near_is_asked_for_only_where_a_rule_needs_it() {
             version: false,
         })
     };
-    let ask = |class, parent, top| judged_backend(&judge, raw(class, 0), parent, top);
+    let ask = |class, parent, top| judged_backend(&judge, &raw(class, 0), parent, top);
     assert_eq!(
-        ask(&start, Near::NotAsked, Near::NotAsked),
+        ask("Start", Near::NotAsked, Near::NotAsked),
         WindowOutcome::Judged(None)
     );
     assert_eq!(
-        ask(&bar, Near::NotAsked, Near::NotAsked),
+        ask("Bar", Near::NotAsked, Near::NotAsked),
         asked(false, true)
     );
     assert_eq!(
-        ask(&list, Near::NotAsked, Near::NotAsked),
+        ask("List", Near::NotAsked, Near::NotAsked),
         asked(true, false)
     );
-    let is = |id| Near::Is(raw(&host, id));
+    let (host, other_host) = (raw("Host", 7), raw("Host", 8));
+    let is = |window| Near::Is(KnownWindow::Read(window));
     assert_eq!(
-        ask(&list, is(7), Near::NotAsked),
+        ask("List", is(&host), Near::NotAsked),
         WindowOutcome::Judged(Some(Backend::Uia))
     );
-    assert_eq!(ask(&list, is(8), Near::NotAsked), asked(false, true));
     assert_eq!(
-        ask(&list, Near::None, Near::Is(raw(&bar, 0))),
+        ask("List", is(&other_host), Near::NotAsked),
+        asked(false, true)
+    );
+    assert_eq!(
+        ask("List", Near::None, is(&bar)),
         WindowOutcome::Judged(Some(Backend::Msaa))
     );
     assert_eq!(
-        ask(&list, Near::None, Near::None),
+        ask("List", Near::None, Near::None),
         WindowOutcome::Judged(None)
     );
     // A class without a name is no `Start`.
-    let unnamed = Name::of("");
     assert_eq!(
-        ask(&unnamed, Near::NotAsked, Near::Is(raw(&bar, 0))),
+        ask("", Near::NotAsked, is(&bar)),
         WindowOutcome::Judged(Some(Backend::Msaa))
     );
 }
@@ -215,24 +214,23 @@ fn the_version_is_asked_for_only_where_the_rest_of_a_rule_holds() {
         ),
         ("window-class = \"Pane\"", "read-with = \"uia\""),
     ]);
-    let (host, other) = (Name::of("Host"), Name::of("Other"));
     let ask = |class, version| {
         judged_backend(
             &judge(&rules, version),
-            raw(class, 0),
+            &raw(class, 0),
             Near::NotAsked,
             Near::NotAsked,
         )
     };
-    assert_eq!(ask(&other, None), WindowOutcome::Judged(None));
+    assert_eq!(ask("Other", None), WindowOutcome::Judged(None));
     let version = OpenWindow {
         version: true,
         ..OpenWindow::default()
     };
-    assert_eq!(ask(&host, None), WindowOutcome::Open(version));
+    assert_eq!(ask("Host", None), WindowOutcome::Open(version));
     let unmet = [Answer::Is(None), Answer::Unreadable];
     for unmet in &unmet {
-        assert_eq!(ask(&host, Some(unmet)), WindowOutcome::Judged(None));
+        assert_eq!(ask("Host", Some(unmet)), WindowOutcome::Judged(None));
     }
 }
 
@@ -244,7 +242,6 @@ fn no_test_of_an_unreadable_build_holds() {
         "window-class = \"List\"\nwindows-build.below = 30000",
         "read-with = \"uia\"",
     )]);
-    let list = Name::of("List");
     for (windows_build, backend) in [
         (Answer::Is(22_631), Some(Backend::Uia)),
         (Answer::Unreadable, None),
@@ -253,7 +250,7 @@ fn no_test_of_an_unreadable_build_holds() {
             windows_build,
             ..judge(&rules, None)
         };
-        let chosen = judged_backend(&judge, raw(&list, 0), Near::NotAsked, Near::NotAsked);
+        let chosen = judged_backend(&judge, &raw("List", 0), Near::NotAsked, Near::NotAsked);
         assert_eq!(chosen, WindowOutcome::Judged(backend), "{windows_build:?}");
     }
 }

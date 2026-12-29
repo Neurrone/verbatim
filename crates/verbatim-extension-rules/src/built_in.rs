@@ -4,7 +4,7 @@
 use std::sync::{Arc, LazyLock};
 
 use verbatim_model::class::Class;
-use verbatim_rule_matcher::{Answer, RawWindow, SeenClass, WindowJudge, WindowOutcome};
+use verbatim_rule_matcher::{Answer, KnownWindow, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{ForPrograms, ModuleName, Named, Origin, RulesGeneration, WindowRules};
 
 use crate::support::Supported;
@@ -27,11 +27,8 @@ pub fn seen_by_built_in_rules(class: &str) -> SeenClass {
         windows_build: Answer::Unreadable,
         version: Some(&Answer::Unreadable),
     };
-    let window = RawWindow {
-        class: &Class::of(class),
-        control_id: None,
-    };
-    match judge.seen(window) {
+    let class = Class::of(class);
+    match judge.seen(KnownWindow::OfClass(&class)) {
         WindowOutcome::Judged(seen) => seen,
         WindowOutcome::Open(open) => panic!("{open:?}"),
     }

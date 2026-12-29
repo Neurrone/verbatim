@@ -12,10 +12,10 @@ use crate::scripted::{
     Apis, Script, Scripted, el, scripted, scripted_reading, uia_gone, window_now,
 };
 use crate::values::{Object, Source, read, uia};
-use verbatim_model::class::Class;
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
+use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::{AppFailure, CachedId, NodeRef, PropertyReads, ReadSet, UiaProperty};
 use verbatim_windows_calls::api::msaa::Ia2Call;
 use verbatim_windows_calls::api::msaa::numbers::role;
@@ -155,7 +155,7 @@ pub(crate) fn states(states: &[State]) -> PropertyValue {
 
 pub(crate) fn facts(class: &str, visible: bool) -> WindowNow {
     WindowNow {
-        class: Class::of(class),
+        raw: raw_window(class),
         visible,
         ..window_now()
     }

@@ -4,6 +4,18 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Pid;
+use crate::class::Class;
+
+/// What Windows tells of a window that a rule can name, before any rule: one
+/// type, so that whatever carries a window to who judges it carries a new fact
+/// too.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawWindow {
+    /// Its real class.
+    pub class: Class,
+    /// Its control id, by `GetDlgCtrlID`: 0 for a window with none.
+    pub control_id: i32,
+}
 
 /// The process that serves a window that is there, as Windows' reads
 /// name it. It cannot be compared, since an unread console host is no

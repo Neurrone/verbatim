@@ -3,7 +3,7 @@
 use verbatim_model::property::{Property, props};
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, NodeApi, UiaEvent, tell};
-use verbatim_rule_matcher::SeenClass;
+use verbatim_rule_matcher::{KnownWindow, SeenClass};
 
 use super::run::{kept, kept_behaviours, reported};
 use super::{Bare, DescriptionChange, NameChange, Notification, On, StateChange, ValueChange};
@@ -127,7 +127,7 @@ pub(crate) fn chosen_told(
     rules: &Rules<'_>,
 ) -> Option<Judged> {
     let window_class = match window {
-        Ok(Some(facts)) => seen_by.seen(&facts.window.class, Some(facts.window.control_id)),
+        Ok(Some(facts)) => seen_by.seen(KnownWindow::Read(&facts.window.raw)),
         Ok(None) => None,
         Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
             return Some(Judged::UNREAD);

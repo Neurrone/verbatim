@@ -22,9 +22,9 @@ use crate::platform::Value;
 /// connection, counts it unchecked.
 #[test]
 fn a_consoles_provider_is_used_only_when_it_reports_formatting() {
-    use verbatim_model::class::Class;
     use verbatim_model::window::ServingProcess;
     use verbatim_protocol::peer::Time;
+    use verbatim_protocol::peer::fixtures::raw_window;
     use verbatim_windows_calls::api::uia::{ConditionValue, TreeStep};
     use verbatim_windows_calls::utf16::Utf16;
 
@@ -35,7 +35,7 @@ fn a_consoles_provider_is_used_only_when_it_reports_formatting() {
 
     let console = WindowHandle::of::<40>();
     let facts = Some(WindowNow {
-        class: Class::of("ConsoleWindowClass"),
+        raw: raw_window("ConsoleWindowClass"),
         process: ServingProcess::Process(Pid::of::<70>()),
         program: Pid::of::<71>(),
         ..window_now()

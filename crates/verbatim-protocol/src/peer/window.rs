@@ -10,7 +10,7 @@ use verbatim_model::ThreadId;
 use verbatim_model::WindowHandle;
 use verbatim_model::class::Class;
 use verbatim_model::objects::WindowRelation;
-use verbatim_model::window::ServingProcess;
+use verbatim_model::window::{RawWindow, ServingProcess};
 
 /// The facts about the window a tell is judged by, gathered by the reader
 /// with calls that cannot hang as it places the tell. No relation is held
@@ -20,7 +20,7 @@ pub struct WindowFacts {
     /// The window itself.
     pub window: Facet,
     /// Its parent, `None` when it has none, or its parent has gone.
-    pub parent: Option<ParentWindow>,
+    pub parent: Option<RawWindow>,
     /// Its top-level window.
     pub root: Facet,
     /// The top of its owner chain.
@@ -37,29 +37,19 @@ pub struct WindowFacts {
     pub desktop: bool,
 }
 
-/// What the rules of extensions tell a window's parent apart by.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ParentWindow {
-    /// Its class.
-    pub class: Class,
-    /// Its control id, 0 for a window with none.
-    pub control_id: i32,
-}
-
 /// One window of the facts.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Facet {
     /// The window.
     pub handle: WindowHandle,
-    /// Its class.
-    pub class: Class,
+    /// What a rule can name of it.
+    #[serde(flatten)]
+    pub raw: RawWindow,
     /// The process that serves it, a console window's being its console
     /// host.
     pub process: ServingProcess,
     /// The thread that owns it.
     pub thread: ThreadId,
-    /// Its control id, by `GetDlgCtrlID`: 0 for a window with none.
-    pub control_id: i32,
 }
 
 /// Which of a window and its top-level window are topmost.

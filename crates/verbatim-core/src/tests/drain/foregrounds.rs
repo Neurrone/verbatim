@@ -41,7 +41,7 @@ const GAVE_UP: &str = "gave up focus after waiting: GaveUp(Unanswered(NotThere))
 /// `facts`, the listener's check having found the element of token `kept`
 /// still focused.
 fn focus(number: u64, mut facts: Box<WindowFacts>, kept: Option<u64>) -> ListenerTell {
-    facts.window.class = verbatim_model::class::Class::of("RAIL_WINDOW");
+    facts.window.raw.class = verbatim_model::class::Class::of("RAIL_WINDOW");
     let handle = facts.window.handle.get();
     let probe = inputs::probe(handle, ProviderAnswer::Provider, 0);
     let mut checked = inputs::checked(Some(probe));

@@ -2,7 +2,6 @@
 //! as the focus: said where the user may have been elsewhere, and once where
 //! what was tried says nothing of it (ADR 0004, "MSAA candidates").
 
-use verbatim_model::class::Class;
 use verbatim_model::objects::objid;
 use verbatim_model::property::PropertyId;
 use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
@@ -278,10 +277,7 @@ const TRIES: [(&str, Tried, &str, Return); 32] = [
         "a focus in a child window of an SDM window",
         |rig| {
             let mut facts = fixtures::window_of_class(WINDOW, "Edit");
-            facts.parent = Some(verbatim_protocol::peer::window::ParentWindow {
-                class: Class::of("bosa_sdm_msword"),
-                control_id: 0,
-            });
+            facts.parent = Some(fixtures::raw_window("bosa_sdm_msword"));
             let program = crate::tests::rig::named(ProcessKey::Run(APP.run()));
             let inside = crate::tests::rig::found(facts, program);
             let itself = win(EventKind::MsaaFocus, client(0));

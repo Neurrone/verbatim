@@ -3,7 +3,6 @@
 //! runs only on a control with that behaviour.
 
 use crate::tests::inputs::NodeRead;
-use verbatim_model::class::Class;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{FocusTextKind, Pid, Role, State, WindowHandle};
 use verbatim_protocol::peer::RequestNumber;
@@ -15,6 +14,7 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     AppFailure, Cached, EventKind, NoAnswer, NodeApi, PropertyRead, PropertyReads,
 };
+use verbatim_rule_matcher::KnownWindow;
 
 use super::APP;
 use super::classic;
@@ -189,9 +189,8 @@ fn a_focused_edit_field_holds_the_caret_keys() {
 fn window(class: &str) -> Box<WindowFacts> {
     let mut facts = fixtures::window_of_class(9, "Window");
     facts.window = Facet {
-        control_id: 0,
         handle: WindowHandle::of::<9>(),
-        class: Class::of(class),
+        raw: fixtures::raw_window(class),
         process: verbatim_model::window::ServingProcess::Process(Pid::of::<40>()),
         thread: verbatim_model::ThreadId::new(41).unwrap(),
     };
@@ -352,7 +351,7 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
         assert_eq!(focus, ancestor, "{class}");
         assert_eq!(behaviours::of(&focus, &rules), kind, "{class}");
         let told = class_cached(
-            seen_by.seen(&Class::of(class), Some(0)),
+            seen_by.seen(KnownWindow::Read(&fixtures::raw_window(class))),
             &cached(role, text),
         );
         assert_eq!(told.expect("each cached"), focus, "{class}");

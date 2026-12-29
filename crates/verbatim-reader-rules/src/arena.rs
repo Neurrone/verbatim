@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::EditSelection;
+use verbatim_model::window::RawWindow;
 use verbatim_protocol::peer::batch::SelectionEdge;
 use verbatim_protocol::peer::{Id, Keeper, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef};
 use verbatim_protocol::peer::{NodeApi, NodeWindow};
@@ -13,7 +14,7 @@ use verbatim_protocol::peer::{NodeApi, NodeWindow};
 use crate::crew::WorkerId;
 use crate::execute::SubtreeWalk;
 use crate::ids::KeptNode;
-use crate::platform::{Apis, MsaaObject, RealClass, UnopenedElement};
+use crate::platform::{Apis, MsaaObject, UnopenedElement};
 use crate::values::Object;
 
 /// An element its root keeps, as it lends it to a worker. A root opens and
@@ -97,7 +98,7 @@ pub(crate) struct Node<P: Apis> {
 pub(crate) enum Still {
     /// An MSAA object's: its window's class, with the window's process and
     /// thread.
-    Class(RealClass),
+    Class(RawWindow),
     /// A UI Automation element's: nothing, since a call on an element whose
     /// window is gone fails of itself.
     Element,
@@ -106,7 +107,7 @@ pub(crate) enum Still {
 impl<P: Apis> Node<P> {
     /// `object`, read in `window`, whose real class is `class`: what tells the
     /// window from a later one follows from the kind of object.
-    pub(crate) fn read(object: Object<P>, window: NodeWindow, class: RealClass) -> Self {
+    pub(crate) fn read(object: Object<P>, window: NodeWindow, class: RawWindow) -> Self {
         let still = match object {
             Object::Msaa(_) => Still::Class(class),
             Object::Uia(_) => Still::Element,
@@ -164,7 +165,7 @@ pub(crate) struct WindowNode {
     pub(crate) window: NodeWindow,
     /// Its real class, part of what tells its window from a later one at its
     /// handle.
-    pub(crate) class: RealClass,
+    pub(crate) class: RawWindow,
 }
 
 impl WindowNode {

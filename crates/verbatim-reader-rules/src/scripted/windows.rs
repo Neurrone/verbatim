@@ -1,10 +1,10 @@
 //! The answers a test scripts for calls on windows and processes.
 
 use serde::Serialize;
-use verbatim_model::class::Class;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
+use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, Program};
 use verbatim_windows_calls::api::msaa::{IntegerMessage, MsaaCall};
 use verbatim_windows_calls::api::program::{Header, ProgramAnswer, ProgramFailure, Shapes};
@@ -28,14 +28,13 @@ use crate::platform::{
 pub(crate) fn window_now() -> WindowNow {
     let pid = Pid::of::<8120>();
     WindowNow {
-        class: Class::of("Fruit"),
+        raw: raw_window("Fruit"),
         process: ServingProcess::Process(pid),
         program: pid,
         thread: ThreadId::new(8124).expect("a thread"),
         visible: true,
         topmost: false,
         style: Style(0),
-        control_id: 0,
     }
 }
 
@@ -230,7 +229,7 @@ impl Script {
             &Call::Windows(WindowsCall::IsWindow { window: w }),
             &true,
         );
-        let class = Utf16::from(facts.class.name().unwrap_or_default());
+        let class = Utf16::from(facts.raw.class.name().unwrap_or_default());
         self.put(
             fact,
             &Call::Windows(WindowsCall::ClassName { window: w }),
@@ -245,7 +244,7 @@ impl Script {
             &Call::Windows(WindowsCall::Owner { window: w }),
             &owner,
         );
-        if facts.class.is(CONSOLE) {
+        if facts.raw.class.is(CONSOLE) {
             let host = match facts.process {
                 ServingProcess::Process(host) => Some(host),
                 ServingProcess::UnreadConsole => None,
@@ -274,7 +273,7 @@ impl Script {
         self.put(
             fact,
             &Call::Windows(WindowsCall::ControlId { window: w }),
-            &facts.control_id,
+            &facts.raw.control_id,
         );
         self
     }

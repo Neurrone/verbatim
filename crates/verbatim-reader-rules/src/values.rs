@@ -576,7 +576,7 @@ fn class_above<P: Windows>(
         return facts(platform, window).map(|_| None);
     };
     let above = platform.window(above).map_err(miss)?;
-    Ok(above.map(|above| above.class.into_text()))
+    Ok(above.map(|above| above.raw.class.into_text()))
 }
 
 /// `fact` of `window`, read from the window alone.
@@ -596,13 +596,15 @@ fn read_window<P: Apis>(
             }
         },
         WindowRead::Class => Some(PropertyValue::Text(
-            facts(platform, window)?.class.into_text(),
+            facts(platform, window)?.raw.class.into_text(),
         )),
         WindowRead::Shown => Some(PropertyValue::Flag(facts(platform, window)?.visible)),
         WindowRead::SystemMenu => Some(PropertyValue::Flag(
             facts(platform, window)?.style.system_menu(),
         )),
-        WindowRead::ControlId => Some(PropertyValue::Integer(facts(platform, window)?.control_id)),
+        WindowRead::ControlId => Some(PropertyValue::Integer(
+            facts(platform, window)?.raw.control_id,
+        )),
         WindowRead::ParentClass => {
             class_above(platform, window, Ancestor::Parent)?.map(PropertyValue::Text)
         }

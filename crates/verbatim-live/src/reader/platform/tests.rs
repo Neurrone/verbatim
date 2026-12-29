@@ -277,7 +277,7 @@ fn measure_a_followed_events_local_calls() {
         println!(
             "a window of class {:?}: API made {made:?}, acceptance {accepted:?}, \
              hang check {hung:?}, process read {running:?}",
-            facts.class.name()
+            facts.raw.class.name()
         );
         api.into_api().end().leave();
     })

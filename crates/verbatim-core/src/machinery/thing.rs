@@ -179,7 +179,7 @@ pub(super) fn served(facts: &WindowFacts, program: ProcessKey) -> NodeWindow {
         // The desktop window is always NVDA's plain `Window`
         // (`NVDAObjects/window/__init__.py` 409 to 413), as a reader's
         // place of it gives.
-        process: if facts.window.class.is(DESKTOP_CLASS) {
+        process: if facts.window.raw.class.is(DESKTOP_CLASS) {
             ServedBy::Plain
         } else {
             ServedBy::Process(program)

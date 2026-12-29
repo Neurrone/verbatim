@@ -366,8 +366,8 @@ fn element(text: bool, role: Option<Role>, names: [Option<&str>; 3]) -> ClassRea
 /// The facts of window 9, whose class decides no API.
 fn undecided() -> Box<WindowFacts> {
     let mut unknown = under_top(9);
-    unknown.window.class = verbatim_model::class::Class::of("Unknown");
-    unknown.root.class = verbatim_model::class::Class::of("Unknown");
+    unknown.window.raw.class = verbatim_model::class::Class::of("Unknown");
+    unknown.root.raw.class = verbatim_model::class::Class::of("Unknown");
     unknown
 }
 

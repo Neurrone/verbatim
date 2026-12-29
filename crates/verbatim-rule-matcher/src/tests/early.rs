@@ -134,22 +134,18 @@ fn a_refusal_asks_for_a_window_only_where_the_event_leaves_it_possible() {
 #[test]
 fn a_refusal_is_judged_by_the_window_as_it_was_found() {
     let (grid, bar) = (Name::of("Grid"), Name::of("Bar"));
-    let raw = |class| RawWindow {
-        class,
-        control_id: None,
-    };
     let judge = WindowJudge {
         rules: std::iter::empty::<&WindowRule>(),
         windows_build: Answer::Unreadable,
         version: None,
     };
-    let WindowOutcome::Judged(class) = judge.seen(raw(&grid)) else {
+    let WindowOutcome::Judged(class) = judge.seen(KnownWindow::OfClass(&grid)) else {
         panic!("no rule asks for more");
     };
     let seen = EarlyWindow::Seen {
-        window: raw(&grid),
+        window: KnownWindow::OfClass(&grid),
         class: &class,
-        parent: Near::Is(raw(&bar)),
+        parent: Near::Is(KnownWindow::OfClass(&bar)),
         top_level: Near::NotAsked,
     };
     let happened = msaa(MsaaKind::Focus, -4, 0);

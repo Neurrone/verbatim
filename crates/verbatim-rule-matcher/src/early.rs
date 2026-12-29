@@ -15,7 +15,7 @@ use crate::truth::Truth;
 use crate::values::{Passes as _, is_blank};
 use crate::windows::{OneWindow, open, text};
 use crate::{
-    ControlNumber, Happened, Judge, Near, OpenWindow, Outcome, RawWindow, SeenClass, WindowJudge,
+    ControlNumber, Happened, Judge, KnownWindow, Near, OpenWindow, Outcome, SeenClass, WindowJudge,
     WindowOutcome,
 };
 
@@ -44,7 +44,7 @@ pub enum EarlyWindow<'a> {
     /// This one, which its rules have seen as `class`.
     Seen {
         /// The window.
-        window: RawWindow<'a>,
+        window: KnownWindow<'a>,
         /// The class it is seen as.
         class: &'a SeenClass,
         /// Its parent.

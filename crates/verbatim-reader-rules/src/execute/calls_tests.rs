@@ -10,7 +10,6 @@ use crate::api_reads::{MsaaRead, MsaaRow, msaa};
 use crate::event_source::{Source as KindSource, source};
 use crate::facts::ObjectRule;
 use crate::values::uia;
-use verbatim_model::class::Class;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{PROPERTIES, PropertyId};
 use verbatim_model::window::ServingProcess;
@@ -21,6 +20,7 @@ use verbatim_protocol::peer::batch::{
     Verdict,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
+use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::{
     AppName, FromOutpost, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, ReaderNodeRef,
@@ -53,7 +53,7 @@ pub(super) const REUSER: Pid = Pid::of::<8121>();
 #[expect(clippy::unnecessary_wraps, reason = "the platform's answer")]
 pub(super) fn facts(class: &str, process: Pid) -> Option<WindowNow> {
     Some(WindowNow {
-        class: Class::of(class),
+        raw: raw_window(class),
         process: ServingProcess::Process(process),
         program: process,
         ..window_now()

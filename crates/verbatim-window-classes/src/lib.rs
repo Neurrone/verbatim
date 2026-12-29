@@ -78,7 +78,7 @@ pub fn edits_text(class: &SeenClass) -> bool {
 #[cfg(test)]
 mod tests {
     use verbatim_model::class::Class;
-    use verbatim_rule_matcher::{Answer, RawWindow, WindowJudge, WindowOutcome};
+    use verbatim_rule_matcher::{Answer, KnownWindow, WindowJudge, WindowOutcome};
 
     #[test]
     fn a_tree_view_is_the_class_seen() {
@@ -88,11 +88,8 @@ mod tests {
                 windows_build: Answer::Unreadable,
                 version: None,
             };
-            let window = RawWindow {
-                class: &Class::of(class),
-                control_id: None,
-            };
-            match judge.seen(window) {
+            let class = Class::of(class);
+            match judge.seen(KnownWindow::OfClass(&class)) {
                 WindowOutcome::Judged(seen) => seen,
                 WindowOutcome::Open(open) => panic!("{open:?}"),
             }

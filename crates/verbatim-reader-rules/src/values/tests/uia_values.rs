@@ -11,7 +11,9 @@ use crate::platform::{Ancestor, GoneBy, Value, WindowNow};
 use crate::scripted::el;
 use crate::values::{Nearest, Unread, own_window, read_element, uia};
 use verbatim_model::property::{Number, PROPERTIES, PropertyId, PropertyValue, props};
+use verbatim_model::window::RawWindow;
 use verbatim_model::{CellPosition, LiveSetting, Pid, Rect, TableCounts, WindowHandle};
+use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::{AppFailure, CachedId};
 
 /// No text but the value is ever missing: an element that gives none has an
@@ -296,7 +298,10 @@ fn the_nearest_windows_control_id_and_its_parents_class_are_windows_own() {
     let window = WindowHandle::of::<256>();
     let parent = WindowHandle::of::<512>();
     let child = WindowNow {
-        control_id: -7,
+        raw: RawWindow {
+            control_id: -7,
+            ..raw_window("Edit")
+        },
         ..facts("Edit", true)
     };
     let set = [PropertyId::WindowControlId, PropertyId::ParentWindowClass];

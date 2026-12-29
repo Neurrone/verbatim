@@ -305,9 +305,11 @@ async fn object_in(cx: &mut Cx, window: FocusWindowRead) -> WithFocus {
     let caret = match api {
         Backend::Uia => {
             let window = &object.window;
-            // The read asks for no control id: Core knows this window's alone.
-            let id = (window.handle == handle).then_some(facts.window.control_id);
-            let class = object.read.of_element(rules.on(window.program.name()), id);
+            // The read asks for the class alone: Core knows more of this window.
+            let known = (window.handle == handle).then_some(&facts.window.raw);
+            let class = object
+                .read
+                .of_element(rules.on(window.program.name()), known);
             CaretTarget::of_element(&class, Some(window))
         }
         Backend::Msaa => CaretTarget::of_object(&object.node),

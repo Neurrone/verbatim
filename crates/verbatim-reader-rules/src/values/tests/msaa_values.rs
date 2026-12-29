@@ -6,7 +6,9 @@ use crate::scripted::{Scripted, el, scripted};
 use crate::values::{Object, Source, read};
 use verbatim_model::objects::{EventIds, HeldIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::window::RawWindow;
 use verbatim_model::{Pid, Rect, WindowHandle};
+use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::api::msaa::numbers::role;
@@ -132,7 +134,10 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
         .window(
             WindowHandle::of::<256>(),
             Some(WindowNow {
-                control_id: 1001,
+                raw: RawWindow {
+                    control_id: 1001,
+                    ..raw_window("Button")
+                },
                 ..facts("Button", false)
             }),
         )
