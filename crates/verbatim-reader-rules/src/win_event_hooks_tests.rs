@@ -379,8 +379,12 @@ fn the_hooks_refusals_are_those_for_any_program_of_msaas_kinds() {
             &every(serde_json::json!([{"Uia": "Focus"}, {"Msaa": "Focus"}]))
         ),
     ]);
+    let by_uia = serde_json::json!({"ByUia": {
+        "kinds": ["Notification"], "when": is_class("Raw", "Grid"),
+    }});
     let mut all = kept.clone();
     all.as_array_mut().expect("a list").extend([
+        refusal(&"Any".into(), &by_uia),
         refusal(&some, &every(serde_json::json!([{"Msaa": "Focus"}]))),
         refusal(&"Any".into(), &every(serde_json::json!([{"Uia": "Focus"}]))),
     ]);
