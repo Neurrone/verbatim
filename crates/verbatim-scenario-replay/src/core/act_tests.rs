@@ -8,12 +8,13 @@ use std::rc::Rc;
 use verbatim_config::dialog::{ChangeNumber, Problem, SettingAt, WaitingKeep};
 use verbatim_config::{AwakeSeconds, Settings};
 use verbatim_core::{
-    BuiltInModules, ChildKind, Effect, Input, LaunchTicket, ModulesTicket, Save, ShellAct, ToAudio,
+    BuiltInModules, ChildKind, Effect, Input, LaunchTicket, ModulesTicket, Reducer, ReducerStart,
+    Save, ShellAct, ToAudio,
 };
 use verbatim_core_shell_logic::act::OwnAct;
 use verbatim_core_shell_logic::inbox::{Item, Waking};
 use verbatim_core_shell_logic::outside::Outside as _;
-use verbatim_core_shell_logic::serve::{Shell, Taken};
+use verbatim_core_shell_logic::serve::{Shell, Steps as _, Taken};
 use verbatim_input::{GestureMap, HookRules, HookTable, KeyUse, TableGeneration, ToHook};
 use verbatim_model::{FocusTextKind, HookForeground, Pid, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
@@ -499,6 +500,35 @@ fn an_answer_gives_back_its_own_acts_ticket_once() {
         OTHER.0.0
     );
     assert!(misses[0].contains(&named), "{misses:?}");
+}
+
+/// A launch that is out as Core is saved is answered once in the Core restored from it,
+/// which the replay's shell never did.
+#[test]
+fn a_restored_cores_pending_launch_is_answered_once() {
+    let mut quiet = Reducer::new(Time(1_000), ReducerStart::of_test());
+    let launches: Vec<_> = (quiet
+        .step(Input::Time, Time(1_000))
+        .into_effects()
+        .into_iter())
+    .filter_map(|effect| match effect {
+        Effect::Act(ShellAct::Launch { ticket, .. }) => Some(ticket),
+        _ => None,
+    })
+    .collect();
+    assert!(!launches.is_empty(), "a new Core launches its children");
+    let saved = quiet.saved().unwrap().unwrap();
+    let none = listed_of(
+        |_| {},
+        |core| {
+            assert!(core.shell.restored(&saved).is_ok());
+            for launch in launches {
+                let given = core.shell.ticket::<LaunchTicket>(launch.generation());
+                assert_eq!(given.ok(), Some(launch));
+            }
+        },
+    );
+    assert_eq!(none, (0, 0, false));
 }
 
 /// Two acts done in the other order, one earlier than it was recorded, are
