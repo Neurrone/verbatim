@@ -296,24 +296,21 @@ mod tests {
 
     /// A kind is marked as not ported yet only while its name has handlers, which it
     /// would run without the mark: on the kind of a name with none, the mark would
-    /// silence the handlers that the name comes to have.
+    /// silence the handlers that the name comes to have. With it, none are run.
     #[test]
-    fn only_a_kind_whose_name_has_handlers_is_marked_as_not_ported() {
+    fn a_kind_marked_as_not_ported_runs_none_of_the_handlers_its_name_has() {
         for kind in EVENT_KINDS.iter().copied() {
             if Facts::of(kind).runs == Runs::NoneYet {
                 let named = Becomes::of(Named::of(kind, None));
                 assert!(!matches!(named, Becomes::Nothing), "{kind:?}");
+                assert!(matches!(becomes(kind, None), Becomes::Nothing), "{kind:?}");
             }
         }
     }
 
-    /// Handlers are run for each property that NVDA names a change of, and none for a
-    /// kind whose row says that it is not ported yet, though its name has some.
+    /// Handlers are run for each property that NVDA names a change of.
     #[test]
-    fn a_change_runs_its_propertys_handlers_and_a_kind_not_ported_none() {
-        let named = Becomes::of(Named::of(K::UiaProgress, None));
-        assert!(matches!(named, Becomes::Change(ChangedProperty::Value)));
-        assert!(matches!(becomes(K::UiaProgress, None), Becomes::Nothing));
+    fn a_change_runs_its_propertys_handlers() {
         for (property, change) in [
             (Changed::Name, Some(ChangedProperty::Name)),
             (Changed::Description, Some(ChangedProperty::Description)),

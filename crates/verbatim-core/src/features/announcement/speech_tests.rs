@@ -337,19 +337,27 @@ fn the_state_rules_drop_and_negate_as_nvda() {
     assert_eq!(said, [Span::state(State::Linked)]);
 }
 
-/// The states whose absence a rule says are those with words for it, so that no
-/// such words are left with no rule. A rule for a control with other states than
-/// these joins `controls`.
+/// The states whose absence a rule says, of a control that takes the focus or of a
+/// focused one that loses the state, are those with words for it, so that no such
+/// words are left with no rule. NVDA says some absences at a change alone
+/// (`controlTypes/processAndLabelStates.py` 151 to 153). Each state is lost by
+/// itself, since a half state lost says the whole one's absence with no rule of the
+/// whole one's own. The states that a new rule asks of its control join `controls`.
 #[test]
 fn each_state_with_words_for_its_absence_has_a_rule_that_says_them() {
     let controls = [set(&[]), set(&[State::Selectable, State::Focusable])];
-    let said: StateSet = Role::ALL
-        .into_iter()
-        .flat_map(|role| controls.map(|states| negative_states(role, states, Reason::Focus, None)))
-        .flat_map(StateSet::iter)
-        .collect();
+    let is_said = |state, role, states: StateSet| {
+        let mut focused = states;
+        focused.insert(State::Focused);
+        let lost = Some(set(&[state]));
+        negative_states(role, states, Reason::Focus, None).contains(state)
+            || negative_states(role, focused, Reason::Change, lost).contains(state)
+    };
     for state in State::ALL {
-        assert_eq!(said.contains(state), state.absence_has_words(), "{state:?}");
+        let said = Role::ALL
+            .into_iter()
+            .any(|role| controls.iter().any(|states| is_said(state, role, *states)));
+        assert_eq!(said, state.absence_has_words(), "{state:?}");
     }
 }
 

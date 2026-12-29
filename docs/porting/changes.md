@@ -3,7 +3,7 @@
 Part of [the porting guide](readme.md). For a change that adds one thing, the files that its author opens, in order, and what goes in each. Where a feature itself goes is in [the map](map.md).
 
 - A name in capitals or ending in `!` is the declaration to add a line to; its docs say what the line holds, and they win over this page.
-- The compiler asks for most of the code that is left out; what it does not ask for is said here. It never asks for a document or for what a test should hold. Code or a test that names your new thing only to pass it on is a fault to report, not a file to add to a list here.
+- The compiler or a test asks for most of the code that is left out; what neither asks for is said here. Neither asks for a document or for what a test should hold. Code or a test that names your new thing only to pass it on is a fault to report, not a file to add to a list here.
 - Paths are under `crates/` unless they start with `docs/` or `books/`. `machinery/`, `features/` and `objects/` are folders of `verbatim-core/src`; any other path with no crate is in the crate last named.
 
 ## A property of a control
@@ -20,8 +20,8 @@ Part of [the porting guide](readme.md). For a change that adds one thing, the fi
 
 - **Declared:** its line at the end of `states!` (`verbatim-model/src/tree.rs`), with the texts for having it and for lacking it, or `unsaid`; the texts in `verbatim.ftl`.
 - **Said:** its place in NVDA's order, `STATE_ORDER` (`verbatim-core/src/features/announcement/speech.rs`). When its absence is said is a rule in `negative_states` there.
-- **Read:** UI Automation's in `verbatim-reader-rules/src/facts/states.rs`; a bit of MSAA's or IAccessible2's in `states_of_msaa` or `states_of_ia2` (`values/roles.rs` there); one worked out of another property in Core's `features/announcement.rs`.
-- **Tests:** what is said in `features/announcement/speech_tests.rs`, the read beside its rule, where `facts/states/tests.rs` asks of each state what reads it or that Core works it out, and the API's `read_states.rs` in the matrix.
+- **Read:** UI Automation's in `verbatim-reader-rules/src/facts/states.rs`; a bit of MSAA's or IAccessible2's in `states_of_msaa` or `states_of_ia2` (`values/roles.rs` there); one worked out of another property in Core's `features/announcement.rs`. Nothing asks for the read, and a state that nothing reads is never said.
+- **Tests:** what is said in `features/announcement/speech_tests.rs`, where the states that a new rule of `negative_states` asks of its control join `controls`, in the test of the states with words for their absence; the read beside its rule, in `facts/states/tests.rs` or the tests of `values/`; and the API's `read_states.rs` in the matrix.
 
 ## A message
 
@@ -30,7 +30,8 @@ Part of [the porting guide](readme.md). For a change that adds one thing, the fi
 
 ## An event
 
-- **Already told to Core, and now to be spoken:** its row in `nvda_events!` (`verbatim-core/src/machinery/named.rs`) moves out of `untaken` and names its list of handlers; the list goes in `features/events.rs`; and the handler, NVDA's `event_` function, in the feature or object that owns it. A row in `told` carries what the tell brought, and needs its type in `machinery/what/carrying.rs`. A kind whose row in `machinery/kinds.rs` is `not_yet(…)` runs none of its name's handlers until the `not_yet` is taken off; only a test that tells Core the event and expects what its handler does notices one left on. A handler that must read the control first reads it in the job.
+- **Already told to Core, and now to be spoken:** its row in `nvda_events!` (`verbatim-core/src/machinery/named.rs`) moves out of `untaken` and names its list of handlers; the list goes in `features/events.rs`; and the handler, NVDA's `event_` function, in the feature or object that owns it. A row in `told` carries what the tell brought, and needs its type in `machinery/what/carrying.rs`. A handler that must read the control first reads it in the job.
+- **A kind whose name has handlers already,** such as `UiaProgress`: its row in `machinery/kinds.rs` is `not_yet(…)`, and runs none of them until the `not_yet` is taken off, which nothing asks for. Only a test that tells Core the event and expects what its handler does notices one left on.
 - **New to the protocol,** before that: its line in `event_kinds!` (`verbatim-protocol/src/peer/tell/event_kinds.rs`); its source in `verbatim-reader-rules/src/event_source.rs`; what its kind decides in Core, a row in `machinery/kinds.rs`; its name in `nvda_events!`, if NVDA has one that is not there; and its row in `verbatim-protocol/matrix.txt`, which names its test module in `verbatim-api-matrix`.
 - **How a new one is heard,** in `verbatim-reader-rules/src`: a `WinEvent` is hooked by its row in `LISTENER_EVENTS` (`win_event.rs`). A UI Automation event has its arm in `event.rs`, in `Said::bare` where it brings nothing, else in `said` with its ids in `brings`. The change of a property of a followed control is no new kind but a variant of `Changed` (`verbatim-protocol/src/peer/tell.rs`), with its row in `FOLLOWED` (`event.rs`).
 - **Tests:** under `verbatim-core/src/tests/events/`; for a new kind also its row in the readers' list of what is registered, in `verbatim-reader-rules/src/registration/tests.rs` or `win_event_filter_tests.rs`.
@@ -46,7 +47,7 @@ A property that is read as an event is handled, such as the effect of a drop, is
 
 ## A behaviour of the focus
 
-- **Declared:** a variant of `Is` (`verbatim-core/src/objects/behaviours.rs`): a line of `behaviours!`, whose docs name its other places.
+- **Declared:** a variant of `Is` (`verbatim-core/src/objects/behaviours.rs`): a line of `behaviours!`. The docs of `Is` name its other places.
 - **What chooses it** is in `choose` there, or in that of the module of the API whose class it is in NVDA. A fact it is chosen by that is not read yet is a field of `ClassRead`.
 - **Its handlers and what it says** are in its feature, each named in its event's list as `entry!(Behaviour => handler)` (`features/events.rs`).
 - **What it holds between events** belongs to the focus's record, so that the next focus drops it: a file of its own under `machinery/focus/record/`, as `selection.rs` is, with its field in `Watched` (`ancestry.rs` there), and its start in `machinery/focus.rs`.
