@@ -6,8 +6,8 @@ use super::super::calls_tests::{
 };
 use super::{element, focus, focuses_document, read_of, read_text, units};
 use crate::arena::Names;
-use crate::platform::Field;
 use crate::platform::{CallError, GoneBy, Value};
+use crate::platform::{Field, TextField};
 use crate::scripted::{Script, el, most};
 use crate::values::uia::NATIVE_WINDOW;
 use crate::worker::{Job, Outcome};
@@ -213,7 +213,11 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     place(script, in_list, true);
     let name = Value::Text("Recycle Bin".to_owned());
     script.field(el("bin"), Field::Role, Ok::<_, CallError>(Value::I4(34)));
-    script.field(el("bin"), Field::Name, Ok::<_, CallError>(name));
+    script.field(
+        el("bin"),
+        Field::Text(TextField::Name),
+        Ok::<_, CallError>(name),
+    );
     let at = |child| HeldIds {
         event: Some(MsaaIds { child, ..list }.event_ids()),
         held_child: child,
@@ -233,7 +237,11 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     place(script, in_list, true);
     let name = Value::Text("Desktop".to_owned());
     script.field(el("list"), Field::Role, Ok::<_, CallError>(Value::I4(33)));
-    script.field(el("list"), Field::Name, Ok::<_, CallError>(name));
+    script.field(
+        el("list"),
+        Field::Text(TextField::Name),
+        Ok::<_, CallError>(name),
+    );
     script.object_ids(el("list"), at(0));
     let plain = reader.ask(vec![read(subject(Redirect::No), set())]);
     let item = "PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text(\"Recycle Bin\"))) }, \
@@ -312,7 +320,10 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     let fields = [
         (Field::Location, Value::I4s(vec![1, 2, 3, 4])),
         (Field::Role, Value::I4(36)),
-        (Field::Name, Value::Text("Fruit".to_owned())),
+        (
+            Field::Text(TextField::Name),
+            Value::Text("Fruit".to_owned()),
+        ),
     ];
     for (field, value) in fields {
         for object in ["again", "fruit"] {
@@ -410,7 +421,7 @@ fn two_msaa_objects_of_a_hung_application_are_one_by_what_is_held() {
     script.same_object(el("again"), el("fruit"), false);
     script.object_identity(el("again"), None::<Vec<u8>>);
     script.object_identity(el("fruit"), None::<Vec<u8>>);
-    for field in [Field::Location, Field::Role, Field::Name] {
+    for field in [Field::Location, Field::Role, Field::Text(TextField::Name)] {
         for object in ["again", "fruit"] {
             let hung = Err::<Value, _>(CallError::Failed(AppFailure::TimedOut));
             script.field(el(object), field, hung);
@@ -538,7 +549,11 @@ fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
         place(script, in_window, true);
         let name = Value::Text(ended.to_owned());
         script.field(el(ended), Field::Role, Ok::<_, CallError>(Value::I4(10)));
-        script.field(el(ended), Field::Name, Ok::<_, CallError>(name));
+        script.field(
+            el(ended),
+            Field::Text(TextField::Name),
+            Ok::<_, CallError>(name),
+        );
         let read = reader.ask(vec![read(subject(), vec![PropertyId::Name])]);
         values(&read)
     };

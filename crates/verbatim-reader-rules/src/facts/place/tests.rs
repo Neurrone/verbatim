@@ -1,6 +1,6 @@
 //! Tests of the fact's reads.
 
-use crate::platform::{Call, CallError, Field, Value};
+use crate::platform::{Call, CallError, Field, TextField, Value};
 use crate::scripted::{el, scripted};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{WINDOW, document, facts, text, values};
@@ -128,7 +128,11 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
                 Some(facts("SysTreeView32", true)),
             )
             .object_ids(el("o"), at(7))
-            .field(el("o"), Field::Value, Ok::<_, CallError>(text("2")))
+            .field(
+                el("o"),
+                Field::Text(TextField::Value),
+                Ok::<_, CallError>(text("2")),
+            )
             .object_ids(el("o"), at(7))
             .message(
                 WindowHandle::of::<256>(),

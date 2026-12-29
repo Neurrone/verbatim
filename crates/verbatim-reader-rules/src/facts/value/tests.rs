@@ -1,6 +1,6 @@
 //! Tests of the fact's reads.
 
-use crate::platform::{Access, CallError, Field, Value};
+use crate::platform::{Access, CallError, Field, TextField, Value};
 use crate::scripted::{el, scripted};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{
@@ -38,7 +38,11 @@ fn a_tree_views_item_has_no_value_and_an_outline_items_number_is_dropped() {
                 .world()
                 .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
                 .window(WindowHandle::of::<256>(), Some(facts(class, false)))
-                .field(el("o"), Field::Value, Ok::<_, CallError>(text(value)));
+                .field(
+                    el("o"),
+                    Field::Text(TextField::Value),
+                    Ok::<_, CallError>(text(value)),
+                );
         }
         msaa(&mut script, &[PropertyId::Role, PropertyId::Value])
     };

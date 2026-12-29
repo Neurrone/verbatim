@@ -1,7 +1,7 @@
 //! An item's place among its siblings and its level. UI Automation's are plain reads.
 
 use super::{ObjectSays, OfObject};
-use crate::platform::{Apis, Call, Field, Value};
+use crate::platform::{Apis, Call, Field, TextField, Value};
 use crate::values::msaa_values::ROLE_MENU_ITEM;
 use crate::values::{Msaa, beside, seen};
 use verbatim_model::Role;
@@ -109,7 +109,10 @@ impl<P: Apis> Msaa<'_, P> {
     fn tree_view_place(&mut self) -> Call<Place> {
         const NEXT: u64 = 1;
         const PREVIOUS: u64 = 2;
-        let level = match self.platform.field(self.object, Field::Value)? {
+        let level = match self
+            .platform
+            .field(self.object, Field::Text(TextField::Value))?
+        {
             Value::Text(text) => text.trim().parse::<u32>().ok(),
             Value::Absent
             | Value::Bool(_)

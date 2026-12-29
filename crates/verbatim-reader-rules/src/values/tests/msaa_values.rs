@@ -1,7 +1,7 @@
 //! The values read from an MSAA object.
 
 use super::{WINDOW, facts, shown, text};
-use crate::platform::{Ancestor, CallError, Field, Value, WindowNow};
+use crate::platform::{Ancestor, CallError, Field, TextField, Value, WindowNow};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::{Object, Source, read};
 use verbatim_model::objects::{EventIds, HeldIds};
@@ -27,14 +27,26 @@ fn an_msaa_objects_texts_and_location_are_its_fields() {
     script
         .world()
         .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(43)))
-        .field(el("o"), Field::Name, Ok::<_, CallError>(text("OK")))
-        .field(el("o"), Field::Value, Ok::<_, CallError>(text("")))
         .field(
             el("o"),
-            Field::Description,
+            Field::Text(TextField::Name),
+            Ok::<_, CallError>(text("OK")),
+        )
+        .field(
+            el("o"),
+            Field::Text(TextField::Value),
+            Ok::<_, CallError>(text("")),
+        )
+        .field(
+            el("o"),
+            Field::Text(TextField::Description),
             Ok::<_, CallError>(Value::Absent),
         )
-        .field(el("o"), Field::Shortcut, Ok::<_, CallError>(text("Alt+O")))
+        .field(
+            el("o"),
+            Field::Text(TextField::Shortcut),
+            Ok::<_, CallError>(text("Alt+O")),
+        )
         .field(
             el("o"),
             Field::Location,
@@ -79,15 +91,18 @@ fn an_msaa_text_is_missing_empty_or_unreadable() {
         (Err(CallError::Failed(failure)), Err(failure)),
     ];
     for (field, id) in [
-        (Field::Name, PropertyId::Name),
-        (Field::Value, PropertyId::Value),
-        (Field::Description, PropertyId::Description),
-        (Field::Shortcut, PropertyId::KeyboardShortcut),
+        (Field::Text(TextField::Name), PropertyId::Name),
+        (Field::Text(TextField::Value), PropertyId::Value),
+        (Field::Text(TextField::Description), PropertyId::Description),
+        (
+            Field::Text(TextField::Shortcut),
+            PropertyId::KeyboardShortcut,
+        ),
     ] {
         for (given, read) in answers.clone() {
             let mut script = scripted();
             script.world().field(el("o"), field, given);
-            if matches!(field, Field::Name | Field::Value) {
+            if matches!(field, Field::Text(TextField::Name | TextField::Value)) {
                 // The role chooses an edit's name and a tree item's value.
                 let role = Ok::<_, CallError>(Value::I4(43));
                 script.world().field(el("o"), Field::Role, role);

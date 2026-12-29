@@ -5,7 +5,7 @@ use verbatim_model::Role;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{Missing, StepOutcome};
-use verbatim_reader_rules::platform::{CallError, Field, GoneBy, Value};
+use verbatim_reader_rules::platform::{CallError, Field, GoneBy, TextField, Value};
 
 use crate::common::control::{self, Controls};
 use crate::common::{
@@ -102,10 +102,13 @@ fn disconnected() {
     let calls = std::thread::spawn(move || {
         on_platform(move |platform| {
             let object = platform.object(ids).expect("the node's object");
-            let before = platform.field(&object, Field::Name);
+            let before = platform.field(&object, Field::Text(TextField::Name));
             made.send(()).expect("the test waits");
             reads.recv().expect("the node is disconnected");
-            (before, platform.field(&object, Field::Name))
+            (
+                before,
+                platform.field(&object, Field::Text(TextField::Name)),
+            )
         })
     });
     disconnected.recv().expect("the object is made");

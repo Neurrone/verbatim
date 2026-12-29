@@ -31,7 +31,7 @@ use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::event::{Brought, uia_cache, uia_heard};
 use crate::platform::Ancestor;
-use crate::platform::{CallError, Field, GoneBy, ReadsBy, Value, WindowNow};
+use crate::platform::{CallError, Field, GoneBy, ReadsBy, TextField, Value, WindowNow};
 use crate::run::Run;
 use crate::scripted::{Apis, MayBlock, Script, el, scripted, scripted_reading, window_now};
 use crate::values::cache_for;
@@ -400,11 +400,11 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
 /// no other here.
 fn first_field(read: Option<MsaaRead>) -> Field {
     match read {
-        Some(MsaaRead::Rule(ObjectRule::Name)) => Field::Name,
-        Some(MsaaRead::Rule(ObjectRule::Value)) => Field::Value,
+        Some(MsaaRead::Rule(ObjectRule::Name)) => Field::Text(TextField::Name),
+        Some(MsaaRead::Rule(ObjectRule::Value)) => Field::Text(TextField::Value),
         Some(MsaaRead::Rule(ObjectRule::States)) => Field::State,
-        Some(MsaaRead::Description) => Field::Description,
-        Some(MsaaRead::KeyboardShortcut) => Field::Shortcut,
+        Some(MsaaRead::Description) => Field::Text(TextField::Description),
+        Some(MsaaRead::KeyboardShortcut) => Field::Text(TextField::Shortcut),
         Some(MsaaRead::Location) => Field::Location,
         Some(MsaaRead::Rule(rule)) if rule.about().calls_the_object => Field::Role,
         other @ (None | Some(MsaaRead::OfWindow(_) | MsaaRead::Address | MsaaRead::Rule(_))) => {

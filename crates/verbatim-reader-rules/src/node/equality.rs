@@ -5,7 +5,7 @@ use verbatim_model::objects::{HeldIds, Ia2Key};
 
 use super::Finder;
 use crate::arena::Node;
-use crate::platform::{Apis, Call, Field, MsaaObject, Read, or_none};
+use crate::platform::{Apis, Call, Field, MsaaObject, Read, TextField, or_none};
 use crate::values::Object;
 
 impl<P: Apis> Finder<'_, P> {
@@ -68,7 +68,7 @@ impl<P: Apis> Finder<'_, P> {
             )
             && self.platform.object_identity(one)? == self.platform.object_identity(other)?
             // A field that cannot be read is one NVDA's object lacks.
-            && [Field::Location, Field::Role, Field::Name]
+            && [Field::Location, Field::Role, Field::Text(TextField::Name)]
                 .into_iter()
                 .all(|field| {
                     let taken = "an MSAA field compared for sameness";

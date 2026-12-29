@@ -1,6 +1,6 @@
 //! Tests of the fact's reads.
 
-use crate::platform::{CallError, Field, Value};
+use crate::platform::{CallError, Field, TextField, Value};
 use crate::scripted::{el, scripted};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{ACCELERATOR_KEY, ACCESS_KEY, BUTTON, LIST, one, shown, text};
@@ -44,7 +44,7 @@ fn a_lists_shortcut_is_read_only_of_a_list() {
         read
     };
     // ROLE_SYSTEM_LIST and ROLE_SYSTEM_PUSHBUTTON.
-    let list = msaa_shortcut(0x21, &[(Field::Shortcut, text("Alt+L"))]);
+    let list = msaa_shortcut(0x21, &[(Field::Text(TextField::Shortcut), text("Alt+L"))]);
     assert_eq!(list, [Ok(Some(shown("Alt+L")))]);
     assert_eq!(msaa_shortcut(0x2B, &[]), [Ok(None)]);
 }

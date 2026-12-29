@@ -3,7 +3,7 @@
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
 use verbatim_windows_calls::api::Call;
-use verbatim_windows_calls::api::msaa::{Ia2Call, MsaaCall, Reached, TextField};
+use verbatim_windows_calls::api::msaa::{Ia2Call, MsaaCall, Reached};
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -177,33 +177,22 @@ impl Script {
         answer: Answer<Value>,
     ) -> &mut Self {
         let fact = self.fact(format!("field({object:?}, {field:?}): {answer:?}"));
-        let as_text = |value: Value| match value {
-            Value::Text(text) => Some(Utf16::from(text.as_str())),
-            Value::Absent => None,
-            other @ (Value::Bool(_)
-            | Value::I4(_)
-            | Value::R8(_)
-            | Value::I4s(_)
-            | Value::R8s(_)
-            | Value::Mixed) => panic!("a text field scripted as {other:?}"),
-        };
-        let text = match field {
-            Field::Name => Some(TextField::Name),
-            Field::Value => Some(TextField::Value),
-            Field::Description => Some(TextField::Description),
-            Field::Shortcut => Some(TextField::Shortcut),
-            Field::Role | Field::State | Field::Location => None,
-        };
-        if let Some(text) = text {
-            let answer = Self::result(By::Msaa, answer.map(as_text));
-            let call = Call::Msaa(MsaaCall::TextField {
-                object,
-                field: text,
-            });
-            self.put(fact, &call, &answer);
-            return self;
-        }
         match field {
+            Field::Text(field) => {
+                let as_text = |value: Value| match value {
+                    Value::Text(text) => Some(Utf16::from(text.as_str())),
+                    Value::Absent => None,
+                    other @ (Value::Bool(_)
+                    | Value::I4(_)
+                    | Value::R8(_)
+                    | Value::I4s(_)
+                    | Value::R8s(_)
+                    | Value::Mixed) => panic!("a text field scripted as {other:?}"),
+                };
+                let answer = Self::result(By::Msaa, answer.map(as_text));
+                let call = Call::Msaa(MsaaCall::TextField { object, field });
+                self.put(fact, &call, &answer);
+            }
             Field::Role | Field::State => {
                 let answer = Self::result(By::Msaa, answer.map(|value| raw(&value)));
                 let call = if field == Field::Role {
@@ -229,9 +218,6 @@ impl Script {
                 });
                 let answer = Self::result(By::Msaa, answer);
                 self.put(fact, &Call::Msaa(MsaaCall::Location { object }), &answer);
-            }
-            Field::Name | Field::Value | Field::Description | Field::Shortcut => {
-                unreachable!("a text field is answered above")
             }
         }
         self

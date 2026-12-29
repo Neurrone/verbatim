@@ -1,7 +1,7 @@
 //! What an object is called.
 
 use super::{ObjectSays, OfObject, OfPlain};
-use crate::platform::{Apis, Call, Field, MsaaObject, Platform, Value, Windows as _};
+use crate::platform::{Apis, Call, Field, MsaaObject, Platform, TextField, Value, Windows as _};
 use crate::values::{Msaa, Plain};
 use verbatim_model::objects::objid;
 use verbatim_model::property::props;
@@ -15,7 +15,7 @@ impl OfObject for props::Name {
         if from.in_named_combo_box()? {
             return Ok(Some(String::new()));
         }
-        from.text(Field::Name)
+        from.text(TextField::Name)
     }
 }
 
@@ -52,7 +52,7 @@ impl<P: Apis> Msaa<'_, P> {
         }
         Ok(self
             .other(&parent, window)
-            .text(Field::Name)?
+            .text(TextField::Name)?
             .is_some_and(|name| !name.is_empty()))
     }
 }

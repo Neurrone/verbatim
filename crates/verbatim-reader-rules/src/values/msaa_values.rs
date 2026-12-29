@@ -5,7 +5,7 @@ use super::{read_window, rect, seen};
 use crate::api_reads::{Ia2Read, MsaaRead, ia2_read, msaa_read};
 use crate::facts::place::Place;
 use crate::platform::{
-    Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Platform, Read, Value,
+    Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Platform, Read, TextField, Value,
 };
 use verbatim_model::objects::objid;
 use verbatim_model::property::{Attributes, PropertyValue};
@@ -38,20 +38,22 @@ impl<P: Apis> Msaa<'_, P> {
     /// `field`, a text: an empty one as it is, and none for no text or for
     /// one of only white space, as NVDA's getters give it
     /// (`NVDAObjects/IAccessible/__init__.py` 973 to 984 and 1174 to 1185).
-    pub(crate) fn text(&mut self, field: Field) -> Call<Option<String>> {
-        Ok(match self.platform.field(self.object, field)? {
-            Value::Text(text) if text.is_empty() || !text.chars().all(char::is_whitespace) => {
-                Some(text)
-            }
-            Value::Absent
-            | Value::Bool(_)
-            | Value::I4(_)
-            | Value::R8(_)
-            | Value::Text(_)
-            | Value::I4s(_)
-            | Value::R8s(_)
-            | Value::Mixed => None,
-        })
+    pub(crate) fn text(&mut self, field: TextField) -> Call<Option<String>> {
+        Ok(
+            match self.platform.field(self.object, Field::Text(field))? {
+                Value::Text(text) if text.is_empty() || !text.chars().all(char::is_whitespace) => {
+                    Some(text)
+                }
+                Value::Absent
+                | Value::Bool(_)
+                | Value::I4(_)
+                | Value::R8(_)
+                | Value::Text(_)
+                | Value::I4s(_)
+                | Value::R8s(_)
+                | Value::Mixed => None,
+            },
+        )
     }
 
     /// Whether NVDA's `_staticMap` chooses `TreeViewItem` for this object:
@@ -173,8 +175,8 @@ impl<P: Apis> Msaa<'_, P> {
         Ok(match msaa_read(property).ok_or(CallError::Defect)? {
             MsaaRead::Rule(rule) => rule.read(self)?,
             MsaaRead::OfWindow(fact) => read_window(self.platform, self.window, fact)?,
-            MsaaRead::Description => self.text(Field::Description)?.map(PropertyValue::Text),
-            MsaaRead::KeyboardShortcut => self.text(Field::Shortcut)?.map(PropertyValue::Text),
+            MsaaRead::Description => self.text(TextField::Description)?.map(PropertyValue::Text),
+            MsaaRead::KeyboardShortcut => self.text(TextField::Shortcut)?.map(PropertyValue::Text),
             MsaaRead::Location => match self.platform.field(self.object, Field::Location)? {
                 Value::I4s(sides) => {
                     let sides: Vec<f64> = sides.into_iter().map(f64::from).collect();

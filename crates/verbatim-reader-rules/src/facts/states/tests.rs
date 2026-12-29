@@ -1,6 +1,6 @@
 //! Tests of the fact's reads.
 
-use crate::platform::{Call, CallError, Field, Value};
+use crate::platform::{Call, CallError, Field, TextField, Value};
 use crate::scripted::{Script, el, scripted};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{
@@ -155,7 +155,11 @@ fn an_object_gone_at_its_states_keeps_its_name() {
         let mut script = scripted();
         script
             .world()
-            .field(el("o"), Field::Name, Ok::<_, CallError>(text("OK")))
+            .field(
+                el("o"),
+                Field::Text(TextField::Name),
+                Ok::<_, CallError>(text("OK")),
+            )
             .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(43)))
             .field(el("o"), Field::State, Err::<Value, _>(error))
             .object_ids(el("o"), WHOLE);

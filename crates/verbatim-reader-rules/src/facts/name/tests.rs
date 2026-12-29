@@ -1,6 +1,6 @@
 //! Tests of the fact's reads.
 
-use crate::platform::{Ancestor, CallError, Field, Value};
+use crate::platform::{Ancestor, CallError, Field, TextField, Value};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{WHOLE, WINDOW, shown, text};
@@ -25,7 +25,11 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
         script
             .world()
             .field(el("c"), Field::Role, Ok::<_, CallError>(Value::I4(46)))
-            .field(el("c"), Field::Name, Ok::<_, CallError>(text(name)));
+            .field(
+                el("c"),
+                Field::Text(TextField::Name),
+                Ok::<_, CallError>(text(name)),
+            );
     };
     // Directly under the combo box.
     let mut script = scripted();
@@ -82,9 +86,11 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
         .object_parent(el("o"), Ok::<_, CallError>(Some(el("c"))))
         .object_window(el("c"), Ok::<_, CallError>(WINDOW));
     combo(&mut script, " ");
-    script
-        .world()
-        .field(el("o"), Field::Name, Ok::<_, CallError>(text("Search")));
+    script.world().field(
+        el("o"),
+        Field::Text(TextField::Name),
+        Ok::<_, CallError>(text("Search")),
+    );
     assert_eq!(
         msaa(&mut script, &[PropertyId::Name]),
         [Ok(Some(shown("Search")))]
@@ -94,7 +100,11 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
     script
         .world()
         .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(43)))
-        .field(el("o"), Field::Name, Ok::<_, CallError>(text(" \t")));
+        .field(
+            el("o"),
+            Field::Text(TextField::Name),
+            Ok::<_, CallError>(text(" \t")),
+        );
     assert_eq!(msaa(&mut script, &[PropertyId::Name]), [Ok(None)]);
 }
 
@@ -132,7 +142,11 @@ fn a_window_object_at_window_0_is_left_by_its_parent_window() {
             Ok::<_, CallError>(el("c")),
         )
         .field(el("c"), Field::Role, Ok::<_, CallError>(Value::I4(46)))
-        .field(el("c"), Field::Name, Ok::<_, CallError>(text("File name:")));
+        .field(
+            el("c"),
+            Field::Text(TextField::Name),
+            Ok::<_, CallError>(text("File name:")),
+        );
     assert_eq!(
         msaa(&mut script, &[PropertyId::Name]),
         [Ok(Some(shown("")))]

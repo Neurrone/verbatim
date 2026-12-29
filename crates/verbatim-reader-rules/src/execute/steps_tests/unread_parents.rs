@@ -228,10 +228,14 @@ fn a_window_whose_object_is_not_fetched_is_plain_and_the_walk_goes_on() {
         goes_up(script, PANEL.0, FORM.0);
         walks_on_from_form(script, false);
         for (object, role) in [("form", 10), ("form_window", 9)] {
-            use crate::platform::Field;
+            use crate::platform::{Field, TextField};
             script.field(el(object), Field::Role, Ok::<_, CallError>(Value::I4(role)));
             let name = Value::Text("Form".to_owned());
-            script.field(el(object), Field::Name, Ok::<_, CallError>(name));
+            script.field(
+                el(object),
+                Field::Text(TextField::Name),
+                Ok::<_, CallError>(name),
+            );
         }
         let mut verdicts = judged();
         verdicts.push(super::msaa_verdict(52));

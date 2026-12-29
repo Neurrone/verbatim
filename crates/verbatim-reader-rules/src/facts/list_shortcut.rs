@@ -2,7 +2,7 @@
 
 use super::role::ROLE;
 use super::{ObjectSays, OfCache, OfObject, Reads};
-use crate::platform::{Apis, Call, CallbackApis, Field};
+use crate::platform::{Apis, Call, CallbackApis, TextField};
 use crate::values::{Cached, Msaa, uia};
 use verbatim_model::Role;
 use verbatim_model::property::props;
@@ -34,7 +34,7 @@ impl OfObject for props::ListShortcut {
         if from.role()? != Role::List {
             return Ok(None);
         }
-        from.text(Field::Shortcut)
+        from.text(TextField::Shortcut)
     }
 }
 

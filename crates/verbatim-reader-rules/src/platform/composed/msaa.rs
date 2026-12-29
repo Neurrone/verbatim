@@ -9,7 +9,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::walk::NamedChild;
-use verbatim_windows_calls::api::msaa::{IntegerMessage, Reached, TextField};
+use verbatim_windows_calls::api::msaa::{IntegerMessage, Reached};
 use verbatim_windows_calls::api::{Missed, MsaaObjects, Unmade};
 
 use super::{Acquired, Apis, CHILDID_SELF, Platform, unmade_error};
@@ -470,16 +470,12 @@ impl<A: Apis> Platform<A> {
 
     /// An MSAA object's field.
     pub fn field(&mut self, object: &MsaaObject<A>, field: Field) -> Call<Value> {
-        let text = |platform: &mut Self, field| {
-            let read = platform.api.text_field(object.object(), &field);
-            let text = Self::msaa(read)?;
-            Ok(text.map_or(Value::Absent, |text| Value::Text(text.lossy())))
-        };
         match field {
-            Field::Name => text(self, TextField::Name),
-            Field::Value => text(self, TextField::Value),
-            Field::Description => text(self, TextField::Description),
-            Field::Shortcut => text(self, TextField::Shortcut),
+            Field::Text(field) => {
+                let read = self.api.text_field(object.object(), &field);
+                let text = Self::msaa(read)?;
+                Ok(text.map_or(Value::Absent, |text| Value::Text(text.lossy())))
+            }
             Field::Role => {
                 let read = self.api.role(object.object());
                 answers::value(&Self::msaa(read)?)

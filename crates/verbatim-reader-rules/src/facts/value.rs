@@ -3,7 +3,7 @@
 
 use super::{ObjectSays, OfElement, OfObject, Reads};
 use crate::answers::{self, Attribute};
-use crate::platform::{Access, Apis, Call, CallbackApis, Field, Platform};
+use crate::platform::{Access, Apis, Call, CallbackApis, Platform, TextField};
 use crate::values::msaa_values::ROLE_OUTLINE_ITEM;
 use crate::values::uia_values::{finite, given_text, real_of};
 use crate::values::{Cached, Msaa, Uia, answered, beside, number_of, text_of, uia};
@@ -60,7 +60,7 @@ impl OfObject for props::Value {
         if from.tree_view_item()? {
             return Ok(None);
         }
-        let value = from.text(Field::Value)?;
+        let value = from.text(TextField::Value)?;
         if beside(from.role_field())? == Some(ROLE_OUTLINE_ITEM)
             && let Some(text) = &value
             && text.trim().parse::<i128>().is_ok()

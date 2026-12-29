@@ -16,7 +16,7 @@ use super::{
     CLIENT, IN_TREE, NOTEPAD, REUSER, Reader, TREE, facts, fruit, is_one_of, node, place, read,
     replaces_tree, tree,
 };
-use crate::platform::{CallError, Field, GoneBy, Value};
+use crate::platform::{CallError, Field, GoneBy, TextField, Value};
 use crate::scripted::el;
 use crate::worker::Outcome;
 
@@ -239,7 +239,10 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     let fields = [
         (Field::Location, Value::I4s(vec![1, 2, 3, 4])),
         (Field::Role, Value::I4(35)),
-        (Field::Name, Value::Text("Folders".to_owned())),
+        (
+            Field::Text(TextField::Name),
+            Value::Text("Folders".to_owned()),
+        ),
     ];
     for (field, value) in fields {
         for object in ["parent", "folders"] {

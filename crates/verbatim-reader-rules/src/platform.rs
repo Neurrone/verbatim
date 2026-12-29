@@ -351,14 +351,8 @@ pub enum Field {
     Role,
     /// `accState`.
     State,
-    /// `accName`.
-    Name,
-    /// `accValue`.
-    Value,
-    /// `accDescription`.
-    Description,
-    /// `accKeyboardShortcut`.
-    Shortcut,
+    /// One of its texts.
+    Text(TextField),
     /// `accLocation`: left, top, width and height.
     Location,
 }
@@ -421,6 +415,7 @@ pub trait Windows {
 pub type Read<T> = Result<T, Missed>;
 
 use verbatim_windows_calls::api::msaa::NavDir;
+pub use verbatim_windows_calls::api::msaa::TextField;
 use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
 pub use verbatim_windows_calls::api::{Ancestor, ThreadWindows};
 

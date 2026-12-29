@@ -12,7 +12,7 @@ use super::{
     CLIENT, IN_EDIT, IN_TREE, NOTEPAD, Reader, TREE, facts, fruit, node, place, read,
     replaces_tree, tree, values,
 };
-use crate::platform::{CallError, Field, GoneBy, Value};
+use crate::platform::{CallError, Field, GoneBy, TextField, Value};
 use crate::scripted::{el, scripted};
 use crate::values::cache_for;
 use crate::worker::Outcome;
@@ -105,7 +105,11 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
         Field::Role,
         Ok::<_, CallError>(Value::I4(35)),
     );
-    script.field(el("folders"), Field::Name, Ok::<_, CallError>(name));
+    script.field(
+        el("folders"),
+        Field::Text(TextField::Name),
+        Ok::<_, CallError>(name),
+    );
     script.object_ids(el("folders"), CLIENT);
     let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
     let fetched = reader.ask(vec![read(tree(), set)]);
@@ -180,7 +184,7 @@ fn reads_fruit(reader: &mut Reader, name: Result<Value, CallError>) -> Vec<Op> {
         // The name's read follows the object's, its window's and its role's.
         script.refuse_from(3);
     } else {
-        script.field(el("fruit"), Field::Name, name);
+        script.field(el("fruit"), Field::Text(TextField::Name), name);
     }
     vec![read(
         fruit(),
@@ -198,7 +202,7 @@ fn a_failed_property_is_sent_failed_and_logged_once() {
     let described = Ok::<_, CallError>(Value::Text("ripe".to_owned()));
     reader
         .script()
-        .field(el("fruit"), Field::Description, described);
+        .field(el("fruit"), Field::Text(TextField::Description), described);
     let (outcomes, lines) = logged(|| reader.ask(steps));
     let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");

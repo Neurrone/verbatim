@@ -5,7 +5,7 @@ use super::super::calls_tests::{
     DESKTOP, NOTEPAD, NOTEPAD_TOP, Reader, facts, notepad, place, read,
 };
 use super::{BOX, FORM, WHOLE, always, at, msaa_ids, place_in, read_first, up_from};
-use crate::platform::{Ancestor, Condition, Field};
+use crate::platform::{Ancestor, Condition, Field, TextField};
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Script, el};
 use crate::values::uia::NATIVE_WINDOW;
@@ -268,7 +268,7 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
             let name = Ok::<_, CallError>(Value::Text(name.to_owned()));
             let role = if object.ends_with("window") { 9 } else { 10 };
             script.field(el(object), Field::Role, Ok::<_, CallError>(Value::I4(role)));
-            script.field(el(object), Field::Name, name);
+            script.field(el(object), Field::Text(TextField::Name), name);
         }
     };
     let mut reader = Reader::new();
