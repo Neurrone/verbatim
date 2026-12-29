@@ -41,6 +41,7 @@ The reviewer gets the diff, the item it implements, its design if it has one, an
 
 - A test that accepts two outcomes, waits on time rather than evidence, runs a copy of Verbatim's own code, or passes when the behaviour it names is removed (`books/dev/src/reference/testing.md`). A check or tool is held to the same: it has been seen failing on the fault it is for.
 - An expectation or a test weakened during the build, or a call-count test left unchanged by a change to the calls it counts.
+- A test that a right change must edit. The reviewer names the next planned item that would fail it. An expected number, list or message edited in a diff that changes no behaviour is the sign of one, and is a finding even when the test is older than the change.
 - A test tool that can produce a sequence no recording shows, or cannot produce one that real use makes.
 - A replay that no longer compares something the replayed code decides, or that fails on what other code did, which is kept for debugging only.
 

@@ -59,7 +59,7 @@ Where a behaviour is tested in two targets, each target has its own scenario fil
 - Startup speech is asserted by Core's startup unit tests. An end-to-end scenario asserts the focus at startup only where its fixture placed the focus before the reader starts, never on the desktop as the run found it, since what has the focus there depends on the machine's icons.
 - Speech that varies from run to run because of an application's own timing is removed from the scenario, by waiting for evidence that the race is over or by leaving that span out. A scenario that can do neither goes to Dickson.
 - A mismatch is reported with the expected and actual sequences, escaped, and the first difference.
-- Counts are exact numbers, not bounds. State is compared whole, not as a subset.
+- What a test's own input produces is asserted exactly: a count is a number, not a bound, and state is compared whole. Of what ordinary work changes, such as the shipped files, the ported rules, the staged programs or what Core supports yet, a test asserts the property each member has, never their number, their list or their greatest value, because whoever changes them edits the number and it finds nothing.
 - A test's expectation is fixed before it runs. It never reads Verbatim's answer to decide what to expect next; when it needs the system's state, such as a lock key's, it reads that state independently first.
 - Reducer tests assert every effect an input produces, not only the first.
 
