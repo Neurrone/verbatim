@@ -284,7 +284,7 @@ fn ran(found: &'static Found, scenario: &mut ScenarioRun, dir: &Path) -> io::Res
         let windows = scenario_file::open(found, scenario, &mut |_, _, text| run.hear(text))?;
         Ok(move |step: &Step, nvda: &mut Nvda| {
             let from = nvda.log.0.len();
-            windows.step(step, scenario, &mut Stepped { nvda, from })
+            windows.step(found, step, scenario, &mut Stepped { nvda, from })
         })
     })
 }
@@ -300,7 +300,7 @@ impl scenario_file::Reader for Stepped<'_> {
     fn wait(&mut self, _: &mut ScenarioRun, after: After) -> io::Result<()> {
         self.from = match after {
             // Shift pauses what NVDA has not begun to play too.
-            After::Hang => self.from,
+            After::AtOnce => self.from,
             After::Speech | After::Playing => self.nvda.speaking(self.from)?,
             After::Paused(paused) => self.nvda.paused(self.from, paused)?,
         };

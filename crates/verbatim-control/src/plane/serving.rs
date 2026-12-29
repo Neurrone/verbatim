@@ -648,13 +648,13 @@ impl Plane {
             Request::ReloadRules { of } => {
                 let of = match of {
                     ReloadOf::All => ReloadOf::All,
-                    ReloadOf::Module(name) => match ModuleName::new(&name) {
-                        Some(name) => ReloadOf::Module(name),
-                        None => {
+                    ReloadOf::Module(name) => {
+                        let Some(name) = ModuleName::new(&name) else {
                             connection.send(&error(&no_module_name(&name)));
                             return;
-                        }
-                    },
+                        };
+                        ReloadOf::Module(name)
+                    }
                 };
                 connection.session = Session::Answering { to };
                 Forwarded::ReloadRules {

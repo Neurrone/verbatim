@@ -2096,6 +2096,7 @@ dependencies = [
  "verbatim-protocol",
  "verbatim-recording",
  "verbatim-recording-db",
+ "verbatim-rule-types",
  "verbatim-scenario",
  "verbatim-test-temp",
  "workspace-hack",
@@ -2509,6 +2510,7 @@ dependencies = [
  "verbatim-config",
  "verbatim-input",
  "verbatim-model",
+ "verbatim-rule-types",
  "verbatim-test-temp",
  "workspace-hack",
 ]
@@ -3017,9 +3019,11 @@ dependencies = [
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-reader-rules",
+ "verbatim-rule-types",
  "verbatim-scenario",
  "verbatim-term-sim",
  "verbatim-test-temp",
+ "verbatim-win32",
  "windows",
  "workspace-hack",
 ]

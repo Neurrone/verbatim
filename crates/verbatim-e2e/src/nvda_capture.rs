@@ -142,7 +142,8 @@ impl Log {
             | Action::StartReader
             | Action::QuitReader
             | Action::Unheard(_)
-            | Action::Fault(_) => 0,
+            | Action::Fault(_)
+            | Action::Reload(_) => 0,
         });
         // Only for some objects does a typed character come from NVDA's hook;
         // for others its helper in the application sends it
@@ -160,7 +161,8 @@ impl Log {
                 | Action::StartReader
                 | Action::QuitReader
                 | Action::Unheard(_)
-                | Action::Fault(_) => true,
+                | Action::Fault(_)
+                | Action::Reload(_) => true,
             });
         let event = match &step.until {
             // `eventHandler.executeEvent` runs each focus event, and its

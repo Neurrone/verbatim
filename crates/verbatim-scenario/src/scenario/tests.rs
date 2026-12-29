@@ -370,6 +370,52 @@ fn what_is_no_valid_scenario_is_refused() {
 /// of its places that could not restart Core and speak a fixture's
 /// focus is refused.
 #[test]
+fn a_reload_is_the_first_action_of_a_step_in_a_scenario_of_verbatim_alone() {
+    const HEAD: &str = "reference none a reload\nfixture notepad text=a.txt\nbody\n";
+    const RELOAD: &str = "reload new.toml as Some App";
+    let scenario = Scenario::parse(
+        "x",
+        &format!("{HEAD}{RELOAD}\n  then press downarrow\n  until caret 1"),
+    )
+    .expect("parses");
+    assert_eq!(
+        scenario.headings(),
+        ["step 1: reload new.toml as Some App, then press downarrow"]
+    );
+    let then: Vec<After> = scenario.steps[0]
+        .then_after()
+        .map(|(after, _)| after)
+        .collect();
+    assert_eq!(then, [After::AtOnce]);
+    assert_eq!(scenario.files().collect::<Vec<_>>(), ["a.txt", "new.toml"]);
+    let refused = [
+        (
+            format!("{HEAD}reload new.toml as ..\\x\n  until handled"),
+            "line 4: \"new.toml as ..\\\\x\" is not <file> as <module>".to_owned(),
+        ),
+        (
+            format!("{HEAD}{RELOAD}\n  until caret 1"),
+            format!(
+                "step 1: {RELOAD}: a reload sends no input, so it ends until handled unless more is done meanwhile"
+            ),
+        ),
+        (
+            format!("{HEAD}press downarrow\n  then {RELOAD}\n  until caret 1"),
+            format!("step 1: press downarrow, then {RELOAD}: a reload is a step's first action"),
+        ),
+        (
+            format!("fixture notepad text=a.txt\nbody\n{RELOAD}\n  until handled"),
+            format!(
+                "step 1: {RELOAD}: NVDA has none of Verbatim's rules, so a reload's scenario says reference none"
+            ),
+        ),
+    ];
+    for (text, why) in refused {
+        assert_eq!(Scenario::parse("x", &text), Err(why));
+    }
+}
+
+#[test]
 fn a_fault_is_a_step_of_its_own_in_a_scenario_of_verbatim_alone() {
     const HEAD: &str = "reference none a restart\nfixture notepad text=a.txt\nbody\n";
     let scenario =
@@ -498,7 +544,7 @@ fn a_hang_is_the_text_boxs_and_recovers() {
         .then_after()
         .map(|(after, _)| after)
         .collect();
-    assert_eq!(then, [After::Hang]);
+    assert_eq!(then, [After::AtOnce]);
     let only = "only the text box hangs, until a later step's recover";
     let refused = [
         (

@@ -101,6 +101,10 @@
 //! platform's cold first synthesis before the tests that start synthesizer
 //! hosts in parallel.
 //!
+//! `reload-rules [module]` copies the rules in `extensions/builtin` beside the
+//! Verbatim that runs and has it read them again. See
+//! `xtask/src/reload_rules.rs`.
+//!
 //! `record-terminal-streams` records what real programs write to a
 //! terminal, from the recipes beside that corpus, as streams of it. See
 //! `xtask/src/record.rs`.
@@ -198,6 +202,8 @@ mod perf;
 #[cfg(windows)]
 mod record;
 #[cfg(windows)]
+mod reload_rules;
+#[cfg(windows)]
 mod scenario;
 #[cfg(windows)]
 mod selfcheck;
@@ -286,6 +292,8 @@ fn main() -> ExitCode {
         Some("windows-terminal") => windows_terminal(),
         #[cfg(windows)]
         Some("warm-speech") => warm_speech(),
+        #[cfg(windows)]
+        Some("reload-rules") => reload_rules::run(&args[1..]),
         #[cfg(windows)]
         Some("record-terminal-streams") => record::run(&args[1..]),
         _ => {
@@ -394,6 +402,10 @@ fn usage() {
     #[cfg(windows)]
     eprintln!(
         "  windows-terminal  download and unpack the terminal scenarios' pinned portable Windows Terminal into target/e2e-stage"
+    );
+    #[cfg(windows)]
+    eprintln!(
+        "  reload-rules [module]  copy the rules in extensions/builtin, or one module's, beside the Verbatim that runs, have it read them again, and print what came of each module"
     );
     #[cfg(windows)]
     eprintln!(

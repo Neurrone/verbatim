@@ -2,6 +2,7 @@
 //! holds only a scenario the runner can drive.
 
 mod action;
+mod reload;
 mod saved;
 mod settings_file;
 
@@ -11,7 +12,7 @@ use verbatim_config::Theme;
 use verbatim_config::themes::is_valid_theme_id;
 use verbatim_input::keys::vk_from_name;
 
-pub use action::{Action, CoreFault, Fault, ReaderCrash};
+pub use action::{Action, CoreFault, Fault, ReaderCrash, Reload};
 pub use saved::Saved;
 pub use settings_file::SettingsFile;
 
@@ -376,8 +377,9 @@ impl fmt::Display for Evidence {
 /// What of the reader's a step's next action waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum After {
-    /// Nothing: its program has just hung, and says nothing.
-    Hang,
+    /// Nothing: its program has just hung, and says nothing, or it is to come
+    /// while the rules are read again.
+    AtOnce,
     /// It has begun to speak: its speech is queued.
     Speech,
     /// Its speech has begun to play, for a Shift that is to pause it.
@@ -413,7 +415,7 @@ impl Step {
         self.actions().zip(&self.then).map(move |(before, next)| {
             paused = before.is_pause().then(|| !paused.unwrap_or(false));
             let after = match paused {
-                None if matches!(before, Action::Hang(_)) => After::Hang,
+                None if matches!(before, Action::Hang(_) | Action::Reload(_)) => After::AtOnce,
                 Some(paused) => After::Paused(paused),
                 None if next.is_pause() => After::Playing,
                 None => After::Speech,
@@ -520,6 +522,7 @@ impl Scenario {
         scenario.caret_keys_wait_for_the_caret()?;
         scenario.faults_in_their_place()?;
         scenario.hangs_in_their_place()?;
+        scenario.reloads_in_their_place()?;
         scenario.applies_nothing()?;
         Ok(scenario)
     }
@@ -637,7 +640,8 @@ impl Scenario {
                 | Action::StartReader
                 | Action::QuitReader
                 | Action::Unheard(_)
-                | Action::Fault(_) => false,
+                | Action::Fault(_)
+                | Action::Reload(_) => false,
             };
             let readers = matches!(step.until, Evidence::Handled | Evidence::Saved(_));
             if in_text && caret_keys && step.then.is_empty() && readers {
@@ -660,7 +664,8 @@ impl Scenario {
                     | Action::StartReader
                     | Action::QuitReader
                     | Action::Unheard(_)
-                    | Action::Fault(_) => {}
+                    | Action::Fault(_)
+                    | Action::Reload(_) => {}
                 }
             }
         }
@@ -686,6 +691,7 @@ impl Scenario {
                     | Action::StartReader
                     | Action::QuitReader
                     | Action::Fault(_)
+                    | Action::Reload(_)
                     | Action::Unheard(_) => continue,
                 };
                 let why = if fixture != "text-box" || hangs == hung {
@@ -729,6 +735,7 @@ impl Scenario {
                 | Action::StartReader
                 | Action::QuitReader
                 | Action::Fault(_)
+                | Action::Reload(_)
                 | Action::Unheard(_) => false,
             });
             if opens && pressed && !named {
@@ -831,7 +838,8 @@ impl Scenario {
                     | Action::StartReader
                     | Action::QuitReader
                     | Action::Unheard(_)
-                    | Action::Fault(_) => {}
+                    | Action::Fault(_)
+                    | Action::Reload(_) => {}
                 }
             }
         }
@@ -901,9 +909,16 @@ impl Scenario {
         self.steps.iter().map(Step::heading).collect()
     }
 
-    /// The files beside the scenario its fixtures read.
+    /// The files beside the scenario that its fixtures and reloads read.
     pub fn files(&self) -> impl Iterator<Item = &str> {
-        self.fixtures.iter().filter_map(|fixture| match fixture {
+        let rules = self.steps.iter().filter_map(|step| {
+            if let Action::Reload(reload) = &step.action {
+                Some(reload.file.as_str())
+            } else {
+                None
+            }
+        });
+        let fixtures = self.fixtures.iter().filter_map(|fixture| match fixture {
             Fixture::Notepad(Text::File(file))
             | Fixture::TextBox(Text::File(file))
             | Fixture::ExplorerFolder(file)
@@ -912,7 +927,8 @@ impl Scenario {
             | Fixture::TextBox(_)
             | Fixture::WindowsTerminal
             | Fixture::FolderOptions => None,
-        })
+        });
+        fixtures.chain(rules)
     }
 }
 

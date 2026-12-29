@@ -37,6 +37,8 @@ verbatim-recording-db.workspace = true
 # Scenario files and the comparison with a snapshot (scenario_file.rs), and
 # NVDA's speech files (nvda_run.rs).
 verbatim-scenario.workspace = true
+# The module a reload step writes the rules of (scenario/reload.rs).
+verbatim-rule-types.workspace = true
 # The pinned Windows Terminal release's SHA-256 (windows_terminal.rs).
 sha2 = "0.11"
 workspace-hack = { version = "0.1", path = "../workspace-hack" }

@@ -43,6 +43,9 @@ serde.workspace = true
 verbatim-agent.workspace = true
 verbatim-control.workspace = true
 verbatim-e2e.workspace = true
+# The module `reload-rules` names, and the folder of the Verbatim that runs.
+verbatim-rule-types.workspace = true
+verbatim-win32.workspace = true
 # The simulated terminal's recipes and streams, which
 # `cargo xtask record-terminal-streams` records.
 verbatim-term-sim.workspace = true

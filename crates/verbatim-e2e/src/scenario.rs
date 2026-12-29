@@ -48,6 +48,7 @@ mod launch_evidence;
 mod names;
 mod programs;
 mod reader_crash;
+mod reload;
 mod restart;
 mod runner_load;
 mod saved;

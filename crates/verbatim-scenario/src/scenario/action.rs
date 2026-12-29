@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use verbatim_rule_types::ModuleName;
+
 use super::{Fixture, Keys, head};
 use crate::text;
 
@@ -12,6 +14,30 @@ fn opened(name: &str, fixtures: &[Fixture]) -> Result<&'static str, String> {
         .map(Fixture::name)
         .find(|fixture| *fixture == name)
         .ok_or_else(|| format!("no fixture opens {name:?}"))
+}
+
+/// A `reload` step's module and its new rules.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reload {
+    /// The file beside the scenario that holds them.
+    pub file: String,
+    /// The module they are written as, of Verbatim's own.
+    pub module: ModuleName,
+}
+
+impl Reload {
+    fn parse(written: &str) -> Result<Self, String> {
+        written
+            .split_once(" as ")
+            .filter(|(file, _)| !file.is_empty())
+            .and_then(|(file, module)| {
+                Some(Self {
+                    file: file.to_owned(),
+                    module: ModuleName::new(module)?,
+                })
+            })
+            .ok_or_else(|| format!("{written:?} is not <file> as <module>"))
+    }
 }
 
 /// One thing a step does.
@@ -45,6 +71,12 @@ pub enum Action {
     /// `fault`: raises a fault in one of Verbatim's processes, which ends
     /// it, and waits for what replaces it.
     Fault(Fault),
+    /// `reload`: writes a file beside the scenario as the rules of one of
+    /// Verbatim's own modules, and asks Verbatim to read that module again. The
+    /// step's `then` actions come while it does, without a wait before the
+    /// first, and the reload is answered before the step's evidence is waited
+    /// for.
+    Reload(Reload),
     /// `unheard`: does this action while Verbatim's focus listener is
     /// suspended, waits for the step's evidence, then crashes the listener,
     /// so that no listener ever tells Core of it.
@@ -185,9 +217,11 @@ impl Action {
                 | Self::StartReader
                 | Self::QuitReader
                 | Self::Fault(_)
+                | Self::Reload(_)
                 | Self::Unheard(_) => Err(format!("{rest:?} is not a front or a press")),
             },
             "fault" => Fault::parse(rest).map(Self::Fault),
+            "reload" => Reload::parse(rest).map(Self::Reload),
             _ => Err(format!("{line:?} is no step")),
         }
     }
@@ -214,6 +248,7 @@ impl Action {
             | Self::StartReader
             | Self::QuitReader
             | Self::Fault(_)
+            | Self::Reload(_)
             | Self::Unheard(_) => false,
         }
     }
@@ -232,6 +267,7 @@ impl Action {
             Self::StartReader => "start-reader",
             Self::QuitReader => "quit-reader",
             Self::Fault(_) => "fault",
+            Self::Reload(_) => "reload",
             Self::Unheard(_) => "unheard",
         }
     }
@@ -250,6 +286,9 @@ impl fmt::Display for Action {
                 write!(formatter, " {fixture}")
             }
             Self::Fault(fault) => write!(formatter, " {}", fault.word()),
+            Self::Reload(Reload { file, module }) => {
+                write!(formatter, " {file} as {}", module.as_str())
+            }
             Self::Unheard(act) => write!(formatter, " {act}"),
             Self::Close | Self::StartReader | Self::QuitReader => Ok(()),
         }

@@ -326,11 +326,12 @@ impl Window {
 }
 
 impl Windows {
-    /// Marks `step` in the run's recording, does it, and waits for its
+    /// Marks `step` of `found` in the run's recording, does it, and waits for its
     /// evidence. `reader` waits for what the reader does of what the step did
     /// last, and presses its keys.
     pub(crate) fn step(
         &self,
+        found: &Found,
         step: &Step,
         scenario: &mut ScenarioRun,
         reader: &mut dyn Reader,
@@ -364,6 +365,17 @@ impl Windows {
                 self.act(action, scenario, reader)?;
             }
             return Ok(());
+        }
+        if let Action::Reload(reload) = &step.action {
+            self.in_front(scenario)?;
+            let rules = fs::read(found.beside.join(&reload.file))?;
+            let asked = scenario.ask_reload(&reload.module, &rules)?;
+            for (after, action) in step.then_after() {
+                reader.wait(scenario, after)?;
+                self.act(action, scenario, reader)?;
+            }
+            scenario.reloaded(asked)?;
+            return held(&step.until, scenario);
         }
         self.act(&step.action, scenario, reader)?;
         for (after, action) in step.then_after() {
@@ -416,6 +428,7 @@ impl Windows {
                 scenario.bring_window_forward(&self.of(fixture)?.title)
             }
             Action::Hang(_) => Err(io::Error::other("hang is a step's only action")),
+            Action::Reload(_) => Err(io::Error::other("reload is a step's first action")),
             Action::Recover(fixture) => scenario.hold_still(self.of(fixture)?.pid, false),
             Action::Close => {
                 let title = self.in_front(scenario)?.title.clone();
@@ -640,7 +653,7 @@ impl Live {
                 heard.extend(scenario.speech().take_collected());
                 let speech = scenario.speech();
                 match after {
-                    After::Hang => {}
+                    After::AtOnce => {}
                     After::Speech => heard.push(speech.take_next(speech.bound())),
                     After::Playing => {
                         let next = speech.take_next(speech.bound());
@@ -662,7 +675,7 @@ impl Live {
             };
             let heard = self
                 .windows
-                .step(step, scenario, wait)
+                .step(self.found, step, scenario, wait)
                 .map_err(|error| error.to_string())
                 .and_then(|()| self.hear(step, heard, end, scenario))
                 .unwrap_or_else(|problem| panic!("{heading}: {problem}"));

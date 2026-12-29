@@ -16,6 +16,7 @@
 //! - A scenario with a `theme` says `reference none`; the theme is the folder of that name beside it, checked with its files.
 //! - What a run said is held to its snapshot by one comparison, `held::Held`, which the live run (`verbatim-e2e`) and a recording of one (`verbatim-scenario-replay`) both use: a step's speech whole, on a world every step before it met too.
 //! - A `fault` is a step of its own, ending `until handled`, in a scenario that says `reference none`, starts the reader before the body and opens a fixture (Claude, 2026-12-20). It is a fault in Core or a crash of Verbatim's readers of one kind, `scenario::Fault`. An `unheard` step, in such a scenario too, does a `front` or a `press` while the focus listener is suspended and then crashes the listener, so that no listener tells of it; it ends alone, on the agent's evidence.
+//! - A `reload` is a step's first action, in such a scenario too: it gives one of Verbatim's own modules the rules of a file beside the scenario. Its `then` actions come during the reload.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
