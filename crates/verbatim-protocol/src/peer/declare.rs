@@ -262,6 +262,12 @@ macro_rules! steps {
         }
 
         impl<'a> TextOp<'a> {
+            /// Its kind.
+            #[must_use]
+            pub const fn kind(self) -> OpKind {
+                match self { $( Self::$text(_) => OpKind::$text, )+ }
+            }
+
             /// What its subject names.
             #[must_use]
             pub fn subject(self) -> Named<'a> {

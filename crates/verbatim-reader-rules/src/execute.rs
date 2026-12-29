@@ -1,5 +1,6 @@
 //! The step executor: runs a batch's steps through a [`Platform`], one
-//! segment after another. The steps over a text are in `execute/text.rs`.
+//! segment after another. What each step over a text does is in
+//! `execute/steps.rs`.
 
 #[cfg(test)]
 mod calls_tests;
@@ -11,17 +12,18 @@ mod programs_tests;
 #[cfg(test)]
 mod reads_tests;
 mod record;
+mod steps;
 #[cfg(test)]
 mod steps_tests;
 mod text;
 mod walks;
 
-pub(crate) use self::formatted::fields;
 pub use self::program_reads::Misread;
 use self::program_reads::ProgramReads;
+pub use self::steps::{CaretRead, FormattedRead, MoveRead, Raw, TABLE, TextRead, VisibleRead};
+pub(crate) use self::steps::{Fused, fusable, parse};
 use self::text::UiaPlaces;
 pub(crate) use self::text::order_of;
-pub use self::text::{CaretRead, FormattedRead, MoveRead, Raw, TextRead, VisibleRead};
 pub(crate) use self::walks::SubtreeWalk;
 pub use crate::text::{RangeRead, Unit, char_count, range_text, reads_ahead, text_range_unit};
 
@@ -33,8 +35,8 @@ use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::NodeWindow;
 use verbatim_protocol::peer::batch::Point;
 use verbatim_protocol::peer::batch::{
-    Batch, Before, Done, Holds, Missing, Op, Order, StepOutcome, StepPlace, StepRefusal, Verdict,
-    When,
+    Batch, Before, Done, Holds, Missing, Op, Order, Part, StepOutcome, StepPlace, StepRefusal,
+    Verdict, When,
 };
 use verbatim_protocol::peer::walk_answers::{ReaderNodeAnswer, ReaderTested};
 use verbatim_protocol::peer::{
@@ -137,15 +139,6 @@ fn reach<P: Apis>(
         }
         HeldObject::Plain(window) => Reached::Plain(window, PlainNow::Held),
     })
-}
-
-/// Whether this step begins a job of its own, so that a `Cancel` read
-/// before it is in time: it acts on the application.
-const fn acts(op: &Op) -> bool {
-    matches!(
-        op,
-        Op::Activate(_) | Op::TakeFocus(_) | Op::Select(_) | Op::MoveBySentence(_)
-    )
 }
 
 /// Steps one after another that one job runs, which a platform may answer
@@ -284,7 +277,7 @@ impl<P: Apis> Segment<'_, P> {
     pub fn steps(&self) -> impl Iterator<Item = &Op> {
         let steps = self.run.batch.steps().iter().skip(self.run.place());
         steps.enumerate().map_while(|(place, step)| {
-            let begins = place > 0 && acts(step);
+            let begins = place > 0 && step.kind().acts();
             (!begins).then_some(step)
         })
     }
@@ -349,7 +342,7 @@ impl<P: Apis> Segment<'_, P> {
         let steps = batch.steps().iter().skip(self.run.place());
         for step in steps.take(count) {
             // Only a step that acts reads the clock.
-            let may = match acts(step).then(|| self.may_act(platform)) {
+            let may = match step.kind().acts().then(|| self.may_act(platform)) {
                 None => true,
                 Some(Ok(may)) => may,
                 Some(Err(miss)) => {
@@ -475,36 +468,28 @@ impl<P: Apis> Segment<'_, P> {
         let batch = Arc::clone(&self.run.batch);
         let next = self.run.place();
         let reads = ProgramReads::parse(batch.steps(), next, (first, last), reads, stopped)?;
-        let steps = batch.steps().iter().skip(first);
-        for (step, raw) in steps.zip(reads.reads) {
+        for (op, raw) in reads.reads {
             let mut found = Found::default();
-            let window = of.0.window.clone();
-            let raw = match (step, raw) {
-                (Op::ReadTextWithFormatting(step), Raw::Formatted(read)) => {
-                    let read = self.formatted_by_program(platform, &of.0, step, *read, &mut found);
-                    match read {
-                        Ok(read) => {
-                            let done = StepOutcome::Done(Done::ReadTextWithFormatting(read));
-                            self.answer(platform, done, found);
-                            continue;
-                        }
-                        // The calls answer it and the steps after it, or meet the
-                        // refusal again.
-                        Err(why) => {
-                            log::handled!(
-                                Category::Uia,
-                                ?why,
-                                "a program's read of a text is not answered; its step runs by calls"
-                            );
-                            return Ok(());
-                        }
+            let outcome = if let Raw::Formatted(read) = raw {
+                match self.answer_with_fields(platform, &of.0, op, *read, &mut found) {
+                    Ok(done) => StepOutcome::Done(done),
+                    // The calls answer it and the steps after it, or meet the
+                    // refusal again.
+                    Err(why) => {
+                        log::handled!(
+                            Category::Uia,
+                            ?why,
+                            "a program's read of a text is not answered; its step runs by calls"
+                        );
+                        return Ok(());
                     }
                 }
-                (_, raw) => raw,
-            };
-            let outcome = match self.assemble::<UiaPlaces, _>(step, window, raw, &mut found) {
-                Ok(done) => StepOutcome::Done(done),
-                Err(unassembled) => unassembled.outcome(),
+            } else {
+                let window = of.0.window.clone();
+                match self.assemble::<UiaPlaces, _>(op, window, raw, &mut found) {
+                    Ok(done) => StepOutcome::Done(done),
+                    Err(unassembled) => unassembled.outcome(),
+                }
             };
             self.answer(platform, outcome, found);
         }
@@ -526,9 +511,7 @@ impl<P: Apis> Segment<'_, P> {
         let batch = Arc::clone(&self.run.batch);
         let step = batch.steps().get(self.run.place());
         let step = step.ok_or(Unfound(Unanswered::Skipped))?;
-        self.gather(platform, step)
-            .map(|(_, raw)| raw)
-            .map_err(Unfound)
+        self.gather(platform, step).map_err(Unfound)
     }
 
     /// What a walk of this run is lent, with Core's standing `verdicts`.
@@ -585,35 +568,35 @@ impl<P: Apis> Segment<'_, P> {
         if !self.runs(platform, op)? {
             return Err(Unanswered::Skipped);
         }
-        Ok(match op {
-            Op::Read(step) => {
+        Ok(match op.part() {
+            Part::Read(step) => {
                 Done::Read(self.read_named(platform, step.subject.named(), &step.set, found)?)
             }
-            Op::Test(step) => {
+            Part::Test(step) => {
                 let set = step.matcher.reads();
                 let node = self.read_named(platform, step.subject.named(), &set, found)?;
                 let matched = matches(&step.matcher, NodeApi::of(&node.node), &node.values)?;
                 found.holds = matched;
                 Done::Test(ReaderTested { matched, node })
             }
-            Op::PathFrom(walk) => {
+            Part::PathFrom(walk) => {
                 let batch = self.batch();
                 self.path_from(platform, walk, &batch, found)?
             }
-            Op::UiaControllerFor(walk) => self.controller_for(platform, walk, found)?,
-            Op::Ancestors(walk) => {
+            Part::UiaControllerFor(walk) => self.controller_for(platform, walk, found)?,
+            Part::Ancestors(walk) => {
                 let batch = self.batch();
                 self.ancestors(platform, walk, &batch, found)?
             }
-            Op::Subtree(walk) => {
+            Part::Subtree(walk) => {
                 let batch = self.batch();
                 Done::Subtree(self.subtree(platform, walk, &batch, found)?)
             }
-            Op::Resume(walk) => {
+            Part::Resume(walk) => {
                 let batch = self.batch();
                 Done::Resume(self.resume(platform, walk, &batch, found)?)
             }
-            Op::IsOneOf(step) => {
+            Part::IsOneOf(step) => {
                 let which = match self.one_reached(platform, step.subject.named(), &OWN_WINDOW)? {
                     Reached::Plain(window, _) => self.plain_one_of(window.handle, step)?,
                     reached @ (Reached::Fetched(_) | Reached::Node(_) | Reached::Window(_)) => {
@@ -624,26 +607,12 @@ impl<P: Apis> Segment<'_, P> {
                 found.holds = which.is_some();
                 Done::IsOneOf(which)
             }
-            Op::TakeFocus(step) => {
+            Part::TakeFocus(step) => {
                 Done::TakeFocus(self.take_focus(platform, step.subject.named())?)
             }
-            Op::ReadTextWithFormatting(step) => {
-                let node = self.one(platform, step.subject.named())?;
-                Done::ReadTextWithFormatting(self.read_formatted(platform, &node, step, found)?)
-            }
-            op @ (Op::Activate(_)
-            | Op::Caret(_)
-            | Op::ReadText(_)
-            | Op::ReadRange(_)
-            | Op::CompareSelection(_)
-            | Op::Select(_)
-            | Op::Locate(_)
-            | Op::MoveBySentence(_)
-            | Op::Visible(_)
-            | Op::Move(_)
-            | Op::FindText(_)
-            | Op::ReadColours(_)
-            | Op::ComparePoints(_)) => return self.text_step(platform, op, found),
+            // TODO(port): the default action (the review phase).
+            Part::Activate(_) => return Err(UNSUPPORTED),
+            Part::Text(op) => return self.text_step(platform, op, found),
         })
     }
 

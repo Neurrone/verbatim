@@ -10,12 +10,12 @@
 //! the contract suite proves the two reads alike against the real UI
 //! Automation core (`crates/verbatim-api-matrix`, `contract`).
 //!
-//! A program ends after `Select`, and before a step whose worst case beside
+//! A program ends after a step that acts, and before a step whose worst case beside
 //! the earlier ones' would take it past [`table::LIMIT`] instructions. Its first
 //! step always fits: each kind that joins a program declares that it does, or
 //! that its run can go on ([`table`], which also says which kinds do not). A
-//! `ReadTextWithFormatting` is two shapes, its text and then its first unit's
-//! controls, which are lent what the other steps leave of that limit and go on
+//! step may be two shapes, a text and then its first unit's controls and formatting
+//! ([`table::TextThenFields`]), which are lent what the other steps leave of that limit and go on
 //! in runs of their own (`execute/formatted/runs.rs`). A step
 //! whose point a program cannot find before it runs, or whose subject is
 //! not the program's, starts another. A program that fails is run again
@@ -30,20 +30,20 @@
 //! step (`alone.rs`).
 
 mod alone;
-mod read;
+pub(crate) mod read;
 pub mod table;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::Named;
-use verbatim_protocol::peer::batch::{self, Before, Op, Point, PointOf, StepPlace, When};
+use verbatim_protocol::peer::batch::{self, Before, Point, PointOf, StepPlace};
 use verbatim_windows_calls::api::program::{
-    Ends, Movement, Of, ProgramAnswer, Reading, Shape, Shapes, Spot, StepRead,
+    Ends, Movement, Of, ProgramAnswer, Shape, Shapes, Spot, StepRead,
 };
 use verbatim_windows_calls::api::uia::TextUnit;
 use verbatim_windows_calls::api::{Missed, Unmade};
 
-use crate::execute::{self, Imported, Raw, Segment, text_range_unit};
+use crate::execute::{Fused, Imported, Raw, Segment, fusable, parse, text_range_unit};
 use crate::platform::{Abandoned, Apis, Classic, Platform};
 use crate::values::Object;
 
@@ -119,7 +119,7 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
     let batch = segment.batch();
     let steps = batch.steps().get(first..first.checked_add(count)?)?;
     let (step, _) = steps.split_first()?;
-    let Some(subject) = fusable(step).map(|fused| fused.subject()) else {
+    let (Some(_), Some(subject)) = (fusable(step), step.subject()) else {
         return Some(Next::Calls(first));
     };
     let Ok(of) = segment.import(platform, subject.clone()) else {
@@ -139,13 +139,13 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
     // The place of the last step the program takes.
     let mut last = None;
     for (place, step) in (first..).zip(steps) {
-        let Some(fused) = fusable(step) else {
+        let (Some(fused), Some(its)) = (fusable(step), step.subject()) else {
             break;
         };
-        if !(plan.shapes.is_empty() || same(&subject, &fused.subject())) {
+        if !(plan.shapes.is_empty() || same(&subject, &its)) {
             break;
         }
-        if classic == Some(Classic::Formatted) && matches!(fused, Fused::Formatted { .. }) {
+        if classic == Some(Classic::Formatted) && fused.row().goes_on() {
             break;
         }
         if !plan.takes(platform, segment, &of, &fused) {
@@ -153,7 +153,7 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
         }
         last = Some(place);
         // A program ends after an act.
-        if matches!(step, Op::Select(_)) {
+        if step.kind().acts() {
             break;
         }
     }
@@ -162,7 +162,7 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
     };
     // As the calls do: an act once its request's due has passed fails it
     // and every step after it.
-    if matches!(step, Op::Select(_)) && !matches!(segment.may_act(platform), Ok(true)) {
+    if step.kind().acts() && !matches!(segment.may_act(platform), Ok(true)) {
         return Some(Next::Calls(first));
     }
     Some(Next::Program(Box::new(
@@ -220,116 +220,6 @@ fn fell_back(window: WindowHandle, unread: Unread) {
     );
 }
 
-/// A step a program may run, its units parsed once into those a program
-/// reads and moves by.
-pub(crate) enum Fused<'a> {
-    Caret(&'a batch::Caret),
-    ReadText {
-        read: &'a batch::ReadText,
-        movement: Option<Movement>,
-        reading: Reading,
-    },
-    ReadRange(&'a batch::ReadRange),
-    Select(&'a batch::Select),
-    Visible(&'a batch::Visible),
-    Move {
-        moved: &'a batch::Move,
-        movement: Movement,
-    },
-    ComparePoints(&'a batch::ComparePoints),
-    CompareSelection(&'a batch::CompareSelection),
-    Formatted {
-        read: &'a batch::ReadTextWithFormatting,
-        unit: TextUnit,
-    },
-}
-
-impl<'a> Fused<'a> {
-    /// The text the step is of.
-    fn subject(&self) -> Named<'a> {
-        match self {
-            Self::Caret(caret) => caret.subject.named(),
-            Self::ReadText { read, .. } => read.subject.named(),
-            Self::ReadRange(read) => read.subject.named(),
-            Self::Select(select) => select.subject.named(),
-            Self::Visible(visible) => visible.subject.named(),
-            Self::Move { moved, .. } => moved.subject.named(),
-            Self::ComparePoints(compare) => compare.subject.named(),
-            Self::CompareSelection(compare) => compare.subject.named(),
-            Self::Formatted { read, .. } => read.subject.named(),
-        }
-    }
-
-    /// Its kind's row of the table.
-    fn row(&self) -> table::Row {
-        const fn of<S: table::Joins>(_: &S) -> table::Row {
-            table::row::<S>()
-        }
-        match *self {
-            Self::Caret(step) => of(step),
-            Self::ReadText { read, .. } => of(read),
-            Self::ReadRange(step) => of(step),
-            Self::Select(step) => of(step),
-            Self::Visible(step) => of(step),
-            Self::Move { moved, .. } => of(moved),
-            Self::ComparePoints(step) => of(step),
-            Self::CompareSelection(step) => of(step),
-            Self::Formatted { read, .. } => of(read),
-        }
-    }
-}
-
-/// The step a program may run, if `step` is one.
-pub(crate) fn fusable(step: &Op) -> Option<Fused<'_>> {
-    if !matches!(step.when(), When::Always) {
-        return None;
-    }
-    Some(match step {
-        Op::Caret(caret) => Fused::Caret(caret),
-        Op::ReadText(read) => Fused::ReadText {
-            read,
-            movement: match read.movement {
-                Some(moved) => Some(movement(moved)?),
-                None => None,
-            },
-            // A span's end moves by its unit, as a movement does; units are
-            // read by UI Automation's.
-            reading: if read.whole {
-                Reading::Span(movable(read.unit)?)
-            } else {
-                Reading::Units(text_range_unit(read.unit)?)
-            },
-        },
-        Op::ReadRange(read) => Fused::ReadRange(read),
-        Op::Select(select) => Fused::Select(select),
-        Op::Visible(visible) => Fused::Visible(visible),
-        Op::Move(moved) => Fused::Move {
-            moved,
-            movement: movement(moved.movement)?,
-        },
-        Op::ComparePoints(compare) => Fused::ComparePoints(compare),
-        Op::CompareSelection(compare) => Fused::CompareSelection(compare),
-        Op::ReadTextWithFormatting(read) => Fused::Formatted {
-            read,
-            unit: text_range_unit(read.unit)?,
-        },
-        Op::Read(_)
-        | Op::Test(_)
-        | Op::PathFrom(_)
-        | Op::UiaControllerFor(_)
-        | Op::Ancestors(_)
-        | Op::Subtree(_)
-        | Op::Resume(_)
-        | Op::IsOneOf(_)
-        | Op::Activate(_)
-        | Op::TakeFocus(_)
-        | Op::Locate(_)
-        | Op::MoveBySentence(_)
-        | Op::FindText(_)
-        | Op::ReadColours(_) => return None,
-    })
-}
-
 /// The unit a program moves by for `unit`, if it can: one UI Automation
 /// has, or the document.
 pub(crate) fn movable(unit: verbatim_model::TextUnit) -> Option<TextUnit> {
@@ -380,7 +270,7 @@ const fn of(point: PointOf) -> Of {
 }
 
 /// The steps a program takes, as it is planned.
-struct Plan<A: Apis> {
+pub(crate) struct Plan<A: Apis> {
     first: usize,
     shapes: Shapes,
     /// Where each step's first shape is among them.
@@ -430,21 +320,14 @@ impl<A: Apis> Plan<A> {
         fused: &Fused<'_>,
     ) -> Option<()> {
         let row = fused.row();
-        let shape = self.shape(platform, segment, of, fused)?;
+        let shape = fused.shape(&mut Points {
+            plan: self,
+            platform,
+            segment,
+            of,
+        })?;
         let place = self.shapes.len();
-        let fields = match fused {
-            Fused::Formatted { read, .. } => {
-                Some(execute::fields(read, Spot::Step(place, Of::Chunk)))
-            }
-            Fused::Caret(_)
-            | Fused::ReadText { .. }
-            | Fused::ReadRange(_)
-            | Fused::Select(_)
-            | Fused::Visible(_)
-            | Fused::Move { .. }
-            | Fused::ComparePoints(_)
-            | Fused::CompareSelection(_) => None,
-        };
+        let fields = fused.fields(Spot::Step(place, Of::Chunk));
         let cost = self.cost.saturating_add(row.worst(shape.units()));
         let reads = self.fields.saturating_add(u32::from(row.goes_on()));
         let worst = cost.saturating_add(table::FIELDS.saturating_mul(reads));
@@ -464,127 +347,11 @@ impl<A: Apis> Plan<A> {
         Some(())
     }
 
-    /// `fused`'s shape, its points found.
-    fn shape(
-        &mut self,
-        platform: &mut Platform<A>,
-        segment: &mut Segment<'_, A>,
-        of: &Imported<A>,
-        fused: &Fused<'_>,
-    ) -> Option<Shape> {
-        let mut spot = |plan: &mut Self, point: &Point| plan.spot(platform, segment, of, point);
-        Some(match *fused {
-            Fused::Caret(caret) => Shape::Caret {
-                char_offset: caret.char_offset,
-            },
-            Fused::ReadText {
-                read,
-                movement,
-                reading,
-            } => Shape::ReadText {
-                at: spot(self, &read.at)?,
-                movement,
-                reading,
-                count: read.count,
-                char_offset: read.char_offset,
-            },
-            Fused::ReadRange(read) => Shape::ReadRange(
-                self.ends(&mut spot, (&read.start, &read.end, read.through.as_ref()))?,
-            ),
-            Fused::Select(select) => Shape::Select(self.ends(
-                &mut spot,
-                (&select.start, &select.end, select.through.as_ref()),
-            )?),
-            Fused::Visible(_) => Shape::Visible,
-            Fused::Move { moved, movement } => Shape::Move {
-                at: spot(self, &moved.at)?,
-                movement,
-                char_offset: moved.char_offset,
-            },
-            Fused::ComparePoints(compare) => Shape::ComparePoints {
-                point: spot(self, &compare.point)?,
-                than: spot(self, &compare.than)?,
-            },
-            Fused::CompareSelection(compare) => Shape::CompareSelection {
-                before: match &compare.before {
-                    Before::Baseline(_) => {
-                        self.imported(segment.import_before(&compare.before).ok()?)
-                    }
-                    Before::SelectionOf(place) => self.selection(segment, *place)?,
-                },
-                after: self.selection(segment, compare.after)?,
-                whole: compare.whole,
-            },
-            Fused::Formatted { read, unit } => Shape::ReadText {
-                at: spot(self, &read.at)?,
-                movement: None,
-                reading: Reading::Units(unit),
-                count: read.count,
-                char_offset: read.char_offset,
-            },
-        })
-    }
-
-    /// The range of the selection the caret read at `place` found: one of
-    /// the program's own steps, or one it imports.
-    fn selection(&mut self, segment: &Segment<'_, A>, place: StepPlace) -> Option<Spot> {
-        Some(match usize::from(place.0).checked_sub(self.first) {
-            // A step may have two shapes ([`Self::places`]).
-            Some(step) => Spot::Step(*self.places.get(step)?, Of::Selection),
-            None => self.imported(segment.import_after(place).ok()?),
-        })
-    }
-
     /// Takes `range` among those the program imports.
     fn imported(&mut self, range: A::Range) -> Spot {
         let index = self.ranges.len();
         self.ranges.push(range);
         Spot::Imported(index)
-    }
-
-    fn ends(
-        &mut self,
-        spot: &mut impl FnMut(&mut Self, &Point) -> Option<Spot>,
-        (start, end, through): (&Point, &Point, Option<&batch::Through>),
-    ) -> Option<Ends> {
-        let start = spot(self, start)?;
-        let end = spot(self, end)?;
-        let through = match through {
-            Some(through) => Some((spot(self, &through.start)?, spot(self, &through.end)?)),
-            None => None,
-        };
-        Some(Ends {
-            start,
-            end,
-            through,
-        })
-    }
-
-    /// Where `point` is for the program: the text's ends, a point an
-    /// earlier step of the program reads, or else one found by calls and
-    /// imported.
-    fn spot(
-        &mut self,
-        platform: &mut Platform<A>,
-        segment: &mut Segment<'_, A>,
-        imported: &Imported<A>,
-        point: &Point,
-    ) -> Option<Spot> {
-        match point {
-            Point::Start => return Some(Spot::Start),
-            Point::End => return Some(Spot::End),
-            Point::Of(place, point_of) => {
-                // A point of a step before the program's first is imported.
-                if let Some(index) = usize::from(place.0).checked_sub(self.first) {
-                    // `Shapes::push` takes it only of a step that reads it.
-                    let shape = self.places.get(index)?;
-                    return Some(Spot::Step(*shape, of(*point_of)));
-                }
-            }
-            Point::Held { .. } | Point::Baseline { .. } => {}
-        }
-        let range = segment.import_point(platform, imported, point).ok()?;
-        Some(self.imported(range))
     }
 
     /// Runs the program on `element`'s text, `last` the place of the last
@@ -666,7 +433,7 @@ impl<A: Apis> Plan<A> {
                     if let StepRead::Fields(fields) = step.read {
                         read::with_fields(ran.reads.pop(), fields, began)
                     } else {
-                        read::raw::<A>(step.read, began)
+                        parse::<A>(step.read, began)
                     }
                 }
                 Ok(false) => {
@@ -684,6 +451,79 @@ impl<A: Apis> Plan<A> {
             }
         }
         ran
+    }
+}
+
+/// Where the points of a step are for the program that takes it, each found as it is
+/// asked for.
+pub(crate) struct Points<'p, 's, A: Apis> {
+    plan: &'p mut Plan<A>,
+    platform: &'p mut Platform<A>,
+    segment: &'p mut Segment<'s, A>,
+    of: &'p Imported<A>,
+}
+
+impl<A: Apis> Points<'_, '_, A> {
+    /// The range of the selection a comparison takes as the earlier one.
+    pub(crate) fn before(&mut self, before: &Before) -> Option<Spot> {
+        match before {
+            Before::Baseline(_) => {
+                Some(self.plan.imported(self.segment.import_before(before).ok()?))
+            }
+            Before::SelectionOf(place) => self.selection(*place),
+        }
+    }
+
+    /// The range of the selection the caret read at `place` found: one of
+    /// the program's own steps, or one it imports.
+    pub(crate) fn selection(&mut self, place: StepPlace) -> Option<Spot> {
+        Some(match usize::from(place.0).checked_sub(self.plan.first) {
+            // A step may have two shapes ([`Plan::places`]).
+            Some(step) => Spot::Step(*self.plan.places.get(step)?, Of::Selection),
+            None => self.plan.imported(self.segment.import_after(place).ok()?),
+        })
+    }
+
+    /// The points of a range's ends.
+    pub(crate) fn ends(
+        &mut self,
+        (start, end, through): (&Point, &Point, Option<&batch::Through>),
+    ) -> Option<Ends> {
+        let start = self.spot(start)?;
+        let end = self.spot(end)?;
+        let through = match through {
+            Some(through) => Some((self.spot(&through.start)?, self.spot(&through.end)?)),
+            None => None,
+        };
+        Some(Ends {
+            start,
+            end,
+            through,
+        })
+    }
+
+    /// Where `point` is for the program: the text's ends, a point an
+    /// earlier step of the program reads, or else one found by calls and
+    /// imported.
+    pub(crate) fn spot(&mut self, point: &Point) -> Option<Spot> {
+        match point {
+            Point::Start => return Some(Spot::Start),
+            Point::End => return Some(Spot::End),
+            Point::Of(place, point_of) => {
+                // A point of a step before the program's first is imported.
+                if let Some(index) = usize::from(place.0).checked_sub(self.plan.first) {
+                    // `Shapes::push` takes it only of a step that reads it.
+                    let shape = self.plan.places.get(index)?;
+                    return Some(Spot::Step(*shape, of(*point_of)));
+                }
+            }
+            Point::Held { .. } | Point::Baseline { .. } => {}
+        }
+        let range = self
+            .segment
+            .import_point(self.platform, self.of, point)
+            .ok()?;
+        Some(self.plan.imported(range))
     }
 }
 

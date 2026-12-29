@@ -1,7 +1,7 @@
 //! What a remote program read of a segment's steps, parsed once against
 //! them.
 
-use verbatim_protocol::peer::batch::Op;
+use verbatim_protocol::peer::batch::{Op, Part, TextOp};
 
 use super::Raw;
 
@@ -12,8 +12,9 @@ use super::Raw;
 /// than the program took, when the program stopped early; the rest run by
 /// calls.
 #[derive(Debug)]
-pub(crate) struct ProgramReads<R, E> {
-    pub(super) reads: Vec<Raw<R, E>>,
+pub(crate) struct ProgramReads<'a, R, E> {
+    /// Each with its step.
+    pub(super) reads: Vec<(TextOp<'a>, Raw<R, E>)>,
 }
 
 /// Why a program's reads do not parse against its steps: a defect of the
@@ -53,7 +54,7 @@ pub enum Misread {
     OtherKind(usize),
 }
 
-impl<R, E> ProgramReads<R, E> {
+impl<'a, R, E> ProgramReads<'a, R, E> {
     /// Parses `reads`, read for the steps `first` through `last` of
     /// `steps`, the segment's next being `next`; `stopped` says whether the
     /// program stopped before its last step.
@@ -62,7 +63,7 @@ impl<R, E> ProgramReads<R, E> {
     ///
     /// The first [`Misread`] found; then nothing is taken.
     pub(crate) fn parse(
-        steps: &[Op],
+        steps: &'a [Op],
         next: usize,
         (first, last): (usize, usize),
         reads: Vec<Raw<R, E>>,
@@ -88,28 +89,22 @@ impl<R, E> ProgramReads<R, E> {
                 steps: count,
             });
         }
-        let places = (first..).zip(taken.iter().zip(&reads));
-        if let Some((place, _)) = places.into_iter().find(|(_, (step, raw))| !raw.reads(step)) {
-            return Err(Misread::OtherKind(place));
-        }
+        let places = (first..).zip(taken.iter().zip(reads));
+        let of_its_step = |(place, (step, raw)): (usize, (&'a Op, Raw<R, E>))| match step.part() {
+            Part::Text(op) if raw.is_of(op) => Ok((op, raw)),
+            Part::Text(_)
+            | Part::Read(_)
+            | Part::Test(_)
+            | Part::IsOneOf(_)
+            | Part::Activate(_)
+            | Part::TakeFocus(_)
+            | Part::PathFrom(_)
+            | Part::UiaControllerFor(_)
+            | Part::Ancestors(_)
+            | Part::Subtree(_)
+            | Part::Resume(_) => Err(Misread::OtherKind(place)),
+        };
+        let reads = places.map(of_its_step).collect::<Result<_, _>>()?;
         Ok(Self { reads })
-    }
-}
-
-impl<R, E> Raw<R, E> {
-    /// Whether it is what `op`'s step reads.
-    fn reads(&self, op: &Op) -> bool {
-        matches!(
-            (op, self),
-            (Op::Caret(_), Self::Caret(_))
-                | (Op::ReadText(_), Self::ReadText(_))
-                | (Op::ReadRange(_), Self::ReadRange { .. })
-                | (Op::Select(_), Self::Select(_))
-                | (Op::Visible(_), Self::Visible(_))
-                | (Op::Move(_), Self::Move(_))
-                | (Op::ComparePoints(_), Self::ComparePoints(_))
-                | (Op::CompareSelection(_), Self::CompareSelection(_))
-                | (Op::ReadTextWithFormatting(_), Self::Formatted(_))
-        )
     }
 }

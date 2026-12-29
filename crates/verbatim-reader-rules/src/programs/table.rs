@@ -1,5 +1,5 @@
-//! The emitter table: the kinds of step that join a remote program, each with
-//! its bound ([`Bound`]). The tests of `crates/verbatim-live/src/program` hold
+//! The emitter table ([`TABLE`], whose rows are in `execute/steps.rs`): the kinds
+//! of step that join a remote program, each with its bound ([`Bound`]). The tests of `crates/verbatim-live/src/program` hold
 //! it to what the emitters build. The contract suite holds a case for each kind
 //! (`crates/verbatim-api-matrix/src/contract/`), and `cargo xtask ci` fails
 //! for a kind with none.
@@ -18,9 +18,32 @@
 //!
 //! # Adding a kind
 //!
-//! Give it a line in the table, `always_fits` or `goes_on`, and an arm in
-//! [`fusable`](super). A kind that a program takes without a bound does not
-//! compile. One taken with a bound does:
+//! A new step that reads a text edits these files, in this order. After each, the
+//! compiler names every place in the next.
+//!
+//! 1. `crates/verbatim-protocol/src/peer/batch.rs`: its row in `steps!`, with its
+//!    fields, its answer, the form Core has it in, and its rules. One that answers a
+//!    point a later step may start from adds it to `PointOf`.
+//! 2. `crates/verbatim-windows-calls/src/api/program.rs`: its `Shape` and its
+//!    `StepRead`, and for such a point, its `Of`, and the shape that reads it in
+//!    `Of::read_by`. Only here is a miss unnamed: a point left out there starts no
+//!    step.
+//! 3. `crates/verbatim-live/src/program/steps.rs`: its instructions and registers.
+//! 4. `crates/verbatim-reader-rules/src/execute/steps.rs`: its line in the table,
+//!    `always_fits` or `goes_on`, its shape, and its reads by calls and by window
+//!    messages and its answer. A new point has its arm in `of`
+//!    (`programs/mod.rs`).
+//!
+//! A step that no program runs skips the second and the third, and one that no
+//! reader has yet is refused in the fourth. A text read with its controls and
+//! formatting is two shapes ([`TextThenFields`]).
+//!
+//! Then its tests: its costliest shapes (`crates/verbatim-live/src/program/tests.rs`),
+//! its case in the contract suite with how two reads of it are compared
+//! (`crates/verbatim-api-matrix/src/contract/`), and its row in `matrix.txt`.
+//!
+//! A kind that a program takes without a bound does not compile. One taken with a
+//! bound does:
 //!
 //! ```
 //! # use verbatim_protocol::peer::batch;
@@ -40,13 +63,11 @@
 //! that names it does:
 //!
 //! ```
-//! # use verbatim_protocol::peer::batch;
-//! # use verbatim_reader_rules::programs::table::Bound;
-//! const GOES_ON: Bound = Bound::goes_on::<batch::ReadTextWithFormatting>(70, 28, 32);
+//! # use verbatim_reader_rules::programs::table::{Bound, TextThenFields};
+//! const GOES_ON: Bound = Bound::goes_on::<TextThenFields>(70, 28, 32);
 //! ```
 
-use verbatim_model::steps::MAX_UNITS;
-use verbatim_protocol::peer::batch::{self, OpKind};
+use verbatim_protocol::peer::batch::OpKind;
 use verbatim_windows_calls::api::program::FieldsFrom;
 
 /// The most instructions one program may execute: the platform's limit,
@@ -135,13 +156,22 @@ pub trait Joins {
     const BOUND: Bound;
 }
 
-/// A kind of step whose run may leave some of it unread.
+/// What of a step a run may leave unread, for another to go on with.
 pub trait GoesOn {
     /// Where another run goes on, with the ranges it is given.
     type Rest<R>;
 }
 
-impl GoesOn for batch::ReadTextWithFormatting {
+/// A text, and then the controls and formatting of its first unit: a step of two
+/// shapes. The first is read as a `ReadText`'s answer, and the second, a `Fields`,
+/// is of that answer's [`Of::Chunk`](verbatim_windows_calls::api::program::Of::Chunk).
+/// The step says so by [`Fused::fields`](crate::execute::Fused::fields) and by its
+/// row, which goes on by this. The two are one read,
+/// [`FormattedRead`](crate::execute::FormattedRead).
+#[derive(Debug)]
+pub enum TextThenFields {}
+
+impl GoesOn for TextThenFields {
     type Rest<R> = (FieldsFrom, Vec<R>);
 }
 
@@ -176,29 +206,20 @@ pub const fn row<S: Joins>() -> Row {
 /// `<kind> => Bound::`.
 macro_rules! table {
     ($($kind:ident => $bound:expr,)+) => {
-        $(impl Joins for batch::$kind {
-            const KIND: OpKind = OpKind::$kind;
-            const BOUND: Bound = $bound;
+        $(impl $crate::programs::table::Joins for verbatim_protocol::peer::batch::$kind {
+            const KIND: verbatim_protocol::peer::batch::OpKind =
+                verbatim_protocol::peer::batch::OpKind::$kind;
+            const BOUND: $crate::programs::table::Bound = $bound;
         })+
 
         /// The rows, one per kind a program runs.
-        pub const TABLE: &[Row] = &[$(row::<batch::$kind>()),+];
+        pub const TABLE: &[$crate::programs::table::Row] =
+            &[$($crate::programs::table::row::<verbatim_protocol::peer::batch::$kind>()),+];
     };
 }
+pub(crate) use table;
 
-// PERF(port): the walk kinds run by calls until they gain rows, as the old builder's walks did.
-table! {
-    Caret => Bound::always_fits(54, 0, 0),
-    ReadText => Bound::always_fits(70, 28, MAX_UNITS),
-    // Its text, as `ReadText`'s, and then its controls and formatting.
-    ReadTextWithFormatting => Bound::goes_on::<batch::ReadTextWithFormatting>(70, 28, MAX_UNITS),
-    ReadRange => Bound::always_fits(45, 0, 0),
-    Select => Bound::always_fits(44, 0, 0),
-    Visible => Bound::always_fits(35, 0, 0),
-    Move => Bound::always_fits(37, 0, 0),
-    ComparePoints => Bound::always_fits(16, 0, 0),
-    CompareSelection => Bound::always_fits(76, 0, 0),
-}
+pub use crate::execute::TABLE;
 
 impl Row {
     /// The most instructions a step of its kind executes reading `units`

@@ -16,15 +16,15 @@ mod tests;
 mod walk;
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::TextUnit;
+use verbatim_model::{FormatSet, TextUnit};
 use verbatim_protocol::peer::batch::{
     FormattedText, ListedText, MAX_CONTROLS, MAX_RUNS, PlainText, PointOf, ReadTextWithFormatting,
     ReaderChunk, ReaderFields, ReaderFormattedChunks,
 };
 use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
 use verbatim_protocol::peer::{
-    AppFailure, Failure, FormattedTextNodeRef, NodeWindow, NonEmpty, ReaderFormattedTextNodeRef,
-    ReaderRef, Time,
+    AppFailure, Failure, FormattedTextNodeRef, NodeWindow, NonEmpty, ReadSet,
+    ReaderFormattedTextNodeRef, ReaderRef, Time,
 };
 use verbatim_windows_calls::api::uia::Endpoint;
 
@@ -39,10 +39,37 @@ use crate::run::Found;
 use crate::text::{Text, Unit, reads_ahead};
 use crate::values::{ControlReads, alone};
 
+/// What is read of a text's controls and formatting.
+#[derive(Clone, Copy)]
+pub(crate) struct Asked<'a> {
+    /// The formatting, beside the language.
+    pub formats: FormatSet,
+    /// What is read of each control.
+    pub controls: &'a ReadSet<FormattedTextNodeRef>,
+}
+
+impl<'a> From<&'a ReadTextWithFormatting> for Asked<'a> {
+    fn from(step: &'a ReadTextWithFormatting) -> Self {
+        Self {
+            formats: step.formats,
+            controls: &step.controls,
+        }
+    }
+}
+
 /// A unit read, before its places and its controls are kept.
 struct Read<P: Apis> {
     unit: Unit<P::Range>,
     text: FormattedText<Control<P>>,
+}
+
+/// Units read, before they are kept.
+struct Units<P: Apis> {
+    read: Vec<Read<P>>,
+    /// Where the first ends.
+    end: P::Range,
+    /// How many characters lie before the first, when asked.
+    char_offset: Option<u32>,
 }
 
 impl<P: Apis> Segment<'_, P> {
@@ -62,21 +89,29 @@ impl<P: Apis> Segment<'_, P> {
         let char_offset = step.char_offset.then(|| text.char_offset(&first.start));
         let char_offset = char_offset.transpose()?;
         let element = &text.element.clone();
-        let mut walk = Self::walk_of(platform, node, element, half, step)?;
-        let units = walk.units(element, first, (step.unit, step.count))?;
-        self.formatted_answer(node, step.unit, units, (end, char_offset), found)
+        let mut walk = Self::walk_of(platform, node, element, half, step.into())?;
+        let read = walk.units(element, first, (step.unit, step.count))?;
+        let units = Units {
+            read,
+            end,
+            char_offset,
+        };
+        self.formatted_answer(node, step.unit, units, found)
     }
 
-    /// The answer of units read, `end` where the first ends.
+    /// The answer of units read.
     fn formatted_answer(
         &mut self,
         node: &Node<P>,
         unit: TextUnit,
-        units: Vec<Read<P>>,
-        (end, char_offset): (P::Range, Option<u32>),
+        Units {
+            read,
+            end,
+            char_offset,
+        }: Units<P>,
         found: &mut Found,
     ) -> Answered<ReaderFormattedChunks> {
-        let units = NonEmpty::new(units).ok_or(Unanswered::Failed(Failure::NoUnit))?;
+        let units = NonEmpty::new(read).ok_or(Unanswered::Failed(Failure::NoUnit))?;
 
         let start = Held::Point {
             at: units.first().unit.start.clone(),
@@ -113,7 +148,7 @@ impl<P: Apis> Segment<'_, P> {
         node: &Node<P>,
         element: &P::Element,
         half: Option<Time>,
-        step: &ReadTextWithFormatting,
+        asked: Asked<'_>,
     ) -> Answered<Walk<'w, P>> {
         let key = match alone(platform.runtime_id(element)) {
             Ok(key) => Some(key),
@@ -132,9 +167,9 @@ impl<P: Apis> Segment<'_, P> {
             pattern: None,
             window: node.window.clone(),
             half,
-            controls: ControlReads::new(&step.controls),
-            asked: step.formats,
-            attributes: attributes::ids(step.formats),
+            controls: ControlReads::new(asked.controls),
+            asked: asked.formats,
+            attributes: attributes::ids(asked.formats),
             language: None,
             list: List::new(),
             open: Vec::new(),

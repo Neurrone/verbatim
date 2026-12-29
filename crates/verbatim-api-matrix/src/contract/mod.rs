@@ -1,6 +1,6 @@
 //! The remote-program contract suite (ADR 0007, "The rewrite"): for each kind of program the
 //! outposts' emitter table allows
-//! (`crates/verbatim-reader-rules/src/programs/table.rs`), a case that
+//! (`crates/verbatim-reader-rules/src/execute/steps.rs`), a case that
 //! runs its steps as a program against the real UI Automation core and
 //! mockapp's provider, and reads each step again by calls at once, and
 //! fails unless the two reads are the same, the program ran without
@@ -171,9 +171,24 @@ fn same(
     program: &Raw<Range, Element>,
     calls: &Raw<Range, Element>,
 ) -> Result<(), String> {
-    match (program, calls) {
-        (Raw::Caret(None), Raw::Caret(None)) | (Raw::Select(_), Raw::Select(_)) => Ok(()),
-        (Raw::Caret(Some(one)), Raw::Caret(Some(other))) => {
+    let differ = || Err(format!("the program read {program:?}, the calls {calls:?}"));
+    match program {
+        Raw::Select(_) => {
+            let Raw::Select(_) = calls else {
+                return differ();
+            };
+            Ok(())
+        }
+        Raw::Caret(None) => {
+            let Raw::Caret(None) = calls else {
+                return differ();
+            };
+            Ok(())
+        }
+        Raw::Caret(Some(one)) => {
+            let Raw::Caret(Some(other)) = calls else {
+                return differ();
+            };
             same_ranges(platform, "the caret", &one.caret, &other.caret)?;
             same_ranges(platform, "the selection", &one.selection, &other.selection)?;
             same_values(
@@ -194,7 +209,10 @@ fn same(
                 )),
             }
         }
-        (Raw::ReadText(one), Raw::ReadText(other)) => {
+        Raw::ReadText(one) => {
+            let Raw::ReadText(other) = calls else {
+                return differ();
+            };
             same_units(platform, &one.units, &other.units)?;
             same_ranges(platform, "the first unit's end", &one.end, &other.end)?;
             same_values("the movement", &one.moved, &other.moved)?;
@@ -204,12 +222,18 @@ fn same(
                 &other.char_offset,
             )
         }
-        (Raw::ReadRange(one), Raw::ReadRange(other)) => {
+        Raw::ReadRange(one) => {
+            let Raw::ReadRange(other) = calls else {
+                return differ();
+            };
             same_values("the range's text", &one.text, &other.text)?;
             same_values("whether it was cut", &one.truncated, &other.truncated)?;
             same_values("its characters", &one.characters, &other.characters)
         }
-        (Raw::Visible(one), Raw::Visible(other)) => {
+        Raw::Visible(one) => {
+            let Raw::Visible(other) = calls else {
+                return differ();
+            };
             same_ranges(platform, "the shown start", &one.start, &other.start)?;
             same_ranges(platform, "the shown end", &one.end, &other.end)?;
             same_values(
@@ -219,7 +243,10 @@ fn same(
             )?;
             same_values("the shown text", &one.text, &other.text)
         }
-        (Raw::Move(one), Raw::Move(other)) => {
+        Raw::Move(one) => {
+            let Raw::Move(other) = calls else {
+                return differ();
+            };
             same_ranges(platform, "where it moved from", &one.from, &other.from)?;
             same_ranges(platform, "where it moved to", &one.to, &other.to)?;
             same_values("how far it moved", &one.moved, &other.moved)?;
@@ -229,13 +256,21 @@ fn same(
                 &other.char_offset,
             )
         }
-        (Raw::ComparePoints(one), Raw::ComparePoints(other)) => {
+        Raw::ComparePoints(one) => {
+            let Raw::ComparePoints(other) = calls else {
+                return differ();
+            };
             same_values("the order", one, other)
         }
-        (Raw::CompareSelection(one), Raw::CompareSelection(other)) => {
+        Raw::CompareSelection(one) => {
+            let Raw::CompareSelection(other) = calls else {
+                return differ();
+            };
             same_values("the difference", one, other)
         }
-        (one, other) => Err(format!("the program read {one:?}, the calls {other:?}")),
+        // The calls answer such a step by themselves
+        // ([`step_read_text_with_formatting`]).
+        Raw::Formatted(_) => differ(),
     }
 }
 

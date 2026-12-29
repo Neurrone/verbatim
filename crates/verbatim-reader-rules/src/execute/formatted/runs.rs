@@ -17,28 +17,28 @@ use verbatim_windows_calls::api::program::{
 };
 use verbatim_windows_calls::raw::Raw;
 
-use super::Read;
 use super::attributes::{self, Attributes};
 use super::list::{Full, List};
 use super::walk::{Known, Stop, Walk};
+use super::{Asked, Read, Units};
 use crate::answers;
 use crate::arena::Node;
 use crate::execute::text::text_of;
 use crate::execute::{Answered, FormattedRead, Segment, Unanswered};
 use crate::platform::{Apis, CallError, Platform};
 use crate::programs::Unread;
-use crate::programs::table::{self, Reached};
+use crate::programs::table::{self, Reached, TextThenFields};
 use crate::run::Found;
 use crate::text::Unit;
 use crate::values::{Told, alone, cache_for};
 
 /// What a program that reads `range` with its controls and formatting is asked
-/// for `step`, lent nothing yet.
-pub(crate) fn fields(step: &ReadTextWithFormatting, range: Spot) -> Fields {
+/// for, lent nothing yet.
+pub(crate) fn fields(asked: Asked<'_>, range: Spot) -> Fields {
     Fields {
         from: FieldsFrom::Start(range),
-        properties: cache_for(&step.controls.of_uia()),
-        attributes: attributes::ids(step.formats),
+        properties: cache_for(&asked.controls.of_uia()),
+        attributes: attributes::ids(asked.formats),
         lent: 0,
     }
 }
@@ -92,6 +92,19 @@ impl<P: Apis> Segment<'_, P> {
         read: FormattedRead<P::Range, P::Element>,
         found: &mut Found,
     ) -> Answered<ReaderFormattedChunks> {
+        let units = self.units_by_program(platform, node, (step.into(), step.count), read)?;
+        self.formatted_answer(node, step.unit, units, found)
+    }
+
+    /// At most `count` units, their controls and formatting as `asked`, from what a
+    /// program read of them and of the first one's, running others for what it left.
+    fn units_by_program(
+        &self,
+        platform: &mut Platform<P>,
+        node: &Node<P>,
+        (asked, count): (Asked<'_>, u16),
+        read: FormattedRead<P::Range, P::Element>,
+    ) -> Answered<Units<P>> {
         let FormattedRead {
             text,
             fields,
@@ -100,19 +113,23 @@ impl<P: Apis> Segment<'_, P> {
         let half = |Time(due): Time| Time(began.midpoint(due.max(began)));
         let half = self.run.deadline.map(half);
         let element = &text_of(platform, node)?.element.clone();
-        let mut walk = Self::walk_of(platform, node, element, half, step)?;
+        let mut walk = Self::walk_of(platform, node, element, half, asked)?;
         let mut units = text.units.into_iter();
         let first = units.next().ok_or(Unanswered::Failed(Failure::NoUnit))?;
         let bytes = first.text.len();
         let first = walk.by_program(first, Some(fields))?;
-        let units = walk.units_after(first, bytes, step.count, |walk, _| {
+        let read = walk.units_after(first, bytes, count, |walk, _| {
             let Some(next) = units.next() else {
                 return Ok(None);
             };
             let bytes = next.text.len();
             Ok(Some((walk.by_program(next, None)?, bytes)))
         })?;
-        self.formatted_answer(node, step.unit, units, (text.end, text.char_offset), found)
+        Ok(Units {
+            read,
+            end: text.end,
+            char_offset: text.char_offset,
+        })
     }
 }
 
@@ -197,7 +214,7 @@ impl<P: Apis> Walk<'_, P> {
         &mut self,
         part: FieldsAnswer<P::Range, P::Element>,
         ends: &mut Vec<EndEdge>,
-    ) -> Result<Reached<ReadTextWithFormatting, P::Range>, Unfinished> {
+    ) -> Result<Reached<TextThenFields, P::Range>, Unfinished> {
         let (ended, pieces) = (part.ended?, part.pieces?);
         match ended {
             FieldsEnd::NoRoom if pieces.is_empty() => return Err(Unread::NoProgress.into()),

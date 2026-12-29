@@ -13,16 +13,17 @@ use std::cmp::Ordering;
 use std::convert::Infallible;
 
 use verbatim_model::{EditSelection, SelectionDifference, TextUnit};
-use verbatim_protocol::peer::batch::{Before, Op, Point, SelectionEdge, StepRefusal, Through};
-use verbatim_protocol::peer::{Failure, Id};
+use verbatim_protocol::peer::Failure;
+use verbatim_protocol::peer::batch::{Point, SelectionEdge, StepRefusal, TextOp, Through};
 
-use super::text::{CaretRead, Places, Raw, TextRead};
+use super::steps::Raw;
+use super::text::Places;
 use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, Node};
 use crate::edit::EditText;
 use crate::platform::{Apis, Platform};
 use crate::selection::{Ends, Part, difference};
-use crate::text::{RangeRead, Unit, small};
+use crate::text::small;
 use crate::values::Object;
 
 /// An edit control's places: UTF-16 offsets and `EM_GETSEL`'s pair.
@@ -52,7 +53,7 @@ impl<P: Apis> Segment<'_, P> {
         &mut self,
         platform: &mut Platform<P>,
         node: &Node<P>,
-        op: &Op,
+        op: TextOp<'_>,
     ) -> Answered<Raw<u32, Infallible, ()>> {
         let Object::Msaa(object) = node.object() else {
             return Err(Unanswered::Failed(Failure::Defect));
@@ -61,93 +62,6 @@ impl<P: Apis> Segment<'_, P> {
         let raw = self.edit_raw(&mut text, op);
         self.edit = Some(text.into_read());
         raw
-    }
-
-    fn edit_raw(
-        &mut self,
-        text: &mut EditText<'_, P>,
-        op: &Op,
-    ) -> Answered<Raw<u32, Infallible, ()>> {
-        Ok(match op {
-            Op::Caret(step) => {
-                // `POSITION_CARET` is the selection's start
-                // (`NVDAObjects/window/edit.py` 463 to 464).
-                let selection = text.selection()?;
-                let caret = selection.start;
-                let ends =
-                    (selection.start != selection.end).then_some((selection.end, caret == 0));
-                Raw::Caret(Some(CaretRead {
-                    selection: (),
-                    caret,
-                    char_offset: step
-                        .char_offset
-                        .then(|| text.char_offset(caret))
-                        .transpose()?,
-                    ends,
-                }))
-            }
-            Op::ReadText(step) => {
-                // TODO(port): a move before the read, several units and a
-                // span, which no job asks of an edit control yet (the review
-                // commands' build).
-                if step.movement.is_some() || step.whole || step.count > 1 {
-                    return Err(UNSUPPORTED);
-                }
-                let at = self.edit_point(text, &step.at)?;
-                let (start, end) = unit_offsets(text, step.unit, at)?;
-                let units = text.range(start, end)?;
-                let before = text.range(start, at)?;
-                let unit = Unit::read(start, start, &units).at_offset(&before);
-                Raw::ReadText(TextRead {
-                    units: vec![unit],
-                    end,
-                    moved: 0,
-                    char_offset: step
-                        .char_offset
-                        .then(|| text.char_offset(start))
-                        .transpose()?,
-                })
-            }
-            Op::ReadRange(step) => {
-                let ends = (&step.start, &step.end, step.through.as_ref());
-                let (from, to) = self.edit_range(text, ends)?;
-                Raw::ReadRange(RangeRead::of(&text.range(from, to)?))
-            }
-            Op::ComparePoints(step) => {
-                Raw::ComparePoints(self.edit_order(text, (&step.point, &step.than))?)
-            }
-            Op::CompareSelection(step) => {
-                let held = |id: Id| self.arena.edit_selection(id).map_err(missed);
-                let new = held(self.kept_selection(step.after)?)?;
-                let old = held(match &step.before {
-                    Before::Baseline(baseline) => baseline.id(),
-                    Before::SelectionOf(place) => self.kept_selection(*place)?,
-                })?;
-                Raw::CompareSelection(edit_difference(text, new, old, step.whole)?)
-            }
-            // TODO(port): moving a point and selecting, the review commands'
-            // build; sentences and formatting, the text phase; locations, the
-            // review phase; search and colours, the terminals phase. The rest
-            // are steps `text_node` refused.
-            Op::Move(_)
-            | Op::Select(_)
-            | Op::Visible(_)
-            | Op::Read(_)
-            | Op::Test(_)
-            | Op::PathFrom(_)
-            | Op::UiaControllerFor(_)
-            | Op::Ancestors(_)
-            | Op::Subtree(_)
-            | Op::Resume(_)
-            | Op::IsOneOf(_)
-            | Op::Activate(_)
-            | Op::TakeFocus(_)
-            | Op::Locate(_)
-            | Op::MoveBySentence(_)
-            | Op::FindText(_)
-            | Op::ReadTextWithFormatting(_)
-            | Op::ReadColours(_) => return Err(UNSUPPORTED),
-        })
     }
 
     /// Where a point lies by another in an edit control's text, compared as
@@ -167,7 +81,7 @@ impl<P: Apis> Segment<'_, P> {
         order
     }
 
-    fn edit_order(
+    pub(super) fn edit_order(
         &mut self,
         text: &mut EditText<'_, P>,
         (point, than): (&Point, &Point),
@@ -180,7 +94,7 @@ impl<P: Apis> Segment<'_, P> {
     /// The offsets between two points, through the character at the later
     /// end when `through` gives the points past the characters, as the UI
     /// Automation source's range is made.
-    fn edit_range(
+    pub(super) fn edit_range(
         &mut self,
         text: &mut EditText<'_, P>,
         (start, end, through): (&Point, &Point, Option<&Through>),
@@ -204,7 +118,11 @@ impl<P: Apis> Segment<'_, P> {
     /// chunk's start and the length of the chunk's text before the byte
     /// offset, which must be on a character's boundary; a baseline's end is
     /// the held selection's, compared with no message.
-    fn edit_point(&mut self, text: &mut EditText<'_, P>, point: &Point) -> Answered<u32> {
+    pub(super) fn edit_point(
+        &mut self,
+        text: &mut EditText<'_, P>,
+        point: &Point,
+    ) -> Answered<u32> {
         Ok(match point {
             Point::Start => 0,
             Point::End => text.length()?,
@@ -236,7 +154,7 @@ impl<P: Apis> Segment<'_, P> {
 /// part's text what its offsets hold now, as NVDA's `EditTextInfo` answers
 /// `speakSelectionChange`: the offsets are compared with no message, and
 /// the text is read once, only for a part that changed.
-fn edit_difference<P: Apis>(
+pub(super) fn edit_difference<P: Apis>(
     text: &mut EditText<'_, P>,
     new: EditSelection,
     old: EditSelection,
@@ -269,7 +187,7 @@ fn edit_difference<P: Apis>(
 /// The offsets of the unit at `offset`, `expand` (`textInfos/offsets.py`
 /// 714 to 722) by `_getUnitOffsets` (665 to 694): a word at the text's end
 /// stays empty, since an edit control flows to nothing.
-fn unit_offsets<P: Apis>(
+pub(super) fn unit_offsets<P: Apis>(
     text: &mut EditText<'_, P>,
     unit: TextUnit,
     offset: u32,

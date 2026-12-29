@@ -12,8 +12,9 @@ use verbatim_windows_calls::api::program::{
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::{Unread, raw};
+use super::Unread;
 use crate::execute::Raw;
+use crate::execute::parse;
 use crate::scripted::{Apis, el};
 
 const BEGAN: Time = Time(500);
@@ -25,7 +26,7 @@ fn text(text: &str) -> Utf16 {
 
 /// What `read` reads, its ranges by name.
 fn read(read: StepRead<ObjectId>) -> Result<Raw<ObjectId, ObjectId>, Unread> {
-    raw::<Apis>(read, BEGAN)
+    parse::<Apis>(read, BEGAN)
 }
 
 fn caret(empty: bool) -> CaretAnswer<ObjectId> {

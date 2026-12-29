@@ -7,14 +7,14 @@ use std::fmt;
 use verbatim_model::SelectionDifference;
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::program::{
-    CaretAnswer, FieldsAnswer, Got, MoveAnswer, ProgramFailure, RangeGot, SelectionAnswer,
-    StepRead, Text, TextAnswer, UnitAnswer, VisibleAnswer,
+    CaretAnswer, FieldsAnswer, Got, ProgramFailure, RangeGot, SelectionAnswer, Text, TextAnswer,
+    UnitAnswer,
 };
 
-use crate::execute::{CaretRead, FormattedRead, MoveRead, Raw, TextRead, VisibleRead};
+use crate::execute::{CaretRead, FormattedRead, Raw, TextRead};
 use crate::platform::Apis;
 use crate::selection::{Ends, Part, difference};
-use crate::text::{RangeRead, Unit, char_count, range_text, reads_ahead};
+use crate::text::{Unit, char_count, reads_ahead};
 use verbatim_windows_calls::api::Missed;
 
 /// Why a step's registers are no read of it.
@@ -63,16 +63,16 @@ impl From<ProgramFailure> for Unread {
     }
 }
 
-type Decoded<T> = Result<T, Unread>;
+pub(crate) type Decoded<T> = Result<T, Unread>;
 
 /// A range register's range.
-fn range<R>(got: RangeGot<R>) -> Decoded<R> {
+pub(crate) fn range<R>(got: RangeGot<R>) -> Decoded<R> {
     got?.ok_or(Unread::NullRange)
 }
 
 /// A string register's text as the provider gave it; a null, which a
 /// provider may give for an empty string, is empty, as a call's is.
-fn utf16(got: Got<Text>) -> Decoded<Vec<u16>> {
+pub(crate) fn utf16(got: Got<Text>) -> Decoded<Vec<u16>> {
     Ok(match got? {
         Some(text) => text.units().to_vec(),
         None => Vec::new(),
@@ -80,56 +80,10 @@ fn utf16(got: Got<Text>) -> Decoded<Vec<u16>> {
 }
 
 /// The characters before a point, from the text before it.
-fn counted(before: Option<Got<Text>>) -> Decoded<Option<u32>> {
+pub(crate) fn counted(before: Option<Got<Text>>) -> Decoded<Option<u32>> {
     before
         .map(|before| utf16(before).map(|text| char_count(&text)))
         .transpose()
-}
-
-/// What a step read, `began` being when its program was sent.
-///
-/// # Errors
-///
-/// [`Unread`] when its registers are no read of it.
-pub fn raw<A: Apis>(
-    read: StepRead<A::Range, A::Element>,
-    began: Time,
-) -> Decoded<Raw<A::Range, A::Element>> {
-    Ok(match read {
-        StepRead::Caret(caret) => Raw::Caret(read_caret(caret)?),
-        StepRead::ReadText(text) => Raw::ReadText(read_text::<A>(text)?),
-        StepRead::ReadRange(text) => Raw::ReadRange(RangeRead::of(&utf16(text)?)),
-        StepRead::Select => Raw::Select(began),
-        StepRead::Visible(VisibleAnswer {
-            start,
-            end,
-            from_top,
-            text,
-        }) => Raw::Visible(VisibleRead {
-            start: range(start)?,
-            end: range(end)?,
-            at_text_start: from_top? == 0,
-            text: range_text(&utf16(text)?).0,
-        }),
-        StepRead::Move(MoveAnswer {
-            from,
-            to,
-            moved,
-            before,
-        }) => Raw::Move(MoveRead {
-            from: range(from)?,
-            to: range(to)?,
-            moved: moved?,
-            char_offset: counted(before)?,
-        }),
-        StepRead::ComparePoints(order) => Raw::ComparePoints(order?.cmp(&0)),
-        StepRead::CompareSelection(compared) => Raw::CompareSelection(read_difference(compared)?),
-        // The plan has it after its text, which takes it ([`with_fields`]).
-        StepRead::Fields(_)
-        // Of a program of their own, which answers no step.
-        | StepRead::ReadOnly(_)
-        | StepRead::Selected(_) => return Err(Unread::NoList),
-    })
 }
 
 /// `text`, the last step read, with the controls and formatting of its first
@@ -149,7 +103,7 @@ pub(super) fn with_fields<R, E>(
     }
 }
 
-fn read_caret<R>(caret: CaretAnswer<R>) -> Decoded<Option<CaretRead<R>>> {
+pub(crate) fn read_caret<R>(caret: CaretAnswer<R>) -> Decoded<Option<CaretRead<R>>> {
     let CaretAnswer {
         has,
         range: selection,
@@ -177,7 +131,7 @@ fn read_caret<R>(caret: CaretAnswer<R>) -> Decoded<Option<CaretRead<R>>> {
 }
 
 /// As `Text::difference` reads it by calls.
-fn read_difference(compared: SelectionAnswer) -> Decoded<SelectionDifference> {
+pub(crate) fn read_difference(compared: SelectionAnswer) -> Decoded<SelectionDifference> {
     let SelectionAnswer {
         start,
         end,
@@ -213,7 +167,7 @@ fn read_difference(compared: SelectionAnswer) -> Decoded<SelectionDifference> {
     })
 }
 
-fn read_text<A: Apis>(text: TextAnswer<A::Range>) -> Decoded<TextRead<A::Range>> {
+pub(crate) fn read_text<A: Apis>(text: TextAnswer<A::Range>) -> Decoded<TextRead<A::Range>> {
     let TextAnswer {
         moved,
         first,
