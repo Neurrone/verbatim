@@ -276,10 +276,12 @@ const FAULTY: &str = "one two\nthree four five six\ngo on\nand on\ng1\ng2\n\
     no range range\nin deep it\na leaf b\nc d e f g\np q r s t\nu v w x\nplain";
 
 /// Each line of the page `start` opens, whose text is `text`, joined at every
-/// place where a run can stop: the runs read what one does. A run lent more reads
-/// at least as far, since what it is lent only decides where it stops, so two
-/// budgets that stop at one place leave nothing to try between them. Gives the most
-/// runs that a line took.
+/// place where its first run can stop, and by runs lent equally: they read what one
+/// run does. A first run lent more reads at least as far, since what it is lent
+/// only decides where it stops, so two budgets that stop it at one place leave
+/// nothing to try between them. That says nothing of the runs after it, each of
+/// which starts where the last stopped, so of equal budgets many are tried. Gives
+/// the most runs that a line took.
 fn joined_anywhere(start: fn() -> MockApp, text: &str, what: (&[i32], &[i32])) -> usize {
     let app = start();
     let page = Page::of(app.window());
@@ -295,7 +297,7 @@ fn joined_anywhere(start: fn() -> MockApp, text: &str, what: (&[i32], &[i32])) -
 }
 
 /// How many places a run of `line` stops at, each joined, how many reads found
-/// them, and how many runs read it with the least that reads it at all.
+/// them, and how many equal runs read it with the least that reads it at all.
 fn joined_in(
     page: &Page,
     line: &str,
@@ -354,18 +356,28 @@ fn joined_in(
             between.extend([(low, middle), (middle, high)]);
         }
     }
-    // The least with which every run goes on: joined at the most places at once.
-    let small = (least..most)
+    // Equal runs, from the least that reads the line at all to the first that reads
+    // it in one: each budget joins them at places of its own.
+    let equal: Vec<_> = (least..=most)
         .step_by(20)
-        .map(|lent| stopped(lent, lent))
-        .find(|read| read.whole);
-    let runs = small.unwrap_or_else(|| panic!("{line:?}")).runs.len();
+        .map(|lent| {
+            let read = stopped(lent, lent);
+            // The product's own form, which counts nothing.
+            let own = read_by(page, at, what, (lent, lent), false);
+            assert_eq!(own.said, read.said, "{line:?} lent {lent}");
+            read
+        })
+        .filter(|read| read.whole)
+        .map(|read| read.runs.len())
+        .take_while(|runs| *runs > 1)
+        .collect();
+    let runs = equal.first().copied().unwrap_or(1);
     (stops.len(), reads, runs)
 }
 
 /// Two runs of a line join with nothing lost and nothing read otherwise,
-/// wherever the first one stopped, and so do the many of a line read with as
-/// little as reads it at all, each run within what it is lent.
+/// wherever the first one stopped, and so do the many of a line read by equal
+/// runs, each within what it is lent.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn runs_joined_anywhere_lose_nothing() {
