@@ -51,6 +51,10 @@ crates/verbatim-core/src/machinery/reducer.rs: Reducer.shared
 # shared records and what a restore supplies are a scope of the saving
 # thread's, set for the one call and cleared as it ends.
 crates/verbatim-core/src/machinery/saved.rs: static SCOPE
+# reason: the renames of classes that are part of the build, parsed once and
+# never written, for what names a class with no window to judge: they are no
+# copy of the rules in force, which Core's generations own.
+crates/verbatim-extension-rules/src/built_in.rs: static RULES
 # reason: the guardian's ring, which no parent holds for it, is shared by its
 # writers and its copier, and by the save of its rest as it quits.
 crates/verbatim-guardian/src/recording.rs: GuardianRecording.ring
