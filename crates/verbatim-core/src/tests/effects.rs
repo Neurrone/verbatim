@@ -99,6 +99,11 @@ impl Rig {
                 assert!(before.is_none(), "one read at a time");
                 "read modules".to_owned()
             }
+            Effect::Act(ShellAct::Work(work)) => {
+                let (number, _, work) = work.into_parts();
+                self.work = Some(number);
+                format!("held {work:?}")
+            }
             // Any other is shown as it is, so that a new act has no arm here.
             Effect::Act(act) => format!("{act:?}"),
             Effect::Gui(ToGui::Dialog(told)) => {

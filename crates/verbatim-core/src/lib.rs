@@ -522,6 +522,7 @@ pub use machinery::what::{
     SelectionRemove, SelectionWithin, Show, StateChange, TextChange, ValueChange, WindowOpened,
 };
 pub use machinery::work::{
-    Acceptance, Asked, Blocking, FocusWindow, FocusWindowRead, StartWindow, WindowRead, Work,
-    WorkAnswer, WorkAnswered, WorkDone,
+    Acceptance, Asked, Blocking, ClipboardText, FocusWindow, FocusWindowRead, Held, HeldDone,
+    HeldWork, LocalWork, ReadClipboard, StartWindow, WindowRead, Work, WorkAnswer, WorkAnswered,
+    WorkDone,
 };

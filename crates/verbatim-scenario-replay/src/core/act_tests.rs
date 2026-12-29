@@ -8,8 +8,9 @@ use std::rc::Rc;
 use verbatim_config::dialog::{ChangeNumber, Problem, SettingAt, WaitingKeep};
 use verbatim_config::{AwakeSeconds, Settings};
 use verbatim_core::{
-    BuiltInModules, ChildKind, Effect, Input, LaunchTicket, ModulesTicket, Reducer, ReducerStart,
-    Save, ShellAct, ToAudio,
+    BuiltInModules, ChildKind, ClipboardText, Effect, Held, HeldDone, HeldWork, Input,
+    LaunchTicket, ModulesTicket, Posted, ReadClipboard, Reducer, ReducerStart, Save, ShellAct,
+    ToAudio,
 };
 use verbatim_core_shell_logic::act::{OwnAct, ShellActLine};
 use verbatim_core_shell_logic::inbox::{Item, Waking};
@@ -240,6 +241,7 @@ fn acts_done_as_recorded_list_nothing() {
         close(OTHER),
         awake(5),
         device(1, "one"),
+        reads_clipboard(1, 8),
         table(&[("kb:a", KeyUse::Held)]),
         stop_keys(),
     ];
@@ -275,6 +277,8 @@ fn an_act_that_differs_departs() {
         (awake(5), awake(6)),
         (device(1, "one"), device(1, "two")),
         (device(1, "one"), device(2, "one")),
+        (reads_clipboard(1, 8), reads_clipboard(2, 8)),
+        (reads_clipboard(1, 8), reads_clipboard(1, 9)),
         (close(GENERATION), close(OTHER)),
         (end(GENERATION, EndWhy::Unwanted), close(GENERATION)),
     ] {
@@ -297,6 +301,7 @@ fn an_extra_or_a_missing_act_is_listed() {
         close(GENERATION),
         awake(5),
         device(1, "one"),
+        reads_clipboard(1, 8),
         table(&[]),
         stop_keys(),
     ] {
@@ -323,6 +328,60 @@ fn device(request: u64, id: &str) -> Act {
         let device = device.clone();
         ShellAct::Audio(ToAudio::OpenDevice { request, device })
     })
+}
+
+/// That the clipboard is to be read, in this `request`.
+fn reads_clipboard(request: u64, limit: usize) -> Act {
+    let request = verbatim_protocol::peer::fixtures::request(request);
+    act(move || {
+        let read = Held::ReadClipboard(ReadClipboard(limit));
+        ShellAct::Work(HeldWork::fixture(request, read))
+    })
+}
+
+/// Two pieces of held work are out: each answer reaches Core from its line under its
+/// own number, whichever comes first, and none is held against what was asked, since
+/// Core judges by the number whether a job still waits for it.
+#[test]
+fn held_works_answers_reach_core_under_their_own_numbers() {
+    let asks = [reads_clipboard(1, 8), reads_clipboard(2, 8)];
+    let recorded = asks.clone();
+    let records = move |recorder: &Recorder| {
+        for ask in &recorded {
+            ask.recorded(recorder);
+        }
+    };
+    let none = listed_of(records, |core| {
+        for ask in &asks {
+            does(core, ask);
+        }
+        for (number, done, given) in [
+            (
+                2,
+                serde_json::json!({ "ReadClipboard": { "Long": 9 } }),
+                Some(9),
+            ),
+            (1, serde_json::Value::Null, None),
+        ] {
+            let line =
+                serde_json::json!({ "Posted": { "Worked": { "request": number, "done": done } } });
+            let item: Item<Line> = serde_json::from_value(line).unwrap();
+            let State::Running(reducer) = &core.state else {
+                panic!("it runs: {:?}", core.state);
+            };
+            let taken = (core.shell).take(Waking::Item(item), &**reducer, &core.turns);
+            let Ok(Taken::Inputs(inputs)) = taken else {
+                panic!("it is taken");
+            };
+            let [Input::Posted(Posted::Worked { request, done })] = inputs.as_slice() else {
+                panic!("{inputs:?}");
+            };
+            assert_eq!(*request, verbatim_protocol::peer::fixtures::request(number));
+            let given = given.map(|long| HeldDone::ReadClipboard(ClipboardText::Long(long)));
+            assert_eq!(*done, given);
+        }
+    });
+    assert_eq!(none, (0, 0, false));
 }
 
 /// The settings a test's Core saves.

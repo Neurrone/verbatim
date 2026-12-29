@@ -6,7 +6,7 @@
 //! safe: every unsafe call is in the wrapper crates it calls, but for the
 //! executable's start.
 //!
-//! Tier: Windows-specific. Its threads are Core's thread, `verbatim-core`, which runs the loop; the process's main thread, which starts the rest and then runs the GUI (`menu`); the shell I/O thread, `verbatim-core-io`, which reads every child's pipe; the keyboard hook's thread; speech's thread, `verbatim-speech`, which runs the speech reducer (`speech::reducing`), and the mixer's three, one of them for the sounds tied to no utterance; the control plane's thread; one launch thread per launch, a synthesizer host's too (`speech::children`); the settings' saver, `verbatim-settings-saver` (`saver`), the one writer of `settings.toml`, which tells Core what became of a write that a change of the settings dialog or the save command waits for, which Core's clean exit waits for within its bound, and which writes in the recording what each act on the file came to, by which Core decides nothing and which the replay does not compare, since it touches no file; one loader thread per reload, `verbatim-loader` (`loader`), which reads the built-in modules again and which nothing waits for; one dump thread (`shell::Dumps`), started at the first `DumpRecorder` or child's defect end or `EndedByCore`, which writes every dump, whose dumps Core's exit waits for, and which ends with the process at the latest; and the pool callbacks that post each child's exit. Core's and the I/O thread run at `Highest`. Start reading at `shell`, then `main.rs`; the neutral half of the loop is `verbatim-core-shell-logic`'s `serve`, which the replay runs too.
+//! Tier: Windows-specific. Its threads are Core's thread, `verbatim-core`, which runs the loop; the process's main thread, which starts the rest and then runs the GUI (`menu`); the shell I/O thread, `verbatim-core-io`, which reads every child's pipe; the keyboard hook's thread; speech's thread, `verbatim-speech`, which runs the speech reducer (`speech::reducing`), and the mixer's three, one of them for the sounds tied to no utterance; the control plane's thread; one launch thread per launch, a synthesizer host's too (`speech::children`); the settings' saver, `verbatim-settings-saver` (`saver`), the one writer of `settings.toml`, which tells Core what became of a write that a change of the settings dialog or the save command waits for, which Core's clean exit waits for within its bound, and which writes in the recording what each act on the file came to, by which Core decides nothing and which the replay does not compare, since it touches no file; one loader thread per reload, `verbatim-loader` (`loader`), which reads the built-in modules again and which nothing waits for; one thread for each piece of work that another program can hold, `verbatim-held-work` (`held`), which nothing waits for either; one dump thread (`shell::Dumps`), started at the first `DumpRecorder` or child's defect end or `EndedByCore`, which writes every dump, whose dumps Core's exit waits for, and which ends with the process at the latest; and the pool callbacks that post each child's exit. Core's and the I/O thread run at `Highest`. Start reading at `shell`, then `main.rs`; the neutral half of the loop is `verbatim-core-shell-logic`'s `serve`, which the replay runs too.
 //!
 //! - A panic anywhere ends Core: the process's one panic hook is `verbatim_process::panics`' `Policy::Core`, installed first in `main`, and Core's thread runs under `catching` (`core_exit`).
 //! - Core runs only under the guardian: without the link it names, it reports that and ends with the start-failure code, and so does every failure before Core's thread runs.
@@ -40,6 +40,7 @@ pub mod control;
 pub mod core_exit;
 pub mod first;
 pub mod harness;
+mod held;
 pub mod keys;
 pub mod launch;
 pub mod loader;
@@ -47,6 +48,7 @@ pub mod log;
 pub mod menu;
 pub mod saver;
 pub mod shell;
+mod short_lived;
 pub mod speech;
 pub mod windows;
 

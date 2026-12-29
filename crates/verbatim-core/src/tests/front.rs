@@ -26,7 +26,10 @@ use super::rig::Rig;
 use super::{APP, OTHER, work};
 use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
-use crate::{AppOutpost, Cx, Decision, GaveUp, Input, Peer, WatchEnd, WorkFailed};
+use crate::{
+    AppOutpost, ClipboardText, Cx, Decision, GaveUp, HeldDone, Input, Peer, Posted, ReadClipboard,
+    WatchEnd, WorkFailed,
+};
 
 /// How long the rules have to act after the user goes to another window.
 const SWITCHED: Duration = Duration::from_millis(1_500);
@@ -173,6 +176,40 @@ fn late_blocking_work_is_not_the_next_works_answer() {
     let work = rig.work.expect("work began");
     assert_eq!(rig.step(Input::worked(work, work::DONE)), ["say None"]);
     assert_eq!(rig.decided(), ["left 8", "late 8"]);
+}
+
+/// Two pieces of held work are out, the first left: its answer, though it holds a
+/// value, is not the second's, which gets its own; and one that failed is told so.
+#[test]
+fn late_held_work_is_not_the_next_works_answer() {
+    async fn reads(mut cx: Cx) -> Result<(), GaveUp> {
+        let read = cx.blocking(ReadClipboard(8)).await?;
+        cx.say(format!("{read:?}"));
+        Ok(())
+    }
+    let read = |text: &str| HeldDone::ReadClipboard(ClipboardText::Whole(text.to_owned()));
+    let answers =
+        |rig: &mut Rig, request, done| rig.step(Input::Posted(Posted::Worked { request, done }));
+    let begun = "held ReadClipboard(ReadClipboard(8))";
+    let mut rig = Rig::with(&[APP]);
+    rig.goes_to(&[1]);
+    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
+    assert_eq!(rig.probe(reads), [begun]);
+    let hung = rig.work.expect("work began");
+    rig.goes_to(&[3]);
+    rig.pass(SWITCHED).nothing();
+    assert_eq!(rig.probe(reads), [begun]);
+    let work = rig.work.expect("work began");
+    answers(&mut rig, hung, Some(read("old"))).nothing();
+    assert_eq!(
+        answers(&mut rig, work, Some(read("new"))),
+        ["say Ok(Whole(\"new\"))"]
+    );
+    let left = "gave up probe after waiting: GaveUp(WorkLeft)";
+    assert_eq!(rig.decided(), ["left 8", left, "late 8"]);
+    assert_eq!(rig.probe(reads), [begun]);
+    let work = rig.work.expect("work began");
+    assert_eq!(answers(&mut rig, work, None), ["say Err(Failed)"]);
 }
 
 #[test]

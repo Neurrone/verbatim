@@ -27,10 +27,12 @@ use verbatim_settings::{AwakeSeconds, Settings};
 
 use super::decisions::Decision;
 use super::{Effect, Readiness, Shared};
+use crate::machinery::failure::WorkFailed;
 use crate::machinery::links::{ChildKind, LaunchTicket};
 use crate::machinery::rules::reload::ModulesTicket;
 use crate::machinery::settings::dialog;
 use crate::machinery::started::Started;
+use crate::machinery::work::{HeldDone, HeldWork, WorkAnswered, WorkDone};
 
 /// What Core has done outside its own thread, that no other line of its log holds:
 /// written, as this serializes, in a `send` line of the turn that does it, just
@@ -63,6 +65,9 @@ pub enum ShellAct {
     /// gone; a run watched already is not watched twice, and one that cannot be opened
     /// is not watched.
     Watch(ProcessRun),
+    /// Do this held work of a job's, which another program can hold, off Core's thread,
+    /// and answer its number, once, by a [`Posted::Worked`].
+    Work(HeldWork),
     /// Save the settings file.
     #[serde(untagged)]
     Save(Save),
@@ -131,13 +136,18 @@ impl ShellAct {
         match self {
             Self::Launch { ticket, .. } => Some(ActTicket::Launch(ticket)),
             Self::ReadModules(ticket) => Some(ActTicket::Modules(ticket)),
-            Self::EndChild { .. } | Self::Watch(_) | Self::Save(_) | Self::Audio(_) => None,
+            Self::EndChild { .. }
+            | Self::Watch(_)
+            | Self::Work(_)
+            | Self::Save(_)
+            | Self::Audio(_) => None,
         }
     }
 
     /// The trace it is made for, none for one that is of no one trace.
     pub(super) const fn trace(&self) -> Option<TraceId> {
         match self {
+            Self::Work(work) => Some(work.trace()),
             // None of these holds the trace of the work that asked it.
             Self::Launch { .. }
             | Self::ReadModules(_)
@@ -152,6 +162,7 @@ impl ShellAct {
     #[cfg(test)]
     pub(super) const fn act(&self) -> Option<Act> {
         match self {
+            Self::Work(work) => work.act(),
             // A child is one of Verbatim's own processes; a program's exit is waited
             // on, which changes nothing; the modules and the settings are Verbatim's
             // own files.
@@ -288,6 +299,14 @@ pub enum Posted {
         /// and it was not opened or never tried.
         opened: bool,
     },
+    /// The one answer to a [`ShellAct::Work`], posted from the thread that did it; from
+    /// Core's own where none could start.
+    Worked {
+        /// The work's number.
+        request: RequestNumber,
+        /// What it gave, none where it failed, for the reason in the log.
+        done: Option<HeldDone>,
+    },
     /// An error line was logged on some thread of Core's process: the error sound is
     /// played, as NVDA's log handler plays one for each.
     ErrorLogged {
@@ -310,6 +329,10 @@ impl Shared {
             Posted::DeviceOpened { request, opened } => {
                 self.queue(dialog::Job::DeviceAnswered { request, opened }.into());
             }
+            Posted::Worked { request, done } => {
+                let done = done.map(WorkDone::Held).ok_or(WorkFailed::Failed);
+                self.worked(WorkAnswered::new(request, done));
+            }
             // One sound, and nothing that can log an error, so that an
             // error line never raises another.
             Posted::ErrorLogged { line } => {
@@ -327,6 +350,7 @@ mod tests {
     use verbatim_settings::dialog::{ChangeNumber, Problem, SettingAt};
 
     use super::*;
+    use crate::machinery::work::ClipboardText;
 
     /// An example of each kind of [`Posted`], by its name; a kind left out does not
     /// compile.
@@ -361,6 +385,10 @@ mod tests {
                 written: SaveOutcome::Written,
             },
             Posted::DeviceOpened { .. } => Posted::DeviceOpened { request: request(2), opened: true },
+            Posted::Worked { .. } => Posted::Worked {
+                request: request(2),
+                done: Some(HeldDone::ReadClipboard(ClipboardText::Long(1_024))),
+            },
             Posted::ErrorLogged { .. } => Posted::ErrorLogged {
                 line: Some("listener-1.1:7".parse().expect("a trace id")),
             },

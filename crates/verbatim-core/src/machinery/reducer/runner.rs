@@ -26,7 +26,7 @@ use crate::machinery::reads::Reads;
 use crate::machinery::started::Started;
 use crate::machinery::thing::{Reader, Thing};
 use crate::machinery::tickets::{Timed, after};
-use crate::machinery::work::{Blocking, Work, WorkAnswered};
+use crate::machinery::work::{Blocking, WorkAnswered};
 
 /// How many calls jobs may make in one step before the `sim` build takes it for
 /// endless.
@@ -344,8 +344,7 @@ impl Shared {
                 deliver,
             };
         }
-        let work = Work::new((number, trace), work);
-        self.effects.push(Effect::Work(work));
+        self.effects.push(work.asked(number, trace));
     }
 
     /// Asks for the job of `turn`, unless its chain's due time has passed

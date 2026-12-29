@@ -24,6 +24,12 @@
 //! port and the hook's post to it, speech's queue, the control plane's completions)
 //! are listed here too, since Core's shell hands them on.
 
+/// What held work asks Windows, on a short-lived thread, whose answer reaches Core's
+/// thread as a stamped hand-off line.
+pub mod held {
+    pub use verbatim_win32::clipboard;
+}
+
 /// Core's ports, its I/O thread's reads and its writes to its children.
 pub mod link {
     pub use verbatim_process::link::{

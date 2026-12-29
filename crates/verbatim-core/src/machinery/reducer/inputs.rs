@@ -81,7 +81,7 @@ pub enum Input {
     /// requests whose windows are hung, and what is in use, `None` with no
     /// window in front.
     Checked(Vec<RequestNumber>, Option<InUse>),
-    /// A job's blocking work ended, as its [`Answer`](crate::WorkAnswer) said.
+    /// A job's local work ended, as its [`Answer`](crate::WorkAnswer) said.
     Worked(WorkAnswered),
     /// The reducer's next wake, [`Reducer::next_due`](super::Reducer::next_due), came.
     Time,
@@ -165,7 +165,7 @@ pub enum Effect {
     Press(Chord),
     /// Find which of these requests' windows are hung, and what is in use.
     Check(Vec<(RequestNumber, WindowHandle)>),
-    /// Do this blocking work.
+    /// Do this blocking work, which no program can hold.
     Work(Work),
     /// Core is ready, said once: its keyboard hook is installed, its
     /// listener's desktop registration is made, its first focus is committed, and
@@ -369,7 +369,7 @@ mod tests {
 
     use super::Effect;
     use crate::machinery::commands::Chord;
-    use crate::machinery::work::{ForegroundWindow, Work};
+    use crate::machinery::work::{Blocking as _, ForegroundWindow};
 
     /// Every act of the matrix is one an effect makes, so no row stands for
     /// an act Core never makes.
@@ -380,7 +380,7 @@ mod tests {
             Effect::SendKeys(Vec::new()),
             Effect::ReleaseAtExit(Vec::new()),
             Effect::Press(Chord::new(Vec::new(), 0x41, 0x1E, false)),
-            Effect::Work(Work::new((number, TRACE), ForegroundWindow)),
+            ForegroundWindow.asked(number, TRACE),
             Effect::Speech(SpeechAsk::StopAllSpeech),
         ];
         let made: Vec<Act> = effects.iter().filter_map(Effect::act).collect();

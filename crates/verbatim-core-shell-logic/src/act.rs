@@ -52,6 +52,7 @@ impl HandOff for ShellActLine<'_> {
         match self.0 {
             ShellAct::Launch { .. } => Route::CoreToLauncher,
             ShellAct::ReadModules(_) => Route::CoreToLoader,
+            ShellAct::Work(_) => Route::CoreToHeldWork,
             ShellAct::EndChild { .. } => Route::CoreEndsChild,
             ShellAct::Watch(_) => Route::CoreWatches,
             ShellAct::Save(_) => Route::CoreToSaver,

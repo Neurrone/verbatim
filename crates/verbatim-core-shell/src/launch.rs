@@ -34,6 +34,7 @@ use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, carrier};
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::shell::{Item, OutsideInbox};
+use crate::short_lived;
 use verbatim_core_shell_logic::inbox::LaunchedChild;
 use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
 
@@ -192,26 +193,16 @@ impl Launcher {
                 (self.outpost.clone(), line, log_name)
             }
         };
-        let spawned = std::thread::Builder::new()
-            .name(format!("verbatim-launch-{}", generation.0.0))
-            .spawn(move || {
-                let reader = (kind, role, readers);
-                match start(&exe, (&*line, recording), &log_name, reader, recorder) {
+        short_lived::start(&format!("verbatim-launch-{}", generation.0.0), move || {
+            let reader = (kind, role, readers);
+            match start(&exe, (&*line, recording), &log_name, reader, recorder) {
                 Ok(resources) => reply.launched(resources),
                 Err(error) => {
                     log::warning!(Category::Processes, ?generation, exe = %exe.display(), %error,
                         "a child could not be launched");
                 }
-                }
-            });
-        if let Err(error) = spawned {
-            // The thread's closure, and its reply, were dropped with it, which
-            // answered `LaunchFailed`.
-            log::warning!(
-                Category::Processes,
-                ?generation, %error, "a launch's thread could not start"
-            );
-        }
+            }
+        });
     }
 }
 

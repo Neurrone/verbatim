@@ -1,7 +1,7 @@
 //! The local window and process queries more than one of Verbatim's roles
 //! makes: an outpost, the focus listener, the MSAA and UIA clients, and
-//! Core's shell. None of them waits on an application, so each is safe
-//! on any thread, a hung application's windows included.
+//! Core's shell. None of them but [`clipboard`]'s waits on an application, so each
+//! other is safe on any thread, a hung application's windows included.
 //!
 //! - [`window`]: window queries by handle.
 //! - [`provider`]: the process that serves a window's UI Automation, which
@@ -17,6 +17,7 @@
 //!   application is made under a `CheckedLock`.
 //! - [`calls`]: each thread's count of the calls the backends make, and the
 //!   mark of a thread that releases no COM object.
+//! - [`clipboard`]: the clipboard's text, whose read can wait on a program.
 //! - [`duplication`]: Desktop Duplication of the screen, for a video.
 //! - [`machine`]: the Windows a recording is made on.
 //! - [`rename`]: a rename that replaces nothing.
@@ -29,7 +30,7 @@
 //! - [`cancel`]: a thread's outgoing COM call cancelled from another, and
 //!   a bounded wait for a thread's end.
 //!
-//! Tier: Windows-specific, with no thread of its own. Every query is local and none waits on an application, so it is safe on any thread, a hung application's windows included, and none is counted as a call. A query that may find no window, thread or process answers `None`; a `ThreadId` and a `Pid` are never 0.
+//! Tier: Windows-specific, with no thread of its own. Every query but the clipboard's is local and waits on no application, so it is safe on any thread, a hung application's windows included, and none is counted as a call. A query that may find no window, thread or process answers `None`; a `ThreadId` and a `Pid` are never 0.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -55,6 +56,7 @@
 
 pub mod calls;
 pub mod cancel;
+pub mod clipboard;
 pub mod duplication;
 pub mod held_locks;
 pub mod integrity;

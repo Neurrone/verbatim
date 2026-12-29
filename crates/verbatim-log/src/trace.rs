@@ -24,7 +24,7 @@ pub enum SpanKind {
     Event,
     /// A reader's worker or its registration thread, for one job.
     Job,
-    /// A main thread, for one effect its reducer decided.
+    /// A main thread, or a thread it started for it, for one effect its reducer decided.
     Effect,
     /// The lines about one utterance, on the threads that play it and judge
     /// its latency.

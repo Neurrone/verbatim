@@ -130,6 +130,7 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
                 Posted::Dialog(_)
                 | Posted::Saved { .. }
                 | Posted::DeviceOpened { .. }
+                | Posted::Worked { .. }
                 | Posted::ErrorLogged { .. },
             )
             | Self::Launched(..)

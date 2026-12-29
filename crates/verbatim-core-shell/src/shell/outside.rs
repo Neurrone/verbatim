@@ -64,6 +64,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
                 (self.launcher).launch(ticket, kind, recording, self.inbox.outside());
             }
             ShellAct::ReadModules(ticket) => self.loader.read(ticket, self.inbox.outside()),
+            ShellAct::Work(work) => crate::held::start(work, self.inbox.outside()),
             ShellAct::EndChild { generation, why } => self.end_process(generation, why),
             ShellAct::Watch(run) => self.watch_run(run, by),
             ShellAct::Save(save) => {

@@ -1,6 +1,6 @@
 [package]
 name = "verbatim-win32"
-description = "Local window and process queries more than one role makes, none of which waits on an application"
+description = "Local window and process queries more than one role makes, none of which waits on an application but the clipboard's"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

@@ -141,7 +141,7 @@ fn keys_are_sent_and_released_and_told() {
     );
 }
 
-/// Work is answered at once.
+/// Local work is answered at once.
 #[test]
 fn work_is_answered_at_once() {
     let reads = probe::Job::new("reads", |mut cx| async move {

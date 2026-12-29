@@ -14,11 +14,11 @@ use std::path::PathBuf;
 
 use verbatim_core::ModulesTicket;
 use verbatim_core_shell_logic::modules::LoadedModules;
-use verbatim_log::{self as log, Category};
 use verbatim_recording::files::Disk;
 use verbatim_windows_calls::api::FilesApi;
 
 use crate::shell::{Item, OutsideInbox};
+use crate::short_lived;
 
 /// Why a read that gave nothing failed, as Core says it; the log says more.
 pub(crate) const UNFINISHED: &str = "the reading of the modules stopped before its end";
@@ -50,21 +50,11 @@ impl Loader {
     {
         let reply = Reply::new(inbox, ticket);
         let folder = self.folder.clone();
-        let spawned = std::thread::Builder::new()
-            .name("verbatim-loader".to_owned())
-            .spawn(move || {
-                let Ok(modules) = LoadedModules::read(&mut files, &folder);
-                modules.log();
-                reply.read(modules);
-            });
-        if let Err(error) = spawned {
-            // The thread's closure, and its reply, were dropped with it, which
-            // answered.
-            log::warning!(
-                Category::Processes,
-                %error, "the thread that reads the modules again could not start"
-            );
-        }
+        short_lived::start("verbatim-loader", move || {
+            let Ok(modules) = LoadedModules::read(&mut files, &folder);
+            modules.log();
+            reply.read(modules);
+        });
     }
 }
 

@@ -154,21 +154,16 @@ impl HostChildren {
             unanswered: Some("its launch ended with no answer".to_owned()),
         };
         let (exe, inbox) = (self.exe.clone(), Arc::clone(&self.inbox));
-        let spawned = std::thread::Builder::new()
-            .name(format!("verbatim-launch-host-{}", host.0))
-            .spawn(move || match start(&exe, synthesizer) {
-                Ok(launched) => {
-                    reply.answered();
-                    inbox(HostItem(About::Launched(host, launched)));
-                }
-                Err(error) => {
-                    reply.failed(format!("launch {}: {error}", exe.display()));
-                }
-            });
-        if let Err(error) = spawned {
-            // The closure, and its reply, were dropped with it, which answered.
-            log::warning!(Category::Processes, ?host, %error, "a host's launch thread could not start");
-        }
+        let name = format!("verbatim-launch-host-{}", host.0);
+        crate::short_lived::start(&name, move || match start(&exe, synthesizer) {
+            Ok(launched) => {
+                reply.answered();
+                inbox(HostItem(About::Launched(host, launched)));
+            }
+            Err(error) => {
+                reply.failed(format!("launch {}: {error}", exe.display()));
+            }
+        });
     }
 
     fn hold(&mut self, host: HostNumber, launched: LaunchedHost) {
