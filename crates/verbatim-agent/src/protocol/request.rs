@@ -5,6 +5,14 @@ use serde::{Deserialize, Serialize};
 use super::reply::KillReach;
 use super::window::WindowCondition;
 
+/// The version of this vocabulary, which a client states in its `Hello` and
+/// the agent refuses when its own differs: a harness and an agent of
+/// different builds, as when the agent's machine keeps an older one, then
+/// fail at the start instead of at the first message one of them cannot read.
+/// Raise it by one with any change to a message: one added, removed or
+/// renamed, or a field or a meaning changed.
+pub const AGENT_PROTOCOL_VERSION: u32 = 56;
+
 /// One client request with its correlation id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RequestEnvelope {
@@ -360,7 +368,7 @@ pub enum Request {
     /// the agent launches later can open by name and set when it has
     /// reached a point a test waits for, such as Verbatim being ready for
     /// input. The agent keeps it until [`Request::WaitForEvent`] has waited
-    /// on it. Answered by [`ReplyPayload::EventCreated`](super::reply::ReplyPayload::EventCreated).
+    /// on it. Answered by [`ReplyPayload::Done`](super::reply::ReplyPayload::Done).
     CreateEvent {
         /// The event's name, such as `Local\verbatim-e2e-ready-1`.
         name: String,
@@ -493,7 +501,7 @@ pub enum Request {
     /// Writes a small file, creating or replacing it and any missing parent
     /// directories: a test's own document for an application to open, or a
     /// folder of files, named so its window can be told apart.
-    /// Answered by [`ReplyPayload::FileWritten`](super::reply::ReplyPayload::FileWritten).
+    /// Answered by [`ReplyPayload::Done`](super::reply::ReplyPayload::Done).
     WriteFile {
         /// Path to the file, agent-local.
         path: String,
@@ -503,7 +511,7 @@ pub enum Request {
     /// Adds to the end of a small file, creating the file but no folder: a
     /// line of a file the harness keeps in another program's folder, such
     /// as a recording's markers. Answered by
-    /// [`ReplyPayload::FileWritten`](super::reply::ReplyPayload::FileWritten).
+    /// [`ReplyPayload::Done`](super::reply::ReplyPayload::Done).
     AppendFile {
         /// Path to the file, agent-local.
         path: String,
@@ -512,7 +520,7 @@ pub enum Request {
     },
     /// Deletes a file a test wrote with [`Request::WriteFile`], such as a
     /// harness document once its window has closed. A file that does not
-    /// exist is not an error. Answered by [`ReplyPayload::FileDeleted`](super::reply::ReplyPayload::FileDeleted).
+    /// exist is not an error. Answered by [`ReplyPayload::Done`](super::reply::ReplyPayload::Done).
     DeleteFile {
         /// Path to the file, agent-local.
         path: String,
@@ -520,7 +528,7 @@ pub enum Request {
     /// Deletes a folder a test laid out with [`Request::WriteFile`], with
     /// everything in it, such as a harness folder once the window that used
     /// it has closed. A folder that does not exist is not an error.
-    /// Answered by [`ReplyPayload::FolderDeleted`](super::reply::ReplyPayload::FolderDeleted).
+    /// Answered by [`ReplyPayload::Done`](super::reply::ReplyPayload::Done).
     DeleteFolder {
         /// Path to the folder, agent-local.
         path: String,

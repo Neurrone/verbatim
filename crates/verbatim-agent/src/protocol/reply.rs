@@ -96,8 +96,6 @@ pub enum ReplyPayload {
         /// The contents, base64 encoded, or none for no file.
         data_base64: Option<String>,
     },
-    /// Answer to [`Request::CreateEvent`](super::request::Request::CreateEvent).
-    EventCreated,
     /// Answer to [`Request::KeyToggled`](super::request::Request::KeyToggled).
     KeyToggled {
         /// Whether the key is on.
@@ -220,13 +218,8 @@ pub enum ReplyPayload {
         /// Those still shown when the wait ended.
         remaining: Vec<WindowInfo>,
     },
-    /// Answer to [`Request::WriteFile`](super::request::Request::WriteFile)
-    /// and [`Request::AppendFile`](super::request::Request::AppendFile).
-    FileWritten,
-    /// Answer to [`Request::DeleteFile`](super::request::Request::DeleteFile).
-    FileDeleted,
-    /// Answer to [`Request::DeleteFolder`](super::request::Request::DeleteFolder).
-    FolderDeleted,
+    /// Answer to a request that has nothing to tell but that it was carried out.
+    Done,
     /// Answer to [`Request::ListFiles`]: the names of the files directly
     /// inside the directory, sorted; subdirectories are left out. Answer to
     /// [`Request::ListFolders`](super::request::Request::ListFolders) too, holding the subdirectories' names

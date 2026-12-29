@@ -29,18 +29,10 @@ pub use reply::{
     EventOutcome, Frame, KillOutcome, KillReach, LaunchEnd, LaunchedProcessEnd, ProcessExit,
     ProcessInfo, ProcessState, ReplyPayload, SessionInfo,
 };
-pub use request::{Request, RequestEnvelope};
+pub use request::{AGENT_PROTOCOL_VERSION, Request, RequestEnvelope};
 pub use window::{
     ForegroundInfo, ForegroundOutcome, MinimizeOutcome, TaskbarCommand, WindowCondition, WindowInfo,
 };
-
-/// The version of this vocabulary, which a client states in its `Hello` and
-/// the agent refuses when its own differs: a harness and an agent of
-/// different builds, as when the agent's machine keeps an older one, then
-/// fail at the start instead of at the first message one of them cannot read.
-/// Raise it by one with any change to a message: one added, removed or
-/// renamed, or a field or a meaning changed.
-pub const AGENT_PROTOCOL_VERSION: u32 = 55;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`](request::Request::MinimizeAll)).

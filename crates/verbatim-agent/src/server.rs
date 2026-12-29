@@ -209,7 +209,7 @@ fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
             files::wait_for_other(&path, than_base64.as_deref(), timeout)
                 .map(|data_base64| ReplyPayload::ContentsNow { data_base64 })
         }
-        Request::CreateEvent { name } => events::create(&name).map(|()| ReplyPayload::EventCreated),
+        Request::CreateEvent { name } => events::create(&name).map(|()| ReplyPayload::Done),
         Request::WaitForEvent {
             name,
             pid,
@@ -263,15 +263,13 @@ fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
                 .map(|(found, remaining)| ReplyPayload::AbandonedWindows { found, remaining })
         }
         Request::WriteFile { path, data_base64 } => {
-            files::write_base64(&path, &data_base64).map(|()| ReplyPayload::FileWritten)
+            files::write_base64(&path, &data_base64).map(|()| ReplyPayload::Done)
         }
         Request::AppendFile { path, data_base64 } => {
-            files::append_base64(&path, &data_base64).map(|()| ReplyPayload::FileWritten)
+            files::append_base64(&path, &data_base64).map(|()| ReplyPayload::Done)
         }
-        Request::DeleteFile { path } => files::delete(&path).map(|()| ReplyPayload::FileDeleted),
-        Request::DeleteFolder { path } => {
-            files::delete_folder(&path).map(|()| ReplyPayload::FolderDeleted)
-        }
+        Request::DeleteFile { path } => files::delete(&path).map(|()| ReplyPayload::Done),
+        Request::DeleteFolder { path } => files::delete_folder(&path).map(|()| ReplyPayload::Done),
         Request::SessionInfo => session::current()
             .map(ReplyPayload::SessionInfo)
             .map_err(io::Error::other),

@@ -107,6 +107,19 @@ impl AgentClient {
         }
     }
 
+    /// Sends a request that is answered [`ReplyPayload::Done`]. One whose fields the
+    /// caller has as they are needs no method of its own beside this.
+    pub(crate) fn done(&mut self, request: Request) -> io::Result<()> {
+        let name = request_name(&request);
+        match self.request(request)? {
+            Frame::Reply {
+                payload: ReplyPayload::Done,
+                ..
+            } => Ok(()),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => Err(unexpected(&name, &other)),
+        }
+    }
+
     /// Sends one request and waits for its matching reply or error. A
     /// failure to send it or read its answer, a read that times out or a
     /// connection the agent closed, names the request, its id, and the

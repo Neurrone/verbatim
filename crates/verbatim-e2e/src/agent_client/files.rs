@@ -74,17 +74,9 @@ impl AgentClient {
     ///
     /// Returns an error if the request fails.
     pub fn create_event(&mut self, name: &str) -> io::Result<()> {
-        match self.request(Request::CreateEvent {
+        self.done(Request::CreateEvent {
             name: name.to_owned(),
-        })? {
-            Frame::Reply {
-                payload: ReplyPayload::EventCreated,
-                ..
-            } => Ok(()),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("CreateEvent", &other))
-            }
-        }
+        })
     }
 
     /// Waits up to `timeout` for the event `name` to be set, or `pid` to
@@ -123,18 +115,10 @@ impl AgentClient {
     ///
     /// Returns an error if the request fails.
     pub fn write_file(&mut self, path: &str, contents: &[u8]) -> io::Result<()> {
-        match self.request(Request::WriteFile {
+        self.done(Request::WriteFile {
             path: path.to_owned(),
             data_base64: STANDARD.encode(contents),
-        })? {
-            Frame::Reply {
-                payload: ReplyPayload::FileWritten,
-                ..
-            } => Ok(()),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("WriteFile", &other))
-            }
-        }
+        })
     }
 
     /// Adds `contents` to the end of a small file on the agent's machine,
@@ -145,18 +129,10 @@ impl AgentClient {
     /// Returns an error if the request fails, as when the folder does not
     /// exist.
     pub fn append_file(&mut self, path: &str, contents: &[u8]) -> io::Result<()> {
-        match self.request(Request::AppendFile {
+        self.done(Request::AppendFile {
             path: path.to_owned(),
             data_base64: STANDARD.encode(contents),
-        })? {
-            Frame::Reply {
-                payload: ReplyPayload::FileWritten,
-                ..
-            } => Ok(()),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("AppendFile", &other))
-            }
-        }
+        })
     }
 
     /// The performance counter of the agent's machine, raw.
@@ -182,17 +158,9 @@ impl AgentClient {
     ///
     /// Returns an error if the request fails.
     pub fn delete_file(&mut self, path: &str) -> io::Result<()> {
-        match self.request(Request::DeleteFile {
+        self.done(Request::DeleteFile {
             path: path.to_owned(),
-        })? {
-            Frame::Reply {
-                payload: ReplyPayload::FileDeleted,
-                ..
-            } => Ok(()),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("DeleteFile", &other))
-            }
-        }
+        })
     }
 
     /// Reads a small file's contents from the agent's machine.
@@ -314,16 +282,8 @@ impl AgentClient {
     /// Returns an error if the request fails, for example because a process
     /// still has the folder open.
     pub fn delete_folder(&mut self, path: &str) -> io::Result<()> {
-        match self.request(Request::DeleteFolder {
+        self.done(Request::DeleteFolder {
             path: path.to_owned(),
-        })? {
-            Frame::Reply {
-                payload: ReplyPayload::FolderDeleted,
-                ..
-            } => Ok(()),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("DeleteFolder", &other))
-            }
-        }
+        })
     }
 }
