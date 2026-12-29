@@ -428,7 +428,7 @@ fn a_fault_is_a_step_of_its_own_in_a_scenario_of_verbatim_alone() {
         Action::Fault(Fault::Core(CoreFault::PanicHook))
     );
     assert_eq!(scenario.headings(), ["step 1: fault panic-hook"]);
-    for fault in Fault::ALL {
+    for &fault in Fault::ALL {
         let written = format!("fault {}", fault.word());
         assert_eq!(
             Action::parse(&written, &[]).map(|action| action.to_string()),

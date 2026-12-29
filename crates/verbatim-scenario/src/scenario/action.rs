@@ -83,104 +83,97 @@ pub enum Action {
     Unheard(Box<Self>),
 }
 
-/// A fault a `fault` step raises, written as the step names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fault {
+/// Declares [`Fault`] and the faults of each kind, each with its word in a
+/// scenario file: a fault declared is one a step can name.
+macro_rules! faults {
+    ($(
+        $(#[$doc:meta])* $kind:ident:
+        $(#[$of_doc:meta])* $of:ident {
+            $($(#[$one_doc:meta])* $one:ident $word:literal,)+
+        }
+    )+) => {
+        /// A fault a `fault` step raises, written as the step names it.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Fault {
+            $($(#[$doc])* $kind($of),)+
+        }
+
+        impl Fault {
+            /// Every fault.
+            pub const ALL: &'static [Self] = &[$($(Self::$kind($of::$one),)+)+];
+
+            /// Its word in a scenario file.
+            #[must_use]
+            pub const fn word(self) -> &'static str {
+                match self {
+                    $(Self::$kind(fault) => fault.word(),)+
+                }
+            }
+
+            fn parse(written: &str) -> Result<Self, String> {
+                Self::ALL
+                    .iter()
+                    .copied()
+                    .find(|fault| fault.word() == written)
+                    .ok_or_else(|| format!("{written:?} is no fault"))
+            }
+        }
+
+        $(
+            $(#[$of_doc])*
+            #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+            pub enum $of {
+                $($(#[$one_doc])* $one,)+
+            }
+
+            impl $of {
+                /// Its word in a scenario file.
+                #[must_use]
+                pub const fn word(self) -> &'static str {
+                    match self {
+                        $(Self::$one => $word,)+
+                    }
+                }
+            }
+        )+
+    };
+}
+
+faults! {
     /// A fault in Verbatim's Core, raised through its control plane.
-    Core(CoreFault),
+    Core:
+    /// A fault a `fault` step raises in Verbatim's Core through its control
+    /// plane. Each ends Core; the step's speech is what the Core its guardian
+    /// starts in its place says.
+    CoreFault {
+        /// A panic on Core's thread.
+        PanicCore "panic-core",
+        /// A panic on another thread of Core's.
+        PanicThread "panic-thread",
+        /// A panic in Core's keyboard hook.
+        PanicHook "panic-hook",
+        /// An access violation on Core's thread.
+        Crash "crash",
+        /// A fast fail on Core's thread, which runs no handler.
+        FastFail "fast-fail",
+        /// Core's thread stuck, until its guardian ends it.
+        Hang "hang",
+    }
     /// A crash of Verbatim's readers of one kind, raised from outside.
-    Reader(ReaderCrash),
-}
-
-impl Fault {
-    /// Every fault.
-    pub const ALL: [Self; 8] = [
-        Self::Core(CoreFault::PanicCore),
-        Self::Core(CoreFault::PanicThread),
-        Self::Core(CoreFault::PanicHook),
-        Self::Core(CoreFault::Crash),
-        Self::Core(CoreFault::FastFail),
-        Self::Core(CoreFault::Hang),
-        Self::Reader(ReaderCrash::Listener),
-        Self::Reader(ReaderCrash::Outposts),
-    ];
-
-    /// Its word in a scenario file.
-    #[must_use]
-    pub const fn word(self) -> &'static str {
-        match self {
-            Self::Core(fault) => fault.word(),
-            Self::Reader(crash) => crash.word(),
-        }
-    }
-
-    pub(super) fn parse(written: &str) -> Result<Self, String> {
-        Self::ALL
-            .into_iter()
-            .find(|fault| fault.word() == written)
-            .ok_or_else(|| format!("{written:?} is no fault"))
-    }
-}
-
-/// A crash of Verbatim's readers of one kind: an access violation raised
-/// on a new thread of each, so its own unhandled-exception filter ends it
-/// with the exception's code, as any native crash would. Core replaces
-/// each; the step's speech is what the replacement makes Verbatim say,
-/// which for a reader is the error sound of its end's defect line and
-/// nothing more until the next event (ADR 0001, the silent re-take;
-/// `books/dev/src/explanation/design/containment.md`, "What a child's end
-/// causes").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReaderCrash {
-    /// `crash-listener`: the focus listener.
-    Listener,
-    /// `crash-outposts`: every outpost, the one of the program in front
-    /// among them.
-    Outposts,
-}
-
-impl ReaderCrash {
-    /// Its word in a scenario file.
-    #[must_use]
-    pub const fn word(self) -> &'static str {
-        match self {
-            Self::Listener => "crash-listener",
-            Self::Outposts => "crash-outposts",
-        }
-    }
-}
-
-/// A fault a `fault` step raises in Verbatim's Core through its control
-/// plane. Each ends Core; the step's speech is what the Core its guardian
-/// starts in its place says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CoreFault {
-    /// `panic-core`: a panic on Core's thread.
-    PanicCore,
-    /// `panic-thread`: a panic on another thread of Core's.
-    PanicThread,
-    /// `panic-hook`: a panic in Core's keyboard hook.
-    PanicHook,
-    /// `crash`: an access violation on Core's thread.
-    Crash,
-    /// `fast-fail`: a fast fail on Core's thread, which runs no handler.
-    FastFail,
-    /// `hang`: Core's thread stuck, until its guardian ends it.
-    Hang,
-}
-
-impl CoreFault {
-    /// Its word in a scenario file.
-    #[must_use]
-    pub const fn word(self) -> &'static str {
-        match self {
-            Self::PanicCore => "panic-core",
-            Self::PanicThread => "panic-thread",
-            Self::PanicHook => "panic-hook",
-            Self::Crash => "crash",
-            Self::FastFail => "fast-fail",
-            Self::Hang => "hang",
-        }
+    Reader:
+    /// A crash of Verbatim's readers of one kind: an access violation raised
+    /// on a new thread of each, so its own unhandled-exception filter ends it
+    /// with the exception's code, as any native crash would. Core replaces
+    /// each; the step's speech is what the replacement makes Verbatim say,
+    /// which for a reader is the error sound of its end's defect line and
+    /// nothing more until the next event (ADR 0001, the silent re-take;
+    /// `books/dev/src/explanation/design/containment.md`, "What a child's end
+    /// causes").
+    ReaderCrash {
+        /// The focus listener.
+        Listener "crash-listener",
+        /// Every outpost, the one of the program in front among them.
+        Outposts "crash-outposts",
     }
 }
 
