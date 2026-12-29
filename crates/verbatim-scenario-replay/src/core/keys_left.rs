@@ -20,7 +20,7 @@
 //! does, goes with a later one. It is a miss where Core took an item meanwhile and
 //! ended before that later key.
 
-use verbatim_core_shell_logic::act::Act;
+use verbatim_core_shell_logic::act::OwnAct;
 use verbatim_input::ToHook;
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Kind, Sent, Take};
@@ -48,7 +48,7 @@ fn last_posted(process: &Process, thread: ThreadNo) -> Option<u64> {
 /// after that act's, but for a key's record; none where it did not, or wrote
 /// nothing after.
 fn hook_stopped(process: &Process, thread: ThreadNo) -> Option<u64> {
-    let stops = serde_json::to_string(&Act::Hook(ToHook::StopKeys)).ok()?;
+    let stops = serde_json::to_string(&OwnAct::Hook(ToHook::StopKeys)).ok()?;
     let lines = process.threads.get(&thread)?.lines.iter();
     let mut lines = lines.filter_map(|place| process.lines.get(*place));
     lines.find(|line| {

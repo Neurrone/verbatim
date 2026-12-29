@@ -7,14 +7,16 @@ use std::rc::Rc;
 
 use verbatim_config::dialog::{ChangeNumber, Problem, SettingAt, WaitingKeep};
 use verbatim_config::{AwakeSeconds, Settings};
-use verbatim_core::{BuiltInModules, ChildKind, Effect, Input, LaunchTicket, ModulesTicket};
-use verbatim_core_shell_logic::act::{Act, ToAudio};
+use verbatim_core::{
+    BuiltInModules, ChildKind, Effect, Input, LaunchTicket, ModulesTicket, Save, ShellAct, ToAudio,
+};
+use verbatim_core_shell_logic::act::OwnAct;
 use verbatim_core_shell_logic::inbox::{Item, Waking};
 use verbatim_core_shell_logic::serve::{Shell, Taken};
 use verbatim_input::{GestureMap, HookRules, HookTable, KeyUse, TableGeneration, ToHook};
 use verbatim_model::{FocusTextKind, HookForeground, Pid, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
-use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_recording::line::Kind;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::recorder::testing::TestLines as _;
@@ -24,18 +26,59 @@ use verbatim_windows_calls::api::route::Route;
 use super::read_back::Line;
 use super::stop_tests::{CHILD, GENERATION, running_to};
 use super::{Core, State, Stopped};
+use std::sync::Arc;
 
 const OTHER: PeerGeneration = PeerGeneration(RequestNumber(NonZeroU64::MAX));
 
-fn launch(kind: ChildKind) -> Act {
-    Act::Launch {
-        generation: GENERATION,
-        kind,
+/// An act as a test names it: made anew each time it is recorded or done, since one
+/// may carry a ticket, of which there is one.
+#[derive(Clone)]
+struct Act(Arc<dyn Fn() -> Made + Send + Sync>);
+
+/// What an [`Act`] makes.
+#[derive(Debug)]
+enum Made {
+    /// One that the shell is handed whole.
+    Shell(ShellAct),
+    /// One with a method of its own.
+    Own(OwnAct),
+}
+
+impl std::fmt::Debug for Act {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (self.0)().fmt(f)
     }
 }
 
+fn act(make: impl Fn() -> ShellAct + Send + Sync + 'static) -> Act {
+    Act(Arc::new(move || Made::Shell(make())))
+}
+
+fn own(own: OwnAct) -> Act {
+    Act(Arc::new(move || Made::Own(own.clone())))
+}
+
+fn read_modules() -> Act {
+    act(|| ShellAct::ReadModules(ModulesTicket::fixture()))
+}
+
+fn close(generation: PeerGeneration) -> Act {
+    own(OwnAct::ClosePipe(generation))
+}
+
+fn stop_keys() -> Act {
+    own(OwnAct::Hook(ToHook::StopKeys))
+}
+
+fn launch(kind: ChildKind) -> Act {
+    act(move || {
+        let ticket = LaunchTicket::fixture(GENERATION);
+        ShellAct::Launch { ticket, kind }
+    })
+}
+
 fn end(generation: PeerGeneration, why: EndWhy) -> Act {
-    Act::EndChild { generation, why }
+    act(move || ShellAct::EndChild { generation, why })
 }
 
 fn run(created: u64) -> ProcessRun {
@@ -44,53 +87,48 @@ fn run(created: u64) -> ProcessRun {
 }
 
 fn watch(created: u64) -> Act {
-    Act::Watch(run(created))
+    act(move || ShellAct::Watch(run(created)))
 }
 
 fn unwatch(created: u64) -> Act {
-    Act::Unwatch(run(created))
+    act(move || ShellAct::Unwatch(run(created)))
 }
 
 fn view(focus_text: FocusTextKind) -> Act {
-    Act::Hook(ToHook::HookView(Some(HookForeground {
+    own(OwnAct::Hook(ToHook::HookView(Some(HookForeground {
         window: WindowHandle::of::<1>(),
         holds_keys: true,
         focus_text,
         keyboard_thread: None,
         desktop_switches: 0,
-    })))
+    }))))
 }
 
 /// The hook's second table, of `gestures`.
 fn table(gestures: &[(&str, KeyUse)]) -> Act {
-    Act::Hook(ToHook::HookTable(HookTable {
+    own(OwnAct::Hook(ToHook::HookTable(HookTable {
         generation: TableGeneration::FIRST.next(),
         rules: HookRules::of_test(GestureMap::of(gestures)),
-    }))
+    })))
 }
 
 /// Has `core` do `act` by its shell's shared body, as a step of its loop does.
-fn does(core: &mut Core, act: Act) {
-    let effect = match act {
-        Act::Launch { generation, kind } => Effect::Launch(LaunchTicket::fixture(generation), kind),
-        Act::ReadModules => Effect::ReadModules(ModulesTicket::fixture()),
-        Act::EndChild { generation, why } => Effect::EndChild(generation, why),
-        Act::Watch(run) => Effect::Watch(NonEmpty::of(run, [])),
-        Act::Audio(ToAudio::OpenDevice { request, device }) => {
-            Effect::OpenDevice { request, device }
+fn does(core: &mut Core, act: &Act) {
+    let effect = match (act.0)() {
+        Made::Shell(ShellAct::Unwatch(run)) => return takes(core, Item::ProgramExited(run)),
+        Made::Shell(act) => Effect::Act(act),
+        Made::Own(OwnAct::Hook(ToHook::HookTable(table))) => {
+            Effect::KeyTable(Box::new(table.rules))
         }
-        Act::Audio(ToAudio::KeepAwake(seconds)) => Effect::KeepAwake(seconds),
-        Act::Hook(ToHook::HookTable(table)) => Effect::KeyTable(Box::new(table.rules)),
-        Act::Hook(ToHook::HookView(view)) => {
+        Made::Own(OwnAct::Hook(ToHook::HookView(view))) => {
             return Shell::publish(&mut core.shell, view, &core.turns);
         }
-        Act::ClosePipe(generation) => {
+        Made::Own(OwnAct::ClosePipe(generation)) => {
             // Its own child, so that the close is of an open pipe.
             core.shell.launched(generation, CHILD);
             Effect::ClosePipe(LaunchTicket::fixture(generation).launched(|_| ()))
         }
-        Act::Unwatch(run) => return takes(core, Item::ProgramExited(run)),
-        Act::Hook(ToHook::StopKeys) => return takes(core, Item::Quit),
+        Made::Own(OwnAct::Hook(ToHook::StopKeys)) => return takes(core, Item::Quit),
     };
     let applied = core
         .shell
@@ -115,12 +153,15 @@ fn listed(recorded: &[Act], done: &[Act]) -> (usize, usize, bool) {
     let recorded = recorded.to_vec();
     let records = move |recorder: &Recorder| {
         for act in recorded {
-            let _ = recorder.send(act.route(), act);
+            match (act.0)() {
+                Made::Shell(act) => drop(recorder.send(act.route(), act)),
+                Made::Own(act) => drop(recorder.send(act.route(), act)),
+            }
         }
     };
     listed_of(records, |core| {
         for act in done {
-            does(core, act.clone());
+            does(core, act);
         }
     })
 }
@@ -169,17 +210,17 @@ fn acts_done_as_recorded_list_nothing() {
     let recorded = [
         view(FocusTextKind::Field),
         launch(ChildKind::Outpost),
-        Act::ReadModules,
+        read_modules(),
         end(GENERATION, EndWhy::Hung),
         view(FocusTextKind::None),
         end(OTHER, EndWhy::Unwanted),
         watch(1),
         unwatch(1),
-        Act::ClosePipe(OTHER),
+        close(OTHER),
         awake(5),
         device(1, "one"),
         table(&[("kb:a", KeyUse::Held)]),
-        Act::Hook(ToHook::StopKeys),
+        stop_keys(),
     ];
     assert_eq!(listed(&recorded, &recorded), (0, 0, false));
     let [first, ..] = recorded;
@@ -206,18 +247,15 @@ fn an_act_that_differs_departs() {
         ),
         (launch(ChildKind::Listener), launch(ChildKind::Outpost)),
         (view(FocusTextKind::Field), view(FocusTextKind::None)),
-        (view(FocusTextKind::Field), Act::Hook(ToHook::StopKeys)),
+        (view(FocusTextKind::Field), stop_keys()),
         (watch(1), watch(2)),
         (unwatch(1), unwatch(2)),
         (watch(1), unwatch(1)),
         (awake(5), awake(6)),
         (device(1, "one"), device(1, "two")),
         (device(1, "one"), device(2, "one")),
-        (Act::ClosePipe(GENERATION), Act::ClosePipe(OTHER)),
-        (
-            end(GENERATION, EndWhy::Unwanted),
-            Act::ClosePipe(GENERATION),
-        ),
+        (close(GENERATION), close(OTHER)),
+        (end(GENERATION, EndWhy::Unwanted), close(GENERATION)),
     ] {
         let listed = listed(&[recorded], std::slice::from_ref(&done));
         assert_eq!(listed, (0, 1, false), "{done:?}");
@@ -230,16 +268,16 @@ fn an_act_that_differs_departs() {
 fn an_extra_or_a_missing_act_is_listed() {
     for act in [
         launch(ChildKind::Outpost),
-        Act::ReadModules,
+        read_modules(),
         end(GENERATION, EndWhy::Hung),
         view(FocusTextKind::Field),
         watch(1),
         unwatch(1),
-        Act::ClosePipe(GENERATION),
+        close(GENERATION),
         awake(5),
         device(1, "one"),
         table(&[]),
-        Act::Hook(ToHook::StopKeys),
+        stop_keys(),
     ] {
         let (misses, departures, unused) = listed(&[], std::slice::from_ref(&act));
         assert_eq!((misses + departures, unused), (1, false), "{act:?}");
@@ -253,14 +291,17 @@ fn an_extra_or_a_missing_act_is_listed() {
 
 /// That the device is to be kept awake for `seconds`.
 fn awake(seconds: i64) -> Act {
-    Act::Audio(ToAudio::KeepAwake(AwakeSeconds::new(seconds)))
+    act(move || ShellAct::Audio(ToAudio::KeepAwake(AwakeSeconds::new(seconds))))
 }
 
 /// That the device of `id` is to be opened, in this `request`.
 fn device(request: u64, id: &str) -> Act {
     let request = verbatim_protocol::peer::fixtures::request(request);
     let device = verbatim_model::OutputDevice::Chosen(id.to_owned());
-    Act::Audio(ToAudio::OpenDevice { request, device })
+    act(move || {
+        let device = device.clone();
+        ShellAct::Audio(ToAudio::OpenDevice { request, device })
+    })
 }
 
 /// The settings a test's Core saves.
@@ -292,10 +333,7 @@ fn saves_for(
     };
     listed_of(records, |core| {
         for _ in 0..saves {
-            let save = Effect::Save {
-                settings: Box::new(german()),
-                keep: keep.cloned(),
-            };
+            let save = Effect::Act(ShellAct::Save(Save::new(Box::new(german()), keep.cloned())));
             let applied = core
                 .shell
                 .apply(save, Time(0), &core.turns, &mut Vec::new());
@@ -379,10 +417,13 @@ fn the_modules_read_are_taken_for_a_read_that_core_asked() {
     ] } } });
     let item = || serde_json::from_value::<Item<Line>>(line.clone()).unwrap();
     let records = |recorder: &Recorder| {
-        let _ = recorder.send(Route::CoreToLoader, Act::ReadModules);
+        let _ = recorder.send(
+            Route::CoreToLoader,
+            ShellAct::ReadModules(ModulesTicket::fixture()),
+        );
     };
     let listed = listed_of(records, |core| {
-        does(core, Act::ReadModules);
+        does(core, &read_modules());
         let State::Running(reducer) = &core.state else {
             panic!("it runs: {:?}", core.state);
         };
@@ -408,8 +449,8 @@ fn the_modules_read_are_taken_for_a_read_that_core_asked() {
 /// later message to it.
 #[test]
 fn a_close_earlier_in_its_turn_is_listed() {
-    let recorded = [launch(ChildKind::Outpost), Act::ClosePipe(OTHER)];
-    let done = [Act::ClosePipe(OTHER), launch(ChildKind::Outpost)];
+    let recorded = [launch(ChildKind::Outpost), close(OTHER)];
+    let done = [close(OTHER), launch(ChildKind::Outpost)];
     let (misses, departures, _) = listed(&recorded, &done);
     assert!(misses + departures > 0);
 }

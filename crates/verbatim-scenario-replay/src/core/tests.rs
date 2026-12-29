@@ -8,7 +8,7 @@ use verbatim_recording::recorder::testing::by;
 use verbatim_windows_calls::api::route::Route;
 
 use verbatim_config::Loaded;
-use verbatim_core::{Effect, Input, Open, Reducer, ReducerStart};
+use verbatim_core::{Effect, Input, Open, Reducer, ReducerStart, ShellAct};
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::serve::Shell;
 use verbatim_model::Pid;
@@ -270,7 +270,7 @@ fn listener_pipe(core: &Core) -> Open {
     let mut reducer = Reducer::new(Time(0), ReducerStart::of_test());
     let effects = reducer.step(Input::Time, Time(0)).into_effects();
     let ticket = effects.into_iter().find_map(|effect| {
-        if let Effect::Launch(ticket, _) = effect {
+        if let Effect::Act(ShellAct::Launch { ticket, .. }) = effect {
             Some(ticket)
         } else {
             None

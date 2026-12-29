@@ -4,14 +4,11 @@
 
 use std::convert::Infallible;
 
-use verbatim_config::Settings;
-use verbatim_config::dialog::{ToDialog, WaitingKeep};
+use verbatim_config::dialog::ToDialog;
 use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core::Exit;
-use verbatim_core::{
-    ChildKind, DumpAnswer, Idleness, LaunchTicket, ModulesTicket, ReloadAnswer, Reply, ToChild,
-};
-use verbatim_core_shell_logic::act::{Acted, ToAudio};
+use verbatim_core::{DumpAnswer, Idleness, ReloadAnswer, Reply, ShellAct, Tell, Ticketed, ToChild};
+use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::inbox::{Read, Stop};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
 use verbatim_core_shell_logic::recording::RecordingAct;
@@ -21,7 +18,6 @@ use verbatim_input::{TableGeneration, ToHook};
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_log::{Category, SpanKind};
 use verbatim_model::{HookForeground, Pid, TraceId};
-use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
@@ -60,8 +56,27 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.table_generation()
     }
 
-    fn hook(&mut self, told: ToHook, _: Acted) {
-        self.devices.hook(told);
+    fn act(&mut self, act: Acted<ShellAct>, by: &impl Hands) {
+        match act.into_parts().0 {
+            ShellAct::Launch { ticket, kind } => {
+                let recording = self.facts.recording.folder().cloned();
+                (self.launcher).launch(ticket, kind, recording, self.inbox.outside());
+            }
+            ShellAct::ReadModules(ticket) => self.loader.read(ticket, self.inbox.outside()),
+            ShellAct::EndChild { generation, why } => self.end_process(generation, why),
+            ShellAct::Watch(run) => self.watch_run(run, by),
+            ShellAct::Unwatch(run) => self.end_watch(run),
+            ShellAct::Save(save) => {
+                let (settings, keep) = save.into_parts();
+                let waits = keep.map(|keep| Waits::new(keep, self.inbox.outside()));
+                self.saver.save(*settings, waits);
+            }
+            ShellAct::Audio(told) => self.devices.audio(told),
+        }
+    }
+
+    fn hook(&mut self, told: Acted<ToHook>) {
+        self.devices.hook(told.into_parts().0);
     }
 
     /// Each effect of a trace's is made under it, so that every line its
@@ -95,7 +110,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         Ok(self.devices.tell_dialog(told))
     }
 
-    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Exit> {
+    fn ticket<T: Ticketed>(&mut self, named: T) -> Result<T, Exit> {
         Ok(named)
     }
 
@@ -128,34 +143,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.let_go(generation, pid, read);
     }
 
-    fn watch(&mut self, run: ProcessRun, _: Acted, by: &impl Hands) {
-        self.watch_run(run, by);
-    }
-
-    fn unwatch(&mut self, run: ProcessRun, _: Acted) {
-        self.end_watch(run);
-    }
-
-    fn close(
-        &mut self,
-        generation: PeerGeneration,
-        _: Acted,
-        by: &impl Hands,
-    ) -> Result<(), NotOpen> {
-        self.close_pipe(generation, by)
-    }
-
-    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind, _: Acted) {
-        let recording = self.facts.recording.folder().cloned();
-        (self.launcher).launch(ticket, kind, recording, self.inbox.outside());
-    }
-
-    fn read_modules(&mut self, ticket: ModulesTicket, _: Acted) {
-        self.loader.read(ticket, self.inbox.outside());
-    }
-
-    fn modules_ticket(&mut self, named: ModulesTicket) -> Result<ModulesTicket, Exit> {
-        Ok(named)
+    fn close(&mut self, closing: Acted<PeerGeneration>, by: &impl Hands) -> Result<(), NotOpen> {
+        self.close_pipe(closing.into_parts().0, by)
     }
 
     fn write(
@@ -182,21 +171,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.speak(told, by);
     }
 
-    fn save(&mut self, settings: Settings, keep: Option<WaitingKeep>, _: Acted) {
-        let waits = keep.map(|keep| Waits::new(keep, self.inbox.outside()));
-        self.saver.save(settings, waits);
-    }
-
     fn play(&mut self, sound: EventSound) {
         self.devices.play(sound);
-    }
-
-    fn audio(&mut self, told: ToAudio, _: Acted) {
-        self.devices.audio(told);
-    }
-
-    fn end_child(&mut self, generation: PeerGeneration, why: EndWhy, _: Acted) {
-        self.end_process(generation, why);
     }
 
     /// Core ends now with none of its exit's drains: the hook's records are written
@@ -263,14 +239,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
                 ?os_error,
                 "Windows refused the post of a key of the hook's to Core; it came with a later key"
             ),
-            Told::Decided(decision) => crate::log::decision(&decision),
-            Told::Gesture(raised) => crate::log::gesture(&raised),
+            Told::Core(Tell::Decided(_, decision)) => crate::log::decision(&decision),
+            Told::Core(Tell::Gesture(_, raised)) => crate::log::gesture(&raised),
             // `Decision::Exited` has logged the exit. A plane gone means the
             // process is ending, here and at an entry's start.
-            Told::OutpostEnded(program, end) => {
+            Told::Core(Tell::OutpostEnded(program, end)) => {
                 let _ = self.frames.post(Broadcast::outpost_ended(program, end));
             }
-            Told::Started(started) => {
+            Told::Core(Tell::Started(started)) => {
                 let _ = self.frames.post(crate::control::job_frame(started));
             }
             Told::Opened(generation, run, opened) => log_opened(generation, run, &opened),

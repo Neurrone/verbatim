@@ -25,7 +25,7 @@ use super::drain::{SWITCHED, answers_object, under_top};
 use super::rig::{Did, Rig};
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::work::{FocusWindowRead, WorkDone};
-use crate::{BuiltInModules, GoodModule, Input, Peer, ReadModule};
+use crate::{BuiltInModules, GoodModule, Input, Peer, Posted, ReadModule};
 
 /// The work that reads the window NVDA's `objectWithFocus` starts from.
 pub(super) const READS: &str = "work FocusWindow(Focus)";
@@ -113,7 +113,7 @@ pub(super) fn program(class: &str) -> FocusWindowRead {
 pub(super) fn started() -> (Rig, Did) {
     let mut rig = Rig::pooled();
     rig.listening();
-    let did = rig.step(Input::Hooked);
+    let did = rig.step(Input::Posted(Posted::Hooked));
     (rig, did)
 }
 
@@ -131,7 +131,7 @@ fn the_startup_reads_the_focus_window_once_readiness_but_the_focus_holds() {
     finds_none(&mut rig);
     rig.pass(Duration::from_secs(1)).nothing();
     assert!(!rig.reducer.status().ready());
-    rig.step(Input::Hooked).nothing();
+    rig.step(Input::Posted(Posted::Hooked)).nothing();
 }
 
 /// A window gone at the startup's first read is followed by one more, whose
@@ -250,7 +250,7 @@ fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
     rig.listening();
     rig.step(super::effects::runs(fixtures::request(1), ids::ESPEAK))
         .nothing();
-    let did = rig.step(Input::Hooked);
+    let did = rig.step(Input::Posted(Posted::Hooked));
     assert_eq!(did, [READS]);
     let did = answered(&mut rig, program("RAIL_WINDOW"));
     assert_eq!(did, FOCUS_READ);
@@ -320,7 +320,7 @@ fn a_module_that_failed_is_said_after_the_recordings_announcement() {
         rig.listening();
         rig.step(super::effects::runs(fixtures::request(1), ids::ESPEAK))
             .nothing();
-        assert_eq!(rig.step(Input::Hooked), [READS]);
+        assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
         assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
         rig.read.take().expect("a read was asked");
         let did = draws(&mut rig, 20, super::drain::ids(9, -4, 0));
@@ -428,7 +428,7 @@ fn a_synthesizer_fallen_back_to_is_said_before_the_first_focus_or_in_turn_after_
             rig.step(answer.take().expect("once")).nothing();
             assert_eq!(rig.read(|core| core.reducer.owes_nothing()), !said);
         }
-        assert_eq!(rig.step(Input::Hooked), [READS]);
+        assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
         assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
         rig.read.take().expect("a read was asked");
         let did = draws(&mut rig, 20, super::drain::ids(9, -4, 0));

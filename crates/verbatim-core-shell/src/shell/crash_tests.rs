@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 use verbatim_recording::recorder::testing::by;
 
-use verbatim_core::{ChildKind, Effect, Input, LaunchTicket, Open};
+use verbatim_core::{ChildKind, Effect, Input, LaunchTicket, Open, Posted, ShellAct};
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_process::crash::{CrashLink, CrashWatch, Snapshot};
 use verbatim_process::guardian::job::{Access, ProcessHandle};
@@ -73,7 +73,10 @@ fn generation(number: u64) -> PeerGeneration {
 fn launched(shell: &mut TestShell, child: PeerGeneration) -> (Open, ProcessHandle) {
     apply(
         shell,
-        Effect::Launch(LaunchTicket::fixture(child), ChildKind::Listener),
+        Effect::Act(ShellAct::Launch {
+            ticket: LaunchTicket::fixture(child),
+            kind: ChildKind::Listener,
+        }),
     );
     let (open, pid) = until(shell, |input| {
         if let Input::Launched(open, pid) = input {
@@ -191,7 +194,13 @@ fn a_hung_child_leaves_its_stacks_as_core_ends_it() {
     let folder = TempFolder::new("core-shell-hung");
     let mut shell = shell(&folder);
     let (open, process) = launched(&mut shell, generation(1));
-    apply(&mut shell, Effect::EndChild(generation(1), EndWhy::Hung));
+    apply(
+        &mut shell,
+        Effect::Act(ShellAct::EndChild {
+            generation: generation(1),
+            why: EndWhy::Hung,
+        }),
+    );
     // Its pipe still open, so that only Core ends it.
     assert!(process.wait_exit(BOUND).expect("the wait"), "it is ended");
     exited(&mut shell, open);
@@ -211,7 +220,13 @@ fn a_hung_child_with_no_link_is_ended_and_leaves_its_trace_alone() {
         end: WritingEnd::Broken,
     };
     shell.table.insert(generation(1), writer, child);
-    apply(&mut shell, Effect::EndChild(generation(1), EndWhy::Hung));
+    apply(
+        &mut shell,
+        Effect::Act(ShellAct::EndChild {
+            generation: generation(1),
+            why: EndWhy::Hung,
+        }),
+    );
     assert!(process.wait_exit(BOUND).expect("the wait"), "it is ended");
     shell
         .close_pipe(generation(1), &by())
@@ -268,7 +283,7 @@ fn a_launch_that_comes_as_core_exits_holds_it_for_no_snapshot() {
             crate::launch::Resources::of_parts(commands, messages, child, ChildKind::Listener);
         let ticket = LaunchTicket::fixture(generation(1));
         for item in [
-            super::Item::Hooked,
+            super::Item::Posted(Posted::Hooked),
             super::Item::Launched(ticket, resources),
         ] {
             shell.inbox.outside().send(item);

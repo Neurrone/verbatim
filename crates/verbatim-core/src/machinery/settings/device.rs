@@ -17,7 +17,7 @@ use verbatim_protocol::peer::RequestNumber;
 use verbatim_settings::ConfigValue;
 use verbatim_settings::dialog::{Change, ChangeNumber, Problem, SettingAt, WaitingKeep};
 
-use crate::machinery::reducer::{Decision, Effect, Shared};
+use crate::machinery::reducer::{Decision, Effect, Shared, ShellAct, ToAudio};
 
 /// The audio device that the audio thread was asked to open, until it answers.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -82,7 +82,11 @@ impl Shared {
                     number,
                     device: device.clone(),
                 });
-                self.effects.push(Effect::OpenDevice { request, device });
+                self.effects
+                    .push(Effect::Act(ShellAct::Audio(ToAudio::OpenDevice {
+                        request,
+                        device,
+                    })));
             }
         }
     }

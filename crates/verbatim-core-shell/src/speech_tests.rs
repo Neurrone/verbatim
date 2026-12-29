@@ -31,6 +31,7 @@ use verbatim_windows_calls::api::{At, Untaken};
 use super::telling::Told;
 use super::*;
 use crate::shell::{CoreInbox, Item};
+use verbatim_core::Posted;
 
 #[path = "speech/again_tests.rs"]
 mod again;
@@ -423,7 +424,7 @@ fn each_device_asked_for_is_answered_once_the_mixer_stopped_or_not() {
         rig.speech.audio(&ToAudio::OpenDevice { request, device });
     };
     let answered = |rig: &mut Rig| match rig.item() {
-        Item::DeviceOpened { request, opened } => (request.0.get(), opened),
+        Item::Posted(Posted::DeviceOpened { request, opened }) => (request.0.get(), opened),
         other => panic!("{other:?}"),
     };
     asks(&mut rig, 1);

@@ -3,11 +3,10 @@
 
 use std::convert::Infallible;
 
-use verbatim_config::dialog::{
-    ChangeNumber, FromDialog, SaveFailure, SaveOutcome, ToDialog, WaitingKeep,
-};
+use verbatim_config::dialog::ToDialog;
 use verbatim_core::{
-    ChildKind, DumpAnswer, Idleness, Input, LaunchTicket, Leaving, ReloadAnswer, Reply, ToChild,
+    ChildKind, DumpAnswer, Exit, Idleness, Input, LaunchTicket, Leaving, Posted, ReloadAnswer,
+    Reply, ShellAct, Ticketed, ToChild,
 };
 use verbatim_input::FromHook;
 use verbatim_input::{TableGeneration, ToHook};
@@ -28,21 +27,19 @@ use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::take;
-use crate::act::{Acted, ToAudio};
+use crate::act::Acted;
 use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Stop, Waking};
 use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::recording::{Recording, RecordingAct};
 use crate::serve::{Lost, Steps, Taken};
 use crate::start::Ignored;
 use crate::{Composing, ExitRead};
-use verbatim_core::{Exit, ModulesTicket};
 
 #[derive(Debug)]
 pub(crate) enum Noted {}
 
 impl Parts for Noted {
-    type Ticket = LaunchTicket;
-    type ModulesTicket = ModulesTicket;
+    type Ticket<T: Ticketed> = T;
     type Launched = LaunchedChild;
     type Exit = PeerGeneration;
     type Lost = Lost;
@@ -254,8 +251,13 @@ impl Outside for Noting {
         TableGeneration::FIRST
     }
 
-    fn hook(&mut self, told: ToHook, _: Acted) {
-        match told {
+    fn act(&mut self, act: Acted<ShellAct>, _: &impl Hands) {
+        let (act, _) = act.into_parts();
+        self.see(act);
+    }
+
+    fn hook(&mut self, told: Acted<ToHook>) {
+        match told.into_parts().0 {
             ToHook::HookView(_) => panic!("no item or effect publishes"),
             ToHook::HookTable(table) => self.see(format_args!("table {}", table.generation)),
             ToHook::StopKeys => self.see(format_args!("stop keys")),
@@ -293,7 +295,7 @@ impl Outside for Noting {
         Ok(MenuPosted::Taken)
     }
 
-    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Exit> {
+    fn ticket<T: Ticketed>(&mut self, named: T) -> Result<T, Exit> {
         Ok(named)
     }
 
@@ -319,29 +321,9 @@ impl Outside for Noting {
         self.see(format_args!("ended {}", pid.get()));
     }
 
-    fn unwatch(&mut self, run: ProcessRun, _: Acted) {
-        self.see(format_args!("unwatch {}", run.pid.get()));
-    }
-
-    fn watch(&mut self, run: ProcessRun, _: Acted, _: &impl Hands) {
-        self.see(format_args!("watch {}", run.pid.get()));
-    }
-
-    fn close(&mut self, _: PeerGeneration, _: Acted, _: &impl Hands) -> Result<(), NotOpen> {
+    fn close(&mut self, _: Acted<PeerGeneration>, _: &impl Hands) -> Result<(), NotOpen> {
         self.see(format_args!("close"));
         if self.open { Ok(()) } else { Err(NotOpen) }
-    }
-
-    fn launch(&mut self, _: LaunchTicket, kind: ChildKind, _: Acted) {
-        self.see(kind);
-    }
-
-    fn read_modules(&mut self, _: ModulesTicket, _: Acted) {
-        self.see("read modules");
-    }
-
-    fn modules_ticket(&mut self, named: ModulesTicket) -> Result<ModulesTicket, Exit> {
-        Ok(named)
     }
 
     fn write(
@@ -380,21 +362,9 @@ impl Outside for Noting {
             .extend(items.into_iter().flatten().filter_map(gain));
     }
 
-    fn save(&mut self, settings: verbatim_config::Settings, keep: Option<WaitingKeep>, _: Acted) {
-        self.see(format_args!("save {settings:?} for {keep:?}"));
-    }
-
     fn play(&mut self, sound: EventSound) {
         self.see(sound.indication());
         self.gains.push(sound.cue().gain.into());
-    }
-
-    fn audio(&mut self, told: ToAudio, _: Acted) {
-        self.see(told);
-    }
-
-    fn end_child(&mut self, _: PeerGeneration, why: EndWhy, _: Acted) {
-        self.see(why);
     }
 
     fn lost(&mut self, _: Lost) -> Result<Lost, Exit> {
@@ -492,16 +462,23 @@ fn an_exit_for_no_closing_child_is_a_defect_alone() {
     );
 }
 
-/// What the settings dialog says, and the saver's and the audio thread's words on its
-/// changes, are the reducer's as they came.
+/// What another thread posts is the reducer's as it came, and what the GUI could not
+/// do is said.
 #[test]
-fn the_dialogs_items_are_the_reducers() {
+fn what_is_posted_is_the_reducers_as_it_came() {
     let taken = |item| Noting::new(ExitRead::Code(0), false).takes(Waking::Item(item));
-    let (inputs, _) = taken(Item::Dialog(FromDialog::Cancel));
-    assert!(
-        matches!(inputs.as_slice(), [Input::Dialog(FromDialog::Cancel)]),
-        "{inputs:?}"
-    );
+    let request = verbatim_protocol::peer::fixtures::request(3);
+    for opened in [true, false] {
+        let (inputs, seen) = taken(Item::Posted(Posted::DeviceOpened { request, opened }));
+        assert!(
+            matches!(
+                inputs.as_slice(),
+                [Input::Posted(Posted::DeviceOpened { request: of, opened: came })] if (*of, *came) == (request, opened)
+            ),
+            "{inputs:?}"
+        );
+        assert_eq!(seen, Vec::<String>::new());
+    }
     let (inputs, _) = taken(Item::BlockedByBox);
     assert!(
         matches!(
@@ -510,28 +487,6 @@ fn the_dialogs_items_are_the_reducers() {
         ),
         "{inputs:?}"
     );
-    let waited = verbatim_protocol::peer::NonEmpty::one(WaitingKeep::Whole(ChangeNumber(
-        std::num::NonZeroU64::MIN,
-    )));
-    let (inputs, _) = taken(Item::Saved {
-        keeps: waited.clone(),
-        written: SaveOutcome::Failed(SaveFailure::Other),
-    });
-    assert!(
-        matches!(inputs.as_slice(), [Input::Saved { keeps, written: SaveOutcome::Failed(SaveFailure::Other) }] if *keeps == waited),
-        "{inputs:?}"
-    );
-    let request = verbatim_protocol::peer::fixtures::request(3);
-    for opened in [true, false] {
-        let (inputs, _) = taken(Item::DeviceOpened { request, opened });
-        assert!(
-            matches!(
-                inputs.as_slice(),
-                [Input::DeviceOpened { request: of, opened: came }] if (*of, *came) == (request, opened)
-            ),
-            "{inputs:?}"
-        );
-    }
 }
 
 /// Each quit stops the hook, and says how Core leaves.
@@ -563,13 +518,16 @@ fn an_item_of_the_shells_own_steps_only_what_the_reducer_is_told() {
     assert_eq!(seen, ["WakeRefused { os_error: Some(8) }"]);
     let (inputs, seen) = taken(Waking::Item(Item::Strayed(generation())));
     assert!(inputs.is_empty(), "{inputs:?}");
-    assert_eq!(seen, ["close", "Unwanted"]);
+    let why = EndWhy::Unwanted;
+    let generation = generation();
+    let ended = ShellAct::EndChild { generation, why };
+    assert_eq!(seen, ["close".to_owned(), format!("{ended:?}")]);
     let (inputs, seen) = taken(Waking::Item(Item::ProgramExited(RUN)));
     assert!(
         matches!(inputs.as_slice(), [Input::ProgramExited(run)] if *run == RUN),
         "{inputs:?}"
     );
-    assert_eq!(seen, ["unwatch 7"]);
+    assert_eq!(seen, [format!("{:?}", ShellAct::Unwatch(RUN))]);
 }
 
 /// Finalizing a recording reads a launch's item by its text alone, so it knows

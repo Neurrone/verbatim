@@ -35,8 +35,8 @@ use crate::tests::speech_tries;
 use crate::tests::switching;
 use crate::tests::{APP, rig};
 use crate::{
-    Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Press, Pressed, Restoring, Speech,
-    TextPos, probe,
+    Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Posted, Press, Pressed, Restoring,
+    Speech, TextPos, probe,
 };
 
 /// The rig `make` makes, twice: the first kept, the second given the
@@ -381,7 +381,10 @@ fn the_messages_owed_and_core_ready() {
         r#""SynthesizerNotStarted""#,
     ];
     let (mut kept, mut restored) = twins(owed, &both);
-    let hooked = alike(kept.step(Input::Hooked), restored.step(Input::Hooked));
+    let hooked = alike(
+        kept.step(Input::Posted(Posted::Hooked)),
+        restored.step(Input::Posted(Posted::Hooked)),
+    );
     assert_eq!(hooked, ["work FocusWindow(Focus)"]);
     ends_alike(&mut kept, &mut restored);
     // The answer to come is kept too: Core is ready once it comes.
@@ -390,7 +393,10 @@ fn the_messages_owed_and_core_ready() {
         rig.synthesizer = crate::tests::rig::Synthesizer::Awaited;
         let mut rig = rig.pool_up("apply speech espeak, onecore");
         rig.listening();
-        assert_eq!(rig.step(Input::Hooked), ["work FocusWindow(Focus)"]);
+        assert_eq!(
+            rig.step(Input::Posted(Posted::Hooked)),
+            ["work FocusWindow(Focus)"]
+        );
         crate::tests::startup::finds_none(&mut rig);
         let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
         rig.change(commit).nothing();
@@ -464,7 +470,10 @@ fn the_messages_owed_and_core_ready() {
     let ready = || {
         let mut rig = Rig::pooled();
         rig.listening();
-        assert_eq!(rig.step(Input::Hooked), ["work FocusWindow(Focus)"]);
+        assert_eq!(
+            rig.step(Input::Posted(Posted::Hooked)),
+            ["work FocusWindow(Focus)"]
+        );
         crate::tests::startup::finds_none(&mut rig);
         let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
         assert_eq!(rig.change(commit), ["ready"]);

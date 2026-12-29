@@ -8,7 +8,7 @@ use verbatim_protocol::peer::{PeerGeneration, fixtures};
 use super::APP;
 use super::inputs::ask;
 use super::rig::Rig;
-use crate::{AppOutpost, Input, Peer};
+use crate::{AppOutpost, Input, Peer, Posted};
 
 /// The pool's outposts that are up, oldest first.
 pub(super) fn pooled(rig: &Rig) -> Vec<PeerGeneration> {
@@ -98,12 +98,15 @@ fn the_pool_waits_for_verbatims_own_outpost() {
 fn core_says_it_is_ready_once_when_its_five_facts_hold() {
     let mut rig = Rig::pooled();
     rig.listening();
-    assert_eq!(rig.step(Input::Hooked), ["work FocusWindow(Focus)"]);
+    assert_eq!(
+        rig.step(Input::Posted(Posted::Hooked)),
+        ["work FocusWindow(Focus)"]
+    );
     super::startup::finds_none(&mut rig);
     let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
     assert_eq!(rig.change(commit), ["ready"]);
     rig.change(commit).nothing();
-    rig.step(Input::Hooked).nothing();
+    rig.step(Input::Posted(Posted::Hooked)).nothing();
 }
 
 /// None of the facts alone, nor all but the hook's, makes it ready.
@@ -113,7 +116,7 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
     // Its own outpost is not up, so neither is the pool.
     let mut rig = Rig::listening_with(&[]);
-    rig.step(Input::Hooked).nothing();
+    rig.step(Input::Posted(Posted::Hooked)).nothing();
     rig.change(commit).nothing();
     // The hook is not installed.
     let mut rig = Rig::pooled();
@@ -121,12 +124,12 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     rig.change(commit).nothing();
     // No listener has answered its registration.
     let mut rig = Rig::pooled();
-    rig.step(Input::Hooked).nothing();
+    rig.step(Input::Posted(Posted::Hooked)).nothing();
     rig.change(commit).nothing();
     assert_eq!(rig.ready(Peer::Listener), ["ready"]);
     // Its listener is up, but has yet to answer its registration.
     let mut rig = Rig::pooled();
-    rig.step(Input::Hooked).nothing();
+    rig.step(Input::Posted(Posted::Hooked)).nothing();
     rig.change(commit).nothing();
     assert_eq!(super::peers::starts(&mut rig), super::peers::opening());
     assert_eq!(
@@ -146,7 +149,7 @@ fn core_is_not_ready_while_the_pool_has_fewer_than_two_up() {
     assert_eq!(rig.step(Input::PipeEnded(ends)), ["close unassigned"]);
     assert_eq!(rig.reducer.pool(), (2, 1));
     rig.listening();
-    rig.step(Input::Hooked).nothing();
+    rig.step(Input::Posted(Posted::Hooked)).nothing();
     rig.change(commit).nothing();
     let exited = Input::Exited(ends, ChildEnd::Deliberate(ReaderEnd::PipeClosed));
     let ready = ["launch Outpost", "ready"];

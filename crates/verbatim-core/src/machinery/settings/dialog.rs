@@ -3,7 +3,7 @@
 //!
 //! A [`Keep`](How::Keep) is judged whole. With any problem nothing of it is taken
 //! and it is answered at once; otherwise all of it is in the settings file in the
-//! same step, and the answer comes with the saver's word ([`Input::Saved`]), which
+//! same step, and the answer comes with the saver's word ([`Posted::Saved`]), which
 //! names it, so Core keeps no list of those that wait. It is saved though it
 //! changes nothing, so that one after a failed save tries again. It keeps every
 //! try too, and waits for speech at none.
@@ -27,7 +27,7 @@
 //! The command that saves the settings ([`Cx::save_configuration`]) waits for the
 //! saver's word as a keep does, and is told of it by speech or by a box.
 //!
-//! [`Input::Saved`]: crate::Input::Saved
+//! [`Posted::Saved`]: crate::Posted::Saved
 
 use std::borrow::Cow;
 

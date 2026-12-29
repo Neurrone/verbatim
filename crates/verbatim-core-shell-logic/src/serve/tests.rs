@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use verbatim_control_protocol::{CommittedFocus, QueueReport};
 use verbatim_core::{
-    ChildKind, Effect, Exit, Input, Integrity, Leaving, Reducer, ReducerStart, Status, Wake, probe,
-    sim,
+    ChildKind, Effect, Exit, Input, Integrity, Leaving, Posted, Reducer, ReducerStart, ShellAct,
+    Status, Tell, Wake, probe, sim,
 };
 use verbatim_input::HookedKey;
 use verbatim_model::{HookForeground, Pid};
@@ -71,10 +71,13 @@ pub(crate) fn started<R>(body: impl FnOnce(Turn<'_, LiveTurns<Still>>) -> R) -> 
     body(turn)
 }
 
-/// The kind of `effect`, as it is shown; of what is asked of speech, the ask's.
+/// The kind of `effect`, as it is shown; of what is asked of speech, done or told, its
+/// own.
 fn kind(effect: &Effect) -> String {
     let shown = match effect {
         Effect::Speech(ask) => format!("{ask:?}"),
+        Effect::Act(act) => format!("{act:?}"),
+        Effect::Tell(told) => format!("{told:?}"),
         effect => format!("{effect:?}"),
     };
     let kind = shown.chars().take_while(|c| c.is_alphanumeric());
@@ -111,9 +114,13 @@ impl Shell for Recording {
         {
             inline.push(Input::RefusedHung(number));
         }
-        let name = if let Effect::Launch(_, ChildKind::Listener) = &effect {
+        let name = if let Effect::Act(ShellAct::Launch {
+            kind: ChildKind::Listener,
+            ..
+        }) = &effect
+        {
             "Launch(Listener)".to_owned()
-        } else if let Effect::Log(_, decision) = &effect {
+        } else if let Effect::Tell(Tell::Decided(_, decision)) = &effect {
             format!("Log({decision:?})")
         } else {
             kind(&effect)
@@ -258,7 +265,7 @@ fn with_an_outpost() -> Reducer {
     });
     let opened = stepped(opens.expect("its own program's opening"));
     let launch = opened.into_iter().find_map(|effect| {
-        if let Effect::Launch(ticket, _) = effect {
+        if let Effect::Act(ShellAct::Launch { ticket, .. }) = effect {
             Some(ticket)
         } else {
             None
@@ -333,7 +340,7 @@ impl Shell for Launching {
         _: &impl Sends,
         inline: &mut Vec<Input>,
     ) -> Result<(), Exit> {
-        if let Effect::Launch(ticket, _) = effect {
+        if let Effect::Act(ShellAct::Launch { ticket, .. }) = effect {
             let strays = Arc::clone(&self.strays);
             let open = ticket.launched(move |_| {
                 strays.fetch_add(1, Ordering::Relaxed);
@@ -497,7 +504,7 @@ fn cores_exit_stops_the_loop() {
     let ended = started(|turn| serve(&mut reducer, &mut shell, turn));
     assert!(matches!(ended, Ended::Exited(Exits)), "{ended:?}");
     assert_eq!(reducer.taken(), ["Time", "Quit(Quit)"]);
-    assert_eq!(shell.applied, ["Log", "ReleaseAtExit", "StopAllSpeech"]);
+    assert_eq!(shell.applied, ["Decided", "ReleaseAtExit", "StopAllSpeech"]);
 }
 
 /// A thread is shown by its name, or as unnamed with its id, as a
@@ -571,9 +578,14 @@ impl Waits for PanicsAtTheErrorSound {
 fn a_panic_with_controls_release_deferred_sends_it() {
     let ([down, pressed, released], keys) = sim::unsent_keys(Time(1_000));
     let mut shell = PanicsAtTheErrorSound {
-        wakes: [down, pressed, released, Input::ErrorLogged(None)]
-            .map(came)
-            .into(),
+        wakes: [
+            down,
+            pressed,
+            released,
+            Input::Posted(Posted::ErrorLogged { line: None }),
+        ]
+        .map(came)
+        .into(),
     };
     let reducer = a_reducer();
     let (ended, reducer) = started(|turn| serve_to_end(reducer, &mut shell, turn));

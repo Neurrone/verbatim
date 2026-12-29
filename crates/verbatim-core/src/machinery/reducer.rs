@@ -2,6 +2,7 @@
 //! reducer's own records, and then runs the queue's jobs until each waits
 //! (ADR 0007, "The rewrite", "How a feature's control flow is written").
 
+mod acts;
 mod arrivals;
 mod calls;
 mod check;
@@ -40,7 +41,6 @@ use super::queue::Jobs;
 use super::queue::{Arrival, Awaiting};
 use super::rules::reload::Reload;
 use super::rules::{self, BuiltInModules};
-use super::settings::dialog;
 use super::settings::speech::SpeechSettings;
 use super::tickets::{Notice, Timers, Wake, after};
 use super::{applications, message};
@@ -53,6 +53,7 @@ pub use self::check::InUse;
 #[cfg(test)]
 pub(crate) use verbatim_protocol::peer::end::{SHUTDOWN_LIMIT, TERMINATED_BOUND};
 
+pub use acts::{Posted, Save, ShellAct, Tell, Ticketed, ToAudio};
 pub use decisions::{
     Decision, Defect, Dropped, NoDialogText, NoObject, NotKept, PlanFault, Refusal, Severity,
     WatchEnd,
@@ -409,8 +410,9 @@ impl Shared {
 impl Shared {
     /// Has Core's shell watch `runs` for their exits, which it tells as
     /// [`Input::ProgramExited`].
-    pub(super) fn watch_runs(&mut self, runs: NonEmpty<ProcessRun>) {
-        self.effects.push(Effect::Watch(runs));
+    pub(super) fn watch_runs(&mut self, runs: &NonEmpty<ProcessRun>) {
+        let watched = runs.iter().map(|run| Effect::Act(ShellAct::Watch(*run)));
+        self.effects.extend(watched);
     }
 }
 
@@ -619,12 +621,14 @@ impl Shared {
     /// gone, which no trace is known for. A job has a trace, so it cannot
     /// call this.
     pub(in crate::machinery) fn log_own(&mut self, decision: Decision) {
-        self.effects.push(Effect::Log(None, decision));
+        self.effects
+            .push(Effect::Tell(Tell::Decided(None, decision)));
     }
 
     /// Logs a decision on the trace `trace`.
     pub(in crate::machinery) fn log_of(&mut self, trace: TraceId, decision: Decision) {
-        self.effects.push(Effect::Log(Some(trace), decision));
+        self.effects
+            .push(Effect::Tell(Tell::Decided(Some(trace), decision)));
     }
 
     /// Begins a trace at this step, as `began` says.
@@ -685,11 +689,7 @@ impl Shared {
             Input::Opened(generation, run, integrity) => self.opened(generation, run, integrity),
             Input::Unopened(generation, why) => self.unopened(generation, why),
             Input::Exited(generation, end) => self.exited(generation, end),
-            Input::Hooked => {
-                if let Readiness::Waiting { hooked, .. } = &mut self.core.reducer.readiness {
-                    *hooked = true;
-                }
-            }
+            Input::Posted(posted) => self.posted(posted),
             Input::Pressed(press, job) => self.pressed(press, job),
             Input::Deferred {
                 stroke,
@@ -708,21 +708,9 @@ impl Shared {
             Input::Worked(answered) => self.worked(answered),
             Input::Time => {}
             Input::Speech(answer) => self.speech_told(answer),
-            Input::Dialog(said) => self.queue(dialog::Job::Said(said).into()),
-            Input::DeviceOpened { request, opened } => {
-                self.queue(dialog::Job::DeviceAnswered { request, opened }.into());
-            }
             Input::ModulesRead(_ticket, read) => self.queue(rules::reload::Job(read).into()),
-            Input::Saved { keeps, written } => self.saved(keeps, written),
             Input::HarnessKey(number) => self.harness_key(number),
             Input::Control(input) => self.control(input),
-            // One sound, and nothing that can log an error, so that an
-            // error line never raises another.
-            Input::ErrorLogged(line) => {
-                let trace = line.unwrap_or_else(|| self.own_cause().trace());
-                let error = self.sounded(Earcon::Error, trace);
-                self.effects.push(Effect::Play(error));
-            }
             Input::Say(message) => {
                 self.queue(message::Job(SegmentContent::Message(message)).into());
             }

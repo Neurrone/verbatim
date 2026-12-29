@@ -7,9 +7,9 @@ use verbatim_settings::{SoundVolume, ThemeOptions};
 
 use super::rig::{Did, Rig};
 use super::speech_settings::{last, starting};
-use crate::Input;
 use crate::commands::Pressed;
 use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::{Input, Posted};
 
 /// Speech answers the request `of`: `synthesizer` runs with `settings`, each a
 /// number from 0 to 100.
@@ -95,9 +95,15 @@ fn loudnesses(follows_voice: bool) -> Vec<i16> {
     let mut rig = Rig::starting_from(file);
     rig.synthesizer = super::rig::Synthesizer::Awaited;
     let mut rig = rig.pool_up("apply speech espeak, onecore");
-    assert_eq!(rig.step(Input::ErrorLogged(None)), ["play Error"]);
+    assert_eq!(
+        rig.step(Input::Posted(Posted::ErrorLogged { line: None })),
+        ["play Error"]
+    );
     answer(&mut rig, 1, "espeak", &[("volume", 60)]);
-    assert_eq!(rig.step(Input::ErrorLogged(None)), ["play Error"]);
+    assert_eq!(
+        rig.step(Input::Posted(Posted::ErrorLogged { line: None })),
+        ["play Error"]
+    );
     let did = rig.does(|cx| {
         cx.say("before");
         let to = SettingValue::Number(30);
@@ -149,7 +155,10 @@ fn what_is_heard_has_the_files_theme_options() {
     let mut rig = Rig::starting_from(file).pool_up("apply speech espeak, onecore");
     rig.renderings.clear();
     assert_eq!(rig.does(|cx| cx.say("words")), ["say words"]);
-    assert_eq!(rig.step(Input::ErrorLogged(None)), ["play Error"]);
+    assert_eq!(
+        rig.step(Input::Posted(Posted::ErrorLogged { line: None })),
+        ["play Error"]
+    );
     let rendered: Vec<_> = rig.renderings.iter().map(|it| it.options).collect();
     assert_eq!(rendered, [options; 2]);
 }

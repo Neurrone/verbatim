@@ -104,7 +104,7 @@ impl Shared {
         let new = records.by_key.insert(key);
         let run = key.run().filter(|_| new);
         if let Some(runs) = run.and_then(|run| NonEmpty::new(vec![run])) {
-            self.watch_runs(runs);
+            self.watch_runs(&runs);
         }
     }
 

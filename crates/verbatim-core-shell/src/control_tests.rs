@@ -6,7 +6,6 @@ use std::thread::{JoinHandle, ThreadId};
 use std::time::Duration;
 
 use verbatim_config::dialog::ToDialog;
-use verbatim_core_shell_logic::act::ToAudio;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamp, Stamped, testing::by};
@@ -19,7 +18,7 @@ use verbatim_control::protocol::{
 };
 use verbatim_core::{
     ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket, NotReloaded,
-    Reducer, ReducerStart, ReloadOf, ToChild, Wake,
+    Posted, Reducer, ReducerStart, ReloadOf, Tell, ToAudio, ToChild, Wake,
 };
 use verbatim_faults::{Fault, Guard, arm};
 use verbatim_input::{RaisedGesture, ToHook};
@@ -298,7 +297,7 @@ fn an_outposts_end_reaches_an_event_subscriber() {
     let mut inline = Vec::new();
     shell
         .apply(
-            Effect::OutpostEnded(program, end),
+            Effect::Tell(Tell::OutpostEnded(program, end)),
             crate::tests::now(),
             &by(),
             &mut inline,
@@ -619,7 +618,7 @@ fn a_steps_view_is_published_to_the_devices_before_its_effects() {
     let (mut shell, _menu_loop, memory) = recorded();
     let (mut reducer, view) = crate::tests::committed();
     let line = Some("listener-1.1:7".parse().expect("a trace id"));
-    let inputs = vec![Input::ErrorLogged(line)];
+    let inputs = vec![Input::Posted(Posted::ErrorLogged { line })];
     crate::tests::started(memory.recorder, |mut turn| {
         crate::steps(&mut reducer, &mut shell, &mut turn, inputs)
     })
@@ -650,13 +649,13 @@ fn a_line_written_making_an_effect_shows_its_trace() {
         ask: ListenerAsk::Ping,
     }));
     let mut effects = vec![
-        Effect::Log(Some(trace), Decision::DialogTextTooLong),
-        Effect::Gesture(
+        Effect::Tell(Tell::Decided(Some(trace), Decision::DialogTextTooLong)),
+        Effect::Tell(Tell::Gesture(
             Some(trace),
             RaisedGesture {
                 gesture: GestureId::parse("kb:leftarrow").expect("a gesture"),
             },
-        ),
+        )),
     ];
     open.send(&mut effects, ask, None);
     for effect in effects {
@@ -682,7 +681,7 @@ fn open_menu_pops_the_menu_at_the_pointer_and_is_answered_ok() {
     // The first is that no hook is to be waited for.
     assert!(matches!(
         taken(&mut shell, &reducer).as_slice(),
-        [Input::Hooked]
+        [Input::Posted(Posted::Hooked)]
     ));
     assert!(taken(&mut shell, &reducer).is_empty());
     let Frame::Reply { payload, .. } = client.join().expect("the client") else {

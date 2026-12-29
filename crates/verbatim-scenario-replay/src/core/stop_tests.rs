@@ -433,7 +433,7 @@ fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
 
 /// Writes that Core has the exit of `run` watched for.
 fn watches(recorder: &'static Recorder, run: ProcessRun) {
-    let act = verbatim_core_shell_logic::act::Act::Watch(run);
+    let act = verbatim_core::ShellAct::Watch(run);
     let _ = recorder.send(Route::CoreWatches, act);
 }
 
@@ -472,10 +472,13 @@ fn starts(recorder: &'static Recorder) {
 
 /// Writes the launch of the child `number`, of this kind.
 fn launches(recorder: &'static Recorder, number: u64, kind: verbatim_core::ChildKind) {
-    use verbatim_core_shell_logic::act::Act;
+    use verbatim_core::{LaunchTicket, ShellAct};
     use verbatim_windows_calls::api::HandOff as _;
     let generation = PeerGeneration(RequestNumber(NonZeroU64::new(number).unwrap()));
-    let launch = Act::Launch { generation, kind };
+    let launch = ShellAct::Launch {
+        ticket: LaunchTicket::fixture(generation),
+        kind,
+    };
     let _ = recorder.send(launch.route(), launch);
 }
 

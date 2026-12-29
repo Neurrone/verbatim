@@ -28,7 +28,6 @@ use verbatim_audio::{
     DeviceAnswer, DeviceOpened, Lane, Mixer, MixerBuilder, PassRecorder, SoundDevice, SoundRecorder,
 };
 use verbatim_config::PlayerConfig;
-use verbatim_core_shell_logic::act::ToAudio;
 use verbatim_live::core_shell::door::link::Poster;
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run as clock;
@@ -47,6 +46,7 @@ use crate::shell::{Inboxes, Item, OutsideInbox, ToCore};
 use children::{HostChildren, HostInbox, HostItem};
 use reducing::{ForSpeech, post};
 use telling::{Lines, ToOthers};
+use verbatim_core::{Posted, ToAudio};
 
 /// The synthesizer host beside Core's executable, which runs every native
 /// synthesizer (decision D18).
@@ -283,7 +283,7 @@ impl Speech {
                         DeviceOpened::Opened => true,
                         DeviceOpened::NotOpened => false,
                     };
-                    core.send(Item::DeviceOpened { request, opened });
+                    core.send(Item::Posted(Posted::DeviceOpened { request, opened }));
                 });
                 // Core needs nothing of a refusal here: the token was dropped with the
                 // choice, which has told it that the device did not open.

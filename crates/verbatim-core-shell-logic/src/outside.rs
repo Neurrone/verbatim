@@ -3,16 +3,14 @@
 //! rules over it are [`crate::items`]' and [`crate::effects`]' alone, so none
 //! is written twice.
 
-use verbatim_config::Settings;
-use verbatim_config::dialog::{ToDialog, WaitingKeep};
+use verbatim_config::dialog::ToDialog;
+#[cfg(doc)]
+use verbatim_core::Posted;
 use verbatim_core::{
-    ChildKind, Decision, DumpAnswer, Exit, Idleness, LaunchTicket, ModulesTicket, ReloadAnswer,
-    Reply, Started, ToChild,
+    DumpAnswer, Exit, Idleness, ReloadAnswer, Reply, ShellAct, Tell, Ticketed, ToChild,
 };
-use verbatim_input::RaisedGesture;
 use verbatim_input::{TableGeneration, ToHook};
 use verbatim_model::{HookForeground, Pid, TraceId};
-use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::recording::FromGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_speech::reducer::FromCore;
@@ -23,9 +21,7 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
-use crate::act::{Acted, ToAudio};
-#[cfg(doc)]
-use crate::inbox::Item;
+use crate::act::{Acted, Written};
 use crate::inbox::{Parts, Read, Stop};
 #[cfg(doc)]
 use crate::recording::ToRecording;
@@ -78,8 +74,12 @@ pub trait Outside {
     /// The generation of the table the keyboard hook decides keys with.
     fn table_generation(&self) -> TableGeneration;
 
-    /// Tells the keyboard hook `told`, whose line is written.
-    fn hook(&mut self, told: ToHook, line: Acted) -> Self::Judged;
+    /// Does `act`. What it posts to Core's inbox in this turn, `by` writes.
+    fn act(&mut self, act: Acted<ShellAct>, by: &impl Hands) -> Self::Judged;
+
+    /// Tells the keyboard hook `told`. The view and the table it is given are what
+    /// [`Outside::published`] and [`Outside::table_generation`] give next.
+    fn hook(&mut self, told: Acted<ToHook>) -> Self::Judged;
 
     /// Runs `apply`, which applies one effect, made for `trace` when it is
     /// of one: live, all that it writes shows the trace, and in the replay,
@@ -118,15 +118,15 @@ pub trait Outside {
     /// The recording holds no such post.
     fn tell_dialog(&mut self, told: Box<ToDialog>) -> Result<MenuPosted, Self::Miss>;
 
-    /// The ticket of the launch an item names.
+    /// The ticket of an act of Core's that its answer names.
     ///
     /// # Errors
     ///
-    /// Core never asked that launch.
-    fn ticket(
+    /// Core did no such act.
+    fn ticket<T: Ticketed>(
         &mut self,
-        named: <Self::Parts as Parts>::Ticket,
-    ) -> Result<LaunchTicket, Self::Exited>;
+        named: <Self::Parts as Parts>::Ticket<T>,
+    ) -> Result<T, Self::Exited>;
 
     /// Where a launched child's open pipe says it was dropped undischarged,
     /// a defect of Core's.
@@ -151,42 +151,17 @@ pub trait Outside {
     /// `read`: what it left is let go.
     fn ended(&mut self, generation: PeerGeneration, pid: Pid, read: ExitRead) -> Self::Judged;
 
-    /// Watches `run` for its exit. Whatever that posts to Core's inbox, `by`
-    /// writes.
-    fn watch(&mut self, run: ProcessRun, line: Acted, by: &impl Hands) -> Self::Judged;
-
-    /// The exit of a program's run is taken: its watch ends.
-    fn unwatch(&mut self, run: ProcessRun, line: Acted) -> Self::Judged;
-
-    /// Closes the pipe of the child of `generation` and has its exit
-    /// awaited. Whatever that posts to Core's inbox, `by` writes.
+    /// Closes the pipe of the child of the generation `closing` names, and has its
+    /// exit awaited. Whatever that posts to Core's inbox, `by` writes.
     ///
     /// # Errors
     ///
     /// The child has no open pipe.
     fn close(
         &mut self,
-        generation: PeerGeneration,
-        line: Acted,
+        closing: Acted<PeerGeneration>,
         by: &impl Hands,
     ) -> Result<Self::Judged, NotOpen>;
-
-    /// Starts a child of `kind`, whose launch answers with `ticket`.
-    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind, line: Acted) -> Self::Judged;
-
-    /// Has the built-in modules read again, off this thread, which answers with
-    /// `ticket`, once.
-    fn read_modules(&mut self, ticket: ModulesTicket, line: Acted) -> Self::Judged;
-
-    /// The ticket of the read of the modules that an item answers.
-    ///
-    /// # Errors
-    ///
-    /// Core asked no such read.
-    fn modules_ticket(
-        &mut self,
-        named: <Self::Parts as Parts>::ModulesTicket,
-    ) -> Result<ModulesTicket, Self::Exited>;
 
     /// Writes `message`, whose frame's body is `body`, to the child of
     /// `generation`, its `send` line by `by`.
@@ -203,12 +178,6 @@ pub trait Outside {
         by: &impl Sends,
     ) -> Result<Self::Judged, NotOpen>;
 
-    /// Ends the process of the child of `generation`, for `why`.
-    fn end_child(&mut self, generation: PeerGeneration, why: EndWhy, line: Acted) -> Self::Judged;
-
-    /// Hands `settings`, the whole settings file, to the thread that writes it.
-    fn save(&mut self, settings: Settings, keep: Option<WaitingKeep>, line: Acted) -> Self::Judged;
-
     /// What renders all that Core says and plays.
     fn renderer(&mut self) -> &mut Renderer;
 
@@ -219,9 +188,6 @@ pub trait Outside {
 
     /// Plays an event's sound, whose line is written.
     fn play(&mut self, sound: EventSound) -> Self::Judged;
-
-    /// Has the audio thread do `told`, whose line is written.
-    fn audio(&mut self, told: ToAudio, line: Acted) -> Self::Judged;
 
     /// The thread of Core's an item says is lost.
     ///
@@ -292,7 +258,7 @@ pub trait Outside {
 #[derive(Debug)]
 pub enum Judged {
     /// The line written just before it, which the replay has matched.
-    ByItsLine(Acted),
+    ByItsLine(Written),
     /// The method itself: against its line, by a miss, or by what it keeps for
     /// the end.
     Here,
@@ -336,7 +302,7 @@ pub enum Why {
     /// defect Core found in itself (`Defect::found_by_core`); and a gesture. An error
     /// this build logs, or no longer logs, changes no sound here either, since the
     /// replay plays that sound where the recorded run logged one
-    /// ([`Item::ErrorLogged`]).
+    /// ([`Posted::ErrorLogged`]).
     Logs,
 }
 
@@ -352,14 +318,8 @@ pub enum Told {
         /// Windows' error code, when it gave one.
         os_error: Option<i32>,
     },
-    /// A decision of the reducer's.
-    Decided(Decision),
-    /// A gesture the user made.
-    Gesture(RaisedGesture),
-    /// The outpost of this program exited, and Core has handled its end.
-    OutpostEnded(ProcessRun, ChildEnd),
-    /// An entry's job starts running.
-    Started(Started),
+    /// What the reducer tells.
+    Core(Tell),
     /// What the opening of a program for the outpost of this generation
     /// came to.
     Opened(PeerGeneration, ProcessRun, RunOpened),

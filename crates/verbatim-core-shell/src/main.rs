@@ -40,7 +40,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use verbatim_config::{Loaded, RealDisk};
-use verbatim_core::Integrity;
+use verbatim_core::{Integrity, Posted};
 use verbatim_core_shell::first;
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
@@ -278,7 +278,7 @@ fn main() -> ExitCode {
     let tell = Box::new(move |told| {
         inbox.send(match told {
             FromGui::Quit => Item::Quit,
-            FromGui::Dialog(said) => Item::Dialog(said),
+            FromGui::Dialog(said) => Item::Posted(Posted::Dialog(said)),
             FromGui::Blocked => Item::BlockedByBox,
         });
     });

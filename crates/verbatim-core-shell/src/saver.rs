@@ -21,6 +21,7 @@ use std::time::Duration;
 use crate::shell::{Item, OutsideInbox};
 use verbatim_config::dialog::{SaveOutcome, WaitingKeep};
 use verbatim_config::{Disk, FirstAct, Loaded, Settings, Write, first_act};
+use verbatim_core::Posted;
 use verbatim_log::Category;
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_recording::recorder::route::Route;
@@ -39,7 +40,7 @@ enum Message {
 }
 
 /// A change of the settings dialog, or a command, that waits for its save, and Core's
-/// inbox, where [`Item::Saved`] tells what became of it.
+/// inbox, where [`Posted::Saved`] tells what became of it.
 #[derive(Debug)]
 pub struct Waits {
     keep: WaitingKeep,
@@ -182,7 +183,7 @@ fn tell(waiting: Vec<Waits>, written: SaveOutcome) {
         return;
     };
     let keeps = NonEmpty::of(keep, waiting.map(|waits| waits.keep));
-    core.send(Item::Saved { keeps, written });
+    core.send(Item::Posted(Posted::Saved { keeps, written }));
 }
 
 #[cfg(test)]
@@ -353,7 +354,9 @@ pub(crate) mod tests {
             let Woke::Item(ToCore::Item(item)) = self.port.wait(Some(WAIT)).expect("a wait") else {
                 panic!("no word of the saver's came");
             };
-            let Item::Saved { keeps, written } = TestLines::take(unrecorded(), item) else {
+            let Item::Posted(Posted::Saved { keeps, written }) =
+                TestLines::take(unrecorded(), item)
+            else {
                 panic!("another item came");
             };
             let numbers = Vec::from(keeps).into_iter().map(|kept| match kept {

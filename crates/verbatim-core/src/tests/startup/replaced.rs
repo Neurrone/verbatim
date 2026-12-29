@@ -22,7 +22,7 @@ use crate::machinery::queue::last_focus::{
     CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
 };
 use crate::machinery::work::FocusWindowRead;
-use crate::{Input, Peer};
+use crate::{Input, Peer, Posted};
 
 /// Core ready, its focus the object 20, child 5 of window 9's client, which the
 /// startup read found through the window's API: MSAA's for an `Edit`.
@@ -308,7 +308,7 @@ fn a_listener_replaced_during_the_start_whose_read_finds_none_leaves_the_startup
     replaced(&mut rig);
     answered(&mut rig, FocusWindowRead::Gone).nothing();
     assert_eq!(rig.decided(), ["no object Gone"]);
-    assert_eq!(rig.step(Input::Hooked), [READS]);
+    assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
     super::finds_none(&mut rig);
     rig.pass(Duration::from_secs(1)).nothing();
 }
@@ -320,7 +320,7 @@ fn a_focus_read_for_a_new_listener_during_the_start_is_said_once() {
     let mut rig = Rig::pooled();
     rig.listening();
     replaced(&mut rig);
-    rig.step(Input::Hooked).nothing();
+    rig.step(Input::Posted(Posted::Hooked)).nothing();
     assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
     rig.read.take().expect("a read was asked");
     let said = [
@@ -340,7 +340,7 @@ fn a_focus_read_for_a_new_listener_that_gives_up_leaves_the_startups_read() {
     let mut rig = Rig::pooled();
     rig.listening();
     replaced(&mut rig);
-    rig.step(Input::Hooked).nothing();
+    rig.step(Input::Posted(Posted::Hooked)).nothing();
     assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
     let asked = found(&mut rig, 21, drain::ids(9, -4, 6));
     assert_eq!(asked, ["ask 40 Read Ancestors"]);
@@ -383,7 +383,7 @@ pub(super) fn after_a_focus_moved_unheard(rig: &mut Rig, then: impl FnOnce(&mut 
     assert_eq!(did, said);
     // The foreground's older copy.
     assert_eq!(rig.decided(), ["skipped"]);
-    assert_eq!(rig.step(Input::Hooked), ["ready"]);
+    assert_eq!(rig.step(Input::Posted(Posted::Hooked)), ["ready"]);
     assert_eq!(answered(rig, program("Edit")), ["ask 40 Read"]);
     let moved = drain::ids(9, -4, 6);
     assert_eq!(found(rig, 21, moved), ["ask 40 Read Ancestors"]);
@@ -427,7 +427,7 @@ fn a_listener_replaced_after_a_focus_told_during_the_start_has_the_focus_read() 
         "say c21",
     ];
     assert_eq!(drain::answers_object(&mut rig, 21, moved), said);
-    assert_eq!(rig.step(Input::Hooked), ["ready"]);
+    assert_eq!(rig.step(Input::Posted(Posted::Hooked)), ["ready"]);
     assert!(rig.idle());
 }
 
@@ -439,7 +439,7 @@ fn a_focus_said_during_the_start_is_not_said_again_as_it_ends() {
     replaced(&mut rig);
     answered(&mut rig, FocusWindowRead::Hung(WindowHandle::of::<9>())).nothing();
     assert_eq!(rig.decided(), ["no object Hung"]);
-    assert_eq!(rig.step(Input::Hooked), ["ready"]);
+    assert_eq!(rig.step(Input::Posted(Posted::Hooked)), ["ready"]);
     assert!(rig.idle());
 }
 

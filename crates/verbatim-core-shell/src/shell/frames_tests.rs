@@ -8,7 +8,7 @@ use std::time::Duration;
 use verbatim_config::Rendering;
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_core::{ControlInput, Effect, Idleness, Input, Saying, Sounded, Span, Unsaid};
+use verbatim_core::{ControlInput, Effect, Idleness, Input, Saying, Sounded, Span, Tell, Unsaid};
 use verbatim_model::{CallerUtteranceId, Earcon, Pid, TraceId, UtteranceId};
 use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::Time;
@@ -214,7 +214,7 @@ fn an_entrys_start_reaches_an_event_subscriber() {
     ];
     for (event, place) in rows {
         let started = Started::fixture((trace, Time(5)), "a job", event, place);
-        let effect = Effect::Started(started);
+        let effect = Effect::Tell(Tell::Started(started));
         assert_eq!(effect.trace(), Some(trace));
         let mut inline = Vec::new();
         shell

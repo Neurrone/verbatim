@@ -9,6 +9,7 @@ use verbatim_protocol::peer::{
     CancelReason, HeldView, PeerGeneration, ProcessKey, RequestNumber, Spent, Time, Unanswered,
 };
 
+use super::acts::Tell;
 use super::decisions::{Decision, Defect, PlanFault, Unsendable, WatchEnd};
 use super::inputs::Effect;
 use super::launches::EndedBy;
@@ -397,7 +398,7 @@ pub(super) fn held(
     let many = ids.len() > most_held();
     if many && !std::mem::replace(&mut linked.crowded, true) {
         let many = Decision::ManyHeld(generation, ids.len());
-        effects.push(Effect::Log(None, many));
+        effects.push(Effect::Tell(Tell::Decided(None, many)));
     }
     HeldView { handled, ids }
 }

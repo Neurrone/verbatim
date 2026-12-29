@@ -45,7 +45,7 @@ use verbatim_live::core_shell::door::guardian::{Started, Stops};
 use verbatim_protocol::peer::end::CoreEnd;
 
 use verbatim_control::plane::{ControlPlane, CoreSink, PlaneInbox, Responder};
-use verbatim_core::{Reducer, Wake};
+use verbatim_core::{Posted, Reducer, Wake};
 
 use crate::saver::Saver;
 use crate::windows::HeldProcess;
@@ -194,7 +194,7 @@ pub fn run_core(
     verbatim_live::core_shell::door::run::on_error(move |line| {
         // Refused, only its sound is lost: a refusal must not panic here, since
         // a panic's own line is among those logged.
-        drop(errors.try_send(Item::ErrorLogged { line }));
+        drop(errors.try_send(Item::Posted(Posted::ErrorLogged { line })));
     });
     let _stops = watch_stops(stops, &shell.inbox.outside())?;
     let mut turns = LiveTurns::of_thread(verbatim_live::System, before)

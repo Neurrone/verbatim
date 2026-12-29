@@ -17,11 +17,11 @@ use super::rig::{Did, Rig, Synthesizer};
 use super::speech_settings::{AT_START, answer, asks, runs, runs_as};
 use crate::commands::{Gate, Help, Session, Sleep, UserMap, resolve_in};
 use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::{Goes, Input, KeySpeech, Press, ReducerStart};
+use crate::{Goes, Input, KeySpeech, Posted, Press, ReducerStart};
 
 /// What the dialog says, and what its job does in the queue's next round.
 pub(super) fn says(rig: &mut Rig, said: FromDialog) -> Did {
-    rig.step(Input::Dialog(said)).nothing();
+    rig.step(Input::Posted(Posted::Dialog(said))).nothing();
     rig.pass(PUMP_MAX_DELAY)
 }
 
@@ -60,7 +60,7 @@ pub(super) fn keeps(rig: &mut Rig, of: u64, named: &[(&str, ConfigValue)]) -> Di
 pub(super) fn saver_says(rig: &mut Rig, keeps: &[u64], written: SaveOutcome) -> Did {
     let keeps = keeps.iter().map(|keep| WaitingKeep::Whole(number(*keep)));
     let keeps = NonEmpty::new(keeps.collect()).expect("one waited");
-    rig.step(Input::Saved { keeps, written })
+    rig.step(Input::Posted(Posted::Saved { keeps, written }))
 }
 
 /// The saver's word on the keep `of`, whose device could not be used.
@@ -71,7 +71,7 @@ fn saver_says_of_device(rig: &mut Rig, of: u64, written: SaveOutcome) -> Did {
         device: Box::new(Problem::CouldNotUse(Change { setting, value })),
     };
     let keeps = NonEmpty::one(kept);
-    rig.step(Input::Saved { keeps, written })
+    rig.step(Input::Posted(Posted::Saved { keeps, written }))
 }
 
 pub(super) fn file(rig: &mut Rig) -> Settings {
@@ -170,7 +170,10 @@ fn the_next_sound_is_played_at_a_volume_just_kept() {
     let mut rig = runs(None, &[], &AT_START);
     let did = keeps(&mut rig, 1, &[("audio.sound_volume", Integer(35))]);
     assert_eq!(did, ["save for 1"]);
-    assert_eq!(rig.step(Input::ErrorLogged(None)), ["play Error"]);
+    assert_eq!(
+        rig.step(Input::Posted(Posted::ErrorLogged { line: None })),
+        ["play Error"]
+    );
     let sound = rig.renderings.pop().expect("the error sound");
     assert_eq!(sound.loudness.get(), 35);
 }
@@ -206,7 +209,8 @@ fn text(text: &str) -> ConfigValue {
 /// The audio thread's answer to `request`, and what its job does.
 pub(super) fn device_answered(rig: &mut Rig, request: u64, opened: bool) -> Did {
     let request = verbatim_protocol::peer::fixtures::request(request);
-    rig.step(Input::DeviceOpened { request, opened }).nothing();
+    rig.step(Input::Posted(Posted::DeviceOpened { request, opened }))
+        .nothing();
     rig.pass(PUMP_MAX_DELAY)
 }
 
@@ -412,7 +416,7 @@ fn saver_says_of_command(rig: &mut Rig, of: u64, written: SaveOutcome) -> Did {
     let command = WaitingKeep::Command(SavingCommand::SaveConfiguration);
     let others = [WaitingKeep::Whole(number(of)), command.clone()];
     let keeps = NonEmpty::of(command, others);
-    rig.step(Input::Saved { keeps, written })
+    rig.step(Input::Posted(Posted::Saved { keeps, written }))
 }
 
 /// The command saves the file though nothing changed, and says nothing until the

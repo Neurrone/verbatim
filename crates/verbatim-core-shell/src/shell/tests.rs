@@ -1,6 +1,6 @@
 //! The shell's tests: its ends, its pipes' failures, and the programs it watches.
 
-use verbatim_core::{Input, commands::hook_rules};
+use verbatim_core::{Effect, Input, Posted, Save, ShellAct, ToAudio, commands::hook_rules};
 use verbatim_live::core_shell::door::launch::OutpostOptions;
 use verbatim_live::core_shell::door::link::{PipeWriter, RootPort};
 use verbatim_model::Pid;
@@ -16,7 +16,6 @@ use super::{CoreShell, Detached, ShellStart, ToCore};
 use crate::launch::Launcher;
 use crate::tests::Brought;
 use crate::windows::{System, Windows, system};
-use verbatim_core_shell_logic::act::ToAudio;
 use verbatim_core_shell_logic::table::Settles;
 
 /// A child's pipe that breaks: the first write fails, and every later
@@ -114,7 +113,7 @@ fn readiness_sets_the_named_event() {
         ..ShellStart::of_test()
     });
     assert!(!event.is_set());
-    assert!(apply(&mut shell, verbatim_core::Effect::Ready).is_empty());
+    assert!(apply(&mut shell, Effect::Ready).is_empty());
     assert!(event.is_set());
 }
 
@@ -239,18 +238,18 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
         "{inputs:?}"
     );
     let why = verbatim_protocol::peer::end::EndWhy::Hung;
-    let ended = verbatim_core::Effect::EndChild(GENERATION, why);
-    let closed = verbatim_core::Effect::ClosePipe(open);
+    let ended = Effect::Act(ShellAct::EndChild {
+        generation: GENERATION,
+        why,
+    });
+    let closed = Effect::ClosePipe(open);
     for effect in [ended, closed] {
         assert!(apply(&mut shell, effect).is_empty());
     }
 }
 
 /// Applies `effect`: the inputs it gives at once.
-pub(super) fn apply(
-    shell: &mut CoreShell<System, Detached>,
-    effect: verbatim_core::Effect,
-) -> Vec<Input> {
+pub(super) fn apply(shell: &mut CoreShell<System, Detached>, effect: Effect) -> Vec<Input> {
     let mut inline = Vec::new();
     crate::Shell::apply(shell, effect, crate::tests::now(), &by(), &mut inline)
         .expect("Core goes on");
@@ -416,7 +415,11 @@ fn what_waits_on_cores_port_is_taken_in_the_order_it_came() {
     for item in [
         ToCore::from(ended),
         ToCore::Hooked(HookStamp.stamp(7, 0, verbatim_input::FromHook::Handled(1))),
-        ToCore::Item(memory.recorder.send(Route::CoreInbox, super::Item::Hooked)),
+        ToCore::Item(
+            memory
+                .recorder
+                .send(Route::CoreInbox, super::Item::Posted(Posted::Hooked)),
+        ),
     ] {
         inbox.send(item).expect("Core's inbox takes it");
     }
@@ -430,7 +433,11 @@ fn what_waits_on_cores_port_is_taken_in_the_order_it_came() {
     assert!(
         matches!(
             inputs.as_slice(),
-            [Input::PipeEnded(_), Input::HarnessKey(_), Input::Hooked]
+            [
+                Input::PipeEnded(_),
+                Input::HarnessKey(_),
+                Input::Posted(Posted::Hooked)
+            ]
         ),
         "{inputs:?}"
     );
@@ -585,7 +592,7 @@ fn an_exit_held_before_the_quit_is_kept() {
     });
     assert!(shell.table.awaiting());
     for item in [
-        super::Item::Hooked,
+        super::Item::Posted(Posted::Hooked),
         super::Item::Exited(super::Exit(GENERATION)),
         super::Item::Quit,
     ] {
@@ -639,7 +646,7 @@ fn puts_tables_in_force<D: super::devices::Devices>(mut shell: CoreShell<System,
         assert_eq!(shell.devices.table_generation(), expected);
         expected = expected.next();
         let rules = hook_rules(&verbatim_config::Settings::default());
-        let table = verbatim_core::Effect::KeyTable(Box::new(rules));
+        let table = Effect::KeyTable(Box::new(rules));
         let now = verbatim_protocol::peer::Time(0);
         let applied = crate::tests::started(shell.recorder, |turn| {
             let mut inline = Vec::new();
@@ -661,10 +668,7 @@ fn an_exit_waits_for_the_settings_until_its_bound() {
     let started = crate::saver::Saver::start(disk.clone(), "root".into(), loaded, shell.recorder);
     shell.saver = started.unwrap();
     disk.hold(RENAME);
-    let save = verbatim_core::Effect::Save {
-        settings: Box::default(),
-        keep: None,
-    };
+    let save = Effect::Act(ShellAct::Save(Save::new(Box::default(), None)));
     let now = verbatim_protocol::peer::Time(0);
     let applied = crate::tests::started(shell.recorder, |turn| {
         verbatim_core_shell_logic::effects::apply(&mut shell, save, now, &turn, &mut Vec::new())
@@ -692,10 +696,10 @@ fn a_save_the_dialog_waits_for_comes_back_with_its_change() {
         number: verbatim_config::dialog::ChangeNumber(std::num::NonZeroU64::MIN),
         device: Box::new(verbatim_config::dialog::Problem::NotRunning(setting)),
     };
-    let save = verbatim_core::Effect::Save {
-        settings: Box::default(),
-        keep: Some(keep.clone()),
-    };
+    let save = Effect::Act(ShellAct::Save(Save::new(
+        Box::default(),
+        Some(keep.clone()),
+    )));
     let now = verbatim_protocol::peer::Time(0);
     let applied = crate::tests::started(shell.recorder, |turn| {
         verbatim_core_shell_logic::effects::apply(&mut shell, save, now, &turn, &mut Vec::new())
@@ -704,10 +708,10 @@ fn a_save_the_dialog_waits_for_comes_back_with_its_change() {
     let reducer = super::control_tests::reducer();
     let taken = super::control_tests::taken(&mut shell, &reducer);
     let [
-        verbatim_core::Input::Saved {
+        Input::Posted(Posted::Saved {
             keeps,
             written: verbatim_config::dialog::SaveOutcome::Written,
-        },
+        }),
     ] = &taken[..]
     else {
         panic!("{taken:?}");
@@ -723,11 +727,11 @@ fn what_core_has_the_audio_thread_do_reaches_its_devices() {
     let device = verbatim_model::OutputDevice::Default;
     let seconds = verbatim_config::AwakeSeconds::new(5);
     let effects = [
-        verbatim_core::Effect::OpenDevice {
+        Effect::Act(ShellAct::Audio(ToAudio::OpenDevice {
             request,
             device: device.clone(),
-        },
-        verbatim_core::Effect::KeepAwake(seconds),
+        })),
+        Effect::Act(ShellAct::Audio(ToAudio::KeepAwake(seconds))),
     ];
     let now = verbatim_protocol::peer::Time(0);
     crate::tests::started(shell.recorder, |turn| {
@@ -817,7 +821,10 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
     shell.launcher = launcher(&readers());
     shell.dumps = super::dumping::tests::dumping(&folder);
     let ticket = LaunchTicket::fixture(GENERATION);
-    let launch = Effect::Launch(ticket, ChildKind::Outpost);
+    let launch = Effect::Act(ShellAct::Launch {
+        ticket,
+        kind: ChildKind::Outpost,
+    });
     assert!(apply(&mut shell, launch).is_empty());
     let open = until(&mut shell, |input| {
         if let Input::Launched(open, _) = input {
@@ -826,7 +833,10 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
             None
         }
     });
-    let ended = Effect::EndChild(GENERATION, EndWhy::Unwanted);
+    let ended = Effect::Act(ShellAct::EndChild {
+        generation: GENERATION,
+        why: EndWhy::Unwanted,
+    });
     for effect in [Effect::ClosePipe(open), ended] {
         assert!(apply(&mut shell, effect).is_empty());
     }

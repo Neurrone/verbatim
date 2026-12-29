@@ -2,7 +2,7 @@
 //! dropped: a key pressed as Verbatim quits among them, so that the replay tells it
 //! from one Core lost.
 
-use verbatim_core::{Exit, Leaving};
+use verbatim_core::{Exit, Leaving, Posted};
 use verbatim_input::FromHook;
 use verbatim_live::core_shell::door::link::Arrived;
 use verbatim_recording::ids::LogId;
@@ -42,7 +42,7 @@ fn takes() -> Vec<Take> {
         .recorder
         .send(Route::CoreInbox, Item::Ended(generation));
     inbox.post(ToCore::Arrived(Arrived::Ended(ended)));
-    inbox.send(Item::Hooked);
+    inbox.send(Item::Posted(Posted::Hooked));
     let after = crate::tests::after_turns(memory.recorder);
     let trace = verbatim_protocol::peer::fixtures::TRACE;
     let bound = crate::tests::instant() + std::time::Duration::from_secs(2);

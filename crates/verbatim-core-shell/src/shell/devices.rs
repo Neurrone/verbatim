@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use verbatim_audio::{PassRecorder, SoundClosed};
 use verbatim_config::dialog::ToDialog;
 use verbatim_core::commands::hook_rules;
-use verbatim_core_shell_logic::act::ToAudio;
 use verbatim_gui::MenuHandle;
 use verbatim_input::{HookTable, TableGeneration, ToHook};
 use verbatim_input_windows::{
@@ -29,6 +28,7 @@ use crate::keys::KeysStart;
 use crate::menu::{Gui, GuiEnding};
 use crate::speech::children::HostItem;
 use crate::speech::{Speech, SpeechStart};
+use verbatim_core::{Posted, ToAudio};
 
 /// The keyboard hook and speech, as Core's shell holds them: [`Attached`]
 /// in Verbatim, and none in a test of the shell's other work.
@@ -294,11 +294,12 @@ impl Attached {
         };
         // Taken at Core's first wait, after its first `Time`: with no hook,
         // the keyboard is as ready as it will be.
-        core.try_send(Item::Hooked, before).map_err(|unposted| {
-            std::io::Error::other(format!(
-                "Core could not be told its hook is installed: {unposted:?}"
-            ))
-        })?;
+        core.try_send(Item::Posted(Posted::Hooked), before)
+            .map_err(|unposted| {
+                std::io::Error::other(format!(
+                    "Core could not be told its hook is installed: {unposted:?}"
+                ))
+            })?;
         Ok(Self {
             hook,
             view,

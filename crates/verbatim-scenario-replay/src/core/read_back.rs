@@ -4,6 +4,7 @@
 //! message against its reader's replay, and an end of a child against Core's
 //! launches. What does not read back is listed, and stops Core.
 
+use verbatim_core::Ticketed;
 use verbatim_core_shell_logic::child::{FromChild, kind_of, undecoded};
 use verbatim_core_shell_logic::inbox::{self, Control, LaunchedChild, Parts};
 use verbatim_core_shell_logic::serve::Lost;
@@ -21,8 +22,7 @@ use super::replaying::Replaying;
 pub enum Line {}
 
 impl Parts for Line {
-    type Ticket = PeerGeneration;
-    type ModulesTicket = ();
+    type Ticket<T: Ticketed> = T::Name;
     type Launched = LaunchedChild;
     type Exit = PeerGeneration;
     type Lost = Lost;

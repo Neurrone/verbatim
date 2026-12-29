@@ -1,18 +1,17 @@
 //! Core's shell's replayed half: what it reaches outside its thread, over the
 //! recording ([`Outside`]).
 
+use std::any::Any;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
-use verbatim_config::dialog::{ToDialog, WaitingKeep};
+use verbatim_config::dialog::ToDialog;
 use verbatim_core::Exit;
 use verbatim_core::{
-    ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, ModulesTicket, ReloadAnswer, Reply,
-    ToChild,
+    Decision, DumpAnswer, Idleness, LaunchTicket, ReloadAnswer, Reply, ShellAct, Ticketed, ToChild,
 };
-use verbatim_core_shell_logic::act::{Acted, ToAudio};
+use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::child_log;
 use verbatim_core_shell_logic::effects;
@@ -25,8 +24,7 @@ use verbatim_core_shell_logic::table::{Closed, Settles, Table};
 use verbatim_core_shell_logic::{Composing, ExitRead};
 use verbatim_input::{TableGeneration, ToHook};
 use verbatim_model::{HookForeground, Pid, TraceId};
-use verbatim_protocol::peer::end::EndWhy;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::speech::SpeechAsk;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ThreadNo};
 use verbatim_recording::line::{Kind, Sent};
@@ -58,10 +56,8 @@ pub(super) struct Replaying {
     /// The GUI's menu, each post checked against Core's log where the
     /// shell makes it and answered from it.
     pub(super) menu: Replayed<Turns>,
-    pub(super) tickets: BTreeMap<PeerGeneration, LaunchTicket>,
-    /// The ticket of the read of the modules that Core asked for and that no
-    /// item has answered yet.
-    pub(super) modules_ticket: Option<ModulesTicket>,
+    /// The tickets of Core's acts that no item has given back yet.
+    pub(super) tickets: Tickets,
     pub(super) children: Children,
     pub(super) hook: Hook,
     /// The view the replayed Core last gave the keyboard hook.
@@ -94,6 +90,28 @@ pub(super) struct Replaying {
     pub(super) finished: Finished,
     /// Core broken on purpose ([`crate::Options::drop_pipes_at`]).
     pub(super) breaking: Breaking,
+}
+
+/// Tickets of Core's acts, each kept from its act until its answer's line names it.
+#[derive(Debug, Default)]
+pub(super) struct Tickets(Vec<Box<dyn Any>>);
+
+impl Tickets {
+    /// Those of a restored Core's pending launches.
+    pub(super) fn of_launches(launches: impl IntoIterator<Item = LaunchTicket>) -> Self {
+        let any = |ticket| -> Box<dyn Any> { Box::new(ticket) };
+        Self(launches.into_iter().map(any).collect())
+    }
+
+    /// The one of `T`'s kind named `name`, kept no longer.
+    fn take<T: Ticketed>(&mut self, name: &T::Name) -> Option<T> {
+        let named = |kept: &Box<dyn Any>| {
+            let ticket = kept.downcast_ref::<T>();
+            ticket.is_some_and(|ticket| ticket.name() == *name)
+        };
+        let at = self.0.iter().position(named)?;
+        self.0.remove(at).downcast().ok().map(|ticket| *ticket)
+    }
 }
 
 /// The children Core launched, as the replay's shell holds them: the live
@@ -264,10 +282,19 @@ impl Outside for Replaying {
         self.table
     }
 
+    /// Each act is held against its own line. What does it is not replayed: what comes
+    /// of it comes as recorded, and gives back the ticket the act carried.
+    fn act(&mut self, act: Acted<ShellAct>, _: &impl Hands) -> Judged {
+        let (act, line) = act.into_parts();
+        self.tickets.0.extend(act.ticket());
+        Judged::ByItsLine(line)
+    }
+
     /// A view is kept for the next step alone: the replayed hook decides each key
     /// by the view the key's line holds, as the live hook read it. A table is kept
     /// for the keys whose lines name it. The hook's keys come as recorded.
-    fn hook(&mut self, told: ToHook, line: Acted) -> Judged {
+    fn hook(&mut self, told: Acted<ToHook>) -> Judged {
+        let (told, line) = told.into_parts();
         match told {
             ToHook::HookView(view) => self.view = view,
             ToHook::HookTable(table) => {
@@ -313,11 +340,10 @@ impl Outside for Replaying {
         self.menu.tell(&told)
     }
 
-    fn ticket(&mut self, named: PeerGeneration) -> Result<LaunchTicket, Stopped> {
-        self.tickets.remove(&named).ok_or_else(|| {
+    fn ticket<T: Ticketed>(&mut self, named: T::Name) -> Result<T, Stopped> {
+        self.tickets.take(&named).ok_or_else(|| {
             self.wrong(format_args!(
-                "a launch of generation {}, which Core never asked",
-                number(named)
+                "the answer {named:?} to an act that Core never asked"
             ));
             Stopped::Unread
         })
@@ -358,49 +384,14 @@ impl Outside for Replaying {
         Judged::Not(Why::LetsGo)
     }
 
-    /// Each watched run's exit comes as recorded, one whose watch could not
-    /// be started told by Core's own thread.
-    fn watch(&mut self, _: ProcessRun, line: Acted, _: &impl Hands) -> Judged {
-        Judged::ByItsLine(line)
-    }
-
-    fn unwatch(&mut self, _: ProcessRun, line: Acted) -> Judged {
-        Judged::ByItsLine(line)
-    }
-
     /// The child's exit comes as recorded, one that could not be waited for
     /// told by Core's own thread: a miss where the pipe was not closed first.
-    fn close(
-        &mut self,
-        generation: PeerGeneration,
-        line: Acted,
-        _: &impl Hands,
-    ) -> Result<Judged, NotOpen> {
+    fn close(&mut self, closing: Acted<PeerGeneration>, _: &impl Hands) -> Result<Judged, NotOpen> {
+        let (generation, line) = closing.into_parts();
         match self.children.close(generation, |_| Some(())) {
             Closed::Waiting | Closed::Ended => Ok(Judged::ByItsLine(line)),
             Closed::NotOpen => Err(NotOpen),
         }
-    }
-
-    /// The launch's answer comes as recorded; that it was asked is held
-    /// against its own line, as an end of a child and a view are.
-    fn launch(&mut self, ticket: LaunchTicket, _: ChildKind, line: Acted) -> Judged {
-        self.tickets.insert(ticket.generation(), ticket);
-        Judged::ByItsLine(line)
-    }
-
-    /// The thread that reads them is not replayed: what it read comes as
-    /// recorded.
-    fn read_modules(&mut self, ticket: ModulesTicket, line: Acted) -> Judged {
-        self.modules_ticket = Some(ticket);
-        Judged::ByItsLine(line)
-    }
-
-    fn modules_ticket(&mut self, (): ()) -> Result<ModulesTicket, Stopped> {
-        self.modules_ticket.take().ok_or_else(|| {
-            self.wrong("the modules read again, which Core never asked");
-            Stopped::Unread
-        })
     }
 
     /// Kept for the scheduler, which holds its place against the recorded
@@ -434,17 +425,6 @@ impl Outside for Replaying {
         Judged::Here
     }
 
-    /// Its settings and the change it is for are held against its line; the saver, which touches the disk, is not
-    /// replayed.
-    fn save(
-        &mut self,
-        _: verbatim_config::Settings,
-        _: Option<WaitingKeep>,
-        line: Acted,
-    ) -> Judged {
-        Judged::ByItsLine(line)
-    }
-
     /// Its event's own line is held where it is made, just before this, and the sound
     /// with those recorded, at the end, as an utterance is: only where that line was
     /// the recording's, since what the replay does past a live panic, or past the log's
@@ -458,16 +438,6 @@ impl Outside for Replaying {
             Err(error) => self.wrong(format_args!("a sound: {error}")),
         }
         Judged::Here
-    }
-
-    /// The audio thread is not replayed: what it answers comes as recorded.
-    fn audio(&mut self, _: ToAudio, line: Acted) -> Judged {
-        Judged::ByItsLine(line)
-    }
-
-    /// The child's exit comes as recorded.
-    fn end_child(&mut self, _: PeerGeneration, _: EndWhy, line: Acted) -> Judged {
-        Judged::ByItsLine(line)
     }
 
     fn lost(&mut self, named: Lost) -> Result<Lost, Stopped> {
@@ -533,35 +503,34 @@ impl Outside for Replaying {
     /// reducer found in itself is a miss, whether or not the recorded one found it
     /// too, as one of a reader's root is; nothing else told is compared.
     fn tell(&mut self, told: Told) -> Judged {
-        match told {
-            Told::Decided(decision) => {
-                let found = if let Decision::Defect(defect) = &decision {
-                    defect.found_by_core().then_some(*defect)
-                } else {
-                    None
-                };
-                self.decisions.push(decision);
-                if let Some(defect) = found {
-                    let world = self.world.borrow();
-                    world.wrong_here(format_args!("a defect of Core's: {defect:?}"));
-                    return Judged::Here;
-                }
-            }
+        let told = match told {
+            Told::Core(told) => told.decision(),
             Told::StopAsked(_)
             | Told::ExitChosen
             | Told::WakeRefused { .. }
-            | Told::Gesture(_)
-            | Told::OutpostEnded(..)
-            | Told::Started(_)
             | Told::Opened(..)
             | Told::Ready
             | Told::ReadySet(..)
             | Told::MenuShown(_)
             | Told::DialogTold(_)
             | Told::KeysSent(_)
-            | Told::KeysReleased { .. } => {}
-        }
-        Judged::Not(Why::Logs)
+            | Told::KeysReleased { .. } => None,
+        };
+        let Some(decision) = told else {
+            return Judged::Not(Why::Logs);
+        };
+        let found = if let Decision::Defect(defect) = &decision {
+            defect.found_by_core().then_some(*defect)
+        } else {
+            None
+        };
+        self.decisions.push(decision);
+        let Some(defect) = found else {
+            return Judged::Not(Why::Logs);
+        };
+        let world = self.world.borrow();
+        world.wrong_here(format_args!("a defect of Core's: {defect:?}"));
+        Judged::Here
     }
 
     fn defect(&mut self, defect: Defect) -> Judged {

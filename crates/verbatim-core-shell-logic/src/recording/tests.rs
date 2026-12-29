@@ -1,7 +1,7 @@
 //! What each request and answer about a recording comes to in each state, over
 //! an outside that notes what it is asked.
 
-use verbatim_core::{ChildKind, Effect, Input, LaunchTicket, Span, Speech, ToChild};
+use verbatim_core::{ChildKind, Effect, Input, LaunchTicket, Posted, Span, Speech, ToChild};
 use verbatim_model::{Message, Pid, UtteranceId};
 use verbatim_protocol::peer::recording::{
     FromGuardian, Named, ShortLog, Started, Stopped, ToReader, VideoOf,
@@ -438,7 +438,7 @@ fn an_answer_as_the_wait_ends_is_still_said() {
         assert!(!reminded(input, end));
     }
     assert!(
-        reminded(Input::Hooked, end * 2),
+        reminded(Input::Posted(Posted::Hooked), end * 2),
         "the words have their own time"
     );
 }

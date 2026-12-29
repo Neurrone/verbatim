@@ -15,7 +15,7 @@ pub enum ChildKind {
     Outpost,
 }
 
-/// A launch's one answer, given in [`Effect::Launch`] and handed back
+/// A launch's one answer, given in [`ShellAct::Launch`](crate::ShellAct::Launch) and handed back
 /// once: as the [`Open`] pipe of its child, or in its failure. Only the
 /// reducer makes one, for a generation it has just minted, so no
 /// generation is launched twice.

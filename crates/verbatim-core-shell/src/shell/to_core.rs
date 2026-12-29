@@ -2,7 +2,7 @@
 //! to Core's inbox, and each pipe's writer.
 
 use verbatim_control::plane::{PlaneInbox, Responder};
-use verbatim_core::{ChildKind, LaunchTicket, ModulesTicket};
+use verbatim_core::{ChildKind, Ticketed};
 use verbatim_core_shell_logic::child::{FromChild, child_log};
 use verbatim_core_shell_logic::inbox;
 use verbatim_input::FromHook;
@@ -42,8 +42,7 @@ pub type Item = inbox::Item<Live>;
 pub enum Live {}
 
 impl inbox::Parts for Live {
-    type Ticket = LaunchTicket;
-    type ModulesTicket = ModulesTicket;
+    type Ticket<T: Ticketed> = T;
     type Launched = Resources;
     type Exit = Exit;
     type Lost = Lost;

@@ -13,7 +13,7 @@ use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_windows_calls::object::ObjectId;
 
-use super::replaying::{Replaying, ToChildPipe};
+use super::replaying::{Replaying, Tickets, ToChildPipe};
 use super::{Core, State};
 
 impl Core {
@@ -144,10 +144,7 @@ impl Replaying {
             self.finished.discard();
         })?;
         let (reducer, launches) = restored.into_parts();
-        self.tickets = launches
-            .into_iter()
-            .map(|ticket| (ticket.generation(), ticket))
-            .collect();
+        self.tickets = Tickets::of_launches(launches);
         Ok(reducer)
     }
 }

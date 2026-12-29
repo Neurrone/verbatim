@@ -7,13 +7,11 @@ use std::fmt::Debug;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use verbatim_config::dialog::{FromDialog, SaveOutcome, WaitingKeep};
-use verbatim_core::{ChildKind, HarnessNumber, ReloadOf};
-use verbatim_input::FromHook;
-use verbatim_model::TraceId;
-use verbatim_protocol::peer::{
-    NonEmpty, PeerGeneration, ProcessRun, RequestNumber, UndecodedFrame,
+use verbatim_core::{
+    ChildKind, HarnessNumber, LaunchTicket, ModulesTicket, Posted, ReloadOf, Ticketed,
 };
+use verbatim_input::FromHook;
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, UndecodedFrame};
 use verbatim_protocol::speech::FromSpeech;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -24,10 +22,8 @@ use crate::recording::ToRecording;
 /// The parts of an item that differ between Core's shell, which holds
 /// them live, and the replay, which reads what a line holds of them.
 pub trait Parts {
-    /// A launch's ticket, written as its generation.
-    type Ticket: Debug + Serialize;
-    /// The ticket of a read of the built-in modules, never written.
-    type ModulesTicket: Debug;
+    /// The ticket of an act's that its answer gives back, written as its name.
+    type Ticket<T: Ticketed>: Debug + Serialize;
     /// A launched child's resources, written as a [`LaunchedChild`].
     type Launched: Debug + Serialize;
     /// A closing child's exit, written as its generation.
@@ -61,21 +57,23 @@ pub enum Waking<P: Parts> {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(bound(
     serialize = "",
-    deserialize = "P::Ticket: Deserialize<'de>, P::Launched: Deserialize<'de>, \
+    deserialize = "P::Ticket<LaunchTicket>: Deserialize<'de>, P::Launched: Deserialize<'de>, \
                    P::Exit: Deserialize<'de>, P::Lost: Deserialize<'de>, P::Reply: Default, \
-                   P::ModulesTicket: Default"
+                   P::Ticket<ModulesTicket>: Default"
 ))]
 pub enum Item<P: Parts> {
+    /// What another thread posted that is only passed on.
+    Posted(Posted),
     /// A launch's child started, with its resources.
-    Launched(P::Ticket, P::Launched),
+    Launched(P::Ticket<LaunchTicket>, P::Launched),
     /// A launch's child could not be started.
-    LaunchFailed(P::Ticket),
+    LaunchFailed(P::Ticket<LaunchTicket>),
     /// The built-in modules were read again, as a reload asked, or could not be:
     /// posted by the loader's thread.
     ModulesRead {
         /// The read's ticket.
         #[serde(skip)]
-        ticket: P::ModulesTicket,
+        ticket: P::Ticket<ModulesTicket>,
         /// What the disk gave, which is what the line holds, with what it came
         /// to.
         modules: LoadedModules,
@@ -99,9 +97,6 @@ pub enum Item<P: Parts> {
     /// A launched child's open pipe was dropped undischarged, a defect: the
     /// child is ended.
     Strayed(PeerGeneration),
-    /// The keyboard hook is installed, a fact of Core's readiness, posted
-    /// once as it starts.
-    Hooked,
     /// A request the control plane forwarded.
     Control(Control<P::Reply>),
     /// A stop event of the guardian's was set, told by its pool wait.
@@ -113,32 +108,8 @@ pub enum Item<P: Parts> {
     /// The menu's Exit was chosen, posted from the GUI's thread: Verbatim
     /// quits.
     Quit,
-    /// What the settings dialog says, posted from the GUI's thread.
-    Dialog(FromDialog),
     /// The GUI refused the settings dialog or Exit, since a message box is up.
     BlockedByBox,
-    /// The saver's word on a write that changes of the settings dialog, or the
-    /// command that saves the settings, waited for, posted from its thread.
-    Saved {
-        /// What waited, all that the write covered.
-        keeps: NonEmpty<WaitingKeep>,
-        /// What became of the write.
-        written: SaveOutcome,
-    },
-    /// Whether the audio device that Core asked for opened, posted from the mixer's
-    /// delivery thread; from Core's own where the mixer could not be asked.
-    DeviceOpened {
-        /// Core's request.
-        request: RequestNumber,
-        /// Whether it is the one in use.
-        opened: bool,
-    },
-    /// An error was logged on some thread of Core's process, for which the
-    /// reducer plays the error sound, as NVDA plays it for a logged error.
-    ErrorLogged {
-        /// The trace the line was written in.
-        line: Option<TraceId>,
-    },
     /// What speech tells, whose line is its own, as the next one's is: no variant
     /// above may have the name of one of theirs, nor may the two share one, since
     /// it could be read back as the first of that name.
@@ -154,7 +125,7 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
     fn route(&self) -> verbatim_windows_calls::api::route::Route {
         match self {
             Self::Speech(_) => verbatim_windows_calls::api::route::Route::SpeechToCore,
-            Self::Hooked => verbatim_windows_calls::api::route::Route::CoreStart,
+            Self::Posted(posted) => posted.route(),
             Self::Launched(..)
             | Self::LaunchFailed(_)
             | Self::ModulesRead { .. }
@@ -168,11 +139,7 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
             | Self::Stop(_)
             | Self::ReleaseHeldKeys(_)
             | Self::Quit
-            | Self::Dialog(_)
             | Self::BlockedByBox
-            | Self::Saved { .. }
-            | Self::DeviceOpened { .. }
-            | Self::ErrorLogged { .. }
             | Self::Recording(_) => verbatim_windows_calls::api::route::Route::CoreInbox,
         }
     }

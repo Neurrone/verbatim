@@ -2,7 +2,7 @@
 //! on the paths only a defect of Core's takes.
 
 use verbatim_config::dialog::{ChangeNumber, Shown, ToDialog};
-use verbatim_core::{Decision, Defect, Effect, Input, LaunchTicket, ToChild, probe, sim};
+use verbatim_core::{Decision, Defect, Effect, Input, LaunchTicket, Tell, ToChild, probe, sim};
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
@@ -150,7 +150,7 @@ fn a_defect_core_finds_in_itself_is_a_miss() {
     });
     let logged = pressed(strays)
         .into_iter()
-        .filter(|effect| matches!(effect, Effect::Log(..)));
+        .filter(|effect| matches!(effect, Effect::Tell(Tell::Decided(..))));
     let told = [
         Decision::Defect(Defect::WroteMalformed(GENERATION)),
         Decision::Defect(Defect::NeverExited(GENERATION)),
@@ -160,7 +160,7 @@ fn a_defect_core_finds_in_itself_is_a_miss() {
     let (mut core, judge) = running(|recorder| {
         recorder.send(Route::CoreInbox, "the one line of its thread");
     });
-    for effect in logged.chain(told.map(|told| Effect::Log(None, told))) {
+    for effect in logged.chain(told.map(|told| Effect::Tell(Tell::Decided(None, told)))) {
         let (applied, _) = apply(&mut core, effect);
         assert!(applied.is_ok(), "{applied:?}");
     }

@@ -12,6 +12,7 @@ use verbatim_protocol::peer::{
     RequestNumber, Spent, Time, ToUnstartedListener, Unanswered,
 };
 
+use super::acts::{ShellAct, Tell};
 use super::decisions::{Decision, Defect, Dropped};
 use super::inputs::{Effect, Unopened};
 use super::requests::unsent;
@@ -47,10 +48,10 @@ impl Shared {
         let generation = PeerGeneration(self.core.mint());
         let launch = match peer {
             Peer::Listener => {
-                self.effects.push(Effect::Launch(
-                    LaunchTicket::new(generation),
-                    ChildKind::Listener,
-                ));
+                self.effects.push(Effect::Act(ShellAct::Launch {
+                    ticket: LaunchTicket::new(generation),
+                    kind: ChildKind::Listener,
+                }));
                 Launch::Pending
             }
             Peer::Outpost(run) => {
@@ -87,10 +88,10 @@ impl Shared {
         }
         while self.core.peers.runs(Peer::UnassignedOutpost) && self.core.links.pool().0 < POOL {
             let generation = PeerGeneration(self.core.mint());
-            self.effects.push(Effect::Launch(
-                LaunchTicket::new(generation),
-                ChildKind::Outpost,
-            ));
+            self.effects.push(Effect::Act(ShellAct::Launch {
+                ticket: LaunchTicket::new(generation),
+                kind: ChildKind::Outpost,
+            }));
             let state = ChildState::Starting {
                 requests: Vec::new(),
                 deadline: self.start_deadline(generation),
@@ -186,10 +187,10 @@ impl Shared {
         };
         *launch = Launch::Pending;
         *due = deadline;
-        self.effects.push(Effect::Launch(
-            LaunchTicket::new(generation),
-            ChildKind::Outpost,
-        ));
+        self.effects.push(Effect::Act(ShellAct::Launch {
+            ticket: LaunchTicket::new(generation),
+            kind: ChildKind::Outpost,
+        }));
     }
 
     /// Gives the program `run`, opened for the child `opening`, the outpost
@@ -270,8 +271,10 @@ impl Shared {
                     self.core.links.start(peer, child);
                 }
                 self.effects.push(Effect::ClosePipe(open));
-                self.effects
-                    .push(Effect::EndChild(generation, EndWhy::Unwanted));
+                self.effects.push(Effect::Act(ShellAct::EndChild {
+                    generation,
+                    why: EndWhy::Unwanted,
+                }));
                 return;
             }
         };
@@ -491,8 +494,10 @@ impl Shared {
             *bound = Bound::Terminated {
                 _until: self.core.timers.at(at, Timed::Ending(generation)),
             };
-            self.effects
-                .push(Effect::EndChild(generation, EndWhy::Hung));
+            self.effects.push(Effect::Act(ShellAct::EndChild {
+                generation,
+                why: EndWhy::Hung,
+            }));
             return;
         }
         self.log_own(Decision::Defect(Defect::NeverExited(generation)));
@@ -522,7 +527,8 @@ impl Shared {
             return;
         };
         if let (Peer::Outpost(run), Some(end)) = (peer, end) {
-            self.effects.push(Effect::OutpostEnded(run, end));
+            self.effects
+                .push(Effect::Tell(Tell::OutpostEnded(run, end)));
         }
         match peer {
             Peer::Outpost(run) if end.is_some_and(ChildEnd::program_gone) => {

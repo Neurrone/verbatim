@@ -13,6 +13,7 @@ use verbatim_windows_calls::api::Over;
 
 use super::super::turn;
 use super::*;
+use verbatim_core::Posted;
 
 /// The time a test sets, which both the reads and the lines take, moving on
 /// one microsecond at each.
@@ -105,8 +106,11 @@ fn woken_near_a_due(past: i64, item: Option<Input>) -> (Timed<String>, Timed<&'s
 /// after the timer's `due` line.
 #[test]
 fn an_item_as_the_timer_falls_due_has_one_check() {
-    let (steps, lines) = woken_near_a_due(0, Some(Input::Hooked));
-    assert_eq!(steps, [("Time".to_owned(), 0), ("Hooked".to_owned(), 2)]);
+    let (steps, lines) = woken_near_a_due(0, Some(Input::Posted(Posted::Hooked)));
+    assert_eq!(
+        steps,
+        [("Time".to_owned(), 0), ("Posted(Hooked)".to_owned(), 2)]
+    );
     // The read is made at 2, and its line written after it.
     assert_eq!(lines, [("take", 0), ("due", 1), ("clock", 3)]);
 }
@@ -115,8 +119,8 @@ fn an_item_as_the_timer_falls_due_has_one_check() {
 /// time.
 #[test]
 fn an_item_before_the_due_is_stepped_alone() {
-    let (steps, lines) = woken_near_a_due(-1, Some(Input::Hooked));
-    assert_eq!(steps, [("Hooked".to_owned(), -1)]);
+    let (steps, lines) = woken_near_a_due(-1, Some(Input::Posted(Posted::Hooked)));
+    assert_eq!(steps, [("Posted(Hooked)".to_owned(), -1)]);
     assert_eq!(lines, [("take", -1)]);
 }
 
@@ -142,8 +146,8 @@ fn a_key_after_a_panic_has_no_take() {
     let key = |place, input| Stamped::made(Stamp::Key { seq: 7, place }, Woke(input));
     let mut shell = PanicsAtTheErrorSound {
         wakes: [Untaken::items([
-            key(0, Input::ErrorLogged(None)),
-            key(1, Input::Hooked),
+            key(0, Input::Posted(Posted::ErrorLogged { line: None })),
+            key(1, Input::Posted(Posted::Hooked)),
         ])]
         .into(),
     };

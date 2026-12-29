@@ -12,7 +12,7 @@ use super::inputs::{ask, vitals};
 use super::rig::Rig;
 use super::{APP, CHILD, OTHER, OWN};
 use crate::probe::Job;
-use crate::{Cx, Input};
+use crate::{Cx, Input, Posted};
 
 /// The outposts the status lists, each with its program, state and
 /// process.
@@ -110,7 +110,10 @@ fn an_outpost_exited_behind_a_waiting_job_is_listed_restarting() {
 fn the_status_is_ready_once_core_says_it_is() {
     let mut rig = Rig::pooled();
     rig.listening();
-    assert_eq!(rig.step(Input::Hooked), ["work FocusWindow(Focus)"]);
+    assert_eq!(
+        rig.step(Input::Posted(Posted::Hooked)),
+        ["work FocusWindow(Focus)"]
+    );
     super::startup::finds_none(&mut rig);
     let own = [(OWN, Ready { outpost: CHILD })];
     assert_eq!(outposts(&rig), own);

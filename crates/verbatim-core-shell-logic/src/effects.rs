@@ -1,9 +1,8 @@
 //! What each effect Core's reducer gives does: the one body, which the live
 //! shell and the replay both run over their [`Outside`].
 
-use verbatim_core::{Effect, Exit, Input, Sounded, ToChild};
+use verbatim_core::{Effect, Exit, Input, ShellAct, Sounded, ToChild};
 use verbatim_input::{HookTable, ToHook};
-use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};
 use verbatim_speech::Event;
 use verbatim_speech::reducer::{FromCore, Measured, Say};
@@ -11,7 +10,7 @@ use verbatim_windows_calls::api::{Hands, MenuAt, Sends, ShellApi as _};
 use verbatim_windows_calls::json::Body;
 
 use crate::Windows as _;
-use crate::act::{self, Act, ToAudio};
+use crate::act;
 use crate::child::Carried;
 use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::recording;
@@ -75,14 +74,12 @@ fn say<O: Outside>(outside: &mut O, said: Say, by: &impl Hands) {
 
 /// Tells the keyboard hook `told`, whose line is written first.
 pub(crate) fn hook<O: Outside>(outside: &mut O, told: ToHook, by: &impl Hands) {
-    let line = Act::Hook(told.clone()).told(by);
-    outside.hook(told, line);
+    outside.hook(act::hooking(told, by));
 }
 
-/// Tells the audio thread `told`, whose line is written first.
-fn audio<O: Outside>(outside: &mut O, told: ToAudio, by: &impl Hands) {
-    let line = Act::Audio(told.clone()).told(by);
-    outside.audio(told, line);
+/// Has `act` done, whose line is written first.
+pub(crate) fn act<O: Outside>(outside: &mut O, act: ShellAct, by: &impl Hands) {
+    outside.act(act::told(act, by), by);
 }
 
 /// What Core reports as it leaves, as `asked`, once its loop is over: that it
@@ -107,6 +104,10 @@ fn applied<O: Outside>(
     inline: &mut Vec<Input>,
 ) -> Result<(), O::Exited> {
     match effect {
+        Effect::Act(act) => self::act(outside, act, by),
+        Effect::Tell(told) => {
+            outside.tell(Told::Core(told));
+        }
         Effect::Send(sending) => {
             let (generation, message, window) = sending.into_parts();
             if let (Some(number), Some(window)) = (message.asks(), window)
@@ -117,25 +118,13 @@ fn applied<O: Outside>(
             }
             write(outside, generation, message, by);
         }
-        Effect::Watch(runs) => {
-            for run in runs.iter() {
-                let line = Act::Watch(*run).told(by);
-                outside.watch(*run, line, by);
-            }
-        }
         Effect::ClosePipe(open) => close(outside, open.close(), by),
-        Effect::Launch(ticket, kind) => {
-            let generation = ticket.generation();
-            let line = Act::Launch { generation, kind }.told(by);
-            outside.launch(ticket, kind, line);
-        }
         Effect::Open(generation, run) => {
             let (windows, ignored) = outside.windows();
             let opened = ignored.open_run(windows, run)?;
             outside.tell(Told::Opened(generation, run, opened.clone()));
             inline.push(opened.input(generation, run));
         }
-        Effect::EndChild(generation, why) => end_child(outside, generation, why, by),
         Effect::Check(windows) => inline.push(crate::check(outside.windows().0, windows)?),
         Effect::Work(work) => {
             let mut unbuilt = None;
@@ -196,10 +185,6 @@ fn applied<O: Outside>(
             });
         }
         Effect::Reminded => inline.extend(recording::reminded(outside, by)),
-        Effect::ReadModules(ticket) => {
-            let line = Act::ReadModules.told(by);
-            outside.read_modules(ticket, line);
-        }
         // No command presses a chord yet.
         Effect::Press(_) => {
             outside.defect(Defect::PressedChord);
@@ -211,49 +196,20 @@ fn applied<O: Outside>(
             };
             hook(outside, ToHook::HookTable(table), by);
         }
-        Effect::Save { settings, keep } => {
-            let line = act::saving(&settings, keep.as_ref(), by);
-            outside.save(*settings, keep, line);
-        }
-        Effect::OpenDevice { request, device } => {
-            audio(outside, ToAudio::OpenDevice { request, device }, by);
-        }
-        Effect::KeepAwake(seconds) => audio(outside, ToAudio::KeepAwake(seconds), by),
         Effect::Dialog(told) => {
             let posted = outside.tell_dialog(told)?;
             outside.tell(Told::DialogTold(posted));
         }
-        Effect::Log(_, decision) => tell(outside, Told::Decided(decision)),
-        Effect::Gesture(_, raised) => tell(outside, Told::Gesture(raised)),
-        Effect::OutpostEnded(program, end) => tell(outside, Told::OutpostEnded(program, end)),
-        Effect::Started(started) => tell(outside, Told::Started(started)),
     }
     Ok(())
-}
-
-/// Says `told`.
-fn tell(outside: &mut impl Outside, told: Told) {
-    outside.tell(told);
 }
 
 /// Closes the pipe of the child of `generation`; a close of none open is a
 /// defect.
 pub(crate) fn close(outside: &mut impl Outside, generation: PeerGeneration, by: &impl Hands) {
-    let line = Act::ClosePipe(generation).told(by);
-    if let Err(NotOpen) = outside.close(generation, line, by) {
+    if let Err(NotOpen) = outside.close(act::closing(generation, by), by) {
         outside.defect(Defect::NoOpenPipe(generation));
     }
-}
-
-/// Ends the process of the child of `generation`, for `why`.
-pub(crate) fn end_child(
-    outside: &mut impl Outside,
-    generation: PeerGeneration,
-    why: EndWhy,
-    by: &impl Hands,
-) {
-    let line = Act::EndChild { generation, why }.told(by);
-    outside.end_child(generation, why, line);
 }
 
 #[cfg(test)]

@@ -10,7 +10,7 @@
     clippy::wildcard_enum_match_arm
 )]
 
-use verbatim_core::{ChildKind, Effect, Input, Reducer, ReducerStart};
+use verbatim_core::{ChildKind, Effect, Input, Reducer, ReducerStart, ShellAct};
 use verbatim_model::Pid;
 use verbatim_protocol::peer::{EventKind, FromListener, Time, fixtures};
 
@@ -23,7 +23,11 @@ fn an_events_element_is_let_go_of_once_its_job_has_run() {
     let mut core = Reducer::new(Time(0), ReducerStart::of_test());
     let launched = core.step(Input::Time, Time(0));
     let ticket = launched.into_effects().into_iter().find_map(|effect| {
-        if let Effect::Launch(ticket, ChildKind::Listener) = effect {
+        if let Effect::Act(ShellAct::Launch {
+            ticket,
+            kind: ChildKind::Listener,
+        }) = effect
+        {
             Some(ticket)
         } else {
             None

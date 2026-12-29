@@ -499,8 +499,8 @@ pub use machinery::named::ChangedProperty;
 pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
 pub use machinery::reducer::{
     Busy, Decision, Defect, Dump, Effect, Exit, InUse, Input, Leaving, NotKept, NotQuiet,
-    PlanFault, Quiet, Reducer, ReducerStart, Restored, Saying, Severity, Sounded, Spent, Stepped,
-    Unopened, WatchEnd,
+    PlanFault, Posted, Quiet, Reducer, ReducerStart, Restored, Save, Saying, Severity, ShellAct,
+    Sounded, Spent, Stepped, Tell, Ticketed, ToAudio, Unopened, WatchEnd,
 };
 pub use machinery::rules::reload::{
     ModulesTicket, NotReloaded, ReloadAnswer, ReloadOf, RulesReloaded,

@@ -22,7 +22,7 @@ use super::{
     unanswered_announcing,
 };
 use crate::machinery::work::FocusWindowRead;
-use crate::{Input, Peer};
+use crate::{Input, Peer, Posted};
 
 /// The focus job's read by the listener.
 pub(super) const LISTENER_READ: &str = "ask Listener Read Ancestors";
@@ -131,7 +131,7 @@ fn a_focus_told_before_the_startup_read_is_said_with_no_read_of_the_focus() {
     rig.listening();
     let asked = inputs::focuses(&mut rig, TOLD, WINDOW);
     assert_eq!(asked, [LISTENER_READ]);
-    rig.step(Input::Hooked).nothing();
+    rig.step(Input::Posted(Posted::Hooked)).nothing();
     let end = ReaderCrossingWalkEnd::Exhausted;
     assert_eq!(
         inputs::hears(&mut rig, TOLD, WINDOW, &[], end),
@@ -162,11 +162,11 @@ fn a_focus_told_during_the_start_that_gives_up_leaves_the_startups_read() {
             .nothing();
         assert_eq!(inputs::focuses(&mut rig, TOLD, WINDOW), [LISTENER_READ]);
         if hooked_first {
-            rig.step(Input::Hooked).nothing();
+            rig.step(Input::Posted(Posted::Hooked)).nothing();
             assert_eq!(rig.answer(Peer::Listener, Outcome::Ended), [READS]);
         } else {
             rig.answer(Peer::Listener, Outcome::Ended).nothing();
-            assert_eq!(rig.step(Input::Hooked), [READS]);
+            assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
         }
         assert_eq!(rig.decided(), [GAVE_UP]);
         assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);

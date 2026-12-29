@@ -11,7 +11,7 @@ use verbatim_model::HANDLING_DEADLINE;
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{Answers, CancelReason, RequestNumber, Time, Unanswered};
 
-use super::{Decision, Defect, Effect, PlanFault, Reducer, Shared};
+use super::{Decision, Defect, Effect, PlanFault, Reducer, Shared, Tell};
 use crate::features::Job;
 use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::drain;
@@ -180,12 +180,12 @@ impl Shared {
     fn begin_entry(&mut self, entry: Waiting, task: &dyn Fn(Job, SharedTurn) -> Task) {
         let about = entry.arrival.job.about();
         let (turn, job) = Turn::started(entry, self.core.now);
-        self.effects.push(Effect::Started(Started {
+        self.effects.push(Effect::Tell(Tell::Started(Started {
             trace: turn.trace(),
             at: turn.ran,
             job: turn.job,
             about,
-        }));
+        })));
         let turn = Rc::new(RefCell::new(turn));
         let task = task(job, Rc::clone(&turn));
         self.jobs.begin(Front { task, turn });

@@ -6,7 +6,7 @@ use verbatim_config::{
     Indication, IndicationSetting, Presentation, Settings, SoundSource, Theme, Tone,
 };
 use verbatim_core::commands::Pressed;
-use verbatim_core::{Span, probe};
+use verbatim_core::{Posted, Span, probe};
 use verbatim_model::synth::{RunningSynth, Setting, SettingId, SettingValue, SynthId};
 use verbatim_model::{Earcon, Message};
 use verbatim_protocol::peer::RequestNumber;
@@ -81,7 +81,7 @@ fn heard(follows_voice: bool, answer: Input, inputs: Vec<Input>) -> (Vec<f64>, V
     shell.renderer = renderer();
     shell.given = Given::InSteps;
     let mut reducer = crate::items::tests::reducer_of(settings);
-    let error = || Input::ErrorLogged(None);
+    let error = || Input::Posted(Posted::ErrorLogged { line: None });
     let run = [Input::Time, error(), answer, error()];
     let run = run.into_iter().chain(inputs);
     let run = run.chain([Input::Quit(Leaving::Quit)]).collect();
@@ -102,7 +102,12 @@ fn first() -> RequestNumber {
 /// the one a step asks for from the step on, before speech has answered it.
 #[test]
 fn sounds_follow_the_voice_while_a_synthesizer_runs() {
-    let inputs = || vec![step_volume(30), Input::ErrorLogged(None)];
+    let inputs = || {
+        vec![
+            step_volume(30),
+            Input::Posted(Posted::ErrorLogged { line: None }),
+        ]
+    };
     let run = |follows| gains(follows, applied(first(), "espeak", Some(60)), inputs());
     assert_eq!(run(true), [90.0, 90.0, 60.0, 30.0, 30.0, 90.0]);
     assert_eq!(run(false), [90.0; 6]);

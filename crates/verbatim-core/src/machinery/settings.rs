@@ -7,7 +7,7 @@
 //! trigger's, then each application profile named by the committed focus
 //! ancestry, the focus's program first, then the base, which is the whole
 //! settings file and has a value for every key. A change to the base is saved
-//! in the step that makes it ([`Effect::Save`]).
+//! in the step that makes it ([`ShellAct::Save`]).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -27,7 +27,7 @@ use verbatim_settings::nvda::{Against, Nvda};
 
 use super::commands::{Pressed, SayAllAtPress, SkimReading, hook_rules};
 use super::cx::Cx;
-use super::reducer::{Effect, Shared};
+use super::reducer::{Effect, Save, Shared, ShellAct, ToAudio};
 use crate::core::NotSend;
 
 mod device;
@@ -220,7 +220,7 @@ pub use base::Base;
 
 /// The base, whose file only [`Shared::replace_file`] changes.
 mod base {
-    use super::{Effect, SettingsFile, Shared, Unfiled, hook_rules};
+    use super::{Effect, SettingsFile, Shared, ShellAct, ToAudio, Unfiled, hook_rules};
 
     /// The base of the stack: the whole settings file, the sections no key names
     /// among it, kept as they were loaded so that a save writes them back.
@@ -273,7 +273,8 @@ mod base {
                 self.effects.push(Effect::KeyTable(Box::new(rules)));
             }
             if awake != awake_before {
-                self.effects.push(Effect::KeepAwake(awake));
+                self.effects
+                    .push(Effect::Act(ShellAct::Audio(ToAudio::KeepAwake(awake))));
             }
         }
     }
@@ -779,7 +780,8 @@ impl Shared {
     /// the command that waits for it, if one does.
     fn save(&mut self, keep: Option<WaitingKeep>) {
         let settings = Box::new(self.core.settings.file().clone());
-        self.effects.push(Effect::Save { settings, keep });
+        self.effects
+            .push(Effect::Act(ShellAct::Save(Save::new(settings, keep))));
     }
 }
 

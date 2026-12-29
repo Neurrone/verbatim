@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use verbatim_core::{
     Answered, BuiltInModules, ControlInput, Effect, Exit, Input, Leaving, ModulesTicket,
-    NotReloaded, ReloadOf, Reply,
+    NotReloaded, ReloadOf, Reply, ShellAct,
 };
 use verbatim_core_shell_logic::modules::LoadedModules;
 use verbatim_recording::ids::LogId;
@@ -73,7 +73,13 @@ fn what_is_read_is_written_and_reads_back_as_the_same() {
     let memory = Memory::start(core).expect("a memory recorder");
     let mut shell = detached_into(memory.recorder);
     shell.loader = Loader::new(folder.to_path_buf());
-    assert!(apply(&mut shell, Effect::ReadModules(ModulesTicket::fixture())).is_empty());
+    assert!(
+        apply(
+            &mut shell,
+            Effect::Act(ShellAct::ReadModules(ModulesTicket::fixture()))
+        )
+        .is_empty()
+    );
     let taken = read(&mut shell);
     let BuiltInModules::Listed(modules) = &taken else {
         panic!("{taken:?}");
@@ -108,7 +114,7 @@ fn a_failed_read_is_answered_once_and_not_tried_again() {
     let mut steps = |shell: &mut _, input| {
         let mut reads = 0;
         for effect in reducer.step(input, crate::tests::now()).into_effects() {
-            reads += usize::from(matches!(effect, Effect::ReadModules(_)));
+            reads += usize::from(matches!(effect, Effect::Act(ShellAct::ReadModules(_))));
             apply(shell, effect);
         }
         reads

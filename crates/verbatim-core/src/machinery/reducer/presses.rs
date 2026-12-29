@@ -6,6 +6,7 @@ use verbatim_model::stroke::SentTransition;
 use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::PeerGeneration;
 
+use super::acts::Tell;
 use super::inputs::Effect;
 use super::{PROBED_FOR, SILENT_FOR, Shared};
 use crate::machinery::commands::{self, Emulated, Refused, Resolved};
@@ -54,7 +55,8 @@ impl Shared {
         self.comes_to(resolved, held, (&mut cause, began));
         if let Some(gesture) = press.gesture {
             let trace = cause.as_ref().map(Cause::trace);
-            self.effects.push(Effect::Gesture(trace, gesture));
+            self.effects
+                .push(Effect::Tell(Tell::Gesture(trace, gesture)));
         }
     }
 

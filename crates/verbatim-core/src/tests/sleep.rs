@@ -158,7 +158,7 @@ mod judged {
 
     use super::{Rig, SLEEP};
     use crate::machinery::tickets::after;
-    use crate::{Core, Cx, Decision, Defect, Effect, GaveUp, Input};
+    use crate::{Core, Cx, Decision, Defect, Effect, GaveUp, Input, Tell};
 
     fn told(core: &Core) -> usize {
         core.features.probe.told().len()
@@ -181,7 +181,10 @@ mod judged {
             .filter(|effect| {
                 matches!(
                     effect,
-                    Effect::Log(_, Decision::Defect(Defect::Carried(_, Some(_))))
+                    Effect::Tell(Tell::Decided(
+                        _,
+                        Decision::Defect(Defect::Carried(_, Some(_)))
+                    ))
                 )
             })
             .count()

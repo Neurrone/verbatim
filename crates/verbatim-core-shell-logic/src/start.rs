@@ -18,7 +18,7 @@ use verbatim_protocol::peer::{ProcessRun, Time};
 use verbatim_windows_calls::api::{Hands, ProcessApi, Turn, Turns, Witnessed};
 use verbatim_windows_calls::utf16::Utf16;
 
-use crate::act::{Act, Acted};
+use crate::act::{self, Acted};
 use crate::modules::LoadedModules;
 use crate::{RunOpened, Windows};
 use verbatim_windows_calls::start::CoreStart;
@@ -188,7 +188,7 @@ impl KeysStart {
     /// to it, so no hook is installed with a table the recording lacks.
     pub fn tell(self, by: &impl Hands) -> HookTable {
         // Its line is all that is made of it here: the hook is not there yet.
-        let _: Acted = Act::Hook(ToHook::HookTable(self.table.clone())).told(by);
+        let _: Acted<ToHook> = act::hooking(ToHook::HookTable(self.table.clone()), by);
         self.table
     }
 }

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use verbatim_core::Wake;
+use verbatim_core::{Posted, Wake};
 use verbatim_protocol::peer::Time;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Take};
@@ -47,7 +47,7 @@ fn a_sleep_after_an_abandoned_one_ends_at_its_time() {
     )
     .expect("a memory recorder");
     let mut shell = detached_into(memory.recorder);
-    shell.inbox.outside().send(Item::Hooked);
+    shell.inbox.outside().send(Item::Posted(Posted::Hooked));
     let woken = shell
         .wait(Some(Wake::Sleep(Time(now().0 + 5_000))))
         .expect("the wait");

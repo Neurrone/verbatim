@@ -10,7 +10,7 @@ use super::APP;
 use super::effects::{at, plan};
 use super::inputs::{activated, ask, says};
 use super::rig::Rig;
-use crate::{Core, Cx, Defect};
+use crate::{Core, Cx, Defect, Tell};
 
 /// Uses its context as it is dropped, and tells that it did.
 struct Last(Cx, Sender<Time>);
@@ -197,7 +197,7 @@ mod sim {
     /// The defects `effects` log.
     fn logged(effects: Vec<Effect>) -> Vec<Defect> {
         let found = effects.into_iter().filter_map(|effect| {
-            if let Effect::Log(_, Decision::Defect(defect)) = effect {
+            if let Effect::Tell(Tell::Decided(_, Decision::Defect(defect))) = effect {
                 Some(defect)
             } else {
                 None

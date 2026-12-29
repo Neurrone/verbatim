@@ -14,7 +14,7 @@ use std::fmt::{self, Display};
 use serde::Deserialize as _;
 use serde_json::Value;
 use verbatim_config::Settings;
-use verbatim_core_shell_logic::act::Saving;
+use verbatim_core::Save;
 use verbatim_recording::ids::{LogId, PipePlace};
 use verbatim_recording::line::Over;
 use verbatim_windows_calls::api::{Asked, Call};
@@ -37,9 +37,9 @@ pub(crate) fn same(made: &str, recorded: &str) -> bool {
 #[must_use]
 pub(crate) fn same_settings(made: &str, recorded: &str) -> bool {
     let read = |text| {
-        let (keep, value) = match serde_json::from_str::<Saving<Value>>(text).ok()? {
-            Saving::ForKeep { keep, settings } => (Some(keep), settings),
-            Saving::Alone(settings) => (None, settings),
+        let (keep, value) = match serde_json::from_str::<Save<Value>>(text).ok()? {
+            Save::ForKeep { keep, settings } => (Some(keep), settings),
+            Save::Alone(settings) => (None, settings),
         };
         let settings = Settings::deserialize(&value).ok()?;
         Some((value, (keep, settings)))

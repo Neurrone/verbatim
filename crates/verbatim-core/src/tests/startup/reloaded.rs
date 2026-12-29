@@ -24,7 +24,7 @@ use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::work::FocusWindowRead;
 use crate::{
     Answered, BuiltInModules, Busy, ControlInput, GoodModule, Input, Leaving, NotReloaded, Peer,
-    ReadModule, Reducer, ReloadAnswer, ReloadOf, Reply,
+    Posted, ReadModule, Reducer, ReloadAnswer, ReloadOf, Reply,
 };
 
 type Answers = Receiver<Answered<ReloadAnswer>>;
@@ -556,7 +556,7 @@ fn a_reload_before_the_first_focus_is_owed_to_it() {
     answered(&mut rig, FocusWindowRead::Gone).nothing();
     assert_eq!(rig.decided(), ["no object Gone"]);
     assert!(!rig.read(|core| core.reducer.owes_nothing()));
-    assert_eq!(rig.step(Input::Hooked), [READS]);
+    assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
 }
 
 /// The focus moves, refused by both sides of a reload, while a window's
@@ -592,7 +592,7 @@ fn a_reload_after_a_focus_told_during_the_start_reads_the_focus() {
     let (gave, did) = past_answer(uses(&mut rig, 2, 2));
     assert!(gave);
     assert_eq!(did, [READS]);
-    assert_eq!(rig.step(Input::Hooked), ["ready"]);
+    assert_eq!(rig.step(Input::Posted(Posted::Hooked)), ["ready"]);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
     let moved = drain::ids(9, -4, 6);
     assert_eq!(found(&mut rig, 21, moved), ["ask 40 Read Ancestors"]);

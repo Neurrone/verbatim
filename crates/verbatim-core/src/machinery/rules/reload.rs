@@ -22,7 +22,7 @@ use crate::machinery::focus;
 use crate::machinery::harness::{Answer, Reply};
 use crate::machinery::links::{Peer, ToChild};
 use crate::machinery::queue::{Entry, Running};
-use crate::machinery::reducer::{Decision, Effect, Shared};
+use crate::machinery::reducer::{Decision, Effect, Shared, ShellAct};
 use crate::machinery::started::About;
 
 /// Which modules a reload is of, a name parsed.
@@ -65,11 +65,11 @@ impl fmt::Display for NotReloaded {
 /// How a request for a reload is answered.
 pub type ReloadAnswer = Result<RulesReloaded, NotReloaded>;
 
-/// The one answer to an [`Effect::ReadModules`], handed back in
+/// The one answer to an [`ShellAct::ReadModules`](crate::ShellAct::ReadModules), handed back in
 /// [`Input::ModulesRead`](crate::Input::ModulesRead) whether or not the
 /// folder could be read. Only a reload makes one, so the files are read for
 /// one at a time.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct ModulesTicket(());
 
 /// Only a test of a shell, which runs no reducer, asks by itself.
@@ -282,7 +282,8 @@ impl Shared {
             return self.reload_answered(reply, Err(NotReloaded::UnderWay));
         }
         self.core.reducer.reload = Reload::Reading { of, reply };
-        self.effects.push(Effect::ReadModules(ModulesTicket(())));
+        self.effects
+            .push(Effect::Act(ShellAct::ReadModules(ModulesTicket(()))));
     }
 
     /// The files were read as `read`, and this is the turn of what they

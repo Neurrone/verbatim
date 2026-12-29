@@ -6,7 +6,9 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
 use verbatim_core::probe::Job;
-use verbatim_core::{Effect, Input, Reducer, ReducerStart, Restoring, Saved, Shell, StartWindow};
+use verbatim_core::{
+    Effect, Input, Posted, Reducer, ReducerStart, Restoring, Saved, Shell, StartWindow,
+};
 use verbatim_core_shell_logic::checkpoint::{RootState, ShellFacts};
 use verbatim_faults::{Fault, arm};
 use verbatim_model::Earcon;
@@ -199,7 +201,9 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
     shell
         .inbox
         .outside()
-        .send(super::super::Item::ErrorLogged { line: None });
+        .send(super::super::Item::Posted(Posted::ErrorLogged {
+            line: None,
+        }));
     let due = Time(crate::tests::now().0 + 5_000_000);
     let woken = shell
         .wait(Some(verbatim_core::Wake::Timer(due)))

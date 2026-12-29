@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use verbatim_core::{ControlInput, HarnessNumber, Input, Leaving};
+use verbatim_core::{ControlInput, HarnessNumber, Input, Leaving, ShellAct};
 use verbatim_input::{FromHook, ToHook};
 use verbatim_model::Message;
 use verbatim_protocol::peer::PeerGeneration;
@@ -12,7 +12,6 @@ use verbatim_protocol::speech::{FromSpeech, SpeechAnswer};
 use verbatim_windows_calls::api::{Hands, MenuAt, Sends};
 
 use crate::Windows as _;
-use crate::act::Act;
 use crate::effects;
 use crate::inbox::{Control, Item, Parts, Stop, Waking};
 use crate::outside::{Defect, Outside, Told};
@@ -70,16 +69,16 @@ fn item_taken<O: Outside, D: Steps>(
             recording::reader_started(outside, generation, recording.as_ref(), by);
             vec![Input::Launched(open, pid)]
         }
+        Item::Posted(posted) => vec![Input::Posted(posted)],
         Item::LaunchFailed(ticket) => vec![Input::LaunchFailed(outside.ticket(ticket)?)],
         Item::ModulesRead { ticket, modules } => {
-            let ticket = outside.modules_ticket(ticket)?;
+            let ticket = outside.ticket(ticket)?;
             vec![Input::ModulesRead(ticket, modules.into_built_in())]
         }
         Item::Exited(exit) => exited(outside, exit)?,
         // Always an input: the run exited, whether or not its watch is held.
         Item::ProgramExited(run) => {
-            let line = Act::Unwatch(run).told(by);
-            outside.unwatch(run, line);
+            effects::act(outside, ShellAct::Unwatch(run), by);
             vec![Input::ProgramExited(run)]
         }
         // Core's shell ended it as its pipe closed.
@@ -90,12 +89,12 @@ fn item_taken<O: Outside, D: Steps>(
         // not hold.
         Item::Strayed(generation) => {
             effects::close(outside, generation, by);
-            effects::end_child(outside, generation, EndWhy::Unwanted, by);
+            let why = EndWhy::Unwanted;
+            effects::act(outside, ShellAct::EndChild { generation, why }, by);
             Vec::new()
         }
         Item::Speech(FromSpeech::Answer(answer)) => answered(outside, answer, by),
         Item::Speech(FromSpeech::NoSpeech(tried)) => return Ok(Taken::NoSpeech(tried)),
-        Item::Hooked => vec![Input::Hooked],
         Item::Control(control) => controlled(outside, control, reducer, by)?,
         // A replaced Core leaves with no exit sound
         // (`docs/parity/system.md`, "Replacing a running instance"). Neither
@@ -115,12 +114,8 @@ fn item_taken<O: Outside, D: Steps>(
             outside.tell(Told::ExitChosen);
             exit(outside, by)
         }
-        Item::Dialog(said) => vec![Input::Dialog(said)],
         Item::BlockedByBox => vec![Input::Say(Message::DialogRequiresResponse)],
-        Item::Saved { keeps, written } => vec![Input::Saved { keeps, written }],
-        Item::DeviceOpened { request, opened } => vec![Input::DeviceOpened { request, opened }],
         Item::Recording(told) => recording::take(outside, told, by),
-        Item::ErrorLogged { line } => vec![Input::ErrorLogged(line)],
         Item::ReleaseHeldKeys(lost) => return Ok(Taken::Release(outside.lost(lost)?)),
     };
     Ok(Taken::Inputs(inputs))

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_core_shell_logic::act::Act;
+use verbatim_core_shell_logic::act::OwnAct;
 use verbatim_input::ToHook;
 use verbatim_model::CoreReading;
 use verbatim_recording::line::Kind;
@@ -91,7 +91,7 @@ fn keys_core_took_nothing_after_are_notes() {
 #[test]
 fn the_last_key_is_judged_by_the_hooks_stop() {
     let stops = |recorder: &'static Recorder| {
-        let _ = recorder.send(Route::CoreToHook, Act::Hook(ToHook::StopKeys));
+        let _ = recorder.send(Route::CoreToHook, OwnAct::Hook(ToHook::StopKeys));
         recorder.clock(1);
     };
     let (misses, notes) = left(|recorder| {

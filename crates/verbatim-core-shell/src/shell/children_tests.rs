@@ -10,7 +10,9 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
-use verbatim_core::{ChildKind, Effect, Input, Integrity, LaunchTicket, Open, ToChild, Unopened};
+use verbatim_core::{
+    ChildKind, Effect, Input, Integrity, LaunchTicket, Open, ShellAct, ToChild, Unopened,
+};
 use verbatim_model::Pid;
 use verbatim_process::run::{ProcessRead, read_process};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
@@ -80,7 +82,7 @@ fn pinged<R>(answer: &Answer<R>, number: u64, pong: impl Fn(&R) -> bool) -> bool
 /// `Launched`, which gives its open pipe and names its process.
 fn launch(shell: &mut TestShell, generation: PeerGeneration, kind: ChildKind) -> (Open, Pid) {
     let ticket = LaunchTicket::fixture(generation);
-    assert!(apply(shell, Effect::Launch(ticket, kind)).is_empty());
+    assert!(apply(shell, Effect::Act(ShellAct::Launch { ticket, kind })).is_empty());
     until(shell, |input| {
         if let Input::LaunchFailed(failed) = &input {
             assert_ne!(failed.generation(), generation, "the launch failed");
@@ -184,7 +186,16 @@ fn a_launch_of_a_missing_executable_fails() {
     let mut shell = shell(&missing, IgnoredProcesses::none());
     let child = generation(1);
     let ticket = LaunchTicket::fixture(child);
-    assert!(apply(&mut shell, Effect::Launch(ticket, ChildKind::Listener)).is_empty());
+    assert!(
+        apply(
+            &mut shell,
+            Effect::Act(ShellAct::Launch {
+                ticket,
+                kind: ChildKind::Listener
+            })
+        )
+        .is_empty()
+    );
     until(&mut shell, |input| {
         assert!(
             !matches!(input, Input::Launched(..)),
@@ -287,8 +298,7 @@ fn a_program_is_opened_inline_only_while_its_run_runs() {
 fn a_watched_programs_exit_is_told_once_it_exits() {
     let (mut running, run) = sort();
     let mut shell = shell(&readers(), IgnoredProcesses::none());
-    let runs = verbatim_protocol::peer::NonEmpty::new(vec![run]).expect("one run");
-    assert!(apply(&mut shell, Effect::Watch(runs)).is_empty());
+    assert!(apply(&mut shell, Effect::Act(ShellAct::Watch(run))).is_empty());
     drop(running.stdin.take());
     running.wait().expect("the child ends");
     let ended = until(&mut shell, |input| {
@@ -315,8 +325,7 @@ fn a_run_gone_at_its_watch_is_told_exited_at_once() {
     };
     let mut shell = shell(&readers(), IgnoredProcesses::none());
     for gone in [run, earlier] {
-        let runs = verbatim_protocol::peer::NonEmpty::new(vec![gone]).expect("one run");
-        assert!(apply(&mut shell, Effect::Watch(runs)).is_empty());
+        assert!(apply(&mut shell, Effect::Act(ShellAct::Watch(gone))).is_empty());
         let ended = until(&mut shell, |input| {
             if let Input::ProgramExited(exited) = input {
                 Some(exited)

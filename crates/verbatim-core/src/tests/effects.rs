@@ -30,7 +30,7 @@ use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
 use crate::probe::{self, Job};
 use crate::{
     AppOutpost, ChildKind, Core, Cx, Decision, Defect, Effect, GaveUp, Input, Integrity,
-    LaunchTicket, Open, Peer, Speech, ToChild,
+    LaunchTicket, Open, Peer, ShellAct, Speech, Tell, ToAudio, ToChild,
 };
 
 /// The rules on windows a reader is given, but for the rig's own, by name.
@@ -53,10 +53,12 @@ impl Rig {
                 return self.sent(to, message, judged);
             }
             Effect::ClosePipe(open) => self.close_pipe(open),
-            Effect::Launch(ticket, kind) => self.launch(ticket, kind),
+            Effect::Act(ShellAct::Launch { ticket, kind }) => self.launch(ticket, kind),
             Effect::Open(generation, run) => self.open(generation, run),
-            Effect::EndChild(peer, why) => format!("end {} {why:?}", self.name(peer)),
-            Effect::Watch(runs) => format!("watch {}", watched(&runs)),
+            Effect::Act(ShellAct::EndChild { generation, why }) => {
+                format!("end {} {why:?}", self.name(generation))
+            }
+            Effect::Act(ShellAct::Watch(run)) => format!("watch {}", watched(run)),
             Effect::Speech(SpeechAsk::StopAllSpeech) => "stop all speech".to_owned(),
             Effect::Ready => "ready".to_owned(),
             Effect::Answer(answer) => {
@@ -71,7 +73,7 @@ impl Rig {
                 self.renderings.push(sounded.rendering());
                 format!("play {:?}", sounded.earcon())
             }
-            Effect::Gesture(trace, gesture) => {
+            Effect::Tell(Tell::Gesture(trace, gesture)) => {
                 self.gestures.push((trace, gesture));
                 return None;
             }
@@ -79,7 +81,8 @@ impl Rig {
                 self.key_rules.push(*rules);
                 "key table".to_owned()
             }
-            Effect::Save { settings, keep } => {
+            Effect::Act(ShellAct::Save(save)) => {
+                let (settings, keep) = save.into_parts();
                 self.saved.push(*settings);
                 match keep {
                     None => "save".to_owned(),
@@ -91,15 +94,18 @@ impl Rig {
                     Some(WaitingKeep::Command(command)) => format!("save for {command:?}"),
                 }
             }
-            Effect::OpenDevice { request, device } => {
+            Effect::Act(ShellAct::Audio(ToAudio::OpenDevice { request, device })) => {
                 format!("open device {} {}", request.0, String::from(device))
             }
-            Effect::ReadModules(ticket) => {
+            Effect::Act(ShellAct::ReadModules(ticket)) => {
                 let before = self.modules_read.replace(ticket);
                 assert!(before.is_none(), "one read at a time");
                 "read modules".to_owned()
             }
-            Effect::KeepAwake(seconds) => format!("keep awake {}", seconds.get()),
+            Effect::Act(ShellAct::Audio(ToAudio::KeepAwake(seconds))) => {
+                format!("keep awake {}", seconds.get())
+            }
+            Effect::Act(act) => format!("{act:?}"),
             Effect::Dialog(told) => {
                 let told = match *told {
                     ToDialog::Show { page, shown } => {
@@ -120,11 +126,11 @@ impl Rig {
                 };
                 format!("dialog {told}")
             }
-            Effect::OutpostEnded(run, end) => {
+            Effect::Tell(Tell::OutpostEnded(run, end)) => {
                 self.outposts_ended.push((run, end));
                 return None;
             }
-            Effect::Started(started) => {
+            Effect::Tell(Tell::Started(started)) => {
                 self.started.push(started);
                 return None;
             }
@@ -184,7 +190,7 @@ impl Rig {
                 assert_eq!(self.work, Some(number), "the work begun last");
                 "abandon work".to_owned()
             }
-            Effect::Log(trace, decision) => {
+            Effect::Tell(Tell::Decided(trace, decision)) => {
                 self.logged.push((trace, decision.clone()));
                 // A chain's link is in `logged` alone. A list's run, a defect and a missing foreground each go to
                 // their own record; every other decision is a line a test reads.

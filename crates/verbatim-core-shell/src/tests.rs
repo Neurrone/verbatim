@@ -5,15 +5,15 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 
-use verbatim_config::dialog::{ToDialog, WaitingKeep};
+use verbatim_config::dialog::ToDialog;
 use verbatim_core::Exit;
 use verbatim_core::commands::hook_rules;
 use verbatim_core::commands::{Refused, Resolved};
 use verbatim_core::{
-    ChildKind, DumpAnswer, Effect, Idleness, Input, Integrity, LaunchTicket, ModulesTicket, Peer,
-    Press, Reducer, ReducerStart, ReloadAnswer, Reply, ToChild, sim,
+    DumpAnswer, Effect, Idleness, Input, Integrity, Peer, Press, Reducer, ReducerStart,
+    ReloadAnswer, Reply, ShellAct, Tell, Ticketed, ToChild, sim,
 };
-use verbatim_core_shell_logic::act::{Acted, ToAudio};
+use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, Waking};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
@@ -28,7 +28,6 @@ use verbatim_input_windows::{ForegroundView, ViewPublisher};
 use verbatim_log::LineKind;
 use verbatim_model::{HookForeground, KeySeq, Pid, Role, TraceId, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome, Vitals};
-use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::message::{
     ListenerAsk, ListenerResult, OutpostAsk, OutpostResult, ToAssignedOutpost, ToListener,
     ToUnassignedOutpost,
@@ -155,7 +154,7 @@ fn a_gesture_is_logged_as_input_and_a_key_that_is_none_is_not() {
             steps.flat_map(|input| wiring.reducer.step(input, Time(KEY_AT_US)).into_effects());
         let raised: Vec<RaisedGesture> = effects
             .filter_map(|effect| {
-                if let Effect::Gesture(_, raised) = effect {
+                if let Effect::Tell(Tell::Gesture(_, raised)) = effect {
                     Some(raised)
                 } else {
                     None
@@ -274,8 +273,7 @@ pub(crate) fn opened<T: serde::Serialize>(
 enum Rigged {}
 
 impl Parts for Rigged {
-    type Ticket = LaunchTicket;
-    type ModulesTicket = ModulesTicket;
+    type Ticket<T: Ticketed> = T;
     type Launched = LaunchedChild;
     type Exit = PeerGeneration;
     type Lost = Lost;
@@ -346,8 +344,28 @@ impl Outside for Commits {
         TableGeneration::FIRST
     }
 
-    fn hook(&mut self, told: ToHook, _: Acted) {
-        match told {
+    fn act(&mut self, act: Acted<ShellAct>, _: &impl Hands) {
+        let (act, _) = act.into_parts();
+        let ShellAct::Launch { ticket, kind } = act else {
+            // Its programs do not exit, and its children have no process to end.
+            let ignored = matches!(act, ShellAct::Watch(_) | ShellAct::EndChild { .. });
+            assert!(ignored, "not asked for: {act:?}");
+            return;
+        };
+        let pid = Pid::of::<1000>();
+        let launched = Item::Launched(
+            ticket,
+            LaunchedChild {
+                pid,
+                kind,
+                recording: None,
+            },
+        );
+        self.woken.push_back(Waking::Item(launched));
+    }
+
+    fn hook(&mut self, told: Acted<ToHook>) {
+        match told.into_parts().0 {
             ToHook::HookView(view) => self.publisher.set(view),
             ToHook::HookTable(table) => {
                 panic!("no step of these gives the hook a table: {table:?}")
@@ -384,7 +402,7 @@ impl Outside for Commits {
         panic!("the settings dialog is told nothing: {told:?}")
     }
 
-    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Exit> {
+    fn ticket<T: Ticketed>(&mut self, named: T) -> Result<T, Exit> {
         Ok(named)
     }
 
@@ -407,33 +425,8 @@ impl Outside for Commits {
 
     fn ended(&mut self, _: PeerGeneration, _: Pid, _: ExitRead) {}
 
-    fn watch(&mut self, _: ProcessRun, _: Acted, _: &impl Hands) {}
-
-    fn unwatch(&mut self, _: ProcessRun, _: Acted) {}
-
-    fn close(&mut self, _: PeerGeneration, _: Acted, _: &impl Hands) -> Result<(), NotOpen> {
+    fn close(&mut self, _: Acted<PeerGeneration>, _: &impl Hands) -> Result<(), NotOpen> {
         Ok(())
-    }
-
-    fn read_modules(&mut self, _: ModulesTicket, _: Acted) {
-        panic!("no reload is asked");
-    }
-
-    fn modules_ticket(&mut self, named: ModulesTicket) -> Result<ModulesTicket, Exit> {
-        Ok(named)
-    }
-
-    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind, _: Acted) {
-        let pid = Pid::of::<1000>();
-        let launched = Item::Launched(
-            ticket,
-            LaunchedChild {
-                pid,
-                kind,
-                recording: None,
-            },
-        );
-        self.woken.push_back(Waking::Item(launched));
     }
 
     fn write(
@@ -450,19 +443,13 @@ impl Outside for Commits {
         Ok(())
     }
 
-    fn end_child(&mut self, _: PeerGeneration, _: EndWhy, _: Acted) {}
-
     fn renderer(&mut self) -> &mut Renderer {
         &mut self.renderer
     }
 
     fn speech(&mut self, _: FromCore, _: &impl Hands) {}
 
-    fn save(&mut self, _: verbatim_config::Settings, _: Option<WaitingKeep>, _: Acted) {}
-
     fn play(&mut self, _: EventSound) {}
-
-    fn audio(&mut self, _: ToAudio, _: Acted) {}
 
     fn lost(&mut self, _: Lost) -> Result<Lost, Exit> {
         panic!("no thread is lost")

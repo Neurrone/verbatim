@@ -2,35 +2,33 @@
 
 use std::time::Duration;
 
-use verbatim_input::RaisedGesture;
 #[cfg(test)]
 use verbatim_model::act::Act;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, OutputDevice, Pid, TraceId, WindowHandle};
+use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, Pid, TraceId, WindowHandle};
 use verbatim_protocol::cause::SeenKey;
-use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
+use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{
-    FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber,
+    FromListener, FromOutpost, PeerGeneration, ProcessRun, RequestNumber,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
-use verbatim_settings::dialog::{FromDialog, SaveOutcome, ToDialog, WaitingKeep};
-use verbatim_settings::{AwakeSeconds, Rendering};
+use verbatim_settings::Rendering;
+use verbatim_settings::dialog::ToDialog;
 
 use super::Leaving;
+use super::acts::{Posted, ShellAct, Tell};
 use super::check::InUse;
-use super::decisions::Decision;
 #[cfg(any(test, feature = "sim"))]
 use crate::features::probe;
 use crate::machinery::commands::{Chord, Resolved};
 use crate::machinery::harness::{self, ControlInput, HarnessNumber};
 use crate::machinery::keys::Press;
-use crate::machinery::links::{ChildKind, Integrity, LaunchTicket, Open, Sending};
+use crate::machinery::links::{Integrity, LaunchTicket, Open, Sending};
 use crate::machinery::queue::Unsaid;
 use crate::machinery::rules::BuiltInModules;
 use crate::machinery::rules::reload::ModulesTicket;
 use crate::machinery::speech::Speech;
-use crate::machinery::started::Started;
 #[cfg(test)]
 use crate::machinery::work::WorkDone;
 use crate::machinery::work::{Work, WorkAnswered};
@@ -59,11 +57,11 @@ pub enum Input {
     Unopened(PeerGeneration, Unopened),
     /// A child's process exited, for this reason.
     Exited(PeerGeneration, ChildEnd),
-    /// A program's run that Core had its shell watch ([`Effect::Watch`])
+    /// A program's run that Core had its shell watch ([`ShellAct::Watch`])
     /// exited, or was gone as its watch opened.
     ProgramExited(ProcessRun),
-    /// The keyboard hook is installed, a fact of Core's readiness.
-    Hooked,
+    /// What another thread of Core's process posted, as it is.
+    Posted(Posted),
     /// A key was pressed, and this is what it comes to, found as it arrived
     /// ([`commands::resolve`](crate::commands::resolve)). A command's job
     /// owns the key if the hook held it.
@@ -89,26 +87,7 @@ pub enum Input {
     Time,
     /// What speech told, posted by its thread.
     Speech(SpeechAnswer),
-    /// What the settings dialog says.
-    Dialog(FromDialog),
-    /// The saver's word on a write that changes of the dialog, or the command that
-    /// saves the settings, waited for: all of them, by [`Effect::Save`]'s `keep`, and
-    /// what became of it.
-    Saved {
-        /// What waited, each told of it now.
-        keeps: NonEmpty<WaitingKeep>,
-        /// Whether the file holds the settings, and if not, why.
-        written: SaveOutcome,
-    },
-    /// The audio thread's one answer to an [`Effect::OpenDevice`].
-    DeviceOpened {
-        /// The request.
-        request: RequestNumber,
-        /// Whether the device is the one in use. Where it is not, the one before is,
-        /// and it was not opened or never tried.
-        opened: bool,
-    },
-    /// The built-in modules were read again, as [`Effect::ReadModules`] asked:
+    /// The built-in modules were read again, as [`ShellAct::ReadModules`] asked:
     /// its ticket, and what was read, [`BuiltInModules::Unlisted`] too where
     /// the reading could not be done at all.
     ModulesRead(ModulesTicket, BuiltInModules),
@@ -117,10 +96,6 @@ pub enum Input {
     HarnessKey(HarnessNumber),
     /// A request of the control plane's.
     Control(ControlInput),
-    /// An error line was logged in Core's process, on this trace, none when
-    /// it showed none: the error sound is played, as NVDA's log handler
-    /// plays one for each.
-    ErrorLogged(Option<TraceId>),
     /// The shell has this said, in turn with the queue's jobs.
     Say(verbatim_model::Message),
     /// The shell is to be reminded after this long, by one [`Effect::Reminded`]: the
@@ -162,23 +137,18 @@ pub enum Unopened {
 /// What the reducer has Core's shell do, in order.
 #[derive(Debug)]
 pub enum Effect {
+    /// Have this done outside Core's thread.
+    Act(ShellAct),
+    /// Tell this, for the log or the control plane's event subscribers.
+    Tell(Tell),
     /// Send a child a message of its pair's, unless this window of the
     /// request is hung. Only [`Open::send`] makes one, while the child's
     /// pipe is open.
     Send(Sending),
-    /// Watch each of these runs for its exit, told as
-    /// [`Input::ProgramExited`], at once for one already gone; a run
-    /// watched already is not watched twice, and one that cannot be opened
-    /// is not watched.
-    Watch(NonEmpty<ProcessRun>),
     /// Close a child's pipe, and wait for its exit.
     ClosePipe(Open),
-    /// Start a child of this kind, answering with the ticket.
-    Launch(LaunchTicket, ChildKind),
     /// Open a program for its outpost, as the next input says.
     Open(PeerGeneration, ProcessRun),
-    /// End a child, for this reason.
-    EndChild(PeerGeneration, EndWhy),
     /// Speak. As it applies this, Core's shell posts the control plane the
     /// utterance's speech frame, so one is posted ahead of whatever a later
     /// effect posts.
@@ -204,12 +174,6 @@ pub enum Effect {
     /// listener's desktop registration is made, its first focus is committed, and
     /// Verbatim's own outpost and two unassigned outposts are up.
     Ready,
-    /// The outpost of this program exited, for this reason, and Core has
-    /// handled its end: sent to the control plane's event subscribers.
-    OutpostEnded(ProcessRun, ChildEnd),
-    /// An entry's job starts running: sent to the control plane's event
-    /// subscribers, ahead of every other effect of the job's.
-    Started(Started),
     /// Answer a control request now.
     Answer(harness::Answer),
     /// Open Verbatim's menu at the desktop's centre, as NVDA's `showGui`
@@ -221,41 +185,12 @@ pub enum Effect {
     // TODO(port): asked too when extensions or the user's map change the commands
     // (docs/roadmap/keys.md).
     KeyTable(Box<verbatim_input::HookRules>),
-    /// Save the settings file.
-    Save {
-        /// All of it, as it is to be.
-        settings: Box<verbatim_settings::Settings>,
-        /// The change of the settings dialog, or the command, that is answered once this, or a
-        /// newer save in its place, is written or has failed
-        /// ([`Input::Saved`]), if one waits for it.
-        keep: Option<WaitingKeep>,
-    },
-    /// Have the audio thread play on this device, answered once, by an
-    /// [`Input::DeviceOpened`] of this request.
-    OpenDevice {
-        /// The request.
-        request: RequestNumber,
-        /// The device.
-        device: OutputDevice,
-    },
-    /// Read the folder of the built-in modules again, off Core's thread, and
-    /// answer with the ticket, once, by an [`Input::ModulesRead`].
-    ReadModules(ModulesTicket),
-    /// Have the audio thread keep the device awake this long, which it cannot refuse:
-    /// in effect and saved already.
-    KeepAwake(AwakeSeconds),
     /// Tell the settings dialog this.
     Dialog(Box<ToDialog>),
     /// What the shell asked to be reminded of by [`Input::Remind`] is due.
     Reminded,
     /// Play this sound.
     Play(Sounded),
-    /// Log this gesture, which the user made, with the trace of what it
-    /// began, none when it began nothing, as when it only passes.
-    Gesture(Option<TraceId>, RaisedGesture),
-    /// Log a decision, with the trace of the work it is about, none for one
-    /// about a peer.
-    Log(Option<TraceId>, Decision),
 }
 
 /// An utterance to speak, with all that rendering, speech and the measure of
@@ -374,20 +309,16 @@ impl Effect {
     #[must_use]
     pub const fn trace(&self) -> Option<TraceId> {
         match self {
-            Self::Log(trace, _) | Self::Gesture(trace, _) => *trace,
+            Self::Tell(told) => told.trace(),
             Self::Say(saying) => Some(saying.unsaid.trace()),
             Self::Work(work) => Some(work.trace()),
-            Self::Started(started) => Some(started.trace()),
             Self::Play(sounded) => Some(sounded.trace),
             Self::Send(sending) => sending.message().trace(),
-            Self::Watch(_)
+            Self::Act(_)
             | Self::ClosePipe(_)
-            | Self::Launch(..)
             | Self::Open(..)
-            | Self::EndChild(..)
             | Self::Check(_)
             | Self::Ready
-            | Self::OutpostEnded(..)
             | Self::Answer(_)
             | Self::ShowMenu
             | Self::Speech(_)
@@ -395,10 +326,6 @@ impl Effect {
             | Self::ReleaseAtExit(_)
             | Self::Reminded
             | Self::KeyTable(_)
-            | Self::Save { .. }
-            | Self::OpenDevice { .. }
-            | Self::ReadModules(_)
-            | Self::KeepAwake(_)
             | Self::Dialog(_)
             | Self::Press(_)
             | Self::AbandonWork(_) => None,
@@ -418,37 +345,25 @@ impl Effect {
             Self::ReleaseAtExit(_) => Some(Act::ReleaseAtExit),
             Self::Press(_) => Some(Act::PressChord),
             Self::Work(work) => work.work().act(),
+            Self::Act(act) => act.act(),
             // A message to a reader runs in the batch; whether a window is hung
-            // is read, which changes nothing; a child Core starts and ends is one
-            // of Verbatim's own processes; a program's exit is waited on, which
-            // changes nothing; a popped menu and the settings dialog are
-            // Verbatim's own windows; the modules are Verbatim's own files,
-            // which are read.
+            // is read, which changes nothing; a popped menu and the settings
+            // dialog are Verbatim's own windows.
             Self::Send(..)
-            | Self::Watch(_)
             | Self::ClosePipe(_)
-            | Self::Launch(..)
             | Self::Open(..)
-            | Self::EndChild(..)
             | Self::Say(_)
             | Self::Speech(_)
             | Self::Check(_)
             | Self::AbandonWork(_)
             | Self::Ready
-            | Self::OutpostEnded(..)
-            | Self::Started(_)
             | Self::Answer(_)
             | Self::ShowMenu
             | Self::KeyTable(_)
-            | Self::Save { .. }
-            | Self::OpenDevice { .. }
-            | Self::ReadModules(_)
-            | Self::KeepAwake(_)
             | Self::Dialog(_)
             | Self::Reminded
             | Self::Play(_)
-            | Self::Gesture(..)
-            | Self::Log(..) => None,
+            | Self::Tell(_) => None,
         }
     }
 }

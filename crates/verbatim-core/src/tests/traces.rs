@@ -22,8 +22,8 @@ use crate::commands::{Refused, Resolved};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::Job;
 use crate::{
-    Clipboard, ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Press, Reducer,
-    ReducerStart, Reply, Sounded, Speech,
+    Clipboard, ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Posted, Press,
+    Reducer, ReducerStart, Reply, Sounded, Speech, Tell,
 };
 
 /// Core, as the rig's guardian ran it.
@@ -138,7 +138,7 @@ fn a_gestures_line_carries_its_keys_trace() {
         .step(Input::Pressed(press, runs), rig.now)
         .into_effects();
     let place = |wanted: fn(&Effect) -> bool| effects.iter().position(wanted);
-    let line = place(|effect| matches!(effect, Effect::Gesture(..)));
+    let line = place(|effect| matches!(effect, Effect::Tell(Tell::Gesture(..))));
     let speech = place(|effect| matches!(effect, Effect::Say(_)));
     assert!(line.is_some() && line < speech, "{effects:?}");
     let press = named(&rig, KeySpeech::Untouched);
@@ -171,8 +171,8 @@ fn an_effect_answers_the_trace_of_its_work() {
         .step(Input::Pressed(press, runs), rig.now)
         .into_effects();
     let [
-        Effect::Gesture(Some(job), _),
-        Effect::Started(_),
+        Effect::Tell(Tell::Gesture(Some(job), _)),
+        Effect::Tell(Tell::Started(_)),
         Effect::Say(_),
         Effect::Send(_),
         Effect::Work(_),
@@ -183,7 +183,7 @@ fn an_effect_answers_the_trace_of_its_work() {
     let answered: Vec<_> = effects.iter().map(Effect::trace).collect();
     assert_eq!(answered, [Some(job); 5]);
     let sound = Effect::Play(Sounded::fixture(Earcon::Error, job));
-    let line = Effect::Log(Some(job), Decision::Joined(Vec::new()));
+    let line = Effect::Tell(Tell::Decided(Some(job), Decision::Joined(Vec::new())));
     assert_eq!([sound.trace(), line.trace()], [Some(job); 2]);
 }
 
@@ -363,13 +363,16 @@ fn an_error_line_plays_one_sound_and_nothing_else() {
     let line = fixtures::TRACE;
     let effects = rig
         .reducer
-        .step(Input::ErrorLogged(Some(line)), rig.now)
+        .step(
+            Input::Posted(Posted::ErrorLogged { line: Some(line) }),
+            rig.now,
+        )
         .into_effects();
     let played = one_error(&effects);
     assert_eq!(played, line);
     let effects = rig
         .reducer
-        .step(Input::ErrorLogged(None), rig.now)
+        .step(Input::Posted(Posted::ErrorLogged { line: None }), rig.now)
         .into_effects();
     let played = one_error(&effects);
     assert_eq!(played.origin(), CORE);

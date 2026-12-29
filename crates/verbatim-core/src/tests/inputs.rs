@@ -10,7 +10,7 @@ use verbatim_protocol::peer::batch::{Done, ReaderCaretAt, Results, StepOutcome, 
 use verbatim_protocol::peer::walk_answers::{ReaderCrossingWalkEnd, ReaderPathAnswer};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NodeWindow, NonEmpty, Outcome,
+    Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NodeWindow, Outcome,
     PeerGeneration, ProcessKey, ProcessRun, PropertyRead, PropertyReads, ReaderChecked,
     ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, Reading, RequestNumber, Time,
     fixtures, step,
@@ -798,10 +798,8 @@ pub(super) fn reasons(cancel: &verbatim_protocol::peer::Cancel) -> String {
 }
 
 /// The runs a listener is to watch, as a test names them.
-pub(super) fn watched(runs: &NonEmpty<ProcessRun>) -> String {
-    let runs = runs.iter();
-    let runs = runs.map(|run| format!("{} created {}", run.pid.get(), run.created));
-    runs.collect::<Vec<_>>().join(", ")
+pub(super) fn watched(run: ProcessRun) -> String {
+    format!("{} created {}", run.pid.get(), run.created)
 }
 
 /// `read` with the properties `ids` alone, and those of its identity, which

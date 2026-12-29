@@ -2,10 +2,10 @@
 
 use super::control_tests::unstarted;
 use super::{Item, Stop};
-use verbatim_config::dialog::{ChangeNumber, FromDialog, Problem, SettingAt, WaitingKeep};
+use verbatim_core::Posted;
 use verbatim_core_shell_logic::recording::ToRecording;
 use verbatim_model::{CallerUtteranceId, SpeechMark};
-use verbatim_protocol::peer::{NonEmpty, Time};
+use verbatim_protocol::peer::Time;
 use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
 
 /// What the replay reads of an item's live parts, as its own `Parts` says
@@ -14,17 +14,12 @@ use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
 enum Line {}
 
 impl verbatim_core_shell_logic::inbox::Parts for Line {
-    type Ticket = verbatim_protocol::peer::PeerGeneration;
+    type Ticket<T: verbatim_core::Ticketed> = T::Name;
     type Launched = verbatim_core_shell_logic::inbox::LaunchedChild;
     type Exit = verbatim_protocol::peer::PeerGeneration;
-    type ModulesTicket = ModulesTicket;
     type Lost = verbatim_core_shell_logic::serve::Lost;
     type Reply = ();
 }
-
-/// The live ticket's stand-in, shown as it is: a line holds nothing of it.
-#[derive(Debug, Default)]
-struct ModulesTicket(());
 
 /// Sorts every kind of item: those no test makes by itself, since their live parts
 /// come from a real child or thread, and those the test below makes one of.
@@ -60,7 +55,7 @@ kinds! {
         Item::ProgramExited(_),
         Item::Unwaited(_),
         Item::Unjoined(_),
-        Item::Hooked,
+        Item::Posted(_),
         Item::Speech(FromSpeech::NoSpeech(_)),
         Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark { .. }))),
         Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Ended { .. }))),
@@ -68,11 +63,7 @@ kinds! {
         Item::Control(_),
         Item::Stop(_),
         Item::Quit,
-        Item::Dialog(_),
         Item::BlockedByBox,
-        Item::Saved { .. },
-        Item::DeviceOpened { .. },
-        Item::ErrorLogged { .. },
         Item::Recording(ToRecording::Guardian(_)),
         Item::Recording(ToRecording::RestsSaved(_)),
         Item::Recording(ToRecording::RecordingBegun),
@@ -104,7 +95,8 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         }),
         Item::Unwaited(generation),
         Item::Unjoined(generation),
-        Item::Hooked,
+        // Each kind of it is read back where it is declared.
+        Item::Posted(Posted::Hooked),
         Item::Speech(FromSpeech::Answer(SpeechAnswer::SpeechApplied {
             request: verbatim_protocol::peer::fixtures::request(1),
             running: verbatim_model::synth::RunningSynth {
@@ -132,22 +124,7 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         Item::Stop(Stop::Replaced),
         Item::Control(crate::control::Control::Quit),
         Item::Quit,
-        Item::Dialog(FromDialog::Cancel),
         Item::BlockedByBox,
-        Item::Saved {
-            keeps: NonEmpty::of(
-                WaitingKeep::Whole(ChangeNumber(std::num::NonZeroU64::MIN)),
-                [WaitingKeep::ButDevice {
-                    number: ChangeNumber(std::num::NonZeroU64::MAX),
-                    device: Box::new(Problem::NotRunning(SettingAt::output_device())),
-                }],
-            ),
-            written: verbatim_config::dialog::SaveOutcome::Written,
-        },
-        Item::DeviceOpened {
-            request: verbatim_protocol::peer::fixtures::request(2),
-            opened: true,
-        },
         Item::Recording(ToRecording::Guardian(
             verbatim_protocol::peer::recording::Started::Refused("why".to_owned()).into(),
         )),
@@ -160,9 +137,6 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         ))),
         Item::Recording(ToRecording::RecordingBegun),
         Item::Recording(ToRecording::CopyingEnded),
-        Item::ErrorLogged {
-            line: Some("listener-1.1:7".parse().expect("a trace id")),
-        },
     ];
     let mut lacks = MADE_HERE.to_vec();
     for item in items {
@@ -171,7 +145,10 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         let written = serde_json::to_string(&item).unwrap();
         let read: verbatim_core_shell_logic::inbox::Item<Line> =
             serde_json::from_str(&written).unwrap();
-        assert_eq!(format!("{read:?}"), format!("{item:?}"), "{written}");
+        // Its line holds nothing of this ticket.
+        let ticket = format!("{:?}", verbatim_core::ModulesTicket::fixture());
+        let shown = format!("{item:?}").replace(&ticket, "()");
+        assert_eq!(format!("{read:?}"), shown, "{written}");
     }
     assert_eq!(lacks, Vec::<&str>::new(), "kinds with no example above");
 }
