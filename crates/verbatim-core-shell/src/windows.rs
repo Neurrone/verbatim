@@ -38,6 +38,7 @@ mod tests {
     use verbatim_model::WindowHandle;
     use verbatim_model::class::Class;
     use verbatim_protocol::peer::window::Topmost;
+    use verbatim_protocol::peer::{AppName, ProcessKey, Program, ProgramOf};
     use verbatim_test_console::Console;
 
     use super::{Windows, system};
@@ -45,24 +46,34 @@ mod tests {
 
     /// The facts acceptance judges a window by are read from Windows alone: a
     /// console's window is read with its class, the console host that serves
-    /// it, itself as its root and root owner, and no topmost style; a window
-    /// that does not exist is gone.
+    /// it, itself as its root and root owner, and no topmost style. It is of its
+    /// client, by which the rules on it are chosen. A window that does not exist
+    /// is gone.
     #[test]
     fn a_windows_acceptance_facts_are_read_and_a_missing_one_is_gone() {
         let none = |_| false;
-        let (window, host, read) = Console::with(|console| {
+        let (window, host, client, read) = Console::with(|console| {
             let window = WindowHandle::new(console.window).expect("a window");
             (
                 window,
                 console.host,
+                console.client,
                 live(
                     system(verbatim_recording::recorder::unrecorded()).event_window(window, &none),
                 ),
             )
         });
-        let WindowRead::Found { facts, .. } = read else {
+        let WindowRead::Found { facts, owner, .. } = read else {
             panic!("the console's window is gone: {read:?}");
         };
+        assert!(
+            matches!(
+                &owner,
+                ProgramOf::Owner(Program { key: ProcessKey::Run(run), name })
+                    if run.pid.get() == client && *name == AppName::of("verbatim-console-client")
+            ),
+            "{owner:?}"
+        );
         assert_eq!(facts.window.handle, window);
         assert_eq!(facts.window.class, Class::of("ConsoleWindowClass"));
         assert!(

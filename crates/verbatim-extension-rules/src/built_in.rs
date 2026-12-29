@@ -11,7 +11,7 @@ use crate::support::Supported;
 
 /// The class that a window of the real class `class` is seen as by the rules
 /// for every program, as their file stood when this was built. Nothing else of
-/// the window is known, so a rule that tests more of it does not hold.
+/// the window, its program or Windows is known, so no test of more holds.
 ///
 /// # Panics
 ///
@@ -24,7 +24,7 @@ use crate::support::Supported;
 pub fn seen_by_built_in_rules(class: &str) -> SeenClass {
     let judge = WindowJudge {
         rules: RULES.iter(),
-        windows_build: 0,
+        windows_build: Answer::Unreadable,
         version: Some(&Answer::Unreadable),
     };
     let window = RawWindow {

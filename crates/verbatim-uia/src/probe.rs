@@ -6,8 +6,9 @@
 //! that call answers "no" after about 3 seconds for a new console window
 //! while another process has a UI Automation event handler.
 //! The question asked stays NVDA's, asked once, with a "no" for
-//! a window that does not answer within about 3 seconds; the class lists
-//! and the console and Windows Forms checks after a "yes" are unchanged.
+//! a window that does not answer within about 3 seconds; the rules on
+//! windows are judged before it, and a console's provider is checked after a
+//! "yes".
 //! A failed, timed-out or refused message is a "no"; an answer of 0, which
 //! is `DefWindowProc`'s, is a "no"; only an answer of exactly `0x10000` is
 //! a "yes", because three File Explorer child windows answer

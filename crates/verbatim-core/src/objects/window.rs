@@ -20,7 +20,7 @@ pub(super) fn choose(window_class: Option<&str>, chosen: &mut Behaviours) {
 /// The window's choice for a client object, which MSAA hands it
 /// ([`iaccessible`](super::iaccessible)). `window_class` is the class it is seen as.
 /// `Edit`, `RichEdit`, `RichEdit20` and `RICHEDIT50W` are read only through
-/// MSAA (`class::BAD`).
+/// MSAA, by the built-in rule `windows-read-by-msaa`.
 // TODO(port): `Scintilla`, `AkelEdit` and `EXCEL7`; a windowless rich edit's
 // `Edit` (`IAccessible/__init__.py` 736 to 750); and for a window whose caret
 // blinks, `UnidentifiedEdit` or, with no lines, `DisplayModelEditableText` (138 to

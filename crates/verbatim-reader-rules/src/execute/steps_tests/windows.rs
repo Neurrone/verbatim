@@ -4,6 +4,8 @@
 //! call no test scripted fails the test, and so does one scripted that is not
 //! made.
 
+use std::sync::Arc;
+
 use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, notepad};
 use super::ancestors::walked;
 use super::{BOX, FORM, OWN, WHOLE, always, at, msaa_ids, msaa_verdict, place_in};
@@ -13,7 +15,8 @@ use crate::platform::{
     Ancestor, CallError, Condition, Field, PlainFacts, PlainRead, Step, Stepped, Value,
 };
 use crate::run::Run;
-use crate::scripted::{MayBlock, Script, el, scripted_listener};
+use crate::scripted::rules::{listener_rules, listener_rules_of};
+use crate::scripted::{Apis, MayBlock, Script, el, scripted_listener};
 use crate::values::uia::NATIVE_WINDOW;
 use crate::worker::{Job, Outcome, Worker};
 use verbatim_model::WindowHandle;
@@ -28,9 +31,13 @@ use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{
     AppFailure, CoreRef, MsaaNodeRef, NodeRef, ReaderNodeRef, Time, UiaNode,
 };
+use verbatim_rule_types::ListenerRules;
 use verbatim_windows_calls::api::msaa::NavDir;
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
+
+/// The window that the listener's path enters.
+const INNER: WindowHandle = WindowHandle::of::<35>();
 
 /// `ROLE_SYSTEM_WINDOW` and `ROLE_SYSTEM_CLIENT`.
 const ROLE_WINDOW: i32 = 9;
@@ -187,7 +194,6 @@ fn pane_with_a_window(script: &mut Script, first: bool) -> Subject<NodeRef> {
 /// that has gone since is nothing.
 #[test]
 fn a_hung_window_a_relation_reaches_is_read_plain() {
-    const INNER: WindowHandle = WindowHandle::of::<35>();
     for gone in [false, true] {
         let mut reader = Reader::new();
         let script = reader.script();
@@ -209,28 +215,24 @@ fn a_hung_window_a_relation_reaches_is_read_plain() {
     }
 }
 
-/// The listener, which reads nothing through MSAA, answers which window the
-/// relation reached and at which place of the path, with no call into it.
-#[test]
-fn the_listeners_path_says_the_msaa_window_it_ends_at() {
-    const INNER: WindowHandle = WindowHandle::of::<35>();
-    let mut worker = Worker::new(WorkerId::mint(1), scripted_listener(), MayBlock);
+/// What the listener's path to a window of the class `class` reaches, in a run
+/// that brings `rules`; `asks_top` when one of them names its top-level window.
+fn listeners_path(
+    worker: &mut Worker<Apis>,
+    class: &str,
+    (rules, asks_top): (Arc<ListenerRules>, bool),
+) -> To {
     let script = worker.platform.world();
     let start = pane_with_a_window(script, true);
     script.hung(INNER, false);
-    for _ in 0..2 {
-        script.window(INNER, facts("Edit", NOTEPAD));
+    script.window(INNER, facts(class, NOTEPAD));
+    if asks_top {
+        script.ancestor(INNER, Ancestor::Root, Some(INNER));
+        script.window(INNER, facts(class, NOTEPAD));
     }
-    script.ancestor(INNER, Ancestor::Root, Some(INNER));
     let relations = [StepMove::FirstChild, StepMove::Next].map(Relation::Move);
     let batch = Batch::new(vec![path_from(start, &relations)], Vec::new()).expect("a batch");
-    let run = Run::reading_owners(
-        request(1),
-        None,
-        batch,
-        TRACE,
-        crate::scripted::rules::listener_rules(),
-    );
+    let run = Run::reading_owners(request(1), None, batch, TRACE, rules);
     let outcome = worker.run(
         Job::<_, verbatim_protocol::peer::FromListener>::Steps(run),
         Names::new(),
@@ -238,8 +240,42 @@ fn the_listeners_path_says_the_msaa_window_it_ends_at() {
     let Outcome::Ran(run) = outcome else {
         panic!("the steps ran");
     };
-    assert_eq!(reached(&run.finish()), To::Msaa(0, INNER));
+    let to = reached(&run.finish());
     assert!(worker.platform.world().done(), "{:?}", worker.platform);
+    to
+}
+
+/// The listener, which reads nothing through MSAA, answers which window the
+/// relation reached and at which place of the path, with no call into it.
+#[test]
+fn the_listeners_path_says_the_msaa_window_it_ends_at() {
+    let mut worker = Worker::new(WorkerId::mint(1), scripted_listener(), MayBlock);
+    let to = listeners_path(&mut worker, "Edit", (listener_rules(), true));
+    assert_eq!(to, To::Msaa(0, INNER));
+}
+
+/// A worker judges the windows of each run by the rules the run brings, not by
+/// those it judged the run before by: only they say that the window of each is
+/// read through MSAA, and it is asked for no provider.
+#[test]
+fn each_run_is_judged_by_the_rules_it_brings() {
+    const PEAR: &str = r#"
+applications = "any"
+[[window-rules]]
+id = "a"
+[window-rules.match]
+window-class = "Pear"
+[window-rules.action]
+read-with = "msaa"
+"#;
+    let mut worker = Worker::new(WorkerId::mint(1), scripted_listener(), MayBlock);
+    for (class, rules) in [
+        ("Pear", (listener_rules_of(&[PEAR]), false)),
+        ("Edit", (listener_rules(), true)),
+    ] {
+        let to = listeners_path(&mut worker, class, rules);
+        assert_eq!(to, To::Msaa(0, INNER), "{class}");
+    }
 }
 
 /// The windows beside the edit box: hidden, hung, then one NVDA steps to.

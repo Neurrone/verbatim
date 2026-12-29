@@ -119,21 +119,21 @@ fn a_hung_window_is_read_plain_whatever_else_is_known() {
     assert_eq!(api_of(WINDOW, true, None, &[]), ApiChoice::Plain);
 }
 
-/// A window's class decides before Core's verdict on it: NVDA's
-/// `isUIAWindow` judges the class lists before its cached answer and
+/// The rules on a window decide before Core's verdict on it, as NVDA's
+/// `isUIAWindow` judges its class lists before its cached answer and
 /// its probe (`nvda/source/NVDAObjects/window/__init__.py` 113 to 116,
 /// `nvda/source/UIAHandler/__init__.py` 1344 to 1361).
 #[test]
-fn a_windows_class_decides_before_a_verdict() {
+fn a_rule_on_a_window_decides_before_a_verdict() {
     let sent = [verdict(WINDOW, Backend::Msaa)];
-    let by_class = Some(Backend::Uia);
+    let by_rules = Some(Backend::Uia);
     assert_eq!(
-        api_of(WINDOW, false, by_class, &sent),
+        api_of(WINDOW, false, by_rules, &sent),
         ApiChoice::Of(Backend::Uia)
     );
 }
 
-/// Core's verdict on the window decides when its class does not; a
+/// Core's verdict on the window decides when no rule does; a
 /// verdict on another window decides nothing, and with none the window
 /// is probed, as NVDA asks `UiaHasServerSideProvider` when its cache has
 /// no answer (`nvda/source/UIAHandler/__init__.py` 1344 to 1361).

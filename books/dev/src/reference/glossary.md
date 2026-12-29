@@ -28,9 +28,9 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   window, the hosted application's for WWAHost, the parent's for
   WebView2. [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Arbitration** — the per-window choice of backend (UIA or
-  MSAA/IA2), decided by class lists lifted from NVDA plus a live
-  provider probe; the result is a **verdict**, kept by Core for half a
-  second from the probe's start, and by a reader only within one
+  MSAA/IA2), decided by the rules on windows, NVDA's class lists among
+  them, plus a live provider probe; the result is a **verdict**, kept by
+  Core for half a second from the probe's start, and by a reader only within one
   request.
   [Core's verdicts](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core/src/machinery/reducer/verdicts.rs); NVDA's referee is in
   [The UIA client](https://github.com/Neurrone/verbatim/blob/main/docs/nvda/uia.md).

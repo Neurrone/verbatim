@@ -170,7 +170,7 @@ fn keys(of: &u64) -> Vec<u64> {
 
 /// A table with this focus, and in it the control that rules are judged for.
 fn table(own: u64, focus: Option<u64>) -> (Table, ControlNumber) {
-    let mut table = Table::new(WINDOWS_BUILD, keys, same, focus);
+    let mut table = Table::new(Answer::Is(WINDOWS_BUILD), keys, same, focus);
     let own = table.control(own);
     (table, own)
 }

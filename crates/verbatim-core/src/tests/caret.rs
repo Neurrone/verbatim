@@ -162,6 +162,11 @@ fn a_line_whose_formatting_could_not_be_read_is_said() {
 /// in window 9, an editable text in an `Edit` window; an `IAccessible2`
 /// object when `ia2`.
 pub(super) fn classic_edit_read(ia2: bool) -> super::inputs::NodeRead {
+    edit_read("Edit", ia2)
+}
+
+/// The same in a window of the real class `class`.
+fn edit_read(class: &str, ia2: bool) -> super::inputs::NodeRead {
     use super::inputs::{addressed, control_of, has};
     use super::msaa::{WINDOW, client};
     use verbatim_model::property::{PropertyId, PropertyValue};
@@ -173,7 +178,7 @@ pub(super) fn classic_edit_read(ia2: bool) -> super::inputs::NodeRead {
             has(PropertyId::Role, PropertyValue::Role(Role::EditableText)),
             has(
                 PropertyId::WindowClass,
-                PropertyValue::Text("Edit".to_owned()),
+                PropertyValue::Text(class.to_owned()),
             ),
             has(
                 PropertyId::States,
@@ -192,13 +197,18 @@ pub(super) fn classic_edit_read(ia2: bool) -> super::inputs::NodeRead {
 /// A focused classic edit control, [`classic_edit_read`], its speech
 /// spoken.
 pub(super) fn classic_edit(ia2: bool) -> Rig {
+    focused_edit("Edit", ia2)
+}
+
+/// The same in a window of the real class `class`.
+fn focused_edit(class: &str, ia2: bool) -> Rig {
     use super::msaa::{WINDOW, answers, client, drawn, msaa_focus, object_committed};
     use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
+    assert_eq!(msaa_focus(&mut rig, client(0), class), ["ask 40 Read"]);
     drawn(&mut rig, 20, client(0));
     let read = vec![
-        super::inputs::committed_read(classic_edit_read(ia2)),
+        super::inputs::committed_read(edit_read(class, ia2)),
         super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
     let did = answers(&mut rig, read);
@@ -208,6 +218,19 @@ pub(super) fn classic_edit(ia2: bool) -> Rig {
     rig.goes_to(&[WINDOW]);
     rig.step(utterance_ended(1)).nothing();
     rig
+}
+
+/// An edit control whose window's class a rule has seen as `Edit` is read and
+/// said as one, its text included.
+#[test]
+fn an_edit_control_of_a_renamed_class_is_an_edit_control() {
+    use crate::objects::behaviours::Is;
+    let mut rig = focused_edit("TEdit", false);
+    let kept = rig.read(|core| {
+        let kept = core.focus.ancestry_behaviours().into_iter().next();
+        kept.map(|(_, kept)| kept.behaviours().has(Is::EditableText))
+    });
+    assert_eq!(kept, Some(true));
 }
 
 /// A classic edit control's caret key reads its MSAA object's text as an

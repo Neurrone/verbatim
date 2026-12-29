@@ -75,8 +75,8 @@ pub struct WindowJudge<'a, R> {
     /// The rules for the program, in their order. Where two make another class
     /// of one window at one step, the first is the one.
     pub rules: R,
-    /// Windows' build.
-    pub windows_build: u32,
+    /// Windows' build, for which no test holds while it is unreadable.
+    pub windows_build: Answer<u32>,
     /// The program's version, `Is(None)` for a program with none, and `None`
     /// until it is asked for.
     pub version: Option<&'a Answer<Option<ProgramVersion>>>,

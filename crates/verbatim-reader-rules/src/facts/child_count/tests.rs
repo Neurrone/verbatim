@@ -77,7 +77,7 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
         .object_ids(el("o"), ids);
     assert_eq!(msaa(&mut script, &[PropertyId::ChildCount]), [Ok(None)]);
     // A class that only holds the tree view's name is not one, as NVDA
-    // judges the class normalized.
+    // judges the class its map gives.
     let mut script = scripted();
     script
         .world()

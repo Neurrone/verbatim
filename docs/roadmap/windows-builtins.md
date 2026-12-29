@@ -53,7 +53,8 @@ The module `explorer` (`nvda/source/appModules/explorer.py:1`), class choice at 
 - [ ] Tab switches spoken as a focus when a tab in `TabListView` is selected (`nvda/source/appModules/explorer.py:499`).
 - [ ] Snap layout results notifications accepted (`nvda/source/appModules/explorer.py:537`).
 - [ ] A window open in the input panel's process re-sent to its own module (`nvda/source/appModules/explorer.py:484`). Built-in with the emoji panel below. Gap: a verdict handing an event to another application's module.
-- [ ] Good UI Automation shell roots, and the module's own application version (`nvda/source/appModules/explorer.py:214`).
+- [ ] The emoji panel's `ApplicationFrameWindow` read through UI Automation (`nvda/source/appModules/explorer.py:453`). The shell roots are built: the rule `shell-windows-use-uia`.
+- [ ] The module's own application version (`nvda/source/appModules/explorer.py:214`).
 - [ ] File Explorer's status bar found by its UI Automation walker and read from its children and grandchildren (`nvda/source/appModules/explorer.py:315` to 389). By the `status-bar` hook, answering with the text.
 
 ### The input panel

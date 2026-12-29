@@ -22,11 +22,11 @@ use super::events::states_now;
 use super::inputs::{answers, control_of, has};
 use super::inputs::{finds, focuses, identified};
 use super::rig::Did;
-use super::rig::Rig;
+use super::rig::{RULES, Rig, module_of};
 use crate::features::{AncestryRead, ControlRead, EnteredRead, focus_text};
 use crate::machinery::events::Because;
 use crate::machinery::events::Outcome as Ran;
-use crate::machinery::rules::Generation;
+use crate::machinery::rules::{Generation, Generations, ProgramRules};
 use crate::machinery::what::{chosen_told, class_cached};
 use crate::objects::behaviours::{self, ClassRead, Is, Judged, Rules};
 use crate::{Decision, Peer, Verdict};
@@ -312,10 +312,14 @@ fn a_failed_read_gives_up_the_event_where_nvda_makes_no_object() {
 }
 
 /// One control is of one kind whichever way Core comes to know of it: read as
-/// the focus or for an event, read as an ancestor, or told of with values.
+/// the focus or for an event, read as an ancestor, or told of with values. The
+/// class that chooses it is the one the rules have its window seen as.
 #[test]
 fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
-    fn read<S: AncestryRead>(role: Role, class: &str, text: bool) -> ClassRead {
+    fn read<S: AncestryRead>(
+        (role, class, text): (Role, &str, bool),
+        seen_by: ProgramRules<'_>,
+    ) -> ClassRead {
         let read = S::parse(answers::<S>([
             has(PropertyId::Role, PropertyValue::Role(role)),
             has(
@@ -327,29 +331,35 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
             has(PropertyId::AutomationId, named(PropertyId::AutomationId)),
             has(PropertyId::FrameworkId, named(PropertyId::FrameworkId)),
         ]));
-        let (_, _, class) =
-            read.expect("each answered")
-                .split(None, NodeApi::Uia, Generation::none().on(None));
+        let (_, _, class) = read
+            .expect("each answered")
+            .split(None, NodeApi::Uia, seen_by);
         class
     }
-    let (rules, none) = (Rules::NONE, Generation::none());
+    let rules = Rules::NONE;
+    let generations = Generations::first(module_of("rig", RULES));
+    let seen_by = generations.newest().on(None);
     for (role, class, text, is) in [
         (Role::Document, "RichEditD2DPT", true, Is::SelectionDetected),
         (Role::TreeItem, "SysTreeView32", false, Is::TreeViewItem),
+        (Role::TreeItem, "TTreeView", false, Is::TreeViewItem),
         (Role::Dialog, "#32770", false, Is::Dialog),
         (Role::Pane, "#32769", false, Is::Desktop),
     ] {
         let kind = behaviours::needs([is].into_iter().collect());
-        let focus = read::<ControlRead>(role, class, text);
-        let ancestor = read::<EnteredRead>(role, class, text);
+        let focus = read::<ControlRead>((role, class, text), seen_by);
+        let ancestor = read::<EnteredRead>((role, class, text), seen_by);
         assert_eq!(focus, ancestor, "{class}");
         assert_eq!(behaviours::of(&focus, &rules), kind, "{class}");
-        let told = class_cached(Some(Generation::unruled(class)), &cached(role, text));
+        let told = class_cached(
+            seen_by.seen(&Class::of(class), Some(0)),
+            &cached(role, text),
+        );
         assert_eq!(told.expect("each cached"), focus, "{class}");
         let told = chosen_told(
             &Ok(Some(window(class))),
             &cached(role, text),
-            none.on(None),
+            seen_by,
             &rules,
         );
         assert_eq!(told, Some(Judged::chosen(kind)), "{class}");

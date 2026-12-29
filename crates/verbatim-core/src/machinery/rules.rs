@@ -263,7 +263,7 @@ impl<'a> ProgramRules<'a> {
             rules: modules.flat_map(|module| module.window_rules.iter().map(|rule| &rule.rule)),
             // Neither is read yet, and a rule that names one is refused as its
             // file is loaded (`Core::supported`).
-            windows_build: 0,
+            windows_build: Answer::Unreadable,
             version: Some(&Answer::Unreadable),
         }
     }

@@ -207,7 +207,7 @@ struct Control {
 /// The answers, without what tells one control from another.
 #[derive(Clone, Debug)]
 pub(super) struct Known {
-    pub(super) windows_build: u32,
+    pub(super) windows_build: Answer<u32>,
     /// The control that has the focus now.
     pub(super) focus: Option<ControlNumber>,
     controls: Vec<Control>,
@@ -272,7 +272,7 @@ impl<I, K: Ord> Table<I, K> {
     /// one. `same` is false for a control that nothing tells from another, itself
     /// included. Two that are the same share one of their `keys` at least.
     pub fn new(
-        windows_build: u32,
+        windows_build: Answer<u32>,
         keys: fn(&I) -> Vec<K>,
         same: fn(&I, &I) -> bool,
         focus: Option<I>,

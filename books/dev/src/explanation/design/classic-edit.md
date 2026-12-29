@@ -4,7 +4,7 @@ How Verbatim reads the text of a classic `Edit` control, such as a Windows Forms
 
 ## The model
 
-- **Which object.** The outpost's worker answers a text step with the edit source when the node is a plain MSAA object that is not `IAccessible2`, its window's client object at child 0, in a window whose class normalizes to `Edit`, as NVDA chooses `edit.Edit` (`nvda/source/NVDAObjects/IAccessible/__init__.py` 760 to 768). The class is the one the node was read with, so the choice makes no call. Rich edit classes answer `NoText`.
+- **Which object.** The outpost's worker answers a text step with the edit source when the node is a plain MSAA object that is not `IAccessible2`, its window's client object at child 0, in a window whose class is seen as `Edit`, as NVDA chooses `edit.Edit` (`nvda/source/NVDAObjects/IAccessible/__init__.py` 760 to 768). The class is the one the node was read with, so the choice makes no call. Rich edit classes answer `NoText`.
 - **Offsets.** Offsets are UTF-16 code units, as NVDA's are. A read's chunk is held in the worker's arena as an edit point, its absolute offset and its text; a caret read holds the selection pair as the caret wait's baseline. Core holds only references and its byte offsets into a chunk, as for every text source, so two points are compared by integers in the reader, with no message.
 - **What each step sends.** Every send is made on the outpost worker's thread through the call gate, with no time limit of its own; the request's deadline bounds it.
   - `Caret`: `EM_GETSEL`; the caret is the selection's start.

@@ -8,7 +8,7 @@ use verbatim_model::property::props;
 use verbatim_windows_calls::api::Witnessed;
 
 /// NVDA's test for one: a combo box's control type, framework `WinForm`, its
-/// window's class normalized to `COMBOBOX`, a provider description naming
+/// window's class seen as `COMBOBOX`, a provider description naming
 /// `System.Windows.Forms, Version=4.0.0.0`, the `Value` pattern and no `Selection`
 /// pattern; then its window's `GetComboBoxInfo` list.
 impl OfCache for props::ComboBoxList {

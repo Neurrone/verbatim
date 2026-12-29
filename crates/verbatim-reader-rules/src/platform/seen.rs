@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use verbatim_log::{self as log, Category};
 use verbatim_model::class::Class;
 use verbatim_model::{Backend, WindowHandle};
-use verbatim_rule_matcher::{Near, OpenWindow, RawWindow, SeenClass, WindowJudge, WindowOutcome};
+use verbatim_rule_matcher::{
+    Answer, Near, OpenWindow, RawWindow, SeenClass, WindowJudge, WindowOutcome,
+};
 use verbatim_rule_types::{ProgramName, WindowRule};
 
 use super::composed::{Apis, Platform};
@@ -70,7 +72,7 @@ fn judge<'r>(
         rules: rules.windows(name),
         // Neither is read yet, and a rule that names one is refused as its
         // file is loaded (`Core::supported`).
-        windows_build: 0,
+        windows_build: Answer::Unreadable,
         version: None,
     }
 }

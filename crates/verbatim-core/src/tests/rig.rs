@@ -220,10 +220,22 @@ pub(super) fn named(key: ProcessKey) -> Program {
 }
 
 /// The rules a rig starts with, unless its test gives others: a window class
-/// read through each API with no question. What tells of an outpost's rules
+/// read through each API with no question, and two seen as others. What tells of an outpost's rules
 /// leaves these out ([`IS_THE_RIGS`]).
-const RULES: &str = r#"
+pub(super) const RULES: &str = r#"
 applications = "any"
+[[window-rules]]
+id = "rig-edit"
+[window-rules.match]
+unwrapped-window-class = "TEdit"
+[window-rules.action]
+read-class-as = "Edit"
+[[window-rules]]
+id = "rig-tree"
+[window-rules.match]
+unwrapped-window-class = "TTreeView"
+[window-rules.action]
+read-class-as = "SysTreeView32"
 [[window-rules]]
 id = "rig-uia"
 [window-rules.match]

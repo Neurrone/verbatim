@@ -28,7 +28,7 @@ fn keys(of: &Id) -> Vec<u64> {
 
 /// The table of control 0, with no focus.
 fn table() -> Table {
-    let mut table = Table::new(22_631, keys, same, None);
+    let mut table = Table::new(Answer::Is(22_631), keys, same, None);
     assert_eq!(table.control(Some(0)), OWN);
     table
 }
@@ -600,7 +600,7 @@ fn the_current_focus_is_no_step() {
     };
     let on = "ancestor.role = \"window\"\ncurrent-focus.role = \"list\"";
     let without = "ancestor.role = \"window\"\ncurrent-focus.missing = true";
-    let mut table = Table::new(22_631, keys, same, Some(Some(1)));
+    let mut table = Table::new(Answer::Is(22_631), keys, same, Some(Some(1)));
     assert_eq!(table.control(Some(0)), OWN);
     let above = table.list(OWN, Many::Ancestors, [Some(2)], End::Whole);
     table.tell(above[0], role(Role::Window));

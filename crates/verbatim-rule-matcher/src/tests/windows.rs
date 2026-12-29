@@ -36,7 +36,7 @@ fn judge<'a>(
 ) -> WindowJudge<'a, std::slice::Iter<'a, WindowRule>> {
     WindowJudge {
         rules: rules.iter(),
-        windows_build: 22_631,
+        windows_build: Answer::Is(22_631),
         version,
     }
 }
@@ -207,5 +207,27 @@ fn the_version_is_asked_for_only_where_the_rest_of_a_rule_holds() {
     let unmet = [Answer::Is(None), Answer::Unreadable];
     for unmet in &unmet {
         assert_eq!(ask(&host, Some(unmet)), WindowOutcome::Judged(None));
+    }
+}
+
+/// No test of Windows' build holds while it is unreadable, one that a low
+/// number would pass included.
+#[test]
+fn no_test_of_an_unreadable_build_holds() {
+    let rules = rules(&[(
+        "window-class = \"List\"\nwindows-build.below = 30000",
+        "read-with = \"uia\"",
+    )]);
+    let list = Name::of("List");
+    for (windows_build, backend) in [
+        (Answer::Is(22_631), Some(Backend::Uia)),
+        (Answer::Unreadable, None),
+    ] {
+        let judge = WindowJudge {
+            windows_build,
+            ..judge(&rules, None)
+        };
+        let chosen = judged_backend(&judge, raw(&list, 0), Near::NotAsked, Near::NotAsked);
+        assert_eq!(chosen, WindowOutcome::Judged(backend), "{windows_build:?}");
     }
 }

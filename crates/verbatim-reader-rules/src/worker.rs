@@ -110,7 +110,7 @@ pub enum Outcome<E: Debug, M: Role<E>> {
 #[derive(Debug)]
 pub enum Completed<E: Debug, M: Role<E>> {
     /// A batch, some steps further on, with the rules it judges by, as its
-    /// worker was given it: none for the listener's.
+    /// worker was given it.
     Ran(Box<Run<RulesGeneration>>, Option<HeldRules>),
     /// What a job only this reader gives gave.
     Own(M::Done),

@@ -138,7 +138,10 @@ impl<'a> Judging<'a> {
     }
 
     pub(super) fn windows_build(&self, tests: &OneOrMore<NumberTest>) -> Truth {
-        Truth::of(tests.passes(&i64::from(self.known.windows_build)))
+        match self.known.windows_build {
+            Answer::Is(build) => Truth::of(tests.passes(&i64::from(build))),
+            Answer::Unreadable => Truth::No,
+        }
     }
 
     pub(super) fn version(

@@ -78,14 +78,14 @@ pub fn edits_text(class: &SeenClass) -> bool {
 #[cfg(test)]
 mod tests {
     use verbatim_model::class::Class;
-    use verbatim_rule_matcher::{RawWindow, WindowJudge, WindowOutcome};
+    use verbatim_rule_matcher::{Answer, RawWindow, WindowJudge, WindowOutcome};
 
     #[test]
     fn a_tree_view_is_the_class_seen() {
         let seen = |class: &str| {
             let judge = WindowJudge {
                 rules: std::iter::empty(),
-                windows_build: 0,
+                windows_build: Answer::Unreadable,
                 version: None,
             };
             let window = RawWindow {
