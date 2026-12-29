@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use verbatim_model::{KeyboardLayout, ModifierKeys};
 use verbatim_settings::nvda::{self, Against, Nvda, Ours, Values};
-use verbatim_settings::{KeysChoice, LevelSetting, Settings, SpellingConfig};
+use verbatim_settings::{KeysChoice, Settings, SpellingConfig};
 
 use crate::features;
 use crate::machinery::settings::unfiled;
@@ -177,8 +177,7 @@ fn words(settings: &Settings, key: &str) -> Option<Vec<String>> {
     Some(words)
 }
 
-/// Whether `key` takes `word`, written as [`Values::Words`] writes it. A log
-/// level that names none is kept, not taken.
+/// Whether `key` takes `word`, written as [`Values::Words`] writes it.
 fn is_taken(settings: &Settings, key: &str, word: &str) -> bool {
     let value = match word {
         "null" => Value::Null,
@@ -186,7 +185,7 @@ fn is_taken(settings: &Settings, key: &str, word: &str) -> bool {
         "false" => Value::Bool(false),
         word => Value::from(word),
     };
-    with(settings, key, value).is_ok_and(|read| !matches!(read.log_level, LevelSetting::Unknown(_)))
+    with(settings, key, value).is_ok()
 }
 
 /// The range `key`, which holds `default`, is read within, as NVDA writes it.
@@ -701,7 +700,6 @@ fn a_setting_declared_wrongly_fails_the_check() {
         ("sometimes", "2"),
         ("always", "2"),
     ]);
-    let levels = Values::Words(&[("info", "INFO"), ("loud", "DEBUG")]);
     for (key, against, says) in [
         (
             "audio.sound_volume",
@@ -744,11 +742,6 @@ fn a_setting_declared_wrongly_fails_the_check() {
             "reader.speak_typed_words",
             Some(Nvda::matched("keyboard.speakTypedWords", more)),
             "reader.speak_typed_words: it does not take `sometimes`, matched with NVDA's",
-        ),
-        (
-            "log_level",
-            Some(Nvda::matched("general.loggingLevel", levels)),
-            "log_level: it does not take `loud`, matched with NVDA's",
         ),
     ] {
         let declared = declared(key, against.map(Against::Nvda));

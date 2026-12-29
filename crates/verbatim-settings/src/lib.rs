@@ -544,18 +544,9 @@ file! {
                     &[Ours::Default("null")],
                 ),
             );
-        /// How much is logged, a [`Level`](verbatim_log::Level)'s name.
-        log_level: LevelSetting = LevelSetting::default(),
-            Against::Nvda(Nvda::matched(
-                "general.loggingLevel",
-                Values::Words(&[
-                    ("disabled", "OFF"),
-                    ("info", "INFO"),
-                    ("debug_warning", "DEBUGWARNING"),
-                    ("input_output", "IO"),
-                    ("debug", "DEBUG"),
-                ]),
-            ));
+        /// How much is logged, a [`Level`](verbatim_log::Level)'s name: Verbatim's own
+        /// levels, which are not matched with NVDA's.
+        log_level: LevelSetting = LevelSetting::default(), Against::Own;
         /// Whether Windows keeps its own crash dumps of Core and its readers
         /// (`LocalDumps`, where the machine is set to keep any), off by default:
         /// with it, Windows Error Reporting holds each that fails fast for

@@ -9,7 +9,7 @@ use crate::named::Place;
 /// How a setting or a command of Verbatim's stands to NVDA's.
 #[derive(Clone, Copy, Debug)]
 pub enum Against {
-    /// It is Verbatim's own: NVDA has none like it.
+    /// It is Verbatim's own, matched with none of NVDA's.
     Own,
     /// It is NVDA's, and is compared with it.
     Nvda(Nvda),
@@ -210,15 +210,6 @@ mod tests {
             ),
         ] {
             assert_eq!(given(path, value), Err(why.to_owned()), "{path}");
-        }
-    }
-
-    /// Each log level is matched with one of NVDA's. The check of the settings against
-    /// NVDA's cannot ask for one left out, since the file keeps any other text.
-    #[test]
-    fn each_log_level_is_one_of_nvdas() {
-        for level in verbatim_log::Level::ALL {
-            given("log_level", level.name()).unwrap();
         }
     }
 }
