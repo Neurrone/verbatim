@@ -1,13 +1,13 @@
 //! How a worker's MSAA call held in the application ends when it is
 //! cancelled through COM (`verbatim_live::reader::worker::cancel`): at its
-//! abandonment, again every 50 ms after, and at the reader's clean end,
-//! each through the cancel functions and through the real reader shell;
-//! and what enabling cancellation costs each call.
+//! abandonment and at the reader's clean end, through the cancel functions,
+//! and again every 50 ms after the first, through the real reader shell; and
+//! what enabling cancellation costs each call.
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use verbatim_live::reader::worker::cancel::{CancelWake, Cancelling, WorkerThread, end_all};
+use verbatim_live::reader::worker::cancel::{Cancelling, WorkerThread, end_all};
 use verbatim_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
@@ -110,29 +110,17 @@ impl HeldCall {
         }
     }
 
-    /// The root abandons the worker: its lease dropped and its call
-    /// cancelled at once, then, when `again`, every `RECANCEL` after, as
-    /// the reader's main thread cancels it. Gives how long after the first
-    /// cancel the job answered, or none within [`STILL_HELD`].
-    fn abandoned(&mut self, again: bool) -> Option<Duration> {
+    /// The root abandons the worker: its lease dropped and its call cancelled at
+    /// once, and not again. Gives how long after the cancel the job answered, or
+    /// none within [`STILL_HELD`].
+    fn abandoned(&mut self) -> Option<Duration> {
         let origin = Instant::now();
-        let now = || Time(u64::try_from(origin.elapsed().as_micros()).expect("a short test"));
         drop(std::mem::replace(&mut self.lease, Lease::new().0));
-        let mut cancelling = Cancelling::begin(&self.thread, now());
-        loop {
-            let left = STILL_HELD.checked_sub(origin.elapsed())?;
-            let wait = if again {
-                let wake = CancelWake::at(now(), [&cancelling]);
-                let due = cancelling.at(&self.thread, wake);
-                Duration::from_micros(due.0.saturating_sub(now().0)).min(left)
-            } else {
-                left
-            };
-            match self.answered.recv_timeout(wait) {
-                Ok((at, _)) => return Some(at.duration_since(origin)),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => panic!("the worker ended unanswered"),
-            }
+        let _cancelling = Cancelling::begin(&self.thread, Time(0));
+        match self.answered.recv_timeout(STILL_HELD) {
+            Ok((at, _)) => Some(at.duration_since(origin)),
+            Err(mpsc::RecvTimeoutError::Timeout) => None,
+            Err(mpsc::RecvTimeoutError::Disconnected) => panic!("the worker ended unanswered"),
         }
     }
 
@@ -175,35 +163,25 @@ fn an_abandoned_workers_call_ends_at_its_cancel() {
     let mut held = HeldCall::start(&[PropertyId::Name]);
     // A read's first call is the role, which every read makes.
     assert_eq!(held.method, "AccRole");
-    let ended = held.abandoned(false);
+    let ended = held.abandoned();
     held.end();
     let ended = ended.expect("the job answered");
     println!("RESULT answered {ended:?} after the cancel");
     assert!(ended < ENDS_WITHIN, "answered {ended:?} after the cancel");
 }
 
-/// A proxy's first call is two COM calls, `accParent` then the one asked
-/// for, and the first cancel ends only the first: with no cancel after it
-/// the call is still held after [`STILL_HELD`], and cancelled again every
-/// `RECANCEL` it ends within [`ENDS_WITHIN`].
+/// A proxy's first call is two COM calls, `accParent` then the one asked for,
+/// and one cancel ends only the first: the call is still held after
+/// [`STILL_HELD`]. That the next cancel ends it is
+/// [`through_the_shell_an_abandoned_workers_call_ends_at_its_recancel`]'s.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_call_the_first_cancel_does_not_end_ends_at_the_next() {
-    let mut once = HeldCall::start(&[]);
-    assert_eq!(once.method, "AccParent");
-    let after_one = once.abandoned(false);
-    once.end();
-    assert_eq!(after_one, None, "one cancel ended the call");
-    let mut again = HeldCall::start(&[]);
-    assert_eq!(again.method, "AccParent");
-    let ended = again.abandoned(true);
-    again.end();
-    let ended = ended.expect("the job answered");
-    println!("RESULT answered {ended:?} after the first of the cancels");
-    assert!(
-        ended < ENDS_WITHIN,
-        "answered {ended:?} after the first cancel"
-    );
+fn one_cancel_does_not_end_a_proxys_first_call() {
+    let mut held = HeldCall::start(&[]);
+    assert_eq!(held.method, "AccParent");
+    let ended = held.abandoned();
+    held.end();
+    assert_eq!(ended, None, "one cancel ended the call");
 }
 
 /// At the reader's clean end every worker's lease is dropped and its

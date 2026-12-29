@@ -25,7 +25,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_AutomationIdPropertyId, UIA_FontWeightAttributeId, UIA_RuntimeIdPropertyId,
 };
 
-use super::{Page, TEXT, cached, range, runtime_id, span, text};
+use super::{Page, TEXT, cached, range, runtime_id, text};
 use crate::common::MockApp;
 
 /// What runs read of one range, each after the first where the last stopped.
@@ -42,12 +42,6 @@ struct Read {
     /// Where the first run stopped: its pieces, and each range it was reading
     /// with its next child.
     stop: (Vec<String>, Vec<u32>),
-}
-
-/// Runs the program over `at` of the page's text, lent `lent` instructions, and
-/// another where each stops.
-fn read(page: &Page, at: (i32, i32), lent: i32) -> Read {
-    read_by(page, at, PLAIN, (lent, lent), true)
 }
 
 /// The id of each control, and whether text is bold.
@@ -72,8 +66,9 @@ fn asked((properties, attributes): (&[i32], &[i32]), lent: i32) -> Fields {
     }
 }
 
-/// The same with what is `asked`, each run `counted` or not. It ends early where
-/// a run reads nothing.
+/// Runs the program over `at` of the page's text, asked `what`, the first run lent
+/// the first count of instructions and the others the second, each `counted` or not.
+/// It ends early where a run reads nothing.
 fn read_by(
     page: &Page,
     at: (i32, i32),
@@ -245,12 +240,14 @@ fn cached_id(element: &windows::Win32::UI::Accessibility::IUIAutomationElement) 
 }
 
 /// That each run executed no more than it charged, and charged no more than it
-/// was lent.
-fn within(read: &Read, lent: i32) {
-    let kept = |(executed, charged): &(Option<u32>, i32)| {
-        *charged <= lent && executed.is_none_or(|ran| i64::from(ran) <= i64::from(*charged))
-    };
-    assert!(read.runs.iter().all(kept), "lent {lent}: {:?}", read.runs);
+/// was lent, the first run its own count and the others theirs.
+fn within(read: &Read, (first, after): (i32, i32)) {
+    for (run, (executed, charged)) in read.runs.iter().enumerate() {
+        let lent = if run == 0 { first } else { after };
+        let kept =
+            *charged <= lent && executed.is_none_or(|ran| i64::from(ran) <= i64::from(*charged));
+        assert!(kept, "run {run} lent {lent}: {:?}", read.runs);
+    }
 }
 
 /// Texts of equal formatting that nothing separates, which a join leaves, made
@@ -270,29 +267,6 @@ fn merged(said: &[String]) -> Vec<String> {
     all
 }
 
-/// Lent too few instructions for a line, the program stops, and those after it
-/// go on: together they read what one would, each within what it is lent.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_run_with_no_more_room_leaves_the_rest_to_the_next() {
-    let app = MockApp::start_page();
-    let page = Page::of(app.window());
-    let mut most = 0;
-    for line in TEXT.split_inclusive('\n') {
-        let all = merged(&read(&page, span(line), 10_000).said);
-        for lent in (least(&asked(PLAIN, 0))..900).step_by(25) {
-            let read = read(&page, span(line), lent);
-            within(&read, lent);
-            if read.whole {
-                most = most.max(read.runs.len());
-                assert_eq!(merged(&read.said), all, "{line:?} at {lent}");
-            }
-        }
-    }
-    println!("RESULT at most {most} runs");
-    assert!(most > 2, "{most}");
-}
-
 /// The text of `fixtures/joins.json`, and of `fixtures/nested.json`.
 const JOINS: &str = "aaa bbb ccc ddd mixed eee\ng0 g1 g2 glast after\n\
     n0 n1 n2 nlast past\nin bolder! x i0 yz i1 w v\nw0 w1\nw2 w3 end";
@@ -304,26 +278,34 @@ const FAULTY: &str = "one two\nthree four five six\ngo on\nand on\ng1\ng2\n\
 /// Each line of the page `start` opens, whose text is `text`, joined at every
 /// place where a run can stop: the runs read what one does. A run lent more reads
 /// at least as far, since what it is lent only decides where it stops, so two
-/// budgets that stop at one place leave nothing to try between them.
-fn joined_anywhere(start: fn() -> MockApp, text: &str, what: (&[i32], &[i32])) {
+/// budgets that stop at one place leave nothing to try between them. Gives the most
+/// runs that a line took.
+fn joined_anywhere(start: fn() -> MockApp, text: &str, what: (&[i32], &[i32])) -> usize {
     let app = start();
     let page = Page::of(app.window());
-    let mut from = 0;
+    let (mut from, mut most) = (0, 0);
     for line in text.split_inclusive('\n') {
         let to = from + i32::try_from(line.encode_utf16().count()).expect("a short line");
-        let (stops, reads) = joined_in(&page, line, (from, to), what);
-        println!("RESULT {line:?}: {stops} places, by {reads} reads");
+        let (stops, reads, runs) = joined_in(&page, line, (from, to), what);
+        println!("RESULT {line:?}: {stops} places, by {reads} reads, in at most {runs} runs");
         from = to;
+        most = most.max(runs);
     }
+    most
 }
 
-/// How many places a run of `line` stops at, each joined, and how many reads
-/// found them.
-fn joined_in(page: &Page, line: &str, at: (i32, i32), what: (&[i32], &[i32])) -> (usize, usize) {
+/// How many places a run of `line` stops at, each joined, how many reads found
+/// them, and how many runs read it with the least that reads it at all.
+fn joined_in(
+    page: &Page,
+    line: &str,
+    at: (i32, i32),
+    what: (&[i32], &[i32]),
+) -> (usize, usize, usize) {
     let whole = read_by(page, at, what, (10_000, 10_000), true);
     assert!(whole.whole && whole.runs.len() == 1, "{line:?}");
     println!("RESULT {line:?} whole: {:?}", whole.runs);
-    within(&whole, 10_000);
+    within(&whole, (10_000, 10_000));
     let all = merged(&whole.said);
     let words = all
         .iter()
@@ -334,7 +316,8 @@ fn joined_in(page: &Page, line: &str, at: (i32, i32), what: (&[i32], &[i32])) ->
     // One that stops before it reads anything has no other after it.
     let mut stopped = |lent, after| {
         reads += 1;
-        let read = read_by(page, at, what, (lent, after), false);
+        let read = read_by(page, at, what, (lent, after), true);
+        within(&read, (lent, after));
         if read.whole {
             assert_eq!(
                 merged(&read.said),
@@ -374,19 +357,21 @@ fn joined_in(page: &Page, line: &str, at: (i32, i32), what: (&[i32], &[i32])) ->
     // The least with which every run goes on: joined at the most places at once.
     let small = (least..most)
         .step_by(20)
-        .find(|lent| stopped(*lent, *lent).whole);
-    assert!(small.is_some(), "{line:?}");
-    (stops.len(), reads)
+        .map(|lent| stopped(lent, lent))
+        .find(|read| read.whole);
+    let runs = small.unwrap_or_else(|| panic!("{line:?}")).runs.len();
+    (stops.len(), reads, runs)
 }
 
 /// Two runs of a line join with nothing lost and nothing read otherwise,
 /// wherever the first one stopped, and so do the many of a line read with as
-/// little as reads it at all.
+/// little as reads it at all, each run within what it is lent.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn runs_joined_anywhere_lose_nothing() {
     joined_anywhere(MockApp::start_joins, JOINS, PLAIN);
-    joined_anywhere(MockApp::start_page, TEXT, PLAIN);
+    let most = joined_anywhere(MockApp::start_page, TEXT, PLAIN);
+    assert!(most > 2, "{most}");
     joined_anywhere(MockApp::start_nested, NESTED, PLAIN);
     joined_anywhere(MockApp::start_faulty, FAULTY, PLAIN);
 }
@@ -513,7 +498,7 @@ fn what_is_read_by_others_is_charged() {
         let read = read_by(&page, (0, 18), (&properties, &SPOKEN), (lent, lent), true);
         println!("RESULT combo boxes lent {lent}: {:?}", read.runs);
         assert!(read.whole, "lent {lent}");
-        within(&read, lent);
+        within(&read, (lent, lent));
     }
 }
 
@@ -556,7 +541,7 @@ fn a_line_of_many_links_is_read_in_few_runs() {
                 .filter(|piece| !piece.starts_with(['<', '~', '>']));
             assert_eq!(texts.cloned().collect::<String>(), line);
             assert_eq!(starts, links);
-            within(&read, lent);
+            within(&read, (lent, lent));
             if lent == LENT {
                 assert_eq!(read.runs.len(), if links == 130 { 4 } else { 1 });
             }
