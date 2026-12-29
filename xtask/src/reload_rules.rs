@@ -69,14 +69,8 @@ fn failed(why: &str) -> ExitCode {
 /// Copies the rules beside the Verbatim that runs and has it reload them: the
 /// generation then in force, and what came of each module.
 fn reload(of: ReloadOf<ModuleName>) -> io::Result<(u64, Vec<ModuleReload>)> {
-    let mut client = Client::connect_pipe().map_err(|error| {
-        let why = if error.kind() == io::ErrorKind::NotFound {
-            "no Verbatim runs"
-        } else {
-            "the Verbatim that runs cannot be asked"
-        };
-        io::Error::new(error.kind(), format!("{why}: {error}"))
-    })?;
+    // Its error says that no Verbatim runs, or that one of another version does.
+    let mut client = Client::connect_pipe()?;
     let frame = ok_or_error(client.request(Request::Status)?)?;
     let Frame::Reply {
         payload: ReplyPayload::Status(status),
