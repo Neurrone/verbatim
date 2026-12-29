@@ -231,7 +231,7 @@ own words, or before them when it carries content of its own, such as a
 description), and `voice` (a voice style's name). Indication ids are
 listed by `Indication::catalogue()`; a role's or state's id is its variant name in kebab case (`role-link`, `state-checked`).
 The states focused, offscreen and invisible are not listed, because they are
-spoken only when you ask for them, and always then. A sound file the
+spoken only when you ask for them. A sound file the
 theme's directory does not have is looked for in the shared `sounds`
 folder. A theme is shared as a package, its directory zipped.
 

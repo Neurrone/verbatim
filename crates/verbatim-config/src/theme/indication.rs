@@ -8,8 +8,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::presentation::{IndicationSetting, Presentation, SoundSource, Tone};
 use verbatim_model::{Earcon, Message, Phrase, Role, SegmentContent, State, TextFormat};
 
-/// The states that have words and yet no entry in the catalogue: they are spoken
-/// only when asked for, and always then, so a theme does not choose how.
+/// The states that have words and yet no entry in the catalogue, because they are
+/// spoken only when asked for.
 const SAID_WHEN_ASKED: [State; 3] = [State::Focused, State::Offscreen, State::Invisible];
 
 /// One kind of thing Verbatim can report: an entry of the indication
