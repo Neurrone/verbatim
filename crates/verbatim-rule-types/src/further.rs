@@ -1,6 +1,7 @@
 //! What a rule can name of a window beside its classes. A new fact is a row of
-//! [`window_facts`](crate::window_facts), which every step from a rule file to a
-//! judgement is made from.
+//! [`window_facts`](crate::window_facts), which its form in a rule file, its
+//! test and its place among a judgement's facts are made from. Who tells the
+//! answer to a judgement is by the row's group.
 
 use serde::{Deserialize, Serialize};
 
@@ -8,15 +9,17 @@ use crate::list::OneOrMore;
 use crate::names;
 
 /// Each fact a rule can name of a window beside its classes, handed to the
-/// macro `$then` after `$with`. The group it stands in says who tells it, and
-/// so when a rule asks for it:
+/// macro `$then` after `$with`. The group it stands in is its [`ToldBy`]:
 ///
-/// - `window`: Windows, with the window itself, so it is asked for first. Its
-///   last part is the field of [`RawWindow`](verbatim_model::window::RawWindow)
-///   that holds it.
-/// - `program`: the file of the window's program, which is opened for it, so it
-///   is asked for last.
-/// - `windows`: Windows, of itself, so no control is asked.
+/// - `Window`: its last part is the field of
+///   [`RawWindow`](verbatim_model::window::RawWindow) that holds it, and the row
+///   is all that a judgement needs.
+/// - `Program`: it is asked for last. The row alone is never answered: whoever
+///   judges a window must also be told that a rule waits for it, and tell it.
+///   The compiler asks for the first, in `OpenWindow::ask` of
+///   `verbatim-rule-matcher`; the second is a field of its `WindowJudge`, told
+///   in `WindowJudge::table`.
+/// - `Windows`: no control is asked, and each table of answers is made with it.
 ///
 /// A row is the fact's name in a rule file, how it is tested, and the answer. A
 /// fact that a window can lack is tested by an [`OrMissing`](crate::OrMissing)
@@ -26,19 +29,19 @@ macro_rules! window_facts {
     ($then:ident! { $($with:tt)* }) => {
         $then! {
             $($with)*
-            window {
+            Window {
                 /// The window's control id, 0 for a window without one.
                 WindowControlId = "window-control-id":
                     $crate::OneOrMore<$crate::NumberTest>, control_id: i32;
             }
-            program {
+            Program {
                 /// The version of the program that owns the window, if it has
                 /// one.
                 ApplicationVersion = "application-version":
                     $crate::OrMissing<$crate::VersionTest>,
                     application_version: Option<::verbatim_model::ProgramVersion>;
             }
-            windows {
+            Windows {
                 /// Windows' build.
                 WindowsBuild = "windows-build":
                     $crate::OneOrMore<$crate::NumberTest>, windows_build: u32;
@@ -54,6 +57,17 @@ pub enum OrMissing<T> {
     Is(OneOrMore<T>),
     /// It has none.
     Missing,
+}
+
+/// Who tells a fact of a window beside its classes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToldBy {
+    /// Windows, with the window itself, so whoever judges the window has it.
+    Window,
+    /// The file of the window's program, which is opened for it.
+    Program,
+    /// Windows, of itself.
+    Windows,
 }
 
 /// How a fact of a window is tested.
@@ -97,6 +111,14 @@ macro_rules! declare {
         }
 
         impl FurtherName {
+            /// Who tells it.
+            #[must_use]
+            pub const fn told_by(self) -> ToldBy {
+                match self {
+                    $($(Self::$fact => ToldBy::$group,)+)+
+                }
+            }
+
             /// The test that there is none, or `None` for a fact that is never
             /// missing.
             #[must_use]
@@ -112,21 +134,3 @@ macro_rules! declare {
 }
 
 window_facts! { declare! {} }
-
-macro_rules! with_the_window {
-    (
-        window { $(
-            $(#[$doc:meta])+
-            $fact:ident = $name:literal: $test:ty, $field:ident: $answer:ty;
-        )+ }
-        $($others:tt)*
-    ) => {
-        impl FurtherName {
-            /// Those that are read with the window itself, so that whoever judges
-            /// the window has them.
-            pub const WITH_THE_WINDOW: &[Self] = &[$(Self::$fact),+];
-        }
-    };
-}
-
-window_facts! { with_the_window! {} }

@@ -28,10 +28,11 @@ impl<'a> KnownWindow<'a> {
     }
 }
 
-/// Tells each row of [`window_facts`] that [`RawWindow`] holds.
+/// Tells each row of [`window_facts`] that [`RawWindow`] holds, and says what a
+/// question that is still open asks for.
 macro_rules! tells {
     (
-        window { $(
+        Window { $(
             $(#[$doc:meta])+
             $fact:ident = $name:literal: $test:ty, $field:ident: $answer:ty;
         )+ }
@@ -48,6 +49,33 @@ macro_rules! tells {
                 [$(Told::$fact(read.map_or(Answer::Unreadable, |read| {
                     Answer::Is(read.$field.to_owned())
                 }))),+]
+            }
+        }
+
+        impl OpenWindow {
+            /// Asks for what answers a question of a rule on a window.
+            const fn ask(&mut self, ask: Ask) {
+                match ask {
+                    Ask::RawWindowClass | Ask::WindowClass => self.window = true,
+                    Ask::ParentWindowClass => self.parent = true,
+                    Ask::TopLevelWindowClass => self.top_level = true,
+                    Ask::ApplicationVersion => self.version = true,
+                    // Told before any rule that may name it is judged.
+                    Ask::UnwrappedWindowClass $(| Ask::$fact)+ => {}
+                    // No rule on a window names a fact of a control.
+                    Ask::Role
+                    | Ask::States
+                    | Ask::Presentation
+                    | Ask::IsWindowContent
+                    | Ask::ControlType
+                    | Ask::Attributes
+                    | Ask::IsCurrentFocus
+                    | Ask::InCurrentFocusWindow
+                    | Ask::WindowFocused
+                    | Ask::FocusInside
+                    | Ask::Text(_)
+                    | Ask::Supports(_) => {}
+                }
             }
         }
     };
@@ -347,18 +375,14 @@ impl OpenWindow {
     }
 }
 
-/// What a rule on a window, or a refusal by one, left open. Every other fact is
-/// told before it is judged.
+/// What a rule on a window, or a refusal by one, left open.
 pub(crate) fn open(questions: impl Iterator<Item = Question>) -> OpenWindow {
     let mut open = OpenWindow::default();
     for question in questions {
         match question {
-            Question::Fact(_, Ask::RawWindowClass | Ask::WindowClass) => open.window = true,
-            Question::Fact(_, Ask::ParentWindowClass) => open.parent = true,
-            Question::Fact(_, Ask::TopLevelWindowClass) => open.top_level = true,
-            Question::Fact(_, Ask::ApplicationVersion) => open.version = true,
-            // Told before any rule is judged.
-            Question::Fact(..) | Question::Way(..) | Question::There(..) => {}
+            Question::Fact(_, ask) => open.ask(ask),
+            // Neither looks at another control.
+            Question::Way(..) | Question::There(..) => {}
         }
     }
     open

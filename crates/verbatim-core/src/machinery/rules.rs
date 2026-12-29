@@ -16,7 +16,7 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_rule_matcher::{Answer, KnownWindow, Near, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{
     Event, ForPrograms, FurtherName, ListenerRules, Module, ModuleName, MsaaKind, Named,
-    ProgramName, Rule, RulesGeneration, RulesInUse, UiaKind, WindowRule, WindowRules,
+    ProgramName, Rule, RulesGeneration, RulesInUse, ToldBy, UiaKind, WindowRule, WindowRules,
 };
 
 use crate::core::{Core, NotSend};
@@ -32,7 +32,13 @@ impl Core {
     /// the window without a call, and Core does not judge yet what it leaves.
     #[must_use]
     pub fn supported() -> Supported {
-        let read_with_it = FurtherName::WITH_THE_WINDOW.iter().copied();
+        let read_with_it = FurtherName::ALL
+            .iter()
+            .copied()
+            .filter(|fact| match fact.told_by() {
+                ToldBy::Window => true,
+                ToldBy::Program | ToldBy::Windows => false,
+            });
         let windows = Judges {
             actions: [WindowKey::ReadClassAs, WindowKey::ReadWith]
                 .map(Action::Window)

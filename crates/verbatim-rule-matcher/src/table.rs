@@ -36,16 +36,16 @@ macro_rules! facts {
     (
         facts { $($own:tt)* }
         keyed { $($keyed:tt)* }
-        window { $(
+        Window { $(
             $(#[doc = $doc:literal])+
             $ask:ident = $name:literal: $test:ty, $field:ident: $answer:ty;
         )+ }
-        program { $(
+        Program { $(
             $(#[doc = $program_doc:literal])+
             $program:ident = $program_name:literal: $program_test:ty,
                 $program_field:ident: $program_answer:ty;
         )+ }
-        windows { $($windows:tt)* }
+        Windows { $($windows:tt)* }
     ) => {
         facts! {
             $($own)*

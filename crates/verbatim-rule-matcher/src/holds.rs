@@ -165,16 +165,16 @@ impl Holds<Subject> for WindowFact {
 /// hold, and of Windows by what is known before any control.
 macro_rules! further_holds {
     (
-        window { $(
+        Window { $(
             $(#[$doc:meta])+
             $fact:ident = $name:literal: $test:ty, $field:ident: $answer:ty;
         )+ }
-        program { $(
+        Program { $(
             $(#[$program_doc:meta])+
             $program:ident = $program_name:literal: $program_test:ty,
                 $program_field:ident: $program_answer:ty;
         )+ }
-        windows { $(
+        Windows { $(
             $(#[$windows_doc:meta])+
             $windows:ident = $windows_name:literal: $windows_test:ty,
                 $windows_field:ident: $windows_answer:ty;
