@@ -10,11 +10,11 @@ use verbatim_config::themes::{MANIFEST, parse_theme};
 use crate::scenario::{Reference, Scenario};
 use crate::speech::{self, Both, Expected, Steps};
 
+/// The folder of Core's features, from the repository's root.
+pub const CORE_FEATURES: &str = "crates/deterministic/verbatim-core/src/features";
+
 /// The folders whose features hold scenarios, from the repository's root.
-const ROOTS: [&str; 2] = [
-    "crates/deterministic/verbatim-core/src/features",
-    "extensions/builtin",
-];
+const ROOTS: [&str; 2] = [CORE_FEATURES, "extensions/builtin"];
 
 /// What Verbatim says, in a scenario's folder.
 pub const SNAPSHOT: &str = "snapshot.txt";
@@ -306,7 +306,7 @@ press a
             let repository = Self(verbatim_test_temp::TempFolder::new(&format!(
                 "scenario-{name}"
             )));
-            let feature = format!("{}/caret/scenarios", ROOTS[0]);
+            let feature = format!("{CORE_FEATURES}/caret/scenarios");
             repository.write(&format!("{feature}/keys.scenario"), SCENARIO);
             repository.write(&format!("{feature}/words.txt"), "a b");
             repository.write("docs/parity/text.md", "# Text\n\n## The caret\n");
@@ -396,7 +396,7 @@ press a
     #[test]
     fn a_reference_none_scenario_has_its_snapshot_alone() {
         let repository = Repository::new("none", &[]);
-        let feature = format!("{}/caret/scenarios", ROOTS[0]);
+        let feature = format!("{CORE_FEATURES}/caret/scenarios");
         let scenario = format!("reference none no counterpart in NVDA\n{SCENARIO}");
         repository.write(&format!("{feature}/keys.scenario"), &scenario);
         let snapshot = "step 1: press leftarrow\nnothing\nstep 2: press a\nsay a\n";
@@ -412,7 +412,7 @@ press a
     #[test]
     fn a_theme_is_a_folder_beside_the_scenario_with_a_sound_manifest() {
         let repository = Repository::new("theme", &[]);
-        let feature = format!("{}/caret/scenarios", ROOTS[0]);
+        let feature = format!("{CORE_FEATURES}/caret/scenarios");
         let scenario = format!("reference none no themes in NVDA\ntheme loud\n{SCENARIO}");
         repository.write(&format!("{feature}/keys.scenario"), &scenario);
         let finding = |error: &str| {
@@ -451,7 +451,7 @@ press a
         let repository = Repository::new("walk", &[]);
         let found = walk(&repository.0).expect("one scenario");
         assert_eq!(found.len(), 1);
-        let features = repository.0.join(ROOTS[0]);
+        let features = repository.0.join(CORE_FEATURES);
         let keys = features.join("caret").join("scenarios").join("keys");
         assert_eq!(found[0].folder(), keys);
         repository.write("extensions/builtin/b/scenarios/keys.scenario", SCENARIO);

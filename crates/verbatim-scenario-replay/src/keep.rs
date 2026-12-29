@@ -276,19 +276,17 @@ fn replayed(folder: &Folder) -> Vec<Refusal> {
 pub const AWAITING: &str = include_str!("../awaiting-recording.txt");
 
 /// The recording that a test reads of the scenario whose folder is `folder`,
-/// under `verbatim-core`'s features. None, the test then being listed as not run
+/// under Core's features ([`files::CORE_FEATURES`]). None, the test then being listed as not run
 /// ([`not_run`]), only while the scenario is awaiting one: the test runs again by
 /// itself once the recording is made.
 ///
 /// # Panics
 ///
-/// When there is none and the scenario is not on the list.
+/// When there is no such scenario, and when there is no recording and the
+/// scenario is not on the list.
 #[must_use]
 pub fn committed(folder: &str) -> Option<PathBuf> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../verbatim-core/src/features")
-        .join(folder)
-        .join(DATABASE);
+    let path = scenario_folder(folder).join(DATABASE);
     if path.exists() {
         return Some(path);
     }
@@ -296,6 +294,19 @@ pub fn committed(folder: &str) -> Option<PathBuf> {
     let why = why_awaited(name);
     not_run(&format!("{name} is awaiting its recording: {why}"));
     None
+}
+
+/// The folder `folder` of a scenario under Core's features. The scenario's file
+/// is asked for, not the folder, which a scenario that produced nothing yet has
+/// not: a wrong place would otherwise read as a recording still awaited.
+fn scenario_folder(folder: &str) -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(files::CORE_FEATURES)
+        .join(folder);
+    let scenario = path.with_extension("scenario");
+    assert!(scenario.is_file(), "no scenario {}", scenario.display());
+    path
 }
 
 /// Every scenario's recording, for a test that reads them all. None, the test then
@@ -363,4 +374,21 @@ pub fn no_longer_awaiting(list: &str, scenario: &str) -> String {
     list.split_inclusive('\n')
         .filter(|line| awaited(line).is_none_or(|(name, _)| name != scenario))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A test finds the folder of a scenario that exists.
+    #[test]
+    fn a_scenarios_folder_is_found() {
+        assert!(scenario_folder("focus/scenarios/notepad_keys").is_dir());
+    }
+
+    #[test]
+    #[should_panic(expected = "no scenario")]
+    fn a_scenario_that_does_not_exist_is_refused() {
+        scenario_folder("focus/scenarios/no_such_scenario");
+    }
 }

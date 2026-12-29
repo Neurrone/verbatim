@@ -341,3 +341,34 @@ fn a_covered_crates_third_party_dependency_must_be_allowed() {
         ]
     );
 }
+
+/// A crate that the workspace's patterns pass over is an offence in either
+/// folder of crates, and a folder with no manifest is no crate.
+#[test]
+fn a_crate_outside_the_workspace_is_an_offence() {
+    let root = verbatim_test_temp::TempFolder::new("xtask-tiers");
+    let manifest = |folder: &str| {
+        let folder = root.path().join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("Cargo.toml"), "").unwrap();
+        folder.join("Cargo.toml")
+    };
+    let packages = ["crates/a", "crates/deterministic/b"]
+        .map(|folder| serde_json::json!({ "id": folder, "manifest_path": manifest(folder) }));
+    fs::create_dir_all(root.path().join("crates/empty")).unwrap();
+    let mut metadata = serde_json::json!({
+        "workspace_root": root.path(),
+        "workspace_members": ["crates/a", "crates/deterministic/b"],
+        "packages": packages,
+    });
+    assert_eq!(outside_offences(&metadata), Ok(Vec::new()));
+    // A package that is not a member is outside, in the graph or not.
+    metadata["workspace_members"] = serde_json::json!(["crates/a"]);
+    manifest("crates/new");
+    let found = outside_offences(&metadata).unwrap();
+    let folders: Vec<_> = found
+        .iter()
+        .filter_map(|line| line.split(' ').next())
+        .collect();
+    assert_eq!(folders, ["crates/deterministic/b", "crates/new"]);
+}

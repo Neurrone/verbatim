@@ -187,7 +187,7 @@ Each is shown failing once on a case broken on purpose.
 
 ## What the old product did
 
-- A "most recent" notification during say-all was said at `Next`, after the line (`legacy:crates/deterministic/verbatim-core/src/announcements/notification.rs`), a difference recorded because there was no priority that resumes. This replaces it with NVDA's behaviour.
+- A "most recent" notification during say-all was said at `Next`, after the line (`legacy:crates/verbatim-core/src/announcements/notification.rs`), a difference recorded because there was no priority that resumes. This replaces it with NVDA's behaviour.
 - With no say-all it cut speech, which stays.
 - One for File Explorer's snap results was queued and said from any program. NVDA does that in its module for File Explorer, and it stays an item of the Windows built-ins (`docs/roadmap/windows-builtins.md`).
 

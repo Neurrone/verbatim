@@ -11,6 +11,9 @@
 //!
 //! The rules:
 //!
+//! - Every crate in a folder of crates is a workspace member
+//!   ([`outside_offences`]), since no other check of the workspace sees one
+//!   that is not.
 //! - Every workspace member is classed in exactly one of [`TIERS`]'
 //!   lists, and every crate a list names is a member, because the old
 //!   check's hole was a crate it did not know.
@@ -37,10 +40,13 @@
 //! third-party dependencies to [`DETERMINISTIC_THIRD_PARTY`].
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fs;
 use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
+
+use crate::waits::CRATE_FOLDERS;
 
 /// A workspace member's tier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -679,7 +685,45 @@ pub fn check(metadata: &Value) -> Result<(BTreeSet<String>, Vec<String>), String
         DETERMINISTIC_THIRD_PARTY,
     ));
     offences.extend(test_feature_offences(metadata, TIERS));
+    offences.extend(outside_offences(metadata)?);
     Ok((covered, offences))
+}
+
+/// Each crate in a folder of [`CRATE_FOLDERS`] that is no workspace member of
+/// `metadata`: the workspace's manifest names its members by patterns, which a
+/// crate's name may not match, and cargo passes such a crate over in silence.
+fn outside_offences(metadata: &Value) -> Result<Vec<String>, String> {
+    let root = metadata["workspace_root"]
+        .as_str()
+        .ok_or("cargo metadata has no workspace root")?;
+    let root = Path::new(root);
+    let ids = metadata["workspace_members"]
+        .as_array()
+        .ok_or("cargo metadata has no workspace members")?;
+    let members: BTreeSet<&Path> = metadata["packages"]
+        .as_array()
+        .ok_or("cargo metadata has no packages")?
+        .iter()
+        .filter(|package| ids.contains(&package["id"]))
+        .filter_map(|package| package["manifest_path"].as_str())
+        .map(Path::new)
+        .collect();
+    let mut found = Vec::new();
+    for parent in CRATE_FOLDERS {
+        let failed = |error: std::io::Error| format!("{parent}: {error}");
+        for entry in fs::read_dir(root.join(parent)).map_err(failed)? {
+            let entry = entry.map_err(failed)?;
+            let manifest = entry.path().join("Cargo.toml");
+            if manifest.is_file() && !members.contains(manifest.as_path()) {
+                found.push(format!(
+                    "{parent}/{} is no workspace member, so nothing builds or checks it: name it as the members in Cargo.toml are, or add it there",
+                    entry.file_name().to_string_lossy()
+                ));
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 
 /// The features only tests and the replay turn on.

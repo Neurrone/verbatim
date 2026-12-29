@@ -208,15 +208,21 @@ pub fn determinism(root: &Path, covered: &BTreeSet<String>) -> Result<(), String
 }
 
 /// What is wrong with where the crates are: Clippy reads the nearest
-/// `clippy.toml` at or above a crate's folder, so the `covered` crates, and no
-/// other, are in [`DETERMINISTIC`], which has one, and none of them has one of
-/// its own.
+/// `clippy.toml` at or above a crate's folder, and a `.clippy.toml` before it,
+/// so the `covered` crates, and no other, are in [`DETERMINISTIC`], which has
+/// the first and not the second, and none of them has either of its own.
 fn folder_findings(root: &Path, covered: &BTreeSet<String>) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
     let settings = format!("{DETERMINISTIC}/clippy.toml");
     if !root.join(&settings).is_file() {
         found.push(format!(
             "{settings}: missing, so no covered crate is held to the rule"
+        ));
+    }
+    let hidden = format!("{DETERMINISTIC}/.clippy.toml");
+    if root.join(&hidden).exists() {
+        found.push(format!(
+            "{hidden}: Clippy would read it instead of {settings}"
         ));
     }
     for name in covered {
@@ -647,6 +653,7 @@ mod tests {
         make("crates/deterministic/a/Cargo.toml");
         let covered = BTreeSet::from(["a".to_owned()]);
         assert_eq!(folder_findings(root.path(), &covered), Ok(Vec::new()));
+        make("crates/deterministic/.clippy.toml");
         make("crates/deterministic/a/.clippy.toml");
         make("crates/deterministic/b/Cargo.toml");
         fs::remove_file(root.path().join("crates/deterministic/clippy.toml")).unwrap();
@@ -655,6 +662,7 @@ mod tests {
             folder_findings(root.path(), &covered).unwrap(),
             [
                 "c: on a reducer's path, but not in crates/deterministic/",
+                "crates/deterministic/.clippy.toml: Clippy would read it instead of crates/deterministic/clippy.toml",
                 "crates/deterministic/a/.clippy.toml: Clippy would read it instead of crates/deterministic/clippy.toml",
                 "crates/deterministic/b: not on a reducer's path, so it belongs outside",
                 "crates/deterministic/clippy.toml: missing, so no covered crate is held to the rule",
