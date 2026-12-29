@@ -10,6 +10,7 @@ use verbatim_windows_calls::failure::AppFailure;
 use super::batch::{Done, StepRefusal};
 use super::failure::Failure;
 use super::ids::names_no_ids;
+use super::reference::NodeRef;
 use super::subject::Slot;
 use super::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer, SubtreeAnswer};
 
@@ -64,51 +65,48 @@ impl Results {
     }
 }
 
-impl Done {
+impl ReaderPathAnswer<NodeRef> {
     /// The provider probes this answer carries.
-    fn probes(&self) -> Vec<Probe> {
+    pub(super) fn probes(&self) -> Vec<Probe> {
         match self {
-            Self::Read(read) => read.probe().into_iter().collect(),
-            Self::Test(tested) => tested.node.probe().into_iter().collect(),
-            Self::IsOneOf(_)
-            | Self::Activate(_)
-            | Self::TakeFocus(())
-            | Self::Caret(_)
-            | Self::ReadText(_)
-            | Self::ReadRange(_)
-            | Self::CompareSelection(_)
-            | Self::Select(_)
-            | Self::Locate(_)
-            | Self::MoveBySentence(_)
-            | Self::Visible(_)
-            | Self::Move(_)
-            | Self::FindText(_)
-            | Self::ReadColours(_)
-            | Self::ComparePoints(_)
-            | Self::PathFrom(ReaderPathAnswer::Missed { .. } | ReaderPathAnswer::Msaa { .. }) => {
-                Vec::new()
-            }
-            Self::PathFrom(ReaderPathAnswer::Node(node)) => node.probe().into_iter().collect(),
-            Self::UiaControllerFor(nodes) => {
-                nodes.iter().filter_map(ReaderNodeAnswer::probe).collect()
-            }
-            Self::ReadTextWithFormatting(read) => {
-                let chunks = read.chunks.iter();
-                let controls = chunks.flat_map(|chunk| chunk.fields().controls());
-                controls.filter_map(ReaderNodeAnswer::probe).collect()
-            }
-            Self::Ancestors(walked) => {
-                let read = walked.nodes.iter().filter_map(ReaderNodeAnswer::probe);
-                walked.probes.iter().copied().chain(read).collect()
-            }
-            Self::Subtree(walked) | Self::Resume(walked) => walked.probes(),
+            Self::Missed { .. } | Self::Msaa { .. } => Vec::new(),
+            Self::Node(node) => node.probe().into_iter().collect(),
         }
+    }
+}
+
+/// The probes of nodes' reads.
+pub(super) trait Probes {
+    /// Them.
+    fn probes(&self) -> Vec<Probe>;
+}
+
+impl<R: Slot> Probes for Vec<ReaderNodeAnswer<R>> {
+    fn probes(&self) -> Vec<Probe> {
+        self.iter().filter_map(ReaderNodeAnswer::probe).collect()
+    }
+}
+
+impl super::fields::ReaderFormattedChunks {
+    /// The provider probes this answer carries.
+    pub(super) fn probes(&self) -> Vec<Probe> {
+        let chunks = self.chunks.iter();
+        let controls = chunks.flat_map(|chunk| chunk.fields().controls());
+        controls.filter_map(ReaderNodeAnswer::probe).collect()
+    }
+}
+
+impl super::walk_answers::ReaderCrossingWalkAnswer {
+    /// The provider probes this answer carries.
+    pub(super) fn probes(&self) -> Vec<Probe> {
+        let read = self.nodes.iter().filter_map(ReaderNodeAnswer::probe);
+        self.probes.iter().copied().chain(read).collect()
     }
 }
 
 impl SubtreeAnswer {
     /// The provider probes this answer carries.
-    fn probes(&self) -> Vec<Probe> {
+    pub(super) fn probes(&self) -> Vec<Probe> {
         match self {
             Self::Tree(tree) => {
                 let read = tree.nodes.iter().filter_map(|each| each.node.probe());
@@ -124,7 +122,7 @@ impl SubtreeAnswer {
 
 impl<R: Slot> ReaderNodeAnswer<R> {
     /// Its read of [`PropertyId::UiaProvider`], when it made one.
-    fn probe(&self) -> Option<Probe> {
+    pub(super) fn probe(&self) -> Option<Probe> {
         // A value of another kind, or a failed read, is malformed, which the
         // read's own parse refuses for the job that asked it; it holds no
         // probe to write.

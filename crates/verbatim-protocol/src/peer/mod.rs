@@ -5,6 +5,7 @@
 
 pub mod batch;
 pub mod condition;
+mod declare;
 pub mod end;
 mod failure;
 pub mod fields;

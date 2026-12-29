@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
-use super::batch::{Done, Results, StepOutcome};
+use super::batch::{Done, DonePart, Results, StepOutcome};
 use super::ids::{Id, Keeper, NamesIds, PeerGeneration};
 use super::message::{
     Answer, FromListener, FromOutpost, Handled, HeldView, ListenerResult, Outcome, OutpostResult,
@@ -201,37 +201,25 @@ pub fn answered_as_read(mut outcome: Outcome<Results>) -> Outcome<Results> {
 
 /// Keeps of each node read `done` holds the values a reader answers.
 fn done_as_read(done: &mut Done) {
-    match done {
-        Done::Read(read) | Done::PathFrom(ReaderPathAnswer::Node(read)) => keep_asked(read),
-        Done::Test(tested) => keep_asked(&mut tested.node),
-        Done::UiaControllerFor(reads) => reads.iter_mut().for_each(keep_asked),
-        Done::Ancestors(walked) => walked.nodes.iter_mut().for_each(keep_asked),
-        Done::Subtree(SubtreeAnswer::Tree(tree)) | Done::Resume(SubtreeAnswer::Tree(tree)) => {
+    match done.part() {
+        DonePart::Read(read) | DonePart::PathFrom(ReaderPathAnswer::Node(read)) => keep_asked(read),
+        DonePart::Test(tested) => keep_asked(&mut tested.node),
+        DonePart::UiaControllerFor(reads) => reads.iter_mut().for_each(keep_asked),
+        DonePart::Ancestors(walked) => walked.nodes.iter_mut().for_each(keep_asked),
+        DonePart::Subtree(SubtreeAnswer::Tree(tree)) | DonePart::Resume(SubtreeAnswer::Tree(tree)) => {
             let nodes = tree.nodes.iter_mut();
             nodes.for_each(|each| keep_asked(&mut each.node));
         }
-        Done::Subtree(SubtreeAnswer::Uia(tree)) | Done::Resume(SubtreeAnswer::Uia(tree)) => {
+        DonePart::Subtree(SubtreeAnswer::Uia(tree)) | DonePart::Resume(SubtreeAnswer::Uia(tree)) => {
             let nodes = tree.nodes.iter_mut();
             nodes.for_each(|each| keep_asked(&mut each.node));
         }
-        Done::PathFrom(ReaderPathAnswer::Missed { .. } | ReaderPathAnswer::Msaa { .. })
-        | Done::IsOneOf(_)
-        | Done::Activate(_)
-        | Done::TakeFocus(())
-        | Done::Caret(_)
-        | Done::ReadText(_)
-        // A test that answers one gives each control the values it means.
-        | Done::ReadTextWithFormatting(_)
-        | Done::ReadRange(_)
-        | Done::CompareSelection(_)
-        | Done::Select(_)
-        | Done::Locate(_)
-        | Done::MoveBySentence(_)
-        | Done::Visible(_)
-        | Done::Move(_)
-        | Done::FindText(_)
-        | Done::ReadColours(_)
-        | Done::ComparePoints(_) => {}
+        DonePart::PathFrom(ReaderPathAnswer::Missed { .. } | ReaderPathAnswer::Msaa { .. })
+        | DonePart::IsOneOf(_)
+        | DonePart::Activate(_)
+        | DonePart::TakeFocus(())
+        // A test that answers a text's gives each control the values it means.
+        | DonePart::Text => {}
     }
 }
 

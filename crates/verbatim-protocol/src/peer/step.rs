@@ -5,10 +5,7 @@
 
 use std::marker::PhantomData;
 
-use super::batch::{
-    self, BatchStep, CaretAt, Chunks, Conditioned, Done, Guard, Malformed, Moved, Op, Order,
-    SentenceMoved, VisibleText,
-};
+use super::batch::{self, BatchStep, Conditioned, Done, Guard, Malformed, Op};
 use super::identity::Identity;
 use super::program::NodeWindow;
 use super::properties::{NodeApi, ReadSet};
@@ -16,14 +13,11 @@ use super::read::{PropertyRead, PropertyReads, answers_in_order};
 use super::reference::{FormattedTextNodeRef, Holding, IntoCore as _, NodeRef, ReaderNodeRef};
 use super::set::PropertySet;
 use super::subject::{Can, Slot};
-use super::walk_answers::{ReaderNodeAnswer, Tested};
+use super::walk_answers::ReaderNodeAnswer;
 use verbatim_model::property::PropertyId;
-use verbatim_model::{ActionName, FormatSet, TextUnit};
+use verbatim_model::{FormatSet, TextUnit};
 
-pub use super::batch::{
-    Activate, Caret, ComparePoints, CompareSelection, FindText, IsOneOf, Locate, Move,
-    MoveBySentence, ReadColours, ReadRange, ReadText, Select, TakeFocus, Test, Visible,
-};
+pub use super::batch::written::*;
 pub use super::fields::{
     ControlStart, EndEdge, Fields, FormattedChunks, Inner, Piece, StartEdge, TextRun,
 };
@@ -127,65 +121,6 @@ impl<S: Step> Step for If<S> {
 
     fn skipped() -> Option<Option<S::Answer>> {
         Some(None)
-    }
-}
-
-/// Implements [`Step`] for the steps that travel as they are written: those
-/// in `as_is`, whose answer Core takes as it comes, and those in `turned`,
-/// whose answer's references Core then holds.
-macro_rules! plain {
-    (
-        as_is { $($step:ident => $answer:ty,)+ }
-        turned { $($turned:ident => $core:ty,)+ }
-    ) => {
-        $( plain!(@step $step => $answer, |answer, _by| answer); )+
-        $( plain!(@step $turned => $core, |answer, by| answer.into_core(by)); )+
-    };
-    (@step $step:ident => $answer:ty, |$done:ident, $by:ident| $take:expr) => {
-        impl sealed::Sealed for $step {}
-
-        impl Step for $step {
-            type Answer = $answer;
-            type Condition = <$step as Conditioned>::Condition;
-
-            fn op(self, when: Option<Self::Condition>) -> Op {
-                BatchStep { step: self, when }.into()
-            }
-
-            fn parse(
-                done: Done,
-                _places: usize,
-                $by: &mut Holding<'_>,
-            ) -> Result<$answer, Malformed> {
-                match done {
-                    Done::$step($done) => Ok($take),
-                    _ => Err(Malformed::Kind),
-                }
-            }
-        }
-    };
-}
-
-plain! {
-    as_is {
-        IsOneOf => Option<u32>,
-        Activate => Option<ActionName>,
-        TakeFocus => (),
-        ReadRange => batch::RangeText,
-        CompareSelection => verbatim_model::SelectionDifference,
-        Select => super::message::Time,
-        Locate => batch::Located,
-        FindText => Vec<batch::FoundText>,
-        ReadColours => Vec<Vec<verbatim_model::TerminalColourRun>>,
-        ComparePoints => Order,
-    }
-    turned {
-        Test => Tested,
-        Caret => CaretAt,
-        ReadText => Chunks,
-        MoveBySentence => SentenceMoved,
-        Visible => VisibleText,
-        Move => Moved,
     }
 }
 

@@ -14,6 +14,7 @@ use verbatim_names_ids::NamesIds;
 pub use super::condition::{
     BatchStep, Condition, Conditioned, Guard, Holds, StepHolds, TextCondition, When,
 };
+use super::declare::{Field, Ruled, Rules, job_step, no_probes, only_points, steps, unbounded};
 pub use super::fields::{
     ControlStart, EndEdge, FormattedText, Inner, ListedText, MAX_CONTROLS, MAX_OPENING, MAX_RUNS,
     Piece, PlainText, ReaderFields, ReaderFormattedChunks, StartEdge, TextRun,
@@ -21,6 +22,7 @@ pub use super::fields::{
 use super::ids::names_no_ids;
 pub use super::matcher::Matcher;
 use super::message::Time;
+use super::outcome::Probes as _;
 pub use super::outcome::{Missing, Results, StepOutcome};
 use super::program::NonEmpty;
 pub use super::properties::ReadSet;
@@ -37,9 +39,10 @@ pub use super::text_answers::{
 use super::walk::{Ancestors, PathFrom, Resume, Subtree, UiaControllerFor};
 use super::walk_answers::{
     ReaderCrossingWalkAnswer, ReaderNodeAnswer, ReaderPathAnswer, ReaderTested, SubtreeAnswer,
+    Tested,
 };
 pub use verbatim_model::Order;
-use verbatim_model::objects::RuntimeId;
+use verbatim_model::objects::{Probe, RuntimeId};
 pub use verbatim_model::steps::{
     Check, EffectTest, FoundText, Located, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_STEPS, MAX_UNITS,
     MAX_WHOLE_UNITS, RangeText, StepRefusal,
@@ -190,324 +193,296 @@ pub enum Before {
     SelectionOf(StepPlace),
 }
 
-/// Declares the steps: each one's fields and its answer, and the walk kinds
-/// ([`super::walk`]) with theirs.
-macro_rules! steps {
-    (
-        $(
-            $(#[$doc:meta])*
-            $step:ident [$guard:ty] {
-                $( $(#[$field_doc:meta])* $field:ident : $type:ty ),* $(,)?
-            } => $answer:ty
-        ),+;
-        $( $(#[$walk_doc:meta])* walk $walk:ident => $walked:ty ),+ $(,)?
-    ) => {
-        $(
-            impl Conditioned for $walk {
-                type Condition = Condition;
-
-                fn op(step: BatchStep<Self>) -> Op {
-                    Op::$walk(Box::new(step))
-                }
-            }
-        )+
-
-        $(
-            $(#[$doc])*
-            #[derive(Debug, Serialize, Deserialize, NamesIds)]
-            pub struct $step {
-                $( $(#[$field_doc])* pub $field: $type, )*
-            }
-
-            impl Conditioned for $step {
-                type Condition = $guard;
-
-                fn op(step: BatchStep<Self>) -> Op {
-                    Op::$step(Box::new(step))
-                }
-            }
-        )+
-
-        /// A step's operation, with the condition its kind takes.
-        #[derive(Debug, Serialize, Deserialize, NamesIds)]
-        pub enum Op {
-            $( $(#[$doc])* $step(Box<BatchStep<$step>>), )+
-            $( $(#[$walk_doc])* $walk(Box<BatchStep<$walk>>), )+
-        }
-
-        /// The kinds of step.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-        pub enum OpKind {
-            $( $(#[$doc])* $step, )+
-            $( $(#[$walk_doc])* $walk, )+
-        }
-
-        /// What a step answered, of its own kind.
-        #[derive(Debug, Serialize, Deserialize, NamesIds)]
-        pub enum Done {
-            $( $(#[$doc])* $step($answer), )+
-            $( $(#[$walk_doc])* $walk($walked), )+
-        }
-
-        impl OpKind {
-            /// Every kind, in declaration order, from the one list that
-            /// declares them: the real-API matrix's step rows
-            /// ([`crate::matrix`]).
-            pub const ALL: &'static [OpKind] = &[$( OpKind::$step, )+ $( OpKind::$walk, )+];
-
-            /// Whether a step of the kind is over a text: those take a
-            /// [`TextCondition`].
-            #[must_use]
-            pub const fn is_text(self) -> bool {
-                match self {
-                    $( Self::$step => <$guard as Guard>::OF_TEXT, )+
-                    $( Self::$walk => false, )+
-                }
-            }
-        }
-
-        impl Op {
-            /// Its kind.
-            #[must_use]
-            pub const fn kind(&self) -> OpKind {
-                match self {
-                    $( Self::$step(_) => OpKind::$step, )+
-                    $( Self::$walk(_) => OpKind::$walk, )+
-                }
-            }
-
-            /// When it runs.
-            #[must_use]
-            pub fn when(&self) -> When<'_> {
-                match self {
-                    $( Self::$step(step) => Guard::view(step.when.as_ref()), )+
-                    $( Self::$walk(walk) => Guard::view(walk.when.as_ref()), )+
-                }
-            }
-        }
-
-        $(
-            impl From<$step> for Op {
-                fn from(step: $step) -> Self {
-                    Self::$step(BatchStep::boxed(step))
-                }
-            }
-        )+
-
-        $(
-            impl From<$walk> for Op {
-                fn from(walk: $walk) -> Self {
-                    Self::$walk(BatchStep::boxed(walk))
-                }
-            }
-        )+
-    };
+steps! {
+    objects [Condition] {
+        /// The subject's properties.
+        Read {
+            /// The object.
+            subject: Subject<NodeRef>,
+            /// The properties.
+            set: ReadSet<NodeRef>,
+        } => ReaderNodeAnswer<NodeRef> [by_hand]: Rules {
+            within: unbounded,
+            needs: only_points,
+            gives: Gives::Nodes,
+            probes: |read| read.probe().into_iter().collect(),
+            acts: false,
+        },
+        /// Whether the subject matches.
+        Test {
+            /// The object.
+            subject: Subject<NodeRef>,
+            /// The test.
+            matcher: Matcher,
+        } => ReaderTested [turned Tested]: Rules {
+            within: unbounded,
+            needs: only_points,
+            gives: Gives::Nodes,
+            probes: |tested| tested.node.probe().into_iter().collect(),
+            acts: false,
+        },
+        /// Which of the nodes Core names the subject is, by its place among
+        /// them.
+        IsOneOf {
+            /// The object.
+            subject: Subject<NodeRef>,
+            /// The nodes, at least one.
+            candidates: Candidates,
+        } => Option<u32> [same]: Rules {
+            within: unbounded,
+            needs: only_points,
+            gives: Gives::Found,
+            probes: no_probes,
+            acts: false,
+        },
+        /// The subject's default action.
+        Activate {
+            /// The object.
+            subject: Subject<ActionNodeRef>,
+        } => Option<ActionName> [same]: Rules::acts(),
+        /// Give the subject the keyboard focus: UI Automation's `SetFocus`,
+        /// or MSAA's `accSelect` with `SELFLAG_TAKEFOCUS`, as NVDA's `setFocus`
+        /// does. The focus event it causes is told as any
+        /// other.
+        TakeFocus {
+            /// The object.
+            subject: Subject<ActionNodeRef>,
+        } => () [same]: Rules::acts(),
+    }
+    text [TextCondition] {
+        /// The caret and the selection.
+        Caret {
+            /// The text subject.
+            subject: Subject<TextNodeRef>,
+            /// Whether the caret's character offset is answered.
+            char_offset: bool,
+        } => ReaderCaretAt [turned CaretAt]: Rules {
+            within: unbounded,
+            needs: only_points,
+            gives: Gives::Found,
+            probes: no_probes,
+            acts: false,
+        },
+        /// Units of text from a point.
+        ReadText {
+            /// The text subject.
+            subject: Subject<TextNodeRef>,
+            /// Where it starts.
+            at: Point,
+            /// How it moves first, if at all.
+            movement: Option<TextMovement>,
+            /// The unit.
+            unit: TextUnit,
+            /// How many, 1 to [`MAX_UNITS`], or to [`MAX_WHOLE_UNITS`] when
+            /// `whole`.
+            count: u16,
+            /// Whether the units are read as one span from the point itself.
+            whole: bool,
+            /// Whether each line loses the spaces at its end.
+            trim: bool,
+            /// Whether the first chunk's character offset is answered.
+            char_offset: bool,
+        } => ReaderChunks [turned Chunks]: Rules {
+            within: |step| (1..=if step.whole { MAX_WHOLE_UNITS } else { MAX_UNITS }).contains(&step.count),
+            needs: only_points,
+            gives: Gives::Nothing,
+            probes: no_probes,
+            acts: false,
+        },
+        /// Units of text with the controls they are in and their formatting:
+        /// NVDA's `getTextWithFields` (`textInfos/__init__.py` 449).
+        ReadTextWithFormatting {
+            /// The text's element: UI Automation alone has formatting today
+            /// ([`TextNodeRef`] says what no other node can be written).
+            subject: Subject<FormattedTextNodeRef>,
+            /// Where it starts.
+            at: Point,
+            /// The unit.
+            unit: TextUnit,
+            /// How many, 1 to [`MAX_UNITS`].
+            count: u16,
+            /// The formatting read, beside the language.
+            formats: FormatSet,
+            /// What is read of each control.
+            controls: ReadSet<FormattedTextNodeRef>,
+            /// Whether the first chunk's character offset is answered.
+            char_offset: bool,
+        } => ReaderFormattedChunks [by_hand]: Rules {
+            within: |step| (1..=MAX_UNITS).contains(&step.count),
+            needs: only_points,
+            gives: Gives::Nothing,
+            probes: |read| read.probes(),
+            acts: false,
+        },
+        /// The text between two points.
+        ReadRange {
+            /// The text subject.
+            subject: Subject<TextNodeRef>,
+            /// One end.
+            start: Point,
+            /// The other end.
+            end: Point,
+            /// When set, the text runs through the character at the later end.
+            through: Option<Through>,
+            /// Whether each line loses the spaces at its end.
+            trim: bool,
+        } => RangeText [same]: Rules::reads(),
+        /// How the selection an earlier [`Caret`] read differs from the one
+        /// held before it.
+        CompareSelection {
+            /// The text subject.
+            subject: Subject<TextNodeRef>,
+            /// The earlier one.
+            before: Before,
+            /// The [`Caret`].
+            after: StepPlace,
+            /// Whether the whole new selection is read too, for the general
+            /// words, once an end has moved.
+            whole: bool,
+        } => SelectionDifference [same]: Rules {
+            within: unbounded,
+            needs: |step| {
+                let before = match step.before {
+                    Before::SelectionOf(place) => Some((place, OpKind::Caret)),
+                    Before::Baseline(_) => None,
+                };
+                [(step.after, OpKind::Caret)].into_iter().chain(before).collect()
+            },
+            gives: Gives::Nothing,
+            probes: no_probes,
+            acts: false,
+        },
+        /// Select the text between two points; two equal ones move the caret.
+        /// Answers when the selection began.
+        Select {
+            /// The text subject.
+            subject: Subject<TextNodeRef>,
+            /// One end.
+            start: Point,
+            /// The other end.
+            end: Point,
+            /// When set, the text runs through the character at the later end.
+            through: Option<Through>,
+        } => Time [same]: Rules::acts(),
+        /// Where a point is.
+        Locate {
+            /// The text subject.
+            subject: Subject<TextNodeRef>,
+            /// The point.
+            at: Point,
+        } => Located [same]: Rules::reads(),
+        /// Move the caret by sentence.
+        MoveBySentence {
+            /// The text subject.
+            subject: Subject<TextNodeRef>,
+            /// The starting point.
+            from: ReaderRef<Anchor>,
+            /// Forward, or else back.
+            forward: bool,
+        } => ReaderSentenceMoved [turned SentenceMoved]: Rules::acts(),
+        /// The text shown on screen, the whole text when the provider shows
+        /// none.
+        Visible {
+            /// The text subject.
+            subject: Subject<TextNodeRef>,
+        } => ReaderVisibleText [turned VisibleText]: Rules::reads(),
+        /// Move a point by units.
+        Move {
+            /// The text subject.
+            subject: Subject<TextNodeRef>,
+            /// Where it starts.
+            at: Point,
+            /// By how many of which unit.
+            movement: TextMovement,
+            /// Whether the landing's character offset is answered.
+            char_offset: bool,
+        } => ReaderMoved [turned Moved]: Rules {
+            within: unbounded,
+            needs: only_points,
+            gives: Gives::Found,
+            probes: no_probes,
+            acts: false,
+        },
+        /// Search the text from a point, the nearest match first.
+        FindText {
+            /// The text subject.
+            subject: Subject<TextNodeRef>,
+            /// Where it starts.
+            at: Point,
+            /// The text sought, with no line break.
+            needle: String,
+            /// Whether it searches toward the text's start.
+            backward: bool,
+            /// When set, only a match that starts a unit of this kind counts.
+            unit_start: Option<TextUnit>,
+            /// How many units of text each match answers.
+            read: u8,
+            /// The most matches, at least one and at most
+            /// [`MAX_FIND_MATCHES`].
+            limit: NonZeroU8,
+            /// The most calls, at least one and at most [`MAX_FIND_CALLS`].
+            calls: NonZeroU8,
+        } => Vec<FoundText> [same]: Rules {
+            within: |step| {
+                step.read >= 1
+                    && step.limit.get() <= MAX_FIND_MATCHES
+                    && step.calls.get() <= MAX_FIND_CALLS
+            },
+            needs: only_points,
+            gives: Gives::Nothing,
+            probes: no_probes,
+            acts: false,
+        },
+        /// A terminal's colours, by its screen's rows, read through UI
+        /// Automation's text alone (`matrix.txt`, its row), so its subject is an
+        /// element ([`TextNodeRef`] says what no other node can be written).
+        ReadColours {
+            /// The terminal's element.
+            subject: Subject<CoreRef<UiaNode>>,
+            /// The [`Visible`] of the screen.
+            screen: StepPlace,
+            /// The [`ReadText`] of its top line, whose length is a row's.
+            top: StepPlace,
+        } => Vec<Vec<TerminalColourRun>> [same]: Rules {
+            within: unbounded,
+            needs: |step| vec![(step.screen, OpKind::Visible), (step.top, OpKind::ReadText)],
+            gives: Gives::Nothing,
+            probes: no_probes,
+            acts: false,
+        },
+        /// Whether a point lies before, at or after another.
+        ComparePoints {
+            /// The text subject.
+            subject: Subject<TextNodeRef>,
+            /// The point.
+            point: Point,
+            /// The other.
+            than: Point,
+        } => Order [same]: Rules::reads(),
+    }
+    walks {
+        /// The node at the end of a path from a start.
+        PathFrom => ReaderPathAnswer<NodeRef>,
+        /// The elements a UI Automation element's controller-for relation names.
+        UiaControllerFor => Vec<ReaderNodeAnswer<CoreRef<UiaNode>>>,
+        /// A start's ancestors, nearest first.
+        Ancestors => ReaderCrossingWalkAnswer,
+        /// The nodes below a start.
+        Subtree => SubtreeAnswer,
+        /// A paused walk, resumed.
+        Resume => SubtreeAnswer,
+    }
 }
 
-steps! {
-    /// The subject's properties.
-    Read [Condition] {
-        /// The object.
-        subject: Subject<NodeRef>,
-        /// The properties.
-        set: ReadSet<NodeRef>,
-    } => ReaderNodeAnswer<NodeRef>,
-    /// Whether the subject matches.
-    Test [Condition] {
-        /// The object.
-        subject: Subject<NodeRef>,
-        /// The test.
-        matcher: Matcher,
-    } => ReaderTested,
-    /// Which of the nodes Core names the subject is, by its place among
-    /// them.
-    IsOneOf [Condition] {
-        /// The object.
-        subject: Subject<NodeRef>,
-        /// The nodes, at least one.
-        candidates: Candidates,
-    } => Option<u32>,
-    /// The subject's default action.
-    Activate [Condition] {
-        /// The object.
-        subject: Subject<ActionNodeRef>,
-    } => Option<ActionName>,
-    /// Give the subject the keyboard focus: UI Automation's `SetFocus`,
-    /// or MSAA's `accSelect` with `SELFLAG_TAKEFOCUS`, as NVDA's `setFocus`
-    /// does. The focus event it causes is told as any
-    /// other.
-    TakeFocus [Condition] {
-        /// The object.
-        subject: Subject<ActionNodeRef>,
-    } => (),
-    /// The caret and the selection.
-    Caret [TextCondition] {
-        /// The text subject.
-        subject: Subject<TextNodeRef>,
-        /// Whether the caret's character offset is answered.
-        char_offset: bool,
-    } => ReaderCaretAt,
-    /// Units of text from a point.
-    ReadText [TextCondition] {
-        /// The text subject.
-        subject: Subject<TextNodeRef>,
-        /// Where it starts.
-        at: Point,
-        /// How it moves first, if at all.
-        movement: Option<TextMovement>,
-        /// The unit.
-        unit: TextUnit,
-        /// How many, 1 to [`MAX_UNITS`], or to [`MAX_WHOLE_UNITS`] when
-        /// `whole`.
-        count: u16,
-        /// Whether the units are read as one span from the point itself.
-        whole: bool,
-        /// Whether each line loses the spaces at its end.
-        trim: bool,
-        /// Whether the first chunk's character offset is answered.
-        char_offset: bool,
-    } => ReaderChunks,
-    /// Units of text with the controls they are in and their formatting:
-    /// NVDA's `getTextWithFields` (`textInfos/__init__.py` 449).
-    ReadTextWithFormatting [TextCondition] {
-        /// The text's element: UI Automation alone has formatting today
-        /// ([`TextNodeRef`] says what no other node can be written).
-        subject: Subject<FormattedTextNodeRef>,
-        /// Where it starts.
-        at: Point,
-        /// The unit.
-        unit: TextUnit,
-        /// How many, 1 to [`MAX_UNITS`].
-        count: u16,
-        /// The formatting read, beside the language.
-        formats: FormatSet,
-        /// What is read of each control.
-        controls: ReadSet<FormattedTextNodeRef>,
-        /// Whether the first chunk's character offset is answered.
-        char_offset: bool,
-    } => ReaderFormattedChunks,
-    /// The text between two points.
-    ReadRange [TextCondition] {
-        /// The text subject.
-        subject: Subject<TextNodeRef>,
-        /// One end.
-        start: Point,
-        /// The other end.
-        end: Point,
-        /// When set, the text runs through the character at the later end.
-        through: Option<Through>,
-        /// Whether each line loses the spaces at its end.
-        trim: bool,
-    } => RangeText,
-    /// How the selection an earlier [`Caret`] read differs from the one
-    /// held before it.
-    CompareSelection [TextCondition] {
-        /// The text subject.
-        subject: Subject<TextNodeRef>,
-        /// The earlier one.
-        before: Before,
-        /// The [`Caret`].
-        after: StepPlace,
-        /// Whether the whole new selection is read too, for the general
-        /// words, once an end has moved.
-        whole: bool,
-    } => SelectionDifference,
-    /// Select the text between two points; two equal ones move the caret.
-    /// Answers when the selection began.
-    Select [TextCondition] {
-        /// The text subject.
-        subject: Subject<TextNodeRef>,
-        /// One end.
-        start: Point,
-        /// The other end.
-        end: Point,
-        /// When set, the text runs through the character at the later end.
-        through: Option<Through>,
-    } => Time,
-    /// Where a point is.
-    Locate [TextCondition] {
-        /// The text subject.
-        subject: Subject<TextNodeRef>,
-        /// The point.
-        at: Point,
-    } => Located,
-    /// Move the caret by sentence.
-    MoveBySentence [TextCondition] {
-        /// The text subject.
-        subject: Subject<TextNodeRef>,
-        /// The starting point.
-        from: ReaderRef<Anchor>,
-        /// Forward, or else back.
-        forward: bool,
-    } => ReaderSentenceMoved,
-    /// The text shown on screen, the whole text when the provider shows
-    /// none.
-    Visible [TextCondition] {
-        /// The text subject.
-        subject: Subject<TextNodeRef>,
-    } => ReaderVisibleText,
-    /// Move a point by units.
-    Move [TextCondition] {
-        /// The text subject.
-        subject: Subject<TextNodeRef>,
-        /// Where it starts.
-        at: Point,
-        /// By how many of which unit.
-        movement: TextMovement,
-        /// Whether the landing's character offset is answered.
-        char_offset: bool,
-    } => ReaderMoved,
-    /// Search the text from a point, the nearest match first.
-    FindText [TextCondition] {
-        /// The text subject.
-        subject: Subject<TextNodeRef>,
-        /// Where it starts.
-        at: Point,
-        /// The text sought, with no line break.
-        needle: String,
-        /// Whether it searches toward the text's start.
-        backward: bool,
-        /// When set, only a match that starts a unit of this kind counts.
-        unit_start: Option<TextUnit>,
-        /// How many units of text each match answers.
-        read: u8,
-        /// The most matches, at least one and at most
-        /// [`MAX_FIND_MATCHES`].
-        limit: NonZeroU8,
-        /// The most calls, at least one and at most [`MAX_FIND_CALLS`].
-        calls: NonZeroU8,
-    } => Vec<FoundText>,
-    /// A terminal's colours, by its screen's rows, read through UI
-    /// Automation's text alone (`matrix.txt`, its row), so its subject is an
-    /// element ([`TextNodeRef`] says what no other node can be written).
-    ReadColours [TextCondition] {
-        /// The terminal's element.
-        subject: Subject<CoreRef<UiaNode>>,
-        /// The [`Visible`] of the screen.
-        screen: StepPlace,
-        /// The [`ReadText`] of its top line, whose length is a row's.
-        top: StepPlace,
-    } => Vec<Vec<TerminalColourRun>>,
-    /// Whether a point lies before, at or after another.
-    ComparePoints [TextCondition] {
-        /// The text subject.
-        subject: Subject<TextNodeRef>,
-        /// The point.
-        point: Point,
-        /// The other.
-        than: Point,
-    } => Order;
-
-    /// The node at the end of a path from a start.
-    walk PathFrom => ReaderPathAnswer<NodeRef>,
-    /// The elements a UI Automation element's controller-for relation names.
-    walk UiaControllerFor => Vec<ReaderNodeAnswer<CoreRef<UiaNode>>>,
-    /// A start's ancestors, nearest first.
-    walk Ancestors => ReaderCrossingWalkAnswer,
-    /// The nodes below a start.
-    walk Subtree => SubtreeAnswer,
-    /// A paused walk, resumed.
-    walk Resume => SubtreeAnswer,
+/// What an answer of the kind can be asked by a later step of its batch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Gives {
+    /// Nodes, which it may have found or not.
+    Nodes,
+    /// Whether it found something.
+    Found,
+    /// Nothing.
+    Nothing,
 }
 
 /// The nodes an [`IsOneOf`] names, at least one, so that it cannot ask about
