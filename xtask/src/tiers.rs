@@ -303,8 +303,9 @@ pub const REDUCERS: &[&str] = &[
 
 /// The crates the determinism rule covers without what they reach: Core's
 /// shell's neutral half, which the live shell and the replay both run, but
-/// which reaches `verbatim-config`, whose store reads and writes files.
-const COVERED_ALONE: &[&str] = &["verbatim-core-shell-logic"];
+/// which reaches `verbatim-config`, whose store reads and writes files; and
+/// the recording's line format, which that half names (Claude, 2026-12-30).
+const COVERED_ALONE: &[&str] = &["verbatim-core-shell-logic", "verbatim-recording-line"];
 
 /// The third-party crates a crate on a reducer's path may depend on
 /// directly, by a normal, build or development edge.

@@ -1,7 +1,7 @@
 //! `cargo xtask record-terminal-streams [--recipe <name>]...`: records what
 //! real programs write to a terminal, for the simulated terminal's
 //! conformance corpus. Each
-//! recipe in `crates/verbatim-term-sim/conformance/recipes` names a command
+//! recipe in `crates/deterministic/verbatim-term-sim/conformance/recipes` names a command
 //! and the input to type into it; the program runs in a pseudoconsole of
 //! 120 by 30, the input is written to it step by step, and everything it
 //! writes is saved, with when it came, as a stream of the corpus, split

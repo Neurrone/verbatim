@@ -17,8 +17,9 @@
 //!   inside an allowed type is a review rule, held by the mixer's
 //!   allocation test.
 //! - The determinism rule, over every crate on a reducer's path, which the tier
-//!   check derives from the dependency graph ([`determinism`](fn@determinism)): each keeps
-//!   a `clippy.toml` identical to `verbatim-core`'s, with which Clippy
+//!   check derives from the dependency graph ([`determinism`](fn@determinism)): they,
+//!   and no other, are in `crates/deterministic/`, whose `clippy.toml` Clippy
+//!   reads for each, none having its own, and with which it
 //!   rejects hash collections, clocks, files, processes, the network, threads, the environment, a
 //!   minted trace id and the platform's floating-point functions; nothing
 //!   silences those lints but an `expect` in a listed exception; and the
@@ -123,7 +124,7 @@ const AUDIO_ALLOWED: &[&str] = &[
 ];
 
 /// The crates that write the log, and the calls of the one every process
-/// uses (`crates/verbatim-log`), named however the crate is imported.
+/// uses (`crates/deterministic/verbatim-log`), named however the crate is imported.
 const LOG_CALLS: &[&str] = &[
     "tracing",
     "verbatim_log",

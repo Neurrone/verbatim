@@ -2,7 +2,7 @@
 
 Status: decided, 2026-11-13, by Dickson; the model and every ruling in it are his unless marked. [ADR 0007](0007-the-rewrite.md) amends it: what the inbox takes at once is applied in turn.
 
-This record keeps why Verbatim's readers stop reading on their own and read only when Core asks: the problem, the decisions with their reasons, the options weighed, and the limits accepted. How it works today is in [Focus in Core](../../explanation/design/focus-in-core.md), [Core's pump](../../explanation/design/pump.md), [holding caret keys](../../explanation/design/key-holding.md) and the code's documentation; the messages are in [`message.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-protocol/src/peer/message.rs); the terms are in [the glossary](../glossary.md); the differences from NVDA are in [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md).
+This record keeps why Verbatim's readers stop reading on their own and read only when Core asks: the problem, the decisions with their reasons, the options weighed, and the limits accepted. How it works today is in [Focus in Core](../../explanation/design/focus-in-core.md), [Core's pump](../../explanation/design/pump.md), [holding caret keys](../../explanation/design/key-holding.md) and the code's documentation; the messages are in [`message.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-protocol/src/peer/message.rs); the terms are in [the glossary](../glossary.md); the differences from NVDA are in [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md).
 
 ## The problem
 
@@ -122,7 +122,7 @@ Limits: a window switch between that read and the bar's turn, a few milliseconds
 ### Flood limiters and the merge
 
 - A limiter in a reader makes no guess about the focus: it merges only waiting events of one object, kind and raising thread, and caps their number only if a measurement misses the budget (no cap is built). NVDA's whole MSAA limiter runs in Core, where the focus is known, on the events waiting for a pump. Reason: a limiter that guessed the focus could drop the focused object's change, and the backlog behind a slow read builds in Core's queue, not on the listener's pipe.
-- Core's queue merges a kind only where NVDA, handling both events, says what the newer says. So property changes, caret tells and selections of one element merge (selections, Dickson, 2026-12-25, since NVDA cuts all but the last), while focuses, notifications, alerts, tooltips, live regions and drag and drop effects do not. Reason: NVDA's event queue merges nothing. Where each kind merges is declared with it ([`EVENT_KINDS`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-protocol/src/peer/tell/event_kinds.rs)).
+- Core's queue merges a kind only where NVDA, handling both events, says what the newer says. So property changes, caret tells and selections of one element merge (selections, Dickson, 2026-12-25, since NVDA cuts all but the last), while focuses, notifications, alerts, tooltips, live regions and drag and drop effects do not. Reason: NVDA's event queue merges nothing. Where each kind merges is declared with it ([`EVENT_KINDS`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-protocol/src/peer/tell/event_kinds.rs)).
 
 ### The secure desktop and the lock state
 

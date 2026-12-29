@@ -10,7 +10,7 @@ Designs: [logging and latency](../../books/dev/src/reference/adr/0011-logging-an
 
 ### Own work
 
-- [x] User-facing log levels, `settings.toml`'s `log_level`, and categories, one typed call each ([verbatim-log](../../crates/verbatim-log/src/lib.rs)).
+- [x] User-facing log levels, `settings.toml`'s `log_level`, and categories, one typed call each ([verbatim-log](../../crates/deterministic/verbatim-log/src/lib.rs)).
 - [x] Logging to a file: each launch's folder, with standard error and panic lines in `verbatim.log`.
 - [ ] Settings that switch categories on, and one log for tracing and panic dumps.
 - [ ] The log viewer readable with Verbatim at every level and category.
@@ -62,7 +62,7 @@ Designs: [logging and latency](../../books/dev/src/reference/adr/0011-logging-an
 
 ### The old product's features
 
-- [ ] Re-add: What is left of the old product's trace: an outpost attached by hand to a running application (`--attach <pid>`), which tried a reader without Core by printing as lines of JSON what it would tell Core; the replay of a dump naming the commits that the dump's build and its own were made from, with a warning where they differ, one is unknown or either had uncommitted changes (`source_lines`, `legacy:crates/verbatim-replay/src/main.rs`); and whether the build had uncommitted changes, which the old dump's header said beside the commit. A log's header names the commit alone (`Header`, `crates/verbatim-recording-line/src/line.rs`), and nothing reads the `VERBATIM_UNCOMMITTED_CHANGES` that `build-support/source_commit.rs` sets. Their old tests are those of `source_lines` and the header's round trip, `round_trips_header_base_state_and_inputs` in `legacy:crates/verbatim-core/src/dump.rs`; `--attach` had none. The rest is built, with its tests: [the ring, checkpoints and dumps](../../books/dev/src/explanation/design/dumps.md).
+- [ ] Re-add: What is left of the old product's trace: an outpost attached by hand to a running application (`--attach <pid>`), which tried a reader without Core by printing as lines of JSON what it would tell Core; the replay of a dump naming the commits that the dump's build and its own were made from, with a warning where they differ, one is unknown or either had uncommitted changes (`source_lines`, `legacy:crates/verbatim-replay/src/main.rs`); and whether the build had uncommitted changes, which the old dump's header said beside the commit. A log's header names the commit alone (`Header`, `crates/deterministic/verbatim-recording-line/src/line.rs`), and nothing reads the `VERBATIM_UNCOMMITTED_CHANGES` that `build-support/source_commit.rs` sets. Their old tests are those of `source_lines` and the header's round trip, `round_trips_header_base_state_and_inputs` in `legacy:crates/deterministic/verbatim-core/src/dump.rs`; `--attach` had none. The rest is built, with its tests: [the ring, checkpoints and dumps](../../books/dev/src/explanation/design/dumps.md).
 
 ### Checks and cleanup
 
@@ -75,7 +75,7 @@ The rewrite's own tests, checks, test tooling and cleanup, which no feature depe
   - *The three that open a folder in File Explorer* fail on Windows Server for a cause not found ([flaky tests](../flaky-tests.md)).
 - [ ] The phase-end architecture review of what changed since the layout audit, which is held and decided ([architecture](../../books/dev/src/explanation/architecture.md)).
 - [x] The VM's crash-dump script (`vm/scripts/Enable-VerbatimCrashDumps.ps1`) rerun as administrator on the VM, now that it names the rewrite's processes.
-- [x] `verbatim-process` no longer depends on the reader rules, so a change to them no longer rebuilds and retests the ten crates that reached them only through it. The rule for whether a run has ended, which both use, is `crates/verbatim-windows-calls/src/ended.rs`.
+- [x] `verbatim-process` no longer depends on the reader rules, so a change to them no longer rebuilds and retests the ten crates that reached them only through it. The rule for whether a run has ended, which both use, is `crates/deterministic/verbatim-windows-calls/src/ended.rs`.
 - [ ] The end-to-end end-of-run check failing on a read error. Missing: the listing of the crash dumps made before the run, where an error counts as "not configured" and turns the dump check off in silence (`crash_dumps`, `crates/verbatim-e2e/src/scenario/collected.rs`).
 - [ ] No scenario deleted without Dickson's approval, naming what still covers it. A standing rule.
 

@@ -7,7 +7,7 @@
 //! [`serving`], [`served_by`] and [`is_served_by`] are for the tools: the event recorder, and
 //! what looks for a program's windows. The readers and Core's shell decide
 //! the process by the reader rules' own rule over recorded reads (`serving`
-//! in `crates/verbatim-reader-rules/src/answers/windows.rs`), so a
+//! in `crates/deterministic/verbatim-reader-rules/src/answers/windows.rs`), so a
 //! change to what the product does is made there.
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM};

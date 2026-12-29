@@ -52,11 +52,12 @@ pub fn run(rest: &[String]) -> ExitCode {
 pub fn write_maps(root: &Path) -> Result<Vec<(String, usize)>, String> {
     let mut by_crate = std::collections::BTreeMap::<String, String>::new();
     for line in map(root, None)?.lines() {
-        let mut parts = line.split('/');
-        let name = match (parts.next(), parts.next()) {
-            (Some("xtask"), _) => "xtask",
-            (Some(_), Some(name)) => name,
-            _ => continue,
+        let name = if line.starts_with("xtask/") {
+            "xtask"
+        } else if let Some(name) = crate::waits::crate_of(line) {
+            name
+        } else {
+            continue;
         };
         let text = by_crate.entry(name.to_owned()).or_default();
         text.push_str(line);

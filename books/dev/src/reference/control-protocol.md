@@ -1,6 +1,6 @@
 # Control protocol
 
-The control protocol (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number"): one JSON message a line between a client and Core's control plane, over a named pipe. The declarations are in `crates/verbatim-control-protocol/src/lib.rs`.
+The control protocol (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number"): one JSON message a line between a client and Core's control plane, over a named pipe. The declarations are in `crates/deterministic/verbatim-control-protocol/src/lib.rs`.
 
 
 The crate `verbatim-control-protocol` declares it: `Request` in a `RequestEnvelope` with a correlation
@@ -107,7 +107,7 @@ for any other version.
 - **Faults.** `InjectFault` raises one of six faults, for the tests of how
   Verbatim contains each way a process ends. What it answers is on
   `Request::InjectFault` in
-  [`lib.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-control-protocol/src/lib.rs),
+  [`lib.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-control-protocol/src/lib.rs),
   and its rules and their reasons in [containment](../explanation/design/containment.md),
   "Faults raised for the tests".
 - **Ends.** `Quit` has no reply: its one answer is the end of every connection

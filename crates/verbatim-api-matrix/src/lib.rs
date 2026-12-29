@@ -1,7 +1,7 @@
 //! The real-API matrix's tests.
 //!
 //! One module per `supported <module>` cell of
-//! `crates/verbatim-protocol/matrix.txt`, and per read that file leaves out, holding
+//! `crates/deterministic/verbatim-protocol/matrix.txt`, and per read that file leaves out, holding
 //! one test per outcome its row's kind requires. A read whose tests are plain is a row
 //! of `plain::reads!` in its column's `mod.rs`, which makes its module. Each test makes one targeted call through
 //! Verbatim's Windows `Platform` on a desktop, with no Verbatim running.

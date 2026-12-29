@@ -43,7 +43,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 - [x] A held key's evidence has one clock, and a read withdrawn after it started never becomes the next key's baseline.
 - [x] The watchdog: the keyboard hook lets keys through while Core is stalled past one second, since the 150 ms release runs on Core's thread.
 - [ ] A dead key typed behind a held key composes its character as it does with no screen reader running.
-- [ ] Two matrix tests of the keyboard hook, whose lines in `crates/verbatim-protocol/matrix.txt` are planned here: AltGr with the left Control Windows adds to it, first finding out whether a sent right Alt makes that Control, since otherwise it is a check by hand; and a Unicode key held back and sent again whole, a character of two units included.
+- [ ] Two matrix tests of the keyboard hook, whose lines in `crates/deterministic/verbatim-protocol/matrix.txt` are planned here: AltGr with the left Control Windows adds to it, first finding out whether a sent right Alt makes that Control, since otherwise it is a check by hand; and a Unicode key held back and sent again whole, a character of two units included.
 - [x] Core's shell reads the foreground window's process integrity level, at its outpost's `Open`, which the guard on held keys judges.
 - [ ] Caps Lock, Num Lock and Scroll Lock announced as on or off after the key, as NVDA's `_reportToggleKey` does (`nvda/source/keyboardHandler.py` 494 and 740 to 752).
 - [ ] NVDA's Caps Lock lowercase beep (`keyboard.beepForLowercaseWithCapslock` above), not built today.

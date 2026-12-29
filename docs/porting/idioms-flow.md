@@ -7,10 +7,10 @@ Part of [the porting guide](readme.md). NVDA's recurring patterns, each as NVDA'
 ### Send a key, then poll until the value changes
 
 - NVDA: passes the key, then polls a value with short sleeps until it changes, a time limit passes, a script waits, or a focus is pending. `editableText.py:181` (`_caretMovementScriptHelper`, the wait at 70 to 163); `NVDAObjects/window/winword.py:1746`; `NVDAObjects/window/excel.py:1205`; `JABHandler.py:1166`; `NVDAObjects/UIA/wordDocument.py:973`.
-- Verbatim: Core's process sends every key ([Asking the readers](readers.md#the-held-caret-key)). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer arrives it sends the key, `cx.send_caret_key()`, and runs the caret wait, NVDA's `_hasCaretMoved` as a loop in the job (`has_caret_moved`, `machinery/caret.rs`): each pass checks for a waiting command, drains with `cx.drain`, checks for a waiting focus and caret events, then asks the outpost for one read compared with the starting point, with a 10 ms `cx.sleep` after each pass from the fourth, until the effect shows or the bound passes. The shell applies a step's effects in the order emitted, so the stroke goes before the first pass's `Ask` is written. A command that joins while a pass is out withdraws it at once. The held key's release ([the unsent keys](../../crates/verbatim-core/src/lib.rs)) sends the stroke whatever the queue's front, and `cx.send_caret_key` then fails (`KeyEffect::KeySent`), so the job says nothing. For any value but the caret, the job sends the key with `cx.send_key()?`; how it waits for the value is undecided (index, "Undecided").
+- Verbatim: Core's process sends every key ([Asking the readers](readers.md#the-held-caret-key)). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer arrives it sends the key, `cx.send_caret_key()`, and runs the caret wait, NVDA's `_hasCaretMoved` as a loop in the job (`has_caret_moved`, `machinery/caret.rs`): each pass checks for a waiting command, drains with `cx.drain`, checks for a waiting focus and caret events, then asks the outpost for one read compared with the starting point, with a 10 ms `cx.sleep` after each pass from the fourth, until the effect shows or the bound passes. The shell applies a step's effects in the order emitted, so the stroke goes before the first pass's `Ask` is written. A command that joins while a pass is out withdraws it at once. The held key's release ([the unsent keys](../../crates/deterministic/verbatim-core/src/lib.rs)) sends the stroke whatever the queue's front, and `cx.send_caret_key` then fails (`KeyEffect::KeySent`), so the job says nothing. For any value but the caret, the job sends the key with `cx.send_key()?`; how it waits for the value is undecided (index, "Undecided").
 - Trap: a poll run in the outpost cannot see Core's queue, so it cannot end at a waiting command or focus as NVDA's does; the loop stays in the job, a round trip per pass ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md)).
 
-The code is the caret example in `crates/verbatim-core/src/lib.rs`, which is compiled.
+The code is the caret example in `crates/deterministic/verbatim-core/src/lib.rs`, which is compiled.
 
 ### Send a key, then read at once
 
@@ -100,7 +100,7 @@ cx.ask(window, [/* probe: step undecided */]).await?;
 ### Deferring for the system to catch up
 
 - NVDA: holds foreground judgement for up to two pump cycles until the system's state is consistent. `IAccessibleHandler/internalWinEventHandler.py:233` (`_shouldGetEvents`).
-- Verbatim: Core's drain, which sees every queued event in order, defers by `Defer::Until { window, tries }` (`crates/verbatim-core/src/handlers/iaccessible_handler/internal_win_event_handler.rs`) for at most two pumps; the listener tells each event at once, with what was in front as it was heard.
+- Verbatim: Core's drain, which sees every queued event in order, defers by `Defer::Until { window, tries }` (`crates/deterministic/verbatim-core/src/handlers/iaccessible_handler/internal_win_event_handler.rs`) for at most two pumps; the listener tells each event at once, with what was in front as it was heard.
 - Trap: pump cycles mean nothing across processes; a listener deciding by its own cycle count drops or admits what Core would judge otherwise.
 
 ### Fallback chain tried in order
@@ -248,7 +248,7 @@ pub enum SayAllAtPress { NotRunning, Running(SayAllMode) }   // inputCore.py 571
 ### Event-thread read of main-thread state at arrival
 
 - NVDA: UI Automation's callback thread reads the focus, the last queued focus and pending events to drop or redirect before queueing. `UIAHandler/__init__.py:772`, 809 and 902.
-- Verbatim: the rules of the job's kind, which the reducer gives it ([`kinds.rs`](../../crates/verbatim-core/src/machinery/kinds.rs)), or a stamp made at its arrival; never a copy of Core's focus in a reader.
+- Verbatim: the rules of the job's kind, which the reducer gives it ([`kinds.rs`](../../crates/deterministic/verbatim-core/src/machinery/kinds.rs)), or a stamp made at its arrival; never a copy of Core's focus in a reader.
 - Trap: a listener-side copy of the focus is the readers' ancestry-cache failure the design principles cite (`books/dev/src/explanation/principles-in-code.md`).
 
 ### Map shared between two threads with no owner
@@ -289,7 +289,7 @@ fn merge_key(&self) -> Option<MergeKey>   // a newer event replaces a waiting on
 ### Callback-thread prefilter or veto hook
 
 - NVDA: drops an event on the callback thread before queueing it, by fixed tests or by asking the app module. `UIAHandler/__init__.py:763` to 798; `appModuleHandler.py:786` and 791; `UIAHandler/__init__.py:1100`; `appModules/1password.py:12`.
-- Verbatim: the listener makes only NVDA's fixed callback drops, which need no rule (`crates/verbatim-listener-logic/src/lib.rs`); every rule's drop is Core's, judged as the event arrives or at the drain, a rule of the job's kind, not built yet. No module code runs in a reader.
+- Verbatim: the listener makes only NVDA's fixed callback drops, which need no rule (`crates/deterministic/verbatim-listener-logic/src/lib.rs`); every rule's drop is Core's, judged as the event arrives or at the drain, a rule of the job's kind, not built yet. No module code runs in a reader.
 - Trap: extension code called from the listener's callback puts a host call on the event path and makes the listener a judge.
 
 ```toml

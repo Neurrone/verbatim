@@ -15,7 +15,7 @@ The lints are denied in the root `Cargo.toml`'s `[workspace.lints.clippy]`, and 
 
 What is exempt, each by one attribute with its reason:
 
-- Tests: the root `clippy.toml`, and the determinism copy every reducer crate keeps, set `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests` and `allow-indexing-slicing-in-tests`; each crate root takes `cfg_attr(test, allow(...))` for the rest, and each integration test, example and build script allows the set in its own root, since Clippy counts only `#[test]` functions and `#[cfg(test)]` modules as tests. Reason: a panic is how a test fails, and how a build script reports one. The same attributes of crate roots and integration tests take `wildcard_enum_match_arm`, so a test may pick the kinds it is about; one that says that nothing else came panics at any other kind (Dickson, 2026-12-26).
+- Tests: the root `clippy.toml`, and the one the crates on a reducer's path share, set `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests` and `allow-indexing-slicing-in-tests`; each crate root takes `cfg_attr(test, allow(...))` for the rest, and each integration test, example and build script allows the set in its own root, since Clippy counts only `#[test]` functions and `#[cfg(test)]` modules as tests. Reason: a panic is how a test fails, and how a build script reports one. The same attributes of crate roots and integration tests take `wildcard_enum_match_arm`, so a test may pick the kinds it is about; one that says that nothing else came panics at any other kind (Dickson, 2026-12-26).
 - Test-only crates and developer tools, never shipped: mockapp, `verbatim-e2e`, `verbatim-agent`, `verbatim-test-console`, `verbatim-test-log`, `verbatim-test-temp`, `verbatim-trace-waits`, `xtask` and the UIA facts' programs under `uia-facts/`, each with one crate-level allow.
 - `verbatim-event-record`, `verbatim-term-sim` and `verbatim-ext`, each with one crate-level allow, so their violations are not fixed.
 
@@ -56,7 +56,7 @@ A rewrite with `skip` or `take` counts as removal only where the index provably 
 
 The terminal alignment's two tables, what each row of a read and of the last read became, write no row by an index another function gave: the kept pairs, in order in both reads, are taken in one pass that makes the tables, each later step writes the row its own check found free, and `align::pair` takes its candidates with the rows they write and returns them paired, walking its steps in order.
 
-One site cannot be removed in safe Rust, and gets a mechanism instead: **`Text`** (`crates/verbatim-text/src/terminal_rows/text.rs`), an `Arc<str>` with a range into it, which is self-referential: it keeps one checked slice in `as_str`, and `prefix` enforces character boundaries, so `Text`'s invariant is enforced where it is made.
+One site cannot be removed in safe Rust, and gets a mechanism instead: **`Text`** (`crates/deterministic/verbatim-text/src/terminal_rows/text.rs`), an `Arc<str>` with a range into it, which is self-referential: it keeps one checked slice in `as_str`, and `prefix` enforces character boundaries, so `Text`'s invariant is enforced where it is made.
 
 ## 4. Latent bugs to fix
 
@@ -80,7 +80,7 @@ Test: a hostile `mockapp` mode (a self-parent, a parent cycle, a very deep chain
 
 ## 7. Terminal alignment in less than quadratic time
 
-Terminal alignment (`crates/verbatim-text/src/terminal_rows/align.rs`) is quadratic in both rows and row width, and Core is shared by every application, so one terminal can stall all speech (the security model's U5). It becomes:
+Terminal alignment (`crates/deterministic/verbatim-text/src/terminal_rows/align.rs`) is quadratic in both rows and row width, and Core is shared by every application, so one terminal can stall all speech (the security model's U5). It becomes:
 
 - **identical rows matched by hash first**, which settles the common case of unchanged and scrolled rows in linear time;
 - **a cap** on the rows and row width compared exactly among those left;

@@ -6,7 +6,7 @@ Which kind of test a behaviour gets follows the rewrite's verification strategy 
 
 The standard was set on 2026-10-07, after an audit found tests that passed without testing what they claimed: speech checks that skipped unexpected utterances, scenarios that accepted whichever of two applications a machine had, and tolerances that let real regressions through.
 
-Two cost benchmarks are measurement, not tests, and are outside this standard's assertion rules: `crates/verbatim-text/tests/terminal_cost.rs` (the terminal memory and reading rules) and legacy:old/verbatim-core/tests/terminal_cost.rs (the reducer's cost of a terminal's reads). Each is ignored, so no test run includes it, is run in a release build with `--ignored --nocapture`, and asserts nothing about the times. `measure_a_followed_events_local_calls` (`crates/verbatim-live/src/reader/platform/tests.rs`) is measurement under the same terms, ignored because it needs the desktop with another process's window in front.
+Two cost benchmarks are measurement, not tests, and are outside this standard's assertion rules: `crates/deterministic/verbatim-text/tests/terminal_cost.rs` (the terminal memory and reading rules) and legacy:old/verbatim-core/tests/terminal_cost.rs (the reducer's cost of a terminal's reads). Each is ignored, so no test run includes it, is run in a release build with `--ignored --nocapture`, and asserts nothing about the times. `measure_a_followed_events_local_calls` (`crates/verbatim-live/src/reader/platform/tests.rs`) is measurement under the same terms, ignored because it needs the desktop with another process's window in front.
 
 
 ## Three kinds of test
@@ -108,12 +108,12 @@ The design's state table is written before any generated test's model, and model
 
 ## The crates on a reducer's path
 
-A replay or a generated case must depend only on its inputs, and every project that built a simulation reports leaks of exactly this kind. So the crates on a reducer's path allow no hash map or set, no clock, no randomness, no thread, no environment, file, process or network call, no minted trace id, no call during a transition and no floating-point function from the platform's library. The tier check (`xtask/src/tiers.rs`) derives the set from the dependency graph, with `verbatim-input` listed beside the reducers, and `verbatim-core-shell-logic` listed alone, without what it reaches, because `verbatim-config` reads files. `verbatim-speech` stays outside the rule: it runs after the reducer and owns the synthesizer threads, and its maps are only looked up.
+A replay or a generated case must depend only on its inputs, and every project that built a simulation reports leaks of exactly this kind. So the crates on a reducer's path allow no hash map or set, no clock, no randomness, no thread, no environment, file, process or network call, no minted trace id, no call during a transition and no floating-point function from the platform's library. The tier check (`xtask/src/tiers.rs`) derives the set from the dependency graph, with `verbatim-input` listed beside the reducers, and listed alone, without what they reach, `verbatim-core-shell-logic`, because `verbatim-config`, which it reaches, reads files, and `verbatim-recording-line`, the line format it names. `verbatim-speech` stays outside the rule: it runs after the reducer and owns the synthesizer threads, and its maps are only looked up.
 
 How the rule is enforced:
 
-- Each covered crate's `clippy.toml`, identical to `verbatim-core`'s, disallows the types and methods.
-- The ownership scan (`xtask/src/ownership.rs`) keeps those files equal, forbids silencing them outside its listed exceptions, forbids the whole modules that Clippy names function by function, and forbids `tracing`'s `enabled!` family and `proptest`'s macro and default configuration.
+- The covered crates, and no other, are in `crates/deterministic/`, whose one `clippy.toml` disallows the types and methods.
+- The ownership scan (`xtask/src/ownership.rs`) keeps the crates there, none with a `clippy.toml` of its own, forbids silencing the lints outside its listed exceptions, forbids the whole modules that Clippy names function by function, and forbids `tracing`'s `enabled!` family and `proptest`'s macro and default configuration.
 - The tier check holds each covered crate's direct third-party dependencies to an allow-list.
 
 What the rule means in code:

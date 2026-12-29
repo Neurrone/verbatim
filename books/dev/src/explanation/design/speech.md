@@ -30,7 +30,7 @@ Only a system out of memory refuses a post. One of Core's thread's, a launch's o
 
 ## The messages
 
-`ToSpeech` and `Effect` in [`messages.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/messages.rs) hold them all. What goes between Core and speech is declared once, in [`speech.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-protocol/src/speech.rs) of `verbatim-protocol`, and is the same value from one's reducer to the other's: `SpeechAsk`, what Core asks of speech beside the utterances it says, and `FromSpeech`, what speech tells Core. What each side decides:
+`ToSpeech` and `Effect` in [`messages.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/messages.rs) hold them all. What goes between Core and speech is declared once, in [`speech.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-protocol/src/speech.rs) of `verbatim-protocol`, and is the same value from one's reducer to the other's: `SpeechAsk`, what Core asks of speech beside the utterances it says, and `FromSpeech`, what speech tells Core. What each side decides:
 
 - **Core** says utterances, stops all speech, names stale utterances, and says what synthesizer it wants in one message, `ApplySpeech`, as it starts and at every change. The message is always whole: the synthesizers in order, each with every value Core has for it, and whether leading silence is left out. A setting it does not name is to have the synthesizer's own value, since Core learns which settings there are only from speech's first answer. The one that runs comes first, so that a change of a setting never starts another; only a switch will put another first. Core merges the profiles and chooses the fallbacks by what it lists. The reducer knows no profile and is never asked for one.
 - **The keyboard hook** posts a key that cuts speech, and Shift pressed alone, which pauses.
@@ -145,7 +145,7 @@ NVDA does the same unless it is said. The reducer's cases are in [`reducer/tests
 Speech's thread is recorded and replayed as Core's is ([Recording and replay](recording.md)). Three things make its decisions repeatable:
 
 - Every input has a line that holds it whole, and is read back as the reducer's own type. A step's time is its input's.
-- What a step gives is written before it is carried out, by the one body that the live thread and the replay both run ([`speech.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell-logic/src/speech.rs)). An effect with no line does not compile.
+- What a step gives is written before it is carried out, by the one body that the live thread and the replay both run ([`speech.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-core-shell-logic/src/speech.rs)). An effect with no line does not compile.
 - The reducer's state is plain data. It holds hosts by number and no handle, so a checkpoint can hold it after any step.
 
 The hosts and the audio thread are not run again: what they told speech is taken from the recording. The reducer decides on a chunk of audio by its rate, its length and how much of its start is silent, never by its samples, so the recording leaves those out.

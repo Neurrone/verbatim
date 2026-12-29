@@ -18,7 +18,7 @@ The usual identity's focus read the same both ways in those runs.
 
 ### Workarounds that worked
 
-- Verbatim's choice: the listener's worker, checking a focus event as it is delivered, reads the sender's keyboard focus with a plain property read, as NVDA does (`crates/verbatim-reader-rules/src/event/check.rs`, `EventCheck::run`), and tells Core the answer, which drops the focus when it has none; one call more per focus (ab18245e; `books/dev/src/reference/performance.md`).
+- Verbatim's choice: the listener's worker, checking a focus event as it is delivered, reads the sender's keyboard focus with a plain property read, as NVDA does (`crates/deterministic/verbatim-reader-rules/src/event/check.rs`, `EventCheck::run`), and tells Core the answer, which drops the focus when it has none; one call more per focus (ab18245e; `books/dev/src/reference/performance.md`).
 
 ### Workarounds that didn't work
 

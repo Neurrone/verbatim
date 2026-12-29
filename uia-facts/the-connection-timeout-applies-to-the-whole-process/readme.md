@@ -46,7 +46,7 @@ These are in legacy:crates/mockapp/tests/uia_bugs/the_connection_timeout_applies
 
 ## What Verbatim relies on
 
-`set_process_timeouts` inside `ensure_ready` (`crates/verbatim-uia/src/client/setup.rs`), which sets both timeouts once per process, and every deadline built from `CONNECTION_TIMEOUT` and `TRANSACTION_TIMEOUT` (`crates/verbatim-model/src/limits.rs`, which Core's waits and the outposts' tasks take, and legacy:old/verbatim-supervisor/src/retire.rs). If the timeouts became per client object, Verbatim's other client objects would run on UIA's defaults (a 20-second transaction timeout) and those deadlines would abandon calls still waiting.
+`set_process_timeouts` inside `ensure_ready` (`crates/verbatim-uia/src/client/setup.rs`), which sets both timeouts once per process, and every deadline built from `CONNECTION_TIMEOUT` and `TRANSACTION_TIMEOUT` (`crates/deterministic/verbatim-model/src/limits.rs`, which Core's waits and the outposts' tasks take, and legacy:old/verbatim-supervisor/src/retire.rs). If the timeouts became per client object, Verbatim's other client objects would run on UIA's defaults (a 20-second transaction timeout) and those deadlines would abandon calls still waiting.
 
 ## Method
 

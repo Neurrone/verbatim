@@ -10,7 +10,7 @@ An event's sender is built with a cache request and holds its runtime id itself:
 
 ## What Verbatim relies on
 
-Its UI Automation handlers can call nothing in an application, and read their sender's runtime id as the cached property 30000 (`values::cached_runtime_id`, `crates/verbatim-reader-rules/src/values.rs`); a sender with none is not heard.
+Its UI Automation handlers can call nothing in an application, and read their sender's runtime id as the cached property 30000 (`values::cached_runtime_id`, `crates/deterministic/verbatim-reader-rules/src/values.rs`); a sender with none is not heard.
 
 D13's contract that the listener's callbacks make no cross-process call (the module comment of legacy:old/verbatim-listener/src/listener.rs: building a fact is local memory reads, plus `GetRuntimeId`, a local read on a cached element); the follower's group comparison (`crates/verbatim-uia/src/subscribe.rs`); and the lapse's workaround, reading the runtime id just before a registration. If any of these calls began calling the provider, a hung application would block the listener's callbacks and every focus with them.
 

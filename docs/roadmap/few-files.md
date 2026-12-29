@@ -41,23 +41,23 @@ Each item lands by itself.
 
 - [x] What Core does outside its thread, and what comes back, travels whole from its declaration to the place that does it: the replay and the tests name no single act, effect told or answer that they only pass on, and the shell's logic names one only to say its route, which Core may not name, and makes one itself, the end of a strayed child.
 - [x] What the replay keeps of Core's state a second time is found, and each copy goes or has its reason.
-- [x] The code between a control's record and the handle that outlives a wait (`Control` and `ControlRef`, `crates/verbatim-core/src/machinery/`) names none of the facts that both hold.
+- [x] The code between a control's record and the handle that outlives a wait (`Control` and `ControlRef`, `crates/deterministic/verbatim-core/src/machinery/`) names none of the facts that both hold.
 - [x] A setting is declared once: its field, default, key and NVDA's name, then its range check. The settings file's format does not change. The box in the dialog stays in the pages' table.
-- [x] What Core does with each of NVDA's events is one row (`nvda_events!`, `crates/verbatim-core/src/machinery/named.rs`): its name, the rule of `shouldAcceptEvent` that is its own, and the list of handlers run for it. A kind's row says which of the names it goes by, whether NVDA tests it, and whether its handlers are run yet.
+- [x] What Core does with each of NVDA's events is one row (`nvda_events!`, `crates/deterministic/verbatim-core/src/machinery/named.rs`): its name, the rule of `shouldAcceptEvent` that is its own, and the list of handlers run for it. A kind's row says which of the names it goes by, whether NVDA tests it, and whether its handlers are run yet.
 - [x] Rules are asked about a window, as it was read, not about its class and control id apart, so that a new fact edits no caller that holds a window as it was read. The name of the window's program is still given beside it: it chooses which modules' rules are asked, before any is judged, and it is read from the process, not the window.
-- [x] What a rule can name of a window as Windows tells it is one type that travels whole (`RawWindow`, `crates/verbatim-model`), and the rules' format states each fact beside the classes in one row (`window_facts!`, `crates/verbatim-rule-types`).
+- [x] What a rule can name of a window as Windows tells it is one type that travels whole (`RawWindow`, `crates/deterministic/verbatim-model`), and the rules' format states each fact beside the classes in one row (`window_facts!`, `crates/deterministic/verbatim-rule-types`).
 - [x] What Windows tells of a control's window is one property (`RawWindow`), so that a new fact of a window is its field, its read and its row, for a rule on a window and on a control alike.
 - [x] A kind of reading step is declared once: what it needs is stated there, and each crate has the code of the steps in one place. A text read and then its controls and formatting are one mechanism, for a unit and for a range.
 - [x] A request of the control protocol travels whole from the plane to what answers it, as one type of the protocol's crate (`Asked`), and what Core answers says itself what the client is told. The protocol's form does not change.
-- [x] A text that a rule can name of a control is one row (`texts!`, `crates/verbatim-rule-types/src/texts.rs`), and every other fact's row says when it is known and what it says of a control, so that none is left out unseen.
+- [x] A text that a rule can name of a control is one row (`texts!`, `crates/deterministic/verbatim-rule-types/src/texts.rs`), and every other fact's row says when it is known and what it says of a control, so that none is left out unseen.
 - [x] The faults injected for tests have one list (`faults!`), and so have a behaviour of a control (`behaviours!`), a scenario's action (`actions!`) and the roles.
 - [x] Measured, then narrowed the same way: a kind of event already told that comes to be spoken; a command of Core's with held work. The clipboard's report is an extension's, so what it takes is counted once the extension host is there.
 - [x] What every event carries (its time and trace) is one value, and so is the head of every request (its number, trace and deadline).
 
 ### Tests and documents
 
-- [x] Core's tests name each child and each request by whose it is, so that no test depends on which numbers Core minted, and a press has a helper with defaults (`Key`, `crates/verbatim-core/src/sim.rs`).
-- [x] A test covers the readers that have not answered when a waiter's time runs out (`outstanding`, `crates/verbatim-core/src/machinery/harness.rs`).
+- [x] Core's tests name each child and each request by whose it is, so that no test depends on which numbers Core minted, and a press has a helper with defaults (`Key`, `crates/deterministic/verbatim-core/src/sim.rs`).
+- [x] A test covers the readers that have not answered when a waiter's time runs out (`outstanding`, `crates/deterministic/verbatim-core/src/machinery/harness.rs`).
 - [x] The prediction of what each rule reads went: only tests called it, and the matcher knows what it asks. The moment each rule is judged at stays. The warning on a `refuse` with `not` was never built: it belongs to the lines that the log is to say as rules load.
 - [x] No document holds a number or a remark that every later change must edit: a page names the declaration or the test that holds it.
 - [x] What each kind of change touches is written once, beside the porting map, as the files an author opens ([the page](../porting/changes.md)), with what neither the compiler nor a test asks for.

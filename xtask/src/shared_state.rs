@@ -107,15 +107,19 @@ fn current(root: &Path) -> Result<BTreeMap<String, Vec<Declaration>>, String> {
 /// The names of the folders under each of
 /// [`crate::waits::CRATE_FOLDERS`].
 pub(crate) fn crate_names(root: &Path) -> Result<Vec<String>, String> {
+    use crate::waits::CRATE_FOLDERS;
     let mut names = Vec::new();
-    for folder in crate::waits::CRATE_FOLDERS {
-        let folder = root.join(folder);
-        for entry in
-            fs::read_dir(&folder).map_err(|error| format!("{}: {error}", folder.display()))?
-        {
-            let entry = entry.map_err(|error| format!("{}: {error}", folder.display()))?;
-            if entry.path().is_dir() {
-                names.push(entry.file_name().to_string_lossy().into_owned());
+    for folder in CRATE_FOLDERS {
+        let path = root.join(folder);
+        if !path.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(&path).map_err(|error| format!("{}: {error}", path.display()))? {
+            let entry = entry.map_err(|error| format!("{}: {error}", path.display()))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let holds_crates = CRATE_FOLDERS.contains(&format!("{folder}/{name}").as_str());
+            if entry.path().is_dir() && !holds_crates {
+                names.push(name);
             }
         }
     }

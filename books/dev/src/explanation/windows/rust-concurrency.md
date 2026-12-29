@@ -14,7 +14,7 @@ run one at a time by Core's own small reducer on Core's thread, with no
 reactor and no thread pool: the compiler splits each job at its waits,
 so a feature reads top to bottom like NVDA's script
 ([ADR 0007](../../reference/adr/0007-the-rewrite.md); its runner is
-`crates/verbatim-core/src/machinery/reducer/runner.rs`). Everything else is a
+`crates/deterministic/verbatim-core/src/machinery/reducer/runner.rs`). Everything else is a
 dedicated OS thread (`std::thread::spawn`) owning blocking calls, and
 threads talk through channels or completion ports. This is a
 deliberate fit for the domain: the blocking calls are Windows calls (COM, pipe reads, `WaitForSingleObject`,
@@ -157,7 +157,7 @@ modules:
 Good first files, in order of increasing intricacy:
 `crates/verbatim-input-windows/src/lib.rs` (a thread, never-blocking
 reports, arc-swap), `crates/verbatim-speech` (two named threads,
-command channels, a cancel generation), `crates/verbatim-reader-rules/src/crew.rs`
+command channels, a cancel generation), `crates/deterministic/verbatim-reader-rules/src/crew.rs`
 (a reader's workers, one job at a time each, abandoned and replaced when
 Core stops a request the user has left),
 `crates/verbatim-agent/src/tunnel.rs` (overlapped duplex relay).

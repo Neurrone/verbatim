@@ -86,7 +86,7 @@ fn the_file_holds_each_member_of_the_lists_once_each_well_formed() {
         .iter()
         .map(|(&stem, text)| (stem, text.as_str()))
         .collect();
-    let file = include_str!("../../../../crates/verbatim-protocol/matrix.txt");
+    let file = include_str!("../../../../crates/deterministic/verbatim-protocol/matrix.txt");
     assert_eq!(check(file, &phases, &members()), Vec::<String>::new());
 }
 

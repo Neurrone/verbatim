@@ -1,6 +1,6 @@
 //! The remote-program contract suite (ADR 0007, "The rewrite"): for each kind of program the
 //! outposts' emitter table allows
-//! (`crates/verbatim-reader-rules/src/execute/steps.rs`), a case that
+//! (`crates/deterministic/verbatim-reader-rules/src/execute/steps.rs`), a case that
 //! runs its steps as a program against the real UI Automation core and
 //! mockapp's provider, and reads each step again by calls at once, and
 //! fails unless the two reads are the same, the program ran without

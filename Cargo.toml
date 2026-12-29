@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "xtask"]
+# The folder of the crates on a reducer's path is no crate, so no pattern may
+# take it as one.
+members = ["crates/verbatim-*", "crates/mockapp", "crates/workspace-hack", "crates/deterministic/*", "xtask"]
 # uia-facts/ is a Cargo workspace of its own (uia-facts/readme.md), so that
 # its programs never join this workspace's build or checks.
 exclude = ["uia-facts"]
@@ -86,48 +88,48 @@ verbatim-audio = { path = "crates/verbatim-audio" }
 verbatim-audio-wasapi = { path = "crates/verbatim-audio-wasapi" }
 verbatim-config = { path = "crates/verbatim-config" }
 verbatim-control = { path = "crates/verbatim-control" }
-verbatim-control-protocol = { path = "crates/verbatim-control-protocol" }
-verbatim-core = { path = "crates/verbatim-core" }
+verbatim-control-protocol = { path = "crates/deterministic/verbatim-control-protocol" }
+verbatim-core = { path = "crates/deterministic/verbatim-core" }
 verbatim-e2e = { path = "crates/verbatim-e2e" }
 verbatim-faults = { path = "crates/verbatim-faults" }
 verbatim-gui = { path = "crates/verbatim-gui" }
 verbatim-i18n = { path = "crates/verbatim-i18n" }
 verbatim-ia2 = { path = "crates/verbatim-ia2" }
-verbatim-input = { path = "crates/verbatim-input" }
+verbatim-input = { path = "crates/deterministic/verbatim-input" }
 verbatim-input-windows = { path = "crates/verbatim-input-windows" }
-verbatim-log = { path = "crates/verbatim-log" }
-verbatim-listener-logic = { path = "crates/verbatim-listener-logic" }
-verbatim-names-ids = { path = "crates/verbatim-names-ids" }
-verbatim-model = { path = "crates/verbatim-model" }
-verbatim-protocol = { path = "crates/verbatim-protocol" }
-verbatim-windows-calls = { path = "crates/verbatim-windows-calls" }
-verbatim-text = { path = "crates/verbatim-text" }
-verbatim-term-sim = { path = "crates/verbatim-term-sim" }
+verbatim-log = { path = "crates/deterministic/verbatim-log" }
+verbatim-listener-logic = { path = "crates/deterministic/verbatim-listener-logic" }
+verbatim-names-ids = { path = "crates/deterministic/verbatim-names-ids" }
+verbatim-model = { path = "crates/deterministic/verbatim-model" }
+verbatim-protocol = { path = "crates/deterministic/verbatim-protocol" }
+verbatim-windows-calls = { path = "crates/deterministic/verbatim-windows-calls" }
+verbatim-text = { path = "crates/deterministic/verbatim-text" }
+verbatim-term-sim = { path = "crates/deterministic/verbatim-term-sim" }
 verbatim-test-console = { path = "crates/verbatim-test-console" }
-verbatim-test-log = { path = "crates/verbatim-test-log" }
+verbatim-test-log = { path = "crates/deterministic/verbatim-test-log" }
 verbatim-test-temp = { path = "crates/verbatim-test-temp" }
-verbatim-outpost-logic = { path = "crates/verbatim-outpost-logic" }
+verbatim-outpost-logic = { path = "crates/deterministic/verbatim-outpost-logic" }
 verbatim-process = { path = "crates/verbatim-process" }
-verbatim-reader-rules = { path = "crates/verbatim-reader-rules" }
+verbatim-reader-rules = { path = "crates/deterministic/verbatim-reader-rules" }
 verbatim-live = { path = "crates/verbatim-live" }
 verbatim-core-shell = { path = "crates/verbatim-core-shell" }
-verbatim-core-shell-logic = { path = "crates/verbatim-core-shell-logic" }
-verbatim-recording-line = { path = "crates/verbatim-recording-line" }
+verbatim-core-shell-logic = { path = "crates/deterministic/verbatim-core-shell-logic" }
+verbatim-recording-line = { path = "crates/deterministic/verbatim-recording-line" }
 verbatim-recording = { path = "crates/verbatim-recording" }
 verbatim-recording-db = { path = "crates/verbatim-recording-db" }
-verbatim-extension-rules = { path = "crates/verbatim-extension-rules" }
-verbatim-rule-matcher = { path = "crates/verbatim-rule-matcher" }
-verbatim-rule-types = { path = "crates/verbatim-rule-types" }
+verbatim-extension-rules = { path = "crates/deterministic/verbatim-extension-rules" }
+verbatim-rule-matcher = { path = "crates/deterministic/verbatim-rule-matcher" }
+verbatim-rule-types = { path = "crates/deterministic/verbatim-rule-types" }
 verbatim-scenario = { path = "crates/verbatim-scenario" }
 verbatim-scenario-replay = { path = "crates/verbatim-scenario-replay" }
-verbatim-settings = { path = "crates/verbatim-settings" }
+verbatim-settings = { path = "crates/deterministic/verbatim-settings" }
 verbatim-speech = { path = "crates/verbatim-speech" }
 verbatim-synth-espeak = { path = "crates/verbatim-synth-espeak" }
 verbatim-synth-onecore = { path = "crates/verbatim-synth-onecore" }
 verbatim-uia = { path = "crates/verbatim-uia" }
 verbatim-uia-rops = { path = "crates/verbatim-uia-rops" }
 verbatim-win32 = { path = "crates/verbatim-win32" }
-verbatim-window-classes = { path = "crates/verbatim-window-classes" }
+verbatim-window-classes = { path = "crates/deterministic/verbatim-window-classes" }
 
 # `windows-core` is a direct dependency because the `windows` crate's
 # `#[implement]` macro emits `::windows_core` paths that only resolve when

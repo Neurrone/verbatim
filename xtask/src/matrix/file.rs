@@ -1,4 +1,4 @@
-//! The real-API matrix's file, `crates/verbatim-protocol/matrix.txt`:
+//! The real-API matrix's file, `crates/deterministic/verbatim-protocol/matrix.txt`:
 //! a row per
 //! batch step, ask, read, event and act, each with one cell per interface.
 //!

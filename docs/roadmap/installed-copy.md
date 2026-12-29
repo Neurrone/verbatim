@@ -18,10 +18,10 @@ Waiting for Dickson: UIAccess, a trust boundary; capturing NVDA on an elevated c
 
 - [ ] UIAccess, with AT registration and test signing in the VM.
 - [ ] With UIAccess, caret keys are held in elevated windows as in any other; without it, none is held in a window of higher integrity ([holding caret keys](../../books/dev/src/explanation/design/key-holding.md), "Elevated windows").
-- [ ] A key's release whose press is still unsent waits behind it, whatever the permit, so no key is left down as a window Verbatim cannot hold keys in comes to the front; with UIAccess this holds in every window ([verbatim-input](../../crates/verbatim-input/src/lib.rs)).
+- [ ] A key's release whose press is still unsent waits behind it, whatever the permit, so no key is left down as a window Verbatim cannot hold keys in comes to the front; with UIAccess this holds in every window ([verbatim-input](../../crates/deterministic/verbatim-input/src/lib.rs)).
 - [ ] An elevated console window is read with one name, "Administrator: <title>" or "<title>", matched to NVDA's capture.
 - [ ] The installer and updater.
-- [ ] Two matrix tests, planned in `crates/verbatim-protocol/matrix.txt`: the screen reader flag, raised, is seen by another process and put back; and Restart Manager, which the updater relies on, closes a window like the guardian's by the messages it handles.
+- [ ] Two matrix tests, planned in `crates/deterministic/verbatim-protocol/matrix.txt`: the screen reader flag, raised, is seen by another process and put back; and Restart Manager, which the updater relies on, closes a window like the guardian's by the messages it handles.
 - [ ] Investigate a Windows Error Reporting helper for the crashes that end a process at once (a fast fail, a corrupted heap), which run no code of Verbatim's and so leave only the trace: a runtime exception module (`WerRegisterRuntimeExceptionModule`), a DLL Windows loads outside the crashed process, listed in the registry by the installer. Find out whether it can save the call stacks as [the crash link](../../books/dev/src/explanation/design/dumps.md) does for other crashes, and how long the process is held meanwhile: with Windows' own report that was 2.3 to 3.9 seconds without speech. Build it only if the restart stays fast.
 - [ ] The installed copy's folders, as designed above.
 - [ ] The `.vext` file type registered machine-wide to the helper, as NVDA's installer registers `.nvda-addon` (`nvda/source/installer.py`, `registerAddonFileAssociation`).

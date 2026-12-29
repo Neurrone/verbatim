@@ -47,7 +47,7 @@ Verbatim: the listener, which checks focus events, holds no element of the objec
 
 An IAccessible2 object that NVDA reaches from another, as the object with the focus at startup or after a menu's end, was named by no event, so NVDA gives it its window's client object and its unique id as its event ids (`NVDAObjects/IAccessible/__init__.py` 829 to 838). When that unique id is 0, or could not be read and its child id is 0, those are the ids of the page's own document, and a focus event that then comes for the document is dropped as a repeat (`isDuplicateIAccessibleEvent`, 863 to 872).
 
-Verbatim: gives such an object no identity (`crates/verbatim-protocol/src/peer/identity.rs`), so the document's focus is spoken.
+Verbatim: gives such an object no identity (`crates/deterministic/verbatim-protocol/src/peer/identity.rs`), so the document's focus is spoken.
 
 What users hear: the document's name and role, where NVDA says nothing. No browser has been seen to answer 0.
 
@@ -85,7 +85,7 @@ Verbatim waits for a slow application up to each request's due time, with no sho
 
 NVDA makes every application call on its one core thread. Its watchdog waits up to 10 seconds for that thread, or half a second once the foreground has moved on, and then cancels the thread's calls until it runs again (`watchdog.py` 47 to 50 and 151 to 232); its timer restarts as each queued item starts, so an item's slow calls are timed together (`queueHandler.py` 60 to 68, `flushQueue`).
 
-Verbatim cancels no application call. A call waits in its application's outpost, up to 10 seconds a call and 11 seconds a task, and a task of several slow calls may run past that; a window found hung during a call is waited for, never abandoned for its hang (`crates/verbatim-model/src/limits.rs`). Core's thread never waits on an application: it stops waiting for the request instead, at its due time, at a hung report or at the half-second check that finds the user has left ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), "A frozen window"). Cancelling protects a single core thread, which Verbatim does not have. What users hear:
+Verbatim cancels no application call. A call waits in its application's outpost, up to 10 seconds a call and 11 seconds a task, and a task of several slow calls may run past that; a window found hung during a call is waited for, never abandoned for its hang (`crates/deterministic/verbatim-model/src/limits.rs`). Core's thread never waits on an application: it stops waiting for the request instead, at its due time, at a hung report or at the half-second check that finds the user has left ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), "A frozen window"). Cancelling protects a single core thread, which Verbatim does not have. What users hear:
 
 - An item whose calls take longer than NVDA's wait: NVDA cancels them and says nothing of it; Verbatim says nothing of it either, once Core stops waiting, and the call runs on in the outpost to its own limit.
 - While a call is slow, requests outside Core's event queue, such as Verbatim's own dialogs and a terminal's output reads, are still answered, where NVDA's core thread runs nothing else until the call returns or is cancelled.
@@ -158,7 +158,7 @@ Verbatim:
 
 NVDA reads every object in its own process, so a focus its pump queued is always spoken when its turn comes: closing a dialog, NVDA says "Untitled - Notepad" then "Text editor document".
 
-Verbatim: a drawn focus joins as the last queued focus when its candidate's read answers, and reads its ancestry at its job's turn from the outpost of the object's program. If that outpost ends, by a crash, between the two reads, the turn's read answers that the reader ended and nothing is said. A later foreground of the same window is refused as a focus within it, and an MSAA focus on the same object is a repeat, so the focus is said again only when the application raises one that is not a repeat or the user moves it ([Core's focus module](../../crates/verbatim-core/src/machinery/focus.rs)). **Pending** (Claude, 2026-12-11).
+Verbatim: a drawn focus joins as the last queued focus when its candidate's read answers, and reads its ancestry at its job's turn from the outpost of the object's program. If that outpost ends, by a crash, between the two reads, the turn's read answers that the reader ended and nothing is said. A later foreground of the same window is refused as a focus within it, and an MSAA focus on the same object is a repeat, so the focus is said again only when the application raises one that is not a repeat or the user moves it ([Core's focus module](../../crates/deterministic/verbatim-core/src/machinery/focus.rs)). **Pending** (Claude, 2026-12-11).
 
 ### When speech is cut off, and cancellation of expired focus speech
 

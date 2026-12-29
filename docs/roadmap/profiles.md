@@ -12,7 +12,7 @@ Designs: the layering, the triggers, and a switch applied in order with speech, 
 
 ### Own work
 
-- [x] Configuration profiles' stack in Core: the user's chosen profile, say-all's trigger and each program's on the focus ancestry, read through at each setting's read (`crates/verbatim-core/src/machinery/settings.rs`, `stack` and `get`).
+- [x] Configuration profiles' stack in Core: the user's chosen profile, say-all's trigger and each program's on the focus ancestry, read through at each setting's read (`crates/deterministic/verbatim-core/src/machinery/settings.rs`, `stack` and `get`).
 - [ ] Profiles loaded from the settings file into Core's stack, and saved to it. The format is a public contract, decided when this work starts ([the settings and their dialog](../../books/dev/src/explanation/design/settings.md)). Until then a change written into a profile is not saved, and only tests load one.
   - Speech is told of no change of the stack yet, since no profile holds a speech value. A step of the settings ring made in one profile may still be out as the focus moves to another: the step's value belongs in the first, and how it is written there is designed with this.
   - No profile holds a value of the keyboard's settings either. With them, `hook_rules` is given what the stack gives, at each change of it, the multiple key press timeout among it, so that the hook and Core's count of presses go by one time.
@@ -22,7 +22,7 @@ Designs: the layering, the triggers, and a switch applied in order with speech, 
 - [ ] Generated tests for loading and applying settings over arbitrary files and values: no panic, and every value used, clamped or refused with a warning.
 - [ ] NVDA's five cases of `nvda/tests/unit/test_speechManager/` that switch profiles, as behaviour cases of the speech reducer beside those built (`crates/verbatim-speech/src/reducer/tests/nvda.rs`).
 - [ ] The active profile's name in the settings dialog's title, as NVDA's `NVDASettingsDialog` has it.
-- [ ] Before the first profile loads: the hold of the user's profile while the focus is in Verbatim's own window knows that window by its process, or by the GUI's word that it opened and closed. Today it looks for a program named `verbatim`, which has no windows (`VERBATIM`, `crates/verbatim-core/src/machinery/settings.rs`).
+- [ ] Before the first profile loads: the hold of the user's profile while the focus is in Verbatim's own window knows that window by its process, or by the GUI's word that it opened and closed. Today it looks for a program named `verbatim`, which has no windows (`VERBATIM`, `crates/deterministic/verbatim-core/src/machinery/settings.rs`).
 
 ### Profiles and configuration management
 

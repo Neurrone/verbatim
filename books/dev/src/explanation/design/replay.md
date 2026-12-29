@@ -2,7 +2,7 @@
 
 The replay runs Verbatim's own code again over the lines of a [recording](recording.md) or a [dump](dumps.md), on one thread, with no Windows. It is only worth running if it can neither drift from the live code nor hide what a recording lacks. This page has the two rules that see to that, what each thread keeps out of the replay, what adding to Verbatim asks of a developer, and what nothing protects. [Recording and replay](recording.md) has the terms, what is compared and when recordings are replayed; [the ring, checkpoints and dumps](dumps.md) has where a replay may start.
 
-The mechanisms are in the docs of [`verbatim-windows-calls`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-windows-calls/src/lib.rs) for turns, carriers and routes, [`verbatim-recording`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-recording/src/lib.rs) for the loader, and [`verbatim-scenario-replay`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-scenario-replay/src/lib.rs) for the replay.
+The mechanisms are in the docs of [`verbatim-windows-calls`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-windows-calls/src/lib.rs) for turns, carriers and routes, [`verbatim-recording`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-recording/src/lib.rs) for the loader, and [`verbatim-scenario-replay`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-scenario-replay/src/lib.rs) for the replay.
 
 ## The two rules
 
@@ -37,7 +37,7 @@ The replay runs none of these:
 - **A worker's failure to start**, which is Windows' and is recorded as its one word, and its end as a reader ends cleanly. Nothing asks it to end there, since its channel only closes, so only its `over` line tells of it.
 - **The guardian**, which takes no recorded input.
 
-**A new live-only write does not compile.** The recorder's own writes are private. Inside a turn, code writes by the `Turn` it is lent; outside one, only by a `Carrier` of a closed list or, once its thread's loop is over, by what the end of its turns gives. Each kind on the list writes its own lines only, and its docs say who holds it and how the replay treats those lines ([`carrier.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-windows-calls/src/api/carrier.rs)). So whoever adds a kind has to answer that question.
+**A new live-only write does not compile.** The recorder's own writes are private. Inside a turn, code writes by the `Turn` it is lent; outside one, only by a `Carrier` of a closed list or, once its thread's loop is over, by what the end of its turns gives. Each kind on the list writes its own lines only, and its docs say who holds it and how the replay treats those lines ([`carrier.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-windows-calls/src/api/carrier.rs)). So whoever adds a kind has to answer that question.
 
 ## A thread's log
 

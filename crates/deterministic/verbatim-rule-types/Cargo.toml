@@ -1,0 +1,18 @@
+[package]
+name = "verbatim-rule-types"
+description = "The types of a parsed rule of an extension, as Core holds it and sends it to the readers"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+verbatim-model.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

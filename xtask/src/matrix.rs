@@ -48,13 +48,13 @@ mod system;
 use file::{Row, RowKind, Status, parse};
 
 /// The matrix's file, from the workspace root.
-const FILE: &str = "crates/verbatim-protocol/matrix.txt";
+const FILE: &str = "crates/deterministic/verbatim-protocol/matrix.txt";
 /// The matrix crate's sources, from the workspace root.
 const CRATE: &str = "crates/verbatim-api-matrix/src";
 /// The faults a `live:` line names, from the workspace root.
 const BUGS: &str = "books/dev/src/reference/uia-bugs.md";
 /// The emitter table's rows, from the workspace root.
-const TABLE: &str = "crates/verbatim-reader-rules/src/execute/steps.rs";
+const TABLE: &str = "crates/deterministic/verbatim-reader-rules/src/execute/steps.rs";
 /// The one test of a contract case.
 const CASE: &str = "contract";
 

@@ -48,7 +48,7 @@ license = "GPL-3.0-or-later"
 uia-facts-support = { path = "support" }
 verbatim-uia = { path = "../crates/verbatim-uia" }
 verbatim-uia-rops = { path = "../crates/verbatim-uia-rops" }
-verbatim-windows-calls = { path = "../crates/verbatim-windows-calls" }
+verbatim-windows-calls = { path = "../crates/deterministic/verbatim-windows-calls" }
 workspace-hack = { path = "../crates/workspace-hack" }
 # For the copy check alone.
 toml = "1"

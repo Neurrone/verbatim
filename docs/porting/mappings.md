@@ -4,7 +4,7 @@ Part of [the porting guide](readme.md). The mechanical mappings from NVDA's name
 
 ## Roles
 
-NVDA's `controlTypes.Role` against `Role` in `crates/verbatim-model/src/tree.rs`.
+NVDA's `controlTypes.Role` against `Role` in `crates/deterministic/verbatim-model/src/tree.rs`.
 
 | NVDA | Verbatim |
 |---|---|
@@ -147,7 +147,7 @@ NVDA's `controlTypes.Role` against `Role` in `crates/verbatim-model/src/tree.rs`
 
 ## States
 
-NVDA's `controlTypes.State` against `State` in `crates/verbatim-model/src/tree.rs`. The check and expansion states are kept as independent facts ([the state plan](state.md#shared-shapes)).
+NVDA's `controlTypes.State` against `State` in `crates/deterministic/verbatim-model/src/tree.rs`. The check and expansion states are kept as independent facts ([the state plan](state.md#shared-shapes)).
 
 | NVDA | Verbatim |
 |---|---|
@@ -176,7 +176,7 @@ NVDA's `controlTypes.State` against `State` in `crates/verbatim-model/src/tree.r
 
 ## Events
 
-NVDA's event names, from `IAccessibleHandler/internalWinEventHandler.py`'s `winEventIDsToNVDAEventNames` and `UIAHandler/__init__.py`'s two tables, against the kinds a tell carries, `EventKind` in `crates/verbatim-protocol/src/peer/tell.rs`. A kind is judged in Core by the job built from its tell.
+NVDA's event names, from `IAccessibleHandler/internalWinEventHandler.py`'s `winEventIDsToNVDAEventNames` and `UIAHandler/__init__.py`'s two tables, against the kinds a tell carries, `EventKind` in `crates/deterministic/verbatim-protocol/src/peer/tell.rs`. A kind is judged in Core by the job built from its tell.
 
 | NVDA event | Verbatim's kinds |
 |---|---|

@@ -17,7 +17,7 @@ Part of [the porting guide](readme.md). How a ported behaviour composes what is 
 
 ## Phrases
 
-A phrase is a message of `verbatim-i18n`'s English Fluent file, and code names it by its key alone (Dickson, 2026-12-28): translators then have one place with every text, its comments and its plural forms. It is said with `Span::message`, or with `Span::phrase` where it holds a value. A new phrase is its text there and a row of `fixed_messages!`, or of `worded_phrases!` where it holds plain values, in `crates/verbatim-model/src/speech.rs`. One whose words depend on its values is a variant beside them and an arm in `verbatim-i18n`'s `phrases.rs`. The one file, `verbatim.ftl`, is to be split by area ([the events and objects phase](../roadmap/events-objects.md), "Moved from the skeleton").
+A phrase is a message of `verbatim-i18n`'s English Fluent file, and code names it by its key alone (Dickson, 2026-12-28): translators then have one place with every text, its comments and its plural forms. It is said with `Span::message`, or with `Span::phrase` where it holds a value. A new phrase is its text there and a row of `fixed_messages!`, or of `worded_phrases!` where it holds plain values, in `crates/deterministic/verbatim-model/src/speech.rs`. One whose words depend on its values is a variant beside them and an arm in `verbatim-i18n`'s `phrases.rs`. The one file, `verbatim.ftl`, is to be split by area ([the events and objects phase](../roadmap/events-objects.md), "Moved from the skeleton").
 
 - A mistyped key or a wrong argument fails the build, and a text with a variable whose row has no values fails a test.
 - A key is kebab case, names the phrase rather than its place, and is unique across Verbatim.

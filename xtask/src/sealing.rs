@@ -66,7 +66,7 @@ const ROOTS: &[&str] = &["Core", "Features"];
 /// given struct has a field of one.
 const GIVEN: &[(&str, &str)] = &[
     (
-        "crates/verbatim-core/src/machinery/reducer.rs",
+        "crates/deterministic/verbatim-core/src/machinery/reducer.rs",
         "ReducerStart",
     ),
     ("crates/verbatim-core-shell/src/shell/start.rs", "RunStart"),
@@ -112,13 +112,13 @@ const MINTING: &[&str] = &[
 ];
 
 /// The one file that mints a worker's id.
-const CREW: &str = "crates/verbatim-reader-rules/src/crew.rs";
+const CREW: &str = "crates/deterministic/verbatim-reader-rules/src/crew.rs";
 
 /// The crate whose jobs await only their context's waits.
 const JOBS: &str = "verbatim-core";
 
 /// The one file of [`JOBS`] that makes the futures a job awaits.
-const CONTEXT: &str = "crates/verbatim-core/src/machinery/cx.rs";
+const CONTEXT: &str = "crates/deterministic/verbatim-core/src/machinery/cx.rs";
 
 /// Runs the check from the workspace root `root`, returning its findings as
 /// the error.

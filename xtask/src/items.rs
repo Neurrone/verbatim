@@ -326,7 +326,7 @@ pub(crate) fn statics(code: &[String]) -> Vec<Declaration> {
     found
 }
 
-/// Every `.rs` file of the crate in `crates/<name>` under `root`, by its
+/// Every `.rs` file of the crate `name` under `root`, by its
 /// path from `root` with `/` between names, with its text: the `src`
 /// folder's, but the test modules in files of their own
 /// ([`crate::coverage::test_module_files`]).

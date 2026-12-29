@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 use super::{names, uses};
-use crate::waits::{collect_rust_files, strip_comments, strip_strings};
+use crate::waits::{DETERMINISTIC, collect_rust_files, strip_comments, strip_strings};
 
 /// The files that may `expect` `clippy::disallowed_types` and
 /// `clippy::disallowed_methods`, with a reason, and no other file of a
@@ -18,11 +18,11 @@ use crate::waits::{collect_rust_files, strip_comments, strip_strings};
 /// modules excepts them too, but for the mint's test, which names no module.
 /// [`RIGS`] may `expect` the two lints as well.
 const EXCEPTIONS: [&str; 5] = [
-    "crates/verbatim-text/tests/terminal_cost.rs",
+    "crates/deterministic/verbatim-text/tests/terminal_cost.rs",
     MINT_TEST,
-    "crates/verbatim-term-sim/src/conformance.rs",
-    "crates/verbatim-term-sim/tests/integration/conformance.rs",
-    "crates/verbatim-extension-rules/tests/integration/files.rs",
+    "crates/deterministic/verbatim-term-sim/src/conformance.rs",
+    "crates/deterministic/verbatim-term-sim/tests/integration/conformance.rs",
+    "crates/deterministic/verbatim-extension-rules/tests/integration/files.rs",
 ];
 
 /// The reducer rigs of Core, the outpost and the listener, and the reader
@@ -32,11 +32,11 @@ const EXCEPTIONS: [&str; 5] = [
 /// unasserted unless the test already failed, since a second panic would
 /// abort every test (Claude, 2026-12-07).
 const RIGS: [&str; 5] = [
-    "crates/verbatim-core/src/tests/rig.rs",
-    "crates/verbatim-outpost-logic/tests/integration/served/mod.rs",
-    "crates/verbatim-listener-logic/tests/integration/protocol/rig.rs",
-    "crates/verbatim-reader-rules/src/rig.rs",
-    "crates/verbatim-reader-rules/src/scripted.rs",
+    "crates/deterministic/verbatim-core/src/tests/rig.rs",
+    "crates/deterministic/verbatim-outpost-logic/tests/integration/served/mod.rs",
+    "crates/deterministic/verbatim-listener-logic/tests/integration/protocol/rig.rs",
+    "crates/deterministic/verbatim-reader-rules/src/rig.rs",
+    "crates/deterministic/verbatim-reader-rules/src/scripted.rs",
 ];
 
 /// The one path of a forbidden module that [`RIGS`] may name.
@@ -44,7 +44,7 @@ const PANICKING: &str = "std::thread::panicking";
 
 /// The mint's own test, in [`EXCEPTIONS`] but held to the rule of whole
 /// modules.
-const MINT_TEST: &str = "crates/verbatim-model/src/lib.rs";
+const MINT_TEST: &str = "crates/deterministic/verbatim-model/src/lib.rs";
 
 /// The lint names a covered crate may not `allow` or `expect`, since each
 /// silences a disallowed lint.
@@ -149,8 +149,8 @@ const LINT_FLAGS: [&str; 8] = [
 ];
 
 /// Runs the determinism rule over the `covered` crates, each in
-/// `crates/<name>`, from the workspace root `root`, returning the
-/// findings as the error.
+/// [`DETERMINISTIC`], from the workspace root `root`, returning the findings
+/// as the error.
 pub fn determinism(root: &Path, covered: &BTreeSet<String>) -> Result<(), String> {
     let mut report = String::new();
     let mut note = |finding: String| {
@@ -159,19 +159,12 @@ pub fn determinism(root: &Path, covered: &BTreeSet<String>) -> Result<(), String
     let read = |path: &str| {
         fs::read_to_string(root.join(path)).map_err(|error| format!("{path}: {error}"))
     };
-    let canonical_path = "crates/verbatim-core/clippy.toml";
-    let canonical = read(canonical_path)?;
+    for finding in folder_findings(root, covered)? {
+        note(finding);
+    }
     for name in covered {
         let directory = crate::waits::crate_folder(root, name)
             .ok_or_else(|| format!("{name}: no crate folder holds it"))?;
-        let clippy = format!("{directory}/clippy.toml");
-        match read(&clippy) {
-            Ok(text) if text == canonical => {}
-            Ok(_) => note(format!("{clippy}: differs from {canonical_path}")),
-            Err(error) => note(format!(
-                "{error}: every covered crate keeps a copy of {canonical_path}"
-            )),
-        }
         let manifest = format!("{directory}/Cargo.toml");
         for finding in manifest_findings(&read(&manifest)?) {
             note(format!("{manifest}: {finding}"));
@@ -212,6 +205,50 @@ pub fn determinism(root: &Path, covered: &BTreeSet<String>) -> Result<(), String
             "a crate on a reducer's path breaks the determinism rule (books/dev/src/reference/testing.md, \"The crates on a reducer's path\"):\n{report}"
         ))
     }
+}
+
+/// What is wrong with where the crates are: Clippy reads the nearest
+/// `clippy.toml` at or above a crate's folder, so the `covered` crates, and no
+/// other, are in [`DETERMINISTIC`], which has one, and none of them has one of
+/// its own.
+fn folder_findings(root: &Path, covered: &BTreeSet<String>) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    let settings = format!("{DETERMINISTIC}/clippy.toml");
+    if !root.join(&settings).is_file() {
+        found.push(format!(
+            "{settings}: missing, so no covered crate is held to the rule"
+        ));
+    }
+    for name in covered {
+        if !root.join(DETERMINISTIC).join(name).is_dir() {
+            found.push(format!(
+                "{name}: on a reducer's path, but not in {DETERMINISTIC}/"
+            ));
+        }
+    }
+    let folder = root.join(DETERMINISTIC);
+    let failed = |error: std::io::Error| format!("{DETERMINISTIC}: {error}");
+    for entry in fs::read_dir(folder).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !covered.contains(&name) {
+            found.push(format!(
+                "{DETERMINISTIC}/{name}: not on a reducer's path, so it belongs outside"
+            ));
+        }
+        for own in ["clippy.toml", ".clippy.toml"] {
+            if entry.path().join(own).exists() {
+                found.push(format!(
+                    "{DETERMINISTIC}/{name}/{own}: Clippy would read it instead of {settings}"
+                ));
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 
 /// What is wrong with a covered crate's manifest `manifest`: its `[lints]`
@@ -533,7 +570,7 @@ mod tests {
     fn a_path_in_a_forbidden_module_of_std_is_found() {
         let source = "use std::{fs, time::Duration};\nfn a() {\n    let at = std::time::Instant::now();\n    let zero = std::time::Duration::ZERO;\n    let me = ::std::process::id();\n}\n";
         assert_eq!(
-            determinism_findings("crates/verbatim-core/src/a.rs", source),
+            determinism_findings("crates/deterministic/verbatim-core/src/a.rs", source),
             [
                 "1: uses `std::fs`",
                 "3: names `std::time::Instant::now`",
@@ -541,7 +578,10 @@ mod tests {
             ]
         );
         assert_eq!(
-            determinism_findings("crates/verbatim-text/tests/terminal_cost.rs", source),
+            determinism_findings(
+                "crates/deterministic/verbatim-text/tests/terminal_cost.rs",
+                source
+            ),
             Vec::<String>::new()
         );
     }
@@ -560,9 +600,9 @@ mod tests {
             ]
         );
         for path in [
-            "crates/verbatim-core/src/a.rs",
-            "crates/verbatim-core/src/tests/effects.rs",
-            "crates/verbatim-listener-logic/tests/integration/protocol.rs",
+            "crates/deterministic/verbatim-core/src/a.rs",
+            "crates/deterministic/verbatim-core/src/tests/effects.rs",
+            "crates/deterministic/verbatim-listener-logic/tests/integration/protocol.rs",
         ] {
             assert_eq!(
                 determinism_findings(path, source),
@@ -582,13 +622,42 @@ mod tests {
     fn the_calls_that_read_hidden_state_are_found() {
         let source = "proptest! {}\nfn a() {\n    let on = tracing::enabled!(Level::INFO);\n    let config = Config::default();\n    let theme = ThemeConfig::default();\n    let runner = TestRunner::new(ProptestConfig::with_cases(64));\n    let other = TestRunner::default();\n}\n";
         assert_eq!(
-            determinism_findings("crates/verbatim-core/src/a.rs", source),
+            determinism_findings("crates/deterministic/verbatim-core/src/a.rs", source),
             [
                 "1: names `proptest!`",
                 "3: names `enabled!`",
                 "4: names `Config::default`",
                 "6: names `ProptestConfig::with_cases`",
                 "7: names `TestRunner::default`"
+            ]
+        );
+    }
+
+    /// The covered crates, and no other, are in the folder that has the
+    /// rule's `clippy.toml`, and none has one of its own.
+    #[test]
+    fn the_covered_crates_alone_are_in_the_folder_with_the_one_clippy_toml() {
+        let root = verbatim_test_temp::TempFolder::new("xtask-determinism");
+        let make = |path: &str| {
+            let path = root.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        };
+        make("crates/deterministic/clippy.toml");
+        make("crates/deterministic/a/Cargo.toml");
+        let covered = BTreeSet::from(["a".to_owned()]);
+        assert_eq!(folder_findings(root.path(), &covered), Ok(Vec::new()));
+        make("crates/deterministic/a/.clippy.toml");
+        make("crates/deterministic/b/Cargo.toml");
+        fs::remove_file(root.path().join("crates/deterministic/clippy.toml")).unwrap();
+        let covered = BTreeSet::from(["a".to_owned(), "c".to_owned()]);
+        assert_eq!(
+            folder_findings(root.path(), &covered).unwrap(),
+            [
+                "c: on a reducer's path, but not in crates/deterministic/",
+                "crates/deterministic/a/.clippy.toml: Clippy would read it instead of crates/deterministic/clippy.toml",
+                "crates/deterministic/b: not on a reducer's path, so it belongs outside",
+                "crates/deterministic/clippy.toml: missing, so no covered crate is held to the rule",
             ]
         );
     }

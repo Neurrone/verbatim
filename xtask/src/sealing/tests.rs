@@ -240,7 +240,7 @@ fn a_record_without_the_marker_fails() {
 /// job's context, and a job's own `async` code passes.
 #[test]
 fn only_a_jobs_context_makes_a_future() {
-    let feature = "crates/verbatim-core/src/features/probe.rs";
+    let feature = "crates/deterministic/verbatim-core/src/features/probe.rs";
     let found = |text: &str| {
         let sources = BTreeMap::from([
             (feature.to_owned(), text.to_owned()),
@@ -300,7 +300,7 @@ fn only_the_crew_mints_a_workers_id() {
     assert_eq!(
         super::worker_mints(&sources),
         [
-            "crates/verbatim-live/src/reader/shell.rs:2: only the reader's crew mints a worker's id, in crates/verbatim-reader-rules/src/crew.rs"
+            "crates/verbatim-live/src/reader/shell.rs:2: only the reader's crew mints a worker's id, in crates/deterministic/verbatim-reader-rules/src/crew.rs"
         ]
     );
 }

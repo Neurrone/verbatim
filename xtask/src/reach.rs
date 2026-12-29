@@ -88,6 +88,7 @@ pub const WHOLE_RUN: &[&str] = &[
     "rust-toolchain.toml",
     "clippy.toml",
     ".clippy.toml",
+    "crates/deterministic/clippy.toml",
     "rustfmt.toml",
     ".rustfmt.toml",
     ".cargo/",

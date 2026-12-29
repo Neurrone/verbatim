@@ -22,13 +22,13 @@ Terms used here:
 | Which Keeps wait for a write | The saver's queue |
 | Edits not sent, which windows are open, the number of the next change, the list of audio devices | The GUI's thread, `Dialog` (`crates/verbatim-gui/src/dialog.rs`) |
 
-The paths under `machinery` are in `crates/verbatim-core/src`.
+The paths under `machinery` are in `crates/deterministic/verbatim-core/src`.
 
 Core's is the only copy that is judged or saved. These parts hold values given to them:
 
 - **The speech reducer** holds what its host runs, what its next host is given, and whether leading silence is trimmed. Each `ApplySpeech` changes them.
-- **The keyboard hook** decides each key by its table (`HookRules`, `crates/verbatim-input/src/map.rs`), which one function makes whole from the file (`hook_rules`, `machinery/commands.rs`): the Verbatim keys, what typing does to speech, the time within which a second press counts, and the layout's gestures.
-- **The audio thread** holds the output device, how long it is kept awake and the white noise's volume (`PlayerConfig`, `crates/verbatim-settings/src/lib.rs`).
+- **The keyboard hook** decides each key by its table (`HookRules`, `crates/deterministic/verbatim-input/src/map.rs`), which one function makes whole from the file (`hook_rules`, `machinery/commands.rs`): the Verbatim keys, what typing does to speech, the time within which a second press counts, and the layout's gestures.
+- **The audio thread** holds the output device, how long it is kept awake and the white noise's volume (`PlayerConfig`, `crates/deterministic/verbatim-settings/src/lib.rs`).
 - **The renderer**, on Core's thread, holds the theme and the language, and no setting. Core gives it how characters are said, the options that go with the theme and how loud sounds are with each thing said or played (`Core::rendering`), so a change of one is heard from the next.
 - **Core's process and those it launches** have the log level from their start, and Core's process `windows_crash_dumps`; the readers have `windows_crash_dumps` too, and the outposts `remote_operations`.
 
@@ -43,13 +43,13 @@ Core's is the only copy that is judged or saved. These parts hold values given t
 
 ## The messages
 
-They are declared once, in [`crates/verbatim-settings/src/dialog.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-settings/src/dialog.rs), and Core, the recording and the GUI carry the same values whole. Their number does not grow with the settings: a setting goes by its name, which for Verbatim's own is its path in the settings file. The name says whose the setting is, and a synthesizer's own holds the synthesizer's id, so a try for one that comes after a switch cannot reach another.
+They are declared once, in [`crates/deterministic/verbatim-settings/src/dialog.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-settings/src/dialog.rs), and Core, the recording and the GUI carry the same values whole. Their number does not grow with the settings: a setting goes by its name, which for Verbatim's own is its path in the settings file. The name says whose the setting is, and a synthesizer's own holds the synthesizer's id, so a try for one that comes after a switch cannot reach another.
 
 The dialog never waits for Core, nor Core for the dialog. What the dialog says becomes a job in Core's queue, since only the running job writes Core's records. Every answer carries all that the windows are to show (`Shown`), so moving between pages asks nothing.
 
 Each setting goes one way. A running synthesizer's own is tried as it is changed. Every other waits in the dialog until OK or Apply sends it in a Keep, with only what the user changed; the check boxes of one list go together, since they are one choice. The synthesizer goes in a Keep of its own, from Select Synthesizer. Anything else is `NotAllowed`, and logged as a defect.
 
-Two judges turn a name and a value into a setting (`SettingAt::judge`, `crates/verbatim-settings/src/named.rs`). `Settings::with` judges the file's, by reading the file's own type with the changes in it, all together, so no rule of a setting is written twice. The running synthesizer's description judges its own.
+Two judges turn a name and a value into a setting (`SettingAt::judge`, `crates/deterministic/verbatim-settings/src/named.rs`). `Settings::with` judges the file's, by reading the file's own type with the changes in it, all together, so no rule of a setting is written twice. The running synthesizer's description judges its own.
 
 ### What a Keep does
 
@@ -92,11 +92,11 @@ The menu's Settings item and the button that opens Select Synthesizer both ask C
 
 ## Adding a setting, a control or a page
 
-The GUI builds its windows from [`crates/verbatim-settings/src/pages.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-settings/src/pages.rs) and has no list of its own. The tests beside it hold that every setting of the file is on one page or has a reason for none, and that the settings take every value its control gives and none beyond.
+The GUI builds its windows from [`crates/deterministic/verbatim-settings/src/pages.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-settings/src/pages.rs) and has no list of its own. The tests beside it hold that every setting of the file is on one page or has a reason for none, and that the settings take every value its control gives and none beyond.
 
 **A setting:**
 
-1. Its row in its section, in `crates/verbatim-settings/src/lib.rs`: its docs, its field, whose name is its key, its type, its default, and how it stands to NVDA's. The field, the check of a number's range and the check against NVDA's are made of the row. The type holds only valid values: a number is a `Bounded`, one of a few is declared by `choices!` (`crates/verbatim-model/src/settings.rs`) with its words in the file, and a new type of any kind but a number joins `no_number!` there. A key that is not one of NVDA's settings is Dickson's to decide. What a row holds beyond that is its section's:
+1. Its row in its section, in `crates/deterministic/verbatim-settings/src/lib.rs`: its docs, its field, whose name is its key, its type, its default, and how it stands to NVDA's. The field, the check of a number's range and the check against NVDA's are made of the row. The type holds only valid values: a number is a `Bounded`, one of a few is declared by `choices!` (`crates/deterministic/verbatim-model/src/settings.rs`) with its words in the file, and a new type of any kind but a number joins `no_number!` there. A key that is not one of NVDA's settings is Dickson's to decide. What a row holds beyond that is its section's:
    - `[reader]`, `reader_settings!`: the row begins with a key, by which Core reads the setting through the profiles, so its type is `Copy`. The type is written with `$crate`, since Core names it too, and one of `verbatim-model`'s joins the `pub use` there. Core's keys come only from this section until a second one needs them.
    - `[audio]` and `[theme]`: a setting that the audio device and the audio thread start with is also a field of `PlayerConfig`, and one that the renderer is given a field of `ThemeOptions`.
    - `[speech]`: what every synthesizer has a value of its own for is a row of `SpellingConfig`, not of `SpeechConfig`.

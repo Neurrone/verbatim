@@ -91,16 +91,27 @@ pub(crate) fn is_test_file(relative: &Path) -> bool {
             .any(|part| part == "tests" || part.ends_with("_tests"))
 }
 
-/// The folders that hold the workspace's crates.
-pub(crate) const CRATE_FOLDERS: [&str; 1] = ["crates"];
+/// The folder of the crates on a reducer's path, within `crates`, whose one
+/// `clippy.toml` holds the determinism rule.
+pub(crate) const DETERMINISTIC: &str = "crates/deterministic";
 
-/// Every `.rs` file of every crate under `root`, in each of
-/// [`CRATE_FOLDERS`].
+/// The folders that hold the workspace's crates; the first holds the others.
+pub(crate) const CRATE_FOLDERS: [&str; 2] = ["crates", DETERMINISTIC];
+
+/// Every `.rs` file of every crate under `root`.
 pub(crate) fn collect_crate_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
-    for folder in CRATE_FOLDERS {
-        collect_rust_files(&root.join(folder), files)?;
-    }
-    Ok(())
+    collect_rust_files(&root.join(CRATE_FOLDERS[0]), files)
+}
+
+/// The name of the crate that holds the file at `path`, from the workspace
+/// root with `/` between names, or `None` outside [`CRATE_FOLDERS`].
+pub(crate) fn crate_of(path: &str) -> Option<&str> {
+    CRATE_FOLDERS
+        .iter()
+        .rev()
+        .find_map(|folder| path.strip_prefix(folder)?.strip_prefix('/'))?
+        .split('/')
+        .next()
 }
 
 /// The folder of crate `name` under `root`, from `root` with `/` between
@@ -379,7 +390,7 @@ mod tests {
             "crates/verbatim-process/src/log_tests.rs"
         )));
         assert!(is_test_file(Path::new(
-            "crates/verbatim-reader-rules/src/execute/calls_tests/objects.rs"
+            "crates/deterministic/verbatim-reader-rules/src/execute/calls_tests/objects.rs"
         )));
         assert!(!is_test_file(Path::new(
             "crates/verbatim-control/src/plane/serving.rs"

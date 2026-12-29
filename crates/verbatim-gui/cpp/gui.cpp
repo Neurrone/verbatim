@@ -744,7 +744,7 @@ public:
 };
 
 // The settings dialog of Core's settings. Its pages are data Rust gives
-// (crates/verbatim-settings/src/pages.rs), and Rust holds each control's
+// (crates/deterministic/verbatim-settings/src/pages.rs), and Rust holds each control's
 // state: a widget tells of a change, and then shows what Rust says.
 class PagesDialogWindow : public CategoriesDialog {
 public:

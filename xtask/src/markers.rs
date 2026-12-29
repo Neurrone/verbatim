@@ -43,11 +43,8 @@ pub fn check(root: &Path) -> Result<String, String> {
         let source =
             fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
         let relative = file.strip_prefix(root).unwrap_or(&file);
-        // The crate is the folder under one of the crate folders.
-        let crate_name = relative
-            .components()
-            .nth(1)
-            .map_or_default(|first| first.as_os_str().to_string_lossy().into_owned());
+        let slashed = relative.to_string_lossy().replace('\\', "/");
+        let crate_name = crate::waits::crate_of(&slashed).map_or_default(str::to_owned);
         for (index, line) in source.lines().enumerate() {
             for found in scan(line) {
                 match found {

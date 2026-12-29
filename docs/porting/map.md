@@ -5,7 +5,7 @@ Part of [the porting guide](readme.md). Where each NVDA module's behaviour lives
 ## The layout
 
 - Crates stay split by process and tier; the readers are split by accessibility API, as NVDA's `NVDAObjects/UIA` and `NVDAObjects/IAccessible` are ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "How the source is organized").
-- Core's source (`crates/verbatim-core/src`) is four folders, and a module's folder follows from the NVDA file it ports:
+- Core's source (`crates/deterministic/verbatim-core/src`) is four folders, and a module's folder follows from the NVDA file it ports:
   - `features/`: what users meet, one `features/<area>` module per feature, named after the NVDA module it ports, with its `scenarios/`.
   - `machinery/`: NVDA's API-free core that each feature stands on (`eventHandler.py`, `api.py`, `scriptHandler.py`, `inputCore.py`: the focus record and its job, the event lists' running, command resolution and the press count), and Verbatim's own reducer, queue, kinds of job, tickets, peer and application records and held views. It holds no feature's own logic: what a control says, and what a command does, is in its feature.
   - `objects/`: NVDA's `NVDAObjects/`.
@@ -31,7 +31,7 @@ The homes ADR 0007 and the source organization study name, and the ones that fol
 | `speech/speech.py`: `speakObject`, `getPropertiesSpeech`, the state and role order | `features/announcement/` | study |
 | `editableText.py` and `NVDAObjects/behaviors.py`'s `EditableText` | `features/editable_text/` | study |
 | `inputCore.py`, `scriptHandler.py`, `keyboardHandler.py`: gesture execution, the speech cut, the press tally | `machinery/commands.rs` (resolution, `may_run`, the press tally) and `machinery/keys.rs` (the unsent keys), with the hook thread in `crates/verbatim-input-windows`; the key's speech cut is decided by the hook as the key arrives, and carried on Core's press as `KeySpeech::Cancels` (`machinery/keys.rs`) | study |
-| `NVDAObjects/behaviors.py`'s `Terminal` and `LiveText`, `NVDAObjects/UIA/winConsoleUIA.py`, `winConsoleHandler.py` | `features/terminal/`, with segmentation staying in `crates/verbatim-text` | scope |
+| `NVDAObjects/behaviors.py`'s `Terminal` and `LiveText`, `NVDAObjects/UIA/winConsoleUIA.py`, `winConsoleHandler.py` | `features/terminal/`, with segmentation staying in `crates/deterministic/verbatim-text` | scope |
 | `speech/sayAll.py` | `features/say_all/`, its stop at the key's speech cut | study |
 | `NVDAObjects/behaviors.py`'s `ProgressBar` | `features/progress_bar/` | study |
 | Live regions: `NVDAObjects/__init__.py` 1238, `NVDAObjects/UIA/__init__.py` 1641 | `features/live_region/` | study |
@@ -42,22 +42,22 @@ The homes ADR 0007 and the source organization study name, and the ones that fol
 | `appModules/<name>.py` | `extensions/builtin/<name>/`, an app module; discontinued applications are out of scope | scope |
 | `globalCommands.py`: commands an add-on could write through the extension API | global built-in modules, grouped by NVDA's own categories | scope |
 | `globalCommands.py`: review, navigation, say-all's commands, the status bar, previous and next command | Core for now; whether they move is decided later | scope |
-| `UIAHandler/` and `NVDAObjects/UIA/`: registration, events, reads | the parsing and rules in `crates/verbatim-reader-rules`, over the calls themselves in `crates/verbatim-uia` and `crates/verbatim-uia-rops` | scope |
-| `IAccessibleHandler/` and `NVDAObjects/IAccessible/`: win events, MSAA and IAccessible2 reads | the parsing and rules in `crates/verbatim-reader-rules`, over the calls themselves in `crates/verbatim-ia2` | scope |
+| `UIAHandler/` and `NVDAObjects/UIA/`: registration, events, reads | the parsing and rules in `crates/deterministic/verbatim-reader-rules`, over the calls themselves in `crates/verbatim-uia` and `crates/verbatim-uia-rops` | scope |
+| `IAccessibleHandler/` and `NVDAObjects/IAccessible/`: win events, MSAA and IAccessible2 reads | the parsing and rules in `crates/deterministic/verbatim-reader-rules`, over the calls themselves in `crates/verbatim-ia2` | scope |
 | `IAccessibleHandler/orderedWinEventLimiter.py` | `handlers/iaccessible_handler/ordered_win_event_limiter.rs` | rule |
 | `IAccessibleHandler/internalWinEventHandler.py`: the deferral of events until the foreground's window is in front (#3831) | `handlers/iaccessible_handler/internal_win_event_handler.rs` | rule |
 | `IAccessibleHandler/__init__.py`: `pumpAll` and the events it processes; `processDesktopSwitchWinEvent` | `machinery/drain.rs`; `machinery/desktop.rs` | rule |
 | `UIAHandler/__init__.py`: `UIAWindowHandleCache` | `machinery/reducer/verdicts.rs` | rule |
 | `core.py`: `requestPump` and `CorePump` | `machinery/pump.rs` (the request) and `machinery/queue.rs` (when it runs) | rule |
-| `NVDAObjects/window/`: window messages, `edit.py`'s `EM_*` reads | the `EM_*` calls in `crates/verbatim-ia2/src/window.rs`, and their rules in `crates/verbatim-reader-rules/src/edit.rs` | scope |
+| `NVDAObjects/window/`: window messages, `edit.py`'s `EM_*` reads | the `EM_*` calls in `crates/verbatim-ia2/src/window.rs`, and their rules in `crates/deterministic/verbatim-reader-rules/src/edit.rs` | scope |
 | Overlay classes chosen by predicates (`findOverlayClasses`) | a pure classification in Core, `behaviours::choose`, with each API's part in that API's module; an app module's overlays become node rules | rule |
 | `NVDAObjects/behaviors.py`: the general behaviours | `objects/behaviours.rs`, or the feature that owns one (`features/editable_text.rs`) | rule |
 | `NVDAObjects/IAccessible/__init__.py` and its class files | `objects/iaccessible.rs`, and `objects/iaccessible/<file>.rs` for each class file | rule |
 | `NVDAObjects/UIA/__init__.py` and its class files | `objects/uia.rs`, and `objects/uia/<file>.rs` for each class file | rule |
 | `NVDAObjects/window/__init__.py` and its class files | `objects/window.rs`, and `objects/window/<file>.rs` for each class file | rule |
-| `NVDAObjects/window/__init__.py`: `windowClassMap` and `normalizeWindowClassName` | the window rules of `extensions/builtin/every-program/module.toml`, judged by `WindowJudge` in `crates/verbatim-rule-matcher`, which Core and the readers both apply | rule |
+| `NVDAObjects/window/__init__.py`: `windowClassMap` and `normalizeWindowClassName` | the window rules of `extensions/builtin/every-program/module.toml`, judged by `WindowJudge` in `crates/deterministic/verbatim-rule-matcher`, which Core and the readers both apply | rule |
 | `UIAHandler/__init__.py`: `isUIAWindow`'s good and bad class lists, with `appModules/explorer.py`'s shell roots | the `read-with` rules of the built-in modules `every-program` and `explorer` (`extensions/builtin`), judged by `WindowJudge` | rule |
-| `eventHandler.py`: the show classes of `shouldAcceptEvent` | `crates/verbatim-window-classes` (`SHOW_CLASSES`), judged by Core's `machinery/acceptance.rs` | rule |
+| `eventHandler.py`: the show classes of `shouldAcceptEvent` | `crates/deterministic/verbatim-window-classes` (`SHOW_CLASSES`), judged by Core's `machinery/acceptance.rs` | rule |
 | `config/`, `config/configSpec.py` | the `Settings` record and `crates/verbatim-config`; speech values in the speech reducer | scope |
 | `gui/` | the GUI shell (`crates/verbatim-gui`) | rule |
 | `textInfos/` and each API's `TextInfo` | the text interface in Core's `machinery/text.rs`, and each API's text source in its reader ([the design](../design/rewrite/text-interface.md), [Text](text.md)) | scope |

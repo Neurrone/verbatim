@@ -60,7 +60,7 @@ Kept for debugging:
 The documents and the code's own account:
 
 - [x] `recording.md` says the rule above, and names what is not re-run in one place.
-- [x] The reasons `Why` gives in `crates/verbatim-core-shell-logic/src/outside.rs` say, for each, what a replay does not notice.
+- [x] The reasons `Why` gives in `crates/deterministic/verbatim-core-shell-logic/src/outside.rs` say, for each, what a replay does not notice.
 
 ## Not in this phase
 

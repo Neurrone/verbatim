@@ -39,22 +39,22 @@ crates/verbatim-core-shell/src/core_exit.rs: static INBOX
 crates/verbatim-core-shell/src/shell/recording.rs: Saving.sound
 # reason: the driver and its running job take turns on one thread, and a job's
 # calls that act at once need Core's records.
-crates/verbatim-core/src/machinery/cx.rs: Cx.shared
+crates/deterministic/verbatim-core/src/machinery/cx.rs: Cx.shared
 # reason: a started entry's turn is shared by its job's context and the
 # reducer, on one thread, so a job's calls act on its own turn and no lookup
 # of the front can miss it; it replaces the queue's shared running job.
-crates/verbatim-core/src/machinery/queue/turn.rs: Front.turn
+crates/deterministic/verbatim-core/src/machinery/queue/turn.rs: Front.turn
 # reason: the reducer and a job's context share Core's records on one
 # thread, taking turns, since a job's calls that act at once need them.
-crates/verbatim-core/src/machinery/reducer.rs: Reducer.shared
+crates/deterministic/verbatim-core/src/machinery/reducer.rs: Reducer.shared
 # reason: serde's derives pass no context to a field, so a save's table of
 # shared records and what a restore supplies are a scope of the saving
 # thread's, set for the one call and cleared as it ends.
-crates/verbatim-core/src/machinery/saved.rs: static SCOPE
+crates/deterministic/verbatim-core/src/machinery/saved.rs: static SCOPE
 # reason: the renames of classes that are part of the build, parsed once and
 # never written, for what names a class with no window to judge: they are no
 # copy of the rules in force, which Core's generations own.
-crates/verbatim-extension-rules/src/built_in.rs: static RULES
+crates/deterministic/verbatim-extension-rules/src/built_in.rs: static RULES
 # reason: the guardian's ring, which no parent holds for it, is shared by its
 # writers and its copier, and by the save of its rest as it quits.
 crates/verbatim-guardian/src/recording.rs: GuardianRecording.ring
@@ -133,19 +133,19 @@ crates/verbatim-process/src/port_queue.rs: Shared.items, Shared.open, Shared.pos
 # bench and by every worker's channel.
 # What its threads and callbacks handed its root, until the root takes it, is
 # the bench's too, one list that each sink names.
-crates/verbatim-reader-rules/src/bench.rs: Bench.did, Bench.posted, Channel.did, Channel.posted, Handed.0
+crates/deterministic/verbatim-reader-rules/src/bench.rs: Bench.did, Bench.posted, Channel.did, Channel.posted, Handed.0
 # reason: the hook thread's refusals, changed between two callbacks by the thread
 # that every one of its hooks' sinks reads them on: Windows calls a sink with nothing of
 # its caller's, so they cannot be passed to it.
-crates/verbatim-reader-rules/src/callbacks.rs: Refusing.0
+crates/deterministic/verbatim-reader-rules/src/callbacks.rs: Refusing.0
 # reason: the reader rules' rig's checks that a root releases no element as
 # it steps, and that no element in transit is dropped on its way, which a
 # drop can be told only through the thread.
-crates/verbatim-reader-rules/src/rig.rs: static RELEASED, static STRAYED
+crates/deterministic/verbatim-reader-rules/src/rig.rs: static RELEASED, static STRAYED
 # reason: serde's derives pass no context to a field, so whether a save or
 # a restore is under way, and the stray a restore supplies, are a scope of
 # the saving thread's, set for the one call and cleared as it ends.
-crates/verbatim-reader-rules/src/saved.rs: static SCOPE
+crates/deterministic/verbatim-reader-rules/src/saved.rs: static SCOPE
 # reason: why a copier's copying ended,
 # which it alone sets and its process looks at; the copier may be stuck in a
 # write, so no message or lock that either waits for can carry it. How far it
@@ -230,12 +230,12 @@ crates/verbatim-synth-host/src/lib.rs: Host.broken, Host.commands, Host.replies
 # reason: ANOTHER is a second subscriber that only has to exist, and Lines
 # holds a closure's lines for the one thread that runs it: a subscriber must
 # be `Sync`, and `tracing` calls it by shared reference.
-crates/verbatim-test-log/src/lib.rs: Lines.0, static ANOTHER
+crates/deterministic/verbatim-test-log/src/lib.rs: Lines.0, static ANOTHER
 # reason: NEXT numbers a process's test folders, so that no name is used twice: the
 # tests that take a number share nothing but the process, so nothing could
 # hand the count from one to the next.
 crates/verbatim-test-temp/src/lib.rs: static NEXT
-crates/verbatim-text/src/lib.rs: static JIEBA
+crates/deterministic/verbatim-text/src/lib.rs: static JIEBA
 crates/verbatim-uia-rops/src/operation.rs: Program.verified, ProgramCache.programs, static BUILT, static CHECKED, static COUNTS
 crates/verbatim-uia/src/client/setup.rs: static SETUP
 crates/verbatim-uia/src/com.rs: static CALLBACK_THREAD_NAMED
@@ -255,7 +255,7 @@ crates/verbatim-win32/src/window.rs: static FUNCTION, static FUNCTION
 # of each one's trace, which UI Automation's threads and the hook thread each
 # take the next of as the platform enters their sink, before its `delivered`
 # line is written, with no thread between them to number for them.
-crates/verbatim-windows-calls/src/api/callback/sinks.rs: EventNumbers.0
+crates/deterministic/verbatim-windows-calls/src/api/callback/sinks.rs: EventNumbers.0
 # reason: that a thread has one `LiveTurns` is a fact of the thread, which no
 # value handed to it can hold: two callers on it know nothing of each other.
-crates/verbatim-windows-calls/src/api/turn.rs: static OPENED
+crates/deterministic/verbatim-windows-calls/src/api/turn.rs: static OPENED
