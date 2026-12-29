@@ -40,8 +40,8 @@ impl OfElement for props::Value {
         let class = text_of(cached.ask(uia::CLASS_NAME).or_fail()?);
         let control_type = number_of(&cached.ask(uia::CONTROL_TYPE).or_fail()?);
         let looping = class.contains("LoopingSelector");
-        let selector = control_type == Some(uia::COMBO_BOX_TYPE)
-            || (control_type == Some(uia::LIST_TYPE) && looping);
+        let selector = control_type == Some(uia::control_type::COMBO_BOX)
+            || (control_type == Some(uia::control_type::LIST) && looping);
         if selector && cached.lacks_value_pattern()? {
             return from.selected_name();
         }
@@ -77,7 +77,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     /// (`ProgressBar`, 2933 to 2952), or any other's `Value` pattern's, else its
     /// `RangeValue` pattern's as a whole number (2358 to 2375).
     fn value(&mut self, control_type: Option<i32>) -> Call<Option<String>> {
-        if control_type == Some(uia::PROGRESS_BAR_TYPE) {
+        if control_type == Some(uia::control_type::PROGRESS_BAR) {
             let Some(range) = real_of(&self.ask(uia::RANGE_VALUE).or_fail()?) else {
                 return Ok(given_text(self.ask(uia::VALUE).or_fail()?));
             };

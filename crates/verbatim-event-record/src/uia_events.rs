@@ -3,6 +3,7 @@
 //! call, and no call into a provider that has gone.
 
 use std::sync::Arc;
+use verbatim_windows_calls::api::uia::numbers::control_type;
 
 use serde_json::{Value, json};
 use verbatim_uia::{
@@ -362,55 +363,9 @@ fn value_of(value: &VARIANT) -> Option<Value> {
 }
 
 /// The name of a UI Automation control type id, or its number for one
-/// this table has not heard of.
+/// that has none.
 fn control_type_name(id: i32) -> String {
-    const NAMES: [&str; 41] = [
-        "Button",
-        "Calendar",
-        "CheckBox",
-        "ComboBox",
-        "Edit",
-        "Hyperlink",
-        "Image",
-        "ListItem",
-        "List",
-        "Menu",
-        "MenuBar",
-        "MenuItem",
-        "ProgressBar",
-        "RadioButton",
-        "ScrollBar",
-        "Slider",
-        "Spinner",
-        "StatusBar",
-        "Tab",
-        "TabItem",
-        "Text",
-        "ToolBar",
-        "ToolTip",
-        "Tree",
-        "TreeItem",
-        "Custom",
-        "Group",
-        "Thumb",
-        "DataGrid",
-        "DataItem",
-        "Document",
-        "SplitButton",
-        "Window",
-        "Pane",
-        "Header",
-        "HeaderItem",
-        "Table",
-        "TitleBar",
-        "Separator",
-        "SemanticZoom",
-        "AppBar",
-    ];
-    usize::try_from(id - 50000)
-        .ok()
-        .and_then(|index| NAMES.get(index))
-        .map_or_else(|| id.to_string(), |name| (*name).to_owned())
+    control_type::name(id).map_or_else(|| id.to_string(), str::to_owned)
 }
 
 /// The name a line gives property `id`, its number for one not in the table.

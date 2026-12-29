@@ -217,7 +217,10 @@ fn a_progress_bars_value_is_its_range_as_a_percentage() {
     let bar = |range: Value, low: Value, high: Value| {
         one(
             &[
-                (uia::CONTROL_TYPE, Value::I4(uia::PROGRESS_BAR_TYPE)),
+                (
+                    uia::CONTROL_TYPE,
+                    Value::I4(uia::control_type::PROGRESS_BAR),
+                ),
                 (VALUE_VALUE, text("busy")),
                 (uia::RANGE_VALUE, range),
                 (uia::RANGE_MINIMUM, low),

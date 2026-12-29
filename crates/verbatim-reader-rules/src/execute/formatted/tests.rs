@@ -16,7 +16,7 @@ use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as RangeUnit, UiaPrope
 
 use super::super::calls_tests::Reader;
 use super::super::steps_tests::{focus, focuses_document};
-use super::attributes::{FONT_WEIGHT, ids};
+use super::attributes::ids;
 use super::formatted;
 use super::list::{Ended, List};
 use crate::platform::{CallError, Value};
@@ -25,6 +25,7 @@ use crate::text::{Unit, small};
 use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::MAX_CHUNK_BYTES;
 use verbatim_model::objects::ElementKey;
+use verbatim_windows_calls::api::uia::numbers::attribute::FONT_WEIGHT;
 
 const CACHE: &[UiaPropertyId] = &[NATIVE_WINDOW];
 /// The line the tests read.

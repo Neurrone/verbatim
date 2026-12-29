@@ -27,9 +27,10 @@ fn a_consoles_provider_is_used_only_when_it_reports_formatting() {
     use verbatim_windows_calls::api::uia::{ConditionValue, TreeStep};
     use verbatim_windows_calls::utf16::Utf16;
 
-    use super::{AUTOMATION_ID_TEXT_AREA, FONT_NAME, probe};
+    use super::{AUTOMATION_ID_TEXT_AREA, probe};
     use crate::platform::{CallError, Condition, GoneBy, WindowNow};
     use crate::scripted::{Scripted, el, scripted, scripted_listener, window_now};
+    use verbatim_windows_calls::api::uia::numbers::attribute::FONT_NAME;
 
     let console = WindowHandle::of::<40>();
     let facts = Some(WindowNow {

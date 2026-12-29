@@ -3,6 +3,7 @@
 //! on an element names what the element was, not only what it lacked.
 
 use std::fmt;
+use verbatim_windows_calls::api::uia::numbers::control_type;
 
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, UIA_IsInvokePatternAvailablePropertyId,
@@ -95,26 +96,6 @@ impl ElementFacts {
     }
 }
 
-/// UI Automation's name for the control type `id`
-/// (`UIAutomationClient.h`, `UIA_*ControlTypeId`), for the types a
-/// harness's element is likely to be.
-fn control_type_name(id: i32) -> Option<&'static str> {
-    Some(match id {
-        50000 => "Button",
-        50003 => "ComboBox",
-        50004 => "Edit",
-        50007 => "ListItem",
-        50008 => "List",
-        50011 => "MenuItem",
-        50020 => "Text",
-        50025 => "Custom",
-        50030 => "Document",
-        50032 => "Window",
-        50033 => "Pane",
-        _ => return None,
-    })
-}
-
 impl fmt::Display for ElementFacts {
     /// `control type Edit (50004), framework "Win32", class "Edit", name
     /// "a", pid 1234, window 0x1a2b, patterns Text Value; not Invoke`, each
@@ -122,7 +103,7 @@ impl fmt::Display for ElementFacts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("control type ")?;
         match &self.control_type {
-            Ok(id) => match control_type_name(*id) {
+            Ok(id) => match control_type::name(*id) {
                 Some(name) => write!(f, "{name} ({id})")?,
                 None => write!(f, "{id}")?,
             },

@@ -184,7 +184,7 @@ fn values() -> Vec<Row> {
     let has_pattern = |has| (uia::IS_VALUE_PATTERN_AVAILABLE, Value::Bool(has));
     let slider = [of_type(50015), (uia::RANGE_VALUE, Value::R8(50.0))];
     let bar = [
-        of_type(uia::PROGRESS_BAR_TYPE),
+        of_type(uia::control_type::PROGRESS_BAR),
         (uia::VALUE, text("busy")),
         (uia::RANGE_VALUE, Value::R8(5.0)),
         (uia::RANGE_MINIMUM, Value::R8(0.0)),

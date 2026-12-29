@@ -215,7 +215,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                     },
             )),
             UiaConversion::ControlType => Some(PropertyValue::Integer(
-                number_of(&self.ask(first).or_fail()?).unwrap_or(uia::CUSTOM_TYPE),
+                number_of(&self.ask(first).or_fail()?).unwrap_or(uia::control_type::CUSTOM),
             )),
             // NVDA catches no failure of it, and a landmark that is none is 0
             // (`NVDAObjects/UIA/web.py` 421 to 423).

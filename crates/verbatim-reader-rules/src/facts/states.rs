@@ -98,7 +98,7 @@ impl OfCache for props::States {
         );
         // 2084 to 2099.
         let comment = match from.ask(uia::ANNOTATION_TYPES).or_unset()? {
-            Value::I4s(types) => types.contains(&uia::COMMENT_ANNOTATION),
+            Value::I4s(types) => types.contains(&uia::annotation::COMMENT),
             Value::Absent
             | Value::Bool(_)
             | Value::I4(_)
@@ -185,7 +185,9 @@ impl<P: Apis> Uia<'_, P> {
             return Ok(answered(told, taken)?.unwrap_or(false));
         }
         let attribute = match self.platform.document(self.element) {
-            Ok(Some(document)) => self.platform.attribute(&document, uia::IS_READ_ONLY),
+            Ok(Some(document)) => self
+                .platform
+                .attribute(&document, uia::attribute::IS_READ_ONLY),
             Ok(None) => return Ok(false),
             Err(error) => Err(error),
         };

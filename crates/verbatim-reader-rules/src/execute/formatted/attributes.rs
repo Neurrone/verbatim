@@ -10,40 +10,14 @@ use verbatim_windows_calls::api::uia::UiaAttributeId;
 
 use crate::answers::Attribute;
 use crate::platform::Value;
-use crate::values::uia::CULTURE;
-
-const BACKGROUND_COLOR: UiaAttributeId = UiaAttributeId(40001);
-const BULLET_STYLE: UiaAttributeId = UiaAttributeId(40002);
-const FONT_NAME: UiaAttributeId = UiaAttributeId(40005);
-const FONT_SIZE: UiaAttributeId = UiaAttributeId(40006);
-pub(super) const FONT_WEIGHT: UiaAttributeId = UiaAttributeId(40007);
-const FOREGROUND_COLOR: UiaAttributeId = UiaAttributeId(40008);
-const ALIGNMENT: UiaAttributeId = UiaAttributeId(40009);
-const INDENT_FIRST_LINE: UiaAttributeId = UiaAttributeId(40010);
-const INDENT_LEADING: UiaAttributeId = UiaAttributeId(40011);
-const INDENT_TRAILING: UiaAttributeId = UiaAttributeId(40012);
-const IS_ITALIC: UiaAttributeId = UiaAttributeId(40014);
-const IS_SUBSCRIPT: UiaAttributeId = UiaAttributeId(40016);
-const IS_SUPERSCRIPT: UiaAttributeId = UiaAttributeId(40017);
-const STRIKETHROUGH_STYLE: UiaAttributeId = UiaAttributeId(40026);
-const UNDERLINE_STYLE: UiaAttributeId = UiaAttributeId(40030);
-pub(super) const ANNOTATION_TYPES: UiaAttributeId = UiaAttributeId(40031);
-const STYLE_NAME: UiaAttributeId = UiaAttributeId(40033);
-pub(super) const STYLE_ID: UiaAttributeId = UiaAttributeId(40034);
-pub(super) const LINK: UiaAttributeId = UiaAttributeId(40035);
-const LINE_SPACING: UiaAttributeId = UiaAttributeId(40040);
-
-/// `StyleId_Heading1`, whose next eight are the other levels'.
-const HEADING_1: i32 = 70001;
-
-/// UI Automation's annotation types.
-mod annotation {
-    pub(super) const SPELLING_ERROR: i32 = 60001;
-    pub(super) const GRAMMAR_ERROR: i32 = 60002;
-    pub(super) const COMMENT: i32 = 60003;
-    pub(super) const INSERTION: i32 = 60011;
-    pub(super) const DELETION: i32 = 60012;
-}
+use verbatim_windows_calls::api::uia::numbers::annotation;
+use verbatim_windows_calls::api::uia::numbers::attribute::{
+    ALIGNMENT, ANNOTATION_TYPES, BACKGROUND_COLOR, BULLET_STYLE, CULTURE, FONT_NAME, FONT_SIZE,
+    FONT_WEIGHT, FOREGROUND_COLOR, INDENT_FIRST_LINE, INDENT_LEADING, INDENT_TRAILING, IS_ITALIC,
+    IS_SUBSCRIPT, IS_SUPERSCRIPT, LINE_SPACING, LINK, STRIKETHROUGH_STYLE, STYLE_ID, STYLE_NAME,
+    UNDERLINE_STYLE,
+};
+use verbatim_windows_calls::api::uia::numbers::style::HEADING_1;
 
 /// The attributes `asked` is read from, with the language's, which is always
 /// asked, in one order for one set, as they are a recorded call's argument.

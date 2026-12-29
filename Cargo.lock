@@ -1886,6 +1886,7 @@ dependencies = [
  "verbatim-process",
  "verbatim-test-temp",
  "verbatim-uia",
+ "verbatim-windows-calls",
  "windows",
  "windows-core",
  "workspace-hack",
@@ -2119,6 +2120,7 @@ dependencies = [
  "verbatim-process",
  "verbatim-uia",
  "verbatim-win32",
+ "verbatim-windows-calls",
  "windows",
  "workspace-hack",
 ]

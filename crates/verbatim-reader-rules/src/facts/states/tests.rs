@@ -351,9 +351,11 @@ fn a_texts_document_is_asked_by_one_program() {
     let calls = |script: &mut Script| {
         let document = Ok::<_, CallError>(Some(el("document")));
         let only = Ok::<_, CallError>(Value::Bool(true));
-        script
-            .document(el("e"), document)
-            .attribute(el("document"), uia::IS_READ_ONLY, only);
+        script.document(el("e"), document).attribute(
+            el("document"),
+            uia::attribute::IS_READ_ONLY,
+            only,
+        );
     };
     assert_eq!(read(failed, calls), (only(), 4));
 }
@@ -512,7 +514,7 @@ fn a_text_is_read_only_as_its_value_says_else_as_its_document_does() {
             script
                 .world()
                 .document(el("e"), Ok::<_, CallError>(Some(el("document"))))
-                .attribute(el("document"), uia::IS_READ_ONLY, attribute);
+                .attribute(el("document"), uia::attribute::IS_READ_ONLY, attribute);
         }
         let read = by_worker(&mut script, &[PropertyId::States]);
         assert!(script.world().done(), "{script:?}");

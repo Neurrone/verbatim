@@ -21,12 +21,13 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::super::super::calls_tests::Reader;
 use super::super::super::steps_tests::{focus, focuses_document};
-use super::super::attributes::{FONT_WEIGHT, ids};
+use super::super::attributes::ids;
 use super::{CACHE, formats, key, said};
 use crate::platform::Value;
 use crate::programs::table;
 use crate::scripted::el;
 use crate::values::uia::NATIVE_WINDOW;
+use verbatim_windows_calls::api::uia::numbers::attribute::FONT_WEIGHT;
 
 /// What one run answered.
 #[derive(Clone, Copy)]

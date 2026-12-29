@@ -358,7 +358,7 @@ fn a_texts_controls_are_read_by_raw_calls() {
         let around = around.or_fail().expect("its id");
         assert_eq!(around, Value::Text("fruit".to_owned()));
 
-        let asked = vec![WEIGHT, STRIKETHROUGH, uia::IS_READ_ONLY];
+        let asked = vec![WEIGHT, STRIKETHROUGH, uia::attribute::IS_READ_ONLY];
         for (range, weight) in [(&whole, Value::Mixed), (&inside, Value::I4(400))] {
             let values = api.attribute_values(range, &asked);
             let values = values.expect("made").expect("a read");

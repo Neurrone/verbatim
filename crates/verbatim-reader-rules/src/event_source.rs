@@ -5,28 +5,9 @@
 
 use verbatim_protocol::peer::EventKind;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::uia::numbers::event;
 
 use crate::values::uia;
-
-/// UI Automation event ids, the numbers UI Automation's headers give them.
-mod uia_event {
-    pub(super) const MENU_OPENED: i32 = 20003;
-    pub(super) const PROPERTY_CHANGED: i32 = 20004;
-    pub(super) const FOCUS_CHANGED: i32 = 20005;
-    pub(super) const ELEMENT_SELECTED: i32 = 20012;
-    pub(super) const TEXT_SELECTION_CHANGED: i32 = 20014;
-    pub(super) const TEXT_CHANGED: i32 = 20015;
-    pub(super) const WINDOW_OPENED: i32 = 20016;
-    pub(super) const TOOL_TIP_OPENED: i32 = 20000;
-    pub(super) const LAYOUT_INVALIDATED: i32 = 20008;
-    pub(super) const ADDED_TO_SELECTION: i32 = 20010;
-    pub(super) const REMOVED_FROM_SELECTION: i32 = 20011;
-    pub(super) const SYSTEM_ALERT: i32 = 20023;
-    pub(super) const LIVE_REGION_CHANGED: i32 = 20024;
-    pub(super) const DRAG_START: i32 = 20026;
-    pub(super) const DRAG_CANCEL: i32 = 20027;
-    pub(super) const DRAG_COMPLETE: i32 = 20028;
-}
 
 /// The interface event a kind comes from, a UI Automation event by the
 /// number UI Automation gives it.
@@ -93,27 +74,27 @@ pub const fn source(kind: EventKind) -> Source {
         | EventKind::ConsoleUpdateSimple
         | EventKind::ConsoleUpdateScroll
         | EventKind::ConsoleLayout => Source::WinEvent,
-        EventKind::UiaMenuOpened => Source::Uia(uia_event::MENU_OPENED),
-        EventKind::UiaElementSelected => Source::Uia(uia_event::ELEMENT_SELECTED),
-        EventKind::UiaWindowOpened => Source::Uia(uia_event::WINDOW_OPENED),
+        EventKind::UiaMenuOpened => Source::Uia(event::MENU_OPENED),
+        EventKind::UiaElementSelected => Source::Uia(event::ELEMENT_SELECTED),
+        EventKind::UiaWindowOpened => Source::Uia(event::WINDOW_OPENED),
         EventKind::UiaNotification => Source::UiaNotification,
         EventKind::UiaProgress => Source::UiaPropertyOf(uia::RANGE_VALUE),
-        EventKind::UiaSelectionAdded => Source::Uia(uia_event::ADDED_TO_SELECTION),
-        EventKind::UiaSelectionRemoved => Source::Uia(uia_event::REMOVED_FROM_SELECTION),
-        EventKind::UiaLiveRegionChanged => Source::Uia(uia_event::LIVE_REGION_CHANGED),
-        EventKind::UiaToolTipOpened => Source::Uia(uia_event::TOOL_TIP_OPENED),
-        EventKind::UiaSystemAlert => Source::Uia(uia_event::SYSTEM_ALERT),
-        EventKind::UiaLayoutInvalidated => Source::Uia(uia_event::LAYOUT_INVALIDATED),
-        EventKind::UiaDragStarted => Source::Uia(uia_event::DRAG_START),
-        EventKind::UiaDragCancelled => Source::Uia(uia_event::DRAG_CANCEL),
-        EventKind::UiaDragCompleted => Source::Uia(uia_event::DRAG_COMPLETE),
+        EventKind::UiaSelectionAdded => Source::Uia(event::ADDED_TO_SELECTION),
+        EventKind::UiaSelectionRemoved => Source::Uia(event::REMOVED_FROM_SELECTION),
+        EventKind::UiaLiveRegionChanged => Source::Uia(event::LIVE_REGION_CHANGED),
+        EventKind::UiaToolTipOpened => Source::Uia(event::TOOL_TIP_OPENED),
+        EventKind::UiaSystemAlert => Source::Uia(event::SYSTEM_ALERT),
+        EventKind::UiaLayoutInvalidated => Source::Uia(event::LAYOUT_INVALIDATED),
+        EventKind::UiaDragStarted => Source::Uia(event::DRAG_START),
+        EventKind::UiaDragCancelled => Source::Uia(event::DRAG_CANCEL),
+        EventKind::UiaDragCompleted => Source::Uia(event::DRAG_COMPLETE),
         EventKind::UiaDragEffect => Source::UiaPropertyOf(uia::DRAG_DROP_EFFECT),
         EventKind::UiaDropTargetEffect => Source::UiaPropertyOf(uia::DROP_TARGET_EFFECT),
         EventKind::UiaActiveTextPosition => Source::UiaActiveTextPosition,
-        EventKind::UiaPropertyChanged => Source::Uia(uia_event::PROPERTY_CHANGED),
-        EventKind::UiaTextChanged => Source::Uia(uia_event::TEXT_CHANGED),
-        EventKind::UiaTextSelectionChanged => Source::Uia(uia_event::TEXT_SELECTION_CHANGED),
-        EventKind::UiaFocus => Source::Uia(uia_event::FOCUS_CHANGED),
+        EventKind::UiaPropertyChanged => Source::Uia(event::PROPERTY_CHANGED),
+        EventKind::UiaTextChanged => Source::Uia(event::TEXT_CHANGED),
+        EventKind::UiaTextSelectionChanged => Source::Uia(event::TEXT_SELECTION_CHANGED),
+        EventKind::UiaFocus => Source::Uia(event::FOCUS_CHANGED),
         EventKind::TerminalChanged => Source::TerminalSignals,
         EventKind::HungWindow => Source::HungWindow,
     }

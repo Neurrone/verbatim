@@ -18,8 +18,9 @@ mod windows;
 use verbatim_model::Role;
 use verbatim_model::class::Class;
 use verbatim_model::objects::ProviderAnswer;
+use verbatim_windows_calls::api::uia::ConditionValue;
 use verbatim_windows_calls::api::uia::TreeStep;
-use verbatim_windows_calls::api::uia::{ConditionValue, UiaAttributeId};
+use verbatim_windows_calls::api::uia::numbers::attribute::FONT_NAME;
 use verbatim_windows_calls::utf16::Utf16;
 
 use std::collections::BTreeMap;
@@ -349,9 +350,6 @@ fn usable<P: Apis>(platform: &mut Platform<P>, window: &SeenWindow) -> Read<bool
 
 /// The automation id of a console's text area.
 const AUTOMATION_ID_TEXT_AREA: &str = "Text Area";
-
-/// `UIA_FontNameAttributeId`.
-const FONT_NAME: UiaAttributeId = UiaAttributeId(40005);
 
 /// Whether a console's UI Automation provider is complete enough to read it
 /// by, NVDA's default `winConsoleImplementation` (`UIAHandler/utils.py`

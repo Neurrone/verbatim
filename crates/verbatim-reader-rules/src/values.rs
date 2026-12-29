@@ -41,19 +41,9 @@ pub(crate) use uia_values::{Cached, Told, Uia, answered, flag_of, number_of, tex
 
 /// UI Automation's numbers for the properties the rules name.
 pub mod uia {
-    #![expect(missing_docs, reason = "each is UI Automation's own name")]
     pub use verbatim_windows_calls::api::uia::numbers::property::*;
+    pub use verbatim_windows_calls::api::uia::numbers::{annotation, attribute, control_type};
     pub use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
-    pub const COMBO_BOX_TYPE: i32 = 50003;
-    pub const LIST_TYPE: i32 = 50008;
-    pub const PROGRESS_BAR_TYPE: i32 = 50012;
-    pub const CUSTOM_TYPE: i32 = 50025;
-    /// `AnnotationType_Comment`.
-    pub const COMMENT_ANNOTATION: i32 = 60003;
-    /// The text attribute of a range's language.
-    pub const CULTURE: UiaAttributeId = UiaAttributeId(40004);
-    /// The text attribute of whether a range can be changed.
-    pub const IS_READ_ONLY: UiaAttributeId = UiaAttributeId(40015);
 }
 
 /// An object, in the interface it is read through.

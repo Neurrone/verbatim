@@ -2,58 +2,52 @@
 //! MSAA's and `IAccessible2`'s numbers.
 
 use verbatim_model::{Role, State, StateSet};
+use verbatim_windows_calls::api::uia::numbers::control_type;
 
-/// NVDA's `UIAControlTypesToNVDARoles`, from control type 50000 up.
+/// NVDA's `UIAControlTypesToNVDARoles`. A control type with no role in that table, a
+/// custom control's among them, is an unknown one there.
 pub(crate) fn role_of_type(control_type: i32) -> Role {
-    const ROLES: [Role; 39] = [
-        Role::Button,
-        Role::Calendar,
-        Role::CheckBox,
-        Role::ComboBox,
-        Role::EditableText,
-        Role::Link,
-        Role::Graphic,
-        Role::ListItem,
-        Role::List,
-        Role::Menu,
-        Role::MenuBar,
-        Role::MenuItem,
-        Role::ProgressBar,
-        Role::RadioButton,
-        Role::ScrollBar,
-        Role::Slider,
-        Role::SpinButton,
-        Role::StatusBar,
-        Role::TabControl,
-        Role::Tab,
-        Role::StaticText,
-        Role::ToolBar,
-        Role::ToolTip,
-        Role::Tree,
-        Role::TreeItem,
-        Role::Unknown,
-        Role::Group,
-        Role::Thumb,
-        Role::DataGrid,
-        Role::DataItem,
-        Role::Document,
-        Role::SplitButton,
-        Role::Window,
-        Role::Pane,
-        Role::Header,
-        Role::HeaderItem,
-        Role::Table,
-        Role::TitleBar,
-        Role::Separator,
-    ];
-    let place = control_type
-        .checked_sub(50000)
-        .and_then(|place| usize::try_from(place).ok());
-    // A control type with no role in NVDA's table is an unknown one there.
-    place
-        .and_then(|place| ROLES.get(place))
-        .copied()
-        .unwrap_or(Role::Unknown)
+    match control_type {
+        control_type::BUTTON => Role::Button,
+        control_type::CALENDAR => Role::Calendar,
+        control_type::CHECK_BOX => Role::CheckBox,
+        control_type::COMBO_BOX => Role::ComboBox,
+        control_type::EDIT => Role::EditableText,
+        control_type::HYPERLINK => Role::Link,
+        control_type::IMAGE => Role::Graphic,
+        control_type::LIST_ITEM => Role::ListItem,
+        control_type::LIST => Role::List,
+        control_type::MENU => Role::Menu,
+        control_type::MENU_BAR => Role::MenuBar,
+        control_type::MENU_ITEM => Role::MenuItem,
+        control_type::PROGRESS_BAR => Role::ProgressBar,
+        control_type::RADIO_BUTTON => Role::RadioButton,
+        control_type::SCROLL_BAR => Role::ScrollBar,
+        control_type::SLIDER => Role::Slider,
+        control_type::SPINNER => Role::SpinButton,
+        control_type::STATUS_BAR => Role::StatusBar,
+        control_type::TAB => Role::TabControl,
+        control_type::TAB_ITEM => Role::Tab,
+        control_type::TEXT => Role::StaticText,
+        control_type::TOOL_BAR => Role::ToolBar,
+        control_type::TOOL_TIP => Role::ToolTip,
+        control_type::TREE => Role::Tree,
+        control_type::TREE_ITEM => Role::TreeItem,
+        control_type::GROUP => Role::Group,
+        control_type::THUMB => Role::Thumb,
+        control_type::DATA_GRID => Role::DataGrid,
+        control_type::DATA_ITEM => Role::DataItem,
+        control_type::DOCUMENT => Role::Document,
+        control_type::SPLIT_BUTTON => Role::SplitButton,
+        control_type::WINDOW => Role::Window,
+        control_type::PANE => Role::Pane,
+        control_type::HEADER => Role::Header,
+        control_type::HEADER_ITEM => Role::HeaderItem,
+        control_type::TABLE => Role::Table,
+        control_type::TITLE_BAR => Role::TitleBar,
+        control_type::SEPARATOR => Role::Separator,
+        _ => Role::Unknown,
+    }
 }
 
 /// `transformRoleStates`: a half-checked progress bar shows activity.

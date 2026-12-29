@@ -6,11 +6,12 @@ use verbatim_model::MAX_CHUNK_BYTES;
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit, TreeStep};
 
-use super::super::attributes::{FONT_WEIGHT, ids};
+use super::super::attributes::ids;
 use super::{CACHE, END, LINE, Point, START, formats, key, lines, read, units, weighs};
 use crate::platform::{CallError, Condition, Value};
 use crate::scripted::{Script, el, most};
 use crate::values::uia::NATIVE_WINDOW;
+use verbatim_windows_calls::api::uia::numbers::attribute::FONT_WEIGHT;
 use verbatim_windows_calls::failure::AppFailure;
 
 /// The weight of a run.
