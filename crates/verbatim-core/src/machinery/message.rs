@@ -30,7 +30,7 @@ impl Entry for Job {
 
     fn run(self, mut cx: Cx) -> Running {
         Box::pin(async move {
-            cx.say([Span::new(self.0)]);
+            cx.say([Span::of(self.0)]);
             Ok(())
         })
     }

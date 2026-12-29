@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use verbatim_model::property::Plain;
 use verbatim_model::{
-    CallerUtteranceId, Message, Phrase, Role, SegmentContent, SpeechMark, State, TraceId,
+    CallerUtteranceId, Message, Phrase, Piece, Role, SegmentContent, SpeechMark, State, TraceId,
     UtteranceId, UtteranceSegment,
 };
 
@@ -13,14 +13,17 @@ use crate::core::NotSend;
 use crate::features::Job;
 
 /// A part of what an utterance says, which the speech process puts into words.
-/// A feature that needs another kind of [`SegmentContent`] adds its constructor
-/// here. None makes a mark, since only [`Speech::at_mark`] and
+/// The kinds that features say most have a constructor, and any other is said by
+/// [`Span::of`]. None is a mark, since [`SegmentContent`] has none and only [`Speech::at_mark`] and
 /// [`Marked::then_mark`] give one its job.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span(UtteranceSegment);
 
 impl Span {
-    pub(super) const fn new(content: SegmentContent) -> Self {
+    /// What `content` says.
+    #[must_use]
+    pub const fn of(content: SegmentContent) -> Self {
+        let content = Piece::Said(content);
         let language = None;
         Self(UtteranceSegment { content, language })
     }
@@ -28,92 +31,92 @@ impl Span {
     /// Text of no other kind.
     #[must_use]
     pub fn text(text: impl Into<String>) -> Self {
-        Self::new(SegmentContent::Text(text.into()))
+        Self::of(SegmentContent::Text(text.into()))
     }
 
     /// An object's name.
     #[must_use]
     pub fn label(label: impl Into<String>) -> Self {
-        Self::new(SegmentContent::Label(label.into()))
+        Self::of(SegmentContent::Label(label.into()))
     }
 
     /// An object's value.
     #[must_use]
     pub fn value(value: impl Into<String>) -> Self {
-        Self::new(SegmentContent::Value(value.into()))
+        Self::of(SegmentContent::Value(value.into()))
     }
 
     /// A property of an object that is said by no rule, with `value`.
     #[must_use]
     pub fn plain(property: Plain, value: impl Into<String>) -> Self {
-        Self::new(property.content(value.into()))
+        Self::of(property.content(value.into()))
     }
 
     /// An object's keyboard shortcut.
     #[must_use]
     pub fn shortcut(shortcut: impl Into<String>) -> Self {
-        Self::new(SegmentContent::Shortcut(shortcut.into()))
+        Self::of(SegmentContent::Shortcut(shortcut.into()))
     }
 
     /// An object's role.
     #[must_use]
     pub const fn role(role: Role) -> Self {
-        Self::new(SegmentContent::Role(role))
+        Self::of(SegmentContent::Role(role))
     }
 
     /// A state an object has.
     #[must_use]
     pub const fn state(state: State) -> Self {
-        Self::new(SegmentContent::State(state))
+        Self::of(SegmentContent::State(state))
     }
 
     /// A state an object lacks, as in "not selected".
     #[must_use]
     pub const fn lacks(state: State) -> Self {
-        Self::new(SegmentContent::NegatedState(state))
+        Self::of(SegmentContent::NegatedState(state))
     }
 
     /// An object's place in its set, from 1, and the set's size if known.
     #[must_use]
     pub const fn position(position: u32, set_size: Option<u32>) -> Self {
-        Self::new(SegmentContent::Position { position, set_size })
+        Self::of(SegmentContent::Position { position, set_size })
     }
 
     /// An object's level, from 1.
     #[must_use]
     pub const fn level(level: u32) -> Self {
-        Self::new(SegmentContent::Level(level))
+        Self::of(SegmentContent::Level(level))
     }
 
     /// One character, by its name if it has one.
     #[must_use]
     pub fn character(character: impl Into<String>) -> Self {
-        Self::new(SegmentContent::Character(character.into()))
+        Self::of(SegmentContent::Character(character.into()))
     }
 
     /// The description of a character just said, after a pause: an utterance of
     /// its own, which is not said where the character has none.
     #[must_use]
     pub fn delayed_description(character: impl Into<String>) -> Self {
-        Self::new(SegmentContent::DelayedDescription(character.into()))
+        Self::of(SegmentContent::DelayedDescription(character.into()))
     }
 
     /// A key of a shortcut that is one character, by its name if it has one.
     #[must_use]
     pub const fn shortcut_key(key: char) -> Self {
-        Self::new(SegmentContent::ShortcutKey(key))
+        Self::of(SegmentContent::ShortcutKey(key))
     }
 
     /// A phrase of Verbatim's own, such as "blank" for an empty line.
     #[must_use]
     pub const fn message(message: Message) -> Self {
-        Self::new(SegmentContent::Message(message))
+        Self::of(SegmentContent::Message(message))
     }
 
     /// A phrase with a value, such as "52 items".
     #[must_use]
     pub const fn phrase(phrase: Phrase) -> Self {
-        Self::new(SegmentContent::Phrase(phrase))
+        Self::of(SegmentContent::Phrase(phrase))
     }
 
     /// The same, in the language of this BCP 47 tag.
@@ -147,7 +150,10 @@ impl Speech {
     /// Whether it has nothing but empty text, which NVDA's `speak` drops
     /// (`speech/speech.py` 1195 to 1207).
     pub(super) fn is_empty(&self) -> bool {
-        let empty = |part: &UtteranceSegment| part.content.text().is_some_and(str::is_empty);
+        let empty = |part: &UtteranceSegment| match &part.content {
+            Piece::Said(content) => content.text().is_some_and(str::is_empty),
+            Piece::Mark(_) => false,
+        };
         self.0.iter().all(empty)
     }
 }
@@ -199,8 +205,7 @@ impl Marked {
     pub fn then_mark(mut self, job: impl Into<Job>) -> Self {
         let last = self.jobs.back();
         let mark = last.map_or(SpeechMark::FIRST, |(last, _)| last.next());
-        let content = SegmentContent::Mark(mark);
-        self.segments.push(UtteranceSegment::new(content));
+        self.segments.push(UtteranceSegment::new(mark));
         self.jobs.push_back((mark, job.into()));
         self
     }

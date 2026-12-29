@@ -3,7 +3,6 @@
 //! the middle; and each way that recording can be broken, which the replay tells.
 
 use verbatim_config::Rendering;
-use verbatim_model::SegmentContent;
 use verbatim_recording::line::{Checkpoint, Json, Kind, Part, PartName, Recorded, Sent, Take};
 use verbatim_recording::load::{Log, Numbered};
 use verbatim_recording::recorder::carrier::HookStamp;
@@ -72,7 +71,7 @@ fn run() -> Log {
         assert!(posts.send(stamped.into()).is_ok());
     };
     // Three wait together, one of them of several items, for the host to come.
-    let mark = UtteranceSegment::new(SegmentContent::Mark(SpeechMark(1)));
+    let mark = UtteranceSegment::new(SpeechMark(1));
     let marked = vec![
         UtteranceSegment::text("before"),
         mark,

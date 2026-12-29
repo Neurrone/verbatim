@@ -281,7 +281,6 @@ impl Indication {
             | SegmentContent::ShortcutKey(_)
             | SegmentContent::CharacterDescription(_)
             | SegmentContent::DelayedDescription(_)
-            | SegmentContent::Mark(_)
             | SegmentContent::Phrase(_) => return None,
         })
     }

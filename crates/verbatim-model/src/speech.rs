@@ -200,12 +200,6 @@ pub enum SegmentContent {
     /// `getSingleCharDescription`). It is an utterance of its own, and a
     /// character with no description has neither the pause nor the utterance.
     DelayedDescription(String),
-    /// A point in the utterance to report when playback reaches it, which
-    /// say-all moves its position by, as NVDA's say-all moves the caret
-    /// when a line's callback is reached (`nvda/source/speech/sayAll.py`
-    /// 330 to 336 and 372 to 376, `_TextReader.nextLine` and `lineReached`).
-    /// Says nothing.
-    Mark(SpeechMark),
     /// A reader message with values in it, rendered to its localized
     /// wording ("selected hello").
     Phrase(Phrase),
@@ -240,7 +234,6 @@ impl SegmentContent {
             | Self::Column(_)
             | Self::Message(_)
             | Self::ShortcutKey(_)
-            | Self::Mark(_)
             | Self::Phrase(_)
             | Self::Format(_) => None,
         }
@@ -269,7 +262,6 @@ impl SegmentContent {
             | Self::Column(_)
             | Self::Message(_)
             | Self::DelayedDescription(_)
-            | Self::Mark(_)
             | Self::Phrase(_)
             | Self::Format(_) => true,
         }
@@ -329,7 +321,7 @@ pub enum TextFormat {
     NotLink,
 }
 
-/// A mark Core places in an utterance ([`SegmentContent::Mark`]), by its
+/// A mark Core places in an utterance ([`Piece::Mark`]), by its
 /// number there; the speech pipeline reports it back when playback reaches
 /// it, as the same type. Core numbers an utterance's marks in order, from
 /// [`SpeechMark::FIRST`].
@@ -714,11 +706,38 @@ macro_rules! messages {
 
 fixed_messages!(messages);
 
+/// What a segment is: a mark, which only who keeps its job makes, or something said.
+/// It is written as what it holds, with no name of its own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Piece {
+    /// A point in the utterance to report when playback reaches it, which
+    /// say-all moves its position by, as NVDA's say-all moves the caret
+    /// when a line's callback is reached (`nvda/source/speech/sayAll.py`
+    /// 330 to 336 and 372 to 376, `_TextReader.nextLine` and `lineReached`).
+    /// Says nothing.
+    Mark(SpeechMark),
+    /// Something said.
+    #[serde(untagged)]
+    Said(SegmentContent),
+}
+
+impl From<SpeechMark> for Piece {
+    fn from(mark: SpeechMark) -> Self {
+        Self::Mark(mark)
+    }
+}
+
+impl From<SegmentContent> for Piece {
+    fn from(content: SegmentContent) -> Self {
+        Self::Said(content)
+    }
+}
+
 /// One segment of an utterance, with an optional language override.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UtteranceSegment {
-    /// What to speak.
-    pub content: SegmentContent,
+    /// What to speak, or a mark.
+    pub content: Piece,
     /// BCP 47 language tag for this segment, when it differs from the
     /// utterance default; utterances are multilingual end-to-end.
     pub language: Option<String>,
@@ -727,9 +746,9 @@ pub struct UtteranceSegment {
 impl UtteranceSegment {
     /// A segment in the utterance's default language.
     #[must_use]
-    pub fn new(content: SegmentContent) -> Self {
+    pub fn new(content: impl Into<Piece>) -> Self {
         Self {
-            content,
+            content: content.into(),
             language: None,
         }
     }
@@ -801,5 +820,18 @@ mod tests {
         assert_eq!(UtteranceId::PIPELINE_FIRST.caller(), None);
         assert_eq!(CallerUtteranceId::FIRST.id(), UtteranceId(1));
         assert_eq!(CallerUtteranceId::FIRST.next().id(), UtteranceId(2));
+    }
+
+    /// A mark and what is said are written side by side, neither under a name of
+    /// [`Piece`]'s, and each is read back as itself.
+    #[test]
+    fn a_piece_is_written_as_what_it_holds() {
+        for (piece, written) in [
+            (Piece::from(SpeechMark(4)), r#"{"Mark":4}"#),
+            (SegmentContent::Level(2).into(), r#"{"Level":2}"#),
+        ] {
+            assert_eq!(serde_json::to_string(&piece).unwrap(), written);
+            assert_eq!(serde_json::from_str::<Piece>(written).unwrap(), piece);
+        }
     }
 }

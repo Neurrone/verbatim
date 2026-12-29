@@ -635,7 +635,10 @@ fn dropped_stale(utterances: &[UtteranceId]) -> String {
 
 pub(super) fn text(speech: &Speech) -> String {
     let pieces = speech.segments().iter().filter_map(|segment| {
-        let piece = match &segment.content {
+        let verbatim_model::Piece::Said(content) = &segment.content else {
+            return None;
+        };
+        let piece = match content {
             // Text is said as written, joined to the text beside it.
             SegmentContent::Text(text) => return Some((true, text.clone())),
             SegmentContent::Label(text)
@@ -656,7 +659,7 @@ pub(super) fn text(speech: &Speech) -> String {
                 Some(size) => format!("{position} of {size}"),
                 None => format!("{position}"),
             },
-            SegmentContent::Mark(_) | SegmentContent::Format(_) => return None,
+            SegmentContent::Format(_) => return None,
             // Any other is shown as it is, so that a new kind has no arm here.
             other => format!("{other:?}"),
         };

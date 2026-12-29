@@ -115,7 +115,7 @@ fn characters_are_spoken_by_name_description_or_raised_pitch() {
     let utterance = utterance_of(vec![
         UtteranceSegment::new(SegmentContent::Character(",".to_owned())),
         UtteranceSegment::new(SegmentContent::Character("x".to_owned())),
-        UtteranceSegment::new(SegmentContent::Mark(SpeechMark(4))),
+        UtteranceSegment::new(SpeechMark(4)),
         UtteranceSegment::new(SegmentContent::CharacterDescription("b".to_owned())),
         UtteranceSegment::new(SegmentContent::Character("Q".to_owned())),
     ]);

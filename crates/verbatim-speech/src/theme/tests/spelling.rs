@@ -245,16 +245,16 @@ fn one_space_parts_a_character_from_the_text_beside_it() {
 #[test]
 fn the_words_reported_are_the_same_with_and_without_a_character_s_item() {
     let segments = [
-        SegmentContent::Text("one".to_owned()),
-        character("a"),
-        character("B"),
-        character(","),
-        SegmentContent::Mark(SpeechMark(1)),
-        character("c"),
-        SegmentContent::Text("two".to_owned()),
-        SegmentContent::ShortcutKey('F'),
+        UtteranceSegment::new(SegmentContent::Text("one".to_owned())),
+        UtteranceSegment::new(character("a")),
+        UtteranceSegment::new(character("B")),
+        UtteranceSegment::new(character(",")),
+        UtteranceSegment::new(SpeechMark(1)),
+        UtteranceSegment::new(character("c")),
+        UtteranceSegment::new(SegmentContent::Text("two".to_owned())),
+        UtteranceSegment::new(SegmentContent::ShortcutKey('F')),
     ];
-    let utterance = utterance_of(segments.map(UtteranceSegment::new).into());
+    let utterance = utterance_of(segments.into());
     let spelling = told(30, true);
     let text = |spelling| {
         let sequence = plain().flatten(&utterance, UtteranceId(1), spelt(spelling));

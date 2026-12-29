@@ -345,7 +345,7 @@ pub(crate) fn saying(outside: &mut impl Outside, utterance: UtteranceId, speech:
     if let Recording::Quitting(last) = outside.recording()
         && let LastWords::Queued(message) = *last
         && (speech.segments().iter())
-            .any(|segment| segment.content == SegmentContent::Message(message))
+            .any(|segment| segment.content == SegmentContent::Message(message).into())
     {
         *last = LastWords::Said(utterance);
     }

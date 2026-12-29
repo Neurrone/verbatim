@@ -16,7 +16,7 @@ use verbatim_config::{ConfigStore, Indication, Rendering, Settings};
 use verbatim_i18n::{FluentLanguageLoader, Language};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{
-    CallerUtteranceId, Earcon, KeySeq, SegmentContent, SpeechPriority, TraceId, Utterance,
+    CallerUtteranceId, Earcon, KeySeq, Piece, SegmentContent, SpeechPriority, TraceId, Utterance,
     UtteranceId, UtteranceSegment,
 };
 use verbatim_windows_calls::api::route::Route;
@@ -314,7 +314,7 @@ impl Renderer {
         let describes = matches!(
             segments.as_slice(),
             [UtteranceSegment {
-                content: SegmentContent::DelayedDescription(_),
+                content: Piece::Said(SegmentContent::DelayedDescription(_)),
                 ..
             }]
         );

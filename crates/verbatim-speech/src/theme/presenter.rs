@@ -9,7 +9,9 @@ use verbatim_i18n::{
     character_name, format_text, level, message_text, negated_state_name, phrase_text,
     position_in_set, role_name, state_name,
 };
-use verbatim_model::{Phrase, SegmentContent, SelectionText, TextFormat, Utterance, UtteranceId};
+use verbatim_model::{
+    Phrase, Piece, SegmentContent, SelectionText, TextFormat, Utterance, UtteranceId,
+};
 use verbatim_text::{composed, is_capital, is_letter_or_digit};
 
 use super::ActiveTheme;
@@ -62,26 +64,30 @@ impl ActiveTheme {
         };
         for segment in &utterance.segments {
             let language = segment.language.as_deref();
-            if let Some((letter, case)) = letter_of(&segment.content, language, loader) {
+            let content = match &segment.content {
+                Piece::Said(content) => content,
+                Piece::Mark(mark) => {
+                    out.flush();
+                    out.items.push(SpeechItem::Mark(IndexMark::Speech(*mark)));
+                    continue;
+                }
+            };
+            if let Some((letter, case)) = letter_of(content, language, loader) {
                 match case {
                     Case::Capital => out.capital(self, letter, Mode::Character),
                     Case::Other => out.letter(letter, Mode::Character),
                 }
-            } else if let Some((before, letter, after)) = selected_capital(&segment.content, loader)
-            {
+            } else if let Some((before, letter, after)) = selected_capital(content, loader) {
                 // `useCharMode=False`, `nvda/source/speech/speech.py` 1390 to
                 // 1412.
                 out.words(before);
                 out.capital(self, letter, Mode::Text);
                 out.words(after);
-            } else if let SegmentContent::DelayedDescription(text) = &segment.content {
+            } else if let SegmentContent::DelayedDescription(text) = content {
                 out.delayed_description(self, text, language);
-            } else if let SegmentContent::Mark(mark) = &segment.content {
-                out.flush();
-                out.items.push(SpeechItem::Mark(IndexMark::Speech(*mark)));
-            } else if let Some(indication) = Indication::of_segment(&segment.content) {
-                out.indication(self, indication, &segment.content, language);
-            } else if let Some(part) = spoken_form(&segment.content, language, loader) {
+            } else if let Some(indication) = Indication::of_segment(content) {
+                out.indication(self, indication, content, language);
+            } else if let Some(part) = spoken_form(content, language, loader) {
                 out.parts.push(part);
             }
         }
@@ -478,8 +484,6 @@ fn words_of(
         SegmentContent::CharacterDescription(text) => character_description(loader, text, language)
             .or_else(|| character_name(loader, text, language))
             .or_else(|| (!text.is_empty()).then(|| text.clone())),
-        SegmentContent::Mark(_)
-        | SegmentContent::SpelledCapital(_)
-        | SegmentContent::DelayedDescription(_) => None,
+        SegmentContent::SpelledCapital(_) | SegmentContent::DelayedDescription(_) => None,
     }
 }

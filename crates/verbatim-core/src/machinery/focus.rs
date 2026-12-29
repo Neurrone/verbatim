@@ -831,7 +831,7 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit) -> Ran {
     for said in cx.with(false, |shared| {
         std::mem::take(&mut shared.core.reducer.owed)
     }) {
-        cx.say([crate::machinery::speech::Span::new(said)]);
+        cx.say([crate::machinery::speech::Span::of(said)]);
     }
     let counted = gained.1.presented().says_selected_unless_alone();
     let (mut texts, alone) = cells.read(cx, counted).await;

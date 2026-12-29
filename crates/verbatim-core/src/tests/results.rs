@@ -412,12 +412,13 @@ fn speech_in_parts_comes_after_its_mark() {
         .iter()
         .map(|part| part.content.clone());
     let expected = [
-        SegmentContent::Mark(SpeechMark(0)),
-        SegmentContent::Label("Inner".to_owned()),
+        SpeechMark(0).into(),
+        SegmentContent::Label("Inner".to_owned()).into(),
         SegmentContent::Position {
             position: 1,
             set_size: Some(4),
-        },
+        }
+        .into(),
     ];
     assert_eq!(parts.collect::<Vec<_>>(), expected);
     marks(&mut rig, 1, 0).nothing();
