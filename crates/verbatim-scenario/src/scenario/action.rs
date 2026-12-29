@@ -40,47 +40,102 @@ impl Reload {
     }
 }
 
-/// One thing a step does.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Action {
+/// Declares [`Action`], each action with its word in a scenario file and how what
+/// follows the word, `$rest`, is read: an action declared is one a step can name.
+macro_rules! actions {
+    (|$rest:ident, $fixtures:ident| $(
+        $(#[$doc:meta])* $kind:ident $(($($of:ty),+))?
+            $word:literal $(if $alone:expr)? => $read:expr,
+    )+) => {
+        /// One thing a step does.
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub enum Action {
+            $($(#[$doc])* $kind $(($($of),+))?,)+
+        }
+
+        impl Action {
+            /// The action that `line` names, on the fixtures the scenario opens.
+            pub(super) fn parse(line: &str, $fixtures: &[Fixture]) -> Result<Self, String> {
+                let (verb, $rest) = head(line);
+                match verb {
+                    $($word $(if $alone)? => $read,)+
+                    _ => Err(format!("{line:?} is no step")),
+                }
+            }
+
+            /// Its verb.
+            #[must_use]
+            pub const fn verb(&self) -> &'static str {
+                match self {
+                    $(Self::$kind { .. } => $word,)+
+                }
+            }
+        }
+    };
+}
+
+actions! {
+    |rest, fixtures|
     /// `press`: the combinations, back to back.
-    Press(Vec<Keys>),
+    Press(Vec<Keys>) "press" => {
+        let keys = rest.split(' ').map(Keys::parse);
+        keys.collect::<Result<_, _>>().map(Self::Press)
+    },
     /// `hold`: a key held until its auto-repeat has pressed it this many
     /// times.
-    Hold(Keys, u32),
+    Hold(Keys, u32) "hold" => {
+        let (key, times) = head(rest);
+        let keys = Keys::parse(key)?;
+        match times.parse() {
+            Ok(times) if times > 1 && keys.count() == 1 => Ok(Self::Hold(keys, times)),
+            _ => Err(format!("{rest:?} is not one key and how often it repeats")),
+        }
+    },
     /// `type`.
-    Type(String),
+    Type(String) "type" => text::read(rest).map(Self::Type),
     /// `front`: brings the named fixture's window forward, as its taskbar
     /// button does.
-    Front(&'static str),
+    Front(&'static str) "front" => opened(rest, fixtures).map(Self::Front),
     /// `close`: closes the application in front.
-    Close,
+    Close "close" if rest.is_empty() => Ok(Self::Close),
     /// `hang`: brings the named fixture's window forward and holds every thread
     /// of its program still, after it gave its control the focus and before
     /// Verbatim hears of that, so that it answers nothing, as one that hangs
     /// does, until `recover`. The step's evidence is read before the program
     /// hangs, and its `then` keys are sent at once after.
-    Hang(&'static str),
+    Hang(&'static str) "hang" => opened(rest, fixtures).map(Self::Hang),
     /// `recover`: lets a program a `hang` holds still go on.
-    Recover(&'static str),
+    Recover(&'static str) "recover" => opened(rest, fixtures).map(Self::Recover),
     /// `start-reader`: starts the reader, as a run's start does, in a
     /// `start body` scenario.
-    StartReader,
+    StartReader "start-reader" if rest.is_empty() => Ok(Self::StartReader),
     /// `quit-reader`: quits the reader through its control plane.
-    QuitReader,
+    QuitReader "quit-reader" if rest.is_empty() => Ok(Self::QuitReader),
     /// `fault`: raises a fault in one of Verbatim's processes, which ends
     /// it, and waits for what replaces it.
-    Fault(Fault),
+    Fault(Fault) "fault" => Fault::parse(rest).map(Self::Fault),
     /// `reload`: writes a file beside the scenario as the rules of one of
     /// Verbatim's own modules, and asks Verbatim to read that module again. The
     /// step's `then` actions come while it does, without a wait before the
     /// first, and the reload is answered before the step's evidence is waited
     /// for.
-    Reload(Reload),
+    Reload(Reload) "reload" => Reload::parse(rest).map(Self::Reload),
     /// `unheard`: does this action while Verbatim's focus listener is
     /// suspended, waits for the step's evidence, then crashes the listener,
     /// so that no listener ever tells Core of it.
-    Unheard(Box<Self>),
+    Unheard(Box<Self>) "unheard" => match Self::parse(rest, fixtures)? {
+        act @ (Self::Front(_) | Self::Press(_)) => Ok(Self::Unheard(Box::new(act))),
+        Self::Hold(..)
+        | Self::Type(_)
+        | Self::Close
+        | Self::Hang(_)
+        | Self::Recover(_)
+        | Self::StartReader
+        | Self::QuitReader
+        | Self::Fault(_)
+        | Self::Reload(_)
+        | Self::Unheard(_) => Err(format!("{rest:?} is not a front or a press")),
+    },
 }
 
 /// Declares [`Fault`] and the faults of each kind, each with its word in a
@@ -178,47 +233,6 @@ faults! {
 }
 
 impl Action {
-    pub(super) fn parse(line: &str, fixtures: &[Fixture]) -> Result<Self, String> {
-        let (verb, rest) = head(line);
-        match verb {
-            "press" => {
-                let keys = rest.split(' ').map(Keys::parse);
-                keys.collect::<Result<_, _>>().map(Self::Press)
-            }
-            "hold" => {
-                let (key, times) = head(rest);
-                let keys = Keys::parse(key)?;
-                match times.parse() {
-                    Ok(times) if times > 1 && keys.count() == 1 => Ok(Self::Hold(keys, times)),
-                    _ => Err(format!("{rest:?} is not one key and how often it repeats")),
-                }
-            }
-            "type" => text::read(rest).map(Self::Type),
-            "front" => opened(rest, fixtures).map(Self::Front),
-            "hang" => opened(rest, fixtures).map(Self::Hang),
-            "recover" => opened(rest, fixtures).map(Self::Recover),
-            "close" if rest.is_empty() => Ok(Self::Close),
-            "start-reader" if rest.is_empty() => Ok(Self::StartReader),
-            "quit-reader" if rest.is_empty() => Ok(Self::QuitReader),
-            "unheard" => match Self::parse(rest, fixtures)? {
-                act @ (Self::Front(_) | Self::Press(_)) => Ok(Self::Unheard(Box::new(act))),
-                Self::Hold(..)
-                | Self::Type(_)
-                | Self::Close
-                | Self::Hang(_)
-                | Self::Recover(_)
-                | Self::StartReader
-                | Self::QuitReader
-                | Self::Fault(_)
-                | Self::Reload(_)
-                | Self::Unheard(_) => Err(format!("{rest:?} is not a front or a press")),
-            },
-            "fault" => Fault::parse(rest).map(Self::Fault),
-            "reload" => Reload::parse(rest).map(Self::Reload),
-            _ => Err(format!("{line:?} is no step")),
-        }
-    }
-
     /// What it does to the applications: an `unheard` step's own action.
     pub(super) fn heard_or_not(&self) -> &Self {
         if let Self::Unheard(act) = self {
@@ -283,25 +297,6 @@ impl Action {
             | Self::Fault(_)
             | Self::Reload(_)
             | Self::Unheard(_) => None,
-        }
-    }
-
-    /// Its verb.
-    #[must_use]
-    pub fn verb(&self) -> &'static str {
-        match self {
-            Self::Press(_) => "press",
-            Self::Hold(..) => "hold",
-            Self::Type(_) => "type",
-            Self::Front(_) => "front",
-            Self::Close => "close",
-            Self::Hang(_) => "hang",
-            Self::Recover(_) => "recover",
-            Self::StartReader => "start-reader",
-            Self::QuitReader => "quit-reader",
-            Self::Fault(_) => "fault",
-            Self::Reload(_) => "reload",
-            Self::Unheard(_) => "unheard",
         }
     }
 }
