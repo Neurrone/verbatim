@@ -119,39 +119,55 @@ fn builtin() -> PathBuf {
 }
 
 /// Makes `builtin` in the folder `extensions` hold what `source` does, or, for
-/// one module, that module's folder alone, deleted where `source` has none.
+/// one module, that module's folder alone, named as `source` names it, or deleted
+/// where `source` has none.
 fn copy(source: &Path, extensions: &Path, of: &ReloadOf<ModuleName>) -> io::Result<()> {
     copied_folder::refuse_links(extensions)?;
     let copies = extensions.join("builtin");
     let ReloadOf::Module(module) = of else {
         return copied_folder::make_same(source, &copies);
     };
-    if let Some(folder) = folder_of(source, module)? {
-        // Named as here, though the copy may differ in case.
-        return copied_folder::make_same(&source.join(&folder), &copies.join(&folder));
-    }
-    match folder_of(&copies, module)? {
-        Some(folder) => fs::remove_dir_all(copies.join(folder)),
-        None => Ok(()),
+    let ours = folder_of(source, module)?;
+    let copied = if copies.exists() {
+        folder_of(&copies, module)?
+    } else {
+        None
+    };
+    match (ours, copied) {
+        (Some(folder), copied) => {
+            // The names can differ in case, which a copy made into the folder
+            // there would leave.
+            if let Some(copied) = copied.filter(|copied| *copied != folder) {
+                fs::rename(copies.join(copied), copies.join(&folder))?;
+            }
+            copied_folder::make_same(&source.join(&folder), &copies.join(&folder))
+        }
+        (None, Some(copied)) => fs::remove_dir_all(copies.join(copied)),
+        (None, None) => Ok(()),
     }
 }
 
-/// The name of `module`'s folder in `folder`, or none, as where `folder` is not
-/// there itself.
+/// The name of `module`'s folder in `folder`, or none. It is an error where
+/// `folder` cannot be read, or holds something else of that name, such as a
+/// link: neither says that the module was deleted.
 fn folder_of(folder: &Path, module: &ModuleName) -> io::Result<Option<String>> {
-    let entries = match fs::read_dir(folder) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        entries => entries?,
-    };
+    let entries = fs::read_dir(folder)
+        .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", folder.display())))?;
     for entry in entries {
         let entry = entry?;
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
         let is_it = ModuleName::new(&name).is_some_and(|name| name.is_same_folder(module));
-        if is_it && entry.file_type()?.is_dir() {
-            return Ok(Some(name));
+        if !is_it {
+            continue;
         }
+        if !entry.file_type()?.is_dir() {
+            let path = entry.path();
+            let error = format!("{} is no folder, or is a link", path.display());
+            return Err(io::Error::other(error));
+        }
+        return Ok(Some(name));
     }
     Ok(None)
 }
@@ -197,7 +213,7 @@ fn lines(generation: u64, modules: &[ModuleReload]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_test_temp::TempFolder;
+    use verbatim_test_temp::{TempFolder, junction};
 
     use super::*;
 
@@ -262,6 +278,35 @@ mod tests {
         expect(&[("Also edited", "new"), ("Edited", "new")]);
         let other = extensions.join("other").join("module.toml");
         assert_eq!(fs::read_to_string(other).expect("still there"), "kept");
+    }
+
+    /// A module renamed by case alone is copied under its new name, which is the
+    /// one said.
+    #[test]
+    fn a_module_named_is_copied_with_the_case_of_its_name() {
+        let temp = TempFolder::new("reload-rules-case");
+        let (source, extensions) = (temp.join("source"), temp.join("extensions"));
+        let copies = extensions.join("builtin");
+        put(&source, "excel", "new");
+        put(&copies, "Excel", "old");
+        copy(&source, &extensions, &module("Excel")).expect("copied");
+        assert_eq!(held(&copies), [("excel".to_owned(), "new".to_owned())]);
+    }
+
+    /// Only a module that is not in the source is deleted from the copy: not one
+    /// that is a link there, nor any where the source itself is missing.
+    #[test]
+    fn a_link_or_a_missing_source_deletes_nothing() {
+        let temp = TempFolder::new("reload-rules-link");
+        let (source, extensions) = (temp.join("source"), temp.join("extensions"));
+        let copies = extensions.join("builtin");
+        put(&copies, "Edited", "old");
+        put(temp.path(), "elsewhere", "new");
+        copy(&source, &extensions, &module("Edited")).expect_err("no source");
+        fs::create_dir_all(&source).expect("make the source");
+        junction(&source.join("Edited"), &temp.join("elsewhere"));
+        copy(&source, &extensions, &module("edited")).expect_err("a link");
+        assert_eq!(held(&copies), [("Edited".to_owned(), "old".to_owned())]);
     }
 
     /// Each refusal names its file, rule, key and reason; a mistake of the file

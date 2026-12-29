@@ -28,6 +28,7 @@ use super::images::{
     stage_binaries, stage_directory, verbatim_exe_path, verbatim_stderr_log_path,
 };
 use super::names::is_harness_window;
+use super::reload::remove_modules;
 use super::settings::{
     Given, hold, run_settings, stage_theme, write_remote_settings, write_settings,
 };
@@ -528,7 +529,8 @@ fn ready_event_name() -> String {
 /// by its own handle; every window an abandoned scenario left
 /// ([`AgentClient::close_abandoned_windows`]) is reported and closed by its
 /// handle; every window titled with a name the harness makes
-/// ([`is_harness_window`]) is closed (a Notepad harness tab as a tab); and the harness files and folders left
+/// ([`is_harness_window`]) is closed (a Notepad harness tab as a tab); the modules a
+/// `reload` step wrote are removed ([`remove_modules`]); and the harness files and folders left
 /// in `directory` are deleted, but not Notepad's documents
 /// ([`HARNESS_FILE_EXTENSION`]).
 ///
@@ -580,6 +582,7 @@ fn sweep_leftovers(agent: &mut AgentClient, directory: &str) -> io::Result<()> {
             describe_windows(&remaining)
         )));
     }
+    remove_modules(agent, directory)?;
     for name in agent.list_files(directory)?.iter().filter(|name| {
         name.starts_with(DOCUMENT_MARKER)
             && Path::new(name)

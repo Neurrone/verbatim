@@ -11,6 +11,7 @@ use super::documents::close_notepad_tabs;
 use super::foreground::{
     describe_foreground, describe_window, describe_windows, foreground_report,
 };
+use super::reload::remove_modules;
 use super::starting::settings_prelaunch;
 use super::{
     CLOSE_TIMEOUT, Launched, NOTEPAD_CLASS, QUIT_TIMEOUT, Reader, ScenarioRun, VerbatimState,
@@ -88,7 +89,8 @@ impl ScenarioRun {
     /// process it launched to exit, ending it through the agent's own
     /// handle when it still runs ([`end_launch`]); anything
     /// launched without a window of its own with its job, through the
-    /// agent's handle; then the harness documents and folders.
+    /// agent's handle; then the harness documents and folders, and the modules a
+    /// `reload` step wrote.
     /// Last, it checks that every window shown now that was not open when
     /// the scenario started has gone, whatever its title has become,
     /// waiting for them on window events up to the close timeout, and
@@ -111,6 +113,11 @@ impl ScenarioRun {
                     "could not delete the harness folder {folder}: {error}"
                 ));
             }
+        }
+        if let Err(error) = remove_modules(&mut self.agent, &self.run_dir) {
+            problems.push(format!(
+                "could not remove the modules the scenario wrote: {error}"
+            ));
         }
         // The closing steps close the scenario's own windows; this proves
         // nothing was left. A window left open is reported, and closed.
