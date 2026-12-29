@@ -12,6 +12,8 @@ use crate::object::ObjectId;
 use crate::raw::Raw;
 use crate::utf16::Utf16;
 
+pub mod numbers;
+
 /// An object's text field, each read by its `get_acc` property: one more is a line
 /// here and its call in `verbatim-ia2`'s `Accessible::text_field`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

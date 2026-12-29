@@ -8,13 +8,14 @@ use crate::values::uia;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State};
 use verbatim_protocol::peer::AppFailure;
+use verbatim_windows_calls::api::msaa::numbers::{role, state};
 
 /// The role is `IAccessible2`'s, an MSAA number or its own, and `accRole` only
 /// when that is 0 or fails; beside it `accState` alone is read.
 #[test]
 fn the_role_is_ia2s_and_msaas_when_it_gives_none() {
     for (number, given) in [
-        (42, Role::EditableText),
+        (role::TEXT, Role::EditableText),
         (0x401, Role::Canvas),
         (0x414, Role::Heading),
         (0x41e, Role::Paragraph),
@@ -40,11 +41,17 @@ fn an_msaa_role_and_states_are_read_by_nvdas_tables() {
     let mut script = scripted();
     script
         .world()
-        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(44)))
+        .field(
+            el("o"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::CHECKBUTTON)),
+        )
         .field(
             el("o"),
             Field::State,
-            Ok::<_, CallError>(Value::I4(0x4 | 0x10 | 0x10_0000)),
+            Ok::<_, CallError>(Value::I4(
+                state::FOCUSED | state::CHECKED | state::FOCUSABLE,
+            )),
         )
         .object_ids(el("o"), WHOLE);
     assert_eq!(
@@ -97,7 +104,7 @@ fn a_button_with_a_toggle_state_is_a_toggle_button() {
         one(
             &[
                 (uia::CONTROL_TYPE, Value::I4(BUTTON)),
-                (uia::TOGGLE_STATE, Value::I4(0))
+                (uia::TOGGLE_STATE, Value::I4(uia::toggle_state::OFF))
             ],
             PropertyId::Role
         ),
@@ -109,7 +116,10 @@ fn a_button_with_a_toggle_state_is_a_toggle_button() {
         one(
             &[
                 (uia::CONTROL_TYPE, Value::I4(control_type)),
-                (uia::TOGGLE_STATE, Value::I4(2)),
+                (
+                    uia::TOGGLE_STATE,
+                    Value::I4(uia::toggle_state::INDETERMINATE),
+                ),
             ],
             PropertyId::States,
         )

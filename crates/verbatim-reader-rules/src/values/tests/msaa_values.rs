@@ -9,6 +9,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Pid, Rect, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// `set` of MSAA object `o` in `script`, each property's reading in order.
 pub(crate) fn msaa(
@@ -26,7 +27,11 @@ fn an_msaa_objects_texts_and_location_are_its_fields() {
     let mut script = scripted();
     script
         .world()
-        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(43)))
+        .field(
+            el("o"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::PUSHBUTTON)),
+        )
         .field(
             el("o"),
             Field::Text(TextField::Name),
@@ -104,7 +109,7 @@ fn an_msaa_text_is_missing_empty_or_unreadable() {
             script.world().field(el("o"), field, given);
             if matches!(field, Field::Text(TextField::Name | TextField::Value)) {
                 // The role chooses an edit's name and a tree item's value.
-                let role = Ok::<_, CallError>(Value::I4(43));
+                let role = Ok::<_, CallError>(Value::I4(role::PUSHBUTTON));
                 script.world().field(el("o"), Field::Role, role);
             }
             assert_eq!(msaa(&mut script, &[id]), [read], "{id:?}");
@@ -209,7 +214,11 @@ fn an_object_at_window_0_is_read_by_its_object_and_child_ids() {
     let mut script = scripted();
     script
         .world()
-        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(10)))
+        .field(
+            el("o"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::CLIENT)),
+        )
         .object_ids(el("o"), at(0))
         .object_child_count(el("o"), Ok::<_, CallError>(3));
     assert_eq!(
@@ -220,7 +229,11 @@ fn an_object_at_window_0_is_read_by_its_object_and_child_ids() {
     let mut script = scripted();
     script
         .world()
-        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(34)))
+        .field(
+            el("o"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::LISTITEM)),
+        )
         .window(WINDOW, Some(facts("SysListView32", true)))
         .object_ids(el("o"), at(3))
         .message(

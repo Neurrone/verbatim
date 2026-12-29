@@ -12,9 +12,7 @@ use super::{Finder, client_ids};
 use crate::arena::Node;
 use crate::platform::{Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Value};
 use crate::values::Object;
-
-/// `ROLE_SYSTEM_GROUPING`.
-const ROLE_GROUPING: i32 = 20;
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// Where an object is on the screen, as `accLocation` gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,7 +124,7 @@ impl<P: Apis> Finder<'_, P> {
             };
             let role = self.platform.field(&group, Field::Role);
             let role = given(role, "a group box's role read")?;
-            if role == Some(Value::I4(ROLE_GROUPING)) && outer.holds(inner) {
+            if role == Some(Value::I4(role::GROUPING)) && outer.holds(inner) {
                 return self.node_in(Object::Msaa(group), before).map(Some);
             }
         }

@@ -2,11 +2,11 @@
 
 use super::{ObjectSays, OfObject};
 use crate::platform::{Apis, Call, Field, TextField, Value};
-use crate::values::msaa_values::ROLE_MENU_ITEM;
 use crate::values::{Msaa, beside, seen};
 use verbatim_model::Role;
 use verbatim_model::property::props;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// An MSAA item's place among its siblings and its level, each none where
 /// its class gives none: NVDA's `positionInfo`.
@@ -63,9 +63,7 @@ impl<P: Apis> Msaa<'_, P> {
     // class Verbatim reads sets, and `guessObjectPositionInformationWhenUnavailable`,
     // off by default and not in the settings file.
     fn read_place(&mut self) -> Call<Place> {
-        const LIST_ITEM: i32 = 34;
-        const CHECK_BUTTON: i32 = 44;
-        const LIST_VIEW_ROLES: [i32; 3] = [LIST_ITEM, CHECK_BUTTON, ROLE_MENU_ITEM];
+        const LIST_VIEW_ROLES: [i32; 3] = [role::LISTITEM, role::CHECKBUTTON, role::MENUITEM];
         // One that failed is 0 (1046 to 1061), no list's item, and leaves an
         // `IAccessible2` object its own place.
         let role = beside(self.role_field())?;
@@ -73,7 +71,7 @@ impl<P: Apis> Msaa<'_, P> {
         let class = window.class().name();
         let list_item = match role {
             Some(role) if class == Some("SysListView32") => LIST_VIEW_ROLES.contains(&role),
-            Some(LIST_ITEM) => matches!(class, Some("ATL:SysListView32" | "TPTShellList")),
+            Some(role::LISTITEM) => matches!(class, Some("ATL:SysListView32" | "TPTShellList")),
             Some(_) | None => false,
         };
         if list_item {

@@ -10,7 +10,6 @@ use verbatim_windows_calls::api::uia::UiaAttributeId;
 
 use crate::answers::Attribute;
 use crate::platform::Value;
-use verbatim_windows_calls::api::uia::numbers::annotation;
 use verbatim_windows_calls::api::uia::numbers::attribute::{
     ALIGNMENT, ANNOTATION_TYPES, BACKGROUND_COLOR, BULLET_STYLE, CULTURE, FONT_NAME, FONT_SIZE,
     FONT_WEIGHT, FOREGROUND_COLOR, INDENT_FIRST_LINE, INDENT_LEADING, INDENT_TRAILING, IS_ITALIC,
@@ -18,6 +17,7 @@ use verbatim_windows_calls::api::uia::numbers::attribute::{
     UNDERLINE_STYLE,
 };
 use verbatim_windows_calls::api::uia::numbers::style::HEADING_1;
+use verbatim_windows_calls::api::uia::numbers::{alignment, annotation, bullet_style, line_style};
 
 /// The attributes `asked` is read from, with the language's, which is always
 /// asked, in one order for one set, as they are a recorded call's argument.
@@ -246,10 +246,10 @@ const fn colour(value: i32) -> Colour {
 
 const fn alignment(value: i32) -> Option<Alignment> {
     Some(match value {
-        0 => Alignment::Left,
-        1 => Alignment::Centre,
-        2 => Alignment::Right,
-        3 => Alignment::Justified,
+        alignment::LEFT => Alignment::Left,
+        alignment::CENTERED => Alignment::Centre,
+        alignment::RIGHT => Alignment::Right,
+        alignment::JUSTIFIED => Alignment::Justified,
         _ => return None,
     })
 }
@@ -257,24 +257,24 @@ const fn alignment(value: i32) -> Option<Alignment> {
 /// A `TextDecorationLineStyle`.
 const fn line_style(value: i32) -> LineStyle {
     match value {
-        0 => LineStyle::None,
-        1 => LineStyle::Single,
-        2 => LineStyle::WordsOnly,
-        3 => LineStyle::Double,
-        4 => LineStyle::Dotted,
-        5 => LineStyle::Dashed,
-        6 => LineStyle::DotDash,
-        7 => LineStyle::DotDotDash,
-        8 => LineStyle::Wavy,
-        9 => LineStyle::Thick,
-        11 => LineStyle::DoubleWavy,
-        12 => LineStyle::ThickWavy,
-        13 => LineStyle::LongDash,
-        14 => LineStyle::ThickDashed,
-        15 => LineStyle::ThickDotDash,
-        16 => LineStyle::ThickDotDotDash,
-        17 => LineStyle::ThickDotted,
-        18 => LineStyle::ThickLongDash,
+        line_style::NONE => LineStyle::None,
+        line_style::SINGLE => LineStyle::Single,
+        line_style::WORDS_ONLY => LineStyle::WordsOnly,
+        line_style::DOUBLE => LineStyle::Double,
+        line_style::DOT => LineStyle::Dotted,
+        line_style::DASH => LineStyle::Dashed,
+        line_style::DASH_DOT => LineStyle::DotDash,
+        line_style::DASH_DOT_DOT => LineStyle::DotDotDash,
+        line_style::WAVY => LineStyle::Wavy,
+        line_style::THICK_SINGLE => LineStyle::Thick,
+        line_style::DOUBLE_WAVY => LineStyle::DoubleWavy,
+        line_style::THICK_WAVY => LineStyle::ThickWavy,
+        line_style::LONG_DASH => LineStyle::LongDash,
+        line_style::THICK_DASH => LineStyle::ThickDashed,
+        line_style::THICK_DASH_DOT => LineStyle::ThickDotDash,
+        line_style::THICK_DASH_DOT_DOT => LineStyle::ThickDotDotDash,
+        line_style::THICK_DOT => LineStyle::ThickDotted,
+        line_style::THICK_LONG_DASH => LineStyle::ThickLongDash,
         _ => LineStyle::Other,
     }
 }
@@ -282,12 +282,12 @@ const fn line_style(value: i32) -> LineStyle {
 /// A `BulletStyle`.
 const fn bullet(value: i32) -> BulletStyle {
     match value {
-        0 => BulletStyle::None,
-        1 => BulletStyle::HollowRound,
-        2 => BulletStyle::FilledRound,
-        3 => BulletStyle::HollowSquare,
-        4 => BulletStyle::FilledSquare,
-        5 => BulletStyle::Dash,
+        bullet_style::NONE => BulletStyle::None,
+        bullet_style::HOLLOW_ROUND_BULLET => BulletStyle::HollowRound,
+        bullet_style::FILLED_ROUND_BULLET => BulletStyle::FilledRound,
+        bullet_style::HOLLOW_SQUARE_BULLET => BulletStyle::HollowSquare,
+        bullet_style::FILLED_SQUARE_BULLET => BulletStyle::FilledSquare,
+        bullet_style::DASH_BULLET => BulletStyle::Dash,
         _ => BulletStyle::Other,
     }
 }

@@ -31,33 +31,36 @@ fn each_hooked_event_is_told_as_its_own_kind() {
     let mut hooked = LISTENER_EVENTS.map(|(event, told)| (event, told.kind()));
     hooked.sort_by_key(|(event, _)| *event);
     let expected = [
-        (0x0002, EventKind::Alert),
-        (0x0003, EventKind::Foreground),
-        (0x0004, EventKind::MenuStart),
-        (0x0005, EventKind::MenuEnd),
-        (0x0006, EventKind::PopupStart),
-        (0x0007, EventKind::PopupEnd),
-        (0x0012, EventKind::ScrollingStart),
-        (0x0015, EventKind::SwitchEnd),
-        (0x0020, EventKind::DesktopSwitch),
+        (event::SYSTEM_ALERT, EventKind::Alert),
+        (event::SYSTEM_FOREGROUND, EventKind::Foreground),
+        (event::SYSTEM_MENUSTART, EventKind::MenuStart),
+        (event::SYSTEM_MENUEND, EventKind::MenuEnd),
+        (event::SYSTEM_MENUPOPUPSTART, EventKind::PopupStart),
+        (event::SYSTEM_MENUPOPUPEND, EventKind::PopupEnd),
+        (event::SYSTEM_SCROLLINGSTART, EventKind::ScrollingStart),
+        (event::SYSTEM_SWITCHEND, EventKind::SwitchEnd),
+        (event::SYSTEM_DESKTOPSWITCH, EventKind::DesktopSwitch),
         (0x0105, EventKind::Ia2DocumentLoadComplete),
         (0x0110, EventKind::Ia2AttributeChanged),
         (0x0111, EventKind::Ia2PageChanged),
         (0x011B, EventKind::Ia2CaretMoved),
-        (0x8001, EventKind::Destroy),
-        (0x8002, EventKind::Show),
-        (0x8003, EventKind::Hide),
-        (0x8005, EventKind::MsaaFocus),
-        (0x8006, EventKind::Selection),
-        (0x8007, EventKind::SelectionAdd),
-        (0x8008, EventKind::SelectionRemove),
-        (0x8009, EventKind::SelectionWithin),
-        (0x800A, EventKind::StateChange),
-        (0x800B, EventKind::SystemCaret),
-        (0x800C, EventKind::NameChange),
-        (0x800D, EventKind::DescriptionChange),
-        (0x800E, EventKind::ValueChange),
-        (0x8019, EventKind::LiveRegionChange),
+        (event::OBJECT_DESTROY, EventKind::Destroy),
+        (event::OBJECT_SHOW, EventKind::Show),
+        (event::OBJECT_HIDE, EventKind::Hide),
+        (event::OBJECT_FOCUS, EventKind::MsaaFocus),
+        (event::OBJECT_SELECTION, EventKind::Selection),
+        (event::OBJECT_SELECTIONADD, EventKind::SelectionAdd),
+        (event::OBJECT_SELECTIONREMOVE, EventKind::SelectionRemove),
+        (event::OBJECT_SELECTIONWITHIN, EventKind::SelectionWithin),
+        (event::OBJECT_STATECHANGE, EventKind::StateChange),
+        (event::OBJECT_LOCATIONCHANGE, EventKind::SystemCaret),
+        (event::OBJECT_NAMECHANGE, EventKind::NameChange),
+        (
+            event::OBJECT_DESCRIPTIONCHANGE,
+            EventKind::DescriptionChange,
+        ),
+        (event::OBJECT_VALUECHANGE, EventKind::ValueChange),
+        (event::OBJECT_LIVEREGIONCHANGED, EventKind::LiveRegionChange),
     ];
     assert_eq!(hooked, expected);
 }
@@ -142,7 +145,7 @@ const fn ids(window: WindowHandle, object: i32, child: i32) -> MsaaIds {
 #[test]
 fn a_destroy_reads_nothing_and_is_told_only_of_a_windows_own_object() {
     let mut reads = desk("Notepad");
-    let told = heard(&mut reads, EVENT_OBJECT_DESTROY, 42, (objid::WINDOW, 0));
+    let told = heard(&mut reads, event::OBJECT_DESTROY, 42, (objid::WINDOW, 0));
     assert_eq!(
         told,
         Some((
@@ -151,15 +154,15 @@ fn a_destroy_reads_nothing_and_is_told_only_of_a_windows_own_object() {
         ))
     );
     // A window already gone is told all the same.
-    let told = heard(&mut reads, EVENT_OBJECT_DESTROY, 77, (objid::WINDOW, 0));
+    let told = heard(&mut reads, event::OBJECT_DESTROY, 77, (objid::WINDOW, 0));
     assert_eq!(
         told.map(|(_, ids)| ids.window),
         Some(WindowHandle::of::<77>())
     );
     for object in [(objid::CLIENT, 0), (objid::WINDOW, 3), (5, 0)] {
-        assert_eq!(heard(&mut reads, EVENT_OBJECT_DESTROY, 42, object), None);
+        assert_eq!(heard(&mut reads, event::OBJECT_DESTROY, 42, object), None);
     }
-    assert_eq!(heard(&mut reads, EVENT_OBJECT_DESTROY, 0, (0, 0)), None);
+    assert_eq!(heard(&mut reads, event::OBJECT_DESTROY, 0, (0, 0)), None);
     assert!(reads.made.is_empty(), "{:?}", reads.made);
 }
 
@@ -170,7 +173,7 @@ fn a_destroy_reads_nothing_and_is_told_only_of_a_windows_own_object() {
 #[test]
 fn the_hooks_objects_and_windows_are_nvdas() {
     let mut reads = desk("Notepad");
-    let told = heard(&mut reads, EVENT_OBJECT_FOCUS, 42, (objid::WINDOW, 0));
+    let told = heard(&mut reads, event::OBJECT_FOCUS, 42, (objid::WINDOW, 0));
     assert_eq!(
         told,
         Some((Told::Focus, ids(WindowHandle::of::<42>(), objid::CLIENT, 0)))
@@ -179,11 +182,14 @@ fn the_hooks_objects_and_windows_are_nvdas() {
     assert_eq!(reads.made, ["class"]);
     let mut reads = desk("Notepad");
     for object in [objid::ALERT, -11] {
-        assert_eq!(heard(&mut reads, EVENT_OBJECT_FOCUS, 42, (object, 0)), None);
+        assert_eq!(
+            heard(&mut reads, event::OBJECT_FOCUS, 42, (object, 0)),
+            None
+        );
     }
     let moved = heard(
         &mut reads,
-        EVENT_OBJECT_LOCATIONCHANGE,
+        event::OBJECT_LOCATIONCHANGE,
         42,
         (objid::CLIENT, 0),
     );
@@ -191,15 +197,15 @@ fn the_hooks_objects_and_windows_are_nvdas() {
     assert!(reads.made.is_empty(), "{:?}", reads.made);
     let caret = heard(
         &mut reads,
-        EVENT_OBJECT_LOCATIONCHANGE,
+        event::OBJECT_LOCATIONCHANGE,
         42,
         (objid::CARET, 0),
     );
     assert_eq!(caret.map(|(told, _)| told), Some(Told::SystemCaret));
     for end in [
-        EVENT_SYSTEM_MENUEND,
-        EVENT_SYSTEM_MENUPOPUPEND,
-        EVENT_SYSTEM_SWITCHEND,
+        event::SYSTEM_MENUEND,
+        event::SYSTEM_MENUPOPUPEND,
+        event::SYSTEM_SWITCHEND,
     ] {
         let mut reads = desk("Notepad");
         let told = heard(&mut reads, end, 77, (objid::CLIENT, 0));
@@ -207,12 +213,12 @@ fn the_hooks_objects_and_windows_are_nvdas() {
         assert_eq!(reads.made, ["class", "is window", "desktop", "class"]);
     }
     let mut reads = desk("Notepad");
-    let gone = heard(&mut reads, EVENT_OBJECT_FOCUS, 77, (objid::CLIENT, 0));
+    let gone = heard(&mut reads, event::OBJECT_FOCUS, 77, (objid::CLIENT, 0));
     assert_eq!(gone, None);
     assert_eq!(reads.made, ["class", "is window"]);
     let none = heard(
         &mut desk("Notepad"),
-        EVENT_SYSTEM_SWITCHEND,
+        event::SYSTEM_SWITCHEND,
         0,
         (objid::CLIENT, 0),
     );
@@ -224,7 +230,7 @@ fn the_hooks_objects_and_windows_are_nvdas() {
 #[test]
 fn a_window_with_no_class_is_told_unnamed() {
     let window = WindowHandle::of::<43>();
-    for event in [EVENT_OBJECT_FOCUS, EVENT_SYSTEM_MENUEND] {
+    for event in [event::OBJECT_FOCUS, event::SYSTEM_MENUEND] {
         let mut reads = Desk {
             nameless: Some(window),
             ..desk("Notepad")
@@ -252,7 +258,7 @@ fn a_desktop_switch_carries_whether_the_input_desktop_opens() {
             input_opens: opens,
             ..desk("Notepad")
         };
-        let told = heard(&mut reads, EVENT_SYSTEM_DESKTOPSWITCH, 0, (0, 0));
+        let told = heard(&mut reads, event::SYSTEM_DESKTOPSWITCH, 0, (0, 0));
         let switched = Told::DesktopSwitch {
             input_desktop_open: opens,
         };
@@ -266,7 +272,7 @@ fn a_desktop_switch_carries_whether_the_input_desktop_opens() {
 #[test]
 fn each_listened_event_is_told_as_its_own_kind() {
     for (event, told) in LISTENER_EVENTS {
-        let object = if event == EVENT_OBJECT_LOCATIONCHANGE {
+        let object = if event == event::OBJECT_LOCATIONCHANGE {
             objid::CARET
         } else {
             objid::CLIENT

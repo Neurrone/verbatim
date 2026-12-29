@@ -23,6 +23,7 @@ use verbatim_protocol::peer::{
     Id, Keeper, MsaaNodeRef, NonEmpty, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef,
 };
 use verbatim_windows_calls::api::msaa::Ia2Call;
+use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit};
 use verbatim_windows_calls::object::ObjectId;
 
@@ -200,7 +201,11 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
         },
         Ok::<_, CallError>(el("list")),
     );
-    script.field(el("list"), Field::Role, Ok::<_, CallError>(Value::I4(33)));
+    script.field(
+        el("list"),
+        Field::Role,
+        Ok::<_, CallError>(Value::I4(role::LIST)),
+    );
     script.window(WindowHandle::of::<52>(), facts("SysListView32", NOTEPAD));
     let unaddressed = HeldIds {
         event: None,
@@ -212,7 +217,11 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     script.object_window(el("bin"), Ok::<_, CallError>(WindowHandle::of::<52>()));
     place(script, in_list, true);
     let name = Value::Text("Recycle Bin".to_owned());
-    script.field(el("bin"), Field::Role, Ok::<_, CallError>(Value::I4(34)));
+    script.field(
+        el("bin"),
+        Field::Role,
+        Ok::<_, CallError>(Value::I4(role::LISTITEM)),
+    );
     script.field(
         el("bin"),
         Field::Text(TextField::Name),
@@ -236,7 +245,11 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     script.object_window(el("list"), Ok::<_, CallError>(WindowHandle::of::<52>()));
     place(script, in_list, true);
     let name = Value::Text("Desktop".to_owned());
-    script.field(el("list"), Field::Role, Ok::<_, CallError>(Value::I4(33)));
+    script.field(
+        el("list"),
+        Field::Role,
+        Ok::<_, CallError>(Value::I4(role::LIST)),
+    );
     script.field(
         el("list"),
         Field::Text(TextField::Name),
@@ -319,7 +332,7 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     script.object_identity(el("fruit"), None::<Vec<u8>>);
     let fields = [
         (Field::Location, Value::I4s(vec![1, 2, 3, 4])),
-        (Field::Role, Value::I4(36)),
+        (Field::Role, Value::I4(role::OUTLINEITEM)),
         (
             Field::Text(TextField::Name),
             Value::Text("Fruit".to_owned()),
@@ -548,7 +561,11 @@ fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
         script.object_window(el(ended), Ok::<_, CallError>(WindowHandle::of::<52>()));
         place(script, in_window, true);
         let name = Value::Text(ended.to_owned());
-        script.field(el(ended), Field::Role, Ok::<_, CallError>(Value::I4(10)));
+        script.field(
+            el(ended),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::CLIENT)),
+        );
         script.field(
             el(ended),
             Field::Text(TextField::Name),

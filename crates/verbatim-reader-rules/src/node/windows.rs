@@ -17,13 +17,14 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::gone::RPC_E_CALL_CANCELED;
 
 use super::choice::Api;
-use super::{Crossing, Finder, Parent, ROLE_WINDOW, Relative, client_ids};
+use super::{Crossing, Finder, Parent, Relative, client_ids};
 use crate::arena::Node;
 use crate::platform::{
     Ancestor, Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Read, Value,
     Windows as _,
 };
 use crate::values::Object;
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// Which of a window's own MSAA objects a step into the window reaches, by
 /// the step's relation (`NVDAObjects/IAccessible/__init__.py` 564 to 578,
@@ -253,6 +254,6 @@ impl<P: Apis> Finder<'_, P> {
     /// Whether `object`'s role is a window's.
     fn is_a_window(&mut self, object: &MsaaObject<P>) -> Call<bool> {
         let role = self.platform.field(object, Field::Role);
-        Ok(given(role, "a skipped window's role read")? == Some(Value::I4(ROLE_WINDOW)))
+        Ok(given(role, "a skipped window's role read")? == Some(Value::I4(role::WINDOW)))
     }
 }

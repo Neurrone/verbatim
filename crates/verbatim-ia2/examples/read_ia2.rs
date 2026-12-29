@@ -34,11 +34,9 @@ use std::fmt::Debug;
 use std::time::{Duration, Instant};
 
 use verbatim_ia2::{Accessible, CHILDID_SELF, Ia2, Reached, TextField};
+use verbatim_model::objects::objid;
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::failure::Call;
-
-/// `OBJID_CLIENT`, a window's client object.
-const OBJID_CLIENT: i32 = -4;
 
 /// The most objects one walk visits.
 const MAX_OBJECTS: usize = 2_000;
@@ -99,7 +97,7 @@ fn named(window: isize, name: &str) -> (Vec<(Accessible, Ia2)>, usize) {
     let mut walked = 0;
     let mut waiting: Vec<Accessible> = said(
         "the client object",
-        Accessible::of_event(window, OBJID_CLIENT, CHILDID_SELF),
+        Accessible::of_event(window, objid::CLIENT, CHILDID_SELF),
     )
     .into_iter()
     .collect();

@@ -55,9 +55,6 @@ pub(crate) const fn client_ids(window: WindowHandle) -> MsaaIds {
     }
 }
 
-/// `ROLE_SYSTEM_WINDOW`.
-pub(crate) const ROLE_WINDOW: i32 = 9;
-
 /// What a walk or a path is lent beside its stops: Core's standing
 /// verdicts, whether it is the listener's, the probes it makes, and an object
 /// its next step takes.

@@ -40,6 +40,7 @@
 mod accessible;
 mod com;
 mod ia2;
+mod numbers;
 pub mod sink_hook;
 mod window;
 

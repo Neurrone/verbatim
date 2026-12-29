@@ -173,7 +173,7 @@ fn a_refused_or_missed_hook_fails_the_hooks() {
 fn the_hooks_reads_go_through_the_api_and_pass_a_miss_on() {
     let window = WindowHandle::of::<0x20>();
     let raw = RawWinEvent {
-        event: EVENT_SYSTEM_FOREGROUND,
+        event: event::SYSTEM_FOREGROUND,
         hwnd: 0x20,
         id_object: objid::WINDOW,
         id_child: CHILDID_SELF,
@@ -206,7 +206,7 @@ fn the_hooks_reads_go_through_the_api_and_pass_a_miss_on() {
 fn a_hooked_event_is_told_with_its_thread_and_time_unless_a_read_missed() {
     let desktop = WindowHandle::of::<0x10>();
     let callback = MsaaCallback::WinEvent {
-        event: EVENT_SYSTEM_DESKTOPSWITCH,
+        event: event::SYSTEM_DESKTOPSWITCH,
         window: 0,
         object: objid::CLIENT,
         child: CHILDID_SELF,
@@ -256,7 +256,7 @@ fn a_first_read_missed_stops_the_filter() {
     let window = WindowHandle::of::<0x20>();
     let desktop = WindowHandle::of::<0x10>();
     let callback = MsaaCallback::WinEvent {
-        event: EVENT_SYSTEM_SWITCHEND,
+        event: event::SYSTEM_SWITCHEND,
         window: 0x20,
         object: objid::WINDOW,
         child: CHILDID_SELF,
@@ -353,14 +353,14 @@ fn a_hook_refuses_an_event_by_its_class_and_ids() {
         );
         told
     };
-    assert!(!is_told(EVENT_OBJECT_FOCUS, "Grid", 1));
+    assert!(!is_told(event::OBJECT_FOCUS, "Grid", 1));
     // A popup's start is a menu's.
-    assert!(!is_told(EVENT_SYSTEM_MENUPOPUPSTART, "Grid", 3));
+    assert!(!is_told(event::SYSTEM_MENUPOPUPSTART, "Grid", 3));
     for (event, class, object) in [
-        (EVENT_OBJECT_FOCUS, "Grid", objid::CLIENT),
-        (EVENT_OBJECT_NAMECHANGE, "Grid", 1),
-        (EVENT_OBJECT_FOCUS, "Pear", 1),
-        (EVENT_OBJECT_DESTROY, "Grid", objid::WINDOW),
+        (event::OBJECT_FOCUS, "Grid", objid::CLIENT),
+        (event::OBJECT_NAMECHANGE, "Grid", 1),
+        (event::OBJECT_FOCUS, "Pear", 1),
+        (event::OBJECT_DESTROY, "Grid", objid::WINDOW),
     ] {
         assert!(is_told(event, class, object), "{event:#x} {class} {object}");
     }

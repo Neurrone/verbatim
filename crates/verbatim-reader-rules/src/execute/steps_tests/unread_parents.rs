@@ -19,6 +19,7 @@ use verbatim_protocol::peer::walk_answers::{
 use verbatim_protocol::peer::{
     AppFailure, CoreRef, MsaaNodeRef, NoAnswer, NodeRef, ReaderNodeRef, UiaNode,
 };
+use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::gone::RPC_E_CALL_CANCELED;
 use verbatim_windows_calls::object::ObjectId;
@@ -227,7 +228,7 @@ fn a_window_whose_object_is_not_fetched_is_plain_and_the_walk_goes_on() {
         place_in(script, PANEL, 50);
         goes_up(script, PANEL.0, FORM.0);
         walks_on_from_form(script, false);
-        for (object, role) in [("form", 10), ("form_window", 9)] {
+        for (object, role) in [("form", role::CLIENT), ("form_window", role::WINDOW)] {
             use crate::platform::{Field, TextField};
             script.field(el(object), Field::Role, Ok::<_, CallError>(Value::I4(role)));
             let name = Value::Text("Form".to_owned());

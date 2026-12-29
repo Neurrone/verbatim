@@ -26,6 +26,7 @@ use verbatim_protocol::peer::{
     AppName, FromOutpost, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, ReaderNodeRef,
     Time, UiaProperty,
 };
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -354,7 +355,7 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
                 msaa(entry.id),
                 Some(MsaaRead::Rule(ObjectRule::Name | ObjectRule::Value))
             ) {
-                let role = Ok::<_, CallError>(Value::I4(10));
+                let role = Ok::<_, CallError>(Value::I4(role::CLIENT));
                 reader.script().field(el("fruit"), Field::Role, role);
             }
             let gone = Err::<Value, _>(CallError::Gone(GoneBy::Check));

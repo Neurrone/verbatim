@@ -3,15 +3,13 @@
 
 use verbatim_model::WindowHandle;
 use verbatim_windows_calls::api::Call;
+use verbatim_windows_calls::api::msaa::numbers::state;
 use verbatim_windows_calls::api::msaa::{IntegerMessage, MsaaCall};
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Script, raw};
 use crate::platform::{Call as Answer, Value};
-
-/// `STATE_SYSTEM_PROTECTED`.
-const PROTECTED: i32 = 0x2000_0000;
 
 /// An edit control's facts, from which the answer of every send the edit
 /// source makes follows.
@@ -149,7 +147,7 @@ impl Script {
             });
             self.put(fact, &call, &Ok::<_, i32>(Utf16::new(held.to_vec())));
         }
-        let state = if edit.protected { PROTECTED } else { 0 };
+        let state = if edit.protected { state::PROTECTED } else { 0 };
         let call = Call::Msaa(MsaaCall::State {
             object: edit.object,
         });

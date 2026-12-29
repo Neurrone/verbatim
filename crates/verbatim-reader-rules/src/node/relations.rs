@@ -14,13 +14,14 @@ use super::choice::{
     walk_step,
 };
 use super::windows::{Own, given, navigation};
-use super::{Crossing, Finder, Parent, ROLE_WINDOW, Relative, Taken, judged, probe};
+use super::{Crossing, Finder, Parent, Relative, Taken, judged, probe};
 use crate::arena::Node;
 use crate::platform::{
     Ancestor, Apis, Call, CallError, CallErrorExt as _, Condition, Field, GoneBy, MsaaObject, Read,
     Step, Stepped, Value, Windows as _, or_none,
 };
 use crate::values::{Object, own_window, uia};
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 impl<P: Apis> Finder<'_, P> {
     /// The object one step along one of NVDA's relations from `node`, `None`
@@ -390,7 +391,7 @@ impl<P: Apis> Finder<'_, P> {
             && or_none(
                 self.platform.field(object, Field::Role),
                 "a window object's role read",
-            ) == Some(Value::I4(ROLE_WINDOW)))
+            ) == Some(Value::I4(role::WINDOW)))
     }
 
     /// The object of `window` that a step into it reaches, `reached` when

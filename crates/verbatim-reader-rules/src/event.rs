@@ -10,6 +10,7 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::uia::numbers::{notification_kind, notification_processing};
 
 use verbatim_model::class::Class;
 use verbatim_model::objects::ElementKey;
@@ -652,10 +653,10 @@ fn progress<P: CallbackApis + Witnessed>(
 /// other kind.
 const fn notification_kind(kind: i32) -> NotificationKind {
     match kind {
-        0 => NotificationKind::ItemAdded,
-        1 => NotificationKind::ItemRemoved,
-        2 => NotificationKind::ActionCompleted,
-        3 => NotificationKind::ActionAborted,
+        notification_kind::ITEM_ADDED => NotificationKind::ItemAdded,
+        notification_kind::ITEM_REMOVED => NotificationKind::ItemRemoved,
+        notification_kind::ACTION_COMPLETED => NotificationKind::ActionCompleted,
+        notification_kind::ACTION_ABORTED => NotificationKind::ActionAborted,
         _ => NotificationKind::Other,
     }
 }
@@ -666,10 +667,14 @@ const fn notification_kind(kind: i32) -> NotificationKind {
 /// `NVDAObjects/UIA/__init__.py` 2528).
 const fn notification_processing(processing: i32) -> NotificationProcessing {
     match processing {
-        0 => NotificationProcessing::ImportantAll,
-        1 => NotificationProcessing::ImportantMostRecent,
-        3 => NotificationProcessing::MostRecent,
-        4 => NotificationProcessing::CurrentThenMostRecent,
+        notification_processing::IMPORTANT_ALL => NotificationProcessing::ImportantAll,
+        notification_processing::IMPORTANT_MOST_RECENT => {
+            NotificationProcessing::ImportantMostRecent
+        }
+        notification_processing::MOST_RECENT => NotificationProcessing::MostRecent,
+        notification_processing::CURRENT_THEN_MOST_RECENT => {
+            NotificationProcessing::CurrentThenMostRecent
+        }
         _ => NotificationProcessing::All,
     }
 }

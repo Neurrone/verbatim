@@ -78,7 +78,9 @@ fn msaa_parent<P: Apis>(
         && crate::platform::or_none(
             platform.field(object, Field::Role),
             "a window object's role read",
-        ) == Some(Value::I4(crate::node::ROLE_WINDOW));
+        ) == Some(Value::I4(
+            verbatim_windows_calls::api::msaa::numbers::role::WINDOW,
+        ));
     let above = if window_object {
         None
     } else {

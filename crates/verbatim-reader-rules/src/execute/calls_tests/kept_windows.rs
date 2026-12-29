@@ -10,6 +10,7 @@ use verbatim_protocol::peer::walk::{
     Ancestors, NodeReads, PathFrom, RawPath, Relation, StepMove, UpBy, WalkStop,
 };
 use verbatim_protocol::peer::{AppFailure, MsaaNodeRef};
+use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::object::ObjectId;
 
 use super::{
@@ -238,7 +239,7 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     script.object_identity(el("folders"), None::<Vec<u8>>);
     let fields = [
         (Field::Location, Value::I4s(vec![1, 2, 3, 4])),
-        (Field::Role, Value::I4(35)),
+        (Field::Role, Value::I4(role::OUTLINE)),
         (
             Field::Text(TextField::Name),
             Value::Text("Folders".to_owned()),

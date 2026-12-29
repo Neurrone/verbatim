@@ -12,6 +12,7 @@ use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
+use verbatim_windows_calls::api::msaa::numbers::{role, state};
 use verbatim_windows_calls::api::msaa::{Ia2Call, IntegerMessage};
 use verbatim_windows_calls::api::program::{ProgramFailure, Shape, StepRead};
 
@@ -43,11 +44,13 @@ fn added(role: i32, state: i32, bits: Call<i32>) -> PropertyValue {
 /// asked are a defunct object's.
 #[test]
 fn ia2s_states_join_msaas() {
-    const TEXT: i32 = 42;
-    const LIST: i32 = 33;
     const EDITABLE: i32 = 0x8;
     assert_eq!(
-        added(TEXT, 0x4, Ok(0x200 | 0x800 | 0x40 | 0x4_0000 | EDITABLE)),
+        added(
+            role::TEXT,
+            state::FOCUSED,
+            Ok(0x200 | 0x800 | 0x40 | 0x4_0000 | EDITABLE)
+        ),
         states(&[
             State::Focused,
             State::Multiline,
@@ -58,7 +61,7 @@ fn ia2s_states_join_msaas() {
         ])
     );
     assert_eq!(
-        added(TEXT, 0, Ok(0x100 | 0x20 | 0x8_0000 | 0x4)),
+        added(role::TEXT, 0, Ok(0x100 | 0x20 | 0x8_0000 | 0x4)),
         states(&[
             State::Modal,
             State::Iconified,
@@ -67,17 +70,24 @@ fn ia2s_states_join_msaas() {
         ])
     );
     // What is read-only is not editable, but for a list.
-    assert_eq!(added(TEXT, 0x40, Ok(EDITABLE)), states(&[State::ReadOnly]));
+    assert_eq!(
+        added(role::TEXT, state::READONLY, Ok(EDITABLE)),
+        states(&[State::ReadOnly])
+    );
     let both = states(&[State::ReadOnly, State::Editable]);
-    assert_eq!(added(LIST, 0x40, Ok(EDITABLE)), both);
+    assert_eq!(added(role::LIST, state::READONLY, Ok(EDITABLE)), both);
     // What completes itself opens no menu, and half checked is not checked.
     assert_eq!(
-        added(TEXT, 0x4000_0000 | 0x10 | 0x20, Ok(0x8000)),
+        added(
+            role::TEXT,
+            state::HASPOPUP | state::CHECKED | state::MIXED,
+            Ok(0x8000)
+        ),
         states(&[State::Autocomplete, State::Mixed])
     );
     let failed = Err(CallError::Failed(AppFailure::TimedOut));
     let defunct = states(&[State::Focused, State::Defunct]);
-    assert_eq!(added(TEXT, 0x4, failed), defunct);
+    assert_eq!(added(role::TEXT, state::FOCUSED, failed), defunct);
 }
 
 #[test]
@@ -85,11 +95,15 @@ fn a_half_checked_msaa_progress_bar_is_a_busy_indicator() {
     let mut script = scripted();
     script
         .world()
-        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(48)))
+        .field(
+            el("o"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::PROGRESSBAR)),
+        )
         .field(
             el("o"),
             Field::State,
-            Ok::<_, CallError>(Value::I4(0x20 | 0x800)),
+            Ok::<_, CallError>(Value::I4(state::MIXED | state::BUSY)),
         )
         .object_ids(el("o"), WHOLE);
     assert_eq!(
@@ -110,7 +124,11 @@ fn a_failed_msaa_state_is_no_state_and_a_failed_role_fails_alone() {
     let mut script = scripted();
     script
         .world()
-        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(44)))
+        .field(
+            el("o"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::CHECKBUTTON)),
+        )
         .field(
             el("o"),
             Field::State,
@@ -132,7 +150,11 @@ fn a_failed_msaa_state_is_no_state_and_a_failed_role_fails_alone() {
             Field::Role,
             Err::<Value, _>(CallError::Failed(AppFailure::TimedOut)),
         )
-        .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0x10)))
+        .field(
+            el("o"),
+            Field::State,
+            Ok::<_, CallError>(Value::I4(state::CHECKED)),
+        )
         .object_ids(el("o"), WHOLE);
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
@@ -160,7 +182,11 @@ fn an_object_gone_at_its_states_keeps_its_name() {
                 Field::Text(TextField::Name),
                 Ok::<_, CallError>(text("OK")),
             )
-            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(43)))
+            .field(
+                el("o"),
+                Field::Role,
+                Ok::<_, CallError>(Value::I4(role::PUSHBUTTON)),
+            )
             .field(el("o"), Field::State, Err::<Value, _>(error))
             .object_ids(el("o"), WHOLE);
         msaa(&mut script, &[PropertyId::Name, PropertyId::States])
@@ -212,7 +238,11 @@ fn a_multi_line_edit_window_gives_its_client_the_multi_line_state() {
         script
             .world()
             .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
-            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(42)))
+            .field(
+                el("o"),
+                Field::Role,
+                Ok::<_, CallError>(Value::I4(role::TEXT)),
+            )
             .object_ids(el("o"), ids);
         if ids == client {
             script
@@ -238,13 +268,13 @@ fn a_multi_line_edit_window_gives_its_client_the_multi_line_state() {
 #[test]
 fn a_classic_lists_style_says_whether_several_items_can_be_selected() {
     for (class, role, style, several) in [
-        ("SysListView32", 33, 0, true),
-        ("SysListView32", 20, 0, true),
-        ("SysListView32", 33, 0x4, false),
-        ("SysListView32", 33, 0x804, false),
-        ("ListBox", 33, 0x800, true),
-        ("ListBox", 33, 0x4, false),
-        ("ListBox", 20, 0x800, false),
+        ("SysListView32", role::LIST, 0, true),
+        ("SysListView32", role::GROUPING, 0, true),
+        ("SysListView32", role::LIST, 0x4, false),
+        ("SysListView32", role::LIST, 0x804, false),
+        ("ListBox", role::LIST, 0x800, true),
+        ("ListBox", role::LIST, 0x4, false),
+        ("ListBox", role::GROUPING, 0x800, false),
     ] {
         let mut facts = facts(class, false);
         facts.style = crate::platform::Style(style);
@@ -271,7 +301,6 @@ fn a_classic_lists_style_says_whether_several_items_can_be_selected() {
 /// is no state, never "not checked", and the other states stay.
 #[test]
 fn a_tree_view_items_check_box_is_its_state_image_and_a_failed_message_is_no_state() {
-    const FOCUSED: i32 = 4;
     let failed = || {
         let failure = AppFailure::of_code(0x8000_4005_u32.cast_signed());
         Err(CallError::Failed(failure))
@@ -288,9 +317,13 @@ fn a_tree_view_items_check_box_is_its_state_image_and_a_failed_message_is_no_sta
             .field(
                 el("o"),
                 Field::State,
-                Ok::<_, CallError>(Value::I4(FOCUSED)),
+                Ok::<_, CallError>(Value::I4(state::FOCUSED)),
             )
-            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(36)))
+            .field(
+                el("o"),
+                Field::Role,
+                Ok::<_, CallError>(Value::I4(role::OUTLINEITEM)),
+            )
             .window(window, Some(facts("SysTreeView32", true)))
             .object_ids(el("o"), ids)
             .message(window, IntegerMessage::TreeViewItemOfChild, 7, 0, mapped);
@@ -382,7 +415,7 @@ fn a_toggle_buttons_state_is_pressed_and_another_controls_checkable() {
         one(
             &[
                 (uia::CONTROL_TYPE, Value::I4(BUTTON)),
-                (uia::TOGGLE_STATE, Value::I4(1))
+                (uia::TOGGLE_STATE, Value::I4(uia::toggle_state::ON))
             ],
             PropertyId::States
         ),
@@ -392,7 +425,7 @@ fn a_toggle_buttons_state_is_pressed_and_another_controls_checkable() {
         one(
             &[
                 (uia::CONTROL_TYPE, Value::I4(LIST_ITEM)),
-                (uia::TOGGLE_STATE, Value::I4(1))
+                (uia::TOGGLE_STATE, Value::I4(uia::toggle_state::ON))
             ],
             PropertyId::States
         ),
@@ -468,7 +501,7 @@ fn the_state_flags_each_give_their_state() {
                 (uia::IS_KEYBOARD_FOCUSABLE, Value::Bool(true)),
                 (uia::IS_ENABLED, Value::Bool(false)),
                 (uia::IS_OFFSCREEN, Value::Bool(true)),
-                (uia::EXPAND_STATE, Value::I4(0)),
+                (uia::EXPAND_STATE, Value::I4(uia::expand_state::COLLAPSED)),
                 (uia::IS_PASSWORD, Value::Bool(true)),
                 (uia::IS_REQUIRED, Value::Bool(true)),
                 (uia::IS_DATA_VALID, Value::Bool(false)),
@@ -492,7 +525,7 @@ fn the_state_flags_each_give_their_state() {
         one(
             &[
                 (uia::IS_ENABLED, Value::Bool(true)),
-                (uia::EXPAND_STATE, Value::I4(1)),
+                (uia::EXPAND_STATE, Value::I4(uia::expand_state::EXPANDED)),
                 (uia::IS_DATA_VALID, Value::Bool(true)),
             ],
             PropertyId::States

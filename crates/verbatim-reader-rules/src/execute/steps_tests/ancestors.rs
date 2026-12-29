@@ -24,6 +24,7 @@ use verbatim_protocol::peer::walk_answers::{
 };
 use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NodeRef, Time, UiaNode};
 use verbatim_test_log::{kinds, logged};
+use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::uia::{ConditionValue, TreeStep};
 use verbatim_windows_calls::object::ObjectId;
@@ -157,7 +158,7 @@ pub(super) fn walks_on_from_form(script: &mut Script, probes: bool) {
     script.field(
         el("form_window"),
         Field::Role,
-        Ok::<_, CallError>(Value::I4(9)),
+        Ok::<_, CallError>(Value::I4(role::WINDOW)),
     );
     script.ancestor(WindowHandle::of::<50>(), Ancestor::Parent, Some(DESKTOP));
     script.desktop(Some(DESKTOP));
@@ -210,7 +211,7 @@ pub(super) fn walks_to_box_window(script: &mut Script, box_window: Option<impl I
     script.field(
         el("box_window"),
         Field::Role,
-        Ok::<_, CallError>(Value::I4(9)),
+        Ok::<_, CallError>(Value::I4(role::WINDOW)),
     );
 }
 
@@ -271,7 +272,11 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
         ];
         for (object, name) in names {
             let name = Ok::<_, CallError>(Value::Text(name.to_owned()));
-            let role = if object.ends_with("window") { 9 } else { 10 };
+            let role = if object.ends_with("window") {
+                role::WINDOW
+            } else {
+                role::CLIENT
+            };
             script.field(el(object), Field::Role, Ok::<_, CallError>(Value::I4(role)));
             script.field(el(object), Field::Text(TextField::Name), name);
         }

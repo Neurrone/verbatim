@@ -1,6 +1,7 @@
 //! The decisions a walk and a focus event's read make, fed their facts.
 
 use std::convert::Infallible;
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 use verbatim_model::objects::{MsaaIds, ProviderAnswer};
 use verbatim_model::{Backend, Pid, WindowHandle};
@@ -206,8 +207,7 @@ const fn ids(object: i32, child: i32) -> MsaaIds {
     }
 }
 
-/// `ROLE_SYSTEM_LIST`.
-const LIST: Value = Value::I4(33);
+const LIST: Value = Value::I4(role::LIST);
 
 /// A focus event at child 0 of an object whose role is a list, or on
 /// the client object of a window whose class holds `SysListView32`, may
@@ -219,7 +219,12 @@ fn a_focus_on_a_list_or_a_list_views_client_may_be_redirected() {
         (ids(-4, 0), Some(&LIST), Some("Static"), true),
         (ids(3, 0), Some(&LIST), None, true),
         // The role is not a list's, or is of a child.
-        (ids(3, 0), Some(&Value::I4(34)), Some("Static"), false),
+        (
+            ids(3, 0),
+            Some(&Value::I4(role::LISTITEM)),
+            Some("Static"),
+            false,
+        ),
         (ids(3, 0), None, Some("Static"), false),
         (ids(3, 2), Some(&LIST), Some("Static"), false),
         // A list view's client, at any child.

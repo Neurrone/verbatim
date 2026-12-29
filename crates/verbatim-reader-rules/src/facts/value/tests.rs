@@ -11,6 +11,7 @@ use crate::values::{ControlReads, Told, uia};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
+use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::program::{Shape, StepRead};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
@@ -28,7 +29,7 @@ fn a_tree_views_item_has_no_value_and_an_outline_items_number_is_dropped() {
             .world()
             .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)))
             .window(WindowHandle::of::<256>(), Some(facts(class, false)));
-        let tree = class == "SysTreeView32" && matches!(role, 36 | 12);
+        let tree = class == "SysTreeView32" && matches!(role, role::OUTLINEITEM | role::MENUITEM);
         if tree {
             script
                 .world()
@@ -55,9 +56,12 @@ fn a_tree_views_item_has_no_value_and_an_outline_items_number_is_dropped() {
         read("SysTreeView32", 12, "Fruit"),
         [role(Role::TreeItem), Ok(None)]
     );
-    assert_eq!(read("Other", 36, " 2 "), [role(Role::TreeItem), Ok(None)]);
     assert_eq!(
-        read("Other", 36, "two"),
+        read("Other", role::OUTLINEITEM, " 2 "),
+        [role(Role::TreeItem), Ok(None)]
+    );
+    assert_eq!(
+        read("Other", role::OUTLINEITEM, "two"),
         [role(Role::TreeItem), Ok(Some(shown("two")))]
     );
 }

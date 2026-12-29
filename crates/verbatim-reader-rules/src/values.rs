@@ -42,7 +42,9 @@ pub(crate) use uia_values::{Cached, Told, Uia, answered, flag_of, number_of, tex
 /// UI Automation's numbers for the properties the rules name.
 pub mod uia {
     pub use verbatim_windows_calls::api::uia::numbers::property::*;
-    pub use verbatim_windows_calls::api::uia::numbers::{annotation, attribute, control_type};
+    pub use verbatim_windows_calls::api::uia::numbers::{
+        annotation, attribute, control_type, expand_state, live_setting, toggle_state,
+    };
     pub use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
 }
 

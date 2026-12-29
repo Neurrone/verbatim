@@ -23,6 +23,7 @@ use verbatim_protocol::peer::batch::{
 use verbatim_protocol::peer::{AppFailure, FailureCode};
 use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, TextNodeRef};
 use verbatim_windows_calls::api::msaa::Ia2Call;
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// A classic edit control's window.
 const EDIT: WindowHandle = WindowHandle::of::<52>();
@@ -315,10 +316,10 @@ fn an_ia2_client_object_takes_no_window_class_behaviour() {
         if ia2 {
             let ia2 = el("edit's ia2");
             script.ia2(el("edit"), Ok(Some(ia2)));
-            script.ia2_answers(Ia2Call::Role { object: ia2 }, Ok(42));
+            script.ia2_answers(Ia2Call::Role { object: ia2 }, Ok(role::TEXT));
             script.ia2_answers(Ia2Call::States { object: ia2 }, Ok(0));
         } else {
-            script.field(el("edit"), Field::Role, Ok(Value::I4(42)));
+            script.field(el("edit"), Field::Role, Ok(Value::I4(role::TEXT)));
         }
         script.field(el("edit"), Field::State, Ok(Value::I4(0)));
         let subject: Subject<NodeRef> = Subject::<MsaaNodeRef>::event(CLIENT, Redirect::No).into();

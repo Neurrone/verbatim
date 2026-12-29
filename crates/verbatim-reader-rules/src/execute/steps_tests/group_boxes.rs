@@ -16,6 +16,7 @@ use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::batch::{BatchStep, Op, Redirect, Subject};
 use verbatim_protocol::peer::walk::{Ancestors, Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::{MsaaNodeRef, NodeRef};
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// A static text before the edit box.
 const LABEL: WindowHandle = WindowHandle::of::<61>();
@@ -154,14 +155,14 @@ const NEAR_BOX: Button = Button {
     window: NEAR,
     object: "near",
     style: GROUP_BOX,
-    role: 20,
+    role: role::GROUPING,
     place: AROUND,
 };
 const FAR_BOX: Button = Button {
     window: FAR,
     object: "far",
     style: GROUP_BOX,
-    role: 20,
+    role: role::GROUPING,
     place: AROUND,
 };
 
@@ -312,7 +313,7 @@ fn goes_to_window_of_near(script: &mut Script) {
     is_in(script, &NEAR_BOX);
     script.object_ids(el("near_window"), WHOLE);
     script.object_address(el("near_window"), msaa_ids(62, 0, 0));
-    let window = Ok::<_, CallError>(Value::I4(9));
+    let window = Ok::<_, CallError>(Value::I4(role::WINDOW));
     script.field(el("near_window"), Field::Role, window);
 }
 
@@ -391,7 +392,7 @@ fn a_focus_that_is_a_windows_own_object_is_in_its_group_box() {
     script.desktop(Some(super::DESKTOP));
     script.object_ids(el("box_window"), WHOLE);
     script.object_address(el("box_window"), msaa_ids(51, 0, 0));
-    let role = Ok::<_, CallError>(Value::I4(9));
+    let role = Ok::<_, CallError>(Value::I4(role::WINDOW));
     script.field(el("box_window"), Field::Role, role);
     after_a_label(script, &NEAR_BOX);
     is_in(script, &NEAR_BOX);

@@ -6,6 +6,7 @@ use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{ACCELERATOR_KEY, ACCESS_KEY, BUTTON, LIST, one, shown, text};
 use crate::values::uia;
 use verbatim_model::property::PropertyId;
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// A list's shortcut is read only of a list, its role read first in the same
 /// read, as an entered ancestor's speech says no other's: UI
@@ -43,8 +44,10 @@ fn a_lists_shortcut_is_read_only_of_a_list() {
         );
         read
     };
-    // ROLE_SYSTEM_LIST and ROLE_SYSTEM_PUSHBUTTON.
-    let list = msaa_shortcut(0x21, &[(Field::Text(TextField::Shortcut), text("Alt+L"))]);
+    let list = msaa_shortcut(
+        role::LIST,
+        &[(Field::Text(TextField::Shortcut), text("Alt+L"))],
+    );
     assert_eq!(list, [Ok(Some(shown("Alt+L")))]);
-    assert_eq!(msaa_shortcut(0x2B, &[]), [Ok(None)]);
+    assert_eq!(msaa_shortcut(role::PUSHBUTTON, &[]), [Ok(None)]);
 }

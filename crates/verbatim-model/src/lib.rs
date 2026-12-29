@@ -65,6 +65,7 @@ mod trace;
 mod tree;
 mod version;
 pub mod window;
+pub mod windows_numbers;
 
 pub use core_thread::*;
 pub use event::*;

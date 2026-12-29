@@ -6,6 +6,7 @@ use super::{ObjectSays, OfElement, OfObject, Reads};
 use crate::platform::{Apis, Call, CallError, LineCount, Platform, SeenWindow};
 use crate::values::{Msaa, Uia, seen, uia};
 use verbatim_model::property::props;
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// The lines at the caret of the window the element is (`Window`'s classes,
 /// which NVDA gives such an element alone, 1493 to 1506), none for one that
@@ -42,13 +43,11 @@ impl OfObject for props::WindowLineCount {
     };
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<u32>> {
-        /// `ROLE_SYSTEM_TEXT`.
-        const ROLE_TEXT: i32 = 42;
         if !from.is_client()? {
             return Ok(None);
         }
         let window = seen(from.platform, from.window)?;
-        if window.class().is("DirectUIHWND") && from.role_field()? == Some(ROLE_TEXT) {
+        if window.class().is("DirectUIHWND") && from.role_field()? == Some(role::TEXT) {
             return Ok(None);
         }
         window_line_count(from.platform, &window)

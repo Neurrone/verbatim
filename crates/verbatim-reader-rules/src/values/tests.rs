@@ -18,6 +18,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, CachedId, NodeRef, PropertyReads, ReadSet, UiaProperty};
 use verbatim_windows_calls::api::msaa::Ia2Call;
+use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::program::{
     ProgramAnswer, ProgramFailure, Shape, Shapes, StepAnswer, StepRead,
 };
@@ -343,7 +344,7 @@ pub(crate) fn role(number: Call<i32>, msaa: bool) -> (Role, u64) {
     if msaa {
         script
             .world()
-            .field(el("o"), Field::Role, Ok(Value::I4(16)));
+            .field(el("o"), Field::Role, Ok(Value::I4(role::PANE)));
     }
     let (values, calls) = values(&mut script, &[PropertyId::Role]);
     let [Ok(Some(PropertyValue::Role(role)))] = values.as_slice() else {

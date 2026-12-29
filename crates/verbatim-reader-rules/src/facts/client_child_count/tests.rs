@@ -4,8 +4,9 @@ use crate::platform::{CallError, Field, Value};
 use crate::scripted::{el, scripted};
 use crate::values::tests::WINDOW;
 use crate::values::tests::msaa_values::msaa;
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// A generic client's child count is read only of a client object whose
 /// MSAA role is client, its address and role read first, as NVDA reads
@@ -45,21 +46,24 @@ fn a_generic_clients_child_count_is_read_only_of_a_client() {
         );
         read
     };
-    // ROLE_SYSTEM_CLIENT, and ROLE_SYSTEM_DIALOG, whose ids are not read.
-    let client = Some(at(-4));
+    // And a dialog, whose ids are not read.
+    let client = Some(at(objid::CLIENT));
     assert_eq!(
-        count(client, 10, Some(0)),
+        count(client, role::CLIENT, Some(0)),
         [Ok(Some(PropertyValue::Count(0)))]
     );
     assert_eq!(
-        count(client, 10, Some(3)),
+        count(client, role::CLIENT, Some(3)),
         [Ok(Some(PropertyValue::Count(3)))]
     );
     assert_eq!(
-        count(client, 10, Some(-1)),
+        count(client, role::CLIENT, Some(-1)),
         [Ok(Some(PropertyValue::Count(0)))]
     );
-    assert_eq!(count(None, 18, None), [Ok(None)]);
+    assert_eq!(count(None, role::DIALOG, None), [Ok(None)]);
     // The window's own object is no client.
-    assert_eq!(count(Some(at(0)), 10, None), [Ok(None)]);
+    assert_eq!(
+        count(Some(at(objid::WINDOW)), role::CLIENT, None),
+        [Ok(None)]
+    );
 }

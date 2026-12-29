@@ -4,6 +4,7 @@ use super::{ObjectSays, OfObject};
 use crate::platform::{Apis, Call};
 use crate::values::Msaa;
 use verbatim_model::property::props;
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// The child count of a generic client, which NVDA classes as content of
 /// unknown role when it has none (`ContentGenericClient`,
@@ -14,10 +15,8 @@ impl OfObject for props::ClientChildCount {
     const SAYS: ObjectSays = ObjectSays::CALLS_AND_CAN_MISS;
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<u32>> {
-        /// `ROLE_SYSTEM_CLIENT`.
-        const ROLE_CLIENT: i32 = 10;
         // The role first: a read of the focus has read it already.
-        if from.role_field()? != Some(ROLE_CLIENT) || !from.is_client()? {
+        if from.role_field()? != Some(role::CLIENT) || !from.is_client()? {
             return Ok(None);
         }
         let count = from.platform.object_child_count(from.object)?;

@@ -18,6 +18,7 @@ use verbatim_rule_matcher::{
 use verbatim_rule_types::{
     Applications, EarlyRefusal, Event, ListenerRules, MsaaKind, Named, RulesGeneration,
 };
+use verbatim_windows_calls::api::msaa::numbers::event;
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
     ClockApi, HandOff, Held, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink,
@@ -31,52 +32,6 @@ use crate::platform::Read;
 /// `CHILDID_SELF`.
 pub const CHILDID_SELF: i32 = 0;
 
-/// `EVENT_SYSTEM_ALERT`.
-pub const EVENT_SYSTEM_ALERT: u32 = 0x0002;
-/// `EVENT_SYSTEM_FOREGROUND`.
-pub const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
-/// `EVENT_SYSTEM_MENUSTART`.
-pub const EVENT_SYSTEM_MENUSTART: u32 = 0x0004;
-/// `EVENT_SYSTEM_MENUEND`.
-pub const EVENT_SYSTEM_MENUEND: u32 = 0x0005;
-/// `EVENT_SYSTEM_MENUPOPUPSTART`.
-pub const EVENT_SYSTEM_MENUPOPUPSTART: u32 = 0x0006;
-/// `EVENT_SYSTEM_MENUPOPUPEND`.
-pub const EVENT_SYSTEM_MENUPOPUPEND: u32 = 0x0007;
-/// `EVENT_SYSTEM_SWITCHEND`.
-pub const EVENT_SYSTEM_SWITCHEND: u32 = 0x0015;
-/// `EVENT_SYSTEM_SCROLLINGSTART`.
-pub const EVENT_SYSTEM_SCROLLINGSTART: u32 = 0x0012;
-/// `EVENT_SYSTEM_DESKTOPSWITCH`.
-pub const EVENT_SYSTEM_DESKTOPSWITCH: u32 = 0x0020;
-/// `EVENT_OBJECT_DESTROY`.
-pub const EVENT_OBJECT_DESTROY: u32 = 0x8001;
-/// `EVENT_OBJECT_SHOW`.
-pub const EVENT_OBJECT_SHOW: u32 = 0x8002;
-/// `EVENT_OBJECT_HIDE`.
-pub const EVENT_OBJECT_HIDE: u32 = 0x8003;
-/// `EVENT_OBJECT_FOCUS`.
-pub const EVENT_OBJECT_FOCUS: u32 = 0x8005;
-/// `EVENT_OBJECT_SELECTION`.
-pub const EVENT_OBJECT_SELECTION: u32 = 0x8006;
-/// `EVENT_OBJECT_SELECTIONADD`.
-pub const EVENT_OBJECT_SELECTIONADD: u32 = 0x8007;
-/// `EVENT_OBJECT_SELECTIONREMOVE`.
-pub const EVENT_OBJECT_SELECTIONREMOVE: u32 = 0x8008;
-/// `EVENT_OBJECT_SELECTIONWITHIN`.
-pub const EVENT_OBJECT_SELECTIONWITHIN: u32 = 0x8009;
-/// `EVENT_OBJECT_STATECHANGE`.
-pub const EVENT_OBJECT_STATECHANGE: u32 = 0x800A;
-/// `EVENT_OBJECT_LOCATIONCHANGE`.
-pub const EVENT_OBJECT_LOCATIONCHANGE: u32 = 0x800B;
-/// `EVENT_OBJECT_NAMECHANGE`.
-pub const EVENT_OBJECT_NAMECHANGE: u32 = 0x800C;
-/// `EVENT_OBJECT_DESCRIPTIONCHANGE`.
-pub const EVENT_OBJECT_DESCRIPTIONCHANGE: u32 = 0x800D;
-/// `EVENT_OBJECT_VALUECHANGE`.
-pub const EVENT_OBJECT_VALUECHANGE: u32 = 0x800E;
-/// `EVENT_OBJECT_LIVEREGIONCHANGED`.
-pub const EVENT_OBJECT_LIVEREGIONCHANGED: u32 = 0x8019;
 /// `IA2_EVENT_DOCUMENT_LOAD_COMPLETE` (`AccessibleEventID.idl`).
 pub const IA2_EVENT_DOCUMENT_LOAD_COMPLETE: u32 = 0x105;
 /// `IA2_EVENT_OBJECT_ATTRIBUTE_CHANGED`.
@@ -233,33 +188,33 @@ const fn happened(told: Told, ids: MsaaIds) -> Option<Happened> {
 /// (`GetDesktopWindow`), which csrss.exe raises at each switch.
 pub const LISTENER_EVENTS: [(u32, Told); 27] = [
     (
-        EVENT_SYSTEM_DESKTOPSWITCH,
+        event::SYSTEM_DESKTOPSWITCH,
         Told::DesktopSwitch {
             input_desktop_open: false,
         },
     ),
-    (EVENT_SYSTEM_FOREGROUND, Told::Foreground),
-    (EVENT_SYSTEM_ALERT, Told::Alert),
-    (EVENT_SYSTEM_MENUSTART, Told::MenuStart),
-    (EVENT_SYSTEM_MENUEND, Told::MenuEnd),
-    (EVENT_SYSTEM_MENUPOPUPSTART, Told::PopupStart),
-    (EVENT_SYSTEM_MENUPOPUPEND, Told::PopupEnd),
-    (EVENT_SYSTEM_SCROLLINGSTART, Told::ScrollingStart),
-    (EVENT_SYSTEM_SWITCHEND, Told::SwitchEnd),
-    (EVENT_OBJECT_FOCUS, Told::Focus),
-    (EVENT_OBJECT_SHOW, Told::Show),
-    (EVENT_OBJECT_HIDE, Told::Hide),
-    (EVENT_OBJECT_DESTROY, Told::Destroy),
-    (EVENT_OBJECT_DESCRIPTIONCHANGE, Told::DescriptionChange),
-    (EVENT_OBJECT_LOCATIONCHANGE, Told::SystemCaret),
-    (EVENT_OBJECT_NAMECHANGE, Told::NameChange),
-    (EVENT_OBJECT_SELECTION, Told::Selection),
-    (EVENT_OBJECT_SELECTIONADD, Told::SelectionAdd),
-    (EVENT_OBJECT_SELECTIONREMOVE, Told::SelectionRemove),
-    (EVENT_OBJECT_SELECTIONWITHIN, Told::SelectionWithin),
-    (EVENT_OBJECT_STATECHANGE, Told::StateChange),
-    (EVENT_OBJECT_VALUECHANGE, Told::ValueChange),
-    (EVENT_OBJECT_LIVEREGIONCHANGED, Told::LiveRegionChange),
+    (event::SYSTEM_FOREGROUND, Told::Foreground),
+    (event::SYSTEM_ALERT, Told::Alert),
+    (event::SYSTEM_MENUSTART, Told::MenuStart),
+    (event::SYSTEM_MENUEND, Told::MenuEnd),
+    (event::SYSTEM_MENUPOPUPSTART, Told::PopupStart),
+    (event::SYSTEM_MENUPOPUPEND, Told::PopupEnd),
+    (event::SYSTEM_SCROLLINGSTART, Told::ScrollingStart),
+    (event::SYSTEM_SWITCHEND, Told::SwitchEnd),
+    (event::OBJECT_FOCUS, Told::Focus),
+    (event::OBJECT_SHOW, Told::Show),
+    (event::OBJECT_HIDE, Told::Hide),
+    (event::OBJECT_DESTROY, Told::Destroy),
+    (event::OBJECT_DESCRIPTIONCHANGE, Told::DescriptionChange),
+    (event::OBJECT_LOCATIONCHANGE, Told::SystemCaret),
+    (event::OBJECT_NAMECHANGE, Told::NameChange),
+    (event::OBJECT_SELECTION, Told::Selection),
+    (event::OBJECT_SELECTIONADD, Told::SelectionAdd),
+    (event::OBJECT_SELECTIONREMOVE, Told::SelectionRemove),
+    (event::OBJECT_SELECTIONWITHIN, Told::SelectionWithin),
+    (event::OBJECT_STATECHANGE, Told::StateChange),
+    (event::OBJECT_VALUECHANGE, Told::ValueChange),
+    (event::OBJECT_LIVEREGIONCHANGED, Told::LiveRegionChange),
     (IA2_EVENT_TEXT_CARET_MOVED, Told::Ia2CaretMoved),
     (
         IA2_EVENT_DOCUMENT_LOAD_COMPLETE,
@@ -359,12 +314,12 @@ pub fn listened(
     if id_object <= objid::ALERT {
         return Ok(None);
     }
-    if event == EVENT_OBJECT_LOCATIONCHANGE && id_object != objid::CARET {
+    if event == event::OBJECT_LOCATIONCHANGE && id_object != objid::CARET {
         return Ok(None);
     }
     let window_itself = id_object == objid::WINDOW && id_child == CHILDID_SELF;
     let window = WindowHandle::new(hwnd);
-    if event == EVENT_OBJECT_DESTROY {
+    if event == event::OBJECT_DESTROY {
         let ids = |window| MsaaIds {
             window,
             object: objid::WINDOW,
@@ -381,7 +336,7 @@ pub fn listened(
     };
     let ends = matches!(
         event,
-        EVENT_SYSTEM_SWITCHEND | EVENT_SYSTEM_MENUEND | EVENT_SYSTEM_MENUPOPUPEND
+        event::SYSTEM_SWITCHEND | event::SYSTEM_MENUEND | event::SYSTEM_MENUPOPUPEND
     );
     let there = match window {
         Some(window) => match reads.class(window)? {

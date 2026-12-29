@@ -10,6 +10,7 @@ use verbatim_model::property::props;
 use verbatim_model::{Role, State, StateSet};
 use verbatim_windows_calls::api::Witnessed;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
+use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::program::{ReadOnly, Shape, StepRead};
 
 /// `NVDAObjects/UIA/__init__.py` `_get_states`, which asks the role only
@@ -71,12 +72,15 @@ impl OfCache for props::States {
         if let Some(toggle) = number_of(&from.ask(uia::TOGGLE_STATE).or_unset()?) {
             role = from.role()?;
             set(State::Checkable, true);
-            set(State::Checked, toggle == 1);
-            set(State::Mixed, toggle == 2);
+            set(State::Checked, toggle == uia::toggle_state::ON);
+            set(State::Mixed, toggle == uia::toggle_state::INDETERMINATE);
         }
         let expand = number_of(&from.ask(uia::EXPAND_STATE).or_unset()?);
-        set(State::Collapsed, expand == Some(0));
-        set(State::Expanded, expand == Some(1));
+        set(
+            State::Collapsed,
+            expand == Some(uia::expand_state::COLLAPSED),
+        );
+        set(State::Expanded, expand == Some(uia::expand_state::EXPANDED));
         // An item that can be selected, whether it is or not
         // (`NVDAObjects/UIA/__init__.py` 2003 to 2022).
         if from.set_or_unset(uia::IS_SELECTION_ITEM_PATTERN_AVAILABLE)? {
@@ -313,9 +317,7 @@ impl<P: Apis> Msaa<'_, P> {
     /// bit too, where it is `LVS_ALIGNLEFT` and says nothing of selection, so it
     /// is not asked here. No call into the application.
     fn list_takes_several(&mut self) -> Call<bool> {
-        const LIST: i32 = 33;
-        const GROUPING: i32 = 20;
-        let Some(role @ (LIST | GROUPING)) = beside(self.role_field())? else {
+        let Some(role @ (role::LIST | role::GROUPING)) = beside(self.role_field())? else {
             return Ok(false);
         };
         let window = seen(self.platform, self.window)?;
@@ -323,7 +325,7 @@ impl<P: Apis> Msaa<'_, P> {
         Ok(if window.class().is("SysListView32") {
             style.list_view_takes_several()
         } else {
-            role == LIST && style.list_box_takes_several()
+            role == role::LIST && style.list_box_takes_several()
         })
     }
 }

@@ -9,9 +9,7 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{NoAnswer, ServedBy};
 
 use crate::platform::Value;
-
-/// `ROLE_SYSTEM_LIST`.
-const ROLE_LIST: i32 = 33;
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// The API a window's objects are read through: NVDA's
 /// `getPossibleAPIClasses` (`NVDAObjects/window/__init__.py` 84 to 121).
@@ -109,7 +107,7 @@ pub(crate) const fn list_role_read(ids: MsaaIds) -> bool {
 /// `SysListView32`. `role` is the object's, read when [`list_role_read`]
 /// says; `class` its window's, `None` for a window gone.
 pub(crate) fn names_a_list(ids: MsaaIds, role: Option<&Value>, class: Option<&str>) -> bool {
-    let list = list_role_read(ids) && role == Some(&Value::I4(ROLE_LIST));
+    let list = list_role_read(ids) && role == Some(&Value::I4(role::LIST));
     let list_view =
         ids.object == objid::CLIENT && class.is_some_and(|class| class.contains("SysListView32"));
     list || list_view

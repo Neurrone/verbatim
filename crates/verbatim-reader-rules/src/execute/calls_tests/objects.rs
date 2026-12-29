@@ -7,6 +7,7 @@ use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Done, Op, ReadSet, Redirect, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{AppFailure, MsaaNodeRef, ReaderMsaaNodeRef, ReaderNodeRef, Time};
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 use super::{
     CLIENT, IN_EDIT, IN_TREE, NOTEPAD, Reader, TREE, facts, fruit, node, place, read,
@@ -103,7 +104,7 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
     script.field(
         el("folders"),
         Field::Role,
-        Ok::<_, CallError>(Value::I4(35)),
+        Ok::<_, CallError>(Value::I4(role::OUTLINE)),
     );
     script.field(
         el("folders"),
@@ -175,7 +176,11 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
 fn reads_fruit(reader: &mut Reader, name: Result<Value, CallError>) -> Vec<Op> {
     reader.fetches_fruit(true);
     let script = reader.script();
-    script.field(el("fruit"), Field::Role, Ok::<_, CallError>(Value::I4(36)));
+    script.field(
+        el("fruit"),
+        Field::Role,
+        Ok::<_, CallError>(Value::I4(role::OUTLINEITEM)),
+    );
     if name == Err(CallError::Refused) {
         // The name's read follows the object's, its window's and its role's.
         script.refuse_from(3);

@@ -1,5 +1,7 @@
 //! UI Automation's numbers that Verbatim's code names, each written once here beside
-//! Windows' own name for it. `verbatim-uia` compiles only where each is the number that
+//! Windows' own name for it: every property, control type and member of the enumerations
+//! that the readers read, and of the events, text attributes, annotations and styles
+//! those that they name. `verbatim-uia` compiles only where each is the number that
 //! Windows gives that name.
 
 /// Hands to the macro `$then` UI Automation's numbers, a group for each kind of thing
@@ -280,6 +282,72 @@ macro_rules! uia_numbers {
                 SEMANTIC_ZOOM = UIA_SemanticZoomControlTypeId(50039),
                 APP_BAR = UIA_AppBarControlTypeId(50040),
             }
+            alignment {
+                LEFT = HorizontalTextAlignment_Left(0),
+                CENTERED = HorizontalTextAlignment_Centered(1),
+                RIGHT = HorizontalTextAlignment_Right(2),
+                JUSTIFIED = HorizontalTextAlignment_Justified(3),
+            }
+            bullet_style {
+                OTHER = BulletStyle_Other(-1),
+                NONE = BulletStyle_None(0),
+                HOLLOW_ROUND_BULLET = BulletStyle_HollowRoundBullet(1),
+                FILLED_ROUND_BULLET = BulletStyle_FilledRoundBullet(2),
+                HOLLOW_SQUARE_BULLET = BulletStyle_HollowSquareBullet(3),
+                FILLED_SQUARE_BULLET = BulletStyle_FilledSquareBullet(4),
+                DASH_BULLET = BulletStyle_DashBullet(5),
+            }
+            line_style {
+                OTHER = TextDecorationLineStyle_Other(-1),
+                NONE = TextDecorationLineStyle_None(0),
+                SINGLE = TextDecorationLineStyle_Single(1),
+                WORDS_ONLY = TextDecorationLineStyle_WordsOnly(2),
+                DOUBLE = TextDecorationLineStyle_Double(3),
+                DOT = TextDecorationLineStyle_Dot(4),
+                DASH = TextDecorationLineStyle_Dash(5),
+                DASH_DOT = TextDecorationLineStyle_DashDot(6),
+                DASH_DOT_DOT = TextDecorationLineStyle_DashDotDot(7),
+                WAVY = TextDecorationLineStyle_Wavy(8),
+                THICK_SINGLE = TextDecorationLineStyle_ThickSingle(9),
+                DOUBLE_WAVY = TextDecorationLineStyle_DoubleWavy(11),
+                THICK_WAVY = TextDecorationLineStyle_ThickWavy(12),
+                LONG_DASH = TextDecorationLineStyle_LongDash(13),
+                THICK_DASH = TextDecorationLineStyle_ThickDash(14),
+                THICK_DASH_DOT = TextDecorationLineStyle_ThickDashDot(15),
+                THICK_DASH_DOT_DOT = TextDecorationLineStyle_ThickDashDotDot(16),
+                THICK_DOT = TextDecorationLineStyle_ThickDot(17),
+                THICK_LONG_DASH = TextDecorationLineStyle_ThickLongDash(18),
+            }
+            toggle_state {
+                OFF = ToggleState_Off(0),
+                ON = ToggleState_On(1),
+                INDETERMINATE = ToggleState_Indeterminate(2),
+            }
+            expand_state {
+                COLLAPSED = ExpandCollapseState_Collapsed(0),
+                EXPANDED = ExpandCollapseState_Expanded(1),
+                PARTIALLY_EXPANDED = ExpandCollapseState_PartiallyExpanded(2),
+                LEAF_NODE = ExpandCollapseState_LeafNode(3),
+            }
+            live_setting {
+                OFF = Off(0),
+                POLITE = Polite(1),
+                ASSERTIVE = Assertive(2),
+            }
+            notification_kind {
+                ITEM_ADDED = NotificationKind_ItemAdded(0),
+                ITEM_REMOVED = NotificationKind_ItemRemoved(1),
+                ACTION_COMPLETED = NotificationKind_ActionCompleted(2),
+                ACTION_ABORTED = NotificationKind_ActionAborted(3),
+                OTHER = NotificationKind_Other(4),
+            }
+            notification_processing {
+                IMPORTANT_ALL = NotificationProcessing_ImportantAll(0),
+                IMPORTANT_MOST_RECENT = NotificationProcessing_ImportantMostRecent(1),
+                ALL = NotificationProcessing_All(2),
+                MOST_RECENT = NotificationProcessing_MostRecent(3),
+                CURRENT_THEN_MOST_RECENT = NotificationProcessing_CurrentThenMostRecent(4),
+            }
         }
     };
 }
@@ -293,6 +361,7 @@ macro_rules! declare {
         annotation { $($annotations:tt)+ }
         style { $($styles:tt)+ }
         control_type { $($type:ident = $of_type:ident($type_id:literal),)+ }
+        $($enumeration:ident { $($members:tt)+ })+
     ) => {
         /// Every property.
         pub mod property {
@@ -311,7 +380,7 @@ macro_rules! declare {
 
         /// The events that the readers hear.
         pub mod event {
-            plain!($($events)+);
+            verbatim_model::windows_numbers!(i32: $($events)+);
         }
 
         /// The text attributes that the reads name.
@@ -326,17 +395,17 @@ macro_rules! declare {
 
         /// The kinds of annotation that the reads name.
         pub mod annotation {
-            plain!($($annotations)+);
+            verbatim_model::windows_numbers!(i32: $($annotations)+);
         }
 
         /// The styles that the reads name.
         pub mod style {
-            plain!($($styles)+);
+            verbatim_model::windows_numbers!(i32: $($styles)+);
         }
 
         /// Every type of control.
         pub mod control_type {
-            plain!($($type = $of_type($type_id),)+);
+            verbatim_model::windows_numbers!(i32: $($type = $of_type($type_id),)+);
 
             /// The name of the control type `id`: Windows' own for its number,
             /// `UIA_ButtonControlTypeId`'s being `Button`.
@@ -349,15 +418,12 @@ macro_rules! declare {
                 windows.strip_prefix("UIA_")?.strip_suffix("ControlTypeId")
             }
         }
-    };
-}
 
-/// Declares numbers that have no type of their own.
-macro_rules! plain {
-    ($($name:ident = $windows:ident($id:literal),)+) => {
         $(
-            #[doc = concat!("`", stringify!($windows), "`.")]
-            pub const $name: i32 = $id;
+            /// An enumeration of UI Automation's, whole.
+            pub mod $enumeration {
+                verbatim_model::windows_numbers!(i32: $($members)+);
+            }
         )+
     };
 }

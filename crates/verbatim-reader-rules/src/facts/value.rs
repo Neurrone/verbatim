@@ -4,11 +4,11 @@
 use super::{ObjectSays, OfElement, OfObject, Reads};
 use crate::answers::{self, Attribute};
 use crate::platform::{Access, Apis, Call, CallbackApis, Platform, TextField};
-use crate::values::msaa_values::ROLE_OUTLINE_ITEM;
 use crate::values::uia_values::{finite, given_text, real_of};
 use crate::values::{Cached, Msaa, Uia, answered, beside, number_of, text_of, uia};
 use verbatim_model::property::props;
 use verbatim_windows_calls::api::Witnessed;
+use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::program::{Shape, StepRead};
 use verbatim_windows_calls::raw::Raw;
 
@@ -61,7 +61,7 @@ impl OfObject for props::Value {
             return Ok(None);
         }
         let value = from.text(TextField::Value)?;
-        if beside(from.role_field())? == Some(ROLE_OUTLINE_ITEM)
+        if beside(from.role_field())? == Some(role::OUTLINEITEM)
             && let Some(text) = &value
             && text.trim().parse::<i128>().is_ok()
         {

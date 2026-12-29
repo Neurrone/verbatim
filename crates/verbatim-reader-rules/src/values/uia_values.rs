@@ -44,9 +44,9 @@ pub(crate) fn finite(number: f64) -> Call<Number> {
 /// property's read, as a value of a type no reader reads does.
 const fn live_setting(number: i32) -> Call<LiveSetting> {
     match number {
-        0 => Ok(LiveSetting::Off),
-        1 => Ok(LiveSetting::Polite),
-        2 => Ok(LiveSetting::Assertive),
+        uia::live_setting::OFF => Ok(LiveSetting::Off),
+        uia::live_setting::POLITE => Ok(LiveSetting::Polite),
+        uia::live_setting::ASSERTIVE => Ok(LiveSetting::Assertive),
         _ => Err(CallError::Failed(AppFailure::Unreadable)),
     }
 }

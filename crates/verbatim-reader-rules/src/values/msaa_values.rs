@@ -12,6 +12,7 @@ use verbatim_model::property::{Attributes, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::{Ia2Property, MsaaProperty};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
+use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::gone::RPC_E_CALL_CANCELED;
 
 pub(crate) struct Msaa<'a, P: Apis> {
@@ -62,7 +63,7 @@ impl<P: Apis> Msaa<'_, P> {
     /// judged beside, as the class choice reads it.
     pub(crate) fn tree_view_item(&mut self) -> Call<bool> {
         let role = beside(self.role_field())?;
-        if !matches!(role, Some(ROLE_OUTLINE_ITEM | ROLE_MENU_ITEM)) {
+        if !matches!(role, Some(role::OUTLINEITEM | role::MENUITEM)) {
             return Ok(false);
         }
         let window = seen(self.platform, self.window)?;
@@ -221,11 +222,6 @@ impl<P: Apis> Msaa<'_, P> {
         Ok(ids.event.map_or(ids.held_child, |event| event.child))
     }
 }
-
-/// `ROLE_SYSTEM_OUTLINEITEM`.
-pub(crate) const ROLE_OUTLINE_ITEM: i32 = 36;
-/// `ROLE_SYSTEM_MENUITEM`.
-pub(crate) const ROLE_MENU_ITEM: i32 = 12;
 
 /// A field a role or a state set is judged from: NVDA reads an `accRole` or
 /// `accState` whose call failed as 0 (`NVDAObjects/IAccessible/__init__.py`

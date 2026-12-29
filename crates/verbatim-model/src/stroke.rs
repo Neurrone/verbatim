@@ -8,10 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::GestureId;
-
-/// `VK_PACKET`: a character typed as Unicode, its UTF-16 unit in the scan
-/// code.
-pub const VK_PACKET: u16 = 0xE7;
+pub use crate::windows_numbers::key::VK_PACKET;
 
 /// The key a held or deferred transition came from, for the application
 /// to be sent it again.

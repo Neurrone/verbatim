@@ -7,6 +7,7 @@ use crate::values::tests::{WHOLE, WINDOW, shown, text};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{EventIds, MsaaIds};
 use verbatim_model::property::PropertyId;
+use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// NVDA's edit field in a combo box (`NVDAObjects/IAccessible/__init__.py`
 /// 962 to 970): an edit whose parent, or whose parent window's parent, is
@@ -17,14 +18,22 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
     let edit = |script: &mut Scripted| {
         script
             .world()
-            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(42)))
+            .field(
+                el("o"),
+                Field::Role,
+                Ok::<_, CallError>(Value::I4(role::TEXT)),
+            )
             .object_ids(el("o"), WHOLE)
             .object_address(el("o"), None::<MsaaIds>);
     };
     let combo = |script: &mut Scripted, name: &str| {
         script
             .world()
-            .field(el("c"), Field::Role, Ok::<_, CallError>(Value::I4(46)))
+            .field(
+                el("c"),
+                Field::Role,
+                Ok::<_, CallError>(Value::I4(role::COMBOBOX)),
+            )
             .field(
                 el("c"),
                 Field::Text(TextField::Name),
@@ -55,10 +64,18 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
         .world()
         .object_parent(el("o"), Ok::<_, CallError>(Some(el("w"))))
         .object_window(el("w"), Ok::<_, CallError>(WINDOW))
-        .field(el("w"), Field::Role, Ok::<_, CallError>(Value::I4(9)))
+        .field(
+            el("w"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::WINDOW)),
+        )
         .object_ids(el("w"), WHOLE)
         .object_address(el("w"), Some(window_object))
-        .field(el("w"), Field::Role, Ok::<_, CallError>(Value::I4(9)))
+        .field(
+            el("w"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::WINDOW)),
+        )
         .ancestor(
             WindowHandle::of::<256>(),
             Ancestor::Parent,
@@ -99,7 +116,11 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
     let mut script = scripted();
     script
         .world()
-        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(43)))
+        .field(
+            el("o"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::PUSHBUTTON)),
+        )
         .field(
             el("o"),
             Field::Text(TextField::Name),
@@ -122,15 +143,27 @@ fn a_window_object_at_window_0_is_left_by_its_parent_window() {
     let mut script = scripted();
     script
         .world()
-        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(42)))
+        .field(
+            el("o"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::TEXT)),
+        )
         .object_ids(el("o"), WHOLE)
         .object_address(el("o"), None::<MsaaIds>)
         .object_parent(el("o"), Ok::<_, CallError>(Some(el("w"))))
         .object_window(el("w"), Ok::<_, CallError>(WINDOW))
-        .field(el("w"), Field::Role, Ok::<_, CallError>(Value::I4(9)))
+        .field(
+            el("w"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::WINDOW)),
+        )
         .object_ids(el("w"), WHOLE)
         .object_address(el("w"), Some(at_window))
-        .field(el("w"), Field::Role, Ok::<_, CallError>(Value::I4(9)))
+        .field(
+            el("w"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::WINDOW)),
+        )
         .ancestor(WINDOW, Ancestor::Parent, Some(WindowHandle::of::<300>()))
         .desktop(Some(WindowHandle::of::<1>()))
         .object(
@@ -141,7 +174,11 @@ fn a_window_object_at_window_0_is_left_by_its_parent_window() {
             },
             Ok::<_, CallError>(el("c")),
         )
-        .field(el("c"), Field::Role, Ok::<_, CallError>(Value::I4(46)))
+        .field(
+            el("c"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::COMBOBOX)),
+        )
         .field(
             el("c"),
             Field::Text(TextField::Name),

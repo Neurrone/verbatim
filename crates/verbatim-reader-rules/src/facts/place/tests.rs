@@ -8,6 +8,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::AppFailure;
+use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::msaa::{Ia2Call, IntegerMessage};
 
 /// The index, total and level of an object of role `role` whose group position
@@ -97,7 +98,11 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
     let mut script = scripted();
     script
         .world()
-        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(34)))
+        .field(
+            el("o"),
+            Field::Role,
+            Ok::<_, CallError>(Value::I4(role::LISTITEM)),
+        )
         .window(
             WindowHandle::of::<256>(),
             Some(facts("SysListView32", true)),
@@ -118,7 +123,11 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
         let mut script = scripted();
         script
             .world()
-            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(36)))
+            .field(
+                el("o"),
+                Field::Role,
+                Ok::<_, CallError>(Value::I4(role::OUTLINEITEM)),
+            )
             .window(
                 WindowHandle::of::<256>(),
                 Some(facts("SysTreeView32", true)),
@@ -177,7 +186,7 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
     // A tree view before comctl 6 maps nothing: the child id is its item.
     assert_eq!(tree(0), [count(2), count(3), count(2)]);
     // A list view's scroll bar, and a plain list box's item, have none.
-    for (class, role) in [("SysListView32", 3), ("ListBox", 34)] {
+    for (class, role) in [("SysListView32", 3), ("ListBox", role::LISTITEM)] {
         let mut script = scripted();
         script
             .world()

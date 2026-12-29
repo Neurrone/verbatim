@@ -8,6 +8,7 @@ use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::IntegerMessage::{
     LineCount, LineFromChar, LineIndex, LineLength, TextLength,
 };
+use verbatim_windows_calls::api::msaa::numbers::state;
 
 use super::EditText;
 use super::offsets::{CodePoints, find_end_of_line, find_end_of_word, find_start_of_line};
@@ -120,7 +121,7 @@ fn a_protected_line_is_stars() {
     the_second_of_three(&mut platform);
     platform
         .world()
-        .field(el("edit"), Field::State, Ok(Value::I4(0x2000_0000)));
+        .field(el("edit"), Field::State, Ok(Value::I4(state::PROTECTED)));
     let mut edit = EditText::new(&mut platform, &object, EDIT);
     assert_eq!(edit.line_offsets(6), Ok((5, 10)));
     assert_eq!(text(&edit.range(5, 10).expect("the stars")), "*****");
@@ -524,7 +525,7 @@ fn a_protected_text_is_stars_with_no_text_read() {
     let (mut platform, object) = bare();
     platform
         .world()
-        .field(el("edit"), Field::State, Ok(Value::I4(0x2000_0000)))
+        .field(el("edit"), Field::State, Ok(Value::I4(state::PROTECTED)))
         .message(EDIT, TextLength, 0, 0, Ok(4));
     let mut text = EditText::new(&mut platform, &object, EDIT);
     let stars = text.range(1, 3).expect("the stars");

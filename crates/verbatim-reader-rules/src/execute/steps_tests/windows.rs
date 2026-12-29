@@ -40,15 +40,12 @@ use verbatim_protocol::peer::{
 };
 use verbatim_rule_types::WindowRules;
 use verbatim_windows_calls::api::msaa::NavDir;
+use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
 
 /// The window that the listener's path enters.
 const INNER: WindowHandle = WindowHandle::of::<35>();
-
-/// `ROLE_SYSTEM_WINDOW` and `ROLE_SYSTEM_CLIENT`.
-const ROLE_WINDOW: i32 = 9;
-const ROLE_CLIENT: i32 = 10;
 
 /// The ids of `window`'s own object, its window object or its client.
 fn own(window: WindowHandle, object: i32) -> MsaaIds {
@@ -121,7 +118,7 @@ fn starts_at_root(script: &mut Script, object: &'static str, window: WindowHandl
 fn is_root(script: &mut Script, object: &'static str, window: WindowHandle) {
     script.object_ids(el(object), WHOLE);
     script.object_address(el(object), Some(own(window, 0)));
-    let role = Ok::<_, CallError>(Value::I4(ROLE_WINDOW));
+    let role = Ok::<_, CallError>(Value::I4(role::WINDOW));
     script.field(el(object), Field::Role, role);
 }
 
@@ -608,7 +605,7 @@ fn a_window_object_that_acc_parent_skips_is_put_back() {
         let script = reader.script();
         skips(script);
         script.ancestor(BOX.0, Ancestor::Parent, Some(FORM.0));
-        has_role(script, "box", ROLE_CLIENT);
+        has_role(script, "box", role::CLIENT);
         both_are_msaa(script);
         if probed {
             script.now(Time(0));
@@ -618,7 +615,7 @@ fn a_window_object_that_acc_parent_skips_is_put_back() {
         script.object(own(FORM.0, -4), Ok::<_, CallError>(el("form")));
         script.same_object(el("form"), el("above"), true);
         script.object(own(BOX.0, 0), Ok::<_, CallError>(el("box_window")));
-        has_role(script, "box_window", ROLE_WINDOW);
+        has_role(script, "box_window", role::WINDOW);
         place_in(script, BOX, 50);
         // The step up from it, by its window.
         is_root(script, "box_window", BOX.0);
@@ -662,13 +659,13 @@ fn a_role_the_walk_read_is_not_asked_for_again() {
         has_role(script, object, role);
         script.field(el(object), Field::State, Ok(Value::I4(0)));
     };
-    reads_role(script, "box_window", ROLE_WINDOW);
+    reads_role(script, "box_window", role::WINDOW);
     script.object_ids(el("box_window"), WHOLE);
     script.object_address(el("box_window"), None::<MsaaIds>);
     script.object_parent(el("box_window"), Ok::<_, CallError>(Some(el("form"))));
     script.object_window(el("form"), Ok::<_, CallError>(FORM.0));
     goes_to_above(script);
-    reads_role(script, "form", ROLE_CLIENT);
+    reads_role(script, "form", role::CLIENT);
     let walk = above::<2>(&[PropertyId::Role]);
     let outcomes = reader.ask_judged(vec![walk], vec![msaa_verdict(50)]);
     let windows = walked(&outcomes).nodes.iter().map(|node| at(node).handle);
@@ -693,11 +690,11 @@ fn an_acc_parent_that_skips_no_window_object_is_kept() {
     };
     let a_window = |script: &mut Script| {
         script.ancestor(BOX.0, Ancestor::Parent, Some(FORM.0));
-        has_role(script, "box", ROLE_WINDOW);
+        has_role(script, "box", role::WINDOW);
     };
     let is_skipper = |script: &mut Script| {
         script.ancestor(BOX.0, Ancestor::Parent, Some(FORM.0));
-        has_role(script, "box", ROLE_CLIENT);
+        has_role(script, "box", role::CLIENT);
     };
     let of_uia = move |script: &mut Script| {
         is_skipper(script);

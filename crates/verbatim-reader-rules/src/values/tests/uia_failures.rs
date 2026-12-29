@@ -90,7 +90,7 @@ fn each_cached_property_failing_costs_only_what_it_tells() {
         (uia::HAS_KEYBOARD_FOCUS, Value::Bool(true)),
         (uia::IS_KEYBOARD_FOCUSABLE, Value::Bool(true)),
         (uia::IS_ENABLED, Value::Bool(true)),
-        (uia::TOGGLE_STATE, Value::I4(1)),
+        (uia::TOGGLE_STATE, Value::I4(uia::toggle_state::ON)),
     ];
     let item = [
         (uia::CONTROL_TYPE, Value::I4(LIST_ITEM)),
