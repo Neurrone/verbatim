@@ -300,7 +300,7 @@ fn unit_at(b: &mut Builder, cx: Cx, point: Range, by: RangeUnit) -> UnitRegister
 }
 
 /// The unit around `point`, before it is read: its start and the whole of it.
-fn enclosing(b: &mut Builder, cx: Cx, point: Range, by: RangeUnit) -> (Range, Range) {
+pub(super) fn enclosing(b: &mut Builder, cx: Cx, point: Range, by: RangeUnit) -> (Range, Range) {
     let by = unit(b, by);
     let range = b.text_range_clone(point);
     b.text_range_expand_to_enclosing_unit(range, by);
