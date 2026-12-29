@@ -37,40 +37,24 @@ use crate::machinery::{applications, desktop, drain, events as handling, message
 use crate::objects::{behaviours, uia};
 use crate::settings::{dialog, speech};
 
-property_set! {
-    /// What Core keeps of the focus and of each ancestor it enters, in the
-    /// focus ancestry, whatever its place; [`Placed`] holds what one place
-    /// alone reads. A feature that needs a property of every entry adds it
-    /// here, to [`ControlRead`] and to [`EnteredRead`].
-    pub struct FocusRead, FocusReadFields {
-        name: props::Name,
-        role: props::Role,
-        value: props::Value,
-        states: props::States,
-        description: props::Description,
-        position_in_set: props::PositionInSet,
-        set_size: props::SetSize,
-        is_content: props::IsContent,
-        system_menu: props::SystemMenu,
-        automation_id: props::AutomationId,
-        ia2_attributes: props::Ia2Attributes,
+/// Whether `set` names `property`.
+const fn holds(mut set: &[PropertyId], property: PropertyId) -> bool {
+    while let [id, others @ ..] = set {
+        if id.is(property) {
+            return true;
+        }
+        set = others;
     }
+    false
 }
 
 // A property said plainly that Core does not keep would never be said.
 const _: () = {
     let mut rest = Plain::ALL;
     while let [plain, after @ ..] = rest {
-        let mut kept = FocusRead::PROPERTIES;
-        while let [id, others @ ..] = kept {
-            if id.is(plain.property()) {
-                break;
-            }
-            kept = others;
-        }
         assert!(
-            !kept.is_empty(),
-            "`FocusRead` keeps no property that `said_plainly!` lists"
+            holds(FocusRead::PROPERTIES, plain.property()),
+            "`control_reads!` keeps no property that `said_plainly!` lists"
         );
         rest = after;
     }
@@ -89,21 +73,6 @@ impl FocusRead {
             _ => None,
         };
         Plain::ALL.iter().filter_map(said).collect()
-    }
-
-    /// The same read, with `held` in place of each property a change reads
-    /// whose read failed.
-    #[must_use]
-    pub(crate) fn or_held(&self, held: &Self) -> Self {
-        let (now, held) = (self.copied(), held.copied());
-        Self::new(FocusReadFields {
-            name: now.name.or(held.name),
-            role: now.role.or(held.role),
-            value: now.value.or(held.value),
-            states: now.states.or(held.states),
-            description: now.description.or(held.description),
-            ..now
-        })
     }
 }
 
@@ -215,98 +184,126 @@ impl CellSpan {
     }
 }
 
-property_set! {
-    /// What Core reads of each ancestor a focus's ancestry walks: what an
-    /// entered ancestor's speech, its presentation, its behaviours and the
-    /// control report read, with a list's shortcut alone of the shortcuts, and
-    /// what the rules of extensions tell a control apart by, all asked from the
-    /// first, since a property added later changes every recorded request
-    /// (Claude, 2026-12-25). What a web page's element says of itself is read
-    /// too, by which NVDA says a landmark, an author's role, the current item,
-    /// a placeholder and "clickable" (`NVDAObjects/UIA/web.py` 361 to 427).
-    // TODO(port): these are said once web pages are built.
-    pub struct EnteredRead, EnteredReadFields {
-        name: props::Name,
-        role: props::Role,
-        value: props::Value,
-        states: props::States,
-        description: props::Description,
-        list_shortcut: props::ListShortcut,
-        position_in_set: props::PositionInSet,
-        set_size: props::SetSize,
-        is_content: props::IsContent,
-        system_menu: props::SystemMenu,
-        window_class: props::WindowClass,
-        text_pattern: props::HasTextPattern,
-        class_name: props::ClassName,
-        automation_id: props::AutomationId,
-        cell: props::Cell,
-        row_span: props::RowSpan,
-        column_span: props::ColumnSpan,
-        framework_id: props::FrameworkId,
-        provider_description: props::ProviderDescription,
-        control_type: props::ControlType,
-        control_id: props::WindowControlId,
-        parent_window_class: props::ParentWindowClass,
-        value_pattern: props::HasValuePattern,
-        native_window: props::NativeWindow,
-        top_level_window_class: props::TopLevelWindowClass,
-        item_status: props::ItemStatus,
-        legacy_state: props::LegacyState,
-        legacy_description: props::LegacyDescription,
-        ia2_attributes: props::Ia2Attributes,
-        aria_role: props::AriaRole,
-        aria_properties: props::AriaProperties,
-        landmark_type: props::LandmarkType,
-        invoke_pattern: props::HasInvokePattern,
-    }
+/// Declares what Core reads of a control of the focus ancestry or of an event: each
+/// property once, after which of the reads have it:
+///
+/// - `kept`: [`EnteredRead`] and [`ControlRead`], and it is kept, in [`FocusRead`];
+/// - `both`: [`EnteredRead`] and [`ControlRead`];
+/// - `entered`: [`EnteredRead`] alone;
+/// - `control`: [`ControlRead`] alone.
+///
+/// Each read asks its properties in the order of the rows.
+macro_rules! control_reads {
+    // A row joins the fields of each read that has it.
+    (@ [$($k:tt)*] [$($e:tt)*] [$($c:tt)*] kept $field:ident: $of:ident, $($rest:tt)*) => {
+        control_reads!(@ [$($k)* $field: $of,] [$($e)* $field: $of,] [$($c)* $field: $of,]
+            $($rest)*);
+    };
+    (@ $k:tt [$($e:tt)*] [$($c:tt)*] both $field:ident: $of:ident, $($rest:tt)*) => {
+        control_reads!(@ $k [$($e)* $field: $of,] [$($c)* $field: $of,] $($rest)*);
+    };
+    (@ $k:tt [$($e:tt)*] $c:tt entered $field:ident: $of:ident, $($rest:tt)*) => {
+        control_reads!(@ $k [$($e)* $field: $of,] $c $($rest)*);
+    };
+    (@ $k:tt $e:tt [$($c:tt)*] control $field:ident: $of:ident, $($rest:tt)*) => {
+        control_reads!(@ $k $e [$($c)* $field: $of,] $($rest)*);
+    };
+    // Every row is in its reads.
+    (@ [$($kept:ident: $kept_of:ident,)+] [$($entered:ident: $entered_of:ident,)+]
+        [$($control:ident: $control_of:ident,)+]) => {
+        property_set! {
+            /// What Core keeps of the focus and of each ancestor it enters, in the
+            /// focus ancestry, whatever its place; [`Placed`] holds what one place
+            /// alone reads.
+            pub struct FocusRead, FocusReadFields { $($kept: props::$kept_of,)+ }
+        }
+
+        property_set! {
+            /// What Core reads of each ancestor a focus's ancestry walks: what an
+            /// entered ancestor's speech, its presentation, its behaviours and the
+            /// control report read, with a list's shortcut alone of the shortcuts, and
+            /// what the rules of extensions tell a control apart by, all asked from the
+            /// first, since a property added later changes every recorded request
+            /// (Claude, 2026-12-25). What a web page's element says of itself is read
+            /// too, by which NVDA says a landmark, an author's role, the current item,
+            /// a placeholder and "clickable" (`NVDAObjects/UIA/web.py` 361 to 427).
+            // TODO(port): these are said once web pages are built.
+            pub struct EnteredRead, EnteredReadFields { $($entered: props::$entered_of,)+ }
+        }
+
+        property_set! {
+            /// What Core reads of a control as it becomes the focus
+            /// ([`FocusedRead`]), or as an event about it is made from a read: what is
+            /// kept, [`FocusRead`], and
+            /// what its behaviours are chosen from,
+            /// [`ClassRead`](behaviours::ClassRead), which is not kept; with the facts
+            /// of rules that [`EnteredRead`] has, and what the control controls.
+            pub struct ControlRead, ControlReadFields { $($control: props::$control_of,)+ }
+        }
+
+        impl FocusRead {
+            /// The same read, with `held` in place of each property whose read failed.
+            #[must_use]
+            pub(crate) fn or_held(&self, held: &Self) -> Self {
+                let (now, held) = (self.copied(), held.copied());
+                Self::new(FocusReadFields { $($kept: now.$kept.or(held.$kept),)+ })
+            }
+        }
+
+        impl EnteredRead {
+            /// What is kept of it, as it was read.
+            fn kept(&self) -> FocusReadFields {
+                FocusReadFields { $($kept: self.$kept().map(<Option<&_>>::cloned),)+ }
+            }
+        }
+
+        impl ControlRead {
+            /// What is kept of it, as it was read.
+            fn kept(&self) -> FocusReadFields {
+                FocusReadFields { $($kept: self.$kept().map(<Option<&_>>::cloned),)+ }
+            }
+        }
+    };
 }
 
-property_set! {
-    /// What Core reads of a control as it becomes the focus
-    /// ([`FocusedRead`]), or as an event about it is made from a read: what is
-    /// kept, [`FocusRead`], and
-    /// what its behaviours are chosen from,
-    /// [`ClassRead`](behaviours::ClassRead), which is not kept; with the facts
-    /// of rules that [`EnteredRead`] has, and what the control controls.
-    pub struct ControlRead, ControlReadFields {
-        name: props::Name,
-        role: props::Role,
-        value: props::Value,
-        states: props::States,
-        description: props::Description,
-        keyboard_shortcut: props::KeyboardShortcut,
-        position_in_set: props::PositionInSet,
-        set_size: props::SetSize,
-        level: props::Level,
-        is_content: props::IsContent,
-        system_menu: props::SystemMenu,
-        window_class: props::WindowClass,
-        text_pattern: props::HasTextPattern,
-        class_name: props::ClassName,
-        automation_id: props::AutomationId,
-        client_children: props::ClientChildCount,
-        cell: props::Cell,
-        row_span: props::RowSpan,
-        column_span: props::ColumnSpan,
-        framework_id: props::FrameworkId,
-        provider_description: props::ProviderDescription,
-        control_type: props::ControlType,
-        control_id: props::WindowControlId,
-        parent_window_class: props::ParentWindowClass,
-        value_pattern: props::HasValuePattern,
-        native_window: props::NativeWindow,
-        top_level_window_class: props::TopLevelWindowClass,
-        item_status: props::ItemStatus,
-        legacy_state: props::LegacyState,
-        legacy_description: props::LegacyDescription,
-        controller_for: props::ControllerFor,
-        ia2_attributes: props::Ia2Attributes,
-        aria_role: props::AriaRole,
-        aria_properties: props::AriaProperties,
-        landmark_type: props::LandmarkType,
-        invoke_pattern: props::HasInvokePattern,
-    }
+control_reads! { @ [] [] []
+    kept name: Name,
+    kept role: Role,
+    kept value: Value,
+    kept states: States,
+    kept description: Description,
+    control keyboard_shortcut: KeyboardShortcut,
+    entered list_shortcut: ListShortcut,
+    kept position_in_set: PositionInSet,
+    kept set_size: SetSize,
+    control level: Level,
+    kept is_content: IsContent,
+    kept system_menu: SystemMenu,
+    both window_class: WindowClass,
+    both text_pattern: HasTextPattern,
+    both class_name: ClassName,
+    kept automation_id: AutomationId,
+    control client_children: ClientChildCount,
+    both cell: Cell,
+    both row_span: RowSpan,
+    both column_span: ColumnSpan,
+    both framework_id: FrameworkId,
+    both provider_description: ProviderDescription,
+    both control_type: ControlType,
+    both control_id: WindowControlId,
+    both parent_window_class: ParentWindowClass,
+    both value_pattern: HasValuePattern,
+    both native_window: NativeWindow,
+    both top_level_window_class: TopLevelWindowClass,
+    both item_status: ItemStatus,
+    both legacy_state: LegacyState,
+    both legacy_description: LegacyDescription,
+    control controller_for: ControllerFor,
+    kept ia2_attributes: Ia2Attributes,
+    both aria_role: AriaRole,
+    both aria_properties: AriaProperties,
+    both landmark_type: LandmarkType,
+    both invoke_pattern: HasInvokePattern,
 }
 
 property_set! {
@@ -458,6 +455,35 @@ property_set! {
     }
 }
 
+/// What Core reads of a control and asks of none in a text.
+const OF_NO_CONTROL_IN_A_TEXT: &[PropertyId] = &[
+    // Answered of an MSAA object or a window alone; these controls are UI
+    // Automation's.
+    PropertyId::SystemMenu,
+    PropertyId::ClientChildCount,
+    PropertyId::Ia2Attributes,
+    // Named by nothing that speaks a text.
+    PropertyId::ItemStatus,
+    PropertyId::LegacyState,
+    PropertyId::LegacyDescription,
+    PropertyId::ControllerFor,
+    // Browse mode's, which asks a set of its own.
+    PropertyId::HasInvokePattern,
+];
+
+// A property that Core reads of a control and forgets in a text would never be said
+// there.
+const _: () = {
+    let mut rest = ControlRead::PROPERTIES;
+    while let [property, after @ ..] = rest {
+        assert!(
+            holds(TextControl::PROPERTIES, *property) != holds(OF_NO_CONTROL_IN_A_TEXT, *property),
+            "a property of `ControlRead` is in neither `TextControl` nor `OF_NO_CONTROL_IN_A_TEXT`, or in both"
+        );
+        rest = after;
+    }
+};
+
 property_set! {
     /// What Core reads of the parent of an event's control outside the focus
     /// ancestry, whose kind is chosen by it.
@@ -545,21 +571,12 @@ macro_rules! kept {
     ($read:expr, $identity:expr, $api:expr, $rules:expr, $client_children:expr) => {
         (
             FocusRead::new(FocusReadFields {
-                name: $read.name().map(<Option<&_>>::cloned),
-                role: $read.role().map(<Option<&_>>::copied),
                 value: uia::value_of(
                     $api,
                     $read.class_name().or_empty().map(String::as_str),
                     $read.value().map(<Option<&_>>::cloned),
                 ),
-                states: $read.states().map(<Option<&_>>::copied),
-                description: $read.description().map(<Option<&_>>::cloned),
-                position_in_set: $read.position_in_set().map(<Option<&_>>::copied),
-                set_size: $read.set_size().map(<Option<&_>>::copied),
-                is_content: $read.is_content().map(<Option<&_>>::copied),
-                system_menu: $read.system_menu().map(<Option<&_>>::copied),
-                automation_id: $read.automation_id().map(<Option<&_>>::cloned),
-                ia2_attributes: $read.ia2_attributes().map(<Option<&_>>::cloned),
+                ..$read.kept()
             }),
             behaviours::ClassRead::new(
                 $api,
