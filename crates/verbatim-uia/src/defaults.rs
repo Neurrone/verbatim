@@ -45,17 +45,14 @@ pub enum LackTold {
     /// read takes as none.
     AsNone,
     /// The program alone, which asks the element: a property that none of the
-    /// lists here names is one. UI Automation tells of most so, but not of the spans of
-    /// a grid's item ([`PATTERNS`]).
+    /// lists here names is one, so that a new one is told rightly.
     ByProgram,
 }
 
 /// The properties of each pattern that a read asks, by the one that says whether
-/// it is there. A program could ask an element for most of them, at three instructions
+/// it is there. A program could ask an element for each instead, at three instructions
 /// each, which costs a long line another run (`crates/verbatim-api-matrix`,
-/// `contract::facts::fields`). It could not for how many rows and columns a grid's item
-/// spans: UI Automation answers 1 for an element that is none, even with its default
-/// left out, which `contract::facts::defaults` sees.
+/// `contract::facts::fields`).
 const PATTERNS: [(UIA_PROPERTY_ID, &[UIA_PROPERTY_ID]); 14] = [
     (
         UIA_IsTogglePatternAvailablePropertyId,

@@ -37,6 +37,9 @@ pub enum UiaConversion {
     Shortcut,
     /// The one integer, absent when zero, as a count.
     Count,
+    /// The one integer, absent when zero, of how many rows or columns a cell takes: a
+    /// count whose default is one, which an element that is no cell has not said.
+    Span,
     /// The one boolean.
     Flag,
     /// The bounding rectangle.
@@ -98,7 +101,7 @@ impl UiaConversion {
             | Self::NearestWindowControlId
             | Self::Integer => ValueKind::Integer,
             Self::LiveSetting => ValueKind::LiveSetting,
-            Self::Count => ValueKind::Count,
+            Self::Count | Self::Span => ValueKind::Count,
             Self::Flag | Self::NearestWindowShown | Self::ControlAndContent => ValueKind::Flag,
             Self::Rect => ValueKind::Rect,
             Self::Window => ValueKind::Window,
@@ -129,6 +132,7 @@ impl UiaConversion {
             | Self::NearestWindowTopLevelClass => true,
             Self::Flag
             | Self::Rect
+            | Self::Span
             | Self::Process
             | Self::Number
             | Self::Cell
@@ -335,8 +339,8 @@ rows! {
     Offscreen, uia [IS_OFFSCREEN => Flag];
     ItemStatus, uia [ITEM_STATUS => Text];
     ControlType, uia [CONTROL_TYPE => ControlType];
-    RowSpan, uia [GRID_ITEM_ROW_SPAN => Count];
-    ColumnSpan, uia [GRID_ITEM_COLUMN_SPAN => Count];
+    RowSpan, uia [GRID_ITEM_ROW_SPAN => Span];
+    ColumnSpan, uia [GRID_ITEM_COLUMN_SPAN => Span];
     LocalizedControlType, uia [LOCALIZED_CONTROL_TYPE => Text];
     AriaRole, uia [ARIA_ROLE => Text];
     AriaProperties, uia [ARIA_PROPERTIES => Text];

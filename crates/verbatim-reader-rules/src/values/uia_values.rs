@@ -160,7 +160,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 }))
             }
             UiaConversion::Shortcut => Some(PropertyValue::Text(self.shortcut(first, second)?)),
-            UiaConversion::Count => {
+            UiaConversion::Count | UiaConversion::Span => {
                 let count = self.ask(first).or_fail().map(|value| count_of(&value))?;
                 let count = count.filter(|count| *count != 0);
                 count.map(PropertyValue::Count)
