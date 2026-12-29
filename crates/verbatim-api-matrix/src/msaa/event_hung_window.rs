@@ -9,7 +9,8 @@ use verbatim_protocol::peer::WinEventTell;
 use verbatim_reader_rules::event::acceptance;
 
 use crate::common::{
-    Api, Listener, MockApp, OwnWindow, bring_to_front, on_platform, until_ghosted, until_hung,
+    Api, Listener, MockApp, OwnWindow, bring_to_front, on_platform, until_active, until_ghosted,
+    until_hung,
 };
 
 /// Whether the window `tell` names is now read as hung, and the process it is
@@ -53,6 +54,12 @@ fn delivered() {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn order() {
     let mut app = MockApp::start_without_ghosting();
+    // In front before it hangs, or Windows could make it active as it hangs, and
+    // the focus that brings would come after it answers again. The command is
+    // handled after all that coming to the front does.
+    bring_to_front(app.window());
+    until_active(app.window());
+    app.apply("focus bare");
     let listener = Listener::hooks();
     app.hang();
     until_hung(app.window());
