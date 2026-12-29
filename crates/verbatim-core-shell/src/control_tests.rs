@@ -439,7 +439,7 @@ pub(super) fn attached(start: ShellStart) -> (CoreShell<System, Attached>, verba
         keys: crate::keys::KeysStart::new(&settings),
         keyboard: start.keyboard,
         core_thread: Watched::unwatched().1,
-        speech: SpeechStart::new(&folder, &settings.audio.player, (Audio::Silent, None)),
+        speech: SpeechStart::new(&folder, &settings.audio.player(), (Audio::Silent, None)),
         menu,
     };
     let before = Carrier::of(start.recorder);

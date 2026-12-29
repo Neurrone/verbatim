@@ -15,8 +15,8 @@
 //! - A setting is declared once, as a row of its section, whose macros
 //!   (`declare.rs`) make of it the field, the default, its key among
 //!   [`nvda::settings`] and the check of its range. A section is itself a row of
-//!   [`Settings`]. The rows of `[reader]` are
-//!   [`verbatim_model::reader_settings`], since Core makes its keys of them too.
+//!   [`Settings`]. The rows of `[reader]` are [`reader_settings`], since Core makes
+//!   its keys of them too.
 //! - A setting is read and changed by its name through [`Settings::shown`] and
 //!   [`Settings::with`] alone, for the settings dialog, whose messages with Core
 //!   are [`dialog`]'s.
@@ -30,8 +30,7 @@
 //!   ([`KeysChoice`]), never none: a file that turns all three off has the
 //!   default, and [`FileRead`] says so for a warning.
 //! - The set of keys the hook acts on, `ModifierKeys`, is `verbatim-model`'s, and
-//!   the log level's type is `verbatim-log`'s, since other processes use them. The
-//!   type of `[reader]` is `verbatim-model`'s too.
+//!   the log level's type is `verbatim-log`'s, since other processes use them.
 
 #![forbid(unsafe_code)]
 
@@ -50,15 +49,15 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 pub use verbatim_log::LevelSetting;
 use verbatim_model::synth::{SettingValue, WholeSpeech};
-use verbatim_model::{
-    Bounded, KeyboardLayout, OutputDevice, ReaderSettings, SayAllUnit, TypingEcho,
-};
+use verbatim_model::{Bounded, KeyboardLayout, OutputDevice};
+// The types of `reader_settings!`' rows, which Core names by this crate.
+pub use verbatim_model::{SayAllUnit, TerminalLines, TypingEcho};
 
-use crate::declare::{Held, file, grouped_section, key, no_number, section};
+use crate::declare::{Held, file, key, no_number, reader, section};
 use crate::keys::WrittenKeys;
 pub use crate::keys::{KeysChoice, VerbatimKeys};
 pub use crate::named::Judge;
-use crate::nvda::{Against, MANY, Nvda, Ours, Values, same};
+use crate::nvda::{Against, MANY, Nvda, Ours, TYPING_ECHO, Values, same};
 pub use crate::read::FileRead;
 
 section! {
@@ -285,27 +284,16 @@ section! {
 /// A change of a synthesizer's pitch setting.
 pub type PitchChange = Bounded<-100, 100>;
 
-grouped_section! {
+section! {
     /// The `[audio]` section of `settings.toml`: the sounds Verbatim plays, and the
     /// audio device. The volume of speech is each synthesizer's own setting, and
     /// there is no volume over both (Dickson, 2026-12-27).
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-    #[serde(from = "WrittenAudio", into = "WrittenAudio")]
-    pub struct AudioConfig, written WrittenAudio;
-
-    /// What the audio device and the audio thread are made from.
-    player:
-    /// What the audio device and the audio thread are made from, part of the
-    /// `[audio]` section. It is given to them once, as Verbatim starts; the mixer can
-    /// change the device and the awake time after that, each by itself. It goes to
-    /// them whole, so a setting added here needs no line on the way.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct PlayerConfig;
-
-    {
+    #[serde(default)]
+    pub struct AudioConfig {
         /// The device that speech and sounds are played on, NVDA's "Audio output
         /// device" (`nvda/source/config/configSpec.py`, `outputDevice`).
-        in player output_device: OutputDevice = OutputDevice::Default,
+        output_device: OutputDevice = OutputDevice::Default,
             same("audio.outputDevice");
         /// The volume of sounds, in percent of how loud each is recorded.
         sound_volume: SoundVolume = SoundVolume::new(100),
@@ -321,13 +309,13 @@ grouped_section! {
         /// the last sound the audio device is kept awake, in seconds, so that one
         /// that sleeps does not lose the start of what is said next. 0 never keeps
         /// it awake.
-        in player awake_seconds: AwakeSeconds = AwakeSeconds::new(30),
+        awake_seconds: AwakeSeconds = AwakeSeconds::new(30),
             same("audio.audioAwakeTime");
         /// NVDA's `whiteNoiseVolume` (`nvda/source/config/configSpec.py`), which its
         /// settings dialog does not show: how loud white noise is, from speech or a
         /// sound to the end of the time the audio device is kept awake, for a device
         /// that sleeps through silence. 0 is silence.
-        in player white_noise_volume: WhiteNoiseVolume = WhiteNoiseVolume::new(0),
+        white_noise_volume: WhiteNoiseVolume = WhiteNoiseVolume::new(0),
             same("audio.whiteNoiseVolume");
     }
 }
@@ -340,6 +328,36 @@ impl AudioConfig {
             volume: self.sound_volume,
             follows_voice: self.sound_volume_follows_voice,
         }
+    }
+
+    /// Those of them that the audio device and the audio thread are made from.
+    #[must_use]
+    pub fn player(&self) -> PlayerConfig {
+        PlayerConfig {
+            output_device: self.output_device.clone(),
+            awake_seconds: self.awake_seconds,
+            white_noise_volume: self.white_noise_volume,
+        }
+    }
+}
+
+/// What the audio device and the audio thread are made from, part of the
+/// `[audio]` section. It is given to them once, as Verbatim starts; the mixer can
+/// change the device and the awake time after that, each by itself. It goes to
+/// them whole, so a setting added here needs no line on the way.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerConfig {
+    /// [`AudioConfig::output_device`].
+    pub output_device: OutputDevice,
+    /// [`AudioConfig::awake_seconds`].
+    pub awake_seconds: AwakeSeconds,
+    /// [`AudioConfig::white_noise_volume`].
+    pub white_noise_volume: WhiteNoiseVolume,
+}
+
+impl Default for PlayerConfig {
+    fn default() -> Self {
+        AudioConfig::default().player()
     }
 }
 
@@ -380,39 +398,137 @@ pub type AwakeSeconds = Bounded<0, 3600>;
 /// How loud the white noise that keeps the audio device awake is, in percent.
 pub type WhiteNoiseVolume = Bounded<0, 100>;
 
-grouped_section! {
+section! {
     /// The theme in use and the settings that go with it, the `[theme]`
     /// section of `settings.toml`:
     /// the id of a theme in the `themes` folder, or
     /// `default` for the built-in default theme, plus the say-all and learning
     /// checkboxes, which are ordinary settings.
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-    #[serde(from = "WrittenTheme", into = "WrittenTheme")]
-    pub struct ThemeConfig, written WrittenTheme;
-
-    /// Say-all sounds, and speaking sounded indications.
-    options:
-    /// Settings that go with the theme but are not part of it: ordinary
-    /// settings that a configuration profile may change, like the theme's
-    /// choice itself.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct ThemeOptions;
-
-    {
+    #[serde(default)]
+    pub struct ThemeConfig {
         /// The theme's id.
         id: String = ThemeConfig::DEFAULT_ID.to_owned(), Against::Own;
         /// Whether sounds play during say-all.
-        in options sounds_during_say_all: bool = true, Against::Own;
+        sounds_during_say_all: bool = true, Against::Own;
         /// Whether indications reported by sound alone are spoken as well, to
         /// learn a theme's sounds.
-        in options speak_sounded_indications: bool = false, Against::Own;
+        speak_sounded_indications: bool = false, Against::Own;
     }
 }
 
 impl ThemeConfig {
     /// The built-in default theme's id.
     pub const DEFAULT_ID: &'static str = "default";
+
+    /// The settings that go with the theme.
+    #[must_use]
+    pub const fn options(&self) -> ThemeOptions {
+        ThemeOptions {
+            sounds_during_say_all: self.sounds_during_say_all,
+            speak_sounded_indications: self.speak_sounded_indications,
+        }
+    }
 }
+
+/// Settings that go with the theme but are not part of it: ordinary
+/// settings that a configuration profile may change, like the theme's
+/// choice itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThemeOptions {
+    /// [`ThemeConfig::sounds_during_say_all`].
+    pub sounds_during_say_all: bool,
+    /// [`ThemeConfig::speak_sounded_indications`].
+    pub speak_sounded_indications: bool,
+}
+
+impl Default for ThemeOptions {
+    fn default() -> Self {
+        ThemeConfig::default().options()
+    }
+}
+
+/// The settings of `[reader]`, in the file's order, given to the macro named: to
+/// [`ReaderSettings`]' own, and to Core's, which makes the keys of its profile stack
+/// of them. A row begins with that key, and is then as any section's; Core reads
+/// neither its default nor how it stands to NVDA's, and its type is written with
+/// `$crate`, since Core names it too. What is written in braces after the macro's
+/// name goes before the rows.
+#[macro_export]
+macro_rules! reader_settings {
+    ($with:ident $({ $($before:tt)* })?) => {
+        $with! { $($($before)*)? reader {
+            /// Speak typed characters, by default only in edit controls.
+            SpeakTypedCharacters, speak_typed_characters: $crate::TypingEcho
+                = TypingEcho::EditControls,
+                Against::Nvda(Nvda::matched("keyboard.speakTypedCharacters", TYPING_ECHO));
+            /// Speak typed words, by default never.
+            SpeakTypedWords, speak_typed_words: $crate::TypingEcho = TypingEcho::Off,
+                Against::Nvda(Nvda::matched("keyboard.speakTypedWords", TYPING_ECHO));
+            /// The review cursor follows the caret ("caret moves review cursor").
+            FollowCaret, follow_caret: bool = true,
+                same("reviewCursor.followCaret");
+            /// Describe a character after a pause as the caret moves by one: "b", then
+            /// "Bravo" (NVDA's "Delayed descriptions for characters on cursor
+            /// movement").
+            DelayedCharacterDescriptions, delayed_character_descriptions: bool = false,
+                same("speech.delayedCharacterDescriptions");
+            /// The unit say-all reads by, the sentence where possible, as NVDA's
+            /// `DEFAULT` is.
+            SayAllBy, say_all_unit: $crate::SayAllUnit = SayAllUnit::Sentence,
+                Against::Nvda(Nvda::matched(
+                    "speech.sayAllReadingUnit",
+                    Values::Words(&[
+                        ("sentence", "DEFAULT"),
+                        ("sentence", "SENTENCE"),
+                        ("paragraph", "PARAGRAPH"),
+                        ("line", "LINE"),
+                    ]),
+                ));
+            /// Keep the display on while say-all reads (NVDA's "Prevent display from
+            /// turning off during say all").
+            KeepDisplayOn, keep_display_on: bool = true,
+                same("general.preventDisplayTurningOff");
+            /// Speak characters typed into a terminal at once, before the terminal
+            /// shows them (NVDA's "Speak passwords in all enhanced terminals"): when
+            /// off, they wait until the terminal's text changes, so a password prompt
+            /// that echoes nothing speaks nothing.
+            SpeakTerminalPasswords, speak_terminal_passwords: bool = false,
+                same("terminals.speakPasswords");
+            /// Speak new output in terminals ("Report new output", toggled with
+            /// Verbatim+5; `docs/parity/system.md`, "The terminal settings"). NVDA's
+            /// nearest setting is "Report dynamic content changes"; this one covers
+            /// terminals until live regions arrive.
+            ReportTerminalOutput, report_terminal_output: bool = true,
+                same("presentation.reportDynamicContentChanges");
+            /// "Lines spoken in full": up to this many lines of terminal output
+            /// waiting to be spoken are all spoken.
+            TerminalFullLines, terminal_full_lines: $crate::TerminalLines
+                = DEFAULT_TERMINAL_LINES,
+                Against::Own;
+            /// "Last lines to speak": when more terminal output is waiting than
+            /// `terminal_full_lines`, the older lines are replaced by "skipped N
+            /// lines" and this many of the newest are kept.
+            TerminalLastLines, terminal_last_lines: $crate::TerminalLines
+                = DEFAULT_TERMINAL_LINES,
+                Against::Own;
+            /// Indicate a progress bar in a background window as well as one in the
+            /// foreground (`nvda/source/config/configSpec.py` 147, and
+            /// `nvda/source/NVDAObjects/behaviors.py` 60 to 61,
+            /// `ProgressBar.event_valueChange`). Core alone reads it: no reader is
+            /// told it.
+            ReportBackgroundProgressBars, report_background_progress_bars: bool = false,
+                same("presentation.progressBarUpdates.reportBackgroundProgressBars");
+        } }
+    };
+}
+
+reader_settings!(reader);
+
+/// The default of both terminal limits ("30 and 30", `docs/parity/terminals.md`,
+/// "The backlog"): a screenful or more keeps ordinary command output whole
+/// and still bounds a flood.
+const DEFAULT_TERMINAL_LINES: TerminalLines = TerminalLines::new(30);
 
 file! {
     /// The contents of `settings.toml`. A read of the file is a [`FileRead`].
@@ -529,14 +645,12 @@ pub struct OutOfRange {
 }
 
 impl Settings {
-    /// Each number beyond its setting's range, for a warning. A synthesizer's
+    /// Each number beyond its setting's range, in the file's order, for a warning. A synthesizer's
     /// own numbers are judged by [`ConfigValue::taken`] and the synthesizer.
     #[must_use]
     pub fn out_of_range(&self) -> Vec<OutOfRange> {
         let mut told = Vec::new();
         self.beyond("", &mut told);
-        // Those of the synthesizers' own sections first.
-        told.sort_by_key(|number| !number.setting.starts_with("speech.spelling."));
         told
     }
 }

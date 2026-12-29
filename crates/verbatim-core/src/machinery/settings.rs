@@ -54,7 +54,7 @@ pub trait Filed: Setting {
 
 /// Declares each key as a type with its value, [`Profile`], which holds one
 /// optional value for each, and [`Unfiled`]. The keys of `reader` are the
-/// settings file's `[reader]` fields, as [`verbatim_model::reader_settings`] has
+/// settings file's `[reader]` fields, as [`verbatim_settings::reader_settings`] has
 /// them, each [`Filed`]; those of
 /// `unfiled` are the ones it has no field for yet, each with NVDA's default.
 macro_rules! settings {
@@ -114,7 +114,7 @@ macro_rules! settings {
     };
 }
 
-verbatim_model::reader_settings! { settings {
+verbatim_settings::reader_settings! { settings {
     unfiled {
         /// Whether say-all goes on after a command that moves the caret
         /// (`keyboard.allowSkimReadingInSayAll`, `config/configSpec.py` 211: off).
@@ -238,10 +238,10 @@ mod base {
         pub(in crate::machinery::settings) fn replace_file(&mut self, file: SettingsFile) {
             let in_place = &mut self.core.settings.base.file;
             let rules_before = hook_rules(in_place);
-            let awake_before = in_place.audio.player.awake_seconds;
+            let awake_before = in_place.audio.awake_seconds;
             *in_place = file;
             let rules = hook_rules(in_place);
-            let awake = in_place.audio.player.awake_seconds;
+            let awake = in_place.audio.awake_seconds;
             if rules != rules_before {
                 self.effects.push(Effect::KeyTable(Box::new(rules)));
             }

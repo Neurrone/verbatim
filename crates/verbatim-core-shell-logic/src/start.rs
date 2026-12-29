@@ -426,7 +426,7 @@ mod tests {
             fields[0].contains("speech.spelling.onecore.capital_pitch_change"),
             "{fields:?}"
         );
-        assert_eq!(settings.audio.player.awake_seconds.get(), 3_600);
+        assert_eq!(settings.audio.awake_seconds.get(), 3_600);
         assert!(fields[1].contains("audio.sound_volume"), "{fields:?}");
         assert!(fields[2].contains("audio.awake_seconds"), "{fields:?}");
         assert!(fields[3].contains("audio.white_noise_volume"), "{fields:?}");

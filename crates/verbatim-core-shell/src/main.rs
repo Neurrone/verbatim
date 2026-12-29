@@ -210,7 +210,7 @@ fn main() -> ExitCode {
     if let Loaded::File(read) = &loaded {
         verbatim_core_shell_logic::start::warn_of_values(read);
     }
-    let speech = SpeechStart::new(&folder, &settings.audio.player, (audio, record));
+    let speech = SpeechStart::new(&folder, &settings.audio.player(), (audio, record));
     let renderer = renderer(settings, &folder, recorder);
     // Read here, before Core's thread is, which never reads the disk. The read
     // is recorded as what it gave, in the hand-off below.

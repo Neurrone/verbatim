@@ -96,7 +96,11 @@ The GUI builds its windows from [`crates/verbatim-settings/src/pages.rs`](https:
 
 **A setting:**
 
-1. Its row in its section, in `crates/verbatim-settings/src/lib.rs`: its docs, its field, whose name is its key, its type, its default, and how it stands to NVDA's. The field, the check of a number's range and the check against NVDA's are made of the row. The type holds only valid values: a number is a `Bounded`, and a new type of any other kind joins `no_number!` there. The rows of `[reader]` are `reader_settings!` (`crates/verbatim-model/src/settings.rs`) and name a key too, by which Core reads the setting through the profiles. A key that is not one of NVDA's settings is Dickson's to decide.
+1. Its row in its section, in `crates/verbatim-settings/src/lib.rs`: its docs, its field, whose name is its key, its type, its default, and how it stands to NVDA's. The field, the check of a number's range and the check against NVDA's are made of the row. The type holds only valid values: a number is a `Bounded`, and a new type of any other kind joins `no_number!` there. A key that is not one of NVDA's settings is Dickson's to decide. What a row holds beyond that is its section's:
+   - `[reader]`, `reader_settings!`: the row begins with a key, by which Core reads the setting through the profiles, so its type is `Copy`. The type is written with `$crate`, since Core names it too, and one of `verbatim-model`'s joins the `pub use` there. Core's keys come only from this section until a second one needs them.
+   - `[audio]` and `[theme]`: a setting that the audio device and the audio thread start with is also a field of `PlayerConfig`, and one that the renderer is given a field of `ThemeOptions`.
+   - `[speech]`: what every synthesizer has a value of its own for is a row of `SpellingConfig`, not of `SpeechConfig`.
+   - Any section: a row whose type is itself a section ends with that type's `keys` in place of how it stands to NVDA's.
 2. A control on a page, or its line in `NO_CONTROL` with the reason.
 3. What reads it, which no test can tell: the review checks that something does. A part that holds a copy is told from `Shared::replace_file`. One that can refuse the value needs a request and an answer, as the audio device has.
 4. Its line in `crates/verbatim-config/src/defaults.toml`, which pins the file's text, and its entry in [Settings file format](../../reference/settings-format.md).

@@ -41,9 +41,7 @@
   `true` by default, plays a sound as Verbatim starts and as it exits. A change
   holds from the next start or exit. NVDA's "Play sounds when starting or
   exiting NVDA".
-- `ReaderSettings`, `TypingEcho`, `SayAllUnit` — re-exported from
-  `verbatim-model`, which the reducer reads them from; the `[reader]`
-  section, every key with NVDA's default:
+- `ReaderSettings`: the `[reader]` section, every key with NVDA's default:
   - `speak_typed_characters`: `"off"`, `"edit_controls"` (only in edit
     controls and other places text can be typed), the default, or
     `"always"`. NVDA's "Speak typed characters".
@@ -127,8 +125,6 @@
   letter or a digit is a character.
 - `AudioConfig`: the `[audio]` section, for the sounds Verbatim plays and the
   audio device.
-  `output_device`, `awake_seconds` and `white_noise_volume` are its
-  `PlayerConfig`, which the audio device and the audio thread are made from.
   `output_device`, an `OutputDevice`, is the device that speech and sounds are
   played on, as NVDA's "Audio output device": `default`, or the ID Windows gives
   an output device, such as
@@ -156,7 +152,7 @@
   `awake_seconds`, for a device that sleeps through silence; at 0, the default,
   or with `awake_seconds` 0, there is none. It is read as Verbatim starts.
 - `ThemeConfig` — the `[theme]` section (the theme's `id`, `default` for
-  the built-in default theme, and the `ThemeOptions` flattened beside it).
+  the built-in default theme, and the settings that go with it).
 
 ## Themes
 

@@ -27,7 +27,7 @@ A scenario runs with the default theme unless its file says `theme <name>`, abov
 
 ### Running a scenario with a setting
 
-`setting <path> <value>`, above the fixtures, has the reader start with a setting other than a run's own, as `setting reader.delayed_character_descriptions true`: the names in [the settings file](../reference/settings-format.md) with dots between, and its value. NVDA starts with its own setting and value for the same, by `nvda::SETTINGS` (`crates/verbatim-settings/src/nvda.rs`), and a scenario with a setting NVDA lacks says `reference none <reason>`.
+`setting <path> <value>`, above the fixtures, has the reader start with a setting other than a run's own, as `setting reader.delayed_character_descriptions true`: the names in [the settings file](../reference/settings-format.md) with dots between, and its value. NVDA starts with its own setting and value for the same, as the setting's declaration names them (`nvda::given`, `crates/verbatim-settings/src/nvda.rs`), and a scenario with a setting NVDA lacks says `reference none <reason>`.
 
 ### Running a scenario whose settings cannot be saved
 

@@ -54,7 +54,7 @@ impl crate::Core {
         let device = OutputDevice::from(named.clone());
         Ok(if self.settings.device_asked.is_some() {
             Named::OneIsOut
-        } else if device == self.settings.file().audio.player.output_device {
+        } else if device == self.settings.file().audio.output_device {
             Named::InEffect
         } else {
             Named::Another(device)
@@ -113,7 +113,7 @@ impl Shared {
         };
         if opened {
             let mut file = settings.file().clone();
-            file.audio.player.output_device = device;
+            file.audio.output_device = device;
             self.replace_file(file);
             self.save(Some(WaitingKeep::Whole(number)));
         } else {

@@ -601,7 +601,7 @@ mod tests {
         played: PlayedListener,
         recorder: &'static Recorder,
     ) -> (SpeechShell, MixerBuilder, std::sync::mpsc::Receiver<String>) {
-        let mut mixer = MixerBuilder::silent(&Settings::default().audio.player);
+        let mut mixer = MixerBuilder::silent(&Settings::default().audio.player());
         let (lane, control) = mixer.parts(played);
         let (told, noted) = std::sync::mpsc::channel();
         let shell = SpeechShell {

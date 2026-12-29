@@ -259,7 +259,7 @@ impl crate::Core {
         };
         Rendering {
             spelling: self.spelling(),
-            options: file.theme.options,
+            options: file.theme.options(),
             loudness: file.audio.sounds().heard_at(voice),
             // TODO(port): say-all's record answers here once its reading
             // is back (docs/roadmap/text.md).

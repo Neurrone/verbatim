@@ -1,12 +1,7 @@
-//! The reader settings Core's reducer reads: typing echo, whether the review
-//! cursor follows the caret, and say-all's reading unit. They are NVDA's
-//! settings with NVDA's defaults; `verbatim-config` gives them their place in
-//! the settings file, and Core's `machinery/settings.rs` holds, reads and
-//! changes them. The terminal settings are here too: whether new output is
-//! reported, and the flood policy's two limits. The keyboard's settings,
-//! which the hook reads, are here too, so the configuration and the hook
-//! share one declaration of each, and so is the output device, which the
-//! configuration and the audio thread share.
+//! The types of the settings' values that crates below the settings file's need:
+//! the keyboard's, which the hook reads, the output device, which the audio thread
+//! has too, typing echo, say-all's unit, and [`Bounded`], a number with a range.
+//! The settings themselves, with their defaults, are `verbatim-settings`'.
 
 use serde::{Deserialize, Serialize};
 
@@ -158,103 +153,6 @@ pub enum SayAllUnit {
     Line,
 }
 
-/// The settings of `[reader]`, in the file's order, given to the macro named: once
-/// each, for all that is made of them. A row is a setting's docs, its key for Core's
-/// profile stack, its field, type and default, and how it stands to NVDA's, an
-/// expression that `verbatim-settings` alone reads
-/// (`verbatim_settings::nvda::Against`). What is written in braces after the macro's
-/// name goes before the rows.
-#[macro_export]
-macro_rules! reader_settings {
-    ($with:ident $({ $($before:tt)* })?) => {
-        $with! { $($($before)*)? reader {
-            /// Speak typed characters, by default only in edit controls.
-            SpeakTypedCharacters, speak_typed_characters: $crate::TypingEcho
-                = TypingEcho::EditControls,
-                Against::Nvda(Nvda::matched("keyboard.speakTypedCharacters", TYPING_ECHO));
-            /// Speak typed words, by default never.
-            SpeakTypedWords, speak_typed_words: $crate::TypingEcho = TypingEcho::Off,
-                Against::Nvda(Nvda::matched("keyboard.speakTypedWords", TYPING_ECHO));
-            /// The review cursor follows the caret ("caret moves review cursor").
-            FollowCaret, follow_caret: bool = true,
-                same("reviewCursor.followCaret");
-            /// Describe a character after a pause as the caret moves by one: "b", then
-            /// "Bravo" (NVDA's "Delayed descriptions for characters on cursor
-            /// movement").
-            DelayedCharacterDescriptions, delayed_character_descriptions: bool = false,
-                same("speech.delayedCharacterDescriptions");
-            /// The unit say-all reads by, the sentence where possible, as NVDA's
-            /// `DEFAULT` is.
-            SayAllBy, say_all_unit: $crate::SayAllUnit = SayAllUnit::Sentence,
-                Against::Nvda(Nvda::matched(
-                    "speech.sayAllReadingUnit",
-                    Values::Words(&[
-                        ("sentence", "DEFAULT"),
-                        ("sentence", "SENTENCE"),
-                        ("paragraph", "PARAGRAPH"),
-                        ("line", "LINE"),
-                    ]),
-                ));
-            /// Keep the display on while say-all reads (NVDA's "Prevent display from
-            /// turning off during say all").
-            KeepDisplayOn, keep_display_on: bool = true,
-                same("general.preventDisplayTurningOff");
-            /// Speak characters typed into a terminal at once, before the terminal
-            /// shows them (NVDA's "Speak passwords in all enhanced terminals"): when
-            /// off, they wait until the terminal's text changes, so a password prompt
-            /// that echoes nothing speaks nothing.
-            SpeakTerminalPasswords, speak_terminal_passwords: bool = false,
-                same("terminals.speakPasswords");
-            /// Speak new output in terminals ("Report new output", toggled with
-            /// Verbatim+5; `docs/parity/system.md`, "The terminal settings"). NVDA's
-            /// nearest setting is "Report dynamic content changes"; this one covers
-            /// terminals until live regions arrive.
-            ReportTerminalOutput, report_terminal_output: bool = true,
-                same("presentation.reportDynamicContentChanges");
-            /// "Lines spoken in full": up to this many lines of terminal output
-            /// waiting to be spoken are all spoken.
-            TerminalFullLines, terminal_full_lines: $crate::TerminalLines
-                = TerminalLines::new(DEFAULT_TERMINAL_LINES.into()),
-                Against::Own;
-            /// "Last lines to speak": when more terminal output is waiting than
-            /// `terminal_full_lines`, the older lines are replaced by "skipped N
-            /// lines" and this many of the newest are kept.
-            TerminalLastLines, terminal_last_lines: $crate::TerminalLines
-                = TerminalLines::new(DEFAULT_TERMINAL_LINES.into()),
-                Against::Own;
-            /// Indicate a progress bar in a background window as well as one in the
-            /// foreground (`nvda/source/config/configSpec.py` 147, and
-            /// `nvda/source/NVDAObjects/behaviors.py` 60 to 61,
-            /// `ProgressBar.event_valueChange`). Core alone reads it: no reader is
-            /// told it.
-            ReportBackgroundProgressBars, report_background_progress_bars: bool = false,
-                same("presentation.progressBarUpdates.reportBackgroundProgressBars");
-        } }
-    };
-}
-
-macro_rules! declare {
-    (reader { $(
-        $(#[$doc:meta])*
-        $key:ident, $field:ident: $type:ty = $default:expr, $stands:expr;
-    )* }) => {
-        /// The reader settings the reducer reads, with NVDA's defaults.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-        #[serde(default)]
-        pub struct ReaderSettings {
-            $( $(#[$doc])* pub $field: $type, )*
-        }
-
-        impl Default for ReaderSettings {
-            fn default() -> Self {
-                Self { $( $field: $default, )* }
-            }
-        }
-    };
-}
-
-reader_settings!(declare);
-
 /// The most lines either terminal limit may be set to, and so the most an
 /// outpost reads for one change: more than either terminal's history holds
 /// (9,031 lines in Windows Terminal, scrollback and screen; 9,001 in the
@@ -262,11 +160,6 @@ reader_settings!(declare);
 /// on 2026-10-07 and again in the coherence review of 2026-10-09; Core's
 /// 10 MB bound on output waiting protects memory.
 pub const MAX_TERMINAL_LINES: i16 = 10_000;
-
-/// The default of both terminal limits ("30 and 30", `docs/parity/terminals.md`,
-/// "The backlog"): a screenful or more keeps ordinary command output whole
-/// and still bounds a flood.
-pub const DEFAULT_TERMINAL_LINES: u16 = 30;
 
 /// A terminal line limit.
 pub type TerminalLines = Bounded<1, MAX_TERMINAL_LINES>;
@@ -305,37 +198,9 @@ impl<const LEAST: i16, const MOST: i16> Bounded<LEAST, MOST> {
     }
 }
 
-impl ReaderSettings {
-    /// "Lines spoken in full".
-    #[must_use]
-    pub fn full_lines(&self) -> usize {
-        usize::from(self.terminal_full_lines.get().unsigned_abs())
-    }
-
-    /// "Last lines to speak".
-    #[must_use]
-    pub fn last_lines(&self) -> usize {
-        usize::from(self.terminal_last_lines.get().unsigned_abs())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_defaults_are_nvdas() {
-        let settings = ReaderSettings::default();
-        assert_eq!(settings.speak_typed_characters, TypingEcho::EditControls);
-        assert_eq!(settings.speak_typed_words, TypingEcho::Off);
-        assert!(settings.follow_caret);
-        assert_eq!(settings.say_all_unit, SayAllUnit::Sentence);
-        assert!(settings.keep_display_on);
-        assert!(!settings.speak_terminal_passwords);
-        assert!(settings.report_terminal_output);
-        assert_eq!(settings.full_lines(), 30);
-        assert_eq!(settings.last_lines(), 30);
-    }
 
     /// A bound below zero is read as the others are.
     #[test]
@@ -373,14 +238,6 @@ mod tests {
             assert_eq!(lines.beyond(), beyond.then_some(written));
             assert_eq!(serde_json::to_string(&lines).unwrap(), written.to_string());
         }
-        let settings: ReaderSettings =
-            serde_json::from_str(r#"{"terminal_full_lines": 0, "terminal_last_lines": 20000}"#)
-                .unwrap();
-        assert_eq!(settings.full_lines(), 1);
-        assert_eq!(
-            settings.last_lines(),
-            usize::from(MAX_TERMINAL_LINES.unsigned_abs())
-        );
     }
 
     #[test]

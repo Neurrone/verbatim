@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::tests::inputs::NodeRead;
-use verbatim_model::{Format, Pid, ReaderSettings, TextUnit, TypingEcho};
+use verbatim_model::{Format, Pid, TextUnit, TypingEcho};
 use verbatim_protocol::peer::batch::{
     Done, FormattedText, ListedText, Piece, PlainText, ReaderCaretAt, ReaderChunk, ReaderChunks,
     ReaderFormattedChunks, StepOutcome, TextRun, UncheckedChunk,
@@ -17,7 +17,7 @@ use verbatim_protocol::peer::{
     fixtures,
 };
 use verbatim_rule_types::ProgramName;
-use verbatim_settings::{ConfigValue, Settings as SettingsFile, SpeechConfig};
+use verbatim_settings::{ConfigValue, ReaderSettings, Settings as SettingsFile, SpeechConfig};
 
 use super::APP;
 use super::inputs::windowed;

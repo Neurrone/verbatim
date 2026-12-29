@@ -92,9 +92,9 @@ mod tests {
     #[test]
     fn the_white_noise_is_as_loud_as_the_settings_say() {
         let mut settings = Settings::default();
-        assert_eq!(white_noise(settings.audio.player.white_noise_volume), None);
-        settings.audio.player.white_noise_volume = WhiteNoiseVolume::new(35);
-        let noise = white_noise(settings.audio.player.white_noise_volume);
+        assert_eq!(white_noise(settings.audio.white_noise_volume), None);
+        settings.audio.white_noise_volume = WhiteNoiseVolume::new(35);
+        let noise = white_noise(settings.audio.white_noise_volume);
         assert!(noise.is_some());
         assert_eq!(noise, Some(stretch(WhiteNoiseVolume::new(35))));
     }

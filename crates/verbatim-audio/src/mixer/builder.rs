@@ -413,9 +413,9 @@ mod tests {
     #[test]
     fn the_device_is_kept_awake_for_the_settings_seconds() {
         let mut settings = Settings::default();
-        let awake = |settings: &Settings| MixerBuilder::silent(&settings.audio.player).awake;
+        let awake = |settings: &Settings| MixerBuilder::silent(&settings.audio.player()).awake;
         assert_eq!(awake(&settings), Duration::from_secs(30));
-        settings.audio.player.awake_seconds = AwakeSeconds::new(0);
+        settings.audio.awake_seconds = AwakeSeconds::new(0);
         assert_eq!(awake(&settings), Duration::ZERO);
     }
 
@@ -431,14 +431,14 @@ mod tests {
                     .expect("the test waits");
                 Box::new(SilentDevice::new())
             };
-            let builder = MixerBuilder::new(events, MIX, &settings.audio.player, make);
+            let builder = MixerBuilder::new(events, MIX, &settings.audio.player(), make);
             drop(builder.start().expect("a mixer"));
             told.recv().expect("a device was made")
         };
         let mut settings = Settings::default();
         assert_eq!(made_for(&settings), OutputDevice::Default);
         let chosen = OutputDevice::Chosen("{0.0.0.00000000}.{none}".to_owned());
-        settings.audio.player.output_device = chosen.clone();
+        settings.audio.output_device = chosen.clone();
         assert_eq!(made_for(&settings), chosen);
     }
 

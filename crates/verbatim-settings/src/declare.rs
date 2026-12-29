@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::{Bounded, ReaderSettings};
+use verbatim_model::Bounded;
 
 use crate::nvda::Against;
 use crate::{OutOfRange, SpellingConfig};
@@ -84,8 +84,7 @@ pub(crate) fn key(section: &str, field: &str) -> String {
 }
 
 /// Declares a section as a type with a field for each row, its default, its
-/// [`Section`] and its [`Held`]. `of` does the last two alone, for a type declared
-/// elsewhere.
+/// [`Section`] and its [`Held`].
 macro_rules! section {
     (
         $(#[$meta:meta])*
@@ -107,9 +106,6 @@ macro_rules! section {
             }
         }
 
-        $crate::declare::section!(of $section { $( $field, $stands; )* });
-    };
-    (of $section:ident { $( $field:ident, $stands:expr; )* }) => {
         impl $crate::declare::Section for $section {
             fn keys(at: &str) -> $crate::declare::Keys {
                 let mut keys = Vec::new();
@@ -133,122 +129,6 @@ macro_rules! section {
     };
 }
 pub(crate) use section;
-
-/// Declares a section some of whose settings go to their reader together, as one
-/// field of it, though the file has them beside the others: the section's type, the
-/// type of those, and the section as the file has it. Rows are in the file's order,
-/// and `in` names the field for one of those.
-///
-/// The section is read as the file has it so that a value of the wrong type is told
-/// of at its own line, which serde's `flatten` would lose.
-macro_rules! grouped_section {
-    (
-        $(#[$meta:meta])*
-        pub struct $section:ident, written $written:ident;
-        $(#[$group_field_meta:meta])*
-        $group:ident:
-        $(#[$group_meta:meta])*
-        pub struct $group_type:ident;
-        { $($rows:tt)* }
-    ) => {
-        $crate::declare::grouped_section!(@rows [
-            [$(#[$meta])*] $section, $written,
-            [$(#[$group_field_meta])*] $group: [$(#[$group_meta])*] $group_type
-        ] [] [] [] $($rows)*);
-    };
-    (@rows $head:tt [$($all:tt)*] [$($own:tt)*] [$($grouped:tt)*]
-        $(#[$doc:meta])* in $group:ident $field:ident: $type:ty = $default:expr, $stands:expr;
-        $($rest:tt)*
-    ) => {
-        $crate::declare::grouped_section!(@rows $head
-            [$($all)* { $field: $type = $default, $stands }]
-            [$($own)*]
-            [$($grouped)* { $group [$(#[$doc])*] $field: $type }]
-            $($rest)*);
-    };
-    (@rows $head:tt [$($all:tt)*] [$($own:tt)*] [$($grouped:tt)*]
-        $(#[$doc:meta])* $field:ident: $type:ty = $default:expr, $stands:expr;
-        $($rest:tt)*
-    ) => {
-        $crate::declare::grouped_section!(@rows $head
-            [$($all)* { $field: $type = $default, $stands }]
-            [$($own)* { [$(#[$doc])*] $field: $type }]
-            [$($grouped)*]
-            $($rest)*);
-    };
-    (@rows [
-            [$(#[$meta:meta])*] $section:ident, $written:ident,
-            [$(#[$group_field_meta:meta])*] $group:ident:
-            [$(#[$group_meta:meta])*] $group_type:ident
-        ]
-        [$({ $field:ident: $type:ty = $default:expr, $stands:expr })*]
-        [$({ [$(#[$own_doc:meta])*] $own:ident: $own_type:ty })*]
-        [$({ $in:ident [$(#[$grouped_doc:meta])*] $grouped:ident: $grouped_type:ty })*]
-    ) => {
-        $crate::declare::section! {
-            #[derive(Serialize, Deserialize)]
-            #[serde(default)]
-            struct $written {
-                $( $field: $type = $default, $stands; )*
-            }
-        }
-
-        $(#[$meta])*
-        pub struct $section {
-            $( $(#[$own_doc])* pub $own: $own_type, )*
-            $(#[$group_field_meta])*
-            pub $group: $group_type,
-        }
-
-        $(#[$group_meta])*
-        pub struct $group_type {
-            $( $(#[$grouped_doc])* pub $grouped: $grouped_type, )*
-        }
-
-        impl Default for $section {
-            fn default() -> Self {
-                $written::default().into()
-            }
-        }
-
-        impl Default for $group_type {
-            fn default() -> Self {
-                $section::default().$group
-            }
-        }
-
-        impl From<$section> for $written {
-            fn from(section: $section) -> Self {
-                Self {
-                    $( $own: section.$own, )*
-                    $( $grouped: section.$in.$grouped, )*
-                }
-            }
-        }
-
-        impl From<$written> for $section {
-            fn from(written: $written) -> Self {
-                Self {
-                    $( $own: written.$own, )*
-                    $group: $group_type { $( $grouped: written.$grouped, )* },
-                }
-            }
-        }
-
-        impl $crate::declare::Held for $section {
-            fn beyond(&self, key: &str, told: &mut Vec<$crate::OutOfRange>) {
-                $crate::declare::Held::beyond(&$written::from(self.clone()), key, told);
-            }
-        }
-
-        impl $crate::declare::Section for $section {
-            fn keys(at: &str) -> $crate::declare::Keys {
-                <$written as $crate::declare::Section>::keys(at)
-            }
-        }
-    };
-}
-pub(crate) use grouped_section;
 
 /// Declares the whole file: its type, and the file as it is written, in which the
 /// section marked with `as` is of that type until the rest is read.
@@ -299,19 +179,20 @@ macro_rules! file {
 }
 pub(crate) use file;
 
-/// The rows of `[reader]`, which `verbatim-model` declares.
+/// Makes `[reader]`'s section of the rows of [`reader_settings`](crate::reader_settings).
 macro_rules! reader {
     (reader { $(
         $(#[$doc:meta])*
         $key:ident, $field:ident: $type:ty = $default:expr, $stands:expr;
     )* }) => {
-        section!(of ReaderSettings { $( $field, $stands; )* });
+        $crate::declare::section! {
+            /// The reader settings the reducer reads, with NVDA's defaults.
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+            #[serde(default)]
+            pub struct ReaderSettings {
+                $( $(#[$doc])* $field: $type = $default, $stands; )*
+            }
+        }
     };
 }
-
-mod reader {
-    use super::ReaderSettings;
-    use crate::nvda::{Against, Nvda, TYPING_ECHO, Values, same};
-
-    verbatim_model::reader_settings!(reader);
-}
+pub(crate) use reader;

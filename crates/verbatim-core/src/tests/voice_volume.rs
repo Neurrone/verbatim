@@ -151,7 +151,8 @@ fn what_is_heard_has_the_files_theme_options() {
         speak_sounded_indications: !defaults.speak_sounded_indications,
     };
     let mut file = verbatim_settings::Settings::default();
-    file.theme.options = options;
+    file.theme.sounds_during_say_all = options.sounds_during_say_all;
+    file.theme.speak_sounded_indications = options.speak_sounded_indications;
     let mut rig = Rig::starting_from(file).pool_up("apply speech espeak, onecore");
     rig.renderings.clear();
     assert_eq!(rig.does(|cx| cx.say("words")), ["say words"]);
