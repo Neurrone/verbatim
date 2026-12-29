@@ -3,6 +3,7 @@
 use super::{ObjectSays, OfObject};
 use crate::platform::{Apis, Call};
 use crate::values::Msaa;
+use verbatim_model::objects::CHILDID_SELF;
 use verbatim_model::property::props;
 
 /// Whether `accFocus` names something but the object itself; false for a simple
@@ -14,7 +15,7 @@ impl OfObject for props::FocusInside {
     };
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<bool>> {
-        let whole = from.platform.object_ids(from.object)?.held_child == 0;
+        let whole = from.platform.object_ids(from.object)?.held_child == CHILDID_SELF;
         Ok(Some(
             whole && from.platform.object_focus_inside(from.object)?,
         ))

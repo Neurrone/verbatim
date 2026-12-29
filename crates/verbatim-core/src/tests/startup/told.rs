@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use verbatim_model::Role;
+use verbatim_model::objects::objid;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::synth::ids;
 use verbatim_protocol::peer::batch::Done;
@@ -44,7 +45,7 @@ pub(super) fn reads_told(rig: &mut Rig) -> Did {
 #[track_caller]
 fn object_read(rig: &mut Rig, number: u64) -> Did {
     rig.read.take().expect("a read was asked");
-    let other = msaa::candidate(number, drain::ids(9, -4, 5), true);
+    let other = msaa::candidate(number, drain::ids(9, objid::CLIENT, 5), true);
     msaa::answers(rig, vec![Done::Read(other)])
 }
 
@@ -72,7 +73,7 @@ fn a_focus_told_during_the_startup_read_is_said_then_the_object_read() {
         ]
     );
     assert_eq!(
-        drain::answers_object(&mut rig, 20, drain::ids(9, -4, 5)),
+        drain::answers_object(&mut rig, 20, drain::ids(9, objid::CLIENT, 5)),
         [
             "work FocusWindow(Foreground)",
             "cancel 40 Withdrawn",
@@ -179,7 +180,7 @@ fn a_focus_told_during_the_start_that_gives_up_leaves_the_startups_read() {
             FELL_BACK,
             "say c20",
         ];
-        assert_eq!(draws(&mut rig, 20, drain::ids(9, -4, 5)), said);
+        assert_eq!(draws(&mut rig, 20, drain::ids(9, objid::CLIENT, 5)), said);
         assert!(rig.read(|core| core.reducer.owes_nothing()));
         assert!(rig.idle());
     }
@@ -215,7 +216,7 @@ fn a_focus_told_after_the_startup_focus_joined_is_said_after_it() {
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
     assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
-    let ids = drain::ids(9, -4, 5);
+    let ids = drain::ids(9, objid::CLIENT, 5);
     assert_eq!(object_read(&mut rig, 20), ["ask 40 Read Ancestors"]);
     inputs::focuses(&mut rig, TOLD, WINDOW).nothing();
     assert_eq!(
@@ -262,7 +263,7 @@ fn a_focus_told_during_the_fake_focuss_read_is_said_then_the_object_read() {
         ]
     );
     assert_eq!(
-        drain::answers_object(&mut rig, 21, drain::ids(9, -4, 5)),
+        drain::answers_object(&mut rig, 21, drain::ids(9, objid::CLIENT, 5)),
         [
             "drop stale 1",
             "work FocusWindow(Foreground)",
@@ -304,7 +305,7 @@ fn a_focus_told_after_the_fake_focus_joined_is_said_after_it() {
     let mut rig = menu_ended();
     assert_eq!(rig.pass(FAKE), [READS]);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    let ids = drain::ids(9, -4, 5);
+    let ids = drain::ids(9, objid::CLIENT, 5);
     assert_eq!(object_read(&mut rig, 21), ["ask 40 Read Ancestors"]);
     inputs::focuses(&mut rig, TOLD, WINDOW).nothing();
     assert_eq!(

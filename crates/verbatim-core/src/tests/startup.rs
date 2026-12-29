@@ -8,6 +8,7 @@ mod told;
 
 use std::time::Duration;
 
+use verbatim_model::objects::objid;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::synth::ids;
 use verbatim_model::{Role, WindowHandle};
@@ -202,7 +203,7 @@ fn a_ui_automation_window_has_its_programs_focus_read_and_committed() {
     assert_eq!(did, FOCUS_READ);
     let asked = rig.read.take().expect("a read was asked");
     assert!(asked.contains("Focus"), "{asked}");
-    let ids = super::drain::ids(9, -4, 0);
+    let ids = super::drain::ids(9, objid::CLIENT, 0);
     let did = draws(&mut rig, 20, ids);
     assert_eq!(
         did,
@@ -224,7 +225,7 @@ fn a_programs_focus_whose_text_selection_is_not_read_is_not_committed() {
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
     assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
-    let ids = super::drain::ids(9, -4, 0);
+    let ids = super::drain::ids(9, objid::CLIENT, 0);
     let candidate = vec![Done::Read(super::msaa::candidate(20, ids, true))];
     assert_eq!(
         super::msaa::answers(&mut rig, candidate),
@@ -256,7 +257,7 @@ fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
     let did = answered(&mut rig, program("RAIL_WINDOW"));
     assert_eq!(did, FOCUS_READ);
     rig.read.take().expect("a read was asked");
-    let ids = super::drain::ids(9, -4, 0);
+    let ids = super::drain::ids(9, objid::CLIENT, 0);
     let did = draws(&mut rig, 20, ids);
     assert_eq!(
         did,
@@ -324,7 +325,7 @@ fn a_module_that_failed_is_said_after_the_recordings_announcement() {
         assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
         assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
         rig.read.take().expect("a read was asked");
-        let did = draws(&mut rig, 20, super::drain::ids(9, -4, 0));
+        let did = draws(&mut rig, 20, super::drain::ids(9, objid::CLIENT, 0));
         let mut wanted = vec![
             "work FocusWindow(Foreground)".to_owned(),
             "ready".to_owned(),
@@ -432,7 +433,7 @@ fn a_synthesizer_fallen_back_to_is_said_before_the_first_focus_or_in_turn_after_
         assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
         assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
         rig.read.take().expect("a read was asked");
-        let did = draws(&mut rig, 20, super::drain::ids(9, -4, 0));
+        let did = draws(&mut rig, 20, super::drain::ids(9, objid::CLIENT, 0));
         let mut expected = vec!["work FocusWindow(Foreground)"];
         // Core is not ready before its synthesizer runs.
         expected.extend(before.then_some("ready"));
@@ -534,7 +535,7 @@ fn an_msaa_window_has_its_client_objects_focus_chain_read() {
     assert_eq!(did, [READS]);
     assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
     let asked = rig.read.take().expect("a read was asked");
-    let ids = super::drain::ids(9, -4, 0);
+    let ids = super::drain::ids(9, objid::CLIENT, 0);
     assert!(asked.contains(&format!("{ids:?}")), "{asked}");
     assert!(asked.contains("FocusChain"), "{asked}");
     // The client object, focused, is committed and said at its turn.
@@ -578,7 +579,7 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
     assert_eq!(did, ["ask 40 Read"]);
     let asked = rig.read.take().expect("a read was asked");
     assert!(asked.contains("FocusChain"), "{asked}");
-    let ids = super::drain::ids(9, -4, 3);
+    let ids = super::drain::ids(9, objid::CLIENT, 3);
     let candidate = vec![Done::Read(super::msaa::candidate(20, ids, true))];
     assert_eq!(
         super::msaa::answers(&mut rig, candidate),
@@ -604,7 +605,7 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
     ]);
     let list = super::inputs::addressed(
         fixtures::node_read(21, 9, list),
-        super::drain::ids(9, -4, 0),
+        super::drain::ids(9, objid::CLIENT, 0),
     );
     let answers = vec![
         super::inputs::committed_read(item),
@@ -848,7 +849,7 @@ fn the_return_reads_the_focus_200_ms_later() {
     let read = answered(&mut rig, program("RAIL_WINDOW"));
     assert_eq!(read, ["ask 40 Read"]);
     rig.read.take().expect("a read was asked");
-    let ids = super::drain::ids(9, -4, 0);
+    let ids = super::drain::ids(9, objid::CLIENT, 0);
     assert_eq!(
         draws(&mut rig, 20, ids),
         super::msaa::object_committed("c20")
@@ -889,7 +890,7 @@ pub(super) const FAKE: Duration = Duration::from_millis(50);
 /// a menu end alone drained: what Core did at the drain.
 fn menu_ended() -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
-    let focus = super::drain::ids(9, -4, 0);
+    let focus = super::drain::ids(9, objid::CLIENT, 0);
     let tell = super::drain::win(EventKind::MsaaFocus, focus);
     assert_eq!(rig.heard(tell), [super::drain::reads(&[9])]);
     assert_eq!(super::drain::accepts(&mut rig, &[9]), ["ask 40 Read"]);
@@ -905,7 +906,7 @@ fn menu_ended() -> Rig {
 /// A menu end alone is drained, which has the focus read later.
 #[track_caller]
 pub(super) fn menu_ends(rig: &mut Rig) {
-    let end = super::drain::win(EventKind::MenuEnd, super::drain::ids(9, -4, 0));
+    let end = super::drain::win(EventKind::MenuEnd, super::drain::ids(9, objid::CLIENT, 0));
     assert_eq!(rig.heard_pumped(end), [super::drain::reads(&[9])]);
     super::drain::accepts(rig, &[9]).nothing();
     assert_eq!(rig.decided(), ["faked"]);
@@ -924,7 +925,7 @@ fn a_menu_end_with_no_valid_focus_reads_the_focus_50_ms_later() {
     let read = answered(&mut rig, program("Edit"));
     assert_eq!(read, ["ask 40 Read"]);
     rig.read.take().expect("a read was asked");
-    let other = super::drain::ids(9, -4, 5);
+    let other = super::drain::ids(9, objid::CLIENT, 5);
     let did = draws(&mut rig, 21, other);
     assert_eq!(
         did,
@@ -942,7 +943,7 @@ fn the_fake_focus_of_the_focus_already_queued_is_a_repeat() {
     assert_eq!(rig.pass(FAKE), [READS]);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
     rig.read.take().expect("a read was asked");
-    let again = super::msaa::candidate(21, super::drain::ids(9, -4, 0), true);
+    let again = super::msaa::candidate(21, super::drain::ids(9, objid::CLIENT, 0), true);
     super::msaa::answers(&mut rig, vec![Done::Read(again)]).nothing();
     assert_eq!(rig.decided(), ["repeat"]);
 }
@@ -952,7 +953,7 @@ fn the_fake_focus_of_the_focus_already_queued_is_a_repeat() {
 #[test]
 fn a_menu_end_with_no_focus_committed_reads_no_fake_focus() {
     let mut rig = Rig::listening_with(&[APP]);
-    let end = super::drain::win(EventKind::MenuEnd, super::drain::ids(9, -4, 0));
+    let end = super::drain::win(EventKind::MenuEnd, super::drain::ids(9, objid::CLIENT, 0));
     assert_eq!(rig.heard_pumped(end), [super::drain::reads(&[9])]);
     super::drain::accepts(&mut rig, &[9]).nothing();
     assert_eq!(rig.decided(), ["faked", "not focused Late(FakeFocus)"]);

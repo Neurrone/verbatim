@@ -6,7 +6,7 @@ use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{WINDOW, element, facts, readings};
 use crate::values::{Object, Source, read, uia};
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::{AppFailure, FailureCode, NodeRef, ReadSet};
 
@@ -83,7 +83,7 @@ fn a_client_whose_caret_blinks_in_it_is_asked_its_lines() {
         };
         let mut platform = scripted();
         platform.world().object_ids(el("o"), ids);
-        if ids.event.is_some_and(|ids| ids.object == -4) {
+        if ids.event.is_some_and(|ids| ids.object == objid::CLIENT) {
             (platform.world()).window(WINDOW, Some(facts(class, true)));
         }
         script(platform.world());
@@ -92,7 +92,7 @@ fn a_client_whose_caret_blinks_in_it_is_asked_its_lines() {
         read
     };
     let caret_in = |at: Option<WindowHandle>, answer: Option<Result<i64, CallError>>| {
-        read(-4, "Drawn", &move |script| {
+        read(objid::CLIENT, "Drawn", &move |script| {
             script.blinking_caret(thread, at);
             if let Some(answer) = answer {
                 script.message(WINDOW, LineCount, 0, 0, answer);
@@ -112,10 +112,10 @@ fn a_client_whose_caret_blinks_in_it_is_asked_its_lines() {
         [Err(AppFailure::Code(code))]
     );
     for class in ["Edit", "RichEdit20W", "Scintilla", "ConsoleWindowClass"] {
-        assert_eq!(read(-4, class, &|_| {}), [Ok(None)], "{class}");
+        assert_eq!(read(objid::CLIENT, class, &|_| {}), [Ok(None)], "{class}");
     }
     // The window's own object takes no class of its window's.
-    assert_eq!(read(0, "Drawn", &|_| {}), [Ok(None)]);
+    assert_eq!(read(objid::WINDOW, "Drawn", &|_| {}), [Ok(None)]);
 }
 
 /// A client whose window goes during the read is gone, which is no window without
@@ -128,7 +128,7 @@ fn a_client_whose_window_goes_as_its_lines_are_asked_is_gone() {
         let mut platform = scripted();
         let client = MsaaIds {
             window: WINDOW,
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         };
         let ids = HeldIds {

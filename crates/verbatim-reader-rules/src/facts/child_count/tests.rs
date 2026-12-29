@@ -6,7 +6,7 @@ use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{WINDOW, facts};
 use crate::values::{Object, Source, read};
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::ReadSet;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
@@ -17,7 +17,7 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
         event: Some(
             MsaaIds {
                 window: WINDOW,
-                object: -4,
+                object: objid::CLIENT,
                 child: 7,
             }
             .event_ids(),

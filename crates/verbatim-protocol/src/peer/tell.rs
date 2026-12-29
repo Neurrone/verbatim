@@ -511,6 +511,7 @@ names_no_ids!(Time, Worked, ElementKey, EventStamp, WinEventTell, UiaEvent);
 #[cfg(test)]
 mod tests {
     use super::super::read::{PropertyRead, PropertyReads};
+    use verbatim_model::objects::objid;
     use verbatim_model::property::props;
 
     use super::event_kinds::UIA_CACHED;
@@ -680,7 +681,7 @@ mod tests {
     fn merge_keys_come_from_the_kind_and_the_object() {
         let ids = MsaaIds {
             window: WindowHandle::of::<5>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 2,
         };
         let tell = |event| WinEventTell {

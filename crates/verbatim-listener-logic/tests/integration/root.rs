@@ -10,7 +10,7 @@ use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_listener_logic::{Input, Listener};
 use verbatim_model::Pid;
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_protocol::peer::ToUnstartedListener;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::fixtures::text;
@@ -137,7 +137,7 @@ fn an_event_names_its_rules() {
     let (mut listener, _) = Listener::<Element>::new(ignored(), third);
     let ids = MsaaIds {
         window: WindowHandle::of::<9>(),
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     let focus = fixtures::win(WinEvent::Focus, ids);

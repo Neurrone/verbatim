@@ -2,7 +2,7 @@
 
 use crate::values::uia;
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{EventIds, HeldIds, MsaaIds, ProviderAnswer};
+use verbatim_model::objects::{EventIds, HeldIds, MsaaIds, ProviderAnswer, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Done, Op, ReadSet, Redirect, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::focus_subject;
@@ -35,7 +35,7 @@ fn a_node_is_sent_under_its_objects_api() {
     reader.fetches_fruit(true);
     let client = MsaaIds {
         window: TREE,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     let script = reader.script();
@@ -95,7 +95,7 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<33>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Ok::<_, CallError>(el("folders")),
@@ -241,7 +241,7 @@ fn an_identity_read_counts_its_query_and_its_string() {
     let event = Some(
         MsaaIds {
             window: WindowHandle::of::<1>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         }
         .event_ids(),
@@ -274,16 +274,16 @@ fn an_identity_read_counts_its_query_and_its_string() {
 fn only_an_object_at_its_own_child_id_is_asked_for_ia2() {
     let ids = |child| MsaaIds {
         window: WindowHandle::of::<1>(),
-        object: -4,
+        object: objid::CLIENT,
         child,
     };
     let mut platform = scripted();
     platform
         .world()
-        .object(ids(0), Ok(el("document")))
+        .object(ids(objid::WINDOW), Ok(el("document")))
         .ia2(el("document"), Ok(Some(el("document's ia2"))))
         .object(ids(3), Ok(el("item")));
-    let document = platform.object(ids(0)).expect("the document");
+    let document = platform.object(ids(objid::WINDOW)).expect("the document");
     assert!(document.is_ia2(), "{document:?}");
     // The object, its `IAccessible2` and that one's unique id.
     assert_eq!(platform.take_counts().msaa, 3);
@@ -308,11 +308,11 @@ fn a_failed_or_null_ia2_ask_is_a_plain_object() {
     let mut platform = scripted();
     platform
         .world()
-        .object(ids(-4), Ok(el("failed")))
+        .object(ids(objid::CLIENT), Ok(el("failed")))
         .ia2(el("failed"), Err(CallError::Failed(AppFailure::TimedOut)))
         .object(ids(-5), Ok(el("null")))
         .ia2(el("null"), Ok(None));
-    let (failed, lines) = logged(|| platform.object(ids(-4)).expect("the object"));
+    let (failed, lines) = logged(|| platform.object(ids(objid::CLIENT)).expect("the object"));
     assert!(!failed.is_ia2(), "{failed:?}");
     assert_eq!(lines.len(), 1, "{lines:?}");
     let null = platform.object(ids(-5)).expect("the object");
@@ -333,7 +333,7 @@ fn each_read_of_an_objects_children_counts_every_call_it_makes() {
         event: Some(
             MsaaIds {
                 window: WindowHandle::of::<1>(),
-                object: -4,
+                object: objid::CLIENT,
                 child: 0,
             }
             .event_ids(),
@@ -392,7 +392,7 @@ fn children_cut_short_are_kept_and_logged() {
         event: Some(
             MsaaIds {
                 window: WindowHandle::of::<1>(),
-                object: -4,
+                object: objid::CLIENT,
                 child: 0,
             }
             .event_ids(),
@@ -463,12 +463,12 @@ fn a_failed_message_is_gone_only_when_its_window_is() {
 fn an_identity_in_window_0_keeps_its_object_and_child_ids() {
     let ids = MsaaIds {
         window: WindowHandle::of::<256>(),
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     let windowless = EventIds {
         window: None,
-        object: -4,
+        object: objid::CLIENT,
         child: 3,
     };
     let mut platform = scripted();

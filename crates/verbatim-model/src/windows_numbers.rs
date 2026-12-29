@@ -31,6 +31,9 @@ macro_rules! core_windows_numbers {
                 CURSOR = OBJID_CURSOR.0(-9),
                 ALERT = OBJID_ALERT.0(-10),
             }
+            childid {
+                CHILDID_SELF = CHILDID_SELF(0),
+            }
             key {
                 VK_PACKET = VK_PACKET.0(0xE7),
             }
@@ -40,11 +43,17 @@ macro_rules! core_windows_numbers {
 
 /// Declares `core_windows_numbers!`'s numbers, each group a module of its name.
 macro_rules! declare {
-    (objid { $($objects:tt)+ } key { $($keys:tt)+ }) => {
+    (objid { $($objects:tt)+ } childid { $($children:tt)+ } key { $($keys:tt)+ }) => {
         /// MSAA's object ids, which an [`MsaaIds`](crate::objects::MsaaIds)'s `object`
         /// holds.
         pub mod objid {
             windows_numbers!(i32: $($objects)+);
+        }
+
+        /// MSAA's child ids, which an [`MsaaIds`](crate::objects::MsaaIds)'s `child`
+        /// holds: this one is the object itself, and the rest are places from 1.
+        pub mod childid {
+            windows_numbers!(i32: $($children)+);
         }
 
         /// The virtual keys that Core tells from the rest.

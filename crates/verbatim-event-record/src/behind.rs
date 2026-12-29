@@ -218,6 +218,8 @@ fn step(current: Option<Waiting>, focus: Focus, at_us: u64) -> (Option<Waiting>,
 
 #[cfg(test)]
 mod tests {
+    use verbatim_model::objects::objid;
+
     use super::*;
 
     const PROCESS: u32 = 7;
@@ -226,7 +228,7 @@ mod tests {
         Focus::Msaa {
             process: PROCESS,
             window,
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         }
     }
@@ -339,7 +341,7 @@ mod tests {
         let other_object = Focus::Msaa {
             process: PROCESS,
             window: 1,
-            object: -4,
+            object: objid::CLIENT,
             child: 3,
         };
         assert_eq!(pairs.arrive(other_object, 10), None);

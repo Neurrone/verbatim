@@ -134,7 +134,7 @@ pub enum Happened {
     Msaa {
         /// Which.
         kind: MsaaKind,
-        /// The object it names, -4 for an event about the window itself.
+        /// The object it names, -4 for a window's contents and 0 for the window itself.
         object_id: i32,
         /// The child it names, 0 for the object itself.
         child_id: i32,

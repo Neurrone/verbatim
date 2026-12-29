@@ -10,7 +10,7 @@ use crate::api_reads::{MsaaRead, MsaaRow, msaa};
 use crate::event_source::{Source as KindSource, source};
 use crate::facts::ObjectRule;
 use crate::values::uia;
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PROPERTIES, PropertyId};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
@@ -97,7 +97,7 @@ pub(super) const CLIENT: HeldIds = HeldIds {
     event: Some(
         MsaaIds {
             window: TREE,
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         }
         .event_ids(),
@@ -234,7 +234,7 @@ impl Reader {
         script.object(
             MsaaIds {
                 window: WindowHandle::of::<33>(),
-                object: -4,
+                object: objid::CLIENT,
                 child: 5,
             },
             Ok::<_, CallError>(el("fruit")),
@@ -260,7 +260,7 @@ pub(super) fn fruit() -> Subject<NodeRef> {
     Subject::<MsaaNodeRef>::event(
         MsaaIds {
             window: TREE,
-            object: -4,
+            object: objid::CLIENT,
             child: 5,
         },
         Redirect::No,

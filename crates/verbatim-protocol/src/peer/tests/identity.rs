@@ -2,7 +2,7 @@
 //! API, and the properties its node may hold.
 
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{ElementKey, EventIds, HeldIds, MsaaIds, RuntimeId};
+use verbatim_model::objects::{ElementKey, EventIds, HeldIds, MsaaIds, RuntimeId, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 
 use super::{Named, answer_to, name};
@@ -24,7 +24,7 @@ fn an_object_has_the_program_its_holding_was_given() {
 pub(super) fn msaa(child: i32) -> MsaaIds {
     MsaaIds {
         window: WindowHandle::of::<1>(),
-        object: -4,
+        object: objid::CLIENT,
         child,
     }
 }
@@ -163,7 +163,7 @@ fn msaa_objects_are_the_same_only_by_equal_ids() {
 fn msaa_objects_at_window_0_are_compared_by_their_other_ids() {
     let at = |child| EventIds {
         window: None,
-        object: -4,
+        object: objid::CLIENT,
         child,
     };
     let identity = |child| {

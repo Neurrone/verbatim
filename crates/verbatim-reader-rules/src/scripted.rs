@@ -35,7 +35,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use serde::Serialize;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::HeldIds;
+use verbatim_model::objects::{CHILDID_SELF, HeldIds};
 use verbatim_protocol::peer::{AppName, FailureCode, ProcessKey, ProcessRun, Program, Time};
 use verbatim_windows_calls::api::msaa::{Ia2Call, MsaaCall, Reached};
 use verbatim_windows_calls::api::uia::UiaCall;
@@ -357,7 +357,7 @@ impl Script {
             }
             None => HeldIds {
                 event: None,
-                held_child: 0,
+                held_child: CHILDID_SELF,
             },
         };
         MsaaObject::held(object, held, self.identity_of(object))
@@ -563,7 +563,7 @@ impl Script {
     /// child; any other is an object of its own.
     fn reach(&mut self, object: ObjectId, reached: ObjectId) -> Reached<ObjectId> {
         match self.held.get(&reached) {
-            Some((held, fact)) if held.held_child != 0 => {
+            Some((held, fact)) if held.held_child != CHILDID_SELF => {
                 let (child, fact) = (held.held_child, *fact);
                 let call = Call::Msaa(MsaaCall::WithChild { object, child });
                 self.put_soft(fact, &call, &reached);

@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use crate::hooks::{Heard, Hook, RawEvent, Sink, spawn_hook_thread};
 use verbatim_ia2::EVENT_THREAD_PRIORITY;
 use verbatim_ia2::event_clock;
+use verbatim_model::objects::CHILDID_SELF;
 use verbatim_process::report_error;
 use verbatim_uia::{IdRequest, Registration, Scope, UIA_CONNECTION_TIMEOUT, Uia};
 use verbatim_win32::provider::{is_served_by, served_by, serving};
@@ -62,9 +63,6 @@ pub(crate) struct Options {
     /// The agent's host and port, with `steps`.
     pub agent: String,
 }
-
-/// `idChild` of a window object.
-const CHILDID_SELF: i32 = 0;
 
 /// What the watcher is sent.
 enum WindowChange {

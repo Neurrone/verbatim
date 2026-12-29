@@ -3,7 +3,7 @@
 //! and never when protected, and its summary.
 
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::IntegerMessage::{
     LineCount, LineFromChar, LineIndex, LineLength, TextLength,
@@ -24,7 +24,7 @@ const CLIENT: HeldIds = HeldIds {
     event: Some(
         MsaaIds {
             window: EDIT,
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         }
         .event_ids(),

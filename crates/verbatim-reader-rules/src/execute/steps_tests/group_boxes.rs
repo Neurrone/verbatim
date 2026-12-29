@@ -11,7 +11,7 @@ use crate::platform::{Ancestor, CallError, Field, Value};
 use crate::scripted::{Script, el};
 use crate::worker::Outcome;
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::batch::{BatchStep, Op, Redirect, Subject};
 use verbatim_protocol::peer::walk::{Ancestors, Steps, UpBy, WalkStop};
@@ -70,7 +70,7 @@ fn above<const MOST: u8>(start: MsaaIds, up: UpBy) -> Op {
 /// them after the walk reached its window object.
 fn container(siblings: impl FnOnce(&mut Script)) -> WindowHandle {
     let mut reader = Reader::new();
-    walks_to_box_window(reader.script(), msaa_ids(51, 0, 0));
+    walks_to_box_window(reader.script(), msaa_ids(51, objid::WINDOW, 0));
     siblings(reader.script());
     let outcomes = reader.ask_judged(vec![two_above(UpBy::Container)], vec![msaa_verdict(50)]);
     let [window, above] = walked(&outcomes).nodes.as_slice() else {
@@ -90,7 +90,7 @@ fn is_in_none(script: &mut Script) {
     script.ancestor(form, Ancestor::RootOwner, Some(form));
     let client = MsaaIds {
         window: form,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     script.object(client, Ok::<_, CallError>(el("form")));
@@ -104,7 +104,7 @@ fn rect(place: [i32; 4]) -> Value {
 fn client_of(window: WindowHandle) -> MsaaIds {
     MsaaIds {
         window,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     }
 }
@@ -292,7 +292,7 @@ fn a_place_that_cannot_be_read_gives_up_the_search() {
 fn a_walk_by_parent_looks_for_no_group_box() {
     let mut reader = Reader::new();
     let script = reader.script();
-    walks_to_box_window(script, msaa_ids(51, 0, 0));
+    walks_to_box_window(script, msaa_ids(51, objid::WINDOW, 0));
     is_in_none(script);
     let outcomes = reader.ask_judged(vec![two_above(UpBy::Parent)], vec![msaa_verdict(50)]);
     let handles: Vec<_> = walked(&outcomes)
@@ -306,13 +306,13 @@ fn a_walk_by_parent_looks_for_no_group_box() {
 /// The walk's step from the near group box to its window object.
 fn goes_to_window_of_near(script: &mut Script) {
     script.object_ids(el("near"), WHOLE);
-    script.object_address(el("near"), msaa_ids(62, -4, 0));
+    script.object_address(el("near"), msaa_ids(62, objid::CLIENT, 0));
     let parent = Ok::<_, CallError>(Some(el("near_window")));
     script.object_parent(el("near"), parent);
     script.object_window(el("near_window"), Ok::<_, CallError>(NEAR));
     is_in(script, &NEAR_BOX);
     script.object_ids(el("near_window"), WHOLE);
-    script.object_address(el("near_window"), msaa_ids(62, 0, 0));
+    script.object_address(el("near_window"), msaa_ids(62, objid::WINDOW, 0));
     let window = Ok::<_, CallError>(Value::I4(role::WINDOW));
     script.field(el("near_window"), Field::Role, window);
 }
@@ -324,7 +324,7 @@ fn goes_to_window_of_near(script: &mut Script) {
 fn a_walk_goes_on_from_a_group_box_to_what_holds_it() {
     let mut reader = Reader::new();
     let script = reader.script();
-    walks_to_box_window(script, msaa_ids(51, 0, 0));
+    walks_to_box_window(script, msaa_ids(51, objid::WINDOW, 0));
     after_a_label(script, &NEAR_BOX);
     is_in(script, &NEAR_BOX);
     goes_to_window_of_near(script);
@@ -358,7 +358,7 @@ fn a_group_box_in_a_group_box_is_in_it() {
     };
     let mut reader = Reader::new();
     let script = reader.script();
-    walks_to_box_window(script, msaa_ids(51, 0, 0));
+    walks_to_box_window(script, msaa_ids(51, objid::WINDOW, 0));
     after_a_label(script, &inner);
     is_in(script, &inner);
     goes_to_window_of_near(script);
@@ -380,7 +380,7 @@ fn a_focus_that_is_a_windows_own_object_is_in_its_group_box() {
     let mut reader = Reader::new();
     let script = reader.script();
     let window = MsaaIds {
-        object: 0,
+        object: objid::WINDOW,
         ..client_of(BOX.0)
     };
     script.object(window, Ok::<_, CallError>(el("box_window")));
@@ -391,7 +391,7 @@ fn a_focus_that_is_a_windows_own_object_is_in_its_group_box() {
     script.program(NOTEPAD, super::super::calls_tests::notepad());
     script.desktop(Some(super::DESKTOP));
     script.object_ids(el("box_window"), WHOLE);
-    script.object_address(el("box_window"), msaa_ids(51, 0, 0));
+    script.object_address(el("box_window"), msaa_ids(51, objid::WINDOW, 0));
     let role = Ok::<_, CallError>(Value::I4(role::WINDOW));
     script.field(el("box_window"), Field::Role, role);
     after_a_label(script, &NEAR_BOX);
@@ -428,7 +428,7 @@ fn a_call_refused_in_the_search_ends_the_step() {
     for (through, answers) in [(11, 0), (13, 1), (14, 2), (15, 3)] {
         let mut reader = Reader::new();
         let script = reader.script();
-        walks_to_box_window(script, msaa_ids(51, 0, 0));
+        walks_to_box_window(script, msaa_ids(51, objid::WINDOW, 0));
         script.previous(BOX.0, Some(NEAR));
         is_shown(script, NEAR, GROUP_BOX);
         script.hung(NEAR, false);

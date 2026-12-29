@@ -275,6 +275,8 @@ mod tests {
     };
     use windows::core::w;
 
+    use verbatim_model::objects::objid;
+
     use super::*;
 
     /// An event id no other test raises, in the range set aside for events
@@ -357,7 +359,7 @@ mod tests {
         .unwrap();
         let hwnd = window.recv().unwrap();
         // SAFETY: raising an event only names the window.
-        unsafe { NotifyWinEvent(EVENT, verbatim_win32::window::hwnd(hwnd), -4, 7) };
+        unsafe { NotifyWinEvent(EVENT, verbatim_win32::window::hwnd(hwnd), objid::CLIENT, 7) };
         let callback = heard.recv_timeout(Duration::from_secs(10)).unwrap();
         let MsaaCallback::WinEvent {
             event,
@@ -366,7 +368,10 @@ mod tests {
             child,
             ..
         } = callback;
-        assert_eq!((event, window, object, child), (EVENT, hwnd, -4, 7));
+        assert_eq!(
+            (event, window, object, child),
+            (EVENT, hwnd, objid::CLIENT, 7)
+        );
         drop(thread);
         // The thread ended, removing its hooks: its sink is gone.
         assert!(heard.recv().is_err());
@@ -400,7 +405,14 @@ mod tests {
         let hwnd = window.recv().unwrap();
         for child in [1, 2] {
             // SAFETY: raising an event only names the window.
-            unsafe { NotifyWinEvent(WAKING, verbatim_win32::window::hwnd(hwnd), -4, child) };
+            unsafe {
+                NotifyWinEvent(
+                    WAKING,
+                    verbatim_win32::window::hwnd(hwnd),
+                    objid::CLIENT,
+                    child,
+                );
+            };
             let next = || does.recv_timeout(Duration::from_secs(10)).unwrap();
             assert_eq!(next(), Some(child));
             assert_eq!(thread.wake(), Ok(()));
@@ -460,7 +472,14 @@ mod tests {
         let hwnd = window.recv().unwrap();
         for child in [1, 2] {
             // SAFETY: raising an event only names the window.
-            unsafe { NotifyWinEvent(PANICKING, verbatim_win32::window::hwnd(hwnd), -4, child) };
+            unsafe {
+                NotifyWinEvent(
+                    PANICKING,
+                    verbatim_win32::window::hwnd(hwnd),
+                    objid::CLIENT,
+                    child,
+                );
+            };
         }
         let callback = heard.recv_timeout(Duration::from_secs(10)).unwrap();
         let MsaaCallback::WinEvent { child, .. } = callback;

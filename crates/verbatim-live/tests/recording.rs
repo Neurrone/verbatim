@@ -8,7 +8,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use verbatim_live::reader::platform::{end, worker};
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_reader_rules::platform::{ReadsBy, Runs, Windows as _};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::memory::Memory;
@@ -47,7 +47,7 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
         drop(element);
         let failed = platform.object(MsaaIds {
             window: NO_WINDOW,
-            object: 0,
+            object: objid::WINDOW,
             child: 0,
         });
         assert!(failed.is_err());

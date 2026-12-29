@@ -2,6 +2,7 @@
 
 use verbatim_listener_logic::Input;
 use verbatim_model::Pid;
+use verbatim_model::objects::objid;
 use verbatim_protocol::peer::batch::{BatchStep, Missing, Op, Read, ReadSet, StepOutcome};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{
@@ -28,10 +29,10 @@ use crate::protocol::{
 fn every_win_event_the_hook_keeps_is_told_as_it_heard_it() {
     let mut listening = Listening::started(&[]);
     let heard = [
-        (WinEvent::Alert, (NOTEPAD, -4)),
-        (WinEvent::Destroy, (NOTEPAD, 0)),
-        (WinEvent::Foreground, (TERMINAL, -4)),
-        (WinEvent::Focus, (TERMINAL, -4)),
+        (WinEvent::Alert, (NOTEPAD, objid::CLIENT)),
+        (WinEvent::Destroy, (NOTEPAD, objid::WINDOW)),
+        (WinEvent::Foreground, (TERMINAL, objid::CLIENT)),
+        (WinEvent::Focus, (TERMINAL, objid::CLIENT)),
     ];
     for (kind, object) in heard {
         let tell = listening.win_event(kind, object);

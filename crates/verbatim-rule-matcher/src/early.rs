@@ -2,7 +2,7 @@
 //! ("When each rule is judged" in `docs/design/extension-rules.md`).
 
 use verbatim_model::class::Class;
-use verbatim_model::objects::objid;
+use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_rule_types::{
     EarlyRefusal, EarlyText, Event, MsaaEarlyFact, Named, Origin, Text, UiaEarlyFact, WindowRule,
 };
@@ -70,7 +70,7 @@ impl Holds<&Happened> for MsaaEarlyFact {
             Self::Class(fact) => fact.holds(judging, judging.own()),
             Self::ObjectId(tests) => Truth::of(tests.passes(&i64::from(object))),
             Self::ChildId(tests) => Truth::of(tests.passes(&i64::from(child))),
-            Self::IsWindowContent => Truth::of(object == objid::CLIENT && child == 0),
+            Self::IsWindowContent => Truth::of(object == objid::CLIENT && child == CHILDID_SELF),
         }
     }
 

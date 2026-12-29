@@ -1,6 +1,7 @@
 //! What proves that a live thread went on past what the replay does, and what
 //! does not: each note, beside the nearest case that is none.
 
+use verbatim_model::objects::objid;
 use verbatim_recording::ids::{Dir, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Backtrace, Delivered, Due, Line, Over, PanicCatch, Typed};
 use verbatim_recording::load::{Log, Numbered};
@@ -209,7 +210,7 @@ pub(super) fn focused((n, trace): (u32, u64), inside: Option<NonZeroU64>) -> Kin
         callback: Callback::Msaa(MsaaCallback::WinEvent {
             event: 0x8005,
             window: 0x10,
-            object: 0,
+            object: objid::WINDOW,
             child: 0,
             thread: 3,
             time: 99,

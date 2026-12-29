@@ -12,6 +12,7 @@
 use std::mem::ManuallyDrop;
 use std::sync::atomic::Ordering;
 
+use verbatim_model::objects::CHILDID_SELF;
 use windows::Win32::Foundation::{E_OUTOFMEMORY, E_POINTER, HWND, S_FALSE, SysAllocStringLen};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, DISPATCH_FLAGS, DISPPARAMS, EXCEPINFO, IDispatch,
@@ -94,7 +95,7 @@ fn resolve_child(tree: &SharedTree, index: usize, child: &VARIANT) -> Option<usi
         return None;
     }
     let child_id = i32::try_from(child).ok()?;
-    if child_id == 0 {
+    if child_id == CHILDID_SELF {
         return Some(index);
     }
     let guard = tree
@@ -191,7 +192,7 @@ impl IAccessible_Impl for NodeAccessible_Impl {
             ));
         }
         let child_id = i32::try_from(varchild)?;
-        if child_id == 0 {
+        if child_id == CHILDID_SELF {
             return Err(Error::from_hresult(
                 windows::Win32::Foundation::E_INVALIDARG,
             ));

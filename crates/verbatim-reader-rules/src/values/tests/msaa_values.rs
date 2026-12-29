@@ -4,7 +4,7 @@ use super::{WINDOW, facts, shown, text};
 use crate::platform::{Ancestor, CallError, Field, TextField, Value, WindowNow};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::{Object, Source, read};
-use verbatim_model::objects::{EventIds, HeldIds};
+use verbatim_model::objects::{EventIds, HeldIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::RawWindow;
 use verbatim_model::{Pid, Rect, WindowHandle};
@@ -214,7 +214,7 @@ fn an_object_at_window_0_is_read_by_its_object_and_child_ids() {
     let at = |child| HeldIds {
         event: Some(EventIds {
             window: None,
-            object: -4,
+            object: objid::CLIENT,
             child,
         }),
         held_child: 0,

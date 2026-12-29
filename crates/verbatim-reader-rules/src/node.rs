@@ -29,7 +29,7 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::RuntimeId;
-use verbatim_model::objects::{MsaaIds, Probe, objid};
+use verbatim_model::objects::{CHILDID_SELF, MsaaIds, Probe, objid};
 use verbatim_model::window::RawWindow;
 use verbatim_model::window::Same;
 use verbatim_model::window::ServingProcess;
@@ -52,7 +52,7 @@ pub(crate) const fn client_ids(window: WindowHandle) -> MsaaIds {
     MsaaIds {
         window,
         object: objid::CLIENT,
-        child: 0,
+        child: CHILDID_SELF,
     }
 }
 

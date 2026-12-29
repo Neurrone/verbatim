@@ -81,7 +81,7 @@ impl From<UiaElementKind> for UiaKind {
 pub enum MsaaEarlyFact {
     /// One of the window's classes.
     Class(ClassFact),
-    /// The object id, -4 for an event about the window itself.
+    /// The object id, -4 for a window's contents and 0 for the window itself.
     ObjectId(OneOrMore<NumberTest>),
     /// The child id.
     ChildId(OneOrMore<NumberTest>),

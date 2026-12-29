@@ -1,5 +1,6 @@
 //! Speech about a plain window, which only its handle tells, at a later commit.
 
+use verbatim_model::objects::objid;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use super::*;
@@ -79,7 +80,10 @@ fn a_second_read_of_a_hung_window_keeps_the_words_of_the_first() {
     assert_eq!(reads(&mut rig), said);
     // The words of the focus before, which that stop cut.
     crate::tests::stale_speech::ends(&mut rig, 1).nothing();
-    let end = crate::tests::drain::win(EventKind::MenuEnd, crate::tests::drain::ids(9, -4, 0));
+    let end = crate::tests::drain::win(
+        EventKind::MenuEnd,
+        crate::tests::drain::ids(9, objid::CLIENT, 0),
+    );
     assert_eq!(rig.heard_pumped(end), [crate::tests::drain::reads(&[9])]);
     crate::tests::drain::accepts(&mut rig, &[9]).nothing();
     assert_eq!(rig.decided(), ["faked"]);

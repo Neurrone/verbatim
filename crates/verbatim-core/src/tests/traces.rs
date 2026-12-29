@@ -7,7 +7,7 @@ use std::num::NonZeroU32;
 use std::time::Duration;
 
 use verbatim_input::RaisedGesture;
-use verbatim_model::objects::FollowGroup;
+use verbatim_model::objects::{FollowGroup, objid};
 use verbatim_model::{Earcon, GestureId, Origin, SpeechMark, TraceId};
 use verbatim_protocol::peer::{EventKind, Time, fixtures};
 use verbatim_protocol::speech::SpeechAsk;
@@ -196,7 +196,8 @@ fn an_effect_answers_the_trace_of_its_work() {
 /// object, which asks for a delayed pump.
 #[track_caller]
 fn changes(rig: &mut Rig, kind: EventKind, window: u64) {
-    rig.heard(win(kind, ids(window, -4, 0))).nothing();
+    rig.heard(win(kind, ids(window, objid::CLIENT, 0)))
+        .nothing();
 }
 
 /// The pump runs on the oldest event it sorts, and names the others.

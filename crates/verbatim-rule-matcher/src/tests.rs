@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use verbatim_model::objects::objid;
 use verbatim_model::{Backend, ProgramVersion, Role, State};
 use verbatim_rule_types::{ChildCount, OneStep, SpokenText, Text};
 
@@ -348,7 +349,7 @@ fn a_copy_is_its_source_or_the_rule_does_nothing() {
 
 const FOCUS: Happened = Happened::Msaa {
     kind: MsaaKind::Focus,
-    object_id: -4,
+    object_id: objid::CLIENT,
     child_id: 0,
 };
 
@@ -658,8 +659,13 @@ fn a_rule_is_for_its_own_events_and_interfaces() {
         };
         judge.event(OWN, &ids.event_rules.first().unwrap().rule, &happened)
     };
-    assert_eq!(of(-4, 3), Outcome::Matched(None));
-    for (object_id, child_id) in [(-4, 2), (-4, 4), (3, -4), (0, 3)] {
+    assert_eq!(of(objid::CLIENT, 3), Outcome::Matched(None));
+    for (object_id, child_id) in [
+        (objid::CLIENT, 2),
+        (objid::CLIENT, 4),
+        (3, -4),
+        (objid::WINDOW, 3),
+    ] {
         assert_eq!(of(object_id, child_id), Outcome::Not);
     }
     let controls = module(

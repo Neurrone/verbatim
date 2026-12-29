@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use std::num::{NonZeroU32, NonZeroU64};
 
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Origin, TraceId, WindowHandle};
 use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::EventKind;
@@ -57,7 +57,7 @@ fn traces(events: &[Rc<Heard>]) -> Vec<Cause> {
 }
 
 /// A client object's ids in window 9.
-const CLIENT: (u64, i32, i32) = (9, -4, 0);
+const CLIENT: (u64, i32, i32) = (9, objid::CLIENT, 0);
 
 /// An event of a key takes the newest place, and the older is replaced
 /// (`addEvent`, 79; `flushEvents` orders by the counter).
@@ -114,12 +114,12 @@ fn a_show_and_a_hide_of_one_object_cancel_the_older() {
 fn the_menu_slot_keeps_the_newest_menu_event_of_any_window() {
     let mut limiter = Limiter::default();
     limiter.add(heard(EventKind::MenuStart, CLIENT, 1));
-    let added = limiter.add(heard(EventKind::PopupStart, (10, -4, 0), 2));
+    let added = limiter.add(heard(EventKind::PopupStart, (10, objid::CLIENT, 0), 2));
     assert_eq!(added.replaced, [cause(1)]);
     for trace in 3..20 {
         limiter.add(heard(
             EventKind::NameChange,
-            (9, -4, i32::try_from(trace).expect("small")),
+            (9, objid::CLIENT, i32::try_from(trace).expect("small")),
             trace,
         ));
     }
@@ -156,7 +156,7 @@ fn the_newest_four_focus_events_are_kept() {
     for child in 1..=6 {
         limiter.add(heard(
             EventKind::MsaaFocus,
-            (9, -4, child),
+            (9, objid::CLIENT, child),
             u64::try_from(child).expect("small"),
         ));
     }
@@ -176,7 +176,11 @@ fn the_newest_ten_generic_events_of_a_thread_are_kept_but_for_the_focuss() {
     let names = |limiter: &mut Limiter| {
         for child in 1..=12 {
             let trace = u64::try_from(child).expect("small");
-            limiter.add(heard(EventKind::NameChange, (9, -4, child), trace));
+            limiter.add(heard(
+                EventKind::NameChange,
+                (9, objid::CLIENT, child),
+                trace,
+            ));
         }
     };
     let mut limiter = Limiter::default();
@@ -194,7 +198,7 @@ fn the_newest_ten_generic_events_of_a_thread_are_kept_but_for_the_focuss() {
     let flushed = limiter.flush(Some(
         MsaaIds {
             window: verbatim_model::WindowHandle::of::<9>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 1,
         }
         .event_ids(),
@@ -208,11 +212,15 @@ fn the_newest_ten_generic_events_of_a_thread_are_kept_but_for_the_focuss() {
 #[test]
 fn focus_and_menu_events_do_not_count_against_the_cap() {
     let mut limiter = Limiter::default();
-    limiter.add(heard(EventKind::MsaaFocus, (9, -4, 20), 20));
-    limiter.add(heard(EventKind::MenuStart, (9, -4, 21), 21));
+    limiter.add(heard(EventKind::MsaaFocus, (9, objid::CLIENT, 20), 20));
+    limiter.add(heard(EventKind::MenuStart, (9, objid::CLIENT, 21), 21));
     for child in 1..=10 {
         let trace = u64::try_from(child).expect("small");
-        limiter.add(heard(EventKind::NameChange, (9, -4, child), trace));
+        limiter.add(heard(
+            EventKind::NameChange,
+            (9, objid::CLIENT, child),
+            trace,
+        ));
     }
     let flushed = limiter.flush(None);
     assert_eq!(flushed.events.len(), 12);
@@ -226,7 +234,7 @@ fn events_of_no_reported_thread_are_capped_as_their_own_thread() {
     let mut limiter = Limiter::default();
     for child in 1..=12 {
         let trace = u64::try_from(child).expect("small");
-        let place = (9, -4, child);
+        let place = (9, objid::CLIENT, child);
         limiter.add(heard_on(
             EventThread::NotReported,
             EventKind::NameChange,
@@ -236,7 +244,11 @@ fn events_of_no_reported_thread_are_capped_as_their_own_thread() {
     }
     for child in 13..=22 {
         let trace = u64::try_from(child).expect("small");
-        limiter.add(heard(EventKind::NameChange, (9, -4, child), trace));
+        limiter.add(heard(
+            EventKind::NameChange,
+            (9, objid::CLIENT, child),
+            trace,
+        ));
     }
     let flushed = limiter.flush(None);
     assert_eq!(flushed.events.len(), 20);
@@ -252,7 +264,11 @@ fn a_foreground_is_capped_only_when_both_copies_are() {
     limiter.add(heard(EventKind::Foreground, CLIENT, 1));
     for child in 1..=4 {
         let trace = u64::try_from(child).expect("small").saturating_add(1);
-        limiter.add(heard(EventKind::MsaaFocus, (9, -4, child), trace));
+        limiter.add(heard(
+            EventKind::MsaaFocus,
+            (9, objid::CLIENT, child),
+            trace,
+        ));
     }
     let flushed = limiter.flush(None);
     assert_eq!(
@@ -265,11 +281,19 @@ fn a_foreground_is_capped_only_when_both_copies_are() {
     limiter.add(heard(EventKind::Foreground, CLIENT, 1));
     for child in 1..=4 {
         let trace = u64::try_from(child).expect("small").saturating_add(1);
-        limiter.add(heard(EventKind::MsaaFocus, (9, -4, child), trace));
+        limiter.add(heard(
+            EventKind::MsaaFocus,
+            (9, objid::CLIENT, child),
+            trace,
+        ));
     }
     for child in 1..=10 {
         let trace = u64::try_from(child).expect("small").saturating_add(5);
-        limiter.add(heard(EventKind::NameChange, (9, -4, child), trace));
+        limiter.add(heard(
+            EventKind::NameChange,
+            (9, objid::CLIENT, child),
+            trace,
+        ));
     }
     let flushed = limiter.flush(None);
     assert_eq!(flushed.events.len(), 14);
@@ -315,8 +339,8 @@ fn a_place_that_leaves_naming_no_event_held_is_reported_lost() {
 fn a_limiter_restored_holds_each_cache_as_it_was_saved() {
     let mut kept = Limiter::default();
     kept.add(heard(EventKind::MsaaFocus, CLIENT, 1));
-    kept.add(heard(EventKind::Foreground, (10, -4, 0), 2));
-    kept.add(heard(EventKind::MenuStart, (11, -4, 0), 3));
+    kept.add(heard(EventKind::Foreground, (10, objid::CLIENT, 0), 2));
+    kept.add(heard(EventKind::MenuStart, (11, objid::CLIENT, 0), 3));
     kept.add(heard(EventKind::NameChange, CLIENT, 4));
     let restored = crate::machinery::saved::round_trip(&kept);
     assert_eq!(restored.causes(), kept.causes());

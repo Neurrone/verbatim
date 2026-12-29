@@ -10,6 +10,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
+use verbatim_model::objects::objid;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
 use verbatim_windows_calls::api::route::Route;
@@ -63,7 +64,7 @@ const NOW: Time = Time(1_000);
 const FOCUSED: MsaaCallback = MsaaCallback::WinEvent {
     event: 0x8005,
     window: 0x10,
-    object: 0,
+    object: objid::WINDOW,
     child: 0,
     thread: 3,
     time: 99,
@@ -73,7 +74,7 @@ const FOCUSED: MsaaCallback = MsaaCallback::WinEvent {
 const FRONT_FOCUSED: MsaaCallback = MsaaCallback::WinEvent {
     event: 0x8005,
     window: 10,
-    object: 0,
+    object: objid::WINDOW,
     child: 0,
     thread: 3,
     time: 99,

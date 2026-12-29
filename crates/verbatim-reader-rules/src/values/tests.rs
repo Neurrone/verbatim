@@ -12,7 +12,7 @@ use crate::scripted::{
     Apis, Script, Scripted, el, scripted, scripted_reading, uia_gone, window_now,
 };
 use crate::values::{Object, Source, read, uia};
-use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds};
+use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::fixtures::raw_window;
@@ -268,7 +268,7 @@ fn a_window_set_is_only_of_the_windows_own_facts() {
                 event: Some(
                     MsaaIds {
                         window: WINDOW,
-                        object: -4,
+                        object: objid::CLIENT,
                         child: 0
                     }
                     .event_ids()
@@ -303,7 +303,7 @@ pub(crate) const WHOLE: HeldIds = HeldIds {
 /// The ids of the object `o`.
 pub(crate) const O: MsaaIds = MsaaIds {
     window: WINDOW,
-    object: -4,
+    object: objid::CLIENT,
     child: 0,
 };
 

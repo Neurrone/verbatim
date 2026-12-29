@@ -9,7 +9,7 @@ mod repeats;
 mod returns;
 mod verdicts;
 
-use verbatim_model::objects::ProviderAnswer;
+use verbatim_model::objects::{ProviderAnswer, objid};
 
 use crate::tests::inputs::NodeRead;
 use verbatim_model::objects::MsaaIds;
@@ -117,7 +117,7 @@ pub(super) fn unread(number: u64) -> NodeRead {
 pub(super) const fn client(child: i32) -> MsaaIds {
     MsaaIds {
         window: WindowHandle::of::<WINDOW>(),
-        object: -4,
+        object: objid::CLIENT,
         child,
     }
 }

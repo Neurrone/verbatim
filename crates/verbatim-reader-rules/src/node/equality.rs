@@ -91,7 +91,7 @@ fn events_agree(ids: HeldIds, others: HeldIds) -> bool {
 #[cfg(test)]
 mod tests {
     use verbatim_model::WindowHandle;
-    use verbatim_model::objects::{EventIds, HeldIds};
+    use verbatim_model::objects::{EventIds, HeldIds, objid};
 
     use super::events_agree;
 
@@ -101,7 +101,7 @@ mod tests {
     fn event_ids_are_compared_only_when_both_objects_have_them() {
         let event = |child| EventIds {
             window: Some(WindowHandle::of::<5>()),
-            object: -4,
+            object: objid::CLIENT,
             child,
         };
         let held = |event| HeldIds {

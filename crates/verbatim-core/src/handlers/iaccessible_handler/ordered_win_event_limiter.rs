@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use verbatim_model::objects::{EventIds, MsaaIds, objid};
+use verbatim_model::objects::{CHILDID_SELF, EventIds, MsaaIds, objid};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::{EventKind, EventThread, WinEventTell};
 
@@ -197,7 +197,7 @@ impl Limiter {
         let key = Key::of(kind, &heard);
         if kind == EventKind::MsaaFocus
             && matches!(key.ids.object, objid::SYSMENU | objid::MENU)
-            && key.ids.child == 0
+            && key.ids.child == CHILDID_SELF
         {
             added.menu_bar = true;
             return added;

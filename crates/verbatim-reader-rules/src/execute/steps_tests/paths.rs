@@ -7,7 +7,7 @@ use crate::platform::{CallError, GoneBy, Stepped, Value};
 use crate::scripted::{Script, el};
 use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::batch::{
@@ -69,7 +69,7 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<35>(),
-            object: 0,
+            object: objid::WINDOW,
             child: 0,
         },
         Ok::<_, CallError>(el("window")),
@@ -94,7 +94,7 @@ fn msaa_related(child: i32, step: StepMove, steps: impl FnOnce(&mut Script)) -> 
 fn msaa_reached(child: i32, relation: Relation, steps: impl FnOnce(&mut Script)) -> Option<i32> {
     let list = MsaaIds {
         window: WindowHandle::of::<52>(),
-        object: -4,
+        object: objid::CLIENT,
         child,
     };
     let mut reader = Reader::new();
@@ -102,7 +102,7 @@ fn msaa_reached(child: i32, relation: Relation, steps: impl FnOnce(&mut Script))
     script.object(
         MsaaIds {
             window: WindowHandle::of::<52>(),
-            object: -4,
+            object: objid::CLIENT,
             child,
         },
         Ok::<_, CallError>(el("item")),

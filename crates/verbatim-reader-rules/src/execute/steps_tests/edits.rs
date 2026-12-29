@@ -12,7 +12,7 @@ use crate::scripted::{Edit, Script, el};
 use crate::worker::Outcome;
 use verbatim_model::State;
 use verbatim_model::TextMovement;
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{TextUnit, WindowHandle};
 use verbatim_protocol::peer::PropertyRead;
@@ -31,7 +31,7 @@ const EDIT: WindowHandle = WindowHandle::of::<52>();
 /// Its client object, at its window's event ids.
 const CLIENT: MsaaIds = MsaaIds {
     window: EDIT,
-    object: -4,
+    object: objid::CLIENT,
     child: 0,
 };
 

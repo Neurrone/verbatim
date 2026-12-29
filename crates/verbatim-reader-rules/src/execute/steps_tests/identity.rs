@@ -12,7 +12,7 @@ use crate::scripted::{Script, el, most};
 use crate::values::uia::NATIVE_WINDOW;
 use crate::worker::{Job, Outcome};
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{
     BatchStep, Candidates, Done, IsOneOf, Missing, Op, Point, Redirect, StepOutcome, Subject,
@@ -185,7 +185,7 @@ fn an_element_with_anothers_runtime_id_is_another_object() {
 fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     let list = MsaaIds {
         window: WindowHandle::of::<52>(),
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     let in_list = (WindowHandle::of::<52>(), "SysListView32", NOTEPAD);
@@ -196,7 +196,7 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<52>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Ok::<_, CallError>(el("list")),
@@ -237,7 +237,7 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<52>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Ok::<_, CallError>(el("list")),
@@ -287,7 +287,7 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
         let subject = Subject::<MsaaNodeRef>::event(
             MsaaIds {
                 window: WindowHandle::of::<33>(),
-                object: -4,
+                object: objid::CLIENT,
                 child,
             },
             Redirect::No,
@@ -307,7 +307,7 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
         event: Some(
             MsaaIds {
                 window: WindowHandle::of::<33>(),
-                object: -4,
+                object: objid::CLIENT,
                 child,
             }
             .event_ids(),
@@ -318,7 +318,7 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<33>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 5,
         },
         Ok::<_, CallError>(el("again")),
@@ -346,7 +346,7 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<33>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 5,
         },
         Ok::<_, CallError>(el("again")),
@@ -360,7 +360,7 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<33>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 6,
         },
         Ok::<_, CallError>(el("veg")),
@@ -372,7 +372,7 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<33>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 6,
         },
         Ok::<_, CallError>(el("veg")),
@@ -407,7 +407,7 @@ fn two_msaa_objects_of_a_hung_application_are_one_by_what_is_held() {
     let kept = node(kept);
     let ids = MsaaIds {
         window: WindowHandle::of::<33>(),
-        object: -4,
+        object: objid::CLIENT,
         child: 5,
     };
     let step = Op::IsOneOf(BatchStep::boxed(IsOneOf {
@@ -422,7 +422,7 @@ fn two_msaa_objects_of_a_hung_application_are_one_by_what_is_held() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<33>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 5,
         },
         Ok::<_, CallError>(el("again")),
@@ -453,7 +453,7 @@ fn two_msaa_objects_of_a_hung_application_are_one_by_what_is_held() {
 fn ia2_objects_are_one_by_their_unique_ids_alone() {
     let ids = |child| MsaaIds {
         window: WindowHandle::of::<33>(),
-        object: -4,
+        object: objid::CLIENT,
         child,
     };
     let subject = |child| Subject::<MsaaNodeRef>::event(ids(child), Redirect::No);
@@ -508,7 +508,7 @@ fn ia2_objects_are_one_by_their_unique_ids_alone() {
 fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
     let client = MsaaIds {
         window: WindowHandle::of::<52>(),
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     let subject = || Subject::<MsaaNodeRef>::event(client, Redirect::FocusChain).into();
@@ -523,7 +523,7 @@ fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
         script.object(
             MsaaIds {
                 window: WindowHandle::of::<52>(),
-                object: -4,
+                object: objid::CLIENT,
                 child: 0,
             },
             Ok::<_, CallError>(el("client")),

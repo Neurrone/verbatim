@@ -45,7 +45,6 @@ pub mod sink_hook;
 mod window;
 
 pub use accessible::{Accessible, Reached, TextField, address_of};
-pub use com::CHILDID_SELF;
 pub use ia2::{GroupPosition, Ia2};
 pub use sink_hook::{EVENT_THREAD_PRIORITY, event_clock};
 pub use window::{IntegerMessage, edit_line, edit_selection, send_integers, window_text};

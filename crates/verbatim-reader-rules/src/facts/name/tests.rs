@@ -5,7 +5,7 @@ use crate::scripted::{Scripted, el, scripted};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{WHOLE, WINDOW, shown, text};
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{EventIds, MsaaIds};
+use verbatim_model::objects::{EventIds, MsaaIds, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_windows_calls::api::msaa::numbers::role;
 
@@ -57,7 +57,7 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
     edit(&mut script);
     let window_object = MsaaIds {
         window: WINDOW,
-        object: 0,
+        object: objid::WINDOW,
         child: 0,
     };
     script
@@ -85,7 +85,7 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
         .object(
             MsaaIds {
                 window: WindowHandle::of::<300>(),
-                object: -4,
+                object: objid::CLIENT,
                 child: 0,
             },
             Ok::<_, CallError>(el("c")),
@@ -137,7 +137,7 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
 fn a_window_object_at_window_0_is_left_by_its_parent_window() {
     let at_window = EventIds {
         window: None,
-        object: 0,
+        object: objid::WINDOW,
         child: 0,
     };
     let mut script = scripted();
@@ -169,7 +169,7 @@ fn a_window_object_at_window_0_is_left_by_its_parent_window() {
         .object(
             MsaaIds {
                 window: WindowHandle::of::<300>(),
-                object: -4,
+                object: objid::CLIENT,
                 child: 0,
             },
             Ok::<_, CallError>(el("c")),

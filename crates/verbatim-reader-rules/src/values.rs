@@ -20,7 +20,7 @@ use crate::platform::{
 };
 use ::verbatim_log::{self as log};
 use verbatim_log::Category;
-use verbatim_model::objects::{ElementKey, HeldIds};
+use verbatim_model::objects::{CHILDID_SELF, ElementKey, HeldIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Rect, WindowHandle};
@@ -447,7 +447,7 @@ enum WindowAnswer {
 fn client_address(window: WindowHandle) -> PropertyValue {
     PropertyValue::MsaaAddress(HeldIds {
         event: Some(crate::node::client_ids(window).event_ids()),
-        held_child: 0,
+        held_child: CHILDID_SELF,
     })
 }
 

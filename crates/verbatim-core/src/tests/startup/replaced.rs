@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use verbatim_model::objects::objid;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::Done;
@@ -31,7 +32,7 @@ pub(super) fn ready() -> Rig {
     assert_eq!(did, [READS]);
     assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
     rig.read.take().expect("a read was asked");
-    let did = draws(&mut rig, 20, drain::ids(9, -4, 5));
+    let did = draws(&mut rig, 20, drain::ids(9, objid::CLIENT, 5));
     let said = [
         "work FocusWindow(Foreground)",
         "ready",
@@ -75,7 +76,7 @@ fn a_focus_that_moved_while_no_listener_heard_is_said() {
     let mut rig = ready();
     replaced(&mut rig);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    let moved = drain::ids(9, -4, 6);
+    let moved = drain::ids(9, objid::CLIENT, 6);
     let candidate = vec![Done::Read(msaa::candidate(21, moved, true))];
     assert_eq!(
         msaa::answers(&mut rig, candidate),
@@ -167,7 +168,7 @@ fn a_focus_that_stayed_is_kept_in_silence() {
     .nothing();
     replaced(&mut rig);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    found(&mut rig, 21, drain::ids(9, -4, 5)).nothing();
+    found(&mut rig, 21, drain::ids(9, objid::CLIENT, 5)).nothing();
     assert_eq!(rig.decided(), ["repeat"]);
     assert!(rig.idle());
     // It is the last queued focus again, so the lost one refuses nothing.
@@ -181,7 +182,7 @@ fn an_msaa_caret_event_runs_on_a_focus_found_again() {
     let mut rig = ready();
     replaced(&mut rig);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    found(&mut rig, 21, drain::ids(9, -4, 5)).nothing();
+    found(&mut rig, 21, drain::ids(9, objid::CLIENT, 5)).nothing();
     assert_eq!(rig.decided(), ["repeat"]);
     drain::carets::caret_drained(&mut rig).nothing();
     assert_eq!(rig.decided(), [""; 0]);
@@ -232,7 +233,7 @@ fn a_focus_told_during_the_read_is_said_alone() {
     replaced(&mut rig);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
     inputs::focuses(&mut rig, 7, 1).nothing();
-    let did = found(&mut rig, 21, drain::ids(9, -4, 6));
+    let did = found(&mut rig, 21, drain::ids(9, objid::CLIENT, 6));
     assert_eq!(did, [told::LISTENER_READ]);
     assert_eq!(rig.decided(), ["skipped"]);
     let did = told::reads_told(&mut rig);
@@ -278,7 +279,7 @@ fn a_listener_ended_before_its_registration_has_no_focus_read() {
     rig.listening_asking([READS]);
     rig.decided();
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    found(&mut rig, 21, drain::ids(9, -4, 5)).nothing();
+    found(&mut rig, 21, drain::ids(9, objid::CLIENT, 5)).nothing();
     assert_eq!(rig.decided(), ["repeat"]);
 }
 
@@ -329,7 +330,7 @@ fn a_focus_read_for_a_new_listener_during_the_start_is_said_once() {
         "stop all speech",
         "say c21",
     ];
-    assert_eq!(draws(&mut rig, 21, drain::ids(9, -4, 6)), said);
+    assert_eq!(draws(&mut rig, 21, drain::ids(9, objid::CLIENT, 6)), said);
     assert!(rig.idle());
 }
 
@@ -342,7 +343,7 @@ fn a_focus_read_for_a_new_listener_that_gives_up_leaves_the_startups_read() {
     replaced(&mut rig);
     rig.step(Input::Posted(Posted::Hooked)).nothing();
     assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
-    let asked = found(&mut rig, 21, drain::ids(9, -4, 6));
+    let asked = found(&mut rig, 21, drain::ids(9, objid::CLIENT, 6));
     assert_eq!(asked, ["ask 40 Read Ancestors"]);
     assert_eq!(rig.answer(APP, Outcome::Ended), [READS]);
     assert_eq!(rig.decided(), [GAVE_UP]);
@@ -354,7 +355,7 @@ fn a_focus_read_for_a_new_listener_that_gives_up_leaves_the_startups_read() {
         "stop all speech",
         "say c22",
     ];
-    assert_eq!(draws(&mut rig, 22, drain::ids(9, -4, 6)), said);
+    assert_eq!(draws(&mut rig, 22, drain::ids(9, objid::CLIENT, 6)), said);
     assert!(rig.idle());
 }
 
@@ -385,7 +386,7 @@ pub(super) fn after_a_focus_moved_unheard(rig: &mut Rig, then: impl FnOnce(&mut 
     assert_eq!(rig.decided(), ["skipped"]);
     assert_eq!(rig.step(Input::Posted(Posted::Hooked)), ["ready"]);
     assert_eq!(answered(rig, program("Edit")), ["ask 40 Read"]);
-    let moved = drain::ids(9, -4, 6);
+    let moved = drain::ids(9, objid::CLIENT, 6);
     assert_eq!(found(rig, 21, moved), ["ask 40 Read Ancestors"]);
     drain::answers_object(rig, 21, moved)
 }
@@ -418,7 +419,7 @@ fn a_listener_replaced_after_a_focus_told_during_the_start_has_the_focus_read() 
     let mut rig = told::said_during_the_start();
     replaced(&mut rig);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    let moved = drain::ids(9, -4, 6);
+    let moved = drain::ids(9, objid::CLIENT, 6);
     assert_eq!(found(&mut rig, 21, moved), ["ask 40 Read Ancestors"]);
     let said = [
         "work FocusWindow(Foreground)",
@@ -472,7 +473,7 @@ fn the_first_listeners_registration_reads_no_focus() {
 #[test]
 fn a_focus_drawn_by_an_older_read_does_not_stand_for_the_focus_now() {
     let mut rig = ready();
-    let end = drain::win(EventKind::MenuEnd, drain::ids(9, -4, 0));
+    let end = drain::win(EventKind::MenuEnd, drain::ids(9, objid::CLIENT, 0));
     assert_eq!(rig.heard_pumped(end), [drain::reads(&[9])]);
     drain::accepts(&mut rig, &[9]).nothing();
     relaunched(&mut rig);
@@ -484,7 +485,7 @@ fn a_focus_drawn_by_an_older_read_does_not_stand_for_the_focus_now() {
     let launched = rig.launched(next);
     rig.step(launched).nothing();
     rig.decided();
-    let older = drain::ids(9, -4, 7);
+    let older = drain::ids(9, objid::CLIENT, 7);
     assert_eq!(found(&mut rig, 21, older), ["ask 40 Read Ancestors"]);
     let did = drain::answers_object(&mut rig, 21, older);
     assert_eq!(
@@ -497,7 +498,7 @@ fn a_focus_drawn_by_an_older_read_does_not_stand_for_the_focus_now() {
         ]
     );
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    let now = drain::ids(9, -4, 6);
+    let now = drain::ids(9, objid::CLIENT, 6);
     assert_eq!(found(&mut rig, 22, now), ["ask 40 Read Ancestors"]);
 }
 
@@ -551,7 +552,7 @@ fn the_control_behind_an_open_menu_is_not_said() {
     ];
     for (role, child, states, open) in cases {
         let mut rig = ready();
-        let menu = drain::ids(5, -4, child);
+        let menu = drain::ids(5, objid::CLIENT, child);
         let heard = rig.heard(drain::win(EventKind::MsaaFocus, menu));
         assert_eq!(heard, [drain::reads(&[5])]);
         assert_eq!(drain::accepts(&mut rig, &[5]), ["ask 40 Read"]);

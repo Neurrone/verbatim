@@ -9,6 +9,7 @@ use crate::api::callback::{
 };
 use crate::api::uia::numbers::property;
 use crate::api::{Recorded, Replayed};
+use verbatim_model::objects::objid;
 
 thread_local! {
     /// The sinks [`Fake`]'s hooks were given, in order.
@@ -36,7 +37,7 @@ impl WinEventApi for Fake {
 const EVENT: MsaaCallback = MsaaCallback::WinEvent {
     event: 0x8005,
     window: 12,
-    object: -4,
+    object: objid::CLIENT,
     child: 0,
     thread: 3,
     time: 99,

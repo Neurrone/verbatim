@@ -1,7 +1,7 @@
 //! A kept window's object: which steps fetch it, and what its error answers.
 
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_protocol::peer::batch::{
     BatchStep, Check, Condition, Earlier, Known, Op, Read, ReadSet, Redirect, StepHolds,
     StepOutcome, StepPlace, Subject,
@@ -35,7 +35,7 @@ fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<33>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Ok::<_, CallError>(el("folders")),
@@ -44,7 +44,7 @@ fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
         event: Some(
             MsaaIds {
                 window: TREE,
-                object: -4,
+                object: objid::CLIENT,
                 child: 5,
             }
             .event_ids(),
@@ -86,7 +86,7 @@ fn a_kept_windows_fetch_error_is_its_steps() {
             reader.script().object(
                 MsaaIds {
                     window: WindowHandle::of::<33>(),
-                    object: -4,
+                    object: objid::CLIENT,
                     child: 0,
                 },
                 Err::<ObjectId, _>(error),
@@ -123,7 +123,7 @@ fn a_fetch_for_a_step_on_a_window_kept_in_its_batch_answers_its_error() {
         script.object(
             MsaaIds {
                 window: WindowHandle::of::<33>(),
-                object: -4,
+                object: objid::CLIENT,
                 child: 0,
             },
             Err::<ObjectId, _>(error),
@@ -152,7 +152,7 @@ fn a_kept_window_whose_handle_was_reused_is_gone_with_no_fetch() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<33>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Ok::<_, CallError>(el("folders")),
@@ -163,7 +163,7 @@ fn a_kept_window_whose_handle_was_reused_is_gone_with_no_fetch() {
     let client = Subject::<MsaaNodeRef>::event(
         MsaaIds {
             window: TREE,
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Redirect::No,
@@ -189,7 +189,7 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<33>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Ok::<_, CallError>(el("folders")),
@@ -199,7 +199,7 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     let client = Subject::<MsaaNodeRef>::event(
         MsaaIds {
             window: TREE,
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Redirect::No,
@@ -215,7 +215,7 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     let at = Some(
         MsaaIds {
             window: TREE,
-            object: -4,
+            object: objid::CLIENT,
             child: 5,
         }
         .event_ids(),
@@ -288,7 +288,7 @@ fn a_walk_whose_subject_is_a_known_node_meets_it_with_nothing_walked() {
     let mut reader = Reader::new();
     let client_ids = MsaaIds {
         window: TREE,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     let client = || Subject::<MsaaNodeRef>::event(client_ids, Redirect::No).into();

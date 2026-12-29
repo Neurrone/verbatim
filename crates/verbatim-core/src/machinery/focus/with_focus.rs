@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_model::{Backend, Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
@@ -325,7 +325,7 @@ pub(super) const fn client(window: WindowHandle) -> MsaaIds {
     MsaaIds {
         window,
         object: objid::CLIENT,
-        child: 0,
+        child: CHILDID_SELF,
     }
 }
 

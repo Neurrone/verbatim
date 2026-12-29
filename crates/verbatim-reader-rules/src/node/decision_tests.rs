@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 use verbatim_windows_calls::api::msaa::numbers::role;
 
-use verbatim_model::objects::{MsaaIds, ProviderAnswer};
+use verbatim_model::objects::{MsaaIds, ProviderAnswer, objid};
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_protocol::peer::batch::Verdict;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd as WalkEnd;
@@ -216,28 +216,33 @@ const LIST: Value = Value::I4(role::LIST);
 #[test]
 fn a_focus_on_a_list_or_a_list_views_client_may_be_redirected() {
     let cases = [
-        (ids(-4, 0), Some(&LIST), Some("Static"), true),
-        (ids(3, 0), Some(&LIST), None, true),
+        (ids(objid::CLIENT, 0), Some(&LIST), Some("Static"), true),
+        (ids(3, objid::WINDOW), Some(&LIST), None, true),
         // The role is not a list's, or is of a child.
         (
-            ids(3, 0),
+            ids(3, objid::WINDOW),
             Some(&Value::I4(role::LISTITEM)),
             Some("Static"),
             false,
         ),
-        (ids(3, 0), None, Some("Static"), false),
+        (ids(3, objid::WINDOW), None, Some("Static"), false),
         (ids(3, 2), Some(&LIST), Some("Static"), false),
         // A list view's client, at any child.
-        (ids(-4, 2), None, Some("SysListView32"), true),
+        (ids(objid::CLIENT, 2), None, Some("SysListView32"), true),
         (
-            ids(-4, 0),
+            ids(objid::CLIENT, 0),
             None,
             Some("WindowsForms10.SysListView32.app"),
             true,
         ),
         // A list view's object other than its client.
-        (ids(0, 0), None, Some("SysListView32"), false),
-        (ids(-4, 0), None, None, false),
+        (
+            ids(objid::WINDOW, objid::WINDOW),
+            None,
+            Some("SysListView32"),
+            false,
+        ),
+        (ids(objid::CLIENT, 0), None, None, false),
     ];
     for (ids, role, class, list) in cases {
         assert_eq!(
@@ -257,13 +262,16 @@ fn a_focus_on_a_list_or_a_list_views_client_may_be_redirected() {
 fn a_lists_focused_child_redirects_the_event() {
     let focused = |child, window| Some(Focused { child, window });
     let here = Some(WINDOW);
-    assert_eq!(redirected(ids(-4, 0), focused(1, here)), Some(1));
-    assert_eq!(redirected(ids(-4, 2), focused(1, here)), Some(1));
-    assert_eq!(redirected(ids(-4, 0), focused(0, here)), None);
-    assert_eq!(redirected(ids(-4, 1), focused(1, here)), None);
-    assert_eq!(redirected(ids(-4, 0), focused(1, Some(OTHER))), None);
-    assert_eq!(redirected(ids(-4, 0), focused(1, None)), None);
-    assert_eq!(redirected(ids(-4, 0), None), None);
+    assert_eq!(redirected(ids(objid::CLIENT, 0), focused(1, here)), Some(1));
+    assert_eq!(redirected(ids(objid::CLIENT, 2), focused(1, here)), Some(1));
+    assert_eq!(redirected(ids(objid::CLIENT, 0), focused(0, here)), None);
+    assert_eq!(redirected(ids(objid::CLIENT, 1), focused(1, here)), None);
+    assert_eq!(
+        redirected(ids(objid::CLIENT, 0), focused(1, Some(OTHER))),
+        None
+    );
+    assert_eq!(redirected(ids(objid::CLIENT, 0), focused(1, None)), None);
+    assert_eq!(redirected(ids(objid::CLIENT, 0), None), None);
 }
 
 const NOTEPAD: ServedBy = ServedBy::Process(ProcessKey::Run(ProcessRun {

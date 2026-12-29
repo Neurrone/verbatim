@@ -8,7 +8,7 @@ use super::{BOX, FORM, OWN, WHOLE, always, at, msaa_ids, place_in, up_from};
 use crate::platform::Value;
 use crate::platform::{Ancestor, CallError, Condition, GoneBy, PlainFacts, PlainRead};
 use crate::scripted::{Script, el};
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{BatchStep, Known, Op, Subject};
@@ -46,13 +46,13 @@ fn windows(walked: &ReaderCrossingWalkAnswer) -> Vec<(WindowHandle, bool)> {
 
 /// Scripts the edit box's client object, and its `accParent`'s answer.
 fn box_whose_parent(script: &mut Script, parent: Result<Option<ObjectId>, CallError>) {
-    let client = msaa_ids(51, -4, 0).expect("ids");
+    let client = msaa_ids(51, objid::CLIENT, 0).expect("ids");
     script.object(client, Ok::<_, CallError>(el("box")));
     script.object_window(el("box"), Ok::<_, CallError>(BOX.0));
     place_in(script, BOX, 50);
     script.program(Pid::of::<8120>(), notepad());
     script.object_ids(el("box"), WHOLE);
-    script.object_address(el("box"), msaa_ids(51, -4, 0));
+    script.object_address(el("box"), msaa_ids(51, objid::CLIENT, 0));
     script.object_parent(el("box"), parent);
 }
 
@@ -67,7 +67,7 @@ fn goes_up(script: &mut Script, from: WindowHandle, to: WindowHandle) {
 fn unfetched(script: &mut Script, (window, class, _): (WindowHandle, &str, Pid), error: CallError) {
     script.hung(window, false);
     script.window(window, facts(class, NOTEPAD));
-    let client = msaa_ids(window.get(), -4, 0).expect("ids");
+    let client = msaa_ids(window.get(), objid::CLIENT, 0).expect("ids");
     script.object(client, Err::<ObjectId, _>(error));
 }
 
@@ -282,7 +282,7 @@ fn a_walk_starts_at_a_window_whose_object_is_not_fetched() {
     script.window(PANEL.0, facts(PANEL.1, NOTEPAD));
     let client = MsaaIds {
         window: PANEL.0,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     let [failed, ..] = not_given();

@@ -8,7 +8,7 @@ use crate::values::tests::{
     element, facts, one, readings, shown, states, text, values,
 };
 use crate::values::{ControlReads, Told, uia};
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
@@ -211,7 +211,7 @@ fn a_multi_line_edit_window_gives_its_client_the_multi_line_state() {
         event: Some(
             MsaaIds {
                 window: WINDOW,
-                object: -4,
+                object: objid::CLIENT,
                 child: 0,
             }
             .event_ids(),

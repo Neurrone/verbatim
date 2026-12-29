@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
-use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_model::{Backend, HANDLING_DEADLINE, TraceId, WindowHandle};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::EventKind;
@@ -347,7 +347,7 @@ async fn caret_events(
     let own = MsaaIds {
         window: window.handle,
         object: objid::CLIENT,
-        child: 0,
+        child: CHILDID_SELF,
     };
     let asked = of_msaa_event::<()>(own, Redirect::No);
     let object = cx.ask_prepared(Thing::from(&*window), asked).await?;
@@ -571,7 +571,7 @@ async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
             .and_then(verbatim_model::class::Class::name)
             .is_some_and(|name| name.starts_with("bosa_sdm"))
     };
-    if ids.child == 0
+    if ids.child == CHILDID_SELF
         && !sdm(Some(&facts.window.raw.class))
         && sdm(facts.parent.as_ref().map(|parent| &parent.class))
     {

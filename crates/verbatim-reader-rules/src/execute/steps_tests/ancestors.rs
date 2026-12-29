@@ -10,7 +10,7 @@ use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Script, el};
 use crate::values::uia;
 use crate::values::uia::NATIVE_WINDOW;
-use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
+use verbatim_model::objects::{EventIds, HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Backend, Pid, Role, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
@@ -141,20 +141,20 @@ pub(super) fn walks_on_from_form(script: &mut Script, probes: bool) {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<50>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Ok::<_, CallError>(el("form")),
     );
     place_in(script, FORM, 50);
     script.object_ids(el("form"), WHOLE);
-    script.object_address(el("form"), msaa_ids(50, -4, 0));
+    script.object_address(el("form"), msaa_ids(50, objid::CLIENT, 0));
     let parent = Ok::<_, CallError>(Some(el("form_window")));
     script.object_parent(el("form"), parent);
     script.object_window(el("form_window"), Ok::<_, CallError>(FORM.0));
     place_in(script, FORM, 50);
     script.object_ids(el("form_window"), WHOLE);
-    script.object_address(el("form_window"), msaa_ids(50, 0, 0));
+    script.object_address(el("form_window"), msaa_ids(50, objid::WINDOW, 0));
     script.field(
         el("form_window"),
         Field::Role,
@@ -167,7 +167,7 @@ pub(super) fn walks_on_from_form(script: &mut Script, probes: bool) {
 /// Scripts a walk up from the edit box's client object to its window
 /// object, whose parent window is the form's, up to the form's API.
 fn walks_to_form(script: &mut Script) {
-    walks_to_form_from(script, msaa_ids(51, 0, 0));
+    walks_to_form_from(script, msaa_ids(51, objid::WINDOW, 0));
 }
 
 /// [`walks_to_form`], the box's window object at `box_window`.
@@ -189,7 +189,7 @@ pub(super) fn walks_to_box_window(script: &mut Script, box_window: Option<impl I
     script.object(
         MsaaIds {
             window: WindowHandle::of::<51>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Ok::<_, CallError>(el("box")),
@@ -201,7 +201,7 @@ pub(super) fn walks_to_box_window(script: &mut Script, box_window: Option<impl I
     script.program(Pid::of::<8120>(), notepad());
     script.desktop(Some(DESKTOP));
     script.object_ids(el("box"), WHOLE);
-    script.object_address(el("box"), ids(51, -4, 0));
+    script.object_address(el("box"), ids(51, objid::CLIENT, 0));
     let parent = Ok::<_, CallError>(Some(el("box_window")));
     script.object_parent(el("box"), parent);
     script.object_window(el("box_window"), Ok::<_, CallError>(BOX.0));
@@ -240,7 +240,7 @@ fn a_walk_into_a_hung_window_reads_no_class() {
 pub(super) fn walk_from_box(stop: WalkStop, set: &[PropertyId]) -> Op {
     let client = MsaaIds {
         window: BOX.0,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     up_from(
@@ -326,7 +326,7 @@ fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
     walks_from_box(script, true);
     let client = MsaaIds {
         window: FORM.0,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     let at_client = HeldIds {

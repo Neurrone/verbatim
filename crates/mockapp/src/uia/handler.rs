@@ -26,6 +26,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_SelectionItemPatternId, UIA_SelectionPattern2Id, UIA_SelectionPatternId,
     UIA_TextPattern2Id, UIA_TextPatternId, UIA_TogglePatternId, UIA_ValuePatternId, UiaRect,
 };
+use windows::Win32::UI::WindowsAndMessaging::STATE_SYSTEM_CHECKED;
 use windows::core::Result as WinResult;
 use windows_core::{Error, IUnknown, Interface, implement};
 
@@ -455,8 +456,7 @@ impl ILegacyIAccessibleProvider_Impl for LegacyIAccessibleProvider_Impl {
             return Ok(legacy.state);
         }
         let checked = node.states.contains(verbatim_model::State::Checked);
-        // MSAA's `STATE_SYSTEM_CHECKED`.
-        Ok(if checked { 0x10 } else { 0 })
+        Ok(if checked { STATE_SYSTEM_CHECKED } else { 0 })
     }
     fn Help(&self) -> WinResult<windows::core::BSTR> {
         Ok(windows::core::BSTR::new())

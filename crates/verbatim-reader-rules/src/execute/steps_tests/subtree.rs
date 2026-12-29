@@ -3,7 +3,7 @@
 
 use crate::values::uia;
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue, props};
 use verbatim_protocol::peer::batch::{
     BatchStep, Done, Op, ReadSet, Redirect, StepOutcome, Subject,
@@ -639,7 +639,7 @@ fn a_walk_reads_a_windows_facts_once_for_its_nodes() {
 /// The form's client object, an MSAA one.
 const FORM_CLIENT: MsaaIds = MsaaIds {
     window: FORM.0,
-    object: -4,
+    object: objid::CLIENT,
     child: 0,
 };
 
@@ -676,7 +676,7 @@ fn form(script: &mut Script) {
 
 /// Scripts `object`, of the form's own window, held by `held`.
 fn in_form(script: &mut Script, object: &'static str, held: HeldIds) {
-    script.object_address(el(object), msaa_ids(50, -4, 7));
+    script.object_address(el(object), msaa_ids(50, objid::CLIENT, 7));
     script.object_window(el(object), Ok::<_, CallError>(FORM.0));
     script.object_ids(el(object), held);
 }

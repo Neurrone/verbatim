@@ -2,6 +2,7 @@
 //! those it uses.
 
 use verbatim_listener_logic::Input;
+use verbatim_model::objects::objid;
 use verbatim_protocol::peer::fixtures::{rules, window_rules};
 use verbatim_protocol::peer::{CancelReason, EventKind, FromListener, ToListener, WinEvent};
 use verbatim_reader_rules::event::CheckedEvent;
@@ -89,7 +90,7 @@ fn a_check_keeps_its_rules_and_core_is_told_which_are_in_use() {
     // The hook thread's word changes nothing while the checks of the older last.
     assert_eq!(hook_follows(&mut listening), ["uses 2 1"]);
     let later = listening.uia(EventKind::UiaFocus, "later");
-    listening.win_event(WinEvent::Focus, (TERMINAL, -4));
+    listening.win_event(WinEvent::Focus, (TERMINAL, objid::CLIENT));
     assert_eq!(told_of_rules(&mut listening), ["event 2"]);
 
     listening.check(CHECK, (&stuck, "stuck"), &[], &[]);
@@ -187,7 +188,7 @@ fn a_win_event_names_the_rules_the_hook_thread_has() {
     let mut listening = Listening::started(&[]);
     given_rules(&mut listening, 2);
     given_rules(&mut listening, 3);
-    listening.win_event(WinEvent::Focus, (TERMINAL, -4));
+    listening.win_event(WinEvent::Focus, (TERMINAL, objid::CLIENT));
     assert_eq!(
         told_of_rules(&mut listening),
         ["uses 2 1", "uses 3 1", "event 1"]
@@ -203,7 +204,7 @@ fn a_win_event_names_the_rules_the_hook_thread_has() {
     let _ = listening.did();
     for (uses, idles) in [(2, false), (3, true)] {
         listening.refusals_taken();
-        listening.win_event(WinEvent::Focus, (TERMINAL, -4));
+        listening.win_event(WinEvent::Focus, (TERMINAL, objid::CLIENT));
         let did = listening.did();
         let idle = did
             .iter()
@@ -226,6 +227,6 @@ fn refusals_never_sent_are_a_defect() {
         let did = listening.did();
         assert!(matches!(did[..], [Did::Defect(_)]), "{did:?}");
     }
-    listening.win_event(WinEvent::Focus, (TERMINAL, -4));
+    listening.win_event(WinEvent::Focus, (TERMINAL, objid::CLIENT));
     assert_eq!(told_of_rules(&mut listening), ["event 1"]);
 }

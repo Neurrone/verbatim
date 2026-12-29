@@ -26,7 +26,7 @@ use super::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer, SubtreeAnswer};
 use super::window::{Active, Facet, InFront, Topmost, WindowFacts};
 use verbatim_model::ThreadId;
 use verbatim_model::class::Class;
-use verbatim_model::objects::{ElementKey, MsaaIds, WindowRelation, objid};
+use verbatim_model::objects::{CHILDID_SELF, ElementKey, MsaaIds, WindowRelation, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_model::window::RawWindow;
 use verbatim_model::window::ServingProcess;
@@ -425,7 +425,7 @@ pub fn client(handle: u64) -> MsaaIds {
     MsaaIds {
         window: named(handle),
         object: objid::CLIENT,
-        child: 0,
+        child: CHILDID_SELF,
     }
 }
 

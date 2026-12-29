@@ -4,7 +4,7 @@
 
 use crate::tests::inputs::NodeRead;
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
@@ -166,7 +166,7 @@ fn frame(run: ProcessRun, children: u32) -> NodeRead {
     ];
     let client = MsaaIds {
         window: WindowHandle::of::<1>(),
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     served(

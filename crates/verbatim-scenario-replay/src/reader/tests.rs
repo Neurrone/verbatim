@@ -11,7 +11,7 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_windows_calls::api::route::Route;
 
 use verbatim_core::ToChild;
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Pid, TraceId, WindowHandle};
 use verbatim_protocol::peer::fixtures::{self, TRACE};
 use verbatim_protocol::peer::message::{
@@ -337,7 +337,7 @@ fn a_failed_write_the_replay_never_made_is_a_miss() {
 fn heard_focus(number: u64) -> Item<Element, FromListener> {
     let ids = MsaaIds {
         window: WindowHandle::try_from(0x10_u64).unwrap(),
-        object: 0,
+        object: objid::WINDOW,
         child: 0,
     };
     Item::Delivered(Listened::WinEvent(WinEventTell {

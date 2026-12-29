@@ -19,6 +19,7 @@ mod handler;
 mod ia2;
 mod passed_on;
 
+use verbatim_model::objects::CHILDID_SELF;
 use verbatim_model::{Role, State, StateSet};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{IAccessible, NotifyWinEvent};
@@ -30,11 +31,6 @@ use crate::stdin::TreeCommand;
 use crate::tree::SharedTree;
 
 pub(crate) use handler::NodeAccessible;
-
-/// The `idChild` MSAA always uses for these objects: every node is its own
-/// full object (never addressed as a numbered simple child of another), so
-/// self-reference is the only child id ever needed at the `WinEvent` boundary.
-const CHILDID_SELF: i32 = 0;
 
 thread_local! {
     /// Each node's one accessible object, by its window and index, handed
@@ -402,29 +398,22 @@ fn role_to_msaa(role: Role) -> u32 {
     }
 }
 
-// MSAA `STATE_SYSTEM_*` bit values (winuser.h).
-const STATE_SYSTEM_UNAVAILABLE: u32 = 0x0000_0001;
-const STATE_SYSTEM_SELECTED: u32 = 0x0000_0002;
-const STATE_SYSTEM_FOCUSED: u32 = 0x0000_0004;
-const STATE_SYSTEM_PRESSED: u32 = 0x0000_0008;
-const STATE_SYSTEM_CHECKED: u32 = 0x0000_0010;
-const STATE_SYSTEM_MIXED: u32 = 0x0000_0020;
-const STATE_SYSTEM_READONLY: u32 = 0x0000_0040;
-const STATE_SYSTEM_EXPANDED: u32 = 0x0000_0200;
-const STATE_SYSTEM_COLLAPSED: u32 = 0x0000_0400;
-const STATE_SYSTEM_BUSY: u32 = 0x0000_0800;
-const STATE_SYSTEM_INVISIBLE: u32 = 0x0000_8000;
-const STATE_SYSTEM_OFFSCREEN: u32 = 0x0001_0000;
-const STATE_SYSTEM_FOCUSABLE: u32 = 0x0010_0000;
-const STATE_SYSTEM_SELECTABLE: u32 = 0x0020_0000;
-const STATE_SYSTEM_PROTECTED: u32 = 0x2000_0000;
-const STATE_SYSTEM_HASPOPUP: u32 = 0x4000_0000;
-
 /// The inverse of the reader rules' `states_of_msaa`, but for three states that
 /// it maps and this leaves out, linked, visited and more than one selectable
 /// item: a node with one says nothing of it through MSAA. Required, invalid
 /// entry and checkable have no MSAA bit.
 fn states_to_msaa(states: StateSet) -> u32 {
+    use windows::Win32::UI::Accessibility::STATE_SYSTEM_HASPOPUP;
+    use windows::Win32::UI::Controls::{
+        STATE_SYSTEM_FOCUSABLE, STATE_SYSTEM_INVISIBLE, STATE_SYSTEM_OFFSCREEN,
+        STATE_SYSTEM_PRESSED, STATE_SYSTEM_UNAVAILABLE,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        STATE_SYSTEM_BUSY, STATE_SYSTEM_CHECKED, STATE_SYSTEM_COLLAPSED, STATE_SYSTEM_EXPANDED,
+        STATE_SYSTEM_FOCUSED, STATE_SYSTEM_MIXED, STATE_SYSTEM_PROTECTED, STATE_SYSTEM_READONLY,
+        STATE_SYSTEM_SELECTABLE, STATE_SYSTEM_SELECTED,
+    };
+
     let mut bits = 0;
     let mut set = |state: State, bit: u32| {
         if states.contains(state) {
@@ -432,20 +421,20 @@ fn states_to_msaa(states: StateSet) -> u32 {
         }
     };
     set(State::Focused, STATE_SYSTEM_FOCUSED);
-    set(State::Focusable, STATE_SYSTEM_FOCUSABLE);
+    set(State::Focusable, STATE_SYSTEM_FOCUSABLE.0);
     set(State::Selected, STATE_SYSTEM_SELECTED);
     set(State::Selectable, STATE_SYSTEM_SELECTABLE);
     set(State::Checked, STATE_SYSTEM_CHECKED);
     set(State::Mixed, STATE_SYSTEM_MIXED);
-    set(State::Disabled, STATE_SYSTEM_UNAVAILABLE);
+    set(State::Disabled, STATE_SYSTEM_UNAVAILABLE.0);
     set(State::ReadOnly, STATE_SYSTEM_READONLY);
     set(State::Expanded, STATE_SYSTEM_EXPANDED);
     set(State::Collapsed, STATE_SYSTEM_COLLAPSED);
-    set(State::Pressed, STATE_SYSTEM_PRESSED);
+    set(State::Pressed, STATE_SYSTEM_PRESSED.0);
     set(State::HasPopup, STATE_SYSTEM_HASPOPUP);
     set(State::Protected, STATE_SYSTEM_PROTECTED);
-    set(State::Offscreen, STATE_SYSTEM_OFFSCREEN);
-    set(State::Invisible, STATE_SYSTEM_INVISIBLE);
+    set(State::Offscreen, STATE_SYSTEM_OFFSCREEN.0);
+    set(State::Invisible, STATE_SYSTEM_INVISIBLE.0);
     set(State::Busy, STATE_SYSTEM_BUSY);
     bits
 }

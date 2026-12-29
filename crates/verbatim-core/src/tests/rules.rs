@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use verbatim_model::Role;
+use verbatim_model::objects::objid;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::RawWindow;
 use verbatim_protocol::peer::batch::Done;
@@ -149,7 +150,7 @@ fn a_waiting_event_is_saved_with_the_rules_it_was_judged_by() {
     let make = || {
         let mut rig = Rig::listening_with(&[APP]);
         begin(&mut rig);
-        let client = super::drain::ids(9, -4, 0);
+        let client = super::drain::ids(9, objid::CLIENT, 0);
         rig.heard(win(EventKind::Foreground, client)).nothing();
         rig
     };

@@ -1,7 +1,7 @@
 //! NVDA's presentability of an entered ancestor, each rule at its
 //! boundary (`NVDAObjects/__init__.py` 909 to 979 and 1164 to 1178).
 
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Landmark, Role, State, StateSet, WindowHandle};
 
 use super::{Presentation, Shape, presentable, presentation};
@@ -36,7 +36,7 @@ fn msaa(object: i32, child: i32, system_menu: bool) -> Shape {
 fn a_pages_landmark_is_content_and_its_row_is_not_said() {
     let mut form = of(None, Role::Form);
     form.landmark = Some(Landmark::Form);
-    let object = msaa(-4, -7, false);
+    let object = msaa(objid::CLIENT, -7, false);
     assert!(presentable(&form, object));
     let row = of(Some("Anne Smith"), Role::Row);
     assert!(presentable(&row, object));
@@ -134,10 +134,10 @@ fn a_ui_automation_element_not_content_is_layout() {
 #[test]
 fn an_msaa_top_level_client_with_a_system_menu_is_presentable() {
     let client = of(Some("Untitled - Notepad"), Role::Pane);
-    assert!(presentable(&client, msaa(-4, 0, true)));
-    assert!(!presentable(&client, msaa(-4, 0, false)));
-    assert!(!presentable(&client, msaa(-4, 3, true)));
-    assert!(!presentable(&client, msaa(0, 0, true)));
+    assert!(presentable(&client, msaa(objid::CLIENT, 0, true)));
+    assert!(!presentable(&client, msaa(objid::CLIENT, 0, false)));
+    assert!(!presentable(&client, msaa(objid::CLIENT, 3, true)));
+    assert!(!presentable(&client, msaa(objid::WINDOW, 0, true)));
 }
 
 /// An MSAA object of the window role at child 0 is a `GenericWindow` or a
@@ -145,8 +145,8 @@ fn an_msaa_top_level_client_with_a_system_menu_is_presentable() {
 #[test]
 fn an_msaa_window_object_is_never_presentable() {
     let window = of(Some("Untitled - Notepad"), Role::Window);
-    assert!(!presentable(&window, msaa(0, 0, true)));
-    assert!(presentable(&window, msaa(0, 2, true)));
+    assert!(!presentable(&window, msaa(objid::WINDOW, 0, true)));
+    assert!(presentable(&window, msaa(objid::WINDOW, 2, true)));
     assert!(presentable(&window, CONTENT));
     // Reached by `accParent`, with no address of its own, as a Windows Forms
     // text box's window is.

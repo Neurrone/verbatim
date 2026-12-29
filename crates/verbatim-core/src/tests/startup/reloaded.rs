@@ -8,6 +8,7 @@ use std::time::Duration;
 use verbatim_control_protocol::{ModuleReload, ReloadOutcome};
 use verbatim_extension_rules::Refusal;
 use verbatim_model::WindowHandle;
+use verbatim_model::objects::objid;
 use verbatim_protocol::peer::FromListener;
 use verbatim_rule_types::{
     Applications, FurtherFact, Matcher, Module, ModuleName, OrMissing, Rule, RuleId,
@@ -212,7 +213,7 @@ fn a_reload_is_answered_once_the_listener_uses_it() {
     assert_eq!((generation, &modules[..]), (2, &["Excel", "rig"][..]));
     assert!(holds_first(&rig));
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    let same = drain::ids(9, -4, 5);
+    let same = drain::ids(9, objid::CLIENT, 5);
     let did = found(&mut rig, 20, same);
     assert_eq!(then_said(&mut rig, did), [EXCEL]);
     assert_eq!(uses(&mut rig, 2, 2), [READS]);
@@ -233,7 +234,7 @@ fn a_focus_found_after_a_reload_is_said_before_it() {
         (true, vec![READS.to_owned()])
     );
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    let moved = drain::ids(9, -4, 6);
+    let moved = drain::ids(9, objid::CLIENT, 6);
     assert_eq!(found(&mut rig, 21, moved), ["ask 40 Read Ancestors"]);
     let said = [
         "work FocusWindow(Foreground)",
@@ -258,7 +259,7 @@ fn a_focus_in_a_hung_window_is_found_once_the_check_that_hung_ends() {
     finds_hung(&mut rig);
     assert_eq!(uses(&mut rig, 2, 2), [READS]);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    let moved = drain::ids(9, -4, 6);
+    let moved = drain::ids(9, objid::CLIENT, 6);
     assert_eq!(found(&mut rig, 21, moved), ["ask 40 Read Ancestors"]);
     let said = ["work FocusWindow(Foreground)", "stop all speech", "say c21"];
     assert_eq!(drain::answers_object(&mut rig, 21, moved), said);
@@ -599,7 +600,7 @@ fn a_reload_after_a_focus_told_during_the_start_reads_the_focus() {
     assert_eq!(did, [READS]);
     assert_eq!(rig.step(Input::Posted(Posted::Hooked)), ["ready"]);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    let moved = drain::ids(9, -4, 6);
+    let moved = drain::ids(9, objid::CLIENT, 6);
     assert_eq!(found(&mut rig, 21, moved), ["ask 40 Read Ancestors"]);
     let said = [
         "work FocusWindow(Foreground)",

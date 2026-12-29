@@ -10,7 +10,7 @@ pub mod sys_tree_view32;
 pub(super) mod web;
 
 use verbatim_model::Role;
-use verbatim_model::objects::{EventIds, objid};
+use verbatim_model::objects::{CHILDID_SELF, EventIds, objid};
 
 use super::behaviours::{Behaviours, ClassRead, Is};
 use super::window;
@@ -135,7 +135,7 @@ fn is_generic_client(read: &ClassRead, window_class: Option<&str>) -> bool {
 /// Whether the MSAA object at `msaa` is its window's client object, as
 /// NVDA's `event_objectID` is `OBJID_CLIENT` and its `event_childID` 0.
 fn is_client(msaa: Option<EventIds>) -> bool {
-    msaa.is_some_and(|ids| ids.object == objid::CLIENT && ids.child == 0)
+    msaa.is_some_and(|ids| ids.object == objid::CLIENT && ids.child == CHILDID_SELF)
 }
 
 /// NVDA's `ContentGenericClient.role` (2291).
@@ -161,12 +161,13 @@ pub(crate) fn presentable(
     system_menu: bool,
 ) -> Option<bool> {
     let child = at.map_or(0, |at| at.child);
-    let client =
-        role == Some(Role::Pane) && at.is_some_and(|at| at.object == objid::CLIENT) && child == 0;
+    let client = role == Some(Role::Pane)
+        && at.is_some_and(|at| at.object == objid::CLIENT)
+        && child == CHILDID_SELF;
     if client && system_menu {
         return Some(true);
     }
-    if role == Some(Role::Window) && child == 0 {
+    if role == Some(Role::Window) && child == CHILDID_SELF {
         return Some(false);
     }
     None

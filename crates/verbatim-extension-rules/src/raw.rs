@@ -2,6 +2,7 @@
 //! rule as a whole.
 
 use toml::{Table, Value};
+use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_rule_types::{Pattern, Relative, Vocabulary as _};
 
 use crate::absence::is_only_absence;
@@ -176,7 +177,7 @@ pub(crate) fn has_ids_of_content(value: &Value) -> bool {
         value.get(key).is_some_and(|each| is_only(each, number))
             || all_of.into_iter().any(|each| holds(each, key, number))
     }
-    holds(value, "object-id", -4) && holds(value, "child-id", 0)
+    holds(value, "object-id", objid::CLIENT.into()) && holds(value, "child-id", CHILDID_SELF.into())
 }
 
 /// Refuses a line of the rule that is at `path` in its match or its action.

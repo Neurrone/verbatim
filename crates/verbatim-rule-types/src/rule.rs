@@ -350,7 +350,7 @@ pub enum EventFact {
     Activity(OneOrMore<TextTest>),
     /// The activity is empty or only white space.
     BlankActivity,
-    /// The MSAA object id, -4 for an event about the window itself.
+    /// The MSAA object id, -4 for a window's contents and 0 for the window itself.
     ObjectId(OneOrMore<NumberTest>),
     /// The MSAA child id.
     ChildId(OneOrMore<NumberTest>),

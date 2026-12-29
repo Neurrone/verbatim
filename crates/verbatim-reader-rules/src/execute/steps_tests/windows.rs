@@ -23,7 +23,7 @@ use crate::values::cache_for;
 use crate::values::tests::of_uia;
 use crate::values::uia::{self, NATIVE_WINDOW};
 use crate::worker::{Job, Outcome, Worker};
-use verbatim_model::objects::{MsaaIds, ProviderAnswer};
+use verbatim_model::objects::{MsaaIds, ProviderAnswer, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{
@@ -103,7 +103,7 @@ fn reached(outcomes: &[StepOutcome]) -> To {
 /// `object`, `window`'s own window object, fetched as a path's start, the
 /// first of its answer to name Notepad.
 fn starts_at_root(script: &mut Script, object: &'static str, window: WindowHandle) {
-    let ids = own(window, 0);
+    let ids = own(window, objid::WINDOW);
     script.object(ids, Ok::<_, CallError>(el(object)));
     script.object_window(el(object), Ok::<_, CallError>(window));
     script.window(window, facts("Static", NOTEPAD));
@@ -117,7 +117,7 @@ fn starts_at_root(script: &mut Script, object: &'static str, window: WindowHandl
 /// `object` is `window`'s own window object, NVDA's `WindowRoot`.
 fn is_root(script: &mut Script, object: &'static str, window: WindowHandle) {
     script.object_ids(el(object), WHOLE);
-    script.object_address(el(object), Some(own(window, 0)));
+    script.object_address(el(object), Some(own(window, objid::WINDOW)));
     let role = Ok::<_, CallError>(Value::I4(role::WINDOW));
     script.field(el(object), Field::Role, role);
 }
@@ -162,7 +162,7 @@ fn the_desktop_is_a_parent_that_has_none() {
             }
             _ => {}
         }
-        let outcomes = reader.ask(vec![path(own(FORM.0, 0), relations)]);
+        let outcomes = reader.ask(vec![path(own(FORM.0, objid::WINDOW), relations)]);
         assert_eq!(reached(&outcomes), to, "{relations:?}");
     }
 }
@@ -325,7 +325,10 @@ read-with = "msaa"
         name: AppName::of("other"),
     };
     script.program(OTHER, Some(other));
-    script.object(own(INNER, 0), Ok::<_, CallError>(el("inner_window")));
+    script.object(
+        own(INNER, objid::WINDOW),
+        Ok::<_, CallError>(el("inner_window")),
+    );
     place_in(script, (INNER, "Static", OTHER), INNER.get());
     script.desktop(Some(DESKTOP));
     let first = Relation::Move(StepMove::FirstChild);
@@ -438,7 +441,7 @@ fn past_unusable(
 fn enters_root(script: &mut Script, window: WindowHandle, object: &'static str) {
     script.desktop(Some(DESKTOP));
     is_msaa(script, window);
-    script.object(own(window, 0), Ok::<_, CallError>(el(object)));
+    script.object(own(window, objid::WINDOW), Ok::<_, CallError>(el(object)));
     place_in(script, (window, "Static", NOTEPAD), FORM.0.get());
 }
 
@@ -474,7 +477,7 @@ fn a_window_objects_siblings_are_the_usable_windows_beside_it() {
             if !ends {
                 enters_root(script, USABLE, "beside");
             }
-            let to = path(own(BOX.0, 0), &[Relation::Move(step)]);
+            let to = path(own(BOX.0, objid::WINDOW), &[Relation::Move(step)]);
             let verdicts = vec![msaa_verdict(63)];
             let outcomes = reader.ask_judged(vec![to], verdicts);
             let expected = if ends {
@@ -496,7 +499,7 @@ fn a_window_that_is_its_own_sibling_ends_the_search() {
     script.next(BOX.0, Some(HIDDEN));
     script.window_visible(HIDDEN, false);
     script.next(HIDDEN, Some(HIDDEN));
-    let to = path(own(BOX.0, 0), &[Relation::Move(StepMove::Next)]);
+    let to = path(own(BOX.0, objid::WINDOW), &[Relation::Move(StepMove::Next)]);
     assert_eq!(reached(&reader.ask(vec![to])), To::Missed(0));
 }
 
@@ -526,7 +529,7 @@ fn a_plain_windows_children_are_its_usable_windows() {
         script.hung(USABLE, false);
         enters_root(script, USABLE, "beside");
         let relations = [StepMove::Parent, step].map(Relation::Move);
-        let to = path(own(FORM.0, 0), &relations);
+        let to = path(own(FORM.0, objid::WINDOW), &relations);
         let outcomes = reader.ask_judged(vec![to], vec![msaa_verdict(63)]);
         assert_eq!(reached(&outcomes), To::Object(USABLE), "{step:?}");
     }
@@ -536,7 +539,7 @@ fn a_plain_windows_children_are_its_usable_windows() {
 /// the form's window, up to the reads that ask whether it skipped the box's
 /// window object: the form is the parent window of the box's.
 fn skips(script: &mut Script) {
-    script.object(own(BOX.0, -4), Ok::<_, CallError>(el("box")));
+    script.object(own(BOX.0, objid::CLIENT), Ok::<_, CallError>(el("box")));
     script.object_window(el("box"), Ok::<_, CallError>(BOX.0));
     script.window(BOX.0, facts(BOX.1, NOTEPAD));
     script.ancestor(BOX.0, Ancestor::Root, Some(FORM.0));
@@ -544,7 +547,7 @@ fn skips(script: &mut Script) {
     script.program(NOTEPAD, notepad());
     script.desktop(Some(DESKTOP));
     script.object_ids(el("box"), WHOLE);
-    script.object_address(el("box"), msaa_ids(51, -4, 0));
+    script.object_address(el("box"), msaa_ids(51, objid::CLIENT, 0));
     script.object_parent(el("box"), Ok::<_, CallError>(Some(el("above"))));
     script.object_window(el("above"), Ok::<_, CallError>(FORM.0));
     script.desktop(Some(DESKTOP));
@@ -580,7 +583,7 @@ fn both_are_msaa(script: &mut Script) {
 
 /// The first `MOST` above the box's client object, `set` read of each.
 fn above<const MOST: u8>(set: &[PropertyId]) -> Op {
-    let start = Subject::<MsaaNodeRef>::event(own(BOX.0, -4), Redirect::No).into();
+    let start = Subject::<MsaaNodeRef>::event(own(BOX.0, objid::CLIENT), Redirect::No).into();
     Op::Ancestors(BatchStep::boxed(Ancestors::Raw {
         start,
         up: UpBy::Parent,
@@ -612,9 +615,12 @@ fn a_window_object_that_acc_parent_skips_is_put_back() {
             script.provider(FORM.0, Ok::<_, CallError>(ProviderAnswer::NoProvider));
             script.window(FORM.0, facts(FORM.1, NOTEPAD));
         }
-        script.object(own(FORM.0, -4), Ok::<_, CallError>(el("form")));
+        script.object(own(FORM.0, objid::CLIENT), Ok::<_, CallError>(el("form")));
         script.same_object(el("form"), el("above"), true);
-        script.object(own(BOX.0, 0), Ok::<_, CallError>(el("box_window")));
+        script.object(
+            own(BOX.0, objid::WINDOW),
+            Ok::<_, CallError>(el("box_window")),
+        );
         has_role(script, "box_window", role::WINDOW);
         place_in(script, BOX, 50);
         // The step up from it, by its window.
@@ -643,7 +649,7 @@ fn a_window_object_that_acc_parent_skips_is_put_back() {
 fn a_role_the_walk_read_is_not_asked_for_again() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.object(own(BOX.0, -4), Ok::<_, CallError>(el("box")));
+    script.object(own(BOX.0, objid::CLIENT), Ok::<_, CallError>(el("box")));
     script.object_window(el("box"), Ok::<_, CallError>(BOX.0));
     script.window(BOX.0, facts(BOX.1, NOTEPAD));
     script.ancestor(BOX.0, Ancestor::Root, Some(FORM.0));
@@ -651,7 +657,7 @@ fn a_role_the_walk_read_is_not_asked_for_again() {
     script.program(NOTEPAD, notepad());
     script.desktop(Some(DESKTOP));
     script.object_ids(el("box"), WHOLE);
-    script.object_address(el("box"), msaa_ids(51, -4, 0));
+    script.object_address(el("box"), msaa_ids(51, objid::CLIENT, 0));
     script.object_parent(el("box"), Ok::<_, CallError>(Some(el("box_window"))));
     script.object_window(el("box_window"), Ok::<_, CallError>(BOX.0));
     place_in(script, BOX, 50);
@@ -705,21 +711,21 @@ fn an_acc_parent_that_skips_no_window_object_is_kept() {
     let of_another = move |script: &mut Script| {
         is_skipper(script);
         both_are_msaa(script);
-        script.object(own(FORM.0, -4), Ok::<_, CallError>(el("form")));
+        script.object(own(FORM.0, objid::CLIENT), Ok::<_, CallError>(el("form")));
         script.same_object(el("form"), el("above"), false);
-        script.object_address(el("above"), msaa_ids(50, 0, 0));
+        script.object_address(el("above"), msaa_ids(50, objid::WINDOW, 0));
     };
     let no_client = move |script: &mut Script| {
         is_skipper(script);
         both_are_msaa(script);
-        script.object(own(FORM.0, -4), unread());
+        script.object(own(FORM.0, objid::CLIENT), unread());
     };
     let no_root = move |script: &mut Script| {
         is_skipper(script);
         both_are_msaa(script);
-        script.object(own(FORM.0, -4), Ok::<_, CallError>(el("form")));
+        script.object(own(FORM.0, objid::CLIENT), Ok::<_, CallError>(el("form")));
         script.same_object(el("form"), el("above"), true);
-        script.object(own(BOX.0, 0), unread());
+        script.object(own(BOX.0, objid::WINDOW), unread());
     };
     let uia = verbatim_protocol::peer::batch::Verdict {
         backend: verbatim_model::Backend::Uia,
@@ -755,7 +761,7 @@ fn an_acc_parent_that_skips_no_window_object_is_kept() {
 fn an_object_that_is_no_window_steps_by_navigation() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.object(own(BOX.0, -4), Ok::<_, CallError>(el("box")));
+    script.object(own(BOX.0, objid::CLIENT), Ok::<_, CallError>(el("box")));
     script.object_window(el("box"), Ok::<_, CallError>(BOX.0));
     script.window(BOX.0, facts(BOX.1, NOTEPAD));
     script.ancestor(BOX.0, Ancestor::Root, Some(FORM.0));
@@ -763,9 +769,9 @@ fn an_object_that_is_no_window_steps_by_navigation() {
     script.program(NOTEPAD, notepad());
     script.desktop(Some(DESKTOP));
     script.object_ids(el("box"), WHOLE);
-    script.object_address(el("box"), msaa_ids(51, -4, 0));
+    script.object_address(el("box"), msaa_ids(51, objid::CLIENT, 0));
     let nothing = Ok::<_, CallError>(Stepped::<ObjectId>::Nothing);
     script.object_step(el("box"), Step::Navigate(NavDir::Next), nothing);
-    let to = path(own(BOX.0, -4), &[Relation::Move(StepMove::Next)]);
+    let to = path(own(BOX.0, objid::CLIENT), &[Relation::Move(StepMove::Next)]);
     assert_eq!(reached(&reader.ask(vec![to])), To::Missed(0));
 }

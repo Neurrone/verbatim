@@ -6,13 +6,13 @@ use std::num::NonZeroI32;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
+use verbatim_model::objects::{CHILDID_SELF, EventIds, HeldIds, MsaaIds};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::walk::NamedChild;
 use verbatim_windows_calls::api::msaa::{IntegerMessage, Reached};
 use verbatim_windows_calls::api::{Missed, MsaaObjects, Unmade};
 
-use super::{Acquired, Apis, CHILDID_SELF, Platform, unmade_error};
+use super::{Acquired, Apis, Platform, unmade_error};
 use crate::answers::{self, Api};
 use crate::platform::{Call, CallError, CallErrorExt as _, Field, Read, Step, Stepped, Value};
 
@@ -70,7 +70,7 @@ pub enum MsaaKind<A: MsaaObjects> {
     },
 }
 
-/// The child id an MSAA object's reads address. MSAA's `CHILDID_SELF`, 0,
+/// The child id an MSAA object's reads address. MSAA's `CHILDID_SELF`,
 /// is its own variant, so that no 0 stands for a child.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ChildId {

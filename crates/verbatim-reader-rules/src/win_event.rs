@@ -9,7 +9,7 @@ use std::convert::Infallible;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::class::Class;
-use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::{EventStamp, EventThread, Time, WinEvent as Told, WinEventTell};
 use verbatim_rule_matcher::{
@@ -28,9 +28,6 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::object::ObjectId;
 
 use crate::platform::Read;
-
-/// `CHILDID_SELF`.
-pub const CHILDID_SELF: i32 = 0;
 
 /// `IA2_EVENT_DOCUMENT_LOAD_COMPLETE` (`AccessibleEventID.idl`).
 pub const IA2_EVENT_DOCUMENT_LOAD_COMPLETE: u32 = 0x105;

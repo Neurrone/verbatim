@@ -7,7 +7,7 @@ use crate::facts::place::Place;
 use crate::platform::{
     Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Platform, Read, TextField, Value,
 };
-use verbatim_model::objects::objid;
+use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_model::property::{Attributes, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::{Ia2Property, MsaaProperty};
@@ -149,7 +149,7 @@ impl<P: Apis> Msaa<'_, P> {
 
     fn read_tree_item(&mut self) -> Call<Option<i64>> {
         let child = self.child_id()?;
-        if child == 0 {
+        if child == CHILDID_SELF {
             return Ok(None);
         }
         let mapped = self.platform.message(
@@ -249,8 +249,8 @@ pub(crate) fn is_client_object<P: Apis>(
     object: &MsaaObject<P>,
 ) -> Read<bool> {
     let ids = platform.object_ids(object)?;
-    Ok(ids.held_child == 0
+    Ok(ids.held_child == CHILDID_SELF
         && ids
             .event
-            .is_some_and(|event| event.object == objid::CLIENT && event.child == 0))
+            .is_some_and(|event| event.object == objid::CLIENT && event.child == CHILDID_SELF))
 }

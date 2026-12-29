@@ -1,6 +1,7 @@
 //! The refusals that the listener judges.
 
 use verbatim_model::class::Class as Name;
+use verbatim_model::objects::objid;
 use verbatim_rule_types::{
     EarlyRefusal, EarlyText, ModuleName, MsaaKind, Named, UiaPlainKind, WindowRule,
 };
@@ -76,22 +77,31 @@ fn an_msaa_refusal_is_judged_by_the_events_kind_ids_and_class() {
     let numbered = "kind = \"any\"\nraw-window-class = \"Grid\"\nobject-id.at-least = 1";
     assert_eq!(judged(numbered, &msaa(MsaaKind::Focus, 1, 0)), IS);
     assert_eq!(judged(numbered, &msaa(MsaaKind::Hide, 3, 0)), IS);
-    assert_eq!(judged(numbered, &msaa(MsaaKind::Focus, -4, 0)), NOT);
+    assert_eq!(
+        judged(numbered, &msaa(MsaaKind::Focus, objid::CLIENT, 0)),
+        NOT
+    );
     assert_eq!(judged(numbered, &Happened::Uia(UiaPlainKind::Focus)), NOT);
 
     let of_a_menu = "kind = [\"menu-start\", \"menu-end\"]\nraw-window-class = \"Grid\"";
-    assert_eq!(judged(of_a_menu, &msaa(MsaaKind::MenuEnd, -4, 0)), IS);
-    assert_eq!(judged(of_a_menu, &msaa(MsaaKind::Focus, -4, 0)), NOT);
+    assert_eq!(
+        judged(of_a_menu, &msaa(MsaaKind::MenuEnd, objid::CLIENT, 0)),
+        IS
+    );
+    assert_eq!(
+        judged(of_a_menu, &msaa(MsaaKind::Focus, objid::CLIENT, 0)),
+        NOT
+    );
     let of_another = "kind = \"any\"\nraw-window-class = \"List\"";
     assert_eq!(judged(of_another, &msaa(MsaaKind::Focus, 1, 0)), NOT);
 
     let child = "kind = \"focus\"\nchild-id = 2";
-    assert_eq!(judged(child, &msaa(MsaaKind::Focus, -4, 2)), IS);
+    assert_eq!(judged(child, &msaa(MsaaKind::Focus, objid::CLIENT, 2)), IS);
     assert_eq!(judged(child, &msaa(MsaaKind::Focus, 2, 0)), NOT);
     let whole = "kind = \"focus\"\nis-window-content = true";
-    assert_eq!(judged(whole, &msaa(MsaaKind::Focus, -4, 0)), IS);
-    assert_eq!(judged(whole, &msaa(MsaaKind::Focus, -4, 1)), NOT);
-    assert_eq!(judged(whole, &msaa(MsaaKind::Focus, 0, 0)), NOT);
+    assert_eq!(judged(whole, &msaa(MsaaKind::Focus, objid::CLIENT, 0)), IS);
+    assert_eq!(judged(whole, &msaa(MsaaKind::Focus, objid::CLIENT, 1)), NOT);
+    assert_eq!(judged(whole, &msaa(MsaaKind::Focus, objid::WINDOW, 0)), NOT);
 }
 
 /// What a refusal needs of the window is asked for only where the event leaves
@@ -148,7 +158,7 @@ fn a_refusal_is_judged_by_the_window_as_it_was_found() {
         parent: Near::Is(KnownWindow::OfClass(&bar)),
         top_level: Near::NotAsked,
     };
-    let happened = msaa(MsaaKind::Focus, -4, 0);
+    let happened = msaa(MsaaKind::Focus, objid::CLIENT, 0);
     let judged = |matched: &str, window| {
         let matched = format!("kind = \"focus\"\n{matched}");
         let event = EarlyEvent {

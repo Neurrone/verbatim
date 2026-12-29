@@ -7,6 +7,7 @@ use std::num::NonZeroI32;
 use serde::{Deserialize, Serialize};
 
 use crate::WindowHandle;
+pub use crate::windows_numbers::childid::CHILDID_SELF;
 pub use crate::windows_numbers::objid;
 
 /// An MSAA object's ids, ordered by window, object and child.

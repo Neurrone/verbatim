@@ -50,9 +50,6 @@ pub(crate) use msaa::saved_object;
 pub use msaa::{ChildId, MsaaKind, MsaaObject};
 pub use uia::cached;
 
-/// MSAA's `CHILDID_SELF`.
-const CHILDID_SELF: i32 = 0;
-
 /// What a UI Automation handler calls, none of it a call into an
 /// application: its event's cache, Windows' facts of windows and processes,
 /// and the clock. A rule written over it runs on a worker too, whose

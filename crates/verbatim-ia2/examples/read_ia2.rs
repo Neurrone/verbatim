@@ -33,8 +33,8 @@
 use std::fmt::Debug;
 use std::time::{Duration, Instant};
 
-use verbatim_ia2::{Accessible, CHILDID_SELF, Ia2, Reached, TextField};
-use verbatim_model::objects::objid;
+use verbatim_ia2::{Accessible, Ia2, Reached, TextField};
+use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::failure::Call;
 

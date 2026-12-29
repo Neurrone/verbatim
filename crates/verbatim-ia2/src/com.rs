@@ -18,9 +18,6 @@ impl<T> Called<T> for windows::core::Result<T> {
     }
 }
 
-/// The `CHILDID_SELF` child identifier, addressing the object itself.
-pub const CHILDID_SELF: i32 = 0;
-
 /// Builds a `VT_I4` `VARIANT` wrapping an MSAA child id, for the `varChild`
 /// argument of the `IAccessible` accessors. `VARIANT` carries no owned
 /// resources for an integer, so it needs no explicit clearing.

@@ -1,7 +1,7 @@
 //! The decisions a walk or a focus event's read makes from facts already
 //! read, with no call of their own.
 
-use verbatim_model::objects::{MsaaIds, ProviderAnswer, objid};
+use verbatim_model::objects::{CHILDID_SELF, MsaaIds, ProviderAnswer, objid};
 use verbatim_model::window::Same;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::batch::Verdict;
@@ -98,7 +98,7 @@ pub(crate) fn into_window<O>(
 /// Whether a focus event's object's role is read for the list redirect:
 /// only a child 0's decides it ([`names_a_list`]).
 pub(crate) const fn list_role_read(ids: MsaaIds) -> bool {
-    ids.child == 0
+    ids.child == CHILDID_SELF
 }
 
 /// Whether a focus event on `ids` may be about a list's focused child

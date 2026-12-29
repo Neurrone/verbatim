@@ -5,7 +5,7 @@ use crate::scripted::{el, scripted};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{WINDOW, document, facts, text, values};
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::numbers::role;
@@ -86,7 +86,7 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
         event: Some(
             MsaaIds {
                 window: WINDOW,
-                object: -4,
+                object: objid::CLIENT,
                 child,
             }
             .event_ids(),

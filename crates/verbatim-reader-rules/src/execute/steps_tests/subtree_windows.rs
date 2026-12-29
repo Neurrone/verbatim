@@ -1,7 +1,7 @@
 //! What a walk down answers of a child in another window, which NVDA's
 //! `correctAPIForRelation` and `IAccessible._get_children` decide.
 
-use verbatim_model::objects::{EventIds, MsaaIds};
+use verbatim_model::objects::{EventIds, MsaaIds, objid};
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{
     BatchStep, Done, Op, Redirect, StepOutcome, Subject, Verdict,
@@ -37,7 +37,7 @@ fn children_of(start: Subject<NodeRef>) -> Op {
 fn walk_below_form() -> Op {
     let client = MsaaIds {
         window: FORM.0,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     Op::Subtree(BatchStep::boxed(Subtree::Raw {
@@ -54,7 +54,7 @@ fn walk_below_form() -> Op {
 fn walk_down_form() -> Op {
     let client = MsaaIds {
         window: FORM.0,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     children_of(Subject::<MsaaNodeRef>::event(client, Redirect::No).into())
@@ -80,7 +80,7 @@ fn starts_at_form(script: &mut Script, children: &[&'static str]) {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<50>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Ok::<_, CallError>(el("form")),
@@ -110,7 +110,7 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
         &["box_window", "label", "gone_window", "stray_window"],
     );
     // The edit box's window object: its client object instead.
-    script.object_address(el("box_window"), msaa_ids(51, 0, 0));
+    script.object_address(el("box_window"), msaa_ids(51, objid::WINDOW, 0));
     script.desktop(Some(DESKTOP));
     script.hung(WindowHandle::of::<51>(), false);
     script.window(WindowHandle::of::<51>(), facts(BOX.1, NOTEPAD));
@@ -119,7 +119,7 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<51>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Ok::<_, CallError>(el("box")),
@@ -127,11 +127,11 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
     place_in(script, BOX, 50);
     script.ancestor(WindowHandle::of::<51>(), Ancestor::Parent, Some(FORM.0));
     // A child of the form's own window, kept as it is.
-    script.object_address(el("label"), msaa_ids(50, -4, 1));
+    script.object_address(el("label"), msaa_ids(50, objid::CLIENT, 1));
     script.object_window(el("label"), Ok::<_, CallError>(FORM.0));
     place_in(script, FORM, 50);
     // A child window gone as its client object is fetched.
-    script.object_address(el("gone_window"), msaa_ids(52, 0, 0));
+    script.object_address(el("gone_window"), msaa_ids(52, objid::WINDOW, 0));
     script.desktop(Some(DESKTOP));
     script.hung(WindowHandle::of::<52>(), false);
     script.window(WindowHandle::of::<52>(), facts("Button", NOTEPAD));
@@ -140,13 +140,13 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<52>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Err::<ObjectId, _>(CallError::Gone(GoneBy::Check)),
     );
     // A window object whose window is not below the form's.
-    script.object_address(el("stray_window"), msaa_ids(60, 0, 0));
+    script.object_address(el("stray_window"), msaa_ids(60, objid::WINDOW, 0));
     script.desktop(Some(DESKTOP));
     script.hung(WindowHandle::of::<60>(), false);
     script.window(WindowHandle::of::<60>(), facts("Button", NOTEPAD));
@@ -159,7 +159,7 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<60>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Ok::<_, CallError>(el("stray")),
@@ -186,7 +186,7 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
 fn a_walk_down_ends_at_a_window_it_has_entered() {
     let client = MsaaIds {
         window: BOX.0,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
     };
     let mut reader = Reader::new();
@@ -203,11 +203,11 @@ fn a_walk_down_ends_at_a_window_it_has_entered() {
         ("group", "box_window", "group again"),
         ("group again", "box_window again", "group a third time"),
     ] {
-        script.object_address(el(group), msaa_ids(50, -4, 7));
+        script.object_address(el(group), msaa_ids(50, objid::CLIENT, 7));
         script.object_window(el(group), Ok::<_, CallError>(FORM.0));
         script.object_ids(el(group), WHOLE);
         script.object_children(el(group), Ok(vec![el(window), el(again)]));
-        script.object_address(el(window), msaa_ids(51, 0, 0));
+        script.object_address(el(window), msaa_ids(51, objid::WINDOW, 0));
     }
     let outcomes = reader.ask_judged(vec![walk_below_form()], vec![msaa_verdict(51)]);
     let walked = descended(&outcomes);
@@ -227,7 +227,7 @@ fn a_walk_down_ends_at_a_window_it_has_entered() {
 fn a_walk_meets_a_window_object_that_names_window_0() {
     let at_window_0 = EventIds {
         window: None,
-        object: 0,
+        object: objid::WINDOW,
         child: 0,
     };
     let mut reader = Reader::new();
@@ -262,7 +262,7 @@ fn a_walk_down_answers_the_probe_it_made_crossing() {
     let mut reader = Reader::new();
     let script = reader.script();
     starts_at_form(script, &["box_window"]);
-    script.object_address(el("box_window"), msaa_ids(51, 0, 0));
+    script.object_address(el("box_window"), msaa_ids(51, objid::WINDOW, 0));
     script.desktop(Some(DESKTOP));
     script.hung(WindowHandle::of::<51>(), false);
     script.window(WindowHandle::of::<51>(), facts(PANEL.1, NOTEPAD));
@@ -275,7 +275,7 @@ fn a_walk_down_answers_the_probe_it_made_crossing() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<51>(),
-            object: -4,
+            object: objid::CLIENT,
             child: 0,
         },
         Ok::<_, CallError>(el("box")),

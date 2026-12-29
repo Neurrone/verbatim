@@ -5,6 +5,7 @@
 use crate::recorder::route::Route;
 use std::num::NonZeroU32;
 use verbatim_model::Pid;
+use verbatim_model::objects::objid;
 
 use crate::ids::LogId;
 use crate::memory::Memory;
@@ -300,7 +301,7 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
     let event = MsaaCallback::WinEvent {
         event: 0x8005,
         window: 1,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
         thread: 2,
         time: 3,
@@ -341,7 +342,7 @@ fn a_delivered_line_gives_its_callbacks_sender() {
     let event = MsaaCallback::WinEvent {
         event: 0x8005,
         window: 1,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
         thread: 2,
         time: 3,
@@ -387,7 +388,7 @@ fn the_loader_takes_a_delivery_before_its_registrations_answer() {
     let event = MsaaCallback::WinEvent {
         event: 0x8005,
         window: 1,
-        object: -4,
+        object: objid::CLIENT,
         child: 0,
         thread: 2,
         time: 3,

@@ -8,7 +8,7 @@
 //! object's siblings, and a window's own object that an application's
 //! `accParent` skips.
 
-use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_model::{Backend, Role, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::walk::StepMove;
@@ -45,7 +45,7 @@ impl Own {
             Self::Root => MsaaIds {
                 window,
                 object: objid::WINDOW,
-                child: 0,
+                child: CHILDID_SELF,
             },
         }
     }

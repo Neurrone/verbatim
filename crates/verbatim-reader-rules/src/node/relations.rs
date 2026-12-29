@@ -2,7 +2,7 @@
 //! classes define them, each object in its window's API.
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::objects::objid;
+use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::ServedBy;
 use verbatim_protocol::peer::walk::{NamedChild, StepMove, UpBy};
@@ -105,13 +105,13 @@ impl<P: Apis> Finder<'_, P> {
     ) -> Call<Option<Relative<P>>> {
         let child = self.platform.object_ids(object)?.held_child;
         let sibling = matches!(direction, NavDir::Next | NavDir::Previous);
-        if sibling && child == 0 && self.is_window_object(object)? {
+        if sibling && child == CHILDID_SELF && self.is_window_object(object)? {
             return self.window_beside(node.window.handle, direction, crossing, cache);
         }
         let mut stepped = self
             .platform
             .object_step(object, Step::Navigate(direction))?;
-        if matches!(stepped, Stepped::Nothing) && child == 0 {
+        if matches!(stepped, Stepped::Nothing) && child == CHILDID_SELF {
             stepped = match direction {
                 NavDir::FirstChild => self.platform.object_step(object, Step::FirstOfChildren)?,
                 NavDir::LastChild => self.platform.object_step(object, Step::LastOfChildren)?,
@@ -120,7 +120,7 @@ impl<P: Apis> Finder<'_, P> {
         }
         let reached = match stepped {
             Stepped::Nothing => return Ok(None),
-            Stepped::Child(to) if child == 0 && sibling => {
+            Stepped::Child(to) if child == CHILDID_SELF && sibling => {
                 let Some(parent) = self.platform.object_parent(object)? else {
                     return Ok(None);
                 };
@@ -132,7 +132,7 @@ impl<P: Apis> Finder<'_, P> {
                 let kept = match direction {
                     NavDir::Next => child > 0 && to > child,
                     NavDir::Previous => child > 1 && to < child,
-                    NavDir::FirstChild | NavDir::LastChild => child == 0 && to > 0,
+                    NavDir::FirstChild | NavDir::LastChild => child == CHILDID_SELF && to > 0,
                 };
                 if !kept {
                     return Ok(None);
@@ -169,7 +169,7 @@ impl<P: Apis> Finder<'_, P> {
             Object::Uia(_) => return Ok(None),
             Object::Msaa(object) => object,
         };
-        if self.platform.object_ids(object)?.held_child != 0 {
+        if self.platform.object_ids(object)?.held_child != CHILDID_SELF {
             return Ok(None);
         }
         let Some(child) = self.platform.object_named_child(object, which)? else {
@@ -346,7 +346,7 @@ impl<P: Apis> Finder<'_, P> {
             Object::Msaa(child) => self
                 .platform
                 .object_address(child)?
-                .filter(|ids| ids.object == objid::WINDOW && ids.child == 0)
+                .filter(|ids| ids.object == objid::WINDOW && ids.child == CHILDID_SELF)
                 .and_then(|ids| ids.window)
                 .filter(|window| *window != subject)
                 .map(|window| (own(window), None)),
@@ -386,7 +386,7 @@ impl<P: Apis> Finder<'_, P> {
         let at_window = self
             .platform
             .object_address(object)?
-            .is_some_and(|ids| ids.object == objid::WINDOW && ids.child == 0);
+            .is_some_and(|ids| ids.object == objid::WINDOW && ids.child == CHILDID_SELF);
         Ok(at_window
             && or_none(
                 self.platform.field(object, Field::Role),

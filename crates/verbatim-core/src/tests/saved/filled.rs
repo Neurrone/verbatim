@@ -6,7 +6,7 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{SpeechMark, UtteranceId};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
@@ -52,7 +52,7 @@ fn twins(make: impl Fn() -> Rig, holds: &[&str]) -> (Rig, Rig) {
 
 /// The ids of client object `child` of window 9.
 fn client(child: i32) -> MsaaIds {
-    crate::tests::drain::ids(9, -4, child)
+    crate::tests::drain::ids(9, objid::CLIENT, child)
 }
 
 /// The job of a press that opens the menu, which a timer, the direct table

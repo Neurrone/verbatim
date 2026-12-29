@@ -780,7 +780,7 @@ fn visited<P: Apis>(finder: &mut Finder<'_, P>, node: &Node<P>) -> Option<Visite
 mod saved_tests {
     use std::collections::BTreeSet;
 
-    use verbatim_model::objects::MsaaIds;
+    use verbatim_model::objects::{MsaaIds, objid};
     use verbatim_protocol::peer::batch::ReadSet;
     use verbatim_protocol::peer::fixtures::{text, window};
     use verbatim_protocol::peer::walk::{DepthAndPause, NodeReads, UiaWalker};
@@ -817,7 +817,7 @@ mod saved_tests {
                 Visited::Uia(vec![42, 1]),
                 Visited::Msaa(MsaaIds {
                     window: window(3).handle,
-                    object: -4,
+                    object: objid::CLIENT,
                     child: 0,
                 }),
             ]),
