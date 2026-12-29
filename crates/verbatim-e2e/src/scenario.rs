@@ -77,7 +77,8 @@ pub use documents::{Document, Opened, TextBox};
 pub(crate) use dumps::ProcessDump;
 use dumps::ToDump;
 pub use images::{
-    Images, REWRITE, SHARED_PACKAGES, VERBATIM_EXE_ENV, VERBATIM_STDERR_LOG_NAME, stage_directory,
+    EXTENSIONS, Images, REQUIRED_FOLDERS, REWRITE, SHARED_PACKAGES, VERBATIM_EXE_ENV,
+    VERBATIM_STDERR_LOG_NAME, stage_directory,
 };
 pub(crate) use images::{build_dump_replay, workspace_root};
 pub(crate) use launch_evidence::{

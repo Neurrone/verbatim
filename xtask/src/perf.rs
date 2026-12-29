@@ -16,7 +16,7 @@ use std::thread;
 
 use crate::agent::{Agent, ENDPOINT, PORT};
 use std::time::Duration;
-use verbatim_e2e::scenario::REWRITE;
+use verbatim_e2e::scenario::{EXTENSIONS, REQUIRED_FOLDERS, REWRITE};
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -46,16 +46,13 @@ struct RunOptions {
     verbatim_exe: Option<PathBuf>,
 }
 
-/// The built-in modules' folder, the one thing a run stages that a build may
-/// lack: one older than they are is staged without it.
-const EXTENSIONS: &str = "extensions";
-
 /// What a run stages that is missing from `folder`: the rewrite's images,
 /// then the folders.
 fn missing_from(folder: &Path) -> Vec<&'static str> {
     REWRITE
         .staged()
-        .chain(["espeak-ng-data", "sounds", EXTENSIONS])
+        .chain(REQUIRED_FOLDERS)
+        .chain([EXTENSIONS])
         .filter(|name| !folder.join(name).exists())
         .collect()
 }
@@ -381,7 +378,7 @@ mod tests {
     /// The refusal of a build in `folder`, which has only `there` of what a run stages.
     fn refusal(folder: &Path, there: &[&str]) -> String {
         let staged = REWRITE.staged();
-        let staged = staged.chain(["espeak-ng-data", "sounds", EXTENSIONS]);
+        let staged = staged.chain(REQUIRED_FOLDERS).chain([EXTENSIONS]);
         let lacking: Vec<_> = staged.filter(|name| !there.contains(name)).collect();
         format!(
             "{} lacks what a run stages: {}",
@@ -410,7 +407,7 @@ mod tests {
     #[test]
     fn a_build_older_than_the_built_in_modules_is_run() {
         let folder = verbatim_test_temp::TempFolder::new("xtask-perf-older");
-        for name in REWRITE.staged().chain(["espeak-ng-data", "sounds"]) {
+        for name in REWRITE.staged().chain(REQUIRED_FOLDERS) {
             fs::write(folder.join(name), b"").expect("write what is staged");
         }
         assert_eq!(missing_from(&folder), [EXTENSIONS]);

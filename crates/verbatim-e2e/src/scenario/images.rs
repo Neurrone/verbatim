@@ -305,7 +305,7 @@ fn copy_into_stage(source_dir: &Path, stage_dir: &Path, images: &Images) -> io::
             stage_copy(&source, &destination)?;
         }
     }
-    for name in [ESPEAK_DATA, SOUNDS] {
+    for name in REQUIRED_FOLDERS {
         let source = source_dir.join(name);
         if !source.is_dir() {
             return Err(io::Error::other(format!(
@@ -329,6 +329,9 @@ fn copy_into_stage(source_dir: &Path, stage_dir: &Path, images: &Images) -> io::
     Ok(())
 }
 
+/// The folders a run stages, without which a build is refused.
+pub const REQUIRED_FOLDERS: [&str; 2] = [ESPEAK_DATA, SOUNDS];
+
 /// eSpeak NG's data directory, which the synthesizer host reads next to
 /// itself; the eSpeak NG crate's build puts it next to the executables.
 const ESPEAK_DATA: &str = "espeak-ng-data";
@@ -342,7 +345,7 @@ const SOUNDS: &str = "sounds";
 /// The built-in modules, which Core reads next to itself as it starts;
 /// `verbatim-core-shell`'s build puts them there too. A build without them,
 /// older than they are, is staged without them.
-const EXTENSIONS: &str = "extensions";
+pub const EXTENSIONS: &str = "extensions";
 
 /// Copies `source` to `destination` in the stage, naming both on failure,
 /// as when a process still running from the stage holds `destination`.
@@ -500,7 +503,7 @@ mod tests {
         for name in REWRITE.staged() {
             fs::write(source_dir.join(name), name).expect("seed a staged program");
         }
-        for name in [ESPEAK_DATA, SOUNDS] {
+        for name in REQUIRED_FOLDERS {
             fs::create_dir(source_dir.join(name)).expect("seed a folder");
         }
         let staged = stage_dir.join(EXTENSIONS);
