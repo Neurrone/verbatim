@@ -10,6 +10,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: UI Automation never delivered the focus to the listener's desktop-wide handler. This is the fault "A new process's focus events reach the desktop-wide handler late or not at all" ([UIA faults](../books/dev/src/reference/uia-bugs.md)); a focus UI Automation never delivers is lost, as in NVDA ([ADR 0001](../books/dev/src/reference/adr/0001-focus.md), its limits).
 - Fix: none in Verbatim; a recurrence on GitHub is matched to this entry.
 
+## A folder's focused item not said while File Explorer is busy
+
+- Scenario: `theme_sounds`, at its first `front explorer-folder`, locally, once in two runs on 2026-12-29. `explorer_items`, `windows_in_turn` and `readers_crash` open such a folder too.
+- How: the folder window's title is said, then nothing, and the wait ends with "nothing was queued for 20s".
+- Cause: the item's focus reached the listener, in two events, while File Explorer answered slowly (Core's reads of the title took 2.2 s). The listener's walk to each event's window timed out, so each was dropped: `listener.log` has "a call into an application failed why=TimedOut taken="the walk to the event's window"", then "a focus in no window found is not told". NVDA's focus handler takes no focus outside a window it found either (`nvda/source/UIAHandler/__init__.py` 874 to 958). Why File Explorer was slow is not shown.
+- Fix: none yet. A recurrence is matched to this entry by those two lines; without them it is the entry above.
+
 ## NVDA repeats Notepad's title as it comes forward
 
 - Run: one NVDA run (`cargo xtask scenario nvda`, run token `mxbbslpk`, 2026-12-06) of a scenario that brought Notepad forward from File Explorer; NVDA's other runs of it that day said the title once. No scenario run with NVDA has that step now; `windows_in_turn` brings other windows forward.
