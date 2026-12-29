@@ -1,0 +1,3 @@
+# The rules of trial-rules-edited.toml with a mistake: a number names no
+# application.
+applications = 3

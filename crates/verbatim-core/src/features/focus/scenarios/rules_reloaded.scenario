@@ -1,0 +1,21 @@
+# The rules of a module of Verbatim's own reloaded while it runs: the module added,
+# then edited, then given a mistake, which leaves its rules as they were
+# (docs/design/extensions.md, "Loading"). The module holds no rule, so none is
+# heard. The caret keys show that the text is still read once the rules have
+# changed.
+reference none Verbatim's own rules, reloaded through its control plane; NVDA has neither
+fixture text-box text="gamma delta"
+
+body
+reload trial-rules.toml as Trial
+  until handled
+press rightarrow
+  until caret 1
+reload trial-rules-edited.toml as Trial
+  until handled
+press rightarrow
+  until caret 2
+reload trial-rules-mistaken.toml as Trial
+  until handled
+press rightarrow
+  until caret 3

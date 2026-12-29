@@ -1,0 +1,19 @@
+# Verbatim's expected speech for rules_reloaded.
+
+step 1: reload trial-rules.toml as Trial
+say Reloaded Trial
+
+step 2: press rightarrow
+say a
+
+step 3: reload trial-rules-edited.toml as Trial
+say Reloaded Trial
+
+step 4: press rightarrow
+say m
+
+step 5: reload trial-rules-mistaken.toml as Trial
+say Reload of Trial failed: applications: must be "any" or a list of one or more program names
+
+step 6: press rightarrow
+say m

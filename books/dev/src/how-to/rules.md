@@ -1,0 +1,11 @@
+# Try a rule without a build
+
+The rules by which Verbatim corrects applications are in [`extensions/builtin`](https://github.com/Neurrone/verbatim/tree/main/extensions/builtin), a folder for each module with its rules in `module.toml`. [The rules' design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md) gives their format.
+
+1. Start the Verbatim of this repository's version.
+2. Edit the module's `module.toml` in the repository.
+3. Run `cargo xtask reload-rules <module>`, or without a name for every module.
+
+The command copies the module beside the Verbatim that runs, has it read the rules again, and prints what came of each module, with every mistake's file, rule, key and reason. Verbatim says "Reloaded" and the module's name, or "Reload of" its name "failed" and the first reason. A module with a mistake keeps the rules it had. A module deleted in the repository is deleted in the copy too.
+
+The command fails where a module was refused, where no Verbatim runs, and where the one that runs speaks another version of the control protocol. It writes only in the `extensions/builtin` folder beside the running Verbatim, which the next build makes the same as the repository's again.

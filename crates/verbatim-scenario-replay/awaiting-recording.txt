@@ -26,6 +26,7 @@ keyboard_settings: its recording was made before a listener was told its rules
 notepad_keys: its recording was made before a listener was told its rules
 quit_with_the_verbatim_menu_open: its recording was made before a listener was told its rules
 readers_crash: its recording was made before a listener was told its rules
+rules_reloaded: new, to be recorded with the others
 selecting_text: its recording was made before a listener was told its rules
 settings_dialog: its recording was made before a listener was told its rules
 settings_not_saved: its recording was made before a listener was told its rules
