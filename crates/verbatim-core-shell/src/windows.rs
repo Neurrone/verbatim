@@ -69,7 +69,8 @@ mod tests {
             matches!(facts.window.process, verbatim_model::window::ServingProcess::Process(pid) if pid.get() == host)
         );
         // A top-level window's parent, as `GA_PARENT` gives it, is the desktop.
-        assert_eq!(facts.parent_class, Some(Class::of("#32769")));
+        let parent = facts.parent.as_ref().map(|parent| &parent.class);
+        assert_eq!(parent, Some(&Class::of("#32769")));
         assert_eq!(facts.root.handle, window);
         assert_eq!(facts.root_owner.handle, window);
         assert_eq!(facts.topmost, Topmost::Neither);

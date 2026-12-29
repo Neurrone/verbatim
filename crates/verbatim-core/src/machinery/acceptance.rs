@@ -166,9 +166,9 @@ pub(crate) fn should_accept(
         }
         Named::Bare(Bare::Alert)
             if facts
-                .parent_class
+                .parent
                 .as_ref()
-                .is_some_and(|parent| parent.is(TOAST_PARENT)) =>
+                .is_some_and(|parent| parent.class.is(TOAST_PARENT)) =>
         {
             return Accepted(Why::Toast);
         }
@@ -298,7 +298,7 @@ mod tests {
     fn background(class: &str) -> WindowFacts {
         WindowFacts {
             window: facet(9, class),
-            parent_class: None,
+            parent: None,
             root: facet(9, class),
             root_owner: facet(9, class),
             topmost: Topmost::Neither,
@@ -466,7 +466,10 @@ mod tests {
     #[test]
     fn an_alert_under_a_toast_window_is_accepted_and_another_background_alert_refused() {
         let mut facts = background("Windows.UI.Core.CoreWindow");
-        facts.parent_class = Some(Class::of(TOAST_PARENT));
+        facts.parent = Some(verbatim_protocol::peer::window::ParentWindow {
+            class: Class::of(TOAST_PARENT),
+            control_id: 0,
+        });
         assert_eq!(
             accept(Named::Bare(Bare::Alert), Some(&facts), false),
             Acceptance::Accepted(Why::Toast)

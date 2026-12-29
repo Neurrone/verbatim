@@ -60,7 +60,7 @@ impl Verdicts {
     /// stands itself; and drops every
     /// verdict no longer standing, so the record holds only the windows
     /// probed in the last half second.
-    pub(super) fn write(&mut self, probes: impl IntoIterator<Item = Probe>, now: Time) {
+    pub(crate) fn write(&mut self, probes: impl IntoIterator<Item = Probe>, now: Time) {
         self.by_window.retain(|_, verdict| verdict.stands(now));
         for probe in probes {
             let verdict = Verdict {

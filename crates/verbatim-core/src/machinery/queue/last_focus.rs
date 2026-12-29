@@ -322,8 +322,13 @@ impl LastQueuedFocus {
                     return Err(Decision::Refused(Refusal::Followed));
                 };
                 let token = token.clone();
-                let queued =
-                    arrival::judge((last, &core.focus), (&tell, &token), background, &requested)?;
+                let queued = arrival::judge(
+                    (last, &core.focus),
+                    (&tell, &token),
+                    &rules,
+                    background,
+                    &requested,
+                )?;
                 let instance = core.focus.new_instance();
                 (
                     instance,

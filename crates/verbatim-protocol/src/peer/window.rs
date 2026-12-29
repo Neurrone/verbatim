@@ -19,9 +19,8 @@ use verbatim_model::window::ServingProcess;
 pub struct WindowFacts {
     /// The window itself.
     pub window: Facet,
-    /// Its parent's class, `None` when it has no parent, or its parent has
-    /// gone.
-    pub parent_class: Option<Class>,
+    /// Its parent, `None` when it has none, or its parent has gone.
+    pub parent: Option<ParentWindow>,
     /// Its top-level window.
     pub root: Facet,
     /// The top of its owner chain.
@@ -36,6 +35,15 @@ pub struct WindowFacts {
     pub active: Option<Active>,
     /// Whether the window is the desktop window.
     pub desktop: bool,
+}
+
+/// What the rules of extensions tell a window's parent apart by.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParentWindow {
+    /// Its class.
+    pub class: Class,
+    /// Its control id, 0 for a window with none.
+    pub control_id: i32,
 }
 
 /// One window of the facts.

@@ -11,10 +11,13 @@ use std::sync::Arc;
 use verbatim_extension_rules::{
     Action, Fact, Judges, Moment, Refusal, Supported, Warning, WindowKey,
 };
-use verbatim_model::Phrase;
+use verbatim_model::class::Class;
+use verbatim_model::{Backend, Phrase};
+use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_rule_matcher::{Answer, Near, RawWindow, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{
     ForPrograms, ListenerRules, Module, ModuleName, Named, ProgramName, Rule, RulesGeneration,
-    RulesInUse, WindowRules,
+    RulesInUse, WindowRule, WindowRules,
 };
 
 use crate::core::{Core, NotSend};
@@ -169,6 +172,23 @@ impl Generation {
         self.number
     }
 
+    /// The first, which holds no module, for a test.
+    #[cfg(test)]
+    pub(crate) fn none() -> Self {
+        Self {
+            number: RulesGeneration::FIRST,
+            modules: BTreeMap::new(),
+        }
+    }
+
+    /// The class that a window of the real class `class` is seen as by no rule,
+    /// for a test.
+    #[cfg(test)]
+    pub(crate) fn unruled(class: &str) -> SeenClass {
+        let seen = Self::none().on(None).seen(&Class::of(class), Some(0));
+        seen.expect("nothing is left open")
+    }
+
     /// How many modules it holds, for a test.
     #[cfg(test)]
     pub(crate) fn count(&self) -> usize {
@@ -203,6 +223,12 @@ impl Generation {
         }
     }
 
+    /// The rules for the program `name`, those for every program alone where it
+    /// is `None`.
+    pub(crate) const fn on<'a>(&'a self, name: Option<&'a ProgramName>) -> ProgramRules<'a> {
+        ProgramRules { of: self, name }
+    }
+
     /// Every module's rules of the kind `of` picks, each named and with the
     /// programs it is for.
     fn each<R: Clone>(&self, of: impl Fn(&Module) -> &[Rule<R>]) -> Vec<ForPrograms<R>> {
@@ -218,6 +244,59 @@ impl Generation {
             })
         });
         rules.collect()
+    }
+}
+
+/// One generation's rules for the program that a window is of, by which Core
+/// judges the window as the readers do.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ProgramRules<'a> {
+    of: &'a Generation,
+    name: Option<&'a ProgramName>,
+}
+
+impl<'a> ProgramRules<'a> {
+    fn judge(self) -> WindowJudge<'a, impl Iterator<Item = &'a WindowRule> + Clone> {
+        let modules = self.of.modules.values();
+        let modules = modules.filter(move |module| module.applications.include(self.name));
+        WindowJudge {
+            rules: modules.flat_map(|module| module.window_rules.iter().map(|rule| &rule.rule)),
+            // Neither is read yet, and a rule that names one is refused as its
+            // file is loaded (`Core::supported`).
+            windows_build: 0,
+            version: Some(&Answer::Unreadable),
+        }
+    }
+
+    /// The class a window of the real class `class`, with the control id
+    /// `control_id` where that was read, is seen as. `None` is only for a rule
+    /// that waits for a fact, and none here does.
+    pub(crate) fn seen(self, class: &Class, control_id: Option<i32>) -> Option<SeenClass> {
+        match self.judge().seen(RawWindow { class, control_id }) {
+            WindowOutcome::Judged(seen) => Some(seen),
+            WindowOutcome::Open(_) => None,
+        }
+    }
+
+    /// The interface the rules say the window of `facts` is read through, `None`
+    /// where none says it and its provider is to be asked.
+    pub(crate) fn backend(self, facts: &WindowFacts) -> Option<Backend> {
+        let raw = |class, control_id| RawWindow {
+            class,
+            control_id: Some(control_id),
+        };
+        let window = raw(&facts.window.class, facts.window.control_id);
+        let parent = facts.parent.as_ref();
+        let parent = parent.map_or(Near::None, |parent| {
+            Near::Is(raw(&parent.class, parent.control_id))
+        });
+        let top_level = Near::Is(raw(&facts.root.class, facts.root.control_id));
+        let seen = self.seen(window.class, window.control_id)?;
+        match self.judge().backend(window, &seen, parent, top_level) {
+            WindowOutcome::Judged(backend) => backend,
+            // Every window a rule may name is told.
+            WindowOutcome::Open(_) => None,
+        }
     }
 }
 

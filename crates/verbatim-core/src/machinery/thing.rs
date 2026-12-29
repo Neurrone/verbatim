@@ -5,6 +5,7 @@ use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{CoreRef, NodeRef, Object, PeerGeneration, Token};
 use verbatim_protocol::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy};
+use verbatim_rule_types::ProgramName;
 
 use super::event::{Event, EventElement, EventMsaa, EventObject};
 
@@ -135,11 +136,24 @@ impl<O: KeptElement> From<&Event<O>> for Thing {
 }
 
 impl Thing {
-    /// A program's window whose facts are `window`, asked of the program.
-    pub(super) fn in_window(window: &TellWindow, program: ProcessKey) -> Self {
+    /// The window whose facts are `facts`, which is of the program `owner`,
+    /// asked of the program that serves it.
+    pub(super) fn in_window(facts: &WindowFacts, serving: ProcessKey, owner: ProgramOf) -> Self {
         Self {
-            reader: Reader::Program(program),
-            window: window_of(window, program),
+            reader: Reader::Program(serving),
+            window: Some(NodeWindow {
+                program: owner,
+                ..served(facts, serving)
+            }),
+        }
+    }
+
+    /// The name of the program its window is of, by which the rules on the
+    /// window are chosen.
+    pub(super) const fn program_name(&self) -> Option<&ProgramName> {
+        match &self.window {
+            Some(window) => window.program.name(),
+            None => None,
         }
     }
 }

@@ -42,7 +42,10 @@ fn judge<'a>(
 }
 
 const fn raw(class: &Name, control_id: i32) -> RawWindow<'_> {
-    RawWindow { class, control_id }
+    RawWindow {
+        class,
+        control_id: Some(control_id),
+    }
 }
 
 fn seen(rules: &[WindowRule], class: &str) -> Option<String> {

@@ -47,7 +47,7 @@ impl RealClass {
     const fn raw(&self) -> RawWindow<'_> {
         RawWindow {
             class: &self.class,
-            control_id: self.control_id,
+            control_id: Some(self.control_id),
         }
     }
 }
@@ -56,7 +56,7 @@ impl WindowNow {
     const fn raw(&self) -> RawWindow<'_> {
         RawWindow {
             class: &self.class,
-            control_id: self.control_id,
+            control_id: Some(self.control_id),
         }
     }
 }

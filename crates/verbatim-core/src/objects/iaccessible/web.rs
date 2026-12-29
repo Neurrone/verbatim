@@ -17,7 +17,7 @@ use super::super::behaviours::{Behaviours, ClassRead, Is};
 use crate::features::announcement::Presented;
 
 /// The part of `findOverlayClasses` for a browser's window (665 and 727),
-/// whose class normalized is `window_class`.
+/// seen as `window_class`.
 pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut Behaviours) {
     let Some(class) = window_class.filter(|_| read.is_ia2()) else {
         return;

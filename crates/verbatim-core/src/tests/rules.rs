@@ -3,14 +3,17 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_protocol::peer::{AppName, EventKind, FromListener, ProcessKey, Program, fixtures};
+use verbatim_protocol::peer::{
+    AppName, EventKind, FromListener, ListenerTell, NodeWindow, ProcessKey, Program, ProgramOf,
+    ReaderUiaFocusTell, fixtures,
+};
 use verbatim_rule_types::{
     Applications, Matcher, Module, ModuleName, OneOrMore, ProgramName, Rule, RuleId,
     RulesGeneration, RulesInUse, WindowFact, WindowRule,
 };
 
 use super::inputs::{activated, ask};
-use super::rig::{Rig, named};
+use super::rig::{Rig, module_of, named};
 use super::saved::{restore_into, restoring};
 use super::{APP, drain::win};
 use crate::machinery::links::Peer;
@@ -148,7 +151,8 @@ fn a_waiting_event_is_saved_with_the_rules_it_was_judged_by() {
     };
     let (kept, mut twin) = (make(), make());
     let holds = [
-        r#""rules":[{"number":1,"modules":{}},{"number":2,"modules":{}}]"#,
+        r#""rules":[{"number":1,"modules":{"rig":"#,
+        r#"{"number":2,"modules":{}}]"#,
         r#""rules":{"_not_send":null,"newest":2,"older":[1],"used":[1,1]}"#,
         r#""rules":1,"cause""#,
     ];
@@ -239,10 +243,10 @@ fn an_outpost_is_given_its_programs_rules_with_its_program() {
         let mut did = if heard {
             let focus = win(EventKind::MsaaFocus, super::msaa::client(0));
             assert_eq!(rig.heard(focus), [super::drain::reads(&[9])]);
-            let read = WindowRead::Found {
-                facts: super::drain::under_top(9),
-                program: named(ProcessKey::Run(APP.run())),
-            };
+            let read = crate::tests::rig::found(
+                super::drain::under_top(9),
+                named(ProcessKey::Run(APP.run())),
+            );
             let window = verbatim_model::WindowHandle::of::<9>();
             let work = rig.work.expect("a work was begun");
             let done = WorkDone::Acceptance(vec![(window, read)]);
@@ -299,5 +303,123 @@ fn a_program_with_no_name_has_only_the_rules_for_every_program() {
         assert_eq!(rig.ready(APP), [assigned, "ask 40 Activate"]);
         assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
         assert_eq!(rig.decided(), ["unnamed 40"]);
+    }
+}
+
+/// A module of `applications` that reads the class `RAIL_WINDOW` through
+/// `backend`.
+fn reads_with(applications: &str, backend: &str) -> BTreeMap<ModuleName, std::sync::Arc<Module>> {
+    let text = format!(
+        "applications = {applications}\n[[window-rules]]\nid = \"a\"\n[window-rules.match]\n\
+         window-class = \"RAIL_WINDOW\"\n[window-rules.action]\nread-with = \"{backend}\""
+    );
+    module_of("reads", &text)
+}
+
+/// What Core does with an MSAA focus in a window of class `RAIL_WINDOW` that is
+/// of the program `owner`, told as judged by the generation `rules`: what it
+/// asks, or why it refuses it.
+fn msaa_focus(rig: &mut Rig, rules: RulesGeneration, owner: ProgramOf) -> Vec<String> {
+    let focus = win(EventKind::MsaaFocus, super::msaa::client(0));
+    let tell = Box::new(focus);
+    assert_eq!(
+        rig.tells(FromListener::Event { rules, tell }),
+        [super::drain::reads(&[9])]
+    );
+    let mut facts = super::drain::under_top(9);
+    facts.window.class = verbatim_model::class::Class::of("RAIL_WINDOW");
+    let read = WindowRead::Found {
+        facts,
+        program: named(ProcessKey::Run(APP.run())),
+        owner,
+    };
+    let window = verbatim_model::WindowHandle::of::<9>();
+    let work = rig.work.expect("a work was begun");
+    let done = WorkDone::Acceptance(vec![(window, read)]);
+    let did = rig.step(Input::worked(work, Some(done)));
+    if did == [""; 0] {
+        return rig.decided();
+    }
+    assert_eq!(did, ["ask 40 Read"]);
+    // Asked of the window whether it has a provider, or of the object itself.
+    vec!["asked".to_owned()]
+}
+
+/// Whether Core takes a UI Automation focus in a window of class `RAIL_WINDOW`
+/// that is of the program `owner`, told as judged by the generation `rules`.
+fn takes_uia_focus(rig: &mut Rig, rules: RulesGeneration, owner: ProgramOf) -> bool {
+    let window = NodeWindow {
+        program: owner,
+        ..fixtures::window(1)
+    };
+    let tell = ListenerTell::UiaFocus(ReaderUiaFocusTell {
+        element: fixtures::told_in(7, window),
+        ..fixtures::focus(7)
+    });
+    let tell = Box::new(tell);
+    let did = rig.tells(FromListener::Event { rules, tell });
+    if did == [""; 0] {
+        assert_eq!(rig.decided(), ["refused NotNative"]);
+        return false;
+    }
+    assert_eq!(did, ["ask Listener Read Ancestors"]);
+    true
+}
+
+/// Two generations that read one window through different APIs, and an event of
+/// each: each is judged by its own, whichever is in force.
+#[test]
+fn an_event_is_judged_on_its_window_by_its_own_rules() {
+    let owner = || ProgramOf::Owner(named(ProcessKey::Run(APP.run())));
+    let begun = || {
+        let mut rig = Rig::listening_with(&[APP]);
+        let second = rig.read(|core| {
+            let begun = core.rules.begin(reads_with("\"any\"", "msaa"));
+            begun.expect("a generation").number()
+        });
+        (rig, second)
+    };
+    let (mut rig, second) = begun();
+    let first = RulesGeneration::FIRST;
+    assert!(!takes_uia_focus(&mut rig, second, owner()));
+    assert!(takes_uia_focus(&mut rig, first, owner()));
+    let (mut rig, second) = begun();
+    assert_eq!(msaa_focus(&mut rig, first, owner()), ["refused UiaWindow"]);
+    assert_eq!(msaa_focus(&mut rig, second, owner()), ["asked"]);
+}
+
+/// A window is judged by the rules for the program that owns it, not for the
+/// one that serves it, as a console's host does; and by those for every program
+/// alone where its owner was not read.
+#[test]
+fn a_window_is_judged_by_the_rules_for_its_owner() {
+    let client = || {
+        ProgramOf::Owner(Program {
+            name: AppName::of("client"),
+            ..named(ProcessKey::Unopenable(verbatim_model::Pid::of::<41>()))
+        })
+    };
+    let host = || ProgramOf::Owner(named(ProcessKey::Run(APP.run())));
+    for (owner, is_uia) in [
+        (client(), true),
+        (host(), false),
+        (ProgramOf::Unreadable, false),
+    ] {
+        let of_client = || {
+            let modules = reads_with("[\"client\"]", "uia");
+            let mut rig = Rig::listening_with(&[APP]);
+            let rules = rig.read(|core| {
+                let begun = core.rules.begin(modules);
+                begun.expect("a generation").number()
+            });
+            (rig, rules)
+        };
+        let (mut rig, rules) = of_client();
+        let taken = takes_uia_focus(&mut rig, rules, owner.clone());
+        assert_eq!(taken, is_uia, "{owner:?}");
+        let (mut rig, rules) = of_client();
+        let did = msaa_focus(&mut rig, rules, owner.clone());
+        let wanted = if is_uia { "refused UiaWindow" } else { "asked" };
+        assert_eq!(did, [wanted], "{owner:?}");
     }
 }

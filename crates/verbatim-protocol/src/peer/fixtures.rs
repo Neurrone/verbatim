@@ -298,8 +298,14 @@ pub fn listener(answer: Answer<Results>) -> FromListener {
 /// The element the reader keeps as token `token`, of runtime id 42, 1.
 #[must_use]
 pub fn told(token: u64) -> ReaderTold {
+    told_in(token, window(1))
+}
+
+/// The same, whose nearest window is `window`.
+#[must_use]
+pub fn told_in(token: u64, window: NodeWindow) -> ReaderTold {
     ReaderTold::Element {
-        token: sent(token, 1),
+        token: ReaderRef::sent(Id::mint(Keeper::Root, token), Some(window)),
         runtime_id: element_key(&[42, 1]),
     }
 }
@@ -360,7 +366,8 @@ pub fn uia(event: UiaEvent, token: u64) -> ReaderUiaTell {
 }
 
 /// A UI Automation focus of process 40, on an element the reader keeps as
-/// token `token`: native, since its window's class is on NVDA's good list.
+/// token `token`: native where a rule reads its window's
+/// class through UI Automation, as Verbatim's own rules do.
 #[must_use]
 pub fn focus(token: u64) -> ReaderUiaFocusTell {
     ReaderUiaFocusTell {
@@ -551,7 +558,7 @@ pub fn window_of_class(handle: u64, class: &str) -> Box<WindowFacts> {
     let handle = named(handle);
     let facts = WindowFacts {
         window: facet(),
-        parent_class: None,
+        parent: None,
         root: facet(),
         root_owner: facet(),
         topmost: Topmost::Neither,

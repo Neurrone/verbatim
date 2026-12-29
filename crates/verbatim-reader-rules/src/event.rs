@@ -19,7 +19,7 @@ use verbatim_model::window::ServingProcess;
 use verbatim_model::{
     NotificationKind, NotificationProcessing, Origin, Percent, Pid, Role, TraceId, WindowHandle,
 };
-use verbatim_protocol::peer::window::{Active, InFront, Topmost, WindowFacts};
+use verbatim_protocol::peer::window::{Active, InFront, ParentWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
     AppFailure, Cached, CachedId, Changed, EventKind, HungTell, NodeWindow, ProcessKey, Program,
     ProgramOf, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaProperty,
@@ -744,13 +744,19 @@ pub fn acceptance<P: Windows>(
     platform: &mut P,
     window: WindowHandle,
 ) -> Result<Option<Box<WindowFacts>>, P::Miss> {
-    Ok(facts(platform, window)?.map(Box::new))
+    Ok(owned_acceptance(platform, window)?.map(|(facts, _)| facts))
 }
 
-fn facts<P: Windows>(
+/// The same, with the process Windows names as the window's owner, which for a
+/// console window is its client and not the console host that serves it.
+///
+/// # Errors
+///
+/// `P`'s miss, a replay's alone.
+pub fn owned_acceptance<P: Windows>(
     platform: &mut P,
     window: WindowHandle,
-) -> Result<Option<WindowFacts>, P::Miss> {
+) -> Result<Option<(Box<WindowFacts>, Pid)>, P::Miss> {
     let mut windows = ReadOnce::default();
     let Some(own) = windows.window(platform, window)? else {
         return Ok(None);
@@ -763,8 +769,8 @@ fn facts<P: Windows>(
     };
     let parent = platform.ancestor(window, Ancestor::Parent)?;
     let front = Front::read_with(platform, &mut windows)?;
-    let parent_class = match parent {
-        Some(parent) => windows.window(platform, parent)?.map(|parent| parent.class),
+    let parent = match parent {
+        Some(parent) => windows.window(platform, parent)?,
         None => None,
     };
     let Some(root_now) = windows.window(platform, root)? else {
@@ -774,8 +780,12 @@ fn facts<P: Windows>(
     let Some(root_owner_now) = windows.window(platform, root_owner)? else {
         return Ok(None);
     };
+    let owner = own.program;
     let mut facts = WindowFacts {
-        parent_class,
+        parent: parent.map(|parent| ParentWindow {
+            class: parent.class,
+            control_id: parent.control_id,
+        }),
         topmost: Topmost::of(own.topmost, root_now.topmost),
         foreground: None,
         active: None,
@@ -785,7 +795,7 @@ fn facts<P: Windows>(
         root_owner: root_owner_now.facet(root_owner),
     };
     front.judge(&mut facts);
-    Ok(Some(facts))
+    Ok(Some((Box::new(facts), owner)))
 }
 
 /// The properties an outpost follows on the focus, and only there, each by

@@ -6,20 +6,23 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::panic::Location;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use verbatim_input::RaisedGesture;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{KeySeq, Pid, TraceId, TraceIds, WindowHandle};
 use verbatim_protocol::cause::SeenKey;
+use verbatim_protocol::peer::ProgramOf;
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::fixtures::{self, Of, Side, focus_subject};
 use verbatim_protocol::peer::step::{self, Found};
+use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     AppName, FromListener, FromOutpost, Id, ListenerTell, PeerGeneration, ProcessKey, ProcessRun,
     Program, ReaderOutpostTell, RequestNumber, Time,
 };
-use verbatim_rule_types::RulesGeneration;
+use verbatim_rule_types::{Module, ModuleName, Origin, RulesGeneration};
 use verbatim_settings::SpeechConfig;
 
 use super::effects::{Said, at, decision, outpost_ended};
@@ -27,9 +30,11 @@ use super::inputs::{node_found, vitals};
 use super::{APP, OWN, WATCHES_OWN};
 use crate::machinery::reducer::SILENT_FOR;
 use crate::machinery::tickets::{Wake, after};
+use crate::machinery::work::FocusWindowRead;
 use crate::probe::{self, Nothing};
 use crate::{
-    AppOutpost, Decision, Defect, Exit, InUse, Input, LaunchTicket, Peer, Reducer, ReducerStart,
+    AppOutpost, BuiltInModules, Decision, Defect, Exit, GoodModule, InUse, Input, LaunchTicket,
+    Peer, ReadModule, Reducer, ReducerStart,
 };
 
 /// The run of process `pid`, created first: every run a test names but
@@ -214,6 +219,65 @@ pub(super) fn named(key: ProcessKey) -> Program {
     Program { key, name }
 }
 
+/// The rules a rig starts with, unless its test gives others: a window class
+/// read through each API with no question. What tells of an outpost's rules
+/// leaves these out ([`IS_THE_RIGS`]).
+const RULES: &str = r#"
+applications = "any"
+[[window-rules]]
+id = "rig-uia"
+[window-rules.match]
+window-class = ["RAIL_WINDOW", "RichEditD2DPT"]
+[window-rules.action]
+read-with = "uia"
+[[window-rules]]
+id = "rig-msaa"
+[window-rules.match]
+window-class = ["Edit", "SysTreeView32", "Button", "MozillaWindowClass", "msctls_progress32"]
+[window-rules.action]
+read-with = "msaa"
+"#;
+
+/// How the name of each of the rig's own rules begins.
+pub(super) const IS_THE_RIGS: &str = "rig-";
+
+/// The module `name`, of the file `text`, as Core starts with it.
+pub(super) fn module_of(name: &str, text: &str) -> BTreeMap<ModuleName, Arc<Module>> {
+    let origin = Origin::BuiltIn;
+    let loaded = verbatim_extension_rules::load(text, origin, &crate::Core::supported());
+    let (module, _) = loaded.expect("a good file").held(origin);
+    let name = ModuleName::new(name).expect("a module's name");
+    BTreeMap::from([(name, Arc::new(module))])
+}
+
+/// The module of the rig's own [`RULES`], as its file is read, at the start and
+/// at a reload.
+pub(super) fn rigs_module() -> ReadModule {
+    let module = module_of("rig", RULES).pop_first();
+    let (name, module) = module.expect("the rig's module");
+    let good = GoodModule::new(name, Arc::unwrap_or_clone(module), Vec::new());
+    ReadModule::new("rig".to_owned(), Ok(good))
+}
+
+/// A window of `facts`, as Core's shell reads one that `program` both serves and
+/// owns.
+pub(super) fn found(facts: Box<WindowFacts>, program: Program) -> crate::WindowRead {
+    crate::WindowRead::Found {
+        facts,
+        owner: ProgramOf::Owner(program.clone()),
+        program,
+    }
+}
+
+/// The same, as the window in front.
+pub(super) fn in_front(facts: Box<WindowFacts>, program: Program) -> FocusWindowRead {
+    FocusWindowRead::Program {
+        facts,
+        owner: ProgramOf::Owner(program.clone()),
+        program,
+    }
+}
+
 impl Rig {
     /// Core as it starts, whose shell finds its own program gone as it
     /// opens it, so that no outpost of its own runs and it keeps no outposts
@@ -355,7 +419,16 @@ impl Rig {
     /// Core before its first step, started from `start`, its own process
     /// [`OWN`].
     pub(super) fn starting(start: ReducerStart) -> Self {
-        let start = ReducerStart { own: OWN, ..start };
+        let modules = if start.modules == BuiltInModules::none() {
+            BuiltInModules::Listed(vec![rigs_module()])
+        } else {
+            start.modules
+        };
+        let start = ReducerStart {
+            own: OWN,
+            modules,
+            ..start
+        };
         Self {
             reducer: Reducer::new(Time(0), start),
             now: Time(0),

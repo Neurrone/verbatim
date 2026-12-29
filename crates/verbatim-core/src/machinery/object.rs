@@ -30,6 +30,7 @@ use super::event::EventObject;
 use super::failure::{GaveUp, OrEmpty as _};
 use super::focus::{Focus, MenuItem, Place};
 use super::named::ChangedProperty;
+use super::rules::Generation;
 use super::settings::AppName;
 use super::what::On;
 use crate::core::Core;
@@ -99,14 +100,28 @@ impl OfApi for NodeApi {
 }
 
 impl Control {
+    /// What was `found`, as [`Self::made`] makes it by the rules in force.
+    pub(in crate::machinery) fn of<S: AncestryRead, N: OfApi>(found: Found<S, N>, cx: &Cx) -> Self {
+        cx.with(false, |shared| {
+            let core = &shared.core;
+            Self::made(found, core.own, core.rules.newest())
+        })
+    }
+
     /// What was `found`, with its kind chosen as far as it does not depend on
-    /// its parent ([`Control::under`]). Core's own process is `own`.
-    pub(in crate::machinery) fn of<S: AncestryRead, N: OfApi>(
+    /// its parent ([`Control::under`]), its window seen by `rules`. Core's own
+    /// process is `own`.
+    pub(in crate::machinery) fn made<S: AncestryRead, N: OfApi>(
         found: Found<S, N>,
         own: ProcessRun,
+        rules: &Generation,
     ) -> Self {
         let api = found.node.api();
-        let (read, placed, class) = found.read.split(found.identity.as_ref(), api);
+        let (read, placed, class) = found.read.split(
+            found.identity.as_ref(),
+            api,
+            rules.on(found.window.program.name()),
+        );
         let class = class.in_own_program(found.window.process.is(ProcessKey::Run(own)));
         let behaviours = behaviours::of(&class, &Rules::loaded());
         Self {
@@ -252,11 +267,6 @@ fn is_unported_text(api: NodeApi, read: &FocusRead, behaviours: Behaviours) -> b
         && (ia2 || api == NodeApi::Msaa)
         && (read.role().or_empty() == Some(&Role::EditableText)
             || (ia2 && read.states().or_empty().is_some_and(editable)))
-}
-
-/// Core's own process, for [`Control::of`].
-pub(in crate::machinery) const fn own(core: &Core) -> ProcessRun {
-    core.own
 }
 
 /// Makes the reads that the corrections of `control` need, whose node is `node`
@@ -477,7 +487,6 @@ pub(crate) async fn uncorrected(
     cx: &mut Cx,
     on: &On,
 ) -> Result<Option<(Control, Option<NodeRef>)>, GaveUp> {
-    let own = cx.read(own);
     let read = |subject| Read::<ControlRead>::of(subject).with_node();
     let found = match on {
         On::Focus(focus) => {
@@ -495,7 +504,7 @@ pub(crate) async fn uncorrected(
             // The listener keeps the element, not a job.
             let (found, parent) = cx.read_event::<ControlRead, ParentRead>(element).await?;
             let parent = parent.as_ref().and_then(|it| it.automation_id().or_empty());
-            let control = Control::of(found, own).under(parent.map(String::as_str));
+            let control = Control::of(found, cx).under(parent.map(String::as_str));
             return Ok(Some((control, None)));
         }
         On::Element(EventObject::Msaa(object)) => {
@@ -509,5 +518,5 @@ pub(crate) async fn uncorrected(
         }
     };
     let node = found.node.clone();
-    Ok(Some((Control::of(found, own), Some(node))))
+    Ok(Some((Control::of(found, cx), Some(node))))
 }

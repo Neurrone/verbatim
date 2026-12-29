@@ -14,8 +14,9 @@ use crate::{Judge, Outcome};
 pub struct RawWindow<'a> {
     /// Its real class.
     pub class: &'a class::Class,
-    /// Its control id, 0 for a window with none.
-    pub control_id: i32,
+    /// Its control id, 0 for a window with none, and `None` where it was not
+    /// read, for which no test of it holds.
+    pub control_id: Option<i32>,
 }
 
 /// Another window that a rule may name the class of.
@@ -112,7 +113,8 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
         let mut table = Table::new(self.windows_build, |()| Vec::new(), |(), ()| false, None);
         let own = table.control(());
         table.tell(own, Told::RawWindowClass(text(window.class)));
-        table.tell(own, Told::WindowControlId(Answer::Is(window.control_id)));
+        let id = window.control_id.map_or(Answer::Unreadable, Answer::Is);
+        table.tell(own, Told::WindowControlId(id));
         if let Some(version) = self.version {
             table.tell(own, Told::ApplicationVersion(version.clone()));
         }

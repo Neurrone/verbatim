@@ -9,6 +9,8 @@ use std::io;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::time::Duration;
 
+use verbatim_extension_rules::seen_by_built_in_rules;
+
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
@@ -44,13 +46,13 @@ const CARET_EVENTS: [(u32, u32); 4] = [
 ];
 
 /// Whether a window of class `class`, whose class Windows reports as
-/// `real` (`RealGetWindowClass`), is a classic edit control: either name,
-/// normalized as NVDA normalizes a class, is `Edit`, so a Windows Forms
-/// text box and NVDA's mapped edit classes count.
+/// `real` (`RealGetWindowClass`), is a classic edit control: either name is
+/// seen as `Edit` by Verbatim's own rules for every program, so a Windows Forms
+/// text box and the edit classes of other toolkits count.
 pub(crate) fn is_edit_class(class: &str, real: &str) -> bool {
     [class, real]
         .iter()
-        .any(|name| verbatim_window_classes::normalize(name) == "Edit")
+        .any(|name| seen_by_built_in_rules(name).is("Edit"))
 }
 
 /// The caret's offset, in characters from 0 with a line's end as one, as

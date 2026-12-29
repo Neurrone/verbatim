@@ -292,8 +292,10 @@ impl Rig {
             | ToChild::Assigned(ToAssignedOutpost::HeldView(_))
             | ToChild::Unassigned(ToUnassignedOutpost::Handled(_)) => format!("held view {peer}"),
             ToChild::Unassigned(ToUnassignedOutpost::Assign(assigned)) => {
-                let rules = assigned.rules.rules.iter();
-                let rules: Vec<_> = rules.map(|rule| rule.id.as_str()).collect();
+                let rules = assigned.rules.rules.iter().map(|rule| rule.id.as_str());
+                let rules: Vec<_> = rules
+                    .filter(|id| !id.starts_with(super::rig::IS_THE_RIGS))
+                    .collect();
                 let program = assigned.program.pid.get();
                 if rules.is_empty() {
                     format!("assign {program}")

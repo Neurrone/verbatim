@@ -127,13 +127,13 @@ fn a_program_first_seen_by_the_drains_read_is_recorded() {
     let mut rig = Rig::listening_with(&[APP]);
     let did = told(&mut rig, EventKind::MsaaFocus, client(0));
     assert_eq!(did, [reads(&[9])]);
-    let read = crate::WindowRead::Found {
-        facts: under_top(9),
-        program: crate::tests::rig::named(ProcessKey::Run(ProcessRun {
+    let read = crate::tests::rig::found(
+        under_top(9),
+        crate::tests::rig::named(ProcessKey::Run(ProcessRun {
             pid: Pid::of::<7000>(),
             created: 3,
         })),
-    };
+    );
     assert_eq!(
         read_as(&mut rig, read),
         ["watch 7000 created 3", "open 7000", "launch Outpost"]

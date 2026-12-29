@@ -611,7 +611,17 @@ pub(crate) fn committed() -> (Reducer, HookForeground) {
     };
     // The listener tells of the focus, then answers its read: an edit
     // field, with nothing above it.
-    let focus = ListenerTell::UiaFocus(sim::focus_of(1, 1, None));
+    // Core holds no rule on its window, whose provider so decides.
+    let checked = verbatim_protocol::peer::ReaderChecked {
+        probe: Some(verbatim_model::objects::Probe {
+            window: verbatim_model::WindowHandle::of::<1>(),
+            thread: fixtures::thread(1),
+            answer: verbatim_model::objects::ProviderAnswer::Provider,
+            began_us: 0,
+        }),
+        ..fixtures::checked()
+    };
+    let focus = ListenerTell::UiaFocus(sim::focus_of(1, 1, Some(checked)));
     let told = sim::judged(focus);
     wake(
         &mut reducer,

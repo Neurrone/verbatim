@@ -4,6 +4,8 @@
 //! and the retake, once a listener is replaced or changes its rules. Each reads
 //! the object alone; its ancestors are read at its job's turn.
 
+use std::sync::Arc;
+
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Backend, Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::Redirect;
@@ -20,6 +22,7 @@ use crate::machinery::queue::last_focus::{
     CaretEvents, CaretTarget, JoinRule, LastQueuedFocus, QueuedObject,
 };
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
+use crate::machinery::rules::Generation;
 use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 
 /// NVDA's `_setInitialFocus`: nothing when a focus is committed; otherwise the
@@ -258,8 +261,12 @@ impl AskedAs {
         cx: &mut Cx,
         found: Result<FocusWindowRead, WorkFailed>,
     ) -> Result<Self, NoObject> {
-        let (facts, program) = match found.map_err(NoObject::Failed)? {
-            FocusWindowRead::Program { facts, program } => (facts, program),
+        let (facts, program, owner) = match found.map_err(NoObject::Failed)? {
+            FocusWindowRead::Program {
+                facts,
+                program,
+                owner,
+            } => (facts, program, owner),
             FocusWindowRead::Desktop(window)
             | FocusWindowRead::Ghost {
                 window,
@@ -271,9 +278,11 @@ impl AskedAs {
         };
         // Recorded as the drain records the program of an event's window.
         let program = cx.with(true, |shared| shared.program_read(program.key));
-        let about = Thing::in_window(&Ok(Some(facts.clone())), program);
-        let of = (facts.window.handle, Some(facts.as_ref()));
-        let api = window_api(cx, &about, of).await.map_err(NoObject::Unread)?;
+        let about = Thing::in_window(&facts, program, owner);
+        let rules = in_force(cx);
+        let api = window_api(cx, &about, &facts, &rules)
+            .await
+            .map_err(NoObject::Unread)?;
         Ok(Self::Object(facts, about, api))
     }
 }
@@ -294,12 +303,24 @@ async fn object_in(cx: &mut Cx, window: Result<FocusWindowRead, WorkFailed>) -> 
         .ask_prepared(about, asked)
         .await
         .map_err(NoObject::Unread)?;
+    let rules = in_force(cx);
     let caret = match api {
-        Backend::Uia => CaretTarget::of_element(&object.read.of_element(), Some(&object.window)),
+        Backend::Uia => {
+            let window = &object.window;
+            // The read asks for no control id: Core knows this window's alone.
+            let id = (window.handle == handle).then_some(facts.window.control_id);
+            let class = object.read.of_element(rules.on(window.program.name()), id);
+            CaretTarget::of_element(&class, Some(window))
+        }
         Backend::Msaa => CaretTarget::of_object(&object.node),
     };
     let queued = QueuedObject::of(&object, root, caret);
     Ok((object, queued, Served::Api(api)))
+}
+
+/// The rules in force, by which what no event brought is judged.
+fn in_force(cx: &Cx) -> Arc<Generation> {
+    cx.with(false, |shared| Arc::clone(shared.core.rules.newest()))
 }
 
 /// The object by which MSAA's focus in `window` is reached, down its chain of

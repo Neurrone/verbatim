@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 use verbatim_model::act::Act;
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{Program, RequestNumber, Time};
+use verbatim_protocol::peer::{Program, ProgramOf, RequestNumber, Time};
 
 /// Work a job waits for with [`Cx::blocking`](crate::Cx::blocking).
 pub trait Blocking: Send + 'static {
@@ -274,6 +274,8 @@ pub enum FocusWindowRead {
         facts: Box<WindowFacts>,
         /// The program serving it.
         program: Program,
+        /// The program it is of.
+        owner: ProgramOf,
     },
     /// The window found went before its facts were read.
     Gone,
@@ -295,6 +297,8 @@ pub enum WindowRead {
         facts: Box<WindowFacts>,
         /// The program that serves it.
         program: Program,
+        /// The program it is of, by which the rules on it are chosen.
+        owner: ProgramOf,
     },
     /// A window Windows reports hung, or that a ghost stands in for, whose
     /// events NVDA drops as it makes their objects

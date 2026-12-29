@@ -4,6 +4,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::{PropertyRead, PropertyReads};
 
 use super::*;
+use crate::machinery::rules::Generation;
 
 /// A cell that gives no span spans one row and one column
 /// (`NVDAObjects/UIA/__init__.py` 2252 to 2256 and 2289 to 2293).
@@ -53,7 +54,7 @@ fn an_items_view_item_is_kept_with_no_value() {
             }),
         });
         let read = R::parse(PropertyReads(reads.collect())).expect("every property");
-        let (kept, _, _) = read.split(None, api);
+        let (kept, _, _) = read.split(None, api, Generation::none().on(None));
         kept.value().expect("read").cloned()
     }
     let value = Some("readme.txt".to_owned());

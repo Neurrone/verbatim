@@ -357,7 +357,8 @@ fn an_ia2_objects_msaa_caret_events_are_refused() {
 /// What a caret target is judged from: the text pattern, the role, and the
 /// class name, the window's class and the automation id.
 fn element(text: bool, role: Option<Role>, names: [Option<&str>; 3]) -> ClassRead {
-    let [class_name, window_class, automation_id] = names.map(|name| name.map(str::to_owned));
+    let [class_name, _, automation_id] = names.map(|name| name.map(str::to_owned));
+    let window_class = names[1].map(crate::machinery::rules::Generation::unruled);
     let uia = UiaFacts::new(Some(text), class_name, automation_id, None, None);
     ClassRead::new(NodeApi::Uia, role, window_class, uia, None, None, None)
 }

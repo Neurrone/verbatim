@@ -40,10 +40,10 @@ enum Return {
 
 /// [`WINDOW`], of `class`, as `program`'s.
 fn found(class: &str, program: crate::AppOutpost) -> WindowRead {
-    WindowRead::Found {
-        facts: fixtures::window_of_class(WINDOW, class),
-        program: crate::tests::rig::named(ProcessKey::Run(program.run())),
-    }
+    crate::tests::rig::found(
+        fixtures::window_of_class(WINDOW, class),
+        crate::tests::rig::named(ProcessKey::Run(program.run())),
+    )
 }
 
 /// The listener tells of `kind` on another object of [`WINDOW`], whose
@@ -247,7 +247,7 @@ const TRIES: [(&str, Tried, &str, Return); 32] = [
             let mut facts = fixtures::window_of_class(WINDOW, "Edit");
             put_behind(&mut facts);
             let program = crate::tests::rig::named(ProcessKey::Run(APP.run()));
-            let behind = WindowRead::Found { facts, program };
+            let behind = crate::tests::rig::found(facts, program);
             told(rig, EventKind::MsaaFocus, Some(behind)).nothing();
         },
         "refused Acceptance(Unrelated)",
@@ -273,9 +273,12 @@ const TRIES: [(&str, Tried, &str, Return); 32] = [
         "a focus in a child window of an SDM window",
         |rig| {
             let mut facts = fixtures::window_of_class(WINDOW, "Edit");
-            facts.parent_class = Some(Class::of("bosa_sdm_msword"));
+            facts.parent = Some(verbatim_protocol::peer::window::ParentWindow {
+                class: Class::of("bosa_sdm_msword"),
+                control_id: 0,
+            });
             let program = crate::tests::rig::named(ProcessKey::Run(APP.run()));
-            let inside = WindowRead::Found { facts, program };
+            let inside = crate::tests::rig::found(facts, program);
             let itself = win(EventKind::MsaaFocus, client(0));
             told_on(rig, itself, Some(inside)).nothing();
         },

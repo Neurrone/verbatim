@@ -12,7 +12,9 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::of_msaa_event;
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{NotRead, ProcessKey, Program, Time, Unanswered, WinEvent};
+use verbatim_protocol::peer::{
+    NotRead, ProcessKey, Program, ProgramOf, Time, Unanswered, WinEvent,
+};
 
 use super::acceptance::{Acceptance, Background, Requested, WhyNot, accept_read};
 use super::cx::Cx;
@@ -299,6 +301,7 @@ struct Fake {
 struct Seen {
     facts: Box<WindowFacts>,
     program: ProcessKey,
+    owner: ProgramOf,
     hung: bool,
 }
 
@@ -306,21 +309,27 @@ impl Seen {
     /// What the drain read of the window of `ids`, `None` for one with no
     /// program that is there.
     fn of(reads: &BTreeMap<WindowHandle, WindowRead>, ids: MsaaIds) -> Option<Self> {
-        let (facts, program, hung) = match reads.get(&ids.window)? {
-            WindowRead::Found { facts, program } => (facts, program, false),
-            WindowRead::Hung { facts, program } => (facts, program, true),
+        let (facts, program, owner, hung) = match reads.get(&ids.window)? {
+            WindowRead::Found {
+                facts,
+                program,
+                owner,
+            } => (facts, program, owner.clone(), false),
+            // No rule judges it: its events are dropped.
+            WindowRead::Hung { facts, program } => (facts, program, ProgramOf::NotRead, true),
             WindowRead::Ignored | WindowRead::Unserved | WindowRead::Gone => return None,
         };
         Some(Self {
             facts: facts.clone(),
             program: program.key,
+            owner,
             hung,
         })
     }
 
     /// The program's object in this window, which no reader keeps.
     fn thing(&self) -> Thing {
-        Thing::in_window(&Ok(Some(self.facts.clone())), self.program)
+        Thing::in_window(&self.facts, self.program, self.owner.clone())
     }
 }
 
@@ -377,9 +386,14 @@ async fn read_windows(
                 name,
             };
             let named = |read| match read {
-                WindowRead::Found { facts, program } => WindowRead::Found {
+                WindowRead::Found {
+                    facts,
+                    program,
+                    owner,
+                } => WindowRead::Found {
                     facts,
                     program: recorded(program),
+                    owner,
                 },
                 WindowRead::Hung { facts, program } => WindowRead::Hung {
                     facts,
@@ -559,11 +573,14 @@ async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
             .and_then(verbatim_model::class::Class::name)
             .is_some_and(|name| name.starts_with("bosa_sdm"))
     };
-    if ids.child == 0 && !sdm(Some(&facts.window.class)) && sdm(facts.parent_class.as_ref()) {
+    if ids.child == 0
+        && !sdm(Some(&facts.window.class))
+        && sdm(facts.parent.as_ref().map(|parent| &parent.class))
+    {
         return Candidate::Refused(Refusal::Sdm);
     }
-    let told = (ids, Some(&**facts), seen.thing());
-    focus::candidate(cx, told, Tests::Focus, Redirect::ListChild).await
+    let told = (ids, &**facts, seen.thing());
+    focus::candidate(cx, told, &heard.rules(), Tests::Focus, Redirect::ListChild).await
 }
 
 /// NVDA's `processForegroundWinEvent` (`IAccessibleHandler/__init__.py`
@@ -583,8 +600,8 @@ async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
     if let Some(why) = dropped {
         return Candidate::Refused(why);
     }
-    let told = (ids, Some(&*seen.facts), seen.thing());
-    focus::candidate(cx, told, Tests::Forced, Redirect::No).await
+    let told = (ids, &*seen.facts, seen.thing());
+    focus::candidate(cx, told, &heard.rules(), Tests::Forced, Redirect::No).await
 }
 
 /// NVDA's handling of an accepted event that closes a run
@@ -670,7 +687,7 @@ async fn other(
         Some(Refusal::Cursor)
     } else {
         let about = seen.thing();
-        match focus::window_api(cx, &about, (ids.window, Some(&seen.facts))).await {
+        match focus::window_api(cx, &about, &seen.facts, &heard.rules()).await {
             Ok(Backend::Msaa) => None,
             Ok(Backend::Uia) => Some(Refusal::UiaWindow),
             Err(why) => Some(Refusal::Unread(why)),
@@ -733,22 +750,23 @@ async fn menu_start(
         return hung(cx, fake, seen, (teller, reported));
     }
     let ids = fake.tell().ids;
-    let told = (ids, Some(&*seen.facts), seen.thing());
-    let ended = match focus::candidate(cx, told, Tests::MenuStart, Redirect::No).await {
-        Candidate::Valid(node, object) => {
-            let rule = JoinRule::Unjudged;
-            let joining = Joining::Drawn {
-                rule,
-                object,
-                node,
-                event: Some(fake.tell().event.kind()),
-            };
-            let joined = cx.with(true, |shared| shared.join_focus(joining, fake.cause()));
-            joined.err()
-        }
-        Candidate::Repeat => Some(Decision::Repeat),
-        Candidate::Refused(why) => Some(Decision::Refused(why)),
-    };
+    let told = (ids, &*seen.facts, seen.thing());
+    let ended =
+        match focus::candidate(cx, told, &fake.rules(), Tests::MenuStart, Redirect::No).await {
+            Candidate::Valid(node, object) => {
+                let rule = JoinRule::Unjudged;
+                let joining = Joining::Drawn {
+                    rule,
+                    object,
+                    node,
+                    event: Some(fake.tell().event.kind()),
+                };
+                let joined = cx.with(true, |shared| shared.join_focus(joining, fake.cause()));
+                joined.err()
+            }
+            Candidate::Repeat => Some(Decision::Repeat),
+            Candidate::Refused(why) => Some(Decision::Refused(why)),
+        };
     if let Some(ended) = ended {
         cx.with(false, |shared| refused(shared, fake, ended));
     }

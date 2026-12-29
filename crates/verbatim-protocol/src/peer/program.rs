@@ -170,6 +170,18 @@ pub enum ProgramOf {
     NotRead,
 }
 
+impl ProgramOf {
+    /// Its name, by which rules are narrowed to it: `None` for one that was not
+    /// read, or has none.
+    #[must_use]
+    pub const fn name(&self) -> Option<&ProgramName> {
+        match self {
+            Self::Owner(program) => program.name.read(),
+            Self::Unreadable | Self::NotRead => None,
+        }
+    }
+}
+
 /// The nearest window of a node an answer read, with the facts a request on
 /// the node names it by: the reader reads them from Windows, with no call
 /// into the application.

@@ -3,15 +3,17 @@
 use verbatim_model::property::{Property, props};
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, NodeApi, UiaEvent, tell};
+use verbatim_rule_matcher::SeenClass;
 
 use super::run::{kept, kept_behaviours, reported};
 use super::{Bare, DescriptionChange, NameChange, Notification, On, StateChange, ValueChange};
 use crate::features::announcement::Presented;
 use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::cx::Cx;
-use crate::machinery::event::{Event, Said};
+use crate::machinery::event::{Event, EventObject, Said};
 use crate::machinery::events::{self, Ended, Start};
 use crate::machinery::named::{ChangedProperty, Named};
+use crate::machinery::rules::ProgramRules;
 use crate::objects::behaviours::{self, ClassRead, Judged, Rules, UiaFacts};
 
 /// What a tell's kind becomes.
@@ -90,7 +92,7 @@ fn told_presented(cx: &Cx, event: &Event<On>) -> Option<(Presented, Judged)> {
         return Some(kept);
     }
     let rules = Rules::loaded();
-    let behaviours = chosen_told(event.window(), event.cached(), &rules)?;
+    let behaviours = chosen_told(event.window(), event.cached(), seen_by(event), &rules)?;
     let read = role_told(event.cached());
     let presented = Presented::of(&read, None, &Placed::TOLD, behaviours, &rules);
     Some((presented, behaviours))
@@ -100,20 +102,32 @@ fn told_presented(cx: &Cx, event: &Event<On>) -> Option<(Presented, Judged)> {
 /// about: a focus-ancestry entry's, kept since its commit, or any other's,
 /// chosen from the values its tell carries; `None` as [`chosen_told`].
 fn told_behaviours(cx: &Cx, event: &Event<On>) -> Option<Judged> {
-    kept_behaviours(cx, event.object().ancestry_entry())
-        .or_else(|| chosen_told(event.window(), event.cached(), &Rules::loaded()))
+    kept_behaviours(cx, event.object().ancestry_entry()).or_else(|| {
+        chosen_told(
+            event.window(),
+            event.cached(),
+            seen_by(event),
+            &Rules::loaded(),
+        )
+    })
 }
 
 /// The behaviours of a control outside the focus ancestry, chosen from the
 /// values `told` with it, which every UI Automation kind caches as NVDA's
 /// base cache request has them (`UIAHandler/__init__.py` 61 to 74 and 548 to
-/// 555), and from the class of its tell's `window`: unread when the tell's
+/// 555), and from the class its tell's `window` is seen as by
+/// `seen_by`: unread when the tell's
 /// kind caches not all of them, as an MSAA event's caches nothing, or
 /// its window's walk failed. `None` when the event is given up
 /// ([`Unclassed::Failed`]).
-pub(crate) fn chosen_told(window: &TellWindow, told: &Cached, rules: &Rules<'_>) -> Option<Judged> {
+pub(crate) fn chosen_told(
+    window: &TellWindow,
+    told: &Cached,
+    seen_by: ProgramRules<'_>,
+    rules: &Rules<'_>,
+) -> Option<Judged> {
     let window_class = match window {
-        Ok(Some(facts)) => facts.window.class.name().map(str::to_owned),
+        Ok(Some(facts)) => seen_by.seen(&facts.window.class, Some(facts.window.control_id)),
         Ok(None) => None,
         Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
             return Some(Judged::UNREAD);
@@ -124,6 +138,21 @@ pub(crate) fn chosen_told(window: &TellWindow, told: &Cached, rules: &Rules<'_>)
         Err(Unclassed::Uncached) => Some(Judged::UNREAD),
         Err(Unclassed::Failed) => None,
     }
+}
+
+/// The rules a told event was judged by, on the program its control's window is
+/// of: its element's placed window says which, and an element the reader keeps
+/// nothing for names none.
+fn seen_by(event: &Event<On>) -> ProgramRules<'_> {
+    let window = match event.object() {
+        On::Element(EventObject::Element(element)) => element.token().object().window(),
+        On::Element(EventObject::Followed(_) | EventObject::Msaa(_))
+        | On::Focus(_)
+        | On::Ancestor(_) => None,
+    };
+    event
+        .generation()
+        .on(window.and_then(|window| window.program.name()))
 }
 
 /// Why an element cannot be told apart from its tell.
@@ -139,13 +168,13 @@ pub(crate) enum Unclassed {
 }
 
 /// What an element is told apart by, from the values `told` with it and its
-/// window's class.
+/// window's class as it is seen.
 ///
 /// # Errors
 ///
 /// [`Unclassed`].
 pub(crate) fn class_cached(
-    window_class: Option<String>,
+    window_class: Option<SeenClass>,
     told: &Cached,
 ) -> Result<ClassRead, Unclassed> {
     // The role may be judged with no control type, as a dialog's is.

@@ -12,6 +12,7 @@ use verbatim_rule_types::{
 use crate::absence::{Absence, Tested, is_only_absence, split};
 use crate::action::{OnWindow, Subject, is_event_word, kind_with};
 use crate::advice::{by_one_of_identifying, denial, denied_child, outside};
+use crate::built_in::seen_by_built_in_rules;
 use crate::denial::{denies_one, only_denied};
 use crate::level::{Atom, Level};
 use crate::moment::Moment;
@@ -619,7 +620,8 @@ impl MatchParser<'_, '_> {
             // Only a whole name can be known never to match.
             let TextTest::Is(names) = test else { continue };
             for name in names.iter() {
-                let seen = verbatim_window_classes::normalize(name);
+                let window = seen_by_built_in_rules(name);
+                let Some(seen) = window.name() else { continue };
                 if seen != name {
                     let reason = format!(
                         "\"{name}\" never matches, since a built-in rule renames that class; \

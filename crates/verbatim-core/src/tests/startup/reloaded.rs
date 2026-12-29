@@ -15,7 +15,7 @@ use verbatim_rule_types::{
 };
 
 use super::super::control::{answered as given, await_idle};
-use super::super::rig::{Did, Rig};
+use super::super::rig::{Did, Rig, rigs_module};
 use super::super::saved::{restoring, saved};
 use super::super::{APP, drain, inputs};
 use super::replaced::{after_a_focus_moved_unheard, found, ready, relaunched};
@@ -98,8 +98,15 @@ fn reads(rig: &mut Rig, modules: BuiltInModules) -> Did {
     rig.step(Input::ModulesRead(ticket, modules))
 }
 
-fn listed(modules: impl IntoIterator<Item = ReadModule>) -> BuiltInModules {
+/// The folder that holds `modules` alone.
+fn only(modules: impl IntoIterator<Item = ReadModule>) -> BuiltInModules {
     BuiltInModules::Listed(modules.into_iter().collect())
+}
+
+/// The folder that holds `modules`, and the rig's own as it was at the start,
+/// by whose rules the windows of these tests are read.
+fn listed(modules: impl IntoIterator<Item = ReadModule>) -> BuiltInModules {
+    only(modules.into_iter().chain([rigs_module()]))
 }
 
 fn number(number: u64) -> RulesGeneration {
@@ -196,7 +203,8 @@ fn a_reload_is_answered_once_the_listener_uses_it() {
         (true, vec![READS.to_owned()])
     );
     let (generation, modules) = done(&answers);
-    assert_eq!((generation, modules.len()), (2, 1));
+    let modules: Vec<&str> = modules.iter().map(|it| it.module.as_str()).collect();
+    assert_eq!((generation, &modules[..]), (2, &["Excel", "rig"][..]));
     assert!(holds_first(&rig));
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
     let same = drain::ids(9, -4, 5);
@@ -428,7 +436,7 @@ fn each_modules_outcome_is_told_and_those_that_changed_are_said() {
     let mut rig = Rig::new();
     let _answers = asks(&mut rig);
     let first = ["Bad", "Changed", "Gone", "Same"].map(|name| good(name, "a"));
-    let _asserted_by_its_answer = reads(&mut rig, listed(first)).all();
+    let _asserted_by_its_answer = reads(&mut rig, only(first)).all();
 
     let loaded = || ReloadOutcome::Loaded {
         rule_count: 1,
@@ -467,7 +475,7 @@ fn each_modules_outcome_is_told_and_those_that_changed_are_said() {
         good("Changed", "b"),
         good("Same", "a"),
     ];
-    let _asserted_by_its_answer = reads(&mut rig, listed(second)).all();
+    let _asserted_by_its_answer = reads(&mut rig, only(second)).all();
     assert_eq!(
         shown(&answers),
         pairs(&[
@@ -491,16 +499,16 @@ fn each_modules_outcome_is_told_and_those_that_changed_are_said() {
 
     let answers = asks_named(&mut rig, "same");
     let third = [good("Changed", "c"), good("Same", "a")];
-    let _asserted_by_its_answer = reads(&mut rig, listed(third)).all();
+    let _asserted_by_its_answer = reads(&mut rig, only(third)).all();
     assert_eq!(shown(&answers), pairs(&[("Same", "loaded")]));
     assert!(owed(&mut rig).contains("ModuleReloaded(\"Same\")"));
     assert_eq!(newest(&rig), number(3));
 
     let answers = asks_named(&mut rig, "None");
-    let _asserted_by_its_answer = reads(&mut rig, listed([])).all();
+    let _asserted_by_its_answer = reads(&mut rig, only([])).all();
     assert_eq!(shown(&answers), pairs(&[("None", "1 refused, runs false")]));
     let answers = asks_named(&mut rig, "Added");
-    let _asserted_by_its_answer = reads(&mut rig, listed([])).all();
+    let _asserted_by_its_answer = reads(&mut rig, only([])).all();
     assert_eq!(shown(&answers), pairs(&[("Added", "removed")]));
     assert_eq!(rig.read(|core| core.rules.newest().count()), 3);
 }

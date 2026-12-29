@@ -14,7 +14,7 @@
 use verbatim_model::Role;
 use verbatim_model::objects::EventIds;
 use verbatim_protocol::peer::NodeApi;
-use verbatim_window_classes as class;
+use verbatim_rule_matcher::SeenClass;
 
 use super::iaccessible::web;
 use super::{iaccessible, uia, window};
@@ -248,8 +248,9 @@ pub struct ClassRead {
     api: NodeApi,
     /// Its role.
     role: Option<Role>,
-    /// Its nearest window's class, as read.
-    window_class: Option<String>,
+    /// The class its nearest window is seen as by the rules of extensions, `None`
+    /// where its real one was not read.
+    window_class: Option<SeenClass>,
     /// What only UI Automation answers of it.
     uia: UiaFacts,
     /// The MSAA object it is, as its identity holds it: `None` for an element,
@@ -316,7 +317,7 @@ impl ClassRead {
     pub(crate) const fn new(
         api: NodeApi,
         role: Option<Role>,
-        window_class: Option<String>,
+        window_class: Option<SeenClass>,
         uia: UiaFacts,
         msaa: Option<EventIds>,
         client_children: Option<u32>,
@@ -385,9 +386,9 @@ impl ClassRead {
         self.role
     }
 
-    /// Its nearest window's class, as read.
+    /// The class its nearest window is seen as.
     pub(crate) fn window_class(&self) -> Option<&str> {
-        self.window_class.as_deref()
+        self.window_class.as_ref()?.name()
     }
 
     /// Whether it has a UI Automation text pattern.
@@ -405,7 +406,7 @@ impl ClassRead {
         const WORD: Option<&str> = Some("_WwG");
         let content = self.uia.automation_id.as_deref();
         let named = self.uia.class_name.as_deref() == WORD
-            || self.window_class.as_deref() == WORD
+            || self.window_class() == WORD
             || content.is_some_and(|id| id.starts_with("UIA_AutomationId_Word_Content"));
         self.uia.text_pattern == Some(true) && named && self.role == Some(Role::Document)
     }
@@ -416,7 +417,7 @@ impl ClassRead {
     /// 1273 and 1452 to 1474).
     pub(super) fn takes_text_changes(&self) -> bool {
         self.is_word_document()
-            || self.window_class.as_deref() == Some("ConsoleWindowClass")
+            || self.window_class() == Some("ConsoleWindowClass")
             || matches!(
                 self.uia.class_name.as_deref(),
                 Some("TermControl" | "WPFTermControl")
@@ -501,7 +502,7 @@ pub fn of(read: &ClassRead, rules: &Rules<'_>) -> Behaviours {
 #[must_use]
 pub fn choose(read: &ClassRead) -> Behaviours {
     let mut chosen = Behaviours::NONE;
-    let window_class = read.window_class.as_deref().map(class::normalize);
+    let window_class = read.window_class();
     uia::choose(read, &mut chosen);
     if is_dialog(read.role) {
         chosen.add(Is::Dialog);

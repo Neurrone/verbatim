@@ -10,6 +10,7 @@ use super::{
 };
 use crate::features::announcement::{Change, Presented, Rewrite};
 use crate::features::{FocusRead, FocusReadFields, Placed};
+use crate::machinery::rules::Generation;
 
 fn set(behaviours: &[Is]) -> Behaviours {
     behaviours.iter().copied().collect()
@@ -17,7 +18,7 @@ fn set(behaviours: &[Is]) -> Behaviours {
 
 fn class(role: Role, window_class: &str, text_pattern: Option<bool>) -> ClassRead {
     ClassRead {
-        window_class: Some(window_class.to_owned()),
+        window_class: Some(Generation::unruled(window_class)),
         uia: UiaFacts::new(text_pattern, None, None, None, None),
         ..ClassRead::of_role(NodeApi::Uia, Some(role))
     }
@@ -37,7 +38,7 @@ fn msaa_of(api: NodeApi, role: Role, window_class: &str, object: i32, child: i32
         child,
     };
     ClassRead {
-        window_class: Some(window_class.to_owned()),
+        window_class: Some(Generation::unruled(window_class)),
         msaa: Some(ids.event_ids()),
         ..ClassRead::of_role(api, Some(role))
     }
@@ -194,11 +195,6 @@ fn a_text_pattern_with_navigable_text_is_an_edit_field_and_a_win32_tree_views_it
         chosen(Role::MenuItem, "SysTreeView32", None),
         set(&[Is::TreeViewItem])
     );
-    let windows_forms = "WindowsForms10.SysTreeView32.app.0.1";
-    assert_eq!(
-        chosen(Role::TreeItem, windows_forms, None),
-        set(&[Is::TreeViewItem])
-    );
     assert_eq!(chosen(Role::TreeItem, "QWidget", None), Behaviours::NONE);
     assert_eq!(chosen(Role::List, "SysTreeView32", None), Behaviours::NONE);
 }
@@ -212,19 +208,15 @@ fn the_client_object_of_an_edit_or_rich_edit_window_is_an_edit_field() {
     let edit = set(&[Is::EditableText, Is::SelectionDetected]);
     for window in [
         "Edit",
-        "WindowsForms10.EDIT.app.0.34f5582_r6_ad1",
-        "TEdit",
-        "RICHEDIT",
-        "RichEdit20W",
-        "WindowsForms10.RichEdit20W.app.0.1",
+        "RichEdit",
+        "RichEdit20",
         "REComboBox20W",
         "RICHEDIT50W",
-        "RICHEDIT60W",
     ] {
         let client = msaa(Role::EditableText, window, CLIENT, 0);
         assert_eq!(super::choose(&client), edit, "{window}");
     }
-    let forms = "WindowsForms10.EDIT.app.0.34f5582_r6_ad1";
+    let forms = "Edit";
     // The parts of a Windows Forms text box's window that share its
     // class in MSAA: the window's own object, its vertical scroll bar
     // and that bar's line up button.
@@ -239,7 +231,7 @@ fn the_client_object_of_an_edit_or_rich_edit_window_is_an_edit_field() {
     let child = msaa(Role::EditableText, "Edit", CLIENT, 1);
     let element = class(Role::EditableText, "Edit", None);
     let unaddressed = ClassRead {
-        window_class: Some("Edit".to_owned()),
+        window_class: Some(Generation::unruled("Edit")),
         ..ClassRead::of_role(NodeApi::Msaa, Some(Role::EditableText))
     };
     for other in [child, element, unaddressed] {

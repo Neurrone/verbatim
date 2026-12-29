@@ -11,7 +11,6 @@ pub(super) mod web;
 
 use verbatim_model::Role;
 use verbatim_model::objects::{EventIds, objid};
-use verbatim_window_classes as class;
 
 use super::behaviours::{Behaviours, ClassRead, Is};
 use super::window;
@@ -19,7 +18,7 @@ use crate::features::announcement::Presented;
 
 /// MSAA's `findOverlayClasses` (581 to 777), after UI Automation's and the
 /// dialog's by role (`objects::behaviours`). `window_class` is the
-/// control's window's class normalized.
+/// class the control's window is seen as.
 // TODO(port): Java, unfocusable containers and IAccessible2 text (582 to
 // 595), the rest of the static map, the special cases after it (621 to
 // 757) and the window roots (759 to 771).
@@ -27,10 +26,9 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
     // 599 to 619, by `_staticMap` (2840; its entries 2867 and 2868): a Win32
     // tree view's items.
     // NVDA reads a `SysTreeView32` window only through MSAA
-    // (`badUIAWindowClassNames`, `UIAHandler/__init__.py` 109 to 112), as
-    // `verbatim_window_classes::BAD` has Verbatim read it, so the class names
-    // the API.
-    if read.window_class().map(class::normalize) == Some("SysTreeView32")
+    // (`badUIAWindowClassNames`, `UIAHandler/__init__.py` 109 to 112), as a
+    // built-in rule has Verbatim read it, so the class names the API.
+    if window_class == Some("SysTreeView32")
         && matches!(read.role(), Some(Role::TreeItem | Role::MenuItem))
     {
         chosen.add(Is::TreeViewItem);

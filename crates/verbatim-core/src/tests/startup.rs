@@ -102,10 +102,10 @@ fn a_console_whose_host_is_unread_gives_no_object() {
 pub(super) fn program(class: &str) -> FocusWindowRead {
     let mut facts = under_top(9);
     facts.window.class = verbatim_model::class::Class::of(class);
-    FocusWindowRead::Program {
+    crate::tests::rig::in_front(
         facts,
-        program: crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
-    }
+        crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
+    )
 }
 
 /// Core with its children up, its listener's filters set and its hook
@@ -305,6 +305,16 @@ fn a_module_that_failed_is_said_after_the_recordings_announcement() {
             announcement: Some(verbatim_model::Message::RecordingEnabled),
             modules,
             ..crate::ReducerStart::of_test()
+        });
+        // With no rule on it, its window's provider decides.
+        rig.read(|core| {
+            let probe = verbatim_model::objects::Probe {
+                window: WindowHandle::of::<9>(),
+                thread: super::drain::under_top(9).window.thread,
+                answer: verbatim_model::objects::ProviderAnswer::Provider,
+                began_us: 0,
+            };
+            core.verdicts.write(Some(probe), core.now);
         });
         assert_eq!(rig.read(|core| core.rules.newest().count()), held);
         rig.listening();

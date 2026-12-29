@@ -108,7 +108,7 @@ fn facts(
     let [to_front, owner_to_front, to_active] = stands;
     Box::new(WindowFacts {
         window: facet(window, PROCESS),
-        parent_class: None,
+        parent: None,
         root: facet(root, root_process),
         root_owner: facet(root, root_process),
         topmost: Topmost::Neither,

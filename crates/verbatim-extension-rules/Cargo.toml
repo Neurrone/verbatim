@@ -9,14 +9,13 @@ license.workspace = true
 [dependencies]
 toml.workspace = true
 verbatim-model.workspace = true
+verbatim-rule-matcher.workspace = true
 verbatim-rule-types.workspace = true
-verbatim-window-classes.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 serde.workspace = true
 serde_json.workspace = true
-verbatim-rule-matcher.workspace = true
 
 [lints]
 workspace = true

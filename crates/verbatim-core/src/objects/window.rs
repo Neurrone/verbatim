@@ -8,7 +8,7 @@ use super::behaviours::{Behaviours, Is};
 use crate::features::announcement::{Name, Presented};
 
 /// The window's choice for any control: the desktop window, whatever reads
-/// it (138 to 139). `window_class` is normalized.
+/// it (138 to 139). `window_class` is the class it is seen as.
 // TODO(port): a UI Automation window element's (`UIA/__init__.py` 1493
 // to 1506), as of a `REComboBox20W` window with no text pattern.
 pub(super) fn choose(window_class: Option<&str>, chosen: &mut Behaviours) {
@@ -18,7 +18,7 @@ pub(super) fn choose(window_class: Option<&str>, chosen: &mut Behaviours) {
 }
 
 /// The window's choice for a client object, which MSAA hands it
-/// ([`iaccessible`](super::iaccessible)). `window_class` is normalized.
+/// ([`iaccessible`](super::iaccessible)). `window_class` is the class it is seen as.
 /// `Edit`, `RichEdit`, `RichEdit20` and `RICHEDIT50W` are read only through
 /// MSAA (`class::BAD`).
 // TODO(port): `Scintilla`, `AkelEdit` and `EXCEL7`; a windowless rich edit's

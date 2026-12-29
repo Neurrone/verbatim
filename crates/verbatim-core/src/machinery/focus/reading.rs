@@ -15,7 +15,7 @@ use super::{Commit, Instance, NodeFound, Ran, commit_and_run, corrected, left_of
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
-use crate::machinery::object::{self, Control};
+use crate::machinery::object::Control;
 use crate::machinery::reducer::Decision;
 use crate::machinery::thing::Thing;
 
@@ -72,7 +72,6 @@ pub(super) async fn read_and_commit(
     // Whether this commit tried ran the committed focus's waiting watch
     // items: once per commit tried, as in `gain_element`.
     let mut pumped = false;
-    let own = cx.read(object::own);
     loop {
         let held = cx.read(|core| core.focus.held());
         let mut plan = Plan::new();
@@ -89,7 +88,7 @@ pub(super) async fn read_and_commit(
         if let Some(why) = found.read.unmade() {
             return Err(why.into());
         }
-        let focus = Control::of(found, own);
+        let focus = Control::of(found, cx);
         if let Some(last) = may_repeat
             && cx.with(true, |shared| {
                 shared.core.focus.repeated(last, (instance, &focus))
@@ -108,7 +107,7 @@ pub(super) async fn read_and_commit(
         let mut end = ancestry.end;
         let walked = ancestry.nodes.into_iter().map(|found| {
             let node = Kept::Node(found.node.clone());
-            (Control::of(found, own), node)
+            (Control::of(found, cx), node)
         });
         let mut walked: Vec<_> = walked.collect();
         // A plain focus below another window is only a hung window's, read by
@@ -164,7 +163,6 @@ async fn plain_above(
     walked: &mut Vec<(Control, Kept)>,
     mut end: CrossingWalkEnd,
 ) -> Result<Option<CrossingWalkEnd>, GaveUp> {
-    let own = cx.read(object::own);
     while let CrossingWalkEnd::PlainFrom(window) = end {
         let Some(left) = left_of(MOST_ANCESTORS, walked.len()) else {
             return Ok(Some(CrossingWalkEnd::Most));
@@ -187,7 +185,7 @@ async fn plain_above(
         end = match both {
             Ok((found, above)) => {
                 let node = Kept::Node(found.node.clone());
-                walked.push((Control::of(found, own), node));
+                walked.push((Control::of(found, cx), node));
                 above
             }
             // A window gone since ends the chain, as a parent not read does.

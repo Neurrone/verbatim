@@ -196,6 +196,11 @@ impl<O> Event<O> {
         self.program
     }
 
+    /// The rules it is judged by.
+    pub(crate) fn generation(&self) -> &Generation {
+        &self.rules
+    }
+
     /// The window it is judged by, with the facts it is judged on.
     #[must_use]
     pub const fn window(&self) -> &TellWindow {

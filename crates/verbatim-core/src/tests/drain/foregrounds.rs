@@ -340,10 +340,7 @@ fn an_item_focused_again_after_another_windows_refused_foreground_is_said_again(
         facts: window(12, 12, 12),
         program: program.clone(),
     };
-    let behind = crate::WindowRead::Found {
-        facts: window(12, 12, TOP),
-        program,
-    };
+    let behind = crate::tests::rig::found(window(12, 12, TOP), program);
     for (read, refused) in [
         (hung, "refused Hung"),
         (behind, "refused Acceptance(Unrelated)"),
@@ -363,10 +360,10 @@ fn an_item_focused_again_after_its_own_windows_foreground_is_said_once() {
     let mut rig = Rig::listening_with(&[APP]);
     let said = item_focused(&mut rig, 20);
     assert_eq!(said, ["say Bin Selected 3 of 5"]);
-    let own = crate::WindowRead::Found {
-        facts: under_top(TOP),
-        program: crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
-    };
+    let own = crate::tests::rig::found(
+        under_top(TOP),
+        crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
+    );
     refuses_foreground(&mut rig, TOP, Some(own), "refused FocusWithin");
     assert_eq!(item_focused(&mut rig, 21), [""; 0]);
     assert_eq!(rig.decided(), ["repeat"]);

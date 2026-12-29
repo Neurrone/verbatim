@@ -83,7 +83,7 @@ impl Rig {
         let reads = windows.into_iter().map(|facts| {
             let handle = facts.window.handle;
             let program = crate::tests::rig::named(ProcessKey::Run(fixtures::RUN));
-            (handle, crate::WindowRead::Found { facts, program })
+            (handle, crate::tests::rig::found(facts, program))
         });
         let done = crate::WorkDone::Acceptance(reads.collect());
         self.step(Input::worked(work, Some(done)))

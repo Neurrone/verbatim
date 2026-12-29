@@ -23,7 +23,6 @@ use super::rig::{Did, Rig};
 use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::NoObject;
-use crate::machinery::work::FocusWindowRead;
 
 /// One read of the focus or of an ancestor.
 const READ: &str = "ask 40 Read";
@@ -421,10 +420,10 @@ fn button(child: i32, number: u64) -> (NodeRead, i32, u64) {
 #[track_caller]
 fn in_containers() -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
-    rig.in_front = Some(FocusWindowRead::Program {
-        facts: fixtures::window_of_class(WINDOW, "#32770"),
-        program: crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
-    });
+    rig.in_front = Some(crate::tests::rig::in_front(
+        fixtures::window_of_class(WINDOW, "#32770"),
+        crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
+    ));
     let end = ReaderCrossingWalkEnd::Exhausted;
     commits(&mut rig, button(1, 20), containers(), end);
     assert_eq!(provider(&mut rig, false, 0), [READ]);

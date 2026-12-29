@@ -1,11 +1,7 @@
-//! Whether a UI Automation event other than a focus is queued as it arrives,
-//! and the API its window's class decides. A focus is judged where it joins
+//! Whether a UI Automation event other than a focus is queued as it arrives. A focus is judged where it joins
 //! ([`LastQueuedFocus`](crate::machinery::queue::last_focus::LastQueuedFocus)).
 
-use verbatim_model::Backend;
-use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{NoAnswer, UiaTell};
-use verbatim_window_classes::{UiaLists, by_classes};
 
 use crate::machinery::acceptance::{Acceptance, Background, Requested, should_accept};
 use crate::machinery::named::Named;
@@ -34,10 +30,4 @@ pub(in crate::machinery) fn judge_event(
         Acceptance::Accepted(_) => Ok(()),
         Acceptance::Refused(why) => Err(Decision::Refused(Refusal::Acceptance(why))),
     }
-}
-
-/// The API a told window's class decides, `None` when it decides none or
-/// the tell has no window.
-pub(in crate::machinery) fn class_backend(window: Option<&WindowFacts>) -> Option<Backend> {
-    window.and_then(|facts| by_classes(&facts.window.class, &facts.root.class, &UiaLists::DEFAULT))
 }

@@ -503,6 +503,7 @@ mod tests {
     use super::{AncestryEntry, Focus, Place, Reach};
     use crate::machinery::commands::AncestryNode;
     use crate::machinery::focus::{WhichControl, fixture_commit};
+    use crate::machinery::rules::Generation;
 
     /// A walk's ancestry is the commit's it was held from: a commit made since
     /// refuses it, so the job walks again.
@@ -510,7 +511,7 @@ mod tests {
     fn a_commit_refuses_an_ancestry_held_before_the_last_commit() {
         let one = |focus: &mut Focus| {
             fixture_commit(
-                (focus, crate::tests::OWN),
+                (focus, crate::tests::OWN, &Generation::none()),
                 (NodeApi::Uia, fixtures::window(1)),
                 Vec::new(),
             )
@@ -532,7 +533,7 @@ mod tests {
         let window = || (NodeApi::Window, fixtures::window(1));
         let mut focus = Focus::default();
         let commit = fixture_commit(
-            (&mut focus, crate::tests::OWN),
+            (&mut focus, crate::tests::OWN, &Generation::none()),
             window(),
             vec![window(), window()],
         );

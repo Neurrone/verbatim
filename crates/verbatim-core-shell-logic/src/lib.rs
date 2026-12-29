@@ -68,8 +68,11 @@ use verbatim_core::{
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
-use verbatim_protocol::peer::{AppName, PeerGeneration, ProcessRun, RequestNumber};
+use verbatim_protocol::peer::{
+    AppName, PeerGeneration, ProcessRun, Program, ProgramOf, RequestNumber,
+};
 use verbatim_reader_rules::answers::windows::{self as compose, Readability};
+use verbatim_reader_rules::event::owned_acceptance;
 use verbatim_reader_rules::platform::{Ancestor, PlainRead, ThreadWindows, WindowNow};
 use verbatim_windows_calls::api::{Missed, ProcessApi, WindowsApi, Witnessed};
 use verbatim_windows_calls::ended::{RunState, run_state};
@@ -163,6 +166,19 @@ impl<A: Witnessed> Composing<A> {
     }
 }
 
+impl<A: ProcessApi + Witnessed> Composing<A> {
+    /// The program of the process `owner`, which owns a window that the program
+    /// `serving` of the process `pid` serves. It is read only where the two
+    /// differ, as for a console's window.
+    fn owner(&mut self, owner: Pid, (pid, serving): (Pid, &Program)) -> Result<ProgramOf, A::Miss> {
+        if owner == pid {
+            return Ok(ProgramOf::Owner(serving.clone()));
+        }
+        let program = compose::program(&mut self.0, owner)?;
+        Ok(program.map_or(ProgramOf::Unreadable, ProgramOf::Owner))
+    }
+}
+
 impl<A: WindowsApi + Witnessed> Composing<A> {
     /// `window`, or the hung window it stands for when it is a ghost.
     fn judged(&mut self, window: WindowHandle) -> Result<WindowHandle, A::Miss> {
@@ -206,7 +222,7 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
         window: WindowHandle,
         ignored: &dyn Fn(Pid) -> bool,
     ) -> Result<WindowRead, A::Miss> {
-        let Some(facts) = verbatim_reader_rules::event::acceptance(self, window)? else {
+        let Some((facts, owner)) = owned_acceptance(self, window)? else {
             return Ok(WindowRead::Gone);
         };
         let served = |process| match process {
@@ -223,10 +239,13 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
         let Some(program) = compose::program(&mut self.0, pid)? else {
             return Ok(WindowRead::Unserved);
         };
-        Ok(if hung {
-            WindowRead::Hung { facts, program }
-        } else {
-            WindowRead::Found { facts, program }
+        if hung {
+            return Ok(WindowRead::Hung { facts, program });
+        }
+        Ok(WindowRead::Found {
+            facts,
+            owner: self.owner(owner, (pid, &program))?,
+            program,
         })
     }
 
@@ -298,7 +317,7 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
             Readability::Ghosted | Readability::Hung => return Ok(FocusWindowRead::Hung(focus)),
             Readability::Readable => {}
         }
-        let Some(facts) = verbatim_reader_rules::event::acceptance(self, focus)? else {
+        let Some((facts, owner)) = owned_acceptance(self, focus)? else {
             return Ok(FocusWindowRead::Gone);
         };
         let pid = match facts.window.process {
@@ -310,7 +329,11 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
         let Some(program) = compose::program(&mut self.0, pid)? else {
             return Ok(FocusWindowRead::Gone);
         };
-        Ok(FocusWindowRead::Program { facts, program })
+        Ok(FocusWindowRead::Program {
+            facts,
+            owner: self.owner(owner, (pid, &program))?,
+            program,
+        })
     }
 }
 

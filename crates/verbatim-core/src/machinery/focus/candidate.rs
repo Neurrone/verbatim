@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 
 use verbatim_model::objects::MsaaIds;
-use verbatim_model::{Backend, Role, State, WindowHandle};
+use verbatim_model::{Backend, Role, State};
 use verbatim_protocol::peer::batch::{Redirect, Subject};
 use verbatim_protocol::peer::plan::of_msaa_event;
 use verbatim_protocol::peer::step::{Ancestors, Found, Read as ReadStep};
@@ -13,7 +13,6 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{Matcher, MsaaNodeRef, NodeRef, NotRead, Unanswered};
 
 use super::instance::Instance;
-use super::judge::class_backend;
 use super::reading::{NarrowRule, ProviderRead, read_and_commit};
 use super::record::MOST_ANCESTORS;
 use crate::features::CandidateRead;
@@ -21,6 +20,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::last_focus::{CaretTarget, QueuedObject};
 use crate::machinery::reducer::Refusal;
+use crate::machinery::rules::Generation;
 use crate::machinery::thing::Thing;
 
 /// Which of `processFocusNVDAEvent`'s tests a candidate takes: an MSAA
@@ -58,11 +58,12 @@ pub(in crate::machinery) enum Candidate {
 /// Each read is a machinery read, kept out of the running job's reads.
 pub(in crate::machinery) async fn candidate(
     cx: &mut Cx,
-    (ids, window, about): (MsaaIds, Option<&WindowFacts>, Thing),
+    (ids, window, about): (MsaaIds, &WindowFacts, Thing),
+    rules: &Generation,
     tests: Tests,
     redirect: Redirect,
 ) -> Candidate {
-    match window_api(cx, &about, (ids.window, window)).await {
+    match window_api(cx, &about, window, rules).await {
         Ok(Backend::Uia) => return Candidate::Refused(Refusal::UiaWindow),
         Ok(Backend::Msaa) => {}
         Err(why) => return Candidate::Refused(Refusal::Unread(why)),
@@ -83,8 +84,11 @@ pub(in crate::machinery) async fn candidate(
     if tests == Tests::MenuStart && role != Some(Role::Menu) {
         return Candidate::Refused(Refusal::NotMenu);
     }
-    let root = window.map_or(object.window.top_level, |facts| facts.root.handle);
-    let queued = QueuedObject::of(&object, root, CaretTarget::of_object(&object.node));
+    let queued = QueuedObject::of(
+        &object,
+        window.root.handle,
+        CaretTarget::of_object(&object.node),
+    );
     Candidate::Valid(object.node, queued)
 }
 
@@ -131,17 +135,21 @@ pub(in crate::machinery) async fn unforced(
     }
 }
 
-/// The API that reads `handle`, whose facts are `window`, as NVDA's
-/// `isUIAWindow` judges it (`IAccessibleHandler/__init__.py` 577): by its
-/// class, else by the verdict standing, else by its probe, asked of the
+/// The API that reads the window whose facts are `window`, as NVDA's
+/// `isUIAWindow` judges it (`IAccessibleHandler/__init__.py` 577): by the
+/// rules `rules`, else by the verdict standing, else by its probe, asked of the
 /// program `about` names.
 pub(in crate::machinery) async fn window_api(
     cx: &mut Cx,
     about: &Thing,
-    (handle, window): (WindowHandle, Option<&WindowFacts>),
+    window: &WindowFacts,
+    rules: &Generation,
 ) -> Result<Backend, NotRead> {
-    let api =
-        class_backend(window).or_else(|| cx.with(false, |shared| shared.core.verdict_on(handle)));
+    let handle = window.window.handle;
+    let api = rules
+        .on(about.program_name())
+        .backend(window)
+        .or_else(|| cx.with(false, |shared| shared.core.verdict_on(handle)));
     if let Some(api) = api {
         return Ok(api);
     }

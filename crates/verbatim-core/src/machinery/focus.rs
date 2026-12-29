@@ -338,7 +338,7 @@ impl crate::Core {
     #[expect(clippy::expect_used, reason = "every property is answered")]
     pub fn commit_focus_fixture(&mut self, reach: Option<(NodeRef, Ticket)>, window: NodeWindow) {
         let commit = fixture_commit(
-            (&mut self.focus, self.own),
+            (&mut self.focus, self.own, self.rules.newest()),
             (NodeApi::Uia, window),
             Vec::new(),
         );
@@ -371,7 +371,11 @@ impl crate::Core {
         focus: (NodeApi, NodeWindow),
         ancestors: Vec<(NodeApi, NodeWindow)>,
     ) {
-        let commit = fixture_commit((&mut self.focus, self.own), focus, ancestors);
+        let commit = fixture_commit(
+            (&mut self.focus, self.own, self.rules.newest()),
+            focus,
+            ancestors,
+        );
         let next = self.focus.next(&commit);
         let next = next.expect("the ancestry it was given is the one held, in this step");
         // A fixture's commit drops no stale speech: no job's speech awaits it.
@@ -386,7 +390,7 @@ impl crate::Core {
 #[cfg(any(test, feature = "sim"))]
 #[expect(clippy::expect_used, reason = "every property is answered")]
 fn fixture_commit(
-    (focus, own): (&mut Focus, ProcessRun),
+    (focus, own, rules): (&mut Focus, ProcessRun, &Generation),
     focused: (NodeApi, NodeWindow),
     ancestors: Vec<(NodeApi, NodeWindow)>,
 ) -> Commit {
@@ -407,7 +411,7 @@ fn fixture_commit(
             window,
             read,
         };
-        Control::of(found, own)
+        Control::made(found, own, rules)
     };
     let walked = ancestors
         .into_iter()
@@ -625,7 +629,6 @@ async fn gain_element(
     event: Event<EventElement>,
 ) -> Result<(), GaveUp> {
     let element = event.object();
-    let own = cx.read(object::own);
     // Whether this commit tried ran the committed focus's waiting watch
     // items: once per commit tried, as in `reading::read_and_commit`.
     let mut pumped = false;
@@ -649,7 +652,7 @@ async fn gain_element(
         let mut walked: Vec<_> = ancestry
             .nodes
             .into_iter()
-            .map(|found| (Control::of(found, own), Kept::Unkept))
+            .map(|found| (Control::of(found, cx), Kept::Unkept))
             .collect();
         let mut end = ancestry.end;
         // The program's focus, with the walk on through MSAA when the
@@ -668,7 +671,7 @@ async fn gain_element(
                         let ancestors = ancestry.nodes.into_iter();
                         walked.extend(ancestors.map(|found| {
                             let node = Kept::Node(found.node.clone());
-                            (Control::of(found, own), node)
+                            (Control::of(found, cx), node)
                         }));
                         end = ancestry.end;
                     }
@@ -730,7 +733,7 @@ async fn gain_element(
         // "Extensions").
         let commit = Commit {
             instance,
-            focus: Control::of(heard.element, own),
+            focus: Control::of(heard.element, cx),
             walked,
             met,
             end,

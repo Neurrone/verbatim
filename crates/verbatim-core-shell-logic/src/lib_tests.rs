@@ -4,6 +4,7 @@
 use verbatim_core::{FocusWindowRead, InUse, Input, Integrity, StartWindow, Unopened, WindowRead};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
+use verbatim_protocol::peer::ProgramOf;
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{AppName, PeerGeneration, ProcessKey, ProcessRun, Program};
@@ -290,7 +291,12 @@ fn an_exit_read_is_the_childs_end() {
 #[test]
 fn the_focus_window_is_the_front_threads_focus_with_its_program() {
     let read = live(composing(editor_with_dialog()).focus_window(StartWindow::Focus));
-    let FocusWindowRead::Program { facts, program } = read else {
+    let FocusWindowRead::Program {
+        facts,
+        program,
+        owner,
+    } = read
+    else {
         panic!("{read:?}");
     };
     assert_eq!(
@@ -307,6 +313,7 @@ fn the_focus_window_is_the_front_threads_focus_with_its_program() {
         facts.window.process
     );
     assert_eq!(program, app());
+    assert_eq!(owner, ProgramOf::Owner(app()));
 }
 
 /// Asked for the foreground window, the read starts from the window in
@@ -382,7 +389,12 @@ fn an_event_window_reads_its_facts_and_program_or_its_end() {
     let mut windows = composing(editor_with_dialog().gone(GONE));
     let none = |_| false;
     let found = live(windows.event_window(DIALOG, &none));
-    let WindowRead::Found { facts, program } = found else {
+    let WindowRead::Found {
+        facts,
+        program,
+        owner,
+    } = found
+    else {
         panic!("{found:?}");
     };
     assert_eq!(
@@ -390,6 +402,7 @@ fn an_event_window_reads_its_facts_and_program_or_its_end() {
         (DIALOG, DIALOG, false)
     );
     assert_eq!(program, app());
+    assert_eq!(owner, ProgramOf::Owner(app()));
     let gone = live(windows.event_window(GONE, &none));
     assert!(matches!(gone, WindowRead::Gone), "{gone:?}");
     let all = |_| true;

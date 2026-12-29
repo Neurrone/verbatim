@@ -17,10 +17,10 @@ use crate::machinery::work::FocusWindowRead;
 
 /// The application's UI Automation window 1, in front.
 fn in_front() -> FocusWindowRead {
-    FocusWindowRead::Program {
-        facts: fixtures::window_of_class(1, "RAIL_WINDOW"),
-        program: crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
-    }
+    crate::tests::rig::in_front(
+        fixtures::window_of_class(1, "RAIL_WINDOW"),
+        crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
+    )
 }
 
 /// The application answers the read of the window in front: its focused
