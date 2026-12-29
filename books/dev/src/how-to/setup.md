@@ -17,7 +17,7 @@ The first build also needs CMake on `PATH`, Visual Studio's own copy or a standa
 - eSpeak NG takes about a minute. It is kept in the main tree's `target/espeak-ng`, or under `VERBATIM_ESPEAK_DIR` when that is set (`crates/verbatim-synth-espeak/build.rs`).
 - wxWidgets, for the GUI, takes about a minute and a half. Its source is downloaded and its hash checked, and on x64 it is built with Ninja when that is on `PATH`. It is kept in the main tree's `target/wxwidgets`, or under `VERBATIM_WX_DIR` (`crates/verbatim-gui/build/wx.rs`).
 
-`cargo xtask ci` also needs `cargo-hakari`, for the workspace-hack crate described next, and on Windows `cargo-nextest`, which runs the unit tests:
+`cargo xtask ci` also needs `cargo-nextest`, which runs the unit tests, and on Windows `cargo-hakari`, for the workspace-hack crate described next:
 
 ```
 cargo install cargo-hakari --locked

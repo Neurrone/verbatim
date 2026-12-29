@@ -40,6 +40,20 @@ pub(super) fn instrumented() -> Result<Variables, String> {
     Ok(variables)
 }
 
+/// `variables`, by which the processes of one program merge their profiles into a
+/// few files (`%m` in the name) rather than each write its own (`%p`): under
+/// cargo-nextest each test is a process, whose profile is of its whole program,
+/// so those of the gate's crates would fill gigabytes.
+pub(super) fn sharing_profiles(mut variables: Variables) -> Result<Variables, String> {
+    let file = variables
+        .iter_mut()
+        .find(|(name, value)| name == "LLVM_PROFILE_FILE" && value.contains("-%p-"));
+    let (_, value) =
+        file.ok_or("cargo llvm-cov show-env names no profile file for each process")?;
+    *value = value.replace("-%p-", "-");
+    Ok(variables)
+}
+
 /// The variables of `cargo llvm-cov show-env --sh`'s output, each line an
 /// `export NAME=value` for a POSIX shell, which quotes a value in single
 /// quotes on any host.
@@ -64,6 +78,14 @@ fn exported(printed: &str) -> Result<Variables, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_profile_is_named_by_its_program_alone() {
+        let of = |file: &str| vec![("LLVM_PROFILE_FILE".to_owned(), file.to_owned())];
+        let shared = sharing_profiles(of("/t/verbatim-%p-%4m.profraw"));
+        assert_eq!(shared, Ok(of("/t/verbatim-%4m.profraw")));
+        assert!(sharing_profiles(of("/t/verbatim.profraw")).is_err());
+    }
 
     #[test]
     fn the_printed_environment_is_read_as_its_variables() {

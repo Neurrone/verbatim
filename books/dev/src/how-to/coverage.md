@@ -56,14 +56,15 @@ windows on the desktop it was started from, so it is not run while a
 scenario is.
 
 On Linux the unit level is the crates of `linux_crates`
-(`xtask/src/ci.rs`), those of the vocabulary and logic tiers and three tools, through `cargo test`, as `cargo xtask ci` tests
-them there.
+(`xtask/src/ci.rs`), those of the vocabulary and logic tiers and three tools, run as the gate below runs them.
 
 ## The unit level's gate
 
 `cargo xtask ci` on Linux, which GitHub runs as the `ci-linux` job, runs
 the unit tests of `linux_crates` instrumented, as `cargo xtask coverage
-gate`, rather than through a plain `cargo test`, and fails when the line
+gate`, rather than through a plain test run. They run under cargo-nextest's
+`coverage` profile (`.config/nextest.toml`), as the unit level's do, so a test that
+hangs is ended and named. The gate fails when a test does, and when the line
 coverage of the vocabulary and logic crates
 (`xtask/src/tiers.rs`) over their total is below 90%. It prints each crate's figure and the total, and also fails
 when any of those crates that defines a function has no lines measured,
@@ -78,6 +79,10 @@ crates are reached by the end-to-end level. Those crates'
 doctests run in the Windows jobs, not under the gate. The gate runs on
 Windows too, as `cargo xtask coverage gate`, with the same pinned
 cargo-llvm-cov.
+
+Under cargo-nextest each test is a process, and each profile is of the whole
+program. The gate's processes therefore merge their profiles into a few files for
+each program (`sharing_profiles` in `xtask/src/coverage/instrumented.rs`).
 
 ## Processes that end without exiting
 

@@ -322,6 +322,9 @@ jobs:
     needs: changes
     if: github.event_name != 'workflow_dispatch' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    # Three times what it takes. A test that hangs is ended long before, by
+    # cargo-nextest.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       # rust-toolchain.toml pins the toolchain, installed on the first cargo
@@ -331,10 +334,11 @@ jobs:
           name: ci-linux
       # The unit tests run instrumented, as the coverage gate
       # (`cargo xtask coverage gate`), with the release LLVM_COV_VERSION in
-      # xtask/src/coverage.rs names.
+      # xtask/src/coverage.rs names, under the cargo-nextest that
+      # .config/nextest.toml names.
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-llvm-cov@0.9.1
+          tool: cargo-llvm-cov@0.9.1,cargo-nextest@0.9.151
       - name: Run CI checks
         run: cargo xtask ci
 

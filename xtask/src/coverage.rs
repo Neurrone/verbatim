@@ -3,8 +3,8 @@
 //!
 //! With no arguments it runs the instrumented unit tests: on
 //! Windows by `cargo xtask ci`'s own steps, the build of the
-//! programs the tests run among them (on another host, the unit tests of [`linux_crates`] through
-//! `cargo test`, as `ci` runs them there). Each step runs in the environment
+//! programs the tests run among them (on another host, the unit tests of [`linux_crates`],
+//! as the gate below runs them). Each step runs in the environment
 //! `cargo llvm-cov show-env` prints ([`instrumented::instrumented`]), so that whatever
 //! cargo builds is instrumented, in the one target folder the tests start
 //! programs from and the reports read. The level's profiles are
@@ -23,7 +23,7 @@
 //! `coverage gate` is the unit level's coverage gate, which `cargo xtask
 //! ci` runs on a host other than Windows (GitHub's `ci-linux` job) in place
 //! of a plain test run: it runs the unit tests of [`linux_crates`]
-//! instrumented, prints each vocabulary and logic crate's line
+//! instrumented, as the unit level's are, prints each vocabulary and logic crate's line
 //! coverage with test code left out, and fails when their total is below
 //! [`GATE_PERCENT`].
 //!
@@ -46,16 +46,15 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use crate::ci::linux_crates;
-use crate::ci::{Step, args};
+use crate::ci::{Step, args, linux_crates, unit_test_steps};
 #[cfg(windows)]
-use crate::ci::{first_starts, programs_step, unit_test_steps};
+use crate::ci::{first_starts, programs_step};
 use crate::not_run;
 use crate::reach::Workspace;
 use crate::tiers::{self, TIERS, Tier, WORKSPACE_HACK};
 #[cfg(windows)]
 use instrumented::target;
-use instrumented::{Variables, instrumented};
+use instrumented::{Variables, instrumented, sharing_profiles};
 
 mod instrumented;
 
@@ -119,31 +118,59 @@ fn output_dir() -> PathBuf {
     workspace().join("target").join("coverage")
 }
 
+/// `nextest run` under the instrumented build's own limits
+/// (`.config/nextest.toml`), which end and name a test that hangs.
+const TESTS: [&str; 4] = ["nextest", "run", "--profile", "coverage"];
+
 /// The unit level's steps on Windows: the unit tests that `cargo xtask ci`'s
 /// parts run between them, of the whole workspace at once, with the build of
 /// `programs`, those the tests run, first.
 #[cfg(windows)]
 fn unit_steps(programs: &BTreeSet<String>) -> Vec<Step> {
-    // The instrumented build's own limits (`.config/nextest.toml`).
     let workspace = args(&["--workspace"]);
     let build = programs_step(&args(&["--workspace", "--tests"]), programs);
-    unit_test_steps(
-        &workspace,
-        build,
-        &["nextest", "run", "--profile", "coverage"],
-    )
+    unit_test_steps(&workspace, build, &TESTS)
 }
 
-/// The unit level's steps on another host: the unit tests of
-/// [`linux_crates`], through `cargo test` as `ci` runs them there. They run
-/// none of the workspace's programs, which are Windows' alone.
+/// The unit level's steps on another host: the gate's.
 #[cfg(not(windows))]
 fn unit_steps(_: &BTreeSet<String>) -> Vec<Step> {
-    let mut test = args(&["test"]);
-    for name in linux_crates() {
-        test.extend(["-p".to_owned(), name.to_owned()]);
+    gate_steps()
+}
+
+/// The gate's steps on every host: the unit tests of [`linux_crates`]. They run
+/// none of the workspace's programs, which are Windows' alone.
+fn gate_steps() -> Vec<Step> {
+    unit_test_steps(&gate_packages(), None, &TESTS)
+}
+
+/// Cargo's arguments selecting [`linux_crates`].
+fn gate_packages() -> Vec<String> {
+    linux_crates()
+        .into_iter()
+        .flat_map(|name| ["-p".to_owned(), name.to_owned()])
+        .collect()
+}
+
+/// Runs each of `steps`, whichever fails, and gives the failures, each naming
+/// its step. The workspace's own artifacts and every old profile go first, so a
+/// report reads only this run's binaries and profiles.
+fn run_instrumented(steps: Vec<Step>, variables: &Variables) -> Result<Vec<String>, String> {
+    cargo(&args(&["llvm-cov", "clean", "--workspace"]), variables)?;
+    let mut failures = Vec::new();
+    for (name, cargo_args) in steps {
+        println!("xtask coverage: {name}");
+        let ran = cargo(&cargo_args, variables);
+        #[cfg(windows)]
+        let ran = ran.and_then(|()| {
+            print!("{}", first_starts(&cargo_args, &target())?);
+            Ok(())
+        });
+        if let Err(error) = ran {
+            failures.push(format!("{name}: {error}"));
+        }
     }
-    vec![("unit tests", test)]
+    Ok(failures)
 }
 
 /// Runs cargo with `cargo_args` in the workspace, its environment given
@@ -200,26 +227,12 @@ fn measure() -> Result<(), String> {
     check_tools()?;
     let workspace = Workspace::from_metadata(&tiers::metadata(&workspace())?)?;
     let variables = instrumented()?;
-    // The workspace's own artifacts, every old profile and every old
-    // report go, so a report reads only this run's binaries and profiles.
-    cargo(&args(&["llvm-cov", "clean", "--workspace"]), &variables)?;
     let out = output_dir();
     if out.exists() {
         std::fs::remove_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     }
-    let mut failures = Vec::new();
-    for (name, cargo_args) in unit_steps(&workspace.programs_run_by(None)) {
-        println!("xtask coverage: {name}");
-        let ran = cargo(&cargo_args, &variables);
-        #[cfg(windows)]
-        let ran = ran.and_then(|()| {
-            print!("{}", first_starts(&cargo_args, &target())?);
-            Ok(())
-        });
-        if let Err(error) = ran {
-            failures.push(format!("{name}: {error}"));
-        }
-    }
+    let steps = unit_steps(&workspace.programs_run_by(None));
+    let mut failures = run_instrumented(steps, &variables)?;
     match write_reports("unit", None, &variables) {
         Ok(line) => print!("{line}"),
         Err(error) => failures.push(format!("the report: {error}")),
@@ -281,18 +294,21 @@ pub fn gate_crates() -> Vec<&'static str> {
 }
 
 /// `cargo xtask coverage gate`: the unit tests of [`linux_crates`],
-/// instrumented, then the gate over [`gate_crates`].
+/// instrumented, then the gate over [`gate_crates`] where none failed.
 pub fn gate() -> Result<(), String> {
     check_tools()?;
     let out = output_dir();
     std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     let lcov = out.join("gate.lcov");
-    let mut run = args(&["llvm-cov", "test", "--lcov", "--output-path"]);
-    run.push(lcov.display().to_string());
-    for name in linux_crates() {
-        run.extend(["-p".to_owned(), name.to_owned()]);
+    let variables = sharing_profiles(instrumented()?)?;
+    let failures = run_instrumented(gate_steps(), &variables)?;
+    if !failures.is_empty() {
+        return Err(format!("failed: {}", failures.join("; ")));
     }
-    cargo(&run, &Variables::new())?;
+    let mut report = args(&["llvm-cov", "report", "--lcov", "--output-path"]);
+    report.push(lcov.display().to_string());
+    report.extend(gate_packages());
+    cargo(&report, &variables)?;
     let text =
         std::fs::read_to_string(&lcov).map_err(|error| format!("{}: {error}", lcov.display()))?;
     let root = workspace();
