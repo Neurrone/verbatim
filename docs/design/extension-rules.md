@@ -129,7 +129,7 @@ An IAccessible2 attribute that is not there matches no test of its text. `attrib
 
 "Free" means that Verbatim holds the fact by then whether or not a rule names it.
 
-**What this page promises an author** is which facts a rule may name at each moment, what they mean, and which of them must stand beside another. It promises nothing on when a fact is asked, or in which request (Dickson, 2026-12-25). So a fact that is rarely used or slow can move to a later request with no change to the format. What Core reads of a control, and when, is declared in `crates/verbatim-core/src/features/reads.rs`, and no file may rely on it.
+**What this page promises an author** is which facts a rule may name at each moment, what they mean, and which of them must stand beside another. It promises nothing on when a fact is asked, or in which request (Dickson, 2026-12-25). So a fact that is rarely used or slow can move to a later request with no change to the format. What Core reads of a control is declared in code, and no file may rely on it: of the focus, its ancestors and an event's control in `crates/verbatim-core/src/features/reads.rs`, of a control inside a dialog in `features/announcement/dialog.rs` beside it, and what a UI Automation event brings in `crates/verbatim-protocol/src/peer/tell/event_kinds.rs`.
 
 **A window, in any rule; Windows answers all of these without calling the application:**
 

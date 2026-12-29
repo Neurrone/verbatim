@@ -3,25 +3,25 @@
 Part of [the porting guide](readme.md). For a change that adds one thing, the files that its author opens, in order, and what goes in each. Where a feature itself goes is in [the map](map.md).
 
 - A name in capitals or ending in `!` is the declaration to add a line to; its docs say what the line holds, and they win over this page.
-- The compiler asks for most of the code that is left out, but not for a document or for what a test should hold. Code or a test that names your new thing only to pass it on is a fault to report, not a file to add to a list here.
-- "Trial" names a patch that adds one real thing of the kind, whole, with its tests. The patches are outside the repository, in `F:/projects/verbatim-plans/few-files/evidence/`. Take the shape of one and not its text, since the code may have moved.
-- Paths are under `crates/` unless they start with `docs/` or `books/`.
+- The compiler asks for most of the code that is left out; what it does not ask for is said here. It never asks for a document or for what a test should hold. Code or a test that names your new thing only to pass it on is a fault to report, not a file to add to a list here.
+- Paths are under `crates/` unless they start with `docs/` or `books/`. `machinery/`, `features/` and `objects/` are folders of `verbatim-core/src`; any other path with no crate is in the crate last named.
 
 ## A property of a control
 
 - **Declared:** its line in `properties!` (`verbatim-model/src/property/table.rs`), at the end, with its name, its kind of value and the APIs that read it.
-- **Read plainly:** its row in `verbatim-reader-rules/src/api_reads/rows.rs`: UI Automation's ids and a conversion, or one call of MSAA's. An id of UI Automation's not listed yet goes in `verbatim-windows-calls/src/api/uia/numbers.rs`. A text of MSAA's not read yet is a variant of `TextField` (`verbatim-windows-calls/src/api/msaa.rs`), and its call in `verbatim-ia2/src/accessible.rs`.
-- **Read by a rule of its own,** in place of the row: its line in `facts!` (`verbatim-reader-rules/src/facts.rs`), and `facts/<fact>.rs` beside it with the reads of every API, its tests in `facts/<fact>/tests.rs`.
-- **Kept by Core:** its line in `control_reads!` (`verbatim-core/src/features/reads.rs`), whose first word says which controls it is read for. One that is read for more than the focus also goes in `TextControl` there, for a control met inside a text, or in the list beside it of those not asked there.
-- **Said plainly,** a text or a count with no condition: its line in `said_plainly!`, in the same file as its declaration, with the text that says it; that text in `verbatim-i18n/i18n/en/verbatim.ftl`; and its place in NVDA's order, a line of `parts!` (`verbatim-core/src/features/announcement/speech.rs`).
-- **Said by a rule,** in place of that: its value worked out from the read in `Presented` (`verbatim-core/src/features/announcement.rs`), its part of `parts!` and the arms the compiler then asks for in `speech.rs`, its message (below), and nothing in `said_plainly!`.
-- **Tests:** one of what is said in `features/announcement/speech_tests.rs`. For a plain read, its row in `verbatim-api-matrix/src/uia/mod.rs` or `msaa/mod.rs`, with mockapp's answer in `verbatim-api-matrix/fixtures/details.json`; a new MSAA call is answered in `mockapp/src/msaa/handler.rs` and `mockapp/src/fixture.rs` too. Any other read has a file `read_<property>.rs` in the matrix.
-- **Trials:** `property-build/trial-plain-uia-home.patch` (plain, UI Automation), `property-build/after-msaa.patch` (plain, a new text of MSAA's), `control-records/trial-current.patch` (said by a rule, from properties already declared).
+- **Read plainly:** its row in `verbatim-reader-rules/src/api_reads/rows.rs`: UI Automation's ids, all named already in `verbatim-windows-calls/src/api/uia/numbers.rs`, and a conversion, or one call of MSAA's. A text of MSAA's not read yet is a variant of `TextField` (`verbatim-windows-calls/src/api/msaa.rs`), and its call in `verbatim-ia2/src/accessible.rs`.
+- **Read by a rule of its own:** its line in `facts!` (`verbatim-reader-rules/src/facts.rs`), which says of each API whether a rule or a row reads it, and `facts/<fact>.rs` beside it with the rules, its tests in `facts/<fact>/tests.rs`. One that no API reads plainly joins `none:` in `rows.rs`.
+- **Read and kept by Core:** its line in `control_reads!` (`verbatim-core/src/features/reads.rs`), whose first word says which reads have it; one that is said is `kept`. Each line there also goes in `TextControl`, for a control met inside a text, or in `OF_NO_CONTROL_IN_A_TEXT` with the reason. One asked of the focus alone goes in `FocusAloneRead` instead. A new line changes the requests that recordings hold, so say so in the report.
+- **Said plainly,** a text or a count with no condition: its line in `said_plainly!`, in the same file as its declaration, with the text that says it; that text in `verbatim-i18n/i18n/en/verbatim.ftl`; and its place in NVDA's order, a line of `parts!` (`verbatim-core/src/features/announcement/speech.rs`), in brackets.
+- **Said by a rule,** in place of that: its value worked out from the read in `Presented` (`verbatim-core/src/features/announcement.rs`), its part of `parts!`, without brackets, and the arms the compiler then asks for in `speech.rs`, its message (below), and nothing in `said_plainly!`.
+- **Tests:** one of what is said in `features/announcement/speech_tests.rs`. A read has its row in `verbatim-api-matrix/src/uia/mod.rs` or `msaa/mod.rs`, with mockapp's answer in `verbatim-api-matrix/fixtures/details.json`; a new MSAA call is answered in `mockapp/src/msaa/handler.rs` and `mockapp/src/fixture.rs` too. One whose tests need more than an answer from each control has a file `read_<property>.rs` in the API's folder instead, named in its `mod.rs`.
 
 ## A state
 
-- Its line in `states!` (`verbatim-model/src/tree.rs`), with the texts for having it and for lacking it, or `unsaid`; the texts in `verbatim.ftl`; its place in NVDA's order in `verbatim-core/src/features/announcement/speech.rs`; and how it is read, in `verbatim-reader-rules/src/facts/states.rs` where an API has it as a state, or in Core's `features/announcement.rs` where it is worked out of another property.
-- **Trial:** `control-records/trial-droptarget-new.patch`.
+- **Declared:** its line at the end of `states!` (`verbatim-model/src/tree.rs`), with the texts for having it and for lacking it, or `unsaid`; the texts in `verbatim.ftl`.
+- **Said:** its place in NVDA's order, `STATE_ORDER` (`verbatim-core/src/features/announcement/speech.rs`). When its absence is said is a rule in `negative_states` there, without which the text for lacking it is never said, and the compiler does not ask.
+- **Read,** for which the compiler does not ask: UI Automation's in `verbatim-reader-rules/src/facts/states.rs`; a bit of MSAA's or IAccessible2's in `states_of_msaa` or `states_of_ia2` (`values/roles.rs` there); one worked out of another property in Core's `features/announcement.rs`.
+- **Tests:** what is said in `features/announcement/speech_tests.rs`, the read beside its rule, and the API's `read_states.rs` in the matrix.
 
 ## A message
 
@@ -30,36 +30,35 @@ Part of [the porting guide](readme.md). For a change that adds one thing, the fi
 
 ## An event
 
-- **Already told to Core, and now to be spoken:** its row in `nvda_events!` (`verbatim-core/src/machinery/named.rs`) moves out of `untaken` and names its list of handlers; the list goes in `features/events.rs`; and the handler, NVDA's `event_` function, in the feature or object that owns it. A row in `told` carries what the tell brought, and needs its type in `machinery/what/carrying.rs`. A handler that must read the control first reads it in the job.
-- **New to the protocol,** before that: its line in `event_kinds!` (`verbatim-protocol/src/peer/tell/event_kinds.rs`); where it comes from, in `verbatim-reader-rules/src/event_source.rs`, and what its tell brings, in `event.rs` beside it; what its kind decides in Core, a row in `machinery/kinds.rs`; its name in `nvda_events!`, if NVDA has one that is not there; and its row in `verbatim-protocol/matrix.txt`, which names its test module in `verbatim-api-matrix`.
-- **Tests:** under `verbatim-core/src/tests/events/`.
-- **Trial:** `core-events/spoken-events.patch` (two events already told).
+- **Already told to Core, and now to be spoken:** its row in `nvda_events!` (`verbatim-core/src/machinery/named.rs`) moves out of `untaken` and names its list of handlers; the list goes in `features/events.rs`; and the handler, NVDA's `event_` function, in the feature or object that owns it. A row in `told` carries what the tell brought, and needs its type in `machinery/what/carrying.rs`. A kind whose row in `machinery/kinds.rs` is `not_yet(…)` runs no handler, though its name has a list: take the `not_yet` off, for which nothing asks. A handler that must read the control first reads it in the job.
+- **New to the protocol,** before that: its line in `event_kinds!` (`verbatim-protocol/src/peer/tell/event_kinds.rs`); its source in `verbatim-reader-rules/src/event_source.rs`; what its kind decides in Core, a row in `machinery/kinds.rs`; its name in `nvda_events!`, if NVDA has one that is not there; and its row in `verbatim-protocol/matrix.txt`, which names its test module in `verbatim-api-matrix`.
+- **How a new one is heard,** for which the compiler does not ask, in `verbatim-reader-rules/src`: a `WinEvent` is hooked by its row in `LISTENER_EVENTS` (`win_event.rs`). A UI Automation event has its arm in `event.rs`, in `Said::bare` where it brings nothing, else in `said` with its ids in `brings`; without one it is dropped as a defect. The change of a property of a followed control is no new kind but a variant of `Changed` (`verbatim-protocol/src/peer/tell.rs`), with its row in `FOLLOWED` (`event.rs`).
+- **Tests:** under `verbatim-core/src/tests/events/`; for a new kind also its row in the readers' list of what is registered, in `verbatim-reader-rules/src/registration/tests.rs` or `win_event_filter_tests.rs`.
 
-A property that is read as an event is handled, such as the effect of a drop, is both this kind and a property that is read and not kept: its line in `properties!`, its row and its matrix test, then the event's files, with the read in the handler's object, such as `objects/uia.rs`.
-
-- **Trial:** `owed-trials/drop-target-effect.patch`.
+A property that is read as an event is handled, such as the effect of a drop, is both this kind and a property that is read and not kept: its line in `properties!`, its row and its matrix test, then the event's files, with the handler and its `property_set!` in its object, such as `objects/uia.rs`. No function yet reads a set of one's own of whatever control an event is about, or of the focus's ancestors: the first handler to need one adds it for all, beside `presented` in `machinery/object.rs` or in `machinery/focus.rs`.
 
 ## A command
 
 - **Its feature:** the script, its keys, its row in the feature's `COMMANDS` and its tests, in `verbatim-core/src/features/<feature>.rs`. A new feature has its lines in `features.rs` ([the map](map.md), "The layout"); a script added to a feature that is there needs none.
 - **What it says:** messages, as above.
-- **What it asks of Windows that another program can hold:** its line under `held` in `works!` (`machinery/work.rs`), and the call in the shell, `verbatim-core-shell/src/held.rs`. The clipboard's text is there already.
+- **What it asks of Windows that another program can hold:** its line under `held` in `works!` (`machinery/work.rs`), and the call in the shell, `verbatim-core-shell/src/held.rs`, which reaches its wrapper through `held` in `verbatim-live/src/core_shell/door.rs`. The clipboard's text is there already.
 - **Tests:** `verbatim-core/src/tests/<feature>.rs`, named in `tests.rs`, and a scenario in the feature's `scenarios/`.
-- **Trial:** `core-events/clipboard-command.patch`, NVDA's report of the clipboard's text.
 
 ## A behaviour of the focus
 
-- **Its handlers and what it says** are in its feature. **What chooses it** is in `verbatim-core/src/objects/behaviours.rs`, or in the module of the API whose class it is in NVDA.
-- **What it holds between events** belongs to the focus's record, so that the next focus drops it: a file of its own under `machinery/focus/record/`, as `selection.rs` is, with its field in `record.rs`.
+- **Declared:** a variant of `Is` (`verbatim-core/src/objects/behaviours.rs`), whose docs name its places. The compiler does not ask for the one in `Is::ALL`, without which it is dropped from every control.
+- **What chooses it** is in `choose` there, or in that of the module of the API whose class it is in NVDA. A fact it is chosen by that is not read yet is a field of `ClassRead`.
+- **Its handlers and what it says** are in its feature, each named in its event's list as `entry!(Behaviour => handler)` (`features/events.rs`).
+- **What it holds between events** belongs to the focus's record, so that the next focus drops it: a file of its own under `machinery/focus/record/`, as `selection.rs` is, with its field in `Watched` (`ancestry.rs` there), and its start in `machinery/focus.rs`.
 - **Example:** what the caret's move selected, `features/editable_text/selection.rs` with `machinery/focus/record/selection.rs`.
 
 ## A setting
 
 - **Declared:** its row in the section of the settings file it belongs to (`verbatim-settings/src/lib.rs`; `reader_settings!` for one of the reader's), with its type, default and how it stands to NVDA's. Core's own reader settings are made from the same rows. The default again in `verbatim-config/src/defaults.toml`, and a test compares the two.
 - **Its type:** `bool`; a `Bounded` number, whose type holds its range; or a choice, declared with `choices!` (`verbatim-model/src/settings.rs`).
+- **Read** by the feature it changes; Core reads one of the reader's by its type, with `Core::setting`. Nothing asks for this, and a setting that nothing reads passes every test.
 - **Its control:** a line of its page in `verbatim-settings/src/pages.rs`, and its label in `verbatim.ftl`. One with no control is listed in `NO_CONTROL` there with the reason; a test asks for one or the other.
 - **Documented:** `books/dev/src/reference/settings-format.md`, which a test holds to have every setting.
-- **Trials:** `setting/final-patches/2-keep_display_on-with-its-box.patch` and `3-audio.ducking_mode-with-its-box.patch`.
 
 ## A fact that a rule can name
 
@@ -70,33 +69,31 @@ A property that is read as an event is handled, such as the effect of a drop, is
 
 ## A step that reads text
 
-- **Declared:** its row in `steps!` (`verbatim-protocol/src/peer/batch.rs`), with what it is asked, what it answers and what it needs. A point that later steps can start from is a variant of `PointOf` there. An answer of a new type has its type beside the others', in `text_answers.rs` or `fields.rs`.
-- **Run by calls, and planned for a remote program:** `verbatim-reader-rules/src/execute/steps.rs`, a file of its own under `execute/` for a longer one.
+- **Declared:** its row in `steps!` (`verbatim-protocol/src/peer/batch.rs`), with what it is asked, what it answers and what it needs. A point that later steps can start from is a variant of `PointOf` there. An answer of a new type has its type beside the others', in `text_answers.rs` or `fields.rs`. A step marked `by_hand`, whose answer's type depends on what the job reads, also has the form a job asks it in in `step.rs`.
+- **Run by calls, and planned for a remote program:** `verbatim-reader-rules/src/execute/steps.rs`, a file of its own under `execute/` for a longer one. What each of these files asks of a step, and the one thing there that the compiler does not ask, is in `programs/table.rs`, "Adding a kind".
 - **As a remote program:** its shape and answer in `verbatim-windows-calls/src/api/program.rs`, and the program in `verbatim-live/src/program/steps.rs`. One that no remote program does leaves these two out.
-- **Tests:** its shape in `verbatim-live/src/program/tests.rs`; its rules in `verbatim-protocol/src/peer/tests/steps.rs`; its row in `verbatim-protocol/matrix.txt`; and `verbatim-api-matrix/src/contract/step_<step>.rs`, which compares the program with the calls.
-- **Trials:** `steps-build/after-point.patch` (one that gives a point) and `steps-build/after-range.patch` (one with a larger answer).
+- **Tests:** its shape in `verbatim-live/src/program/tests.rs`; its rules in `verbatim-protocol/src/peer/tests/steps.rs`; its row in `verbatim-protocol/matrix.txt`; and `verbatim-api-matrix/src/contract/step_<step>.rs`, which compares the program with the calls, by an arm in `contract/mod.rs`. One that no remote program does joins those with no shape in the first, and has `verbatim-api-matrix/src/uia/step_<step>.rs` in place of the last.
 
 A new kind of step is a change to Core's protocol, which Dickson decides first.
 
 ## A call of Windows'
 
 - **Declared:** its line in the `api!` list of its API (`verbatim-windows-calls/src/api.rs` or the module of the API under `api/`), with whether it reads or acts. Recording and replay are made from the line.
-- **Made:** in `verbatim-live`, `src/system.rs` for a call about windows or processes, which `forward!` in `src/lib.rs` passes on and so names again; the unsafe call itself in its wrapper's crate, such as `verbatim-win32`.
-- **Scripted:** in each stand-in that implements the API, among them `verbatim-windows-calls/src/api/desk.rs` and `verbatim-scenario-replay/src/world/tests.rs`. The compiler names them.
+- **Made:** in `verbatim-live`: `src/system.rs` for a call about windows or processes, which `forward!` in `src/lib.rs` passes on and so names again; `src/uia.rs` for UI Automation's, `src/msaa.rs` for MSAA's and IAccessible2's, and `src/core_shell/mod.rs` for the shell's. The unsafe call itself is in its wrapper's crate, such as `verbatim-win32`.
+- **Scripted:** in each stand-in that implements the API, among them `verbatim-windows-calls/src/api/desk.rs` and `verbatim-scenario-replay/src/world/tests.rs`. The compiler names them, but not the readers' scripted windows, `verbatim-reader-rules/src/scripted/windows.rs`, which answer each call made for every window.
 - **Example:** `control_id` of `WindowsApi`.
 
 ## A request of the control protocol
 
-- **Declared:** in `verbatim-control-protocol`, the client's request and its reply in `src/lib.rs`, with the protocol's version; what travels to Core, in `Asked` (`src/asked.rs`); and the pinned text of both in `src/pinned.rs`.
-- **Passed to Core:** `verbatim-control/src/plane/serving.rs`, then `verbatim-core-shell-logic/src/items.rs` for one that steps Core, or `verbatim-core-shell/src/control.rs` for one that only reads its records.
+- **Declared:** in `verbatim-control-protocol`, the client's request and its reply in `src/lib.rs`, with `PROTOCOL_VERSION` raised and what the version adds in its docs, for which nothing asks; the types of a report in `src/state.rs`; what travels to Core, in `Asked` (`src/asked.rs`); and the pinned text of both in `src/pinned.rs`.
+- **Passed to Core:** `verbatim-control/src/plane/serving.rs`, then `verbatim-core-shell-logic/src/items.rs` for one that steps Core, or, for one that only reads its records, `verbatim-core-shell/src/control.rs`, by a method of `Steps` (`verbatim-core-shell-logic/src/serve.rs`).
 - **Answered:** in Core, `ControlInput` in `machinery/harness.rs` and the code that does it; what the client is told is said by the answer's own type (`ForClient`).
 - **Asked by a developer:** `verbatim-inspect`.
-- **Trial:** `boundaries/trial-focus.patch`, a request that came to need a read.
+- **Documented:** `books/dev/src/reference/control-protocol.md`, and `books/dev/src/how-to/inspect.md` for what `verbatim-inspect` shows.
 
 The control protocol is a public contract, so Dickson decides its change first.
 
 ## A request to the test agent, or an action of a scenario
 
-- **The agent's:** its variant in `verbatim-agent/src/protocol/request.rs`, its answer in `reply.rs` beside it if it has one of its own, its arm in `server.rs`, the work in the module it belongs to, and the client's method under `verbatim-e2e/src/agent_client/`.
-- **A scenario's:** its variant and its word in `Action` (`verbatim-scenario/src/scenario/action.rs`), and what it does in `verbatim-e2e/src/scenario_file.rs`. A fault's word is a line of `faults!` in the first of them; a new fault of Core's is also raised by Core, and named in what asks it to.
-- **Trial:** `boundaries/trial-mouse-after.patch`, a click of the mouse, both together.
+- **The agent's:** its variant in `verbatim-agent/src/protocol/request.rs`, with `AGENT_PROTOCOL_VERSION` raised, for which nothing asks; its answer in `reply.rs` beside it if it has one of its own; its arm in `server.rs`, and the work in the module it belongs to. The client sends one that is only carried out by `done` (`verbatim-e2e/src/agent_client.rs`); one with an answer has its method under `agent_client/`.
+- **A scenario's:** its variant of `Action` (`verbatim-scenario/src/scenario/action.rs`), with its word in `Action::parse`, for which the compiler does not ask; what a scenario with it must hold, in `verbatim-scenario/src/scenario.rs`; and what it does, in `verbatim-e2e/src/scenario_file.rs`, with the work under `verbatim-e2e/src/scenario/`. A fault's word is a line of `faults!` in the first of them; a new fault of Core's is also raised by Core, and named in what asks it to.
