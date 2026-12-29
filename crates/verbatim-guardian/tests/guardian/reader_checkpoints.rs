@@ -4,7 +4,7 @@
 //! hold all the test asserts over: for each role, one holds a whole checkpoint
 //! of a reader's of that role to start at after a base, its root part and, after
 //! it, the part of each worker and of the registrations it names, with what Core
-//! read of that reader's around it; and one holds a reader whose ring still
+//! read of that reader's around it; and one holds a listener whose ring still
 //! holds its start and a checkpoint of its own. No one dump need hold both
 //! roles': Core's ring holds about 45 asks, and the two write theirs further
 //! apart. Every reader's root part followed by a later one is whole, so a reader
@@ -33,8 +33,8 @@ use super::removed::each_form_is_missed;
 use super::{Guardian, Names, connected};
 
 /// How many times Core is asked whether it is idle before the first dump: few,
-/// so that the listener's ring, which has a checkpoint of its own by then, still
-/// holds its start.
+/// since the listener's ring must hold its start still once it has a checkpoint
+/// of its own.
 const ASKS: usize = 5;
 
 /// How many times Core is asked again between two dumps: fewer than the 45 that
@@ -139,9 +139,9 @@ struct Shown {
 struct Kept {
     /// The first to show each role, one entry for a dump that shows both.
     shown: Vec<Shown>,
-    /// The first holding a reader that replays from its start over its own
-    /// checkpoint, and an item a thread handed its root: a later one's ring is
-    /// sooner wrapped, and holds fewer forms of line.
+    /// The first holding a listener that replays from its start over its own
+    /// checkpoint, and an item a thread handed its root: an outpost's holds few
+    /// forms of line, since no window is read in this run.
     unwrapped: Option<(parts::Part, Option<NonZeroU64>)>,
 }
 
@@ -176,7 +176,7 @@ impl Kept {
             ));
         }
         self.unwrapped.is_none().then(|| {
-            "a reader's whole checkpoint in a ring that holds its start, with an item a thread handed its root".to_owned()
+            "a listener's whole checkpoint in a ring that holds its start, with an item a thread handed its root".to_owned()
         })
     }
 
@@ -187,11 +187,11 @@ impl Kept {
     }
 }
 
-/// Whether a reader of `loaded` replays from its start over a whole
+/// Whether the listener of `loaded` replays from its start over a whole
 /// checkpoint of its own.
 fn over_its_checkpoints(loaded: &Loaded) -> bool {
     loaded.part.logs().any(|log| {
-        matches!(log.id, LogId::Reader { .. })
+        is(log.id, ReaderRole::Listener)
             && loaded.wrapped.iter().all(|(id, _)| *id != log.id)
             && !wholes(log).is_empty()
     })
@@ -300,8 +300,8 @@ fn holds(shown: &Shown) {
 
 /// Every reader of a traced run writes whole checkpoints, which load, and
 /// the dumps that first hold one of each role's replay over them, each reader
-/// from its start or its newest usable root part, as does one that holds a
-/// reader's from its start over its own; and those of each role hold through
+/// from its start or its newest usable root part, as does one that holds the
+/// listener's from its start over its own; and those of each role hold through
 /// both checks over the readers ([`holds`]).
 #[test]
 fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
