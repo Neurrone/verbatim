@@ -184,8 +184,8 @@ fn a_workers_arena_restores_to_the_same_bytes() {
     };
     let msaa = MsaaObject::held(id(2), held, b"identity".to_vec());
     let real = |class: &str| verbatim_model::window::RawWindow {
-        class: verbatim_model::class::Class::of(class),
         control_id: 7,
+        ..verbatim_protocol::peer::fixtures::raw_window(class)
     };
     let kept = [
         Held::Object(HeldObject::Node(Node::lent(id(1), window(3)))),
