@@ -19,7 +19,7 @@ use verbatim_protocol::peer::batch::{
     BatchStep, Candidates, Check, Condition as When, Done, Earlier, IsOneOf, Known, Locate, Op,
     Point, Read, ReadSet, Select, StepHolds, StepOutcome, StepPlace, Subject, Visible,
 };
-use verbatim_protocol::peer::fixtures::{focus_subject, raw_window};
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::walk::{
     Budget, DepthAndPause, StepMove, Subtree, WalkOrder, WalkStop,
 };
@@ -379,7 +379,8 @@ fn a_plain_window_answers_every_property_both_apis_read() {
         multiline: false,
     });
     script.plain(DESKTOP, found);
-    script.window(DESKTOP, facts("#32769", NOTEPAD));
+    let window = facts("#32769", NOTEPAD).expect("its facts");
+    script.window(DESKTOP, Some(window.clone()));
     script.ancestor(DESKTOP, Ancestor::Root, Some(DESKTOP));
     script.ancestor(DESKTOP, Ancestor::RootOwner, Some(DESKTOP));
     script.ancestor(DESKTOP, Ancestor::Parent, Some(DESKTOP));
@@ -408,10 +409,7 @@ fn a_plain_window_answers_every_property_both_apis_read() {
         ),
         (PropertyId::NativeWindow, PropertyValue::Window(DESKTOP)),
         (PropertyId::Process, PropertyValue::Process(NOTEPAD)),
-        (
-            PropertyId::RawWindow,
-            PropertyValue::RawWindow(raw_window("#32769")),
-        ),
+        (PropertyId::RawWindow, PropertyValue::RawWindow(window.raw)),
         (PropertyId::WindowShown, PropertyValue::Flag(true)),
         (PropertyId::ParentWindowClass, desktop_class()),
         (PropertyId::TopLevelWindowClass, desktop_class()),

@@ -13,7 +13,7 @@ use verbatim_rule_matcher::{
 };
 use verbatim_rule_types::{
     ControlRule, ControlType, Event, EventRule, OneStep, Origin, Pattern, Presentation, Rule,
-    StateName, Text, UiaKind, UiaPlainKind, Vocabulary as _, WindowRule,
+    StateName, Text, UiaKind, UiaPlainKind, Vocabulary as _, WindowRule, window_facts,
 };
 
 use crate::files::ported;
@@ -308,6 +308,76 @@ struct Words {
     attributes: BTreeMap<String, String>,
 }
 
+/// The answers to a fact of a window beside its classes, by the answer's type, so
+/// that a new fact of a type below adds nothing here.
+trait Suiting: Sized {
+    fn of(words: &Words) -> Vec<Self>;
+}
+
+impl Suiting for i32 {
+    fn of(words: &Words) -> Vec<Self> {
+        words.numbers.clone()
+    }
+}
+
+impl Suiting for Option<ProgramVersion> {
+    fn of(words: &Words) -> Vec<Self> {
+        let written = words.texts.iter().map(String::as_str).chain(["0"]);
+        let versions = written.filter_map(ProgramVersion::written).map(Some);
+        versions.chain([None]).collect()
+    }
+}
+
+/// The pattern of what is asked of a window beside its classes. What Windows tells
+/// of itself is never asked.
+macro_rules! asks {
+    (
+        Window { $(
+            $(#[$doc:meta])+
+            $fact:ident = $name:literal: $test:ty, $field:ident: $answer:ty;
+        )+ }
+        Program { $(
+            $(#[$program_doc:meta])+
+            $program:ident = $program_name:literal: $program_test:ty,
+                $program_field:ident: $program_answer:ty;
+        )+ }
+        Windows $windows:tt
+    ) => {
+        $(Ask::$fact)|+ $(| Ask::$program)+
+    };
+}
+
+/// [`further`], from the same rows.
+macro_rules! further {
+    (
+        Window { $(
+            $(#[$doc:meta])+
+            $fact:ident = $name:literal: $test:ty, $field:ident: $answer:ty;
+        )+ }
+        Program { $(
+            $(#[$program_doc:meta])+
+            $program:ident = $program_name:literal: $program_test:ty,
+                $program_field:ident: $program_answer:ty;
+        )+ }
+        Windows $windows:tt
+    ) => {
+        /// Answers to a fact of a window beside its classes.
+        fn further(words: &Words, ask: Ask) -> Vec<Told> {
+            fn each<T: Suiting>(words: &Words, told: fn(Answer<T>) -> Told) -> Vec<Told> {
+                let answers = T::of(words).into_iter().map(Answer::Is);
+                answers.map(told).collect()
+            }
+            match ask {
+                $(Ask::$fact => each(words, Told::$fact),)+
+                $(Ask::$program => each(words, Told::$program),)+
+                other => panic!("{other:?} is of no window"),
+            }
+        }
+    };
+}
+
+window_facts! { further! {} }
+
 fn pairs<T: Copy>(all: &[T]) -> Vec<(T, T)> {
     let each = all.iter().copied();
     each.flat_map(|one| all.iter().map(move |other| (one, *other)))
@@ -398,12 +468,7 @@ impl Words {
             Ask::TopLevelWindowClass => texts()
                 .map(|text| Told::TopLevelWindowClass(Answer::Is(class(text))))
                 .collect(),
-            Ask::WindowControlId => {
-                let numbers = self.numbers.iter().copied();
-                numbers
-                    .map(|id| Told::WindowControlId(Answer::Is(id)))
-                    .collect()
-            }
+            window_facts! { asks! {} } => further(self, ask),
             Ask::Role => Role::ALL
                 .into_iter()
                 .map(|role| Told::Role(Answer::Is(role)))
@@ -449,12 +514,6 @@ impl Words {
             Ask::WindowFocused => yes_or_no().map(Told::WindowFocused).collect(),
             Ask::FocusInside => yes_or_no().map(Told::FocusInside).collect(),
             Ask::Supports(pattern) => yes_or_no().map(|is| Told::Supports(pattern, is)).collect(),
-            Ask::ApplicationVersion => texts()
-                .filter_map(|text| ProgramVersion::written(&text))
-                .chain(ProgramVersion::written("0"))
-                .map(|version| Told::ApplicationVersion(Answer::Is(Some(version))))
-                .chain([Told::ApplicationVersion(Answer::Is(None))])
-                .collect(),
             Ask::Text(text) => texts()
                 .map(Some)
                 .chain([None])

@@ -38,7 +38,7 @@ mod step_resume;
 mod step_subtree;
 mod step_uia_controller_for;
 
-use crate::common::{count, flag, integer, raw_window, text};
+use crate::common::{count, flag, integer, own_window, text};
 use crate::plain::reads;
 use verbatim_model::property::PropertyValue;
 use verbatim_model::{CellPosition, LiveSetting};
@@ -204,9 +204,8 @@ reads! {
         missing: Notes => None;
     }
     read_raw_window RawWindow start {
-        /// The class of mockapp's window, which has no control id, as Windows' 0
-        /// says. The MSAA case reads one that is not.
-        value: Notes => raw_window("VerbatimMockAppWindow", 0);
+        /// Mockapp's window. The MSAA case reads one that has a control id.
+        value: Notes => own_window();
     }
     read_row_header_text RowHeaderText start_details {
         /// The name of its one row header.

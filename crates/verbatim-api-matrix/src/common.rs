@@ -578,14 +578,29 @@ pub fn text(text: &str) -> Option<PropertyValue> {
     Some(PropertyValue::Text(text.to_owned()))
 }
 
-/// A window of class `class` and the control id `control_id`, as a read answers it.
+/// Mockapp's own window, whole, as a read answers it: it has no control id, as
+/// Windows' 0 says.
 #[expect(
     clippy::unnecessary_wraps,
     reason = "compared with a read's answer, which may be none"
 )]
-pub fn raw_window(class: &str, control_id: i32) -> Option<PropertyValue> {
-    let class = Class::of(class);
-    Some(PropertyValue::RawWindow(RawWindow { class, control_id }))
+pub fn own_window() -> Option<PropertyValue> {
+    Some(PropertyValue::RawWindow(RawWindow {
+        class: Class::of("VerbatimMockAppWindow"),
+        control_id: 0,
+    }))
+}
+
+/// The list view of mockapp's native controls, whole, as a read answers it.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "compared with a read's answer, which may be none"
+)]
+pub fn list_window() -> Option<PropertyValue> {
+    Some(PropertyValue::RawWindow(RawWindow {
+        class: Class::of("SysListView32"),
+        control_id: 1001,
+    }))
 }
 
 /// The number `number`, as a read answers it.

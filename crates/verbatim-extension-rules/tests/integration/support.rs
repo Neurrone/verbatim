@@ -8,7 +8,8 @@ use verbatim_extension_rules::{
 };
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    Event, FocusKind, FurtherName, MsaaKind, OneStep, Origin, Pattern, Relative, UiaKind,
+    Event, FocusKind, FurtherName, MsaaKind, NumberTest, OneOrMore, OneStep, OrMissing, Origin,
+    Pattern, Relative, UiaKind, VersionTest, window_facts,
 };
 
 use crate::cases::file;
@@ -74,6 +75,36 @@ fn action(action: Action) -> &'static str {
     }
 }
 
+/// A value that a test of this type is written with.
+trait Sample {
+    const SAMPLE: &str;
+}
+
+impl Sample for OneOrMore<NumberTest> {
+    const SAMPLE: &str = "3";
+}
+
+impl Sample for OrMissing<VersionTest> {
+    const SAMPLE: &str = "{ at-least = \"1.0\" }";
+}
+
+macro_rules! samples {
+    ($($group:ident { $(
+        $(#[$doc:meta])+
+        $fact:ident = $name:literal: $test:ty, $field:ident: $answer:ty;
+    )+ })+) => {
+        /// The value of a fact of a window beside its classes, by the type of its
+        /// test, so that a new fact of a type above adds nothing here.
+        const fn further(name: FurtherName) -> &'static str {
+            match name {
+                $($(FurtherName::$fact => <$test as Sample>::SAMPLE,)+)+
+            }
+        }
+    };
+}
+
+window_facts! { samples! {} }
+
 fn sample(thing: Thing) -> Line {
     Line::Match(match thing {
         Thing::Action(does) => return Line::Action(action(does)),
@@ -85,12 +116,8 @@ fn sample(thing: Thing) -> Line {
                 Fact::States => "\"checked\"",
                 Fact::Presentation => "\"content\"",
                 Fact::Property => "\"name\"",
-                Fact::Further(FurtherName::WindowControlId)
-                | Fact::ObjectId
-                | Fact::ChildId
-                | Fact::ChildCount => "3",
-                Fact::Further(FurtherName::WindowsBuild) => "{ at-least = 22000 }",
-                Fact::Further(FurtherName::ApplicationVersion) => "{ at-least = \"1.0\" }",
+                Fact::Further(name) => further(name),
+                Fact::ObjectId | Fact::ChildId | Fact::ChildCount => "3",
                 Fact::Supports => "\"text\"",
                 Fact::Attributes => "{ tag = \"a\" }",
                 Fact::IsWindowContent
