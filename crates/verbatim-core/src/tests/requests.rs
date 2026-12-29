@@ -390,7 +390,7 @@ fn a_full_window_is_acknowledged_after_an_ask_refused_as_hung() {
 fn blocking_work_answers_its_job() {
     for (ending, said) in [
         (work::DONE, "say Ok(None)"),
-        (Err(WorkFailed::NotStarted), "say Err(NotStarted)"),
+        (Err(WorkFailed::Failed), "say Err(Failed)"),
     ] {
         let mut rig = Rig::new();
         assert_eq!(rig.probe(work::says), [work::BEGUN]);

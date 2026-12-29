@@ -123,28 +123,23 @@ fn a_withdrawn_call_in_the_way_is_stopped_once() {
     assert_eq!(rig.decided(), ["ended Listener 2"]);
 }
 
-/// Work that failed is told from work given up, and that from work the user
-/// left.
+/// Work that failed is told from work the user left.
 #[test]
 fn each_way_blocking_work_fails_reaches_its_job() {
     type Ends = fn(&mut Rig, RequestNumber) -> Did;
     // What each pass logs, in order.
-    let mut each_logged = [&[], &[], &["left 10"] as &[&str]].into_iter();
-    let endings: [(Ends, &[&str]); 3] = [
+    let mut each_logged = [&[], &["left 10"] as &[&str]].into_iter();
+    let endings: [(Ends, &[&str]); 2] = [
         (
             |rig, work| rig.step(Input::worked(work, Err(WorkFailed::Failed))),
             &[work::BEGUN, "say Err(Failed)"],
-        ),
-        (
-            |rig, work| rig.step(Input::worked(work, Err(WorkFailed::NotStarted))),
-            &[work::BEGUN, "say Err(NotStarted)"],
         ),
         (
             |rig, _work| {
                 rig.goes_to(&[3]);
                 rig.pass(SWITCHED)
             },
-            &[work::BEGUN, "abandon work", "say Err(Left)"],
+            &[work::BEGUN, "say Err(Left)"],
         ),
     ];
     for (ends, said) in endings {
@@ -157,7 +152,7 @@ fn each_way_blocking_work_fails_reaches_its_job() {
     }
 }
 
-/// Blocking work abandoned as stuck answers no later work.
+/// Blocking work that was left as stuck answers no later work.
 #[test]
 fn late_blocking_work_is_not_the_next_works_answer() {
     let mut rig = Rig::with(&[APP]);
@@ -166,7 +161,7 @@ fn late_blocking_work_is_not_the_next_works_answer() {
     assert_eq!(rig.probe(works), [work::BEGUN]);
     let stuck = rig.work.expect("work began");
     rig.goes_to(&[3]);
-    assert_eq!(rig.pass(SWITCHED), ["abandon work"]);
+    rig.pass(SWITCHED).nothing();
     assert_eq!(rig.probe(works), [work::BEGUN]);
     rig.step(Input::worked(stuck, Err(WorkFailed::Failed)))
         .nothing();
@@ -469,11 +464,7 @@ fn work_with_no_focus_ends_at_the_deadline() {
         rig.front = None;
         assert_eq!(rig.probe(works), [work::BEGUN]);
         rig.pass(just_under(HANDLING_DEADLINE)).nothing();
-        let ended: &[&str] = if focused {
-            &[]
-        } else {
-            &["abandon work", "launch Listener"]
-        };
+        let ended: &[&str] = if focused { &[] } else { &["launch Listener"] };
         assert_eq!(rig.pass(Duration::from_micros(1)), ended, "{focused}");
         assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }

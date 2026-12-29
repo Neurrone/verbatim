@@ -166,13 +166,13 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
         cx.chain_from(start);
         let front = match front {
             Ok(front) => InFront::Read(front),
-            // Only a fault of the shell is a defect; the user leaving, or
-            // the work not started in time, is a reason of its own.
+            // Only a fault of the shell is a defect: the user leaving is a
+            // reason of its own.
             Err(why @ (WorkFailed::Failed | WorkFailed::Malformed)) => {
                 cx.note(Decision::Defect(Defect::ForegroundFailed));
                 InFront::Failed(why)
             }
-            Err(why @ (WorkFailed::NotStarted | WorkFailed::Left)) => InFront::Failed(why),
+            Err(why @ WorkFailed::Left) => InFront::Failed(why),
         };
         let judged = cx.with(false, |shared| shared.core.queue.judge_defer(front));
         if let Deferral::Read(_) = judged {
@@ -404,7 +404,7 @@ async fn read_windows(
             let read = read.into_iter().map(|(window, read)| (window, named(read)));
             return Some(read.collect());
         }
-        Err(WorkFailed::NotStarted | WorkFailed::Left) => Decision::Dropped(Dropped::Unread),
+        Err(WorkFailed::Left) => Decision::Dropped(Dropped::Unread),
         Err(WorkFailed::Failed | WorkFailed::Malformed) => {
             cx.note(Decision::Defect(Defect::AcceptanceFailed));
             Decision::Dropped(Dropped::Unread)

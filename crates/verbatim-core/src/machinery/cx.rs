@@ -836,8 +836,7 @@ impl Cx {
     }
 
     /// Waits for blocking work of Core's own side: an error says that it
-    /// failed, that it had not started in time, or that the user left what it
-    /// was about.
+    /// failed, or that the user left what it was about.
     #[track_caller]
     pub fn blocking<W: Blocking>(
         &mut self,

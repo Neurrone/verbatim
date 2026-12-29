@@ -160,7 +160,6 @@ impl Shared {
             drop(turn);
             self.spoiled(trace, counted);
             self.log_of(trace, Decision::Left(number));
-            self.effects.push(Effect::AbandonWork(number));
             deliver(Err(WorkFailed::Left));
         } else if let Waits::Answer { number, began } | Waits::CaretPass { number, began } =
             turn.run.waits

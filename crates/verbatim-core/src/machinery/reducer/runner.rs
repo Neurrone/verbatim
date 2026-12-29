@@ -344,9 +344,8 @@ impl Shared {
                 deliver,
             };
         }
-        let not_after = after(now, HANDLING_DEADLINE);
-        self.effects
-            .push(Effect::Work(Work::new((number, trace), work, not_after)));
+        let work = Work::new((number, trace), work);
+        self.effects.push(Effect::Work(work));
     }
 
     /// Asks for the job of `turn`, unless its chain's due time has passed

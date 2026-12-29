@@ -378,7 +378,7 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 | `Activate` refused as unsupported, MSAA's failed action included | activate | the parent is tried |
 | `Activate` failed (a UI Automation pattern call), or any other failure | activate | nothing said ([Object activation](../parity/review.md), approved 2026-11-27) |
 | No point for the click while the object is in the foreground (`NoPoint`) | activate | nothing said, nothing activated, as NVDA's uncaught `LookupError` |
-| The click's work fails or is not started in time | activate | nothing said |
+| The click's work fails | activate | nothing said |
 | `IsContent` or `SystemMenu` read failed | simple walk | `IsContent`: the walk ends, nothing said, logged; `SystemMenu`: layout, as NVDA's style 0 |
 | `Select` refused (no text, no caret) | move focus, press 2 | "No caret" (1723 to 1726) |
 | `Locate` refused or no point | location | the object's edges |

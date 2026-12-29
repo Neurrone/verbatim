@@ -63,7 +63,7 @@ if text.is_empty() {
 let copied = cx.blocking(WriteClipboard(text.clone())).await;
 cx.say(match copied {
     Ok(()) => Span::phrase(Phrase::Copied(text)),   // "Copied to clipboard: {text}", and "{n} characters" in place of a text of 1,024 or more
-    Err(_) => Span::message(Message::CopyFailed),   // "Unable to copy": the clipboard refused, the work had not started by its not_after, or the user left the focus's window
+    Err(_) => Span::message(Message::CopyFailed),   // "Unable to copy": the clipboard refused, or the user left the focus's window
 });
 ```
 

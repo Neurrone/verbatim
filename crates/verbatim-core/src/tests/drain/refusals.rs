@@ -1,7 +1,7 @@
 //! The events a drain refuses or drops, and a candidate whose read fails.
 
 use verbatim_model::objects::objid;
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 use verbatim_protocol::peer::{EventKind, ProcessKey, ProcessRun, fixtures};
 
 use super::{
@@ -32,19 +32,19 @@ fn a_failed_read_of_the_window_in_front_is_a_defect_and_ends_the_deferral() {
     assert_eq!(rig.decided(), ["skipped"]);
 }
 
-/// A read of the window in front that did not start in time is no fault
-/// of the shell: it ends the deferral, and logs no defect.
+/// A read of the window in front that is left is no fault of the shell: it
+/// ends the deferral, and logs no defect.
 #[test]
-fn a_read_of_the_window_in_front_not_started_is_no_defect() {
+fn a_read_of_the_window_in_front_that_is_left_is_no_defect() {
     let mut rig = Rig::listening_with(&[APP]);
     told(&mut rig, EventKind::Foreground, FRONT).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
-    let work = rig.work.expect("a work was begun");
-    let did = rig.step(Input::worked(work, Err(crate::WorkFailed::NotStarted)));
+    let did = rig.pass(HANDLING_DEADLINE);
     assert_eq!(did, [reads(&[TOP])]);
-    assert_eq!(accepts(&mut rig, &[TOP]), [CANDIDATE]);
-    assert_eq!(reads_object(&mut rig, 30, FRONT), object_committed("c30"));
-    assert_eq!(rig.decided(), ["skipped"]);
+    // The drain's own time is over with the read's.
+    accepts(&mut rig, &[TOP]).nothing();
+    let late = "refused Unread(Unanswered(NotResponding))";
+    assert_eq!(rig.decided(), ["left 8", late, "refused Due"]);
 }
 
 /// The drain's failures, each a fate logged on the event's trace:
@@ -140,8 +140,7 @@ fn a_program_first_seen_by_the_drains_read_is_recorded() {
     );
 }
 
-/// Work the shell did not start by its time drops every event it was to
-/// read for, each logged.
+/// Work that fails drops every event it was to read for, each logged.
 #[test]
 fn window_facts_never_read_drop_every_event_of_the_drain() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -151,7 +150,8 @@ fn window_facts_never_read_drop_every_event_of_the_drain() {
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
     let work = rig.work.expect("a work was begun");
-    rig.step(Input::worked(work, Err(crate::WorkFailed::NotStarted)))
+    rig.defects.push(Defect::AcceptanceFailed);
+    rig.step(Input::worked(work, Err(crate::WorkFailed::Failed)))
         .nothing();
     assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);
 }
@@ -173,8 +173,9 @@ fn a_held_menu_end_is_logged_when_the_read_after_a_run_fails() {
     // value change's window is read again.
     assert_eq!(candidate_of(&mut rig, 20, client(0)), [reads(&[9])]);
     let work = rig.work.expect("a work was begun");
+    rig.defects.push(Defect::AcceptanceFailed);
     assert_eq!(
-        rig.step(Input::worked(work, Err(crate::WorkFailed::NotStarted))),
+        rig.step(Input::worked(work, Err(crate::WorkFailed::Failed))),
         [READ]
     );
     assert_eq!(reads_node(&mut rig, 20, client(0)), object_committed("c20"));

@@ -132,8 +132,6 @@ fn applied<O: Outside>(
             let worked = crate::work(windows, &ignored, work)?;
             inline.push(Input::Worked(worked));
         }
-        // Every `Work` is answered at once.
-        Effect::AbandonWork(_) => {}
         // Stamped by the step's own time, so that no clock is read for it.
         Effect::Say(saying) => {
             let (id, speech) = (saying.id(), saying.speech());

@@ -165,10 +165,8 @@ pub enum Effect {
     Press(Chord),
     /// Find which of these requests' windows are hung, and what is in use.
     Check(Vec<(RequestNumber, WindowHandle)>),
-    /// Do this blocking work, unless its time has passed.
+    /// Do this blocking work.
     Work(Work),
-    /// Give up on the worker doing this blocking work.
-    AbandonWork(RequestNumber),
     /// Core is ready, said once: its keyboard hook is installed, its
     /// listener's desktop registration is made, its first focus is committed, and
     /// Verbatim's own outpost and two unassigned outposts are up.
@@ -322,8 +320,7 @@ impl Effect {
             | Self::ReleaseAtExit(_)
             | Self::Reminded
             | Self::KeyTable(_)
-            | Self::Press(_)
-            | Self::AbandonWork(_) => None,
+            | Self::Press(_) => None,
         }
     }
 }
@@ -350,7 +347,6 @@ impl Effect {
             | Self::Say(_)
             | Self::Speech(_)
             | Self::Check(_)
-            | Self::AbandonWork(_)
             | Self::Ready
             | Self::Answer(_)
             | Self::Gui(_)
@@ -367,8 +363,8 @@ mod tests {
     use std::num::NonZeroU64;
 
     use verbatim_model::act::Act;
+    use verbatim_protocol::peer::RequestNumber;
     use verbatim_protocol::peer::fixtures::TRACE;
-    use verbatim_protocol::peer::{RequestNumber, Time};
     use verbatim_protocol::speech::SpeechAsk;
 
     use super::Effect;
@@ -384,7 +380,7 @@ mod tests {
             Effect::SendKeys(Vec::new()),
             Effect::ReleaseAtExit(Vec::new()),
             Effect::Press(Chord::new(Vec::new(), 0x41, 0x1E, false)),
-            Effect::Work(Work::new((number, TRACE), ForegroundWindow, Time(0))),
+            Effect::Work(Work::new((number, TRACE), ForegroundWindow)),
             Effect::Speech(SpeechAsk::StopAllSpeech),
         ];
         let made: Vec<Act> = effects.iter().filter_map(Effect::act).collect();

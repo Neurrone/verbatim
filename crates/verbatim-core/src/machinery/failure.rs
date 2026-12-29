@@ -69,8 +69,6 @@ impl From<Unanswered> for KeyEffect {
 pub enum WorkFailed {
     /// The work failed.
     Failed,
-    /// It had not started in time.
-    NotStarted,
     /// The user left what it was about.
     Left,
     /// Another work's answer came: only a defect of Core's own could make

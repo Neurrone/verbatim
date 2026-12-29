@@ -61,9 +61,12 @@ fn told_on(rig: &mut Rig, tell: ListenerTell, read: Option<WindowRead>) -> Did {
     assert_eq!(asked, [reads(&[WINDOW])]);
     let work = rig.work.expect("the window's acceptance was asked");
     let window = WindowHandle::of::<WINDOW>();
+    if read.is_none() {
+        rig.defects.push(Defect::AcceptanceFailed);
+    }
     let done = read
         .map(|read| WorkDone::Acceptance(vec![(window, read)]))
-        .ok_or(crate::WorkFailed::NotStarted);
+        .ok_or(crate::WorkFailed::Failed);
     rig.step(Input::worked(work, done))
 }
 

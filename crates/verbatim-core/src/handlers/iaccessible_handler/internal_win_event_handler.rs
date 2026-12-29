@@ -81,12 +81,7 @@ impl Defer {
         };
         let front = match front {
             InFront::Read(front) => front,
-            InFront::Failed(
-                WorkFailed::Failed
-                | WorkFailed::NotStarted
-                | WorkFailed::Left
-                | WorkFailed::Malformed,
-            ) => {
+            InFront::Failed(WorkFailed::Failed | WorkFailed::Left | WorkFailed::Malformed) => {
                 *self = Self::None;
                 return Deferral::Take;
             }

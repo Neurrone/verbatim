@@ -185,10 +185,6 @@ impl Rig {
                 }
                 format!("work {work:?}")
             }
-            Effect::AbandonWork(number) => {
-                assert_eq!(self.work, Some(number), "the work begun last");
-                "abandon work".to_owned()
-            }
             Effect::Tell(Tell::Decided(trace, decision)) => {
                 self.logged.push((trace, decision.clone()));
                 // A chain's link is in `logged` alone. A list's run, a defect and a missing foreground each go to

@@ -318,16 +318,14 @@ fn item_focused(rig: &mut Rig, number: u64) -> Vec<String> {
 /// A foreground of the window `window`, in front, whose acceptance facts are
 /// `read`, or were not read: refused, as `refused` says, with nothing asked.
 #[track_caller]
-fn refuses_foreground(rig: &mut Rig, window: u64, read: Option<crate::WindowRead>, refused: &str) {
+fn refuses_foreground(rig: &mut Rig, window: u64, read: crate::WindowRead, refused: &str) {
     told(rig, EventKind::Foreground, ids(window, objid::CLIENT, 0)).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
     assert_eq!(front_is(rig, window), [reads(&[window])]);
     let work = rig.work.expect("a work was begun");
     let window = WindowHandle::try_from(window).expect("a window");
-    let done = read
-        .map(|read| crate::WorkDone::Acceptance(vec![(window, read)]))
-        .ok_or(crate::WorkFailed::NotStarted);
-    rig.step(Input::worked(work, done)).nothing();
+    let done = crate::WorkDone::Acceptance(vec![(window, read)]);
+    rig.step(Input::worked(work, Ok(done))).nothing();
     // The limiter keeps a foreground's two copies.
     assert_eq!(rig.decided(), [refused, refused]);
 }
@@ -350,7 +348,7 @@ fn an_item_focused_again_after_another_windows_refused_foreground_is_said_again(
         let mut rig = Rig::listening_with(&[APP]);
         let said = item_focused(&mut rig, 20);
         assert_eq!(said, ["say Bin Selected 3 of 5"]);
-        refuses_foreground(&mut rig, 12, Some(read), refused);
+        refuses_foreground(&mut rig, 12, read, refused);
         assert_eq!(item_focused(&mut rig, 21), said, "{refused}");
     }
 }
@@ -366,7 +364,7 @@ fn an_item_focused_again_after_its_own_windows_foreground_is_said_once() {
         under_top(TOP),
         crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
     );
-    refuses_foreground(&mut rig, TOP, Some(own), "refused FocusWithin");
+    refuses_foreground(&mut rig, TOP, own, "refused FocusWithin");
     assert_eq!(item_focused(&mut rig, 21), [""; 0]);
     assert_eq!(rig.decided(), ["repeat"]);
 }

@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{Program, ProgramOf, RequestNumber, Time};
+use verbatim_protocol::peer::{Program, ProgramOf, RequestNumber};
 
 use super::failure::WorkFailed;
 
@@ -26,24 +26,18 @@ pub trait Blocking: Sized + Send + 'static {
     fn answer(done: Self::Done) -> WorkDone;
 }
 
-/// Blocking work Core asks of its shell: its number, the work, and the time
-/// after which it is not to start.
+/// Blocking work Core asks of its shell: its number, and the work.
 #[derive(Debug)]
 pub struct Work {
     number: RequestNumber,
     asked: Asked,
-    not_after: Time,
     trace: TraceId,
 }
 
 impl Work {
     /// The work `work` of number `number`, which the job of trace `trace`
     /// waits for.
-    pub(crate) fn new(
-        (number, trace): (RequestNumber, TraceId),
-        work: impl Blocking,
-        not_after: Time,
-    ) -> Self {
+    pub(crate) fn new((number, trace): (RequestNumber, TraceId), work: impl Blocking) -> Self {
         let answer = WorkAnswer {
             number,
             kind: PhantomData,
@@ -51,13 +45,11 @@ impl Work {
         Self {
             number,
             asked: work.asked(answer),
-            not_after,
             trace,
         }
     }
 
-    /// Its number, by which [`Effect::AbandonWork`](crate::Effect::AbandonWork)
-    /// names it.
+    /// Its number, which its answer names.
     #[must_use]
     pub const fn number(&self) -> RequestNumber {
         self.number
@@ -73,12 +65,6 @@ impl Work {
     #[must_use]
     pub const fn asked(&self) -> &Asked {
         &self.asked
-    }
-
-    /// The time after which it is not to start.
-    #[must_use]
-    pub const fn not_after(&self) -> Time {
-        self.not_after
     }
 
     /// The work with the one answer its kind takes, so that no work is
@@ -114,12 +100,6 @@ impl<W: Blocking> WorkAnswer<W> {
     #[must_use]
     pub fn failed(self) -> WorkAnswered {
         WorkAnswered::new(self.number, Err(WorkFailed::Failed))
-    }
-
-    /// The work had not started in time.
-    #[must_use]
-    pub fn not_started(self) -> WorkAnswered {
-        WorkAnswered::new(self.number, Err(WorkFailed::NotStarted))
     }
 }
 
@@ -310,30 +290,21 @@ works! {
 mod tests {
     use std::num::NonZeroU64;
 
-    use verbatim_protocol::peer::{RequestNumber, Time, fixtures};
+    use verbatim_protocol::peer::{RequestNumber, fixtures};
 
-    use super::{Asked, ForegroundWindow, Work, WorkAnswer, WorkAnswered};
+    use super::{Asked, ForegroundWindow, Work};
     use crate::WorkFailed;
 
-    /// A work that failed or had not started in time is answered so, under
-    /// its number.
+    /// A work that failed is answered so, under its number.
     #[test]
-    fn a_work_fails_or_did_not_start() {
+    fn a_work_fails() {
         let number = RequestNumber(NonZeroU64::MIN.saturating_add(6));
-        let failed = |end: fn(WorkAnswer<ForegroundWindow>) -> WorkAnswered| {
-            let work = Work::new((number, fixtures::TRACE), ForegroundWindow, Time(90));
-            let Asked::ForegroundWindow(_, answer) = work.ask() else {
-                panic!("asked as the foreground window's work");
-            };
-            let (number, done) = end(answer).into_parts();
-            (number, done.expect_err("nothing done"))
+        let work = Work::new((number, fixtures::TRACE), ForegroundWindow);
+        let Asked::ForegroundWindow(_, answer) = work.ask() else {
+            panic!("asked as the foreground window's work");
         };
-        assert_eq!(
-            [failed(WorkAnswer::failed), failed(WorkAnswer::not_started)],
-            [
-                (number, WorkFailed::Failed),
-                (number, WorkFailed::NotStarted)
-            ]
-        );
+        let (answered, done) = answer.failed().into_parts();
+        let why = done.expect_err("nothing done");
+        assert_eq!((answered, why), (number, WorkFailed::Failed));
     }
 }

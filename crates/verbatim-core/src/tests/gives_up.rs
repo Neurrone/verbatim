@@ -227,7 +227,7 @@ const NEVER_ASKED: [(KeyEffect, End, Said); 3] = [
 ];
 
 /// Each way blocking work ends with no answer.
-const WORK_ENDS: [(WorkFailed, End, Said); 4] = [
+const WORK_ENDS: [(WorkFailed, End, Said); 3] = [
     (
         WorkFailed::Failed,
         |rig| worked(rig, Err(WorkFailed::Failed)),
@@ -239,17 +239,12 @@ const WORK_ENDS: [(WorkFailed, End, Said); 4] = [
         NEXT,
     ),
     (
-        WorkFailed::NotStarted,
-        |rig| worked(rig, Err(WorkFailed::NotStarted)),
-        NEXT,
-    ),
-    (
         WorkFailed::Left,
         |rig| {
             rig.goes_to(&[3]);
             rig.pass(HANDLING_DEADLINE + CHECK)
         },
-        &["abandon work", "say next"],
+        NEXT,
     ),
 ];
 
@@ -305,7 +300,7 @@ fn logged(group: usize, place: usize) -> (&'static [&'static str], &'static [&'s
     match (group, place) {
         (0, 5) => (&["left 10"], &[]),
         (1, 5) => (&["left 12"], &[]),
-        (4, 3) => (&["left 13"], &[]),
+        (4, 2) => (&["left 13"], &[]),
         (0 | 1, 6) => (&["malformed 6 Some(Kind)"], &[]),
         (0 | 1, 11) => (&["malformed 6 Some(StepCount)"], &[]),
         (0 | 1, 12) => (READER_ENDED, EXITED),

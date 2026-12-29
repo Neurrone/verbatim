@@ -409,7 +409,7 @@ pub enum Dropped {
     NotFocus,
     /// Its window had gone when the drain read it.
     WindowGone,
-    /// The drain's read of its window had not started in time.
+    /// The drain's read of its window failed, or was left.
     Unread,
     /// The reader broke its own rule reading its window.
     ReaderBroke,
