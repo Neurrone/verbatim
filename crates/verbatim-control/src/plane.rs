@@ -34,8 +34,9 @@ use std::time::Duration;
 use verbatim_log::{self as log, Category};
 use verbatim_process::link::RootPort;
 
-use crate::protocol::OutpostStatus;
+use crate::protocol::{OutpostStatus, ReloadOf};
 use verbatim_model::Pid;
+use verbatim_rule_types::ModuleName;
 
 pub use faults::{CoreFault, FAULTS_REFUSED, Keyboard, NO_HOOK};
 use pipe::{build_owner_only_security_descriptor, pipe_handle};
@@ -89,6 +90,14 @@ pub enum Forwarded {
         /// Its answer.
         reply: Responder,
     },
+    /// [`Request::ReloadRules`](crate::protocol::Request::ReloadRules), of a
+    /// name that can be a module's.
+    ReloadRules {
+        /// Which modules'.
+        of: ReloadOf<ModuleName>,
+        /// Its answer.
+        reply: Responder,
+    },
     /// [`Request::Quit`](crate::protocol::Request::Quit), which the connection's end answers.
     Quit,
     /// [`Request::InjectFault`](crate::protocol::Request::InjectFault) in a
@@ -116,6 +125,11 @@ pub enum Forwarded {
     /// The plane's port wait failed: its thread has returned, and no
     /// request will come.
     PlaneFailed(io::Error),
+}
+
+/// The error a reload of `name` is answered, which can be no module's.
+fn no_module_name(name: &str) -> String {
+    format!("{name:?} can be no module's name")
 }
 
 /// Where the plane hands Core what it forwards: the shell's post to Core's

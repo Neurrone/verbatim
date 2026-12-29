@@ -1985,6 +1985,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
+ "verbatim-rule-types",
  "windows",
  "workspace-hack",
 ]

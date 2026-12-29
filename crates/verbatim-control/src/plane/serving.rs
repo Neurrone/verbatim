@@ -11,16 +11,18 @@ use verbatim_process::overlapped::{
     Completion, Connects, InFlight, PipeIo, PortFile, Reads, Started,
 };
 use verbatim_process::port_queue::Poster;
+use verbatim_rule_types::ModuleName;
 
 use super::faults::{BuildKind, FAULTS_REFUSED, Injecting, Keyboard, NO_HOOK, injecting};
 use super::pipe::{SecurityDescriptor, pipe_handle};
 use super::posting::{Answer, Answered, Audience, Broadcast, Responder, Ticket, ToPlane};
 use super::{
     ABANDONED, CoreSink, Forwarded, LATENCY_KEPT, OUTBOUND_QUEUE_DEPTH, READ_SIZE,
-    STARTUP_HISTORY_LIMIT,
+    STARTUP_HISTORY_LIMIT, no_module_name,
 };
 use crate::protocol::{
-    Frame, LatencyRecord, PROTOCOL_VERSION, ReplyPayload, Request, RequestEnvelope, StatusInfo,
+    Frame, LatencyRecord, PROTOCOL_VERSION, ReloadOf, ReplyPayload, Request, RequestEnvelope,
+    StatusInfo,
 };
 use crate::send_keys;
 
@@ -640,6 +642,23 @@ impl Plane {
                 Forwarded::AwaitIdle {
                     after: after_input,
                     within: Duration::from_micros(timeout_us),
+                    reply: responder(),
+                }
+            }
+            Request::ReloadRules { of } => {
+                let of = match of {
+                    ReloadOf::All => ReloadOf::All,
+                    ReloadOf::Module(name) => match ModuleName::new(&name) {
+                        Some(name) => ReloadOf::Module(name),
+                        None => {
+                            connection.send(&error(&no_module_name(&name)));
+                            return;
+                        }
+                    },
+                };
+                connection.session = Session::Answering { to };
+                Forwarded::ReloadRules {
+                    of,
                     reply: responder(),
                 }
             }

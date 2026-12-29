@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use verbatim_config::dialog::{FromDialog, SaveOutcome, WaitingKeep};
-use verbatim_core::{ChildKind, HarnessNumber};
+use verbatim_core::{ChildKind, HarnessNumber, ReloadOf};
 use verbatim_input::FromHook;
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::{
@@ -219,6 +219,14 @@ pub enum Control<R> {
     DumpTree {
         /// Whether each node's location is read.
         locations: bool,
+        /// Its answer.
+        #[serde(skip)]
+        reply: R,
+    },
+    /// `ReloadRules`, stepped.
+    ReloadRules {
+        /// Which modules'.
+        of: ReloadOf,
         /// Its answer.
         #[serde(skip)]
         reply: R,

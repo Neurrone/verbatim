@@ -8,7 +8,9 @@ use verbatim_config::Settings;
 use verbatim_config::dialog::{ToDialog, WaitingKeep};
 use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core::Exit;
-use verbatim_core::{ChildKind, DumpAnswer, Idleness, LaunchTicket, ModulesTicket, Reply, ToChild};
+use verbatim_core::{
+    ChildKind, DumpAnswer, Idleness, LaunchTicket, ModulesTicket, ReloadAnswer, Reply, ToChild,
+};
 use verbatim_core_shell_logic::act::{Acted, ToAudio};
 use verbatim_core_shell_logic::inbox::{Read, Stop};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
@@ -214,6 +216,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
 
     fn tree(&mut self, reply: Responder) -> Reply<DumpAnswer> {
         crate::control::dump_reply(reply)
+    }
+
+    fn reload(&mut self, reply: Responder) -> Reply<ReloadAnswer> {
+        crate::control::reload_reply(reply)
     }
 
     fn menu_told(&mut self, reply: Responder, posted: MenuPosted) {

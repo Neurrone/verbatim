@@ -3,6 +3,16 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Which modules a reload is of, each name as `Name` holds it: any text in a
+/// request, a module's name once that is parsed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReloadOf<Name = String> {
+    /// Every module.
+    All,
+    /// The one of this name, and no other, whatever else changed.
+    Module(Name),
+}
+
 /// What a reload came to for one module.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModuleReload {

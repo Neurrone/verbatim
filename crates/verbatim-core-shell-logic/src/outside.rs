@@ -6,8 +6,8 @@
 use verbatim_config::Settings;
 use verbatim_config::dialog::{ToDialog, WaitingKeep};
 use verbatim_core::{
-    ChildKind, Decision, DumpAnswer, Exit, Idleness, LaunchTicket, ModulesTicket, Reply, Started,
-    ToChild,
+    ChildKind, Decision, DumpAnswer, Exit, Idleness, LaunchTicket, ModulesTicket, ReloadAnswer,
+    Reply, Started, ToChild,
 };
 use verbatim_input::RaisedGesture;
 use verbatim_input::{TableGeneration, ToHook};
@@ -242,6 +242,9 @@ pub trait Outside {
 
     /// The reducer's token of a `DumpTree`'s `reply`.
     fn tree(&mut self, reply: <Self::Parts as Parts>::Reply) -> Reply<DumpAnswer>;
+
+    /// The reducer's token of a `ReloadRules`' `reply`.
+    fn reload(&mut self, reply: <Self::Parts as Parts>::Reply) -> Reply<ReloadAnswer>;
 
     /// Answers an `OpenMenu`'s `reply` with what became of the menu's post.
     fn menu_told(

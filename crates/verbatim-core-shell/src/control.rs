@@ -4,7 +4,9 @@
 
 use verbatim_control::plane::{Answer, Broadcast, CoreFault, CoreStatus, Forwarded, Responder};
 use verbatim_control::protocol::ReplyPayload;
-use verbatim_core::{Answered, DumpAnswer, HarnessNumber, Idleness, Reply, Started, Status};
+use verbatim_core::{
+    Answered, DumpAnswer, HarnessNumber, Idleness, ReloadAnswer, Reply, Started, Status,
+};
 use verbatim_core_shell_logic::inbox;
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run::ToldAt;
@@ -41,6 +43,7 @@ pub fn control_of(forwarded: Forwarded) -> std::io::Result<Control> {
             reply,
         },
         Forwarded::DumpTree { locations, reply } => Control::DumpTree { locations, reply },
+        Forwarded::ReloadRules { of, reply } => Control::ReloadRules { of, reply },
         Forwarded::Quit => Control::Quit,
         Forwarded::OpenMenu(reply) => Control::OpenMenu(reply),
         Forwarded::DumpRecorder(reply) => Control::DumpRecorder(reply),
@@ -115,6 +118,23 @@ pub fn dump_reply(responder: Responder) -> Reply<DumpAnswer> {
                 Err(why) => ReplyPayload::TreeNotDumped(why),
             }));
         }
+        // The responder's drop answers it abandoned.
+        Answered::Abandoned => drop(responder),
+    })
+}
+
+/// The reply token the reducer holds for a reload's `responder`.
+#[must_use]
+pub fn reload_reply(responder: Responder) -> Reply<ReloadAnswer> {
+    Reply::new(move |answered: Answered<ReloadAnswer>| match answered {
+        Answered::Given(Ok(reloaded)) => {
+            let (generation, modules) = reloaded.into_parts();
+            responder.answer(Answer::Reply(ReplyPayload::RulesReloaded {
+                generation: generation.get(),
+                modules,
+            }));
+        }
+        Answered::Given(Err(why)) => responder.answer(Answer::Error(why.to_string())),
         // The responder's drop answers it abandoned.
         Answered::Abandoned => drop(responder),
     })

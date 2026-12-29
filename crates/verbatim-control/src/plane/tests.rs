@@ -323,6 +323,29 @@ fn a_second_request_is_forwarded_only_once_the_first_is_answered() {
     );
 }
 
+/// A reload is forwarded with its module's name parsed; a name that can be no
+/// module's is refused without reaching Core.
+#[test]
+fn a_reload_is_forwarded_only_for_a_modules_name() {
+    let rig = Rig::new();
+    let mut client = rig.client();
+    let reload = |name: &str| Request::ReloadRules {
+        of: ReloadOf::Module(name.to_owned()),
+    };
+    client.send(2, reload(r"..\other"));
+    let message = r#""..\\other" can be no module's name"#.to_owned();
+    assert_eq!(client.frame(), Frame::Error { to: 2, message });
+    client.send(3, reload("Excel"));
+    let Forwarded::ReloadRules { of, reply } = rig.forwarded() else {
+        panic!("the reload is the first request Core is handed");
+    };
+    let name = verbatim_rule_types::ModuleName::new("Excel").expect("a module's name");
+    assert_eq!(of, ReloadOf::Module(name));
+    reply.answer(Answer::Error("why".to_owned()));
+    let message = "why".to_owned();
+    assert_eq!(client.frame(), Frame::Error { to: 3, message });
+}
+
 /// `DumpQueue` is forwarded to Core and its report reaches the client, and
 /// a tree dump with no tree is answered with why, as a reply.
 #[test]

@@ -9,7 +9,8 @@ use std::rc::Rc;
 use verbatim_config::dialog::{ToDialog, WaitingKeep};
 use verbatim_core::Exit;
 use verbatim_core::{
-    ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, ModulesTicket, Reply, ToChild,
+    ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, ModulesTicket, ReloadAnswer, Reply,
+    ToChild,
 };
 use verbatim_core_shell_logic::act::{Acted, ToAudio};
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
@@ -482,6 +483,10 @@ impl Outside for Replaying {
     }
 
     fn tree(&mut self, (): ()) -> Reply<DumpAnswer> {
+        Reply::new(self.finished.answer())
+    }
+
+    fn reload(&mut self, (): ()) -> Reply<ReloadAnswer> {
         Reply::new(self.finished.answer())
     }
 

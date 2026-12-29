@@ -109,7 +109,8 @@ pub use verbatim_protocol::latency::{LatencyRecord, LatencyStage, LatencyStageKi
 /// Version 9 adds [`Request::InjectFault`], which a release build refuses.
 /// Version 10 adds [`Request::StartRecording`] and
 /// [`Request::StopRecording`], and dumps a recorded run as any other.
-pub const PROTOCOL_VERSION: u32 = 10;
+/// Version 11 adds [`Request::ReloadRules`].
+pub const PROTOCOL_VERSION: u32 = 11;
 
 /// A property's read as a report carries it: its value, none, or why the
 /// application's call failed, so that a failed read shows apart from an
@@ -239,6 +240,17 @@ pub enum Request {
     /// holds of each reader, read between two steps. Answered by
     /// [`ReplyPayload::Queue`].
     DumpQueue,
+    /// Has Verbatim read the rules of its own modules again, which speaks what
+    /// came of it. It carries no path and no rule, so a client can only have
+    /// Verbatim's own folder read. Answered by [`ReplyPayload::RulesReloaded`]
+    /// once a key pressed next meets the rules in force; by [`Frame::Error`],
+    /// changing nothing, while another reload is under way, for a name that
+    /// can be no module's, and where the folder cannot be read. Core has no
+    /// limit on the read of its disk.
+    ReloadRules {
+        /// Which modules'.
+        of: ReloadOf,
+    },
     /// Raises `fault`, for the tests of how Verbatim contains each way a
     /// process can end. A release build refuses it with [`Frame::Error`],
     /// raising nothing. In a debug build it has no reply, as [`Request::Quit`]
@@ -443,6 +455,15 @@ pub enum ReplyPayload {
     Focus(CommittedFocus),
     /// Answer to [`Request::DumpQueue`].
     Queue(QueueReport),
+    /// Answer to [`Request::ReloadRules`] that was carried out, whether or not
+    /// anything changed.
+    RulesReloaded {
+        /// The number of the rules in force, whether or not this reload began
+        /// them.
+        generation: u64,
+        /// What came of each module the reload was of.
+        modules: Vec<ModuleReload>,
+    },
 }
 
 #[cfg(test)]

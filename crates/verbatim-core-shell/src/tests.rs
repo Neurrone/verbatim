@@ -11,7 +11,7 @@ use verbatim_core::commands::hook_rules;
 use verbatim_core::commands::{Refused, Resolved};
 use verbatim_core::{
     ChildKind, DumpAnswer, Effect, Idleness, Input, Integrity, LaunchTicket, ModulesTicket, Peer,
-    Press, Reducer, ReducerStart, Reply, ToChild, sim,
+    Press, Reducer, ReducerStart, ReloadAnswer, Reply, ToChild, sim,
 };
 use verbatim_core_shell_logic::act::{Acted, ToAudio};
 use verbatim_core_shell_logic::child::FromChild;
@@ -475,6 +475,10 @@ impl Outside for Commits {
     }
 
     fn tree(&mut self, (): ()) -> Reply<DumpAnswer> {
+        Reply::new(|_| {})
+    }
+
+    fn reload(&mut self, (): ()) -> Reply<ReloadAnswer> {
         Reply::new(|_| {})
     }
 

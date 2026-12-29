@@ -614,7 +614,8 @@ mod tests {
                     | Request::StopRecording
                     | Request::AwaitIdle { .. }
                     | Request::DumpFocus
-                    | Request::DumpQueue => ReplyPayload::Ok,
+                    | Request::DumpQueue
+                    | Request::ReloadRules { .. } => ReplyPayload::Ok,
                     Request::Quit | Request::InjectFault { .. } => {
                         panic!("the test sends no Quit and no fault, which have no reply")
                     }

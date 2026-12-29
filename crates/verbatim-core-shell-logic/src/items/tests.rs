@@ -7,7 +7,7 @@ use verbatim_config::dialog::{
     ChangeNumber, FromDialog, SaveFailure, SaveOutcome, ToDialog, WaitingKeep,
 };
 use verbatim_core::{
-    ChildKind, DumpAnswer, Idleness, Input, LaunchTicket, Leaving, Reply, ToChild,
+    ChildKind, DumpAnswer, Idleness, Input, LaunchTicket, Leaving, ReloadAnswer, Reply, ToChild,
 };
 use verbatim_input::FromHook;
 use verbatim_input::{TableGeneration, ToHook};
@@ -408,6 +408,10 @@ impl Outside for Noting {
     }
 
     fn tree(&mut self, (): ()) -> Reply<DumpAnswer> {
+        Reply::new(|_| {})
+    }
+
+    fn reload(&mut self, (): ()) -> Reply<ReloadAnswer> {
         Reply::new(|_| {})
     }
 

@@ -152,9 +152,18 @@ fn every_request_is_pinned() {
         ],
         Request::DumpFocus => [Request::DumpFocus => r#""DumpFocus""#],
         Request::DumpQueue => [Request::DumpQueue => r#""DumpQueue""#],
+        Request::ReloadRules { .. } => [
+            Request::ReloadRules { of: ReloadOf::All } => r#"{"ReloadRules":{"of":"All"}}"#,
+        ],
         Request::InjectFault { .. } => [
             Request::InjectFault { fault: InjectedFault::Hang }
                 => r#"{"InjectFault":{"fault":"Hang"}}"#,
+        ],
+    );
+    pinned!(ReloadOf:
+        ReloadOf::All => [ReloadOf::All => r#""All""#],
+        ReloadOf::Module(_) => [
+            ReloadOf::Module("Excel".into()) => r#"{"Module":"Excel"}"#,
         ],
     );
     pinned!(InjectedFault:
@@ -432,6 +441,15 @@ fn every_reply_is_pinned() {
             }) => r#"{"Queue":{"pending":[{"job":"focus","waits":{"file":"a.rs","line":10,"column":11}},{"job":"tell","waits":null}],"asked":{"Out":{"number":12,"of":{"Outpost":{"pid":40,"created":133000000000000001}},"due":13}},"held":[{"reader":14,"ids":[{"keeper":"Root","number":15}]}]}}"#,
             asked(None) => r#"{"Queue":{"pending":[],"asked":null,"held":[]}}"#,
         ],
+        ReplyPayload::RulesReloaded { .. } => [
+            ReplyPayload::RulesReloaded {
+                generation: 2,
+                modules: vec![ModuleReload {
+                    module: "Excel".into(),
+                    outcome: ReloadOutcome::Removed,
+                }],
+            } => r#"{"RulesReloaded":{"generation":2,"modules":[{"module":"Excel","outcome":"Removed"}]}}"#,
+        ],
     );
     pinned!(AskedRequest:
         AskedRequest::Out { .. } => [
@@ -448,6 +466,34 @@ fn every_reply_is_pinned() {
             AskedOf::Outpost(run())
                 => r#"{"Outpost":{"pid":40,"created":133000000000000001}}"#,
         ],
+    );
+}
+
+/// A message of the file itself names no rule.
+#[test]
+fn every_outcome_of_a_reload_is_pinned() {
+    pinned!(ReloadOutcome:
+        ReloadOutcome::Loaded { .. } => [
+            ReloadOutcome::Loaded {
+                rule_count: 3,
+                warnings: vec![RuleMessage {
+                    rule: Some("rule \"x\"".into()),
+                    key: "when.role".into(),
+                    reason: "why".into(),
+                }],
+            } => r#"{"Loaded":{"rule_count":3,"warnings":[{"rule":"rule \"x\"","key":"when.role","reason":"why"}]}}"#,
+        ],
+        ReloadOutcome::Refused { .. } => [
+            ReloadOutcome::Refused {
+                refusals: vec![RuleMessage {
+                    rule: None,
+                    key: String::new(),
+                    reason: "why".into(),
+                }],
+                old_still_runs: true,
+            } => r#"{"Refused":{"refusals":[{"rule":null,"key":"","reason":"why"}],"old_still_runs":true}}"#,
+        ],
+        ReloadOutcome::Removed => [ReloadOutcome::Removed => r#""Removed""#],
     );
 }
 

@@ -25,14 +25,8 @@ use crate::machinery::queue::{Entry, Running};
 use crate::machinery::reducer::{Decision, Effect, Shared};
 use crate::machinery::started::About;
 
-/// Which modules a reload is of.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ReloadOf {
-    /// Every module.
-    All,
-    /// The one of this name, and no other, whatever else changed.
-    Module(ModuleName),
-}
+/// Which modules a reload is of, a name parsed.
+pub type ReloadOf = verbatim_control_protocol::ReloadOf<ModuleName>;
 
 /// What a reload that was carried out came to.
 #[derive(Clone, Debug, PartialEq, Eq)]

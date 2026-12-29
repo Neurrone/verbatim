@@ -201,6 +201,12 @@ fn controlled<O: Outside, D: Steps>(
                 reply: outside.tree(reply),
             })]
         }
+        Control::ReloadRules { of, reply } => {
+            vec![Input::Control(ControlInput::ReloadRules {
+                of,
+                reply: outside.reload(reply),
+            })]
+        }
         Control::Quit => exit(outside, by),
         // As a click on the tray icon: at the pointer, without Core's queue
         // (`verbatim_control_protocol::Request::OpenMenu`).

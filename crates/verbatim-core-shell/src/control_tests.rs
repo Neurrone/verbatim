@@ -18,8 +18,8 @@ use verbatim_control::protocol::{
     Frame, OutpostState, OutpostStatus, ReplyPayload, Request, StatusInfo,
 };
 use verbatim_core::{
-    ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket, Reducer,
-    ReducerStart, ToChild, Wake,
+    ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket, NotReloaded,
+    Reducer, ReducerStart, ReloadOf, ToChild, Wake,
 };
 use verbatim_faults::{Fault, Guard, arm};
 use verbatim_input::{RaisedGesture, ToHook};
@@ -240,6 +240,35 @@ fn a_tree_dump_is_stepped_and_its_token_answers_the_client() {
         payload,
         ReplyPayload::TreeNotDumped(verbatim_control::protocol::TreeNotDumped::NoFocus)
     );
+}
+
+/// A reload is stepped with its module, and a token whose refusal, or whose
+/// drop as Core quits, is the client's error.
+#[test]
+fn a_reload_is_stepped_and_its_token_answers_the_client() {
+    let (mut shell, pipe) = shell();
+    let reducer = reducer();
+    for refused in [true, false] {
+        let of = verbatim_control::protocol::ReloadOf::Module("Excel".to_owned());
+        let client = ask(&pipe, Request::ReloadRules { of });
+        let mut inputs = taken(&mut shell, &reducer);
+        let Some(Input::Control(ControlInput::ReloadRules { of, reply })) = inputs.pop() else {
+            panic!("a reload");
+        };
+        assert!(inputs.is_empty(), "{inputs:?}");
+        assert!(matches!(of, ReloadOf::Module(name) if name.as_str() == "Excel"));
+        let expected = if refused {
+            reply.answer(Err(NotReloaded::UnderWay));
+            "A reload is under way"
+        } else {
+            drop(reply);
+            ABANDONED
+        };
+        let Frame::Error { message, .. } = client.join().expect("the client") else {
+            panic!("an error");
+        };
+        assert_eq!(message, expected);
+    }
 }
 
 /// An outpost's end is posted once to the plane, which writes it to an
