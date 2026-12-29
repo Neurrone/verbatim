@@ -44,7 +44,7 @@ fn holds_of_none() -> verbatim_protocol::peer::Matcher {
 }
 
 /// The element `node` names, which a test read through UI Automation.
-fn element(node: &ReaderNodeRef) -> Subject<TextNodeRef> {
+pub(super) fn element(node: &ReaderNodeRef) -> Subject<TextNodeRef> {
     match node {
         ReaderNodeRef::Uia(element) => Subject::from(element),
         ReaderNodeRef::Msaa(_) | ReaderNodeRef::Window(_) => panic!("{node:?} is not an element"),

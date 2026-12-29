@@ -2,7 +2,8 @@
 
 use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, place, read, values};
 use super::{
-    always, at, caret, focus, focuses_document, kept, moved, read_first, read_of, up_from,
+    always, at, caret, element, focus, focuses_document, kept, moved, read_first, read_of,
+    read_text, up_from,
 };
 use crate::arena::Names;
 use crate::platform::{Ancestor, Condition};
@@ -10,13 +11,15 @@ use crate::platform::{CallError, Value};
 use crate::scripted::el;
 use crate::values::uia::NATIVE_WINDOW;
 use crate::worker::{Job, Opening, Outcome, OutpostJob};
+use std::num::NonZeroU8;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
-    BatchStep, Candidates, Check, Condition as When, Done, Earlier, IsOneOf, Known, Op, Point,
-    Read, ReadSet, Select, StepHolds, StepOutcome, StepPlace, Subject,
+    BatchStep, Candidates, Check, Condition as When, Done, Earlier, FindText, IsOneOf, Known,
+    Locate, MoveBySentence, Op, Point, Read, ReadColours, ReadSet, Select, StepHolds, StepOutcome,
+    StepPlace, Subject, Visible,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::walk::{
@@ -194,6 +197,56 @@ fn an_act_past_its_due_time_fails() {
         read_of(0, 31)
     );
     assert_eq!(format!("{due:?}"), answered);
+}
+
+/// A step over a text that no reader has yet is refused before its subject is
+/// found: an element that is not kept, which a step that a reader has says is not
+/// there, is not looked for.
+#[test]
+fn a_step_no_reader_has_is_refused_before_its_subject_is_found() {
+    fn gone<T>() -> ReaderRef<T> {
+        ReaderRef::sent(Id::mint(Keeper::Elsewhere, 0), None)
+    }
+    let text = || element(&ReaderNodeRef::Uia(gone()));
+    let steps = || {
+        vec![
+            // It acts, so later it would begin a job of its own.
+            Op::from(MoveBySentence {
+                subject: text(),
+                from: gone(),
+                forward: true,
+            }),
+            Op::from(Visible { subject: text() }),
+            read_text(text(), Point::Start),
+            Op::from(Locate {
+                subject: text(),
+                at: Point::Start,
+            }),
+            Op::from(FindText {
+                subject: text(),
+                at: Point::Start,
+                needle: "one".to_owned(),
+                backward: false,
+                unit_start: None,
+                read: 1,
+                limit: NonZeroU8::MIN,
+                calls: NonZeroU8::MIN,
+            }),
+            Op::from(ReadColours {
+                subject: Subject::<CoreRef<UiaNode>>::from(&gone()),
+                screen: StepPlace(1),
+                top: StepPlace(2),
+            }),
+        ]
+    };
+    for mut reader in [Reader::new(), Reader::running_programs()] {
+        let outcomes = reader.ask(steps());
+        assert_eq!(
+            format!("{outcomes:?}"),
+            "[Refused(Unsupported), NotThere(Id), NotThere(Id), Refused(Unsupported), \
+             Refused(Unsupported), Refused(Unsupported)]"
+        );
+    }
 }
 
 /// A follow of an element with no window of its own, the pane's "Save"

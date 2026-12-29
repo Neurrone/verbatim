@@ -7,8 +7,8 @@
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::batch::{
-    BatchStep, Caret, ComparePoints, Missing, Op, Order, Point, PointOf, ReadRange, StepOutcome,
-    StepPlace,
+    BatchStep, Caret, ComparePoints, Missing, Op, Order, Point, PointOf, ReadRange, Select,
+    StepOutcome, StepPlace,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_windows_calls::api::program::{
@@ -19,6 +19,7 @@ use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::calls_tests::{IN_EDIT, Reader, place};
+use super::steps_tests::{self, element};
 use crate::platform::{CallError, Value};
 use crate::scripted::{Script, el};
 use verbatim_test_log::{kinds, logged};
@@ -351,6 +352,55 @@ fn a_point_an_earlier_program_read_is_imported_into_the_next() {
         panic!("{outcomes:?}");
     };
     assert_eq!((caret.char_offset, *order), (Some(3), Order::After));
+}
+
+/// A program ends after a step that acts, though the next step is of the same
+/// text and would fit it: the caret read after a select is a program of its own.
+#[test]
+fn a_program_ends_after_a_step_that_acts() {
+    let mut reader = Reader::running_programs();
+    steps_tests::focuses_document(reader.script(), true, &[]);
+    let outcomes = reader.ask(vec![steps_tests::focus()]);
+    let [StepOutcome::Done(Done::Read(focused))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let select = Op::from(Select {
+        subject: element(&focused.node),
+        start: Point::Start,
+        end: Point::End,
+        through: None,
+    });
+    let caret = Op::from(Caret {
+        subject: element(&focused.node),
+        char_offset: true,
+    });
+    let selected = Shape::Select(Ends {
+        start: Spot::Start,
+        end: Spot::End,
+        through: None,
+    });
+    let script = reader.script();
+    script.now(Time(6));
+    script.ran(
+        (el("document"), Vec::new()),
+        &one_step(selected),
+        &Ok(answered(StepRead::Select)),
+    );
+    script.now(Time(6));
+    script.ran(
+        (el("document"), Vec::new()),
+        &caret_program(),
+        &Ok(caret_answer()),
+    );
+    let outcomes = reader.ask(vec![select, caret]);
+    let [
+        StepOutcome::Done(Done::Select(began)),
+        StepOutcome::Done(Done::Caret(caret)),
+    ] = outcomes.as_slice()
+    else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!((*began, caret.char_offset), (Time(6), Some(3)));
 }
 
 /// A step the program ran conditionally that found nothing, or whose
