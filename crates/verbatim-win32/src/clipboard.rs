@@ -100,9 +100,8 @@ pub fn text() -> windows::core::Result<Option<String>> {
     // SAFETY: the locked allocation holds `units` units, aligned as global memory is,
     // which nothing changes while the clipboard is open here.
     let held = unsafe { std::slice::from_raw_parts(data, units) };
-    let text = held.split(|unit| *unit == 0).next().unwrap_or_default();
-    let text = String::from_utf16_lossy(text);
+    let text: Vec<u16> = held.iter().copied().take_while(|unit| *unit != 0).collect();
     // SAFETY: unlocks the lock taken above; `held` is not used after.
     let _ = unsafe { GlobalUnlock(memory) };
-    Ok(Some(text))
+    Ok(Some(String::from_utf16_lossy(&text)))
 }

@@ -194,10 +194,10 @@ impl ClipboardText {
     /// limit is `limit` characters: Python's, one for each code point.
     #[must_use]
     pub fn of(text: Option<String>, limit: usize) -> Self {
-        let text = text.unwrap_or_default();
-        if text.chars().all(verbatim_text::is_python_space) {
+        let blank = |text: &String| text.chars().all(verbatim_text::is_python_space);
+        let Some(text) = text.filter(|text| !blank(text)) else {
             return Self::Blank;
-        }
+        };
         match text.chars().count() {
             short if short < limit => Self::Whole(text),
             long => Self::Long(long),
