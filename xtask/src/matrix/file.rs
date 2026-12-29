@@ -290,7 +290,9 @@ pub fn parse(text: &str) -> (Vec<Row>, Vec<String>) {
 }
 
 /// The rows of the reads that the file, whose rows are `written`, leaves out: each
-/// API that the property table reads one by does, in the module of its name.
+/// API that the property table reads one by does, in the module of its name. A cell
+/// planned for an API that the table does not read one by yet is stated by its row
+/// alone, so nothing tells that such a row was deleted.
 #[must_use]
 pub fn unwritten(written: &[Row]) -> Vec<Row> {
     let names = PROPERTIES.iter().map(|entry| format!("{:?}", entry.id));
