@@ -44,7 +44,7 @@ Each item lands by itself.
 - [ ] A sound in the mixer's store is added, started, dropped and released in one place, tried and kept only if it is simpler (`crates/verbatim-audio/src/mixer/store/`).
 - [x] The code between a control's record and the handle that outlives a wait (`Control` and `ControlRef`, `crates/verbatim-core/src/machinery/`) names none of the facts that both hold.
 - [x] A setting is declared once: its field, default, key and NVDA's name, then its range check. The settings file's format does not change. The box in the dialog stays in the pages' table.
-- [ ] What Core does with a kind of event is one row: whom it is accepted from and what it becomes.
+- [x] What Core does with a kind of event is one row: whom it is accepted from and what it becomes.
 - [x] Rules are asked about a window, as it was read, not about its class and control id apart, so that a new fact edits no caller that holds a window as it was read. The name of the window's program is still given beside it: it chooses which modules' rules are asked, before any is judged, and it is read from the process, not the window.
 - [x] What a rule can name of a window as Windows tells it is one type that travels whole (`RawWindow`, `crates/verbatim-model`), and the rules' format states each fact beside the classes in one row (`window_facts!`, `crates/verbatim-rule-types`).
 - [x] What Windows tells of a control's window is one property (`RawWindow`), so that a new fact of a window is its field, its read and its row, for a rule on a window and on a control alike.
@@ -53,7 +53,7 @@ Each item lands by itself.
 - [ ] Every fact a rule can name, of a window, an object or an event, is one row.
 - [ ] A small list that several crates write again has one owner: the faults injected for tests, the directions of a tree, the kinds of a property's value.
 - [ ] A new Windows call is declared, made and scripted once each: a macro writes what `verbatim-live` only passes on, and the tests share one stand-in that still refuses a call nobody scripted.
-- [ ] Measured, then narrowed the same way: a new event kind that is spoken; a command with its phrase.
+- [x] Measured, then narrowed the same way: a new event kind that is spoken; a command with its phrase.
 - [ ] What every event carries (its time and trace) is one value, and so is the head of every request (its number, trace and deadline).
 
 ### Tests and documents

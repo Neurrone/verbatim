@@ -45,7 +45,7 @@ There is still one queue. Each utterance the reducer holds gains its priority, `
 
 ## From the event to the words
 
-**The events reach Core today.** The listener registers for notifications on the whole desktop, and Core parses one into `Notification`, with its text, kind, processing and activity (`machinery/what.rs`). The list of what runs for it, `NOTIFICATION` in `features/events.rs`, holds only extensions' rules and hooks, so nothing is said. An MSAA alert arrives as `Alert`, and `ALERT` is as empty.
+**The events reach Core today.** The listener registers for notifications on the whole desktop, and Core parses one into `Notification`, with its text, kind, processing and activity (`machinery/what/carrying.rs`). The list of what runs for it, `NOTIFICATION` in `features/events.rs`, holds only extensions' rules and hooks, so nothing is said. An MSAA alert arrives as `Alert`, and `ALERT` is as empty.
 
 **A notification.** A default handler ports `event_UIA_notification`:
 
