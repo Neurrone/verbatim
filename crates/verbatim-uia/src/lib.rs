@@ -78,6 +78,7 @@ pub use defaults::{LackTold, lack_told, told_by_program};
 mod element;
 mod focus;
 mod group;
+mod ids;
 mod mta;
 mod probe;
 mod proxy;

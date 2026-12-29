@@ -12,13 +12,13 @@
       "automation_id": "FileList",
       "default_action": "Open",
       "answers": {
-        "FrameworkId": "MockFramework",
-        "ItemStatus": "3 new files",
-        "LocalizedControlType": "file list",
-        "AriaRole": "main list",
-        "AriaProperties": "roledescription=files;current=true",
-        "LandmarkType": 80002,
-        "LiveSetting": 2
+        "UIA_FrameworkIdPropertyId": "MockFramework",
+        "UIA_ItemStatusPropertyId": "3 new files",
+        "UIA_LocalizedControlTypePropertyId": "file list",
+        "UIA_AriaRolePropertyId": "main list",
+        "UIA_AriaPropertiesPropertyId": "roledescription=files;current=true",
+        "UIA_LandmarkTypePropertyId": 80002,
+        "UIA_LiveSettingPropertyId": 2
       }
     },
     {

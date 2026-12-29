@@ -322,7 +322,7 @@ pub(super) fn get_property_value(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let node = &guard.nodes[index];
-    if let Some(answer) = node.answers.of(id) {
+    if let Some(answer) = node.answers.of(property_id) {
         match answer {
             Answer::Number(number) => i32_variant(*number),
             Answer::Text(text) => bstr_variant(text),

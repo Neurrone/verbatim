@@ -22,8 +22,8 @@ use std::fmt;
 use std::path::Path;
 
 use serde::Deserialize;
-use verbatim_model::property::{PropertyId, UiaPropertyId};
 use verbatim_model::{Role, State, StateSet};
+use windows::Win32::UI::Accessibility::{self, UIA_PROPERTY_ID};
 
 pub(crate) use crate::edit::EditKind;
 
@@ -107,41 +107,47 @@ pub(crate) struct FixtureCell {
     pub(crate) column_headers: Vec<String>,
 }
 
-/// What a node answers for properties of UI Automation, by the property's name
-/// in `verbatim_model::property` (`answers` in a fixture): each a property whose
-/// line there asks one id, with the value UI Automation is given. A fixture that
-/// names another is refused. A property that shapes more of a node than its own
-/// answer has a field of its own instead.
+/// What a node answers for properties of UI Automation, by Windows' own name for each,
+/// such as `UIA_AriaRolePropertyId` (`answers` in a fixture), with the value UI
+/// Automation is given. So the number answered at is Windows', and not the one that the
+/// reader asks by. A fixture that names what no read asks
+/// ([`uia_properties!`](verbatim_model::uia_properties)) is refused. A property that
+/// shapes more of a node than its own answer has a field of its own instead.
 #[derive(Clone, Debug, Default, Deserialize)]
-#[serde(try_from = "BTreeMap<PropertyId, Answer>")]
-pub(crate) struct Answers(BTreeMap<PropertyId, Answer>);
+#[serde(try_from = "BTreeMap<String, Answer>")]
+pub(crate) struct Answers(Vec<(UIA_PROPERTY_ID, Answer)>);
 
-/// The one id UI Automation is asked for `property`, if it is read so.
-fn asked(property: PropertyId) -> Option<UiaPropertyId> {
-    match property.entry().uia?.ids {
-        [id] => Some(*id),
-        _ => None,
+/// The property of UI Automation that Windows names `name`, if a read asks it.
+fn windows_property(name: &str) -> Option<UIA_PROPERTY_ID> {
+    macro_rules! by_name {
+        ($($ours:ident = $windows:ident($id:literal),)+) => {
+            match name {
+                $(stringify!($windows) => Some(Accessibility::$windows),)+
+                _ => None,
+            }
+        };
     }
+    verbatim_model::uia_properties!(by_name)
 }
 
-impl TryFrom<BTreeMap<PropertyId, Answer>> for Answers {
+impl TryFrom<BTreeMap<String, Answer>> for Answers {
     type Error = String;
 
-    fn try_from(answers: BTreeMap<PropertyId, Answer>) -> Result<Self, String> {
-        match answers.keys().find(|property| asked(**property).is_none()) {
-            Some(property) => Err(format!("`answers`: {property:?} is not read by one id")),
-            None => Ok(Self(answers)),
-        }
+    fn try_from(answers: BTreeMap<String, Answer>) -> Result<Self, String> {
+        let numbered = answers.into_iter().map(|(name, answer)| {
+            let property = windows_property(&name)
+                .ok_or_else(|| format!("`answers`: no read asks a property `{name}`"))?;
+            Ok((property, answer))
+        });
+        numbered.collect::<Result<_, _>>().map(Self)
     }
 }
 
 impl Answers {
     /// What is answered for UI Automation's property `id`, if anything is.
-    pub(crate) fn of(&self, id: i32) -> Option<&Answer> {
+    pub(crate) fn of(&self, id: UIA_PROPERTY_ID) -> Option<&Answer> {
         let mut answers = self.0.iter();
-        answers.find_map(|(property, answer)| {
-            (asked(*property) == Some(UiaPropertyId(id))).then_some(answer)
-        })
+        answers.find_map(|(property, answer)| (*property == id).then_some(answer))
     }
 }
 

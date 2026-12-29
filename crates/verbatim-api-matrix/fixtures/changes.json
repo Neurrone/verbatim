@@ -9,7 +9,7 @@
       "name": "Notes",
       "value": "Milk",
       "description": "What to buy",
-      "answers": { "ItemStatus": "Saved" },
+      "answers": { "UIA_ItemStatusPropertyId": "Saved" },
       "controller_for": "level",
       "states": ["focusable", "focused"]
     },
