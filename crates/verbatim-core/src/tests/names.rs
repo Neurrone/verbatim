@@ -38,8 +38,10 @@ impl Names {
         *count
     }
 
-    /// `child` serves `peer`, from now unless it does already: `40.2` is the second
-    /// outpost of process 40.
+    /// `child` serves `peer` from now, unless it does already, and is named by the peer
+    /// and its turn among those that served it: `40.2` is the second outpost of process
+    /// 40. An outpost of the pool, `UnassignedOutpost.1` from its launch, is named anew
+    /// once it is assigned a program.
     pub(super) fn serves(&mut self, child: PeerGeneration, peer: Peer) {
         let peer = of_peer(peer);
         let name = self.children.get(&child);

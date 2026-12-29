@@ -18,7 +18,7 @@ use verbatim_protocol::peer::{
 use super::effects::Reply as Said;
 use super::inputs::{answers, ask, has, identified, says, windowed};
 use super::rig::{ASKS_SPEECH, Rig};
-use super::{APP, CHILD, OTHER, WATCHES_OWN};
+use super::{APP, OTHER, WATCHES_OWN, child_of};
 use crate::features::FocusedRead;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::probe;
@@ -191,7 +191,7 @@ fn a_barrier_given_up_answers_not_idle_naming_its_reader() {
     let outstanding = not_idle(&answers);
     let answer = format!("answer NotIdle({outstanding:?})");
     assert_eq!(did, [answer.as_str(), "cancel 50 Withdrawn"]);
-    assert_eq!(outstanding.unanswered, [CHILD]);
+    assert_eq!(outstanding.unanswered, [child_of(OTHER)]);
     let inputs = (outstanding.awaited_input, outstanding.handled_input);
     assert_eq!((inputs, &outstanding.front), ((None, None), &None));
     assert_eq!(counts(&outstanding), [0; 5]);
@@ -247,6 +247,25 @@ fn a_waiters_due_answers_not_idle_with_what_was_outstanding() {
     assert_eq!(outstanding.unanswered, []);
     assert_eq!(outstanding.front.as_deref(), Some("probe"));
     assert_eq!(counts(&outstanding), [1, 0, 0, 0, 1]);
+}
+
+/// A waiter whose due comes while its round's barriers are out is told each
+/// reader that has not answered its own, and not the one that has.
+#[test]
+fn a_waiters_due_mid_round_names_the_readers_yet_to_answer() {
+    let mut rig = Rig::listening_with(&[APP, OTHER]);
+    let within = Duration::from_millis(100);
+    let (input, answers) = await_idle(None, within);
+    assert_eq!(
+        rig.step(input),
+        ["ask Listener Barrier", "ask 40 Barrier", "ask 50 Barrier"]
+    );
+    rig.answer(APP, Said::Idle).nothing();
+    let did = rig.pass(within);
+    let outstanding = not_idle(&answers);
+    assert_eq!(did, [format!("answer NotIdle({outstanding:?})")]);
+    let unanswered = [child_of(Peer::Listener), child_of(OTHER)];
+    assert_eq!(outstanding.unanswered, unanswered);
 }
 
 /// Each count of what was outstanding is of its own records: here each is a

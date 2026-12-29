@@ -63,13 +63,20 @@ mod work;
 use verbatim_model::Pid;
 use verbatim_protocol::peer::{ProcessRun, fixtures};
 
-use crate::AppOutpost;
+use crate::{AppOutpost, Peer};
 
 pub(super) use inputs::entered;
 use rig::run;
 
-/// The process of every child Core's shell launches.
-const CHILD: Pid = Pid::of::<1000>();
+/// The process of the child that Core's shell launches for `peer`: 1000 for the
+/// listener's and the pool's, and more by its program's for an outpost with one.
+fn child_of(peer: impl Into<Peer>) -> Pid {
+    let program = match peer.into() {
+        Peer::Outpost(run) => run.pid.get(),
+        Peer::Listener | Peer::UnassignedOutpost => 0,
+    };
+    Pid::known(1000 + program).expect("a process")
+}
 
 /// The integrity level Core's shell reads of every program.
 const INTEGRITY: u32 = 0x2000;

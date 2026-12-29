@@ -20,7 +20,7 @@ use verbatim_rule_types::RulesGeneration;
 
 use super::effects::{Reply, Said, at, plan};
 use super::rig::{Did, Rig, stray};
-use super::{APP, CHILD, keys};
+use super::{APP, child_of, keys};
 use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{Focused, Job};
@@ -274,7 +274,8 @@ impl Rig {
     #[track_caller]
     pub(super) fn launched(&mut self, generation: PeerGeneration) -> Input {
         let ticket = self.launches.remove(&generation);
-        Input::Launched(ticket.expect("its launch is held").launched(stray), CHILD)
+        let child = child_of(self.served(generation).unwrap_or(Peer::UnassignedOutpost));
+        Input::Launched(ticket.expect("its launch is held").launched(stray), child)
     }
 
     /// Core's shell says the launch of `generation`, which it holds,

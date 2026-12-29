@@ -28,7 +28,7 @@ use verbatim_settings::gui::ToGui;
 use super::inputs::{reasons, vitals, watched};
 use super::names::Names;
 use super::rig::{Did, Rig, Synthesizer, stray};
-use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
+use super::{APP, INTEGRITY, OTHER, OWN, child_of};
 use crate::probe::{self, Job};
 use crate::{
     AppOutpost, ChildKind, Core, Cx, Decision, Defect, Effect, FocusWindow, GaveUp, Input,
@@ -421,12 +421,15 @@ impl Rig {
         Asked::Steps(kinds.join(" "))
     }
 
-    pub(super) fn name(&self, generation: PeerGeneration) -> String {
+    /// The peer that `generation` serves now, of those the tests launch by name.
+    pub(super) fn served(&self, generation: PeerGeneration) -> Option<Peer> {
         let peers = [Peer::Listener, APP.peer(), OTHER.peer(), Peer::Outpost(OWN)];
-        let peer = peers
-            .into_iter()
-            .find(|peer| self.reducer.serving(*peer) == Some(generation));
-        match peer {
+        let serves = |peer: &Peer| self.reducer.serving(*peer) == Some(generation);
+        peers.into_iter().find(serves)
+    }
+
+    pub(super) fn name(&self, generation: PeerGeneration) -> String {
+        match self.served(generation) {
             Some(Peer::Outpost(run)) => run.pid.get().to_string(),
             Some(peer) => format!("{peer:?}"),
             None if self.pooled.contains(&generation) => "unassigned".to_owned(),
@@ -461,8 +464,9 @@ impl Rig {
             self.names.serves(generation, Peer::Listener);
         }
         if own || (pooled && !self.hold_pool) {
+            let child = child_of(self.served(generation).unwrap_or(Peer::UnassignedOutpost));
             self.shell
-                .push_back(Input::Launched(ticket.launched(stray), CHILD));
+                .push_back(Input::Launched(ticket.launched(stray), child));
         } else {
             self.launches.insert(generation, ticket);
         }

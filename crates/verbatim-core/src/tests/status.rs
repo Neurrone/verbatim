@@ -10,9 +10,9 @@ use verbatim_protocol::peer::fixtures;
 
 use super::inputs::{ask, vitals};
 use super::rig::Rig;
-use super::{APP, CHILD, OTHER, OWN};
+use super::{APP, OTHER, OWN, child_of};
 use crate::probe::Job;
-use crate::{Cx, Input, Posted};
+use crate::{Cx, Input, Peer, Posted};
 
 /// The outposts the status lists, each with its program, state and
 /// process.
@@ -59,12 +59,20 @@ fn the_status_lists_a_programs_outpost_in_each_state() {
         [(
             APP.run(),
             Starting {
-                outpost: Some(CHILD)
+                outpost: Some(child_of(APP))
             }
         )]
     );
     rig.answer(APP, vitals(0)).nothing();
-    assert_eq!(outposts(&rig), [(APP.run(), Ready { outpost: CHILD })]);
+    assert_eq!(
+        outposts(&rig),
+        [(
+            APP.run(),
+            Ready {
+                outpost: child_of(APP)
+            }
+        )]
+    );
     // Its pipe ended, its exit awaited.
     rig.lingering.insert(outpost);
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
@@ -94,7 +102,12 @@ fn an_outpost_exited_behind_a_waiting_job_is_listed_restarting() {
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
     let listed = [
         (APP.run(), Restarting),
-        (OTHER.run(), Ready { outpost: CHILD }),
+        (
+            OTHER.run(),
+            Ready {
+                outpost: child_of(OTHER),
+            },
+        ),
     ];
     assert_eq!(outposts(&rig), listed);
     assert_eq!(
@@ -115,7 +128,12 @@ fn the_status_is_ready_once_core_says_it_is() {
         ["work FocusWindow(Focus)"]
     );
     super::startup::finds_none(&mut rig);
-    let own = [(OWN, Ready { outpost: CHILD })];
+    let own = [(
+        OWN,
+        Ready {
+            outpost: child_of(Peer::Outpost(OWN)),
+        },
+    )];
     assert_eq!(outposts(&rig), own);
     assert!(!rig.reducer.status().ready());
     let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
