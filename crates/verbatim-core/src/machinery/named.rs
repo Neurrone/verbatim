@@ -9,13 +9,14 @@ use super::kinds::{Facts, NameFrom};
 
 /// Gives `$then` one row for each of NVDA's events that is no change of a property:
 /// the name NVDA writes, by which rule of its own NVDA's `shouldAcceptEvent` tests it
-/// ([`Test`]), and, for one that handlers are run for, their list in
+/// ([`Test`]) where its kind is tested at all, which the kind's row says ([`Facts`]), and, for one that handlers are run for, their list in
 /// `features/events.rs`. An event that handlers come to be run for moves its row.
 ///
 /// - `bare`: its handlers are lent nothing but the control.
 /// - `told`: they are lent what its tell brought, by the type of its name in
 ///   `what/carrying.rs`.
-/// - `untaken`: no handlers are run for it when it is told.
+/// - `untaken`: no handlers are run for it when it is told. Core's focus job runs those
+///   of `GainFocus` and `FocusEntered`.
 macro_rules! nvda_events {
     ($then:ident) => {
         $then! {
@@ -95,9 +96,12 @@ macro_rules! nvda_events {
                 ItemStatus "UIA_itemStatus" [Window],
                 /// The place being read in a text moved.
                 ActiveTextPositionChanged "UIA_activeTextPositionChanged" [Window],
-                // TODO(port): the terminal's intake.
-                /// None: NVDA queues no such event, as the console's updates, a hung
-                /// window and the terminal's.
+                // TODO(port): the intakes of the terminal and of the console's updates, and
+                // `UIA.event_UIA_controllerFor` (`NVDAObjects/UIA/__init__.py` 2505).
+                /// None here: NVDA queues no such event, as the console's updates, a hung
+                /// window and the terminal's; or it is a change of the suggestions, which
+                /// NVDA names `UIA_controllerFor` (`UIAHandler/__init__.py` 235) and which
+                /// has no name here yet.
                 Unnamed "none of NVDA's" [Window],
             }
         }
@@ -199,49 +203,92 @@ impl Named {
 #[cfg(test)]
 mod tests {
     use verbatim_protocol::peer::EventKind;
-    use verbatim_protocol::peer::tell::{Changed, StateBy};
+    use verbatim_protocol::peer::tell::{Changed, EVENT_KINDS, StateBy};
 
     use super::Named;
 
-    /// Each kind that handlers are run for, and those named after another kind's event,
-    /// by `winEventIDsToNVDAEventNames` (`internalWinEventHandler.py` 32 to 60) and by
-    /// the tables of `UIAHandler/__init__.py` (227 to 276).
+    /// NVDA's name for each kind, by `winEventIDsToNVDAEventNames`
+    /// (`internalWinEventHandler.py` 34 to 63) and by the tables and handlers of
+    /// `UIAHandler/__init__.py` (227 to 288, 1063 and 1158); `None` for a property's
+    /// change, which goes by its property. A match, so that a new kind is asked for its
+    /// name here.
+    const fn nvdas(kind: EventKind) -> Option<&'static str> {
+        Some(match kind {
+            EventKind::DesktopSwitch => "desktopSwitch",
+            EventKind::MsaaFocus
+            | EventKind::Foreground
+            | EventKind::UiaFocus
+            | EventKind::UiaMenuOpened => "gainFocus",
+            EventKind::Alert => "alert",
+            EventKind::MenuStart | EventKind::PopupStart => "menuStart",
+            EventKind::MenuEnd | EventKind::PopupEnd => "menuEnd",
+            EventKind::ScrollingStart => "scrollingStart",
+            EventKind::SwitchEnd => "switchEnd",
+            EventKind::Show => "show",
+            EventKind::Hide => "hide",
+            EventKind::Destroy => "destroy",
+            EventKind::DescriptionChange => "descriptionChange",
+            EventKind::NameChange => "nameChange",
+            EventKind::Selection => "selection",
+            EventKind::SelectionAdd => "selectionAdd",
+            EventKind::SelectionRemove => "selectionRemove",
+            EventKind::SelectionWithin => "selectionWithIn",
+            EventKind::StateChange
+            | EventKind::UiaSelectionAdded
+            | EventKind::UiaSelectionRemoved
+            | EventKind::UiaDragStarted
+            | EventKind::UiaDragCancelled
+            | EventKind::UiaDragCompleted => "stateChange",
+            EventKind::ValueChange | EventKind::UiaProgress => "valueChange",
+            EventKind::LiveRegionChange | EventKind::UiaLiveRegionChanged => "liveRegionChange",
+            // The system caret's `locationChange` is queued as `caret`
+            // (`IAccessibleHandler/__init__.py` 634 to 667).
+            EventKind::SystemCaret
+            | EventKind::Ia2CaretMoved
+            | EventKind::ConsoleCaret
+            | EventKind::UiaTextSelectionChanged => "caret",
+            EventKind::Ia2DocumentLoadComplete => "documentLoadComplete",
+            EventKind::Ia2AttributeChanged => "IA2AttributeChange",
+            EventKind::Ia2PageChanged => "pageChange",
+            EventKind::UiaElementSelected => "UIA_elementSelected",
+            EventKind::UiaWindowOpened => "UIA_window_windowOpen",
+            EventKind::UiaNotification => "UIA_notification",
+            EventKind::UiaToolTipOpened => "UIA_toolTipOpened",
+            EventKind::UiaSystemAlert => "UIA_systemAlert",
+            EventKind::UiaLayoutInvalidated => "UIA_layoutInvalidated",
+            EventKind::UiaDragEffect => "UIA_dragDropEffect",
+            EventKind::UiaDropTargetEffect => "UIA_dropTargetEffect",
+            EventKind::UiaActiveTextPosition => "UIA_activeTextPositionChanged",
+            EventKind::UiaTextChanged => "textChange",
+            EventKind::ConsoleUpdateRegion
+            | EventKind::ConsoleUpdateSimple
+            | EventKind::ConsoleUpdateScroll
+            | EventKind::ConsoleLayout
+            | EventKind::TerminalChanged
+            | EventKind::HungWindow => "none of NVDA's",
+            EventKind::UiaPropertyChanged => return None,
+        })
+    }
+
+    /// Each kind goes by NVDA's name for it, whether handlers are run for it or not.
     #[test]
     fn each_kind_goes_by_nvdas_name() {
-        let cases = [
-            (EventKind::Alert, None, "alert"),
-            (EventKind::Foreground, None, "gainFocus"),
-            (EventKind::NameChange, None, "nameChange"),
-            (EventKind::ValueChange, None, "valueChange"),
-            (EventKind::StateChange, None, "stateChange"),
-            (EventKind::DescriptionChange, None, "descriptionChange"),
-            (EventKind::Selection, None, "selection"),
-            (EventKind::SelectionAdd, None, "selectionAdd"),
-            (EventKind::SelectionRemove, None, "selectionRemove"),
-            (EventKind::SelectionWithin, None, "selectionWithIn"),
-            (EventKind::Show, None, "show"),
-            (EventKind::Hide, None, "hide"),
-            (EventKind::SystemCaret, None, "caret"),
-            (EventKind::LiveRegionChange, None, "liveRegionChange"),
-            (EventKind::UiaMenuOpened, None, "gainFocus"),
-            (EventKind::UiaElementSelected, None, "UIA_elementSelected"),
-            (EventKind::UiaWindowOpened, None, "UIA_window_windowOpen"),
-            (EventKind::UiaNotification, None, "UIA_notification"),
-            (EventKind::UiaProgress, None, "valueChange"),
-            (EventKind::UiaTextChanged, None, "textChange"),
-            (EventKind::UiaTextSelectionChanged, None, "caret"),
-        ];
-        let property = |told, name| (EventKind::UiaPropertyChanged, Some(told), name);
-        let properties = [
-            property(Changed::Value, "valueChange"),
-            property(Changed::Name, "nameChange"),
-            property(Changed::Description, "descriptionChange"),
-            property(Changed::States(StateBy::ToggleState), "stateChange"),
-            property(Changed::ItemStatus, "UIA_itemStatus"),
-            property(Changed::Suggestions, "none of NVDA's"),
-        ];
-        for (kind, told, name) in cases.into_iter().chain(properties) {
-            assert_eq!(Named::of(kind, told).text(), name, "{kind:?} {told:?}");
+        for kind in EVENT_KINDS.iter().copied() {
+            if let Some(name) = nvdas(kind) {
+                assert_eq!(Named::of(kind, None).text(), name, "{kind:?}");
+            }
+        }
+        for (told, name) in [
+            (Changed::Value, "valueChange"),
+            (Changed::Name, "nameChange"),
+            (Changed::Description, "descriptionChange"),
+            (Changed::States(StateBy::ToggleState), "stateChange"),
+            (Changed::ItemStatus, "UIA_itemStatus"),
+            // TODO(port): `UIA_controllerFor` ([`Named::Unnamed`]).
+            (Changed::Suggestions, "none of NVDA's"),
+        ] {
+            let named = Named::of(EventKind::UiaPropertyChanged, Some(told));
+            assert_eq!(named.text(), name, "{told:?}");
         }
     }
 }

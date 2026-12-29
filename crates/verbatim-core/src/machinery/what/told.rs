@@ -13,6 +13,7 @@ use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, EventObject};
 use crate::machinery::events::{self, Ended, Start};
+use crate::machinery::kinds::{Facts, Runs};
 use crate::machinery::named::{ChangedProperty, Named, nvda_events};
 use crate::machinery::rules::ProgramRules;
 use crate::objects::behaviours::{self, ClassRead, Judged, Rules, UiaFacts};
@@ -268,26 +269,10 @@ fn carried<P: Property>(told: &Cached) -> Carried<P::Value> {
 /// What an event of `kind`, telling the change `told` when it is a
 /// property's change, becomes, by NVDA's name for it.
 fn becomes(kind: EventKind, told: Option<tell::Changed>) -> Becomes {
-    // TODO(port): IAccessible2's caret, with browse mode; the console's
-    // intake; an addition to and a removal from a selection, and a drag's
-    // start and end, which NVDA names `stateChange` and whose states a read
-    // finds; and the progress bar's. A focused bar's value is told twice, by
-    // this and by the change its follow hears, so its intake leaves out the
-    // focus.
-    if matches!(
-        kind,
-        EventKind::Ia2CaretMoved
-            | EventKind::ConsoleCaret
-            | EventKind::UiaProgress
-            | EventKind::UiaSelectionAdded
-            | EventKind::UiaSelectionRemoved
-            | EventKind::UiaDragStarted
-            | EventKind::UiaDragCancelled
-            | EventKind::UiaDragCompleted
-    ) {
-        return Becomes::Nothing;
+    match Facts::of(kind).runs {
+        Runs::ItsNames => Becomes::of(Named::of(kind, told)),
+        Runs::NoneYet => Becomes::Nothing,
     }
-    Becomes::of(Named::of(kind, told))
 }
 
 /// A read of the role alone, as `told` carries it.
@@ -305,30 +290,17 @@ fn role_told(told: &Cached) -> FocusRead {
 #[cfg(test)]
 mod tests {
     use verbatim_protocol::peer::EventKind as K;
-    use verbatim_protocol::peer::tell::{Changed, EVENT_KINDS, StateBy};
+    use verbatim_protocol::peer::tell::{Changed, StateBy};
 
     use super::{Becomes, ChangedProperty, Named, becomes};
 
-    /// Handlers are run for each kind told whose name has any, but for these, which are
-    /// not yet ported, and for each property that NVDA names a change of.
+    /// Handlers are run for each property that NVDA names a change of, and none for a
+    /// kind whose row says that it is not ported yet, though its name has some.
     #[test]
-    fn handlers_are_run_for_each_kind_whose_name_has_any_but_those_left_out() {
-        let nothing = |becomes| matches!(becomes, Becomes::Nothing);
-        let left_out = |kind: &K| {
-            nothing(becomes(*kind, None)) && !nothing(Becomes::of(Named::of(*kind, None)))
-        };
-        let left_out: Vec<_> = EVENT_KINDS.iter().copied().filter(left_out).collect();
-        let expected = [
-            K::Ia2CaretMoved,
-            K::ConsoleCaret,
-            K::UiaProgress,
-            K::UiaSelectionAdded,
-            K::UiaSelectionRemoved,
-            K::UiaDragStarted,
-            K::UiaDragCancelled,
-            K::UiaDragCompleted,
-        ];
-        assert_eq!(left_out, expected);
+    fn a_change_runs_its_propertys_handlers_and_a_kind_not_ported_none() {
+        let named = Becomes::of(Named::of(K::UiaProgress, None));
+        assert!(matches!(named, Becomes::Change(ChangedProperty::Value)));
+        assert!(matches!(becomes(K::UiaProgress, None), Becomes::Nothing));
         for (property, change) in [
             (Changed::Name, Some(ChangedProperty::Name)),
             (Changed::Description, Some(ChangedProperty::Description)),

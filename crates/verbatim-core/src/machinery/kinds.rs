@@ -31,6 +31,17 @@ pub(crate) struct Facts {
     pub(super) tested: bool,
     /// What its job is, which says the pump it asks for ([`JobKind::urgency`]).
     pub(super) job: JobKind,
+    /// Which handlers are run for it when it is told.
+    pub(super) runs: Runs,
+}
+
+/// Which handlers are run for an event of a kind when it is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Runs {
+    /// Those of its name, if its name has any.
+    ItsNames,
+    /// None, though its name may have some: it is not ported yet.
+    NoneYet,
 }
 
 /// Where NVDA's name for an event comes from.
@@ -75,6 +86,7 @@ impl Facts {
                 name,
                 tested: true,
                 job,
+                runs: Runs::ItsNames,
             }
         }
         const fn untested(name: NameFrom, job: JobKind) -> Facts {
@@ -82,6 +94,14 @@ impl Facts {
                 name,
                 tested: false,
                 job,
+                runs: Runs::ItsNames,
+            }
+        }
+        /// The row of a kind that is named and judged, and runs nothing yet.
+        const fn not_yet(row: Facts) -> Facts {
+            Facts {
+                runs: Runs::NoneYet,
+                ..row
             }
         }
         match kind {
@@ -115,12 +135,14 @@ impl Facts {
             // either.
             EventKind::SystemCaret => tested(Name(Named::Caret), Event),
             EventKind::LiveRegionChange => tested(Name(Named::LiveRegionChange), Event),
-            EventKind::Ia2CaretMoved => tested(Name(Named::Caret), Event),
+            // TODO(port): with browse mode.
+            EventKind::Ia2CaretMoved => not_yet(tested(Name(Named::Caret), Event)),
             EventKind::Ia2DocumentLoadComplete => tested(Name(Named::DocumentLoadComplete), Event),
             EventKind::Ia2AttributeChanged => tested(Name(Named::Ia2AttributeChange), Event),
             EventKind::Ia2PageChanged => tested(Name(Named::PageChange), Event),
             // NVDA tests none of the console's (`winConsoleHandler.py`).
-            EventKind::ConsoleCaret => untested(Name(Named::Caret), Event),
+            // TODO(port): its caret, with the console's intake.
+            EventKind::ConsoleCaret => not_yet(untested(Name(Named::Caret), Event)),
             EventKind::ConsoleUpdateRegion => untested(Name(Named::Unnamed), Event),
             EventKind::ConsoleUpdateSimple => untested(Name(Named::Unnamed), Event),
             EventKind::ConsoleUpdateScroll => untested(Name(Named::Unnamed), Event),
@@ -135,27 +157,33 @@ impl Facts {
             EventKind::UiaNotification => untested(Name(Named::Notification), Event),
             // A UI Automation progress bar's range value change
             // (`UIAHandler/__init__.py` 227 to 239).
-            EventKind::UiaProgress => tested(Name(Named::Change(ChangedProperty::Value)), Event),
+            // TODO(port): its intake. A focused bar's value is told twice, by this and by
+            // the change its follow hears, so the intake leaves out the focus.
+            EventKind::UiaProgress => {
+                not_yet(tested(Name(Named::Change(ChangedProperty::Value)), Event))
+            }
             // `UIAEventIdsToNVDAEventNames` and `UIAPropertyIdsToNVDAEventNames`
             // (`UIAHandler/__init__.py` 227 to 276).
+            // TODO(port): an addition to and a removal from a selection, and a drag's
+            // start and end below, whose states a read finds.
             EventKind::UiaSelectionAdded => {
-                tested(Name(Named::Change(ChangedProperty::States)), Event)
+                not_yet(tested(Name(Named::Change(ChangedProperty::States)), Event))
             }
             EventKind::UiaSelectionRemoved => {
-                tested(Name(Named::Change(ChangedProperty::States)), Event)
+                not_yet(tested(Name(Named::Change(ChangedProperty::States)), Event))
             }
             EventKind::UiaLiveRegionChanged => tested(Name(Named::LiveRegionChange), Event),
             EventKind::UiaToolTipOpened => tested(Name(Named::ToolTipOpened), Event),
             EventKind::UiaSystemAlert => tested(Name(Named::SystemAlert), Event),
             EventKind::UiaLayoutInvalidated => tested(Name(Named::LayoutInvalidated), Event),
             EventKind::UiaDragStarted => {
-                tested(Name(Named::Change(ChangedProperty::States)), Event)
+                not_yet(tested(Name(Named::Change(ChangedProperty::States)), Event))
             }
             EventKind::UiaDragCancelled => {
-                tested(Name(Named::Change(ChangedProperty::States)), Event)
+                not_yet(tested(Name(Named::Change(ChangedProperty::States)), Event))
             }
             EventKind::UiaDragCompleted => {
-                tested(Name(Named::Change(ChangedProperty::States)), Event)
+                not_yet(tested(Name(Named::Change(ChangedProperty::States)), Event))
             }
             EventKind::UiaDragEffect => tested(Name(Named::DragDropEffect), Event),
             EventKind::UiaDropTargetEffect => tested(Name(Named::DropTargetEffect), Event),

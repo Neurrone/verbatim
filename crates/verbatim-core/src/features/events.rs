@@ -3,7 +3,9 @@
 //! the default, then the built-in handlers written after it
 //! (ADR 0007, "The rewrite", "How the source is organized"). An entry's place is the
 //! only link between entries of different features, and a behaviour's entry,
-//! `entry!(B => f)`, runs only on a control with behaviour `B`.
+//! `entry!(B => f)`, runs only on a control with behaviour `B`. An event that comes
+//! to be handled begins with its row of `nvda_events!` (`machinery/named.rs`), which
+//! names its list here.
 //!
 //! The probe's entries, last in a list, are compiled only for the crate's
 //! tests and the replay.

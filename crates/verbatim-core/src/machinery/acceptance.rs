@@ -258,7 +258,7 @@ mod tests {
     use verbatim_model::{Pid, WindowHandle};
     use verbatim_protocol::peer::EventKind;
     use verbatim_protocol::peer::fixtures::raw_window;
-    use verbatim_protocol::peer::tell::EVENT_KINDS;
+    use verbatim_protocol::peer::tell::{Changed, EVENT_KINDS, StateBy};
     use verbatim_protocol::peer::window::{Active, Facet, InFront, Topmost, WindowFacts};
 
     use super::{
@@ -623,6 +623,42 @@ mod tests {
             accept(Named::Show, Some(&facts), false),
             Acceptance::Refused(WhyNot::ShowClass)
         );
+    }
+
+    /// Each tested kind is judged by the rule `shouldAcceptEvent` has for its name (499
+    /// to 529), and by its window where it has none, which here nothing accepts.
+    #[test]
+    fn each_tested_kind_is_judged_by_nvdas_rule_for_its_name() {
+        let mut facts = background("Button");
+        facts.parent = Some(raw_window(TOAST_PARENT));
+        let changes = [
+            Changed::Name,
+            Changed::Value,
+            Changed::States(StateBy::ToggleState),
+            Changed::Description,
+            Changed::Suggestions,
+            Changed::ItemStatus,
+        ];
+        let changes = changes.map(|change| (EventKind::UiaPropertyChanged, Some(change)));
+        let kinds = EVENT_KINDS.iter().map(|kind| (*kind, None));
+        for (kind, change) in kinds.chain(changes) {
+            let Some(event) = Named::tested(kind, change) else {
+                continue;
+            };
+            let expected = match event.text() {
+                "valueChange" => Acceptance::Accepted(Why::BackgroundProgress),
+                "hide" => Acceptance::Refused(WhyNot::Hide),
+                "show" => Acceptance::Refused(WhyNot::ShowClass),
+                "alert" => Acceptance::Accepted(Why::Toast),
+                "menuEnd" | "switchEnd" | "desktopSwitch" => Acceptance::Accepted(Why::AnyWindow),
+                _ => Acceptance::Refused(WhyNot::Unrelated),
+            };
+            assert_eq!(
+                accept(event, Some(&facts), true),
+                expected,
+                "{kind:?} {change:?}"
+            );
+        }
     }
 
     #[test]
