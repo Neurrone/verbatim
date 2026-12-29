@@ -500,7 +500,7 @@ impl Operation {
                 .map_err(Error::Execute)?;
         }
         // One cross-process round trip, counted as one UIA call.
-        verbatim_win32::calls::count(verbatim_model::CallKind::Uia);
+        verbatim_win32::calls::count(verbatim_windows_calls::counts::CallKind::Uia);
         // From its arrival in the application until UIA begins evaluating
         // it there, a remote operation makes every new UIA connection from
         // another process to the application fail without an error, a

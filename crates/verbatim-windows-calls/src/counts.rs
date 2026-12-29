@@ -1,10 +1,8 @@
 //! Counts of cross-process calls, by kind.
 //!
-//! The backend crates count every call that reaches the application's
-//! process as they make it; the outpost sends the counts for each event and
-//! reply it publishes, and Core's latency ledger keeps them with the trace.
-//! The types live here, with no counting of their own, so the outpost's
-//! protocol, the control plane, and the ledger share one vocabulary.
+//! The crates that make the calls count each that reaches the application's
+//! process, by thread (`verbatim_win32::calls`), and the readers what each piece
+//! of work made (`verbatim_reader_rules::platform`'s `Tally`).
 
 use serde::{Deserialize, Serialize};
 

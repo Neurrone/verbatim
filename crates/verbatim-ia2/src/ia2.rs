@@ -11,8 +11,8 @@ use windows::Win32::Foundation::S_FALSE;
 use windows::Win32::UI::Accessibility::IAccessible_Vtbl;
 use windows::core::{BSTR, GUID, HRESULT, IUnknown, Interface as _};
 
-use verbatim_model::CallKind;
 use verbatim_win32::calls::count;
+use verbatim_windows_calls::counts::CallKind;
 use verbatim_windows_calls::failure::Call;
 
 use crate::com::Called as _;

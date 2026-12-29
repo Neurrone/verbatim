@@ -2,7 +2,7 @@
 //! traits at that boundary, recorded and replayed by construction
 //! ([`api`]), and the values the calls carry and a recording keeps of them:
 //! raw values ([`raw`]), strings from outside ([`utf16`]), an object's
-//! recording id ([`object`]), the names of its processes and pipes ([`ids`]), blobs ([`blob`]), an answer's JSON text
+//! recording id ([`object`]), the names of its processes and pipes ([`ids`]), blobs ([`blob`]), counts of calls ([`counts`]), an answer's JSON text
 //! ([`json`]), why a call has no answer ([`failure`]) and a process's start ([`start`]), with the one rule for whether a process has ended ([`ended`]). Split out of
 //! `verbatim-protocol` so that a change to the messages does not rebuild
 //! what only makes calls. It holds no Windows code: the wrapper crates
@@ -20,7 +20,7 @@
 //! - Only the readers' gate, in their `Platform`, makes a `CallError::Refused`; no wrapper does, so no code is compared to learn that a gate refused. The error type lives here because a logic crate reaches no Windows binding.
 //! - `api::desk`, behind `test-support`, is the one desktop that a test scripts in place of Windows' windows and processes: it fails the test that asks it what no test said.
 //! - `UiaCacheApi` is apart from `UiaApi`, so code bound by it alone can make no call into an application. `Ia2Api` takes an `I2` only, which only `MsaaApi::ia2_of` gives, as NVDA's `QueryService` does (`nvda/source/IAccessibleHandler/__init__.py`).
-//! - Every API's arguments are typed, so no call takes a value Windows would read otherwise; the live implementation alone holds Windows' numbers for these types.
+//! - Every API's arguments are typed, so no call takes a value Windows would read otherwise. The live implementation holds Windows' numbers for these types, but UI Automation's for what the readers name, which [`api::uia::numbers`] writes once.
 //! - A handler's id is minted before its registration call, and that call's line holds it, so Windows may invoke it before the call returns: a `delivered` line names what a line before it gave, whether or not the call was answered.
 
 #![forbid(unsafe_code)]
@@ -46,6 +46,7 @@
 
 pub mod api;
 pub mod blob;
+pub mod counts;
 pub mod ended;
 pub mod failure;
 pub mod gone;

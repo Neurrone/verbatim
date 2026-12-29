@@ -26,7 +26,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::Interface;
 
-use verbatim_model::CallKind;
+use verbatim_windows_calls::counts::CallKind;
 
 use crate::com::Called as _;
 use verbatim_win32::calls::count;

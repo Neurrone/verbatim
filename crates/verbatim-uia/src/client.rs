@@ -9,8 +9,8 @@
 
 mod setup;
 
-use verbatim_model::CallKind;
 use verbatim_win32::calls::count;
+use verbatim_windows_calls::counts::CallKind;
 use verbatim_windows_calls::failure::{AppFailure, Call, CallError};
 use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::System::Variant::VARIANT;

@@ -11,6 +11,7 @@
 //! Tier: vocabulary. It has no I/O and no thread; serde derives let the same types travel over the Core and reader pipes and the control plane unchanged. Start reading at `lib.rs`'s module list; `limits`, `responder` and `core_thread` hold the rules every process shares.
 //!
 //! - A number a window or a process is named by is parsed once into a type that refuses 0 (`Pid::known`), and `property::Number` refuses a value that is not finite, so no later code checks either.
+//! - Of Windows' own numbers it holds only those Core reads, `objects::objid` and `stroke::VK_PACKET`. How an API is asked, and its numbers, are the readers' and `verbatim-windows-calls`'; only review keeps them out of here, since the tiers' check reads dependencies.
 //! - `TraceId` has one text form, which serde writes too, so one search finds a trace in every log, message and recording.
 //! - A limit a slow application is waited for by lives in `limits`, each longer than everything inside it plus a margin, with a compile-time assertion for each nesting; the readers keep no deadline of their own.
 //! - A request answered in process is a `Responder`, whose drop answers "gone", so no request is lost; across processes a killed child runs no drop, so Core's request table answers.
@@ -39,7 +40,6 @@
 )]
 
 pub mod act;
-mod calls;
 pub mod class;
 mod core_thread;
 mod event;
@@ -66,7 +66,6 @@ mod tree;
 mod version;
 pub mod window;
 
-pub use calls::*;
 pub use core_thread::*;
 pub use event::*;
 pub use format::*;
@@ -81,15 +80,6 @@ pub use text::*;
 pub use trace::*;
 pub use tree::*;
 pub use version::*;
-
-/// Name of the window property `verbatim-gui` stamps on Core's hidden 1x1
-/// main frame: set (`SetPropW`) at the frame's creation and cleared
-/// (`RemovePropW`) at shutdown. Nothing reads it: the frame, which
-/// transits real focus around the Verbatim menu and the settings dialog, is
-/// silenced by Core's rule for its own program's invisible windows
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "Verbatim's own
-/// program").
-pub const HIDDEN_FRAME_WINDOW_PROP: &str = "VerbatimHiddenFrame";
 
 /// The title of `verbatim-gui`'s hidden main frame, the window a new
 /// instance finds to replace a running one. Not localized, so a Verbatim

@@ -28,9 +28,9 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::Interface as _;
 
-use verbatim_model::CallKind;
 use verbatim_win32::calls::{count, count_connection};
 use verbatim_windows_calls::api::uia::TreeStep;
+use verbatim_windows_calls::counts::CallKind;
 use verbatim_windows_calls::failure::{Call, CallError};
 
 use crate::Uia;

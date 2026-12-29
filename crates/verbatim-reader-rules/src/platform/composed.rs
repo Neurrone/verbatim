@@ -26,7 +26,6 @@ use verbatim_rule_types::WindowRules;
 
 use verbatim_model::ThreadId;
 use verbatim_model::objects::{MsaaIds, ProviderAnswer};
-use verbatim_model::{CallCounts, CallKind};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
@@ -34,6 +33,7 @@ use verbatim_windows_calls::api::{
     ClockApi, Count, Counted, Gated, Held, Ia2Api, LinkApi, Missed, Misses, MsaaApi, ProcessApi,
     Recorded, Replayed, Source, UiaApi, UiaCacheApi, UiaObjects, Unmade, WindowsApi, Witnessed,
 };
+use verbatim_windows_calls::counts::{CallCounts, CallKind};
 use verbatim_windows_calls::object::ObjectId;
 
 use super::{

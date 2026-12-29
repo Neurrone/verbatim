@@ -16,7 +16,7 @@
 
 use std::cell::Cell;
 
-use verbatim_model::{CallCounts, CallKind};
+use verbatim_windows_calls::counts::{CallCounts, CallKind};
 
 thread_local! {
     /// Whether this thread releases no COM object ([`forbid_com`]).

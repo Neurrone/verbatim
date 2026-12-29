@@ -12,7 +12,8 @@ use windows::Win32::Foundation::{HANDLE, HWND};
 use windows::Win32::UI::WindowsAndMessaging::{RemovePropW, SetPropW};
 use windows::core::HSTRING;
 
-use verbatim_model::HIDDEN_FRAME_WINDOW_PROP;
+/// The property's name.
+const PROPERTY: &str = "VerbatimHiddenFrame";
 
 /// A non-null value for the property, which nothing reads.
 fn sentinel() -> HANDLE {
@@ -21,7 +22,7 @@ fn sentinel() -> HANDLE {
 
 /// Stamps `hwnd` with the hidden-frame marker property.
 pub(crate) fn mark(hwnd: HWND) {
-    let name = HSTRING::from(HIDDEN_FRAME_WINDOW_PROP);
+    let name = HSTRING::from(PROPERTY);
     // SAFETY: `hwnd` is a live window handle just obtained from the frame
     // that owns it; the property value is an opaque sentinel, never read
     // back as a real handle.
@@ -32,7 +33,7 @@ pub(crate) fn mark(hwnd: HWND) {
 
 /// Removes the hidden-frame marker property from `hwnd`.
 pub(crate) fn unmark(hwnd: HWND) {
-    let name = HSTRING::from(HIDDEN_FRAME_WINDOW_PROP);
+    let name = HSTRING::from(PROPERTY);
     // SAFETY: `hwnd` is a live window handle whose property was set by
     // `mark`; removing an absent property is a documented no-op failure.
     unsafe {
