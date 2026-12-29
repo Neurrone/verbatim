@@ -602,23 +602,8 @@ mod tests {
                     Request::Hello { .. } => ReplyPayload::Hello {
                         protocol_version: PROTOCOL_VERSION,
                     },
-                    Request::Status
-                    | Request::SubscribeEvents
-                    | Request::SubscribeSpeech
-                    | Request::OpenMenu
-                    | Request::SendKeys { .. }
-                    | Request::Latency { .. }
-                    | Request::DumpTree { .. }
-                    | Request::DumpRecorder
-                    | Request::StartRecording { .. }
-                    | Request::StopRecording
-                    | Request::AwaitIdle { .. }
-                    | Request::DumpFocus
-                    | Request::DumpQueue
-                    | Request::ReloadRules { .. } => ReplyPayload::Ok,
-                    Request::Quit | Request::InjectFault { .. } => {
-                        panic!("the test sends no Quit and no fault, which have no reply")
-                    }
+                    Request::OpenMenu => ReplyPayload::Ok,
+                    other => panic!("the test sends no {other:?}"),
                 };
                 write_message(
                     &mut writer,

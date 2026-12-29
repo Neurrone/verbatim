@@ -9,7 +9,7 @@ use serde_json::json;
 use verbatim_config::{Indication, IndicationSetting, Presentation, Rendering, SoundSource, Theme};
 use verbatim_control::client::Client;
 use verbatim_control::plane::{Answer, Broadcast, ControlPlane, CoreStatus, Forwarded};
-use verbatim_control::protocol::{Frame, LatencyRecord, ReplyPayload, Request};
+use verbatim_control::protocol::{Asked, Frame, LatencyRecord, Read, ReplyPayload, Request};
 use verbatim_core_shell_logic::speech;
 use verbatim_live::core_shell::door::link::{RootPort, Woke};
 use verbatim_model::synth::{RunningSynth, SettingId, SynthId, SynthRequest, Unstarted, Wanted};
@@ -75,7 +75,7 @@ impl Rig {
         let core = CoreInbox::new(port.inbox(), recorder);
         let pipe = crate::shell::test_pipe();
         let status = |forwarded| {
-            let Forwarded::Status(reply) = forwarded else {
+            let Forwarded::Asked(Asked::Read(Read::Status(reply))) = forwarded else {
                 panic!("{forwarded:?}");
             };
             reply.answer(Answer::Status(CoreStatus {

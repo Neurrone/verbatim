@@ -44,7 +44,7 @@ use verbatim_windows_calls::api::{LiveTurns, Stamped, Turn, Untaken};
 use verbatim_live::core_shell::door::guardian::{Started, Stops};
 use verbatim_protocol::peer::end::CoreEnd;
 
-use verbatim_control::plane::{ControlPlane, CoreSink, PlaneInbox, Responder};
+use verbatim_control::plane::{ControlPlane, CoreSink, Forwarded, PlaneInbox, Responder};
 use verbatim_core::{Posted, Reducer, Wake};
 
 use crate::saver::Saver;
@@ -469,12 +469,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
 /// its failure as the end of Core's wait. A request that finds Core's port
 /// gone, as the process ends, is dropped, and its token's drop answers it.
 fn forward_to(core: OutsideInbox) -> CoreSink {
-    Box::new(
-        move |forwarded| match crate::control::control_of(forwarded) {
-            Ok(control) => core.send(Item::Control(control)),
-            Err(error) => core.post(ToCore::PlaneFailed(error)),
-        },
-    )
+    Box::new(move |forwarded| match forwarded {
+        Forwarded::Asked(asked) => core.send(Item::Control(asked)),
+        Forwarded::PlaneFailed(error) => core.post(ToCore::PlaneFailed(error)),
+    })
 }
 
 /// Starts the shell I/O thread, which reads every child's message pipe and

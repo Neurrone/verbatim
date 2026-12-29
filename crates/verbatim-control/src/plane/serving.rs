@@ -21,8 +21,8 @@ use super::{
     STARTUP_HISTORY_LIMIT, no_module_name,
 };
 use crate::protocol::{
-    Frame, LatencyRecord, PROTOCOL_VERSION, ReloadOf, ReplyPayload, Request, RequestEnvelope,
-    StatusInfo,
+    Asked, Frame, LatencyRecord, PROTOCOL_VERSION, Read, ReloadOf, ReplyPayload, Request,
+    RequestEnvelope, StatusInfo,
 };
 use crate::send_keys;
 
@@ -521,7 +521,7 @@ impl Plane {
                 },
             )
         };
-        let forwarded = match envelope.request {
+        let asked = match envelope.request {
             Request::Hello { protocol_version } => {
                 match hello(protocol_version) {
                     Ok(()) => connection.send(&reply(ReplyPayload::Hello { protocol_version })),
@@ -567,7 +567,7 @@ impl Plane {
             }
             Request::OpenMenu => {
                 connection.session = Session::Answering { to };
-                Forwarded::OpenMenu(responder())
+                Asked::OpenMenu(responder())
             }
             Request::Latency { last_n } => {
                 let last_n = usize::try_from(last_n).unwrap_or(usize::MAX);
@@ -578,11 +578,11 @@ impl Plane {
             }
             Request::DumpRecorder => {
                 connection.session = Session::Answering { to };
-                Forwarded::DumpRecorder(responder())
+                Asked::DumpRecorder(responder())
             }
             Request::StartRecording { folder, video } => {
                 connection.session = Session::Answering { to };
-                Forwarded::StartRecording {
+                Asked::StartRecording {
                     folder,
                     video,
                     reply: responder(),
@@ -590,19 +590,19 @@ impl Plane {
             }
             Request::StopRecording => {
                 connection.session = Session::Answering { to };
-                Forwarded::StopRecording(responder())
+                Asked::StopRecording(responder())
             }
             Request::DumpFocus => {
                 connection.session = Session::Answering { to };
-                Forwarded::DumpFocus(responder())
+                Asked::Read(Read::Focus(responder()))
             }
             Request::DumpQueue => {
                 connection.session = Session::Answering { to };
-                Forwarded::DumpQueue(responder())
+                Asked::Read(Read::Queue(responder()))
             }
             Request::Quit => {
                 connection.session = Session::Ending;
-                Forwarded::Quit
+                Asked::Quit
             }
             Request::InjectFault { fault } => {
                 match injecting(fault, BuildKind::THIS, self.keyboard) {
@@ -626,20 +626,20 @@ impl Plane {
                     }
                     Injecting::Core(fault) => {
                         connection.session = Session::Ending;
-                        Forwarded::InjectFault(fault)
+                        Asked::InjectFault(fault)
                     }
                 }
             }
             Request::Status => {
                 connection.session = Session::Answering { to };
-                Forwarded::Status(responder())
+                Asked::Read(Read::Status(responder()))
             }
             Request::AwaitIdle {
                 after_input,
                 timeout_us,
             } => {
                 connection.session = Session::Answering { to };
-                Forwarded::AwaitIdle {
+                Asked::AwaitIdle {
                     after: after_input,
                     within: Duration::from_micros(timeout_us),
                     reply: responder(),
@@ -657,20 +657,20 @@ impl Plane {
                     }
                 };
                 connection.session = Session::Answering { to };
-                Forwarded::ReloadRules {
+                Asked::ReloadRules {
                     of,
                     reply: responder(),
                 }
             }
             Request::DumpTree { locations } => {
                 connection.session = Session::Answering { to };
-                Forwarded::DumpTree {
+                Asked::DumpTree {
                     locations,
                     reply: responder(),
                 }
             }
         };
-        (self.core)(forwarded);
+        (self.core)(Forwarded::Asked(asked));
     }
 }
 

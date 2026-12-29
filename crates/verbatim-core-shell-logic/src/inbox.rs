@@ -4,15 +4,15 @@
 //! reads cannot differ.
 
 use std::fmt::Debug;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use verbatim_core::{
-    ChildKind, HarnessNumber, LaunchTicket, ModulesTicket, Posted, ReloadOf, Ticketed,
-};
+use verbatim_control_protocol::Asked;
+pub use verbatim_control_protocol::Read;
+use verbatim_core::{ChildKind, LaunchTicket, ModulesTicket, Posted, Ticketed};
 use verbatim_input::FromHook;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, UndecodedFrame};
 use verbatim_protocol::speech::FromSpeech;
+use verbatim_rule_types::ModuleName;
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::child::FromChild;
@@ -172,82 +172,14 @@ pub enum Stop {
     Replaced,
 }
 
-/// A request the control plane forwarded, as Core's thread takes it; its
-/// reply token, `R`, is no content of its hand-off.
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(bound(serialize = "", deserialize = "R: Default"))]
-pub enum Control<R> {
-    /// A read of Core's records between two steps.
-    Read(Read<R>),
-    /// `AwaitIdle`, stepped.
-    AwaitIdle {
-        /// The harness's numbered key to wait for, if any.
-        after: Option<HarnessNumber>,
-        /// How long Core waits, on its own clock.
-        within: Duration,
-        /// Its answer.
-        #[serde(skip)]
-        reply: R,
-    },
-    /// `DumpTree`, stepped.
-    DumpTree {
-        /// Whether each node's location is read.
-        locations: bool,
-        /// Its answer.
-        #[serde(skip)]
-        reply: R,
-    },
-    /// `ReloadRules`, stepped.
-    ReloadRules {
-        /// Which modules'.
-        of: ReloadOf,
-        /// Its answer.
-        #[serde(skip)]
-        reply: R,
-    },
-    /// `Quit`, stepped once the keyboard hook is stopped.
-    Quit,
-    /// `OpenMenu`, taken between turns without stepping, as a click on the
-    /// tray icon: the menu is asked to open at the pointer.
-    OpenMenu(#[serde(skip)] R),
-    /// `DumpRecorder`, taken between turns without stepping: the shell
-    /// starts a dump of every section it holds, whose thread answers
-    /// (`books/dev/src/explanation/design/dumps.md`, "Dumps").
-    DumpRecorder(#[serde(skip)] R),
-    /// `StartRecording`, taken without stepping.
-    StartRecording {
-        /// The recording's folder.
-        folder: String,
-        /// Whether it has a video.
-        video: bool,
-        /// Its answer.
-        #[serde(skip)]
-        reply: R,
-    },
-    /// `StopRecording`, taken without stepping.
-    StopRecording(#[serde(skip)] R),
-    /// A debug build's `InjectFault` of a fault Core raises, acted in the
-    /// turn that takes it, never stepped: its recorded `fault` call, whose
-    /// line is written before the act, follows its hand-off line.
-    InjectFault(verbatim_windows_calls::api::TestFault),
-}
-
-/// A read of Core's records, answered between two steps.
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(bound(serialize = "", deserialize = "R: Default"))]
-pub enum Read<R> {
-    /// `Status`.
-    Status(#[serde(skip)] R),
-    /// `DumpFocus`.
-    Focus(#[serde(skip)] R),
-    /// `DumpQueue`.
-    Queue(#[serde(skip)] R),
-}
+/// A request the control plane forwarded, as Core's thread takes it.
+pub type Control<R> = Asked<R, ModuleName>;
 
 #[cfg(test)]
 mod tests {
-    use verbatim_rule_types::ModuleName;
-    use verbatim_windows_calls::api::TestFault;
+    use std::time::Duration;
+
+    use verbatim_control_protocol::{CoreFault, ReloadOf};
 
     use super::*;
 
@@ -262,7 +194,7 @@ mod tests {
             (Control::Read(Read::Queue(())), r#"{"Read":"Queue"}"#),
             (
                 Control::AwaitIdle {
-                    after: Some(HarnessNumber::new(7)),
+                    after: Some(7),
                     within: Duration::from_millis(1_500),
                     reply: (),
                 },
@@ -310,23 +242,23 @@ mod tests {
             ),
             (Control::StopRecording(()), r#""StopRecording""#),
             (
-                Control::InjectFault(TestFault::PanicCore),
+                Control::InjectFault(CoreFault::PanicCore),
                 r#"{"InjectFault":"panic_core"}"#,
             ),
             (
-                Control::InjectFault(TestFault::PanicThread),
+                Control::InjectFault(CoreFault::PanicThread),
                 r#"{"InjectFault":"panic_thread"}"#,
             ),
             (
-                Control::InjectFault(TestFault::Crash),
+                Control::InjectFault(CoreFault::Crash),
                 r#"{"InjectFault":"crash"}"#,
             ),
             (
-                Control::InjectFault(TestFault::FastFail),
+                Control::InjectFault(CoreFault::FastFail),
                 r#"{"InjectFault":"fast_fail"}"#,
             ),
             (
-                Control::InjectFault(TestFault::Hang),
+                Control::InjectFault(CoreFault::Hang),
                 r#"{"InjectFault":"hang"}"#,
             ),
         ] {

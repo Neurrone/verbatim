@@ -14,11 +14,11 @@ fn a_recordings_start_and_stop_are_forwarded() {
     };
     for (id, asked) in [(2, true), (3, false)] {
         client.send(id, start(asked));
-        let Forwarded::StartRecording {
+        let Asked::StartRecording {
             folder,
             video,
             reply,
-        } = rig.forwarded()
+        } = rig.asked()
         else {
             panic!("a start is forwarded");
         };
@@ -27,7 +27,7 @@ fn a_recordings_start_and_stop_are_forwarded() {
         client.frame();
     }
     client.send(4, Request::StopRecording);
-    let Forwarded::StopRecording(reply) = rig.forwarded() else {
+    let Asked::StopRecording(reply) = rig.asked() else {
         panic!("a stop is forwarded");
     };
     reply.answer(Answer::Error("why".into()));

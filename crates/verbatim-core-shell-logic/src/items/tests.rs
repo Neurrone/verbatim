@@ -4,6 +4,7 @@
 use std::convert::Infallible;
 
 use verbatim_config::gui::{MenuPosted, ToGui};
+use verbatim_control_protocol::CoreFault;
 use verbatim_core::{
     ChildKind, Exit, ForClient, Input, LaunchTicket, Leaving, Posted, Reply, ShellAct, Ticketed,
     ToChild,
@@ -494,6 +495,23 @@ fn every_quit_stops_the_hook() {
             "{inputs:?}"
         );
         assert_eq!(seen.last().map(String::as_str), Some("stop keys"));
+    }
+}
+
+/// The fault a client asks for is the one Core raises, each a call of its own.
+#[test]
+fn a_fault_asked_for_is_the_one_raised() {
+    for fault in [
+        CoreFault::PanicCore,
+        CoreFault::PanicThread,
+        CoreFault::Crash,
+        CoreFault::FastFail,
+        CoreFault::Hang,
+    ] {
+        let item = Item::Control(Control::InjectFault(fault));
+        let (inputs, seen) = Noting::new(ExitRead::Code(0), false).takes(Waking::Item(item));
+        assert!(inputs.is_empty(), "{inputs:?}");
+        assert_eq!(seen, [format!("{fault:?}")]);
     }
 }
 

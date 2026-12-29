@@ -5,7 +5,7 @@
 //! and every other fault handed to Core. What each answers is
 //! [`Request::InjectFault`](crate::protocol::Request::InjectFault)'s.
 
-use crate::protocol::InjectedFault;
+use crate::protocol::{CoreFault, InjectedFault};
 
 /// What the plane answers `InjectFault` in a release build.
 pub const FAULTS_REFUSED: &str = "a release build injects no fault";
@@ -22,22 +22,6 @@ pub enum Keyboard {
     Hooked,
     /// It does not: a test's Core, which takes no key.
     Unhooked,
-}
-
-/// A fault Core raises in the turn that takes it: an
-/// [`InjectedFault`] but the hook's, which never reaches Core.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CoreFault {
-    /// A panic on Core's thread.
-    PanicCore,
-    /// A panic on a new thread of Core's.
-    PanicThread,
-    /// An access violation on Core's thread.
-    Crash,
-    /// A fast fail on Core's thread.
-    FastFail,
-    /// Core's thread parked for good in its turn.
-    Hang,
 }
 
 /// The kind of build the plane is, which alone decides whether it injects

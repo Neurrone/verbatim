@@ -8,8 +8,8 @@ use base64::Engine as _;
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::plane::{Answer, ControlPlane, CoreStatus, Forwarded};
 use verbatim_control::protocol::{
-    Frame as ControlFrame, ReplyPayload as ControlReplyPayload, Request as ControlRequest,
-    read_message, write_message,
+    Asked, Frame as ControlFrame, Read, ReplyPayload as ControlReplyPayload,
+    Request as ControlRequest, read_message, write_message,
 };
 use verbatim_model::Pid;
 
@@ -428,7 +428,7 @@ fn tunnel_reaches_a_real_control_plane() {
         pipe_name,
         verbatim_control::plane::Keyboard::Hooked,
         Box::new(|forwarded| {
-            let Forwarded::Status(reply) = forwarded else {
+            let Forwarded::Asked(Asked::Read(Read::Status(reply))) = forwarded else {
                 panic!("only a status is asked for, not {forwarded:?}");
             };
             reply.answer(Answer::Status(CoreStatus {

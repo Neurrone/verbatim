@@ -4,13 +4,14 @@
 use std::time::Duration;
 
 use verbatim_config::gui::{MenuAt, ToGui};
+use verbatim_control_protocol::CoreFault;
 use verbatim_core::{ControlInput, HarnessNumber, Input, Leaving, ShellAct};
 use verbatim_input::{FromHook, ToHook};
 use verbatim_model::Message;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::speech::{FromSpeech, SpeechAnswer};
-use verbatim_windows_calls::api::{Hands, Sends};
+use verbatim_windows_calls::api::{Hands, Sends, TestFault};
 
 use crate::Windows as _;
 use crate::inbox::{Control, Item, Parts, Stop, Waking};
@@ -187,7 +188,7 @@ fn controlled<O: Outside, D: Steps>(
             within,
             reply,
         } => vec![Input::Control(ControlInput::AwaitIdle {
-            after,
+            after: after.map(HarnessNumber::new),
             within,
             reply: outside.reply(reply),
         })],
@@ -230,7 +231,13 @@ fn controlled<O: Outside, D: Steps>(
         // Raised in this turn, Core's stamp busy: a hang is judged from
         // that stamp.
         Control::InjectFault(fault) => {
-            outside.fault(&fault)?;
+            outside.fault(&match fault {
+                CoreFault::PanicCore => TestFault::PanicCore,
+                CoreFault::PanicThread => TestFault::PanicThread,
+                CoreFault::Crash => TestFault::Crash,
+                CoreFault::FastFail => TestFault::FastFail,
+                CoreFault::Hang => TestFault::Hang,
+            })?;
             Vec::new()
         }
     })

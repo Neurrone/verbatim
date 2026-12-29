@@ -31,7 +31,7 @@ fn a_status_reply_carries_the_active_synthesizer_once_speech_has_started() {
             inbox.synthesizer(synth.to_owned()).expect("posted");
         }
         client.send(id, Request::Status);
-        let Forwarded::Status(reply) = rig.forwarded() else {
+        let Asked::Read(Read::Status(reply)) = rig.asked() else {
             panic!("the status is forwarded");
         };
         reply.answer(Answer::Status(core_status()));

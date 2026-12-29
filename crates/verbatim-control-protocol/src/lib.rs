@@ -22,8 +22,10 @@
 //!   shell adds the process and version, and the plane the synthesizer.
 //! - The form is public: a client may be of another build. `pinned.rs` holds
 //!   the exact JSON of every message, and a change of it is a new version.
-//! - No checkpoint or recording of Verbatim's saves a type of this crate, so
-//!   the saved forms do not follow the public one.
+//! - Of this crate, Verbatim's recordings save only what `asked.rs` holds: a request
+//!   as Core takes it, which is never on the wire, with the [`ReloadOf`] in it, which
+//!   is. A test in `verbatim-core-shell-logic`, whose item carries it, holds the text
+//!   of each. So nothing else saved follows the public form.
 
 #![forbid(unsafe_code)]
 // Unit tests may panic, index, cast and compute freely.
@@ -45,6 +47,7 @@
     )
 )]
 
+mod asked;
 mod dump;
 mod job;
 mod message;
@@ -57,6 +60,7 @@ use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::recording::{ShortLog, VideoOf};
 use verbatim_protocol::peer::{ProcessRun, Time};
 
+pub use asked::*;
 pub use dump::*;
 pub use job::*;
 pub use message::*;

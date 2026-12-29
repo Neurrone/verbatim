@@ -34,11 +34,11 @@ use std::time::Duration;
 use verbatim_log::{self as log, Category};
 use verbatim_process::link::RootPort;
 
-use crate::protocol::{OutpostStatus, ReloadOf};
+use crate::protocol::{Asked, OutpostStatus};
 use verbatim_model::Pid;
 use verbatim_rule_types::ModuleName;
 
-pub use faults::{CoreFault, FAULTS_REFUSED, Keyboard, NO_HOOK};
+pub use faults::{FAULTS_REFUSED, Keyboard, NO_HOOK};
 use pipe::{build_owner_only_security_descriptor, pipe_handle};
 use posting::ToPlane;
 pub use posting::{Answer, Broadcast, PlaneGone, PlaneInbox, Responder};
@@ -63,65 +63,11 @@ const LATENCY_KEPT: usize = 100;
 /// What a client reads when Core drops its request unanswered.
 pub const ABANDONED: &str = "Core dropped the request unanswered";
 
-/// A request the plane hands to Core, each with the one way to answer it,
-/// or Core's end; the plane's failure.
+/// What the plane hands to Core.
 #[derive(Debug)]
 pub enum Forwarded {
-    /// [`Request::Status`]: answered with [`ReplyPayload::Status`](crate::protocol::ReplyPayload::Status), whose
-    /// active synthesizer the plane fills in as it writes the reply.
-    Status(Responder),
-    /// [`Request::DumpFocus`]: answered with [`ReplyPayload::Focus`](crate::protocol::ReplyPayload::Focus).
-    DumpFocus(Responder),
-    /// [`Request::DumpQueue`]: answered with [`ReplyPayload::Queue`](crate::protocol::ReplyPayload::Queue).
-    DumpQueue(Responder),
-    /// [`Request::AwaitIdle`](crate::protocol::Request::AwaitIdle).
-    AwaitIdle {
-        /// The numbered input to wait for, if any.
-        after: Option<u64>,
-        /// How long Core waits, on its own clock.
-        within: Duration,
-        /// Its answer.
-        reply: Responder,
-    },
-    /// [`Request::DumpTree`](crate::protocol::Request::DumpTree).
-    DumpTree {
-        /// Whether locations are read.
-        locations: bool,
-        /// Its answer.
-        reply: Responder,
-    },
-    /// [`Request::ReloadRules`](crate::protocol::Request::ReloadRules), of a
-    /// name that can be a module's.
-    ReloadRules {
-        /// Which modules'.
-        of: ReloadOf<ModuleName>,
-        /// Its answer.
-        reply: Responder,
-    },
-    /// [`Request::Quit`](crate::protocol::Request::Quit), which the connection's end answers.
-    Quit,
-    /// [`Request::InjectFault`](crate::protocol::Request::InjectFault) in a
-    /// debug build, of a fault Core raises: like `Quit`, it carries no
-    /// responder, for the reason its request's docs give.
-    InjectFault(CoreFault),
-    /// [`Request::DumpRecorder`]: answered with
-    /// [`ReplyPayload::DumpRecorder`](crate::protocol::ReplyPayload::DumpRecorder)
-    /// once Core's shell has written the dump.
-    DumpRecorder(Responder),
-    /// [`Request::StartRecording`].
-    StartRecording {
-        /// The recording's folder.
-        folder: String,
-        /// Whether it has a video.
-        video: bool,
-        /// Its answer.
-        reply: Responder,
-    },
-    /// [`Request::StopRecording`].
-    StopRecording(Responder),
-    /// [`Request::OpenMenu`]: answered with [`ReplyPayload::Ok`](crate::protocol::ReplyPayload::Ok) once the
-    /// menu is asked to open, as a click on the tray icon opens it.
-    OpenMenu(Responder),
+    /// A request, with the one way to answer it.
+    Asked(Asked<Responder, ModuleName>),
     /// The plane's port wait failed: its thread has returned, and no
     /// request will come.
     PlaneFailed(io::Error),

@@ -16,12 +16,12 @@ use verbatim_protocol::peer::{ProcessKey, ProcessRun, Time};
 
 use super::serving::EVENTS_ENCODED;
 use super::*;
-use crate::protocol::Frame;
 use crate::protocol::JobPlace;
 use crate::protocol::ReplyPayload;
 use crate::protocol::Request;
 use crate::protocol::RequestEnvelope;
 use crate::protocol::StatusInfo;
+use crate::protocol::{Asked, CoreFault, Frame, Read, ReloadOf};
 use crate::protocol::{PROTOCOL_VERSION, read_message, write_message};
 
 /// How long a test waits for what it is owed before it fails.
@@ -85,10 +85,11 @@ impl Rig {
         client
     }
 
-    fn forwarded(&self) -> Forwarded {
-        self.forwarded
-            .recv_timeout(BOUND)
-            .expect("a request is forwarded")
+    fn asked(&self) -> Asked<Responder, ModuleName> {
+        match self.forwarded.recv_timeout(BOUND) {
+            Ok(Forwarded::Asked(asked)) => asked,
+            other => panic!("a request is forwarded, not {other:?}"),
+        }
     }
 
     /// Shows that nothing was forwarded before a `Status` that `client`
@@ -96,7 +97,7 @@ impl Rig {
     /// reads, so anything forwarded earlier would come first.
     fn nothing_forwarded_before(&self, client: &mut Client, id: u64) {
         client.send(id, Request::Status);
-        let Forwarded::Status(status) = self.forwarded() else {
+        let Asked::Read(Read::Status(status)) = self.asked() else {
             panic!("the status is forwarded next");
         };
         status.answer(Answer::Error("probe".into()));
@@ -273,7 +274,7 @@ fn a_malformed_line_ends_the_connection_and_the_next_client_connects() {
     drop(client);
     let mut next = rig.client();
     next.send(2, Request::Status);
-    assert!(matches!(rig.forwarded(), Forwarded::Status(_)));
+    assert!(matches!(rig.asked(), Asked::Read(Read::Status(_))));
 }
 
 /// A connection's second request waits in its bytes until the first is
@@ -284,7 +285,7 @@ fn a_second_request_is_forwarded_only_once_the_first_is_answered() {
     let mut client = rig.client();
     client.send(2, Request::Status);
     client.send(3, Request::DumpTree { locations: true });
-    let Forwarded::Status(first) = rig.forwarded() else {
+    let Asked::Read(Read::Status(first)) = rig.asked() else {
         panic!("the status is forwarded first");
     };
     let mut other = rig.client();
@@ -297,7 +298,7 @@ fn a_second_request_is_forwarded_only_once_the_first_is_answered() {
             message: "first".into()
         }
     );
-    let Forwarded::DumpTree { locations, reply } = rig.forwarded() else {
+    let Asked::DumpTree { locations, reply } = rig.asked() else {
         panic!("the dump is forwarded second");
     };
     assert!(locations);
@@ -310,7 +311,7 @@ fn a_second_request_is_forwarded_only_once_the_first_is_answered() {
         }
     );
     client.send(4, Request::DumpFocus);
-    let Forwarded::DumpFocus(reply) = rig.forwarded() else {
+    let Asked::Read(Read::Focus(reply)) = rig.asked() else {
         panic!("the focus dump is forwarded");
     };
     drop(reply);
@@ -336,7 +337,7 @@ fn a_reload_is_forwarded_only_for_a_modules_name() {
     let message = r#""..\\other" can be no module's name"#.to_owned();
     assert_eq!(client.frame(), Frame::Error { to: 2, message });
     client.send(3, reload("Excel"));
-    let Forwarded::ReloadRules { of, reply } = rig.forwarded() else {
+    let Asked::ReloadRules { of, reply } = rig.asked() else {
         panic!("the reload is the first request Core is handed");
     };
     let name = verbatim_rule_types::ModuleName::new("Excel").expect("a module's name");
@@ -354,7 +355,7 @@ fn a_queue_dump_and_a_failed_tree_dump_are_answered_as_replies() {
     let rig = Rig::new();
     let mut client = rig.client();
     client.send(2, Request::DumpQueue);
-    let Forwarded::DumpQueue(reply) = rig.forwarded() else {
+    let Asked::Read(Read::Queue(reply)) = rig.asked() else {
         panic!("the queue dump is forwarded");
     };
     let queue = QueueReport {
@@ -371,7 +372,7 @@ fn a_queue_dump_and_a_failed_tree_dump_are_answered_as_replies() {
         }
     );
     client.send(3, Request::DumpTree { locations: false });
-    let Forwarded::DumpTree { locations, reply } = rig.forwarded() else {
+    let Asked::DumpTree { locations, reply } = rig.asked() else {
         panic!("the tree dump is forwarded");
     };
     assert!(!locations);
@@ -399,17 +400,17 @@ fn requests_of_two_connections_are_out_at_once() {
             timeout_us: 1_500_000,
         },
     );
-    let Forwarded::AwaitIdle {
+    let Asked::AwaitIdle {
         after,
         within,
         reply: first_reply,
-    } = rig.forwarded()
+    } = rig.asked()
     else {
         panic!("the first connection's request");
     };
     assert_eq!((after, within), (Some(3), Duration::from_millis(1500)));
     second.send(7, Request::Status);
-    let Forwarded::Status(second_reply) = rig.forwarded() else {
+    let Asked::Read(Read::Status(second_reply)) = rig.asked() else {
         panic!("the second connection's request");
     };
     second_reply.answer(Answer::Error("second".into()));
@@ -435,7 +436,7 @@ fn a_request_dropped_unanswered_is_answered_abandoned_once() {
     let rig = Rig::new();
     let mut client = rig.client();
     client.send(2, Request::Status);
-    drop(rig.forwarded());
+    drop(rig.asked());
     assert_eq!(
         client.frame(),
         Frame::Error {
@@ -461,14 +462,14 @@ fn an_answer_for_an_ended_connection_is_dropped() {
     let rig = Rig::new();
     let mut gone = rig.client();
     gone.send(2, Request::Status);
-    let Forwarded::Status(reply) = rig.forwarded() else {
+    let Asked::Read(Read::Status(reply)) = rig.asked() else {
         panic!("the status is forwarded");
     };
     drop(gone);
     let mut client = rig.client();
     reply.answer(Answer::Error("late".into()));
     client.send(5, Request::Status);
-    let Forwarded::Status(reply) = rig.forwarded() else {
+    let Asked::Read(Read::Status(reply)) = rig.asked() else {
         panic!("the next status is forwarded");
     };
     reply.answer(Answer::Error("current".into()));
@@ -487,7 +488,7 @@ fn a_dump_of_the_trace_is_forwarded_and_answered() {
     let rig = Rig::new();
     let mut client = rig.client();
     client.send(2, Request::DumpRecorder);
-    let Forwarded::DumpRecorder(reply) = rig.forwarded() else {
+    let Asked::DumpRecorder(reply) = rig.asked() else {
         panic!("DumpRecorder is forwarded");
     };
     let payload = ReplyPayload::DumpRecorder {
@@ -504,7 +505,7 @@ fn an_open_menu_is_forwarded_and_answered_by_core() {
     let rig = Rig::new();
     let mut client = rig.client();
     client.send(2, Request::OpenMenu);
-    let Forwarded::OpenMenu(reply) = rig.forwarded() else {
+    let Asked::OpenMenu(reply) = rig.asked() else {
         panic!("the request to open the menu is forwarded");
     };
     reply.answer(Answer::Reply(ReplyPayload::Ok));
@@ -516,7 +517,7 @@ fn an_open_menu_is_forwarded_and_answered_by_core() {
         }
     );
     client.send(3, Request::OpenMenu);
-    let Forwarded::OpenMenu(reply) = rig.forwarded() else {
+    let Asked::OpenMenu(reply) = rig.asked() else {
         panic!("the request to open the menu is forwarded");
     };
     reply.answer(Answer::Error("ended".into()));
@@ -535,10 +536,10 @@ fn an_open_menu_is_forwarded_and_answered_by_core() {
 fn a_quit_or_a_fault_is_forwarded_with_no_reply_and_nothing_after_it_is_read() {
     let fault = crate::protocol::InjectedFault::Hang;
     for (request, expected) in [
-        (Request::Quit, Forwarded::Quit),
+        (Request::Quit, Asked::Quit),
         (
             Request::InjectFault { fault },
-            Forwarded::InjectFault(CoreFault::Hang),
+            Asked::InjectFault(CoreFault::Hang),
         ),
     ] {
         quit_or_fault(request, &expected);
@@ -563,17 +564,17 @@ fn the_hooks_panic_of_a_core_with_no_hook_is_an_error() {
     assert!(refused, "{answer:?}");
     let mut client = reading.join().unwrap().expect("the frame was taken");
     client.send(3, Request::Status);
-    assert!(matches!(rig.forwarded(), Forwarded::Status(_)));
+    assert!(matches!(rig.asked(), Asked::Read(Read::Status(_))));
 }
 
 /// `request` is forwarded as `expected`, and the `Status` after it is not.
-fn quit_or_fault(request: Request, expected: &Forwarded) {
+fn quit_or_fault(request: Request, expected: &Asked<Responder, ModuleName>) {
     let rig = Rig::new();
     let mut client = rig.client();
     client.send(2, request);
     client.send(3, Request::Status);
-    let forwarded = rig.forwarded();
-    assert_eq!(format!("{forwarded:?}"), format!("{expected:?}"));
+    let asked = rig.asked();
+    assert_eq!(format!("{asked:?}"), format!("{expected:?}"));
     assert_eq!(rig.plane.finish(BOUND), Finished::Done);
     // The plane's thread has ended, so it forwards nothing more.
     match rig.forwarded.recv_timeout(BOUND) {
@@ -701,7 +702,7 @@ fn frames_and_answers_are_written_in_the_order_posted() {
             timeout_us: 10_000,
         },
     );
-    let Forwarded::AwaitIdle { reply, .. } = rig.forwarded() else {
+    let Asked::AwaitIdle { reply, .. } = rig.asked() else {
         panic!("the wait is forwarded");
     };
     let inbox = rig.plane.inbox();
