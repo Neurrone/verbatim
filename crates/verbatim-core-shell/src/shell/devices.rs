@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{PassRecorder, SoundClosed};
-use verbatim_config::dialog::ToGui;
+use verbatim_config::gui::{MenuEnded, MenuPosted, ToGui};
 use verbatim_core::commands::hook_rules;
 use verbatim_gui::MenuHandle;
 use verbatim_input::{HookTable, TableGeneration, ToHook};
@@ -20,7 +20,7 @@ use verbatim_recording::line::PartName;
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, carrier};
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::FromCore;
-use verbatim_windows_calls::api::{Held, MenuApi, MenuEnded, MenuPosted, Recorded, tell_gui};
+use verbatim_windows_calls::api::{Held, MenuApi, Recorded, tell_gui};
 
 use super::to_core::{Inboxes, Item};
 use crate::harness::Keyboard;

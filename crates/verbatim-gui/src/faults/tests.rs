@@ -9,7 +9,7 @@ use std::io::Read as _;
 use std::os::windows::io::AsRawHandle as _;
 use std::process::{Command, Stdio};
 
-use verbatim_config::dialog::{MenuAt, ToGui};
+use verbatim_config::gui::{MenuAt, ToGui};
 use verbatim_faults::{Fault, arm};
 use verbatim_process::panics::{Policy, install};
 

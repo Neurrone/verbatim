@@ -434,15 +434,16 @@ mod tests {
 
     use verbatim_config::ConfigValue;
     use verbatim_config::dialog::{
-        Change, ChangeNumber, Choice, MenuAt, Notice, Problem, SettingAt, ToGui, Words,
+        Change, ChangeNumber, Choice, Notice, Problem, SettingAt, Words,
     };
+    use verbatim_config::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
 
     use verbatim_model::synth::{RunningSynth, SynthId};
 
     use super::*;
     use crate::gui_thread::GuiThread;
     use crate::lifecycle::Lifecycle;
-    use crate::menu_loop::{Ended, MenuHandle, Posted, menu};
+    use crate::menu_loop::{MenuHandle, menu};
 
     /// The GUI with no window, and what it tells Core.
     fn gui() -> (GuiCore, Receiver<FromGui>) {
@@ -573,9 +574,9 @@ mod tests {
             },
             ToDialog::Notice(Notice::SettingsFileFailed),
         ] {
-            assert_eq!(core.tell(told.into()), Posted::Taken);
+            assert_eq!(core.tell(told.into()), MenuPosted::Taken);
             // The menu's own loop drains too, and one asked for under it is no other.
-            assert_eq!(core.tell(ToGui::Menu(MenuAt::Pointer)), Posted::Taken);
+            assert_eq!(core.tell(ToGui::Menu(MenuAt::Pointer)), MenuPosted::Taken);
             gui.drain();
         }
         assert!(selecting(), "the window stays under the menu");
@@ -604,10 +605,10 @@ mod tests {
         window_open(&gui);
         assert!(gui.lifecycle.borrow_mut().request_menu());
         let notice = ToDialog::Notice(Notice::SettingsFileFailed);
-        assert_eq!(core.tell(notice.into()), Posted::Taken);
+        assert_eq!(core.tell(notice.into()), MenuPosted::Taken);
         let ending = core.end();
         gui.drain();
-        assert_eq!(ending.wait(std::time::Instant::now()), Ended::Gone);
+        assert_eq!(ending.wait(std::time::Instant::now()), MenuEnded::Gone);
         assert!(!gui.of_core.has_waiting());
     }
 
@@ -697,7 +698,7 @@ mod tests {
         let (gui, heard, core) = driven();
         assert!(gui.lifecycle.borrow_mut().request_menu());
         let notice = ToDialog::Notice(Notice::SettingsFileFailed);
-        assert_eq!(core.tell(notice.into()), Posted::Taken);
+        assert_eq!(core.tell(notice.into()), MenuPosted::Taken);
         gui.drain();
         gui.menu_chosen(ffi::MenuChoice::Settings);
         assert!(heard.try_recv().is_ok(), "the page is asked for");
@@ -713,7 +714,7 @@ mod tests {
                 synthesizer: Some(espeak()),
             },
         };
-        assert_eq!(core.tell(show.into()), Posted::Taken);
+        assert_eq!(core.tell(show.into()), MenuPosted::Taken);
         gui.drain();
         assert!(gui.of_core.dialog.borrow().is_open());
         assert!(!gui.of_core.has_waiting(), "the box was shown");

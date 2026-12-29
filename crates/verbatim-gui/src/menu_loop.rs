@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, SendError, Sender, bounded, unbounded};
 
-use verbatim_config::dialog::ToGui;
+use verbatim_config::gui::{MenuEnded, MenuPosted, ToGui};
 
 use crate::bridge::ffi;
 use crate::gui_core::GuiCore;
@@ -33,35 +33,14 @@ pub(super) struct EndToken(#[expect(dead_code, reason = "held for its drop")] Se
 /// Sends `message` down `sender` and wakes the GUI thread to drain it: the
 /// one way anything is posted to the GUI. Once the GUI's loop has returned
 /// and dropped its receiver, the message is dropped and nothing is woken.
-fn post(sender: &Sender<GuiMessage>, message: GuiMessage) -> Posted {
+fn post(sender: &Sender<GuiMessage>, message: GuiMessage) -> MenuPosted {
     match sender.send(message) {
         Ok(()) => {
             ffi::wake_event_loop();
-            Posted::Taken
+            MenuPosted::Taken
         }
-        Err(SendError(_)) => Posted::Ended,
+        Err(SendError(_)) => MenuPosted::Ended,
     }
-}
-
-/// What became of a post to the GUI.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[must_use]
-pub enum Posted {
-    /// The GUI's channel took it.
-    Taken,
-    /// The GUI's loop has returned and dropped its channel.
-    Ended,
-}
-
-/// How the wait for the GUI's end ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[must_use]
-pub enum Ended {
-    /// The GUI has removed its tray icon and ended its nested loops, or its
-    /// loop had already returned.
-    Gone,
-    /// The deadline came first.
-    TimedOut,
 }
 
 /// The answer to [`MenuHandle::end`]: once the GUI is gone, every wait
@@ -72,11 +51,11 @@ pub struct Ending(Receiver<Infallible>);
 
 impl Ending {
     /// Waits until the GUI has carried out the shutdown, or `deadline`.
-    pub fn wait(&self, deadline: Instant) -> Ended {
+    pub fn wait(&self, deadline: Instant) -> MenuEnded {
         match self.0.recv_deadline(deadline) {
             Ok(never) => match never {},
-            Err(RecvTimeoutError::Disconnected) => Ended::Gone,
-            Err(RecvTimeoutError::Timeout) => Ended::TimedOut,
+            Err(RecvTimeoutError::Disconnected) => MenuEnded::Gone,
+            Err(RecvTimeoutError::Timeout) => MenuEnded::TimedOut,
         }
     }
 }
@@ -100,7 +79,7 @@ pub struct MenuHandle {
 
 impl MenuHandle {
     /// Tells the GUI `told`.
-    pub fn tell(&self, told: ToGui) -> Posted {
+    pub fn tell(&self, told: ToGui) -> MenuPosted {
         post(&self.sender, GuiMessage::Told(told))
     }
 

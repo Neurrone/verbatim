@@ -22,7 +22,8 @@ use verbatim_protocol::peer::{
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 use verbatim_rule_types::{ListenerRules, WindowRules};
 
-use verbatim_settings::dialog::{ChangeNumber, Problem, ToDialog, ToGui, WaitingKeep};
+use verbatim_settings::dialog::{ChangeNumber, Problem, ToDialog, WaitingKeep};
+use verbatim_settings::gui::ToGui;
 
 use super::inputs::{reasons, vitals, watched};
 use super::rig::{Did, Rig, Synthesizer, number, stray};

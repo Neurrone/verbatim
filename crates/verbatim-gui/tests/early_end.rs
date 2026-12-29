@@ -9,7 +9,8 @@
 
 use std::time::Instant;
 
-use verbatim_gui::{Ended, GuiOutside, LoopEnd, menu};
+use verbatim_config::gui::MenuEnded;
+use verbatim_gui::{GuiOutside, LoopEnd, menu};
 
 /// An end posted before the GUI runs, as Core's exit can post it while
 /// wxWidgets starts, is taken from the main loop once it runs, never inside
@@ -23,5 +24,5 @@ fn an_end_posted_before_the_gui_runs_ends_it_as_asked() {
         .run(GuiOutside::unasked())
         .expect("wxWidgets starts");
     assert_eq!(ended, LoopEnd::Asked);
-    assert_eq!(ending.wait(Instant::now()), Ended::Gone);
+    assert_eq!(ending.wait(Instant::now()), MenuEnded::Gone);
 }

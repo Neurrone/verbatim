@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use verbatim_config::dialog::ToGui;
+use verbatim_config::gui::{MenuEnded, MenuPosted, ToGui};
 use verbatim_log::LineKind;
 use verbatim_test_log::{Line, logged};
 
@@ -145,9 +145,9 @@ fn the_menu_holds_settings_then_exit() {
 fn a_menu_handle_after_its_loop_has_gone_is_answered_at_once() {
     let (handle, menu_loop) = menu();
     let ending = handle.end();
-    assert_eq!(ending.wait(Instant::now()), Ended::TimedOut);
+    assert_eq!(ending.wait(Instant::now()), MenuEnded::TimedOut);
     drop(menu_loop);
-    assert_eq!(handle.tell(ToGui::Menu(MenuAt::Pointer)), Posted::Ended);
+    assert_eq!(handle.tell(ToGui::Menu(MenuAt::Pointer)), MenuPosted::Ended);
     // A deadline already passed: only an end already known is `Gone`.
-    assert_eq!(handle.end().wait(Instant::now()), Ended::Gone);
+    assert_eq!(handle.end().wait(Instant::now()), MenuEnded::Gone);
 }

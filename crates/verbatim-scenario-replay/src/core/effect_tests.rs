@@ -1,7 +1,8 @@
 //! What a replayed Core's effects do where its recording lacks a call, and
 //! on the paths only a defect of Core's takes.
 
-use verbatim_config::dialog::{ChangeNumber, MenuAt, Shown, ToDialog, ToGui};
+use verbatim_config::dialog::{ChangeNumber, Shown, ToDialog};
+use verbatim_config::gui::{MenuAt, ToGui};
 use verbatim_core::{Decision, Defect, Effect, Input, LaunchTicket, Tell, ToChild, probe, sim};
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_protocol::peer::Time;

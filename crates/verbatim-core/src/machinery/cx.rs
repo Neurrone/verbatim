@@ -21,7 +21,7 @@ use verbatim_protocol::peer::walk::WalkStop;
 use verbatim_protocol::peer::{
     Answers, Asks, NodeApi, NodeRef, NotRead, PropertySet, StepFailed, Subject, Time, Unanswered,
 };
-use verbatim_settings::dialog::ToGui;
+use verbatim_settings::gui::ToGui;
 
 use super::as_of::{AsOf, JudgesIs, JudgesStill};
 use super::commands::{Chord, Emulated};

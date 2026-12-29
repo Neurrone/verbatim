@@ -3,7 +3,7 @@
 //! the settings (3725 to 3732). They live here until the extensions phase places NVDA's global commands.
 
 use verbatim_input::KeyUse;
-use verbatim_settings::dialog::{MenuAt, ToGui};
+use verbatim_settings::gui::{MenuAt, ToGui};
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda, Ours};
 

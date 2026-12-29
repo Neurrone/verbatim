@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use verbatim_config::dialog::{MenuAt, ToGui};
+use verbatim_config::gui::{MenuAt, ToGui};
 use verbatim_core::{ControlInput, HarnessNumber, Input, Leaving, ShellAct};
 use verbatim_input::{FromHook, ToHook};
 use verbatim_model::Message;

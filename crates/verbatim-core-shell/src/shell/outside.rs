@@ -4,7 +4,7 @@
 
 use std::convert::Infallible;
 
-use verbatim_config::dialog::ToGui;
+use verbatim_config::gui::{MenuPosted, ToGui};
 use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core::Exit;
 use verbatim_core::{DumpAnswer, Idleness, ReloadAnswer, Reply, ShellAct, Tell, Ticketed, ToChild};
@@ -22,7 +22,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
-    Hands, MenuPosted, ProcessObjects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
+    Hands, ProcessObjects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;

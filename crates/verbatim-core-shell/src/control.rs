@@ -2,6 +2,7 @@
 //! each forwarded request turned once into what Core's thread
 //! does with it, and each of Core's answers into the protocol's reply.
 
+use verbatim_config::gui::MenuPosted;
 use verbatim_control::plane::{Answer, Broadcast, CoreFault, CoreStatus, Forwarded, Responder};
 use verbatim_control::protocol::ReplyPayload;
 use verbatim_core::{
@@ -12,7 +13,7 @@ use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run::ToldAt;
 use verbatim_protocol::peer::Time;
 use verbatim_speech::reducer::Say;
-use verbatim_windows_calls::api::{MenuPosted, TestFault};
+use verbatim_windows_calls::api::TestFault;
 
 use crate::Steps;
 

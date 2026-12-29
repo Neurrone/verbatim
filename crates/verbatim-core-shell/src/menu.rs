@@ -6,9 +6,10 @@
 use std::convert::Infallible;
 use std::time::{Duration, Instant};
 
-use verbatim_config::dialog::{MenuAt, ToDialog, ToGui};
-use verbatim_gui::{Ended, Ending, MenuHandle, Posted};
-use verbatim_windows_calls::api::{MenuApi, MenuEnded, MenuObjects, MenuPosted, Misses};
+use verbatim_config::dialog::ToDialog;
+use verbatim_config::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
+use verbatim_gui::{Ending, MenuHandle};
+use verbatim_windows_calls::api::{MenuApi, MenuObjects, Misses};
 
 /// The GUI's handle.
 #[derive(Debug)]
@@ -50,21 +51,13 @@ pub const fn told_too_late(told: &ToGui) -> &'static str {
     }
 }
 
-/// The post's answer, as the recording holds it.
-const fn posted(posted: Posted) -> MenuPosted {
-    match posted {
-        Posted::Taken => MenuPosted::Taken,
-        Posted::Ended => MenuPosted::Ended,
-    }
-}
-
 impl MenuApi for Gui {
     fn show(&mut self, at: &MenuAt) -> Result<MenuPosted, Infallible> {
-        Ok(posted(self.menu.tell(ToGui::Menu(*at))))
+        Ok(self.menu.tell(ToGui::Menu(*at)))
     }
 
     fn tell(&mut self, told: &Box<ToDialog>) -> Result<MenuPosted, Infallible> {
-        Ok(posted(self.menu.tell(ToGui::Dialog(told.clone()))))
+        Ok(self.menu.tell(ToGui::Dialog(told.clone())))
     }
 
     fn end(&mut self, within: &Duration) -> Result<GuiEnding, Infallible> {
@@ -81,10 +74,7 @@ impl MenuApi for Gui {
     }
 
     fn ended(&mut self, ending: &GuiEnding) -> Result<MenuEnded, Infallible> {
-        Ok(match ending.ending.wait(ending.until) {
-            Ended::Gone => MenuEnded::Gone,
-            Ended::TimedOut => MenuEnded::TimedOut,
-        })
+        Ok(ending.ending.wait(ending.until))
     }
 }
 
@@ -93,10 +83,11 @@ mod tests {
     use std::num::NonZeroU32;
     use std::time::Duration;
 
-    use verbatim_config::dialog::{ChangeNumber, MenuAt, Shown, ToDialog};
+    use verbatim_config::dialog::{ChangeNumber, Shown, ToDialog};
+    use verbatim_config::gui::{MenuAt, MenuEnded, MenuPosted};
     use verbatim_recording::ids::LogId;
     use verbatim_recording::memory::Memory;
-    use verbatim_windows_calls::api::{MenuApi, MenuEnded, MenuPosted, Recorded};
+    use verbatim_windows_calls::api::{MenuApi, Recorded};
 
     use super::Gui;
 

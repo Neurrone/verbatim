@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 
-use verbatim_config::dialog::ToGui;
+use verbatim_config::gui::{MenuPosted, ToGui};
 use verbatim_core::Exit;
 use verbatim_core::commands::hook_rules;
 use verbatim_core::commands::{Refused, Resolved};
@@ -43,7 +43,7 @@ use verbatim_test_log::{Line, logged};
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::desk::{Desk, NO_PROCESS, Process};
 use verbatim_windows_calls::api::{
-    Hands, LiveTurns, MenuPosted, Opened, Recorded, Sends, Stamp, Stamped, TestFault, Turn, Untaken,
+    Hands, LiveTurns, Opened, Recorded, Sends, Stamp, Stamped, TestFault, Turn, Untaken,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;

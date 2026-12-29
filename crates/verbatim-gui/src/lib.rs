@@ -118,10 +118,10 @@ use std::fmt;
 
 use bridge::ffi;
 use gui_thread::GuiThread;
-use verbatim_config::dialog::MenuAt;
+use verbatim_config::gui::MenuAt;
 
 pub(crate) use gui_core::GuiCore;
-pub use menu_loop::{Ended, Ending, LoopEnd, MenuHandle, MenuLoop, Posted, menu};
+pub use menu_loop::{Ending, LoopEnd, MenuHandle, MenuLoop, menu};
 pub use of_core::{FromGui, GuiOutside, ListOutputs, TellCore};
 
 /// Where the menu pops, in the bridge's form.

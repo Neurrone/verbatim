@@ -12,7 +12,7 @@ use verbatim_protocol::peer::{
     FromListener, FromOutpost, PeerGeneration, ProcessRun, RequestNumber,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
-use verbatim_settings::dialog::ToGui;
+use verbatim_settings::gui::ToGui;
 
 use verbatim_settings::Rendering;
 

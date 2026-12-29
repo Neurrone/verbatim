@@ -3,7 +3,7 @@
 //! rules over it are [`crate::items`]' and [`crate::effects`]' alone, so none
 //! is written twice.
 
-use verbatim_config::dialog::ToGui;
+use verbatim_config::gui::{MenuPosted, ToGui};
 #[cfg(doc)]
 use verbatim_core::Posted;
 use verbatim_core::{
@@ -16,7 +16,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
-    Hands, Injected, MenuPosted, Sends, ShellApi, Signalled, TestFault, Witnessed,
+    Hands, Injected, Sends, ShellApi, Signalled, TestFault, Witnessed,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;

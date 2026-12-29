@@ -3,7 +3,7 @@
 
 use std::convert::Infallible;
 
-use verbatim_config::dialog::ToGui;
+use verbatim_config::gui::{MenuPosted, ToGui};
 use verbatim_core::{
     ChildKind, DumpAnswer, Exit, Idleness, Input, LaunchTicket, Leaving, Posted, ReloadAnswer,
     Reply, ShellAct, Ticketed, ToChild,
@@ -20,8 +20,7 @@ use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::desk::{Desk, Process, Window};
 use verbatim_windows_calls::api::{
-    Hands, Injected, MenuPosted, Misses, Recorded, Sends, ShellApi, Signalled, TestFault,
-    WindowOwner,
+    Hands, Injected, Misses, Recorded, Sends, ShellApi, Signalled, TestFault, WindowOwner,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;

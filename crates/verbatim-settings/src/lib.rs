@@ -20,6 +20,9 @@
 //! - A setting is read and changed by its name through [`Settings::shown`] and
 //!   [`Settings::with`] alone, for the settings dialog, whose messages with Core
 //!   are [`dialog`]'s.
+//! - All that Core tells the GUI's thread, the menu as well as the settings dialog, is
+//!   [`gui`]'s: Core, the GUI and the recorded calls all reach this crate, and no
+//!   lower one could hold the settings dialog's messages, which are made of its types.
 //! - Each key is on one page of the windows ([`pages::windows`]) or in
 //!   [`pages::NO_CONTROL`] with the reason, which a test holds.
 //! - A key a file lacks reads as its default; a key no field names is ignored.
@@ -34,6 +37,7 @@
 
 mod declare;
 pub mod dialog;
+pub mod gui;
 mod keys;
 mod named;
 pub mod nvda;

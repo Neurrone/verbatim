@@ -4,7 +4,8 @@
 use serde::{Deserialize, Serialize};
 use verbatim_model::Pid;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_settings::dialog::{MenuAt, ToDialog, ToGui};
+use verbatim_settings::dialog::ToDialog;
+use verbatim_settings::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
 
 use std::sync::Arc;
 
@@ -400,25 +401,4 @@ pub fn tell_gui<A: MenuApi>(gui: &mut A, told: &ToGui) -> Result<MenuPosted, A::
         ToGui::Menu(at) => gui.show(at),
         ToGui::Dialog(told) => gui.tell(told),
     }
-}
-
-/// Whether a post reached the GUI.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MenuPosted {
-    /// The GUI's channel took it.
-    Taken,
-    /// The GUI's loop had returned and dropped its channel.
-    Ended,
-}
-
-/// How the wait for the GUI's end ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MenuEnded {
-    /// The GUI has removed its tray icon and ended its loops, or its loop
-    /// had already returned.
-    Gone,
-    /// Its bound came first.
-    TimedOut,
 }

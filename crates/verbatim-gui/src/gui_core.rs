@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, TryRecvError};
-use verbatim_config::dialog::{MenuAt, ToGui};
+use verbatim_config::gui::{MenuAt, ToGui};
 use verbatim_log::{self as log, Category};
 use verbatim_model::Tenths;
 

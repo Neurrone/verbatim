@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
-use verbatim_config::dialog::ToGui;
+use verbatim_config::gui::{MenuPosted, ToGui};
 use verbatim_core::Exit;
 use verbatim_core::{
     ActTicket, Decision, DumpAnswer, Idleness, ReloadAnswer, Reply, ShellAct, Ticketed, ToChild,
@@ -31,7 +31,7 @@ use verbatim_speech::reducer::{FromCore, Say, ToSpeech};
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
-    Hands, MenuApi as _, MenuPosted, Missed, Replayed, Sends, ShellApi as _, TestFault, tell_gui,
+    Hands, MenuApi as _, Missed, Replayed, Sends, ShellApi as _, TestFault, tell_gui,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::object::ObjectId;

@@ -41,8 +41,9 @@ use std::time::Duration;
 use verbatim_audio::{AudioError, ListedOutput};
 use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{
-    Change, Choice, FromDialog, PageId, Problem, SettingAt, Shown, ToDialog, ToGui, Words,
+    Change, Choice, FromDialog, PageId, Problem, SettingAt, Shown, ToDialog, Words,
 };
+use verbatim_config::gui::ToGui;
 use verbatim_config::pages::{Kind, Page, windows};
 use verbatim_gui::{FromGui, GuiOutside, menu};
 use verbatim_model::synth::{RunningSynth, Setting, SettingId, SynthId, ids};

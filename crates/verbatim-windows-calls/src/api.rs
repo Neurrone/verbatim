@@ -62,9 +62,8 @@ pub use callback::{
 pub use msaa::{I2, Ia2Api, Ia2Call, Ia2Kind, MsaaApi, MsaaCall, MsaaKind, MsaaObjects, Ob, Reach};
 pub use others::{
     Bl, ClockApi, En, EntryKind, FilesApi, FilesCall, FilesObjects, FolderEntry, FolderRead,
-    Injected, LinkApi, MenuApi, MenuCall, MenuEnded, MenuKind, MenuObjects, MenuPosted, Pr,
-    ProcessApi, ProcessCall, ProcessObjects, ShellApi, ShellCall, ShellKind, Signalled, TestFault,
-    tell_gui,
+    Injected, LinkApi, MenuApi, MenuCall, MenuKind, MenuObjects, Pr, ProcessApi, ProcessCall,
+    ProcessObjects, ShellApi, ShellCall, ShellKind, Signalled, TestFault, tell_gui,
 };
 pub use uia::{
     Cd, El, Named, Pt, Rn, Rq, UiaApi, UiaCacheApi, UiaCacheCall, UiaCacheKind, UiaCall, UiaKind,
