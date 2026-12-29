@@ -3,9 +3,8 @@
 //! `docs/design/extension-rules.md`.
 //!
 //! `verbatim-extension-rules` makes them from a `module.toml` and says when
-//! each rule is judged and what it reads, and `verbatim-rule-matcher` judges
-//! them. They are apart from both because the protocol may reach only
-//! vocabulary.
+//! each rule is judged, and `verbatim-rule-matcher` judges them. They are apart
+//! from both because the protocol may reach only vocabulary.
 //!
 //! Tier: vocabulary. It has no thread, no I/O and nothing Windows-specific.
 //! Start reading at [`Rule`], and for what a reader is sent at
@@ -22,6 +21,8 @@
 //! - Every closed list of names is one [`names!`] declaration. Roles and
 //!   states are the model's; those the design lists and the model lacks are
 //!   in `planned.rs`, whose tests fail once the model gains one.
+//! - What a rule can name of a window beside its classes is one row of
+//!   [`window_facts!`], which the parser and the matcher are made from.
 //! - What the listener judges is an [`EarlyRefusal`], which can hold only facts
 //!   the listener has before it tells Core: without a call to the application,
 //!   but for the class of a UI Automation element's window, which its check may

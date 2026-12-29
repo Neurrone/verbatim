@@ -45,8 +45,9 @@ Each item lands by itself.
 - [x] The code between a control's record and the handle that outlives a wait (`Control` and `ControlRef`, `crates/verbatim-core/src/machinery/`) names none of the facts that both hold.
 - [x] A setting is declared once: its field, default, key and NVDA's name, then its range check. The settings file's format does not change. The box in the dialog stays in the pages' table.
 - [ ] What Core does with a kind of event is one row: whom it is accepted from and what it becomes.
-- [ ] Rules are asked about a window, not a program's name, so that a new fact of a window edits no caller.
-- [ ] The further facts of a window, beside its class and control id, are one type that travels whole, and the rules' format states each fact it can name in one row. A new fact of a window that a rule can name takes 39 code files today; with the first of the two and the item above it, about 14, and a new Windows call and its rule come on top. The row is measured before either is built.
+- [x] Rules are asked about a window, as it was read, not about its class and control id apart, so that a new fact of a window edits no caller.
+- [x] What a rule can name of a window as Windows tells it is one type that travels whole (`RawWindow`, `crates/verbatim-model`), and the rules' format states each fact beside the classes in one row (`window_facts!`, `crates/verbatim-rule-types`).
+- [ ] A fact of a window that a rule can name of a control is read with it as a property of its own, so it is written again as a property and in Core's sets of reads. The window's facts as one property would spare that, and would change what is read and recorded.
 - [x] A kind of reading step is declared once: what it needs is stated there, and each crate has the code of the steps in one place. A text read and then its controls and formatting are one mechanism, for a unit and for a range.
 - [ ] A request of the control protocol travels whole from the plane to what answers it, under the protocol's own type. The protocol's form does not change.
 - [ ] Every fact a rule can name, of a window, an object or an event, is one row.
