@@ -2,7 +2,7 @@
 //! beside the tests of its value.
 
 use toml::{Table, Value};
-use verbatim_rule_types::{ClassFact, Text, Vocabulary as _, WindowFact, names};
+use verbatim_rule_types::{ClassFact, Vocabulary as _, WindowFact, names};
 
 use crate::names::Fact;
 use crate::refusal::{Parsed, Report};
@@ -18,8 +18,7 @@ names! {
 impl Absence {
     /// Whether a fact can be tested so.
     pub(crate) fn is_of(self, fact: Fact) -> bool {
-        let is_text =
-            Text::named(fact.name()).is_some() || matches!(fact, Fact::Activity | Fact::Attributes);
+        let is_text = matches!(fact, Fact::Text(_) | Fact::Activity | Fact::Attributes);
         is_text || (self == Self::Missing && missing_of_window(fact).is_some())
     }
 }

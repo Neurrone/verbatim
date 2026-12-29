@@ -15,7 +15,7 @@ use verbatim_model::{Backend, Phrase};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_rule_matcher::{Answer, KnownWindow, Near, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{
-    Event, ForPrograms, FurtherName, ListenerRules, Module, ModuleName, MsaaKind, Named,
+    EarlyText, Event, ForPrograms, FurtherName, ListenerRules, Module, ModuleName, MsaaKind, Named,
     ProgramName, Rule, RulesGeneration, RulesInUse, ToldBy, UiaKind, WindowRule, WindowRules,
 };
 
@@ -67,17 +67,17 @@ impl Core {
             Fact::ChildId,
             Fact::IsWindowContent,
         ]);
-        let of_uia = Judges {
+        let mut of_uia = Judges {
             programs: true,
             ..refuses(&[
                 Fact::WindowClass,
                 Fact::RawWindowClass,
                 Fact::ParentWindowClass,
                 Fact::TopLevelWindowClass,
-                Fact::AutomationId,
-                Fact::UiaClassName,
             ])
         };
+        let texts = EarlyText::ALL.iter().map(|text| Fact::Text((*text).into()));
+        of_uia.facts.extend(texts);
         // UI Automation's changes of a property are heard by an outpost, which
         // judges no refusal. Windows tells of the window in front, so its event
         // is MSAA's too.

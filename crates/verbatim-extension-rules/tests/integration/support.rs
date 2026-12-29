@@ -9,7 +9,7 @@ use verbatim_extension_rules::{
 use verbatim_model::Backend;
 use verbatim_rule_types::{
     Event, FocusKind, FurtherName, MsaaKind, NumberTest, OneOrMore, OneStep, OrMissing, Origin,
-    Pattern, Relative, UiaKind, VersionTest, window_facts,
+    Pattern, Relative, Text, UiaKind, VersionTest, window_facts,
 };
 
 use crate::cases::file;
@@ -130,13 +130,7 @@ fn sample(thing: Thing) -> Line {
                 | Fact::UnwrappedWindowClass
                 | Fact::TopLevelWindowClass
                 | Fact::ParentWindowClass
-                | Fact::Name
-                | Fact::Value
-                | Fact::Description
-                | Fact::AutomationId
-                | Fact::UiaClassName
-                | Fact::Framework
-                | Fact::ProviderDescription
+                | Fact::Text(_)
                 | Fact::Activity => "\"c\"",
             };
             format!("{} = {value}", fact.name())
@@ -350,7 +344,7 @@ fn an_actions_own_path_is_refused_too() {
     let previous = Relative::One(OneStep::Previous);
     for (thing, name) in [
         (Thing::Relative(previous), "previous"),
-        (Thing::Fact(Fact::Name), "name"),
+        (Thing::Fact(Fact::Text(Text::Name)), "name"),
     ] {
         let refusals = load(&text, Origin::BuiltIn, &without(&all(), moment, thing)).unwrap_err();
         let said: Vec<String> = refusals.iter().map(ToString::to_string).collect();

@@ -2,7 +2,7 @@
 
 use verbatim_rule_types::{
     ClassFact, EventFact, EventRuleFact, FocusTest, Matcher, NearFact, ObjectFact, Pattern,
-    Relative, RenameFact, RuleFact, SetTest, Step, Text, WindowClass, WindowFact,
+    Relative, RenameFact, RuleFact, SetTest, Step, WindowClass, WindowFact,
 };
 
 use crate::names::Fact;
@@ -68,8 +68,8 @@ impl Uses for ObjectFact {
             }
             Self::Role(_) => Fact::Role,
             Self::States(_) => Fact::States,
-            Self::Text(text, _) | Self::Blank(text) => Fact::from(*text),
-            Self::Missing(text) => Fact::from(Text::from(*text)),
+            Self::Text(text, _) | Self::Blank(text) => Fact::Text(*text),
+            Self::Missing(text) => Fact::Text((*text).into()),
             Self::Presentation(_) => Fact::Presentation,
             Self::IsWindowContent => Fact::IsWindowContent,
             Self::ChildCount(_) => Fact::ChildCount,

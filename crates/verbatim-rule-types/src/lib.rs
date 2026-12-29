@@ -21,6 +21,8 @@
 //! - Every closed list of names is one [`names!`] declaration. Roles and
 //!   states are the model's; those the design lists and the model lacks are
 //!   in `planned.rs`, whose tests fail once the model gains one.
+//! - A text of a control that a rule can name is one row of [`Text`]'s list, which
+//!   also says who has it and when.
 //! - What a rule can name of a window beside its classes is one row of
 //!   [`window_facts!`], which the parser and the matcher are made from.
 //! - What the listener judges is an [`EarlyRefusal`], which can hold only facts

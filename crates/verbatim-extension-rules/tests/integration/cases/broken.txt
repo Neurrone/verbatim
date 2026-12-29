@@ -372,23 +372,23 @@ match.uia-class-name: cannot be used by `refuse` when a UI Automation "foregroun
 
 # children read of every control in a window
 uia | window-class = "EXCEL7" ; child = { role = "data-grid" }
-match.child: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, presentation, is-window-content = true, automation-id, uia-class-name, control-type; one inside a `not` does not count, nor one with only `missing` or `blank`
+match.child: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, automation-id, uia-class-name, role, states, presentation, is-window-content = true, control-type; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # children read of every control in a window of every control but some
 both | not = { role = "cell" } ; child = { role = "table" }
-match.child: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, presentation, is-window-content = true; one inside a `not` does not count, nor one with only `missing` or `blank`
+match.child: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, role, states, presentation, is-window-content = true; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # children read of every control in a window in one entry that does not say which controls
 both | any-of = [{ role = "pane" }, { next = { role = "pane" } }]
-match.any-of[2].next: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, presentation, is-window-content = true; one inside a `not` does not count, nor one with only `missing` or `blank`
+match.any-of[2].next: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, role, states, presentation, is-window-content = true; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # children read of every control in a window by a pattern read on demand
 uia | supports = "table"
-match.supports: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, presentation, is-window-content = true, automation-id, uia-class-name, control-type; one inside a `not` does not count, nor one with only `missing` or `blank`
+match.supports: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, automation-id, uia-class-name, role, states, presentation, is-window-content = true, control-type; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # children read of every control in a window said only inside a denial beside the read
 both | not = { role = "cell" } ; next = { role = "pane" }
-match.next: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, presentation, is-window-content = true; one inside a `not` does not count, nor one with only `missing` or `blank`
+match.next: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, role, states, presentation, is-window-content = true; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # children read of every control in a window before a focus is accepted
 msaa | kind = "focus" ; window-class = "a" ; child = { role = "pane" } | event = "refuse"
@@ -396,7 +396,7 @@ match.child: is read on demand, so the rule must also directly say which control
 
 # children read of every control in a window by a copied text
 both | window-class = "a" | set.name = { from = "next.name" }
-action.set: copies a text from another control, so the match must directly say which controls the rule is about, by one of role, states, name, value, presentation, is-window-content = true; one inside a `not` does not count, nor one with only `missing` or `blank`
+action.set: copies a text from another control, so the match must directly say which controls the rule is about, by one of name, value, role, states, presentation, is-window-content = true; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # the window's content by its ids
 msaa | kind = "show" ; object-id = -4 ; child-id = 0 | event = "refuse"
@@ -440,7 +440,7 @@ match.attributes."a.b": must be a text, not 1
 
 # a count beside nothing that says which controls
 msaa | window-class = "QWidget" ; child-count = 1
-match.child-count: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, presentation, is-window-content = true, attributes; one inside a `not` does not count, nor one with only `missing` or `blank`
+match.child-count: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, role, states, presentation, is-window-content = true, attributes; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # a count of an ancestor beside nothing that says which
 msaa | kind = "focus" ; ancestor.child-count = 1 | event = "refuse"
@@ -808,11 +808,11 @@ match.ancestor.child: is read on demand, so the rule must also directly say whic
 
 # a pattern read on demand of a parent, though its events' kinds have one parent each
 uia | kind = "foreground" ; parent = { supports = "selection" } | event = "silent"
-match.parent.supports: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, presentation, is-window-content = true, automation-id, uia-class-name, control-type; one inside a `not` does not count, nor one with only `missing` or `blank`
+match.parent.supports: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, automation-id, uia-class-name, role, states, presentation, is-window-content = true, control-type; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # a pattern read on demand of the current focus
 uia | current-focus = { supports = "table" }
-match.current-focus.supports: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, presentation, is-window-content = true, automation-id, uia-class-name, control-type; one inside a `not` does not count, nor one with only `missing` or `blank`
+match.current-focus.supports: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, automation-id, uia-class-name, role, states, presentation, is-window-content = true, control-type; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # the window's content by its ids in lists
 msaa | kind = "show" ; object-id = { any-of = [-4] } ; child-id = [0] | event = "refuse"
@@ -1172,11 +1172,11 @@ match.any-of[1].child.not: says that some child is not so, not that no child is;
 
 # a redirect with nothing that says of which controls
 both | kind = "focus" ; window-class = "a" | redirect-focus = "active-child"
-action.redirect-focus: moves the focus to another control, so the match must directly say which controls the rule is about, by one of role, states, name, value, presentation, is-window-content = true; one inside a `not` does not count, nor one with only `missing` or `blank`
+action.redirect-focus: moves the focus to another control, so the match must directly say which controls the rule is about, by one of name, value, role, states, presentation, is-window-content = true; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # a redirect to an ancestor with nothing that says from which controls
 both | kind = "focus" ; ancestor.role = "menu" ; name.blank = true | redirect-focus = "ancestor"
-action.redirect-focus: moves the focus to another control, so the match must directly say which controls the rule is about, by one of role, states, name, value, presentation, is-window-content = true; one inside a `not` does not count, nor one with only `missing` or `blank`
+action.redirect-focus: moves the focus to another control, so the match must directly say which controls the rule is about, by one of name, value, role, states, presentation, is-window-content = true; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # a redirected focus in a control rule
 file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; redirect-focus = "next"
@@ -1208,11 +1208,11 @@ match.is-current-focus: cannot be used by `redirect-focus` at the MSAA "focus" e
 
 # an attribute that is missing, beside a relative
 msaa | attributes.tag.missing = true ; parent.role = "table"
-match.parent: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, presentation, is-window-content = true, attributes; one inside a `not` does not count, nor one with only `missing` or `blank`
+match.parent: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, role, states, presentation, is-window-content = true, attributes; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # an attribute that is blank, beside a relative
 msaa | attributes.tag.blank = true ; attributes.id.missing = true ; next.role = "table"
-match.next: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, presentation, is-window-content = true, attributes; one inside a `not` does not count, nor one with only `missing` or `blank`
+match.next: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, role, states, presentation, is-window-content = true, attributes; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # an event's fact on another control in a control rule
 msaa | role = "pane" ; parent.object-id = 1

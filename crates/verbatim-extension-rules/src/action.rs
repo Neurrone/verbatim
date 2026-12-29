@@ -711,13 +711,13 @@ impl<'a, 's> Changing<'a, 's> {
             };
             return Err(self.unknown(path, &reason));
         };
-        if Fact::from(text).of() == FactOf::UiaControl
+        if Fact::Text(text).of() == FactOf::UiaControl
             && self.backends? != Backends::Only(Backend::Uia)
         {
             let reason = format!("\"{}\" is known only with `backend = \"uia\"`", text.name());
             return Err(self.refuse(path, reason));
         }
-        self.report.needs(path, Used::Fact(Fact::from(text)));
+        self.report.needs(path, Used::Fact(Fact::Text(text)));
         Ok(match of {
             Some(of) => TextSource::Of(of, text),
             None => TextSource::Own(text),

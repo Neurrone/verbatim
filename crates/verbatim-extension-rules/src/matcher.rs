@@ -498,10 +498,6 @@ impl MatchParser<'_, '_> {
 
     /// The value of a fact.
     fn fact(&mut self, fact: Fact, value: &Value, path: &str) -> Parsed<Atom> {
-        let text = |parser: &mut Self, text| {
-            let tests = parser.tests(fact, value, path)?;
-            Ok(ObjectFact::Text(text, tests).into())
-        };
         let class = |parser: &mut Self, class| {
             let tests = parser.tests(fact, value, path)?;
             parser.warn_of_renamed(class, &tests, path);
@@ -522,13 +518,7 @@ impl MatchParser<'_, '_> {
             }
             Fact::Role => ObjectFact::Role(self.one_of(fact, value, path)?).into(),
             Fact::States => ObjectFact::States(self.tests(fact, value, path)?).into(),
-            Fact::Name => text(self, Text::Name)?,
-            Fact::Value => text(self, Text::Value)?,
-            Fact::Description => text(self, Text::Description)?,
-            Fact::AutomationId => text(self, Text::AutomationId)?,
-            Fact::UiaClassName => text(self, Text::UiaClassName)?,
-            Fact::Framework => text(self, Text::Framework)?,
-            Fact::ProviderDescription => text(self, Text::ProviderDescription)?,
+            Fact::Text(text) => ObjectFact::Text(text, self.tests(fact, value, path)?).into(),
             Fact::Presentation => ObjectFact::Presentation(self.one_of(fact, value, path)?).into(),
             Fact::IsWindowContent => self
                 .yes_no(value, path)
@@ -705,19 +695,17 @@ impl MatchParser<'_, '_> {
     fn absence(&mut self, fact: Fact, absence: Absence, is: bool, path: &str) -> Parsed<Atom> {
         let name = fact.name();
         let here = format!("{path}.{}", absence.name());
-        let text = Text::named(name);
-        let is_text = text.is_some() || fact == Fact::Activity;
         if absence == Absence::Blank {
-            return match text {
-                Some(text) => Ok(ObjectFact::Blank(text).into()),
-                None if fact == Fact::Activity => Ok(EventFact::BlankActivity.into()),
-                None => {
-                    let reason = format!("`{name}` is not a text, so it cannot be blank");
-                    Err(self.report.refuse(&here, reason))
-                }
+            return if let Fact::Text(text) = fact {
+                Ok(ObjectFact::Blank(text).into())
+            } else if fact == Fact::Activity {
+                Ok(EventFact::BlankActivity.into())
+            } else {
+                let reason = format!("`{name}` is not a text, so it cannot be blank");
+                Err(self.report.refuse(&here, reason))
             };
         }
-        if is_text {
+        if matches!(fact, Fact::Text(_) | Fact::Activity) {
             self.never_missing(fact, is, &here)?;
         }
         self.backends?;
@@ -822,7 +810,7 @@ impl MatchParser<'_, '_> {
             Ok(Backends::Both) => text.of() == FactOf::Control,
             Ok(Backends::Only(Backend::Msaa)) | Err(Refused { .. }) => false,
         };
-        text != Fact::Value && is_judged_there
+        text != Fact::Text(Text::Value) && is_judged_there
     }
 
     /// Refuses `missing` for a text UI Automation always gives, if the rule

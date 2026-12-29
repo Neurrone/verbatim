@@ -40,6 +40,21 @@ pub(crate) struct Row {
 }
 
 impl Row {
+    const fn of_text(text: Text) -> Self {
+        let msaa = text.msaa_known();
+        Self {
+            of: if msaa.is_some() {
+                FactOf::Control
+            } else {
+                FactOf::UiaControl
+            },
+            uia: Some(text.uia_known()),
+            msaa,
+            says: text.says(),
+            only: None,
+        }
+    }
+
     /// Whether it is known as this event arrives ("What each kind of event
     /// carries" in the design).
     pub(crate) fn is_carried_by(self, event: Event) -> bool {
@@ -129,13 +144,16 @@ macro_rules! row {
     };
 }
 
-/// The facts, each below what it belongs to, with the words of its [`row!`]: of a
+/// The facts that have no list of their own, as [`Text`] and [`FurtherName`]
+/// are, each below what it belongs to, with the words of its [`row!`]: of a
 /// control, when UI Automation knows it, when MSAA does, and what it says.
 macro_rules! facts {
     ($($of:ident { $($variant:ident = $name:literal: $words:tt,)+ })+) => {
         /// A fact a rule can match.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub enum Fact {
+            /// A text of a control.
+            Text(Text),
             $($(#[doc = concat!("`", $name, "`.")] $variant,)+)+
             /// One of its window beside the classes.
             Further(FurtherName),
@@ -144,8 +162,9 @@ macro_rules! facts {
         impl Fact {
             /// Every one.
             pub fn all() -> impl Iterator<Item = Self> {
+                let texts = Text::ALL.iter().copied().map(Self::Text);
                 let further = FurtherName::ALL.iter().copied().map(Self::Further);
-                [$($(Self::$variant),+),+].into_iter().chain(further)
+                texts.chain([$($(Self::$variant),+),+]).chain(further)
             }
 
             /// Its name in a rule file.
@@ -153,6 +172,7 @@ macro_rules! facts {
             pub const fn name(self) -> &'static str {
                 match self {
                     $($(Self::$variant => $name,)+)+
+                    Self::Text(text) => text.name(),
                     Self::Further(fact) => fact.name(),
                 }
             }
@@ -160,6 +180,7 @@ macro_rules! facts {
             pub(crate) const fn row(self) -> Row {
                 match self {
                     $($(Self::$variant => row!($of $words),)+)+
+                    Self::Text(text) => Row::of_text(text),
                     Self::Further(_) => row!(Window(Nothing)),
                 }
             }
@@ -173,7 +194,9 @@ macro_rules! facts {
             fn named(name: &str) -> Option<Self> {
                 match name {
                     $($($name => Some(Self::$variant),)+)+
-                    _ => FurtherName::named(name).map(Self::Further),
+                    _ => Text::named(name)
+                        .map(Self::Text)
+                        .or_else(|| FurtherName::named(name).map(Self::Further)),
                 }
             }
 
@@ -195,18 +218,11 @@ facts! {
     Control {
         Role = "role": (Event, Focus, Which),
         States = "states": (Turn, Focus, Which),
-        Name = "name": (Event, Turn, Which),
-        Value = "value": (Turn, Turn, Which),
-        Description = "description": (Turn, Turn, Nothing),
         Presentation = "presentation": (Turn, Turn, Which),
         IsWindowContent = "is-window-content": (Event, Event, Which),
         ChildCount = "child-count": (Turn, Focus, Asks),
     }
     UiaControl {
-        AutomationId = "automation-id": (Event, WhichAndWhere),
-        UiaClassName = "uia-class-name": (Event, WhichAndWhere),
-        Framework = "framework": (Event, Where),
-        ProviderDescription = "provider-description": (Event, Nothing),
         ControlType = "control-type": (Event, Which),
         // For a pattern that is a request of its own, `needs_identifying` asks more.
         Supports = "supports": (Event, Nothing),
@@ -258,20 +274,6 @@ impl RuleKind {
             Self::Window => "a window rule",
             Self::Event => "an event rule",
             Self::Control => "a control rule",
-        }
-    }
-}
-
-impl From<Text> for Fact {
-    fn from(text: Text) -> Self {
-        match text {
-            Text::Name => Self::Name,
-            Text::Value => Self::Value,
-            Text::Description => Self::Description,
-            Text::AutomationId => Self::AutomationId,
-            Text::UiaClassName => Self::UiaClassName,
-            Text::Framework => Self::Framework,
-            Text::ProviderDescription => Self::ProviderDescription,
         }
     }
 }
