@@ -15,7 +15,7 @@ use super::{Decision, Defect, Effect, PlanFault, Reducer, Shared, Tell};
 use crate::features::Job;
 use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::drain;
-use crate::machinery::failure::{GaveUp, KeyEffect, WorkFailed};
+use crate::machinery::failure::{GaveUp, KeyEffect};
 use crate::machinery::keys::KeyState;
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::{Deliver, Halt, Owner, Posed};
@@ -26,7 +26,7 @@ use crate::machinery::reads::Reads;
 use crate::machinery::started::Started;
 use crate::machinery::thing::{Reader, Thing};
 use crate::machinery::tickets::{Timed, after};
-use crate::machinery::work::{ShellWork, Work, WorkAnswered};
+use crate::machinery::work::{Blocking, Work, WorkAnswered};
 
 /// How many calls jobs may make in one step before the `sim` build takes it for
 /// endless.
@@ -329,7 +329,7 @@ impl Shared {
         &mut self,
         turn: &SharedTurn,
         at: &'static Location<'static>,
-        work: ShellWork,
+        work: impl Blocking,
         deliver: Worked,
     ) {
         let number = self.core.mint();
@@ -416,7 +416,7 @@ impl Shared {
         });
         match taken {
             Some((deliver, trace, counted)) => {
-                deliver(done.ok_or(WorkFailed::NotStarted));
+                deliver(done);
                 self.spoiled(trace, counted);
             }
             None => self.log_own(Decision::Late(number)),

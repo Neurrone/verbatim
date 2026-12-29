@@ -86,7 +86,7 @@ impl Rig {
             (handle, crate::tests::rig::found(facts, program))
         });
         let done = crate::WorkDone::Acceptance(reads.collect());
-        self.step(Input::worked(work, Some(done)))
+        self.step(Input::worked(work, Ok(done)))
     }
 
     /// What `did` did, and then what the pump its step asked for did once

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use verbatim_core::probe::Job;
 use verbatim_core::{
-    Effect, Input, Posted, Reducer, ReducerStart, Restoring, Saved, Shell, StartWindow,
+    Effect, FocusWindow, Input, Posted, Reducer, ReducerStart, Restoring, Saved, StartWindow,
 };
 use verbatim_core_shell_logic::checkpoint::{RootState, ShellFacts};
 use verbatim_faults::{Fault, arm};
@@ -91,7 +91,7 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
     fill(&memory);
     let mut busy = Reducer::new(Time(1_000), ReducerStart::of_test());
     let reads = Job::new("reads the window in front", |mut cx| async move {
-        let read = cx.blocking(Shell::focus_window(StartWindow::Focus));
+        let read = cx.blocking(FocusWindow(StartWindow::Focus));
         let _read = read.await;
         Ok(())
     });

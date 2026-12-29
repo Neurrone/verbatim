@@ -127,7 +127,7 @@ mod sim {
 
     use super::*;
     use crate::machinery::what;
-    use crate::{Clipboard, Decision, Effect, FocusHandle, Input, On, Speech, probe};
+    use crate::{Decision, Effect, FocusHandle, Input, On, Speech, probe};
 
     fn told(core: &Core) -> usize {
         core.features.probe.told().len()
@@ -158,7 +158,7 @@ mod sim {
             6 => drop(cx.call(&at(APP, 1), plan().0, probe::answered)),
             7 => drop(cx.queue_after(Duration::ZERO, || says("it"))),
             8 => drop(cx.ask(&at(APP, 1), plan().0).await),
-            9 => drop(cx.blocking(Clipboard::read()).await),
+            9 => drop(cx.blocking(crate::tests::work::SOME).await),
             _ => cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await,
         }
     }

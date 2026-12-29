@@ -601,15 +601,6 @@ act ReleaseAtExit
 act PressChord
   messages: planned braille-core
 
-act WriteClipboard
-  messages: planned windows-builtins
-
-act Open
-  messages: planned logging-tools
-
-act MovePointer
-  messages: planned mouse-touch
-
 system sound
   the outputs can be listed, none being an empty list: supported verbatim-audio-wasapi listing::tests::each_output_listed_is_found_by_its_id
   an output is found by its ID, and one that has gone is not: by hand verbatim-audio-wasapi tests::only_an_output_device_that_is_there_is_found_by_its_id, needs a sound device

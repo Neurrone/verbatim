@@ -62,8 +62,8 @@ use std::convert::Infallible;
 use std::fmt::Debug;
 
 use verbatim_core::{
-    Asked, Blocking, FocusWindowRead, InUse, Input, Integrity, StartWindow, Unopened, WindowRead,
-    Work, WorkAnswer, WorkAnswered,
+    Asked, FocusWindowRead, InUse, Input, Integrity, StartWindow, Unopened, WindowRead, Work,
+    WorkAnswered,
 };
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
@@ -435,8 +435,7 @@ impl ExitRead {
 /// Does `work` inline, as a check's reads are: calls to Windows on window
 /// handles and processes alone, which send no application a message; a
 /// window of a process `ignored` holds is read as ignored. Each kind is named,
-/// so that a new kind fails to compile until the shell answers it; a kind
-/// the shell does not do yet is answered so, after `unbuilt` is told it.
+/// so that a new kind fails to compile until the shell answers it.
 ///
 /// # Errors
 ///
@@ -445,35 +444,18 @@ pub fn work<W: Windows>(
     windows: &mut W,
     ignored: &dyn Fn(Pid) -> bool,
     work: Work,
-    unbuilt: impl FnOnce(&'static str),
 ) -> Result<WorkAnswered, W::Miss> {
     Ok(match work.ask() {
         Asked::Acceptance(asked, answer) => {
             let mut reads = Vec::new();
-            for window in asked {
+            for window in asked.0 {
                 reads.push((window, windows.event_window(window, ignored)?));
             }
             answer.done(reads)
         }
-        Asked::ForegroundWindow(answer) => answer.done(windows.foreground_window()?),
-        Asked::FocusWindow(relation, answer) => answer.done(windows.focus_window(relation)?),
-        Asked::ReadClipboard(answer) => not_built("read the clipboard", answer, unbuilt),
-        Asked::WriteClipboard(_, answer) => not_built("write the clipboard", answer, unbuilt),
-        Asked::Open(_, answer) => not_built("open", answer, unbuilt),
-        Asked::KeyState(_, answer) => not_built("read a key's state", answer, unbuilt),
-        Asked::Hung(_, answer) => not_built("find hung windows", answer, unbuilt),
-        Asked::MovePointer(_, answer) => not_built("move the pointer", answer, unbuilt),
+        Asked::ForegroundWindow(_, answer) => answer.done(windows.foreground_window()?),
+        Asked::FocusWindow(from, answer) => answer.done(windows.focus_window(from.0)?),
     })
-}
-
-/// Answers a kind of work the shell does not do yet.
-fn not_built<B: Blocking>(
-    work: &'static str,
-    answer: WorkAnswer<B>,
-    unbuilt: impl FnOnce(&'static str),
-) -> WorkAnswered {
-    unbuilt(work);
-    answer.not_built()
 }
 
 /// A live read's answer: a live read's miss is [`Infallible`], so it has

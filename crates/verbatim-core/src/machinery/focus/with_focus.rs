@@ -23,7 +23,7 @@ use crate::machinery::queue::last_focus::{
 };
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::rules::Generation;
-use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
+use crate::machinery::work::{FocusWindow, FocusWindowRead, StartWindow};
 
 /// NVDA's `_setInitialFocus`: nothing when a focus is committed; otherwise the
 /// object with the focus, queued as a focus with no repeat test. NVDA tests once,
@@ -231,7 +231,7 @@ type WithFocus = Result<(Found<CandidateRead>, QueuedObject, Served), NoObject>;
 /// The window with the focus, from the foreground's thread, read in Core's
 /// shell.
 async fn focus_window(cx: &mut Cx) -> Result<FocusWindowRead, WorkFailed> {
-    cx.blocking(Shell::focus_window(StartWindow::Focus)).await
+    cx.blocking(FocusWindow(StartWindow::Focus)).await
 }
 
 /// NVDA's `objectWithFocus`: the window from the foreground's thread, read in

@@ -17,16 +17,16 @@ use verbatim_protocol::peer::{
     NodeRef, NotRead, Outcome, ReaderChecked, RequestNumber, Unanswered, WINDOW, fixtures, step,
 };
 
-use super::APP;
 use super::effects::{at, just_under, plan};
 use super::inputs::{
     activated, ask, baseline, caret_key, caret_read, ids, says, unheld, watch, watches,
 };
 use super::rig::Did;
 use super::rig::Rig;
+use super::{APP, work};
 use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Nothing, Woke};
-use crate::{AppOutpost, Clipboard, Cx, Decision, GaveUp, Input, Peer, WorkDone};
+use crate::{AppOutpost, Cx, Decision, GaveUp, Input, Peer, WorkFailed};
 use verbatim_protocol::peer::fixtures::Of;
 
 pub(super) use records::watch_node;
@@ -314,7 +314,7 @@ fn a_job_may_ask_again_after_its_caret_watch_ended() {
     let mut rig = reading(|mut cx| async move {
         let from = baseline(&mut cx).await;
         watch(&mut cx, from).await;
-        let _ = cx.blocking(Clipboard::read()).await;
+        let _ = cx.blocking(work::SOME).await;
         ask(cx, APP, 1).await
     });
     assert_eq!(
@@ -323,11 +323,11 @@ fn a_job_may_ask_again_after_its_caret_watch_ended() {
     );
     assert_eq!(
         unheld(&mut rig, says("later")),
-        ["say Withdrawn", "work ReadClipboard", "cancel 40 Withdrawn"]
+        ["say Withdrawn", work::BEGUN, "cancel 40 Withdrawn"]
     );
     let work = rig.work.expect("work began");
     assert_eq!(
-        rig.step(Input::worked(work, Some(WorkDone::Read(None)))),
+        rig.step(Input::worked(work, work::DONE)),
         ["ask 40 Activate"]
     );
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say later"]);
@@ -386,20 +386,14 @@ fn a_full_window_is_acknowledged_after_an_ask_refused_as_hung() {
     );
 }
 
-async fn copy(mut cx: Cx) -> Result<(), GaveUp> {
-    let copied = cx.blocking(Clipboard::write("text".to_owned())).await;
-    cx.say(format!("{copied:?}"));
-    Ok(())
-}
-
 #[test]
 fn blocking_work_answers_its_job() {
     for (ending, said) in [
-        (Some(WorkDone::Written(())), "say Ok(())"),
-        (None, "say Err(NotStarted)"),
+        (work::DONE, "say Ok(None)"),
+        (Err(WorkFailed::NotStarted), "say Err(NotStarted)"),
     ] {
         let mut rig = Rig::new();
-        assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
+        assert_eq!(rig.probe(work::says), [work::BEGUN]);
         rig.pass(just_under(HANDLING_DEADLINE)).nothing();
         let work = rig.work.expect("work began");
         assert_eq!(rig.step(Input::worked(work, ending)), [said]);

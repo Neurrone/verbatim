@@ -29,9 +29,9 @@ use crate::machinery::queue::Unsaid;
 use crate::machinery::rules::BuiltInModules;
 use crate::machinery::rules::reload::ModulesTicket;
 use crate::machinery::speech::Speech;
-#[cfg(test)]
-use crate::machinery::work::WorkDone;
 use crate::machinery::work::{Work, WorkAnswered};
+#[cfg(test)]
+use crate::machinery::{failure::WorkFailed, work::WorkDone};
 
 /// What Core's shell hands the reducer.
 #[derive(Debug)]
@@ -111,10 +111,9 @@ pub enum Input {
 
 #[cfg(test)]
 impl Input {
-    /// Work `number`'s answer, `None` when it had not started in time,
-    /// made as no shell can make it, for tests of a malformed answer and
-    /// of answers built by hand.
-    pub(crate) const fn worked(number: RequestNumber, done: Option<WorkDone>) -> Self {
+    /// Work `number`'s answer, made as no shell can make it, for tests of a
+    /// malformed answer and of answers built by hand.
+    pub(crate) const fn worked(number: RequestNumber, done: Result<WorkDone, WorkFailed>) -> Self {
         Self::Worked(WorkAnswered::new(number, done))
     }
 }
@@ -340,7 +339,7 @@ impl Effect {
             Self::SendKeys(_) => Some(Act::SendHeldStroke),
             Self::ReleaseAtExit(_) => Some(Act::ReleaseAtExit),
             Self::Press(_) => Some(Act::PressChord),
-            Self::Work(work) => work.work().act(),
+            Self::Work(work) => work.asked().act(),
             Self::Act(act) => act.act(),
             // A message to a reader runs in the batch; whether a window is hung
             // is read, which changes nothing; a popped menu and the settings
@@ -374,25 +373,18 @@ mod tests {
 
     use super::Effect;
     use crate::machinery::commands::Chord;
-    use crate::machinery::work::{PointerMove, ScreenPoint, ShellWork, Work};
+    use crate::machinery::work::{ForegroundWindow, Work};
 
     /// Every act of the matrix is one an effect makes, so no row stands for
     /// an act Core never makes.
     #[test]
     fn each_act_is_made_by_an_effect() {
         let number = RequestNumber(NonZeroU64::MIN);
-        let work = |work| Effect::Work(Work::new((number, TRACE), work, Time(0)));
         let effects = [
             Effect::SendKeys(Vec::new()),
             Effect::ReleaseAtExit(Vec::new()),
             Effect::Press(Chord::new(Vec::new(), 0x41, 0x1E, false)),
-            work(ShellWork::WriteClipboard(String::new())),
-            work(ShellWork::Open(String::new())),
-            work(ShellWork::MovePointer(PointerMove::new(
-                ScreenPoint::new(0, 0),
-                None,
-            ))),
-            work(ShellWork::ReadClipboard),
+            Effect::Work(Work::new((number, TRACE), ForegroundWindow, Time(0))),
             Effect::Speech(SpeechAsk::StopAllSpeech),
         ];
         let made: Vec<Act> = effects.iter().filter_map(Effect::act).collect();

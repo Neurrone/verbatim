@@ -240,14 +240,11 @@ fn blocking_work_counts_its_time() {
     let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(super::front::focus(&mut rig, 1), ["ask 40 Follow"]);
-    assert_eq!(
-        rig.probe(super::front::copy),
-        [r#"work WriteClipboard("text")"#]
-    );
+    assert_eq!(rig.probe(super::front::works), [super::work::BEGUN]);
     wait(&mut rig, 900);
     let work = rig.work.expect("work began");
-    let did = rig.step(Input::worked(work, Some(crate::WorkDone::Written(()))));
-    assert_eq!(did, ["say ()"]);
+    let did = rig.step(Input::worked(work, super::work::DONE));
+    assert_eq!(did, ["say None"]);
     assert_eq!(asks(&path(&rig, 0)).work_us(), 900);
     rig.decided();
 }

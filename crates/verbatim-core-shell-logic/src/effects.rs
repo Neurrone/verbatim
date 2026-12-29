@@ -127,13 +127,9 @@ fn applied<O: Outside>(
         }
         Effect::Check(windows) => inline.push(crate::check(outside.windows().0, windows)?),
         Effect::Work(work) => {
-            let mut unbuilt = None;
             let (windows, ignored) = outside.windows();
             let ignored = |pid| ignored.contains(pid);
-            let worked = crate::work(windows, &ignored, work, |kind| unbuilt = Some(kind))?;
-            if let Some(kind) = unbuilt {
-                outside.defect(Defect::UnbuiltWork(kind));
-            }
+            let worked = crate::work(windows, &ignored, work)?;
             inline.push(Input::Worked(worked));
         }
         // Every `Work` is answered at once.

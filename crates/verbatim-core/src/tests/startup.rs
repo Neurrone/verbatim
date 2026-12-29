@@ -66,7 +66,7 @@ const SHORT: Duration = Duration::from_millis(209);
 #[track_caller]
 pub(super) fn answered(rig: &mut Rig, read: FocusWindowRead) -> Did {
     let number = rig.work.take().expect("the work was begun");
-    rig.step(Input::worked(number, Some(WorkDone::FocusWindow(read))))
+    rig.step(Input::worked(number, Ok(WorkDone::FocusWindow(read))))
 }
 
 /// What Core `did` was to read the focus again for the listener, before any is

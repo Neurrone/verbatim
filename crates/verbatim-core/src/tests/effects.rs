@@ -30,8 +30,8 @@ use super::rig::{Did, Rig, Synthesizer, number, stray};
 use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
 use crate::probe::{self, Job};
 use crate::{
-    AppOutpost, ChildKind, Core, Cx, Decision, Defect, Effect, GaveUp, Input, Integrity,
-    LaunchTicket, Open, Peer, ShellAct, Speech, Tell, ToChild,
+    AppOutpost, ChildKind, Core, Cx, Decision, Defect, Effect, FocusWindow, GaveUp, Input,
+    Integrity, LaunchTicket, Open, Peer, ShellAct, Speech, StartWindow, Tell, ToChild,
 };
 
 /// The rules on windows a reader is given, but for the rig's own, by name.
@@ -172,11 +172,14 @@ impl Rig {
             Effect::Work(work) => {
                 let number = work.number();
                 self.sent_on.push(work.trace());
-                let work = work.work();
-                let foreground = crate::ShellWork::FocusWindow(crate::StartWindow::Foreground);
-                if let (true, Some(read)) = (*work == foreground, self.in_front.clone()) {
+                let work = work.asked();
+                let foreground = matches!(
+                    work,
+                    crate::Asked::FocusWindow(FocusWindow(StartWindow::Foreground), _)
+                );
+                if let (true, Some(read)) = (foreground, self.in_front.clone()) {
                     let done = crate::WorkDone::FocusWindow(read);
-                    self.shell.push_back(Input::worked(number, Some(done)));
+                    self.shell.push_back(Input::worked(number, Ok(done)));
                 } else {
                     self.work = Some(number);
                 }

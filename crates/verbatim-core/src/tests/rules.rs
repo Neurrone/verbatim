@@ -240,7 +240,7 @@ fn msaa_focus(rig: &mut Rig, rules: RulesGeneration, owner: ProgramOf) -> Vec<St
     let window = verbatim_model::WindowHandle::of::<9>();
     let work = rig.work.expect("a work was begun");
     let done = WorkDone::Acceptance(vec![(window, read)]);
-    let did = rig.step(Input::worked(work, Some(done)));
+    let did = rig.step(Input::worked(work, Ok(done)));
     if did == [""; 0] {
         return rig.decided();
     }

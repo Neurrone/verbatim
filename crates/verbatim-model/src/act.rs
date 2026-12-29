@@ -31,10 +31,4 @@ acts! {
     /// Core's `SendInput` of a chord a command emulates: its modifiers, its
     /// key's press and its release.
     PressChord,
-    /// Putting text on the clipboard.
-    WriteClipboard,
-    /// Opening a file, folder or address.
-    Open,
-    /// Moving the mouse pointer.
-    MovePointer,
 }

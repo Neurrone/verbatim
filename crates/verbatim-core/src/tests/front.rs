@@ -23,10 +23,10 @@ use super::effects::{at, just_under, plan};
 use super::inputs::{activated, ask, says};
 use super::rig::Did;
 use super::rig::Rig;
-use super::{APP, OTHER};
+use super::{APP, OTHER, work};
 use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
-use crate::{AppOutpost, Clipboard, Cx, Decision, GaveUp, Input, Peer, WatchEnd, WorkDone};
+use crate::{AppOutpost, Cx, Decision, GaveUp, Input, Peer, WatchEnd, WorkFailed};
 
 /// How long the rules have to act after the user goes to another window.
 const SWITCHED: Duration = Duration::from_millis(1_500);
@@ -39,11 +39,10 @@ fn reads(window: u64) -> Job {
     })
 }
 
-/// Copies, and says how that went if it ended by itself.
-pub(super) async fn copy(mut cx: Cx) -> Result<(), GaveUp> {
-    let copying = Clipboard::write("text".to_owned());
-    if let Ok(copied) = cx.blocking(copying).await {
-        cx.say(format!("{copied:?}"));
+/// Waits for work, and says how that went if it ended by itself.
+pub(super) async fn works(mut cx: Cx) -> Result<(), GaveUp> {
+    if let Ok(done) = cx.blocking(work::SOME).await {
+        cx.say(format!("{done:?}"));
     }
     Ok(())
 }
@@ -131,59 +130,48 @@ fn each_way_blocking_work_fails_reaches_its_job() {
     type Ends = fn(&mut Rig, RequestNumber) -> Did;
     // What each pass logs, in order.
     let mut each_logged = [&[], &[], &["left 10"] as &[&str]].into_iter();
-    let began = r#"work WriteClipboard("text")"#;
     let endings: [(Ends, &[&str]); 3] = [
         (
-            |rig, work| rig.step(Input::worked(work, Some(WorkDone::Failed))),
-            &[began, "say Err(Failed)"],
+            |rig, work| rig.step(Input::worked(work, Err(WorkFailed::Failed))),
+            &[work::BEGUN, "say Err(Failed)"],
         ),
         (
-            |rig, work| rig.step(Input::worked(work, None)),
-            &[began, "say Err(NotStarted)"],
+            |rig, work| rig.step(Input::worked(work, Err(WorkFailed::NotStarted))),
+            &[work::BEGUN, "say Err(NotStarted)"],
         ),
         (
             |rig, _work| {
                 rig.goes_to(&[3]);
                 rig.pass(SWITCHED)
             },
-            &[began, "abandon work", "say Err(Left)"],
+            &[work::BEGUN, "abandon work", "say Err(Left)"],
         ),
     ];
     for (ends, said) in endings {
         let mut rig = in_window(1);
         assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
-        assert_eq!(
-            rig.probe(|mut cx: Cx| async move {
-                let copied = cx.blocking(Clipboard::write("text".to_owned())).await;
-                cx.say(format!("{copied:?}"));
-                Ok(())
-            }),
-            [began]
-        );
+        assert_eq!(rig.probe(work::says), [work::BEGUN]);
         let work = rig.work.expect("work began");
         assert_eq!(ends(&mut rig, work), &said[1..], "{said:?}");
         assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
-/// Blocking work abandoned to a stuck clipboard answers no later work.
+/// Blocking work abandoned as stuck answers no later work.
 #[test]
 fn late_blocking_work_is_not_the_next_works_answer() {
     let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
-    assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
+    assert_eq!(rig.probe(works), [work::BEGUN]);
     let stuck = rig.work.expect("work began");
     rig.goes_to(&[3]);
     assert_eq!(rig.pass(SWITCHED), ["abandon work"]);
-    assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
-    rig.step(Input::worked(stuck, Some(WorkDone::Failed)))
+    assert_eq!(rig.probe(works), [work::BEGUN]);
+    rig.step(Input::worked(stuck, Err(WorkFailed::Failed)))
         .nothing();
     let work = rig.work.expect("work began");
-    assert_eq!(
-        rig.step(Input::worked(work, Some(WorkDone::Written(())))),
-        ["say ()"]
-    );
+    assert_eq!(rig.step(Input::worked(work, work::DONE)), ["say None"]);
     assert_eq!(rig.decided(), ["left 8", "late 8"]);
 }
 
@@ -192,13 +180,10 @@ fn work_goes_on_while_the_user_stays() {
     let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
-    assert_eq!(rig.probe(copy), [r#"work WriteClipboard("text")"#]);
+    assert_eq!(rig.probe(works), [work::BEGUN]);
     rig.pass(HANDLING_DEADLINE * 2).nothing();
     let work = rig.work.expect("work began");
-    assert_eq!(
-        rig.step(Input::worked(work, Some(WorkDone::Written(())))),
-        ["say ()"]
-    );
+    assert_eq!(rig.step(Input::worked(work, work::DONE)), ["say None"]);
     assert_eq!(rig.decided(), ["ended Listener 2"]);
 }
 
@@ -220,7 +205,7 @@ fn another_kind_of_wait_starts_the_time_again() {
                 if pumps {
                     cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
                 } else {
-                    let _ = cx.blocking(Clipboard::read()).await;
+                    let _ = cx.blocking(work::SOME).await;
                 }
                 let _ = cx.ask(&at(APP, 1), plan().0).await;
                 cx.say("over");
@@ -233,14 +218,14 @@ fn another_kind_of_wait_starts_the_time_again() {
         let next = if pumps {
             "ask 40 Activate"
         } else {
-            "work ReadClipboard"
+            work::BEGUN
         };
         assert_eq!(rig.answer(APP, activated()), [next], "{pumps}");
         if !pumps {
             let work = rig.work.expect("work began");
             rig.pass(Duration::from_secs(2)).nothing();
             assert_eq!(
-                rig.step(Input::worked(work, Some(WorkDone::Read(None)))),
+                rig.step(Input::worked(work, work::DONE)),
                 ["ask 40 Activate"]
             );
         }
@@ -442,35 +427,29 @@ fn only_a_request_with_a_window_or_blocking_work_is_checked() {
     rig.pass(just_under(HANDLING_DEADLINE)).nothing();
     assert_eq!(rig.checked, [[]; 0]);
     assert_eq!(rig.pass(CHECK), ["cancel Listener Withdrawn"]);
-    assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
+    assert_eq!(rig.probe(works), [work::BEGUN]);
     rig.pass(CHECK).nothing();
     assert_eq!(rig.checked, [[]]);
 }
 
-/// A slow read before it is no part of a copy's time.
+/// A slow read before it is no part of the work's time.
 #[test]
-fn a_switch_ends_no_healthy_copy() {
+fn a_switch_ends_no_healthy_work() {
     let mut rig = in_window(1);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let _ = cx.ask(&at(APP, 1), plan().0).await;
-            copy(cx).await
+            works(cx).await
         }),
         ["ask 40 Activate"]
     );
     rig.pass(CHECK * 3 + CHECK / 2).nothing();
-    assert_eq!(
-        rig.answer(APP, activated()),
-        ["work WriteClipboard(\"text\")"]
-    );
+    assert_eq!(rig.answer(APP, activated()), [work::BEGUN]);
     rig.goes_to(&[3]);
     rig.pass(just_under(CHECK)).nothing();
     let work = rig.work.expect("work began");
-    assert_eq!(
-        rig.step(Input::worked(work, Some(WorkDone::Written(())))),
-        ["say ()"]
-    );
+    assert_eq!(rig.step(Input::worked(work, work::DONE)), ["say None"]);
 }
 
 /// Ending it by time needs no window in front, and a focus has no limit.
@@ -488,7 +467,7 @@ fn work_with_no_focus_ends_at_the_deadline() {
             assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
         }
         rig.front = None;
-        assert_eq!(rig.probe(copy), [r#"work WriteClipboard("text")"#]);
+        assert_eq!(rig.probe(works), [work::BEGUN]);
         rig.pass(just_under(HANDLING_DEADLINE)).nothing();
         let ended: &[&str] = if focused {
             &[]

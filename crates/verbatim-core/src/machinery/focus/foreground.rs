@@ -10,7 +10,7 @@ use crate::machinery::control::ControlRef;
 use crate::machinery::cx::Cx;
 use crate::machinery::reducer::{Decision, NoObject};
 use crate::machinery::thing::Thing;
-use crate::machinery::work::{Shell, StartWindow};
+use crate::machinery::work::{FocusWindow, StartWindow};
 
 /// NVDA's `doPreGainFocus` at a difference level of 1 or less
 /// (`eventHandler.py` 395 to 413): the object in front read live,
@@ -34,9 +34,7 @@ pub(super) async fn foreground_steps(cx: &mut Cx, outermost: ControlRef<()>) {
 /// plain for the desktop window, a ghost or a hung window, as
 /// `kwargsFromSuper` makes them (`NVDAObjects/window/__init__.py` 84 to 98).
 async fn object_in_foreground(cx: &mut Cx) -> Result<ControlRef<()>, NoObject> {
-    let front = cx
-        .blocking(Shell::focus_window(StartWindow::Foreground))
-        .await;
+    let front = cx.blocking(FocusWindow(StartWindow::Foreground)).await;
     let (about, subject): (_, Subject<NodeRef>) = match AskedAs::of(cx, front).await? {
         AskedAs::Object(facts, about, api) => {
             let handle = facts.window.handle;

@@ -30,10 +30,7 @@ use crate::features::{self, CommandName, probe};
 use crate::machinery::commands::Job as Machinery;
 use crate::machinery::queue::Entry;
 use crate::objects::behaviours::Is;
-use crate::{
-    Core, Cx, Input, KeySpeech, NeverSent, PointerMove, PointerMoved, Press, Pressed, ScreenPoint,
-    ScreenRect, Shell, WorkDone, hooked,
-};
+use crate::{Core, Cx, Input, KeySpeech, NeverSent, Press, Pressed, hooked};
 
 /// A probe command's job, named `name`.
 fn job(name: &'static str, press: Pressed) -> features::Job {
@@ -646,39 +643,6 @@ fn a_chord_is_never_sent_once_its_key_was_dropped() {
     let then = [super::drain::SWITCHED.as_slice(), &[never.as_str()]].concat();
     assert_eq!(super::drain::accepts(&mut rig, &[9]), then);
     assert!(rig.idle());
-}
-
-#[test]
-fn the_pointer_is_moved_by_the_shell_which_says_what_became_of_it() {
-    let to = ScreenPoint::new(10, 20);
-    let only_within = ScreenRect::new(0, 0, 100, 40);
-    let work = PointerMove::new(to, only_within);
-    let answers = [
-        (
-            Some(WorkDone::Pointer(PointerMoved::Moved)),
-            "say Ok(Moved)",
-        ),
-        (
-            Some(WorkDone::Pointer(PointerMoved::Outside)),
-            "say Ok(Outside)",
-        ),
-        (Some(WorkDone::Failed), "say Err(Failed)"),
-        (Some(WorkDone::NotBuilt), "say Err(NotBuilt)"),
-    ];
-    for (done, said) in answers {
-        let mut rig = Rig::new();
-        assert_eq!(
-            rig.probe(move |mut cx: Cx| async move {
-                let moved = cx.blocking(Shell::move_pointer(work)).await;
-                cx.say(format!("{moved:?}"));
-                Ok(())
-            }),
-            [format!("work MovePointer({work:?})")]
-        );
-        let number = rig.work.expect("work began");
-        assert_eq!(rig.step(Input::worked(number, done)), [said]);
-        assert!(rig.idle());
-    }
 }
 
 #[test]

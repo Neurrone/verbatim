@@ -844,22 +844,9 @@ impl Cx {
         work: W,
     ) -> impl Future<Output = Result<W::Done, WorkFailed>> {
         let at = Location::caller();
-        let work = work.work();
         self.wait(true, move |shared, turn, answer| {
             let deliver: Worked = Box::new(move |outcome| {
-                let outcome = outcome.and_then(|done| match done {
-                    WorkDone::Failed => Err(WorkFailed::Failed),
-                    WorkDone::NotBuilt => Err(WorkFailed::NotBuilt),
-                    done @ (WorkDone::Read(_)
-                    | WorkDone::Written(())
-                    | WorkDone::Opened(())
-                    | WorkDone::Foreground(_)
-                    | WorkDone::KeyState(_)
-                    | WorkDone::Hung(_)
-                    | WorkDone::Pointer(_)
-                    | WorkDone::Acceptance(_)
-                    | WorkDone::FocusWindow(_)) => W::done(done).ok_or(WorkFailed::Malformed),
-                });
+                let outcome = outcome.and_then(|done| W::done(done).ok_or(WorkFailed::Malformed));
                 let _ = answer.send(outcome);
             });
             shared.begin_work(turn, at, work, deliver);

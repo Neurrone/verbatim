@@ -22,8 +22,8 @@ use crate::commands::{Refused, Resolved};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::Job;
 use crate::{
-    Clipboard, ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Posted, Press,
-    Reducer, ReducerStart, Reply, Sounded, Speech, Tell,
+    ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Posted, Press, Reducer,
+    ReducerStart, Reply, Sounded, Speech, Tell,
 };
 
 /// Core, as the rig's guardian ran it.
@@ -162,7 +162,7 @@ fn an_effect_answers_the_trace_of_its_work() {
         cx.say("says");
         cx.call(&at(APP, 1), plan().0, |_| says("called"))
             .keep(|core, call| core.features.probe.keep_call(Some(call)));
-        let _ = cx.blocking(Clipboard::read()).await;
+        let _ = cx.blocking(super::work::SOME).await;
         Ok(())
     });
     let runs = Resolved::Runs(command.into());

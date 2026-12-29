@@ -83,7 +83,6 @@ impl Defer {
             InFront::Read(front) => front,
             InFront::Failed(
                 WorkFailed::Failed
-                | WorkFailed::NotBuilt
                 | WorkFailed::NotStarted
                 | WorkFailed::Left
                 | WorkFailed::Malformed,

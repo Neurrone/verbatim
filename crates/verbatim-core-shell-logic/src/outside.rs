@@ -351,8 +351,6 @@ pub enum Defect {
     Unwritten(PeerGeneration),
     /// A message to a child that could not be encoded, with the error's text.
     Unencodable(PeerGeneration, String),
-    /// Blocking work of a kind the shell does not do yet, by its name.
-    UnbuiltWork(&'static str),
     /// An answer of the guardian's that Core asked nothing for.
     UnaskedAnswer(FromGuardian),
     /// Rests saved for no stop.

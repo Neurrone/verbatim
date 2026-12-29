@@ -25,7 +25,7 @@ fn a_failed_read_of_the_window_in_front_is_a_defect_and_ends_the_deferral() {
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
     let work = rig.work.expect("a work was begun");
     rig.defects.push(Defect::ForegroundFailed);
-    let did = rig.step(Input::worked(work, Some(crate::WorkDone::Failed)));
+    let did = rig.step(Input::worked(work, Err(crate::WorkFailed::Failed)));
     assert_eq!(did, [reads(&[TOP])]);
     assert_eq!(accepts(&mut rig, &[TOP]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), object_committed("c30"));
@@ -40,7 +40,7 @@ fn a_read_of_the_window_in_front_not_started_is_no_defect() {
     told(&mut rig, EventKind::Foreground, FRONT).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
     let work = rig.work.expect("a work was begun");
-    let did = rig.step(Input::worked(work, None));
+    let did = rig.step(Input::worked(work, Err(crate::WorkFailed::NotStarted)));
     assert_eq!(did, [reads(&[TOP])]);
     assert_eq!(accepts(&mut rig, &[TOP]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), object_committed("c30"));
@@ -60,7 +60,7 @@ fn an_event_whose_window_is_gone_is_dropped() {
     let work = rig.work.expect("a work was begun");
     let gone =
         crate::WorkDone::Acceptance(vec![(WindowHandle::of::<9>(), crate::WindowRead::Gone)]);
-    rig.step(Input::worked(work, Some(gone))).nothing();
+    rig.step(Input::worked(work, Ok(gone))).nothing();
     assert_eq!(rig.decided(), ["dropped WindowGone"]);
 }
 
@@ -70,7 +70,7 @@ fn an_event_whose_window_is_gone_is_dropped() {
 fn read_as(rig: &mut Rig, read: crate::WindowRead) -> Did {
     let work = rig.work.expect("a work was begun");
     let done = crate::WorkDone::Acceptance(vec![(WindowHandle::of::<9>(), read)]);
-    rig.step(Input::worked(work, Some(done)))
+    rig.step(Input::worked(work, Ok(done)))
 }
 
 /// A window of an ignored process, or one whose program cannot be named,
@@ -151,7 +151,8 @@ fn window_facts_never_read_drop_every_event_of_the_drain() {
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
     let work = rig.work.expect("a work was begun");
-    rig.step(Input::worked(work, None)).nothing();
+    rig.step(Input::worked(work, Err(crate::WorkFailed::NotStarted)))
+        .nothing();
     assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);
 }
 
@@ -172,7 +173,10 @@ fn a_held_menu_end_is_logged_when_the_read_after_a_run_fails() {
     // value change's window is read again.
     assert_eq!(candidate_of(&mut rig, 20, client(0)), [reads(&[9])]);
     let work = rig.work.expect("a work was begun");
-    assert_eq!(rig.step(Input::worked(work, None)), [READ]);
+    assert_eq!(
+        rig.step(Input::worked(work, Err(crate::WorkFailed::NotStarted))),
+        [READ]
+    );
     assert_eq!(reads_node(&mut rig, 20, client(0)), object_committed("c20"));
     // The value change and the menu end held for the end.
     assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);

@@ -261,7 +261,7 @@ Activate, as NVDA's script (1862 to 1903) runs it:
 2. When there is no point, `pointAtStart` raises `LookupError`, which the script does not catch (1878 to 1879 catch only `NotImplementedError`): nothing is said and nothing is activated. Verbatim matches it.
 3. When the object is not in the foreground (its window is not the foreground window or inside it, `window/__init__.py` 295 to 297), the default-action walk runs: each object's action name, "Activate" when reading it fails (1889 to 1892), and its action; an object with none passes to its parent; "No action" at the top (1903).
 
-The click is a new kind of `Blocking` work on Core's shell worker (books/dev/src/reference/adr/0007-the-rewrite.md, "How a feature's control flow is written"; `machinery/work.rs`), `Shell::click(window, at: Point | NoPoint)`, whose worker reads the foreground and `IsChild` when it runs, so the foreground is judged when the click is made. It answers `NotInForeground`, `NoPoint` (in the foreground with no point: nothing done) or `Clicked`, after moving the pointer, clicking and moving it back as NVDA does (731 to 737) (Claude, 2026-12-09). The replay's `Io` answers it from the world, as every `Blocking` kind does.
+The click is a new kind of `Blocking` work on Core's shell worker (books/dev/src/reference/adr/0007-the-rewrite.md, "How a feature's control flow is written"; `machinery/work.rs`), `Click { window, at: Point | NoPoint }`, whose worker reads the foreground and `IsChild` when it runs, so the foreground is judged when the click is made. It answers `NotInForeground`, `NoPoint` (in the foreground with no point: nothing done) or `Clicked`, after moving the pointer, clicking and moving it back as NVDA does (731 to 737) (Claude, 2026-12-09). The replay's `Io` answers it from the world, as every `Blocking` kind does.
 
 An object has a text interface when it has a text pattern or the edit field's behaviour (`Is::EditableText`): NVDA's test is `TextInfo != NVDAObjectTextInfo` (1529), which a UI Automation element meets by its pattern (`UIA/__init__.py` 1802 to 1814). This narrows [the pending entry](../parity/review.md) "Report current object pressed again" to MSAA windows NVDA reads through its display model, which Verbatim does not build; the build rewrites that entry.
 
@@ -499,7 +499,7 @@ Each recorded as (Claude, 2026-12-09), for Dickson to reverse:
 - `Related`'s probes are not kept between candidates until a measurement; the property `DesktopRect` is added; `Activate` acts on exactly its subject and Core walks the parents.
 - The navigator's record has `Unheld` for both no-navigator causes; the review row adds `FromReview` for a review position whose object is the navigator.
 - The five presentation classes become behaviours. `GenericClient` and `ClassRead`'s child count are built (Claude, 2026-12-11), and so is `Desktop`.
-- Activate's click is a new `Blocking` kind on Core's shell worker, `Shell::click`, which judges the foreground when it runs.
+- Activate's click is a new `Blocking` kind on Core's shell worker, `Click`, which judges the foreground when it runs.
 - `On::Navigator`, `Cx::focus_now` and `announcement::speak_object` carry a move's speech; `FocusNode::candidates` gives the focus's node to an `IsOneOf`.
 - To focus reads the caret, so that the review position is fixed there as NVDA's is.
 - The text interface of the current object's presses 2 and 3 is a text pattern or the edit field's behaviour.

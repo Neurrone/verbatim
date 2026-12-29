@@ -18,7 +18,7 @@ use super::{APP, OTHER};
 use crate::machinery::keys::RELEASE_AFTER;
 use crate::machinery::reducer::CHECK;
 use crate::probe::Job;
-use crate::{Clipboard, Cx, Decision, GaveUp, Input, KeyEffect, Peer, WorkDone, WorkFailed};
+use crate::{Cx, Decision, GaveUp, Input, KeyEffect, Peer, WorkDone, WorkFailed};
 
 /// Waits in every way there is, and gives up if any wait has no answer.
 async fn waits(mut cx: Cx) -> Result<(), GaveUp> {
@@ -37,7 +37,7 @@ async fn waits(mut cx: Cx) -> Result<(), GaveUp> {
         .about_text(caret_step)
         .expect("the focus has a text");
     cx.caret_pass(question).await?.get(caret)?;
-    cx.blocking(Clipboard::read()).await?;
+    cx.blocking(super::work::SOME).await?;
     cx.say("went on");
     Ok(())
 }
@@ -66,7 +66,7 @@ fn waiting(on: On) -> Rig {
     }
     if on > On::Watch {
         let worked = rig.answer(APP, caret_read());
-        assert_eq!(worked, ["work ReadClipboard"]);
+        assert_eq!(worked, [super::work::BEGUN]);
     }
     rig
 }
@@ -230,15 +230,19 @@ const NEVER_ASKED: [(KeyEffect, End, Said); 3] = [
 const WORK_ENDS: [(WorkFailed, End, Said); 4] = [
     (
         WorkFailed::Failed,
-        |rig| worked(rig, Some(WorkDone::Failed)),
+        |rig| worked(rig, Err(WorkFailed::Failed)),
         NEXT,
     ),
     (
         WorkFailed::Malformed,
-        |rig| worked(rig, Some(WorkDone::Written(()))),
+        |rig| worked(rig, super::work::ANOTHERS),
         NEXT,
     ),
-    (WorkFailed::NotStarted, |rig| worked(rig, None), NEXT),
+    (
+        WorkFailed::NotStarted,
+        |rig| worked(rig, Err(WorkFailed::NotStarted)),
+        NEXT,
+    ),
     (
         WorkFailed::Left,
         |rig| {
@@ -250,7 +254,7 @@ const WORK_ENDS: [(WorkFailed, End, Said); 4] = [
 ];
 
 #[track_caller]
-fn worked(rig: &mut Rig, done: Option<WorkDone>) -> Did {
+fn worked(rig: &mut Rig, done: Result<WorkDone, WorkFailed>) -> Did {
     let work = rig.work.expect("work began");
     rig.step(Input::worked(work, done))
 }
@@ -345,7 +349,7 @@ fn a_job_that_gives_up_at_any_wait_sends_its_key_once_and_says_nothing() {
 #[test]
 fn a_job_whose_waits_are_all_answered_goes_on() {
     let mut rig = waiting(On::Work);
-    let worked = worked(&mut rig, Some(WorkDone::Read(None)));
+    let worked = worked(&mut rig, super::work::DONE);
     assert_eq!(worked, ["say went on"]);
     assert_eq!(rig.decided(), [""; 0]);
 }

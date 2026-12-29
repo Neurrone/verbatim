@@ -1,7 +1,7 @@
 //! The shared body of Core's effects over an outside that notes what it is
 //! asked, in order.
 
-use verbatim_core::{Clipboard, Effect, Input, LaunchTicket, Reducer, ToChild, probe};
+use verbatim_core::{Acceptance, Effect, Input, LaunchTicket, Reducer, ToChild, probe};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::message::{
     Cancel, CancelReason, Handled, HeldView, ToListener, ToUnassignedOutpost,
@@ -141,11 +141,11 @@ fn keys_are_sent_and_released_and_told() {
     );
 }
 
-/// Work of a kind the shell does not do yet is a defect, and is answered so.
+/// Work is answered at once.
 #[test]
-fn an_unbuilt_kind_of_work_is_a_defect() {
+fn work_is_answered_at_once() {
     let reads = probe::Job::new("reads", |mut cx| async move {
-        let _ = cx.blocking(Clipboard::read()).await;
+        let _ = cx.blocking(Acceptance(Vec::new())).await;
         Ok(())
     });
     let effects = Reducer::step(&mut reducer(), Input::Probe(reads), Time(0));
@@ -159,5 +159,5 @@ fn an_unbuilt_kind_of_work_is_a_defect() {
         matches!(inline.as_slice(), [Input::Worked(_)]),
         "{inline:?}"
     );
-    assert_eq!(seen, ["UnbuiltWork(\"read the clipboard\")"]);
+    assert_eq!(seen, [""; 0]);
 }

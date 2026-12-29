@@ -237,7 +237,7 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `obj.setFocus()` | a `TakeFocus` step |
 | `obj.makeTextInfo(..)` and `TextInfo`'s operations | the text interface's `TextInfo` methods of the same names, over a `Plan` ([Text operations](#text-operations)) |
 | a key passed with `gesture.send()`, then a poll for the caret | `cx.send_caret_key()`, then the caret wait's passes, `has_caret_moved` ([idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)) |
-| `api.copyToClip(..)` | `cx.blocking(Clipboard::write(text))` ([idioms](idioms-flow.md#synchronous-action-then-speech-by-its-result)) |
+| `api.copyToClip(..)` | `cx.blocking(WriteClipboard(text))` ([idioms](idioms-flow.md#synchronous-action-then-speech-by-its-result)) |
 | `config.conf[..]` | the `Settings` record read at the job's turn; the settings a read needs travel in its request |
 
 ## Text operations

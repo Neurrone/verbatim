@@ -7,15 +7,15 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::tell::{EVENT_KINDS, Teller as Told};
 use verbatim_protocol::peer::{PeerGeneration, ReaderUiaTell, fixtures};
 
-use super::APP;
 use super::inputs::{
     activated, ask, baseline, caret_key, caret_read, says, unheld, watch, watches,
 };
 use super::rig::Did;
 use super::rig::Rig;
+use super::{APP, work};
 use crate::machinery::kinds::{Kind, Stands, Teller};
 use crate::probe::Job;
-use crate::{Clipboard, Cx, Decision, GaveUp, Input, Peer, Wake};
+use crate::{Cx, Decision, GaveUp, Input, Peer, Wake};
 
 /// One of each kind, the events those `teller` told.
 fn kinds(teller: Teller) -> [Kind; 4] {
@@ -38,12 +38,6 @@ fn arrives(rig: &mut Rig, kind: &Kind) -> Did {
 /// Waits for an answer of the application's.
 async fn reads(cx: Cx) -> Result<(), GaveUp> {
     ask(cx, APP, 1).await
-}
-
-/// Waits for blocking work.
-async fn works(mut cx: Cx) -> Result<(), GaveUp> {
-    let _ = cx.blocking(Clipboard::read()).await;
-    Ok(())
 }
 
 /// Waits for what is pending, which waits for an answer.
@@ -88,7 +82,7 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
             watched,
         ),
         ("read", |rig| rig.probe(reads), &["ask 40 Activate"]),
-        ("work", |rig| rig.probe(works), &["work ReadClipboard"]),
+        ("work", |rig| rig.probe(work::waits), &[work::BEGUN]),
         ("paused", |rig| rig.probe(pumps), &["ask 40 Activate"]),
     ];
     for (name, wait, waited) in waits {

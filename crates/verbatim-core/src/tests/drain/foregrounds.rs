@@ -324,7 +324,9 @@ fn refuses_foreground(rig: &mut Rig, window: u64, read: Option<crate::WindowRead
     assert_eq!(front_is(rig, window), [reads(&[window])]);
     let work = rig.work.expect("a work was begun");
     let window = WindowHandle::try_from(window).expect("a window");
-    let done = read.map(|read| crate::WorkDone::Acceptance(vec![(window, read)]));
+    let done = read
+        .map(|read| crate::WorkDone::Acceptance(vec![(window, read)]))
+        .ok_or(crate::WorkFailed::NotStarted);
     rig.step(Input::worked(work, done)).nothing();
     // The limiter keeps a foreground's two copies.
     assert_eq!(rig.decided(), [refused, refused]);

@@ -23,8 +23,8 @@ use crate::features::FocusedRead;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::probe;
 use crate::{
-    Answered, AppOutpost, ControlInput, Cx, HarnessNumber, Idleness, Input, Leaving, Peer,
-    PointerMove, PointerMoved, Reply, ScreenPoint, ScreenRect, Shell, Speech, WorkDone,
+    Answered, AppOutpost, ControlInput, HarnessNumber, Idleness, Input, Leaving, Peer, Reply,
+    Speech,
 };
 
 /// A wait for idleness, and where its answer arrives.
@@ -673,14 +673,7 @@ fn a_features_due_keeps_idle_back() {
 /// A rig whose front job waits on the shell's work, with no request out.
 fn working() -> (Rig, RequestNumber) {
     let mut rig = Rig::listening_with(&[APP]);
-    let work = PointerMove::new(ScreenPoint::new(1, 2), ScreenRect::new(0, 0, 10, 10));
-    assert_eq!(
-        rig.probe(move |mut cx: Cx| async move {
-            let _ = cx.blocking(Shell::move_pointer(work)).await;
-            Ok(())
-        }),
-        [format!("work MovePointer({work:?})")]
-    );
+    assert_eq!(rig.probe(super::work::waits), [super::work::BEGUN]);
     let number = rig.work.expect("work began");
     (rig, number)
 }
@@ -693,9 +686,8 @@ fn a_job_in_the_queue_keeps_idle_back() {
     let (mut rig, number) = working();
     let (input, answers) = await_idle(None, LONG);
     rig.step(input).nothing();
-    let moved = Some(WorkDone::Pointer(PointerMoved::Moved));
     assert_eq!(
-        rig.step(Input::worked(number, moved)),
+        rig.step(Input::worked(number, super::work::DONE)),
         ["ask Listener Barrier", "ask 40 Barrier"]
     );
     assert_eq!(answered(&answers), None);
@@ -710,9 +702,8 @@ fn a_held_key_keeps_idle_back() {
     super::keys::press(&mut rig, 1, says("key")).nothing();
     let (input, answers) = await_idle(None, LONG);
     rig.step(input).nothing();
-    let moved = Some(WorkDone::Pointer(PointerMoved::Moved));
     assert_eq!(
-        rig.step(Input::worked(number, moved)),
+        rig.step(Input::worked(number, super::work::DONE)),
         [
             "say key",
             "keys held 1",

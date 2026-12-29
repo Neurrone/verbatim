@@ -34,7 +34,7 @@ use super::started::About;
 use super::thing::Thing;
 use super::tickets::after;
 use super::what::On;
-use super::work::{Shell, WindowRead};
+use super::work::{self, ForegroundWindow, WindowRead};
 use crate::core::Core;
 use crate::features::{self, FocusSlot};
 use crate::handlers::iaccessible_handler::internal_win_event_handler::{Deferral, InFront};
@@ -162,13 +162,13 @@ enum Candidacy {
 pub(super) async fn drain_unsorted(cx: &mut Cx) {
     let start = cx.now();
     if let Deferral::Read(_) = cx.with(false, |shared| shared.core.queue.deferral()) {
-        let front = cx.blocking(Shell::foreground_window()).await;
+        let front = cx.blocking(ForegroundWindow).await;
         cx.chain_from(start);
         let front = match front {
             Ok(front) => InFront::Read(front),
             // Only a fault of the shell is a defect; the user leaving, or
             // the work not started in time, is a reason of its own.
-            Err(why @ (WorkFailed::Failed | WorkFailed::NotBuilt | WorkFailed::Malformed)) => {
+            Err(why @ (WorkFailed::Failed | WorkFailed::Malformed)) => {
                 cx.note(Decision::Defect(Defect::ForegroundFailed));
                 InFront::Failed(why)
             }
@@ -375,7 +375,7 @@ async fn read_windows(
     if windows.is_empty() {
         return Some(BTreeMap::new());
     }
-    let read = cx.blocking(Shell::acceptance(windows)).await;
+    let read = cx.blocking(work::Acceptance(windows)).await;
     cx.chain_from(start);
     let failed = match read {
         Ok(read) => {
@@ -405,7 +405,7 @@ async fn read_windows(
             return Some(read.collect());
         }
         Err(WorkFailed::NotStarted | WorkFailed::Left) => Decision::Dropped(Dropped::Unread),
-        Err(WorkFailed::Failed | WorkFailed::NotBuilt | WorkFailed::Malformed) => {
+        Err(WorkFailed::Failed | WorkFailed::Malformed) => {
             cx.note(Decision::Defect(Defect::AcceptanceFailed));
             Decision::Dropped(Dropped::Unread)
         }

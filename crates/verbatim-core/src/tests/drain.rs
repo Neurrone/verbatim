@@ -204,8 +204,9 @@ fn another_msaa_event_waits_the_pumps_delay_while_nothing_runs() {
 #[track_caller]
 pub(super) fn front_is(rig: &mut Rig, window: u64) -> Did {
     let work = rig.work.expect("a work was begun");
-    let done = crate::WorkDone::Foreground(Some(WindowHandle::try_from(window).expect("a window")));
-    rig.step(Input::worked(work, Some(done)))
+    let done =
+        crate::WorkDone::ForegroundWindow(Some(WindowHandle::try_from(window).expect("a window")));
+    rig.step(Input::worked(work, Ok(done)))
 }
 
 /// The last queued focus, as a test shows it.
@@ -715,8 +716,8 @@ fn a_foreground_is_deferred_while_no_window_is_in_front() {
     let mut rig = Rig::listening_with(&[APP]);
     let nothing = |rig: &mut Rig| {
         let work = rig.work.expect("a work was begun");
-        let done = crate::WorkDone::Foreground(None);
-        rig.step(Input::worked(work, Some(done)))
+        let done = crate::WorkDone::ForegroundWindow(None);
+        rig.step(Input::worked(work, Ok(done)))
     };
     told(&mut rig, EventKind::Foreground, FRONT).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);

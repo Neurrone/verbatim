@@ -284,11 +284,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
                 %error,
                 "a message of Core's could not be encoded"
             ),
-            Defect::UnbuiltWork(work) => verbatim_log::defect!(
-                Category::Processes,
-                work,
-                "Core's shell does no such blocking work yet"
-            ),
             Defect::UnaskedAnswer(answer) => verbatim_log::defect!(
                 Category::Recording,
                 ?answer,

@@ -1,22 +1,23 @@
 //! The blocking work a job may wait for on Core's own side, a closed list
-//! (ADR 0007, "The rewrite", "How a feature's control flow is written").
-//! Core's shell runs it on a worker.
+//! (ADR 0007, "The rewrite", "How a feature's control flow is written"), whose
+//! `works!` declares each kind once. Core's shell does it.
 
+use std::fmt;
 use std::marker::PhantomData;
 
-#[cfg(test)]
-use verbatim_model::act::Act;
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{Program, ProgramOf, RequestNumber, Time};
 
+use super::failure::WorkFailed;
+
 /// Work a job waits for with [`Cx::blocking`](crate::Cx::blocking).
-pub trait Blocking: Send + 'static {
+pub trait Blocking: Sized + Send + 'static {
     /// What it answers.
     type Done: Send + 'static;
 
-    /// The work as the shell takes it.
-    fn work(self) -> ShellWork;
+    /// The work as the shell does it, to be answered by `answer`.
+    fn asked(self, answer: WorkAnswer<Self>) -> Asked;
 
     /// Its answer; `None` when `done` is another work's.
     fn done(done: WorkDone) -> Option<Self::Done>;
@@ -27,10 +28,10 @@ pub trait Blocking: Send + 'static {
 
 /// Blocking work Core asks of its shell: its number, the work, and the time
 /// after which it is not to start.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Work {
     number: RequestNumber,
-    asked: ShellWork,
+    asked: Asked,
     not_after: Time,
     trace: TraceId,
 }
@@ -38,14 +39,18 @@ pub struct Work {
 impl Work {
     /// The work `work` of number `number`, which the job of trace `trace`
     /// waits for.
-    pub(crate) const fn new(
+    pub(crate) fn new(
         (number, trace): (RequestNumber, TraceId),
-        work: ShellWork,
+        work: impl Blocking,
         not_after: Time,
     ) -> Self {
+        let answer = WorkAnswer {
+            number,
+            kind: PhantomData,
+        };
         Self {
             number,
-            asked: work,
+            asked: work.asked(answer),
             not_after,
             trace,
         }
@@ -66,7 +71,7 @@ impl Work {
 
     /// The work.
     #[must_use]
-    pub const fn work(&self) -> &ShellWork {
+    pub const fn asked(&self) -> &Asked {
         &self.asked
     }
 
@@ -76,49 +81,12 @@ impl Work {
         self.not_after
     }
 
-    /// The work as the shell does it, each kind with the one answer it
-    /// takes, so that no work is answered with another's.
+    /// The work with the one answer its kind takes, so that no work is
+    /// answered with another's.
     #[must_use]
     pub fn ask(self) -> Asked {
-        let number = self.number;
-        match self.asked {
-            ShellWork::ReadClipboard => Asked::ReadClipboard(WorkAnswer::new(number)),
-            ShellWork::WriteClipboard(text) => Asked::WriteClipboard(text, WorkAnswer::new(number)),
-            ShellWork::Open(target) => Asked::Open(target, WorkAnswer::new(number)),
-            ShellWork::ForegroundWindow => Asked::ForegroundWindow(WorkAnswer::new(number)),
-            ShellWork::KeyState(key) => Asked::KeyState(key, WorkAnswer::new(number)),
-            ShellWork::Hung(windows) => Asked::Hung(windows, WorkAnswer::new(number)),
-            ShellWork::MovePointer(to) => Asked::MovePointer(to, WorkAnswer::new(number)),
-            ShellWork::Acceptance(windows) => Asked::Acceptance(windows, WorkAnswer::new(number)),
-            ShellWork::FocusWindow(relation) => {
-                Asked::FocusWindow(relation, WorkAnswer::new(number))
-            }
-        }
+        self.asked
     }
-}
-
-/// A work as the shell does it, with the one answer its kind takes.
-#[derive(Debug)]
-pub enum Asked {
-    /// Read the clipboard's text.
-    ReadClipboard(WorkAnswer<ReadClipboard>),
-    /// Put text on the clipboard.
-    WriteClipboard(String, WorkAnswer<WriteClipboard>),
-    /// Open a file, folder or address.
-    Open(String, WorkAnswer<Open>),
-    /// Find the foreground window.
-    ForegroundWindow(WorkAnswer<ForegroundWindow>),
-    /// Read whether a toggle key is on.
-    KeyState(u16, WorkAnswer<KeyState>),
-    /// Find which of these windows are hung.
-    Hung(Vec<WindowHandle>, WorkAnswer<Hung>),
-    /// Move the mouse pointer.
-    MovePointer(PointerMove, WorkAnswer<MovePointer>),
-    /// Read the acceptance facts of these windows.
-    Acceptance(Vec<WindowHandle>, WorkAnswer<Acceptance>),
-    /// Find the window NVDA's `objectWithFocus` or `objectInForeground`
-    /// starts from.
-    FocusWindow(StartWindow, WorkAnswer<FocusWindow>),
 }
 
 /// The one answer of a work of kind `W`: only Core makes it, from the
@@ -129,111 +97,49 @@ pub struct WorkAnswer<W> {
     kind: PhantomData<fn() -> W>,
 }
 
-impl<W> std::fmt::Debug for WorkAnswer<W> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl<W> fmt::Debug for WorkAnswer<W> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("WorkAnswer").field(&self.number).finish()
     }
 }
 
 impl<W: Blocking> WorkAnswer<W> {
-    const fn new(number: RequestNumber) -> Self {
-        Self {
-            number,
-            kind: PhantomData,
-        }
-    }
-
     /// The work was done, giving `done`.
     #[must_use]
     pub fn done(self, done: W::Done) -> WorkAnswered {
-        self.answered(Some(W::answer(done)))
+        WorkAnswered::new(self.number, Ok(W::answer(done)))
     }
 
     /// The work failed.
     #[must_use]
     pub fn failed(self) -> WorkAnswered {
-        self.answered(Some(WorkDone::Failed))
-    }
-
-    /// The shell does no such work yet.
-    #[must_use]
-    pub fn not_built(self) -> WorkAnswered {
-        self.answered(Some(WorkDone::NotBuilt))
+        WorkAnswered::new(self.number, Err(WorkFailed::Failed))
     }
 
     /// The work had not started in time.
     #[must_use]
     pub fn not_started(self) -> WorkAnswered {
-        self.answered(None)
-    }
-
-    const fn answered(self, done: Option<WorkDone>) -> WorkAnswered {
-        WorkAnswered::new(self.number, done)
+        WorkAnswered::new(self.number, Err(WorkFailed::NotStarted))
     }
 }
 
-/// A work's answer, as [`WorkAnswer`] made it: its number, and what it gave,
-/// `None` when it had not started in time.
+/// A work's answer, as [`WorkAnswer`] made it: its number, and what it gave
+/// or why it gave nothing.
 #[derive(Clone, Debug)]
 pub struct WorkAnswered {
     number: RequestNumber,
-    done: Option<WorkDone>,
+    done: Result<WorkDone, WorkFailed>,
 }
 
 impl WorkAnswered {
     /// The answer as it was made: by [`WorkAnswer`], or in a test by hand.
-    pub(crate) const fn new(number: RequestNumber, done: Option<WorkDone>) -> Self {
+    pub(crate) const fn new(number: RequestNumber, done: Result<WorkDone, WorkFailed>) -> Self {
         Self { number, done }
     }
 
-    /// Its work's number, and what the work gave.
-    pub(crate) fn into_parts(self) -> (RequestNumber, Option<WorkDone>) {
+    /// Its work's number, and what the work gave or why it gave nothing.
+    pub(crate) fn into_parts(self) -> (RequestNumber, Result<WorkDone, WorkFailed>) {
         (self.number, self.done)
-    }
-}
-
-/// The work as the shell takes it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ShellWork {
-    /// Read the clipboard's text.
-    ReadClipboard,
-    /// Put text on the clipboard.
-    WriteClipboard(String),
-    /// Open a file, folder or address.
-    Open(String),
-    /// Find the foreground window.
-    ForegroundWindow,
-    /// Read whether a toggle key is on.
-    KeyState(u16),
-    /// Find which of these windows are hung.
-    Hung(Vec<WindowHandle>),
-    /// Move the mouse pointer.
-    MovePointer(PointerMove),
-    /// Read the acceptance facts of these windows.
-    Acceptance(Vec<WindowHandle>),
-    /// Find the window NVDA's `objectWithFocus` starts from, or its
-    /// `objectInForeground`.
-    FocusWindow(StartWindow),
-}
-
-#[cfg(test)]
-impl ShellWork {
-    /// The act it makes on Windows outside the batch, a row of the real-API
-    /// matrix, none for a read: a new work decides its row here (Claude,
-    /// 2026-12-07).
-    #[must_use]
-    pub(crate) const fn act(&self) -> Option<Act> {
-        match self {
-            Self::WriteClipboard(_) => Some(Act::WriteClipboard),
-            Self::Open(_) => Some(Act::Open),
-            Self::MovePointer(_) => Some(Act::MovePointer),
-            Self::ReadClipboard
-            | Self::ForegroundWindow
-            | Self::KeyState(_)
-            | Self::Hung(_)
-            | Self::Acceptance(_)
-            | Self::FocusWindow(_) => None,
-        }
     }
 }
 
@@ -319,224 +225,85 @@ pub enum WindowRead {
     Gone,
 }
 
-/// A move of the mouse pointer, as NVDA's Explorer module moves it off the
-/// notification area (`appModules/explorer.py` 80 to 95).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PointerMove {
-    /// Where to, in screen coordinates.
-    to: ScreenPoint,
-    /// Moves it only if it is in this rectangle now, which the shell judges
-    /// as it reads the pointer, a fact no record of Core's holds.
-    only_within: Option<ScreenRect>,
-}
-
-impl PointerMove {
-    /// A move to `to`, only if the pointer is now within `only_within`,
-    /// when one is given.
-    #[must_use]
-    pub const fn new(to: ScreenPoint, only_within: Option<ScreenRect>) -> Self {
-        Self { to, only_within }
-    }
-
-    /// Where to.
-    #[must_use]
-    pub const fn to(&self) -> ScreenPoint {
-        self.to
-    }
-
-    /// The rectangle the pointer must be in now, if any.
-    #[must_use]
-    pub const fn only_within(&self) -> Option<ScreenRect> {
-        self.only_within
-    }
-}
-
-/// A point on the screen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScreenPoint {
-    /// From the left.
-    x: i32,
-    /// From the top.
-    y: i32,
-}
-
-impl ScreenPoint {
-    /// The point `x` from the left and `y` from the top.
-    #[must_use]
-    pub const fn new(x: i32, y: i32) -> Self {
-        Self { x, y }
-    }
-
-    /// From the left.
-    #[must_use]
-    pub const fn x(self) -> i32 {
-        self.x
-    }
-
-    /// From the top.
-    #[must_use]
-    pub const fn y(self) -> i32 {
-        self.y
-    }
-}
-
-/// A rectangle on the screen, its right and bottom edges outside it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScreenRect {
-    /// The left edge.
-    left: i32,
-    /// The top edge.
-    top: i32,
-    /// The right edge.
-    right: i32,
-    /// The bottom edge.
-    bottom: i32,
-}
-
-impl ScreenRect {
-    /// The rectangle of these edges, the right and bottom ones outside it as
-    /// Windows gives them; `None` when the right edge is not right of the
-    /// left or the bottom not below the top, which holds no point.
-    #[must_use]
-    pub const fn new(left: i32, top: i32, right: i32, bottom: i32) -> Option<Self> {
-        if right <= left || bottom <= top {
-            return None;
-        }
-        Some(Self {
-            left,
-            top,
-            right,
-            bottom,
-        })
-    }
-
-    /// Whether `point` is inside it, its right and bottom edges outside.
-    #[must_use]
-    pub const fn holds(self, point: ScreenPoint) -> bool {
-        point.x >= self.left && point.x < self.right && point.y >= self.top && point.y < self.bottom
-    }
-}
-
-/// What became of a move of the pointer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PointerMoved {
-    /// It moved.
-    Moved,
-    /// It was outside the rectangle, so it stayed.
-    Outside,
-}
-
-/// What the shell answers, made only through a [`WorkAnswer`].
-#[derive(Clone, Debug)]
-pub enum WorkDone {
-    /// The work failed.
-    Failed,
-    /// The shell does no such work yet.
-    NotBuilt,
-    /// The clipboard's text, `None` when it holds none.
-    Read(Option<String>),
-    /// The text was put on the clipboard.
-    Written(()),
-    /// The target was opened.
-    Opened(()),
-    /// The foreground window, `None` when there is none.
-    Foreground(Option<WindowHandle>),
-    /// Whether the toggle key is on.
-    KeyState(bool),
-    /// The windows that are hung.
-    Hung(Vec<WindowHandle>),
-    /// What became of a move of the pointer.
-    Pointer(PointerMoved),
-    /// Each window's acceptance facts, in the order asked.
-    Acceptance(Vec<(WindowHandle, WindowRead)>),
-    /// The window NVDA's `objectWithFocus` starts from.
-    FocusWindow(FocusWindowRead),
-}
-
-/// The clipboard's work.
-#[derive(Debug)]
-pub enum Clipboard {}
-
-/// The shell's work.
-#[derive(Debug)]
-pub enum Shell {}
-
+/// Declares each kind of work once: its type, with what it is asked with; what
+/// it answers; and the [`Act`](verbatim_model::act::Act) it makes on Windows
+/// outside the batch, a row of the real-API matrix, `None` for a read.
 macro_rules! works {
     ($(
         $(#[$doc:meta])*
-        $owner:ident $make:ident $(($input:ty))? => $work:ident, $answer:ident, $done:ty;
+        $work:ident $(($input:ty))? => $done:ty, act $act:expr;
     )+) => {
         $(
             $(#[$doc])*
             #[derive(Debug)]
-            pub struct $work $((pub(crate) $input))?;
-
-            impl $owner {
-                works!(@make $(#[$doc])* $make, $work $(, $input)?);
-            }
+            pub struct $work $((pub $input))?;
 
             impl Blocking for $work {
                 type Done = $done;
 
-                fn work(self) -> ShellWork {
-                    works!(@work self, $work $(, $input)?)
+                fn asked(self, answer: WorkAnswer<Self>) -> Asked {
+                    Asked::$work(self, answer)
                 }
 
                 fn done(done: WorkDone) -> Option<$done> {
                     match done {
-                        WorkDone::$answer(answer) => Some(answer),
+                        WorkDone::$work(done) => Some(done),
                         _ => None,
                     }
                 }
 
                 fn answer(done: $done) -> WorkDone {
-                    WorkDone::$answer(done)
+                    WorkDone::$work(done)
                 }
             }
         )+
-    };
-    (@make $(#[$doc:meta])* $make:ident, $work:ident) => {
-        $(#[$doc])*
-        #[must_use]
-        pub const fn $make() -> $work {
-            $work
+
+        /// A work as the shell does it, with the one answer its kind takes.
+        pub enum Asked {
+            $(
+                $(#[$doc])*
+                $work($work, WorkAnswer<$work>),
+            )+
         }
-    };
-    (@make $(#[$doc:meta])* $make:ident, $work:ident, $input:ty) => {
-        $(#[$doc])*
-        #[must_use]
-        pub const fn $make(input: $input) -> $work {
-            $work(input)
+
+        impl fmt::Debug for Asked {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                match self {
+                    $(Self::$work(work, _) => work.fmt(f),)+
+                }
+            }
         }
-    };
-    (@work $self:ident, $work:ident) => {
-        ShellWork::$work
-    };
-    (@work $self:ident, $work:ident, $input:ty) => {
-        ShellWork::$work($self.0)
+
+        #[cfg(test)]
+        impl Asked {
+            /// The act it makes, as its row says.
+            pub(crate) const fn act(&self) -> Option<verbatim_model::act::Act> {
+                match self {
+                    $(Self::$work(..) => $act,)+
+                }
+            }
+        }
+
+        /// What the shell answers, made only through a [`WorkAnswer`].
+        #[derive(Clone, Debug)]
+        pub enum WorkDone {
+            $(
+                #[doc = concat!("What [`", stringify!($work), "`] gave.")]
+                $work($done),
+            )+
+        }
     };
 }
 
 works! {
-    /// Reads the clipboard's text.
-    Clipboard read => ReadClipboard, Read, Option<String>;
-    /// Puts text on the clipboard.
-    Clipboard write(String) => WriteClipboard, Written, ();
-    /// Opens a file, folder or address.
-    Shell open(String) => Open, Opened, ();
     /// Finds the foreground window.
-    Shell foreground_window => ForegroundWindow, Foreground, Option<WindowHandle>;
-    /// Reads whether a toggle key is on.
-    Shell key_state(u16) => KeyState, KeyState, bool;
-    /// Finds which of these windows are hung.
-    Shell hung(Vec<WindowHandle>) => Hung, Hung, Vec<WindowHandle>;
-    /// Moves the mouse pointer.
-    Shell move_pointer(PointerMove) => MovePointer, Pointer, PointerMoved;
-    /// Reads the acceptance facts of these windows, each found or gone.
-    Shell acceptance(Vec<WindowHandle>) => Acceptance, Acceptance, Vec<(WindowHandle, WindowRead)>;
+    ForegroundWindow => Option<WindowHandle>, act None;
+    /// Reads the acceptance facts of these windows, each found or gone, in the
+    /// order asked.
+    Acceptance(Vec<WindowHandle>) => Vec<(WindowHandle, WindowRead)>, act None;
     /// Finds the window NVDA's `objectWithFocus` or `objectInForeground`
     /// starts from.
-    Shell focus_window(StartWindow) => FocusWindow, FocusWindow, FocusWindowRead;
+    FocusWindow(StartWindow) => FocusWindowRead, act None;
 }
 
 #[cfg(test)]
@@ -545,51 +312,28 @@ mod tests {
 
     use verbatim_protocol::peer::{RequestNumber, Time, fixtures};
 
-    use super::{Asked, ScreenPoint, ScreenRect, ShellWork, Work, WorkAnswered, WorkDone};
+    use super::{Asked, ForegroundWindow, Work, WorkAnswer, WorkAnswered};
+    use crate::WorkFailed;
 
-    /// The number of the tests' work.
-    const NUMBER: RequestNumber = RequestNumber(NonZeroU64::MIN.saturating_add(6));
-
-    /// The work `asked`, numbered [`NUMBER`], not to start after 90 µs.
-    fn work(asked: ShellWork) -> Work {
-        Work::new((NUMBER, fixtures::TRACE), asked, Time(90))
-    }
-
-    /// A work that failed, that the shell does not do, or that had not
-    /// started in time is answered so, under its number.
+    /// A work that failed or had not started in time is answered so, under
+    /// its number.
     #[test]
-    fn a_work_fails_is_not_built_or_did_not_start() {
-        let answer = |end: fn(super::WorkAnswer<super::ForegroundWindow>) -> WorkAnswered| {
-            let Asked::ForegroundWindow(answer) = work(ShellWork::ForegroundWindow).ask() else {
+    fn a_work_fails_or_did_not_start() {
+        let number = RequestNumber(NonZeroU64::MIN.saturating_add(6));
+        let failed = |end: fn(WorkAnswer<ForegroundWindow>) -> WorkAnswered| {
+            let work = Work::new((number, fixtures::TRACE), ForegroundWindow, Time(90));
+            let Asked::ForegroundWindow(_, answer) = work.ask() else {
                 panic!("asked as the foreground window's work");
             };
             let (number, done) = end(answer).into_parts();
-            (number, format!("{done:?}"))
+            (number, done.expect_err("nothing done"))
         };
         assert_eq!(
+            [failed(WorkAnswer::failed), failed(WorkAnswer::not_started)],
             [
-                answer(super::WorkAnswer::failed),
-                answer(super::WorkAnswer::not_built),
-                answer(super::WorkAnswer::not_started),
-            ],
-            [
-                (NUMBER, format!("{:?}", Some(WorkDone::Failed))),
-                (NUMBER, format!("{:?}", Some(WorkDone::NotBuilt))),
-                (NUMBER, "None".to_owned()),
+                (number, WorkFailed::Failed),
+                (number, WorkFailed::NotStarted)
             ]
         );
-    }
-
-    /// A rectangle whose edges are reversed or equal holds no point, so it
-    /// is not made; one with edges in order is, and holds its top left
-    /// corner.
-    #[test]
-    fn a_rectangle_is_made_only_with_its_edges_in_order() {
-        assert_eq!(ScreenRect::new(10, 0, 0, 40), None);
-        assert_eq!(ScreenRect::new(0, 40, 100, 0), None);
-        assert_eq!(ScreenRect::new(5, 0, 5, 40), None);
-        assert_eq!(ScreenRect::new(0, 7, 100, 7), None);
-        let rect = ScreenRect::new(0, 0, 100, 40).expect("edges in order");
-        assert!(rect.holds(ScreenPoint::new(0, 0)));
     }
 }

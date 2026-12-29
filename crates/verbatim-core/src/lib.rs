@@ -521,8 +521,7 @@ pub use machinery::what::{
     Gained, Hide, Made, NameChange, Notification, On, Runnable, Selection, SelectionAdd,
     SelectionRemove, SelectionWithin, Show, StateChange, TextChange, ValueChange, WindowOpened,
 };
-pub use machinery::work::{Asked, Work, WorkAnswer, WorkAnswered};
 pub use machinery::work::{
-    Blocking, Clipboard, FocusWindowRead, PointerMove, PointerMoved, ScreenPoint, ScreenRect,
-    Shell, ShellWork, StartWindow, WindowRead, WorkDone,
+    Acceptance, Asked, Blocking, FocusWindow, FocusWindowRead, StartWindow, WindowRead, Work,
+    WorkAnswer, WorkAnswered, WorkDone,
 };
