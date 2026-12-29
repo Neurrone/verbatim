@@ -21,18 +21,37 @@ use crate::machinery::cx::Cx;
 use crate::machinery::settings::ReportFormats;
 use crate::machinery::thing::Thing;
 
-/// A control held across a wait: which it is, the window it is in, and its
-/// node, `N`, or why it has none. It holds nothing that was read of the control,
-/// which whoever holds one reads again. `I` is its identity, or `None` when
+/// What of a control, beside its identity, does not change while it is waited for:
+/// a [`Control`](super::object::Control) as it was read and the [`ControlRef`]
+/// that outlives a wait both have it whole, so that a fact added here is in both.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery) struct Lasting {
+    /// What is above it, where it is an MSAA menu item of the focus ancestry: set
+    /// as its commit is made, once the walk has read its ancestors.
+    pub(in crate::machinery) menu_item: Option<MenuItem>,
+    /// The window it is in.
+    pub(in crate::machinery) window: NodeWindow,
+}
+
+impl Lasting {
+    /// Of a control just read in `window`.
+    pub(in crate::machinery) const fn read_in(window: NodeWindow) -> Self {
+        Self {
+            menu_item: None,
+            window,
+        }
+    }
+}
+
+/// A control held across a wait: which it is, what of it lasts, and its
+/// node, `N`, or why it has none. It holds nothing else that was read of the
+/// control, which whoever holds one reads again. `I` is its identity, or `None` when
 /// nothing tells it from another; one that is searched for has it for certain.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ControlRef<N = HeldNode, I = Option<Identity>> {
     identity: I,
-    /// What was above it as it was read, where it is an MSAA menu item of the
-    /// focus ancestry: a fact of the item, as its identity is, and none that
-    /// changes.
-    menu_item: Option<MenuItem>,
-    window: Box<NodeWindow>,
+    #[serde(flatten)]
+    lasting: Box<Lasting>,
     node: N,
 }
 
@@ -59,15 +78,10 @@ impl From<Option<NodeRef>> for Reached {
 }
 
 impl<N> ControlRef<N> {
-    pub(in crate::machinery) fn new(
-        (identity, menu_item): (Option<Identity>, Option<MenuItem>),
-        window: NodeWindow,
-        node: N,
-    ) -> Self {
+    pub(in crate::machinery) fn new(identity: Option<Identity>, lasting: Lasting, node: N) -> Self {
         Self {
             identity,
-            menu_item,
-            window: Box::new(window),
+            lasting: Box::new(lasting),
             node,
         }
     }
@@ -79,13 +93,16 @@ impl<N> ControlRef<N> {
 
     /// What it is of a menu, `None` when it is no MSAA menu item.
     pub(in crate::machinery) const fn menu_item(&self) -> Option<&MenuItem> {
-        self.menu_item.as_ref()
+        self.lasting.menu_item.as_ref()
     }
 
     /// The same control with `node`.
     fn with<M>(&self, node: M) -> ControlRef<M> {
-        let which = (self.identity.clone(), self.menu_item.clone());
-        ControlRef::new(which, NodeWindow::clone(&self.window), node)
+        ControlRef {
+            identity: self.identity.clone(),
+            lasting: self.lasting.clone(),
+            node,
+        }
     }
 
     /// The same control, found as `node`.
@@ -109,8 +126,7 @@ impl ControlRef<Reached> {
         match &self.node {
             Reached::Unanswered => Some(ControlRef {
                 identity: self.identity.clone()?,
-                menu_item: self.menu_item.clone(),
-                window: self.window.clone(),
+                lasting: self.lasting.clone(),
                 node: (),
             }),
             Reached::Node(_) | Reached::NoNode => None,
@@ -121,7 +137,7 @@ impl ControlRef<Reached> {
 impl<N, I> ControlRef<N, I> {
     /// Its window.
     pub(in crate::machinery) const fn window(&self) -> &NodeWindow {
-        &self.window
+        &self.lasting.window
     }
 }
 
@@ -135,8 +151,7 @@ impl ControlRef<(), Identity> {
     pub(in crate::machinery) fn found(&self, node: NodeRef) -> ControlRef {
         ControlRef {
             identity: Some(self.identity.clone()),
-            menu_item: self.menu_item.clone(),
-            window: self.window.clone(),
+            lasting: self.lasting.clone(),
             node: HeldNode(node),
         }
     }

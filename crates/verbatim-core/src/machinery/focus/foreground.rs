@@ -6,7 +6,7 @@ use verbatim_protocol::peer::step::Read as ReadStep;
 use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NodeRef, PlainWindow, UiaNode};
 
 use super::with_focus::AskedAs;
-use crate::machinery::control::ControlRef;
+use crate::machinery::control::{ControlRef, Lasting};
 use crate::machinery::cx::Cx;
 use crate::machinery::reducer::{Decision, NoObject};
 use crate::machinery::thing::Thing;
@@ -51,5 +51,9 @@ async fn object_in_foreground(cx: &mut Cx) -> Result<ControlRef<()>, NoObject> {
     };
     let read = ReadStep::<()>::of(subject).with_node();
     let found = cx.ask(about, read).await.map_err(NoObject::Unread)?;
-    Ok(ControlRef::new((found.identity, None), found.window, ()))
+    Ok(ControlRef::new(
+        found.identity,
+        Lasting::read_in(found.window),
+        (),
+    ))
 }

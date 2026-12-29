@@ -108,8 +108,8 @@ pub(super) fn entry_report(entry: &Control) -> protocol::AncestryEntry {
         role: entry.read.role().map(Option::<&_>::copied),
         name: entry.read.name().map(Option::<&_>::cloned),
         states: entry.read.states().map(Option::<&_>::copied),
-        window: entry.window.handle,
-        served_by: entry.window.process,
+        window: entry.window().handle,
+        served_by: entry.window().process,
         app: entry.app().clone(),
     }
 }
@@ -269,7 +269,7 @@ impl AncestryEntry {
 
     /// It as what an utterance is about.
     pub(in crate::machinery) fn subject(&self) -> Subject {
-        Subject::new(self.which(), self.control.menu_item.clone())
+        Subject::new(self.which(), self.control.lasting.menu_item.clone())
     }
 
     /// It as it was read.

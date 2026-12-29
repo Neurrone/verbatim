@@ -126,7 +126,7 @@ impl Focus {
         }
         let last = walked
             .last()
-            .map_or(&focus.window, |(control, _)| &control.window);
+            .map_or(focus.window(), |(control, _)| control.window());
         let to_desktop = match end {
             // Past the most, NVDA takes the desktop as the topmost ancestor
             // (`api.py` 111 to 118).
@@ -153,13 +153,13 @@ impl Focus {
         if plain && old.entries().any(is_focus) {
             return Level::Deeper;
         }
-        if old.focus.control.window.top_level != focus.window.top_level {
+        if old.focus.control.window().top_level != focus.window().top_level {
             return Level::One;
         }
         // Whether NVDA's two chains, which each go on to the desktop, meet at
         // the top-level window both are in.
         let outermost = old.entries().last().unwrap_or(&old.focus);
-        let below = outermost.control.window.handle != outermost.control.window.top_level;
+        let below = outermost.control.window().handle != outermost.control.window().top_level;
         let meets = match (below, old.limited) {
             // It took the most ancestors below that window, so NVDA's had the
             // desktop next and never held the window.
@@ -228,7 +228,7 @@ impl Focus {
         let focus = &detached?.focus.control;
         let ids = focus.identity.as_ref().and_then(Identity::event_ids);
         let api = ids.map_or(Backend::Uia, |_| Backend::Msaa);
-        (focus.window.process.key() == Some(ProcessKey::Run(run)))
+        (focus.window().process.key() == Some(ProcessKey::Run(run)))
             .then(|| (self.stamp(focus.held(Reached::NoNode)), api))
     }
 

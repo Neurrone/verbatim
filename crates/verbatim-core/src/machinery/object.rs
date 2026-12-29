@@ -24,11 +24,11 @@ use verbatim_protocol::peer::{
 };
 
 use super::as_of::AsOf;
-use super::control::ControlRef;
+use super::control::{ControlRef, Lasting};
 use super::cx::Cx;
 use super::event::EventObject;
 use super::failure::{GaveUp, OrEmpty as _};
-use super::focus::{Focus, MenuItem, Place};
+use super::focus::{Focus, Place};
 use super::named::ChangedProperty;
 use super::rules::Generation;
 use super::settings::AppName;
@@ -50,7 +50,8 @@ use crate::objects::uia;
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Control {
     pub(in crate::machinery) identity: Option<Identity>,
-    pub(in crate::machinery) window: NodeWindow,
+    #[serde(flatten)]
+    pub(in crate::machinery) lasting: Lasting,
     /// What it reads as, as last read, raw: what the application said, so reads
     /// alone write it, but for the value of an item of File Explorer, which they
     /// leave out ([`uia::value_of`]). One of the focus ancestry is read by its
@@ -76,9 +77,6 @@ pub(crate) struct Control {
     /// Whether it is a text that is not yet an edit field here
     /// ([`is_unported_text`]), chosen once, as `composed` is.
     pub(in crate::machinery) unported_text: bool,
-    /// What is above it, where it is an MSAA menu item of the focus ancestry: set
-    /// as its commit is made, once the walk has read its ancestors.
-    pub(in crate::machinery) menu_item: Option<MenuItem>,
 }
 
 /// A node as a step answered it, or its API alone, as the listener's
@@ -127,14 +125,13 @@ impl Control {
         Self {
             cell: found.read.is_cell(),
             identity: found.identity,
-            window: found.window,
+            lasting: Lasting::read_in(found.window),
             unported_text: is_unported_text(api, &read, behaviours),
             read,
             text: None,
             placed,
             composed: Composed::new(behaviours),
             class,
-            menu_item: None,
         }
     }
 
@@ -149,6 +146,11 @@ impl Control {
         }
     }
 
+    /// Its window.
+    pub(in crate::machinery) const fn window(&self) -> &NodeWindow {
+        &self.lasting.window
+    }
+
     /// The API it was read through.
     pub(in crate::machinery) const fn api(&self) -> NodeApi {
         self.class.api()
@@ -157,7 +159,7 @@ impl Control {
     /// The name of the program serving its window, a console window's client, as
     /// NVDA names it, not its serving process, which routes requests.
     pub(in crate::machinery) const fn app(&self) -> &AppName {
-        match &self.window.program {
+        match &self.window().program {
             ProgramOf::Owner(program) => &program.name,
             ProgramOf::Unreadable | ProgramOf::NotRead => &AppName::NotRead,
         }
@@ -180,7 +182,7 @@ impl Control {
 
     /// Whether the process `run` serves its window.
     pub(crate) fn is_served_by(&self, run: ProcessRun) -> bool {
-        self.window.process.is(ProcessKey::Run(run))
+        self.window().process.is(ProcessKey::Run(run))
     }
 
     /// Whether both have one identity.
@@ -211,11 +213,7 @@ impl Control {
 
     /// It with `node`, to hold across a wait.
     pub(in crate::machinery) fn held<N>(&self, node: N) -> ControlRef<N> {
-        ControlRef::new(
-            (self.identity.clone(), self.menu_item.clone()),
-            self.window.clone(),
-            node,
-        )
+        ControlRef::new(self.identity.clone(), self.lasting.clone(), node)
     }
 
     /// What the presentability rules read of it: by the API that read it, with UI

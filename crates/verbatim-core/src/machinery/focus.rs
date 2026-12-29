@@ -139,7 +139,7 @@ impl Commit {
         let items: Vec<_> = items.collect();
         let walked = self.walked.iter_mut().map(|(control, _)| control);
         for (control, item) in iter::once(&mut self.focus).chain(walked).zip(items) {
-            control.menu_item = item;
+            control.lasting.menu_item = item;
         }
         self
     }
@@ -157,7 +157,7 @@ impl Commit {
         Some(Decision::NeverEndingAncestry {
             role: last.read.role().or_empty().copied(),
             window_class: last.class.window_class().map(str::to_owned),
-            program: last.window.program.clone(),
+            program: last.window().program.clone(),
         })
     }
 }
@@ -719,11 +719,11 @@ async fn gain_element(
             && let Some(own_identity) = own_identity
         {
             let window = heard.element.window.handle;
-            let above = walked.first().map(|(control, _)| control.window.handle);
+            let above = walked.first().map(|(control, _)| control.window().handle);
             let above = above.or_else(|| {
                 cx.with(false, |shared| {
                     let entry = shared.core.focus.entry_met(&held.held, met)?;
-                    Some(entry.control().window.handle)
+                    Some(entry.control().window().handle)
                 })
             });
             let about = Thing::from(&event);

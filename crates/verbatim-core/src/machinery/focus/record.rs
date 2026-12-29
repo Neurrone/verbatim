@@ -261,7 +261,7 @@ impl Focus {
 
     /// The nearest window of the focus's nearest ancestor.
     pub(super) fn window_above(&self) -> Option<WindowHandle> {
-        Some(self.entries().nth(1)?.control.window.handle)
+        Some(self.entries().nth(1)?.control.window().handle)
     }
 
     /// The entry a walk given the ancestry `held` met at `met`, `None` once
@@ -350,7 +350,7 @@ impl Focus {
         self.entries()
             .map(|entry| EntryFields {
                 identity: entry.control.identity.as_ref().map(|it| format!("{it:?}")),
-                window: entry.control.window.handle.get(),
+                window: entry.control.window().handle.get(),
                 app: format!("{:?}", entry.control.app()),
                 read: format!("{:?}", entry.control.read),
                 text: entry.control.text.clone(),
@@ -414,9 +414,9 @@ impl Focus {
     /// Only entries a walk reads count, each by the API Core read it
     /// through. `None` with no focus, or an ancestry of plain windows alone.
     pub(in crate::machinery) fn top_level_api(&self) -> Option<TopLevelApi> {
-        let top = self.focused()?.window.top_level;
+        let top = self.focused()?.window().top_level;
         let walked = |AncestryEntry { control, .. }: &AncestryEntry| {
-            Some((TopLevelApi::of(control.api())?, control.window.handle))
+            Some((TopLevelApi::of(control.api())?, control.window().handle))
         };
         let mut entries = self.entries().filter_map(walked);
         let first = entries.next();
