@@ -32,7 +32,7 @@ use self::list::{Ended, List};
 pub(crate) use self::runs::fields;
 use self::walk::{Control, Known, Stop, Walk};
 use super::text::text_of;
-use super::{Answered, Segment, Unanswered};
+use super::{Answered, FormattedRead, Segment, Unanswered};
 use crate::arena::{Held, HeldObject, Node};
 use crate::platform::{Apis, CallError, CallErrorExt as _, Platform};
 use crate::run::Found;
@@ -96,6 +96,20 @@ impl<P: Apis> Segment<'_, P> {
             end,
             char_offset,
         };
+        self.formatted_answer(node, step.unit, units, found)
+    }
+
+    /// Answers `step` from what a program read of its units and of the first
+    /// one's controls, running others for what it left.
+    pub(super) fn formatted_by_program(
+        &mut self,
+        platform: &mut Platform<P>,
+        node: &Node<P>,
+        step: &ReadTextWithFormatting,
+        read: FormattedRead<P::Range, P::Element>,
+        found: &mut Found,
+    ) -> Answered<ReaderFormattedChunks> {
+        let units = self.units_by_program(platform, node, (step.into(), step.count), read)?;
         self.formatted_answer(node, step.unit, units, found)
     }
 

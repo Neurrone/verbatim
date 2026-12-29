@@ -6,9 +6,7 @@
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::Format;
-use verbatim_protocol::peer::batch::{
-    EndEdge, Inner, ReadTextWithFormatting, ReaderFormattedChunks, StartEdge,
-};
+use verbatim_protocol::peer::batch::{EndEdge, Inner, StartEdge};
 use verbatim_protocol::peer::{AppFailure, Failure, Time};
 use verbatim_windows_calls::api::Unmade;
 use verbatim_windows_calls::api::program::{
@@ -28,7 +26,6 @@ use crate::execute::{Answered, FormattedRead, Segment, Unanswered};
 use crate::platform::{Apis, CallError, Platform};
 use crate::programs::Unread;
 use crate::programs::table::{self, Reached, TextThenFields};
-use crate::run::Found;
 use crate::text::Unit;
 use crate::values::{Told, alone, cache_for};
 
@@ -82,23 +79,9 @@ impl From<ProgramFailure> for Unfinished {
 }
 
 impl<P: Apis> Segment<'_, P> {
-    /// Answers `step` from what a program read of its units and of the first
-    /// one's controls, running others for what it left.
-    pub(in crate::execute) fn formatted_by_program(
-        &mut self,
-        platform: &mut Platform<P>,
-        node: &Node<P>,
-        step: &ReadTextWithFormatting,
-        read: FormattedRead<P::Range, P::Element>,
-        found: &mut Found,
-    ) -> Answered<ReaderFormattedChunks> {
-        let units = self.units_by_program(platform, node, (step.into(), step.count), read)?;
-        self.formatted_answer(node, step.unit, units, found)
-    }
-
     /// At most `count` units, their controls and formatting as `asked`, from what a
     /// program read of them and of the first one's, running others for what it left.
-    fn units_by_program(
+    pub(super) fn units_by_program(
         &self,
         platform: &mut Platform<P>,
         node: &Node<P>,
