@@ -29,7 +29,11 @@ Rules: [the settings and their dialog](../../books/dev/src/explanation/design/se
 - [ ] Menu item `Tools`. `nvda/source/gui/__init__.py:728`. port: the Verbatim menu.
 - [ ] Menu item `Exit` (Exit NVDA). `nvda/source/gui/__init__.py:743`. port: the Verbatim menu.
 - [ ] With its feature, the test of the old fix c60ae1e35 (settings and Exit refused while the Configuration File Error box is up).
-- [ ] The first command that uses the clipboard or opens something, in whichever phase it comes: a hung program can hold such a call, so it needs a thread other than Core's, which Dickson decides first.
+- [ ] The first command that uses the clipboard or opens something, in whichever phase it comes. A hung program can hold such a call, so each runs on a short-lived thread of Core's shell (Dickson, 2026-12-29), which is built, with a read of the clipboard's text as its one kind (`works!` in `crates/verbatim-core/src/machinery/work.rs`, `crates/verbatim-core-shell/src/held.rs`).
+  - A new kind is a row of `works!` under `held`, which says that a program can hold it and never how it is done, with its call in `held.rs`. Its answer's line holds only what Core uses. A write or an opening is one kind for the whole act, with its row in the real-API matrix.
+  - Each clipboard call opens the clipboard with a window of its own, as `crates/verbatim-win32/src/clipboard.rs` does, so that Windows refuses a second at once while one hangs.
+  - Before anything is opened: a program started from Core joins Core's job, which ends what is in it as Core ends, so the opened program would close with Core. Its thread also gives `SEE_MASK_NOASYNC`.
+  - Differences from NVDA for the parity ledger, with the first command: Verbatim goes on once the user leaves the window of a hung call; the command pressed again during one fails at once; and a result is not said once the user has left, nor after `HANDLING_DEADLINE` with no focus.
 - [ ] Before the Theme page lets users set words: an indication with several kinds, such as a link and the end of one, keeps them apart when a theme gives it words of its own, which it does not today (`crates/verbatim-speech/src/theme/presenter.rs`).
 
 ### Not applicable: NVDA's own windows

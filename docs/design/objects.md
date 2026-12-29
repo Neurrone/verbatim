@@ -261,7 +261,7 @@ Activate, as NVDA's script (1862 to 1903) runs it:
 2. When there is no point, `pointAtStart` raises `LookupError`, which the script does not catch (1878 to 1879 catch only `NotImplementedError`): nothing is said and nothing is activated. Verbatim matches it.
 3. When the object is not in the foreground (its window is not the foreground window or inside it, `window/__init__.py` 295 to 297), the default-action walk runs: each object's action name, "Activate" when reading it fails (1889 to 1892), and its action; an object with none passes to its parent; "No action" at the top (1903).
 
-The click is a new kind of `Blocking` work on Core's shell worker (books/dev/src/reference/adr/0007-the-rewrite.md, "How a feature's control flow is written"; `machinery/work.rs`), `Click(ClickAt)`, whose `ClickAt` holds the window and a point or none, and whose worker reads the foreground and `IsChild` when it runs, so the foreground is judged when the click is made. It answers `NotInForeground`, `NoPoint` (in the foreground with no point: nothing done) or `Clicked`, after moving the pointer, clicking and moving it back as NVDA does (731 to 737) (Claude, 2026-12-09). The replay's `Io` answers it from the world, as every `Blocking` kind does.
+The click is a new kind of local `Blocking` work, which Core's shell does on Core's thread, since no program can hold it (books/dev/src/reference/adr/0007-the-rewrite.md, "How a feature's control flow is written"; `machinery/work.rs`), `Click(ClickAt)`, whose `ClickAt` holds the window and a point or none, and which reads the foreground and `IsChild` when it runs, so the foreground is judged when the click is made. It answers `NotInForeground`, `NoPoint` (in the foreground with no point: nothing done) or `Clicked`, after moving the pointer, clicking and moving it back as NVDA does (731 to 737) (Claude, 2026-12-09). The replay's `Io` answers it from the world, as every `Blocking` kind does.
 
 An object has a text interface when it has a text pattern or the edit field's behaviour (`Is::EditableText`): NVDA's test is `TextInfo != NVDAObjectTextInfo` (1529), which a UI Automation element meets by its pattern (`UIA/__init__.py` 1802 to 1814). This narrows [the pending entry](../parity/review.md) "Report current object pressed again" to MSAA windows NVDA reads through its display model, which Verbatim does not build; the build rewrites that entry.
 
@@ -312,7 +312,7 @@ No fact is held twice: the review position leaves the focus record as it joins t
 | Which object is the parent, next, previous or child, and in which API | the outpost's worker running `Related` | the application's tree; each window's class, visibility, hung state and ghost; Core's standing verdicts | yes: the tree and Windows' facts read live in one step; the verdicts sent with the step, as `Ancestors`' are |
 | Whether the object reached is the committed focus | the outpost's worker running `IsOneOf` | both objects, held by the same run | yes: both in one arena, after the `Related` in the same batch; the focus cannot change while the job holds the queue |
 | Whether a window has a system menu, and the desktop's rectangle | the outpost, as a property | the window's style, read from Windows | yes, at the read |
-| Whether to click, and whether the object is in the foreground | Core's shell worker, running the click | the foreground window, the object's window | yes: both read when the click is made |
+| Whether to click, and whether the object is in the foreground | Core's shell, running the click | the foreground window, the object's window | yes: both read when the click is made |
 
 Core decides the presentation of each object, every move and every word.
 
@@ -353,8 +353,8 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 | `core.navigator` and its `NodeRef` | Core's reducer thread (`Core` is `NotSend`) | nothing | Core's thread; the drop changes Core's held view |
 | The COM object or element a navigator node names | the outpost worker that keeps it (`Keeper::Worker`, `peer/ids.rs`) | the application, in `accNavigate`, `AccessibleChildren`, the tree walker, `accDoDefaultAction` | that outpost, once `NodesHeld` leaves it out, on a thread that may block |
 | `GetWindow`, `GetWindowLong`, `IsChild`, `IsHungAppWindow`, `GhostWindowFromHungWindow` | the outpost worker running the step | nothing: none sends the application a message | |
-| The clipboard | Core's shell worker (`Cx::blocking`) | the clipboard's owner | the worker |
-| The click (`SetCursorPos`, `SendInput`, `GetForegroundWindow`, `IsChild`) | Core's shell worker (`Cx::blocking`) | nothing: none waits on the application | the worker |
+| The clipboard | a short-lived thread of Core's shell for each call, as held `Blocking` work (`machinery/work.rs`) | the clipboard's owner | that thread |
+| The click (`SetCursorPos`, `SendInput`, `GetForegroundWindow`, `IsChild`) | Core's thread, as local `Blocking` work | nothing: none waits on the application | |
 
 ## Lifetimes
 
@@ -499,7 +499,7 @@ Each recorded as (Claude, 2026-12-09), for Dickson to reverse:
 - `Related`'s probes are not kept between candidates until a measurement; the property `DesktopRect` is added; `Activate` acts on exactly its subject and Core walks the parents.
 - The navigator's record has `Unheld` for both no-navigator causes; the review row adds `FromReview` for a review position whose object is the navigator.
 - The five presentation classes become behaviours. `GenericClient` and `ClassRead`'s child count are built (Claude, 2026-12-11), and so is `Desktop`.
-- Activate's click is a new `Blocking` kind on Core's shell worker, `Click`, which judges the foreground when it runs.
+- Activate's click is a new local `Blocking` kind, `Click`, which judges the foreground when it runs.
 - `On::Navigator`, `Cx::focus_now` and `announcement::speak_object` carry a move's speech; `FocusNode::candidates` gives the focus's node to an `IsOneOf`.
 - To focus reads the caret, so that the review position is fixed there as NVDA's is.
 - The text interface of the current object's presses 2 and 3 is a text pattern or the edit field's behaviour.
