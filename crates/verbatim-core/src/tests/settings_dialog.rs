@@ -411,11 +411,7 @@ fn saves_by_key(rig: &mut Rig) -> Did {
         &UserMap::default(),
         gate,
     );
-    let press = Key {
-        speech: KeySpeech::Cancels,
-        ..Key::at(rig.now)
-    }
-    .press();
+    let press = Key::at(rig.now).speech(KeySpeech::Cancels).press();
     rig.step(Input::Pressed(press, runs))
 }
 

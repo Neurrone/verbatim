@@ -260,11 +260,7 @@ fn a_change_told_again_after_a_key_is_said_for_that_key() {
     assert_eq!(rig.pass(PUMP_MAX_DELAY), READ);
     changes(&mut rig, watch, PropertyId::Description);
     let key = KeySeq::new(9);
-    let press = Key {
-        number: 9,
-        ..Key::at(rig.now)
-    }
-    .press();
+    let press = Key::at(rig.now).number(9).press();
     rig.step(Input::Pressed(press, Resolved::Refused(Refused::Unbound)))
         .nothing();
     changes(&mut rig, watch, PropertyId::Description);

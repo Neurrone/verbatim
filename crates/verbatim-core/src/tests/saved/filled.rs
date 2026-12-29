@@ -172,11 +172,7 @@ fn a_timed_job_and_a_direct_job_holding_presses() {
 fn the_newest_press_with_its_time() {
     let make = || {
         let mut rig = Rig::with(&[APP]);
-        let press = Key {
-            number: 3,
-            ..Key::at(Time(7))
-        }
-        .press();
+        let press = Key::at(Time(7)).number(3).press();
         let unbound = Resolved::Refused(Refused::Unbound);
         rig.step(Input::Pressed(press, unbound)).nothing();
         rig
@@ -237,11 +233,7 @@ fn say_all_running_with_its_ticket_and_its_range_in_a_profile() {
     let holds = [r#""Running""#, r#""reading""#, r#""apps":{"notepad""#];
     let (mut kept, mut restored) = twins(make, &holds);
     let pressed = |rig: &mut Rig| {
-        let press = Key {
-            speech: KeySpeech::Cancels,
-            ..Key::at(rig.now)
-        }
-        .press();
+        let press = Key::at(rig.now).speech(KeySpeech::Cancels).press();
         let job = probe::Job::command("command", crate::Pressed::fixture(), |_cx, _press| async {
             Ok(())
         });

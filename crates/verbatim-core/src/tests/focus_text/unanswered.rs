@@ -113,12 +113,7 @@ fn a_program_that_stops_answering_keeps_the_focus_and_its_caret_keys() {
 fn selects(rig: &mut Rig, key: u64) -> Did {
     let gesture = GestureId::parse("kb:shift+rightarrow").expect("a gesture");
     let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
-    let press = Key {
-        number: key,
-        goes: Goes::NOW,
-        ..Key::at(rig.now)
-    }
-    .press();
+    let press = Key::at(rig.now).number(key).goes(Goes::NOW).press();
     rig.step(Input::Pressed(press, resolved))
 }
 
@@ -237,12 +232,7 @@ fn a_key_on_a_focus_with_no_node_goes_and_asks_nothing() {
 fn space(rig: &mut Rig, key: u64) -> Did {
     let gesture = GestureId::parse("kb:space").expect("a gesture");
     let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
-    let press = Key {
-        number: key,
-        goes: Goes::NOW,
-        ..Key::at(rig.now)
-    }
-    .press();
+    let press = Key::at(rig.now).number(key).goes(Goes::NOW).press();
     rig.step(Input::Pressed(press, resolved))
 }
 
@@ -329,12 +319,7 @@ fn keys_at_a_silent_program_make_one_search_that_nothing_waits_for() {
     };
     rig.heard(focus_tell(1, 1, Some(still))).nothing();
     assert_eq!(rig.decided(), ["refused Repeat"]);
-    let press = Key {
-        number: 11,
-        goes: Goes::NOW,
-        ..Key::at(rig.now)
-    }
-    .press();
+    let press = Key::at(rig.now).number(11).goes(Goes::NOW).press();
     let title = Resolved::Runs(says("title").into());
     assert_eq!(rig.step(Input::Pressed(press, title)), ["say title"]);
 

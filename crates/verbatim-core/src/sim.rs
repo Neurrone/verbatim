@@ -67,11 +67,11 @@ const fn stroke(vk: u16) -> Stroke {
 /// key that no press is held for, no modifier, which leaves speech alone.
 pub(crate) struct Key {
     /// Its number.
-    pub(crate) number: u64,
-    pub(crate) goes: Goes,
-    pub(crate) at: Time,
-    pub(crate) speech: KeySpeech,
-    pub(crate) modifier: bool,
+    number: u64,
+    goes: Goes,
+    at: Time,
+    speech: KeySpeech,
+    modifier: bool,
 }
 
 impl Key {
@@ -83,6 +83,24 @@ impl Key {
             speech: KeySpeech::Untouched,
             modifier: false,
         }
+    }
+
+    pub(crate) fn number(self, number: u64) -> Self {
+        Self { number, ..self }
+    }
+
+    pub(crate) fn goes(self, goes: Goes) -> Self {
+        Self { goes, ..self }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn speech(self, speech: KeySpeech) -> Self {
+        Self { speech, ..self }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn modifier(self, modifier: bool) -> Self {
+        Self { modifier, ..self }
     }
 
     pub(crate) fn press(self) -> Press {
@@ -102,12 +120,10 @@ pub(crate) fn held(key: u16, at: Time) -> Press {
         stroke: stroke(key),
         modifiers: Vec::new(),
     };
-    Key {
-        number: u64::from(key),
-        goes: Goes::held(held),
-        ..Key::at(at)
-    }
-    .press()
+    Key::at(at)
+        .number(u64::from(key))
+        .goes(Goes::held(held))
+        .press()
 }
 
 /// The press or release of the key `vk`, which the hook deferred.
@@ -122,11 +138,7 @@ pub(crate) fn deferred(vk: u16, pressed: bool) -> Input {
 /// A press at `at` that no key is held for, which runs `job`.
 #[must_use]
 pub fn unheld(job: Job, at: Time) -> Input {
-    let press = Key {
-        number: 9,
-        ..Key::at(at)
-    }
-    .press();
+    let press = Key::at(at).number(9).press();
     Input::Pressed(press, Resolved::Runs(job.into()))
 }
 

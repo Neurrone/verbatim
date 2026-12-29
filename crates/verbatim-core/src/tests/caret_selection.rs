@@ -109,13 +109,11 @@ fn presses(rig: &mut Rig, key: u64, modifier: bool) {
 
 /// Key `key`, a `modifier` or not, pressed, which `goes` so.
 fn pressed(rig: &mut Rig, key: u64, goes: Goes, modifier: bool) {
-    let press = Key {
-        number: key,
-        goes,
-        modifier,
-        ..Key::at(rig.now)
-    }
-    .press();
+    let press = Key::at(rig.now)
+        .number(key)
+        .goes(goes)
+        .modifier(modifier)
+        .press();
     let _ = rig.step(Input::Pressed(press, Resolved::Refused(Refused::Unbound)));
 }
 
@@ -295,11 +293,7 @@ fn a_key_the_application_has_not_had_cuts_the_words() {
         in_element(&mut element);
         let mut rig = element.0;
         if way == "command" {
-            let press = Key {
-                number: 9,
-                ..Key::at(rig.now)
-            }
-            .press();
+            let press = Key::at(rig.now).number(9).press();
             let _ = rig.step(Input::Pressed(press, runs()));
         } else {
             let held = held_by_the_hook(&rig, 8);

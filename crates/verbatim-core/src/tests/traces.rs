@@ -116,11 +116,7 @@ fn cores_own_asks_each_begin_a_trace_of_cores() {
 
 /// A key's press, which the hook named `kb:verbatim+t`.
 fn named(rig: &Rig, speech: KeySpeech) -> Press {
-    let press = Key {
-        speech,
-        ..Key::at(rig.now)
-    }
-    .press();
+    let press = Key::at(rig.now).speech(speech).press();
     press.named(raised())
 }
 

@@ -40,12 +40,10 @@ pub(super) fn run_mapped(rig: &mut Rig, command: CommandName) -> Did {
         panic!("{runs:?} runs no job");
     };
     assert_eq!(job.command(), Some(command));
-    let press = Key {
-        number: rig.now.0,
-        speech: KeySpeech::Cancels,
-        ..Key::at(rig.now)
-    }
-    .press();
+    let press = Key::at(rig.now)
+        .number(rig.now.0)
+        .speech(KeySpeech::Cancels)
+        .press();
     rig.step(Input::Pressed(press, runs))
 }
 

@@ -88,13 +88,11 @@ fn press(
     (speech, modifier): (KeySpeech, bool),
     resolved: Resolved,
 ) -> Did {
-    let press = Key {
-        number: key,
-        speech,
-        modifier,
-        ..Key::at(rig.now)
-    }
-    .press();
+    let press = Key::at(rig.now)
+        .number(key)
+        .speech(speech)
+        .modifier(modifier)
+        .press();
     rig.step(Input::Pressed(press, resolved))
 }
 

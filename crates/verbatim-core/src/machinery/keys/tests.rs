@@ -320,13 +320,11 @@ fn a_held_key_and_one_deferred_behind_it_reach_core_in_the_hooks_order() {
         stroke: stroke_at(down, place),
         modifiers: Vec::new(),
     };
-    let press = Key {
-        goes: Goes::held(back),
-        speech: KeySpeech::Cancels,
-        ..Key::at(Time(AT))
-    }
-    .press()
-    .named(raised("kb:downarrow"));
+    let press = Key::at(Time(AT))
+        .goes(Goes::held(back))
+        .speech(KeySpeech::Cancels)
+        .press()
+        .named(raised("kb:downarrow"));
     let expected = vec![Input::Pressed(press, Resolved::Refused(Refused::Described))];
     assert_eq!(inputs, format!("{expected:?}"));
     assert_eq!(
@@ -337,12 +335,10 @@ fn a_held_key_and_one_deferred_behind_it_reach_core_in_the_hooks_order() {
     let typed = event(0x41, false, true);
     let (inputs, place) = hook.key(input(typed, hold, false));
     let place = place.expect("the character is deferred behind the held key");
-    let press = Key {
-        number: 2,
-        speech: KeySpeech::Cancels,
-        ..Key::at(Time(AT))
-    }
-    .press();
+    let press = Key::at(Time(AT))
+        .number(2)
+        .speech(KeySpeech::Cancels)
+        .press();
     let expected = vec![
         Input::Pressed(press, Resolved::Refused(Refused::Unbound)),
         Input::Deferred {
@@ -375,12 +371,10 @@ fn a_masked_gesture_reaches_core_with_its_mask_behind_it() {
     let masking = |event| input(event, HoldPermit::None, true);
     let insert = event(0x2D, true, true);
     let (inputs, _) = hook.key(masking(insert));
-    let press = Key {
-        speech: KeySpeech::Cancels,
-        modifier: true,
-        ..Key::at(Time(AT))
-    }
-    .press();
+    let press = Key::at(Time(AT))
+        .speech(KeySpeech::Cancels)
+        .modifier(true)
+        .press();
     let expected = vec![Input::Pressed(press, Resolved::Refused(Refused::Passes))];
     assert_eq!(inputs, format!("{expected:?}"));
     hook.key(masking(event(0xA4, false, true)));
@@ -388,13 +382,11 @@ fn a_masked_gesture_reaches_core_with_its_mask_behind_it() {
     let (inputs, mask_at) = hook.key(masking(home));
     let mask_at = mask_at.expect("the gesture is masked");
     assert_eq!(RESOLVED.with_borrow(Clone::clone), ["kb:alt+home+verbatim"]);
-    let press = Key {
-        number: 3,
-        speech: KeySpeech::Cancels,
-        ..Key::at(Time(AT))
-    }
-    .press()
-    .named(raised("kb:verbatim+alt+home"));
+    let press = Key::at(Time(AT))
+        .number(3)
+        .speech(KeySpeech::Cancels)
+        .press()
+        .named(raised("kb:verbatim+alt+home"));
     let mask = |place, pressed| Input::Deferred {
         stroke: Stroke {
             vk: VK_MASK,
@@ -434,14 +426,12 @@ fn a_held_key_names_its_modifiers_since_a_release_can_pass_around_core() {
         stroke: stroke_at(left, place),
         modifiers: vec![Modifier::Control],
     };
-    let press = Key {
-        number: 2,
-        goes: Goes::held(held),
-        speech: KeySpeech::Cancels,
-        ..Key::at(Time(AT))
-    }
-    .press()
-    .named(raised("kb:control+leftarrow"));
+    let press = Key::at(Time(AT))
+        .number(2)
+        .goes(Goes::held(held))
+        .speech(KeySpeech::Cancels)
+        .press()
+        .named(raised("kb:control+leftarrow"));
     let expected = vec![Input::Pressed(press, Resolved::Refused(Refused::Described))];
     let around = hook.machine.on_key(KeyInput {
         core: verbatim_model::CoreResponsiveness::Unresponsive,

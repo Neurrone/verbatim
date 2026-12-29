@@ -625,13 +625,11 @@ fn a_caret_wait_keeps_idle_back_through_its_sleeps_and_passes() {
 #[test]
 fn control_pressed_during_the_wait_queues_a_cut_and_ends_nothing() {
     let mut rig = waiting();
-    let control = Key {
-        number: 2,
-        speech: crate::KeySpeech::Cancels,
-        modifier: true,
-        ..Key::at(rig.now)
-    }
-    .press();
+    let control = Key::at(rig.now)
+        .number(2)
+        .speech(crate::KeySpeech::Cancels)
+        .modifier(true)
+        .press();
     let passes = Resolved::Refused(crate::commands::Refused::Passes);
     rig.step(Input::Pressed(control, passes)).nothing();
     assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadTextWithFormatting"]);

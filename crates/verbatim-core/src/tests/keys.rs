@@ -124,11 +124,7 @@ fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
     let mut rig = Rig::with(&[APP]);
     let press = |key| {
         Input::Pressed(
-            Key {
-                number: key,
-                ..Key::at(Time(key))
-            }
-            .press(),
+            Key::at(Time(key)).number(key).press(),
             Resolved::Refused(Refused::Unbound),
         )
     };

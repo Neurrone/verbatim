@@ -350,11 +350,7 @@ fn a_results_speech_has_the_newest_key_pressed_before_it_came() {
             let asked = awaits(&mut rig, of, 0, first);
             holds(&mut rig);
             let press = |rig: &mut Rig| {
-                let press = Key {
-                    number: 9,
-                    ..Key::at(rig.now)
-                }
-                .press();
+                let press = Key::at(rig.now).number(9).press();
                 rig.step(Input::Pressed(press, Resolved::Refused(Refused::Unbound)))
                     .nothing();
             };
