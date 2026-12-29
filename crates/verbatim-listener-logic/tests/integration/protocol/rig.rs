@@ -6,6 +6,7 @@ use std::num::NonZeroU64;
 
 use std::sync::Arc;
 use verbatim_listener_logic::{Input, Listener, StartFailed};
+use verbatim_model::class::Class;
 use verbatim_model::objects::{ElementKey, MsaaIds, Probe};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{Batch, ListenerBatch, Op};
@@ -21,6 +22,7 @@ use verbatim_reader_rules::platform::Call;
 use verbatim_reader_rules::rig::{Desk, Element, MayBlock, Taken, stepping, unopened};
 use verbatim_reader_rules::role::ListenerAsks;
 use verbatim_reader_rules::run::Run;
+use verbatim_reader_rules::win_event::Hooked;
 use verbatim_reader_rules::worker::{Job, Outcome as Ran};
 use verbatim_rule_types::RulesGeneration;
 
@@ -285,7 +287,8 @@ impl Listening {
             thread: EventThread::of(41),
             at: Time(self.now),
         };
-        self.input(Input::WinEvent(tell));
+        let class = Some(Class::of("Test"));
+        self.input(Input::WinEvent(Hooked { tell, class }));
         tell
     }
 

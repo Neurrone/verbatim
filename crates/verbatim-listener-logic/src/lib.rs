@@ -7,7 +7,7 @@
 //! - The desktop's follow is one value, `Desktop`; a second is refused.
 //! - Each application heard from through UI Automation has two workers, so a stuck one holds up no other: one makes the calls for its events, the other reads its elements for Core. A plain-slot worker, tied to no application and never closed, runs every batch that reads a window as NVDA's plain `Window`, with calls to Windows alone, so a hung application cannot hold it.
 //! - Core is told of a process, by its key and its name, before its first event, and of a window's owner before the first event or answer that names the window. The listener keeps one record per process id and is never told an exit by a read; Core tells it a run's exit, and it forgets the record only if it is that run.
-//! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window: Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
+//! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window but its class: those by the class are rules, which the root judges, as the check of a UI Automation event does before its other calls. Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
 //! - It reads only elements it was told of: a batch that names none is refused. A UI Automation event from a hung window is dropped and reported as `HungWindow`.
 //! - Its root has a stage before its rules, which takes them and a recording's messages alone, and one after: it hears nothing without rules, since setting the desktop's hooks, and then registering for UI Automation, is what it does as they come. Each event is told with the generation of the rules the root had as it took the event, and an event's check holds those rules itself, so one that waits behind a stuck check keeps them.
 //! - Its root's part, written only by its `Saves::saved`, which pairs the root's own quiet token with its save, holds the listener with its rules, which of them Core knows it uses, its probes and its desktop's `WinEvent` hooks, which the event thread sets once; neither the root nor the listener has a `Serialize` of its own, and neither is quiet until those hooks are set.
@@ -46,8 +46,7 @@ use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
     Answer, Ask, CancelReason, EventKind, FromListener, HungTell, ListenerAsk, ListenerResult,
     ListenerTell, Outcome as Ending, ProcessKey, Program, ReaderChecked, ReaderTold,
-    ReaderUiaFocusTell, ReaderUiaTell, RequestNumber, Spent, Time, ToListener, WinEventTell,
-    Worked,
+    ReaderUiaFocusTell, ReaderUiaTell, RequestNumber, Spent, Time, ToListener, Worked,
 };
 use verbatim_reader_rules::arena::Lent;
 use verbatim_reader_rules::crew::{Retired, Slot, WorkerId};
@@ -59,9 +58,12 @@ use verbatim_reader_rules::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules::role::ListenerAsks;
 use verbatim_reader_rules::run::Run;
 use verbatim_reader_rules::saved::{NotQuiet, Quiet, Scoped};
-use verbatim_reader_rules::win_event::DesktopHook;
+use verbatim_reader_rules::win_event::{DesktopHook, Hooked};
 use verbatim_reader_rules::worker::{Completed, Job, Outcome};
-use verbatim_rule_types::{ListenerRules, RulesGeneration, RulesInUse};
+use verbatim_rule_matcher::{
+    Answer as FactAnswer, EarlyEvent, EarlyWindow, WindowJudge, WindowOutcome,
+};
+use verbatim_rule_types::{Applications, ListenerRules, RulesGeneration, RulesInUse};
 
 /// How many of an application's reading workers may be abandoned to calls
 /// that never return.
@@ -82,9 +84,9 @@ pub enum Input<E: Debug> {
     Registered(Call<()>),
     /// A UI Automation event.
     Heard(Heard<E>),
-    /// A `WinEvent` the hook kept, told at once: Core's drain reads its
-    /// window.
-    WinEvent(WinEventTell),
+    /// A `WinEvent` the hook kept, told at once unless a rule refuses it:
+    /// Core's drain reads its window.
+    WinEvent(Hooked),
     /// Its desktop's hooks are set: these.
     HooksSet(Vec<DesktopHook>),
 }
@@ -268,16 +270,54 @@ impl<E: Clone + Debug> Listener<E> {
                 return Err(StartFailed);
             }
             Input::Heard(heard) => self.heard(heard),
-            // Every `WinEvent` the hook keeps is told, its window's facts,
-            // run, hang and ignored process Core's drain's to read.
-            Input::WinEvent(tell) => {
-                self.tell(self.rules.generation, ListenerTell::WinEvent(tell));
+            // Every `WinEvent` the hook keeps and no rule refuses is told, its
+            // window's facts, run, hang and ignored process Core's drain's to
+            // read.
+            Input::WinEvent(hooked) => {
+                if !self.refuses(&hooked) {
+                    self.tell(self.rules.generation, ListenerTell::WinEvent(hooked.tell));
+                }
             }
             Input::HooksSet(hooks) => self.hooked(hooks),
         }
         self.tell_rules_in_use();
         self.go_on();
         Ok(self.reader.finish())
+    }
+
+    /// Whether a rule refuses a `WinEvent`, by the real class the hook read and
+    /// what the event itself says, with no call. One that a rule cannot decide
+    /// by those is told: the program is not known here, nor any other fact of
+    /// the window, so `Core::supported` lets no rule ask for them.
+    fn refuses(&self, hooked: &Hooked) -> bool {
+        let refusals = &self.rules.refusals;
+        let refusals = refusals
+            .iter()
+            .filter(|refusal| refusal.programs == Applications::Any);
+        let mut refusals = refusals.map(|refusal| &refusal.rule).peekable();
+        if refusals.peek().is_none() {
+            return false;
+        }
+        let Some(happened) = hooked.happened() else {
+            return false;
+        };
+        let event = EarlyEvent {
+            happened: &happened,
+            window: hooked
+                .class
+                .as_ref()
+                .map_or(EarlyWindow::NotAsked, EarlyWindow::Raw),
+            texts: &[],
+        };
+        let judge = WindowJudge {
+            rules: std::iter::empty(),
+            windows_build: FactAnswer::Unreadable,
+            version: None,
+        };
+        matches!(
+            judge.refusal(event, refusals),
+            WindowOutcome::Judged(Some(_))
+        )
     }
 
     /// Tells Core which rules it uses as that changes, behind each event the
@@ -612,6 +652,9 @@ impl<E: Clone + Debug> Listener<E> {
             keyboard_focus,
             kept,
         } = checked;
+        if let CheckedElement::Refused(element) = element {
+            return self.reader.crew.release(slot, vec![element]);
+        }
         // Judged before its element is kept, so that no element is kept for
         // a message not sent.
         let passes = !self.ignored.contains(&about.process) && !self.root_ignored(&window);
@@ -631,9 +674,9 @@ impl<E: Clone + Debug> Listener<E> {
         // A progress bar's change is spoken from what came with it.
         let element = match element {
             CheckedElement::Placed(lent) if about.kind() != EventKind::UiaProgress => Ok(lent),
-            element @ (CheckedElement::Placed(_) | CheckedElement::Unplaced(_)) => {
-                Err(element.into_element())
-            }
+            element @ (CheckedElement::Placed(_)
+            | CheckedElement::Unplaced(_)
+            | CheckedElement::Refused(_)) => Err(element.into_element()),
         };
         let reading = workers.reading;
         // One released since is no one's last focus.

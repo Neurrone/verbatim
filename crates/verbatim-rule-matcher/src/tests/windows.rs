@@ -140,6 +140,7 @@ fn a_window_near_is_asked_for_only_where_a_rule_needs_it() {
     let start = Name::of("Start");
     let asked = |parent, top_level| {
         WindowOutcome::Open(OpenWindow {
+            window: false,
             parent,
             top_level,
             version: false,

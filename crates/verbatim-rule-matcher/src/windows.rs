@@ -51,7 +51,13 @@ impl SeenClass {
 
 /// What must be known of a window before its rules decide.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is asked for or not, whatever the others are"
+)]
 pub struct OpenWindow {
+    /// The window itself, where only an event is known.
+    pub window: bool,
     /// Its parent.
     pub parent: bool,
     /// The top-level window it is in.
@@ -83,9 +89,9 @@ pub struct WindowJudge<'a, R> {
 }
 
 /// A window by itself, which is no control that another is told from.
-type OneWindow = Table<(), ()>;
+pub(crate) type OneWindow = Table<(), ()>;
 
-fn text(class: &class::Class) -> Answer<String> {
+pub(crate) fn text(class: &class::Class) -> Answer<String> {
     match class.name() {
         Some(name) => Answer::Is(name.to_owned()),
         None => Answer::Unreadable,
@@ -109,8 +115,13 @@ fn part<'a>(class: &'a str, part: &ClassPart) -> Option<&'a str> {
 }
 
 impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
+    /// A table with no window yet.
+    pub(crate) fn empty(&self) -> OneWindow {
+        Table::new(self.windows_build, |()| Vec::new(), |(), ()| false, None)
+    }
+
     fn table(&self, window: RawWindow<'_>) -> (OneWindow, ControlNumber) {
-        let mut table = Table::new(self.windows_build, |()| Vec::new(), |(), ()| false, None);
+        let mut table = self.empty();
         let own = table.control(());
         table.tell(own, Told::RawWindowClass(text(window.class)));
         let id = window.control_id.map_or(Answer::Unreadable, Answer::Is);
@@ -188,6 +199,33 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
         parent: Near<'_>,
         top_level: Near<'_>,
     ) -> WindowOutcome<Option<Backend>> {
+        let (table, own) = match self.seen_table(window, seen, parent, top_level) {
+            WindowOutcome::Judged(told) => told,
+            WindowOutcome::Open(open) => return WindowOutcome::Open(open),
+        };
+        for wanted in [Backend::Uia, Backend::Msaa] {
+            let reads = |rule: &'a WindowRule| match rule {
+                WindowRule::ReadWith { backend, .. } => (*backend == wanted).then_some(()),
+                WindowRule::TakePart { .. } | WindowRule::Rename { .. } => None,
+            };
+            match self.any((&table, own), reads) {
+                WindowOutcome::Judged(false) => {}
+                WindowOutcome::Judged(true) => return WindowOutcome::Judged(Some(wanted)),
+                WindowOutcome::Open(open) => return WindowOutcome::Open(open),
+            }
+        }
+        WindowOutcome::Judged(None)
+    }
+
+    /// A table with the window, seen as `seen`, and those beside it that were
+    /// asked for.
+    pub(crate) fn seen_table(
+        &self,
+        window: RawWindow<'_>,
+        seen: &SeenClass,
+        parent: Near<'_>,
+        top_level: Near<'_>,
+    ) -> WindowOutcome<(OneWindow, ControlNumber)> {
         let (mut table, own) = self.table(window);
         let class = match seen.name() {
             Some(class) => Answer::Is(class.to_owned()),
@@ -214,18 +252,7 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
             }
             WindowOutcome::Open(open) => return WindowOutcome::Open(open),
         }
-        for wanted in [Backend::Uia, Backend::Msaa] {
-            let reads = |rule: &'a WindowRule| match rule {
-                WindowRule::ReadWith { backend, .. } => (*backend == wanted).then_some(()),
-                WindowRule::TakePart { .. } | WindowRule::Rename { .. } => None,
-            };
-            match self.any((&table, own), reads) {
-                WindowOutcome::Judged(false) => {}
-                WindowOutcome::Judged(true) => return WindowOutcome::Judged(Some(wanted)),
-                WindowOutcome::Open(open) => return WindowOutcome::Open(open),
-            }
-        }
-        WindowOutcome::Judged(None)
+        WindowOutcome::Judged((table, own))
     }
 
     /// Whether one of the rules `is_one` picks applies.
@@ -273,8 +300,9 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
 }
 
 impl OpenWindow {
-    const fn and(self, other: Self) -> Self {
+    pub(crate) const fn and(self, other: Self) -> Self {
         Self {
+            window: self.window || other.window,
             parent: self.parent || other.parent,
             top_level: self.top_level || other.top_level,
             version: self.version || other.version,
@@ -282,12 +310,13 @@ impl OpenWindow {
     }
 }
 
-/// What a rule on a window left open. Every other fact of a window is told
-/// before it is judged.
-fn open(questions: impl Iterator<Item = Question>) -> OpenWindow {
+/// What a rule on a window, or a refusal by one, left open. Every other fact is
+/// told before it is judged.
+pub(crate) fn open(questions: impl Iterator<Item = Question>) -> OpenWindow {
     let mut open = OpenWindow::default();
     for question in questions {
         match question {
+            Question::Fact(_, Ask::RawWindowClass | Ask::WindowClass) => open.window = true,
             Question::Fact(_, Ask::ParentWindowClass) => open.parent = true,
             Question::Fact(_, Ask::TopLevelWindowClass) => open.top_level = true,
             Question::Fact(_, Ask::ApplicationVersion) => open.version = true,

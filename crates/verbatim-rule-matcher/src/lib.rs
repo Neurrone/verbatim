@@ -43,6 +43,9 @@
 //! - **Every rule on a window is judged by one function,** [`WindowJudge`], in the
 //!   readers and in Core: the classes seen, then the interface. A [`SeenClass`]
 //!   is made there alone.
+//! - **A refusal that the listener judges** is told what is known of the event and
+//!   its window, and says what it still needs of the window, or that nothing does
+//!   ([`WindowJudge::refusal`]).
 //! - **An installed rule's name of a class is compared with the real one too,**
 //!   so that no later renaming breaks it.
 
@@ -60,6 +63,7 @@
     )
 )]
 
+mod early;
 mod holds;
 mod judging;
 mod question;
@@ -83,6 +87,7 @@ use judging::Judging;
 use table::Known;
 use truth::{OpenSoFar, Paths, Truth};
 
+pub use early::{EarlyEvent, EarlyWindow, is_of};
 pub use question::{ControlNumber, Many, NamedBy, Question, Questions, Way};
 pub use table::{Answer, Ask, Class, End, NamedChild, Table, Told};
 pub use windows::{Near, OpenWindow, RawWindow, SeenClass, WindowJudge, WindowOutcome};

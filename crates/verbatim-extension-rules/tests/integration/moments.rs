@@ -468,7 +468,6 @@ fn the_ported_rules_read_what_the_design_says() {
             &["previous", "ancestor as the focus"],
         ),
         // Judged in the listener, or by what the event carries.
-        ("terminal-notifications", &[]),
         ("list-view-unfocused-state-change", &[]),
         ("desktop-background-is-silent", &[]),
     ];

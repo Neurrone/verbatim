@@ -21,6 +21,7 @@ use crate::raw::{
 };
 use crate::refusal::{Parsed, Refused, Report};
 use crate::sections::Heading;
+use crate::support::Needed;
 
 /// The place of a section inside a match, and the form to write in its stead,
 /// which takes no other line; `None` for any other section.
@@ -231,6 +232,9 @@ impl<'s> RuleParser<'_, 's> {
                  or activity; {NOT_COUNTED}"
             );
             self.report.refuse("match", reason);
+        }
+        if !self.is_any {
+            self.report.needs("match", Needed::Program);
         }
         let origin = self.report.origin;
         let moments = rule.as_ref().ok().map(|rule| rule.moments(origin));

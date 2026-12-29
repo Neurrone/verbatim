@@ -3,20 +3,29 @@
 
 use verbatim_rule_types::{
     ClassFact, EarlyRefusal, EarlyText, Event, EventAction, EventFact, EventRule, EventRuleFact,
-    Matcher, MsaaEarlyFact, ObjectFact, OneOrMore, Origin, RuleFact, Text, UiaEarlyFact,
-    UiaElementKind, WindowFact,
+    Matcher, MsaaEarlyFact, MsaaKind, ObjectFact, OneOrMore, Origin, RuleFact, Text, UiaEarlyFact,
+    UiaElementKind, UiaKind, WindowFact,
 };
 
 /// The rule as the listener judges it, or `None` for one that Core judges: any
 /// but a built-in refusal, and one that tests more than the listener has for
 /// each of its events. So a rule is judged whole in one place: one for both
-/// interfaces that names more than classes is Core's.
+/// interfaces that names more than classes is Core's, and one for the foreground
+/// of a window read through UI Automation alone.
 #[must_use]
 pub fn early_refusal(rule: &EventRule, origin: Origin) -> Option<EarlyRefusal> {
     let EventAction::Refuse(events) = &rule.action else {
         return None;
     };
     if origin != Origin::BuiltIn {
+        return None;
+    }
+    // Windows tells of the window in front, by one event whichever interface
+    // reads it, which the listener does not know.
+    let is_foreground = |event| events.iter().any(|each| *each == event);
+    if is_foreground(Event::Uia(UiaKind::Foreground))
+        && !is_foreground(Event::Msaa(MsaaKind::Foreground))
+    {
         return None;
     }
     let Some(when) = &rule.when else {

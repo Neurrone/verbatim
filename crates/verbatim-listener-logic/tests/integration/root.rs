@@ -10,6 +10,7 @@ use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_listener_logic::{Input, Listener};
 use verbatim_model::Pid;
 use verbatim_model::WindowHandle;
+use verbatim_model::class::Class;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::ToUnstartedListener;
 use verbatim_protocol::peer::end::ReaderEnd;
@@ -21,6 +22,7 @@ use verbatim_reader_rules::platform::CallError;
 use verbatim_reader_rules::rig::Element;
 use verbatim_reader_rules::role::ListenerAnswer;
 use verbatim_reader_rules::shell::{Root, ShellInput, Stop, Unstepped};
+use verbatim_reader_rules::win_event::Hooked;
 use verbatim_rule_types::ListenerRules;
 use verbatim_windows_calls::api::At;
 
@@ -142,10 +144,76 @@ fn an_event_names_its_rules() {
         object: -4,
         child: 0,
     };
-    let event = fixtures::win(WinEvent::Focus, ids);
-    let told = listener.step(Input::WinEvent(event), NOW).unwrap();
+    let hooked = Hooked {
+        tell: fixtures::win(WinEvent::Focus, ids),
+        class: None,
+    };
+    let told = listener.step(Input::WinEvent(hooked), NOW).unwrap();
     assert!(
         text(&told).contains("Event { rules: RulesGeneration(3)"),
         "{told:?}"
     );
+}
+
+/// The root refuses a `WinEvent` by its window's real class and its ids, for
+/// every program: Core is told nothing of it. One a rule cannot decide so, for
+/// some programs alone or by another window's class, is told, as is one whose
+/// window was not read.
+#[test]
+fn the_root_refuses_an_event_by_its_class_and_ids() {
+    let class = |window: &str, name: &str| serde_json::json!({"Fact": {"Class": {"Is": [window, [{"Is": [name]}]]}}});
+    let refusal = |programs: serde_json::Value, when: serde_json::Value| {
+        serde_json::json!({
+            "programs": programs,
+            "rule": {
+                "module": "Test",
+                "id": "a",
+                "rule": {"ByMsaa": {"kinds": ["Focus", "MenuStart"], "when": when}},
+            },
+        })
+    };
+    let numbered = serde_json::json!({"All": [
+        class("Raw", "Grid"),
+        {"Fact": {"ObjectId": [{"AtLeast": 1}]}},
+    ]});
+    let refusals = serde_json::json!([
+        refusal("Any".into(), numbered),
+        refusal(
+            serde_json::json!({"Programs": {"names": ["word"], "sleep_mode": false}}),
+            class("Raw", "Pear"),
+        ),
+        refusal("Any".into(), class("Parent", "Basket")),
+    ]);
+    let held = ListenerRules {
+        refusals: serde_json::from_value(refusals).expect("refusals"),
+        ..rules()
+    };
+    let (mut listener, _) = Listener::<Element>::new(ignored(), held);
+    let mut is_told = |event, class: Option<&str>, object| {
+        let ids = MsaaIds {
+            window: WindowHandle::of::<9>(),
+            object,
+            child: 0,
+        };
+        let hooked = Hooked {
+            tell: fixtures::win(event, ids),
+            class: class.map(Class::of),
+        };
+        let did = listener.step(Input::WinEvent(hooked), NOW).unwrap();
+        !did.is_empty()
+    };
+    assert!(!is_told(WinEvent::Focus, Some("Grid"), 1));
+    // A popup's start is a menu's.
+    assert!(!is_told(WinEvent::PopupStart, Some("Grid"), 3));
+    for (event, class, object) in [
+        (WinEvent::Focus, Some("Grid"), -4),
+        (WinEvent::NameChange, Some("Grid"), 1),
+        (WinEvent::Focus, Some("Pear"), 1),
+        (WinEvent::Focus, None, 1),
+    ] {
+        assert!(
+            is_told(event, class, object),
+            "{event:?} {class:?} {object}"
+        );
+    }
 }

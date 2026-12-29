@@ -80,8 +80,8 @@ fn each_win_event_kept_or_dropped_writes_one_line_under_its_trace() {
     let (handed, kept) = std::sync::mpsc::channel();
     let hearing: Hearing<Listened<Element>> = Hearing::new(
         std::sync::Arc::new(move |heard| {
-            if let Listened::WinEvent(tell) = heard {
-                let _ = handed.send(tell.trace);
+            if let Listened::WinEvent(hooked) = heard {
+                let _ = handed.send(hooked.tell.trace);
             }
         }),
         TRACE.origin(),

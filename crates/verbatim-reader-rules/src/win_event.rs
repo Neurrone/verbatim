@@ -1,14 +1,17 @@
 //! The `WinEvent` hook's filter, in neutral code: the event each raw
-//! `WinEvent` is told as, which events NVDA's early filters drop and the
-//! object an event is delivered on; and the listener's hooks, each set
+//! `WinEvent` is told as, which events NVDA's tests before any window's class
+//! drop and the object an event is delivered on; and the listener's hooks, each set
 //! through the recorded API with a sink that runs the filter there. The
 //! filter's reads go through `WindowsApi`, recorded live and answered from
 //! a recording in replay, so one copy of each rule runs live and replayed.
 
 use verbatim_log::{self as log, Category};
+use verbatim_model::class::Class;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::{EventThread, Time, WinEvent as Told, WinEventTell};
+use verbatim_rule_matcher::Happened;
+use verbatim_rule_types::MsaaKind;
 use verbatim_windows_calls::api::{
     ClockApi, Held, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink, WindowsApi,
     Witnessed,
@@ -89,11 +92,65 @@ pub struct RawWinEvent {
     pub id_child: i32,
 }
 
-/// Whether `class` is Program Manager's or the taskbar's, whose foreground
-/// events NVDA never takes for a foreground change.
-#[must_use]
-pub fn is_shell_foreground_class(class: &str) -> bool {
-    matches!(class, "Progman" | "Shell_TrayWnd")
+/// A `WinEvent` a hook of the listener's kept, as it hands it to the root,
+/// which judges the refusals of the rules by it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Hooked {
+    /// What Core is told, unless a rule refuses it.
+    pub tell: WinEventTell,
+    /// Its window's real class, `None` for a destroy, whose window is not read.
+    pub class: Option<Class>,
+}
+
+impl Hooked {
+    /// What the rules know of it, `None` for a kind that no rule can name.
+    #[must_use]
+    pub const fn happened(&self) -> Option<Happened> {
+        let kind = match self.tell.event {
+            Told::Focus => MsaaKind::Focus,
+            Told::Foreground => MsaaKind::Foreground,
+            Told::MenuStart | Told::PopupStart => MsaaKind::MenuStart,
+            Told::MenuEnd | Told::PopupEnd => MsaaKind::MenuEnd,
+            Told::Alert => MsaaKind::Alert,
+            Told::NameChange => MsaaKind::NameChange,
+            Told::ValueChange => MsaaKind::ValueChange,
+            Told::StateChange => MsaaKind::StateChange,
+            Told::DescriptionChange => MsaaKind::DescriptionChange,
+            Told::Selection => MsaaKind::Selection,
+            Told::SelectionAdd => MsaaKind::SelectionAdd,
+            Told::SelectionRemove => MsaaKind::SelectionRemove,
+            Told::SelectionWithin => MsaaKind::SelectionWithin,
+            Told::Show => MsaaKind::Show,
+            Told::Hide => MsaaKind::Hide,
+            Told::Destroy => MsaaKind::Destroy,
+            Told::LiveRegionChange => MsaaKind::LiveRegionChange,
+            Told::DesktopSwitch { .. }
+            | Told::ScrollingStart
+            | Told::SwitchEnd
+            | Told::SystemCaret
+            | Told::Ia2CaretMoved
+            | Told::Ia2DocumentLoadComplete
+            | Told::Ia2AttributeChanged
+            | Told::Ia2PageChanged
+            | Told::ConsoleCaret
+            | Told::ConsoleUpdateRegion
+            | Told::ConsoleUpdateSimple
+            | Told::ConsoleUpdateScroll
+            | Told::ConsoleLayout => return None,
+        };
+        let ids = self.tell.ids;
+        // A rule knows a window's own object as its client's.
+        let object_id = if matches!(self.tell.event, Told::Destroy) {
+            objid::CLIENT
+        } else {
+            ids.object
+        };
+        Some(Happened::Msaa {
+            kind,
+            object_id,
+            child_id: ids.child,
+        })
+    }
 }
 
 /// The `WinEvent`s the listener hooks, each by its raw id with the event it
@@ -175,13 +232,13 @@ pub trait HookReads {
     /// [`Missed`] for a replayed read the recording lacks, which stops the
     /// filter.
     fn desktop(&mut self) -> Read<Option<WindowHandle>>;
-    /// The window's class, empty for none.
+    /// The window's class.
     ///
     /// # Errors
     ///
     /// [`Missed`] for a replayed read the recording lacks, which stops the
     /// filter.
-    fn class(&mut self, window: WindowHandle) -> Read<String>;
+    fn class(&mut self, window: WindowHandle) -> Read<Class>;
     /// Whether the input desktop can be opened: the user's, not a secure
     /// one.
     ///
@@ -199,17 +256,19 @@ pub trait HookReads {
 /// alone, the one NVDA acts on (`processDestroyWinEvent`,
 /// `IAccessibleHandler/__init__.py` 911 to 940); a window's own object
 /// taken as its client's; no window, or a gone window of an end, taken as
-/// the desktop, and any other gone window's event dropped; then the drops
-/// by the window's class: Excel's proxied UI Automation events, the IME
-/// candidate window's menu events, Program Manager's and the taskbar's
-/// foreground, and Windows Live Messenger's hidden window. `None` for an
-/// event dropped, or of an id the listener does not hook. Every other fact
-/// of the window is Core's drain's to read.
+/// the desktop, and any other gone window's event dropped. `None` for an
+/// event dropped, or of an id the listener does not hook. The window's class
+/// goes with it, `None` for a destroy: NVDA's drops by it are rules, which the
+/// listener's root judges ([`Hooked`]). Every other fact of the window is
+/// Core's drain's to read.
 ///
 /// # Errors
 ///
 /// A read's [`Missed`], which ends the filter at that read.
-pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Read<Option<(Told, MsaaIds)>> {
+pub fn listened(
+    raw: RawWinEvent,
+    reads: &mut impl HookReads,
+) -> Read<Option<(Told, MsaaIds, Option<Class>)>> {
     let RawWinEvent {
         event,
         hwnd,
@@ -235,7 +294,7 @@ pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Read<Option<(To
         };
         return Ok(window
             .filter(|_| own)
-            .map(|window| (Told::Destroy, ids(window))));
+            .map(|window| (Told::Destroy, ids(window), None)));
     }
     let object = if own { objid::CLIENT } else { id_object };
     let ends = matches!(
@@ -255,20 +314,6 @@ pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Read<Option<(To
         },
     };
     let class = reads.class(window)?;
-    let menu = matches!(
-        event,
-        EVENT_SYSTEM_MENUSTART
-            | EVENT_SYSTEM_MENUEND
-            | EVENT_SYSTEM_MENUPOPUPSTART
-            | EVENT_SYSTEM_MENUPOPUPEND
-    );
-    let dropped = (class == "EXCEL7" && object > 0)
-        || (class == "Microsoft.IME.UIManager.CandidateWindow.Host" && menu)
-        || (event == EVENT_SYSTEM_FOREGROUND && is_shell_foreground_class(&class))
-        || class == "MSNHiddenWindowClass";
-    if dropped {
-        return Ok(None);
-    }
     let told = if let Told::DesktopSwitch { .. } = told {
         Told::DesktopSwitch {
             input_desktop_open: reads.input_desktop_opens()?,
@@ -281,7 +326,7 @@ pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Read<Option<(To
         object,
         child: id_child,
     };
-    Ok(Some((told, ids)))
+    Ok(Some((told, ids, Some(class))))
 }
 
 /// What a sink of the listener's hooks hands the root of `callback`, which
@@ -295,7 +340,7 @@ pub(crate) fn hooked_tell<A: WindowsApi + ClockApi + Witnessed>(
     api: &mut A,
     callback: MsaaCallback,
     trace: TraceId,
-) -> Option<WinEventTell> {
+) -> Option<Hooked> {
     let MsaaCallback::WinEvent {
         event,
         window,
@@ -310,14 +355,15 @@ pub(crate) fn hooked_tell<A: WindowsApi + ClockApi + Witnessed>(
         id_object: object,
         id_child: child,
     };
-    let (told, ids) = listened(raw, &mut ApiReads::new(api)).ok()??;
-    Some(WinEventTell {
+    let (told, ids, class) = listened(raw, &mut ApiReads::new(api)).ok()??;
+    let tell = WinEventTell {
         event: told,
         ids,
         thread: EventThread::of(thread),
         at: Time(api.now().ok()?),
         trace,
-    })
+    };
+    Some(Hooked { tell, class })
 }
 
 /// Why the listener's hooks could not be set.
@@ -442,10 +488,10 @@ impl<A: WindowsApi> HookReads for ApiReads<'_, A> {
         self.api.desktop().map_err(Into::into)
     }
 
-    fn class(&mut self, window: WindowHandle) -> Read<String> {
+    fn class(&mut self, window: WindowHandle) -> Read<Class> {
         let class = self.api.class_name(&window).map_err(Into::<Missed>::into)?;
         Ok(match class {
-            Ok(class) => class.lossy(),
+            Ok(class) => Class::of(class.lossy()),
             // A window whose class Windows does not give, one gone, has
             // none, as NVDA's `getClassName` gives an empty name.
             Err(code) => {
@@ -454,7 +500,7 @@ impl<A: WindowsApi> HookReads for ApiReads<'_, A> {
                     code,
                     "a window's class could not be read, taken as none"
                 );
-                String::new()
+                Class::Unnamed
             }
         })
     }

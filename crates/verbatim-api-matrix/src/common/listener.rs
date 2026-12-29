@@ -14,6 +14,7 @@ use verbatim_reader_rules::event::{Heard, Listened};
 use verbatim_reader_rules::registration::Asked;
 use verbatim_reader_rules::role::ListenerAnswer;
 use verbatim_reader_rules::shell::Item;
+use verbatim_reader_rules::win_event::Hooked;
 use verbatim_recording::recorder::testing::by;
 use verbatim_win32::threads::Mta;
 
@@ -99,7 +100,7 @@ impl Listener {
         count: usize,
     ) -> Vec<WinEventTell> {
         self.next(count, |heard| match heard {
-            Listened::WinEvent(tell)
+            Listened::WinEvent(Hooked { tell, .. })
                 if windows.contains(&tell.ids.window) && kinds.contains(&tell.event.kind()) =>
             {
                 Some(tell)
@@ -136,7 +137,7 @@ impl Listener {
         }
         let left = std::cell::RefCell::new(Vec::new());
         self.next(1, |heard| {
-            let Listened::WinEvent(tell) = heard else {
+            let Listened::WinEvent(Hooked { tell, .. }) = heard else {
                 return None;
             };
             let last = (EventKind::Alert, marked, LAST);
@@ -168,7 +169,7 @@ impl Listener {
         let thread = verbatim_win32::window::window_thread(isize::from(window));
         let thread = EventThread::Known(thread.expect("the window has a thread"));
         self.next(count, |heard| match heard {
-            Listened::WinEvent(tell)
+            Listened::WinEvent(Hooked { tell, .. })
                 if tell.thread == thread && kinds.contains(&tell.event.kind()) =>
             {
                 Some(tell)
@@ -231,7 +232,9 @@ impl Listener {
             });
             came.push(match &heard {
                 Listened::HooksSet(_) => "the hooks set".to_owned(),
-                Listened::WinEvent(tell) => format!("{:?} of {:?}", tell.event.kind(), tell.ids),
+                Listened::WinEvent(Hooked { tell, .. }) => {
+                    format!("{:?} of {:?}", tell.event.kind(), tell.ids)
+                }
                 Listened::Uia(heard) => {
                     format!(
                         "{:?} of process {:?}",

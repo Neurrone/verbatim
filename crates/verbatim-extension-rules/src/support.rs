@@ -44,6 +44,9 @@ pub struct Judges {
     pub relatives: BTreeSet<Relative>,
     /// Whether it may ask of the committed focus.
     pub current_focus: bool,
+    /// Whether the program is known there, so that a rule of a module for some
+    /// programs alone is judged.
+    pub programs: bool,
 }
 
 impl Supported {
@@ -75,6 +78,7 @@ impl Supported {
                 .chain([Relative::Ancestor, Relative::Child, Relative::ActiveChild])
                 .collect(),
             current_focus: true,
+            programs: true,
         };
         Self {
             judged: moments.map(|moment| (moment, judges.clone())).collect(),
@@ -91,6 +95,8 @@ impl Supported {
 pub(crate) enum Needed {
     Action(Action),
     Used(Used),
+    /// The program of what it is judged for.
+    Program,
 }
 
 impl From<Action> for Needed {
@@ -113,6 +119,7 @@ impl Judges {
             Needed::Used(Used::Pattern(pattern)) => self.patterns.contains(&pattern),
             Needed::Used(Used::Relative(relative)) => self.relatives.contains(&relative),
             Needed::Used(Used::CurrentFocus) => self.current_focus,
+            Needed::Program => self.programs,
         }
     }
 }
@@ -128,6 +135,7 @@ impl Needed {
             Self::Used(Used::Pattern(pattern)) => pattern.name(),
             Self::Used(Used::Relative(relative)) => relative.name(),
             Self::Used(Used::CurrentFocus) => "current-focus",
+            Self::Program => "applications",
         }
     }
 }
@@ -143,10 +151,12 @@ impl Report<'_> {
     pub(crate) fn refuse_unsupported(&mut self, moments: Option<&[Moment]>) {
         for (path, needed) in std::mem::take(&mut self.needed) {
             let judged = &self.supported.judged;
-            let is_somewhere = judged.values().any(|judges| judges.has(needed));
+            // Where nothing is judged, what the rule itself asks for says so.
+            let is_program = needed == Needed::Program;
+            let is_somewhere = is_program || judged.values().any(|judges| judges.has(needed));
             let lacking = moments.unwrap_or_default().iter().find(|moment| {
                 let judges = judged.get(moment);
-                !judges.is_some_and(|judges| judges.has(needed))
+                !judges.map_or(is_program, |judges| judges.has(needed))
             });
             let why = match lacking {
                 _ if !is_somewhere => NOT_YET.to_owned(),

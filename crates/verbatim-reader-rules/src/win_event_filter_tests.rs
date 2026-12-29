@@ -83,10 +83,10 @@ impl HookReads for Desk {
         Ok(self.desktop)
     }
 
-    fn class(&mut self, window: WindowHandle) -> Read<String> {
+    fn class(&mut self, window: WindowHandle) -> Read<Class> {
         self.made.push("class");
         let class = self.windows.iter().find(|(each, _)| *each == window);
-        Ok(class.map_or_else(String::new, |(_, class)| (*class).to_owned()))
+        Ok(class.map_or(Class::Unnamed, |(_, class)| Class::of(*class)))
     }
 
     fn input_desktop_opens(&mut self) -> Read<bool> {
@@ -121,7 +121,8 @@ fn heard(
         id_object,
         id_child,
     };
-    listened(raw, reads).expect("the scripted reads never miss")
+    let kept = listened(raw, reads).expect("the scripted reads never miss");
+    kept.map(|(told, ids, _)| (told, ids))
 }
 
 const fn ids(window: WindowHandle, object: i32, child: i32) -> MsaaIds {
@@ -129,46 +130,6 @@ const fn ids(window: WindowHandle, object: i32, child: i32) -> MsaaIds {
         window,
         object,
         child,
-    }
-}
-
-/// NVDA's drops by the window's class
-/// (`IAccessibleHandler/internalWinEventHandler.py` 137 to 170), each
-/// beside an event it keeps: Excel's custom objects, the IME candidate
-/// window's menu events, Program Manager's and the taskbar's foreground,
-/// and Windows Live Messenger's hidden window.
-#[test]
-fn the_hook_drops_by_the_windows_class_as_nvda_does() {
-    let client = (objid::CLIENT, CHILDID_SELF);
-    let ime = "Microsoft.IME.UIManager.CandidateWindow.Host";
-    let cases = [
-        ("EXCEL7", EVENT_OBJECT_NAMECHANGE, (3, 0), false),
-        ("EXCEL7", EVENT_OBJECT_NAMECHANGE, client, true),
-        (ime, EVENT_SYSTEM_MENUSTART, client, false),
-        (ime, EVENT_SYSTEM_MENUPOPUPSTART, client, false),
-        (ime, EVENT_SYSTEM_MENUEND, client, false),
-        (ime, EVENT_SYSTEM_MENUPOPUPEND, client, false),
-        (ime, EVENT_OBJECT_NAMECHANGE, client, true),
-        ("Progman", EVENT_SYSTEM_FOREGROUND, client, false),
-        ("Shell_TrayWnd", EVENT_SYSTEM_FOREGROUND, client, false),
-        ("Shell_TrayWnd", EVENT_OBJECT_NAMECHANGE, client, true),
-        (
-            "MSNHiddenWindowClass",
-            EVENT_OBJECT_NAMECHANGE,
-            client,
-            false,
-        ),
-        (
-            "MSNHiddenWindowClass",
-            EVENT_SYSTEM_FOREGROUND,
-            client,
-            false,
-        ),
-        ("Notepad", EVENT_SYSTEM_FOREGROUND, client, true),
-    ];
-    for (class, event, object, kept) in cases {
-        let told = heard(&mut desk(class), event, 42, object);
-        assert_eq!(told.is_some(), kept, "{class} {event:#x} {object:?}");
     }
 }
 

@@ -7,12 +7,14 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::class::Class;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_rule_matcher::{
-    Answer, Near, OpenWindow, RawWindow, SeenClass, WindowJudge, WindowOutcome,
+    Answer, EarlyEvent, EarlyWindow, Near, OpenWindow, RawWindow, SeenClass, WindowJudge,
+    WindowOutcome, is_of,
 };
-use verbatim_rule_types::{ProgramName, WindowRule};
+use verbatim_rule_types::{Applications, ProgramName, WindowRule};
 
 use super::composed::{Apis, Platform};
 use super::{Ancestor, Call, CallError, Read, WindowNow, Windows as _};
+use crate::event::About;
 use crate::node::{AnswerPrograms, top};
 use crate::run::HeldRules;
 
@@ -77,6 +79,19 @@ fn judge<'r>(
     }
 }
 
+/// How far the walk to an event's window has come.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Walked {
+    /// It is not begun.
+    NotYet,
+    /// It found this window.
+    To(WindowHandle),
+    /// There is none.
+    ToNone,
+    /// It failed.
+    Failed,
+}
+
 /// A window beside the judged one, `None` before it is read.
 const fn near(read: Option<&Option<WindowNow>>) -> Near<'_> {
     match read {
@@ -121,6 +136,15 @@ impl<A: Apis> Platform<A> {
         if !rules.names_programs() {
             return Ok(None);
         }
+        self.program_of(programs, window)
+    }
+
+    /// The name of the program `window` is of, `None` for one with none.
+    fn program_of(
+        &mut self,
+        programs: &mut AnswerPrograms,
+        window: &WindowNow,
+    ) -> Read<Option<ProgramName>> {
         let program = programs.program(self, window.program)?;
         Ok(program.and_then(|program| program.name.read().cloned()))
     }
@@ -184,11 +208,118 @@ impl<A: Apis> Platform<A> {
         let name = self.judged_program(programs, &rules, &window.now)?;
         let judge = judge(&rules, name.as_ref());
         let raw = window.now.raw();
+        self.beside(window, |parent, top_level| {
+            judge.backend(raw, window.class(), parent, top_level)
+        })
+    }
+
+    /// Whether one of the job's refusals refuses the event `about`, whose window
+    /// `walked` found. Of the window, and of its program, only what a refusal
+    /// still possible asks for is read.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::seen_window`]'s.
+    pub(crate) fn refuses(
+        &mut self,
+        programs: &mut AnswerPrograms,
+        about: &About,
+        walked: Walked,
+    ) -> Call<bool> {
+        let held = self.job_rules()?;
+        let HeldRules::Listener(rules) = &held else {
+            return Ok(false);
+        };
+        let Some(happened) = about.happened() else {
+            return Ok(false);
+        };
+        let refusals = rules.refusals.iter();
+        let mut possible: Vec<_> = refusals
+            .filter(|refusal| is_of(&refusal.rule.rule, &happened))
+            .collect();
+        if possible.is_empty() {
+            return Ok(false);
+        }
+        let texts = about.early_texts();
+        let event = EarlyEvent {
+            happened: &happened,
+            window: EarlyWindow::NotAsked,
+            texts: &texts,
+        };
+        // By what the event brought alone, whose program is not known before
+        // its window is.
+        let mut is_refused = false;
+        possible.retain(|refusal| {
+            let rule = std::iter::once(&refusal.rule);
+            match judge(&held, None).refusal(event, rule) {
+                WindowOutcome::Judged(None) => false,
+                WindowOutcome::Judged(Some(_)) => {
+                    is_refused |= refusal.programs == Applications::Any;
+                    true
+                }
+                WindowOutcome::Open(_) => true,
+            }
+        });
+        if is_refused || possible.is_empty() {
+            return Ok(is_refused);
+        }
+        let seen = match walked {
+            Walked::NotYet => return Ok(false),
+            Walked::To(window) => self.seen_window(programs, window)?,
+            Walked::ToNone | Walked::Failed => None,
+        };
+        let names_programs = possible
+            .iter()
+            .any(|refusal| refusal.programs != Applications::Any);
+        let name = match &seen {
+            Some(seen) if names_programs => self.program_of(programs, &seen.now)?,
+            Some(_) => None,
+            None => {
+                let program = about.program.as_ref();
+                program.and_then(|program| program.name.read().cloned())
+            }
+        };
+        let judge = judge(&held, name.as_ref());
+        let of_program = || {
+            let possible = possible.iter();
+            let possible = possible.filter(|refusal| refusal.programs.include(name.as_ref()));
+            possible.map(|refusal| &refusal.rule)
+        };
+        let Some(seen) = &seen else {
+            let window = match walked {
+                Walked::ToNone => EarlyWindow::None,
+                Walked::NotYet | Walked::To(_) | Walked::Failed => EarlyWindow::Unreadable,
+            };
+            return match judge.refusal(EarlyEvent { window, ..event }, of_program()) {
+                WindowOutcome::Judged(refusal) => Ok(refusal.is_some()),
+                WindowOutcome::Open(open) => Err(unanswerable(open)),
+            };
+        };
+        self.beside(seen, |parent, top_level| {
+            let window = EarlyWindow::Seen {
+                window: seen.now.raw(),
+                class: seen.class(),
+                parent,
+                top_level,
+            };
+            match judge.refusal(EarlyEvent { window, ..event }, of_program()) {
+                WindowOutcome::Judged(refusal) => WindowOutcome::Judged(refusal.is_some()),
+                WindowOutcome::Open(open) => WindowOutcome::Open(open),
+            }
+        })
+    }
+
+    /// What `judged` says of `window`, given the windows beside it, each read
+    /// only once it asks for it.
+    fn beside<T>(
+        &mut self,
+        window: &SeenWindow,
+        judged: impl Fn(Near<'_>, Near<'_>) -> WindowOutcome<T>,
+    ) -> Call<T> {
         let (mut parent, mut top_level) = (None, None);
         loop {
-            let near = (near(parent.as_ref()), near(top_level.as_ref()));
-            match judge.backend(raw, window.class(), near.0, near.1) {
-                WindowOutcome::Judged(backend) => return Ok(backend),
+            match judged(near(parent.as_ref()), near(top_level.as_ref())) {
+                WindowOutcome::Judged(judged) => return Ok(judged),
                 WindowOutcome::Open(open) if open.parent && parent.is_none() => {
                     let above = self.ancestor(window.handle, Ancestor::Parent)?;
                     parent = Some(self.if_there(above)?);

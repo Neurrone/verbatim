@@ -18,7 +18,7 @@ use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, judged, nearest_window, place, probe};
 use crate::platform::{
     Access, Apis, Call, CallError, CallErrorExt as _, Condition, Opens, Platform, UnopenedElement,
-    Value,
+    Value, Walked,
 };
 use crate::run::HeldRules;
 use crate::values::uia;
@@ -77,6 +77,9 @@ pub enum CheckedElement<E> {
     Placed(#[serde(with = "crate::saved::lent")] Lent<E>),
     /// In no window the check found.
     Unplaced(#[serde(with = "crate::saved::unopened")] UnopenedElement<E>),
+    /// A rule refused the event, so nothing more was read and Core is not told
+    /// of it.
+    Refused(#[serde(with = "crate::saved::unopened")] UnopenedElement<E>),
 }
 
 impl<E> CheckedElement<E> {
@@ -85,7 +88,7 @@ impl<E> CheckedElement<E> {
     pub fn into_element(self) -> UnopenedElement<E> {
         match self {
             Self::Placed(lent) => lent.into_element(),
-            Self::Unplaced(element) => element,
+            Self::Unplaced(element) | Self::Refused(element) => element,
         }
     }
 }
@@ -112,7 +115,8 @@ impl<E> EventCheck<E> {
 
 impl<E: Clone> EventCheck<E> {
     /// Makes the calls, on it and on the kept elements with its runtime id, in
-    /// the order of NVDA's handler for the event
+    /// the order of NVDA's handler for the event, but none for one that a rule
+    /// refuses ("When each rule is judged" in `docs/design/extension-rules.md`)
     /// (`UIAHandler/__init__.py` 874 to 960 for a focus, 819 to 832 for the
     /// others, and 1114 to 1119 for a notification).
     pub(crate) fn run<P: Apis<Element = E>>(
@@ -144,7 +148,34 @@ impl<E: Clone> EventCheck<E> {
             keyboard_focus: None,
             kept: Vec::new(),
         };
-        let window = match nearest_window(platform, &element) {
+        // The programs of the windows it judges and places, each read once: the
+        // event's own was read as it was stamped.
+        let mut reads = AnswerPrograms::seeded(about.process, about.program.clone());
+        // Judged first by what the event brought, so that one refused by that
+        // alone, as each notification of a terminal is, has no call made for it.
+        let refused = |platform: &mut Platform<P>, reads: &mut AnswerPrograms, walked| {
+            let refused = platform.refuses(reads, &about, walked);
+            refused.unwrap_or_else(|error| {
+                let _ = error.into_message("a refusal's reads, so that no rule refuses the event");
+                false
+            })
+        };
+        if refused(platform, &mut reads, Walked::NotYet) {
+            return found.refused();
+        }
+        let walked = nearest_window(platform, &element);
+        let to = match &walked {
+            Ok(Some(window)) => Walked::To(*window),
+            Ok(None) => Walked::ToNone,
+            Err(_) => Walked::Failed,
+        };
+        if refused(platform, &mut reads, to) {
+            if let Err(error) = walked {
+                let _ = error.into_message("the walk to a refused event's window");
+            }
+            return found.refused();
+        }
+        let window = match walked {
             Ok(Some(window)) => window,
             Ok(None) => return found,
             // NVDA's notification handler takes a failed walk as no window.
@@ -157,9 +188,6 @@ impl<E: Clone> EventCheck<E> {
                 return found;
             }
         };
-        // The programs of the windows it judges and places, each read once: the
-        // event's own was read as it was stamped.
-        let mut reads = AnswerPrograms::seeded(about.process, about.program.clone());
         // NVDA tests whether neither of these two is of a native element
         // (`UIAHandler/__init__.py` 1063 to 1204).
         if !notification && about.kind() != EventKind::UiaActiveTextPosition {
@@ -191,6 +219,14 @@ impl<E: Clone> EventCheck<E> {
             focus_reads(&about, platform, &element, &mut found);
         }
         found
+    }
+}
+
+impl<E> CheckedEvent<E> {
+    /// The same, refused by a rule.
+    fn refused(self) -> Self {
+        let element = CheckedElement::Refused(self.element.into_element());
+        Self { element, ..self }
     }
 }
 

@@ -593,3 +593,82 @@ read-with = "uia"
         [(48, 4, 0), (52, 4, 4), (60, 4, 4), (40, 3, 0), (48, 4, 0)]
     );
 }
+
+/// A refusal by what an event brought alone stops the check before it makes any
+/// call; one by the window's class, after the walk to it alone; and one that
+/// neither decides leaves the check to go on.
+#[test]
+fn a_refused_event_has_no_call_made_that_its_rule_does_not_need() {
+    use crate::scripted::rules::listener_rules_of;
+    use verbatim_model::class::Class;
+    use verbatim_model::property::{PropertyId, PropertyValue};
+    use verbatim_protocol::peer::PropertyRead;
+    const REFUSED: &str = r#"
+applications = "any"
+[[event-rules]]
+id = "a"
+backend = "uia"
+[event-rules.match]
+kind = "notification"
+uia-class-name = "Pear"
+[event-rules.action]
+event = "refuse"
+[[event-rules]]
+id = "b"
+backend = "uia"
+[event-rules.match]
+kind = "notification"
+automation-id = "Text"
+window-class = "Basket"
+[event-rules.action]
+event = "refuse"
+"#;
+    let window = WindowHandle::of::<31>();
+    let run = |cached: PropertyReads, window_class: Option<&str>| {
+        let mut script = scripted();
+        if let Some(class) = window_class {
+            let world = script.world();
+            world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
+            let now = crate::platform::WindowNow {
+                class: Class::of(class),
+                ..crate::scripted::window_now()
+            };
+            world.window(window, Some(now));
+        }
+        let check = EventCheck {
+            rules: listener_rules_of(&[REFUSED]),
+            about: About {
+                said: Said::Uia(UiaEvent::Notification {
+                    text: String::new(),
+                    kind: verbatim_model::NotificationKind::Other,
+                    processing: verbatim_model::NotificationProcessing::All,
+                    activity: String::new(),
+                }),
+                process: Pid::of::<8120>(),
+                program: None,
+                at: Time(0),
+                hung: None,
+                cached: Cached::new(cached).unwrap(),
+                trace: verbatim_protocol::peer::fixtures::TRACE,
+            },
+            element: UnopenedElement::of::<Apis>(el("sender")),
+            runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
+            probes: BTreeMap::new(),
+        };
+        let found = check.run(&mut script, &Names::new(), &MayBlock);
+        assert!(script.world().done(), "{script:?}");
+        matches!(found.element, super::CheckedElement::Refused(_))
+    };
+    let brought = |id: &str, class: &str| {
+        let read = |id, text: &str| PropertyRead {
+            id,
+            value: Ok(Some(PropertyValue::Text(text.to_owned()))),
+        };
+        PropertyReads(vec![
+            read(PropertyId::AutomationId, id),
+            read(PropertyId::ClassName, class),
+        ])
+    };
+    assert!(run(brought("", "Pear"), None));
+    assert!(run(brought("Text", "Plum"), Some("Basket")));
+}

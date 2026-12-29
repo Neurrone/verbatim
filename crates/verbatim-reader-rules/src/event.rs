@@ -14,7 +14,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_model::class::Class;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
-use verbatim_model::property::{PropertyValue, props};
+use verbatim_model::property::{PropertyId, PropertyValue, props};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{
     NotificationKind, NotificationProcessing, Origin, Percent, Pid, Role, TraceId, WindowHandle,
@@ -29,7 +29,9 @@ use crate::node::{AnswerPrograms, top};
 use crate::platform::{Access, Ancestor, CallErrorExt, UnopenedElement, Value, WindowNow, Windows};
 use crate::platform::{CallError, CallbackApis, WindowReads, cached};
 use crate::values::{self, Nearest, Unread, uia};
-use crate::win_event::DesktopHook;
+use crate::win_event::{DesktopHook, Hooked};
+use verbatim_rule_matcher::{Answer, Happened};
+use verbatim_rule_types::{EarlyText, UiaPlainKind};
 use verbatim_windows_calls::api::{
     ClockApi, EventNumbers, Missed, Misses, ProcessApi, WindowsApi, Witnessed,
 };
@@ -79,14 +81,67 @@ pub struct Heard<E> {
     pub object: Object<E>,
 }
 
+impl About {
+    /// What the rules know of it, `None` for a kind that no rule can name.
+    pub(crate) fn happened(&self) -> Option<Happened> {
+        let kind = match &self.said {
+            Said::Focus => UiaPlainKind::Focus,
+            Said::Terminal => return None,
+            Said::Uia(event) => match event {
+                UiaEvent::Notification { activity, .. } => {
+                    let activity = activity.clone();
+                    return Some(Happened::UiaNotification { activity });
+                }
+                UiaEvent::MenuOpened => UiaPlainKind::MenuStart,
+                UiaEvent::ElementSelected => UiaPlainKind::Selection,
+                UiaEvent::SelectionAdded => UiaPlainKind::SelectionAdd,
+                UiaEvent::SelectionRemoved => UiaPlainKind::SelectionRemove,
+                UiaEvent::LiveRegionChanged => UiaPlainKind::LiveRegionChange,
+                UiaEvent::WindowOpened => UiaPlainKind::WindowOpen,
+                UiaEvent::ToolTipOpened => UiaPlainKind::ToolTipOpen,
+                UiaEvent::SystemAlert => UiaPlainKind::Alert,
+                UiaEvent::Progress { .. }
+                | UiaEvent::LayoutInvalidated
+                | UiaEvent::DragStarted
+                | UiaEvent::DragCancelled
+                | UiaEvent::DragCompleted
+                | UiaEvent::DragEffect { .. }
+                | UiaEvent::DropTargetEffect { .. }
+                | UiaEvent::ActiveTextPosition
+                | UiaEvent::PropertyChanged(_)
+                | UiaEvent::TextChanged
+                | UiaEvent::TextSelectionChanged => return None,
+            },
+        };
+        Some(Happened::Uia(kind))
+    }
+
+    /// The texts of its element that a refusal may name, which every event the
+    /// listener hears came with.
+    pub(crate) fn early_texts(&self) -> [(EarlyText, Answer<Option<String>>); 2] {
+        [
+            (EarlyText::AutomationId, PropertyId::AutomationId),
+            (EarlyText::UiaClassName, PropertyId::ClassName),
+        ]
+        .map(|(text, id)| {
+            let answer = match self.cached.answer(id).map(|answer| &answer.value) {
+                Some(Ok(Some(PropertyValue::Text(text)))) => Answer::Is(Some(text.clone())),
+                Some(Ok(None)) => Answer::Is(None),
+                Some(Ok(Some(_)) | Err(_)) | None => Answer::Unreadable,
+            };
+            (text, answer)
+        })
+    }
+}
+
 /// What the listener's callbacks and its hook thread hand its root.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 #[serde(bound(deserialize = "E: crate::saved::Element"))]
 pub enum Listened<E> {
     /// A UI Automation event.
     Uia(Heard<E>),
-    /// A `WinEvent`, told as the hook heard it.
-    WinEvent(verbatim_protocol::peer::WinEventTell),
+    /// A `WinEvent`, as the hook heard it.
+    WinEvent(Hooked),
     /// The desktop's hooks the root asked for are set
     /// ([`crate::role::ListenerAsks::SetHooks`]): ahead of every event of
     /// theirs, since the hook thread hears none until it has set them all.
@@ -446,10 +501,7 @@ pub fn uia_heard<P: CallbackApis + Witnessed>(
 
 /// Whether an event of `kind` is dropped by its sender's role, read from
 /// the event's cache with no call, since Core would do nothing with it (ADR
-/// 0003): a notification of a terminal's text area, one for each few lines
-/// of its output, about 260 for a listing of 5,000 lines in Windows Terminal,
-/// as a terminal's text is read for what is new and not told
-/// by them; and a range value's change of anything but a progress bar, as a
+/// 0003): a range value's change of anything but a progress bar, as a
 /// scroll bar raises it too. Windows' own progress bar control raises none,
 /// so its `WinEvent`s tell of it. A focused slider's is told by its follow; one
 /// whose thumb has the focus is told by neither, where NVDA speaks it
@@ -459,7 +511,7 @@ fn unwanted<P: CallbackApis + Witnessed>(
     kind: EventKind,
     sender: &P::Element,
 ) -> Result<bool, NotHeard> {
-    if !matches!(kind, EventKind::UiaNotification | EventKind::UiaProgress) {
+    if kind != EventKind::UiaProgress {
         return Ok(false);
     }
     let mut read = values::read_element(
@@ -471,9 +523,6 @@ fn unwanted<P: CallbackApis + Witnessed>(
     .map_err(not_heard)?;
     // A role that could not be read drops nothing: Core judges the event.
     Ok(match read.0.pop().map(|role| role.value) {
-        Some(Ok(Some(PropertyValue::Role(role)))) if kind == EventKind::UiaNotification => {
-            role == Role::Terminal
-        }
         Some(Ok(Some(PropertyValue::Role(role)))) => role != Role::ProgressBar,
         _ => false,
     })

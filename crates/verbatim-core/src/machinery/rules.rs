@@ -9,15 +9,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use verbatim_extension_rules::{
-    Action, Fact, Judges, Moment, Refusal, Supported, Warning, WindowKey,
+    Action, EventWord, Fact, Judges, Moment, OnEvent, Refusal, Supported, Warning, WindowKey,
 };
 use verbatim_model::class::Class;
 use verbatim_model::{Backend, Phrase};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_rule_matcher::{Answer, Near, RawWindow, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{
-    ForPrograms, ListenerRules, Module, ModuleName, Named, ProgramName, Rule, RulesGeneration,
-    RulesInUse, WindowRule, WindowRules,
+    Event, ForPrograms, ListenerRules, Module, ModuleName, Named, ProgramName, Rule,
+    RulesGeneration, RulesInUse, UiaKind, WindowRule, WindowRules,
 };
 
 use crate::core::{Core, NotSend};
@@ -26,7 +26,11 @@ impl Core {
     /// What Core and its readers can act on of a module's file, the one place
     /// that says so: a rule that needs more is refused as its file is loaded.
     /// The rules on windows are judged, by all that Windows says of one but its
-    /// program's version and its own build, which nothing here reads yet.
+    /// program's version and its own build, which nothing here reads yet. Of the
+    /// rules on events, the listener judges the refusals it can before it tells
+    /// Core: one of an MSAA event by the window's real class and the event's
+    /// ids, for every program, since it knows neither the program nor more of
+    /// the window without a call, and Core does not judge yet what it leaves.
     #[must_use]
     pub fn supported() -> Supported {
         let windows = Judges {
@@ -42,10 +46,60 @@ impl Core {
                 Fact::WindowControlId,
             ]
             .into(),
+            programs: true,
             ..Judges::default()
         };
+        let refuses = |facts: &[Fact]| Judges {
+            actions: [Action::Event(OnEvent::Word(EventWord::Refuse))].into(),
+            facts: facts.iter().copied().collect(),
+            ..Judges::default()
+        };
+        let of_msaa = refuses(&[
+            Fact::RawWindowClass,
+            Fact::ObjectId,
+            Fact::ChildId,
+            Fact::IsWindowContent,
+        ]);
+        let of_uia = Judges {
+            programs: true,
+            ..refuses(&[
+                Fact::WindowClass,
+                Fact::RawWindowClass,
+                Fact::ParentWindowClass,
+                Fact::TopLevelWindowClass,
+                Fact::AutomationId,
+                Fact::UiaClassName,
+            ])
+        };
+        // UI Automation's changes of a property are heard by an outpost, which
+        // judges no refusal. Windows tells of the window in front, so its event
+        // is MSAA's too.
+        let heard = [
+            UiaKind::Focus,
+            UiaKind::MenuStart,
+            UiaKind::Alert,
+            UiaKind::Selection,
+            UiaKind::SelectionAdd,
+            UiaKind::SelectionRemove,
+            UiaKind::LiveRegionChange,
+            UiaKind::Notification,
+            UiaKind::WindowOpen,
+            UiaKind::ToolTipOpen,
+        ]
+        .map(Event::Uia);
+        let hooked = Event::sent_by(Backend::Msaa).into_iter();
+        let hooked = hooked.chain([Event::Uia(UiaKind::Foreground)]);
+        let early: BTreeMap<_, _> = hooked
+            .map(|event| (event, of_msaa.clone()))
+            .chain(heard.map(|event| (event, of_uia.clone())))
+            .collect();
+        let events = early.keys().copied().collect();
+        let early = early
+            .into_iter()
+            .map(|(event, judges)| (Moment::Early(event), judges));
         Supported {
-            judged: [(Moment::BackendChosen, windows)].into(),
+            judged: early.chain([(Moment::BackendChosen, windows)]).collect(),
+            events,
             ..Supported::default()
         }
     }

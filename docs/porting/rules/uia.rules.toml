@@ -329,29 +329,6 @@ automation-id = "Console Window"
 [file.event-rules.action]
 event = "refuse"
 
-# winConsoleUIA.py 431 to 440. Without it: new output is spoken twice.
-[[file.event-rules]]
-id = "console-notifications"
-backend = "uia"
-[file.event-rules.match]
-kind = "notification"
-window-class = "ConsoleWindowClass"
-automation-id = "Text Area"
-[file.event-rules.action]
-event = "refuse"
-
-# winConsoleUIA.py 474 to 476. Without it: new output is spoken twice.
-# NVDA's default. With its other setting NVDA speaks from these notifications instead; no rule can ask for a setting,
-# so if Verbatim ever offers that way, this refusal must become Core's.
-[[file.event-rules]]
-id = "terminal-notifications"
-backend = "uia"
-[file.event-rules.match]
-kind = "notification"
-uia-class-name = ["TermControl", "WPFTermControl"]
-[file.event-rules.action]
-event = "refuse"
-
 # behaviors.py 511 (Terminal), winConsoleUIA.py 443 to 447, 489. Without it: Windows Terminal is "static text".
 [[file.control-rules]]
 id = "terminals-are-terminals"

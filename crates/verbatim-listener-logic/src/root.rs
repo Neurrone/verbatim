@@ -162,7 +162,7 @@ impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
             ShellInput::Panicked(worker) => Input::Panicked(worker),
             ShellInput::Answered(ListenerAnswer::Registered(made)) => Input::Registered(made),
             ShellInput::Delivered(Listened::Uia(heard)) => Input::Heard(heard),
-            ShellInput::Delivered(Listened::WinEvent(tell)) => Input::WinEvent(tell),
+            ShellInput::Delivered(Listened::WinEvent(hooked)) => Input::WinEvent(hooked),
             ShellInput::Delivered(Listened::HooksSet(hooks)) => Input::HooksSet(hooks),
         };
         // Only the desktop's registration, made at its start, fails it.

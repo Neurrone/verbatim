@@ -17,8 +17,8 @@ use crate::event::{FOLLOWED, Heard, Listened, Said, uia_cache};
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::uia::{
-    CLASS_NAME, DRAG_DROP_EFFECT, DROP_TARGET_EFFECT, EXPAND_STATE, IS_ENABLED, NAME, RANGE_VALUE,
-    RUNTIME_ID, TOGGLE_STATE,
+    DRAG_DROP_EFFECT, DROP_TARGET_EFFECT, EXPAND_STATE, IS_ENABLED, NAME, RANGE_VALUE, RUNTIME_ID,
+    TOGGLE_STATE,
 };
 use verbatim_protocol::peer::{AppFailure, Changed, StateBy, UiaEvent};
 use verbatim_windows_calls::object::ObjectId;
@@ -176,9 +176,9 @@ fn notification((kind, processing): (i32, i32)) -> UiaCallback<ObjectId> {
 
 /// A notification is heard with its text, activity, kind and processing, a
 /// number of either that UI Automation does not name being any other kind and
-/// one to say in full; a terminal's is dropped by its class.
+/// one to say in full.
 #[test]
-fn a_notification_is_heard_but_a_terminals_is_dropped() {
+fn a_notification_is_heard_with_what_it_brings() {
     use verbatim_model::{NotificationKind as Kind, NotificationProcessing as Processing};
     let said = |kind, processing| {
         Some(Said::Uia(UiaEvent::Notification {
@@ -199,11 +199,6 @@ fn a_notification_is_heard_but_a_terminals_is_dropped() {
     for (numbers, kind, processing) in named {
         let heard = heard_of(EventKind::UiaNotification, &[], notification(numbers));
         assert_eq!(heard, said(kind, processing));
-    }
-    for terminal in ["TermControl", "WPFTermControl"] {
-        let class = [(CLASS_NAME, Value::Text(terminal.to_owned()))];
-        let kind = EventKind::UiaNotification;
-        assert!(is_dropped(kind, &class, notification((0, 0))), "{terminal}");
     }
 }
 

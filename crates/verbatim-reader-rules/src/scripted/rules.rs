@@ -5,7 +5,8 @@ use std::sync::{Arc, LazyLock};
 
 use verbatim_extension_rules::{Supported, load};
 use verbatim_rule_types::{
-    ForPrograms, ListenerRules, ModuleName, Named, Origin, RulesGeneration, WindowRules,
+    Applications, ForPrograms, ListenerRules, ModuleName, Named, Origin, Rule, RulesGeneration,
+    WindowRules,
 };
 
 /// Classes the tests' windows have: standard controls read through MSAA, and
@@ -94,24 +95,30 @@ pub(crate) fn listener_rules() -> Arc<ListenerRules> {
 /// The rules on windows of the modules `texts`, as the listener holds them.
 pub(crate) fn listener_rules_of(texts: &[&str]) -> Arc<ListenerRules> {
     let modules = texts.iter().map(|text| {
-        load(text, Origin::BuiltIn, &Supported::whole_format())
-            .unwrap_or_else(|refusals| panic!("{refusals:#?}"))
+        let module = load(text, Origin::BuiltIn, &Supported::whole_format());
+        let module = module.unwrap_or_else(|refusals| panic!("{refusals:#?}"));
+        module.held(Origin::BuiltIn).0
     });
-    let windows = modules.flat_map(|module| {
-        let programs = module.applications;
-        let rules = module.window_rules.into_iter();
-        rules.map(move |rule| ForPrograms {
+    let modules: Vec<_> = modules.collect();
+    fn each<R>(programs: &Applications, rules: Vec<Rule<R>>) -> Vec<ForPrograms<R>> {
+        let rules = rules.into_iter().map(|rule| ForPrograms {
             programs: programs.clone(),
             rule: Named {
                 module: ModuleName::new("Test").expect("a module's name"),
                 id: rule.id,
                 rule: rule.rule,
             },
-        })
-    });
+        });
+        rules.collect()
+    }
+    let (mut windows, mut refusals) = (Vec::new(), Vec::new());
+    for module in modules {
+        windows.extend(each(&module.applications, module.window_rules));
+        refusals.extend(each(&module.applications, module.refusals));
+    }
     Arc::new(ListenerRules {
         generation: RulesGeneration::FIRST,
-        windows: windows.collect(),
-        refusals: Vec::new(),
+        windows,
+        refusals,
     })
 }

@@ -434,6 +434,7 @@ pub use composed::{
 };
 pub(crate) use composed::{Caches, Classic, saved_object};
 pub use reads::WindowReads;
+pub(crate) use seen::Walked;
 pub use seen::{RealClass, SeenWindow};
 
 /// A proof that the thread may block, which opens an element of `E`: its

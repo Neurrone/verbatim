@@ -97,5 +97,5 @@ fn the_listener_judges_the_refusals_it_has_every_fact_for() {
         }
     }
     // A count falls as its rules move into built-in modules.
-    assert_eq!(counts, [7, 3, 5]);
+    assert_eq!(counts, [4, 2, 3]);
 }

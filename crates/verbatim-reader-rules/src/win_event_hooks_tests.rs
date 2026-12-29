@@ -189,7 +189,10 @@ fn the_hooks_reads_go_through_the_api_and_pass_a_miss_on() {
         object: objid::CLIENT,
         child: CHILDID_SELF,
     };
-    assert_eq!(kept, Some((Told::Foreground, ids)));
+    assert_eq!(
+        kept,
+        Some((Told::Foreground, ids, Some(Class::of("Notepad"))))
+    );
     let mut api = Replayed::new(Script::default());
     let missed = listened(raw, &mut ApiReads::new(&mut api));
     assert!(missed.is_err());
@@ -224,18 +227,21 @@ fn a_hooked_event_is_told_with_its_thread_and_time_unless_a_read_missed() {
     let told = hooked_tell(&mut api, callback, verbatim_protocol::peer::fixtures::TRACE);
     assert_eq!(
         told,
-        Some(WinEventTell {
-            event: Told::DesktopSwitch {
-                input_desktop_open: false
+        Some(Hooked {
+            tell: WinEventTell {
+                event: Told::DesktopSwitch {
+                    input_desktop_open: false
+                },
+                ids: MsaaIds {
+                    window: desktop,
+                    object: objid::CLIENT,
+                    child: CHILDID_SELF,
+                },
+                thread: EventThread::of(7),
+                at: Time(1234),
+                trace: verbatim_protocol::peer::fixtures::TRACE,
             },
-            ids: MsaaIds {
-                window: desktop,
-                object: objid::CLIENT,
-                child: CHILDID_SELF,
-            },
-            thread: EventThread::of(7),
-            at: Time(1234),
-            trace: verbatim_protocol::peer::fixtures::TRACE,
+            class: Some(Class::of("#32769")),
         })
     );
     let script = Script::default().answers(Call::Windows(WindowsCall::Desktop {}), &Some(desktop));
