@@ -619,15 +619,14 @@ fn a_walk_reads_a_windows_facts_once_for_its_nodes() {
         }))]);
         let said = format!("{outcomes:?}");
         assert_eq!(
-            said.matches("id: WindowClass").count(),
+            said.matches("id: RawWindow").count(),
             if set.is_empty() { 0 } else { names.len() },
             "{said}"
         );
         reader.script().answered()
     };
     let facts = [
-        PropertyId::WindowClass,
-        PropertyId::WindowControlId,
+        PropertyId::RawWindow,
         PropertyId::ParentWindowClass,
         PropertyId::TopLevelWindowClass,
     ];

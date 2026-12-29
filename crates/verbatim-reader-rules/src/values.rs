@@ -602,9 +602,7 @@ fn read_window<P: Apis>(
         WindowRead::SystemMenu => Some(PropertyValue::Flag(
             facts(platform, window)?.style.system_menu(),
         )),
-        WindowRead::ControlId => Some(PropertyValue::Integer(
-            facts(platform, window)?.raw.control_id,
-        )),
+        WindowRead::Raw => Some(PropertyValue::RawWindow(facts(platform, window)?.raw)),
         WindowRead::ParentClass => {
             class_above(platform, window, Ancestor::Parent)?.map(PropertyValue::Text)
         }

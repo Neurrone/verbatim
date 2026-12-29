@@ -38,7 +38,7 @@ mod step_resume;
 mod step_subtree;
 mod step_uia_controller_for;
 
-use crate::common::{count, flag, integer, text};
+use crate::common::{count, flag, integer, raw_window, text};
 use crate::plain::reads;
 use verbatim_model::property::PropertyValue;
 use verbatim_model::{CellPosition, LiveSetting};
@@ -203,6 +203,11 @@ reads! {
         /// no value.
         missing: Notes => None;
     }
+    read_raw_window RawWindow start {
+        /// The class of mockapp's window, which has no control id, as Windows' 0
+        /// says. The MSAA case reads one that is not.
+        value: Notes => raw_window("VerbatimMockAppWindow", 0);
+    }
     read_row_header_text RowHeaderText start_details {
         /// The name of its one row header.
         value: Level => text("Files");
@@ -231,14 +236,5 @@ reads! {
         value: Level => flag(false);
         /// A node with no Value pattern, which so does not say.
         missing: Bare => None;
-    }
-    read_window_class WindowClass start {
-        /// The class of mockapp's window.
-        value: Notes => text("VerbatimMockAppWindow");
-    }
-    read_window_control_id WindowControlId start {
-        /// mockapp's window has none, which Windows answers as 0. The MSAA case reads
-        /// one that is not.
-        value: Notes => integer(0);
     }
 }

@@ -4,7 +4,6 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::class::Class;
 use verbatim_model::property::{Plain, PropertyValue};
 use verbatim_model::window::RawWindow;
 use verbatim_protocol::peer::set::{PropertyId, PropertyReads, SetMismatch};
@@ -259,7 +258,7 @@ control_reads! { @ [] [] []
     control level: Level,
     kept is_content: IsContent,
     kept system_menu: SystemMenu,
-    both window_class: WindowClass,
+    both raw_window: RawWindow,
     both text_pattern: HasTextPattern,
     both class_name: ClassName,
     kept automation_id: AutomationId,
@@ -270,7 +269,6 @@ control_reads! { @ [] [] []
     both framework_id: FrameworkId,
     both provider_description: ProviderDescription,
     both control_type: ControlType,
-    both control_id: WindowControlId,
     both parent_window_class: ParentWindowClass,
     both value_pattern: HasValuePattern,
     both native_window: NativeWindow,
@@ -393,8 +391,8 @@ property_set! {
     /// What a UI Automation text's step asks of each control in it: the common
     /// set of `books/dev/src/explanation/design/text-with-formatting.md`, "What is asked,
     /// exactly", which is all that speech, braille and an extension's rule may
-    /// name, so that loading a rule changes no recorded call. Its window's
-    /// class, control id and parent's class are in it, since the control's
+    /// name, so that loading a rule changes no recorded call. The facts of its
+    /// window and the classes of those above it are in it, since the control's
     /// reference holds none of them. [`NodePlan::spoken_text`](crate::machinery::focus) asks it.
     pub struct TextControl, TextControlFields {
         name: props::Name,
@@ -428,8 +426,7 @@ property_set! {
         provider_description: props::ProviderDescription,
         process: props::Process,
         native_window: props::NativeWindow,
-        window_class: props::WindowClass,
-        control_id: props::WindowControlId,
+        raw_window: props::RawWindow,
         parent_window_class: props::ParentWindowClass,
         top_level_window_class: props::TopLevelWindowClass,
     }
@@ -499,7 +496,7 @@ property_set! {
         automation_id: props::AutomationId,
         framework_id: props::FrameworkId,
         text_pattern: props::HasTextPattern,
-        window_class: props::WindowClass,
+        raw_window: props::RawWindow,
     }
 }
 
@@ -521,40 +518,21 @@ macro_rules! uia_facts {
     };
 }
 
-/// The class that a control's window of the real class `class` is seen as by
-/// `rules`, `None` where that was not read. `whole` gives all that is known of
-/// the window, `None` where more than its class was not read.
-fn seen(
-    rules: ProgramRules<'_>,
-    class: Option<&String>,
-    whole: impl FnOnce(Class) -> Option<RawWindow>,
-) -> Option<SeenClass> {
-    let class = Class::of(class?);
-    match whole(class.clone()) {
-        Some(window) => rules.seen(KnownWindow::Read(&window)),
-        None => rules.seen(KnownWindow::OfClass(&class)),
-    }
+/// The class that a control's `window` is seen as by `rules`, `None` where the
+/// window was not read.
+fn seen(rules: ProgramRules<'_>, window: Option<&RawWindow>) -> Option<SeenClass> {
+    rules.seen(KnownWindow::Read(window?))
 }
 
 impl CandidateRead {
     /// What a candidate read by UI Automation is told apart by, which its
-    /// caret target is judged from: its window's class seen as `rules` have it,
-    /// with `window` where Core knows it, since the read asks for the class alone.
+    /// caret target is judged from: its window's class seen as `rules` have it.
     #[must_use]
-    pub(crate) fn of_element(
-        &self,
-        rules: ProgramRules<'_>,
-        window: Option<&RawWindow>,
-    ) -> behaviours::ClassRead {
+    pub(crate) fn of_element(&self, rules: ProgramRules<'_>) -> behaviours::ClassRead {
         behaviours::ClassRead::new(
             NodeApi::Uia,
             self.role().or_empty().copied(),
-            seen(rules, self.window_class().or_empty(), |class| {
-                window.map(|window| RawWindow {
-                    class,
-                    ..window.clone()
-                })
-            }),
+            seen(rules, self.raw_window().or_empty()),
             uia_facts!(self, NodeApi::Uia),
             None,
             None,
@@ -583,10 +561,7 @@ macro_rules! kept {
             behaviours::ClassRead::new(
                 $api,
                 $read.role().or_empty().copied(),
-                seen($rules, $read.window_class().or_empty(), |class| {
-                    let control_id = *$read.control_id().or_empty()?;
-                    Some(RawWindow { class, control_id })
-                }),
+                seen($rules, $read.raw_window().or_empty()),
                 uia_facts!($read, $api),
                 $identity.and_then(Identity::event_ids),
                 $client_children,

@@ -25,6 +25,7 @@ use super::drain::{SWITCHED, answers_object, under_top};
 use super::rig::{Did, Rig};
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::work::{FocusWindowRead, WorkDone};
+use crate::sim::in_window_of;
 use crate::{BuiltInModules, GoodModule, Input, Peer, Posted, ReadModule};
 
 /// The work that reads the window NVDA's `objectWithFocus` starts from.
@@ -733,10 +734,7 @@ fn plain_candidate(handle: u64, class: &str) -> Outcome<Results> {
             id: PropertyId::Role,
             value: Ok(Some(PropertyValue::Role(Role::Window))),
         },
-        PropertyRead {
-            id: PropertyId::WindowClass,
-            value: Ok(Some(PropertyValue::Text(class.to_owned()))),
-        },
+        in_window_of(class),
     ];
     let values = super::inputs::answers::<crate::features::CandidateRead>(values);
     let read = super::inputs::plain(fixtures::node_read(1, handle, values));
@@ -767,10 +765,7 @@ fn plain_read_below<S: PropertySet>(
             id: PropertyId::Role,
             value: Ok(Some(PropertyValue::Role(Role::Window))),
         },
-        PropertyRead {
-            id: PropertyId::WindowClass,
-            value: Ok(Some(PropertyValue::Text(class.to_owned()))),
-        },
+        in_window_of(class),
     ];
     let values = super::inputs::answers::<S>(values);
     let read = super::inputs::plain(fixtures::node_read(1, handle, values));

@@ -32,6 +32,7 @@ use super::pump::{inside_the_focus, item, watched};
 use super::rig::Did;
 use super::rig::Rig;
 use crate::features::{CandidateRead, EnteredRead};
+use crate::sim::in_window_of;
 use crate::{Input, Peer};
 
 /// The window the tests' MSAA objects are in, whose class decides no API.
@@ -472,10 +473,7 @@ fn a_pages_row_reached_from_its_cell_is_not_said() {
         let values = control_of(
             number,
             [
-                has(
-                    PropertyId::WindowClass,
-                    PropertyValue::Text(class.to_owned()),
-                ),
+                in_window_of(class),
                 has(PropertyId::Role, PropertyValue::Role(role)),
             ],
         );

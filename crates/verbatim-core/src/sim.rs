@@ -233,6 +233,13 @@ pub fn has(id: PropertyId, value: PropertyValue) -> PropertyRead {
     }
 }
 
+/// That a control is in a window of class `class`.
+#[must_use]
+pub fn in_window_of(class: &str) -> PropertyRead {
+    let window = fixtures::raw_window(class);
+    has(PropertyId::RawWindow, PropertyValue::RawWindow(window))
+}
+
 /// The application's control `number`, named after it, as a reader answers
 /// its read of [`FocusedRead`]: with `given`, and no value for the rest.
 #[must_use]
@@ -291,10 +298,7 @@ pub fn focus_of(number: u64, window: u64, checked: Option<ReaderChecked>) -> Rea
 pub fn classed(number: u64, role: Role, class: &str, text_pattern: Option<bool>) -> NodeRead {
     let given = [
         has(PropertyId::Role, PropertyValue::Role(role)),
-        has(
-            PropertyId::WindowClass,
-            PropertyValue::Text(class.to_owned()),
-        ),
+        in_window_of(class),
     ];
     let pattern = text_pattern.map(|it| has(PropertyId::HasTextPattern, PropertyValue::Flag(it)));
     identified(

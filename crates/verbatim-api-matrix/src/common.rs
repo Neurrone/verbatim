@@ -23,8 +23,10 @@ use verbatim_live::reader::events::{self, Hearing};
 use verbatim_live::reader::platform::{Element, WinPlatform, end, worker};
 use verbatim_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_model::WindowHandle;
+use verbatim_model::class::Class;
 use verbatim_model::objects::{FollowGroup, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::window::RawWindow;
 use verbatim_model::{Role, State, StateSet, TextUnit};
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
@@ -574,6 +576,16 @@ pub const fn count(count: u32) -> Option<PropertyValue> {
 )]
 pub fn text(text: &str) -> Option<PropertyValue> {
     Some(PropertyValue::Text(text.to_owned()))
+}
+
+/// A window of class `class` and the control id `control_id`, as a read answers it.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "compared with a read's answer, which may be none"
+)]
+pub fn raw_window(class: &str, control_id: i32) -> Option<PropertyValue> {
+    let class = Class::of(class);
+    Some(PropertyValue::RawWindow(RawWindow { class, control_id }))
 }
 
 /// The number `number`, as a read answers it.

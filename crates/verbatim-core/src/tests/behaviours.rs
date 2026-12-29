@@ -29,6 +29,7 @@ use crate::machinery::events::Outcome as Ran;
 use crate::machinery::rules::{Generation, Generations, ProgramRules};
 use crate::machinery::what::{chosen_told, class_cached};
 use crate::objects::behaviours::{self, ClassRead, Is, Judged, Rules};
+use crate::sim::in_window_of;
 use crate::{Decision, Peer, Verdict};
 
 pub(super) use crate::sim::classed as control;
@@ -321,10 +322,7 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
     ) -> ClassRead {
         let read = S::parse(answers::<S>([
             has(PropertyId::Role, PropertyValue::Role(role)),
-            has(
-                PropertyId::WindowClass,
-                PropertyValue::Text(class.to_owned()),
-            ),
+            in_window_of(class),
             has(PropertyId::HasTextPattern, PropertyValue::Flag(text)),
             has(PropertyId::ClassName, named(PropertyId::ClassName)),
             has(PropertyId::AutomationId, named(PropertyId::AutomationId)),

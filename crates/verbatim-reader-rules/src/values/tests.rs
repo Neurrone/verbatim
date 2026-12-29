@@ -188,10 +188,9 @@ fn a_cache_holds_the_native_window_and_what_each_property_reads() {
 #[test]
 fn a_window_gone_fails_a_read_of_its_facts() {
     for id in [
-        PropertyId::WindowClass,
+        PropertyId::RawWindow,
         PropertyId::WindowShown,
         PropertyId::Process,
-        PropertyId::WindowControlId,
         PropertyId::TopLevelWindowClass,
     ] {
         let set = WindowSet::of(&ReadSet::<NodeRef>::of(&[id])).expect("the window's facts");
@@ -223,7 +222,7 @@ fn nodes_in_one_window_read_its_facts_once() {
     for name in ["e", "f"] {
         world.caches(name, uia::NAME, &Value::Text(name.to_owned()));
     }
-    let set = ReadSet::<NodeRef>::of(&[PropertyId::Name, PropertyId::WindowClass]);
+    let set = ReadSet::<NodeRef>::of(&[PropertyId::Name, PropertyId::RawWindow]);
     let mut met = WindowsMet::default();
     let mut of = |name, window| {
         let object = Object::Uia(el(name));
@@ -232,7 +231,8 @@ fn nodes_in_one_window_read_its_facts_once() {
         read.map(|read| read.value).collect::<Vec<_>>()
     };
     let both = |name: &str, class: &str| {
-        [name, class].map(|text| Ok(Some(PropertyValue::Text(text.to_owned()))))
+        let window = PropertyValue::RawWindow(raw_window(class));
+        [shown(name), window].map(|value| Ok(Some(value)))
     };
     assert_eq!(of("e", WINDOW), both("e", "Edit"));
     assert_eq!(of("f", WINDOW), both("f", "Edit"));

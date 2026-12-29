@@ -201,9 +201,9 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                     })
                 })
             }
-            UiaConversion::NearestWindowClass => Some(PropertyValue::Text(
-                self.nearest_facts()?.raw.class.into_text(),
-            )),
+            UiaConversion::NearestWindow => {
+                Some(PropertyValue::RawWindow(self.nearest_facts()?.raw))
+            }
             UiaConversion::NearestWindowShown => {
                 Some(PropertyValue::Flag(self.nearest_facts()?.visible))
             }
@@ -222,9 +222,6 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             UiaConversion::LandmarkType => number_of(&self.ask(first).or_fail()?)
                 .filter(|landmark| *landmark != 0)
                 .map(PropertyValue::Integer),
-            UiaConversion::NearestWindowControlId => {
-                Some(PropertyValue::Integer(self.nearest_facts()?.raw.control_id))
-            }
             UiaConversion::NearestWindowParentClass => {
                 let window = self.nearest_window()?;
                 class_above(

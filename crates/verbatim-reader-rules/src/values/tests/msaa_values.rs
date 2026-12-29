@@ -161,7 +161,7 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
                 PropertyId::NativeWindow,
                 PropertyId::Process,
                 PropertyId::ClassName,
-                PropertyId::WindowControlId,
+                PropertyId::RawWindow,
                 PropertyId::ParentWindowClass,
                 PropertyId::TopLevelWindowClass,
             ]
@@ -171,7 +171,10 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
             Ok(Some(PropertyValue::Window(WINDOW))),
             Ok(Some(PropertyValue::Process(Pid::of::<8120>()))),
             Ok(Some(shown("Button"))),
-            Ok(Some(PropertyValue::Integer(1001))),
+            Ok(Some(PropertyValue::RawWindow(RawWindow {
+                control_id: 1001,
+                ..raw_window("Button")
+            }))),
             Ok(Some(shown("#32770"))),
             Ok(Some(shown("Notepad"))),
             Ok(Some(PropertyValue::MsaaAddress(ids))),

@@ -290,11 +290,11 @@ fn the_desktops_top_level_window_is_itself() {
     );
 }
 
-/// A window's control id and its parent's class, read of the element's
+/// What a rule can name of a window and its parent's class, read of the element's
 /// nearest window: a window with no parent has no parent's class, and one gone
 /// fails the read.
 #[test]
-fn the_nearest_windows_control_id_and_its_parents_class_are_windows_own() {
+fn the_nearest_window_and_its_parents_class_are_windows_own() {
     let window = WindowHandle::of::<256>();
     let parent = WindowHandle::of::<512>();
     let child = WindowNow {
@@ -304,8 +304,8 @@ fn the_nearest_windows_control_id_and_its_parents_class_are_windows_own() {
         },
         ..facts("Edit", true)
     };
-    let set = [PropertyId::WindowControlId, PropertyId::ParentWindowClass];
-    let id = Ok(Some(PropertyValue::Integer(-7)));
+    let set = [PropertyId::RawWindow, PropertyId::ParentWindowClass];
+    let own = Ok(Some(PropertyValue::RawWindow(child.raw.clone())));
     let mut script = element(&[]);
     script
         .world()
@@ -314,7 +314,7 @@ fn the_nearest_windows_control_id_and_its_parents_class_are_windows_own() {
         .window(parent, Some(facts("ReBarWindow32", true)));
     assert_eq!(
         readings(&mut script, &set),
-        [id.clone(), Ok(Some(shown("ReBarWindow32")))]
+        [own.clone(), Ok(Some(shown("ReBarWindow32")))]
     );
     // A window with no parent.
     let mut script = element(&[]);
@@ -323,7 +323,7 @@ fn the_nearest_windows_control_id_and_its_parents_class_are_windows_own() {
         .window(window, Some(child.clone()))
         .ancestor(window, Ancestor::Parent, None)
         .window(window, Some(child));
-    assert_eq!(readings(&mut script, &set), [id, Ok(None)]);
+    assert_eq!(readings(&mut script, &set), [own, Ok(None)]);
     // One gone, which Windows answers as one with no parent.
     let mut script = element(&[]);
     script
@@ -360,7 +360,7 @@ fn a_tables_count_not_reported_is_zero_and_none_reported_is_no_value() {
 }
 
 #[test]
-fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() {
+fn the_nearest_window_and_its_visibility_are_its_facts_and_fail_without_it() {
     let mut script = element(&[]);
     script
         .world()
@@ -369,9 +369,12 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
     assert_eq!(
         readings(
             &mut script,
-            &[PropertyId::WindowClass, PropertyId::WindowShown]
+            &[PropertyId::RawWindow, PropertyId::WindowShown]
         ),
-        [Ok(Some(shown("Edit"))), Ok(Some(PropertyValue::Flag(true)))]
+        [
+            Ok(Some(PropertyValue::RawWindow(raw_window("Edit")))),
+            Ok(Some(PropertyValue::Flag(true)))
+        ]
     );
     // A nearest window gone is gone, never one with no class.
     let mut script = element(&[]);
@@ -383,7 +386,7 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
             script.api(),
             &el("e"),
             Nearest::Known(WINDOW),
-            &[CachedId::of_type::<props::WindowClass>()]
+            &[CachedId::of_type::<props::RawWindow>()]
         ),
         Err(Unread::Gone(GoneBy::Check))
     );
@@ -395,7 +398,7 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
             &el("e"),
             Nearest::Unread,
             &[
-                CachedId::of_type::<props::WindowClass>(),
+                CachedId::of_type::<props::RawWindow>(),
                 CachedId::of_type::<props::WindowShown>()
             ],
         ),

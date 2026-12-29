@@ -16,7 +16,7 @@ use super::inputs::{NodeRead, answered, finds, focus_tell, focuses, has, identif
 use super::msaa::{answers, client, drawn, msaa_focus};
 use super::rig::{Did, Rig};
 use super::settings::{caret, line, spoken};
-use crate::sim::{classed, found};
+use crate::sim::{classed, found, in_window_of};
 use crate::{Decision, Input, Peer};
 
 use super::inputs::{CLASSIC_TEXT, FOCUS_TEXT as TEXT};
@@ -182,7 +182,7 @@ fn an_entered_ancestor_says_no_text() {
     let entered = super::inputs::answers::<crate::features::EnteredRead>([
         has(PropertyId::Name, text("c2")),
         has(PropertyId::Role, PropertyValue::Role(Role::Document)),
-        has(PropertyId::WindowClass, text("RichEditD2DPT")),
+        in_window_of("RichEditD2DPT"),
         has(PropertyId::HasTextPattern, PropertyValue::Flag(true)),
         has(PropertyId::IsContent, PropertyValue::Flag(true)),
     ]);

@@ -296,9 +296,9 @@ fn a_reads_outcomes_leave_out_what_cannot_miss_and_what_step_read_covers() {
     };
     let (uia, msaa) = (0, 2);
     let outcomes = |kind, name, column| row(kind, name).outcomes(column).to_vec();
-    assert_eq!(outcomes(RowKind::Read, "WindowClass", uia), ["value"]);
+    assert_eq!(outcomes(RowKind::Read, "RawWindow", uia), ["value"]);
     assert_eq!(
-        outcomes(RowKind::Read, "WindowClass", msaa),
+        outcomes(RowKind::Read, "RawWindow", msaa),
         ["value", "gone"]
     );
     assert_eq!(

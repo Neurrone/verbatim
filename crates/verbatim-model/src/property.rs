@@ -81,6 +81,8 @@ pub enum ValueKind {
     Probe,
     /// `IAccessible2`'s attributes.
     Attributes,
+    /// A [`RawWindow`](crate::window::RawWindow).
+    RawWindow,
 }
 
 impl ValueKind {

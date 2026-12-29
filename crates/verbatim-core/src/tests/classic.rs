@@ -23,6 +23,7 @@ use super::rig::{Did, Rig};
 use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::NoObject;
+use crate::sim::in_window_of;
 
 /// One read of the focus or of an ancestor.
 const READ: &str = "ask 40 Read";
@@ -38,10 +39,7 @@ fn control(
     let states = states.iter().copied().collect();
     let mut given = vec![
         has(PropertyId::Role, PropertyValue::Role(role)),
-        has(
-            PropertyId::WindowClass,
-            PropertyValue::Text(class.to_owned()),
-        ),
+        in_window_of(class),
         has(PropertyId::States, PropertyValue::States(states)),
     ];
     given.extend(more.into_iter().map(|(id, value)| has(id, value)));

@@ -616,9 +616,9 @@ mod tests {
     /// `missing` is a test no cell names.
     #[test]
     fn a_read_that_cannot_miss_holds_no_missing_test() {
-        let rows = read_rows("WindowClass", "uia::read_window_class");
+        let rows = read_rows("RawWindow", "uia::read_raw_window");
         let source = "#[test]\nfn value() {}\n";
-        let module = |source| with_step_read(&[("", ""), ("uia::read_window_class", source)]);
+        let module = |source| with_step_read(&[("", ""), ("uia::read_raw_window", source)]);
         assert_eq!(
             scan(&rows, &[], &module(source), &[], &[]),
             Vec::<String>::new()
@@ -626,7 +626,7 @@ mod tests {
         assert_eq!(
             scan(&rows, &[], &module(READ_TESTS), &[], &[]),
             vec![format!(
-                "{CRATE}: test `missing` in `uia::read_window_class` is named by no cell of {FILE}"
+                "{CRATE}: test `missing` in `uia::read_raw_window` is named by no cell of {FILE}"
             )]
         );
     }

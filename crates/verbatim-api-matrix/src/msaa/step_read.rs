@@ -9,8 +9,8 @@ use verbatim_reader_rules::platform::{CallError, Field, GoneBy, TextField, Value
 
 use crate::common::control::{self, Controls};
 use crate::common::{
-    Api, CLIENT, Child, MockApp, Reader, Taskbar, after_gone, answer, hung, on_platform, read,
-    role, text, values,
+    Api, CLIENT, Child, MockApp, Reader, Taskbar, after_gone, answer, hung, on_platform,
+    raw_window, read, role, text, values,
 };
 
 const SET: [PropertyId; 2] = [PropertyId::Name, PropertyId::Role];
@@ -26,13 +26,17 @@ fn value() {
     }
     let taskbar = Taskbar::find();
     let mut reader = Reader::new();
-    let set = [PropertyId::Name, PropertyId::Role, PropertyId::WindowClass];
+    let set = [PropertyId::Name, PropertyId::Role, PropertyId::RawWindow];
     let mut outcomes = reader.keep(vec![read(taskbar.subject(Api::Msaa), &set)]);
     let read = values(&outcomes[0]);
     reader.release(&mut outcomes);
     assert_eq!(
         read,
-        [text("Taskbar"), role(Role::Pane), text("Shell_TrayWnd")]
+        [
+            text("Taskbar"),
+            role(Role::Pane),
+            raw_window("Shell_TrayWnd", 0)
+        ]
     );
     drop(taskbar);
     real_controls();

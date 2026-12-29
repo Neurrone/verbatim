@@ -7,8 +7,14 @@ use crate::Pid;
 use crate::class::Class;
 
 /// What Windows tells of a window that a rule can name, before any rule: one
-/// type, so that whatever carries a window to who judges it carries a new fact
+/// type, so that whatever carries a window to who judges it, a control's
+/// [property](crate::property::props::RawWindow) among it, carries a new fact
 /// too.
+///
+/// It is read whole for every window that a reader looks at. So a fact joins it
+/// only if Windows answers it at once, with no message to the window and no call
+/// into its application, and has it for every window. The window's title does not
+/// join, since that would be one more call for each.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawWindow {
     /// Its real class.

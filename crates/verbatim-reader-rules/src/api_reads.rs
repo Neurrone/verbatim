@@ -79,9 +79,8 @@ impl UiaRead {
             self,
             Self::Cached(id, _) if matches!(
                 id.id(),
-                PropertyId::WindowClass
+                PropertyId::RawWindow
                     | PropertyId::WindowShown
-                    | PropertyId::WindowControlId
                     | PropertyId::TopLevelWindowClass
                     | PropertyId::IsContent
                     | PropertyId::ProviderDescription

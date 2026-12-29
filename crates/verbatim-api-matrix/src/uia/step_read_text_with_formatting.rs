@@ -30,7 +30,7 @@ pub fn lines(subject: Subject<FormattedTextNodeRef>, count: u16) -> Op {
     lines_with(
         subject,
         count,
-        &[PropertyId::AutomationId, PropertyId::WindowClass],
+        &[PropertyId::AutomationId, PropertyId::RawWindow],
     )
 }
 

@@ -5,10 +5,11 @@ use std::collections::BTreeMap;
 
 use verbatim_model::Role;
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::window::RawWindow;
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::{
     AppName, EventKind, FromListener, ListenerTell, NodeApi, NodeWindow, ProcessKey, Program,
-    ProgramOf, PropertySet as _, ReaderUiaFocusTell, fixtures,
+    ProgramOf, PropertyRead, PropertySet as _, ReaderUiaFocusTell, fixtures,
 };
 use verbatim_rule_types::{
     Applications, FurtherFact, Matcher, Module, ModuleName, OneOrMore, OrMissing, ProgramName,
@@ -345,44 +346,48 @@ fn word_by_its_control_id() -> BTreeMap<ModuleName, std::sync::Arc<Module>> {
     module_of("word", text)
 }
 
-/// The class of a control's window is judged by the control id read with it, and
-/// with none, no test of it holds.
+/// That a control is in a window of the class `RAIL_WINDOW` and the control id
+/// `id`.
+fn in_rail_window(id: i32) -> PropertyRead {
+    let window = RawWindow {
+        control_id: id,
+        ..fixtures::raw_window("RAIL_WINDOW")
+    };
+    super::inputs::has(PropertyId::RawWindow, PropertyValue::RawWindow(window))
+}
+
+/// The class of a control's window is judged by the control id read with it.
 #[test]
 fn a_controls_window_is_judged_by_the_control_id_read_with_it() {
-    use super::inputs::{answers, has};
+    use super::inputs::answers;
     use crate::features::{AncestryRead as _, ControlRead};
     let mut rig = Rig::new();
     let rules = rig.read(|core| {
         let begun = core.rules.begin(word_by_its_control_id());
         std::sync::Arc::clone(begun.expect("a generation"))
     });
-    for (id, seen) in [
-        (Some(7), "_WwG"),
-        (Some(8), "RAIL_WINDOW"),
-        (None, "RAIL_WINDOW"),
-    ] {
-        let class = PropertyValue::Text("RAIL_WINDOW".to_owned());
-        let mut given = vec![has(PropertyId::WindowClass, class)];
-        given.extend(id.map(|id| has(PropertyId::WindowControlId, PropertyValue::Integer(id))));
+    for (id, seen) in [(7, "_WwG"), (8, "RAIL_WINDOW")] {
+        let given = [in_rail_window(id)];
         let read = ControlRead::parse(answers::<ControlRead>(given)).expect("the set asked for");
         let (_, _, read) = read.split(None, NodeApi::Msaa, rules.on(None));
-        assert_eq!(read.window_class(), Some(seen), "{id:?}");
+        assert_eq!(read.window_class(), Some(seen), "{id}");
     }
 }
 
-/// The object with the focus is read with its window's class alone. Its rules
-/// judge it by the control id that Core knows of the window with the focus,
-/// where that is the object's window, and by none where it is in another.
+/// The object with the focus is judged by the control id read with it, of its
+/// own window: that of the window with the focus is another's where the object is
+/// in another window.
 #[test]
-fn the_focus_is_judged_by_its_windows_control_id_only_where_that_is_the_one_known() {
+fn the_focus_is_judged_by_the_control_id_of_its_own_window() {
     use super::inputs::{answers, has, identified};
     use super::startup::{FOCUS_READ, READS, answered, program};
     use crate::features::CandidateRead;
     use crate::machinery::queue::last_focus::CaretEvents;
-    for (window, id, judged) in [
-        (9, 7, Some(CaretEvents::IgnoresWordDocument)),
-        (9, 8, None),
-        (8, 7, None),
+    for (window, focused, own, judged) in [
+        (9, 7, 7, Some(CaretEvents::IgnoresWordDocument)),
+        (9, 8, 8, None),
+        (8, 8, 7, Some(CaretEvents::IgnoresWordDocument)),
+        (8, 7, 8, None),
     ] {
         let mut rig = Rig::pooled();
         rig.read(|core| {
@@ -394,16 +399,15 @@ fn the_focus_is_judged_by_its_windows_control_id_only_where_that_is_the_one_know
         assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
         let mut found = program("RAIL_WINDOW");
         if let FocusWindowRead::Program { facts, .. } = &mut found {
-            facts.window.raw.control_id = id;
+            facts.window.raw.control_id = focused;
         }
         let assigned = "assign 40 by a, b";
         let asked = FOCUS_READ.map(|did| if did == "assign 40" { assigned } else { did });
         assert_eq!(answered(&mut rig, found), asked);
-        let class = PropertyValue::Text("RAIL_WINDOW".to_owned());
         let given = [
             has(PropertyId::Role, PropertyValue::Role(Role::Document)),
             has(PropertyId::HasTextPattern, PropertyValue::Flag(true)),
-            has(PropertyId::WindowClass, class),
+            in_rail_window(own),
         ];
         let read = identified(20, window, answers::<CandidateRead>(given));
         let did = super::msaa::answers(&mut rig, vec![Done::Read(read)]);
@@ -411,6 +415,6 @@ fn the_focus_is_judged_by_its_windows_control_id_only_where_that_is_the_one_know
         // The job goes on to read the ancestors.
         let target = rig.reducer.core().queue.last_focus().caret_target();
         let caret = target.and_then(|(caret, _)| caret.judged());
-        assert_eq!(caret, judged, "window {window} of id {id}");
+        assert_eq!(caret, judged, "window {window} of id {own}");
     }
 }

@@ -169,6 +169,7 @@ pub(super) fn classic_edit_read(ia2: bool) -> super::inputs::NodeRead {
 fn edit_read(class: &str, ia2: bool) -> super::inputs::NodeRead {
     use super::inputs::{addressed, control_of, has};
     use super::msaa::{WINDOW, client};
+    use crate::sim::in_window_of;
     use verbatim_model::property::{PropertyId, PropertyValue};
     use verbatim_model::{State, StateSet};
     use verbatim_protocol::peer::{ReaderMsaaNodeRef, ReaderNodeRef};
@@ -176,10 +177,7 @@ fn edit_read(class: &str, ia2: bool) -> super::inputs::NodeRead {
         20,
         [
             has(PropertyId::Role, PropertyValue::Role(Role::EditableText)),
-            has(
-                PropertyId::WindowClass,
-                PropertyValue::Text(class.to_owned()),
-            ),
+            in_window_of(class),
             has(
                 PropertyId::States,
                 PropertyValue::States(StateSet::new().with(State::Focused)),

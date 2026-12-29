@@ -235,10 +235,8 @@ fn a_read_set_asks_each_api_only_what_it_reads() {
 /// one is read by both UI Automation and MSAA.
 #[test]
 fn each_property_is_of_the_apis_that_read_it() {
-    let mut common = 0;
     for entry in verbatim_model::property::PROPERTIES {
         let id = entry.id;
-        common += usize::from(CommonProperty::of(id).is_some());
         let both = entry.apis.uia.is_some() && entry.apis.msaa;
         assert_eq!(CommonProperty::of(id).is_some(), both, "{id:?}");
         assert_eq!(
@@ -252,8 +250,6 @@ fn each_property_is_of_the_apis_that_read_it() {
             "{id:?}"
         );
     }
-    // Those both read; the rest are one API's alone.
-    assert_eq!(common, 20);
 }
 
 /// A list a set's type cannot read that is not empty does not decode, and

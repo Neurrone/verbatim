@@ -1,28 +1,28 @@
-//! `read WindowControlId` through MSAA: the control id of the object's
+//! `read RawWindow` through MSAA: the class and the control id of the object's
 //! window, read from Windows. It cannot miss while the window is there, so it
 //! has no `missing` outcome.
 
 use verbatim_model::property::PropertyId;
 
 use crate::common::{
-    Api, Child, MockApp, after_gone, answer_alone, integer, msaa_child, property, read, values,
+    Api, Child, MockApp, after_gone, answer_alone, msaa_child, property, raw_window, read, values,
 };
 
-/// mockapp's window has none, which Windows answers as 0, and the list view in
-/// it the one it was made with.
+/// The class of mockapp's window, which has no control id, as Windows' 0 says, and
+/// those the list view in it was made with.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
     let app = MockApp::start(Api::Msaa);
     assert_eq!(
-        property(&app, Child::Notes, PropertyId::WindowControlId),
-        integer(0)
+        property(&app, Child::Notes, PropertyId::RawWindow),
+        raw_window("VerbatimMockAppWindow", 0)
     );
     drop(app);
     let app = MockApp::start_native();
     let list = msaa_child(app.native("SysListView32"), 1);
-    let item = values(&answer_alone(read(list, &[PropertyId::WindowControlId])));
-    assert_eq!(item, [integer(1001)]);
+    let item = values(&answer_alone(read(list, &[PropertyId::RawWindow])));
+    assert_eq!(item, [raw_window("SysListView32", 1001)]);
 }
 
 /// The read makes no call into the application: an object gone where it
@@ -32,7 +32,8 @@ fn value() {
 fn gone() {
     let mut app = MockApp::start(Api::Msaa);
     let outcome = after_gone(&mut app, Child::Notes, |node| {
-        read(node, &[PropertyId::WindowControlId])
+        read(node, &[PropertyId::RawWindow])
     });
-    assert_eq!(values(&outcome), [integer(0)]);
+    let window = raw_window("VerbatimMockAppWindow", 0);
+    assert_eq!(values(&outcome), [window]);
 }

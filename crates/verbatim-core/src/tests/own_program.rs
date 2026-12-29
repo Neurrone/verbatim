@@ -17,6 +17,7 @@ use super::rig::{Did, Rig};
 use super::{APP, OWN};
 use crate::Peer;
 use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::sim::in_window_of;
 
 /// Control 1, focused in window 1 of process `run`, read as `role` with
 /// `states`.
@@ -160,10 +161,7 @@ fn frame(run: ProcessRun, children: u32) -> NodeRead {
             PropertyId::States,
             PropertyValue::States(StateSet::new().with(State::Invisible)),
         ),
-        has(
-            PropertyId::WindowClass,
-            PropertyValue::Text("wxWindowNR".to_owned()),
-        ),
+        in_window_of("wxWindowNR"),
         has(PropertyId::ClientChildCount, PropertyValue::Count(children)),
     ];
     let client = MsaaIds {

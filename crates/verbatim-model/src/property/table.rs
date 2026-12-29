@@ -31,6 +31,7 @@ macro_rules! value_type {
     (MsaaAddress) => { crate::objects::HeldIds };
     (Probe) => { crate::objects::Probe };
     (Attributes) => { crate::property::Attributes };
+    (RawWindow) => { crate::window::RawWindow };
 }
 
 /// Marks a property whose reader the table says is UI Automation's cache.
@@ -169,10 +170,10 @@ properties! {
     /// changed: absent when it does not say, for which NVDA asks the object's
     /// document (`nvda/source/NVDAObjects/UIA/__init__.py` 2105 to 2119).
     ValueIsReadOnly, "value is read-only", Flag, UIA;
-    /// The class name of the object's own window, or of its nearest
-    /// ancestor's, as NVDA's `windowClassName` is: read from Windows with
-    /// no call into the application.
-    WindowClass, "window class", Text, UIA_AND_MSAA;
+    /// What Windows tells of the object's own window, or of its nearest
+    /// ancestor's, that a rule can name, NVDA's `windowClassName` and
+    /// `windowControlID` among it: read with no call into the application.
+    RawWindow, "raw window", RawWindow, UIA_AND_MSAA;
     /// For a classic .NET Framework Windows Forms combo box (NVDA's
     /// `_NetFrameworkWinFormsComboBox`), the window of its drop-down list,
     /// by `GetComboBoxInfo`; absent for any other object.
@@ -292,10 +293,6 @@ properties! {
     /// The texts of a cell's column headers, as [`Self::RowHeaderText`] (2294 to
     /// 2309).
     ColumnHeaderText, "column header text", Text, UIA_RULE;
-    /// The control id of the object's own window, or of its nearest
-    /// ancestor's, 0 for a window with none: NVDA's `windowControlID`, read
-    /// from Windows with no call into the application.
-    WindowControlId, "window control id", Integer, UIA_AND_MSAA;
     /// The class name of the parent of the object's own window, or of its
     /// nearest ancestor's, none for a window with no parent: read from
     /// Windows with no call into the application.

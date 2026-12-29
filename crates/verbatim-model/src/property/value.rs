@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ValueKind;
 use crate::objects::{HeldIds, Probe, RuntimeId};
+use crate::window::RawWindow;
 use crate::{CellPosition, LiveSetting, Pid, Rect, Role, StateSet, TableCounts, WindowHandle};
 
 /// A number a property reads as a double, such as a range value: always
@@ -138,6 +139,8 @@ pub enum PropertyValue {
     Probe(Probe),
     /// `IAccessible2`'s attributes.
     Attributes(Attributes),
+    /// What Windows tells of a window that a rule can name.
+    RawWindow(RawWindow),
 }
 
 impl PropertyValue {
@@ -163,6 +166,7 @@ impl PropertyValue {
             Self::MsaaAddress(_) => ValueKind::MsaaAddress,
             Self::Probe(_) => ValueKind::Probe,
             Self::Attributes(_) => ValueKind::Attributes,
+            Self::RawWindow(_) => ValueKind::RawWindow,
         }
     }
 }

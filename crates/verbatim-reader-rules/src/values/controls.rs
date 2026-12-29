@@ -9,6 +9,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::uia_values::{Told, Uia};
 use super::{alone, answers, cache_for};
+use crate::api_reads::rows;
 use crate::facts::header_text::Headers;
 use crate::platform::{Apis, Call, CallError, Platform};
 use verbatim_protocol::peer::PropertyReads;
@@ -53,15 +54,14 @@ impl WindowsMet {
 }
 
 /// Whether `property` is a fact of a node's nearest window, which each
-/// node in the window shares.
+/// node in the window shares, as UI Automation's row for it says: MSAA answers
+/// each of those of the window too, and one that MSAA alone answers is read of
+/// each object.
 const fn of_window(property: PropertyId) -> bool {
-    matches!(
-        property,
-        PropertyId::WindowClass
-            | PropertyId::WindowControlId
-            | PropertyId::ParentWindowClass
-            | PropertyId::TopLevelWindowClass
-    )
+    match rows(property).uia {
+        Some(row) => row.conversion.is_of_the_window(),
+        None => false,
+    }
 }
 
 impl<E> ControlReads<E> {

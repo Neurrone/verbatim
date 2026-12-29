@@ -54,9 +54,9 @@ pub enum UiaConversion {
     Cell,
     /// The grid's row and column counts.
     TableCounts,
-    /// The class name of the native window handle's window, else of the
-    /// nearest ancestor's window the reader knows, by `GetClassName`.
-    NearestWindowClass,
+    /// What a rule can name of the native window handle's window, else of the
+    /// nearest ancestor's window the reader knows.
+    NearestWindow,
     /// Whether the native window handle's window, else the nearest
     /// ancestor's window the reader knows, is visible, by
     /// `IsWindowVisible`.
@@ -70,10 +70,7 @@ pub enum UiaConversion {
     ControlType,
     /// The landmark's own number, absent when zero.
     LandmarkType,
-    /// The control id of the native window handle's window, else of the
-    /// nearest ancestor's window the reader knows, by `GetDlgCtrlID`.
-    NearestWindowControlId,
-    /// The class name of that window's parent, by `GetAncestor` and
+    /// The class name of the nearest window's parent, by `GetAncestor` and
     /// `GetClassName`, absent for a window with no parent.
     NearestWindowParentClass,
     /// The class name of its top-level window, by `GetAncestor` and
@@ -93,13 +90,10 @@ impl UiaConversion {
             Self::Text
             | Self::FirstText
             | Self::Shortcut
-            | Self::NearestWindowClass
             | Self::NearestWindowParentClass
             | Self::NearestWindowTopLevelClass => ValueKind::Text,
-            Self::ControlType
-            | Self::LandmarkType
-            | Self::NearestWindowControlId
-            | Self::Integer => ValueKind::Integer,
+            Self::NearestWindow => ValueKind::RawWindow,
+            Self::ControlType | Self::LandmarkType | Self::Integer => ValueKind::Integer,
             Self::LiveSetting => ValueKind::LiveSetting,
             Self::Count | Self::Span => ValueKind::Count,
             Self::Flag | Self::NearestWindowShown | Self::ControlAndContent => ValueKind::Flag,
@@ -125,9 +119,8 @@ impl UiaConversion {
             | Self::Window
             | Self::LandmarkType
             | Self::ControlAndContent
-            | Self::NearestWindowClass
+            | Self::NearestWindow
             | Self::NearestWindowShown
-            | Self::NearestWindowControlId
             | Self::NearestWindowParentClass
             | Self::NearestWindowTopLevelClass => true,
             Self::Flag
@@ -138,6 +131,35 @@ impl UiaConversion {
             | Self::Cell
             | Self::TableCounts
             | Self::ControlType
+            | Self::Integer
+            | Self::LiveSetting => false,
+        }
+    }
+
+    /// Whether it asks Windows of the element's nearest window, and so gives the
+    /// same for every element in that window.
+    #[must_use]
+    pub const fn is_of_the_window(self) -> bool {
+        match self {
+            Self::NearestWindow
+            | Self::NearestWindowShown
+            | Self::NearestWindowParentClass
+            | Self::NearestWindowTopLevelClass => true,
+            Self::Text
+            | Self::FirstText
+            | Self::Shortcut
+            | Self::Count
+            | Self::Span
+            | Self::Flag
+            | Self::Rect
+            | Self::Window
+            | Self::Process
+            | Self::Number
+            | Self::Cell
+            | Self::TableCounts
+            | Self::ControlAndContent
+            | Self::ControlType
+            | Self::LandmarkType
             | Self::Integer
             | Self::LiveSetting => false,
         }
@@ -175,8 +197,8 @@ pub enum WindowRead {
     SystemMenu,
     /// The window's provider probe, with its start.
     Provider,
-    /// The window's control id, by `GetDlgCtrlID`.
-    ControlId,
+    /// What a rule can name of the window.
+    Raw,
     /// The class name of the window's parent, absent for one with none.
     ParentClass,
     /// The class name of the window's top-level window.
@@ -195,7 +217,7 @@ impl MsaaRow {
             | Self::OfWindow(
                 WindowRead::Class | WindowRead::ParentClass | WindowRead::TopLevelClass,
             ) => ValueKind::Text,
-            Self::OfWindow(WindowRead::ControlId) => ValueKind::Integer,
+            Self::OfWindow(WindowRead::Raw) => ValueKind::RawWindow,
             Self::Location => ValueKind::Rect,
             Self::OfWindow(WindowRead::Handle) => ValueKind::Window,
             Self::OfWindow(WindowRead::Process) => ValueKind::Process,
@@ -225,7 +247,7 @@ impl MsaaRow {
                 | WindowRead::Class
                 | WindowRead::Shown
                 | WindowRead::SystemMenu
-                | WindowRead::ControlId
+                | WindowRead::Raw
                 | WindowRead::TopLevelClass
                 | WindowRead::Focused,
             )
@@ -328,7 +350,7 @@ rows! {
     TableCounts, uia [GRID_ROW_COUNT, GRID_COLUMN_COUNT => TableCounts];
     HasValuePattern, uia [IS_VALUE_PATTERN_AVAILABLE => Flag];
     ValueIsReadOnly, uia [VALUE_IS_READ_ONLY => Flag];
-    WindowClass, uia [NATIVE_WINDOW => NearestWindowClass], msaa [OfWindow(Class)];
+    RawWindow, uia [NATIVE_WINDOW => NearestWindow], msaa [OfWindow(Raw)];
     MsaaAddress, msaa [Address];
     WindowShown, uia [NATIVE_WINDOW => NearestWindowShown], msaa [OfWindow(Shown)];
     IsContent, uia [IS_CONTROL_ELEMENT, IS_CONTENT_ELEMENT => ControlAndContent];
@@ -347,7 +369,6 @@ rows! {
     LandmarkType, uia [LANDMARK_TYPE => LandmarkType];
     HasTablePattern, uia [IS_TABLE_PATTERN_AVAILABLE => Flag];
     HasInvokePattern, uia [IS_INVOKE_PATTERN_AVAILABLE => Flag];
-    WindowControlId, uia [NATIVE_WINDOW => NearestWindowControlId], msaa [OfWindow(ControlId)];
     ParentWindowClass, uia [NATIVE_WINDOW => NearestWindowParentClass], msaa [OfWindow(ParentClass)];
     TopLevelWindowClass, uia [NATIVE_WINDOW => NearestWindowTopLevelClass], msaa [OfWindow(TopLevelClass)];
     LiveSetting, uia [LIVE_SETTING => LiveSetting];
