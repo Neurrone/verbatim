@@ -294,7 +294,7 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     );
     let watch = format!(
         "watch by {} ended Unanswered(ReaderEnded)",
-        rig.names.request(watch)
+        rig.request(watch)
     );
     let logged = [
         "ended Listener.1",
@@ -325,7 +325,7 @@ fn a_readers_end_ends_its_follow_once() {
             rig.step(Input::Outpost(outpost, late)),
             ["open 40", "launch Outpost"]
         );
-        let follow = rig.names.request(follow);
+        let follow = rig.request(follow);
         let ended = format!("watch by {follow} ended Unanswered(ReaderEnded)");
         let late = format!("late {follow}");
         let logged = [

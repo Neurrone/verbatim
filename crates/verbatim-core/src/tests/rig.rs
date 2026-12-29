@@ -675,8 +675,15 @@ impl Rig {
 
     /// Decisions a test expects, as [`Self::decided`] gives them.
     pub(super) fn lines(&self, decisions: &[Decision]) -> Vec<String> {
-        let line = |it| decision(&self.names, it);
+        let last = self.reducer.core().last_minted();
+        let line = |it| decision(&self.names, last, it);
         decisions.iter().map(line).collect()
+    }
+
+    /// The name of the request `number`, as in a decision's line.
+    pub(super) fn request(&self, number: RequestNumber) -> String {
+        let last = self.reducer.core().last_minted();
+        self.names.request(number, last)
     }
 
     /// The outposts Core said ended since this was last asked, each as a

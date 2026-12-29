@@ -141,7 +141,10 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
         "say command",
     ];
     assert_eq!(rig.answer(APP, activated()), did);
-    assert_eq!(rig.decided(), ["aborted a request never sent"]);
+    assert_eq!(
+        rig.decided(),
+        ["aborted a request never sent, after request 4 of 40.1"]
+    );
 }
 
 #[test]

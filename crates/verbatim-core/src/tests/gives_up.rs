@@ -318,7 +318,10 @@ fn logged(group: usize, place: usize) -> (&'static [&'static str], &'static [&'s
         (0 | 1, 11) => (&["malformed 40.1 Some(StepCount)"], &[]),
         (0 | 1, 12) => (READER_ENDED, EXITED),
         (2, 0) => (&["aborted request 5 of 40.1"], &[]),
-        (3, 0) => (&["aborted a request never sent"], &[]),
+        (3, 0) => (
+            &["aborted a request never sent, after request 4 of 40.1"],
+            &[],
+        ),
         _ => (&[], &[]),
     }
 }
@@ -504,7 +507,9 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
             // before the queued focus job; that job gives up on the gone
             // element.
             let aborted = match (key, command, focus) {
-                (Key::Held, true, _) => Some("aborted a request never sent"),
+                (Key::Held, true, _) => {
+                    Some("aborted a request never sent, after request 3 of 40.1")
+                }
                 _ => None,
             };
             let gave_up =

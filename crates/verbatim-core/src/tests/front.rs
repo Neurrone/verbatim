@@ -104,7 +104,7 @@ fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front()
     rig.goes_to(&[3]);
     assert_eq!(rig.pass(SWITCHED), ["say next"]);
     assert_eq!(rig.ready(APP), ["assign 40"]);
-    assert_eq!(rig.decided(), ["left a request never sent"]);
+    assert_eq!(rig.decided(), ["left a request never sent, after speech 1"]);
 }
 
 /// The user was in its window, and goes to another, whose read waits.

@@ -304,7 +304,10 @@ fn a_caret_watch_asked_behind_a_command_is_never_sent() {
     unheld(&mut rig, says("later")).nothing();
     let did = ["keys held 1", "say Withdrawn", "say later"];
     assert_eq!(rig.answer(APP, caret_read()), did);
-    assert_eq!(rig.decided(), ["aborted a request never sent"]);
+    assert_eq!(
+        rig.decided(),
+        ["aborted a request never sent, after request 3 of 40.1"]
+    );
 }
 
 /// The question is no watch, so the waiting command does not end it.

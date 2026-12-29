@@ -362,6 +362,7 @@ impl Rig {
             | Asked::Barrier => None,
         };
         if let Some(answered) = answered {
+            self.names.works("request the rig answered", ask.number);
             let said = reply(to, self, ask.number, answered);
             self.owed.push((to, said));
             return None;
@@ -557,20 +558,22 @@ fn applied(asked: SynthRequest) -> (String, Wanted) {
     )
 }
 
-/// A decision Core logged, as a line: a child and a request by `names`, a job that
-/// gave up by its name and whether it had waited, with no line of code.
-pub(super) fn decision(names: &Names, decision: &Decision) -> String {
+/// A decision Core logged, as a line: a child and a request by `names`, where Core
+/// minted `last` last, a job that gave up by its name and whether it had waited, with
+/// no line of code.
+pub(super) fn decision(names: &Names, last: RequestNumber, decision: &Decision) -> String {
+    let request = |of: &RequestNumber| names.request(*of, last);
     match decision {
-        Decision::Late(of) => format!("late {}", names.request(*of)),
+        Decision::Late(of) => format!("late {}", request(of)),
         Decision::Malformed(by, why) => format!("malformed {} {why:?}", names.child(*by)),
-        Decision::Untaken(of) => format!("untaken {}", names.request(*of)),
+        Decision::Untaken(of) => format!("untaken {}", request(of)),
         Decision::Replaced(teller) => match teller {
             Teller::Listener(by) => format!("replaced {}", names.child(*by)),
-            Teller::Follow(of) => format!("replaced watch by {}", names.request(*of)),
+            Teller::Follow(of) => format!("replaced watch by {}", request(of)),
         },
-        Decision::WatchEnded(of, end) => format!("watch by {} ended {end:?}", names.request(*of)),
-        Decision::Aborted(of) => format!("aborted {}", names.request(*of)),
-        Decision::Left(of) => format!("left {}", names.request(*of)),
+        Decision::WatchEnded(of, end) => format!("watch by {} ended {end:?}", request(of)),
+        Decision::Aborted(of) => format!("aborted {}", request(of)),
+        Decision::Left(of) => format!("left {}", request(of)),
         Decision::GaveUp(job, waited, why) => {
             let waited = if waited.is_some() {
                 " after waiting"

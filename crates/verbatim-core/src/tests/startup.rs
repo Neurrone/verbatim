@@ -458,7 +458,7 @@ fn an_answer_about_speech_that_core_does_not_await_is_late() {
     let asked = rig.speech_asked.expect("speech was asked");
     let answer = |of| super::effects::runs(of, ids::ESPEAK);
     rig.step(answer(fixtures::request(99))).nothing();
-    assert_eq!(rig.decided(), ["late a request never sent"]);
+    assert_eq!(rig.decided(), ["late a number never minted"]);
     assert!(rig.read(|core| core.reducer.owes_nothing()));
     rig.step(answer(asked)).nothing();
     // One that comes once a synthesizer runs is judged in its job's turn.

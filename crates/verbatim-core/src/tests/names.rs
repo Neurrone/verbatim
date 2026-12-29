@@ -56,14 +56,20 @@ impl Names {
     pub(super) fn asks(&mut self, number: RequestNumber, child: PeerGeneration) {
         let child = self.child(child);
         let count = self.next(format!("request of {child}"));
-        let name = format!("request {count} of {child}");
-        self.requests.insert(number, name);
+        self.names(number, format!("request {count} of {child}"));
     }
 
     /// `number` is asked of `whom`, which is no child.
     pub(super) fn works(&mut self, whom: &str, number: RequestNumber) {
         let count = self.next(whom.to_owned());
-        self.requests.insert(number, format!("{whom} {count}"));
+        self.names(number, format!("{whom} {count}"));
+    }
+
+    /// `number`, which no request had before, is `name`'s.
+    fn names(&mut self, number: RequestNumber, name: String) {
+        if let Some(before) = self.requests.insert(number, name) {
+            panic!("{number:?} was {before}'s already");
+        }
     }
 
     /// The name of `child`.
@@ -73,10 +79,23 @@ impl Names {
             .clone()
     }
 
-    /// The name of the request `number`.
-    pub(super) fn request(&self, number: RequestNumber) -> String {
-        let name = self.requests.get(&number).cloned();
-        name.unwrap_or_else(|| "a request never sent".to_owned())
+    /// The name of the request `number`, where Core minted `last` last. One minted
+    /// and never sent is told by the last sent before it was minted, and a number that
+    /// is a child's is that child's name.
+    pub(super) fn request(&self, number: RequestNumber, last: RequestNumber) -> String {
+        if let Some(name) = self.requests.get(&number) {
+            return name.clone();
+        }
+        if let Some(child) = self.children.get(&PeerGeneration(number)) {
+            return child.clone();
+        }
+        if number > last {
+            return "a number never minted".to_owned();
+        }
+        match self.requests.range(..number).next_back() {
+            Some((_, before)) => format!("a request never sent, after {before}"),
+            None => "a request never sent, the first".to_owned(),
+        }
     }
 
     /// `child`, which Core calls `peer`'s.

@@ -428,7 +428,7 @@ fn a_command_during_a_passs_read_ends_the_wait_silently() {
         unheld(&mut rig, says("command")),
         ["say command", "cancel 40 Withdrawn"]
     );
-    let aborted = format!("aborted {}", rig.names.request(read));
+    let aborted = format!("aborted {}", rig.request(read));
     let gave_up = "gave up caret after waiting: GaveUp(Key(Withdrawn))";
     assert_eq!(rig.decided(), [aborted.as_str(), gave_up]);
     assert!(rig.idle());
