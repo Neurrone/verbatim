@@ -476,11 +476,13 @@ const _: () = {
     }
 };
 
-// A dialog's descendant would be read without its window and nothing would say so,
-// since no rule is judged there yet.
+// A dialog's descendant would be read without a fact of its window that a rule can
+// name and nothing would say so, since no rule is judged there yet.
 const _: () = assert!(
-    holds(ChildRead::PROPERTIES, PropertyId::RawWindow),
-    "`ChildRead` asks for nothing of a descendant's window"
+    holds(ChildRead::PROPERTIES, PropertyId::RawWindow)
+        && holds(ChildRead::PROPERTIES, PropertyId::ParentWindowClass)
+        && holds(ChildRead::PROPERTIES, PropertyId::TopLevelWindowClass),
+    "`ChildRead` leaves out a descendant's window, or the class of its parent or top-level window"
 );
 
 property_set! {

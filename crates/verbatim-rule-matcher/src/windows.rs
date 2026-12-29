@@ -53,7 +53,8 @@ macro_rules! tells {
         }
 
         impl OpenWindow {
-            /// Asks for what answers a question of a rule on a window.
+            /// Asks for what answers a question of a rule on a window, or of a
+            /// refusal, which may name a text of the event's control too.
             const fn ask(&mut self, ask: Ask) {
                 match ask {
                     Ask::RawWindowClass | Ask::WindowClass => self.window = true,
@@ -62,7 +63,9 @@ macro_rules! tells {
                     Ask::ApplicationVersion => self.version = true,
                     // Told before any rule that may name it is judged.
                     Ask::UnwrappedWindowClass $(| Ask::$fact)+ => {}
-                    // No rule on a window names a fact of a control.
+                    // An event's texts are told before a refusal is judged.
+                    Ask::Text(_) => {}
+                    // Neither a rule on a window nor a refusal names these.
                     Ask::Role
                     | Ask::States
                     | Ask::Presentation
@@ -73,7 +76,6 @@ macro_rules! tells {
                     | Ask::InCurrentFocusWindow
                     | Ask::WindowFocused
                     | Ask::FocusInside
-                    | Ask::Text(_)
                     | Ask::Supports(_) => {}
                 }
             }

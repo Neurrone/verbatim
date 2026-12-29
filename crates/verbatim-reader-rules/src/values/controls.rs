@@ -54,9 +54,9 @@ impl WindowsMet {
 }
 
 /// Whether `property` is a fact of a node's nearest window, which each
-/// node in the window shares, as UI Automation's row for it says: MSAA answers
-/// each of those of the window too, and one that MSAA alone answers is read of
-/// each object.
+/// node in the window shares, as UI Automation's row for it says. MSAA answers
+/// each of those of the window too, which [`rows`] is held to; one that MSAA alone
+/// answers is read of each object.
 const fn of_window(property: PropertyId) -> bool {
     match rows(property).uia {
         Some(row) => row.conversion.is_of_the_window(),

@@ -327,6 +327,20 @@ macro_rules! rows {
                 },)+
             }
         }
+
+        // What a node's window answers UI Automation, it answers MSAA too: the two
+        // share what one window was asked.
+        const _: () = {
+            $(assert!(
+                match rows(PropertyId::$id) {
+                    Rows { uia: Some(row), msaa } if row.conversion.is_of_the_window() => {
+                        matches!(msaa, Some(MsaaRow::OfWindow(_)))
+                    }
+                    Rows { .. } => true,
+                },
+                concat!(stringify!($id), " is of the window by UI Automation and not by MSAA"),
+            );)+
+        };
     };
 }
 

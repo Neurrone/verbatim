@@ -12,9 +12,9 @@ use crate::class::Class;
 /// too.
 ///
 /// It is read whole for every window that a reader looks at. So a fact joins it
-/// only if Windows answers it at once, with no message to the window and no call
-/// into its application, and has it for every window. The window's title does not
-/// join, since that would be one more call for each.
+/// only if Windows has it for every window and answers it at once, with no message
+/// to the window and no call into its application, and if it is worth one more
+/// call for every window. The window's title is not worth that.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawWindow {
     /// Its real class.
