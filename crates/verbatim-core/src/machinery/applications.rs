@@ -3,11 +3,11 @@
 
 use std::collections::BTreeSet;
 
-use verbatim_protocol::peer::{NonEmpty, ProcessKey};
+use verbatim_protocol::peer::ProcessKey;
 
 use super::cx::Cx;
 use super::queue::{Entry, Running};
-use super::reducer::Shared;
+use super::reducer::{Effect, Shared, ShellAct};
 use super::started::About;
 use crate::core::NotSend;
 use verbatim_control_protocol::JobPlace;
@@ -103,8 +103,8 @@ impl Shared {
         }
         let new = records.by_key.insert(key);
         let run = key.run().filter(|_| new);
-        if let Some(runs) = run.and_then(|run| NonEmpty::new(vec![run])) {
-            self.watch_runs(&runs);
+        if let Some(run) = run {
+            self.effects.push(Effect::Act(ShellAct::Watch(run)));
         }
     }
 

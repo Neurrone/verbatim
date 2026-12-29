@@ -12,6 +12,7 @@ use verbatim_core::{
 };
 use verbatim_core_shell_logic::act::OwnAct;
 use verbatim_core_shell_logic::inbox::{Item, Waking};
+use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_core_shell_logic::serve::{Shell, Taken};
 use verbatim_input::{GestureMap, HookRules, HookTable, KeyUse, TableGeneration, ToHook};
 use verbatim_model::{FocusTextKind, HookForeground, Pid, WindowHandle};
@@ -47,6 +48,16 @@ enum Made {
 impl std::fmt::Debug for Act {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         (self.0)().fmt(f)
+    }
+}
+
+impl Act {
+    /// Writes its line.
+    fn recorded(&self, recorder: &Recorder) {
+        match (self.0)() {
+            Made::Shell(act) => drop(recorder.send(act.route(), act)),
+            Made::Own(act) => drop(recorder.send(act.route(), act)),
+        }
     }
 }
 
@@ -153,10 +164,7 @@ fn listed(recorded: &[Act], done: &[Act]) -> (usize, usize, bool) {
     let recorded = recorded.to_vec();
     let records = move |recorder: &Recorder| {
         for act in recorded {
-            match (act.0)() {
-                Made::Shell(act) => drop(recorder.send(act.route(), act)),
-                Made::Own(act) => drop(recorder.send(act.route(), act)),
-            }
+            act.recorded(recorder);
         }
     };
     listed_of(records, |core| {
@@ -440,6 +448,39 @@ fn the_modules_read_are_taken_for_a_read_that_core_asked() {
         assert_eq!(notepad.folder(), "Notepad");
         assert!(notepad.outcome().is_ok(), "{notepad:?}");
         assert!(matches!(take(), Err(Stopped::Unread)));
+    });
+    assert_eq!(listed, (1, 0, false));
+}
+
+/// An answer gives back the ticket of the act it names, whichever was asked first, and
+/// once: another is listed.
+#[test]
+fn an_answer_gives_back_its_own_acts_ticket_once() {
+    let launches = || {
+        [GENERATION, OTHER].map(|generation| {
+            act(move || ShellAct::Launch {
+                ticket: LaunchTicket::fixture(generation),
+                kind: ChildKind::Outpost,
+            })
+        })
+    };
+    let records = move |recorder: &Recorder| {
+        for launch in launches() {
+            launch.recorded(recorder);
+        }
+    };
+    let listed = listed_of(records, |core| {
+        for launch in launches() {
+            does(core, &launch);
+        }
+        let mut ticket = |named| core.shell.ticket::<LaunchTicket>(named);
+        for generation in [OTHER, GENERATION] {
+            assert_eq!(
+                ticket(generation).ok(),
+                Some(LaunchTicket::fixture(generation))
+            );
+        }
+        assert!(ticket(OTHER).is_err());
     });
     assert_eq!(listed, (1, 0, false));
 }

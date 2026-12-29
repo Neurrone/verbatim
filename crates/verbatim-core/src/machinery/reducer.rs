@@ -26,9 +26,7 @@ use verbatim_model::stroke::SentTransition;
 use verbatim_model::{Earcon, HookForeground, Pid, SegmentContent, TraceId};
 use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::Backwards;
-use verbatim_protocol::peer::{
-    NonEmpty, PeerGeneration, ProcessKey, ProcessRun, ServedBy, Time, Unanswered,
-};
+use verbatim_protocol::peer::{PeerGeneration, ProcessKey, ProcessRun, ServedBy, Time, Unanswered};
 use verbatim_protocol::speech::SpeechAsk;
 
 #[cfg(any(test, feature = "sim"))]
@@ -404,15 +402,6 @@ impl Shared {
             trace,
             rendering: self.core.rendering(),
         }
-    }
-}
-
-impl Shared {
-    /// Has Core's shell watch `runs` for their exits, which it tells as
-    /// [`Input::ProgramExited`].
-    pub(super) fn watch_runs(&mut self, runs: &NonEmpty<ProcessRun>) {
-        let watched = runs.iter().map(|run| Effect::Act(ShellAct::Watch(*run)));
-        self.effects.extend(watched);
     }
 }
 
