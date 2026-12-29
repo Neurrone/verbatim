@@ -382,7 +382,10 @@ mod tests {
         /// to play.
         fn new() -> Self {
             let events = SilentWake::default();
-            let make = |_: &PlayerConfig| -> Box<dyn AudioDevice> { Box::new(SilentDevice::new()) };
+            let silent = SilentDevice::waking(events.clone());
+            let make = |_: &PlayerConfig| -> Box<dyn AudioDevice> {
+                unreachable!("no audio thread is started")
+            };
             let player = PlayerConfig {
                 awake_seconds: AwakeSeconds::new(0),
                 ..PlayerConfig::default()
@@ -400,7 +403,7 @@ mod tests {
             } = builder;
             let (audio, _listeners) = audio_loop(&shared, awake, sources, out, &delivery, None);
             let told = Arc::new(Told::default());
-            let counted = Box::new(Counted(SilentDevice::new(), Arc::clone(&told)));
+            let counted = Box::new(Counted(silent, Arc::clone(&told)));
             lane.register(SPOKEN).unwrap();
             lane.frames(SPOKEN, MIX, &[1_000; 1_920]).unwrap();
             Self {

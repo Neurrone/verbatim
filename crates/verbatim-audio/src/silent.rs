@@ -59,14 +59,8 @@ impl DeviceEvents for SilentWake {
 }
 
 impl SilentDevice {
-    /// A stopped silent device with nothing queued, woken by nothing but
-    /// its own period.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::waking(SilentWake::default())
-    }
-
-    /// A stopped silent device with nothing queued, whose wait `wake` ends.
+    /// A stopped silent device with nothing queued, whose wait `wake` ends: the one
+    /// its mixer was given, since a wait for a wake alone has no other end.
     #[must_use]
     pub fn waking(wake: SilentWake) -> Self {
         Self {
@@ -86,12 +80,6 @@ impl SilentDevice {
             self.queued = (self.queued - played).max(0.0);
             self.state = Silent::Playing { since: now };
         }
-    }
-}
-
-impl Default for SilentDevice {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

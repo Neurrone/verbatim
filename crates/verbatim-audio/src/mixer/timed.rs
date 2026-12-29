@@ -148,7 +148,7 @@ mod tests {
 
     use super::*;
     use crate::mixer::state::Change;
-    use crate::{CondvarSignal, SilentDevice};
+    use crate::{CondvarSignal, SilentDevice, SilentWake};
 
     /// How long each of [`Slow`]'s calls holds its caller, and longer.
     const HELD: Duration = Duration::from_micros(100);
@@ -167,7 +167,7 @@ mod tests {
     impl AudioDevice for Slow {
         fn open(&mut self) -> Result<NonZeroU32, AudioError> {
             hold();
-            SilentDevice::new().open()
+            SilentDevice::waking(SilentWake::default()).open()
         }
         fn choose(&mut self, output: OutputDevice) -> OutputDevice {
             hold();
@@ -209,7 +209,7 @@ mod tests {
         let (reports, mut told) = RingBuffer::new(2);
         let delivery = Arc::new(CondvarSignal::default());
         let mut device = Timed::new(
-            Box::new(SilentDevice::new()),
+            Box::new(SilentDevice::waking(SilentWake::default())),
             (reports, channel().0),
             delivery,
         );

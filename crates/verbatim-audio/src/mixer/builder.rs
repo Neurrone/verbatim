@@ -397,6 +397,7 @@ mod tests {
     use super::*;
     use crate::{ClockReading, SilentDevice, SilentWake, Until};
     use std::num::NonZeroU32;
+    use std::sync::mpsc::Sender;
     use verbatim_model::OutputDevice;
     use verbatim_settings::Settings;
 
@@ -420,20 +421,31 @@ mod tests {
     }
 
     /// The device is made for the settings file's own output device, the default one
-    /// unless another is chosen.
+    /// unless another is chosen, and the mixer's drop ends its wait.
     #[test]
     fn the_device_played_on_is_the_settings_own() {
         let made_for = |settings: &Settings| {
-            let (tell, told) = std::sync::mpsc::channel();
-            let events = Box::new(SilentWake::default());
+            let (tell, told) = channel();
+            let events = SilentWake::default();
+            let silent = SilentDevice::waking(events.clone());
             let make = move |player: &PlayerConfig| -> Box<dyn AudioDevice> {
-                tell.send(player.output_device.clone())
-                    .expect("the test waits");
-                Box::new(SilentDevice::new())
+                let output = player.output_device.clone();
+                Box::new(Watched(silent, OnWait::Tells(output, tell)))
             };
-            let builder = MixerBuilder::new(events, MIX, &settings.audio.player(), make);
-            drop(builder.start().expect("a mixer"));
-            told.recv().expect("a device was made")
+            let builder = MixerBuilder::new(Box::new(events), MIX, &settings.audio.player(), make);
+            let mixer = builder.start().expect("a mixer");
+            // Dropped once the audio thread is past its look for a stop, so that
+            // only the wake ends its wait.
+            let made_for = told.recv_timeout(WAIT).expect("the device is waited on");
+            let (done, dropped) = channel();
+            std::thread::spawn(move || {
+                drop(mixer);
+                done.send(()).expect("the test waits");
+            });
+            dropped
+                .recv_timeout(WAIT)
+                .expect("the mixer's drop ends the device's wait");
+            made_for
         };
         let mut settings = Settings::default();
         assert_eq!(made_for(&settings), OutputDevice::Default);
@@ -442,10 +454,19 @@ mod tests {
         assert_eq!(made_for(&settings), chosen);
     }
 
-    /// A silent device whose wait fails.
-    struct Dead(SilentDevice);
+    /// The longest a test waits for a thread of the mixer's, so that a broken one fails.
+    const WAIT: Duration = Duration::from_secs(5);
 
-    impl AudioDevice for Dead {
+    /// A silent device that does something of its own as it is waited on.
+    struct Watched(SilentDevice, OnWait);
+
+    enum OnWait {
+        /// Tells the output device it was made for, then waits.
+        Tells(OutputDevice, Sender<OutputDevice>),
+        Fails,
+    }
+
+    impl AudioDevice for Watched {
         fn open(&mut self) -> Result<NonZeroU32, AudioError> {
             self.0.open()
         }
@@ -464,8 +485,15 @@ mod tests {
         fn stop(&mut self) {
             self.0.stop();
         }
-        fn wait(&mut self, _: Until, _: Duration) -> Result<(), AudioError> {
-            Err(AudioError::Device("no live event".to_owned()))
+        fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
+            match &self.1 {
+                OnWait::Tells(output, tell) => {
+                    // Only the first wait's is taken, and the test may be over.
+                    let _ = tell.send(output.clone());
+                    self.0.wait(until, timeout)
+                }
+                OnWait::Fails => Err(AudioError::Device("no live event".to_owned())),
+            }
         }
         fn clock_position(&mut self) -> Option<ClockReading> {
             None
@@ -478,8 +506,10 @@ mod tests {
     #[should_panic(expected = "the audio device's wait failed")]
     fn a_failed_audio_wait_panics() {
         let events = SilentWake::default();
-        let make =
-            |_: &PlayerConfig| -> Box<dyn AudioDevice> { Box::new(Dead(SilentDevice::new())) };
+        let dead = Watched(SilentDevice::waking(events.clone()), OnWait::Fails);
+        let make = |_: &PlayerConfig| -> Box<dyn AudioDevice> {
+            unreachable!("no audio thread is started")
+        };
         let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, &never_awake(), make);
         let _parts = builder.parts(Box::new(|_| {}));
         let (out, _ring) = RingBuffer::new(OUTBOUND);
@@ -493,10 +523,9 @@ mod tests {
             ..
         } = builder;
         let (audio, _) = audio_loop(&shared, awake, sources, out, &delivery, tap);
-        let dead = Box::new(Dead(SilentDevice::new()));
         audio_thread(
             audio,
-            &mut Timed::new(dead, (reports, channel().0), delivery),
+            &mut Timed::new(Box::new(dead), (reports, channel().0), delivery),
         );
     }
 }
