@@ -372,7 +372,7 @@ api! {
         /// A remote program of `shapes`, one text's steps, run on
         /// `element`'s text with `ranges` imported: built from its steps,
         /// run, and each of its registers read.
-        Run => fn run(element: El, ranges: Vec<Rn>, shapes: P<Shapes>) -> Result<Answered, P<ProgramFailure>>, acts if shapes.selects, counts Uia;
+        Run => fn run(element: El, ranges: Vec<Rn>, shapes: P<Shapes>) -> Result<Answered, P<ProgramFailure>>, acts if shapes.act, counts Uia;
         /// The remote program that reads `elements`, headers of a table: each
         /// with `properties` cached and its text pattern's whole text, none for
         /// one with no such pattern; or none for one that it could not read.

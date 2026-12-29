@@ -216,6 +216,25 @@ impl Shape {
         }
     }
 
+    /// Whether it acts on the application, as its step's row says of the step:
+    /// a replay asks for every recorded act.
+    #[must_use]
+    pub const fn acts(&self) -> bool {
+        match self {
+            Self::Select(_) => true,
+            Self::Caret { .. }
+            | Self::ReadText { .. }
+            | Self::ReadRange(_)
+            | Self::Visible
+            | Self::Move { .. }
+            | Self::ComparePoints { .. }
+            | Self::CompareSelection { .. }
+            | Self::Fields(_)
+            | Self::ReadOnly
+            | Self::Selected => false,
+        }
+    }
+
     /// How many units it reads one by one, for its worst case.
     #[must_use]
     pub fn units(&self) -> u32 {
@@ -300,11 +319,10 @@ impl Shapes {
         matches!(self.0.as_slice(), [Shape::ReadOnly | Shape::Selected])
     }
 
-    /// Whether one of its steps selects, which its run does in the
-    /// application.
+    /// Whether one of its steps acts on the application, so that its run does.
     #[must_use]
-    pub fn selects(&self) -> bool {
-        self.0.iter().any(|shape| matches!(shape, Shape::Select(_)))
+    pub fn act(&self) -> bool {
+        self.0.iter().any(Shape::acts)
     }
 
     /// Its steps' shapes, in order.

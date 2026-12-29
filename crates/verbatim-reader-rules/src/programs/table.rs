@@ -27,7 +27,8 @@
 //!    earlier step among its fields asks for. One that answers a
 //!    point a later step may start from adds it to `PointOf`. A field of a type that
 //!    no step has had says in `declare.rs`, beside it, which rule it asks for.
-//! 2. `crates/verbatim-windows-calls/src/api/program.rs`: its `Shape` and its
+//! 2. `crates/verbatim-windows-calls/src/api/program.rs`: its `Shape`, with
+//!    whether it acts on the application in `Shape::acts`, as its row says, its
 //!    `StepRead`, and for such a point, its `Of`, which `Of::read_by` says its shape reads.
 //! 3. `crates/verbatim-live/src/program/steps.rs`: its instructions and registers.
 //! 4. `crates/verbatim-reader-rules/src/execute/steps.rs`: its line in the table,

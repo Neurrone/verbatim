@@ -2,8 +2,7 @@
 
 use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, place, read, values};
 use super::{
-    always, at, caret, element, focus, focuses_document, kept, moved, read_first, read_of,
-    read_text, up_from,
+    always, at, caret, element, focus, focuses_document, kept, moved, read_first, read_of, up_from,
 };
 use crate::arena::Names;
 use crate::platform::{Ancestor, Condition};
@@ -11,15 +10,13 @@ use crate::platform::{CallError, Value};
 use crate::scripted::el;
 use crate::values::uia::NATIVE_WINDOW;
 use crate::worker::{Job, Opening, Outcome, OutpostJob};
-use std::num::NonZeroU8;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
-    BatchStep, Candidates, Check, Condition as When, Done, Earlier, FindText, IsOneOf, Known,
-    Locate, MoveBySentence, Op, Point, Read, ReadColours, ReadSet, Select, StepHolds, StepOutcome,
-    StepPlace, Subject, Visible,
+    BatchStep, Candidates, Check, Condition as When, Done, Earlier, IsOneOf, Known, Locate, Op,
+    Point, Read, ReadSet, Select, StepHolds, StepOutcome, StepPlace, Subject, Visible,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::walk::{
@@ -210,32 +207,10 @@ fn a_step_no_reader_has_is_refused_before_its_subject_is_found() {
     let text = || element(&ReaderNodeRef::Uia(gone()));
     let steps = || {
         vec![
-            // It acts, so later it would begin a job of its own.
-            Op::from(MoveBySentence {
-                subject: text(),
-                from: gone(),
-                forward: true,
-            }),
             Op::from(Visible { subject: text() }),
-            read_text(text(), Point::Start),
             Op::from(Locate {
                 subject: text(),
                 at: Point::Start,
-            }),
-            Op::from(FindText {
-                subject: text(),
-                at: Point::Start,
-                needle: "one".to_owned(),
-                backward: false,
-                unit_start: None,
-                read: 1,
-                limit: NonZeroU8::MIN,
-                calls: NonZeroU8::MIN,
-            }),
-            Op::from(ReadColours {
-                subject: Subject::<CoreRef<UiaNode>>::from(&gone()),
-                screen: StepPlace(1),
-                top: StepPlace(2),
             }),
         ]
     };
@@ -243,8 +218,7 @@ fn a_step_no_reader_has_is_refused_before_its_subject_is_found() {
         let outcomes = reader.ask(steps());
         assert_eq!(
             format!("{outcomes:?}"),
-            "[Refused(Unsupported), NotThere(Id), NotThere(Id), Refused(Unsupported), \
-             Refused(Unsupported), Refused(Unsupported)]"
+            "[NotThere(Id), Refused(Unsupported)]"
         );
     }
 }

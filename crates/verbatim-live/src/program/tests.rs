@@ -173,6 +173,17 @@ fn each_kind_executes_no_more_than_its_row_declares() {
     }
 }
 
+/// A step's row and its shape agree on whether it acts: the readers
+/// begin and time an act by the row, and a replay judges a program by the shape.
+#[test]
+fn a_shape_acts_when_its_steps_row_says_so() {
+    for row in TABLE.iter().copied() {
+        for shape in shapes(row.kind, 1) {
+            assert_eq!(shape.acts(), row.kind.acts(), "{:?}: {shape:?}", row.kind);
+        }
+    }
+}
+
 /// The declared worst cases are near what the emitters build, so that a
 /// program is not cut well before the limit.
 #[test]
