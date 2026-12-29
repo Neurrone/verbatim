@@ -17,7 +17,7 @@ use super::inputs::{
     FOUND, finds, first, focus_tell, focuses, gains, hears, ids, joined, reacted, runtime,
 };
 use super::rig::Rig;
-use crate::features::FocusSlot;
+use crate::features::{FocusRead, FocusReadFields, FocusSlot};
 use crate::machinery::focus::EntryFields;
 use crate::probe::{self, Focused};
 
@@ -58,23 +58,25 @@ const NEVER_SAID: &str =
 /// announced, which remembers what was read; read as the focus when
 /// `focus`, else as an entered ancestor.
 pub(super) fn entry(number: u64, said: bool, focus: bool) -> EntryFields {
-    let name = format!("Some(\"c{number}\")");
     let reported = if said {
         let was = "value: Was(None), states: Was(StateSet(0)), description: Was(None)";
         format!("Reported {{ name: Was(Some(Name(Read(\"c{number}\")))), {was} }}")
     } else {
         NEVER_SAID.to_owned()
     };
-    let unread = format!(
-        "role: Ok(None), value: Ok(None), states: Ok(None), description: Ok(None), {PRESENTATION}"
-    );
     EntryFields {
         identity: Some(format!(
             "Identity(Element(ElementKey(RuntimeId([42, {number}]))))"
         )),
         window: 1,
         app: "NotRead".to_owned(),
-        read: format!("FocusRead {{ fields: FocusReadFields {{ name: Ok({name}), {unread} }} }}"),
+        read: format!(
+            "{:?}",
+            FocusRead::new(FocusReadFields {
+                name: Ok(Some(format!("c{number}"))),
+                ..FocusReadFields::unread()
+            })
+        ),
         text: None,
         placed: if focus { FOCUS_PLACED } else { ENTERED_PLACED }.to_owned(),
         composed: "Composed { plain: Behaviours(0), edit: None }".to_owned(),
@@ -89,20 +91,13 @@ const FOCUS_PLACED: &str = "Focus { keyboard_shortcut: Ok(None), level: Ok(None)
 /// shortcut.
 const ENTERED_PLACED: &str = "Entered { list_shortcut: Ok(None) }";
 
-/// What an ancestry entry's read holds of the facts its speech and
-/// presentability add, none of which the tests' controls have.
-const PRESENTATION: &str = "position_in_set: Ok(None), set_size: Ok(None), is_content: Ok(None), system_menu: Ok(None), automation_id: Ok(None), ia2_attributes: Ok(None)";
-
 /// What a fixture commit holds of its focus, which nothing was read of.
 pub(super) fn fixture_entry() -> EntryFields {
-    let unread = format!(
-        "name: Ok(None), role: Ok(None), value: Ok(None), states: Ok(None), description: Ok(None), {PRESENTATION}"
-    );
     EntryFields {
         identity: None,
         window: 1,
         app: "NotRead".to_owned(),
-        read: format!("FocusRead {{ fields: FocusReadFields {{ {unread} }} }}"),
+        read: format!("{:?}", FocusRead::new(FocusReadFields::unread())),
         text: None,
         placed: FOCUS_PLACED.to_owned(),
         composed: "Composed { plain: Behaviours(0), edit: None }".to_owned(),

@@ -28,14 +28,8 @@ fn a_text_read_empty_is_presented_as_a_missing_one() {
             name: text(),
             role: Ok(Some(Role::Slider)),
             value: text(),
-            states: Ok(None),
             description: text(),
-            position_in_set: Ok(None),
-            set_size: Ok(None),
-            is_content: Ok(None),
-            system_menu: Ok(None),
-            automation_id: Ok(None),
-            ia2_attributes: Ok(None),
+            ..FocusReadFields::unread()
         });
         Presented::read(&read, &Placed::TOLD)
     };

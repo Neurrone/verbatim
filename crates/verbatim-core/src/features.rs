@@ -54,6 +54,25 @@ property_set! {
     }
 }
 
+impl FocusReadFields {
+    /// Nothing read: each is missing.
+    pub(crate) const fn unread() -> Self {
+        Self {
+            name: Ok(None),
+            role: Ok(None),
+            value: Ok(None),
+            states: Ok(None),
+            description: Ok(None),
+            position_in_set: Ok(None),
+            set_size: Ok(None),
+            is_content: Ok(None),
+            system_menu: Ok(None),
+            automation_id: Ok(None),
+            ia2_attributes: Ok(None),
+        }
+    }
+}
+
 impl FocusRead {
     /// A copy of what was read, to change.
     pub(crate) fn copied(&self) -> FocusReadFields {

@@ -46,17 +46,9 @@ fn msaa_of(api: NodeApi, role: Role, window_class: &str, object: i32, child: i32
 
 fn read(role: Role) -> FocusRead {
     FocusRead::new(FocusReadFields {
-        name: Ok(None),
         role: Ok(Some(role)),
         value: Ok(Some("2".to_owned())),
-        states: Ok(None),
-        description: Ok(None),
-        position_in_set: Ok(None),
-        set_size: Ok(None),
-        is_content: Ok(None),
-        system_menu: Ok(None),
-        automation_id: Ok(None),
-        ia2_attributes: Ok(None),
+        ..FocusReadFields::unread()
     })
 }
 
