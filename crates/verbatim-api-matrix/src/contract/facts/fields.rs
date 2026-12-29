@@ -358,20 +358,20 @@ fn joined_in(
     }
     // Equal runs, from the least that reads the line at all to the first that reads
     // it in one: each budget joins them at places of its own.
-    let equal: Vec<_> = (least..=most)
-        .step_by(20)
-        .map(|lent| {
-            let read = stopped(lent, lent);
-            // The product's own form, which counts nothing.
-            let own = read_by(page, at, what, (lent, lent), false);
-            assert_eq!(own.said, read.said, "{line:?} lent {lent}");
-            read
-        })
-        .filter(|read| read.whole)
-        .map(|read| read.runs.len())
-        .take_while(|runs| *runs > 1)
-        .collect();
-    let runs = equal.first().copied().unwrap_or(1);
+    let mut runs = None;
+    for lent in (least..=most).step_by(20) {
+        let read = stopped(lent, lent);
+        // The product's own form, which counts nothing.
+        let own = read_by(page, at, what, (lent, lent), false);
+        assert_eq!(own.said, read.said, "{line:?} lent {lent}");
+        if read.whole {
+            runs.get_or_insert(read.runs.len());
+            if read.runs.len() == 1 {
+                break;
+            }
+        }
+    }
+    let runs = runs.unwrap_or_else(|| panic!("no equal runs read {line:?}"));
     (stops.len(), reads, runs)
 }
 
