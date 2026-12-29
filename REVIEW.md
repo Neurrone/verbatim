@@ -22,6 +22,7 @@ The reviewer gets the diff, the item it implements, its design if it has one, an
 - A defect log, catch-all arm, comment or run-time check that a type could replace: a per-state enum, a token with a private constructor, consuming `self` or a `!Send` marker. An ordering rule (before, exactly once, never after) is held to the same. A run-time check stays only for a value from another process, the system or a file.
 - A catch-all Clippy's `wildcard_enum_match_arm` cannot see, checked by hand: a tuple scrutinee's `_` (`match (a, b) { .., _ => }`), `matches!`, and a wildcard nested inside a variant.
 - A default (`unwrap_or`, `unwrap_or_default`, 0, the first index, an empty string) on a value that can be missing for a reason outside Verbatim's code.
+- A change that edits more files only to pass something on, repeat a declaration or repair a test of something else than files that hold it is sent back: the value it adds belongs in a record that already travels, a row, or a test's builder, which lands first.
 
 **Endings, threads and failures**
 
