@@ -2,6 +2,7 @@
 
 use crate::platform::{CallError, Field, Value};
 use crate::scripted::{el, scripted};
+use crate::values::roles::role_of_type;
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{BUTTON, CHECK_BOX, LIST, SEPARATOR, WHOLE, one, role, states, text};
 use crate::values::uia;
@@ -171,4 +172,32 @@ fn a_terminal_control_is_a_terminal() {
             "{class}"
         );
     }
+}
+
+/// Each control type's role has the type's name, but for the types that Verbatim names
+/// otherwise and those that say nothing of what a control is.
+#[test]
+fn a_control_types_role_has_its_name() {
+    let otherwise = [
+        ("Edit", Role::EditableText),
+        ("Hyperlink", Role::Link),
+        ("Image", Role::Graphic),
+        ("Spinner", Role::SpinButton),
+        ("Tab", Role::TabControl),
+        ("TabItem", Role::Tab),
+        ("Text", Role::StaticText),
+        ("Custom", Role::Unknown),
+        ("SemanticZoom", Role::Unknown),
+        ("AppBar", Role::Unknown),
+    ];
+    let mut otherwise = std::collections::BTreeMap::from(otherwise);
+    let named = |id| Some((id, uia::control_type::name(id)?));
+    for (id, name) in (uia::control_type::BUTTON..50_100).filter_map(named) {
+        let role = role_of_type(id);
+        match otherwise.remove(name) {
+            Some(expected) => assert_eq!(role, expected, "{name}"),
+            None => assert_eq!(format!("{role:?}"), name),
+        }
+    }
+    assert!(otherwise.is_empty(), "no such control types: {otherwise:?}");
 }

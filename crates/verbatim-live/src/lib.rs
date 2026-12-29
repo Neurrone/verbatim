@@ -125,10 +125,10 @@ impl Live {
 /// ```
 /// use verbatim_live::{CallbackCalls, Element};
 /// use verbatim_windows_calls::api::UiaCacheApi;
-/// use verbatim_windows_calls::api::uia::UiaPropertyId;
+/// use verbatim_windows_calls::api::uia::numbers::property;
 ///
 /// fn in_a_handler(calls: &mut CallbackCalls, sender: &Element) {
-///     let _ = calls.cached(sender, &UiaPropertyId(30005), &true);
+///     let _ = calls.cached(sender, &property::NAME, &true);
 /// }
 /// ```
 ///

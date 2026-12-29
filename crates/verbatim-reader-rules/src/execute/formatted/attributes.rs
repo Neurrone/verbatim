@@ -384,6 +384,60 @@ mod tests {
         assert_eq!(format.spelling_error, None);
         let past = [(STYLE_ID, Attribute::Value(Value::I4(HEADING_1 + 9)))];
         assert_eq!(read(&[FormatAttribute::Headings], &past).heading, None);
+        // Each attribute that any formatting is read from is asked, and gives its own.
+        let text = |text: &str| Attribute::Value(Value::Text(text.to_owned()));
+        let number = |number| Attribute::Value(Value::I4(number));
+        let flag = |flag| Attribute::Value(Value::Bool(flag));
+        let points = |points| Attribute::Value(Value::R8(points));
+        let every = [
+            (BACKGROUND_COLOR, number(0x0006_0504)),
+            (BULLET_STYLE, number(bullet_style::DASH_BULLET)),
+            (FONT_NAME, text("Calibri")),
+            (FONT_SIZE, points(11.0)),
+            (FONT_WEIGHT, number(400)),
+            (FOREGROUND_COLOR, number(0x0003_0201)),
+            (ALIGNMENT, number(alignment::JUSTIFIED)),
+            (INDENT_FIRST_LINE, points(1.0)),
+            (INDENT_LEADING, points(2.0)),
+            (INDENT_TRAILING, points(3.0)),
+            (IS_ITALIC, flag(true)),
+            (IS_SUBSCRIPT, flag(true)),
+            (IS_SUPERSCRIPT, flag(false)),
+            (STRIKETHROUGH_STYLE, number(line_style::DOUBLE)),
+            (UNDERLINE_STYLE, number(line_style::WAVY)),
+            (ANNOTATION_TYPES, number(annotation::INSERTION)),
+            (STYLE_NAME, text("Quote")),
+            (STYLE_ID, number(HEADING_1 + 2)),
+            (LINK, flag(false)),
+            (LINE_SPACING, text("Double")),
+        ];
+        let given = every.iter().map(|(id, _)| *id);
+        let mut given: Vec<_> = given.chain([CULTURE]).collect();
+        given.sort_unstable();
+        assert_eq!(ids(FormatSet::of(&FormatAttribute::ALL)), given);
+        let expected = Format {
+            background: Some(Colour::Rgb(4, 5, 6)),
+            bullet: Some(BulletStyle::Dash),
+            font_name: Some("Calibri".to_owned()),
+            font_size: Some(FontSize::Points(1100)),
+            bold: Some(false),
+            color: Some(Colour::Rgb(1, 2, 3)),
+            alignment: Some(Alignment::Justified),
+            indents: Indents::new(Some(100), Some(200), Some(300)),
+            italic: Some(true),
+            position: Some(TextPosition::Subscript),
+            strikethrough: Some(LineStyle::Double),
+            underline: Some(LineStyle::Wavy),
+            spelling_error: Some(false),
+            grammar_error: Some(false),
+            revision: Some(Revision::Inserted),
+            style: Some("Quote".to_owned()),
+            heading: HeadingLevel::try_from(3).ok(),
+            link: Some(false),
+            line_spacing: Some("Double".to_owned()),
+            ..Format::default()
+        };
+        assert_eq!(read(&FormatAttribute::ALL, &every), expected);
     }
 
     /// A list and one alone name an annotation; an empty list, none, zero and

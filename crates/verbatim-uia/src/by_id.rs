@@ -61,9 +61,10 @@ pub struct ById {
 ///
 /// ```
 /// # use verbatim_uia::{ById, Held};
+/// # use verbatim_windows_calls::api::uia::numbers::property::TOGGLE_STATE;
 /// # use windows::Win32::System::Variant::VARIANT;
 /// fn toggle_state(button: &ById) -> Option<VARIANT> {
-///     match button.cached(30086).ok()? {
+///     match button.cached(TOGGLE_STATE.0).ok()? {
 ///         Held::Value(state) => Some(state),
 ///         Held::NotSupported => None,
 ///     }
@@ -85,8 +86,9 @@ pub enum Held {
 /// ```
 /// # use std::sync::Arc;
 /// # use verbatim_uia::{Answered, ById};
+/// # use verbatim_windows_calls::api::uia::numbers::property::TOGGLE_STATE;
 /// fn read(result: Answered) -> Option<ById> {
-///     ById::answered(result, &Arc::from([30086]), &[])
+///     ById::answered(result, &Arc::from([TOGGLE_STATE.0]), &[])
 /// }
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]

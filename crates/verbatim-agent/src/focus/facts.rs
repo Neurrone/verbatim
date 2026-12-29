@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn an_element_is_named_by_its_facts_and_the_patterns_it_lacks() {
         assert_eq!(
-            facts(Ok(50033), Ok(0x1a2b)).to_string(),
+            facts(Ok(control_type::PANE), Ok(0x1a2b)).to_string(),
             "control type Pane (50033), framework \"WinForm\", class \"WindowsForms10.EDIT\", \
              name \"\", pid 1234, window 0x1a2b, patterns Value; not Text; Invoke unread: gone"
         );
