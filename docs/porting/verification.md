@@ -18,7 +18,7 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 - At least one scenario in the folder's `scenarios/` for each sequence the item changes, in [the scenario format](../../books/dev/src/explanation/design/e2e.md).
 - NVDA's speech from a live NVDA run of the scenario, taken before the expectation is written, in the batch's NVDA runs, with Verbatim not running.
 - Verbatim's snapshot, its own expected speech, stored beside NVDA's. Each difference between the two is explained by a parity ledger entry, pending until Dickson approves it (CLAUDE.md, "Who decides").
-- A real-API matrix cell, supported, planned or not applicable, for every step, read, event and action the item adds, for each backend; a remote-program kind it adds gets a contract-suite case.
+- A real-API matrix cell, supported, planned or not applicable, for every step, read, event and action the item adds, for each backend, but for a read that every API reading it is tested for, which needs its tests alone; a remote-program kind it adds gets a contract-suite case.
 - Every setting, command and key binding it reads, with NVDA's name, default, range and keys at the pinned commit, and none that nothing reads yet; a difference has its parity entry.
 - For an application, live end-to-end scenarios before it counts as supported; Edge and WebView2 hosts need matrix tests alone ([the testing standard](../../books/dev/src/reference/testing.md#web-pages)).
 - For a case no test reaches, an item with the reason in the roadmap file whose work will close it, even when the feature is built.

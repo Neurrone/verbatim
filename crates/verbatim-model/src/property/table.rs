@@ -492,11 +492,18 @@ properties! {
 
 /// Hands to the macro `$then` the properties that are said of a control, in the
 /// order of NVDA's `getPropertiesSpeech` (`nvda/source/speech/speech.py` 2013 to
-/// 2223): their place in this list is when they are said, and nothing else names it.
+/// 2223): their place in this list is when they are said, and nothing else names it,
+/// but that the level of a tree's or a list's item is said first when it is new (its
+/// rule, 2191 to 2204). It is here and not in Core, since `verbatim-i18n`, which gives
+/// the words, reaches no more of Core than this crate (Claude, 2026-12-29).
 ///
 /// - In brackets are those Core says by a rule of their own (its
 ///   `features/announcement/speech.rs`), the position with the size of its set.
-/// - Any other is plain: a text or a count that is said unless it is none or empty.
+/// - Any other is plain: a text or a count that is said unless it is none or empty, of
+///   the focus and of each control entered on the way to it. One that NVDA says only
+///   sometimes has a rule: a placeholder, of an empty field alone (834 to 847), an
+///   error message, of an invalid entry (730 to 732), or a cell's headers, as the row
+///   or the column changes (2099 to 2124).
 ///   `(as Kind)` says it with no words of its own, a span of that kind of
 ///   [`SegmentContent`](crate::SegmentContent), `Text` for one that is no more than
 ///   words. `(in "text")` says it in a text of `verbatim-i18n`, whose `$value` it is.
