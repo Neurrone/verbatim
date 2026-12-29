@@ -12,8 +12,8 @@ use serde_json::Value;
 
 use crate::parts::{self, Part};
 use crate::{
-    cached_reads, copies, coverage, docs, failures, file_length, markers, matrix, ownership, reach,
-    replay, sealing,
+    cached_reads, copies, coverage, docs, failures, file_length, markers, matrix, not_run,
+    ownership, reach, replay, sealing,
     shared_state::{self, Stale},
     test_features, tiers, uia_facts_trigger, waits, workspace_root,
 };
@@ -57,6 +57,10 @@ pub(super) fn ci_after_metadata(
     metadata: Result<&Value, &String>,
     parts: &[Part],
 ) -> ExitCode {
+    if let Err(error) = not_run::start() {
+        eprintln!("xtask ci: the list of the tests that did not run: {error}");
+        return ExitCode::FAILURE;
+    }
     let mut failed = if parts.contains(&Part::Lints) {
         repository_checks("ci", root, metadata)
     } else {
@@ -89,17 +93,18 @@ pub(super) fn ci_after_metadata(
     #[cfg(not(windows))]
     {
         println!("xtask ci: unit tests and the coverage gate");
-        if coverage::run(&args(&["gate"])) != ExitCode::SUCCESS {
-            eprintln!("xtask ci: step failed: unit tests and the coverage gate");
+        if let Err(error) = coverage::gate() {
+            eprintln!("xtask ci: step failed: unit tests and the coverage gate: {error}");
             failed.push("unit tests and the coverage gate");
         }
     }
 
+    let not_run = not_run::finish("ci");
     if failed.is_empty() {
-        println!("xtask ci: all steps passed");
+        println!("xtask ci: all steps passed{not_run}");
         ExitCode::SUCCESS
     } else {
-        eprintln!("xtask ci: failed steps: {}", failed.join(", "));
+        eprintln!("xtask ci: failed steps: {}{not_run}", failed.join(", "));
         ExitCode::FAILURE
     }
 }
@@ -354,7 +359,7 @@ fn print_failure(details: &[String], log: &Path, whole: &str) {
 /// failed one also what its log names ([`failures::summary`]) and the
 /// log's path. A step of unit tests also prints its [`SLOWEST`] slowest
 /// ([`failures::slowest_tests`]), and the scenarios' replay, passed, how long
-/// each took. Returns the name of each step that failed.
+/// each took and how many await a recording. Returns the name of each step that failed.
 pub(super) fn run_steps(
     command_name: &str,
     logs: &Path,
@@ -398,7 +403,7 @@ pub(super) fn run_steps(
             Ok(()) => {
                 println!("passed ({took:.1} s)");
                 print_slowest(&slowest);
-                for line in replay_times(&log) {
+                for line in replay_told(&log) {
                     println!("  {line}");
                 }
             }
@@ -427,12 +432,15 @@ fn print_slowest(slowest: &[String]) {
 }
 
 /// The lines of a passed step's `log` that say how long the replay of a scenario's
-/// recording took, and may take: only the scenarios' replay writes any.
-fn replay_times(log: &Path) -> Vec<String> {
+/// recording took, and may take, and how many were replayed: only the scenarios'
+/// replay writes any.
+fn replay_told(log: &Path) -> Vec<String> {
     let whole = std::fs::read_to_string(log).unwrap_or_default();
     let lines = whole.lines();
     lines
-        .filter(|line| line.starts_with("replay time: "))
+        .filter(|line| {
+            line.starts_with("replay time: ") || line.starts_with("Recordings replayed: ")
+        })
         .map(str::to_owned)
         .collect()
 }
@@ -448,6 +456,7 @@ pub(super) fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
         .map_err(|error| format!("could not share {}: {error}", log.display()))?;
     let status = Command::new(env!("CARGO"))
         .args(cargo_args)
+        .envs([not_run::variable()])
         .stdout(file)
         .stderr(errors)
         .status()
@@ -759,18 +768,18 @@ mod tests {
         assert_eq!(printed_findings(findings, true), Vec::<String>::new());
     }
 
-    /// Of a passed step's log, only how long each replay took is shown.
+    /// Of a passed step's log, only how long each replay took and how many there
+    /// were are shown.
     #[test]
-    fn a_passed_replays_times_are_shown() {
+    fn a_passed_replays_times_and_total_are_shown() {
         let temp = verbatim_test_temp::TempFolder::new("xtask-replay-times");
         let log = temp.path().join("scenario-replay.log");
         let time = "replay time: menu: 900 ms of 30000 ms";
-        std::fs::write(&log, format!("menu: same speech\n{time}\n")).expect("write the log");
-        assert_eq!(replay_times(&log), [time]);
-        assert_eq!(
-            replay_times(&temp.path().join("none")),
-            Vec::<String>::new()
-        );
+        let total = "Recordings replayed: 1. Alike: 1. Not: 0. Scenarios awaiting a recording: 0.";
+        std::fs::write(&log, format!("menu: same speech\n{time}\n{total}\n"))
+            .expect("write the log");
+        assert_eq!(replay_told(&log), [time, total]);
+        assert_eq!(replay_told(&temp.path().join("none")), Vec::<String>::new());
     }
 
     /// Of cargo's commands, only a build's named programs are started once, none

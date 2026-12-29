@@ -23,8 +23,10 @@ use verbatim_recording::line::{Header, Kind, Origin, Profile, StopWhy};
 use verbatim_recording::load::{Ending, Folder};
 use verbatim_recording::markers::PlacedMarker;
 use verbatim_recording_db::DATABASE;
-use verbatim_scenario::scenario::Scenario;
+use verbatim_scenario::files::{self, Found};
+use verbatim_scenario::scenario::{Check, Scenario};
 use verbatim_scenario::speech::{Expected, Steps};
+use verbatim_test_temp::not_run::not_run;
 
 use crate::heard::{Unheard, held_to};
 use crate::recording::{Process, Role};
@@ -274,22 +276,72 @@ fn replayed(folder: &Folder) -> Vec<Refusal> {
 pub const AWAITING: &str = include_str!("../awaiting-recording.txt");
 
 /// The recording that a test reads of the scenario whose folder is `folder`,
-/// under `verbatim-core`'s features. None, saying why, only while the scenario is
-/// awaiting one: the test then runs again by itself once the recording is made.
+/// under `verbatim-core`'s features. None, the test then being listed as not run
+/// ([`not_run`]), only while the scenario is awaiting one: the test runs again by
+/// itself once the recording is made.
+///
+/// # Panics
+///
+/// When there is none and the scenario is not on the list.
 #[must_use]
 pub fn committed(folder: &str) -> Option<PathBuf> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../verbatim-core/src/features")
         .join(folder)
         .join(DATABASE);
-    let scenario = folder.rsplit('/').next();
-    let mut waiting = AWAITING.lines().filter_map(awaited);
-    let waits = waiting.find(|(name, _)| Some(*name) == scenario);
-    if let Some((name, why)) = waits.filter(|_| !path.exists()) {
-        eprintln!("not run: {name} is awaiting its recording: {why}");
+    if path.exists() {
+        return Some(path);
+    }
+    let name = folder.rsplit('/').next().unwrap_or(folder);
+    let why = why_awaited(name);
+    not_run(&format!("{name} is awaiting its recording: {why}"));
+    None
+}
+
+/// Every scenario's recording, for a test that reads them all. None, the test then
+/// being listed as not run, while all are awaited.
+///
+/// # Panics
+///
+/// When a scenario that is recorded has none and is not on the list.
+// Only tests read it.
+#[allow(clippy::panic)]
+#[must_use]
+pub fn every_committed() -> Option<Vec<PathBuf>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut found = files::walk(&root).unwrap_or_else(|problems| panic!("{problems:?}"));
+    found.retain(|found| !is_dumped(found));
+    let mut recordings = Vec::new();
+    for found in &found {
+        let path = found.folder().join(DATABASE);
+        if path.exists() {
+            recordings.push(path);
+        } else {
+            why_awaited(&found.scenario.name);
+        }
+    }
+    if recordings.is_empty() {
+        not_run("every scenario is awaiting its recording");
         return None;
     }
-    Some(path)
+    Some(recordings)
+}
+
+/// Why the scenario `name`, which has no recording, awaits one.
+// Only tests read it.
+#[allow(clippy::panic)]
+fn why_awaited(name: &str) -> &'static str {
+    let mut waiting = AWAITING.lines().filter_map(awaited);
+    let waits = waiting.find(|(waits, _)| *waits == name);
+    let (_, why) = waits.unwrap_or_else(|| panic!("{name} has no recording and awaits none"));
+    why
+}
+
+/// Whether the scenario `found` ends `check dump`, and so runs Verbatim traced,
+/// never recorded.
+#[must_use]
+pub fn is_dumped(found: &Found) -> bool {
+    found.scenario.check == Some(Check::Dump)
 }
 
 /// The scenario that `line` of `awaiting-recording.txt` names and why it

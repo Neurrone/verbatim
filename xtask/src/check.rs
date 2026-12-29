@@ -36,6 +36,9 @@
 //! Before the plan, `check` writes `target/map/<crate>.txt` for every crate
 //! (`xtask/src/map.rs`), which the builder agent reads before searching.
 //!
+//! At its end it names the tests that did not run, as those that read a recording
+//! still awaited (`xtask/src/not_run.rs`).
+//!
 //! `cargo xtask check --commit <commit>` prints the plan for the files
 //! that one commit changed, read against the working tree, and runs
 //! nothing.
@@ -165,15 +168,20 @@ pub fn run(rest: &[String]) -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    if let Err(error) = crate::not_run::start() {
+        eprintln!("xtask check: the list of the tests that did not run: {error}");
+        return ExitCode::FAILURE;
+    }
     let mut failed = repository_checks("check", root, Ok(&metadata));
     failed.extend(run_steps("check", &logs_folder(root), &steps, cargo));
+    let not_run = crate::not_run::finish("check");
     let took = started.elapsed().as_secs_f64();
     if failed.is_empty() {
-        println!("xtask check: all steps passed ({took:.1} s)");
+        println!("xtask check: all steps passed ({took:.1} s){not_run}");
         ExitCode::SUCCESS
     } else {
         eprintln!(
-            "xtask check: failed steps ({took:.1} s): {}",
+            "xtask check: failed steps ({took:.1} s): {}{not_run}",
             failed.join(", ")
         );
         ExitCode::FAILURE

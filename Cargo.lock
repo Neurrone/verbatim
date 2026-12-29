@@ -2473,6 +2473,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "verbatim-recording",
+ "verbatim-scenario-replay",
  "verbatim-test-temp",
  "verbatim-windows-calls",
  "workspace-hack",

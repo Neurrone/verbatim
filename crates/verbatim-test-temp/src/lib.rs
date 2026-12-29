@@ -15,7 +15,8 @@
 //!
 //! The folder is removed when the value is dropped, and a failure to remove it fails the test unless the test is already failing, when the folder stays and its path is printed. A test whose processes write in the folder declares it before them, so that they have ended when it is removed. Code that returns its errors rather than failing a test uses `TempFolder::create` and `TempFolder::remove`, which return theirs. On Windows either failure names each path that is kept and the processes that have it open (`held.rs`).
 //!
-//! It also holds what the tests of a denied access share, [`give_up_debugging`].
+//! It also holds what the tests of a denied access share, [`give_up_debugging`], and
+//! how a test says that it did not run, [`not_run`].
 
 #![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // A test-only crate, which may panic as test code does.
@@ -46,6 +47,7 @@ use std::time::{Duration, SystemTime};
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod held;
+pub mod not_run;
 // It asks Windows to change this process's token.
 #[cfg(windows)]
 #[allow(unsafe_code)]

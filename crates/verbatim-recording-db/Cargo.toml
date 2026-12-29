@@ -20,6 +20,8 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 verbatim-recording = { workspace = true, features = ["test-support"] }
+# The scenarios' recordings, and the list of those awaited.
+verbatim-scenario-replay.workspace = true
 verbatim-windows-calls.workspace = true
 verbatim-test-temp.workspace = true
 

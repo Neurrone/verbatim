@@ -68,13 +68,12 @@ use std::time::Duration;
 
 use verbatim_recording::load::Folder;
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::scenario::Check;
 use verbatim_scenario_replay::checks::Restores;
 use verbatim_scenario_replay::compare::compare;
 use verbatim_scenario_replay::debugging::told;
 use verbatim_scenario_replay::heard::held_to;
 use verbatim_scenario_replay::keep::{
-    AWAITING, Build, Candidate, awaited, no_longer_awaiting, refusals,
+    AWAITING, Build, Candidate, awaited, is_dumped, no_longer_awaiting, refusals,
 };
 use verbatim_scenario_replay::whole::{self, Checked, Checks, DumpChecked, Listed, Of};
 
@@ -627,12 +626,6 @@ fn unrecorded(name: &str) -> String {
          cargo xtask e2e {name} --keep-recording, or add it to awaiting-recording.txt with \
          its reason"
     )
-}
-
-/// Whether the scenario `found` ends `check dump`, and so runs Verbatim traced,
-/// never recorded.
-fn is_dumped(found: &Found) -> bool {
-    found.scenario.check == Some(Check::Dump)
 }
 
 /// Every scenario of `scenarios`, each with its recording's path and

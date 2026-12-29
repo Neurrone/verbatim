@@ -50,6 +50,7 @@ use crate::ci::linux_crates;
 use crate::ci::{Step, args};
 #[cfg(windows)]
 use crate::ci::{first_starts, programs_step, unit_test_steps};
+use crate::not_run;
 use crate::reach::Workspace;
 use crate::tiers::{self, TIERS, Tier, WORKSPACE_HACK};
 #[cfg(windows)]
@@ -74,10 +75,10 @@ const LEVELS: [&str; 2] = ["unit", "e2e"];
 /// Runs the command with its arguments after `coverage`.
 pub fn run(args: &[String]) -> ExitCode {
     let result = match args {
-        [] => measure(),
+        [] => naming_the_not_run(measure),
         [verb, name, profiles] if verb == "report" => report(name, Path::new(profiles)),
         [verb, dir] if verb == "merge" => merge(Path::new(dir)),
-        [verb] if verb == "gate" => gate(),
+        [verb] if verb == "gate" => naming_the_not_run(gate),
         _ => {
             eprintln!(
                 "usage: cargo xtask coverage | cargo xtask coverage report <name> <profiles> | cargo xtask coverage merge <dir> | cargo xtask coverage gate"
@@ -92,6 +93,17 @@ pub fn run(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Runs `level`, then names the tests that did not run ([`not_run`]).
+fn naming_the_not_run(level: fn() -> Result<(), String>) -> Result<(), String> {
+    not_run::start().map_err(|error| format!("the list of the tests not run: {error}"))?;
+    let result = level();
+    let said = not_run::finish("coverage");
+    if !said.is_empty() {
+        println!("xtask coverage: ended{said}");
+    }
+    result
 }
 
 /// The workspace's root.
@@ -141,6 +153,7 @@ fn cargo(cargo_args: &[String], variables: &Variables) -> Result<(), String> {
         .args(cargo_args)
         .current_dir(workspace())
         .envs(variables.iter().map(|(name, value)| (name, value)))
+        .envs([not_run::variable()])
         .status()
         .map_err(|error| format!("could not run cargo {}: {error}", cargo_args.join(" ")))?;
     if status.success() {
@@ -269,7 +282,7 @@ pub fn gate_crates() -> Vec<&'static str> {
 
 /// `cargo xtask coverage gate`: the unit tests of [`linux_crates`],
 /// instrumented, then the gate over [`gate_crates`].
-fn gate() -> Result<(), String> {
+pub fn gate() -> Result<(), String> {
     check_tools()?;
     let out = output_dir();
     std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;

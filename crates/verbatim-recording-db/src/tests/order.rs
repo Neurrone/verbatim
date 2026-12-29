@@ -2,40 +2,19 @@
 //! over every committed recording.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use rusqlite::Connection;
-
-use crate::DATABASE;
-
-/// Why there is no recording to read: `cargo xtask scenario replay` fails a
-/// scenario that has none and is not listed as awaiting it.
-pub(super) const AWAITING: &str = "the recordings are awaited";
-
-/// The database of each committed recording.
-fn kept() -> Vec<PathBuf> {
-    let features = Path::new(env!("CARGO_MANIFEST_DIR")).join("../verbatim-core/src/features");
-    let entries = |folder: &Path| -> Vec<PathBuf> {
-        let entries = std::fs::read_dir(folder).into_iter().flatten();
-        entries.map(|entry| entry.unwrap().path()).collect()
-    };
-    let scenarios = entries(&features);
-    let scenarios = scenarios
-        .iter()
-        .flat_map(|feature| entries(&feature.join("scenarios")));
-    let databases = scenarios.map(|scenario| scenario.join(DATABASE));
-    databases.filter(|database| database.exists()).collect()
-}
+use verbatim_scenario_replay::keep::every_committed;
 
 /// By time, then log, then number, each process's lines are in its own order, and
 /// each message is sent before it is received. No earlier line is then left behind
 /// a later one, so this is the order that the pipes, and then the clock, give.
 #[test]
 fn each_recordings_lines_by_time_keep_the_order_of_their_processes_and_pipes() {
-    let kept = kept();
-    if kept.is_empty() {
-        eprintln!("not run: {AWAITING}");
-    }
+    let Some(kept) = every_committed() else {
+        return;
+    };
     for path in kept {
         let db = Connection::open(&path).unwrap();
         let mut query = db
@@ -69,11 +48,9 @@ fn each_recordings_lines_by_time_keep_the_order_of_their_processes_and_pipes() {
 /// recording, but for calls with no answer, which a recording that ends well may lack.
 #[test]
 fn each_example_finds_something_in_a_kept_recording() {
-    let kept = kept();
-    if kept.is_empty() {
-        eprintln!("not run: {AWAITING}");
+    let Some(kept) = every_committed() else {
         return;
-    }
+    };
     let open = |path: &PathBuf| Connection::open(path).unwrap();
     let kept: Vec<_> = kept.iter().map(open).collect();
     for example in super::views::examples(&kept[0]) {

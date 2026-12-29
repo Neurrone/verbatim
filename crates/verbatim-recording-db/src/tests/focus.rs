@@ -1,19 +1,15 @@
 //! The focus events of a recording, in words.
 
-use crate::print_focus;
+use verbatim_scenario_replay::keep::committed;
 
-use super::*;
+use crate::print_focus;
 
 /// A line of each kind says what the recording holds of it, in the order of time.
 #[test]
 fn each_kind_of_focus_event_is_told_in_order() {
-    let scenarios = "../verbatim-core/src/features/focus/scenarios";
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(scenarios);
-    let recording = path.join("notepad_keys").join(DATABASE);
-    if !recording.exists() {
-        eprintln!("not run: {}", super::order::AWAITING);
+    let Some(recording) = committed("focus/scenarios/notepad_keys") else {
         return;
-    }
+    };
     let mut out = Vec::new();
     print_focus(&[recording], &mut out).unwrap();
     let text = String::from_utf8(out).unwrap();
