@@ -7,7 +7,7 @@ Of 46 finished changes that added one thing, the median touched 24 files. About 
 ## Rules
 
 - The aim is about 10 files, and 15 at most, with tests and documents counted (Dickson, 2026-12-29). Each file holds something of the change; none only passes it on or repeats it, and no test of something else changes.
-- A kind of change is judged by adding one: a made-up example, whole and working, before and after its preparation. A count made by reading alone has been wrong by three times. For a design, its data types and function signatures are compiled alone, and the files the compiler names are counted; tests, lists and documents are added by hand.
+- A kind of change is judged by adding one: a made-up example, whole and working, before and after its preparation. A count made by reading alone has been wrong by three times. For a design, its data types and function signatures are compiled alone, and the files the compiler names are counted; then the tests are run, since one that states today's list or rule fails only there, and documents are added by hand.
 - That nothing on the roadmap needs a kind of change yet is no reason to leave it wide, since rules and later code serve applications nobody has thought of (Dickson, 2026-12-29).
 - Speech, calls into applications and the messages to readers stay as they are. An invalid state stays impossible to write, and each fact has one owner.
 - A test that is changed still catches every fault its old form caught: each is listed and tried.
@@ -30,6 +30,7 @@ Each item lands by itself.
 - [ ] A setting is declared once: its field, default, key and NVDA's name, then its range check. The settings file's format does not change. The box in the dialog stays in the pages' table.
 - [ ] What Core does with a kind of event is one row: whom it is accepted from and what it becomes.
 - [ ] Rules are asked about a window, not a program's name, so that a new fact of a window edits no caller.
+- [ ] The further facts of a window, beside its class and control id, are one type that travels whole, and the rules' format states each fact it can name in one row. A new fact of a window that a rule can name takes 39 code files today; with the first of the two and the item above it, about 14, and a new Windows call and its rule come on top. The row is measured before either is built.
 - [ ] What a kind of reading step needs is stated where the step is declared.
 - [ ] A new Windows call is declared, made and scripted once each: a macro writes what `verbatim-live` only passes on, and the tests share one stand-in that still refuses a call nobody scripted.
 - [ ] Measured, then narrowed the same way: a new event kind that is spoken; a request of the control protocol; a new kind of reading step; a command with its phrase.
