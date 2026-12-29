@@ -20,6 +20,28 @@ The check of a UI Automation notification runs ahead of a focus raised after it,
 
 The rules refuse a terminal's own notifications in the event's check, which makes no call for one: 14 µs at the median and 44 at most, over 316 of them in a release build (2026-12-29). In 20 openings of the palette, ten right after a listing of 5,000 lines and ten with its key sent straight after the one that began the listing, none of them stood ahead of the palette's focus. It waited behind the palette's own notification and selection, whose checks do call Windows Terminal. Nothing in the tree pins these figures.
 
+## A flood of WinEvents before a focus
+
+How long after a focus is raised its speech reaches the sound output, where the focus comes in the middle of 10,000 value changes. Release builds, 2026-12-29, 10 runs a case unless said, each a median with its least and most. With no flood it is 6.2 ms (5.0 to 26.8).
+
+Events that a rule refuses, at full speed, by where they are refused:
+
+- Dropped in the hook's callback by a check written in code, as before the rules: 32.6 ms (8.2 to 46.6).
+- Judged by the rules on the hook's thread, as today: 33.6 ms (25.6 to 42.1).
+- Judged at the listener's root, handed there in batches of up to 64: 41.7 ms (34.1 to 47.7).
+
+Events that no rule refuses, each told to Core:
+
+- At 7,300 a second, the busiest moment of any recording: 7.4 ms (7.0 to 8.6).
+- At 33,000 a second, over five runs: 10.4 ms (8.1 to 14.7).
+- At full speed: 52.6 ms (20.7 to 82.0) where each is of another child, and 67.2 ms (14.3 to 80.2) where all are of one control.
+
+Nearly all of the delay at full speed is spent before the hook's thread hears the focus. Handing one event from that thread to the root costs it about 5 µs, which a refused event does not pay. Core was not behind: in the run checked, an event reached it at most 1.7 ms after the hook heard it.
+
+The runs spread widely. Three cases that ran the same code had medians of 27.7, 34.0 and 40.8 ms, so 10 runs do not show a difference under about 10 ms: the first two ways of refusing are not told apart, and the third is likely slower but not shown to be. The three were compared in one trial build, whose hook thread waits for its messages differently from the shipped one.
+
+A reload in the middle of a flood, in a debug build (2026-12-29, five runs): "Reloaded" is given to the synthesizer within 55 ms of the command. At 7,300 refused events a second the hook's thread takes the new refusals within 1 ms of the listener taking the new rules (three runs). A flood that keeps that thread's queue full, there 10,000 to 12,000 a second, holds them until it ends: 4 and 18 seconds in the two such runs. Until then the old refusals judge, and each event names them. Nothing in the tree pins the figures of this section.
+
 ## Event caches
 
 UI Automation fills an event registration's cache request inside the application for every event, so each request holds only what is read from it, by property id, and a read of any other id is refused (`crates/verbatim-uia/src/by_id.rs`). A reader registers its subscriptions on an element as one event handler group, in one `AddEventHandlerGroup` call, as NVDA does (`Registrar` in `crates/verbatim-reader-rules/src/registration.rs`).
