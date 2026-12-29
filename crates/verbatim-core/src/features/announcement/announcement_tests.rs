@@ -5,11 +5,9 @@ use verbatim_model::property::{Attribute, Attributes, Plain};
 use verbatim_model::{Landmark, Role, State, StateSet};
 
 use super::Values;
-use super::speech::allowed;
 use super::{
     Heard, LastReported, Name, Presented, Reason, Reported, TextContent, heard, states_changed,
 };
-use crate::features::announcement::Allowed;
 use crate::features::announcement::Said;
 use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::named::ChangedProperty;
@@ -119,11 +117,7 @@ fn remember(
     said: Said,
     text: TextContent,
 ) {
-    let allows = match said {
-        Said::Object | Said::ObjectSelectedAlone => allowed(reason, text, presented.role),
-        Said::Only(changed) => Allowed::only(changed),
-    };
-    reported.remember(&Values::fetch(presented, allows, reason));
+    reported.remember(&Values::fetch(presented, reason, text, said));
 }
 
 /// NVDA's `getObjectPropertiesSpeech` drops a description equal to the

@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 pub use presentation::Shape;
 pub use speech::Position;
+use speech::{Part, Values};
 use verbatim_model::property::{Attributes, Plain};
 use verbatim_model::{Landmark, Message, Role, StateSet};
 
@@ -24,72 +25,6 @@ use crate::machinery::named::ChangedProperty;
 use crate::machinery::speech::{Span, Speech};
 use crate::machinery::what::{Gained, On, kept_behaviours, reported};
 use crate::objects::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
-
-// The records an announcement fetches with, defined here so that their
-// fields are private to the announcement, and made and read by
-// [`speech`].
-
-/// The properties an announcement fetches, each an independent permission
-/// as NVDA's dict of allowed properties is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "NVDA's allowed properties are independent flags"
-)]
-struct Allowed {
-    name: bool,
-    role: bool,
-    value: bool,
-    states: bool,
-    plain: PlainAllowed,
-    shortcut: bool,
-    position: bool,
-    level: bool,
-}
-
-/// Which of the properties said plainly an announcement fetches.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum PlainAllowed {
-    /// None.
-    #[default]
-    None,
-    /// The one that changed.
-    Only(Plain),
-    /// Each.
-    All,
-}
-
-/// A property fetched for an announcement, or not.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Fetched<T> {
-    /// Not allowed, or dropped as unchanged.
-    Not,
-    /// Fetched, with this value.
-    Got(T),
-}
-
-/// The values an announcement fetched, NVDA's `newPropertyValues`, with the
-/// role and states the speech needs whatever was fetched (`_role`,
-/// `_states`) and, for a change, the states lost.
-#[derive(Clone, Debug)]
-struct Values {
-    name: Fetched<Option<Name>>,
-    role: Fetched<Option<Role>>,
-    value: Fetched<Option<String>>,
-    states: Fetched<StateSet>,
-    lost: StateSet,
-    /// Those said plainly that were fetched, each with its value if it has one.
-    plain: BTreeMap<Plain, Option<String>>,
-    shortcut: Fetched<Option<String>>,
-    position: Fetched<Option<Position>>,
-    level: Fetched<Option<u32>>,
-    /// The role the speech judges by, `_role`.
-    real_role: Option<Role>,
-    /// The kind of landmark it is, said with its role.
-    landmark: Option<Landmark>,
-    /// The states the control has, `_states`.
-    real_states: StateSet,
-}
 
 /// Why an object is spoken, which picks the properties said and cached
 /// (NVDA's `OutputReason`, `controlTypes/outputReason.py` 9 to 31). A reason
@@ -558,16 +493,13 @@ fn object_speech(
 ) -> Vec<Span> {
     let entry = on.ancestry_entry();
     let old = reported(cx, on);
-    let allowed = match said {
-        Said::Object | Said::ObjectSelectedAlone => speech::allowed(reason, text, presented.role),
-        Said::Only(changed) => Allowed::only(changed),
-    };
-    let mut values = Values::fetch(presented, allowed, reason);
+    let mut values = Values::fetch(presented, reason, text, said);
     if let Some(entry) = entry {
-        let cached = values.clone();
+        let mut now = old.clone().unwrap_or_default();
+        now.remember(&values);
         cx.change(move |core| {
             if let Some(reported) = core.focus.reported_mut(&entry) {
-                reported.remember(&cached);
+                *reported = now;
             }
         });
     }
@@ -649,46 +581,56 @@ impl Reported {
     /// fetched (`speech/speech.py` 770 to 773): a property not fetched keeps
     /// what was cached of it. Only the four a change diffs are kept, since
     /// no change reports another.
-    fn remember(&mut self, values: &Values) {
-        fn keep<T: Clone>(into: &mut LastReported<T>, fetched: &Fetched<T>) {
-            if let Some(value) = fetched.got() {
-                *into = LastReported::Was(value.clone());
+    fn remember(&mut self, values: &Values<'_>) {
+        fn keep<T>(into: &mut LastReported<T>, said: Option<T>) {
+            if let Some(said) = said {
+                *into = LastReported::Was(said);
             }
         }
-        keep(&mut self.name, &values.name);
-        keep(&mut self.value, &values.value);
-        keep(&mut self.states, &values.states);
-        if let Some(description) = values.plain.get(&Plain::Description) {
-            self.description = LastReported::Was(description.clone());
-        }
+        let now = values.presented();
+        // Each by name, so that one added here does not compile until it is kept.
+        let Self {
+            name,
+            value,
+            states,
+            description,
+        } = self;
+        keep(name, values.has(Part::Name).then(|| now.name.clone()));
+        keep(value, values.has(Part::Value).then(|| now.value.clone()));
+        keep(states, values.has(Part::States).then_some(now.states));
+        let described = values.has(Part::Plain(Plain::Description));
+        let is = || now.description().map(str::to_owned);
+        keep(description, described.then(is));
     }
 
     /// Leaves out of `values` what the cache holds unchanged, and splits the
     /// states into those gained and those lost (`speech/speech.py` 777 to
     /// 786).
-    fn unchanged(&self, values: &mut Values) {
-        fn drop_same<T: PartialEq>(cached: &LastReported<T>, fetched: &mut Fetched<T>) {
-            if let (LastReported::Was(was), Some(now)) = (cached, fetched.got())
-                && was == now
-            {
-                *fetched = Fetched::Not;
-            }
+    fn unchanged(&self, values: &mut Values<'_>) {
+        fn is<T: PartialEq>(cached: &LastReported<T>, now: &T) -> bool {
+            cached.heard(now) == Heard::Already
         }
-        drop_same(&self.name, &mut values.name);
-        drop_same(&self.value, &mut values.value);
-        if let LastReported::Was(was) = &self.description
-            && values.plain.get(&Plain::Description) == Some(was)
-        {
-            values.plain.remove(&Plain::Description);
+        let now = values.presented();
+        // Each by name, as above.
+        let Self {
+            name,
+            value,
+            states,
+            description,
+        } = self;
+        if is(name, &now.name) {
+            values.leave_out(Part::Name);
         }
-        if let (LastReported::Was(was), Some(now)) = (&self.states, values.states.got()) {
-            let (was, now) = (*was, *now);
-            if was == now {
-                values.states = Fetched::Not;
-            } else {
-                values.states = Fetched::Got(difference(now, was));
-                values.lost = difference(was, now);
-            }
+        if is(value, &now.value) {
+            values.leave_out(Part::Value);
+        }
+        if is(description, &now.description().map(str::to_owned)) {
+            values.leave_out(Part::Plain(Plain::Description));
+        }
+        if is(states, &now.states) {
+            values.leave_out(Part::States);
+        } else if let LastReported::Was(was) = states {
+            values.changed_from(*was);
         }
     }
 }

@@ -4,8 +4,8 @@
 use verbatim_model::property::Plain;
 use verbatim_model::{Landmark, Message, Role, State, StateSet};
 
-use super::{Position, Values, allowed, label_states, properties_speech, shortcut_spans};
-use crate::features::announcement::{Presented, Reason, TextContent};
+use super::{Position, Values, label_states, properties_speech, shortcut_spans};
+use crate::features::announcement::{Presented, Reason, Said, TextContent};
 use crate::machinery::speech::Span;
 
 fn set(states: &[State]) -> StateSet {
@@ -24,8 +24,7 @@ fn named(name: &str, role: Role, states: &[State]) -> Presented {
 /// What a whole object says for `reason`, with nothing cached and no level
 /// put first.
 fn says(presented: &Presented, reason: Reason) -> Vec<Span> {
-    let allowed = allowed(reason, TextContent::NotRead, presented.role);
-    let values = Values::fetch(presented, allowed, reason);
+    let values = Values::fetch(presented, reason, TextContent::NotRead, Said::Object);
     properties_speech(reason, &values, None).0
 }
 
@@ -208,8 +207,7 @@ fn a_position_is_said_only_within_its_set() {
 fn a_tree_items_level_is_put_first_only_when_it_changes() {
     let mut item = named("leaf", Role::TreeItem, &[]);
     item.level = Some(2);
-    let allowed = allowed(Reason::Focus, TextContent::NotRead, item.role);
-    let values = Values::fetch(&item, allowed, Reason::Focus);
+    let values = Values::fetch(&item, Reason::Focus, TextContent::NotRead, Said::Object);
     let (said, first) = properties_speech(Reason::Focus, &values, None);
     assert_eq!(said, [Span::level(2), Span::label("leaf")]);
     assert_eq!(first, Some(2));

@@ -9,65 +9,14 @@
 // TODO(port): needs a design for the selection container's count: the
 // "only one item selected" rule (`speech/speech.py` 797 to 816).
 
-use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use verbatim_model::property::Plain;
 use verbatim_model::{Message, Role, State, StateSet};
 
-use super::{Allowed, Fetched, Name, PlainAllowed, Presented, Reason, TextContent, Values};
+use super::{Name, Presented, Reason, Said, TextContent, difference};
 use crate::machinery::named::ChangedProperty;
 use crate::machinery::speech::Span;
-
-impl Allowed {
-    /// Only the one property a change says, as NVDA's change handlers call
-    /// `speakObjectProperties` with that property alone
-    /// (`NVDAObjects/__init__.py` 1341 to 1419).
-    pub(super) fn only(changed: ChangedProperty) -> Self {
-        let mut only = Self::default();
-        match changed {
-            ChangedProperty::States => only.states = true,
-            ChangedProperty::Name => only.name = true,
-            ChangedProperty::Value => only.value = true,
-            ChangedProperty::Description => {
-                only.plain = PlainAllowed::Only(Plain::Description);
-            }
-        }
-        only
-    }
-}
-
-/// NVDA's `_objectSpeech_calculateAllowedProps` for an object of `role`
-/// spoken for `reason`, whose text is or is not read. The settings it reads
-/// are at their schema defaults, all true (`config/configSpec.py`).
-// TODO(port): `reportObjectDescriptions`, `reportKeyboardShortcuts` and
-// `reportObjectPositionInformation` (983 to 991) once the settings file's
-// format carries them.
-pub(super) fn allowed(reason: Reason, text: TextContent, role: Option<Role>) -> Allowed {
-    let mut allowed = Allowed {
-        name: true,
-        role: true,
-        value: true,
-        states: true,
-        plain: PlainAllowed::All,
-        shortcut: true,
-        position: true,
-        level: true,
-    };
-    if reason == Reason::FocusEntered {
-        allowed.value = false;
-        // #15826: a container's shortcut is kept only for a list.
-        if role != Some(Role::List) {
-            allowed.shortcut = false;
-        }
-        allowed.level = false;
-    }
-    // Focus entered never reads text content (`speech/speech.py` 878).
-    if text == TextContent::Read && reason != Reason::FocusEntered {
-        allowed.value = false;
-    }
-    allowed
-}
 
 /// An object's place in its set, as NVDA's `positionInfo` holds it
 /// (`NVDAObjects/UIA/__init__.py` 2417 to 2438): an index above 0, with
@@ -89,36 +38,6 @@ impl Position {
     }
 }
 
-impl PlainAllowed {
-    /// What it fetches of the values `presented`.
-    fn of(self, presented: &BTreeMap<Plain, String>) -> BTreeMap<Plain, Option<String>> {
-        let fetched = match self {
-            Self::None => &[],
-            Self::Only(changed) => &[changed][..],
-            Self::All => Plain::ALL,
-        };
-        let value = |plain: &Plain| (*plain, presented.get(plain).cloned());
-        fetched.iter().map(value).collect()
-    }
-}
-
-impl<T> Fetched<T> {
-    fn when(allowed: bool, value: impl FnOnce() -> T) -> Self {
-        if allowed {
-            Self::Got(value())
-        } else {
-            Self::Not
-        }
-    }
-
-    pub(super) const fn got(&self) -> Option<&T> {
-        match self {
-            Self::Got(value) => Some(value),
-            Self::Not => None,
-        }
-    }
-}
-
 impl Presented {
     /// Whether a focus so presented says "selected" unless it is the only item
     /// selected in its container (`speech/speech.py` 805 to 813).
@@ -129,47 +48,88 @@ impl Presented {
     }
 }
 
-impl Values {
-    /// Leaves "selected" out of the states said, not out of those the control has.
-    pub(super) fn leave_out_selected(&mut self) {
-        if let Fetched::Got(states) = &mut self.states {
-            states.remove(State::Selected);
-        }
-    }
+/// What an announcement fetched of a control, NVDA's `newPropertyValues`, with the
+/// role and the states that the speech judges by whatever was fetched (`_role`,
+/// `_states`), which `presented` holds.
+#[derive(Debug)]
+pub(super) struct Values<'a> {
+    presented: &'a Presented,
+    /// Those fetched and not left out since, in [`ORDER`].
+    parts: Vec<Part>,
+    /// The states said: those it has or, for a change, those gained.
+    states: StateSet,
+    /// For a change, the states lost.
+    lost: StateSet,
+}
 
-    /// The values `allowed` fetches of `presented`, with the description
-    /// left out when it is the name, but for a change
-    /// (`speech/speech.py` 752 to 757).
-    pub(super) fn fetch(presented: &Presented, allowed: Allowed, reason: Reason) -> Self {
+impl<'a> Values<'a> {
+    /// What is fetched of `presented` to say `said` of it for `reason`, whose text
+    /// is or is not read, with the description left out when it is the name, but
+    /// for a change (`speech/speech.py` 752 to 757).
+    pub(super) fn fetch(
+        presented: &'a Presented,
+        reason: Reason,
+        text: TextContent,
+        said: Said,
+    ) -> Self {
+        let allowed = |part: &Part| match said {
+            Said::Object | Said::ObjectSelectedAlone => {
+                part.is_allowed(reason, text, presented.role)
+            }
+            Said::Only(changed) => part.told_by() == Some(changed),
+        };
         let mut values = Self {
-            name: Fetched::when(allowed.name, || presented.name.clone()),
-            role: Fetched::when(allowed.role, || presented.role),
-            value: Fetched::when(allowed.value, || presented.value.clone()),
-            states: Fetched::when(allowed.states, || presented.states),
+            presented,
+            parts: ORDER.iter().copied().filter(allowed).collect(),
+            states: presented.states,
             lost: StateSet::new(),
-            plain: allowed.plain.of(&presented.plain),
-            shortcut: Fetched::when(allowed.shortcut, || presented.shortcut.clone()),
-            position: Fetched::when(allowed.position, || presented.position),
-            level: Fetched::when(allowed.level, || presented.level),
-            real_role: presented.role,
-            landmark: presented.landmark,
-            real_states: presented.states,
         };
         let description = presented.description().filter(|it| !it.is_empty());
-        let name = values.name.got().and_then(Option::as_ref);
-        let named_alike =
-            (name.zip(description)).is_some_and(|(name, description)| name.is_read(description));
+        let named_alike = (values.name().zip(description))
+            .is_some_and(|(name, description)| name.is_read(description));
         if named_alike && reason != Reason::Change {
-            values.plain.remove(&Plain::Description);
+            values.leave_out(Part::Plain(Plain::Description));
         }
         values
+    }
+
+    /// What it was fetched of.
+    pub(super) const fn presented(&self) -> &'a Presented {
+        self.presented
+    }
+
+    /// Whether `part` was fetched, and not left out since.
+    pub(super) fn has(&self, part: Part) -> bool {
+        self.parts.contains(&part)
+    }
+
+    /// Leaves `part` out.
+    pub(super) fn leave_out(&mut self, part: Part) {
+        self.parts.retain(|it| *it != part);
+    }
+
+    /// Leaves "selected" out of the states said, not out of those the control has.
+    pub(super) const fn leave_out_selected(&mut self) {
+        self.states.remove(State::Selected);
+    }
+
+    /// Says of the states those gained since they were `was`, and those lost.
+    pub(super) fn changed_from(&mut self, was: StateSet) {
+        self.states = difference(self.presented.states, was);
+        self.lost = difference(was, self.presented.states);
+    }
+
+    /// Its name, when that was fetched.
+    fn name(&self) -> Option<&'a Name> {
+        let name = self.presented.name.as_ref();
+        name.filter(|_| self.has(Part::Name))
     }
 }
 
 /// What `getPropertiesSpeech` says of a control: a property, or what else has a place
 /// among them.
-#[derive(Clone, Copy)]
-enum Said {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Part {
     Name,
     Role,
     Value,
@@ -185,18 +145,51 @@ enum Said {
     Level,
 }
 
+impl Part {
+    /// Whether it is said of a whole object of `role` spoken for `reason`, whose text
+    /// is or is not read: NVDA's `_objectSpeech_calculateAllowedProps`. The settings it
+    /// reads are at their schema defaults, all true (`config/configSpec.py`).
+    // TODO(port): `reportObjectDescriptions`, `reportKeyboardShortcuts` and
+    // `reportObjectPositionInformation` (983 to 991) once the settings file's
+    // format carries them.
+    fn is_allowed(self, reason: Reason, text: TextContent, role: Option<Role>) -> bool {
+        let entered = reason == Reason::FocusEntered;
+        match self {
+            Self::Name | Self::Role | Self::States | Self::Plain(_) | Self::Position => true,
+            // A control entered never has its text read (`speech/speech.py` 878).
+            Self::Value => !entered && text == TextContent::NotRead,
+            // #15826: a container's shortcut is kept only for a list.
+            Self::KeyboardShortcut => !entered || role == Some(Role::List),
+            Self::Level => !entered,
+        }
+    }
+
+    /// The change that says it, and nothing else, as NVDA's change handlers call
+    /// `speakObjectProperties` with that property alone (`NVDAObjects/__init__.py`
+    /// 1341 to 1419); `None` for one that no change says.
+    const fn told_by(self) -> Option<ChangedProperty> {
+        match self {
+            Self::Name => Some(ChangedProperty::Name),
+            Self::Value => Some(ChangedProperty::Value),
+            Self::States => Some(ChangedProperty::States),
+            Self::Plain(Plain::Description) => Some(ChangedProperty::Description),
+            Self::Role | Self::KeyboardShortcut | Self::Position | Self::Level => None,
+        }
+    }
+}
+
 /// When each is said: the order of `getPropertiesSpeech` (`speech/speech.py` 2013 to
 /// 2223), but that the level of a tree's or a list's item is said first when it is new
 /// (its rule, 2191 to 2204).
-const ORDER: &[Said] = &[
-    Said::Name,
-    Said::Role,
-    Said::Value,
-    Said::States,
-    Said::Plain(Plain::Description),
-    Said::KeyboardShortcut,
-    Said::Position,
-    Said::Level,
+const ORDER: &[Part] = &[
+    Part::Name,
+    Part::Role,
+    Part::Value,
+    Part::States,
+    Part::Plain(Plain::Description),
+    Part::KeyboardShortcut,
+    Part::Position,
+    Part::Level,
 ];
 
 // Each property said plainly has one place.
@@ -205,8 +198,8 @@ const _: () = {
     while let [plain, after @ ..] = rest {
         let mut places = 0;
         let mut order = ORDER;
-        while let [said, others @ ..] = order {
-            if let Said::Plain(placed) = said
+        while let [part, others @ ..] = order {
+            if let Part::Plain(placed) = part
                 && placed.property().is(plain.property())
             {
                 places += 1;
@@ -226,35 +219,28 @@ const _: () = {
 /// [`ORDER`], and the level now put first when one is.
 pub(super) fn properties_speech(
     reason: Reason,
-    values: &Values,
+    values: &Values<'_>,
     level_first: Option<u32>,
 ) -> (Vec<Span>, Option<u32>) {
+    let presented = values.presented;
     let mut spans = Vec::new();
-    let name = values
-        .name
-        .got()
-        .cloned()
-        .flatten()
-        .filter(|it| !it.is_empty());
-    // The role spoken, and the one judged: `_role`, or the unknown role.
-    let (spoken, role) = match values.role.got() {
-        Some(role) => (true, *role),
-        None => (false, values.real_role),
-    };
-    let judged = role.unwrap_or(Role::Unknown);
-    let value = values.value.got().cloned().flatten();
-    let value = value.filter(|it| !it.is_empty() && !silent_value(judged));
+    let name = values.name().filter(|it| !it.is_empty());
+    // The role judged by: `_role`, or the unknown role.
+    let judged = presented.role.unwrap_or(Role::Unknown);
+    let value = presented
+        .value
+        .clone()
+        .filter(|it| values.has(Part::Value) && !it.is_empty() && !silent_value(judged));
     let on_focus = matches!(reason, Reason::Focus | Reason::FocusEntered);
     let mut first = None;
-    for said in ORDER {
-        match said {
-            Said::Name => spans.extend(name.as_ref().map(Name::span)),
-            Said::Role => {
-                if spoken
-                    && let Some(role) = role
+    for part in &values.parts {
+        match part {
+            Part::Name => spans.extend(name.map(Name::span)),
+            Part::Role => {
+                if let Some(role) = presented.role
                     && (!on_focus || (name.is_none() && value.is_none()) || !silent_on_focus(role))
                 {
-                    if let Some(landmark) = values.landmark {
+                    if let Some(landmark) = presented.landmark {
                         spans.push(Span::message(Message::Landmark(landmark)));
                         spans.push(Span::role(Role::Landmark));
                     } else {
@@ -262,56 +248,33 @@ pub(super) fn properties_speech(
                     }
                 }
             }
-            Said::Value => spans.extend(value.clone().map(Span::value)),
-            Said::States => {
-                if let Some(states) = values.states.got() {
-                    let lost = (reason == Reason::Change).then_some(values.lost);
-                    spans.extend(label_states(
-                        judged,
-                        values.real_states,
-                        reason,
-                        *states,
-                        lost,
-                    ));
-                } else if !values.lost.is_empty() {
-                    let lost = Some(values.lost);
-                    spans.extend(label_states(
-                        judged,
-                        values.real_states,
-                        reason,
-                        StateSet::new(),
-                        lost,
-                    ));
-                }
+            Part::Value => spans.extend(value.clone().map(Span::value)),
+            Part::States => {
+                let lost = (reason == Reason::Change).then_some(values.lost);
+                let has = presented.states;
+                spans.extend(label_states(judged, has, reason, values.states, lost));
             }
-            Said::Plain(plain) => {
-                let value = values.plain.get(plain).cloned().flatten();
-                let value = value.filter(|it| !it.is_empty());
-                spans.extend(value.map(|value| Span::plain(*plain, value)));
+            Part::Plain(plain) => {
+                let value = presented.plain.get(plain).filter(|it| !it.is_empty());
+                spans.extend(value.map(|value| Span::plain(*plain, value.clone())));
             }
-            Said::KeyboardShortcut => {
-                let shortcut = values.shortcut.got().cloned().flatten();
-                if let Some(shortcut) = shortcut.filter(|it| !it.is_empty()) {
-                    spans.extend(shortcut_spans(&shortcut));
-                }
+            Part::KeyboardShortcut => {
+                let shortcut = presented.shortcut.as_ref().filter(|it| !it.is_empty());
+                spans.extend(shortcut.into_iter().flat_map(|it| shortcut_spans(it)));
             }
-            Said::Position => {
-                if let Some(Some(Position {
+            Part::Position => {
+                if let Some(Position {
                     index,
                     of: Some(total),
-                })) = values.position.got()
+                }) = presented.position
                     && index <= total
                 {
                     spans.push(Span::position(index.get(), Some(total.get())));
                 }
             }
-            Said::Level => {
-                if let Some(Some(level)) = values.level.got() {
-                    let level = *level;
-                    let tree = matches!(
-                        values.role.got(),
-                        Some(Some(Role::TreeItem | Role::ListItem))
-                    );
+            Part::Level => {
+                if let Some(level) = presented.level {
+                    let tree = matches!(judged, Role::TreeItem | Role::ListItem);
                     if tree && Some(level) != level_first {
                         spans.insert(0, Span::level(level));
                         first = Some(level);
