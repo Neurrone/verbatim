@@ -11,7 +11,7 @@ use crate::event_source::{Source as KindSource, source};
 use crate::facts::ObjectRule;
 use verbatim_model::class::Class;
 use verbatim_model::objects::{HeldIds, MsaaIds};
-use verbatim_model::property::{PROPERTIES, PropertyId};
+use verbatim_model::property::{MsaaRow, PROPERTIES, PropertyId};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::EventKind;
@@ -403,11 +403,13 @@ fn first_field(read: Option<MsaaRead>) -> Field {
         Some(MsaaRead::Rule(ObjectRule::Name)) => Field::Text(TextField::Name),
         Some(MsaaRead::Rule(ObjectRule::Value)) => Field::Text(TextField::Value),
         Some(MsaaRead::Rule(ObjectRule::States)) => Field::State,
-        Some(MsaaRead::Description) => Field::Text(TextField::Description),
-        Some(MsaaRead::KeyboardShortcut) => Field::Text(TextField::Shortcut),
-        Some(MsaaRead::Location) => Field::Location,
+        Some(MsaaRead::Row(MsaaRow::Text(field))) => Field::Text(field),
+        Some(MsaaRead::Row(MsaaRow::Location)) => Field::Location,
         Some(MsaaRead::Rule(rule)) if rule.about().calls_the_object => Field::Role,
-        other @ (None | Some(MsaaRead::OfWindow(_) | MsaaRead::Address | MsaaRead::Rule(_))) => {
+        other @ (None
+        | Some(
+            MsaaRead::Row(MsaaRow::OfWindow(_) | MsaaRow::Address) | MsaaRead::Rule(_),
+        )) => {
             panic!("{other:?} calls no field")
         }
     }

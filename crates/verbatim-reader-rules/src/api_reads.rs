@@ -1,7 +1,8 @@
 //! How each API reads each property: the readers' half of the property
-//! table (`verbatim_model::property`), a match for each API over the
-//! properties whose read is plain, an id and a conversion, and the rule of each
-//! whose read is not ([`crate::facts`]). They are held by a check made as the crate
+//! table (`verbatim_model::property`), whose rows say what UI Automation's cache
+//! and MSAA answer plainly; here are a match over `IAccessible2`'s plain reads, and the
+//! rule of each property whose read is not plain ([`crate::facts`]). They are held by a
+//! check made as the crate
 //! compiles to agree with each entry's `apis`: a new property that an API reads
 //! names its read here or does not compile, and one it does not read is not listed.
 //! One with a rule for an API has no row for it.
@@ -13,12 +14,13 @@
 //! each API.
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::property::{PROPERTIES, PropertyId, UiaBy, ValueKind};
+use verbatim_model::property::{
+    MsaaRow, PROPERTIES, PropertyId, UiaBy, UiaConversion, UiaPropertyId, UiaRow, ValueKind,
+    WindowRead,
+};
 use verbatim_protocol::peer::{CachedId, Ia2Property, MsaaProperty, UiaProperty};
-use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::facts::{CacheRule, ElementRule, Ia2Rule, ObjectRule};
-use crate::values::uia;
 
 /// How UI Automation reads a property: from the element's cache and the
 /// windows' own facts alone, or by a read of its own that calls into the
@@ -123,134 +125,13 @@ impl CachedRead {
     }
 }
 
-/// How cached UI Automation values become a property's value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum UiaConversion {
-    /// The one string, empty for an element that gives none.
-    Text,
-    /// The first of the strings that is not empty, else an empty one.
-    FirstText,
-    /// The access key and the accelerator key, without one that is empty.
-    Shortcut,
-    /// The one integer, absent when zero, as a count.
-    Count,
-    /// The one boolean.
-    Flag,
-    /// The bounding rectangle.
-    Rect,
-    /// The native window handle, absent when zero.
-    Window,
-    /// The process id.
-    Process,
-    /// The one double.
-    Number,
-    /// The grid item's row and column, made one-based.
-    Cell,
-    /// The grid's row and column counts.
-    TableCounts,
-    /// The class name of the native window handle's window, else of the
-    /// nearest ancestor's window the reader knows, by `GetClassName`.
-    NearestWindowClass,
-    /// Whether the native window handle's window, else the nearest
-    /// ancestor's window the reader knows, is visible, by
-    /// `IsWindowVisible`.
-    NearestWindowShown,
-    /// Whether both booleans, the control and the content element's, are
-    /// true.
-    ControlAndContent,
-    /// The control type's own number, a custom control's for an element whose
-    /// provider gives none: UI Automation's default, which NVDA's
-    /// `cachedControlType` answers.
-    ControlType,
-    /// The landmark's own number, absent when zero.
-    LandmarkType,
-    /// The control id of the native window handle's window, else of the
-    /// nearest ancestor's window the reader knows, by `GetDlgCtrlID`.
-    NearestWindowControlId,
-    /// The class name of that window's parent, by `GetAncestor` and
-    /// `GetClassName`, absent for a window with no parent.
-    NearestWindowParentClass,
-    /// The class name of its top-level window, by `GetAncestor` and
-    /// `GetClassName`.
-    NearestWindowTopLevelClass,
-    /// The one integer, absent when the provider gives none.
-    Integer,
-    /// The live setting's number, absent when the provider gives none.
-    LiveSetting,
-}
-
-impl UiaConversion {
-    /// The kind of value it gives, which its entry's kind must be.
-    #[must_use]
-    pub const fn gives(self) -> ValueKind {
-        match self {
-            Self::Text
-            | Self::FirstText
-            | Self::Shortcut
-            | Self::NearestWindowClass
-            | Self::NearestWindowParentClass
-            | Self::NearestWindowTopLevelClass => ValueKind::Text,
-            Self::ControlType
-            | Self::LandmarkType
-            | Self::NearestWindowControlId
-            | Self::Integer => ValueKind::Integer,
-            Self::LiveSetting => ValueKind::LiveSetting,
-            Self::Count => ValueKind::Count,
-            Self::Flag | Self::NearestWindowShown | Self::ControlAndContent => ValueKind::Flag,
-            Self::Rect => ValueKind::Rect,
-            Self::Window => ValueKind::Window,
-            Self::Process => ValueKind::Process,
-            Self::Number => ValueKind::Number,
-            Self::Cell => ValueKind::Cell,
-            Self::TableCounts => ValueKind::TableCounts,
-        }
-    }
-}
-
-/// How MSAA reads a property: an `IAccessible` call, or a read of the
-/// window the object is in.
+/// How MSAA reads a property.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MsaaRead {
+    /// As its row of the property table says.
+    Row(MsaaRow),
     /// By a rule of its own ([`crate::facts`]).
     Rule(ObjectRule),
-    /// `accDescription`.
-    Description,
-    /// `accKeyboardShortcut`.
-    KeyboardShortcut,
-    /// `accLocation`.
-    Location,
-    /// A fact of the window the object is in, read from the window alone,
-    /// so that it needs no object.
-    OfWindow(WindowRead),
-    /// The ids the object was reached at, with the child id it is held by:
-    /// no call.
-    Address,
-}
-
-/// A fact of an object's window that MSAA reads ([`MsaaRead::OfWindow`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum WindowRead {
-    /// The window the object is in, from `WindowFromAccessibleObject`.
-    Handle,
-    /// The window's process.
-    Process,
-    /// The window's class name.
-    Class,
-    /// Whether the window is visible, by `IsWindowVisible`.
-    Shown,
-    /// Whether the window has a system menu, by its style's `WS_SYSMENU`.
-    SystemMenu,
-    /// The window's provider probe, with its start.
-    Provider,
-    /// The window's control id, by `GetDlgCtrlID`.
-    ControlId,
-    /// The class name of the window's parent, absent for one with none.
-    ParentClass,
-    /// The class name of the window's top-level window.
-    TopLevelClass,
-    /// Whether the window has the keyboard focus of the thread that owns it, by
-    /// `GetGUIThreadInfo`.
-    Focused,
 }
 
 impl MsaaRead {
@@ -258,62 +139,30 @@ impl MsaaRead {
     #[must_use]
     pub const fn gives(self) -> ValueKind {
         match self {
+            Self::Row(row) => row.gives(),
             Self::Rule(rule) => rule.id().entry().kind,
-            Self::Description
-            | Self::KeyboardShortcut
-            | Self::OfWindow(
-                WindowRead::Class | WindowRead::ParentClass | WindowRead::TopLevelClass,
-            ) => ValueKind::Text,
-            Self::OfWindow(WindowRead::ControlId) => ValueKind::Integer,
-            Self::Location => ValueKind::Rect,
-            Self::OfWindow(WindowRead::Handle) => ValueKind::Window,
-            Self::OfWindow(WindowRead::Process) => ValueKind::Process,
-            Self::OfWindow(WindowRead::Shown | WindowRead::SystemMenu | WindowRead::Focused) => {
-                ValueKind::Flag
-            }
-            Self::OfWindow(WindowRead::Provider) => ValueKind::Probe,
-            Self::Address => ValueKind::MsaaAddress,
         }
     }
 
-    /// Whether the read can find no value while its object is there: false
-    /// for a read of the object's window from Windows or of the ids it was
-    /// reached at, so that each is absent only when its object or window is
-    /// gone. The provider probe can miss, as its window may not answer in
-    /// time, and the parent's class, as a window may have no parent.
+    /// Whether the read can find no value while its object is there
+    /// ([`MsaaRow::can_miss`]).
     #[must_use]
     pub const fn can_miss(self) -> bool {
         match self {
+            Self::Row(row) => row.can_miss(),
             Self::Rule(rule) => rule.about().can_miss,
-            Self::OfWindow(
-                WindowRead::Process | WindowRead::Provider | WindowRead::ParentClass,
-            )
-            | Self::Description
-            | Self::KeyboardShortcut
-            | Self::Location => true,
-            Self::OfWindow(
-                WindowRead::Handle
-                | WindowRead::Class
-                | WindowRead::Shown
-                | WindowRead::SystemMenu
-                | WindowRead::ControlId
-                | WindowRead::TopLevelClass
-                | WindowRead::Focused,
-            )
-            | Self::Address => false,
         }
     }
 
     /// Whether the read is a call to the object itself, so that it fails as
-    /// every such call does once the object has gone: false for a read of
-    /// its window from Windows, of the ids it was reached at, or by its
+    /// every such call does once the object has gone
+    /// ([`MsaaRow::calls_the_object`]): false for a rule that asks by its
     /// window's messages.
     #[must_use]
     pub const fn calls_the_object(self) -> bool {
         match self {
+            Self::Row(row) => row.calls_the_object(),
             Self::Rule(rule) => rule.about().calls_the_object,
-            Self::Description | Self::KeyboardShortcut | Self::Location => true,
-            Self::OfWindow(_) | Self::Address => false,
         }
     }
 }
@@ -350,79 +199,12 @@ pub const fn cached(id: PropertyId) -> Option<CachedRead> {
     }
 }
 
-/// The rows of the cache.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the check below holds what is read here to the table's `apis`"
-)]
+/// The rows of the cache, which the property table holds.
 const fn cached_row(id: PropertyId) -> Option<CachedRead> {
-    let (ids, conversion): (&'static [UiaPropertyId], UiaConversion) = match id {
-        PropertyId::Name => (&[uia::NAME], UiaConversion::Text),
-        PropertyId::Description => (
-            &[uia::FULL_DESCRIPTION, uia::HELP_TEXT],
-            UiaConversion::FirstText,
-        ),
-        PropertyId::KeyboardShortcut => (
-            &[uia::ACCESS_KEY, uia::ACCELERATOR_KEY],
-            UiaConversion::Shortcut,
-        ),
-        PropertyId::PositionInSet => (&[uia::POSITION_IN_SET], UiaConversion::Count),
-        PropertyId::SetSize => (&[uia::SIZE_OF_SET], UiaConversion::Count),
-        PropertyId::Level => (&[uia::LEVEL], UiaConversion::Count),
-        PropertyId::Rect => (&[uia::BOUNDING_RECTANGLE], UiaConversion::Rect),
-        PropertyId::ClassName => (&[uia::CLASS_NAME], UiaConversion::Text),
-        PropertyId::AutomationId => (&[uia::AUTOMATION_ID], UiaConversion::Text),
-        PropertyId::NativeWindow => (&[uia::NATIVE_WINDOW], UiaConversion::Window),
-        PropertyId::Process => (&[uia::PROCESS_ID], UiaConversion::Process),
-        PropertyId::HasKeyboardFocus => (&[uia::HAS_KEYBOARD_FOCUS], UiaConversion::Flag),
-        PropertyId::HasTextPattern => (&[uia::HAS_TEXT], UiaConversion::Flag),
-        PropertyId::RangeValue => (&[uia::RANGE_VALUE], UiaConversion::Number),
-        PropertyId::Cell => (
-            &[uia::GRID_ITEM_ROW, uia::GRID_ITEM_COLUMN],
-            UiaConversion::Cell,
-        ),
-        PropertyId::TableCounts => (
-            &[uia::GRID_ROW_COUNT, uia::GRID_COLUMN_COUNT],
-            UiaConversion::TableCounts,
-        ),
-        PropertyId::HasValuePattern => (&[uia::IS_VALUE_PATTERN_AVAILABLE], UiaConversion::Flag),
-        PropertyId::ValueIsReadOnly => (&[uia::VALUE_IS_READ_ONLY], UiaConversion::Flag),
-        PropertyId::WindowClass => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowClass),
-        PropertyId::WindowShown => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowShown),
-        PropertyId::IsContent => (
-            &[uia::IS_CONTROL_ELEMENT, uia::IS_CONTENT_ELEMENT],
-            UiaConversion::ControlAndContent,
-        ),
-        PropertyId::FrameworkId => (&[uia::FRAMEWORK_ID], UiaConversion::Text),
-        PropertyId::ProviderDescription => (&[uia::PROVIDER_DESCRIPTION], UiaConversion::Text),
-        PropertyId::Offscreen => (&[uia::IS_OFFSCREEN], UiaConversion::Flag),
-        PropertyId::ItemStatus => (&[uia::ITEM_STATUS], UiaConversion::Text),
-        PropertyId::ControlType => (&[uia::CONTROL_TYPE], UiaConversion::ControlType),
-        PropertyId::RowSpan => (&[uia::GRID_ITEM_ROW_SPAN], UiaConversion::Count),
-        PropertyId::ColumnSpan => (&[uia::GRID_ITEM_COLUMN_SPAN], UiaConversion::Count),
-        PropertyId::LocalizedControlType => (&[uia::LOCALIZED_CONTROL_TYPE], UiaConversion::Text),
-        PropertyId::AriaRole => (&[uia::ARIA_ROLE], UiaConversion::Text),
-        PropertyId::AriaProperties => (&[uia::ARIA_PROPERTIES], UiaConversion::Text),
-        PropertyId::LandmarkType => (&[uia::LANDMARK_TYPE], UiaConversion::LandmarkType),
-        PropertyId::HasTablePattern => (&[uia::IS_TABLE_PATTERN_AVAILABLE], UiaConversion::Flag),
-        PropertyId::HasInvokePattern => (&[uia::IS_INVOKE_PATTERN_AVAILABLE], UiaConversion::Flag),
-        PropertyId::WindowControlId => {
-            (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowControlId)
-        }
-        PropertyId::ParentWindowClass => (
-            &[uia::NATIVE_WINDOW],
-            UiaConversion::NearestWindowParentClass,
-        ),
-        PropertyId::TopLevelWindowClass => (
-            &[uia::NATIVE_WINDOW],
-            UiaConversion::NearestWindowTopLevelClass,
-        ),
-        PropertyId::LiveSetting => (&[uia::LIVE_SETTING], UiaConversion::LiveSetting),
-        PropertyId::LegacyState => (&[uia::LEGACY_STATE], UiaConversion::Integer),
-        PropertyId::LegacyDescription => (&[uia::LEGACY_DESCRIPTION], UiaConversion::Text),
-        _ => return None,
-    };
-    Some(CachedRead::Row { ids, conversion })
+    match id.entry().uia {
+        Some(UiaRow { ids, conversion }) => Some(CachedRead::Row { ids, conversion }),
+        None => None,
+    }
 }
 
 /// How UI Automation reads `id`, `None` when it does not.
@@ -442,33 +224,11 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
 pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
     match ObjectRule::of(id) {
         Some(rule) => Some(MsaaRead::Rule(rule)),
-        None => msaa_row(id),
+        None => match id.entry().msaa {
+            Some(row) => Some(MsaaRead::Row(row)),
+            None => None,
+        },
     }
-}
-
-/// The rows of MSAA.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the check below holds what is read here to the table's `apis`"
-)]
-const fn msaa_row(id: PropertyId) -> Option<MsaaRead> {
-    Some(match id {
-        PropertyId::Description => MsaaRead::Description,
-        PropertyId::KeyboardShortcut => MsaaRead::KeyboardShortcut,
-        PropertyId::Rect => MsaaRead::Location,
-        PropertyId::ClassName | PropertyId::WindowClass => MsaaRead::OfWindow(WindowRead::Class),
-        PropertyId::NativeWindow => MsaaRead::OfWindow(WindowRead::Handle),
-        PropertyId::Process => MsaaRead::OfWindow(WindowRead::Process),
-        PropertyId::MsaaAddress => MsaaRead::Address,
-        PropertyId::WindowShown => MsaaRead::OfWindow(WindowRead::Shown),
-        PropertyId::SystemMenu => MsaaRead::OfWindow(WindowRead::SystemMenu),
-        PropertyId::UiaProvider => MsaaRead::OfWindow(WindowRead::Provider),
-        PropertyId::WindowFocused => MsaaRead::OfWindow(WindowRead::Focused),
-        PropertyId::WindowControlId => MsaaRead::OfWindow(WindowRead::ControlId),
-        PropertyId::ParentWindowClass => MsaaRead::OfWindow(WindowRead::ParentClass),
-        PropertyId::TopLevelWindowClass => MsaaRead::OfWindow(WindowRead::TopLevelClass),
-        _ => return None,
-    })
 }
 
 /// How `IAccessible2` reads `id`, `None` when it adds nothing to MSAA's read,
@@ -500,8 +260,8 @@ const fn ia2_row(id: PropertyId) -> Option<Ia2Read> {
 /// ([`crate::facts::PlainRule`]).
 #[must_use]
 pub const fn plain_row(id: PropertyId) -> Option<WindowRead> {
-    match msaa_row(id) {
-        Some(MsaaRead::OfWindow(fact)) if !matches!(id, PropertyId::ClassName) => Some(fact),
+    match id.entry().msaa {
+        Some(MsaaRow::OfWindow(fact)) if !matches!(id, PropertyId::ClassName) => Some(fact),
         _ => None,
     }
 }
@@ -524,7 +284,7 @@ const _: () = {
             "a property has a rule and a row for the cache"
         );
         assert!(
-            ObjectRule::of(entry.id).is_none() || msaa_row(entry.id).is_none(),
+            ObjectRule::of(entry.id).is_none() || entry.msaa.is_none(),
             "a property has a rule and a row for MSAA"
         );
         assert!(

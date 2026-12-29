@@ -5,26 +5,13 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::WindowHandle;
+pub use verbatim_model::property::TextField;
 
 use super::{P, Recorded, Records, Replays, Shape, ShapeIn, Wire, Writes};
 use crate::blob::Hash;
 use crate::object::ObjectId;
 use crate::raw::Raw;
 use crate::utf16::Utf16;
-
-/// An object's text field, each read by its `get_acc` property.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TextField {
-    /// `get_accName`.
-    Name,
-    /// `get_accValue`.
-    Value,
-    /// `get_accDescription`.
-    Description,
-    /// `get_accKeyboardShortcut`.
-    Shortcut,
-}
 
 /// An `accNavigate` direction, of those the readers take, written in a
 /// line by name.

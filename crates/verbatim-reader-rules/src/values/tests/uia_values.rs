@@ -9,7 +9,9 @@ use super::{
 use crate::platform::{Ancestor, GoneBy, Value, WindowNow};
 use crate::scripted::el;
 use crate::values::{Nearest, Unread, own_window, read_element, uia};
-use verbatim_model::property::{Number, PropertyId, PropertyValue, props};
+use verbatim_model::property::{
+    Number, PROPERTIES, PropertyId, PropertyValue, UiaConversion, UiaRow, props,
+};
 use verbatim_model::{CellPosition, LiveSetting, Pid, Rect, TableCounts, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, CachedId};
 
@@ -17,20 +19,14 @@ use verbatim_protocol::peer::{AppFailure, CachedId};
 /// empty one.
 #[test]
 fn a_text_an_element_does_not_give_is_empty() {
-    for (property, id) in [
-        (uia::NAME, PropertyId::Name),
-        (uia::CLASS_NAME, PropertyId::ClassName),
-        (uia::AUTOMATION_ID, PropertyId::AutomationId),
-        (uia::FRAMEWORK_ID, PropertyId::FrameworkId),
-        (uia::PROVIDER_DESCRIPTION, PropertyId::ProviderDescription),
-        (uia::ITEM_STATUS, PropertyId::ItemStatus),
-        (
-            uia::LOCALIZED_CONTROL_TYPE,
-            PropertyId::LocalizedControlType,
-        ),
-        (uia::ARIA_ROLE, PropertyId::AriaRole),
-        (uia::ARIA_PROPERTIES, PropertyId::AriaProperties),
-    ] {
+    let texts = PROPERTIES.iter().filter_map(|entry| match entry.uia? {
+        UiaRow {
+            ids: &[property],
+            conversion: UiaConversion::Text,
+        } => Some((property, entry.id)),
+        _ => None,
+    });
+    for (property, id) in texts {
         for (given, read) in [(text("a"), "a"), (text(""), ""), (Value::Absent, "")] {
             assert_eq!(one(&[(property, given)], id), Some(shown(read)), "{id:?}");
         }

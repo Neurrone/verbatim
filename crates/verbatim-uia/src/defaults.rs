@@ -5,34 +5,29 @@
 //! `crates/verbatim-api-matrix`, `contract::facts::defaults`, compares the two for
 //! every property.
 
+use verbatim_model::property::{PROPERTIES, UiaPropertyId};
 use windows::Win32::UI::Accessibility::{
-    UIA_AcceleratorKeyPropertyId, UIA_AccessKeyPropertyId, UIA_AnnotationTypesPropertyId,
-    UIA_AriaPropertiesPropertyId, UIA_AriaRolePropertyId, UIA_AutomationIdPropertyId,
-    UIA_ClassNamePropertyId, UIA_DragIsGrabbedPropertyId,
-    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_FrameworkIdPropertyId,
-    UIA_FullDescriptionPropertyId, UIA_GridColumnCountPropertyId, UIA_GridItemColumnPropertyId,
-    UIA_GridItemColumnSpanPropertyId, UIA_GridItemContainingGridPropertyId,
-    UIA_GridItemRowPropertyId, UIA_GridItemRowSpanPropertyId, UIA_GridRowCountPropertyId,
-    UIA_HasKeyboardFocusPropertyId, UIA_HelpTextPropertyId, UIA_IsContentElementPropertyId,
-    UIA_IsControlElementPropertyId, UIA_IsDialogPropertyId, UIA_IsDragPatternAvailablePropertyId,
-    UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsGridItemPatternAvailablePropertyId,
-    UIA_IsGridPatternAvailablePropertyId, UIA_IsInvokePatternAvailablePropertyId,
-    UIA_IsKeyboardFocusablePropertyId, UIA_IsLegacyIAccessiblePatternAvailablePropertyId,
-    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
-    UIA_IsRangeValuePatternAvailablePropertyId, UIA_IsRequiredForFormPropertyId,
-    UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsSelectionPatternAvailablePropertyId,
-    UIA_IsTableItemPatternAvailablePropertyId, UIA_IsTablePatternAvailablePropertyId,
-    UIA_IsTextPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
-    UIA_IsValuePatternAvailablePropertyId, UIA_ItemStatusPropertyId, UIA_LandmarkTypePropertyId,
+    UIA_AnnotationTypesPropertyId, UIA_DragIsGrabbedPropertyId,
+    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_GridColumnCountPropertyId,
+    UIA_GridItemColumnPropertyId, UIA_GridItemColumnSpanPropertyId,
+    UIA_GridItemContainingGridPropertyId, UIA_GridItemRowPropertyId, UIA_GridItemRowSpanPropertyId,
+    UIA_GridRowCountPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_IsDialogPropertyId,
+    UIA_IsDragPatternAvailablePropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
+    UIA_IsGridItemPatternAvailablePropertyId, UIA_IsGridPatternAvailablePropertyId,
+    UIA_IsInvokePatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
+    UIA_IsLegacyIAccessiblePatternAvailablePropertyId, UIA_IsOffscreenPropertyId,
+    UIA_IsPasswordPropertyId, UIA_IsRangeValuePatternAvailablePropertyId,
+    UIA_IsRequiredForFormPropertyId, UIA_IsSelectionItemPatternAvailablePropertyId,
+    UIA_IsSelectionPatternAvailablePropertyId, UIA_IsTableItemPatternAvailablePropertyId,
+    UIA_IsTablePatternAvailablePropertyId, UIA_IsTextPatternAvailablePropertyId,
+    UIA_IsTogglePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId,
     UIA_LegacyIAccessibleDescriptionPropertyId, UIA_LegacyIAccessibleStatePropertyId,
-    UIA_LevelPropertyId, UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId,
-    UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_PositionInSetPropertyId,
-    UIA_ProcessIdPropertyId, UIA_ProviderDescriptionPropertyId, UIA_RangeValueMaximumPropertyId,
+    UIA_PROPERTY_ID, UIA_ProcessIdPropertyId, UIA_RangeValueMaximumPropertyId,
     UIA_RangeValueMinimumPropertyId, UIA_RangeValueValuePropertyId,
     UIA_SelectionCanSelectMultiplePropertyId, UIA_SelectionItemIsSelectedPropertyId,
-    UIA_SelectionItemSelectionContainerPropertyId, UIA_SizeOfSetPropertyId,
-    UIA_TableItemColumnHeaderItemsPropertyId, UIA_TableItemRowHeaderItemsPropertyId,
-    UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ValueValuePropertyId,
+    UIA_SelectionItemSelectionContainerPropertyId, UIA_TableItemColumnHeaderItemsPropertyId,
+    UIA_TableItemRowHeaderItemsPropertyId, UIA_ToggleToggleStatePropertyId,
+    UIA_ValueIsReadOnlyPropertyId, UIA_ValueValuePropertyId,
 };
 
 /// What tells that an element whose cache a program filled lacks a property.
@@ -124,37 +119,24 @@ const PATTERNS: [(UIA_PROPERTY_ID, &[UIA_PROPERTY_ID]); 14] = [
     (UIA_IsInvokePatternAvailablePropertyId, &[]),
 ];
 
-/// The properties of [`LackTold::AsNone`].
-const AS_NONE: [UIA_PROPERTY_ID; 28] = [
-    UIA_AcceleratorKeyPropertyId,
-    UIA_AccessKeyPropertyId,
+/// The properties of [`LackTold::AsNone`] but those a property's row tells
+/// ([`row_takes_as_none`]).
+const AS_NONE: [UIA_PROPERTY_ID; 8] = [
     UIA_AnnotationTypesPropertyId,
-    UIA_AriaPropertiesPropertyId,
-    UIA_AriaRolePropertyId,
-    UIA_AutomationIdPropertyId,
-    UIA_ClassNamePropertyId,
-    UIA_FrameworkIdPropertyId,
-    UIA_FullDescriptionPropertyId,
     UIA_HasKeyboardFocusPropertyId,
-    UIA_HelpTextPropertyId,
-    UIA_IsContentElementPropertyId,
-    UIA_IsControlElementPropertyId,
     UIA_IsDialogPropertyId,
     UIA_IsKeyboardFocusablePropertyId,
     UIA_IsOffscreenPropertyId,
     UIA_IsPasswordPropertyId,
     UIA_IsRequiredForFormPropertyId,
-    UIA_ItemStatusPropertyId,
-    UIA_LandmarkTypePropertyId,
-    UIA_LevelPropertyId,
-    UIA_LocalizedControlTypePropertyId,
-    UIA_NamePropertyId,
-    UIA_NativeWindowHandlePropertyId,
-    UIA_PositionInSetPropertyId,
     UIA_ProcessIdPropertyId,
-    UIA_ProviderDescriptionPropertyId,
-    UIA_SizeOfSetPropertyId,
 ];
+
+/// Whether a row of the property table asks `property` and takes its default as none.
+fn row_takes_as_none(property: UiaPropertyId) -> bool {
+    let mut rows = PROPERTIES.iter().filter_map(|entry| entry.uia);
+    rows.any(|row| row.ids.contains(&property) && row.conversion.takes_a_default_as_none())
+}
 
 /// Those of `properties` of which a program itself must tell whether each
 /// element lacks them, in order ([`LackTold::ByProgram`]).
@@ -177,7 +159,7 @@ pub fn lack_told(property: i32) -> LackTold {
             return LackTold::ByPattern(available.0);
         }
     }
-    if AS_NONE.contains(&property) {
+    if AS_NONE.contains(&property) || row_takes_as_none(UiaPropertyId(property.0)) {
         return LackTold::AsNone;
     }
     LackTold::ByProgram

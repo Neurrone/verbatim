@@ -9,7 +9,7 @@ pub(crate) mod roles;
 pub(crate) mod uia_values;
 
 use crate::answers::windows::thread_focus;
-use crate::api_reads::{MsaaRead, WindowRead, cached_read, msaa_read, plain_row, uia_read};
+use crate::api_reads::{MsaaRead, cached_read, msaa_read, plain_row, uia_read};
 use crate::facts::PlainRule;
 use crate::facts::header_text::Headers;
 use crate::platform::{
@@ -19,7 +19,7 @@ use crate::platform::{
 use ::verbatim_log::{self as log};
 use verbatim_log::Category;
 use verbatim_model::objects::{ElementKey, HeldIds};
-use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::property::{MsaaRow, PropertyId, PropertyValue, WindowRead};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Rect, WindowHandle};
 use verbatim_protocol::peer::{
@@ -40,87 +40,8 @@ pub(crate) use uia_values::{Cached, Told, Uia, answered, flag_of, number_of, tex
 /// UI Automation's numbers for the properties the rules name.
 pub mod uia {
     #![expect(missing_docs, reason = "each is UI Automation's own name")]
+    pub use verbatim_model::property::uia_ids::*;
     pub use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
-    /// Declares each property, and [`PROPERTIES`] of them all.
-    macro_rules! properties {
-        ($($name:ident = $id:literal,)+) => {
-            $(pub const $name: UiaPropertyId = UiaPropertyId($id);)+
-
-            /// Every property that a rule can ask. The API matrix reads each
-            /// from a program's answer where a control lacks it, beside a
-            /// call's (`contract::facts::defaults`), so a new one joins that case.
-            pub const PROPERTIES: &[UiaPropertyId] = &[$($name),+];
-        };
-    }
-    properties! {
-        RUNTIME_ID = 30000,
-        BOUNDING_RECTANGLE = 30001,
-        PROCESS_ID = 30002,
-        CONTROL_TYPE = 30003,
-        NAME = 30005,
-        ACCELERATOR_KEY = 30006,
-        ACCESS_KEY = 30007,
-        HAS_KEYBOARD_FOCUS = 30008,
-        IS_KEYBOARD_FOCUSABLE = 30009,
-        IS_ENABLED = 30010,
-        AUTOMATION_ID = 30011,
-        CLASS_NAME = 30012,
-        IS_CONTROL_ELEMENT = 30016,
-        IS_CONTENT_ELEMENT = 30017,
-        IS_PASSWORD = 30019,
-        NATIVE_WINDOW = 30020,
-        IS_OFFSCREEN = 30022,
-        FRAMEWORK_ID = 30024,
-        ITEM_STATUS = 30026,
-        IS_REQUIRED = 30025,
-        IS_SELECTION_ITEM_PATTERN_AVAILABLE = 30036,
-        IS_SELECTION_PATTERN_AVAILABLE = 30037,
-        HELP_TEXT = 30013,
-        HAS_TEXT = 30040,
-        VALUE = 30045,
-        VALUE_IS_READ_ONLY = 30046,
-        IS_VALUE_PATTERN_AVAILABLE = 30043,
-        RANGE_VALUE = 30047,
-        RANGE_MINIMUM = 30049,
-        RANGE_MAXIMUM = 30050,
-        DRAG_DROP_EFFECT = 30139,
-        DROP_TARGET_EFFECT = 30142,
-        SELECTED_ITEMS = 30059,
-        CAN_SELECT_MULTIPLE = 30060,
-        GRID_ROW_COUNT = 30062,
-        GRID_COLUMN_COUNT = 30063,
-        GRID_ITEM_ROW = 30064,
-        GRID_ITEM_COLUMN = 30065,
-        GRID_ITEM_ROW_SPAN = 30066,
-        GRID_ITEM_COLUMN_SPAN = 30067,
-        EXPAND_STATE = 30070,
-        IS_SELECTED = 30079,
-        TOGGLE_STATE = 30086,
-        IS_DATA_VALID = 30103,
-        CONTROLLER_FOR = 30104,
-        PROVIDER_DESCRIPTION = 30107,
-        ANNOTATION_TYPES = 30155,
-        IS_GRABBED = 30138,
-        POSITION_IN_SET = 30152,
-        SIZE_OF_SET = 30153,
-        LEVEL = 30154,
-        FULL_DESCRIPTION = 30159,
-        IS_DIALOG = 30174,
-        LOCALIZED_CONTROL_TYPE = 30004,
-        IS_TABLE_PATTERN_AVAILABLE = 30038,
-        IS_INVOKE_PATTERN_AVAILABLE = 30031,
-        SELECTION_CONTAINER = 30080,
-        SELECTED_COUNT = 30172,
-        CONTAINING_GRID = 30068,
-        ROW_HEADER_ITEMS = 30084,
-        COLUMN_HEADER_ITEMS = 30085,
-        ARIA_ROLE = 30101,
-        ARIA_PROPERTIES = 30102,
-        LANDMARK_TYPE = 30157,
-        LEGACY_DESCRIPTION = 30094,
-        LEGACY_STATE = 30096,
-        LIVE_SETTING = 30135,
-    }
     pub const COMBO_BOX_TYPE: i32 = 50003;
     pub const LIST_TYPE: i32 = 50008;
     pub const PROGRESS_BAR_TYPE: i32 = 50012;
@@ -548,12 +469,11 @@ impl WindowSet {
             .of_msaa()
             .into_iter()
             .map(|property| match msaa_read(property)? {
-                MsaaRead::OfWindow(fact) => Some((property.id(), WindowAnswer::Fact(fact))),
-                MsaaRead::Address => Some((property.id(), WindowAnswer::Address)),
-                MsaaRead::Rule(_)
-                | MsaaRead::Description
-                | MsaaRead::KeyboardShortcut
-                | MsaaRead::Location => None,
+                MsaaRead::Row(MsaaRow::OfWindow(fact)) => {
+                    Some((property.id(), WindowAnswer::Fact(fact)))
+                }
+                MsaaRead::Row(MsaaRow::Address) => Some((property.id(), WindowAnswer::Address)),
+                MsaaRead::Rule(_) | MsaaRead::Row(MsaaRow::Text(_) | MsaaRow::Location) => None,
             });
         facts.collect::<Option<_>>().map(Self)
     }

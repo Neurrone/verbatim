@@ -8,7 +8,7 @@ use crate::platform::{
     Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Platform, Read, TextField, Value,
 };
 use verbatim_model::objects::objid;
-use verbatim_model::property::{Attributes, PropertyValue};
+use verbatim_model::property::{Attributes, MsaaRow, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::{Ia2Property, MsaaProperty};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
@@ -174,23 +174,26 @@ impl<P: Apis> Msaa<'_, P> {
     pub(crate) fn read(&mut self, property: MsaaProperty) -> Call<Option<PropertyValue>> {
         Ok(match msaa_read(property).ok_or(CallError::Defect)? {
             MsaaRead::Rule(rule) => rule.read(self)?,
-            MsaaRead::OfWindow(fact) => read_window(self.platform, self.window, fact)?,
-            MsaaRead::Description => self.text(TextField::Description)?.map(PropertyValue::Text),
-            MsaaRead::KeyboardShortcut => self.text(TextField::Shortcut)?.map(PropertyValue::Text),
-            MsaaRead::Location => match self.platform.field(self.object, Field::Location)? {
-                Value::I4s(sides) => {
-                    let sides: Vec<f64> = sides.into_iter().map(f64::from).collect();
-                    rect(&sides).map(PropertyValue::Rect)
+            MsaaRead::Row(MsaaRow::OfWindow(fact)) => {
+                read_window(self.platform, self.window, fact)?
+            }
+            MsaaRead::Row(MsaaRow::Text(field)) => self.text(field)?.map(PropertyValue::Text),
+            MsaaRead::Row(MsaaRow::Location) => {
+                match self.platform.field(self.object, Field::Location)? {
+                    Value::I4s(sides) => {
+                        let sides: Vec<f64> = sides.into_iter().map(f64::from).collect();
+                        rect(&sides).map(PropertyValue::Rect)
+                    }
+                    Value::Absent
+                    | Value::Bool(_)
+                    | Value::I4(_)
+                    | Value::R8(_)
+                    | Value::Text(_)
+                    | Value::R8s(_)
+                    | Value::Mixed => None,
                 }
-                Value::Absent
-                | Value::Bool(_)
-                | Value::I4(_)
-                | Value::R8(_)
-                | Value::Text(_)
-                | Value::R8s(_)
-                | Value::Mixed => None,
-            },
-            MsaaRead::Address => {
+            }
+            MsaaRead::Row(MsaaRow::Address) => {
                 let ids = self.platform.object_ids(self.object)?;
                 Some(PropertyValue::MsaaAddress(ids))
             }

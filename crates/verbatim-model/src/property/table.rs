@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{PropertyApis, PropertyEntry, ValueKind};
+use super::{MsaaRow, PropertyApis, PropertyEntry, UiaConversion, UiaRow, ValueKind, WindowRead};
 
 /// The type of the values of a [`ValueKind`], [`PropertyValue`](super::PropertyValue)'s
 /// of that name.
@@ -42,13 +42,161 @@ macro_rules! cached {
     ($apis:ident, $id:ident) => {};
 }
 
+/// Declares each of UI Automation's properties that a read asks, and `PROPERTIES`
+/// of them all.
+macro_rules! uia_ids {
+    ($($name:ident = $id:literal,)+) => {
+        /// UI Automation's numbers for the properties the reads name.
+        pub mod uia_ids {
+            #![expect(missing_docs, reason = "each is UI Automation's own name")]
+            use crate::property::UiaPropertyId;
+
+            $(pub const $name: UiaPropertyId = UiaPropertyId($id);)+
+
+            /// Every property that a read can ask. The API matrix reads each
+            /// from a program's answer where a control lacks it, beside a
+            /// call's (`contract::facts::defaults`), so a new one joins that case.
+            pub const PROPERTIES: &[UiaPropertyId] = &[$($name),+];
+        }
+    };
+}
+
+uia_ids! {
+    RUNTIME_ID = 30000,
+    BOUNDING_RECTANGLE = 30001,
+    PROCESS_ID = 30002,
+    CONTROL_TYPE = 30003,
+    NAME = 30005,
+    ACCELERATOR_KEY = 30006,
+    ACCESS_KEY = 30007,
+    HAS_KEYBOARD_FOCUS = 30008,
+    IS_KEYBOARD_FOCUSABLE = 30009,
+    IS_ENABLED = 30010,
+    AUTOMATION_ID = 30011,
+    CLASS_NAME = 30012,
+    IS_CONTROL_ELEMENT = 30016,
+    IS_CONTENT_ELEMENT = 30017,
+    IS_PASSWORD = 30019,
+    NATIVE_WINDOW = 30020,
+    IS_OFFSCREEN = 30022,
+    FRAMEWORK_ID = 30024,
+    ITEM_STATUS = 30026,
+    IS_REQUIRED = 30025,
+    IS_SELECTION_ITEM_PATTERN_AVAILABLE = 30036,
+    IS_SELECTION_PATTERN_AVAILABLE = 30037,
+    HELP_TEXT = 30013,
+    HAS_TEXT = 30040,
+    VALUE = 30045,
+    VALUE_IS_READ_ONLY = 30046,
+    IS_VALUE_PATTERN_AVAILABLE = 30043,
+    RANGE_VALUE = 30047,
+    RANGE_MINIMUM = 30049,
+    RANGE_MAXIMUM = 30050,
+    DRAG_DROP_EFFECT = 30139,
+    DROP_TARGET_EFFECT = 30142,
+    SELECTED_ITEMS = 30059,
+    CAN_SELECT_MULTIPLE = 30060,
+    GRID_ROW_COUNT = 30062,
+    GRID_COLUMN_COUNT = 30063,
+    GRID_ITEM_ROW = 30064,
+    GRID_ITEM_COLUMN = 30065,
+    GRID_ITEM_ROW_SPAN = 30066,
+    GRID_ITEM_COLUMN_SPAN = 30067,
+    EXPAND_STATE = 30070,
+    IS_SELECTED = 30079,
+    TOGGLE_STATE = 30086,
+    IS_DATA_VALID = 30103,
+    CONTROLLER_FOR = 30104,
+    PROVIDER_DESCRIPTION = 30107,
+    ANNOTATION_TYPES = 30155,
+    IS_GRABBED = 30138,
+    POSITION_IN_SET = 30152,
+    SIZE_OF_SET = 30153,
+    LEVEL = 30154,
+    FULL_DESCRIPTION = 30159,
+    IS_DIALOG = 30174,
+    LOCALIZED_CONTROL_TYPE = 30004,
+    IS_TABLE_PATTERN_AVAILABLE = 30038,
+    IS_INVOKE_PATTERN_AVAILABLE = 30031,
+    SELECTION_CONTAINER = 30080,
+    SELECTED_COUNT = 30172,
+    CONTAINING_GRID = 30068,
+    ROW_HEADER_ITEMS = 30084,
+    COLUMN_HEADER_ITEMS = 30085,
+    ARIA_ROLE = 30101,
+    ARIA_PROPERTIES = 30102,
+    LANDMARK_TYPE = 30157,
+    LEGACY_DESCRIPTION = 30094,
+    LEGACY_STATE = 30096,
+    LIVE_SETTING = 30135,
+}
+
+/// An object's text field, each read by its `get_acc` property: one more is a line
+/// here and its call in `verbatim-ia2`'s `Accessible::text_field`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextField {
+    /// `get_accName`.
+    Name,
+    /// `get_accValue`.
+    Value,
+    /// `get_accDescription`.
+    Description,
+    /// `get_accKeyboardShortcut`.
+    Shortcut,
+}
+
+/// The [`UiaRow`] of a line, if it has one.
+macro_rules! uia_row {
+    ($id:ident, $kind:ident) => {
+        None
+    };
+    ($id:ident, $kind:ident, $($uia:ident),+ => $conversion:ident) => {{
+        assert!(
+            UiaConversion::$conversion.gives().is(ValueKind::$kind),
+            concat!("the `uia` row of `", stringify!($id), "` gives another kind of value")
+        );
+        Some(UiaRow {
+            ids: &[$(uia_ids::$uia),+],
+            conversion: UiaConversion::$conversion,
+        })
+    }};
+}
+
+/// The [`MsaaRow`] of a line, if it has one.
+macro_rules! msaa_row {
+    ($id:ident, $kind:ident) => {
+        None
+    };
+    ($id:ident, $kind:ident, Text($field:ident)) => {
+        msaa_row!(@ $id, $kind, MsaaRow::Text(TextField::$field))
+    };
+    ($id:ident, $kind:ident, OfWindow($fact:ident)) => {
+        msaa_row!(@ $id, $kind, MsaaRow::OfWindow(WindowRead::$fact))
+    };
+    ($id:ident, $kind:ident, $read:ident) => {
+        msaa_row!(@ $id, $kind, MsaaRow::$read)
+    };
+    (@ $id:ident, $kind:ident, $row:expr) => {{
+        assert!(
+            $row.gives().is(ValueKind::$kind),
+            concat!("the `msaa` row of `", stringify!($id), "` gives another kind of value")
+        );
+        Some($row)
+    }};
+}
+
 /// Declares the properties. A line is a property's docs, its id, its name as
 /// an extension names it, its [`ValueKind`], and which of [`PropertyApis`]'
-/// constants says what reads it.
+/// constants says what reads it; then, for each API that reads it by no rule of its
+/// own, its row: `uia` is the ids asked of the cache and the [`UiaConversion`] that
+/// makes its value of theirs, and `msaa` the one call or fact that answers it, an
+/// [`MsaaRow`].
 macro_rules! properties {
     ($(
         $(#[$doc:meta])*
-        $id:ident, $name:literal, $kind:ident, $apis:ident;
+        $id:ident, $name:literal, $kind:ident, $apis:ident
+        $(, uia [$($uia:tt)+])? $(, msaa [$($msaa:tt)+])?;
     )+) => {
         /// One property of the table, as a request names it and an answer carries
         /// it.
@@ -69,6 +217,8 @@ macro_rules! properties {
                         name: $name,
                         kind: ValueKind::$kind,
                         apis: PropertyApis::$apis,
+                        uia: const { uia_row!($id, $kind $(, $($uia)+)?) },
+                        msaa: const { msaa_row!($id, $kind $(, $($msaa)+)?) },
                     }, )+
                 }
             }
@@ -110,7 +260,7 @@ macro_rules! properties {
 
 properties! {
     /// The accessible name.
-    Name, "name", Text, UIA_AND_MSAA;
+    Name, "name", Text, UIA_AND_MSAA, uia [NAME => Text];
     /// The normalized role.
     Role, "role", Role, UIA_AND_MSAA;
     /// The value: a field's text, a slider's position, a combo box's
@@ -119,38 +269,38 @@ properties! {
     /// The normalized states.
     States, "states", States, UIA_AND_MSAA;
     /// The description, when it adds to the name.
-    Description, "description", Text, UIA_AND_MSAA;
+    Description, "description", Text, UIA_AND_MSAA, uia [FULL_DESCRIPTION, HELP_TEXT => FirstText], msaa [Text(Description)];
     /// The keyboard shortcut the object advertises.
-    KeyboardShortcut, "keyboard shortcut", Text, UIA_AND_MSAA;
+    KeyboardShortcut, "keyboard shortcut", Text, UIA_AND_MSAA, uia [ACCESS_KEY, ACCELERATOR_KEY => Shortcut], msaa [Text(Shortcut)];
     /// The one-based position in the containing set.
-    PositionInSet, "position in set", Count, UIA_AND_MSAA;
+    PositionInSet, "position in set", Count, UIA_AND_MSAA, uia [POSITION_IN_SET => Count];
     /// The size of the containing set.
-    SetSize, "set size", Count, UIA_AND_MSAA;
+    SetSize, "set size", Count, UIA_AND_MSAA, uia [SIZE_OF_SET => Count];
     /// The nesting level: from 1 in UI Automation and `IAccessible2`, and from 0
     /// in Windows' tree view, as NVDA reads each.
-    Level, "level", Count, UIA_AND_MSAA;
+    Level, "level", Count, UIA_AND_MSAA, uia [LEVEL => Count];
     /// The bounding rectangle in screen coordinates.
-    Rect, "rectangle", Rect, UIA_AND_MSAA;
+    Rect, "rectangle", Rect, UIA_AND_MSAA, uia [BOUNDING_RECTANGLE => Rect], msaa [Location];
     /// The object's own class name: UI Automation's `ClassName`.
-    ClassName, "class name", Text, UIA_AND_MSAA;
+    ClassName, "class name", Text, UIA_AND_MSAA, uia [CLASS_NAME => Text], msaa [OfWindow(Class)];
     /// UI Automation's `AutomationId`.
-    AutomationId, "automation id", Text, UIA;
+    AutomationId, "automation id", Text, UIA, uia [AUTOMATION_ID => Text];
     /// The window the object is, when it is one.
-    NativeWindow, "window", Window, UIA_AND_MSAA;
+    NativeWindow, "window", Window, UIA_AND_MSAA, uia [NATIVE_WINDOW => Window], msaa [OfWindow(Handle)];
     /// The process that serves the object.
-    Process, "process", Process, UIA_AND_MSAA;
+    Process, "process", Process, UIA_AND_MSAA, uia [PROCESS_ID => Process], msaa [OfWindow(Process)];
     /// UI Automation's runtime id.
     RuntimeId, "runtime id", RuntimeId, UIA_RULE;
     /// Whether the object has the keyboard focus.
-    HasKeyboardFocus, "has keyboard focus", Flag, UIA;
+    HasKeyboardFocus, "has keyboard focus", Flag, UIA, uia [HAS_KEYBOARD_FOCUS => Flag];
     /// Whether the object has a text pattern.
-    HasTextPattern, "has text pattern", Flag, UIA;
+    HasTextPattern, "has text pattern", Flag, UIA, uia [HAS_TEXT => Flag];
     /// A range value's current value.
-    RangeValue, "range value", Number, UIA;
+    RangeValue, "range value", Number, UIA, uia [RANGE_VALUE => Number];
     /// Where the object is in a grid, when it is a grid's cell.
-    Cell, "cell", Cell, UIA;
+    Cell, "cell", Cell, UIA, uia [GRID_ITEM_ROW, GRID_ITEM_COLUMN => Cell];
     /// A table's row and column counts.
-    TableCounts, "table counts", TableCounts, UIA;
+    TableCounts, "table counts", TableCounts, UIA, uia [GRID_ROW_COUNT, GRID_COLUMN_COUNT => TableCounts];
     /// Whether the object's value is its first selected item's name: a
     /// combo box without the `Value` pattern, or a looping selector, as
     /// NVDA's `ComboBoxWithoutValuePattern` reads it.
@@ -162,15 +312,15 @@ properties! {
     /// `controllerFor` when it handles the change.
     Suggestions, "suggestions", Flag, UIA_RULE;
     /// Whether the object has UI Automation's `Value` pattern.
-    HasValuePattern, "has value pattern", Flag, UIA;
+    HasValuePattern, "has value pattern", Flag, UIA, uia [IS_VALUE_PATTERN_AVAILABLE => Flag];
     /// Whether the object's `Value` pattern says that its value cannot be
     /// changed: absent when it does not say, for which NVDA asks the object's
     /// document (`nvda/source/NVDAObjects/UIA/__init__.py` 2105 to 2119).
-    ValueIsReadOnly, "value is read-only", Flag, UIA;
+    ValueIsReadOnly, "value is read-only", Flag, UIA, uia [VALUE_IS_READ_ONLY => Flag];
     /// The class name of the object's own window, or of its nearest
     /// ancestor's, as NVDA's `windowClassName` is: read from Windows with
     /// no call into the application.
-    WindowClass, "window class", Text, UIA_AND_MSAA;
+    WindowClass, "window class", Text, UIA_AND_MSAA, uia [NATIVE_WINDOW => NearestWindowClass], msaa [OfWindow(Class)];
     /// For a classic .NET Framework Windows Forms combo box (NVDA's
     /// `_NetFrameworkWinFormsComboBox`), the window of its drop-down list,
     /// by `GetComboBoxInfo`; absent for any other object.
@@ -186,25 +336,25 @@ properties! {
     /// and the two after it are read for a batch's operations alone,
     /// declared with the request list's contract before the readers read
     /// them (Claude, 2026-11-21).
-    MsaaAddress, "msaa address", MsaaAddress, MSAA;
+    MsaaAddress, "msaa address", MsaaAddress, MSAA, msaa [Address];
     /// Whether the object's own window, or its nearest ancestor's, is
     /// visible, read from Windows with no call into the application.
-    WindowShown, "window shown", Flag, UIA_AND_MSAA;
+    WindowShown, "window shown", Flag, UIA_AND_MSAA, uia [NATIVE_WINDOW => NearestWindowShown], msaa [OfWindow(Shown)];
     /// Whether UI Automation counts the object both a control and a
     /// content element.
-    IsContent, "is content", Flag, UIA;
+    IsContent, "is content", Flag, UIA, uia [IS_CONTROL_ELEMENT, IS_CONTENT_ELEMENT => ControlAndContent];
     /// Whether the object's own window, or its nearest ancestor's, has a
     /// system menu (`WS_SYSMENU`), read from Windows with no call into the
     /// application; absent for a UI Automation object. NVDA's MSAA
     /// top-level client is presentable by it.
-    SystemMenu, "system menu", Flag, MSAA;
+    SystemMenu, "system menu", Flag, MSAA, msaa [OfWindow(SystemMenu)];
     /// The provider probe of the object's window, timed from its start:
     /// whether the window has a UI Automation provider NVDA uses
     /// (`docs/parity/backends.md`, "The UIA provider probe"); absent for a
     /// UI Automation object. Read for the focus job alone, which writes
     /// Core's verdict from it as it writes a walk's probes (Claude,
     /// 2026-12-06).
-    UiaProvider, "uia provider", Probe, MSAA;
+    UiaProvider, "uia provider", Probe, MSAA, msaa [OfWindow(Provider)];
     /// The keyboard shortcut of an object whose role is a list, and none for
     /// any other: what an entered ancestor's speech says of a shortcut
     /// (`speech/speech.py` 969 to 976), read without a call for any other role.
@@ -215,48 +365,48 @@ properties! {
     ClientChildCount, "client child count", Count, MSAA;
     /// The UI framework the object is made with, as UI Automation's
     /// `FrameworkId` names it.
-    FrameworkId, "framework id", Text, UIA;
+    FrameworkId, "framework id", Text, UIA, uia [FRAMEWORK_ID => Text];
     /// UI Automation's description of the providers that serve the object.
-    ProviderDescription, "provider description", Text, UIA;
+    ProviderDescription, "provider description", Text, UIA, uia [PROVIDER_DESCRIPTION => Text];
     /// Whether UI Automation says that the object is off screen: cached with an
     /// event whose states are not, as NVDA says nothing of a progress bar that
     /// is (`nvda/source/NVDAObjects/behaviors.py` 44 to 52).
-    Offscreen, "off screen", Flag, UIA;
+    Offscreen, "off screen", Flag, UIA, uia [IS_OFFSCREEN => Flag];
     /// What the application says of the state of an object's item, as UI
     /// Automation's `ItemStatus` gives it (`nvda/source/UIAHandler/__init__.py`
     /// 236): told as the focus's changes, and read in no read set.
-    ItemStatus, "item status", Text, UIA;
+    ItemStatus, "item status", Text, UIA, uia [ITEM_STATUS => Text];
     /// UI Automation's own number for the control's type, before it is a role:
     /// a custom control's when the provider gives none, so never missing.
-    ControlType, "control type", Integer, UIA;
+    ControlType, "control type", Integer, UIA, uia [CONTROL_TYPE => ControlType];
     /// How many rows a grid's cell spans: none when the cell gives none, which
     /// NVDA takes as one (`nvda/source/NVDAObjects/UIA/__init__.py` 2252).
-    RowSpan, "row span", Count, UIA;
+    RowSpan, "row span", Count, UIA, uia [GRID_ITEM_ROW_SPAN => Count];
     /// How many columns a grid's cell spans, as [`Self::RowSpan`] (2289).
-    ColumnSpan, "column span", Count, UIA;
+    ColumnSpan, "column span", Count, UIA, uia [GRID_ITEM_COLUMN_SPAN => Count];
     /// The control type's name in the application's own words, as UI
     /// Automation's `LocalizedControlType` gives it: empty when none.
-    LocalizedControlType, "localized control type", Text, UIA;
+    LocalizedControlType, "localized control type", Text, UIA, uia [LOCALIZED_CONTROL_TYPE => Text];
     /// The ARIA roles of an element of a web page, as UI Automation's
     /// `AriaRole` gives them, several with spaces between: empty when none
     /// (`nvda/source/NVDAObjects/UIA/web.py` 361 and 427).
-    AriaRole, "ARIA role", Text, UIA;
+    AriaRole, "ARIA role", Text, UIA, uia [ARIA_ROLE => Text];
     /// The ARIA properties of an element of a web page, as UI Automation's
     /// `AriaProperties` gives them, `name=value` with semicolons between: empty
     /// when none (`nvda/source/NVDAObjects/UIA/web.py` 385 to 418).
-    AriaProperties, "ARIA properties", Text, UIA;
+    AriaProperties, "ARIA properties", Text, UIA, uia [ARIA_PROPERTIES => Text];
     /// UI Automation's number for the landmark an element is: none for one that
     /// is none, its number then 0 (`nvda/source/NVDAObjects/UIA/web.py` 421 to
     /// 423).
-    LandmarkType, "landmark type", Integer, UIA;
+    LandmarkType, "landmark type", Integer, UIA, uia [LANDMARK_TYPE => LandmarkType];
     /// Whether UI Automation's table pattern is available, by which NVDA tells
     /// a table from a grid used for layout
     /// (`nvda/source/NVDAObjects/UIA/chromium.py` 55).
-    HasTablePattern, "has a table pattern", Flag, UIA;
+    HasTablePattern, "has a table pattern", Flag, UIA, uia [IS_TABLE_PATTERN_AVAILABLE => Flag];
     /// Whether UI Automation's invoke pattern is available, by which NVDA says
     /// "clickable" of a static text, a grouping, a section or a graphic of a web
     /// page (`nvda/source/NVDAObjects/UIA/web.py` 370 to 383).
-    HasInvokePattern, "has an invoke pattern", Flag, UIA;
+    HasInvokePattern, "has an invoke pattern", Flag, UIA, uia [IS_INVOKE_PATTERN_AVAILABLE => Flag];
     /// How many items are selected in what manages the selection of an item, as UI
     /// Automation's second selection pattern counts them: none for one that names no
     /// such container, or whose container has no such pattern. NVDA leaves "selected"
@@ -293,29 +443,29 @@ properties! {
     /// The control id of the object's own window, or of its nearest
     /// ancestor's, 0 for a window with none: NVDA's `windowControlID`, read
     /// from Windows with no call into the application.
-    WindowControlId, "window control id", Integer, UIA_AND_MSAA;
+    WindowControlId, "window control id", Integer, UIA_AND_MSAA, uia [NATIVE_WINDOW => NearestWindowControlId], msaa [OfWindow(ControlId)];
     /// The class name of the parent of the object's own window, or of its
     /// nearest ancestor's, none for a window with no parent: read from
     /// Windows with no call into the application.
-    ParentWindowClass, "parent window class", Text, UIA_AND_MSAA;
+    ParentWindowClass, "parent window class", Text, UIA_AND_MSAA, uia [NATIVE_WINDOW => NearestWindowParentClass], msaa [OfWindow(ParentClass)];
     /// The class name of the top-level window of the object's own window, or of
     /// its nearest ancestor's: read from Windows with no call into the
     /// application.
-    TopLevelWindowClass, "top-level window class", Text, UIA_AND_MSAA;
+    TopLevelWindowClass, "top-level window class", Text, UIA_AND_MSAA, uia [NATIVE_WINDOW => NearestWindowTopLevelClass], msaa [OfWindow(TopLevelClass)];
     /// The runtime ids of the elements it controls (`ControllerFor`), as a
     /// search box controls its suggestions (`nvda/source/NVDAObjects/__init__.py`
     /// 1314). None for one that names none.
     ControllerFor, "controller for", RuntimeIds, UIA_RULE;
     /// How urgent the changes of a live region are, none for an element that
     /// does not say.
-    LiveSetting, "live setting", LiveSetting, UIA;
+    LiveSetting, "live setting", LiveSetting, UIA, uia [LIVE_SETTING => LiveSetting];
     /// The state its legacy MSAA pattern gives, as MSAA's own bits: what NVDA
     /// reads the checked state of a Windows Forms menu item from
     /// (`nvda/source/NVDAObjects/UIA/__init__.py` 2627 to 2643). UI Automation
     /// makes one itself for an element with no such pattern.
-    LegacyState, "legacy state", Integer, UIA;
+    LegacyState, "legacy state", Integer, UIA, uia [LEGACY_STATE => Integer];
     /// The description its legacy MSAA pattern gives (2645 to 2663).
-    LegacyDescription, "legacy description", Text, UIA;
+    LegacyDescription, "legacy description", Text, UIA, uia [LEGACY_DESCRIPTION => Text];
     /// The attributes an `IAccessible2` object gives of itself, NVDA's
     /// `IA2Attributes` (`NVDAObjects/IAccessible/__init__.py` 1447 to 1457).
     Ia2Attributes, "IAccessible2 attributes", Attributes, IA2;
@@ -335,5 +485,5 @@ properties! {
     /// objects (`nvda/source/NVDAObjects/IAccessible/mozilla.py` 199 to 205),
     /// and asks the thread in front for Office's dialogs
     /// (`nvda/source/NVDAObjects/IAccessible/msOffice.py` 20 to 25).
-    WindowFocused, "window focused", Flag, MSAA;
+    WindowFocused, "window focused", Flag, MSAA, msaa [OfWindow(Focused)];
 }
