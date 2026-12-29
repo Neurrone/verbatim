@@ -23,9 +23,9 @@ The rest waits for [changes in few files](few-files.md) (Dickson, 2026-12-29). R
 ### The format
 
 - [x] A heading for each kind of rule and one form of `action` ([the rules of extensions](../design/extension-rules.md), "A rule's parts"). Each kind is a type and a list of its own in a parsed module.
-- [x] The rule types (`crates/verbatim-rule-types`) and the parser of `module.toml` with its load checks (`crates/verbatim-extension-rules`), which says when each rule is judged and what it reads. Its tests load every rule under `docs/porting/rules/`. The judging is a crate of its own, `crates/verbatim-rule-matcher`, which knows no parser.
+- [x] The rule types (`crates/verbatim-rule-types`) and the parser of `module.toml` with its load checks (`crates/verbatim-extension-rules`), which says when each rule is judged. Its tests load every rule under `docs/porting/rules/`. The judging is a crate of its own, `crates/verbatim-rule-matcher`, which knows no parser.
 - [x] What Windows answers for `window-focused` when another program is in front: no, once the window's thread has handled losing its place. The real-API matrix's test (`crates/verbatim-api-matrix/src/msaa/read_window_focused.rs`) brings one in front, and the rules of extensions, the Extensions guide and the property say so.
-- [x] Until [changes in few files](few-files.md) takes it out, since only tests call it: each rule says what it reads that Verbatim would not have by then, for each moment it is judged at (`Judged::reads` in `crates/verbatim-extension-rules`): which control along a path, and what of it, `attributes`, `window-focused`, `current-focus` states, `application-version` and where a `redirect-focus` goes among them. A new fact does not compile until it is placed. A program's version is read from the numbers its text starts with.
+- [x] A program's version is read from the numbers its text starts with.
 - [x] An attribute's `missing = true` or `blank = true` does not count as the identifying fact that some rules need beside them ([the rules of extensions](../design/extension-rules.md), "What can be matched"; Dickson, 2026-12-28).
 
 ### One place for each fact

@@ -12,7 +12,7 @@
 //!
 //! Tier: logic, since Core reads the modules' files and its replay reads them
 //! again from the recorded text. It has no thread, no I/O and nothing
-//! Windows-specific. Start reading at [`load`], and for a rule's cost at
+//! Windows-specific. Start reading at [`load`], and for when a rule is judged at
 //! [`Judged`].
 //!
 //! - Another control is a path of dotted words everywhere: a match nests its
@@ -23,9 +23,9 @@
 //!   nothing is supported unless it is said: Core holds the one table.
 //! - A mistake is a `Refused`, which only recording a refusal makes, so
 //!   the parser cannot drop part of a file without saying why.
-//! - When a rule is judged, and what it reads, is worked out from the rule
-//!   ([`Judged`]) and never stored beside it. Whether the listener judges it
-//!   is whether it can be an `EarlyRefusal` ([`early_refusal`]).
+//! - When a rule is judged is worked out from the rule ([`Judged`]) and never
+//!   stored beside it. Whether the listener judges it is whether it can be an
+//!   `EarlyRefusal` ([`early_refusal`]).
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -56,7 +56,6 @@ mod names;
 mod not_toml;
 mod path;
 mod raw;
-mod reads;
 mod refusal;
 mod rule_parser;
 mod sections;
@@ -70,6 +69,5 @@ pub use early::early_refusal;
 pub use file::{Module, load};
 pub use moment::{Judged, Moment};
 pub use names::{Fact, RuleKind};
-pub use reads::{Asked, Place, Read, Start};
 pub use refusal::{Refusal, RuleName, Warning};
 pub use support::{Judges, Supported};

@@ -21,7 +21,6 @@ use crate::raw::{
     has_ids_of_content, identifies, items, key_path, names_directly, needs_identifying,
     plain_names, refuse_misplaced, shown,
 };
-use crate::reads::Place;
 use crate::refusal::{Parsed, Refused, Report};
 use crate::uses::{Used, Uses as _};
 use crate::values::{Condition, OneOf, tests};
@@ -459,7 +458,7 @@ impl MatchParser<'_, '_> {
     /// tests: an event carries only whether the control has text.
     fn patterns_are_had(&mut self, supports: &ObjectFact, path: &str) -> Parsed<()> {
         let mut patterns = Vec::new();
-        supports.uses(&Place::OWN, &mut |_, used| patterns.push(used));
+        supports.uses(&mut |used| patterns.push(used));
         for pattern in patterns {
             self.had(pattern, path)?;
             self.report.needs(path, pattern);

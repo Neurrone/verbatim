@@ -1,7 +1,6 @@
 //! When a rule is judged, and which facts there are by then ("When each rule
 //! is judged" in the design).
 
-use std::collections::BTreeSet;
 use std::fmt;
 
 use verbatim_model::Backend;
@@ -13,7 +12,6 @@ use verbatim_rule_types::{
 use crate::action::{EventWord, OnEvent};
 use crate::early::early_refusal;
 use crate::names::{Fact, FactOf};
-use crate::reads::{self, Place, Read};
 use crate::uses::{Used, Uses};
 
 /// When a rule is judged.
@@ -169,7 +167,7 @@ impl Moment {
 }
 
 /// Whether it is a fact of the window.
-pub(crate) fn is_of_window(used: Used) -> bool {
+fn is_of_window(used: Used) -> bool {
     matches!(used, Used::Fact(fact) if fact.of() == FactOf::Window)
 }
 
@@ -182,7 +180,7 @@ fn is_carried_by_all(used: Used) -> bool {
 
 /// Whether the event carries it ("What each kind of event carries" in the
 /// design).
-pub(crate) fn is_carried(event: Event, used: Used) -> bool {
+fn is_carried(event: Event, used: Used) -> bool {
     is_carried_by_all(used)
         || match event {
             // Windows tells it of a window, with no element.
@@ -221,7 +219,7 @@ const fn does(action: &EventAction) -> OnEvent {
 fn uses(rule: &EventRule) -> Vec<Used> {
     let mut uses = Vec::new();
     if let Some(when) = &rule.when {
-        when.uses(&Place::OWN, &mut |_, used| uses.push(used));
+        when.uses(&mut |used| uses.push(used));
     }
     uses
 }
@@ -245,26 +243,16 @@ fn moment(rule: &EventRule, event: Event, origin: Origin) -> Moment {
     }
 }
 
-/// When a rule is judged, and what that costs.
+/// When a rule is judged.
 pub trait Judged {
     /// When the rule is judged, once for each event or interface it is about.
     /// `origin` is its module's, since the listener judges only built-in rules.
     fn moments(&self, origin: Origin) -> Vec<Moment>;
-
-    /// What the rule makes Verbatim read as it is judged at `moment`, one of
-    /// [`Judged::moments`], that it does not have by then in every case: nothing,
-    /// for most rules. What it has of some controls and not of others is among
-    /// them, and so is where a `redirect-focus` goes.
-    fn reads(&self, moment: Moment) -> BTreeSet<Read>;
 }
 
 impl Judged for WindowRule {
     fn moments(&self, _: Origin) -> Vec<Moment> {
         vec![Moment::BackendChosen]
-    }
-
-    fn reads(&self, moment: Moment) -> BTreeSet<Read> {
-        reads::of_window_rule(self, moment)
     }
 }
 
@@ -273,19 +261,11 @@ impl Judged for EventRule {
         let events = self.action.events().into_iter();
         events.map(|event| moment(self, event, origin)).collect()
     }
-
-    fn reads(&self, moment: Moment) -> BTreeSet<Read> {
-        reads::of_event_rule(self, moment)
-    }
 }
 
 impl Judged for ControlRule {
     fn moments(&self, _: Origin) -> Vec<Moment> {
         let each = self.backends.each().iter();
         each.map(|backend| Moment::ControlRead(*backend)).collect()
-    }
-
-    fn reads(&self, moment: Moment) -> BTreeSet<Read> {
-        reads::of_control_rule(self, moment)
     }
 }
