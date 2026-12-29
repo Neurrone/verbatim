@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
-use verbatim_control_protocol::Outstanding;
+use verbatim_control_protocol::{Outstanding, ReplyPayload};
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_protocol::peer::{ListenerAsk, OutpostAsk, PeerGeneration, RequestNumber};
 
@@ -92,6 +92,17 @@ impl<T> fmt::Debug for Reply<T> {
     }
 }
 
+/// What the reducer answers a stepped control request with, which says itself what
+/// the client is told.
+pub trait ForClient: fmt::Debug + Send + 'static {
+    /// The client's reply.
+    ///
+    /// # Errors
+    ///
+    /// Why there is none, which the client is told.
+    fn payload(self) -> Result<ReplyPayload, String>;
+}
+
 /// Whether Core is idle, as an `AwaitIdle` is answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Idleness {
@@ -100,6 +111,15 @@ pub enum Idleness {
     /// It was not by the request's deadline, or a reader did not answer
     /// whether it is idle in time: what was outstanding.
     NotIdle(Outstanding),
+}
+
+impl ForClient for Idleness {
+    fn payload(self) -> Result<ReplyPayload, String> {
+        Ok(match self {
+            Self::Idle => ReplyPayload::Idle,
+            Self::NotIdle(outstanding) => ReplyPayload::NotIdle(outstanding),
+        })
+    }
 }
 
 /// A control request the reducer steps.

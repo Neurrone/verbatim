@@ -6,9 +6,7 @@
 use verbatim_config::gui::{MenuPosted, ToGui};
 #[cfg(doc)]
 use verbatim_core::Posted;
-use verbatim_core::{
-    DumpAnswer, Exit, Idleness, ReloadAnswer, Reply, ShellAct, Tell, Ticketed, ToChild,
-};
+use verbatim_core::{Exit, ForClient, Reply, ShellAct, Tell, Ticketed, ToChild};
 use verbatim_input::{TableGeneration, ToHook};
 use verbatim_model::{HookForeground, Pid, TraceId};
 use verbatim_protocol::peer::recording::FromGuardian;
@@ -199,14 +197,8 @@ pub trait Outside {
         reducer: &impl Steps,
     ) -> Self::Judged;
 
-    /// The reducer's token of an `AwaitIdle`'s `reply`.
-    fn idle(&mut self, reply: <Self::Parts as Parts>::Reply) -> Reply<Idleness>;
-
-    /// The reducer's token of a `DumpTree`'s `reply`.
-    fn tree(&mut self, reply: <Self::Parts as Parts>::Reply) -> Reply<DumpAnswer>;
-
-    /// The reducer's token of a `ReloadRules`' `reply`.
-    fn reload(&mut self, reply: <Self::Parts as Parts>::Reply) -> Reply<ReloadAnswer>;
+    /// The reducer's token of a stepped request's `reply`.
+    fn reply<T: ForClient>(&mut self, reply: <Self::Parts as Parts>::Reply) -> Reply<T>;
 
     /// Answers an `OpenMenu`'s `reply` with what became of the menu's post.
     fn menu_told(

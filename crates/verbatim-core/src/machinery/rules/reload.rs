@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-use verbatim_control_protocol::{ModuleReload, ReloadOutcome, RuleMessage};
+use verbatim_control_protocol::{ModuleReload, ReloadOutcome, ReplyPayload, RuleMessage};
 use verbatim_extension_rules::{Refusal, Warning};
 use verbatim_model::{Phrase, SegmentContent};
 use verbatim_protocol::peer::batch::Malformed;
@@ -19,7 +19,7 @@ use verbatim_rule_types::{Module, ModuleName, RulesGeneration, RulesInUse};
 use super::{BuiltInModules, Generation, GoodModule, ReadModule};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus;
-use crate::machinery::harness::{Answer, Reply};
+use crate::machinery::harness::{Answer, ForClient, Reply};
 use crate::machinery::links::{Peer, ToChild};
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::reducer::{Decision, Effect, Shared, ShellAct};
@@ -64,6 +64,21 @@ impl fmt::Display for NotReloaded {
 
 /// How a request for a reload is answered.
 pub type ReloadAnswer = Result<RulesReloaded, NotReloaded>;
+
+impl ForClient for ReloadAnswer {
+    fn payload(self) -> Result<ReplyPayload, String> {
+        match self {
+            Ok(RulesReloaded {
+                generation,
+                modules,
+            }) => Ok(ReplyPayload::RulesReloaded {
+                generation: generation.get(),
+                modules,
+            }),
+            Err(why) => Err(why.to_string()),
+        }
+    }
+}
 
 /// The one answer to a [`ShellAct::ReadModules`](crate::ShellAct::ReadModules), handed back in
 /// [`Input::ModulesRead`](crate::Input::ModulesRead) whether or not the

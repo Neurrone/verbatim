@@ -5,8 +5,8 @@ use std::convert::Infallible;
 
 use verbatim_config::gui::{MenuPosted, ToGui};
 use verbatim_core::{
-    ChildKind, DumpAnswer, Exit, Idleness, Input, LaunchTicket, Leaving, Posted, ReloadAnswer,
-    Reply, ShellAct, Ticketed, ToChild,
+    ChildKind, Exit, ForClient, Input, LaunchTicket, Leaving, Posted, Reply, ShellAct, Ticketed,
+    ToChild,
 };
 use verbatim_input::FromHook;
 use verbatim_input::{TableGeneration, ToHook};
@@ -371,15 +371,7 @@ impl Outside for Noting {
 
     fn read(&mut self, _: Read<()>, _: &impl Steps) {}
 
-    fn idle(&mut self, (): ()) -> Reply<Idleness> {
-        Reply::new(|_| {})
-    }
-
-    fn tree(&mut self, (): ()) -> Reply<DumpAnswer> {
-        Reply::new(|_| {})
-    }
-
-    fn reload(&mut self, (): ()) -> Reply<ReloadAnswer> {
+    fn reply<T: ForClient>(&mut self, (): ()) -> Reply<T> {
         Reply::new(|_| {})
     }
 

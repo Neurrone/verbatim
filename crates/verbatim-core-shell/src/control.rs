@@ -5,9 +5,7 @@
 use verbatim_config::gui::MenuPosted;
 use verbatim_control::plane::{Answer, Broadcast, CoreFault, CoreStatus, Forwarded, Responder};
 use verbatim_control::protocol::ReplyPayload;
-use verbatim_core::{
-    Answered, DumpAnswer, HarnessNumber, Idleness, ReloadAnswer, Reply, Started, Status,
-};
+use verbatim_core::{Answered, ForClient, HarnessNumber, Reply, Started, Status};
 use verbatim_core_shell_logic::inbox;
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run::ToldAt;
@@ -98,44 +96,12 @@ pub const MENU_ENDED: &str = "Verbatim's menu has ended";
 /// The reply token the reducer holds for `responder`: its answer or its
 /// drop answers the responder once.
 #[must_use]
-pub fn idle_reply(responder: Responder) -> Reply<Idleness> {
-    Reply::new(move |answered| match answered {
-        Answered::Given(Idleness::Idle) => responder.answer(Answer::Reply(ReplyPayload::Idle)),
-        Answered::Given(Idleness::NotIdle(outstanding)) => {
-            responder.answer(Answer::Reply(ReplyPayload::NotIdle(outstanding)));
-        }
-        // The responder's drop answers it abandoned.
-        Answered::Abandoned => drop(responder),
-    })
-}
-
-/// The reply token the reducer holds for a tree dump's `responder`.
-#[must_use]
-pub fn dump_reply(responder: Responder) -> Reply<DumpAnswer> {
-    Reply::new(move |answered: Answered<DumpAnswer>| match answered {
-        Answered::Given(given) => {
-            responder.answer(Answer::Reply(match given {
-                Ok(tree) => ReplyPayload::DumpTree(tree),
-                Err(why) => ReplyPayload::TreeNotDumped(why),
-            }));
-        }
-        // The responder's drop answers it abandoned.
-        Answered::Abandoned => drop(responder),
-    })
-}
-
-/// The reply token the reducer holds for a reload's `responder`.
-#[must_use]
-pub fn reload_reply(responder: Responder) -> Reply<ReloadAnswer> {
-    Reply::new(move |answered: Answered<ReloadAnswer>| match answered {
-        Answered::Given(Ok(reloaded)) => {
-            let (generation, modules) = reloaded.into_parts();
-            responder.answer(Answer::Reply(ReplyPayload::RulesReloaded {
-                generation: generation.get(),
-                modules,
-            }));
-        }
-        Answered::Given(Err(why)) => responder.answer(Answer::Error(why.to_string())),
+pub fn reply<T: ForClient>(responder: Responder) -> Reply<T> {
+    Reply::new(move |answered: Answered<T>| match answered {
+        Answered::Given(given) => responder.answer(match given.payload() {
+            Ok(payload) => Answer::Reply(payload),
+            Err(why) => Answer::Error(why),
+        }),
         // The responder's drop answers it abandoned.
         Answered::Abandoned => drop(responder),
     })

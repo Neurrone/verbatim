@@ -7,9 +7,7 @@ use std::rc::Rc;
 
 use verbatim_config::gui::{MenuPosted, ToGui};
 use verbatim_core::Exit;
-use verbatim_core::{
-    ActTicket, Decision, DumpAnswer, Idleness, ReloadAnswer, Reply, ShellAct, Ticketed, ToChild,
-};
+use verbatim_core::{ActTicket, Decision, ForClient, Reply, ShellAct, Ticketed, ToChild};
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::child_log;
@@ -434,15 +432,7 @@ impl Outside for Replaying {
         Judged::Not(Why::AnswersAClient)
     }
 
-    fn idle(&mut self, (): ()) -> Reply<Idleness> {
-        Reply::new(self.finished.answer())
-    }
-
-    fn tree(&mut self, (): ()) -> Reply<DumpAnswer> {
-        Reply::new(self.finished.answer())
-    }
-
-    fn reload(&mut self, (): ()) -> Reply<ReloadAnswer> {
+    fn reply<T: ForClient>(&mut self, (): ()) -> Reply<T> {
         Reply::new(self.finished.answer())
     }
 

@@ -10,8 +10,8 @@ use verbatim_core::Exit;
 use verbatim_core::commands::hook_rules;
 use verbatim_core::commands::{Refused, Resolved};
 use verbatim_core::{
-    DumpAnswer, Effect, Idleness, Input, Integrity, Peer, Press, Reducer, ReducerStart,
-    ReloadAnswer, Reply, ShellAct, Tell, Ticketed, ToChild, sim,
+    Effect, ForClient, Input, Integrity, Peer, Press, Reducer, ReducerStart, Reply, ShellAct, Tell,
+    Ticketed, ToChild, sim,
 };
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::child::FromChild;
@@ -456,15 +456,7 @@ impl Outside for Commits {
 
     fn read(&mut self, _: Read<()>, _: &impl Steps) {}
 
-    fn idle(&mut self, (): ()) -> Reply<Idleness> {
-        Reply::new(|_| {})
-    }
-
-    fn tree(&mut self, (): ()) -> Reply<DumpAnswer> {
-        Reply::new(|_| {})
-    }
-
-    fn reload(&mut self, (): ()) -> Reply<ReloadAnswer> {
+    fn reply<T: ForClient>(&mut self, (): ()) -> Reply<T> {
         Reply::new(|_| {})
     }
 

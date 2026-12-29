@@ -7,7 +7,7 @@ use std::convert::Infallible;
 use verbatim_config::gui::{MenuPosted, ToGui};
 use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core::Exit;
-use verbatim_core::{DumpAnswer, Idleness, ReloadAnswer, Reply, ShellAct, Tell, Ticketed, ToChild};
+use verbatim_core::{ForClient, Reply, ShellAct, Tell, Ticketed, ToChild};
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::inbox::{Read, Stop};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
@@ -187,16 +187,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         crate::control::answer_read(read, reducer);
     }
 
-    fn idle(&mut self, reply: Responder) -> Reply<Idleness> {
-        crate::control::idle_reply(reply)
-    }
-
-    fn tree(&mut self, reply: Responder) -> Reply<DumpAnswer> {
-        crate::control::dump_reply(reply)
-    }
-
-    fn reload(&mut self, reply: Responder) -> Reply<ReloadAnswer> {
-        crate::control::reload_reply(reply)
+    fn reply<T: ForClient>(&mut self, reply: Responder) -> Reply<T> {
+        crate::control::reply(reply)
     }
 
     fn menu_told(&mut self, reply: Responder, posted: MenuPosted) {

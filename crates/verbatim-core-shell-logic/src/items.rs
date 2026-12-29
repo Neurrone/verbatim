@@ -189,18 +189,18 @@ fn controlled<O: Outside, D: Steps>(
         } => vec![Input::Control(ControlInput::AwaitIdle {
             after,
             within,
-            reply: outside.idle(reply),
+            reply: outside.reply(reply),
         })],
         Control::DumpTree { locations, reply } => {
             vec![Input::Control(ControlInput::DumpTree {
                 locations,
-                reply: outside.tree(reply),
+                reply: outside.reply(reply),
             })]
         }
         Control::ReloadRules { of, reply } => {
             vec![Input::Control(ControlInput::ReloadRules {
                 of,
-                reply: outside.reload(reply),
+                reply: outside.reply(reply),
             })]
         }
         Control::Quit => exit(outside, by),

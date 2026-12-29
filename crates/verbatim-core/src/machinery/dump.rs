@@ -9,7 +9,7 @@
 use std::marker::PhantomData;
 
 use verbatim_control_protocol::{
-    DumpEnd, DumpedNode, DumpedProperties, Location, TreeDump, TreeNotDumped,
+    DumpEnd, DumpedNode, DumpedProperties, Location, ReplyPayload, TreeDump, TreeNotDumped,
 };
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_protocol::peer::batch::{Malformed, Subject};
@@ -21,7 +21,7 @@ use verbatim_protocol::peer::{
     Unanswered, property_set, props,
 };
 
-use super::harness::{Answer, Reply};
+use super::harness::{Answer, ForClient, Reply};
 use super::links::{Owner, Posed};
 use super::reducer::Shared;
 use super::thing::{Reader, Thing};
@@ -32,6 +32,15 @@ use super::tickets::after;
 /// failed read apart from an empty one; speech empties a failure by NVDA's rule
 /// ([`crate::machinery::failure::OrEmpty`]), a report does not.
 pub type DumpAnswer = Result<TreeDump, TreeNotDumped>;
+
+impl ForClient for DumpAnswer {
+    fn payload(self) -> Result<ReplyPayload, String> {
+        Ok(match self {
+            Ok(tree) => ReplyPayload::DumpTree(tree),
+            Err(why) => ReplyPayload::TreeNotDumped(why),
+        })
+    }
+}
 
 /// The children of `node`, to add one.
 const fn children_mut(node: &mut DumpedNode) -> &mut Vec<DumpedNode> {
