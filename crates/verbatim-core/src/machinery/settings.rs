@@ -349,7 +349,7 @@ use profiles::{Key, Profiles};
 mod profiles {
     use super::{Profile, ProfileName};
 
-    /// A profile's place. Only [`Profiles::add`] makes one, and
+    /// A profile's place. Only `Profiles::add` makes one, and
     /// [`Profiles`] has no way to remove or move a profile, so a key always
     /// names its profile.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

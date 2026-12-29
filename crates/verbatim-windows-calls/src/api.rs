@@ -447,7 +447,7 @@ macro_rules! gate {
 }
 
 /// Whether a call acts, by the word its method declares: every method of
-/// [`api`] has one, and no other word is one.
+/// `api!` has one, and no other word is one.
 macro_rules! acts {
     (reads) => {
         false

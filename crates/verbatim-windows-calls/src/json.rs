@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 /// A hand-off's item as the JSON text its own `Serialize` wrote, kept as
-/// text so that a [`Utf16`] in it, with its unpaired surrogates, is written
+/// text so that a [`Utf16`](crate::utf16::Utf16) in it, with its unpaired surrogates, is written
 /// and read back as it was, which a `serde_json::Value` refuses.
 ///
 /// `serde_json` writes a float that is not finite as `null`, so an item's
