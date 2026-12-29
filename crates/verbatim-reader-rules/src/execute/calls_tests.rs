@@ -213,7 +213,7 @@ impl Reader {
             deadline,
             batch,
             verbatim_protocol::peer::fixtures::TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
+            crate::scripted::rules::outpost_rules(),
         );
         let job = Job::<_, FromOutpost>::Steps(run);
         self.worker.run(job, Names::new())

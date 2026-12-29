@@ -77,7 +77,7 @@ fn hang() {
             None,
             batch(vec![caret(subject.clone())]),
             verbatim_protocol::peer::fixtures::TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
+            crate::common::rules::held_rules(),
         ));
         let at = match run(job) {
             Outcome::Ran(run) => run.finish(),
@@ -91,7 +91,7 @@ fn hang() {
             None,
             pass,
             verbatim_protocol::peer::fixtures::TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
+            crate::common::rules::held_rules(),
         ))
     });
     assert_eq!(held, "FragmentRoot");

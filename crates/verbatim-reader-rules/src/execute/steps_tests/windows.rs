@@ -229,7 +229,7 @@ fn the_listeners_path_says_the_msaa_window_it_ends_at() {
         None,
         batch,
         TRACE,
-        std::sync::Arc::new(verbatim_protocol::peer::fixtures::rules()),
+        crate::scripted::rules::listener_rules(),
     );
     let outcome = worker.run(
         Job::<_, verbatim_protocol::peer::FromListener>::Steps(run),

@@ -18,6 +18,7 @@
 
 mod edit;
 mod msaa;
+pub(crate) mod rules;
 mod uia;
 mod windows;
 
@@ -49,6 +50,7 @@ use crate::platform::{
     Call as Answer, CallError, Condition, GoneBy, MsaaObject, Platform, ReadsBy, Runs, TextLength,
     Value,
 };
+use crate::run::HeldRules;
 
 thread_local! {
     /// The names a test's thread has used, in order: each name's id is its
@@ -115,12 +117,16 @@ pub(crate) fn scripted() -> Scripted {
 
 /// A platform over a world with nothing in it, reading as `reads` says.
 pub(crate) fn scripted_reading(reads: ReadsBy) -> Scripted {
-    Platform::new(Replayed::new(Script::new()), Runs::Outpost(reads))
+    let mut platform = Platform::new(Replayed::new(Script::new()), Runs::Outpost(reads));
+    platform.judge_by(HeldRules::Outpost(rules::outpost_rules()));
+    platform
 }
 
 /// The listener's platform over a world with nothing in it.
 pub(crate) fn scripted_listener() -> Scripted {
-    Platform::new(Replayed::new(Script::new()), Runs::Listener)
+    let mut platform = Platform::new(Replayed::new(Script::new()), Runs::Listener);
+    platform.judge_by(HeldRules::Listener(rules::listener_rules()));
+    platform
 }
 
 impl Scripted {
@@ -176,7 +182,7 @@ pub(crate) struct Script {
     /// How many times the gate was asked.
     asks: usize,
     /// How many calls it answered.
-    answered: usize,
+    made: Vec<String>,
 }
 
 impl Debug for Script {
@@ -299,7 +305,7 @@ impl Script {
             later: None,
             refuse_from: None,
             asks: 0,
-            answered: 0,
+            made: Vec::new(),
         }
     }
 
@@ -312,7 +318,12 @@ impl Script {
 
     /// How many calls it answered.
     pub(crate) const fn answered(&self) -> usize {
-        self.answered
+        self.made.len()
+    }
+
+    /// The calls answered so far, in order.
+    pub(crate) fn made(&self) -> &[String] {
+        &self.made
     }
 
     /// The facts a call must read that none read.
@@ -650,7 +661,7 @@ impl Source for Script {
             panic!("a call the test did not script: {found}");
         };
         entry.read = true;
-        self.answered += 1;
+        self.made.push(found);
         let (answer, becomes) = (Json::parse(entry.answer.as_bytes()).ok(), entry.becomes);
         for fact in entry.facts.clone() {
             self.facts[fact].read = true;

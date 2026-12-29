@@ -15,11 +15,12 @@ use verbatim_windows_calls::api::uia::TreeStep;
 
 use super::{About, Programs, Said, acceptance, named_programs};
 use crate::arena::{Lent, Names};
-use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe};
+use crate::node::{AnswerPrograms, judged, nearest_window, place, probe};
 use crate::platform::{
-    Access, Apis, CallError, CallErrorExt as _, Condition, Opens, Platform, Read, UnopenedElement,
+    Access, Apis, Call, CallError, CallErrorExt as _, Condition, Opens, Platform, UnopenedElement,
     Value,
 };
+use crate::run::HeldRules;
 use crate::values::uia;
 
 /// The calls to make as an event is delivered.
@@ -56,7 +57,7 @@ pub struct CheckedEvent<E> {
     pub programs: Programs,
     /// That window's facts.
     pub window: TellWindow,
-    /// The probe of its window that stands, when its class does not say.
+    /// The probe of its window that stands, when no rule says how it is read.
     pub probe: Option<Probe>,
     /// Whether it has the keyboard focus, when read.
     pub keyboard_focus: Option<Result<bool, NoAnswer>>,
@@ -129,6 +130,7 @@ impl<E: Clone> EventCheck<E> {
         } = self;
         // It is opened on the worker, which hands a copy back to its root.
         let element = element.open(may_block);
+        platform.judge_by(HeldRules::Listener(Arc::clone(&rules)));
         let notification = about.kind() == EventKind::UiaNotification;
         let focus = matches!(about.kind(), EventKind::UiaFocus | EventKind::UiaMenuOpened);
         let mut found = CheckedEvent {
@@ -155,13 +157,16 @@ impl<E: Clone> EventCheck<E> {
                 return found;
             }
         };
+        // The programs of the windows it judges and places, each read once: the
+        // event's own was read as it was stamped.
+        let mut reads = AnswerPrograms::seeded(about.process, about.program.clone());
         // NVDA tests whether neither of these two is of a native element
         // (`UIAHandler/__init__.py` 1063 to 1204).
         if !notification && about.kind() != EventKind::UiaActiveTextPosition {
-            match standing_probe(&probes, platform, window) {
+            match standing_probe(&probes, platform, &mut reads, window) {
                 Ok(probe) => found.probe = probe,
-                Err(miss) => {
-                    found.window = Err(CallError::from(miss).into_message("the event's probe"));
+                Err(error) => {
+                    found.window = Err(error.into_message("the event's probe"));
                     return found;
                 }
             }
@@ -176,8 +181,6 @@ impl<E: Clone> EventCheck<E> {
         }
         found.window = acceptance(platform, window)
             .map_err(|miss| CallError::from(miss).into_message("an event's window facts"));
-        // The event's process was read as it was stamped.
-        let mut reads = AnswerPrograms::seeded(about.process, about.program.clone());
         let placed = place(platform, &mut reads, window).ok();
         if let Some((place, _)) = placed {
             named_programs(&mut found.programs, &place, &reads);
@@ -224,15 +227,17 @@ fn focus_reads<P: Apis>(
     found.keyboard_focus = Some(has_focus(platform, element));
 }
 
-/// The probe of a window its class does not decide: one of `probes` begun
+/// The probe of a window no rule decides: one of `probes` begun
 /// in the last half second stands, as NVDA's `isUIAWindow` keeps its
 /// answers.
 fn standing_probe<P: Apis>(
     probes: &BTreeMap<WindowHandle, Probe>,
     platform: &mut Platform<P>,
+    reads: &mut AnswerPrograms,
     window: WindowHandle,
-) -> Read<Option<Probe>> {
-    if backend_by_class(platform, window)?.is_some() {
+) -> Call<Option<Probe>> {
+    let judged = judged(platform, reads, window)?;
+    if let Some((_, Some(_))) = judged {
         return Ok(None);
     }
     let began_us = platform.now().map_err(Into::into)?.0;
@@ -241,11 +246,14 @@ fn standing_probe<P: Apis>(
     if let Some(standing) = standing {
         return Ok(Some(*standing));
     }
-    match probe(platform, window) {
+    // A window gone has no probe: its facts, read next, say it is gone.
+    let Some((seen, None)) = judged else {
+        return Ok(None);
+    };
+    match probe(platform, &seen) {
         Ok(probe) => Ok(Some(probe)),
-        // A window gone has no probe: its facts, read next, say it is gone.
         Err(CallError::Gone(_)) => Ok(None),
-        Err(CallError::Missed(miss)) => Err(miss),
+        Err(error @ CallError::Missed(_)) => Err(error),
         Err(error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect)) => {
             let _ = error.into_message("a checked event's probe");
             Ok(None)

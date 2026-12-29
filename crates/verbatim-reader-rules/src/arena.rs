@@ -13,8 +13,7 @@ use verbatim_protocol::peer::{NodeApi, NodeWindow};
 use crate::crew::WorkerId;
 use crate::execute::SubtreeWalk;
 use crate::ids::KeptNode;
-use crate::platform::UnopenedElement;
-use crate::platform::{Apis, MsaaObject};
+use crate::platform::{Apis, MsaaObject, RealClass, UnopenedElement};
 use crate::values::Object;
 
 /// An element its root keeps, as it lends it to a worker. A root opens and
@@ -98,16 +97,16 @@ pub(crate) struct Node<P: Apis> {
 pub(crate) enum Still {
     /// An MSAA object's: its window's class, with the window's process and
     /// thread.
-    Class(String),
+    Class(RealClass),
     /// A UI Automation element's: nothing, since a call on an element whose
     /// window is gone fails of itself.
     Element,
 }
 
 impl<P: Apis> Node<P> {
-    /// `object`, read in `window`, whose class is `class`: what tells the
+    /// `object`, read in `window`, whose real class is `class`: what tells the
     /// window from a later one follows from the kind of object.
-    pub(crate) fn read(object: Object<P>, window: NodeWindow, class: String) -> Self {
+    pub(crate) fn read(object: Object<P>, window: NodeWindow, class: RealClass) -> Self {
         let still = match object {
             Object::Msaa(_) => Still::Class(class),
             Object::Uia(_) => Still::Element,
@@ -163,9 +162,9 @@ impl<P: Apis> Node<P> {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct WindowNode {
     pub(crate) window: NodeWindow,
-    /// Its class, part of what tells its window from a later one at its
+    /// Its real class, part of what tells its window from a later one at its
     /// handle.
-    pub(crate) class: String,
+    pub(crate) class: RealClass,
 }
 
 impl WindowNode {

@@ -41,6 +41,7 @@ use super::{
 use crate::answers::windows as facts;
 use crate::answers::{self, Api};
 use crate::execute::Segment;
+use crate::run::HeldRules;
 
 pub use edit::{LineCount, LineStart};
 pub(crate) use msaa::saved_object;
@@ -185,6 +186,8 @@ pub struct Platform<A: Apis> {
     /// counted call and counts each it lets through.
     api: Gated<A, Tally>,
     runs: Runs,
+    /// The rules of the job it runs, none before the first that has any.
+    rules: Option<HeldRules>,
     /// Its call caches, which its worker's part holds.
     caches: Caches<A::Request, A::Walker>,
     /// The most instructions a read of a text's controls is lent.
@@ -318,6 +321,7 @@ impl<A: Apis> Platform<A> {
                 }),
             ),
             runs,
+            rules: None,
             caches: Caches::new(),
             lends: u32::MAX,
         }
@@ -333,6 +337,17 @@ impl<A: Apis> Platform<A> {
     /// element both ways.
     pub const fn run_as(&mut self, runs: Runs) {
         self.runs = runs;
+    }
+
+    /// Judges windows by `rules` from now on: each job that judges any sets its
+    /// own as it begins.
+    pub fn judge_by(&mut self, rules: HeldRules) {
+        self.rules = Some(rules);
+    }
+
+    /// The rules of the job it runs.
+    pub(super) const fn rules(&self) -> Option<&HeldRules> {
+        self.rules.as_ref()
     }
 
     /// `spare`, or the most a read of a text's controls is lent.

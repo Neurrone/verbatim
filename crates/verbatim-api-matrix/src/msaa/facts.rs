@@ -95,7 +95,7 @@ impl HeldCall {
             None,
             batch(vec![read(notes, set)]),
             TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
+            crate::common::rules::held_rules(),
         )));
         let (_, Outcome::Ran(first)) = answered.recv_timeout(WAIT).expect("the worker answers")
         else {
@@ -109,7 +109,7 @@ impl HeldCall {
             None,
             batch(vec![name]),
             TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
+            crate::common::rules::held_rules(),
         )));
         let method = app.held();
         Self {
@@ -382,7 +382,7 @@ impl HeldByShell {
             None,
             batch(vec![op]),
             TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
+            crate::common::rules::held_rules(),
         );
         self.reader.crew.give(self.slot, Job::Steps(run));
     }

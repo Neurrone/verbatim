@@ -1,0 +1,97 @@
+# Corrections for every program. Line numbers are of nvda/source: of NVDAObjects where a path starts with window/.
+
+applications = "any"
+
+# window/__init__.py 25, 338 to 356. Without it a Windows Forms edit field is not known as one, and its text is not read.
+[[window-rules]]
+id = "windows-forms-class"
+[window-rules.match]
+raw-window-class.prefix = "WindowsForms"
+[window-rules.action]
+read-class-as = { after = ".", before = ".app." }
+
+# window/__init__.py 26, 338 to 356. The same for ATL's controls.
+[[window-rules]]
+id = "atl-class"
+[window-rules.match]
+raw-window-class.prefix = "ATL:"
+[window-rules.action]
+read-class-as = { after = ":" }
+
+# window/__init__.py 444 to 490, the entries for "Edit". Delphi's, Visual Basic 6's and others' edit fields are read as Windows' own.
+[[window-rules]]
+id = "toolkit-edit-class"
+[window-rules.match]
+unwrapped-window-class = [
+  "EDIT", "TTntEdit.UnicodeClass", "TMaskEdit", "TTntMemo.UnicodeClass", "TRichViewEdit", "TInEdit.UnicodeClass",
+  "TInEdit", "TEdit", "TFilenameEdit", "TSpinEdit", "ThunderRT6TextBox", "TMemo", "TPasswordEdit",
+  "THppEdit.UnicodeClass", "TUnicodeTextEdit.UnicodeClass", "TTextEdit", "TPropInspEdit",
+  "TFilterbarEdit.UnicodeClass", "EditControl", "TNavigableTntMemo.UnicodeClass", "TNavigableTntEdit.UnicodeClass",
+  "TAltEdit.UnicodeClass", "TAltEdit", "TDefEdit", "TAccessibleEdit", "TNumEdit",
+]
+[window-rules.action]
+read-class-as = "Edit"
+
+# window/__init__.py 444 to 490, the entries for "RichEdit".
+[[window-rules]]
+id = "toolkit-rich-edit-class"
+[window-rules.match]
+unwrapped-window-class = ["RICHEDIT", "TRichEditViewer"]
+[window-rules.action]
+read-class-as = "RichEdit"
+
+# window/__init__.py 444 to 490, the entries for "RichEdit20".
+[[window-rules]]
+id = "toolkit-rich-edit-20-class"
+[window-rules.match]
+unwrapped-window-class = [
+  "TRichEdit", "WFMAINRE", "RichEdit20A", "RichEdit20W", "TChatRichEdit", "TskRichEdit.UnicodeClass", "RichEdit20WPT",
+  "TChatRichEdit.UnicodeClass", "TMyRichEdit", "TExRichEdit", "RichTextWndClass", "TSRichEdit", "TRxRichEdit",
+  "TAccessibleRichEdit",
+]
+[window-rules.action]
+read-class-as = "RichEdit20"
+
+# window/__init__.py 444 to 490, the entries for "RICHEDIT50W".
+[[window-rules]]
+id = "rich-edit-50-class"
+[window-rules.match]
+unwrapped-window-class = ["RICHEDIT60W", "RICHEDIT60W_WLXPRIVATE"]
+[window-rules.action]
+read-class-as = "RICHEDIT50W"
+
+# window/__init__.py 444 to 490, the entry for "Scintilla".
+[[window-rules]]
+id = "scintilla-class"
+[window-rules.match]
+unwrapped-window-class = "ScintillaWindowImpl"
+[window-rules.action]
+read-class-as = "Scintilla"
+
+# UIAHandler/__init__.py 96 to 107. WinUI 3 windows and Windows Terminal can be read.
+# ("RAIL_WINDOW" is Application Guard, gone from Windows 11 since 24H2.)
+[[window-rules]]
+id = "windows-read-by-uia"
+[window-rules.match]
+window-class = ["RAIL_WINDOW", "Microsoft.UI.Content.DesktopChildSiteBridge", "CASCADIA_HOSTING_WINDOW_CLASS"]
+[window-rules.action]
+read-with = "uia"
+
+# UIAHandler/__init__.py 109 to 133. These controls report less, or wrongly, through UI Automation.
+[[window-rules]]
+id = "windows-read-by-msaa"
+[window-rules.match]
+window-class = ["Microsoft.IME.CandidateWindow.View", "SysTreeView32", "WuDuiListView", "ComboBox", "msctls_progress32", "msctls_trackbar32", "Edit", "CommonPlacesWrapperWndClass", "SysMonthCal32", "SUPERGRID", "RichEdit", "RichEdit20", "RICHEDIT50W", "Button", "FoxitDocWnd", "MozillaWindowClass", "MozillaDropShadowWindowClass", "MozillaDialogClass", "MozillaContentWindowClass"]
+[window-rules.action]
+read-with = "msaa"
+
+# UIAHandler/__init__.py 1349 to 1360, utils.py 462. List views are read through MSAA, but Windows Forms'
+# own, if they have a UI Automation provider, through that, or their items could not be reached. NVDA asks the
+# element's framework; the real window class finds the same lists.
+[[window-rules]]
+id = "list-views-by-msaa"
+[window-rules.match]
+window-class = "SysListView32"
+not.raw-window-class.prefix = "WindowsForms"
+[window-rules.action]
+read-with = "msaa"

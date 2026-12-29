@@ -1,8 +1,8 @@
 //! How many children a tree view's item holds.
 
 use super::{ObjectSays, OfObject};
-use crate::platform::{Apis, Call, CallError, GoneBy, Windows as _};
-use crate::values::Msaa;
+use crate::platform::{Apis, Call};
+use crate::values::{Msaa, seen};
 use verbatim_model::property::props;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 
@@ -19,16 +19,9 @@ impl OfObject for props::ChildCount {
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<u32>> {
         const NEXT: u64 = 1;
         const CHILD: u64 = 4;
-        let Some(facts) = from.platform.window(from.window)? else {
-            return Err(CallError::Gone(GoneBy::Check));
-        };
+        let window = seen(from.platform, from.window)?;
         // NVDA asks by the child id of the event.
-        if !facts
-            .class
-            .name()
-            .is_some_and(verbatim_window_classes::is_tree_view)
-            || from.child_id()? <= 0
-        {
+        if !verbatim_window_classes::is_tree_view(window.class()) || from.child_id()? <= 0 {
             return Ok(None);
         }
         let Some(item) = from.tree_item()? else {

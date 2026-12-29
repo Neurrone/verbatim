@@ -1,21 +1,15 @@
-//! NVDA's window-class rules that Core and the readers both apply: its
-//! normalization of a class name, its tree view test, its verdict on
-//! whether a window is read through UI Automation or MSAA before any probe
-//! (`nvda/source/UIAHandler/__init__.py` 1206 to 1244,
-//! `_isUIAWindowHelper`), and the classes
-//! whose shows it accepts. Each is written once here, so Core and the
-//! readers cannot judge one window two ways. Strings and pure functions
-//! only, with no Windows bindings, so the replay runs them.
+//! What NVDA's classes of windows mean to Verbatim beside the interface each is
+//! read through: which are tree views, which edit text, and whose shows are
+//! heard. The first two judge the class a window is seen as
+//! ([`SeenClass`]), which the rules of extensions decide.
 //!
-//! The lists an application module can override in NVDA (the good, bad and
-//! show classes) are given here as NVDA's defaults; the verdict takes its
-//! lists as an argument ([`by_classes`]), so that once Core owns the lists
-//! and sends them to the readers, the function stays and the defaults go.
+//! The class map and the lists of windows read through UI Automation or MSAA
+//! ([`normalize`], [`by_classes`]) are Core's alone: the readers judge the same
+//! by the built-in modules' rules (`extensions/builtin`).
 //!
-//! Tier: logic. It has no thread of its own: its pure functions run on Core's reducer thread and in the readers' code, so the replay runs them as it runs live. Start reading at `normalize` and `by_classes`, whose docs cite NVDA's source.
-//!
-//! - Every rule is written once here, so Core and the readers cannot judge one window two ways; all compare normalized class names.
-//! - NVDA's application modules can override the good, bad and show lists. Here they are NVDA's defaults, and the verdict takes its lists as an argument, so the function stays once Core owns the lists and sends them to the readers.
+//! Tier: logic. Strings and pure functions only, with no thread and no Windows
+//! bindings, which run on Core's reducer thread and in the readers' code, so
+//! the replay runs them as they run live.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -33,6 +27,7 @@
 
 use verbatim_model::Backend;
 use verbatim_model::class::Class;
+use verbatim_rule_matcher::SeenClass;
 
 /// NVDA's class map, each name with the name it is normalized to
 /// (`NVDAObjects/window/__init__.py` 444 to 490).
@@ -203,37 +198,38 @@ pub fn normalize(class: &str) -> &str {
 }
 
 /// Whether a window of `class` is a Win32 tree view, whose outline and menu
-/// items are tree view items to NVDA's static map: its class normalized is
+/// items are tree view items to NVDA's static map: it is seen as
 /// `SysTreeView32` (`nvda/source/NVDAObjects/IAccessible/__init__.py`
-/// 2866 to 2868, `_staticMap`). Core's choice of a control's
-/// behaviours and the reader's reads of such an item both judge by it.
+/// 2866 to 2868, `_staticMap`).
 #[must_use]
-pub fn is_tree_view(class: &str) -> bool {
-    normalize(class) == "SysTreeView32"
+pub fn is_tree_view(class: &SeenClass) -> bool {
+    class.is("SysTreeView32")
 }
 
-/// Whether NVDA gives a window of `class` a class that edits text by the
+/// Whether NVDA gives a window seen as `class` a class that edits text by the
 /// window's class alone (`nvda/source/NVDAObjects/window/__init__.py` 128 to 137,
 /// and for Word's windows and a console's,
 /// `nvda/source/NVDAObjects/IAccessible/__init__.py` 622 to 646 and 731 to 734),
 /// so that it is not asked whether its thread's caret is in it (138 to 148).
 #[must_use]
-pub fn edits_text(class: &str) -> bool {
+pub fn edits_text(class: &SeenClass) -> bool {
     matches!(
-        normalize(class),
-        "Edit"
-            | "RichEdit"
-            | "RichEdit20"
-            | "REComboBox20W"
-            | "RICHEDIT50W"
-            | "Scintilla"
-            | "TScintilla"
-            | "AkelEditW"
-            | "AkelEditA"
-            | "_WwG"
-            | "_WwN"
-            | "_WwO"
-            | "ConsoleWindowClass"
+        class.name(),
+        Some(
+            "Edit"
+                | "RichEdit"
+                | "RichEdit20"
+                | "REComboBox20W"
+                | "RICHEDIT50W"
+                | "Scintilla"
+                | "TScintilla"
+                | "AkelEditW"
+                | "AkelEditA"
+                | "_WwG"
+                | "_WwN"
+                | "_WwO"
+                | "ConsoleWindowClass"
+        )
     )
 }
 
@@ -262,6 +258,8 @@ pub fn by_classes(class: &Class, root_class: &Class, lists: &UiaLists) -> Option
 
 #[cfg(test)]
 mod tests {
+    use verbatim_rule_matcher::{RawWindow, WindowJudge, WindowOutcome};
+
     use super::*;
 
     fn by_class(class: &str, root_class: &str, lists: &UiaLists) -> Option<Backend> {
@@ -273,16 +271,25 @@ mod tests {
     }
 
     #[test]
-    fn a_tree_view_is_its_class_normalized() {
-        for class in [
-            "SysTreeView32",
-            "WindowsForms10.SysTreeView32.app.0.1",
-            "ATL:SysTreeView32",
-        ] {
-            assert!(super::is_tree_view(class), "{class}");
-        }
+    fn a_tree_view_is_the_class_seen() {
+        let seen = |class: &str| {
+            let judge = WindowJudge {
+                rules: std::iter::empty(),
+                windows_build: 0,
+                version: None,
+            };
+            let window = RawWindow {
+                class: &Class::of(class),
+                control_id: 0,
+            };
+            match judge.seen(window) {
+                WindowOutcome::Judged(seen) => seen,
+                WindowOutcome::Open(open) => panic!("{open:?}"),
+            }
+        };
+        assert!(super::is_tree_view(&seen("SysTreeView32")));
         for class in ["SysTreeView32Ex", "SysListView32", ""] {
-            assert!(!super::is_tree_view(class), "{class}");
+            assert!(!super::is_tree_view(&seen(class)), "{class}");
         }
     }
 

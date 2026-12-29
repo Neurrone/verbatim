@@ -45,7 +45,7 @@ fn way(
             None,
             batch(vec![step]),
             TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
+            crate::common::rules::held_rules(),
         );
         let Outcome::Ran(run) = reader.worker.run_uncounted(run, drive) else {
             panic!("the step did not run");
@@ -130,7 +130,7 @@ fn cost(
             None,
             batch(vec![step]),
             TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
+            crate::common::rules::held_rules(),
         );
         let Outcome::Ran(run) = reader.worker.run_uncounted(run, drive) else {
             panic!("the step did not run");

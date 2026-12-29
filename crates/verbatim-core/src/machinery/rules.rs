@@ -8,7 +8,9 @@ pub(crate) mod reload;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use verbatim_extension_rules::{Refusal, Supported, Warning};
+use verbatim_extension_rules::{
+    Action, Fact, Judges, Moment, Refusal, Supported, Warning, WindowKey,
+};
 use verbatim_model::Phrase;
 use verbatim_rule_types::{
     ForPrograms, ListenerRules, Module, ModuleName, Named, ProgramName, Rule, RulesGeneration,
@@ -20,10 +22,29 @@ use crate::core::{Core, NotSend};
 impl Core {
     /// What Core and its readers can act on of a module's file, the one place
     /// that says so: a rule that needs more is refused as its file is loaded.
-    /// Nothing judges a rule yet, so none is supported.
+    /// The rules on windows are judged, by all that Windows says of one but its
+    /// program's version and its own build, which nothing here reads yet.
     #[must_use]
     pub fn supported() -> Supported {
-        Supported::default()
+        let windows = Judges {
+            actions: [WindowKey::ReadClassAs, WindowKey::ReadWith]
+                .map(Action::Window)
+                .into(),
+            facts: [
+                Fact::WindowClass,
+                Fact::RawWindowClass,
+                Fact::UnwrappedWindowClass,
+                Fact::ParentWindowClass,
+                Fact::TopLevelWindowClass,
+                Fact::WindowControlId,
+            ]
+            .into(),
+            ..Judges::default()
+        };
+        Supported {
+            judged: [(Moment::BackendChosen, windows)].into(),
+            ..Supported::default()
+        }
     }
 }
 

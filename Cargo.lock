@@ -1896,6 +1896,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "verbatim-agent",
+ "verbatim-extension-rules",
  "verbatim-ia2",
  "verbatim-input",
  "verbatim-input-windows",
@@ -1906,6 +1907,7 @@ dependencies = [
  "verbatim-protocol",
  "verbatim-reader-rules",
  "verbatim-recording",
+ "verbatim-rule-types",
  "verbatim-scenario-replay",
  "verbatim-speech",
  "verbatim-test-log",
@@ -2400,9 +2402,11 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "verbatim-extension-rules",
  "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",
+ "verbatim-rule-matcher",
  "verbatim-rule-types",
  "verbatim-test-log",
  "verbatim-text",
@@ -2759,6 +2763,7 @@ name = "verbatim-window-classes"
 version = "0.1.0"
 dependencies = [
  "verbatim-model",
+ "verbatim-rule-matcher",
  "workspace-hack",
 ]
 

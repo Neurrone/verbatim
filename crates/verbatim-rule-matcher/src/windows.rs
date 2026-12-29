@@ -176,21 +176,20 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
         }
     }
 
-    /// The interface the window is read through, `None` where no rule says it
-    /// and the window is to be asked: any rule's UI Automation, or else any
-    /// rule's MSAA.
+    /// The interface the window, seen as `seen` by the same rules, is read
+    /// through, `None` where no rule says it and the window is to be asked: any
+    /// rule's UI Automation, or else any rule's MSAA.
     pub fn backend(
         &self,
         window: RawWindow<'_>,
+        seen: &SeenClass,
         parent: Near<'_>,
         top_level: Near<'_>,
     ) -> WindowOutcome<Option<Backend>> {
         let (mut table, own) = self.table(window);
-        // What the class is open for may be all that is open.
-        let class = match self.seen(window) {
-            WindowOutcome::Judged(SeenClass(Some(class))) => Answer::Is(class),
-            WindowOutcome::Judged(SeenClass(None)) => Answer::Unreadable,
-            WindowOutcome::Open(open) => return WindowOutcome::Open(open),
+        let class = match seen.name() {
+            Some(class) => Answer::Is(class.to_owned()),
+            None => Answer::Unreadable,
         };
         table.tell(own, Told::WindowClass(class));
         match self.near(parent) {

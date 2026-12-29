@@ -327,6 +327,7 @@ impl<P: Apis> Worker<P> {
         drive: impl FnOnce(&mut Platform<P>, Segment<'_, P>) -> Result<(), Abandoned>,
     ) -> Outcome<P::Element, M> {
         if run.next().is_some() {
+            self.platform.judge_by(run.rules().clone());
             let arena = &mut self.arena;
             let segment = Segment {
                 run: &mut run,

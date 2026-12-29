@@ -4,7 +4,7 @@
 //! the decisions made from facts already read in `node/choice.rs`.
 
 pub(crate) use choice::WalkStep;
-use choice::{Focused, list_role_read, names_a_list, provider_used, redirected};
+use choice::{Focused, list_role_read, names_a_list, redirected};
 use verbatim_log::{self as log, Category};
 
 mod choice;
@@ -33,14 +33,13 @@ use verbatim_model::window::Same;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NodeWindow, ProcessKey, Program, ProgramOf, ServedBy};
-use verbatim_window_classes::UiaLists;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::answers::windows::CONSOLE_WINDOW_CLASS;
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
     Ancestor, Call, CallError, Condition, Field, GoneBy, PlainFacts, PlainRead, Platform, Read,
-    Runs, Value, Windows, or_none,
+    RealClass, Runs, SeenWindow, Value, Windows, or_none,
 };
 use crate::platform::{Apis, MsaaObject};
 use crate::values::{Object, own_window, uia};
@@ -69,7 +68,7 @@ pub(crate) struct Crossing<'a, P: Apis> {
     /// Whether it stops at a window read through MSAA, as the listener's
     /// walk does (ADR 0003, "A UI Automation focus read").
     pub(crate) stops_at_msaa: bool,
-    /// The probes it made of windows neither class nor verdict decided.
+    /// The probes it made of windows neither rules nor verdict decided.
     pub(crate) probes: Vec<Probe>,
     /// The client object of this window, which the step that put a skipped
     /// window's object back fetched ([`Finder::skipped`]), for the step up
@@ -228,7 +227,7 @@ impl AnswerPrograms {
 
     /// Process `process`'s program, read from `platform` unless this answer
     /// has read it.
-    fn program<P: Apis>(
+    pub(crate) fn program<P: Apis>(
         &mut self,
         platform: &mut Platform<P>,
         process: Pid,
@@ -242,7 +241,7 @@ impl AnswerPrograms {
     }
 }
 
-/// A window's place among others, and its class, with the process that
+/// A window's place among others, and its real class, with the process that
 /// serves it and its program each read as a message names it, each process
 /// once in the answer `reads` holds.
 ///
@@ -253,7 +252,7 @@ pub fn place<P: Apis>(
     platform: &mut Platform<P>,
     reads: &mut AnswerPrograms,
     handle: WindowHandle,
-) -> Call<(NodeWindow, String)> {
+) -> Call<(NodeWindow, RealClass)> {
     let facts = platform
         .window(handle)?
         .ok_or(CallError::Gone(GoneBy::Check))?;
@@ -279,7 +278,11 @@ pub fn place<P: Apis>(
         program: program.map_or(ProgramOf::Unreadable, ProgramOf::Owner),
         thread: facts.thread,
     };
-    Ok((window, facts.class.into_text()))
+    let class = RealClass {
+        class: facts.class,
+        control_id: facts.control_id,
+    };
+    Ok((window, class))
 }
 
 /// The process `process` names as a message names it: unreadable when
@@ -319,41 +322,29 @@ pub fn nearest_window<P: Apis>(
     }
 }
 
-/// Which interface a window is read through, `None` when its class does not
-/// say and its provider must be asked for.
-pub fn backend_by_class<P: Apis>(
+/// `window` as the rules have it seen, with the interface they say it is read
+/// through, `None` when they do not say and its provider must be asked for.
+/// `None` for a window that does not exist.
+pub(crate) fn judged<P: Apis>(
     platform: &mut Platform<P>,
+    reads: &mut AnswerPrograms,
     window: WindowHandle,
-) -> Read<Option<Backend>> {
-    let Some(class) = platform.window(window)?.map(|facts| facts.class) else {
+) -> Call<Option<(SeenWindow, Option<Backend>)>> {
+    let Some(seen) = platform.seen_window(reads, window)? else {
         return Ok(None);
     };
-    let Some(root) = platform.ancestor(window, Ancestor::Root)? else {
-        return Ok(None);
-    };
-    let Some(root) = platform.window(root)?.map(|facts| facts.class) else {
-        return Ok(None);
-    };
-    Ok(verbatim_window_classes::by_classes(
-        &class,
-        &root,
-        &UiaLists::DEFAULT,
-    ))
+    let backend = platform.backend_by_rules(reads, &seen)?;
+    Ok(Some((seen, backend)))
 }
 
-/// Whether a window's provider is one NVDA uses: by the window's class
-/// ([`provider_used`]), and for a console by its provider's text
-/// ([`console_formatted`]).
-fn usable<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Read<bool> {
-    let Some(facts) = platform.window(window)? else {
-        return Ok(false);
-    };
-    let class = facts.class.name();
-    if class.map(verbatim_window_classes::normalize) != Some(CONSOLE_WINDOW_CLASS) {
-        return Ok(class.is_none_or(provider_used));
+/// Whether a window's provider is one NVDA uses: any but an incomplete
+/// console's ([`console_formatted`]).
+fn usable<P: Apis>(platform: &mut Platform<P>, window: &SeenWindow) -> Read<bool> {
+    if !window.class().is(CONSOLE_WINDOW_CLASS) {
+        return Ok(true);
     }
     Ok(match platform.runs() {
-        Runs::Outpost(_) => console_formatted(platform, window)?,
+        Runs::Outpost(_) => console_formatted(platform, window.handle)?,
         // The listener makes no connection to an application,
         // which the check
         // needs, so it counts a console's provider unchecked: every console
@@ -418,10 +409,11 @@ fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) 
 /// # Errors
 ///
 /// When the window has gone, or the call is refused.
-pub fn probe<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<Probe> {
+pub(crate) fn probe<P: Apis>(platform: &mut Platform<P>, seen: &SeenWindow) -> Call<Probe> {
+    let window = seen.handle;
     let began_us = platform.now().map_err(Into::into)?.0;
     let answer = match platform.provider(window)? {
-        ProviderAnswer::Provider if !usable(platform, window)? => ProviderAnswer::NoProvider,
+        ProviderAnswer::Provider if !usable(platform, seen)? => ProviderAnswer::NoProvider,
         answer @ (ProviderAnswer::Provider
         | ProviderAnswer::NoProvider
         | ProviderAnswer::TimedOut
@@ -476,11 +468,11 @@ impl<P: Apis> Finder<'_, P> {
     }
 
     /// Checks that a window read through MSAA is the one at its handle now.
-    pub(crate) fn still_at(&mut self, was: &NodeWindow, class: &str) -> Call<()> {
+    pub(crate) fn still_at(&mut self, was: &NodeWindow, real: &RealClass) -> Call<()> {
         let (window, now) = place(self.platform, self.reads, was.handle)?;
         // A process that cannot be read now or then is not known the same.
         let same = match window.process.same_process(was.process) {
-            Same::Yes => window.thread == was.thread && now == class,
+            Same::Yes => window.thread == was.thread && now.class == real.class,
             Same::No | Same::Unknown => false,
         };
         if same {

@@ -31,25 +31,25 @@ pub(crate) enum ApiChoice {
     Plain,
     /// One of the two.
     Of(Backend),
-    /// Neither its class nor Core's verdict decides: a probe of its
+    /// Neither the rules nor Core's verdict decides: a probe of its
     /// provider does ([`probed`]).
     Probe,
 }
 
 /// The API of `window`, in NVDA's order (`NVDAObjects/window/__init__.py`
-/// 84 to 121): a hung window's is plain; then its class decides,
-/// `by_class`; then Core's standing verdict on it among `verdicts`; and with
+/// 84 to 121): a hung window's is plain; then the rules decide,
+/// `by_rules`; then Core's standing verdict on it among `verdicts`; and with
 /// neither, a probe of it.
 pub(crate) fn api_of(
     window: WindowHandle,
     hung: bool,
-    by_class: Option<Backend>,
+    by_rules: Option<Backend>,
     verdicts: &[Verdict],
 ) -> ApiChoice {
     if hung {
         return ApiChoice::Plain;
     }
-    if let Some(backend) = by_class {
+    if let Some(backend) = by_rules {
         return ApiChoice::Of(backend);
     }
     let verdict = verdicts.iter().find(|verdict| verdict.window == window);
@@ -59,14 +59,6 @@ pub(crate) fn api_of(
 /// The API a probe decides.
 pub(crate) fn probed(answer: ProviderAnswer) -> Backend {
     answer.backend()
-}
-
-/// Whether NVDA uses the provider of a window of `class`
-/// (`UIAHandler/__init__.py` 1344 to 1361): a list view's only from Windows
-/// Forms, whose list views have no MSAA implementation.
-pub(crate) fn provider_used(class: &str) -> bool {
-    verbatim_window_classes::normalize(class) != "SysListView32"
-        || class.starts_with("WindowsForms10.")
 }
 
 /// What a step into another window reaches ([`into_window`]), from an

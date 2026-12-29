@@ -3,9 +3,8 @@
 
 use super::role::ROLE;
 use super::{ObjectSays, OfElement, OfObject, Reads};
-use crate::platform::{Apis, Call, CallError, LineCount, Platform};
-use crate::values::{Msaa, Uia, facts, uia};
-use verbatim_model::WindowHandle;
+use crate::platform::{Apis, Call, CallError, LineCount, Platform, SeenWindow};
+use crate::values::{Msaa, Uia, seen, uia};
 use verbatim_model::property::props;
 
 /// The lines at the caret of the window the element is (`Window`'s classes,
@@ -26,7 +25,8 @@ impl OfElement for props::WindowLineCount {
         if navigable || <props::TextCanBeSelected as OfElement>::read(from)? == Some(true) {
             return Ok(None);
         }
-        window_line_count(from.platform, window)
+        let window = seen(from.platform, window)?;
+        window_line_count(from.platform, &window)
     }
 }
 
@@ -47,16 +47,15 @@ impl OfObject for props::WindowLineCount {
         if !from.is_client()? {
             return Ok(None);
         }
-        if facts(from.platform, from.window)?.class.is("DirectUIHWND")
-            && from.role_field()? == Some(ROLE_TEXT)
-        {
+        let window = seen(from.platform, from.window)?;
+        if window.class().is("DirectUIHWND") && from.role_field()? == Some(ROLE_TEXT) {
             return Ok(None);
         }
-        window_line_count(from.platform, from.window)
+        window_line_count(from.platform, &window)
     }
 }
 
-/// How many lines `window` says it has, when its caret is in it and blinks and
+/// How many lines `window`, just read, says it has, when its caret is in it and blinks and
 /// its class does not edit text, else none: the reads NVDA makes to tell an edit
 /// field it does not know, and drawn text, whose window has no lines
 /// (`nvda/source/NVDAObjects/window/__init__.py` 138 to 148). The caret is
@@ -76,22 +75,17 @@ impl OfObject for props::WindowLineCount {
 /// [`HANDLING_DEADLINE`]: verbatim_model::HANDLING_DEADLINE
 fn window_line_count<P: Apis>(
     platform: &mut Platform<P>,
-    window: WindowHandle,
+    window: &SeenWindow,
 ) -> Call<Option<u32>> {
-    let facts = facts(platform, window)?;
-    if facts
-        .class
-        .name()
-        .is_some_and(verbatim_window_classes::edits_text)
-    {
+    if verbatim_window_classes::edits_text(window.class()) {
         return Ok(None);
     }
-    let caret = crate::answers::windows::blinking_caret(platform.api(), facts.thread)
+    let caret = crate::answers::windows::blinking_caret(platform.api(), window.now.thread)
         .map_err(|miss| CallError::Missed(miss.into()))?;
-    if caret != Some(window) {
+    if caret != Some(window.handle) {
         return Ok(None);
     }
-    Ok(Some(match platform.edit_line_count(window)? {
+    Ok(Some(match platform.edit_line_count(window.handle)? {
         LineCount::Lines(lines) => lines.get(),
         LineCount::NoLines => 0,
     }))

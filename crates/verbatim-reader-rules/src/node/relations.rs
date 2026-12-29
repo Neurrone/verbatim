@@ -14,11 +14,11 @@ use super::choice::{
     walk_step,
 };
 use super::windows::{Own, given, navigation};
-use super::{Crossing, Finder, Parent, ROLE_WINDOW, Relative, Taken, backend_by_class, probe};
+use super::{Crossing, Finder, Parent, ROLE_WINDOW, Relative, Taken, judged, probe};
 use crate::arena::Node;
 use crate::platform::{
-    Ancestor, Apis, Call, CallError, CallErrorExt as _, Condition, Field, MsaaObject, Read, Step,
-    Stepped, Value, Windows as _, or_none,
+    Ancestor, Apis, Call, CallError, CallErrorExt as _, Condition, Field, GoneBy, MsaaObject, Read,
+    Step, Stepped, Value, Windows as _, or_none,
 };
 use crate::values::{Object, own_window, uia};
 
@@ -450,12 +450,13 @@ impl<P: Apis> Finder<'_, P> {
         let hung = self.platform.hung(window)?;
         // A hung window's API is plain whatever its class, so its class is
         // not read.
-        let by_class = if hung {
+        let judged = if hung {
             None
         } else {
-            backend_by_class(self.platform, window)?
+            judged(self.platform, self.reads, window)?
         };
-        Ok(match api_of(window, hung, by_class, crossing.verdicts) {
+        let by_rules = judged.as_ref().and_then(|(_, backend)| *backend);
+        Ok(match api_of(window, hung, by_rules, crossing.verdicts) {
             ApiChoice::Plain => Api::Plain,
             ApiChoice::Of(backend) => Api::Of(backend),
             ApiChoice::Probe => {
@@ -463,7 +464,8 @@ impl<P: Apis> Finder<'_, P> {
                 let answer = if let Some(made) = made {
                     made.answer
                 } else {
-                    let probe = probe(self.platform, window)?;
+                    let (seen, _) = judged.ok_or(CallError::Gone(GoneBy::Check))?;
+                    let probe = probe(self.platform, &seen)?;
                     crossing.probes.push(probe);
                     probe.answer
                 };

@@ -1,0 +1,13 @@
+# File Explorer and the taskbar. Line numbers are of nvda/source/appModules.
+
+applications = ["explorer"]
+
+# explorer.py 458 to 481. The taskbar, language switcher, Task View and hidden icons are read. NVDA also asks whether this
+# is Windows 11; Verbatim runs on nothing older.
+[[window-rules]]
+id = "shell-windows-use-uia"
+[window-rules.match]
+top-level-window-class = ["Shell_TrayWnd", "Shell_InputSwitchTopLevelWindow", "XamlExplorerHostIslandWindow", "TopLevelWindowForOverflowXamlIsland"]
+not.raw-window-class = "Start"
+[window-rules.action]
+read-with = "uia"

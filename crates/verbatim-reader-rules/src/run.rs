@@ -11,7 +11,9 @@ use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::Named;
 use verbatim_protocol::peer::batch::{Batch, Done, Op, PointOf, StepOutcome, StepPlace};
 use verbatim_protocol::peer::{Failure, Id, NamesIds, RequestNumber, Time};
-use verbatim_rule_types::{ListenerRules, RulesGeneration, WindowRules};
+use verbatim_rule_types::{
+    Applications, ListenerRules, ProgramName, RulesGeneration, WindowRule, WindowRules,
+};
 
 use crate::event::Programs;
 use crate::node::AnswerPrograms;
@@ -71,6 +73,34 @@ impl HeldRules {
             Self::Listener(rules) => rules.generation,
             Self::Outpost(rules) => rules.generation,
         }
+    }
+
+    /// Whether some of its rules on windows are for programs it is to be told
+    /// from: an outpost's were narrowed to its own as they were sent.
+    pub(crate) fn names_programs(&self) -> bool {
+        match self {
+            Self::Listener(rules) => {
+                let mut rules = rules.windows.iter();
+                rules.any(|rule| rule.programs != Applications::Any)
+            }
+            Self::Outpost(_) => false,
+        }
+    }
+
+    /// The rules on a window of the program `name`, in their order.
+    pub(crate) fn windows<'r>(
+        &'r self,
+        name: Option<&'r ProgramName>,
+    ) -> impl Iterator<Item = &'r WindowRule> + Clone {
+        let (listeners, outposts) = match self {
+            Self::Listener(rules) => (rules.windows.as_slice(), [].as_slice()),
+            Self::Outpost(rules) => ([].as_slice(), rules.rules.as_slice()),
+        };
+        let listeners = listeners
+            .iter()
+            .filter(move |rule| rule.programs.include(name));
+        let listeners = listeners.map(|rule| &rule.rule.rule);
+        listeners.chain(outposts.iter().map(|rule| &rule.rule))
     }
 }
 

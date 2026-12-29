@@ -3,7 +3,7 @@
 use super::{ObjectSays, OfObject};
 use crate::platform::{Apis, Call, Field, Value};
 use crate::values::msaa_values::ROLE_MENU_ITEM;
-use crate::values::{Msaa, beside, facts};
+use crate::values::{Msaa, beside, seen};
 use verbatim_model::Role;
 use verbatim_model::property::props;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
@@ -69,8 +69,8 @@ impl<P: Apis> Msaa<'_, P> {
         // One that failed is 0 (1046 to 1061), no list's item, and leaves an
         // `IAccessible2` object its own place.
         let role = beside(self.role_field())?;
-        let facts = facts(self.platform, self.window)?;
-        let class = facts.class.name().map(verbatim_window_classes::normalize);
+        let window = seen(self.platform, self.window)?;
+        let class = window.class().name();
         let list_item = match role {
             Some(role) if class == Some("SysListView32") => LIST_VIEW_ROLES.contains(&role),
             Some(LIST_ITEM) => matches!(class, Some("ATL:SysListView32" | "TPTShellList")),

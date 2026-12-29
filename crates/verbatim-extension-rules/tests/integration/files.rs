@@ -201,7 +201,7 @@ fn every_rule_for_nvdas_corrections_loads() {
     let (_, rules) = ported();
     // As the folder's readme counts them, so that a folder read wrongly
     // does not pass. The count falls as rules move into built-in modules.
-    assert_eq!(rules, 274);
+    assert_eq!(rules, 263);
 }
 
 /// The modules that ship are written as the rest are. That each loads in the

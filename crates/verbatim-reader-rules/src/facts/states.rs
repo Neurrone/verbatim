@@ -5,9 +5,7 @@ use crate::platform::{Apis, Call, CallbackApis, Platform, Value};
 use crate::values::roles::{
     IA2_STATE_DEFUNCT, role_of_msaa, states_of_ia2, states_of_msaa, transform_role_states,
 };
-use crate::values::{
-    Cached, Msaa, Plain, PlainField, Uia, answered, beside, facts, number_of, uia,
-};
+use crate::values::{Cached, Msaa, Plain, PlainField, Uia, answered, beside, number_of, seen, uia};
 use verbatim_model::property::props;
 use verbatim_model::{Role, State, StateSet};
 use verbatim_windows_calls::api::Witnessed;
@@ -297,9 +295,12 @@ impl<P: Apis> Msaa<'_, P> {
         if !self.is_client()? {
             return Ok(false);
         }
-        let facts = facts(self.platform, self.window)?;
-        let class = facts.class.name().map(verbatim_window_classes::normalize);
-        Ok(class.is_some_and(|class| EDITS.contains(&class)) && facts.style.multiline())
+        let window = seen(self.platform, self.window)?;
+        let is_edit = window
+            .class()
+            .name()
+            .is_some_and(|class| EDITS.contains(&class));
+        Ok(is_edit && window.now.style.multiline())
     }
 
     /// Whether this is a list whose window's style lets several of its items be
@@ -315,13 +316,13 @@ impl<P: Apis> Msaa<'_, P> {
         let Some(role @ (LIST | GROUPING)) = beside(self.role_field())? else {
             return Ok(false);
         };
-        let facts = facts(self.platform, self.window)?;
-        Ok(
-            match facts.class.name().map(verbatim_window_classes::normalize) {
-                Some("SysListView32") => facts.style.list_view_takes_several(),
-                _ => role == LIST && facts.style.list_box_takes_several(),
-            },
-        )
+        let window = seen(self.platform, self.window)?;
+        let style = window.now.style;
+        Ok(if window.class().is("SysListView32") {
+            style.list_view_takes_several()
+        } else {
+            role == LIST && style.list_box_takes_several()
+        })
     }
 }
 

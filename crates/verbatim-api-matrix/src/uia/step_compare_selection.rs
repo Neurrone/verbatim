@@ -105,7 +105,7 @@ fn hang() {
                 None,
                 batch(steps),
                 TRACE,
-                verbatim_protocol::peer::fixtures::held_rules(),
+                crate::common::rules::held_rules(),
             ))
         };
         let at = match run(steps(1, vec![caret(subject.clone())])) {

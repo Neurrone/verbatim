@@ -19,12 +19,14 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 serde_json.workspace = true
 verbatim-agent.workspace = true
 verbatim-log.workspace = true
+verbatim-extension-rules.workspace = true
 verbatim-model.workspace = true
 verbatim-ia2.workspace = true
 verbatim-input = { workspace = true, features = ["fixtures"] }
 verbatim-input-windows.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-reader-rules.workspace = true
+verbatim-rule-types.workspace = true
 verbatim-scenario-replay.workspace = true
 verbatim-test-log.workspace = true
 verbatim-test-temp.workspace = true

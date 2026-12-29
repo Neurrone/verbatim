@@ -117,7 +117,7 @@ impl Reader {
             None,
             batch(steps),
             verbatim_protocol::peer::fixtures::TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
+            crate::common::rules::held_rules(),
         ));
         match self.worker.run(job).0 {
             Outcome::Ran(run) => run.finish(),

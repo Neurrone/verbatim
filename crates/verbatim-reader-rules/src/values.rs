@@ -12,9 +12,10 @@ use crate::answers::windows::thread_focus;
 use crate::api_reads::{MsaaRead, WindowRead, cached_read, msaa_read, plain_row, uia_read};
 use crate::facts::PlainRule;
 use crate::facts::header_text::Headers;
+use crate::node::AnswerPrograms;
 use crate::platform::{
     Access, Ancestor, Apis, Call, CallError, CallErrorExt as _, CallbackApis, GoneBy, MsaaObject,
-    PlainFacts, Platform, Read, Value, WindowNow, Windows,
+    PlainFacts, Platform, Read, SeenWindow, Value, WindowNow, Windows,
 };
 use ::verbatim_log::{self as log};
 use verbatim_log::Category;
@@ -346,19 +347,17 @@ pub(crate) enum PlainField {
 // `DisplayModelEditableText` (149 to 157; `docs/parity/focus-events.md`,
 // "Reads of the focus NVDA makes itself").
 fn plain_field<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<PlainField> {
-    let Some(facts) = platform.window(window)? else {
+    let Some(seen) = platform.seen_window(&mut AnswerPrograms::default(), window)? else {
         return Ok(PlainField::NoField);
     };
-    Ok(
-        match facts.class.name().map(verbatim_window_classes::normalize) {
-            Some(
-                "Edit" | "RichEdit" | "RichEdit20" | "REComboBox20W" | "RICHEDIT50W" | "AkelEditW"
-                | "AkelEditA",
-            ) => PlainField::Edit,
-            Some("Scintilla" | "TScintilla") => PlainField::Scintilla,
-            _ => PlainField::NoField,
-        },
-    )
+    Ok(match seen.class().name() {
+        Some(
+            "Edit" | "RichEdit" | "RichEdit20" | "REComboBox20W" | "RICHEDIT50W" | "AkelEditW"
+            | "AkelEditA",
+        ) => PlainField::Edit,
+        Some("Scintilla" | "TScintilla") => PlainField::Scintilla,
+        _ => PlainField::NoField,
+    })
 }
 
 /// The properties `set` of a UI Automation element from its cache, as an
@@ -630,6 +629,19 @@ pub(crate) fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<
         .ok_or(CallError::Gone(GoneBy::Check))
 }
 
+/// `window` with the class it is seen as, for a read that holds no answer's
+/// programs: one of an outpost's, whose rules are for its program already, so
+/// that none is read. The listener's would read the window's at each.
+///
+/// # Errors
+///
+/// As [`facts`]'s.
+pub(crate) fn seen<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<SeenWindow> {
+    platform
+        .seen_window(&mut AnswerPrograms::default(), window)?
+        .ok_or(CallError::Gone(GoneBy::Check))
+}
+
 /// The class name of `window`'s `ancestor`, its parent or its top-level
 /// window, `None` when it has none, or that has gone. The desktop is its own
 /// top-level window, as [`top`] says for an event's window.
@@ -694,7 +706,10 @@ fn read_window<P: Apis>(
             Some(PropertyValue::Flag(focus == Some(window)))
         }
         // A window gone has no probe, and fails the read.
-        WindowRead::Provider => Some(PropertyValue::Probe(crate::node::probe(platform, window)?)),
+        WindowRead::Provider => {
+            let window = seen(platform, window)?;
+            Some(PropertyValue::Probe(crate::node::probe(platform, &window)?))
+        }
     })
 }
 

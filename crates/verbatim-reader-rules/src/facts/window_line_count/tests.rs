@@ -84,9 +84,7 @@ fn a_client_whose_caret_blinks_in_it_is_asked_its_lines() {
         let mut platform = scripted();
         platform.world().object_ids(el("o"), ids);
         if ids.event.is_some_and(|ids| ids.object == -4) {
-            for _ in 0..2 {
-                (platform.world()).window(WINDOW, Some(facts(class, true)));
-            }
+            (platform.world()).window(WINDOW, Some(facts(class, true)));
         }
         script(platform.world());
         let read = msaa(&mut platform, &[PropertyId::WindowLineCount]);
@@ -121,14 +119,12 @@ fn a_client_whose_caret_blinks_in_it_is_asked_its_lines() {
 }
 
 /// A client whose window goes during the read is gone, which is no window without
-/// lines: at each of the two reads of the window's class, and as it is sent its
-/// message.
+/// lines: as the window is read, and as it is sent its message.
 #[test]
 fn a_client_whose_window_goes_as_its_lines_are_asked_is_gone() {
     use verbatim_windows_calls::api::msaa::IntegerMessage::LineCount;
     let drawn = || Some(facts("Drawn", true));
-    let at_its_message: &[Option<_>] = &[drawn(), drawn()];
-    for windows in [&[None][..], &[drawn(), None], at_its_message] {
+    for window in [None, drawn()] {
         let mut platform = scripted();
         let client = MsaaIds {
             window: WINDOW,
@@ -140,10 +136,8 @@ fn a_client_whose_window_goes_as_its_lines_are_asked_is_gone() {
             held_child: 0,
         };
         platform.world().object_ids(el("o"), ids);
-        for window in windows {
-            platform.world().window(WINDOW, window.clone());
-        }
-        if windows.iter().all(Option::is_some) {
+        platform.world().window(WINDOW, window.clone());
+        if window.is_some() {
             let gone = Err::<i64, _>(CallError::Gone(GoneBy::Check));
             (platform.world())
                 .blinking_caret(facts("", true).thread, Some(WINDOW))

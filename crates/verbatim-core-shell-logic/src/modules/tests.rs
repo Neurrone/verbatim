@@ -197,24 +197,23 @@ fn names_that_differ_by_case_are_both_refused() {
     );
 }
 
-/// Core judges no rule yet, so a module with one is refused; the same file
-/// loads once what it needs is supported.
+/// Nothing in Core reads Windows' build yet, so a module with a rule that asks
+/// it is refused; the same file loads once what it needs is supported.
 #[test]
 fn a_rule_is_refused_until_core_supports_it() {
     let text = "applications = \"any\"\n[[window-rules]]\nid = \"a\"\n[window-rules.match]\n\
-                window-class = \"b\"\n[window-rules.action]\nread-with = \"uia\"\n";
+                window-class = \"b\"\nwindows-build.at-least = 22000\n[window-rules.action]\nread-with = \"uia\"\n";
     let folders = vec![ModuleFolder {
         name: Utf16::from("Module"),
         file: ModuleFile::Text(text.to_owned()),
     }];
     let not_yet = "is not supported by this version of Verbatim yet";
     let today = LoadedModules::Listed(folders.clone().into());
-    let reasons = ["action.read-with", "match.window-class"];
-    let reasons = reasons.map(|key| format!("rule \"a\": {key}: {not_yet}"));
-    assert_eq!(outcomes(&today), [("Module", reasons.to_vec())]);
+    let reason = format!("rule \"a\": match.windows-build: {not_yet}");
+    assert_eq!(outcomes(&today), [("Module", vec![reason])]);
     let judges = Judges {
         actions: Action::all().collect(),
-        facts: [Fact::WindowClass].into(),
+        facts: [Fact::WindowClass, Fact::WindowsBuild].into(),
         ..Judges::default()
     };
     let supported = Supported {

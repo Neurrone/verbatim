@@ -126,7 +126,7 @@ fn hang() {
             None,
             batch(steps),
             TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
+            crate::common::rules::held_rules(),
         ))
     };
     let (held, outcome) = abandoned(&mut app, Child::Notes, |run, _| {

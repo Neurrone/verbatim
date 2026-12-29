@@ -275,16 +275,6 @@ raw-window-class = "ApplicationFrameWindow"
 [file.window-rules.action]
 read-with = "uia"
 
-# explorer.py 458 to 481. The taskbar, language switcher, Task View and hidden icons are read. NVDA also asks whether this
-# is Windows 11; Verbatim runs on nothing older.
-[[file.window-rules]]
-id = "shell-windows-use-uia"
-[file.window-rules.match]
-top-level-window-class = ["Shell_TrayWnd", "Shell_InputSwitchTopLevelWindow", "XamlExplorerHostIslandWindow", "TopLevelWindowForOverflowXamlIsland"]
-not.raw-window-class = "Start"
-[file.window-rules.action]
-read-with = "uia"
-
 # explorer.py 519 to 550. Snapping a window with the keyboard is told from any program. NVDA never stops earlier speech
 # for it; here a notification marked most recent does, as any other.
 [[file.event-rules]]

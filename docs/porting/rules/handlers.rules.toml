@@ -98,31 +98,3 @@ kind = "any"
 raw-window-class = "MSNHiddenWindowClass"
 [file.event-rules.action]
 event = "refuse"
-
-# UIAHandler/__init__.py 96 to 107. WinUI 3 windows and Windows Terminal can be read.
-# ("RAIL_WINDOW" is Application Guard, gone from Windows 11 since 24H2.)
-[[file.window-rules]]
-id = "windows-read-by-uia"
-[file.window-rules.match]
-window-class = ["RAIL_WINDOW", "Microsoft.UI.Content.DesktopChildSiteBridge", "CASCADIA_HOSTING_WINDOW_CLASS"]
-[file.window-rules.action]
-read-with = "uia"
-
-# UIAHandler/__init__.py 109 to 133. These controls report less, or wrongly, through UI Automation.
-[[file.window-rules]]
-id = "windows-read-by-msaa"
-[file.window-rules.match]
-window-class = ["Microsoft.IME.CandidateWindow.View", "SysTreeView32", "WuDuiListView", "ComboBox", "msctls_progress32", "msctls_trackbar32", "Edit", "CommonPlacesWrapperWndClass", "SysMonthCal32", "SUPERGRID", "RichEdit", "RichEdit20", "RICHEDIT50W", "Button", "FoxitDocWnd", "MozillaWindowClass", "MozillaDropShadowWindowClass", "MozillaDialogClass", "MozillaContentWindowClass"]
-[file.window-rules.action]
-read-with = "msaa"
-
-# UIAHandler/__init__.py 1349 to 1360, utils.py 462. List views are read through MSAA, but Windows Forms'
-# own, if they have a UI Automation provider, through that, or their items could not be reached. NVDA asks the
-# element's framework; the real window class finds the same lists.
-[[file.window-rules]]
-id = "list-views-by-msaa"
-[file.window-rules.match]
-window-class = "SysListView32"
-not.raw-window-class.prefix = "WindowsForms"
-[file.window-rules.action]
-read-with = "msaa"

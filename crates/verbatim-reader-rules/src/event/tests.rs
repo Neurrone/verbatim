@@ -57,7 +57,7 @@ fn checked(
         Said::Focus
     };
     let check = EventCheck {
-        rules: std::sync::Arc::new(verbatim_protocol::peer::fixtures::rules()),
+        rules: crate::scripted::rules::listener_rules(),
         about: About {
             said,
             process: Pid::of::<8120>(),
@@ -176,7 +176,7 @@ fn focus_checked_with(
     }
     more(world);
     let check = EventCheck {
-        rules: std::sync::Arc::new(verbatim_protocol::peer::fixtures::rules()),
+        rules: crate::scripted::rules::listener_rules(),
         about: About {
             said: Said::Focus,
             process: Pid::of::<8120>(),
@@ -480,4 +480,116 @@ fn an_acceptance_reads_each_window_once() {
             [first.clone(), first.clone(), first.clone(), first]
         );
     }
+}
+
+/// The calls of a focus's check, all told, those that read its window's class,
+/// and those that read a program. The rules add none, though those of one
+/// program are among them: the program's name came with the event, or is what
+/// the check reads to place the element, by the four calls of one read. Only a
+/// window of Explorer has its top-level window read as well. The class is worked
+/// out once, so its reads are the judging's, the probe's, the acceptance's and
+/// the placing's; a window that a rule says how to read has no probe.
+#[test]
+fn a_focus_is_checked_with_no_call_for_the_rules() {
+    use crate::platform::{Ancestor, WindowNow};
+    use crate::scripted::rules::{FOR_EVERY_PROGRAM, listener_rules_of};
+    use crate::scripted::window_now;
+    use verbatim_model::WindowHandle;
+    use verbatim_model::class::Class;
+    use verbatim_model::objects::ProviderAnswer;
+    use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
+
+    const OF_ANOTHER: &str = r#"
+applications = ["explorer"]
+[[window-rules]]
+id = "taskbar"
+[window-rules.match]
+top-level-window-class = "Shell_TrayWnd"
+[window-rules.action]
+read-with = "uia"
+"#;
+    let own = Pid::of::<8120>();
+    // The event's own program, whose name came with it, or another's window.
+    let checked = |class: &str, provider: Option<ProviderAnswer>, named: Option<&str>| {
+        let program = if named.is_some() {
+            Pid::of::<9000>()
+        } else {
+            own
+        };
+        let (window, top) = (WindowHandle::of::<31>(), WindowHandle::of::<30>());
+        let mut script = scripted();
+        let world = script.world();
+        world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
+        for (window, class) in [(window, class), (top, "Notepad")] {
+            let facts = WindowNow {
+                class: Class::of(class),
+                program,
+                ..window_now()
+            };
+            world.window(window, Some(facts));
+            world.ancestor(window, Ancestor::RootOwner, Some(top));
+        }
+        world.ancestor(window, Ancestor::Root, Some(top));
+        world.ancestor(window, Ancestor::Parent, Some(top));
+        world.desktop(Some(WindowHandle::of::<10>()));
+        world.foreground(Some(top));
+        world.foreground_thread(None);
+        if let Some(name) = named {
+            let run = ProcessRun {
+                pid: program,
+                created: 1,
+            };
+            let read = Program {
+                key: ProcessKey::Run(run),
+                name: AppName::of(name),
+            };
+            world.program(program, Some(read));
+        }
+        if let Some(provider) = provider {
+            world.now(Time(0));
+            world.provider(window, Ok::<_, CallError>(provider));
+        }
+        world.current(
+            el("sender"),
+            uia::HAS_KEYBOARD_FOCUS,
+            Access::DefaultIfLacking,
+            Ok(Value::Bool(true)),
+        );
+        let check = EventCheck {
+            rules: listener_rules_of(&[FOR_EVERY_PROGRAM, OF_ANOTHER]),
+            about: About {
+                said: Said::Focus,
+                process: own,
+                program: None,
+                at: Time(0),
+                hung: None,
+                cached: Cached::new(PropertyReads::default()).unwrap(),
+                trace: verbatim_protocol::peer::fixtures::TRACE,
+            },
+            element: UnopenedElement::of::<Apis>(el("sender")),
+            runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
+            probes: BTreeMap::new(),
+        };
+        let found = check.run(&mut script, &Names::new(), &MayBlock);
+        assert_eq!(found.probe.is_some(), provider.is_some(), "{class}");
+        let made = script.world().made();
+        let count = |name: &str| made.iter().filter(|call| call.contains(name)).count();
+        (
+            made.len(),
+            count("windows class_name\",31"),
+            count("process "),
+        )
+    };
+    let uia = Some(ProviderAnswer::Provider);
+    let none = Some(ProviderAnswer::NoProvider);
+    assert_eq!(
+        [
+            checked("Fruit", none, None),
+            checked("Fruit", none, Some("notepad")),
+            checked("Fruit", none, Some("explorer")),
+            checked("TEdit", None, None),
+            checked("RichEditD2DPT", uia, None),
+        ],
+        [(48, 4, 0), (52, 4, 4), (60, 4, 4), (40, 3, 0), (48, 4, 0)]
+    );
 }

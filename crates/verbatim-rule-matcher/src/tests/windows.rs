@@ -52,6 +52,19 @@ fn seen(rules: &[WindowRule], class: &str) -> Option<String> {
     }
 }
 
+/// The interface of a window whose class is judged first, as a caller judges it.
+fn judged_backend(
+    judge: &WindowJudge<'_, std::slice::Iter<'_, WindowRule>>,
+    window: RawWindow<'_>,
+    parent: Near<'_>,
+    top_level: Near<'_>,
+) -> WindowOutcome<Option<Backend>> {
+    match judge.seen(window) {
+        WindowOutcome::Judged(seen) => judge.backend(window, &seen, parent, top_level),
+        WindowOutcome::Open(open) => WindowOutcome::Open(open),
+    }
+}
+
 /// The real name's own renaming, or else a part of it renamed once.
 #[test]
 fn a_class_is_unwrapped_once_and_then_renamed_once() {
@@ -91,8 +104,12 @@ fn ui_automation_is_chosen_before_msaa_whichever_rule_is_first() {
         ("Other", None),
         ("", None),
     ] {
-        let chosen =
-            judge(&rules, None).backend(raw(&Name::of(class), 0), Near::NotAsked, Near::NotAsked);
+        let chosen = judged_backend(
+            &judge(&rules, None),
+            raw(&Name::of(class), 0),
+            Near::NotAsked,
+            Near::NotAsked,
+        );
         assert_eq!(chosen, WindowOutcome::Judged(backend), "{class}");
     }
 }
@@ -125,7 +142,7 @@ fn a_window_near_is_asked_for_only_where_a_rule_needs_it() {
             version: false,
         })
     };
-    let ask = |class, parent, top| judge.backend(raw(class, 0), parent, top);
+    let ask = |class, parent, top| judged_backend(&judge, raw(class, 0), parent, top);
     assert_eq!(
         ask(&start, Near::NotAsked, Near::NotAsked),
         WindowOutcome::Judged(None)
@@ -171,7 +188,12 @@ fn the_version_is_asked_for_only_where_the_rest_of_a_rule_holds() {
     ]);
     let (host, other) = (Name::of("Host"), Name::of("Other"));
     let ask = |class, version| {
-        judge(&rules, version).backend(raw(class, 0), Near::NotAsked, Near::NotAsked)
+        judged_backend(
+            &judge(&rules, version),
+            raw(class, 0),
+            Near::NotAsked,
+            Near::NotAsked,
+        )
     };
     assert_eq!(ask(&other, None), WindowOutcome::Judged(None));
     let version = OpenWindow {

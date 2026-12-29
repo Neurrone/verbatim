@@ -1,7 +1,7 @@
 //! Each property's value read from an MSAA object.
 
 use super::roles::role_of_msaa;
-use super::{facts, read_window, rect};
+use super::{read_window, rect, seen};
 use crate::api_reads::{Ia2Read, MsaaRead, ia2_read, msaa_read};
 use crate::facts::place::Place;
 use crate::platform::{
@@ -63,11 +63,8 @@ impl<P: Apis> Msaa<'_, P> {
         if !matches!(role, Some(ROLE_OUTLINE_ITEM | ROLE_MENU_ITEM)) {
             return Ok(false);
         }
-        let facts = facts(self.platform, self.window)?;
-        Ok(facts
-            .class
-            .name()
-            .is_some_and(verbatim_window_classes::is_tree_view))
+        let window = seen(self.platform, self.window)?;
+        Ok(verbatim_window_classes::is_tree_view(window.class()))
     }
 
     /// The role judged beside another field: a failed `accRole` is none,

@@ -189,16 +189,20 @@ fn a_workers_arena_restores_to_the_same_bytes() {
         held_child: 3,
     };
     let msaa = MsaaObject::held(id(2), held, b"identity".to_vec());
+    let real = |class: &str| crate::platform::RealClass {
+        class: verbatim_model::class::Class::of(class),
+        control_id: 7,
+    };
     let kept = [
         Held::Object(HeldObject::Node(Node::lent(id(1), window(3)))),
         Held::Object(HeldObject::Node(Node::read(
             Object::Msaa(msaa),
             window(4),
-            "Button".to_owned(),
+            real("Button"),
         ))),
         Held::Object(HeldObject::Window(WindowNode {
             window: window(5),
-            class: "Edit".to_owned(),
+            class: real("Edit"),
         })),
         Held::Object(HeldObject::Plain(window(6))),
         Held::Point {
