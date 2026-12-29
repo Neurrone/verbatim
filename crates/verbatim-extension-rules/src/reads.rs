@@ -116,7 +116,7 @@ fn is_known(of: &Place, used: Used, moment: Moment) -> bool {
 }
 
 /// What Core takes from its record of a control in the focus's ancestry, the
-/// focus included (`FocusRead` in Core's `features.rs`). The rest of that
+/// focus included (`FocusRead` in Core's `features/reads.rs`). The rest of that
 /// record may have changed since.
 const fn is_kept(used: Used) -> bool {
     matches!(
@@ -147,7 +147,7 @@ fn is_known_of_own(used: Used, moment: Moment) -> bool {
         // Windows answers for the window.
         Moment::BackendChosen => is_of_window(used),
         Moment::Early(event) | Moment::Arrived(event) => is_carried(event, used),
-        // `CandidateRead` in Core's `features.rs`.
+        // `CandidateRead` in Core's `features/reads.rs`.
         Moment::FocusRead(kind) => {
             let backend = Backend::Msaa;
             is_carried(FocusEvent { backend, kind }.event(), used)
@@ -180,7 +180,7 @@ fn is_known_of_own(used: Used, moment: Moment) -> bool {
 /// event carries.
 fn is_read_at_turn(event: Event, used: Used) -> bool {
     match event {
-        // `FocusedRead` in Core's `features.rs`, with the ancestors.
+        // `FocusedRead` in Core's `features/reads.rs`, with the ancestors.
         Event::Msaa(MsaaKind::Focus | MsaaKind::Foreground | MsaaKind::MenuStart)
         | Event::Uia(UiaKind::Focus | UiaKind::Foreground | UiaKind::MenuStart) => matches!(
             used,

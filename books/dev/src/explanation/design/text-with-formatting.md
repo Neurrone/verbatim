@@ -49,7 +49,7 @@ For the line "Read the news today", where "the news" is a link and "today" is bo
 
 ## What is asked, exactly
 
-- **Of each control,** the property set `TextControl` (`crates/verbatim-core/src/features.rs`): all that speech, braille and an extension's rule may name. So loading an extension changes no recorded call.
+- **Of each control,** the property set `TextControl` (`crates/verbatim-core/src/features/reads.rs`): all that speech, braille and an extension's rule may name. So loading an extension changes no recorded call.
 - **Its window's facts are in the set too,** the window's class and control id and the classes of its parent and top-level windows, because rules match on them and the control's reference holds none. Windows answers them with no call into the application. The window is the control's own, else that of the control around it, else the text's (Claude, 2026-12-25).
 - **The set is the same for every UI Automation text.** Word and the browsers are to get sets of their own, which add to it, so that Notepad's request never changes for them. Core chooses the set, by the kind of the object whose text it is; the reader sees only the list it is sent.
 - **Of the text,** a `FormatSet`, one bit for each setting of NVDA's document formatting that changes what any provider is asked. A source with no such formatting asks nothing and answers `None`, so the set that the settings give is the same for every text. The language is always asked. The theme gives the set, and NVDA's default where the theme has no switch.

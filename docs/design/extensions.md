@@ -17,7 +17,7 @@ Some choices here are recommendations that wait for Dickson. Each is marked "ope
 - **Host:** the contained process that runs guests. An **instance** is one running copy of a module.
 - **Reader:** the listener, which hears events, or an outpost, which reads one application.
 - **Crossing:** a message to another process and its answer. Between Core and a host it takes about a tenth of a millisecond (measured; "Cost").
-- **Common reads:** what Core asks about every focus, ancestor and caret, whatever the application. Dickson approved the list on 2026-12-24. The code lists it: `FocusRead` and `EnteredRead` (`crates/verbatim-core/src/features.rs`), and `UIA_CACHED` for what comes with an event (`crates/verbatim-protocol/src/peer/tell/event_kinds.rs`). An author is not promised what is on it, so a fact can move to a later request (Dickson, 2026-12-25).
+- **Common reads:** what Core asks about every focus, ancestor and caret, whatever the application. Dickson approved the list on 2026-12-24. The code lists it: `FocusRead` and `EnteredRead` (`crates/verbatim-core/src/features/reads.rs`), and `UIA_CACHED` for what comes with an event (`crates/verbatim-protocol/src/peer/tell/event_kinds.rs`). An author is not promised what is on it, so a fact can move to a later request (Dickson, 2026-12-25).
 - **Any-application module**: one whose rules match a framework or control class in every program.
 - **Refuse:** the event never happened. For a focus, it never becomes the focus.
 - **Silent:** the focus moves, but Verbatim leaves out the control's own announcement, in speech and braille or in speech alone.
