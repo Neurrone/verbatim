@@ -26,7 +26,7 @@ use super::rig::Rig;
 use super::{APP, work};
 use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Nothing, Woke};
-use crate::{AppOutpost, Cx, Decision, GaveUp, Input, Peer, WorkFailed};
+use crate::{AppOutpost, Cx, GaveUp, Input, Peer, WorkFailed};
 use verbatim_protocol::peer::fixtures::Of;
 
 pub(super) use records::watch_node;
@@ -304,8 +304,7 @@ fn a_caret_watch_asked_behind_a_command_is_never_sent() {
     unheld(&mut rig, says("later")).nothing();
     let did = ["keys held 1", "say Withdrawn", "say later"];
     assert_eq!(rig.answer(APP, caret_read()), did);
-    let aborted = Decision::Aborted(fixtures::request(11));
-    assert_eq!(rig.decided(), rig.lines(&[aborted]));
+    assert_eq!(rig.decided(), ["aborted a request never sent"]);
 }
 
 /// The question is no watch, so the waiting command does not end it.

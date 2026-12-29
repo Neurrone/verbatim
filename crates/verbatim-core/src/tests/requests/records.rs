@@ -126,7 +126,10 @@ fn a_watchs_ending_alone_is_logged_as_one() {
     let told = format!("{:?}", rig.reducer.core().features.probe.told());
     assert_eq!(
         told,
-        r#"[Happened { kind: UiaPropertyChanged, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(4))") }]"#
+        format!(
+            "[Happened {{ kind: UiaPropertyChanged, to: Some(\"Id {{ keeper: Root, number: 7 }} of {:?}\") }}]",
+            rig.generation(APP)
+        )
     );
     assert_eq!(rig.decided(), [""; 0]);
     rig.answer(APP, Outcome::Ended).nothing();

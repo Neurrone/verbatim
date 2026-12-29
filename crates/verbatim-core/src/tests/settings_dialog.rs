@@ -4,7 +4,7 @@
 use std::num::NonZeroU64;
 
 use verbatim_model::synth::Setting;
-use verbatim_model::{GestureId, KeySeq, OutputDevice};
+use verbatim_model::{GestureId, KeySeq};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::ConfigValue::{self, Flag, Integer};
 use verbatim_settings::dialog::{
@@ -216,22 +216,15 @@ fn text(text: &str) -> ConfigValue {
     ConfigValue::Text(text.to_owned())
 }
 
-/// The audio thread's answer to `request`, and what its job does.
-pub(super) fn device_answered(rig: &mut Rig, request: u64, opened: bool) -> Did {
-    let request = verbatim_protocol::peer::fixtures::request(request);
+/// The audio thread's answer to the last ask for a device, and what its job does.
+pub(super) fn device_answered(rig: &mut Rig, opened: bool) -> Did {
+    let request = rig.device_asked.expect("a device was asked for");
     rig.step(Input::Posted(Posted::DeviceOpened { request, opened }))
         .nothing();
     rig.pass(PUMP_MAX_DELAY)
 }
 
-/// What the request numbered `request` has the audio thread do: open the device `named`.
-fn opens_device(request: u64, named: &str) -> String {
-    let request = verbatim_protocol::peer::fixtures::request(request);
-    let device = OutputDevice::Chosen(named.to_owned());
-    audio(ToAudio::OpenDevice { request, device })
-}
-
-/// A rig whose keep 1 names the audio device "speakers", asked for as request 9.
+/// A rig whose keep 1 names the audio device "speakers".
 pub(super) fn a_device_is_out() -> Rig {
     let mut rig = runs(None, &[], &AT_START);
     let named = [
@@ -239,7 +232,7 @@ pub(super) fn a_device_is_out() -> Rig {
         (DEVICE, text("speakers")),
     ];
     let did = keeps(&mut rig, 1, &named);
-    assert_eq!(did, ["save", &opens_device(9, "speakers")]);
+    assert_eq!(did, ["save", r#"open device Chosen("speakers")"#]);
     rig
 }
 
@@ -263,7 +256,7 @@ fn a_device_is_written_only_once_it_opened() {
     assert_eq!(rig.saved[0].audio.sound_volume.get(), 40);
     assert_eq!(devices_saved(&rig), ["default"]);
     assert_eq!(device(&mut rig), "default");
-    assert_eq!(device_answered(&mut rig, 9, true), ["save for 1"]);
+    assert_eq!(device_answered(&mut rig, true), ["save for 1"]);
     assert_eq!(devices_saved(&rig), ["default", "speakers"]);
     assert_eq!(
         saver_says(&mut rig, &[1], SaveOutcome::Written),
@@ -286,7 +279,7 @@ fn a_device_that_does_not_open_is_never_written() {
         (SaveOutcome::Failed(SaveFailure::Denied), ", not saved"),
     ] {
         let mut rig = a_device_is_out();
-        let did = device_answered(&mut rig, 9, false);
+        let did = device_answered(&mut rig, false);
         assert_eq!(did, [format!("save for 1, {could_not}")]);
         assert_eq!(rig.decided(), [format!("refused change 1: {could_not}")]);
         let did = saver_says_of_device(&mut rig, 1, written);
@@ -317,13 +310,13 @@ fn a_device_named_while_one_is_out_is_refused_alone() {
         assert_eq!(rig.decided(), [format!("refused change 2: {refused}")]);
         assert!(!file(&mut rig).reader.follow_caret);
         assert_eq!(devices_saved(&rig), ["default"; 2]);
-        assert_eq!(device_answered(&mut rig, 9, true), ["save for 1"]);
+        assert_eq!(device_answered(&mut rig, true), ["save for 1"]);
         assert_eq!(devices_saved(&rig), ["default", "default", "speakers"]);
-        device_answered(&mut rig, 9, false).nothing();
-        assert_eq!(rig.decided(), ["late a request never sent"]);
+        device_answered(&mut rig, false).nothing();
+        assert_eq!(rig.decided(), ["late device 1"]);
         // Nothing is out any more.
         let did = keeps(&mut rig, 3, &[(DEVICE, text("headset"))]);
-        assert_eq!(did, ["save", &opens_device(10, "headset")]);
+        assert_eq!(did, ["save", r#"open device Chosen("headset")"#]);
     }
 }
 

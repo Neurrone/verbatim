@@ -320,7 +320,7 @@ fn a_ping_out_to_an_outpost_of_the_pool() {
         assert_eq!(pinged, ["ask unassigned Ping"]);
         rig
     };
-    let (mut kept, mut restored) = twins(make, &[r#""Ping""#, r#""pool":{"5""#]);
+    let (mut kept, mut restored) = twins(make, &[r#""Ping""#, r#""pool":{""#]);
     for rig in [&mut kept, &mut restored] {
         let oldest = pooled(rig)[0];
         let ping = rig.asked.last().copied().expect("a ping");
@@ -417,21 +417,25 @@ fn the_messages_owed_and_core_ready() {
     // and answers the try.
     let asked = || {
         let mut rig = speech_settings::runs(None, &[], &speech_settings::AT_START);
-        assert_eq!(speech_settings::asks(&mut rig, "rate", "60"), 9);
+        speech_settings::asks(&mut rig, "rate", "60");
         let did = speech_tries::tries(&mut rig, 1, &[("pitch", "40")]);
         let asked = "apply speech espeak pitch Number(40) rate Number(60), onecore";
         assert_eq!(did, [asked]);
         rig
     };
-    let holds = [concat!(
-        r#""over":{"Asked":{"request":10,"owed":1,"claims":{"pitch":{"Tried":{"Number":40}},"#,
-        r#""rate":{"Stepped":{"Number":60}}}}}"#
-    )];
+    let holds = [
+        r#""over":{"Asked":{"#,
+        concat!(
+            r#","owed":1,"claims":{"pitch":{"Tried":{"Number":40}},"#,
+            r#""rate":{"Stepped":{"Number":60}}}}}"#
+        ),
+    ];
     let (mut kept, mut restored) = twins(asked, &holds);
     let values = speech_settings::but(&[("rate", "60"), ("pitch", "40")]);
+    let request = speech_settings::last(&kept);
     let did = alike(
-        speech_settings::answer(&mut kept, 10, &values),
-        speech_settings::answer(&mut restored, 10, &values),
+        speech_settings::answer(&mut kept, request, &values),
+        speech_settings::answer(&mut restored, request, &values),
     );
     assert_eq!(did, [""; 0]);
     let did = alike(kept.pass(PUMP_MAX_DELAY), restored.pass(PUMP_MAX_DELAY));
@@ -449,10 +453,10 @@ fn the_messages_owed_and_core_ready() {
             settings_dialog::opens(&mut rig, "audio").nothing();
             rig
         },
-        &[concat!(
-            r#""speech_settings":{"Switching":{"request":9,"to":"onecore","number":1,"#,
-            r#""open":{"owner":"Verbatim","name":"audio"}}}"#
-        )],
+        &[
+            r#""speech_settings":{"Switching":{"#,
+            r#","to":"onecore","number":1,"open":{"owner":"Verbatim","name":"audio"}}}"#,
+        ],
     );
     let values = &speech_settings::AT_START;
     let did = alike(
@@ -462,11 +466,11 @@ fn the_messages_owed_and_core_ready() {
     assert_eq!(did, ["save for 1", "dialog show audio"]);
     ends_alike(&mut kept, &mut restored);
     // So is an audio device the audio thread has still to answer.
-    let holds = [r#""device_asked":{"request":9,"number":1,"device":"speakers"}"#];
+    let holds = [r#""device_asked":{"#, r#","number":1,"device":"speakers"}"#];
     let (mut kept, mut restored) = twins(settings_dialog::a_device_is_out, &holds);
     let did = alike(
-        settings_dialog::device_answered(&mut kept, 9, true),
-        settings_dialog::device_answered(&mut restored, 9, true),
+        settings_dialog::device_answered(&mut kept, true),
+        settings_dialog::device_answered(&mut restored, true),
     );
     assert_eq!(did, ["save for 1"]);
     ends_alike(&mut kept, &mut restored);

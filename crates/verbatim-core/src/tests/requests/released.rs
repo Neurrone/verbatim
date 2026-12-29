@@ -181,7 +181,9 @@ fn an_ended_readers_element_in_a_record_is_held_of_no_later_run() {
 #[test]
 fn a_readers_own_id_in_a_question_is_a_defect_and_names_nothing() {
     let mut rig = Rig::with(&[APP]);
-    let number = fixtures::request(6);
+    // The probe's ask is the next that Core numbers.
+    let last = rig.reducer.core().last_minted().0;
+    let number = verbatim_protocol::peer::RequestNumber(last.saturating_add(1));
     rig.defects = vec![Defect::Unheld(number)];
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {

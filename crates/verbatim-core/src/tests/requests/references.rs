@@ -58,10 +58,7 @@ fn a_waiting_entrys_ids_are_kept_and_a_replaced_ones_are_not() {
     assert_eq!(rig.kept(Peer::Listener), ids(&[1]));
     rig.tell(EventKind::UiaElementSelected, 2).nothing();
     assert_eq!(rig.kept(Peer::Listener), ids(&[2]));
-    assert_eq!(
-        rig.decided(),
-        ["replaced Listener(PeerGeneration(RequestNumber(2)))"]
-    );
+    assert_eq!(rig.decided(), ["replaced Listener.1"]);
 }
 
 /// Its job goes on, and has a copy until the second read.

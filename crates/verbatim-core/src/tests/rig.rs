@@ -190,6 +190,8 @@ pub(super) struct Rig {
     stepped: Time,
     /// What the shell does of Core's ask for its synthesizers.
     pub(super) synthesizer: Synthesizer,
+    /// The number of the last ask for an audio device.
+    pub(super) device_asked: Option<RequestNumber>,
     /// The number of the last ask for a synthesizer or its values.
     pub(super) speech_asked: Option<RequestNumber>,
     /// What is in use.
@@ -322,12 +324,7 @@ impl Rig {
             WATCHES_OWN,
         ];
         assert_eq!(rig.step(Input::Time), did);
-        let own = Decision::NotOpened(
-            Peer::Outpost(OWN),
-            PeerGeneration(fixtures::request(3)),
-            crate::Unopened::Gone,
-        );
-        assert_eq!(std::mem::take(&mut rig.decisions), [own]);
+        assert_eq!(rig.decided(), ["not opened 7.1 Gone"]);
         rig
     }
 
@@ -501,6 +498,7 @@ impl Rig {
             told: Vec::new(),
             stepped: Time(0),
             synthesizer: Synthesizer::RunsAtOnce,
+            device_asked: None,
             speech_asked: None,
             front: None,
             in_front: Some(crate::machinery::work::FocusWindowRead::Gone),

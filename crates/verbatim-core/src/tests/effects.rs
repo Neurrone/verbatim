@@ -32,7 +32,8 @@ use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
 use crate::probe::{self, Job};
 use crate::{
     AppOutpost, ChildKind, Core, Cx, Decision, Defect, Effect, FocusWindow, GaveUp, Input,
-    Integrity, LaunchTicket, Open, Peer, ShellAct, Speech, StartWindow, Tell, ToChild,
+    Integrity, LaunchTicket, Open, Peer, ShellAct, Speech, StartWindow, Tell, Teller, ToAudio,
+    ToChild,
 };
 
 /// The rules on windows a reader is given, but for the rig's own, by name.
@@ -105,6 +106,11 @@ impl Rig {
                 self.names.works("work", number);
                 self.work = Some(number);
                 format!("held {work:?}")
+            }
+            Effect::Act(ShellAct::Audio(ToAudio::OpenDevice { request, device })) => {
+                self.device_asked = Some(request);
+                self.names.works("device", request);
+                format!("open device {device:?}")
             }
             // Any other is shown as it is, so that a new act has no arm here.
             Effect::Act(act) => format!("{act:?}"),
@@ -554,7 +560,10 @@ pub(super) fn decision(names: &Names, decision: &Decision) -> String {
         Decision::Late(of) => format!("late {}", names.request(*of)),
         Decision::Malformed(by, why) => format!("malformed {} {why:?}", names.child(*by)),
         Decision::Untaken(of) => format!("untaken {}", names.request(*of)),
-        Decision::Replaced(teller) => format!("replaced {teller:?}"),
+        Decision::Replaced(teller) => match teller {
+            Teller::Listener(by) => format!("replaced {}", names.child(*by)),
+            Teller::Follow(of) => format!("replaced watch by {}", names.request(*of)),
+        },
         Decision::WatchEnded(of, end) => format!("watch by {} ended {end:?}", names.request(*of)),
         Decision::Aborted(of) => format!("aborted {}", names.request(*of)),
         Decision::Left(of) => format!("left {}", names.request(*of)),

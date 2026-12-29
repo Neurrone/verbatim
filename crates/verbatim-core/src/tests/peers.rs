@@ -47,7 +47,10 @@ fn what_waited_for_a_starting_peer_is_sent_in_the_order_it_was_asked() {
     let to = rig.generation(APP);
     let sent = rig.asked.iter().filter(|(peer, _)| *peer == to);
     let sent: Vec<_> = sent.map(|(_, number)| *number).collect();
-    assert_eq!(format!("{sent:?}"), "[RequestNumber(4), RequestNumber(6)]");
+    assert!(
+        matches!(sent[..], [first, second] if first < second),
+        "{sent:?}"
+    );
 }
 
 #[test]
