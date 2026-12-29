@@ -76,7 +76,7 @@ impl<'a> Values<'a> {
             Said::Object | Said::ObjectSelectedAlone => {
                 part.is_allowed(reason, text, presented.role)
             }
-            Said::Only(changed) => part.told_by() == Some(changed),
+            Said::Only(changed) => *part == Part::of(changed),
         };
         let mut values = Self {
             presented,
@@ -126,20 +126,38 @@ impl<'a> Values<'a> {
     }
 }
 
-/// What `getPropertiesSpeech` says of a control: a property, or what else has a place
-/// among them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Part {
+/// Makes [`Part`] and [`ORDER`] of one list: each part with a rule here by its name, and
+/// each property said plainly in brackets.
+macro_rules! parts {
+    ($($($part:ident)? $([$plain:ident])?,)+) => {
+        /// What `getPropertiesSpeech` says of a control: a property, or what else has a
+        /// place among them.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(super) enum Part {
+            $($($part,)?)+
+            /// One said unless it is none or empty, of the focus and of each control
+            /// entered on the way to it. One that NVDA says only sometimes has a rule
+            /// here instead: a placeholder, of an empty field alone (`speech/speech.py`
+            /// 834 to 847), an error message, of an invalid entry (730 to 732), or a
+            /// cell's headers, as the row or the column changes (2099 to 2124).
+            Plain(Plain),
+        }
+
+        /// When each is said: the order of `getPropertiesSpeech` (`speech/speech.py`
+        /// 2013 to 2223), but that the level of a tree's or a list's item is said first
+        /// when it is new (its rule, 2191 to 2204).
+        const ORDER: &[Part] = &[
+            $($(Part::$part,)? $(Part::Plain(Plain::$plain),)?)+
+        ];
+    };
+}
+
+parts! {
     Name,
     Role,
     Value,
     States,
-    /// One said unless it is none or empty, of the focus and of each control entered
-    /// on the way to it. One that NVDA says only sometimes has a rule here instead: a
-    /// placeholder, of an empty field alone (`speech/speech.py` 834 to 847), an error
-    /// message, of an invalid entry (730 to 732), or a cell's headers, as the row or
-    /// the column changes (2099 to 2124).
-    Plain(Plain),
+    [Description],
     KeyboardShortcut,
     Position,
     Level,
@@ -164,33 +182,18 @@ impl Part {
         }
     }
 
-    /// The change that says it, and nothing else, as NVDA's change handlers call
-    /// `speakObjectProperties` with that property alone (`NVDAObjects/__init__.py`
-    /// 1341 to 1419); `None` for one that no change says.
-    const fn told_by(self) -> Option<ChangedProperty> {
-        match self {
-            Self::Name => Some(ChangedProperty::Name),
-            Self::Value => Some(ChangedProperty::Value),
-            Self::States => Some(ChangedProperty::States),
-            Self::Plain(Plain::Description) => Some(ChangedProperty::Description),
-            Self::Role | Self::KeyboardShortcut | Self::Position | Self::Level => None,
+    /// What a change of `changed` says, and nothing else, as NVDA's change handlers
+    /// call `speakObjectProperties` with that property alone
+    /// (`NVDAObjects/__init__.py` 1341 to 1419).
+    const fn of(changed: ChangedProperty) -> Self {
+        match changed {
+            ChangedProperty::Name => Self::Name,
+            ChangedProperty::Value => Self::Value,
+            ChangedProperty::States => Self::States,
+            ChangedProperty::Description => Self::Plain(Plain::Description),
         }
     }
 }
-
-/// When each is said: the order of `getPropertiesSpeech` (`speech/speech.py` 2013 to
-/// 2223), but that the level of a tree's or a list's item is said first when it is new
-/// (its rule, 2191 to 2204).
-const ORDER: &[Part] = &[
-    Part::Name,
-    Part::Role,
-    Part::Value,
-    Part::States,
-    Part::Plain(Plain::Description),
-    Part::KeyboardShortcut,
-    Part::Position,
-    Part::Level,
-];
 
 // Each property said plainly has one place.
 const _: () = {
@@ -208,7 +211,7 @@ const _: () = {
         }
         assert!(
             places == 1,
-            "a property that `said_plainly!` lists has no place in `ORDER`, or two"
+            "a property that `said_plainly!` lists has no place in `parts!`, or two"
         );
         rest = after;
     }
