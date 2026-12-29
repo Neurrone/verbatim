@@ -80,7 +80,7 @@ Corrections in code today that have a rule. The code goes in the change that shi
   - the class map and the unwrapping of a class: `windows-forms-class`, `atl-class`, `toolkit-edit-class`, `toolkit-rich-edit-class`, `toolkit-rich-edit-20-class`, `rich-edit-50-class` and `scintilla-class`;
   - the lists: `windows-read-by-uia`, `windows-read-by-msaa` and `shell-windows-use-uia`, the last in Explorer only.
 - [x] The test for list views in `crates/verbatim-reader-rules/src/node/choice.rs`: `list-views-by-msaa`.
-- [ ] The listener's drops in `crates/verbatim-reader-rules/src/win_event.rs`: `excel-cells-proxied-events`, `ime-candidate-menus`, `desktop-and-taskbar-foreground` and `messenger-hidden-window`.
+- [x] The listener's drops by a window's class: `excel-cells-proxied-events`, `ime-candidate-menus`, `desktop-and-taskbar-foreground` and `messenger-hidden-window`.
 - [ ] `facts/role.rs`, `facts/value.rs`, `facts/value_from_selection.rs` and `facts/suggestions.rs` in `crates/verbatim-reader-rules/src`: `dialogs-known-by-class`, `terminals-are-terminals` (not the console's half), `looping-selector-value`, and `search-fields-are-edit-fields` in part.
 - [ ] `value_of` in `crates/verbatim-core/src/objects/uia.rs`: `items-view-value-uia`. The reader answers the value, which a dump of the tree shows, and Core leaves it out, of the focus, its ancestors, a dialog's texts and a change of the value. `text_of` in `crates/verbatim-reader-rules/src/facts/header_text.rs` leaves it out of a cell's header text too, which the reader joins.
 - [ ] `TOAST_PARENT` in `crates/verbatim-core/src/machinery/acceptance.rs` and `SHOW_CLASSES` in `verbatim-window-classes`: `notices-are-heard-to-appear` and `toasts-are-heard`.
@@ -88,7 +88,7 @@ Corrections in code today that have a rule. The code goes in the change that shi
 - [ ] `crates/verbatim-core/src/objects/iaccessible.rs`: `tree-menu-item-is-a-tree-item`, in part, and `msi-dialog`. `is_generic_client` there names about 40 window classes whose clients are no generic ones; once rules or Core claim those clients, that they are claimed is the test, not their names.
 - [ ] `ChromiumToggleButton` in `crates/verbatim-core/src/objects/behaviours.rs`: `chromium-toggle-button-not-checkable`.
 - [ ] `crates/verbatim-core/src/features/own_program.rs`: `own-invisible-unknowns` and `own-invisible-unknowns-state`. Core tests its own process, the rule a program's name.
-- [ ] A terminal's notifications, which repeat its output, are dropped in the listener (ADR 0003). `console-notifications` and `terminal-notifications` are the one place.
+- [x] A terminal's notifications, which repeat its output, are dropped in the listener (ADR 0003). `console-notifications` and `terminal-notifications` are the one place.
 
 ### Recordings
 

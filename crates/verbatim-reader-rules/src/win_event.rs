@@ -103,7 +103,11 @@ pub struct Hooked {
 }
 
 impl Hooked {
-    /// What the rules know of it, `None` for a kind that no rule can name.
+    /// What the rules know of it, `None` for a kind that no rule can name, which
+    /// a rule for `any` kind leaves too, where NVDA's drops by class alone take
+    /// it. None of these has an object id above 0 in an Excel window, where a
+    /// caret's and a scroll bar's are below it, and a console's window has a
+    /// class of its own.
     #[must_use]
     pub const fn happened(&self) -> Option<Happened> {
         let kind = match self.tell.event {
