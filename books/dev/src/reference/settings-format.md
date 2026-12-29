@@ -6,30 +6,20 @@ Each setting's default is in [`crates/verbatim-config/src/defaults.toml`](https:
 
 ## Sections
 
-- `Settings` — the `settings.toml` schema: `locale`, `log_level`, `windows_crash_dumps`,
-  `general`, `verbatim_keys`, `keyboard`, `uia`, `speech`, `audio`,
-  `reader` and `theme` (see "Themes" below). `locale` is Verbatim's language, a
-  tag such as `de`; it is left out until one is chosen, and is then English.
+A number beyond its setting's range, however far, costs only that setting: it
+is used as the nearer end of the range, Core warns in the log with the
+setting's key, and a save keeps the number as it was written until the user
+sets another. Any other value a key does not take, such as text or a fraction
+for a number, and a number TOML itself cannot hold (beyond 64 bits), makes the
+whole file one that fails to load, but for a `log_level` that is other text.
 
-  A number beyond its setting's range, however far, costs only that setting: it
-  is used as the nearer end of the range, Core warns in the log with the
-  setting's key, and a save keeps the number as it was written until the user
-  sets another. Any other value a key does not take, such as text or a fraction
-  for a number, and a number TOML itself cannot hold (beyond 64 bits), makes the
-  whole file one that fails to load, but for a `log_level` that is other text.
-- `Level`, `LevelSetting` — re-exported from
-  `verbatim-log`: `log_level` is `"disabled"`, `"info"`,
+### Outside any section
+
+- `locale` is Verbatim's language, a tag such as `de`; it is left out until one is
+  chosen, and is then English.
+- `log_level`, a `LevelSetting` of `verbatim-log`, is `"disabled"`, `"info"`,
   `"debug_warning"`, `"input_output"` or `"debug"`. Any other text is
   kept as it was written, and Core warns of it and logs at `info`.
-- `verbatim_keys`: the keys that act as the Verbatim key. `caps_lock`, `insert`
-  (the Insert key apart from the numpad) and `numpad_insert` are each `true` or
-  `false`, and left out until chosen. With none of the three given, the default
-  of the keyboard layout holds: both Insert keys, and Caps Lock too in the
-  laptop layout. With any given, they are the user's choice in every layout, and
-  one left out is as the default of the file's layout has it. If that leaves no
-  key, the layout's default is used, Core warns in the log, and the next save
-  leaves the three out. `share_modifier` passes the Verbatim
-  key's own presses on, for another screen reader running behind Verbatim.
 - `windows_crash_dumps`: `true` lets Windows Error Reporting handle a Core
   or a reader that fails fast, an end no code of Verbatim's can see, so
   that Windows keeps its own crash dump of it where the machine is set to
@@ -40,122 +30,162 @@ Each setting's default is in [`crates/verbatim-config/src/defaults.toml`](https:
   starts and hands it to each reader, so a change takes effect at Verbatim's
   next start. A fast fail before Core has read the file, and the guardian's
   own, are never left to Windows.
-- `GeneralConfig`: the `[general]` section. `play_start_and_exit_sounds`
-  plays a sound as Verbatim starts and as it exits. A change
-  holds from the next start or exit. NVDA's "Play sounds when starting or
-  exiting NVDA".
-- `ReaderSettings`: the `[reader]` section:
-  - `speak_typed_characters`: `"off"`, `"edit_controls"` (only in edit
-    controls and other places text can be typed) or
-    `"always"`. NVDA's "Speak typed characters".
-  - `speak_typed_words`: the same choices. NVDA's
-    "Speak typed words".
-  - `follow_caret`: the review cursor follows the caret
-    ("caret moves review cursor", toggled with Verbatim+6).
-  - `delayed_character_descriptions`: describe the character the caret moves
-    to by a key that moves it by one, "b", then "Bravo" after a second. A character with no description, such as a comma, has none.
-    The synthesizer makes the pause, and Windows OneCore voices shorten it at
-    a fast rate, in NVDA too.
-    NVDA's "Delayed descriptions for characters on cursor movement". The
-    command that turns it on and off has no key, as in NVDA.
-  - `say_all_unit`: `"sentence"` (by sentence where the text can be split
-    into sentences, by line otherwise), `"paragraph"`, or
-    `"line"`. NVDA's "Say all reads by".
-  - `keep_display_on`: keep the display on while say-all reads.
-    NVDA's "Prevent display from turning off during say all".
-  - `speak_terminal_passwords`: echo characters typed into a terminal at
-    once rather than when the terminal shows them.
-    NVDA's "Speak passwords in all enhanced terminals".
-  - `report_terminal_output`: speak new output in terminals
-    ("Report new output", toggled with Verbatim+5).
-  - `report_background_progress_bars`: indicate progress bars in
-    background windows as well, NVDA's "Report
-    background progress bars", with no place in the dialog yet.
-  - `terminal_full_lines`: "Lines spoken in full": up to
-    this many lines of terminal output waiting to be spoken are all
-    spoken.
-  - `terminal_last_lines`: "Last lines to speak": when more
-    are waiting, the older ones become "skipped N lines" and this many of
-    the newest are kept. Both limits are `TerminalLines`, used within 1
-    and `MAX_TERMINAL_LINES` (`verbatim-model`).
 
-  `report_terminal_output`, the two limits and `speak_terminal_passwords` are the Terminal settings
-  (`docs/parity/system.md`, "The terminal settings"). Neither the settings dialog's Terminal page
-  nor "Report new output"'s command, Verbatim+5, is built yet.
-- `KeyboardConfig`, `KeyboardLayout` — the `keyboard` section: `layout`, the
-  active gesture-binding layout (`desktop` or `laptop`), with
-  how soon a press counts with the one before it, and
-  NVDA's two speech interrupt settings:
-  `speech_interrupt_for_characters` (a typed character, or Shift, cuts
-  speech off) and `speech_interrupt_for_enter` (Enter cuts speech off).
-  `multi_press_timeout_ms`, a `MultiPressMs`, is NVDA's "Multiple key press
-  timeout", from 100 to 20000 milliseconds: a command that
-  differs by how often it is pressed counts presses by it, and a Verbatim key
-  tapped twice within it goes to Windows. The hook gets the two
-  interrupts and this time in `verbatim-input`'s `DecisionConfig`. The settings
-  dialog's Keyboard page changes these four and `verbatim_keys`, and a change
-  holds at once. The layout chooses the gestures of the commands whose
-  gestures differ by it, and the default keys of `verbatim_keys`.
-- `UiaConfig` — the `uia` section, developer settings for the UIA client:
-  `remote_operations` lets outposts read a UIA focus's
-  ancestry with one remote operation inside the application's provider;
-  `remote_operations = false` forces the classic walk, one round trip per
-  ancestor, for diagnosing a provider and for before-and-after
-  measurements. Read once at startup: Core passes
-  `--classic-uia` to each outpost when it is off.
-- `SpeechConfig`, `ConfigValue` — `synthesizer`, the active synthesizer's id,
-  left out until one is chosen, with eSpeak NG tried first until then,
-  and `synth_settings`, each synthesizer's setting values, keyed by synth id
-  then setting id so switching synths never loses the other synth's values. `drop_stale_focus_speech`
-  drops a focus's announcement once the focus has left it; off,
-  only what stops all speech cuts it, as with NVDA's "Attempt to cancel
-  speech for expired focus events" off. `trim_leading_silence`
-  leaves out the silence a synthesizer starts each part of its
-  speech with, as NVDA's "Trim leading silence in speech audio" does; a
-  change holds from the next part on. The synthesizer
-  chosen, and a synthesizer's value changed by the settings ring or the settings
-  dialog, are saved once they run: a value a synthesizer refuses is logged, and
-  the file keeps its own.
-- `SpellingConfig`: the `[speech.spelling.<synthesizer>]` sections, how each
-  synthesizer says characters, with NVDA's defaults for a synthesizer or a key
-  left out. The values of the synthesizer that runs hold; none is given to it.
-  `capital_pitch_change`, -100 to 100 and 30 by default, is added to the pitch
-  setting for a capital said on its own; 0 leaves the pitch.
-  `say_cap_for_capitals`, off by default, says "cap" before it, unless the theme
-  has its own words for a capital. A theme that does not have speech tell of
-  capitals has neither. `use_spelling_functionality`, on by default, tells a
-  synthesizer that has a spelling mode, which eSpeak NG alone does, that a
-  letter or a digit is a character.
-- `AudioConfig`: the `[audio]` section, for the sounds Verbatim plays and the
-  audio device.
-  `output_device`, an `OutputDevice`, is the device that speech and sounds are
-  played on, as NVDA's "Audio output device": `default`, or the ID Windows gives
-  an output device, such as
-  `{0.0.0.00000000}.{2f3b1c8e-0d4a-4b7e-9a61-5c0e7d1f2a34}`. While the ID names
-  no device that is there, the default one is played on, with no warning. The
-  file is read as Verbatim starts; a change in the settings dialog holds at once,
-  if the device opens.
-  `sound_volume`, a `SoundVolume`, is the sounds' volume, from 0 to 100
-  percent of how loud each is recorded. Speech has no volume
-  here: each synthesizer has its own, among its settings, and no volume is over
-  both. A `sound_volume` in `[theme]` is ignored without a warning, like any key
-  no field names, and the next save leaves it out.
-  `sound_volume_follows_voice` is NVDA's "Volume of NVDA
-  sounds follows voice volume": sounds are as loud as the running
-  synthesizer's volume says, and `sound_volume` counts only while there is
-  none to follow: before a synthesizer runs, with one that has no volume, and
-  for the exit sound.
-  `awake_seconds`, an `AwakeSeconds`, is how long the audio device is kept
-  awake after the last sound, from 0 to 3600 seconds, as NVDA's
-  "Time to keep audio device awake after speech"; with 0 it never is. The
-  file is read as Verbatim starts; a change in the settings dialog holds at once.
-  `white_noise_volume`, a `WhiteNoiseVolume`, is how loud white noise is, from 0
-  to 100, as NVDA's `whiteNoiseVolume`, which its settings dialog does not show.
-  Above 0, the noise is played from speech or a sound to the end of
-  `awake_seconds`, for a device that sleeps through silence; at 0
-  or with `awake_seconds` 0, there is none. It is read as Verbatim starts.
-- `ThemeConfig` — the `[theme]` section (the theme's `id`, `default` for
-  the built-in default theme, and the settings that go with it).
+### `[general]`
+
+`play_start_and_exit_sounds`
+plays a sound as Verbatim starts and as it exits. A change
+holds from the next start or exit. NVDA's "Play sounds when starting or
+exiting NVDA".
+
+### `[verbatim_keys]`
+
+The keys that act as the Verbatim key. `caps_lock`, `insert`
+(the Insert key apart from the numpad) and `numpad_insert` are each `true` or
+`false`, and left out until chosen. With none of the three given, the default
+of the keyboard layout holds: both Insert keys, and Caps Lock too in the
+laptop layout. With any given, they are the user's choice in every layout, and
+one left out is as the default of the file's layout has it. If that leaves no
+key, the layout's default is used, Core warns in the log, and the next save
+leaves the three out. `share_modifier` passes the Verbatim
+key's own presses on, for another screen reader running behind Verbatim.
+
+### `[keyboard]`
+
+`layout`, a `KeyboardLayout`, is the
+active gesture-binding layout (`desktop` or `laptop`), with
+how soon a press counts with the one before it, and
+NVDA's two speech interrupt settings:
+`speech_interrupt_for_characters` (a typed character, or Shift, cuts
+speech off) and `speech_interrupt_for_enter` (Enter cuts speech off).
+`multi_press_timeout_ms`, a `MultiPressMs`, is NVDA's "Multiple key press
+timeout", from 100 to 20000 milliseconds: a command that
+differs by how often it is pressed counts presses by it, and a Verbatim key
+tapped twice within it goes to Windows. The hook gets the two
+interrupts and this time in `verbatim-input`'s `DecisionConfig`. The settings
+dialog's Keyboard page changes these four and `verbatim_keys`, and a change
+holds at once. The layout chooses the gestures of the commands whose
+gestures differ by it, and the default keys of `verbatim_keys`.
+
+### `[uia]`
+
+Developer settings for the UIA client:
+`remote_operations` lets outposts read a UIA focus's
+ancestry with one remote operation inside the application's provider;
+`remote_operations = false` forces the classic walk, one round trip per
+ancestor, for diagnosing a provider and for before-and-after
+measurements. Read once at startup: Core passes
+`--classic-uia` to each outpost when it is off.
+
+### `[speech]`
+
+`synthesizer` is the active synthesizer's id,
+left out until one is chosen, with eSpeak NG tried first until then,
+and `synth_settings`, each synthesizer's setting values, keyed by synth id
+then setting id so switching synths never loses the other synth's values. `drop_stale_focus_speech`
+drops a focus's announcement once the focus has left it; off,
+only what stops all speech cuts it, as with NVDA's "Attempt to cancel
+speech for expired focus events" off. `trim_leading_silence`
+leaves out the silence a synthesizer starts each part of its
+speech with, as NVDA's "Trim leading silence in speech audio" does; a
+change holds from the next part on. The synthesizer
+chosen, and a synthesizer's value changed by the settings ring or the settings
+dialog, are saved once they run: a value a synthesizer refuses is logged, and
+the file keeps its own.
+
+### `[speech.spelling.<synthesizer>]`
+
+How each
+synthesizer says characters, with NVDA's defaults for a synthesizer or a key
+left out. The values of the synthesizer that runs hold; none is given to it.
+`capital_pitch_change`, -100 to 100 and 30 by default, is added to the pitch
+setting for a capital said on its own; 0 leaves the pitch.
+`say_cap_for_capitals`, off by default, says "cap" before it, unless the theme
+has its own words for a capital. A theme that does not have speech tell of
+capitals has neither. `use_spelling_functionality`, on by default, tells a
+synthesizer that has a spelling mode, which eSpeak NG alone does, that a
+letter or a digit is a character.
+
+### `[audio]`
+
+For the sounds Verbatim plays and the
+audio device.
+`output_device`, an `OutputDevice`, is the device that speech and sounds are
+played on, as NVDA's "Audio output device": `default`, or the ID Windows gives
+an output device, such as
+`{0.0.0.00000000}.{2f3b1c8e-0d4a-4b7e-9a61-5c0e7d1f2a34}`. While the ID names
+no device that is there, the default one is played on, with no warning. The
+file is read as Verbatim starts; a change in the settings dialog holds at once,
+if the device opens.
+`sound_volume`, a `SoundVolume`, is the sounds' volume, from 0 to 100
+percent of how loud each is recorded. Speech has no volume
+here: each synthesizer has its own, among its settings, and no volume is over
+both. A `sound_volume` in `[theme]` is ignored without a warning, like any key
+no field names, and the next save leaves it out.
+`sound_volume_follows_voice` is NVDA's "Volume of NVDA
+sounds follows voice volume": sounds are as loud as the running
+synthesizer's volume says, and `sound_volume` counts only while there is
+none to follow: before a synthesizer runs, with one that has no volume, and
+for the exit sound.
+`awake_seconds`, an `AwakeSeconds`, is how long the audio device is kept
+awake after the last sound, from 0 to 3600 seconds, as NVDA's
+"Time to keep audio device awake after speech"; with 0 it never is. The
+file is read as Verbatim starts; a change in the settings dialog holds at once.
+`white_noise_volume`, a `WhiteNoiseVolume`, is how loud white noise is, from 0
+to 100, as NVDA's `whiteNoiseVolume`, which its settings dialog does not show.
+Above 0, the noise is played from speech or a sound to the end of
+`awake_seconds`, for a device that sleeps through silence; at 0
+or with `awake_seconds` 0, there is none. It is read as Verbatim starts.
+
+### `[reader]`
+
+- `speak_typed_characters`: `"off"`, `"edit_controls"` (only in edit
+  controls and other places text can be typed) or
+  `"always"`. NVDA's "Speak typed characters".
+- `speak_typed_words`: the same choices. NVDA's
+  "Speak typed words".
+- `follow_caret`: the review cursor follows the caret
+  ("caret moves review cursor", toggled with Verbatim+6).
+- `delayed_character_descriptions`: describe the character the caret moves
+  to by a key that moves it by one, "b", then "Bravo" after a second. A character with no description, such as a comma, has none.
+  The synthesizer makes the pause, and Windows OneCore voices shorten it at
+  a fast rate, in NVDA too.
+  NVDA's "Delayed descriptions for characters on cursor movement". The
+  command that turns it on and off has no key, as in NVDA.
+- `say_all_unit`: `"sentence"` (by sentence where the text can be split
+  into sentences, by line otherwise), `"paragraph"`, or
+  `"line"`. NVDA's "Say all reads by".
+- `keep_display_on`: keep the display on while say-all reads.
+  NVDA's "Prevent display from turning off during say all".
+- `speak_terminal_passwords`: echo characters typed into a terminal at
+  once rather than when the terminal shows them.
+  NVDA's "Speak passwords in all enhanced terminals".
+- `report_terminal_output`: speak new output in terminals
+  ("Report new output", toggled with Verbatim+5).
+- `report_background_progress_bars`: indicate progress bars in
+  background windows as well, NVDA's "Report
+  background progress bars", with no place in the dialog yet.
+- `terminal_full_lines`: "Lines spoken in full": up to
+  this many lines of terminal output waiting to be spoken are all
+  spoken.
+- `terminal_last_lines`: "Last lines to speak": when more
+  are waiting, the older ones become "skipped N lines" and this many of
+  the newest are kept. Both limits are `TerminalLines`, used within 1
+  and `MAX_TERMINAL_LINES` (`verbatim-model`).
+
+`report_terminal_output`, the two limits and `speak_terminal_passwords` are the Terminal settings
+(`docs/parity/system.md`, "The terminal settings"). Neither the settings dialog's Terminal page
+nor "Report new output"'s command, Verbatim+5, is built yet.
+
+### `[theme]`
+
+Each key is optional:
+
+- `id`: the theme in use, `default` for the built-in default theme or
+  the id of a theme in the themes folder.
+- `sounds_during_say_all`: whether sounds play while say-all reads.
+- `speak_sounded_indications`: whether indications reported by a sound
+  alone are spoken as well, for learning a theme's sounds.
 
 ## Themes
 
@@ -178,14 +208,6 @@ terminal output skipped as too much to read, and for progress bars. It cannot be
 theme. Every other theme stores only where it differs from the default,
 so anything it does not mention, including what later versions of
 Verbatim add, is reported as the default theme reports it.
-
-The `[theme]` section of `settings.toml`, each key optional:
-
-- `id`: the theme in use, `default` for the built-in default theme or
-  the id of a theme in the themes folder.
-- `sounds_during_say_all`: whether sounds play while say-all reads.
-- `speak_sounded_indications`: whether indications reported by a sound
-  alone are spoken as well, for learning a theme's sounds.
 
 Configuration profiles ([their phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/profiles.md)) are to name a different theme, such as a
 proofreading theme for a word processor, and change the two settings

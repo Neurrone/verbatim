@@ -287,7 +287,7 @@ The Skype and iTunes parent fix (`IAccessible/__init__.py` 1245 to 1255) is `Fin
 | `ReportTables` | `documentFormatting.reportTables` (267) | on | likewise |
 | `ReportTableCellCoords` | `documentFormatting.reportTableCellCoords` (271) | on | likewise |
 
-A key with no file field takes its default, as `AllowSkimReadingInSayAll` does (`unfiled`, `machinery/settings.rs`). The file's two fields follow `follow_caret` (`crates/verbatim-model/src/settings.rs` 117 to 120). The toggles write through `Settings::set_setting` (566), as NVDA writes `config.conf`.
+A key with no file field takes its default, as `AllowSkimReadingInSayAll` does (`unfiled`, `machinery/settings.rs`). The file's two fields are rows after `follow_caret` in `reader_settings!` (`crates/verbatim-settings/src/lib.rs`). The toggles write through `Settings::set_setting` (566), as NVDA writes `config.conf`.
 
 ## Facts
 

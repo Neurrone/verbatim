@@ -91,7 +91,7 @@ jobs:
           # other than that of the documents' links, and these files of
           # uia-facts/ by its checks of that folder's settings and of its
           # workflow's crates, so they count as code.
-          read_by_checks='^(docs/(roadmap\.md$|(roadmap|porting|parity|design)/)|books/extensions/src/|books/dev/src/(how-to/recordings|reference/uia-bugs)\.md$|uia-facts/(Cargo\.toml|check-copies/src/copies\.rs)$)'
+          read_by_checks='^(docs/(roadmap\.md$|(roadmap|porting|parity|design)/)|books/extensions/src/|books/dev/src/(how-to/recordings|reference/(settings-format|uia-bugs))\.md$|uia-facts/(Cargo\.toml|check-copies/src/copies\.rs)$)'
           if grep -qvE '(\.md$|^docs/|^books/|^uia-facts/)' <<< "$changed" \
             || grep -qE "$read_by_checks" <<< "$changed"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
