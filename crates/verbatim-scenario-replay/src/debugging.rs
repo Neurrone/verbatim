@@ -6,14 +6,13 @@
 use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use verbatim_core_shell_logic::inbox::Control;
 use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
 use verbatim_core_shell_logic::speech::{
-    AUDIO_DROPPED, DroppedAudio, HOST_ENDED, HOST_STARTED, UNPLAYED,
+    AUDIO_DROPPED, DroppedAudio, HOST_ENDED, HOST_STARTED, HostEnded, HostStarted, UNPLAYED,
+    Unplayed,
 };
-use verbatim_model::UtteranceId;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit};
 use verbatim_recording::date::civil;
 use verbatim_recording::ids::LogId;
@@ -21,7 +20,6 @@ use verbatim_recording::line::{
     ExitLine, GenerationLine, Got, KeysUnrecorded, Kind, Recorded, Returned, Sent, Typed,
 };
 use verbatim_recording::load::Log;
-use verbatim_speech::reducer::HostNumber;
 use verbatim_windows_calls::api::{Call, Injected, ShellCall, route::Route};
 
 use crate::core::Item;
@@ -207,37 +205,6 @@ impl Told {
 /// What a line tells, or why its content cannot be read.
 type Read = Result<Vec<Told>, serde_json::Error>;
 
-/// The content of a line of a sound that was not played.
-#[derive(Deserialize)]
-struct Unplayed {
-    /// The utterance that held it, or its own number.
-    utterance: UtteranceId,
-    /// Its indication.
-    indication: String,
-    /// Why.
-    why: String,
-}
-
-/// The content of a line of a synthesizer's host.
-#[derive(Deserialize)]
-struct Host {
-    /// Its synthesizer.
-    synth: String,
-    /// Its process.
-    pid: u32,
-    /// Its number.
-    host: HostNumber,
-}
-
-/// What the line of a host that ended holds beside [`Host`].
-#[derive(Deserialize)]
-struct HostEnd {
-    /// Its exit code, where it was read.
-    code: Option<u32>,
-    /// Why it ended.
-    why: String,
-}
-
 /// What a `speech` line of Core's, `core`, tells.
 fn of_speech(speech: &Recorded, core: &str) -> Read {
     fn read<T: DeserializeOwned>(speech: &Recorded) -> serde_json::Result<T> {
@@ -276,20 +243,28 @@ fn of_speech(speech: &Recorded, core: &str) -> Read {
             )
         }
         HOST_STARTED => {
-            let Host { synth, pid, host } = read(speech)?;
-            let what = format!("{core} started synthesizer host {}, for {synth}", host.0);
+            let HostStarted { synth, pid, host } = read(speech)?;
+            let what = format!(
+                "{core} started synthesizer host {}, for {}",
+                host.0, synth.0
+            );
             Told::once(what, Some(format!("Process {pid}")))
         }
         HOST_ENDED => {
-            let Host { synth, pid, host } = read(speech)?;
-            let HostEnd { code, why } = read(speech)?;
+            let HostEnded {
+                code,
+                host,
+                pid,
+                synth,
+                why,
+            } = read(speech)?;
             let code = code.map_or_else(
                 || "its exit code not known".to_owned(),
                 |code| format!("exit code {}", coded(code)),
             );
             let what = format!(
-                "Synthesizer host {} of {core}, for {synth}, ended: {why}",
-                host.0
+                "Synthesizer host {} of {core}, for {}, ended: {why}",
+                host.0, synth.0
             );
             Told::once(what, Some(format!("Process {pid}, {code}")))
         }

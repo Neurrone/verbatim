@@ -129,11 +129,8 @@ pub struct Event {
 /// it ([`Handed`]).
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct EventSound {
-    /// The number its end is told by, where its end is waited for.
-    pub(crate) id: UtteranceId,
-    /// The event's indication, its sound and its gain.
     #[serde(flatten)]
-    pub(crate) cue: SoundCue,
+    pub(crate) told: SoundTold,
     /// The catalogue's entry of the event.
     #[serde(skip)]
     pub(crate) indication: Indication,
@@ -141,17 +138,27 @@ pub struct EventSound {
     pub(crate) trace: TraceId,
 }
 
+/// What a line tells of an event's sound, which plays nothing by itself.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoundTold {
+    /// The number its end is told by, where its end is waited for.
+    pub id: UtteranceId,
+    /// The event's indication, its sound and its gain.
+    #[serde(flatten)]
+    pub cue: SoundCue,
+}
+
 impl EventSound {
     /// The number its end is told by.
     #[must_use]
     pub const fn id(&self) -> UtteranceId {
-        self.id
+        self.told.id
     }
 
     /// Its indication, its sound and its gain.
     #[must_use]
     pub const fn cue(&self) -> &SoundCue {
-        &self.cue
+        &self.told.cue
     }
 
     /// The catalogue's entry of its event.
@@ -169,17 +176,20 @@ impl EventSound {
 
 /// The line of an event reported, on whatever sound or words. No thread takes
 /// it.
-#[derive(Serialize)]
-enum Reported<'a> {
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Reported<S> {
+    /// The one kind there is.
     Sound {
+        /// The event.
         earcon: Earcon,
+        /// The trace it is on.
         trace: TraceId,
-        /// The sound played for it.
-        sound: Option<&'a EventSound>,
+        /// The [`SoundTold`] played for it, null where the theme plays none.
+        sound: S,
     },
 }
 
-impl HandOff for Reported<'_> {
+impl<S: Serialize> HandOff for Reported<S> {
     fn route(&self) -> Route {
         Route::CoreSound
     }
@@ -347,11 +357,13 @@ impl Renderer {
         let (sound, words) = self.theme.earcon(earcon, rendering, &self.loader);
         let indication = Indication::of_earcon(earcon);
         let sound = sound.map(|(sound, gain)| EventSound {
-            id: self.mint(),
-            cue: SoundCue {
-                indication: indication.id(),
-                sound,
-                gain,
+            told: SoundTold {
+                id: self.mint(),
+                cue: SoundCue {
+                    indication: indication.id(),
+                    sound,
+                    gain,
+                },
             },
             indication,
             trace,

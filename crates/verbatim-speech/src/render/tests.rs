@@ -144,7 +144,7 @@ fn a_sound_is_as_loud_as_its_rendering_says() {
         };
         let start = renderer.event(Earcon::Start, TRACE, rendering, &by());
         let start = start.sound.expect("it has a sound");
-        [within.gain, start.cue.gain].map(|gain| (gain * 100.0).round())
+        [within.gain, start.cue().gain].map(|gain| (gain * 100.0).round())
     };
     let mut renderer = Renderer::read(&mut Disk, &folder, &settings());
     let saved = serde_json::to_string(&renderer).expect("plain data");

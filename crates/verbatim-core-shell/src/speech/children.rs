@@ -13,9 +13,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde_json::json;
+use serde::Serialize;
 use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
-use verbatim_core_shell_logic::speech;
+use verbatim_core_shell_logic::speech::{self, HostEnded, HostStarted};
 use verbatim_live::core_shell::door::hosts::{ChildEnds, ChildSpec, Contained, ExitRead, launch};
 use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
 use verbatim_live::core_shell::door::link::Poster;
@@ -172,7 +172,11 @@ impl HostChildren {
             contained,
             ends,
         } = launched;
-        let line = json!({"synth": synthesizer, "pid": contained.pid, "host": host});
+        let line = HostStarted {
+            host,
+            pid: contained.pid,
+            synth: synthesizer.clone(),
+        };
         self.line(speech::HOST_STARTED, &line);
         self.held.insert(
             host,
@@ -255,8 +259,13 @@ impl HostChildren {
         };
         let why = held.ended.unwrap_or("its pipe was closed");
         let pid = held.contained.pid;
-        let line =
-            json!({"synth": held.synthesizer, "pid": pid, "host": host, "code": code, "why": why});
+        let line = HostEnded {
+            code,
+            host,
+            pid,
+            synth: held.synthesizer,
+            why: why.to_owned(),
+        };
         self.line(speech::HOST_ENDED, &line);
         self.tell(ToSpeech::Exited { host, code });
     }
@@ -265,7 +274,7 @@ impl HostChildren {
         post(&self.speech, ForSpeech::outside(item, &self.by));
     }
 
-    fn line(&self, what: &str, item: &serde_json::Value) {
+    fn line(&self, what: &str, item: &impl Serialize) {
         self.lines
             .observe(|| Recorded::of(what, item).map(Observed::Speech));
     }

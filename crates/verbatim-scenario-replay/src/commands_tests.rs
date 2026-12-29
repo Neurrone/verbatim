@@ -4,13 +4,16 @@
 use std::num::NonZeroU32;
 use std::rc::Rc;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use verbatim_audio::Sound;
 use verbatim_config::{Indication, IndicationSetting, Presentation, Rendering, SoundSource, Theme};
-use verbatim_core_shell_logic::speech::{CUT, END, FAILED, SOUND, START, UNPLAYED};
-use verbatim_model::{
-    Earcon, KeySeq, Role, SegmentContent, TraceId, UtteranceId, UtteranceSegment,
+use verbatim_core_shell_logic::speech::{
+    Began, CUT, END, Ended, FAILED, Played, SOUND, START, UNPLAYED, Unplayed,
 };
+use verbatim_model::{
+    Earcon, KeySeq, Role, SegmentContent, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment,
+};
+use verbatim_protocol::peer::Time;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Recorded, Sent};
 use verbatim_recording::load::{Lacks, Log};
@@ -30,20 +33,22 @@ use crate::recording::Process;
 enum Step {
     /// Core said a button, whose role is a sound, and a word.
     Said(u64),
-    /// This happened to it.
-    Was(&'static str, u64),
+    /// It began to be heard.
+    Heard(u64),
+    /// It ended, as a line of this name says.
+    Over(&'static str, u64),
     /// Core reported its start, by a sound.
     Started,
     /// The sound of this indication was played.
-    Played(&'static str),
+    Sounded(&'static str),
     /// The sound of the event of this number, from the first, was not played.
-    Unplayed(u64),
+    Refused(u64),
     /// Core's thread handed this on by this route.
     Handed(Route, &'static str),
     /// Speech wrote this of what it did, with this content.
     Wrote(&'static str, &'static str),
 }
-use Step::{Handed, Played, Said, Started, Unplayed, Was, Wrote};
+use Step::{Handed, Heard, Over, Refused, Said, Sounded, Started, Wrote};
 
 const WORDS: &str = "Save";
 
@@ -96,24 +101,40 @@ fn recorded(steps: &[Step]) -> Log {
                     .recorder
                     .send(Route::ToSpeech, ToSpeech::Core(content));
             }
-            Was(what, id) => lines
-                .observe(|| Recorded::of(what, &json!({"utterance": id})).map(Observed::Speech)),
+            Heard(id) => {
+                let began = Began {
+                    at: Time(0),
+                    utterance: UtteranceId(id),
+                };
+                lines.observe(|| Recorded::of(START, &began).map(Observed::Speech));
+            }
+            Over(what, id) => {
+                let ended = Ended {
+                    at: Time(0),
+                    ending: UtteranceEnding::Completed,
+                    utterance: UtteranceId(id),
+                };
+                lines.observe(|| Recorded::of(what, &ended).map(Observed::Speech));
+            }
             Started => assert!(
                 renderer
                     .event(Earcon::Start, trace, Rendering::fixture(), &events)
                     .sound
                     .is_some()
             ),
-            Played(indication) => {
-                let played = json!({"indication": indication});
+            Sounded(indication) => {
+                let played = Played {
+                    at: Time(0),
+                    indication: indication.to_owned(),
+                };
                 lines.observe(|| Recorded::of(SOUND, &played).map(Observed::Speech));
             }
-            Unplayed(number) => {
-                let unplayed = json!({
-                    "utterance": UtteranceId(UtteranceId::PIPELINE_FIRST.0 + number),
-                    "indication": "start",
-                    "why": "the mixer's lane is full",
-                });
+            Refused(number) => {
+                let unplayed = Unplayed {
+                    indication: "start".to_owned(),
+                    utterance: UtteranceId(UtteranceId::PIPELINE_FIRST.0 + number),
+                    why: "the mixer's lane is full".to_owned(),
+                };
                 lines.observe(|| Recorded::of(UNPLAYED, &unplayed).map(Observed::Speech));
             }
             Handed(route, item) => {
@@ -132,17 +153,17 @@ fn recorded(steps: &[Step]) -> Log {
 /// An utterance ends before a later one is heard.
 #[test]
 fn an_utterance_with_no_end_is_noticed() {
-    let first = [Said(1), Said(2), Was(START, 1)];
+    let first = [Said(1), Said(2), Heard(1)];
     let after = |then: &[Step]| log(&[&first, then].concat());
     let sound: [&[Step]; 3] = [
-        &[Was(END, 1), Was(START, 2), Was(FAILED, 2)],
-        &[Was(CUT, 1), Was(CUT, 2)],
+        &[Over(END, 1), Heard(2), Over(FAILED, 2)],
+        &[Over(CUT, 1), Over(CUT, 2)],
         &[],
     ];
     for then in sound {
         assert_eq!(after(then), Vec::<String>::new());
     }
-    let found = after(&[Was(START, 2)]);
+    let found = after(&[Heard(2)]);
     assert!(
         matches!(found.as_slice(), [only] if only.contains("1 never ended")),
         "{found:?}"
@@ -154,19 +175,19 @@ fn an_utterance_with_no_end_is_noticed() {
 #[test]
 fn a_sound_reported_and_not_played_is_noticed() {
     let sound: [&[Step]; 4] = [
-        &[Started, Played("start"), Started, Unplayed(1), Said(1)],
-        &[Started, Said(1), Unplayed(0)],
+        &[Started, Sounded("start"), Started, Refused(1), Said(1)],
+        &[Started, Said(1), Refused(0)],
         &[Said(1), Started],
-        &[Started, Played("start"), Was(CUT, 1)],
+        &[Started, Sounded("start"), Over(CUT, 1)],
     ];
     for steps in sound {
         assert_eq!(log(steps), Vec::<String>::new());
     }
     let missing: [&[Step]; 4] = [
         &[Started, Said(1)],
-        &[Started, Started, Played("start")],
-        &[Started, Played("exit")],
-        &[Started, Unplayed(1)],
+        &[Started, Started, Sounded("start")],
+        &[Started, Sounded("exit")],
+        &[Started, Refused(1)],
     ];
     for steps in missing {
         let found = log(steps);
@@ -181,10 +202,6 @@ fn a_sound_reported_and_not_played_is_noticed() {
 /// once, though another check reads it too.
 #[test]
 fn a_line_that_does_not_read_is_found_once() {
-    const EVENT: Step = Handed(
-        Route::CoreSound,
-        r#"{"Sound": {"sound": {"id": 1, "indication": "start"}}}"#,
-    );
     let wrong: [&[Step]; 12] = [
         &[Wrote(START, r#"{"id": 1}"#)],
         &[Wrote(START, r#"{"utterance": "one"}"#)],
@@ -196,11 +213,17 @@ fn a_line_that_does_not_read_is_found_once() {
         &[Handed(Route::ToSpeech, r#"{"Speak": {}}"#)],
         &[Handed(Route::CoreSound, r#"{"Sounded": {}}"#), Said(1)],
         &[
-            Handed(Route::CoreSound, r#"{"Sound": {"cue": null}}"#),
+            Handed(
+                Route::CoreSound,
+                r#"{"Sound": {"earcon": "Start", "trace": "core-1:1", "cue": null}}"#,
+            ),
             Said(1),
         ],
         &[
-            Handed(Route::CoreSound, r#"{"Sound": {"sound": {"id": 1}}}"#),
+            Handed(
+                Route::CoreSound,
+                r#"{"Sound": {"earcon": "Start", "trace": "core-1:1", "sound": {"id": 1}}}"#,
+            ),
             Said(1),
         ],
         &[Wrote(SOUND, r#"{"which": "start"}"#)],
@@ -212,7 +235,7 @@ fn a_line_that_does_not_read_is_found_once() {
         };
         let item: Value = serde_json::from_str(item).unwrap();
         // What was played is read only of the line after an event's.
-        let steps = [&[EVENT][..], steps].concat();
+        let steps = [&[Started][..], steps].concat();
         let steps = if matches!(steps[1], Wrote(SOUND, _)) {
             &steps[..]
         } else {
@@ -262,7 +285,10 @@ fn a_line_of_no_use_here_is_passed_over() {
     let steps = [
         Handed(Route::ToSpeech, r#""StopAllSpeech""#),
         Handed(Route::ToSpeech, r#"{"DropStaleSpeech": [1]}"#),
-        Handed(Route::CoreSound, r#"{"Sound": {"sound": null}}"#),
+        Handed(
+            Route::CoreSound,
+            r#"{"Sound": {"earcon": "Start", "trace": "core-1:1", "sound": null}}"#,
+        ),
         Wrote("paused", r#"{"paused": true}"#),
     ];
     assert_eq!(log(&steps), Vec::<String>::new());

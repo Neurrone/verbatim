@@ -209,9 +209,10 @@ mod tests {
 
     /// NVDA's name for each kind, by `winEventIDsToNVDAEventNames`
     /// (`internalWinEventHandler.py` 34 to 63) and by the tables and handlers of
-    /// `UIAHandler/__init__.py` (227 to 288, 1063 and 1158); `None` for a property's
-    /// change, which goes by its property. A match, so that a new kind is asked for its
-    /// name here.
+    /// `UIAHandler/__init__.py` (227 to 288, 1063 and 1158, `textChange` by 778 to 791
+    /// and the focus's `gainFocus` by 958), and the console's `caret` by
+    /// `winConsoleHandler.py` (169 and 170); `None` for a property's change, which goes
+    /// by its property. A match, so that a new kind is asked for its name here.
     const fn nvdas(kind: EventKind) -> Option<&'static str> {
         Some(match kind {
             EventKind::DesktopSwitch => "desktopSwitch",

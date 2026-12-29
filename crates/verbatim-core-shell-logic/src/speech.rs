@@ -12,6 +12,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use verbatim_log::{self as log, Category};
+use verbatim_model::synth::SynthId;
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
@@ -139,7 +140,8 @@ fn core(outside: &mut impl Outside, told: FromSpeech, by: &impl Hands) {
 fn line(told: &ToPlane) -> Result<Recorded, serde_json::Error> {
     match told {
         ToPlane::Started { utterance, at, .. } => {
-            Recorded::of(START, &json!({"utterance": utterance, "at": at.0}))
+            let (at, utterance) = (*at, *utterance);
+            Recorded::of(START, &Began { at, utterance })
         }
         ToPlane::Ended {
             utterance,
@@ -152,7 +154,11 @@ fn line(told: &ToPlane) -> Result<Recorded, serde_json::Error> {
                 UtteranceEnding::Cancelled => CUT,
                 UtteranceEnding::Failed(_) => FAILED,
             };
-            let line = json!({"utterance": utterance, "ending": ending, "at": at.0});
+            let line = Ended {
+                at: *at,
+                ending: ending.clone(),
+                utterance: *utterance,
+            };
             Recorded::of(what, &line)
         }
         ToPlane::Paused { paused, at } => {
@@ -177,8 +183,17 @@ fn line(told: &ToPlane) -> Result<Recorded, serde_json::Error> {
 /// that time.
 pub const OVERDUE: &str = "overdue";
 
-/// What the `speech` line says that tells that an utterance began to be heard.
+/// What the `speech` line says that tells that an utterance [`Began`].
 pub const START: &str = "start";
+
+/// The first audio of an utterance was heard.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Began {
+    /// When.
+    pub at: Time,
+    /// Which.
+    pub utterance: UtteranceId,
+}
 
 /// What the `speech` line says that tells that an utterance was heard to its end.
 pub const END: &str = "end";
@@ -189,21 +204,78 @@ pub const CUT: &str = "cut";
 /// What the `speech` line says that tells that an utterance failed.
 pub const FAILED: &str = "failed";
 
-/// What the `speech` line says that tells that the mixer took an event's sound,
-/// which only Core's shell says.
+/// An utterance ended: the content of an [`END`], a [`CUT`] and a [`FAILED`] line.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Ended {
+    /// When.
+    pub at: Time,
+    /// How.
+    pub ending: UtteranceEnding,
+    /// Which.
+    pub utterance: UtteranceId,
+}
+
+/// What the `speech` line says that tells that a sound was [`Played`], which only
+/// Core's shell says.
 pub const SOUND: &str = "sound";
 
-/// What the `speech` line says that tells that a synthesizer host's process
-/// started, which only Core's shell says.
+/// The mixer took an event's sound.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Played {
+    /// When.
+    pub at: Time,
+    /// The id of the indication it reports.
+    pub indication: String,
+}
+
+/// What the `speech` line says that tells of a [`HostStarted`], which only Core's
+/// shell says.
 pub const HOST_STARTED: &str = "host_started";
 
-/// What the `speech` line says that tells that a synthesizer host's process ended,
-/// which only Core's shell says.
+/// A synthesizer host's process started.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct HostStarted {
+    /// The host's number.
+    pub host: HostNumber,
+    /// Its process.
+    pub pid: u32,
+    /// Its synthesizer.
+    pub synth: SynthId,
+}
+
+/// What the `speech` line says that tells of a [`HostEnded`], which only Core's
+/// shell says.
 pub const HOST_ENDED: &str = "host_ended";
 
-/// What the `speech` line says that tells that a sound was not played, which only
+/// A synthesizer host's process ended.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct HostEnded {
+    /// Its exit code, where it was read.
+    pub code: Option<u32>,
+    /// The host's number.
+    pub host: HostNumber,
+    /// Its process.
+    pub pid: u32,
+    /// Its synthesizer.
+    pub synth: SynthId,
+    /// Why it ended.
+    pub why: String,
+}
+
+/// What the `speech` line says that tells that a sound was [`Unplayed`], which only
 /// the mixer says.
 pub const UNPLAYED: &str = "unplayed";
+
+/// A sound was not played.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Unplayed {
+    /// The id of the indication it reports.
+    pub indication: String,
+    /// The utterance that held it, or an event's sound's own number.
+    pub utterance: UtteranceId,
+    /// Why.
+    pub why: String,
+}
 
 /// What the `speech` line says that tells of a [`DroppedAudio`].
 pub const AUDIO_DROPPED: &str = "audio_dropped";

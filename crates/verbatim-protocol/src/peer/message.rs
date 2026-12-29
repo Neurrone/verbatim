@@ -171,10 +171,10 @@ pub enum Spent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RequestNumber(pub NonZeroU64);
 
-/// What every request carries, whatever it asks: Core makes it as it sends the
-/// request, the reader's code that uses a part of it reads it, and all between
-/// pass it on whole. A message holds its fields among its own, in the order its
-/// text has always had, so only this file names them all.
+/// What every request carries, whatever it asks: Core's reducer makes it as it
+/// sends the request, the reader's code that uses a part of it reads it, and all
+/// between pass it on whole. A message holds its fields among its own, in the
+/// order its text has always had, so this file names them all as well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RequestHead {
     /// Its number.

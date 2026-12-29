@@ -1,13 +1,13 @@
 //! What speech's thread tells beyond itself: Core, the control plane and the
 //! recording.
 
-use serde_json::json;
 use verbatim_control::plane::{Broadcast, PlaneInbox};
 use verbatim_control::protocol::LatencyRecord;
-use verbatim_core_shell_logic::speech::{self, DroppedAudio};
+use verbatim_core_shell_logic::speech::{self, DroppedAudio, Played, Unplayed};
 use verbatim_live::core_shell::door::run::ToldAt;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::UtteranceId;
+use verbatim_protocol::peer::Time;
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, Stamped, carrier};
 use verbatim_speech::reducer::{ToHosts, ToPlane};
@@ -96,7 +96,11 @@ impl Lines {
     pub(super) fn unplayed(&self, utterance: UtteranceId, indication: &str, why: &str) {
         log::warning!(Category::Speech, %utterance, indication, why, "a sound was not played");
         self.observe(|| {
-            let line = json!({"utterance": utterance, "indication": indication, "why": why});
+            let line = Unplayed {
+                indication: indication.to_owned(),
+                utterance,
+                why: why.to_owned(),
+            };
             Recorded::of(speech::UNPLAYED, &line)
         });
     }
@@ -110,8 +114,13 @@ impl Lines {
 
     /// Tells that the mixer took an event's sound, of `indication`, at `at`.
     pub(super) fn sound(&self, indication: &str, at: ToldAt, to: &dyn Told) {
-        let line = json!({"indication": indication, "at": at.micros()});
-        self.observe(|| Recorded::of(speech::SOUND, &line));
+        self.observe(|| {
+            let line = Played {
+                at: Time(at.micros()),
+                indication: indication.to_owned(),
+            };
+            Recorded::of(speech::SOUND, &line)
+        });
         to.broadcast(Broadcast::sound(indication.to_owned(), at));
     }
 }

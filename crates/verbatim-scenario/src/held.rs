@@ -35,14 +35,6 @@ impl Level {
         }
     }
 
-    /// The level of this name, if there is one.
-    #[must_use]
-    pub fn named(name: &str) -> Option<Self> {
-        [Self::Detailed, Self::Video]
-            .into_iter()
-            .find(|level| level.name() == name)
-    }
-
     /// What Verbatim says as a Core starts that records at it.
     #[must_use]
     pub const fn announcement(self) -> &'static str {

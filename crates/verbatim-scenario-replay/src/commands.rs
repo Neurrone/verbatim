@@ -11,38 +11,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::Value;
-use verbatim_core_shell_logic::speech::{CUT, END, FAILED, SOUND, START, UNPLAYED};
+use verbatim_core_shell_logic::speech::{
+    Began, CUT, END, Ended, FAILED, Played, SOUND, START, UNPLAYED, Unplayed,
+};
 use verbatim_model::UtteranceId;
 use verbatim_protocol::speech::SpeechAsk;
 use verbatim_recording::line::{Kind, Line, Sent};
+use verbatim_speech::{Reported, SoundTold};
 use verbatim_windows_calls::api::route::Route;
 
 use crate::recording::{Process, utterance_of};
-
-/// What a line of speech's that tells of an utterance names.
-#[derive(Deserialize)]
-struct OfUtterance {
-    utterance: UtteranceId,
-}
-
-/// An event Core reports. Its sound is null where the theme plays none.
-#[derive(Deserialize)]
-enum Reported {
-    Sound { sound: Value },
-}
-
-/// What is read of an event's sound.
-#[derive(Deserialize)]
-struct Sounding {
-    id: UtteranceId,
-    indication: String,
-}
-
-/// What is read of a line that says a sound was played.
-#[derive(Deserialize)]
-struct Sounded {
-    indication: String,
-}
 
 /// The line numbered `number`, whose content is not what its name says, as `error`
 /// tells.
@@ -76,15 +54,17 @@ pub(crate) fn unlike(process: &Process) -> Vec<String> {
                 None => serde_json::from_str::<SpeechAsk>(item.text()).map(drop),
             }
         } else if let Kind::Speech(speech) = &line.kind
-            && [START, END, CUT, FAILED].contains(&&*speech.what)
+            && speech.what == START
         {
-            serde_json::from_str(speech.item.text()).map(|of: OfUtterance| {
-                let Some(at) = places.get(&of.utterance).copied() else {
-                    return;
-                };
-                if speech.what == START {
-                    heard.insert(at);
-                } else if let Some((_, ended)) = handed.get_mut(at) {
+            serde_json::from_str(speech.item.text()).map(|began: Began| {
+                heard.extend(places.get(&began.utterance).copied());
+            })
+        } else if let Kind::Speech(speech) = &line.kind
+            && [END, CUT, FAILED].contains(&&*speech.what)
+        {
+            serde_json::from_str(speech.item.text()).map(|end: Ended| {
+                let place = places.get(&end.utterance);
+                if let Some((_, ended)) = place.and_then(|at| handed.get_mut(*at)) {
                     *ended = true;
                 }
             })
@@ -131,8 +111,8 @@ fn unplayed(process: &Process) -> Vec<String> {
         if let Kind::Speech(speech) = &line.kind
             && speech.what == UNPLAYED
         {
-            match serde_json::from_str::<OfUtterance>(speech.item.text()) {
-                Ok(of) => drop(refusals.insert(of.utterance)),
+            match serde_json::from_str::<Unplayed>(speech.item.text()) {
+                Ok(unplayed) => drop(refusals.insert(unplayed.utterance)),
                 Err(error) => found.push(unread(*number, &error)),
             }
         }
@@ -149,8 +129,8 @@ fn unplayed(process: &Process) -> Vec<String> {
         let played = if let Kind::Speech(speech) = &next.kind
             && speech.what == SOUND
         {
-            match serde_json::from_str::<Sounded>(speech.item.text()) {
-                Ok(sounded) => sounded.indication == sounding.indication,
+            match serde_json::from_str::<Played>(speech.item.text()) {
+                Ok(played) => played.indication == sounding.cue.indication,
                 Err(error) => {
                     found.push(unread(after, &error));
                     continue;
@@ -168,7 +148,7 @@ fn unplayed(process: &Process) -> Vec<String> {
 
 /// The sound of the event that `line` reports, whole and as it is read; none where
 /// it reports none, or one with no sound.
-fn reported(line: &Line) -> Result<Option<(Value, Sounding)>, serde_json::Error> {
+fn reported(line: &Line) -> Result<Option<(Value, SoundTold)>, serde_json::Error> {
     let Kind::Send(Sent::Hand {
         route: Route::CoreSound,
         item,
@@ -176,11 +156,11 @@ fn reported(line: &Line) -> Result<Option<(Value, Sounding)>, serde_json::Error>
     else {
         return Ok(None);
     };
-    let Reported::Sound { sound } = serde_json::from_str(item.text())?;
+    let Reported::Sound { sound, .. }: Reported<Value> = serde_json::from_str(item.text())?;
     if sound.is_null() {
         return Ok(None);
     }
-    let sounding = Sounding::deserialize(&sound)?;
+    let sounding = SoundTold::deserialize(&sound)?;
     Ok(Some((sound, sounding)))
 }
 

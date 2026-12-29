@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Display};
 
 use serde::Deserialize;
-use verbatim_core_shell_logic::speech::{CUT, END, FAILED, SOUND};
-use verbatim_model::{UtteranceEnding, UtteranceId};
+use verbatim_core_shell_logic::speech::{CUT, END, Ended, FAILED, Played, SOUND};
+use verbatim_protocol::peer::recording::RecordingLevel;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Recorded};
 use verbatim_recording::load::Folder;
@@ -181,12 +181,16 @@ fn level(folder: &Folder) -> Result<Level, Unheard> {
                 .arguments
                 .iter()
                 .map(verbatim_recording::utf16::Utf16::lossy);
-            arguments.find(|argument| argument == RECORDING)?;
+            arguments.find(|argument| argument == RecordingLevel::FLAG)?;
             arguments.next()
         });
         let level = named
             .as_deref()
-            .and_then(Level::named)
+            .and_then(|name| RecordingLevel::parse(name.as_ref()))
+            .map(|level| match level {
+                RecordingLevel::Detailed => Level::Detailed,
+                RecordingLevel::Video => Level::Video,
+            })
             .ok_or(Unheard::NoLevel(log.id, named))?;
         match found {
             Some(before) if before != level => return Err(Unheard::TwoLevels(before, level)),
@@ -195,24 +199,6 @@ fn level(folder: &Folder) -> Result<Level, Unheard> {
     }
     // A recording with no Core has no steps' speech either.
     found.ok_or(Unheard::NoLevel(LogId::Guardian, None))
-}
-
-/// Core's argument before the level it records at, as
-/// `verbatim_process::recording::args` writes it, which only Windows builds.
-const RECORDING: &str = "--recording";
-
-/// An `end`, `cut` or `failed` line's item.
-#[derive(Deserialize)]
-struct Ended {
-    utterance: UtteranceId,
-    ending: UtteranceEnding,
-}
-
-/// A `sound` line's item.
-#[derive(Deserialize)]
-struct Sounded {
-    indication: String,
-    at: u64,
 }
 
 /// What `folder`'s Cores said, each Core after the one before it, with when it
@@ -254,6 +240,7 @@ fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
                     let Ended {
                         utterance,
                         ending: ended,
+                        at: _,
                     } = item(speech).map_err(unread)?;
                     let place = places
                         .get(&utterance)
@@ -263,8 +250,8 @@ fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
                     }
                 }
                 SOUND => {
-                    let Sounded { indication, at } = item(speech).map_err(unread)?;
-                    said.push((at, Said::Sound(indication)));
+                    let Played { indication, at } = item(speech).map_err(unread)?;
+                    said.push((at.0, Said::Sound(indication)));
                 }
                 // When it began and each mark it reached.
                 _ => {}
@@ -284,7 +271,7 @@ mod tests {
     use std::sync::Arc;
 
     use verbatim_audio::{Sound, SoundId};
-    use verbatim_model::SpeechMark;
+    use verbatim_model::{SpeechMark, UtteranceId};
     use verbatim_recording::line::Sent;
     use verbatim_speech::{IndexMark, SoundCue, SpeechItem, SpeechSequence};
     use verbatim_windows_calls::api::route::Route;

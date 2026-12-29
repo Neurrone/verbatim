@@ -125,9 +125,11 @@ impl EventThread {
     }
 }
 
-/// What every event carries, whatever its kind: the callback that heard it
-/// makes it, Core's arrival of the event reads it, and all between pass it on
-/// whole. A message holds its fields among the tell's own.
+/// What every event carries, whatever its kind. The callback that heard a
+/// `WinEvent` makes it. An event of UI Automation carries its two facts apart, in
+/// what is known about it, until the reader that tells it makes the stamp of them.
+/// Core's arrival of the event reads it. A message holds its fields among the
+/// tell's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventStamp {
     /// When the reader received the event.

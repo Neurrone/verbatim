@@ -131,15 +131,26 @@ pub fn verdict(replayed: &Replayed) -> Verdict {
 mod tests {
     use serde_json::json;
 
+    use verbatim_model::{SpeechMark, UtteranceId};
     use verbatim_protocol::speech::SpeechAsk;
+    use verbatim_speech::{IndexMark, SpeechItem, SpeechSequence};
 
     use super::*;
 
     #[test]
     fn what_is_said_has_its_language_and_no_marks() {
-        let items = json!([{"Text": "a"}, {"Mark": {"Speech": 7}}, {"Pitch": 30}]);
-        let say = |language| {
-            let content = json!({"Say": {"sequence": {"items": items, "language": language}}});
+        let say = |language: Option<&str>| {
+            let sequence = SpeechSequence {
+                utterance: UtteranceId(1),
+                trace_id: "core-1:1".parse().unwrap(),
+                language: language.map(str::to_owned),
+                items: vec![
+                    SpeechItem::Text("a".to_owned()),
+                    SpeechItem::Mark(IndexMark::Speech(SpeechMark(7))),
+                    SpeechItem::Pitch(30),
+                ],
+            };
+            let content = json!({"Say": {"sequence": sequence}});
             said(&Spoken::Say(1, content), SHORT)
         };
         let words = r#"the utterance "a", {"Pitch":30}"#;

@@ -18,6 +18,9 @@ pub enum RecordingLevel {
 }
 
 impl RecordingLevel {
+    /// The flag of Core's command line that its name follows.
+    pub const FLAG: &str = "--recording";
+
     /// Its name on a command line.
     #[must_use]
     pub const fn name(self) -> &'static str {

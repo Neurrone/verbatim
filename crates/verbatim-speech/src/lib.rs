@@ -48,7 +48,7 @@ mod trim;
 pub use driver::{
     CancelWake, IndexMark, SoundCue, SpeechItem, SpeechSequence, SynthDriver, SynthError, SynthSink,
 };
-pub use render::{Event, EventSound, Handed, Renderer};
+pub use render::{Event, EventSound, Handed, Renderer, Reported, SoundTold};
 pub use theme::ActiveTheme;
 pub use trim::quiet_frames;
 pub use verbatim_model::synth::{Setting, SettingId, SettingValue, SynthId};

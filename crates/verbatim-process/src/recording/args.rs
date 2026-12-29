@@ -278,8 +278,6 @@ impl<S> Recording<S> {
     }
 }
 
-/// Core's flag of what it records.
-pub const RECORDING: &str = "--recording";
 /// Core's and a reader's flag of the recording's folder.
 pub const RECORDING_FOLDER: &str = "--recording-folder";
 /// Core's and a reader's flag of its trace's section: the raw value of the
@@ -337,7 +335,7 @@ impl Values {
         let mut rest = Vec::new();
         let mut args = args.into_iter();
         while let Some(argument) = args.next() {
-            let slot = if argument == RECORDING {
+            let slot = if argument == RecordingLevel::FLAG {
                 &mut values.recording
             } else if argument == RECORDING_FOLDER {
                 &mut values.folder
@@ -370,7 +368,7 @@ impl CoreRecording<SectionValue> {
     pub fn arguments(&self) -> OsString {
         let mut line = OsString::new();
         if let GenerationRecording::Records { folder, recorded } = &self.generation {
-            push(&mut line, RECORDING, OsStr::new(recorded.name()));
+            push(&mut line, RecordingLevel::FLAG, OsStr::new(recorded.name()));
             push(&mut line, RECORDING_FOLDER, folder.as_os_str());
         }
         if let Some(section) = &self.section {
@@ -394,13 +392,18 @@ impl CoreRecording<InheritedSection> {
             (None, None) => GenerationRecording::DoesNotRecord,
             (Some(recorded), Some(folder)) => GenerationRecording::Records {
                 recorded: Recorded::parse(&recorded).ok_or_else(|| {
-                    Refused(format!("{RECORDING} {} is not known", recorded.display()))
+                    Refused(format!(
+                        "{} {} is not known",
+                        RecordingLevel::FLAG,
+                        recorded.display()
+                    ))
                 })?,
                 folder: PathBuf::from(folder),
             },
             (Some(_), None) | (None, Some(_)) => {
                 return Err(Refused(format!(
-                    "Core takes {RECORDING} and {RECORDING_FOLDER} together"
+                    "Core takes {} and {RECORDING_FOLDER} together",
+                    RecordingLevel::FLAG
                 )));
             }
         };
@@ -449,7 +452,10 @@ impl Recording<InheritedSection> {
     pub fn take(args: Vec<OsString>) -> Result<(Self, Vec<OsString>), Refused> {
         let (values, rest) = Values::take(args)?;
         if values.recording.is_some() {
-            return Err(Refused(format!("a reader takes no {RECORDING}")));
+            return Err(Refused(format!(
+                "a reader takes no {}",
+                RecordingLevel::FLAG
+            )));
         }
         let recording = match (values.trace, values.folder) {
             (None, None) => Self::Off,
