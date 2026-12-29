@@ -18,13 +18,11 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{Done, Earlier, Op, StepOutcome, StepPlace, Subject};
-use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::reference::PlainWindow;
 use verbatim_protocol::peer::{CoreRef, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, TextNodeRef};
-use verbatim_reader_rules::run::Run;
 
 use crate::common::{
-    CLIENT, Child, Job, MockApp, Outcome, Reached, batch, hung_after, property_after, read,
+    CLIENT, Child, Job, MockApp, Outcome, Reached, batch, hung_after, property_after, read, run_of,
 };
 
 /// What a window is read as without its application, a hung one's or one in
@@ -84,14 +82,7 @@ pub(crate) fn classic_edit() -> (MockApp, WindowHandle) {
 pub(crate) fn held(op: impl Fn(Subject<TextNodeRef>) -> Op) -> (String, Option<StepOutcome>) {
     let (mut app, edit) = classic_edit();
     hung_after(&mut app, Child::Notes, |run, _| {
-        let job = Job::Steps(Run::new(
-            request(1),
-            None,
-            batch(vec![client(edit)]),
-            TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        ));
+        let job = Job::Steps(run_of(1, batch(vec![client(edit)])));
         let Outcome::Ran(kept) = run(job) else {
             panic!("the edit's object was not read");
         };

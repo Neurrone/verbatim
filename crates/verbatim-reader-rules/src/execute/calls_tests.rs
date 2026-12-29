@@ -20,7 +20,6 @@ use verbatim_protocol::peer::batch::{
     Verdict,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
-use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::{
     AppName, FromOutpost, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, ReaderNodeRef,
@@ -208,14 +207,9 @@ impl Reader {
     /// Runs `batch`, due by `deadline`.
     fn run(&mut self, batch: Batch, deadline: Option<Time>) -> Outcome<ObjectId, FromOutpost> {
         self.asked += 1;
-        let run = Run::new(
-            request(self.asked),
-            deadline,
-            batch,
-            verbatim_protocol::peer::fixtures::TRACE,
-            crate::scripted::rules::rules(),
-            crate::node::AnswerPrograms::default(),
-        );
+        let run = Run::of_test(self.asked, batch)
+            .due(deadline)
+            .by_rules(crate::scripted::rules::rules());
         let job = Job::<_, FromOutpost>::Steps(run);
         self.worker.run(job, Names::new())
     }

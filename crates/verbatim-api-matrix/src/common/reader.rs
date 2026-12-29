@@ -7,19 +7,17 @@ use verbatim_live::reader::platform::Element;
 use verbatim_live::reader::worker::InTurn;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::{Op, StepOutcome, Subject};
-use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NamesIds, NodeRef, UiaNode};
 use verbatim_protocol::peer::{FromOutpost, RequestNumber};
 use verbatim_reader_rules::registration::Asked;
 use verbatim_reader_rules::registration::FollowHeard;
 use verbatim_reader_rules::role::FollowRegistered;
-use verbatim_reader_rules::run::Run;
 use verbatim_reader_rules::shell::Item;
 use verbatim_recording::recorder::testing::by;
 use verbatim_win32::threads::Mta;
 
 use super::worker::OnWorker;
-use super::{Deliver, Job, Outcome, WAIT, batch, quiet, registering};
+use super::{Deliver, Job, Outcome, WAIT, batch, quiet, registering, run_of};
 
 /// A worker on a thread of its own ([`OnWorker`]), which runs each batch
 /// as one job and then releases everything its answer named, so that each
@@ -112,14 +110,7 @@ impl Reader {
     /// Runs `steps` as one batch, keeping what their answers name until
     /// [`Self::release`].
     pub fn keep(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
-        let job = Job::Steps(Run::new(
-            request(1),
-            None,
-            batch(steps),
-            verbatim_protocol::peer::fixtures::TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        ));
+        let job = Job::Steps(run_of(1, batch(steps)));
         match self.worker.run(job).0 {
             Outcome::Ran(run) => run.finish(),
             outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {

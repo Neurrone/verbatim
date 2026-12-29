@@ -105,6 +105,11 @@ fn quiet() -> Hearing<FollowHeard<Element>> {
     )
 }
 
+/// The run numbered `number` of `batch`, by the rules Verbatim ships.
+pub fn run_of(number: u64, batch: Batch) -> Run {
+    Run::of_test(number, batch).by_rules(verbatim_extension_rules::built_in_window_rules())
+}
+
 /// `steps` as a batch, each run when the ones it names are done.
 pub fn batch(steps: Vec<Op>) -> Batch {
     Batch::new(steps, Vec::new()).expect("a batch the model accepts")
@@ -308,14 +313,7 @@ pub fn hung_after(
     let (held, outcome) = abandoned(app, child, |run, subject| {
         let mut all = vec![read(desktop_client(), &[PropertyId::Name])];
         all.extend(steps(run, subject));
-        Job::Steps(Run::new(
-            request(2),
-            None,
-            batch(all),
-            verbatim_protocol::peer::fixtures::TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        ))
+        Job::Steps(run_of(2, batch(all)))
     });
     let Outcome::Abandoned(run) = outcome else {
         panic!("a batch's job gave {outcome:?}, not a stop at a refused call");
@@ -384,14 +382,7 @@ pub fn abandoned(
         .expect("the worker waits");
         answered.recv_timeout(WAIT).expect("the worker answers")
     };
-    let steps = |steps: Vec<Op>| match run(Job::Steps(Run::new(
-        request(1),
-        None,
-        batch(steps),
-        verbatim_protocol::peer::fixtures::TRACE,
-        verbatim_extension_rules::built_in_window_rules(),
-        verbatim_reader_rules::run::AnswerPrograms::default(),
-    ))) {
+    let steps = |steps: Vec<Op>| match run(Job::Steps(run_of(1, batch(steps)))) {
         Outcome::Ran(run) => run.finish(),
         other @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
             panic!("a batch's job gave {other:?}")

@@ -399,14 +399,7 @@ fn a_step_read_by_calls_and_taken_as_a_programs_read_answers_as_the_calls() {
     place(script, IN_EDIT, true);
     caret_by_calls(script);
     let batch = Batch::new(vec![caret()], Vec::new()).expect("a well-formed batch");
-    let run = Run::new(
-        verbatim_protocol::peer::fixtures::request(1),
-        None,
-        batch,
-        verbatim_protocol::peer::fixtures::TRACE,
-        crate::scripted::rules::rules(),
-        crate::node::AnswerPrograms::default(),
-    );
+    let run = Run::of_test(1, batch).by_rules(crate::scripted::rules::rules());
     let subject: verbatim_protocol::peer::Subject<verbatim_protocol::peer::TextNodeRef> =
         focus_subject();
     let outcome =

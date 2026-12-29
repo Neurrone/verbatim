@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use verbatim_model::EditSelection;
 use verbatim_model::objects::HeldIds;
 use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
-use verbatim_protocol::peer::fixtures::{TRACE, focus_subject, request, text, window};
+use verbatim_protocol::peer::fixtures::{focus_subject, request, text, window};
 use verbatim_protocol::peer::{
     CancelReason, FromOutpost, Handled, HeldView, Id, Keeper, Outcome as Ending, Position, Spent,
     WINDOW,
@@ -42,14 +42,7 @@ fn run(number: u64) -> Run {
         set: ReadSet::new(),
     };
     let batch = Batch::new(vec![Op::Read(BatchStep::boxed(read))], Vec::new()).expect("one step");
-    Run::new(
-        request(number),
-        None,
-        batch,
-        TRACE,
-        verbatim_protocol::peer::fixtures::held_rules(),
-        crate::node::AnswerPrograms::default(),
-    )
+    Run::of_test(number, batch)
 }
 
 fn saved_reader(reader: &Outpost) -> Saved {

@@ -7,7 +7,6 @@ use verbatim_model::property::PropertyId;
 use verbatim_process::clock;
 use verbatim_protocol::peer::MsaaNodeRef;
 use verbatim_protocol::peer::batch::{Batch, Op, Read, ReadSet, Redirect, StepOutcome, Subject};
-use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{FromListener, Worked};
 use verbatim_reader_rules::arena::Names;
 use verbatim_reader_rules::crew::WorkerId;
@@ -51,14 +50,7 @@ fn reads() -> Job<crate::reader::platform::Element, FromListener> {
         })
     };
     let batch = Batch::new(vec![read(), read()], Vec::new()).expect("a batch");
-    Job::Steps(Run::new(
-        request(1),
-        None,
-        batch,
-        verbatim_protocol::peer::fixtures::TRACE,
-        verbatim_protocol::peer::fixtures::held_rules(),
-        verbatim_reader_rules::run::AnswerPrograms::default(),
-    ))
+    Job::Steps(Run::of_test(1, batch))
 }
 
 /// What worker 7 answers for the reads, with its lease held or let go

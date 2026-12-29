@@ -333,14 +333,9 @@ read-with = "msaa"
     script.desktop(Some(DESKTOP));
     let first = Relation::Move(StepMove::FirstChild);
     let batch = Batch::new(vec![path_from(start, &[first])], Vec::new()).expect("a batch");
-    let run = Run::new(
-        request(1),
-        None,
-        batch,
-        TRACE,
-        rules_of(&[OF_ITS_OWN, OF_THE_OTHER]),
-        AnswerPrograms::seeded(NOTEPAD, notepad()),
-    );
+    let run = Run::of_test(1, batch)
+        .by_rules(rules_of(&[OF_ITS_OWN, OF_THE_OTHER]))
+        .knowing(AnswerPrograms::seeded(NOTEPAD, notepad()));
     let job = Job::<_, verbatim_protocol::peer::FromOutpost>::Steps(run);
     let Outcome::Ran(run) = worker.run(job, Names::new()) else {
         panic!("the steps ran");

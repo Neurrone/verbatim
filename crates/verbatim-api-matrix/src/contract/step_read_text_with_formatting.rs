@@ -12,15 +12,13 @@ use verbatim_protocol::peer::FormattedTextNodeRef;
 use verbatim_protocol::peer::batch::{
     Done, Op, Piece, ReaderFormattedChunks, StepOutcome, Subject,
 };
-use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_reader_rules::platform::{ReadsBy, Runs};
 use verbatim_reader_rules::programs::run_segment;
-use verbatim_reader_rules::run::Run;
 use verbatim_test_log::logged;
 use verbatim_win32::calls;
 
-use crate::common::{Driver, MockApp, Outcome, Reader, batch, element, path, window};
+use crate::common::{Driver, MockApp, Outcome, Reader, batch, element, path, run_of, window};
 use crate::uia::step_read_text_with_formatting::{lines, lines_asking, lines_with, of_uia, said};
 
 /// What one way read: the answer in words that hold no id, whole, how many calls
@@ -109,14 +107,7 @@ fn timed(reader: &Reader, step: Op, mut way: Driver) -> Way {
         *seen.lock().expect("held by no other") = (calls::peek().uia - before.uia, began.elapsed());
         ran
     });
-    let run = Run::new(
-        request(1),
-        None,
-        batch(vec![step]),
-        TRACE,
-        verbatim_extension_rules::built_in_window_rules(),
-        verbatim_reader_rules::run::AnswerPrograms::default(),
-    );
+    let run = run_of(1, batch(vec![step]));
     let Outcome::Ran(run) = reader.worker.run_uncounted(run, drive) else {
         panic!("the step did not run");
     };

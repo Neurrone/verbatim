@@ -32,6 +32,7 @@ verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-faults.workspace = true
 verbatim-listener-logic.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
+verbatim-reader-rules = { workspace = true, features = ["rig"] }
 verbatim-rule-types.workspace = true
 verbatim-scenario-replay.workspace = true
 verbatim-speech.workspace = true

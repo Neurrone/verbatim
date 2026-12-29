@@ -6,14 +6,14 @@ use std::time::Instant;
 
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{BatchStep, Done, Op, StepOutcome};
-use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::walk::{Ancestors, NodeReads, StepMove, Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::{ReadSet, ReaderRef, UiaNode};
 use verbatim_reader_rules::platform::{ReadsBy, Runs};
-use verbatim_reader_rules::run::Run;
 use verbatim_win32::calls;
 
-use crate::common::{Api, Driver, MockApp, Outcome, Reader, batch, element, path, read, window};
+use crate::common::{
+    Api, Driver, MockApp, Outcome, Reader, batch, element, path, read, run_of, window,
+};
 
 /// `property` of what `steps` lead to from `app`'s window, read as `reads` says,
 /// and how many calls into the application it took.
@@ -40,14 +40,7 @@ fn way(
             platform.run_as(Runs::Outpost(ReadsBy::Calls));
             ran
         });
-        let run = Run::new(
-            request(1),
-            None,
-            batch(vec![step]),
-            TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        );
+        let run = run_of(1, batch(vec![step]));
         let Outcome::Ran(run) = reader.worker.run_uncounted(run, drive) else {
             panic!("the step did not run");
         };
@@ -126,14 +119,7 @@ fn cost(
             platform.run_as(Runs::Outpost(ReadsBy::Calls));
             ran
         });
-        let run = Run::new(
-            request(1),
-            None,
-            batch(vec![step]),
-            TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        );
+        let run = run_of(1, batch(vec![step]));
         let Outcome::Ran(run) = reader.worker.run_uncounted(run, drive) else {
             panic!("the step did not run");
         };

@@ -1,13 +1,11 @@
 //! `step Resume` through MSAA: a walk down goes on from where it paused.
 
 use verbatim_model::property::PropertyId;
-use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::walk::Budget;
-use verbatim_reader_rules::run::Run;
 
 use crate::common::{
     Api, Child, Job, MockApp, Outcome, Reader, Way, batch, below, hung_after, paused, reached,
-    read, walked,
+    read, run_of, walked,
 };
 
 /// The ways this API has down.
@@ -68,14 +66,7 @@ fn hang() {
     let mut app = MockApp::start_tree(Api::Msaa);
     let (held, outcome) = hung_after(&mut app, Child::Notes, |run, start| {
         let first = batch(vec![below(&start, Way::Children, Budget::of::<2>())]);
-        let Outcome::Ran(first) = run(Job::Steps(Run::new(
-            request(1),
-            None,
-            first,
-            verbatim_protocol::peer::fixtures::TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        ))) else {
+        let Outcome::Ran(first) = run(Job::Steps(run_of(1, first))) else {
             panic!("the first part did not run");
         };
         let resume = paused(&first.finish()[0], Budget::MAX).expect("a pause");

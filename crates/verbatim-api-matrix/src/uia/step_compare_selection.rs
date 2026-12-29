@@ -5,12 +5,10 @@ use verbatim_model::{NewSelection, Order, SelectedText, SelectionChange, Selecti
 use verbatim_protocol::peer::batch::{
     Before, CompareSelection, Done, Missing, Op, StepOutcome, StepPlace, StepRefusal, Subject,
 };
-use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{Baseline, ReaderRef, TextNodeRef};
-use verbatim_reader_rules::run::Run;
 
 use crate::common::{
-    Api, Child, Job, MockApp, Outcome, Reader, abandoned, baseline, batch, caret, reached,
+    Api, Child, Job, MockApp, Outcome, Reader, abandoned, baseline, batch, caret, reached, run_of,
 };
 
 /// The caret now and how its selection differs from the one held.
@@ -99,16 +97,7 @@ fn gone() {
 fn hang() {
     let mut app = MockApp::start(Api::Uia);
     let (held, outcome) = abandoned(&mut app, Child::Notes, |run, subject| {
-        let steps = |number, steps| {
-            Job::Steps(Run::new(
-                request(number),
-                None,
-                batch(steps),
-                TRACE,
-                verbatim_extension_rules::built_in_window_rules(),
-                verbatim_reader_rules::run::AnswerPrograms::default(),
-            ))
-        };
+        let steps = |number, steps| Job::Steps(run_of(number, batch(steps)));
         let at = match run(steps(1, vec![caret(subject.clone())])) {
             Outcome::Ran(run) => run.finish(),
             other @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {

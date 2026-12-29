@@ -108,15 +108,7 @@ fn a_workers_end_is_the_one_its_root_sent() {
             set: ReadSet::new(),
         }));
         Outcome::<Element, FromListener>::Ran(
-            Run::new(
-                RequestNumber(NonZeroU64::MIN),
-                None,
-                Batch::new(vec![read], Vec::new()).unwrap(),
-                TRACE,
-                verbatim_protocol::peer::fixtures::held_rules(),
-                verbatim_reader_rules::run::AnswerPrograms::default(),
-            )
-            .returned(),
+            Run::of_test(1, Batch::new(vec![read], Vec::new()).unwrap()).returned(),
         )
     };
     // What the root sent it, and how many misses and departures that lists:

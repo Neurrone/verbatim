@@ -15,13 +15,13 @@ use verbatim_protocol::peer::{FromOutpost, Time};
 use verbatim_reader_rules::arena::Names;
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::platform::{ReadsBy, Runs};
-use verbatim_reader_rules::run::Run;
 use verbatim_reader_rules::shell::Item;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::unrecorded;
 
 use crate::common::{
     Api, CLIENT, Child, Job, MockApp, Outcome, WAIT, batch, msaa_child, never_unstarted, read,
+    run_of,
 };
 use crate::messages::object;
 
@@ -90,14 +90,7 @@ impl HeldCall {
             ))))
             .expect("the worker waits");
         };
-        send(Job::Steps(Run::new(
-            request(1),
-            None,
-            batch(vec![read(notes, set)]),
-            TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        )));
+        send(Job::Steps(run_of(1, batch(vec![read(notes, set)]))));
         let (_, Outcome::Ran(first)) = answered.recv_timeout(WAIT).expect("the worker answers")
         else {
             panic!("the text field was not read");
@@ -105,14 +98,7 @@ impl HeldCall {
         let kept = object(first.finish().first().expect("the read's outcome"));
         app.hold();
         let name = read(&kept, &[PropertyId::Name]);
-        send(Job::Steps(Run::new(
-            request(2),
-            None,
-            batch(vec![name]),
-            TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        )));
+        send(Job::Steps(run_of(2, batch(vec![name]))));
         let method = app.held();
         Self {
             app,
@@ -379,14 +365,7 @@ impl HeldByShell {
     }
 
     fn give(&mut self, number: u64, op: verbatim_protocol::peer::batch::Op) {
-        let run = Run::new(
-            request(number),
-            None,
-            batch(vec![op]),
-            TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        );
+        let run = run_of(number, batch(vec![op]));
         self.reader.crew.give(self.slot, Job::Steps(run));
     }
 }

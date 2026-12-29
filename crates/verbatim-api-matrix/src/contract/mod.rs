@@ -23,19 +23,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::common::{Driver, Job, OnWorker, Outcome};
 use verbatim_protocol::peer::batch::{Op, OpKind, StepOutcome, Subject};
-use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::ids::NamesIds;
 use verbatim_protocol::peer::reference::TextNodeRef;
 use verbatim_reader_rules::execute::{Raw, Segment, Unit};
 use verbatim_reader_rules::platform::Abandoned;
 use verbatim_reader_rules::programs::{self, Next, Ran};
-use verbatim_reader_rules::run::Run;
 use verbatim_windows_calls::api::uia::Endpoint;
 
 use verbatim_live::reader::platform::{Element, Range, WinApis, WinPlatform};
 use verbatim_recording::recorder::{Recorder, unrecorded};
 
-use crate::common::{Child, MockApp, batch, element, reach};
+use crate::common::{Child, MockApp, batch, element, reach, run_of};
 
 /// What the suite saw of one batch.
 #[derive(Debug, Default)]
@@ -257,14 +255,7 @@ impl Reader {
     }
 
     fn keep(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
-        let job = Job::Steps(Run::new(
-            request(1),
-            None,
-            batch(steps),
-            verbatim_protocol::peer::fixtures::TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        ));
+        let job = Job::Steps(run_of(1, batch(steps)));
         match self.worker.run(job).0 {
             Outcome::Ran(run) => run.finish(),
             outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
@@ -277,14 +268,7 @@ impl Reader {
     /// thread counting each program's instructions: the outcomes, and the
     /// counts in the order the programs ran.
     fn keep_counted(&mut self, steps: Vec<Op>) -> (Vec<StepOutcome>, Vec<Option<u32>>) {
-        let run = Run::new(
-            request(1),
-            None,
-            batch(steps),
-            verbatim_protocol::peer::fixtures::TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        );
+        let run = run_of(1, batch(steps));
         match self
             .worker
             .run_driven(run, contract(Arc::clone(&self.seen)))

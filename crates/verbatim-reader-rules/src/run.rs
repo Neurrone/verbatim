@@ -175,6 +175,38 @@ impl Run {
     }
 }
 
+/// A test's run, which names only what the test is about.
+#[cfg(any(test, feature = "rig"))]
+impl Run {
+    /// An outpost's run of `batch`, numbered `number`, with no deadline, by rules
+    /// that hold none, and knowing no program.
+    #[must_use]
+    pub fn of_test(number: u64, batch: Batch) -> Self {
+        use verbatim_protocol::peer::fixtures::{TRACE, held_rules, request};
+        let reads = AnswerPrograms::default();
+        Self::new(request(number), None, batch, TRACE, held_rules(), reads)
+    }
+
+    /// The same, due by `deadline`.
+    #[must_use]
+    pub fn due(self, deadline: Option<Time>) -> Self {
+        Self { deadline, ..self }
+    }
+
+    /// The same, judging by `rules`.
+    #[must_use]
+    pub fn by_rules(self, rules: Arc<WindowRules>) -> Self {
+        let rules = Judging(rules);
+        Self { rules, ..self }
+    }
+
+    /// The same, knowing the programs `reads` holds.
+    #[must_use]
+    pub fn knowing(self, reads: AnswerPrograms) -> Self {
+        Self { reads, ..self }
+    }
+}
+
 impl Run<RulesGeneration> {
     /// The run, to go on by `rules`, those its worker was given it with.
     ///
@@ -476,14 +508,7 @@ mod tests {
             }))
         };
         let batch = || Batch::new(vec![focus()], Vec::new()).expect("a well-formed batch");
-        let mut outposts = Run::new(
-            request(1),
-            None,
-            batch(),
-            TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
-            super::AnswerPrograms::default(),
-        );
+        let mut outposts = Run::of_test(1, batch());
         assert_eq!(outposts.read_owner(program.clone()), Err(ReadsNoOwners));
         let mut listeners = Run::reading_owners(
             request(2),

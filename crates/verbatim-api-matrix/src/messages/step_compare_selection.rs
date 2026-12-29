@@ -8,14 +8,14 @@ use verbatim_protocol::peer::batch::{
 };
 use verbatim_protocol::peer::reference::ReaderRef;
 
-use verbatim_protocol::peer::fixtures::{TRACE, request};
-use verbatim_reader_rules::run::Run;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
 
 use super::{TEXT, classic_edit, client, first, object};
-use crate::common::{Child, Job, Outcome, Reader, TextBox, abandoned, baseline, batch, caret};
+use crate::common::{
+    Child, Job, Outcome, Reader, TextBox, abandoned, baseline, batch, caret, run_of,
+};
 
 fn compare(subject: Subject<TextNodeRef>, before: Before, after: u8) -> Op {
     Op::from(CompareSelection {
@@ -120,16 +120,7 @@ fn gone() {
 #[expect(unsafe_code, reason = "a message sent to the control is a raw call")]
 fn hang() {
     let (mut app, edit) = classic_edit();
-    let steps = |number, steps| {
-        Job::Steps(Run::new(
-            request(number),
-            None,
-            batch(steps),
-            TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        ))
-    };
+    let steps = |number, steps| Job::Steps(run_of(number, batch(steps)));
     let (held, outcome) = abandoned(&mut app, Child::Notes, |run, _| {
         let Outcome::Ran(kept) = run(steps(1, vec![client(edit), caret(first())])) else {
             panic!("the edit's object and caret were not read");

@@ -4,12 +4,10 @@
 //! pass.
 
 use verbatim_protocol::peer::batch::{Done, Order, StepOutcome, StepRefusal};
-use verbatim_protocol::peer::fixtures::request;
-use verbatim_reader_rules::run::Run;
 
 use crate::common::{
     Api, Child, Job, MockApp, Outcome, Reader, abandoned, baseline, batch, caret, caret_pass,
-    reached,
+    reached, run_of,
 };
 
 /// Where a pass found the selection's start and end against the held one.
@@ -72,14 +70,7 @@ fn gone() {
 fn hang() {
     let mut app = MockApp::start(Api::Uia);
     let (held, outcome) = abandoned(&mut app, Child::Notes, |run, subject| {
-        let job = Job::Steps(Run::new(
-            request(1),
-            None,
-            batch(vec![caret(subject.clone())]),
-            verbatim_protocol::peer::fixtures::TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        ));
+        let job = Job::Steps(run_of(1, batch(vec![caret(subject.clone())])));
         let at = match run(job) {
             Outcome::Ran(run) => run.finish(),
             other @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
@@ -87,14 +78,7 @@ fn hang() {
             }
         };
         let pass = batch(caret_pass(&|| subject.text(), &baseline(&at[0])));
-        Job::Steps(Run::new(
-            request(2),
-            None,
-            pass,
-            verbatim_protocol::peer::fixtures::TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        ))
+        Job::Steps(run_of(2, pass))
     });
     assert_eq!(held, "FragmentRoot");
     // The call after the held one is refused, which stops the pass with

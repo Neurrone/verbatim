@@ -530,14 +530,7 @@ mod tests {
         };
         let batch =
             Batch::new(vec![Op::Read(BatchStep::boxed(read))], Vec::new()).expect("one step");
-        Run::new(
-            request(number),
-            None,
-            batch,
-            TRACE,
-            verbatim_protocol::peer::fixtures::held_rules(),
-            crate::node::AnswerPrograms::default(),
-        )
+        Run::of_test(number, batch)
     }
 
     fn steps(number: u64) -> Job<String, FromOutpost> {

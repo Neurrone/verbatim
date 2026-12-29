@@ -9,12 +9,10 @@ use verbatim_live::reader::platform;
 use verbatim_live::reader::worker::Lease;
 use verbatim_protocol::peer::FromOutpost;
 use verbatim_protocol::peer::batch::{Op, Subject};
-use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_reader_rules::arena::Names;
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::platform::{Apis, Platform, ReadsBy, ReplayMayBlock, Runs};
-use verbatim_reader_rules::run::Run;
 use verbatim_reader_rules::worker::{Job, Outcome, Worker};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::memory::Memory;
@@ -24,7 +22,7 @@ use verbatim_scenario_replay::world::{Turns, World};
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::Replayed;
 
-use crate::common::{MockApp, batch, element, path, window};
+use crate::common::{MockApp, batch, element, path, run_of, window};
 use crate::uia::step_read_text_with_formatting::{lines_with, of_uia};
 
 const RUNS: Runs = Runs::Outpost(ReadsBy::Programs);
@@ -38,14 +36,7 @@ where
 {
     worker.platform.lend_at_most(1_000);
     let mut ran = |steps| {
-        let run = Run::new(
-            request(1),
-            None,
-            batch(steps),
-            TRACE,
-            verbatim_extension_rules::built_in_window_rules(),
-            verbatim_reader_rules::run::AnswerPrograms::default(),
-        );
+        let run = run_of(1, batch(steps));
         match worker.run(Job::<_, FromOutpost>::Steps(run), Names::new()) {
             Outcome::Ran(run) => run.finish(),
             outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
