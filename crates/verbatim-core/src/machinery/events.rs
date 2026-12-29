@@ -21,7 +21,7 @@ use super::named::{ChangedProperty, Named};
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
 use super::started::About;
-use super::what::{self, Bare, Carried, On, RunKind, Runnable, kept_behaviours};
+use super::what::{self, Carried, On, RunKind, Runnable, kept_behaviours};
 use crate::core::Core;
 use crate::features;
 use crate::features::announcement::Rewrite;
@@ -769,12 +769,10 @@ fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
     let of_states = matches!(
         event.named(),
         Named::Change(ChangedProperty::States)
-            | Named::Bare(
-                Bare::Selection
-                    | Bare::SelectionAdd
-                    | Bare::SelectionRemove
-                    | Bare::SelectionWithin
-            )
+            | Named::Selection
+            | Named::SelectionAdd
+            | Named::SelectionRemove
+            | Named::SelectionWithin
     );
     // NVDA says these of the focus alone (1403 to 1419).
     let focus_alone = matches!(

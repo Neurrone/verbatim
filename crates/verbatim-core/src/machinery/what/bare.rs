@@ -6,14 +6,18 @@ use super::{Carried, Made, On, RunKind, Runnable};
 use crate::features::events as lists;
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Ended, Entry};
-use crate::machinery::named::Named;
+use crate::machinery::named::{Named, nvda_events};
 use crate::objects::behaviours::Judged;
 
-/// Declares each kind that carries nothing by its name and its list: the name
-/// as a variant of [`Bare`], and as the type its list's handlers are lent,
-/// which only this module makes.
+/// Declares each kind that carries nothing from the `bare` rows of [`nvda_events`]: its
+/// name as a variant of [`Bare`], and as the type its list's handlers are lent, which
+/// only this module makes.
 macro_rules! bare {
-    ($($(#[$doc:meta])* $kind:ident => $list:ident,)*) => {
+    (
+        bare: {$($(#[$doc:meta])* $kind:ident $text:literal [$test:ident] => $list:ident,)*}
+        told: {$($told:tt)*}
+        untaken: {$($untaken:tt)*}
+    ) => {
         /// A kind that carries nothing, by its name.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
         pub enum Bare {
@@ -26,7 +30,7 @@ macro_rules! bare {
             pub struct $kind(());
 
             impl Carried for $kind {
-                const KIND: Named = Named::Bare(Bare::$kind);
+                const KIND: Named = Named::$kind;
                 const LIST: &'static [Entry<Self>] = lists::$list;
             }
 
@@ -44,6 +48,11 @@ macro_rules! bare {
         )*
 
         impl Bare {
+            /// NVDA's name for it.
+            pub(super) const fn named(self) -> Named {
+                match self { $(Self::$kind => Named::$kind,)* }
+            }
+
             /// Runs an event of it about `on`, as [`Cx::run_event`] does.
             pub(super) async fn run(self, cx: &mut Cx, on: &On) -> Result<(), Ended> {
                 match self {
@@ -66,27 +75,4 @@ macro_rules! bare {
     };
 }
 
-bare! {
-    /// An alert: `alert`.
-    Alert => ALERT,
-    /// A selection: `selection`.
-    Selection => SELECTION,
-    /// An addition to a selection: `selectionAdd`.
-    SelectionAdd => SELECTION_ADD,
-    /// A removal from a selection: `selectionRemove`.
-    SelectionRemove => SELECTION_REMOVE,
-    /// A change of the selection within a control: `selectionWithIn`.
-    SelectionWithin => SELECTION_WITHIN,
-    /// A control shown: `show`.
-    Show => SHOW,
-    /// A control hidden: `hide`.
-    Hide => HIDE,
-    /// A caret moved: `caret`.
-    Caret => CARET,
-    /// A change of text: `textChange`.
-    TextChange => TEXT_CHANGE,
-    /// A UI Automation element selected: `UIA_elementSelected`.
-    ElementSelected => ELEMENT_SELECTED,
-    /// A UI Automation window opened: `UIA_window_windowOpen`.
-    WindowOpened => WINDOW_OPENED,
-}
+nvda_events!(bare);

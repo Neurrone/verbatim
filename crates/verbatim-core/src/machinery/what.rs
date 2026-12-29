@@ -3,15 +3,16 @@
 //! (ADR 0007, "The rewrite", "How Core asks the readers"). A change is
 //! diffed against what was last said of the control as its event starts.
 
-mod bare;
+pub(crate) mod bare;
+pub(crate) mod carrying;
 mod run;
 mod told;
 
 use std::marker::PhantomData;
 use std::pin::Pin;
 
+use verbatim_model::StateSet;
 use verbatim_model::property::props;
-use verbatim_model::{NotificationKind, NotificationProcessing, StateSet};
 
 use super::as_of::AsOf;
 use super::commands::AncestryNode;
@@ -25,10 +26,8 @@ use crate::features::announcement::{self, Heard, Presented, Reported, Shape};
 use crate::features::events as lists;
 use crate::objects::behaviours::Judged;
 
-pub use bare::{
-    Alert, Bare, Caret, ElementSelected, Hide, Selection, SelectionAdd, SelectionRemove,
-    SelectionWithin, Show, TextChange, WindowOpened,
-};
+pub use bare::*;
+pub use carrying::*;
 pub use run::RunKind;
 pub(crate) use run::kept_behaviours;
 pub(crate) use run::reported;
@@ -166,41 +165,6 @@ pub type ValueChange = ChangeOf<props::Value>;
 /// A change of description.
 pub type DescriptionChange = ChangeOf<props::Description>;
 
-/// A UI Automation notification, as told.
-#[derive(Debug)]
-pub struct Notification {
-    text: String,
-    kind: NotificationKind,
-    processing: NotificationProcessing,
-    activity: String,
-}
-
-impl Notification {
-    /// Its text.
-    #[must_use]
-    pub fn text(&self) -> &str {
-        &self.text
-    }
-
-    /// Its kind.
-    #[must_use]
-    pub const fn kind(&self) -> NotificationKind {
-        self.kind
-    }
-
-    /// How it asks to be processed.
-    #[must_use]
-    pub const fn processing(&self) -> NotificationProcessing {
-        self.processing
-    }
-
-    /// Its activity id.
-    #[must_use]
-    pub fn activity(&self) -> &str {
-        &self.activity
-    }
-}
-
 impl Gained {
     pub(crate) const fn new(presented: Presented) -> Self {
         Self {
@@ -322,9 +286,4 @@ impl<P: Changing> Carried for ChangeOf<P> {
     fn judge_by(&mut self, said: Option<Reported>) {
         self.said = said;
     }
-}
-
-impl Carried for Notification {
-    const KIND: Named = Named::Notification;
-    const LIST: &'static [Entry<Self>] = lists::NOTIFICATION;
 }

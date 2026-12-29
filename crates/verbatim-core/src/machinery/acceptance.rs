@@ -10,8 +10,7 @@ use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::window::{Topmost, WindowFacts};
 use verbatim_window_classes::SHOW_CLASSES;
 
-use super::named::{ChangedProperty, Named};
-use super::what::Bare;
+use super::named::Named;
 
 /// The parent class of a toast's window (517).
 const TOAST_PARENT: &str = "ToastChildWindowClass";
@@ -26,6 +25,24 @@ pub(crate) enum Acceptance {
     Accepted(Why),
     /// Refused, for this reason.
     Refused(WhyNot),
+}
+
+/// Which rule of its own `shouldAcceptEvent` tests an event by, before those that
+/// test every event by its window. Each event's is in its row (`machinery/named.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Test {
+    /// Accepted while background progress bars are reported (rule 3).
+    Progress,
+    /// Refused from any window (rule 4).
+    Never,
+    /// Accepted from one of six classes, and refused from any other (rule 5).
+    ShowClass,
+    /// Accepted where its window's parent is a toast's (rule 6).
+    Toast,
+    /// Accepted from any window, whether or not it is still there (rule 7).
+    AnyWindow,
+    /// None: its window alone decides (rules 8 to 12).
+    Window,
 }
 
 /// The rule that accepted an event.
@@ -149,12 +166,12 @@ pub(crate) fn should_accept(
         return Accepted(Why::Requested);
     }
     let class = &facts.window.raw.class;
-    match event {
-        Named::Change(ChangedProperty::Value) if background == Background::Reported => {
+    match event.test() {
+        Test::Progress if background == Background::Reported => {
             return Accepted(Why::BackgroundProgress);
         }
-        Named::Bare(Bare::Hide) => return Refused(WhyNot::Hide),
-        Named::Bare(Bare::Show) => {
+        Test::Never => return Refused(WhyNot::Hide),
+        Test::ShowClass => {
             let shown = class
                 .name()
                 .is_some_and(|name| SHOW_CLASSES.contains(&name));
@@ -164,7 +181,7 @@ pub(crate) fn should_accept(
                 Refused(WhyNot::ShowClass)
             };
         }
-        Named::Bare(Bare::Alert)
+        Test::Toast
             if facts
                 .parent
                 .as_ref()
@@ -172,39 +189,8 @@ pub(crate) fn should_accept(
         {
             return Accepted(Why::Toast);
         }
-        Named::MenuEnd | Named::SwitchEnd | Named::DesktopSwitch => {
-            return Accepted(Why::AnyWindow);
-        }
-        Named::GainFocus
-        | Named::Change(_)
-        | Named::Bare(
-            Bare::Alert
-            | Bare::Selection
-            | Bare::SelectionAdd
-            | Bare::SelectionRemove
-            | Bare::SelectionWithin
-            | Bare::Caret
-            | Bare::TextChange
-            | Bare::ElementSelected
-            | Bare::WindowOpened,
-        )
-        | Named::Destroy
-        | Named::FocusEntered
-        | Named::MenuStart
-        | Named::ScrollingStart
-        | Named::LiveRegionChange
-        | Named::DocumentLoadComplete
-        | Named::Ia2AttributeChange
-        | Named::PageChange
-        | Named::Notification
-        | Named::ToolTipOpened
-        | Named::SystemAlert
-        | Named::LayoutInvalidated
-        | Named::ItemStatus
-        | Named::DragDropEffect
-        | Named::DropTargetEffect
-        | Named::ActiveTextPositionChanged
-        | Named::Unnamed => {}
+        Test::AnyWindow => return Accepted(Why::AnyWindow),
+        Test::Progress | Test::Toast | Test::Window => {}
     }
     if facts.desktop {
         return Accepted(Why::DesktopWindow);
@@ -252,12 +238,10 @@ pub(crate) fn accept_read(
     background: Background,
     requested: &Requested,
 ) -> Acceptance {
-    match event {
+    match event.map(Named::test) {
         None => return Acceptance::Accepted(Why::Untested),
-        Some(Named::MenuEnd | Named::SwitchEnd | Named::DesktopSwitch) => {
-            return Acceptance::Accepted(Why::AnyWindow);
-        }
-        Some(_) => {}
+        Some(Test::AnyWindow) => return Acceptance::Accepted(Why::AnyWindow),
+        Some(Test::Progress | Test::Never | Test::ShowClass | Test::Toast | Test::Window) => {}
     }
     match facts {
         Some(facts) => should_accept(event, Some(facts), background, requested),
@@ -267,6 +251,7 @@ pub(crate) fn accept_read(
 
 #[cfg(test)]
 mod tests {
+    use crate::machinery::named::ChangedProperty;
     use verbatim_model::class::Class;
     use verbatim_model::objects::WindowRelation;
     use verbatim_model::window::ServingProcess;
@@ -277,8 +262,8 @@ mod tests {
     use verbatim_protocol::peer::window::{Active, Facet, InFront, Topmost, WindowFacts};
 
     use super::{
-        Acceptance, Background, Bare, CORE_WINDOW_PREFIX, ChangedProperty, Named, Request,
-        Requested, SHOW_CLASSES, TOAST_PARENT, Why, WhyNot, accept_read, should_accept,
+        Acceptance, Background, CORE_WINDOW_PREFIX, Named, Request, Requested, SHOW_CLASSES,
+        TOAST_PARENT, Why, WhyNot, accept_read, should_accept,
     };
 
     const PROCESS: Pid = Pid::of::<40>();
@@ -378,30 +363,26 @@ mod tests {
     #[test]
     fn an_event_asked_for_from_its_windows_process_and_class_is_accepted() {
         let facts = background("ComboLBox");
-        let asked = request(Named::Bare(Bare::ElementSelected), PROCESS, "ComboLBox");
+        let asked = request(Named::ElementSelected, PROCESS, "ComboLBox");
         assert_eq!(
-            accepts(vec![asked], Named::Bare(Bare::ElementSelected), &facts),
+            accepts(vec![asked], Named::ElementSelected, &facts),
             Acceptance::Accepted(Why::Requested)
         );
         // Each of the three parts of the request must match.
         for other in [
-            request(
-                Named::Bare(Bare::ElementSelected),
-                Pid::of::<41>(),
-                "ComboLBox",
-            ),
-            request(Named::Bare(Bare::ElementSelected), PROCESS, "ListBox"),
+            request(Named::ElementSelected, Pid::of::<41>(), "ComboLBox"),
+            request(Named::ElementSelected, PROCESS, "ListBox"),
             request(Named::GainFocus, PROCESS, "ComboLBox"),
         ] {
             assert_eq!(
-                accepts(vec![other], Named::Bare(Bare::ElementSelected), &facts),
+                accepts(vec![other], Named::ElementSelected, &facts),
                 Acceptance::Refused(WhyNot::Unrelated)
             );
         }
         // A request comes before the hide's refusal.
-        let hide = request(Named::Bare(Bare::Hide), PROCESS, "ComboLBox");
+        let hide = request(Named::Hide, PROCESS, "ComboLBox");
         assert_eq!(
-            accepts(vec![hide], Named::Bare(Bare::Hide), &facts),
+            accepts(vec![hide], Named::Hide, &facts),
             Acceptance::Accepted(Why::Requested)
         );
     }
@@ -410,9 +391,9 @@ mod tests {
     fn a_window_whose_process_is_unread_matches_no_request() {
         let mut facts = background("ComboLBox");
         facts.window.process = ServingProcess::UnreadConsole;
-        let asked = request(Named::Bare(Bare::ElementSelected), PROCESS, "ComboLBox");
+        let asked = request(Named::ElementSelected, PROCESS, "ComboLBox");
         assert_eq!(
-            accepts(vec![asked], Named::Bare(Bare::ElementSelected), &facts),
+            accepts(vec![asked], Named::ElementSelected, &facts),
             Acceptance::Refused(WhyNot::Unrelated)
         );
     }
@@ -437,7 +418,7 @@ mod tests {
         let mut facts = background("Button");
         front(&mut facts).window_is = WindowRelation::Under;
         assert_eq!(
-            accept(Named::Bare(Bare::Hide), Some(&facts), false),
+            accept(Named::Hide, Some(&facts), false),
             Acceptance::Refused(WhyNot::Hide)
         );
     }
@@ -446,19 +427,19 @@ mod tests {
     fn a_show_is_accepted_by_its_class_alone() {
         for class in SHOW_CLASSES {
             assert_eq!(
-                accept(Named::Bare(Bare::Show), Some(&background(class)), false),
+                accept(Named::Show, Some(&background(class)), false),
                 Acceptance::Accepted(Why::ShowClass)
             );
         }
         let mut facts = background("Button");
         front(&mut facts).window_is = WindowRelation::Equal;
         assert_eq!(
-            accept(Named::Bare(Bare::Show), Some(&facts), false),
+            accept(Named::Show, Some(&facts), false),
             Acceptance::Refused(WhyNot::ShowClass)
         );
         facts.window.raw.class = Class::Unnamed;
         assert_eq!(
-            accept(Named::Bare(Bare::Show), Some(&facts), false),
+            accept(Named::Show, Some(&facts), false),
             Acceptance::Refused(WhyNot::ShowClass)
         );
     }
@@ -468,10 +449,10 @@ mod tests {
         let mut facts = background("Windows.UI.Core.CoreWindow");
         facts.parent = Some(raw_window(TOAST_PARENT));
         assert_eq!(
-            accept(Named::Bare(Bare::Alert), Some(&facts), false),
+            accept(Named::Alert, Some(&facts), false),
             Acceptance::Accepted(Why::Toast)
         );
-        assert!(refused(Named::Bare(Bare::Alert), &background("#32770")));
+        assert!(refused(Named::Alert, &background("#32770")));
         // The toast's parent accepts no other event.
         assert!(refused(Named::GainFocus, &facts));
     }
@@ -635,11 +616,11 @@ mod tests {
         let mut facts = background("Button");
         facts.desktop = true;
         assert_eq!(
-            accept(Named::Bare(Bare::Hide), Some(&facts), false),
+            accept(Named::Hide, Some(&facts), false),
             Acceptance::Refused(WhyNot::Hide)
         );
         assert_eq!(
-            accept(Named::Bare(Bare::Show), Some(&facts), false),
+            accept(Named::Show, Some(&facts), false),
             Acceptance::Refused(WhyNot::ShowClass)
         );
     }

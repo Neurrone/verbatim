@@ -122,7 +122,7 @@ impl RunKind {
         match self {
             Self::Entered => Named::FocusEntered,
             Self::Change(of) => Named::Change(of),
-            Self::Bare(kind) => Named::Bare(kind),
+            Self::Bare(kind) => kind.named(),
         }
     }
 

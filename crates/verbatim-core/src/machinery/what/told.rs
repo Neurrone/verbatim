@@ -2,17 +2,18 @@
 
 use verbatim_model::property::{Property, props};
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, NodeApi, UiaEvent, tell};
+use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, NodeApi, tell};
 use verbatim_rule_matcher::{KnownWindow, SeenClass};
 
+use super::carrying::Carrying;
 use super::run::{kept, kept_behaviours, reported};
-use super::{Bare, DescriptionChange, NameChange, Notification, On, StateChange, ValueChange};
+use super::{Bare, DescriptionChange, NameChange, On, StateChange, ValueChange};
 use crate::features::announcement::Presented;
 use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::cx::Cx;
-use crate::machinery::event::{Event, EventObject, Said};
+use crate::machinery::event::{Event, EventObject};
 use crate::machinery::events::{self, Ended, Start};
-use crate::machinery::named::{ChangedProperty, Named};
+use crate::machinery::named::{ChangedProperty, Named, nvda_events};
 use crate::machinery::rules::ProgramRules;
 use crate::objects::behaviours::{self, ClassRead, Judged, Rules, UiaFacts};
 
@@ -23,10 +24,34 @@ enum Becomes {
     Change(ChangedProperty),
     /// A kind that carries nothing.
     Bare(Bare),
-    Notification,
+    /// A kind that carries what its tell brought.
+    Carrying(Carrying),
     /// No list takes it: Core's own or not yet ported.
     Nothing,
 }
+
+/// Declares what an event becomes by NVDA's name for it, from the group of its row in
+/// [`nvda_events`].
+macro_rules! becomes {
+    (
+        bare: {$($(#[$bdoc:meta])* $bare:ident $btext:literal [$btest:ident] => $blist:ident,)*}
+        told: {$($(#[$tdoc:meta])* $told:ident $ttext:literal [$ttest:ident] => $tlist:ident,)*}
+        untaken: {$($(#[$udoc:meta])* $untaken:ident $utext:literal [$utest:ident],)*}
+    ) => {
+        impl Becomes {
+            /// What an event of this name becomes.
+            const fn of(named: Named) -> Self {
+                match named {
+                    Named::Change(changed) => Self::Change(changed),
+                    $(Named::$bare => Self::Bare(Bare::$bare),)*
+                    $(Named::$told => Self::Carrying(Carrying::$told),)*
+                    $(Named::$untaken)|* => Self::Nothing,
+                }
+            }
+        }
+    };
+}
+nvda_events!(becomes);
 
 /// Runs the event `event` tells from the top of its list, its data made at its
 /// turn with no read: nothing for a kind no list takes and for an event NVDA
@@ -59,14 +84,7 @@ pub(crate) async fn told(cx: &mut Cx, event: &Event<On>) -> Result<(), Ended> {
             Some(behaviours) => kind.told(cx, on, behaviours).await,
             None => Ok(()),
         },
-        // A notification's kind is said only with its data.
-        Becomes::Notification => match notification(event.said()) {
-            Some(data) => match told_behaviours(cx, event) {
-                Some(behaviours) => tell(cx, on, behaviours, data).await,
-                None => Ok(()),
-            },
-            None => Ok(()),
-        },
+        Becomes::Carrying(kind) => kind.told(cx, event).await,
         Becomes::Nothing => Ok(()),
     }
 }
@@ -101,7 +119,7 @@ fn told_presented(cx: &Cx, event: &Event<On>) -> Option<(Presented, Judged)> {
 /// The behaviours of the control a told event of a kind with no values is
 /// about: a focus-ancestry entry's, kept since its commit, or any other's,
 /// chosen from the values its tell carries; `None` as [`chosen_told`].
-fn told_behaviours(cx: &Cx, event: &Event<On>) -> Option<Judged> {
+pub(super) fn told_behaviours(cx: &Cx, event: &Event<On>) -> Option<Judged> {
     kept_behaviours(cx, event.object().ancestry_entry()).or_else(|| {
         chosen_told(
             event.window(),
@@ -269,61 +287,7 @@ fn becomes(kind: EventKind, told: Option<tell::Changed>) -> Becomes {
     ) {
         return Becomes::Nothing;
     }
-    match Named::of(kind, told) {
-        Named::Change(changed) => Becomes::Change(changed),
-        Named::Bare(kind) => Becomes::Bare(kind),
-        Named::Notification => Becomes::Notification,
-        // Focuses, which Core's focus job takes.
-        // TODO(port): the foreground, menus and the task switcher, as
-        // focuses (ADR 0001, "One ordered focus queue").
-        Named::GainFocus
-        | Named::FocusEntered
-        | Named::MenuStart
-        | Named::MenuEnd
-        | Named::SwitchEnd
-        // The machinery's own.
-        | Named::DesktopSwitch
-        | Named::Destroy
-        // TODO(port): the scroll's, live region's and IAccessible2's
-        // events, with browse mode.
-        | Named::ScrollingStart
-        | Named::LiveRegionChange
-        | Named::DocumentLoadComplete
-        | Named::Ia2AttributeChange
-        | Named::PageChange
-        // TODO(port): UI Automation's desktop-wide events that nothing uses
-        // yet, the item status, with the rules of extensions, and the active
-        // text position, with browse mode.
-        | Named::ItemStatus
-        | Named::ToolTipOpened
-        | Named::SystemAlert
-        | Named::LayoutInvalidated
-        | Named::DragDropEffect
-        | Named::DropTargetEffect
-        | Named::ActiveTextPositionChanged
-        // A hung window, a property NVDA names no change of, and the
-        // terminal's.
-        // TODO(port): the terminal's intake.
-        | Named::Unnamed => Becomes::Nothing,
-    }
-}
-
-/// A notification's data, from what its tell said.
-fn notification(said: &Said) -> Option<Notification> {
-    match said {
-        Said::Uia(UiaEvent::Notification {
-            text,
-            kind,
-            processing,
-            activity,
-        }) => Some(Notification {
-            text: text.clone(),
-            kind: *kind,
-            processing: *processing,
-            activity: activity.clone(),
-        }),
-        Said::Win(_) | Said::UiaFocus | Said::Uia(_) | Said::Terminal | Said::Hung => None,
-    }
+    Becomes::of(Named::of(kind, told))
 }
 
 /// A read of the role alone, as `told` carries it.
@@ -343,55 +307,44 @@ mod tests {
     use verbatim_protocol::peer::EventKind as K;
     use verbatim_protocol::peer::tell::{Changed, EVENT_KINDS, StateBy};
 
-    use super::{Becomes, becomes};
+    use super::{Becomes, ChangedProperty, Named, becomes};
 
-    /// What an event becomes, `None` for nothing.
-    fn data(kind: K, told: Option<Changed>) -> Option<String> {
-        match becomes(kind, told) {
-            Becomes::Nothing => None,
-            what => Some(format!("{what:?}")),
-        }
-    }
-
-    /// What each kind told becomes, the kinds not listed nothing.
+    /// Handlers are run for each kind told whose name has any, but for these, which are
+    /// not yet ported, and for each property that NVDA names a change of.
     #[test]
-    fn each_kind_told_becomes_its_own_data() {
+    fn handlers_are_run_for_each_kind_whose_name_has_any_but_those_left_out() {
+        let nothing = |becomes| matches!(becomes, Becomes::Nothing);
+        let left_out = |kind: &K| {
+            nothing(becomes(*kind, None)) && !nothing(Becomes::of(Named::of(*kind, None)))
+        };
+        let left_out: Vec<_> = EVENT_KINDS.iter().copied().filter(left_out).collect();
         let expected = [
-            (K::Alert, "Bare(Alert)"),
-            (K::NameChange, "Change(Name)"),
-            (K::ValueChange, "Change(Value)"),
-            (K::StateChange, "Change(States)"),
-            (K::DescriptionChange, "Change(Description)"),
-            (K::Selection, "Bare(Selection)"),
-            (K::SelectionAdd, "Bare(SelectionAdd)"),
-            (K::SelectionRemove, "Bare(SelectionRemove)"),
-            (K::SelectionWithin, "Bare(SelectionWithin)"),
-            (K::Show, "Bare(Show)"),
-            (K::Hide, "Bare(Hide)"),
-            (K::SystemCaret, "Bare(Caret)"),
-            (K::UiaElementSelected, "Bare(ElementSelected)"),
-            (K::UiaWindowOpened, "Bare(WindowOpened)"),
-            (K::UiaNotification, "Notification"),
-            (K::UiaTextChanged, "Bare(TextChange)"),
-            (K::UiaTextSelectionChanged, "Bare(Caret)"),
+            K::Ia2CaretMoved,
+            K::ConsoleCaret,
+            K::UiaProgress,
+            K::UiaSelectionAdded,
+            K::UiaSelectionRemoved,
+            K::UiaDragStarted,
+            K::UiaDragCancelled,
+            K::UiaDragCompleted,
         ];
-        let told = EVENT_KINDS
-            .iter()
-            .copied()
-            .filter_map(|kind| Some((kind, data(kind, None)?)));
-        let told: Vec<_> = told.collect();
-        let expected = expected.map(|(kind, what)| (kind, what.to_owned()));
-        assert_eq!(told, expected);
-        for (property, what) in [
-            (Changed::Name, Some("Change(Name)")),
-            (Changed::Description, Some("Change(Description)")),
-            (Changed::Value, Some("Change(Value)")),
-            (Changed::States(StateBy::IsEnabled), Some("Change(States)")),
+        assert_eq!(left_out, expected);
+        for (property, change) in [
+            (Changed::Name, Some(ChangedProperty::Name)),
+            (Changed::Description, Some(ChangedProperty::Description)),
+            (Changed::Value, Some(ChangedProperty::Value)),
+            (
+                Changed::States(StateBy::IsEnabled),
+                Some(ChangedProperty::States),
+            ),
             (Changed::ItemStatus, None),
             (Changed::Suggestions, None),
         ] {
-            let told = data(K::UiaPropertyChanged, Some(property));
-            assert_eq!(told.as_deref(), what, "{property:?}");
+            let told = match becomes(K::UiaPropertyChanged, Some(property)) {
+                Becomes::Change(change) => Some(change),
+                Becomes::Bare(_) | Becomes::Carrying(_) | Becomes::Nothing => None,
+            };
+            assert_eq!(told, change, "{property:?}");
         }
     }
 }

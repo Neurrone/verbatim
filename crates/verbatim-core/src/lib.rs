@@ -517,9 +517,8 @@ pub use machinery::text::{HeldRange, TextPos};
 pub use machinery::thing::Thing;
 pub use machinery::tickets::{Ticket, Wake};
 pub use machinery::what::{
-    Alert, Bare, Caret, Carried, ChangeOf, Changing, DescriptionChange, ElementSelected, Entered,
-    Gained, Hide, Made, NameChange, Notification, On, Runnable, Selection, SelectionAdd,
-    SelectionRemove, SelectionWithin, Show, StateChange, TextChange, ValueChange, WindowOpened,
+    Carried, ChangeOf, Changing, DescriptionChange, Entered, Gained, Made, NameChange, On,
+    Runnable, StateChange, ValueChange, bare::*, carrying::*,
 };
 pub use machinery::work::{
     Acceptance, Asked, Blocking, ClipboardText, FocusWindow, FocusWindowRead, Held, HeldDone,

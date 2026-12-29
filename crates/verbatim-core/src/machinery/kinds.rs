@@ -8,7 +8,6 @@ use verbatim_protocol::peer::{MergeKey, PeerGeneration, RequestNumber};
 
 use super::named::{ChangedProperty, Named};
 use super::pump::Urgency;
-use super::what::Bare;
 
 /// Who told an event: the listener, of the desktop, or a watch's follow.
 /// Only events of one teller
@@ -95,33 +94,33 @@ impl Facts {
             EventKind::SwitchEnd => tested(Name(Named::SwitchEnd), Event),
             EventKind::ScrollingStart => tested(Name(Named::ScrollingStart), Event),
             EventKind::DesktopSwitch => tested(Name(Named::DesktopSwitch), Event),
-            EventKind::Alert => tested(Name(Named::Bare(Bare::Alert)), Event),
+            EventKind::Alert => tested(Name(Named::Alert), Event),
             EventKind::NameChange => tested(Name(Named::Change(ChangedProperty::Name)), Event),
             EventKind::ValueChange => tested(Name(Named::Change(ChangedProperty::Value)), Event),
             EventKind::StateChange => tested(Name(Named::Change(ChangedProperty::States)), Event),
             EventKind::DescriptionChange => {
                 tested(Name(Named::Change(ChangedProperty::Description)), Event)
             }
-            EventKind::Selection => tested(Name(Named::Bare(Bare::Selection)), Event),
-            EventKind::SelectionAdd => tested(Name(Named::Bare(Bare::SelectionAdd)), Event),
-            EventKind::SelectionRemove => tested(Name(Named::Bare(Bare::SelectionRemove)), Event),
-            EventKind::SelectionWithin => tested(Name(Named::Bare(Bare::SelectionWithin)), Event),
-            EventKind::Show => tested(Name(Named::Bare(Bare::Show)), Event),
-            EventKind::Hide => tested(Name(Named::Bare(Bare::Hide)), Event),
+            EventKind::Selection => tested(Name(Named::Selection), Event),
+            EventKind::SelectionAdd => tested(Name(Named::SelectionAdd), Event),
+            EventKind::SelectionRemove => tested(Name(Named::SelectionRemove), Event),
+            EventKind::SelectionWithin => tested(Name(Named::SelectionWithin), Event),
+            EventKind::Show => tested(Name(Named::Show), Event),
+            EventKind::Hide => tested(Name(Named::Hide), Event),
             // Handled before any test (`internalWinEventHandler.py` 101 to 103),
             // and by Core's arrival, which takes none.
             EventKind::Destroy => untested(Name(Named::Destroy), Event),
             // NVDA's `locationChange`, which it queues as `caret`
             // (`IAccessibleHandler/__init__.py` 634 to 667); no rule names
             // either.
-            EventKind::SystemCaret => tested(Name(Named::Bare(Bare::Caret)), Event),
+            EventKind::SystemCaret => tested(Name(Named::Caret), Event),
             EventKind::LiveRegionChange => tested(Name(Named::LiveRegionChange), Event),
-            EventKind::Ia2CaretMoved => tested(Name(Named::Bare(Bare::Caret)), Event),
+            EventKind::Ia2CaretMoved => tested(Name(Named::Caret), Event),
             EventKind::Ia2DocumentLoadComplete => tested(Name(Named::DocumentLoadComplete), Event),
             EventKind::Ia2AttributeChanged => tested(Name(Named::Ia2AttributeChange), Event),
             EventKind::Ia2PageChanged => tested(Name(Named::PageChange), Event),
             // NVDA tests none of the console's (`winConsoleHandler.py`).
-            EventKind::ConsoleCaret => untested(Name(Named::Bare(Bare::Caret)), Event),
+            EventKind::ConsoleCaret => untested(Name(Named::Caret), Event),
             EventKind::ConsoleUpdateRegion => untested(Name(Named::Unnamed), Event),
             EventKind::ConsoleUpdateSimple => untested(Name(Named::Unnamed), Event),
             EventKind::ConsoleUpdateScroll => untested(Name(Named::Unnamed), Event),
@@ -129,10 +128,8 @@ impl Facts {
             // NVDA names a UI Automation menu's opening `gainFocus`
             // (`UIAHandler/__init__.py` 261).
             EventKind::UiaMenuOpened => tested(Name(Named::GainFocus), Event),
-            EventKind::UiaElementSelected => {
-                tested(Name(Named::Bare(Bare::ElementSelected)), Event)
-            }
-            EventKind::UiaWindowOpened => tested(Name(Named::Bare(Bare::WindowOpened)), Event),
+            EventKind::UiaElementSelected => tested(Name(Named::ElementSelected), Event),
+            EventKind::UiaWindowOpened => tested(Name(Named::WindowOpened), Event),
             // No call in `HandleNotificationEvent` (`UIAHandler/__init__.py`
             // 1063).
             EventKind::UiaNotification => untested(Name(Named::Notification), Event),
@@ -168,8 +165,8 @@ impl Facts {
                 untested(Name(Named::ActiveTextPositionChanged), Event)
             }
             EventKind::UiaPropertyChanged => tested(NameFrom::Property, Event),
-            EventKind::UiaTextChanged => tested(Name(Named::Bare(Bare::TextChange)), Event),
-            EventKind::UiaTextSelectionChanged => tested(Name(Named::Bare(Bare::Caret)), Event),
+            EventKind::UiaTextChanged => tested(Name(Named::TextChange), Event),
+            EventKind::UiaTextSelectionChanged => tested(Name(Named::Caret), Event),
             EventKind::UiaFocus => tested(Name(Named::GainFocus), Focus),
             // Verbatim's own kinds.
             EventKind::TerminalChanged => untested(Name(Named::Unnamed), Event),

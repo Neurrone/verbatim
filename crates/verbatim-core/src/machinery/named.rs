@@ -1,11 +1,109 @@
 //! NVDA's names of its events, the one naming of what an event is: the
 //! acceptance rules, a told event's data, a run event's log and the check for
-//! one that waits all go by it.
+//! one that waits all go by it. [`nvda_events`] holds one row for each.
 
 use verbatim_protocol::peer::{EventKind, tell};
 
+use super::acceptance::Test;
 use super::kinds::{Facts, NameFrom};
-use super::what::Bare;
+
+/// Gives `$then` one row for each of NVDA's events that is no change of a property:
+/// the name NVDA writes, by which rule of its own NVDA's `shouldAcceptEvent` tests it
+/// ([`Test`]), and, for one that handlers are run for, their list in
+/// `features/events.rs`. An event that handlers come to be run for moves its row.
+///
+/// - `bare`: its handlers are lent nothing but the control.
+/// - `told`: they are lent what its tell brought, by the type of its name in
+///   `what/carrying.rs`.
+/// - `untaken`: no handlers are run for it when it is told.
+macro_rules! nvda_events {
+    ($then:ident) => {
+        $then! {
+            bare: {
+                /// An alert.
+                Alert "alert" [Toast] => ALERT,
+                /// A selection.
+                Selection "selection" [Window] => SELECTION,
+                /// An addition to a selection.
+                SelectionAdd "selectionAdd" [Window] => SELECTION_ADD,
+                /// A removal from a selection.
+                SelectionRemove "selectionRemove" [Window] => SELECTION_REMOVE,
+                /// A change of the selection within a control.
+                SelectionWithin "selectionWithIn" [Window] => SELECTION_WITHIN,
+                /// A control shown.
+                Show "show" [ShowClass] => SHOW,
+                /// A control hidden.
+                Hide "hide" [Never] => HIDE,
+                /// A caret moved.
+                Caret "caret" [Window] => CARET,
+                /// A change of text.
+                TextChange "textChange" [Window] => TEXT_CHANGE,
+                /// A UI Automation element selected.
+                ElementSelected "UIA_elementSelected" [Window] => ELEMENT_SELECTED,
+                /// A UI Automation window opened.
+                WindowOpened "UIA_window_windowOpen" [Window] => WINDOW_OPENED,
+            }
+            told: {
+                /// A UI Automation notification.
+                Notification "UIA_notification" [Window] => NOTIFICATION,
+            }
+            untaken: {
+                // Focuses, which Core's focus job takes.
+                // TODO(port): the foreground, menus and the task switcher, as
+                // focuses (ADR 0001, "One ordered focus queue").
+                /// A control took the focus.
+                GainFocus "gainFocus" [Window],
+                /// The focus entered an ancestor, which Core alone raises.
+                FocusEntered "focusEntered" [Window],
+                /// A menu or a popup started.
+                MenuStart "menuStart" [Window],
+                /// A menu or a popup ended.
+                MenuEnd "menuEnd" [AnyWindow],
+                /// The task switcher ended.
+                SwitchEnd "switchEnd" [AnyWindow],
+                // The machinery's own.
+                /// The input desktop changed.
+                DesktopSwitch "desktopSwitch" [AnyWindow],
+                /// A window was destroyed.
+                Destroy "destroy" [Window],
+                // TODO(port): the scroll's, live region's and IAccessible2's
+                // events, with browse mode.
+                /// A scroll began.
+                ScrollingStart "scrollingStart" [Window],
+                /// A live region changed.
+                LiveRegionChange "liveRegionChange" [Window],
+                /// A document was loaded.
+                DocumentLoadComplete "documentLoadComplete" [Window],
+                /// An IAccessible2 attribute changed.
+                Ia2AttributeChange "IA2AttributeChange" [Window],
+                /// A document's page changed.
+                PageChange "pageChange" [Window],
+                // TODO(port): UI Automation's desktop-wide events that nothing uses
+                // yet, the item status, with the rules of extensions, and the active
+                // text position, with browse mode.
+                /// A tooltip opened.
+                ToolTipOpened "UIA_toolTipOpened" [Window],
+                /// A system alert.
+                SystemAlert "UIA_systemAlert" [Window],
+                /// The layout of an element's children changed.
+                LayoutInvalidated "UIA_layoutInvalidated" [Window],
+                /// What dropping a dragged element would do changed.
+                DragDropEffect "UIA_dragDropEffect" [Window],
+                /// What dropping on an element would do changed.
+                DropTargetEffect "UIA_dropTargetEffect" [Window],
+                /// An element's status changed.
+                ItemStatus "UIA_itemStatus" [Window],
+                /// The place being read in a text moved.
+                ActiveTextPositionChanged "UIA_activeTextPositionChanged" [Window],
+                // TODO(port): the terminal's intake.
+                /// None: NVDA queues no such event, as the console's updates, a hung
+                /// window and the terminal's.
+                Unnamed "none of NVDA's" [Window],
+            }
+        }
+    };
+}
+pub(super) use nvda_events;
 
 /// A property that a change tells, each with an event of NVDA's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -20,57 +118,43 @@ pub enum ChangedProperty {
     Description,
 }
 
-/// NVDA's name for an event.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Named {
-    /// `gainFocus`.
-    GainFocus,
-    /// `focusEntered`.
-    FocusEntered,
-    /// `stateChange`, `nameChange`, `valueChange` or `descriptionChange`.
-    Change(ChangedProperty),
-    /// One that carries nothing.
-    Bare(Bare),
-    /// `destroy`.
-    Destroy,
-    /// `menuStart`, a menu's or a popup's.
-    MenuStart,
-    /// `menuEnd`, a menu's or a popup's.
-    MenuEnd,
-    /// `switchEnd`.
-    SwitchEnd,
-    /// `desktopSwitch`.
-    DesktopSwitch,
-    /// `scrollingStart`.
-    ScrollingStart,
-    /// `liveRegionChange`.
-    LiveRegionChange,
-    /// `documentLoadComplete`.
-    DocumentLoadComplete,
-    /// `IA2AttributeChange`.
-    Ia2AttributeChange,
-    /// `pageChange`.
-    PageChange,
-    /// `UIA_notification`.
-    Notification,
-    /// `UIA_toolTipOpened`.
-    ToolTipOpened,
-    /// `UIA_systemAlert`.
-    SystemAlert,
-    /// `UIA_layoutInvalidated`.
-    LayoutInvalidated,
-    /// `UIA_dragDropEffect`.
-    DragDropEffect,
-    /// `UIA_dropTargetEffect`.
-    DropTargetEffect,
-    /// `UIA_itemStatus`.
-    ItemStatus,
-    /// `UIA_activeTextPositionChanged`.
-    ActiveTextPositionChanged,
-    /// None: NVDA queues no such event, as the console's updates and a hung
-    /// window.
-    Unnamed,
+impl ChangedProperty {
+    /// The name of its event as NVDA writes it, and what tests the event.
+    const fn row(self) -> (&'static str, Test) {
+        match self {
+            Self::States => ("stateChange", Test::Window),
+            Self::Name => ("nameChange", Test::Window),
+            Self::Value => ("valueChange", Test::Progress),
+            Self::Description => ("descriptionChange", Test::Window),
+        }
+    }
 }
+
+/// Declares [`Named`] from the rows.
+macro_rules! named {
+    ($($group:ident: {
+        $($(#[$doc:meta])* $name:ident $text:literal [$test:ident] $(=> $list:ident)?,)*
+    })*) => {
+        /// NVDA's name for an event.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Named {
+            /// `stateChange`, `nameChange`, `valueChange` or `descriptionChange`.
+            Change(ChangedProperty),
+            $($($(#[$doc])* #[doc = concat!("`", $text, "`.")] $name,)*)*
+        }
+
+        impl Named {
+            /// The name as NVDA writes it, for the log, and what tests the event.
+            const fn row(self) -> (&'static str, Test) {
+                match self {
+                    Self::Change(property) => property.row(),
+                    $($(Self::$name => ($text, Test::$test),)*)*
+                }
+            }
+        }
+    };
+}
+nvda_events!(named);
 
 impl Named {
     /// The name an event of `kind`, telling the change `told` when it is a
@@ -103,100 +187,61 @@ impl Named {
 
     /// The name as NVDA writes it, for the log.
     pub(crate) const fn text(self) -> &'static str {
-        match self {
-            Self::GainFocus => "gainFocus",
-            Self::FocusEntered => "focusEntered",
-            Self::Change(ChangedProperty::States) => "stateChange",
-            Self::Change(ChangedProperty::Name) => "nameChange",
-            Self::Change(ChangedProperty::Value) => "valueChange",
-            Self::Change(ChangedProperty::Description) => "descriptionChange",
-            Self::Bare(Bare::Alert) => "alert",
-            Self::Bare(Bare::Selection) => "selection",
-            Self::Bare(Bare::SelectionAdd) => "selectionAdd",
-            Self::Bare(Bare::SelectionRemove) => "selectionRemove",
-            Self::Bare(Bare::SelectionWithin) => "selectionWithIn",
-            Self::Bare(Bare::Show) => "show",
-            Self::Bare(Bare::Hide) => "hide",
-            Self::Destroy => "destroy",
-            Self::Bare(Bare::Caret) => "caret",
-            Self::Bare(Bare::TextChange) => "textChange",
-            Self::MenuStart => "menuStart",
-            Self::MenuEnd => "menuEnd",
-            Self::SwitchEnd => "switchEnd",
-            Self::DesktopSwitch => "desktopSwitch",
-            Self::ScrollingStart => "scrollingStart",
-            Self::LiveRegionChange => "liveRegionChange",
-            Self::DocumentLoadComplete => "documentLoadComplete",
-            Self::Ia2AttributeChange => "IA2AttributeChange",
-            Self::PageChange => "pageChange",
-            Self::Bare(Bare::ElementSelected) => "UIA_elementSelected",
-            Self::Bare(Bare::WindowOpened) => "UIA_window_windowOpen",
-            Self::Notification => "UIA_notification",
-            Self::ToolTipOpened => "UIA_toolTipOpened",
-            Self::SystemAlert => "UIA_systemAlert",
-            Self::LayoutInvalidated => "UIA_layoutInvalidated",
-            Self::ItemStatus => "UIA_itemStatus",
-            Self::DragDropEffect => "UIA_dragDropEffect",
-            Self::DropTargetEffect => "UIA_dropTargetEffect",
-            Self::ActiveTextPositionChanged => "UIA_activeTextPositionChanged",
-            Self::Unnamed => "none of NVDA's",
-        }
+        self.row().0
+    }
+
+    /// Which rule of its own `shouldAcceptEvent` tests it by.
+    pub(super) const fn test(self) -> Test {
+        self.row().1
     }
 }
 
 #[cfg(test)]
 mod tests {
     use verbatim_protocol::peer::EventKind;
-    use verbatim_protocol::peer::tell::{self, StateBy};
+    use verbatim_protocol::peer::tell::{Changed, StateBy};
 
-    use super::{Bare, ChangedProperty, Named};
+    use super::Named;
 
+    /// Each kind that handlers are run for, and those named after another kind's event,
+    /// by `winEventIDsToNVDAEventNames` (`internalWinEventHandler.py` 32 to 60) and by
+    /// the tables of `UIAHandler/__init__.py` (227 to 276).
     #[test]
     fn each_kind_goes_by_nvdas_name() {
-        let changed = Some;
         let cases = [
-            (EventKind::UiaMenuOpened, None, Named::GainFocus),
-            (EventKind::Foreground, None, Named::GainFocus),
-            (
-                EventKind::UiaProgress,
-                None,
-                Named::Change(ChangedProperty::Value),
-            ),
-            (
-                EventKind::UiaPropertyChanged,
-                changed(tell::Changed::Value),
-                Named::Change(ChangedProperty::Value),
-            ),
-            (
-                EventKind::UiaPropertyChanged,
-                changed(tell::Changed::Name),
-                Named::Change(ChangedProperty::Name),
-            ),
-            (
-                EventKind::UiaPropertyChanged,
-                changed(tell::Changed::States(StateBy::ToggleState)),
-                Named::Change(ChangedProperty::States),
-            ),
-            (
-                EventKind::UiaPropertyChanged,
-                changed(tell::Changed::ItemStatus),
-                Named::ItemStatus,
-            ),
-            (
-                EventKind::UiaPropertyChanged,
-                changed(tell::Changed::Suggestions),
-                Named::Unnamed,
-            ),
-            (
-                EventKind::UiaElementSelected,
-                None,
-                Named::Bare(Bare::ElementSelected),
-            ),
-            (EventKind::SystemCaret, None, Named::Bare(Bare::Caret)),
-            (EventKind::LiveRegionChange, None, Named::LiveRegionChange),
+            (EventKind::Alert, None, "alert"),
+            (EventKind::Foreground, None, "gainFocus"),
+            (EventKind::NameChange, None, "nameChange"),
+            (EventKind::ValueChange, None, "valueChange"),
+            (EventKind::StateChange, None, "stateChange"),
+            (EventKind::DescriptionChange, None, "descriptionChange"),
+            (EventKind::Selection, None, "selection"),
+            (EventKind::SelectionAdd, None, "selectionAdd"),
+            (EventKind::SelectionRemove, None, "selectionRemove"),
+            (EventKind::SelectionWithin, None, "selectionWithIn"),
+            (EventKind::Show, None, "show"),
+            (EventKind::Hide, None, "hide"),
+            (EventKind::SystemCaret, None, "caret"),
+            (EventKind::LiveRegionChange, None, "liveRegionChange"),
+            (EventKind::UiaMenuOpened, None, "gainFocus"),
+            (EventKind::UiaElementSelected, None, "UIA_elementSelected"),
+            (EventKind::UiaWindowOpened, None, "UIA_window_windowOpen"),
+            (EventKind::UiaNotification, None, "UIA_notification"),
+            (EventKind::UiaProgress, None, "valueChange"),
+            (EventKind::UiaTextChanged, None, "textChange"),
+            (EventKind::UiaTextSelectionChanged, None, "caret"),
         ];
-        for (kind, told, named) in cases {
-            assert_eq!(Named::of(kind, told), named, "{kind:?} {told:?}");
+        let property = |told, name| (EventKind::UiaPropertyChanged, Some(told), name);
+        let properties = [
+            property(Changed::Value, "valueChange"),
+            property(Changed::Name, "nameChange"),
+            property(Changed::Description, "descriptionChange"),
+            property(Changed::States(StateBy::ToggleState), "stateChange"),
+            property(Changed::ItemStatus, "UIA_itemStatus"),
+            property(Changed::Suggestions, "none of NVDA's"),
+        ];
+        for (kind, told, name) in cases.into_iter().chain(properties) {
+            assert_eq!(Named::of(kind, told).text(), name, "{kind:?} {told:?}");
         }
     }
 }
