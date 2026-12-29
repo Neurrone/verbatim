@@ -184,7 +184,10 @@ fn finds_hung(rig: &mut Rig) {
 fn changing(rig: &mut Rig) -> Answers {
     let answers = asks(rig);
     let did = reads(rig, listed([good("Excel", "a")]));
-    assert_eq!(did, ["rules 2 7", "rules 2 40", "rules 2 Listener"]);
+    assert_eq!(
+        did,
+        ["rules 2 7 by a", "rules 2 40 by a", "rules 2 Listener by a"]
+    );
     answers
 }
 
@@ -288,7 +291,7 @@ fn a_reload_is_answered_once_whatever_becomes_of_its_listener() {
     relaunched(&mut rig);
     let did = reads(&mut rig, modules());
     let did = then_said(&mut rig, did).all();
-    assert_eq!(did[..2], ["rules 2 7", "rules 2 40"]);
+    assert_eq!(did[..2], ["rules 2 7 by a", "rules 2 40 by a"]);
     assert!(did[2].starts_with("answer Ok("), "{did:?}");
     assert_eq!(did[3..], [EXCEL]);
     assert_eq!(done(&answers).0, 2);
@@ -338,7 +341,7 @@ fn a_reload_waits_for_no_outpost() {
     assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
     let answers = asks(&mut rig);
     let did = reads(&mut rig, listed([good("Excel", "a")]));
-    assert_eq!(did, ["rules 2 Listener"]);
+    assert_eq!(did, ["rules 2 Listener by a"]);
     assert_eq!(rig.ready(APP), ["assign 40 by a"]);
     ends(&mut rig, 2, &[READS]);
     answered(&mut rig, FocusWindowRead::Gone).nothing();
@@ -351,7 +354,7 @@ fn a_reload_waits_for_no_outpost() {
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
     let answers = asks(&mut rig);
     let did = reads(&mut rig, listed([good("Excel", "a")]));
-    assert_eq!(did, ["rules 2 Listener"]);
+    assert_eq!(did, ["rules 2 Listener by a"]);
     ends(&mut rig, 2, &[READS]);
     answered(&mut rig, FocusWindowRead::Gone).nothing();
     assert_eq!(done(&answers).0, 2);
@@ -372,14 +375,20 @@ fn a_reload_is_refused_while_another_is_under_way() {
     let answers = asks(&mut rig);
     refused(&mut rig);
     let did = reads(&mut rig, listed([good("Excel", "a")]));
-    assert_eq!(did, ["rules 2 7", "rules 2 40", "rules 2 Listener"]);
+    assert_eq!(
+        did,
+        ["rules 2 7 by a", "rules 2 40 by a", "rules 2 Listener by a"]
+    );
     refused(&mut rig);
     ends(&mut rig, 2, &[READS]);
     assert_eq!(done(&answers).0, 2);
     finds_hung(&mut rig);
     let answers = asks(&mut rig);
     let did = reads(&mut rig, listed([good("Excel", "b")]));
-    assert_eq!(did, ["rules 3 7", "rules 3 40", "rules 3 Listener"]);
+    assert_eq!(
+        did,
+        ["rules 3 7 by b", "rules 3 40 by b", "rules 3 Listener by b"]
+    );
     ends(&mut rig, 3, &[READS]);
     assert_eq!(done(&answers).0, 3);
 }
@@ -524,7 +533,10 @@ fn a_job_under_way_ends_under_the_rules_it_began_with() {
     reads(&mut rig, listed([good("Excel", "a")])).nothing();
     assert_eq!(newest(&rig), number(1));
     let did = rig.answer(APP, inputs::activated());
-    assert_eq!(did, ["say Ok(None)", "rules 2 40", "rules 2 Listener"]);
+    assert_eq!(
+        did,
+        ["say Ok(None)", "rules 2 40 by a", "rules 2 Listener by a"]
+    );
     assert_eq!(given(&answers), None);
 }
 
@@ -611,7 +623,7 @@ fn a_reload_under_way_is_neither_quiet_nor_idle() {
     let (input, idle) = await_idle(None, Duration::from_secs(1));
     rig.step(input).nothing();
     let did = reads(&mut rig, listed([good("Excel", "a")]));
-    assert_eq!(did, ["rules 2 40", "rules 2 Listener"]);
+    assert_eq!(did, ["rules 2 40 by a", "rules 2 Listener by a"]);
     reloading(&rig);
     assert_eq!(given(&idle), None);
     let (gave, did) = past_answer(uses(&mut rig, 2, 2));
@@ -632,7 +644,7 @@ fn a_reload_under_way_is_neither_quiet_nor_idle() {
     assert_eq!(saved(&rig), saving);
     let answers = asks(&mut rig);
     let did = reads(&mut rig, listed([good("Excel", "b")]));
-    assert_eq!(did, ["rules 3 40", "rules 3 Listener"]);
+    assert_eq!(did, ["rules 3 40 by b", "rules 3 Listener by b"]);
     // The listener's last word was saved: it goes back on none.
     assert!(past_answer(uses(&mut rig, 3, 2)).0);
     assert_eq!(done(&answers).0, 3);

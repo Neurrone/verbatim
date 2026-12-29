@@ -33,6 +33,18 @@ use crate::{
     LaunchTicket, Open, Peer, Speech, ToChild,
 };
 
+/// The rules on windows a reader is given, but for the rig's own, by name.
+fn by(rules: &WindowRules) -> String {
+    let ids = rules.rules.iter().map(|rule| rule.rule.id.as_str());
+    let ids = ids.filter(|id| !id.starts_with(super::rig::IS_THE_RIGS));
+    let ids: Vec<_> = ids.collect();
+    if ids.is_empty() {
+        String::new()
+    } else {
+        format!(" by {}", ids.join(", "))
+    }
+}
+
 impl Rig {
     pub(super) fn effect(&mut self, effect: Effect) -> Option<String> {
         Some(match effect {
@@ -292,31 +304,19 @@ impl Rig {
             | ToChild::Assigned(ToAssignedOutpost::HeldView(_))
             | ToChild::Unassigned(ToUnassignedOutpost::Handled(_)) => format!("held view {peer}"),
             ToChild::Unassigned(ToUnassignedOutpost::Assign(assigned)) => {
-                let rules = assigned
-                    .rules
-                    .rules
-                    .iter()
-                    .map(|rule| rule.rule.id.as_str());
-                let rules: Vec<_> = rules
-                    .filter(|id| !id.starts_with(super::rig::IS_THE_RIGS))
-                    .collect();
                 let program = assigned.program.pid.get();
-                if rules.is_empty() {
-                    format!("assign {program}")
-                } else {
-                    format!("assign {program} by {}", rules.join(", "))
-                }
+                format!("assign {program}{}", by(&assigned.rules))
             }
             ToChild::Listener(ToListener::Exited(run)) => {
                 format!("exited {peer} {}", run.pid.get())
             }
             ToChild::Listener(ToListener::Rules(ListenerRules { windows, .. })) => {
                 self.rules.insert(to, windows.generation);
-                format!("rules {} {peer}", windows.generation)
+                format!("rules {} {peer}{}", windows.generation, by(&windows))
             }
-            ToChild::Assigned(ToAssignedOutpost::Rules(WindowRules { generation, .. })) => {
-                self.rules.insert(to, generation);
-                format!("rules {generation} {peer}")
+            ToChild::Assigned(ToAssignedOutpost::Rules(rules)) => {
+                self.rules.insert(to, rules.generation);
+                format!("rules {} {peer}{}", rules.generation, by(&rules))
             }
             ToChild::UnstartedListener(ToUnstartedListener::Rules(rules)) => {
                 let before = self.rules.insert(to, rules.windows.generation);
