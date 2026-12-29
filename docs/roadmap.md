@@ -61,7 +61,7 @@ Speech in Core's process on its own thread: one record per utterance, stale focu
 
 ### Changes in few files
 
-The codebase prepared so that a change which adds one thing, such as a property, an event, a setting or a rule, touches about 10 files and at most 15. It comes before the rest of rules-only extensions (Dickson, 2026-12-29).
+The codebase prepared so that a change which adds one thing, such as a property, an event, a setting or a rule, touches about 5 product files, and at most 15 files in all with its tests and documents. It comes before the rest of rules-only extensions (Dickson, 2026-12-29).
 
 - Depends on: nothing still open.
 - Exit: each kind of change is measured by adding one, and takes at most 15 files or has a ruling.
