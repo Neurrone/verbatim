@@ -47,7 +47,7 @@ A desktop switch is drained in its place among the MSAA events and runs at the f
 
 ## The startup focus
 
-At its start, and at the return from a secure desktop and the fake focus, Core reads the object with the focus as NVDA's `objectWithFocus` does (`NVDAObjects/__init__.py` 351 to 368; `machinery/focus/with_focus.rs`): the foreground window, else the desktop window; its thread's focus window; that window's API, or a plain window for the desktop window, a ghost or a hung window; then, for an API, the object, UI Automation's focused element or MSAA's client object followed by `accFocus`. The startup read is skipped when a focus has already joined, as `_setInitialFocus` does (`core.py` 422 to 435).
+At its start, and at the return from a secure desktop and the fake focus, Core reads the object with the focus as NVDA's `objectWithFocus` does (`NVDAObjects/__init__.py` 351 to 368; `machinery/focus/with_focus.rs`): the foreground window, else the desktop window; its thread's focus window; that window's API, or a plain window for the desktop window, a ghost or a hung window; then, for an API, the object, UI Automation's focused element or MSAA's client object followed by `accFocus`. The startup's job runs behind a focus that waits, and reads nothing once one is committed, as `_setInitialFocus` reads nothing once one is queued (`core.py` 422 to 435). A focus whose job gave up was not said, so the startup then reads.
 
 Nothing reads the focus again after the startup's read until the next focus event, so that read alone does one thing more: where the window, or the object with the focus in it, has gone by any read up to that object's, the focus is read once more, never a third time and not where a focus was told meanwhile ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "A frozen window").
 
@@ -57,7 +57,7 @@ A focus that moved while no listener heard was told by no one. So once a listene
 
 The same read is made each time the listener says that its use of the rules of extensions changed, since the two events of one focus can have been refused, one by each side's rules ([the rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md), "After a change"). No event was missed then, so it never writes the last queued focus unless it queues the object found: an event that a hung application held back is still compared with it.
 
-During Core's start both are left to the startup's read while no focus has joined. Once one has, the startup reads none, so this read is made as at any other time. The startup's job comes behind it and reads nothing where a focus was committed, also if this read found none, so nothing is said twice.
+Both are made during Core's start too. Where one finds a focus, the startup reads none, so it is said once; where it finds none and none is committed, the startup still reads.
 
 - The committed object is kept in silence, with no cut and no new commit: the user has lost nothing. A plain window is known by its handle. An element is known by its runtime id alone here, so a new File Explorer item that took the id of the committed one while no listener heard is not said.
 - An MSAA menu that is still open keeps the focus too. Windows gives a menu no window's focus, so the object found would be the control behind it. Core first asks the committed menu whether it is visible, or the committed item whether it is focused.

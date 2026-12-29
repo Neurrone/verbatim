@@ -52,7 +52,8 @@ fn a_new_listener_is_told_the_newest_rules_first() {
     assert_eq!(rig.step(Input::PipeEnded(old)), ["close gone"]);
     assert_eq!(rig.pass(std::time::Duration::ZERO), ["launch Listener"]);
     let new = rig.generation(Peer::Listener);
-    drop(rig.ready(Peer::Listener));
+    let did = rig.ready(Peer::Listener);
+    super::startup::read_again_finds_none(&mut rig, did);
     assert_eq!(rig.rules.get(&new), Some(&newest));
     assert_eq!(rig.rules.get(&old), Some(&RulesGeneration::FIRST));
     let first = rig.read(|core| core.rules.held(RulesGeneration::FIRST).is_some());
@@ -60,7 +61,11 @@ fn a_new_listener_is_told_the_newest_rules_first() {
     let ended = rig.decided();
     assert_eq!(
         ended,
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "ended Listener 2",
+            "exited 2 Deliberate(PipeClosed)",
+            "no object Gone"
+        ]
     );
 }
 
@@ -94,15 +99,18 @@ fn the_generations_a_listener_uses_no_more_are_dropped() {
     let says = |newest, oldest| {
         FromListener::RulesInUse(RulesInUse::new(newest, oldest).expect("in order"))
     };
-    rig.tells(says(second, RulesGeneration::FIRST)).nothing();
-    assert!(held(&mut rig));
-    rig.tells(says(second, second)).nothing();
-    assert!(!held(&mut rig));
+    for (oldest, still_held) in [(RulesGeneration::FIRST, true), (second, false)] {
+        let did = rig.tells(says(second, oldest));
+        super::startup::read_again_finds_none(&mut rig, did);
+        assert_eq!(held(&mut rig), still_held);
+    }
     let told = rig.tells(says(second, RulesGeneration::FIRST));
     assert_eq!(told, ["close gone"]);
     assert_eq!(
         rig.decided(),
         [
+            "no object Gone",
+            "no object Gone",
             "malformed 2 Some(Generation)",
             "ended Listener 2",
             "exited 2 Deliberate(PipeClosed)"
@@ -121,9 +129,10 @@ fn a_listener_that_goes_back_to_older_rules_is_replaced() {
         let used = RulesInUse::new(newest, RulesGeneration::FIRST);
         FromListener::RulesInUse(used.expect("in order"))
     };
-    rig.tells(says(third)).nothing();
+    let did = rig.tells(says(third));
+    super::startup::read_again_finds_none(&mut rig, did);
     assert_eq!(rig.tells(says(second)), ["close gone"]);
-    assert_eq!(rig.decided()[0], "malformed 2 Some(Generation)");
+    assert_eq!(rig.decided()[1], "malformed 2 Some(Generation)");
 }
 
 /// An event waiting unsorted is saved with the rules it was judged by, which

@@ -12,7 +12,6 @@ use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::window::WindowFacts;
 
 use super::{Job, RetakenAfter, Thing, Unforced, unforced, window_api};
-use crate::Core;
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _, WorkFailed};
@@ -23,17 +22,19 @@ use crate::machinery::queue::last_focus::{
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 
-/// NVDA's `_setInitialFocus`: nothing when a focus has joined since Core
-/// started ([`Core::focus_joined`]); otherwise the object with the focus, queued as a focus
-/// with no repeat test. NVDA makes that check once, before its one read, so a
-/// focus told during the read is said first and the object read after it.
+/// NVDA's `_setInitialFocus`: nothing when a focus is committed; otherwise the
+/// object with the focus, queued as a focus with no repeat test. NVDA tests once,
+/// before its one read, that none was queued ([`focus_is_first`] says how that
+/// differs), so a focus told during the read is said first and the object read
+/// after it.
 ///
 /// No other read of the focus follows until the next focus event, so where the
 /// window, or the object with the focus in it, has gone, whichever read here
-/// finds it, the focus is read once more, where NVDA reads once. The check is made again before that read: a focus told
-/// meanwhile is where the focus went, and is said once.
+/// finds it, the focus is read once more, where NVDA reads once. The check is
+/// made again before that read: a focus told meanwhile is where the focus went,
+/// and is said once.
 pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
-    if focus_joined(&mut cx) {
+    if focus_is_first(&mut cx) {
         return Ok(());
     }
     let mut read = object_with_focus(&mut cx).await;
@@ -41,7 +42,7 @@ pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
         && none.gone()
     {
         cx.note(Decision::NoObject(none.clone()));
-        if focus_joined(&mut cx) {
+        if focus_is_first(&mut cx) {
             return Ok(());
         }
         read = object_with_focus(&mut cx).await;
@@ -50,18 +51,17 @@ pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
     Ok(())
 }
 
-fn focus_joined(cx: &mut Cx) -> bool {
-    cx.with(false, |shared| shared.core.focus_joined())
-}
-
-impl Core {
-    /// Whether a focus has joined since Core started, as NVDA tests its
-    /// `lastQueuedFocusObject` (`core.py` 427). A retake that finds none
-    /// empties the last queued focus, so a committed one counts too: the
-    /// startup's read, which has no repeat test, would say it again.
-    pub(in crate::machinery) fn focus_joined(&self) -> bool {
-        self.queue.last_focus.is_set() || self.focus.focused().is_some()
+/// Whether a focus leaves the startup's job none to read now: one is committed,
+/// or one waits, behind which the job is then queued again. NVDA asks whether one
+/// was queued (`core.py` 427), since each it queues becomes its focus object. One
+/// here can give up, of which nothing is said, and the startup then reads the
+/// focus.
+fn focus_is_first(cx: &mut Cx) -> bool {
+    if cx.queued(Jobs::focus_waits) {
+        cx.queue(Job::initial());
+        return true;
     }
+    cx.with(false, |shared| shared.core.focus.focused().is_some())
 }
 
 /// NVDA's `_fakeFocus`: run only while the commit held when it was queued

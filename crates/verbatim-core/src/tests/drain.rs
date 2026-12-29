@@ -80,7 +80,7 @@ pub(super) fn ids(window: u64, object: i32, child: i32) -> MsaaIds {
 }
 
 /// The top-level window's client object, as the hook tells its foreground.
-const FRONT: MsaaIds = MsaaIds {
+pub(super) const FRONT: MsaaIds = MsaaIds {
     window: WindowHandle::of::<TOP>(),
     object: objid::CLIENT,
     child: 0,

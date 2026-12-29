@@ -359,7 +359,7 @@ impl Shared {
     /// The listener `from` says which generations it uses. The older ones go,
     /// a reload that waited for it ends, and the focus is read again, since a
     /// pair of events split across the change can have been refused by both
-    /// sides. While the startup's read is still to come, it is left to that.
+    /// sides.
     pub(in crate::machinery) fn rules_in_use(&mut self, from: PeerGeneration, used: RulesInUse) {
         if !self.core.rules.in_use(used) {
             // Its use of rules cannot be known, so it is replaced.
@@ -367,14 +367,10 @@ impl Shared {
             return self.kill(from);
         }
         let said = self.changed_over(|listener, begun| listener == from && begun == used.newest());
-        if self.startup_will_read_focus() {
-            self.say_all_in_turn(said);
-        } else {
-            // It has what is said said after the focus it finds, which would
-            // cut that off.
-            let after = focus::RetakenAfter::Reload(said);
-            self.queue(focus::Job::retake(after).into());
-        }
+        // It has what is said said after the focus it finds, which would cut
+        // that off.
+        let after = focus::RetakenAfter::Reload(said);
+        self.queue(focus::Job::retake(after).into());
     }
 
     /// The listener `ended`: a reload that waited for it ends, as no process

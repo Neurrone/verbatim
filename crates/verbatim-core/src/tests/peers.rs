@@ -337,7 +337,8 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     let listener = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(listener)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    rig.ready(Peer::Listener).nothing();
+    let did = rig.ready(Peer::Listener);
+    super::startup::read_again_finds_none(&mut rig, did);
     // The listener ends a question that names nothing of its own.
     let steps = vec![StepOutcome::NotThere(Missing::Id)];
     for (outcome, said) in [
@@ -369,7 +370,11 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     }
     assert_eq!(
         rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "ended Listener 2",
+            "exited 2 Deliberate(PipeClosed)",
+            "no object Gone"
+        ]
     );
 }
 

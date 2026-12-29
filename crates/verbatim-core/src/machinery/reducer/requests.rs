@@ -126,7 +126,7 @@ impl Shared {
                 if let Readiness::Waiting { registered, .. } = &mut self.core.reducer.readiness {
                     *registered = true;
                 }
-                if self.core.peers.has_failed(Peer::Listener) && !self.startup_will_read_focus() {
+                if self.core.peers.has_failed(Peer::Listener) {
                     self.queue(focus::Job::retake(focus::RetakenAfter::NewListener).into());
                 }
             }

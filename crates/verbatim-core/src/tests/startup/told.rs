@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use verbatim_model::Role;
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::synth::ids;
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{AppFailure, ListenerTell, Outcome, fixtures};
@@ -14,10 +15,14 @@ use verbatim_protocol::peer::{AppFailure, ListenerTell, Outcome, fixtures};
 use super::super::APP;
 use super::super::events::{property_now, property_read};
 use super::super::rig::{Did, Rig};
-use super::super::{drain, inputs, msaa};
-use super::{FAKE, FOCUS_READ, READS, answered, menu_ended, program, started};
-use crate::Input;
+use super::super::{drain, effects, inputs, msaa};
+use super::replaced::GAVE_UP;
+use super::{
+    FAKE, FELL_BACK, FOCUS_READ, READS, answered, draws, menu_ended, program, started,
+    unanswered_announcing,
+};
 use crate::machinery::work::FocusWindowRead;
+use crate::{Input, Peer};
 
 /// The focus job's read by the listener.
 pub(super) const LISTENER_READ: &str = "ask Listener Read Ancestors";
@@ -143,6 +148,41 @@ fn a_focus_told_before_the_startup_read_is_said_with_no_read_of_the_focus() {
         ]
     );
     assert!(rig.idle());
+}
+
+/// A focus told during the start whose read fails leaves the start its own, by
+/// which what is owed to the first focus is said and Core is ready, whether the
+/// failure comes before the start's job is queued or after.
+#[test]
+fn a_focus_told_during_the_start_that_gives_up_leaves_the_startups_read() {
+    for hooked_first in [false, true] {
+        let mut rig = unanswered_announcing(Some(verbatim_model::Message::RecordingEnabled));
+        rig.listening();
+        rig.step(effects::runs(fixtures::request(1), ids::ESPEAK))
+            .nothing();
+        assert_eq!(inputs::focuses(&mut rig, TOLD, WINDOW), [LISTENER_READ]);
+        if hooked_first {
+            rig.step(Input::Hooked).nothing();
+            assert_eq!(rig.answer(Peer::Listener, Outcome::Ended), [READS]);
+        } else {
+            rig.answer(Peer::Listener, Outcome::Ended).nothing();
+            assert_eq!(rig.step(Input::Hooked), [READS]);
+        }
+        assert_eq!(rig.decided(), [GAVE_UP]);
+        assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+        rig.read.take().expect("a read was asked");
+        let said = [
+            "work FocusWindow(Foreground)",
+            "ready",
+            "stop all speech",
+            "say RecordingEnabled",
+            FELL_BACK,
+            "say c20",
+        ];
+        assert_eq!(draws(&mut rig, 20, drain::ids(9, -4, 5)), said);
+        assert!(rig.read(|core| core.reducer.owes_nothing()));
+        assert!(rig.idle());
+    }
 }
 
 /// Core still starting, for its hooks are not in, with the element told

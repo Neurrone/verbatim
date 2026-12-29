@@ -507,7 +507,8 @@ impl Job {
     }
 
     /// NVDA's `_setInitialFocus` (`core.py` 422 to 435), which the reducer
-    /// queues once as it starts.
+    /// queues once as it starts, and which queues itself again behind a focus
+    /// that waits.
     pub(in crate::machinery) const fn initial() -> Self {
         Self(Kind::Initial)
     }

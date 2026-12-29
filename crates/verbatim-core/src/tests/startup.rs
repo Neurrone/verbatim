@@ -69,6 +69,14 @@ pub(super) fn answered(rig: &mut Rig, read: FocusWindowRead) -> Did {
     rig.step(Input::worked(number, Some(WorkDone::FocusWindow(read))))
 }
 
+/// What Core `did` was to read the focus again for the listener, before any is
+/// committed: it finds none, which it logs.
+#[track_caller]
+pub(super) fn read_again_finds_none(rig: &mut Rig, did: Did) {
+    assert_eq!(did, [READS]);
+    answered(rig, FocusWindowRead::Gone).nothing();
+}
+
 /// The startup job's read of the window, begun, finds it gone, twice: it
 /// ends with nothing queued, and the queue is free.
 #[track_caller]

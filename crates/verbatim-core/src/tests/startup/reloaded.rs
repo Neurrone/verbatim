@@ -18,7 +18,7 @@ use super::super::control::{answered as given, await_idle};
 use super::super::rig::{Did, Rig};
 use super::super::saved::{restoring, saved};
 use super::super::{APP, drain, inputs};
-use super::replaced::{found, ready, relaunched};
+use super::replaced::{after_a_focus_moved_unheard, found, ready, relaunched};
 use super::{READS, answered, program, told};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::work::FocusWindowRead;
@@ -332,7 +332,9 @@ fn a_reload_waits_for_no_outpost() {
     let did = reads(&mut rig, listed([good("Excel", "a")]));
     assert_eq!(did, ["rules 2 Listener"]);
     assert_eq!(rig.ready(APP), ["assign 40 by a"]);
-    ends(&mut rig, 2, &[]);
+    ends(&mut rig, 2, &[READS]);
+    answered(&mut rig, FocusWindowRead::Gone).nothing();
+    assert_eq!(rig.decided(), ["no object Gone"]);
     assert_eq!(done(&answers).0, 2);
 
     let mut rig = Rig::listening_with(&[APP]);
@@ -342,9 +344,10 @@ fn a_reload_waits_for_no_outpost() {
     let answers = asks(&mut rig);
     let did = reads(&mut rig, listed([good("Excel", "a")]));
     assert_eq!(did, ["rules 2 Listener"]);
-    ends(&mut rig, 2, &[]);
+    ends(&mut rig, 2, &[READS]);
+    answered(&mut rig, FocusWindowRead::Gone).nothing();
     assert_eq!(done(&answers).0, 2);
-    assert_eq!(rig.decided(), ["ended 40 6"]);
+    assert_eq!(rig.decided(), ["ended 40 6", "no object Gone"]);
 }
 
 /// A second reload is refused while one is read or waits for the listener, and
@@ -517,23 +520,49 @@ fn a_job_under_way_ends_under_the_rules_it_began_with() {
     assert_eq!(given(&answers), None);
 }
 
-/// Before the startup has read the focus, the listener's word has no focus
-/// read, and the reload is owed to the first focus.
+/// Before the first focus, the listener's word has the focus read. Where that
+/// finds none, the start still reads it, and the reload is owed to the first
+/// focus.
 #[test]
-fn a_reload_before_the_first_focus_leaves_its_read_to_the_startup() {
+fn a_reload_before_the_first_focus_is_owed_to_it() {
     let mut rig = Rig::pooled();
     rig.listening();
     let answers = asks(&mut rig);
     let _asserted_by_its_answer = reads(&mut rig, listed([good("Excel", "a")])).all();
     let (gave, did) = past_answer(uses(&mut rig, 2, 2));
-    assert!(gave && did.is_empty(), "{did:?}");
+    assert!(gave);
+    assert_eq!(did, [READS]);
     assert_eq!(done(&answers).0, 2);
+    answered(&mut rig, FocusWindowRead::Gone).nothing();
+    assert_eq!(rig.decided(), ["no object Gone"]);
     assert!(!rig.read(|core| core.reducer.owes_nothing()));
     assert_eq!(rig.step(Input::Hooked), [READS]);
 }
 
-/// Once a focus has joined, the startup reads none, so a reload that ends
-/// during the start has the focus read: one that both sides refused is found.
+/// The focus moves, refused by both sides of a reload, while a window's
+/// foreground is read during the start, as the listener says it uses the rules.
+#[test]
+fn a_foreground_read_during_the_start_does_not_stand_for_the_focus_after_a_reload() {
+    let mut rig = Rig::pooled();
+    rig.listening();
+    let _answers = asks(&mut rig);
+    let _asserted_by_its_answer = reads(&mut rig, listed([good("Excel", "a")])).all();
+    let did = after_a_focus_moved_unheard(&mut rig, |rig| {
+        let (gave, did) = past_answer(uses(rig, 2, 2));
+        assert!(gave && did.is_empty(), "{did:?}");
+    });
+    let said = [
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c21",
+        EXCEL,
+    ];
+    assert_eq!(then_said(&mut rig, did), said);
+    assert!(rig.idle());
+}
+
+/// A reload that ends during the start has the focus read after a focus was
+/// said too: one that both sides refused is found.
 /// The start that ends meanwhile adds no read, so it is said once.
 #[test]
 fn a_reload_after_a_focus_told_during_the_start_reads_the_focus() {
@@ -579,7 +608,10 @@ fn a_reload_under_way_is_neither_quiet_nor_idle() {
     assert_eq!(given(&idle), None);
     let (gave, did) = past_answer(uses(&mut rig, 2, 2));
     assert!(gave);
+    assert_eq!(did, [READS]);
+    let did = answered(&mut rig, FocusWindowRead::Gone);
     assert_eq!(did, ["ask Listener Barrier", "ask 40 Barrier"]);
+    assert_eq!(rig.decided(), ["no object Gone"]);
     assert_eq!(done(&answers).0, 2);
     rig.answer(Peer::Listener, super::super::effects::Reply::Idle)
         .nothing();

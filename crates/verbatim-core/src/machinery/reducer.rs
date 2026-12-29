@@ -312,17 +312,6 @@ pub(crate) enum Readiness {
     Said,
 }
 
-impl Shared {
-    /// Whether the startup will still read the focus: its job is not queued
-    /// yet, and no focus has joined, which would leave that job nothing to read.
-    /// Until then a read of the focus after a change of the listener, or of its
-    /// rules, is left to it.
-    pub(super) fn startup_will_read_focus(&self) -> bool {
-        matches!(self.core.reducer.readiness, Readiness::Waiting { .. })
-            && !self.core.focus_joined()
-    }
-}
-
 /// How Core leaves when it quits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Leaving {
