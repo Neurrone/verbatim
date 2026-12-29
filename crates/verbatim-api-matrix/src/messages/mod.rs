@@ -89,7 +89,7 @@ pub(crate) fn held(op: impl Fn(Subject<TextNodeRef>) -> Op) -> (String, Option<S
             None,
             batch(vec![client(edit)]),
             TRACE,
-            crate::common::rules::held_rules(),
+            verbatim_extension_rules::built_in_window_rules(),
             verbatim_reader_rules::run::AnswerPrograms::default(),
         ));
         let Outcome::Ran(kept) = run(job) else {

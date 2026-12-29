@@ -65,7 +65,7 @@ mod uses;
 mod values;
 
 pub use action::{Action, ControlKey, EventWord, OnEvent, WindowKey};
-pub use built_in::seen_by_built_in_rules;
+pub use built_in::{built_in_window_rules, seen_by_built_in_rules};
 pub use early::early_refusal;
 pub use file::{Module, load};
 pub use moment::{Judged, Moment};

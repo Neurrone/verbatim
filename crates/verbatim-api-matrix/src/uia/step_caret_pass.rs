@@ -77,7 +77,7 @@ fn hang() {
             None,
             batch(vec![caret(subject.clone())]),
             verbatim_protocol::peer::fixtures::TRACE,
-            crate::common::rules::held_rules(),
+            verbatim_extension_rules::built_in_window_rules(),
             verbatim_reader_rules::run::AnswerPrograms::default(),
         ));
         let at = match run(job) {
@@ -92,7 +92,7 @@ fn hang() {
             None,
             pass,
             verbatim_protocol::peer::fixtures::TRACE,
-            crate::common::rules::held_rules(),
+            verbatim_extension_rules::built_in_window_rules(),
             verbatim_reader_rules::run::AnswerPrograms::default(),
         ))
     });

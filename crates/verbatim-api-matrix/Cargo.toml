@@ -26,7 +26,6 @@ verbatim-input = { workspace = true, features = ["fixtures"] }
 verbatim-input-windows.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-reader-rules.workspace = true
-verbatim-rule-types.workspace = true
 verbatim-scenario-replay.workspace = true
 verbatim-test-log.workspace = true
 verbatim-test-temp.workspace = true

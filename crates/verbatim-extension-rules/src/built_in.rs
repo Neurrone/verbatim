@@ -1,11 +1,11 @@
-//! The renames of windows' classes that Verbatim ships for every program, for
-//! what names a class with no window to judge.
+//! The rules on windows that Verbatim ships for every program, for what judges
+//! by them with no Core to send them.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use verbatim_model::class::Class;
 use verbatim_rule_matcher::{Answer, RawWindow, SeenClass, WindowJudge, WindowOutcome};
-use verbatim_rule_types::{Origin, WindowRule};
+use verbatim_rule_types::{ForPrograms, ModuleName, Named, Origin, RulesGeneration, WindowRules};
 
 use crate::support::Supported;
 
@@ -23,7 +23,7 @@ use crate::support::Supported;
 )]
 pub fn seen_by_built_in_rules(class: &str) -> SeenClass {
     let judge = WindowJudge {
-        rules: RULES.iter(),
+        rules: RULES.of(None),
         windows_build: Answer::Unreadable,
         version: Some(&Answer::Unreadable),
     };
@@ -37,7 +37,18 @@ pub fn seen_by_built_in_rules(class: &str) -> SeenClass {
     }
 }
 
-static RULES: LazyLock<Vec<WindowRule>> = LazyLock::new(shipped);
+/// The rules on windows for every program, as their file stood when this was
+/// built and as a reader holds them.
+///
+/// # Panics
+///
+/// Never: the shipped file loads, which the build's tests hold.
+#[must_use]
+pub fn built_in_window_rules() -> Arc<WindowRules> {
+    Arc::clone(&RULES)
+}
+
+static RULES: LazyLock<Arc<WindowRules>> = LazyLock::new(|| Arc::new(shipped()));
 
 /// Read as a file that is not built in, since reading a built-in one asks for
 /// these.
@@ -45,14 +56,31 @@ static RULES: LazyLock<Vec<WindowRule>> = LazyLock::new(shipped);
     clippy::panic,
     reason = "the file is part of the build, whose tests load it"
 )]
-fn shipped() -> Vec<WindowRule> {
+fn shipped() -> WindowRules {
     let text = include_str!("../../../extensions/builtin/every-program/module.toml");
-    match crate::load(text, Origin::Installed, &Supported::whole_format()) {
-        Ok(module) => module
-            .window_rules
-            .into_iter()
-            .map(|rule| rule.rule)
-            .collect(),
-        Err(refusals) => panic!("the rules for every program do not load: {refusals:?}"),
+    let name = ModuleName::new("every-program");
+    match (
+        name,
+        crate::load(text, Origin::Installed, &Supported::whole_format()),
+    ) {
+        (Some(name), Ok(module)) => {
+            let programs = module.applications;
+            let rules = module.window_rules.into_iter().map(|rule| ForPrograms {
+                programs: programs.clone(),
+                rule: Named {
+                    module: name.clone(),
+                    id: rule.id,
+                    rule: rule.rule,
+                },
+            });
+            WindowRules {
+                generation: RulesGeneration::FIRST,
+                rules: rules.collect(),
+            }
+        }
+        (name, loaded) => panic!(
+            "the rules for every program do not load: {name:?}, {:?}",
+            loaded.err()
+        ),
     }
 }

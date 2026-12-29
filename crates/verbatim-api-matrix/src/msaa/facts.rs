@@ -95,7 +95,7 @@ impl HeldCall {
             None,
             batch(vec![read(notes, set)]),
             TRACE,
-            crate::common::rules::held_rules(),
+            verbatim_extension_rules::built_in_window_rules(),
             verbatim_reader_rules::run::AnswerPrograms::default(),
         )));
         let (_, Outcome::Ran(first)) = answered.recv_timeout(WAIT).expect("the worker answers")
@@ -110,7 +110,7 @@ impl HeldCall {
             None,
             batch(vec![name]),
             TRACE,
-            crate::common::rules::held_rules(),
+            verbatim_extension_rules::built_in_window_rules(),
             verbatim_reader_rules::run::AnswerPrograms::default(),
         )));
         let method = app.held();
@@ -384,7 +384,7 @@ impl HeldByShell {
             None,
             batch(vec![op]),
             TRACE,
-            crate::common::rules::held_rules(),
+            verbatim_extension_rules::built_in_window_rules(),
             verbatim_reader_rules::run::AnswerPrograms::default(),
         );
         self.reader.crew.give(self.slot, Job::Steps(run));

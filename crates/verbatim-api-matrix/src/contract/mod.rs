@@ -262,7 +262,7 @@ impl Reader {
             None,
             batch(steps),
             verbatim_protocol::peer::fixtures::TRACE,
-            crate::common::rules::held_rules(),
+            verbatim_extension_rules::built_in_window_rules(),
             verbatim_reader_rules::run::AnswerPrograms::default(),
         ));
         match self.worker.run(job).0 {
@@ -282,7 +282,7 @@ impl Reader {
             None,
             batch(steps),
             verbatim_protocol::peer::fixtures::TRACE,
-            crate::common::rules::held_rules(),
+            verbatim_extension_rules::built_in_window_rules(),
             verbatim_reader_rules::run::AnswerPrograms::default(),
         );
         match self

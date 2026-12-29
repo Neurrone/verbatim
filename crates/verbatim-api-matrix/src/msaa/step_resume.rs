@@ -73,7 +73,7 @@ fn hang() {
             None,
             first,
             verbatim_protocol::peer::fixtures::TRACE,
-            crate::common::rules::held_rules(),
+            verbatim_extension_rules::built_in_window_rules(),
             verbatim_reader_rules::run::AnswerPrograms::default(),
         ))) else {
             panic!("the first part did not run");

@@ -12,7 +12,6 @@ mod own_window;
 mod placed;
 mod reached;
 mod reader;
-pub mod rules;
 mod text_box;
 mod walks;
 mod worker;
@@ -314,7 +313,7 @@ pub fn hung_after(
             None,
             batch(all),
             verbatim_protocol::peer::fixtures::TRACE,
-            crate::common::rules::held_rules(),
+            verbatim_extension_rules::built_in_window_rules(),
             verbatim_reader_rules::run::AnswerPrograms::default(),
         ))
     });
@@ -390,7 +389,7 @@ pub fn abandoned(
         None,
         batch(steps),
         verbatim_protocol::peer::fixtures::TRACE,
-        crate::common::rules::held_rules(),
+        verbatim_extension_rules::built_in_window_rules(),
         verbatim_reader_rules::run::AnswerPrograms::default(),
     ))) {
         Outcome::Ran(run) => run.finish(),
