@@ -1,4 +1,4 @@
-//! The property table's conversions and NVDA's role and state rules, read
+//! The conversions of the properties' rows and NVDA's role and state rules, read
 //! from an element's cache or an MSAA object's fields over a scripted
 //! platform: each conversion as the table describes it
 //! (`verbatim_model::property::UiaConversion`), each answer asserted whole.

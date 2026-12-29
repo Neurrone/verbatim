@@ -2,13 +2,13 @@
 
 use super::roles::role_of_msaa;
 use super::{read_window, rect, seen};
-use crate::api_reads::{Ia2Read, MsaaRead, ia2_read, msaa_read};
+use crate::api_reads::{Ia2Read, MsaaRead, MsaaRow, ia2_read, msaa_read};
 use crate::facts::place::Place;
 use crate::platform::{
     Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Platform, Read, TextField, Value,
 };
 use verbatim_model::objects::objid;
-use verbatim_model::property::{Attributes, MsaaRow, PropertyValue};
+use verbatim_model::property::{Attributes, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::{Ia2Property, MsaaProperty};
 use verbatim_windows_calls::api::msaa::IntegerMessage;

@@ -1,17 +1,14 @@
 //! The property table: every property a reader reads for Core, declared
 //! once, in one line of `property/table.rs`, with its name, its type and which
-//! APIs can read it (ADR 0003, "Properties, event kinds and requests"). Its line also
-//! says how UI Automation's cache and MSAA read it where that is plain, some ids and
-//! a conversion or one call ([`UiaRow`], [`MsaaRow`]); how an API reads any other is a
-//! rule of the readers' (`verbatim-reader-rules`'s `api_reads` and `facts`), which the
-//! compiler holds to agree with this table's `apis`.
+//! APIs can read it (ADR 0003, "Properties, event kinds and requests"). How an API
+//! reads one is the readers' (`verbatim-reader-rules`'s `api_reads` and `facts`), which
+//! the compiler asks for each property and holds to agree with this table's `apis`.
 //!
 //! A read names a set of properties fixed at compile time, a struct with one
 //! typed field per property, which `verbatim-protocol`'s `property_set!`
 //! declares from the types in [`props`]. Extensions name entries of the same
 //! table at run time ([`PropertyId::named`]).
 
-mod row;
 mod table;
 mod value;
 
@@ -19,8 +16,7 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::objects::RuntimeId;
 
-pub use row::{MsaaRow, UiaConversion, UiaPropertyId, UiaRow, WindowRead};
-pub use table::{PROPERTIES, Plain, PropertyId, TextField, props, uia_ids};
+pub use table::{PROPERTIES, Plain, PropertyId, props};
 pub use value::{Attribute, Attributes, Number, PropertyValue};
 
 impl PropertyId {
@@ -169,10 +165,6 @@ pub struct PropertyEntry {
     pub kind: ValueKind,
     /// Which APIs can read it.
     pub apis: PropertyApis,
-    /// How UI Automation's cache gives it, where no rule of its own does.
-    pub uia: Option<UiaRow>,
-    /// How MSAA answers it, where no rule of its own does.
-    pub msaa: Option<MsaaRow>,
 }
 
 /// One property as a type, so that a set's field has the property's value

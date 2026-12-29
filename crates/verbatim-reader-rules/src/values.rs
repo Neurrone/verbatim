@@ -9,7 +9,9 @@ pub(crate) mod roles;
 pub(crate) mod uia_values;
 
 use crate::answers::windows::thread_focus;
-use crate::api_reads::{MsaaRead, cached_read, msaa_read, plain_row, uia_read};
+use crate::api_reads::{
+    MsaaRead, MsaaRow, WindowRead, cached_read, msaa_read, plain_row, uia_read,
+};
 use crate::facts::PlainRule;
 use crate::facts::header_text::Headers;
 use crate::platform::{
@@ -19,7 +21,7 @@ use crate::platform::{
 use ::verbatim_log::{self as log};
 use verbatim_log::Category;
 use verbatim_model::objects::{ElementKey, HeldIds};
-use verbatim_model::property::{MsaaRow, PropertyId, PropertyValue, WindowRead};
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Rect, WindowHandle};
 use verbatim_protocol::peer::{
@@ -40,7 +42,7 @@ pub(crate) use uia_values::{Cached, Told, Uia, answered, flag_of, number_of, tex
 /// UI Automation's numbers for the properties the rules name.
 pub mod uia {
     #![expect(missing_docs, reason = "each is UI Automation's own name")]
-    pub use verbatim_model::property::uia_ids::*;
+    pub use verbatim_windows_calls::api::uia::numbers::property::*;
     pub use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
     pub const COMBO_BOX_TYPE: i32 = 50003;
     pub const LIST_TYPE: i32 = 50008;

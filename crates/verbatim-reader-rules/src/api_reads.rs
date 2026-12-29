@@ -1,10 +1,9 @@
 //! How each API reads each property: the readers' half of the property
-//! table (`verbatim_model::property`), whose rows say what UI Automation's cache
+//! table (`verbatim_model::property`). [`rows`] says what UI Automation's cache
 //! and MSAA answer plainly; here are a match over `IAccessible2`'s plain reads, and the
 //! rule of each property whose read is not plain ([`crate::facts`]). They are held by a
-//! check made as the crate
-//! compiles to agree with each entry's `apis`: a new property that an API reads
-//! names its read here or does not compile, and one it does not read is not listed.
+//! check made as the crate compiles to agree with each entry's `apis`: a property that
+//! an API reads names its read or does not compile.
 //! One with a rule for an API has no row for it.
 //!
 //! A typed property ([`UiaProperty`], [`MsaaProperty`]) is made only from
@@ -14,13 +13,15 @@
 //! each API.
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::property::{
-    MsaaRow, PROPERTIES, PropertyId, UiaBy, UiaConversion, UiaPropertyId, UiaRow, ValueKind,
-    WindowRead,
-};
+use verbatim_model::property::{PROPERTIES, PropertyId, UiaBy, ValueKind};
 use verbatim_protocol::peer::{CachedId, Ia2Property, MsaaProperty, UiaProperty};
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::facts::{CacheRule, ElementRule, Ia2Rule, ObjectRule};
+
+mod rows;
+
+pub use rows::{MsaaRow, Rows, UiaConversion, UiaRow, WindowRead, rows};
 
 /// How UI Automation reads a property: from the element's cache and the
 /// windows' own facts alone, or by a read of its own that calls into the
@@ -128,7 +129,7 @@ impl CachedRead {
 /// How MSAA reads a property.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MsaaRead {
-    /// As its row of the property table says.
+    /// As its row says.
     Row(MsaaRow),
     /// By a rule of its own ([`crate::facts`]).
     Rule(ObjectRule),
@@ -199,9 +200,9 @@ pub const fn cached(id: PropertyId) -> Option<CachedRead> {
     }
 }
 
-/// The rows of the cache, which the property table holds.
+/// The rows of the cache.
 const fn cached_row(id: PropertyId) -> Option<CachedRead> {
-    match id.entry().uia {
+    match rows(id).uia {
         Some(UiaRow { ids, conversion }) => Some(CachedRead::Row { ids, conversion }),
         None => None,
     }
@@ -224,7 +225,7 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
 pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
     match ObjectRule::of(id) {
         Some(rule) => Some(MsaaRead::Rule(rule)),
-        None => match id.entry().msaa {
+        None => match rows(id).msaa {
             Some(row) => Some(MsaaRead::Row(row)),
             None => None,
         },
@@ -260,7 +261,7 @@ const fn ia2_row(id: PropertyId) -> Option<Ia2Read> {
 /// ([`crate::facts::PlainRule`]).
 #[must_use]
 pub const fn plain_row(id: PropertyId) -> Option<WindowRead> {
-    match id.entry().msaa {
+    match rows(id).msaa {
         Some(MsaaRow::OfWindow(fact)) if !matches!(id, PropertyId::ClassName) => Some(fact),
         _ => None,
     }
@@ -284,7 +285,7 @@ const _: () = {
             "a property has a rule and a row for the cache"
         );
         assert!(
-            ObjectRule::of(entry.id).is_none() || entry.msaa.is_none(),
+            ObjectRule::of(entry.id).is_none() || rows(entry.id).msaa.is_none(),
             "a property has a rule and a row for MSAA"
         );
         assert!(

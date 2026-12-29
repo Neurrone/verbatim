@@ -6,12 +6,11 @@ use super::{
     IS_CONTROL_ELEMENT, LIST, POSITION_IN_SET, PROCESS_ID, WINDOW, element, facts, one, readings,
     shown, text,
 };
+use crate::api_reads::{UiaConversion, UiaRow, rows};
 use crate::platform::{Ancestor, GoneBy, Value, WindowNow};
 use crate::scripted::el;
 use crate::values::{Nearest, Unread, own_window, read_element, uia};
-use verbatim_model::property::{
-    Number, PROPERTIES, PropertyId, PropertyValue, UiaConversion, UiaRow, props,
-};
+use verbatim_model::property::{Number, PROPERTIES, PropertyId, PropertyValue, props};
 use verbatim_model::{CellPosition, LiveSetting, Pid, Rect, TableCounts, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, CachedId};
 
@@ -20,17 +19,17 @@ use verbatim_protocol::peer::{AppFailure, CachedId};
 #[test]
 fn a_text_an_element_does_not_give_is_empty() {
     macro_rules! ids {
-        ($($name:ident = $windows:ident($id:literal),)+) => {
+        (property { $($name:ident = $windows:ident($id:literal),)+ } $($others:tt)*) => {
             [$((stringify!($name), uia::$name)),+]
         };
     }
-    let ids = verbatim_model::uia_properties!(ids);
+    let ids = verbatim_windows_calls::uia_numbers!(ids);
     let mut read_so = Vec::new();
     for entry in PROPERTIES {
         let Some(UiaRow {
             ids: &[asked],
             conversion: UiaConversion::Text,
-        }) = entry.uia
+        }) = rows(entry.id).uia
         else {
             continue;
         };

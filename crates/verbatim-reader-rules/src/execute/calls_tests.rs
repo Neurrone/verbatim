@@ -6,12 +6,12 @@
 mod kept_windows;
 mod objects;
 
-use crate::api_reads::{MsaaRead, msaa};
+use crate::api_reads::{MsaaRead, MsaaRow, msaa};
 use crate::event_source::{Source as KindSource, source};
 use crate::facts::ObjectRule;
 use verbatim_model::class::Class;
 use verbatim_model::objects::{HeldIds, MsaaIds};
-use verbatim_model::property::{MsaaRow, PROPERTIES, PropertyId};
+use verbatim_model::property::{PROPERTIES, PropertyId};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::EventKind;

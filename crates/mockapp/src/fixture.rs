@@ -111,7 +111,7 @@ pub(crate) struct FixtureCell {
 /// such as `UIA_AriaRolePropertyId` (`answers` in a fixture), with the value UI
 /// Automation is given. So the number answered at is Windows', and not the one that the
 /// reader asks by. A fixture that names what no read asks
-/// ([`uia_properties!`](verbatim_model::uia_properties)) is refused. A property that
+/// ([`uia_numbers!`](verbatim_windows_calls::uia_numbers)) is refused. A property that
 /// shapes more of a node than its own answer has a field of its own instead.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(try_from = "BTreeMap<String, Answer>")]
@@ -120,14 +120,14 @@ pub(crate) struct Answers(Vec<(UIA_PROPERTY_ID, Answer)>);
 /// The property of UI Automation that Windows names `name`, if a read asks it.
 fn windows_property(name: &str) -> Option<UIA_PROPERTY_ID> {
     macro_rules! by_name {
-        ($($ours:ident = $windows:ident($id:literal),)+) => {
+        (property { $($ours:ident = $windows:ident($id:literal),)+ } $($others:tt)*) => {
             match name {
                 $(stringify!($windows) => Some(Accessibility::$windows),)+
                 _ => None,
             }
         };
     }
-    verbatim_model::uia_properties!(by_name)
+    verbatim_windows_calls::uia_numbers!(by_name)
 }
 
 impl TryFrom<BTreeMap<String, Answer>> for Answers {

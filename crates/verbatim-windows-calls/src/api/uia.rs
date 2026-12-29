@@ -14,7 +14,21 @@ use crate::object::ObjectId;
 use crate::raw::{F64Bits, Raw};
 use crate::utf16::Utf16;
 
-pub use verbatim_model::property::UiaPropertyId;
+pub mod numbers;
+
+/// A UI Automation property id (`PROPERTYID`), written in a line as its
+/// number. Any number may be one: UI Automation registers property ids at
+/// run time (`IUIAutomationRegistrar::RegisterProperty`), and refuses an id
+/// it does not know with `E_INVALIDARG`, which the call's failure carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct UiaPropertyId(pub i32);
+
+impl std::fmt::Display for UiaPropertyId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}", self.0)
+    }
+}
 
 /// A UI Automation text attribute id (`TEXTATTRIBUTEID`), written in a line
 /// as its number, of the same shape as [`UiaPropertyId`].

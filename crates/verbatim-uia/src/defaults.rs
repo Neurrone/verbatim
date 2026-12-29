@@ -5,7 +5,9 @@
 //! `crates/verbatim-api-matrix`, `contract::facts::defaults`, compares the two for
 //! every property.
 
-use verbatim_model::property::{PROPERTIES, UiaPropertyId};
+use verbatim_model::property::PROPERTIES;
+use verbatim_reader_rules::api_reads::rows;
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 use windows::Win32::UI::Accessibility::{
     UIA_AnnotationTypesPropertyId, UIA_DragIsGrabbedPropertyId,
     UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_GridColumnCountPropertyId,
@@ -132,9 +134,9 @@ const AS_NONE: [UIA_PROPERTY_ID; 8] = [
     UIA_ProcessIdPropertyId,
 ];
 
-/// Whether a row of the property table asks `property` and takes its default as none.
+/// Whether a property's row asks `property` and takes its default as none.
 fn row_takes_as_none(property: UiaPropertyId) -> bool {
-    let mut rows = PROPERTIES.iter().filter_map(|entry| entry.uia);
+    let mut rows = PROPERTIES.iter().filter_map(|entry| rows(entry.id).uia);
     rows.any(|row| row.ids.contains(&property) && row.conversion.takes_a_default_as_none())
 }
 

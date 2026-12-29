@@ -1,26 +1,23 @@
-//! How an API reads a property by no rule of the property's own, which its line of
-//! the table says: the ids asked of UI Automation's cache and how their values become
-//! the property's, and the one call or fact that answers it through MSAA.
+//! How UI Automation's cache and MSAA read each property where that is plain: some of
+//! UI Automation's ids and a conversion, or one call or fact of MSAA's. The compiler
+//! asks for a line here of each property of the table
+//! ([`verbatim_model::property`]).
 
-use serde::{Deserialize, Serialize};
+use verbatim_model::property::{PropertyId, ValueKind};
+use verbatim_windows_calls::api::msaa::TextField;
+use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::uia::numbers::property;
 
-use super::{TextField, ValueKind};
-
-/// A UI Automation property id (`PROPERTYID`), written in a line as its
-/// number. Any number may be one: UI Automation registers property ids at
-/// run time (`IUIAutomationRegistrar::RegisterProperty`), and refuses an id
-/// it does not know with `E_INVALIDARG`, which the call's failure carries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct UiaPropertyId(pub i32);
-
-impl std::fmt::Display for UiaPropertyId {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}", self.0)
-    }
+/// How the APIs read a property by no rule of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rows {
+    /// How UI Automation's cache gives it.
+    pub uia: Option<UiaRow>,
+    /// How MSAA answers it.
+    pub msaa: Option<MsaaRow>,
 }
 
-/// How a property is read from UI Automation's cache by a row of the table.
+/// How a property is read from UI Automation's cache by its row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UiaRow {
     /// The ids, in the order the conversion reads them.
@@ -143,7 +140,7 @@ impl UiaConversion {
     }
 }
 
-/// How a property is read through MSAA by a row of the table: an `IAccessible`
+/// How a property is read through MSAA by its row: an `IAccessible`
 /// call, or a read of the window the object is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MsaaRow {
@@ -242,4 +239,115 @@ impl MsaaRow {
             Self::OfWindow(_) | Self::Address => false,
         }
     }
+}
+
+/// The [`UiaRow`] of a line, if it has one.
+macro_rules! uia_row {
+    ($id:ident) => {
+        None
+    };
+    ($id:ident, $($uia:ident),+ => $conversion:ident) => {{
+        assert!(
+            UiaConversion::$conversion.gives().is(PropertyId::$id.entry().kind),
+            concat!("the `uia` row of `", stringify!($id), "` gives another kind of value")
+        );
+        Some(UiaRow {
+            ids: &[$(property::$uia),+],
+            conversion: UiaConversion::$conversion,
+        })
+    }};
+}
+
+/// The [`MsaaRow`] of a line, if it has one.
+macro_rules! msaa_row {
+    ($id:ident) => {
+        None
+    };
+    ($id:ident, Text($field:ident)) => {
+        msaa_row!(@ $id, MsaaRow::Text(TextField::$field))
+    };
+    ($id:ident, OfWindow($fact:ident)) => {
+        msaa_row!(@ $id, MsaaRow::OfWindow(WindowRead::$fact))
+    };
+    ($id:ident, $read:ident) => {
+        msaa_row!(@ $id, MsaaRow::$read)
+    };
+    (@ $id:ident, $row:expr) => {{
+        assert!(
+            $row.gives().is(PropertyId::$id.entry().kind),
+            concat!("the `msaa` row of `", stringify!($id), "` gives another kind of value")
+        );
+        Some($row)
+    }};
+}
+
+/// Declares [`rows`]. A property is among those that no API reads plainly, or has a
+/// line with a row for each API that does: `uia` is the ids asked of the cache, by
+/// their names in [`property`], and the [`UiaConversion`] that makes its value of
+/// theirs, and `msaa` the one call or fact that answers it, an [`MsaaRow`].
+macro_rules! rows {
+    (
+        none: $($ruled:ident),+;
+        $($id:ident $(, uia [$($uia:tt)+])? $(, msaa [$($msaa:tt)+])?;)+
+    ) => {
+        /// How the APIs read `id` by no rule of its own.
+        #[must_use]
+        pub const fn rows(id: PropertyId) -> Rows {
+            match id {
+                $(PropertyId::$ruled)|+ => Rows { uia: None, msaa: None },
+                $(PropertyId::$id => Rows {
+                    uia: const { uia_row!($id $(, $($uia)+)?) },
+                    msaa: const { msaa_row!($id $(, $($msaa)+)?) },
+                },)+
+            }
+        }
+    };
+}
+
+rows! {
+    none: Role, Value, States, RuntimeId, ValueFromSelection, Suggestions, ComboBoxList, ChildCount, ListShortcut, ClientChildCount, SelectedInContainer, TextCanBeSelected, WindowLineCount, ContainingGrid, RowHeaderText, ColumnHeaderText, ControllerFor, Ia2Attributes, Ia2UniqueId, FocusInside;
+    Name, uia [NAME => Text];
+    Description, uia [FULL_DESCRIPTION, HELP_TEXT => FirstText], msaa [Text(Description)];
+    KeyboardShortcut, uia [ACCESS_KEY, ACCELERATOR_KEY => Shortcut], msaa [Text(Shortcut)];
+    PositionInSet, uia [POSITION_IN_SET => Count];
+    SetSize, uia [SIZE_OF_SET => Count];
+    Level, uia [LEVEL => Count];
+    Rect, uia [BOUNDING_RECTANGLE => Rect], msaa [Location];
+    ClassName, uia [CLASS_NAME => Text], msaa [OfWindow(Class)];
+    AutomationId, uia [AUTOMATION_ID => Text];
+    NativeWindow, uia [NATIVE_WINDOW => Window], msaa [OfWindow(Handle)];
+    Process, uia [PROCESS_ID => Process], msaa [OfWindow(Process)];
+    HasKeyboardFocus, uia [HAS_KEYBOARD_FOCUS => Flag];
+    HasTextPattern, uia [HAS_TEXT => Flag];
+    RangeValue, uia [RANGE_VALUE => Number];
+    Cell, uia [GRID_ITEM_ROW, GRID_ITEM_COLUMN => Cell];
+    TableCounts, uia [GRID_ROW_COUNT, GRID_COLUMN_COUNT => TableCounts];
+    HasValuePattern, uia [IS_VALUE_PATTERN_AVAILABLE => Flag];
+    ValueIsReadOnly, uia [VALUE_IS_READ_ONLY => Flag];
+    WindowClass, uia [NATIVE_WINDOW => NearestWindowClass], msaa [OfWindow(Class)];
+    MsaaAddress, msaa [Address];
+    WindowShown, uia [NATIVE_WINDOW => NearestWindowShown], msaa [OfWindow(Shown)];
+    IsContent, uia [IS_CONTROL_ELEMENT, IS_CONTENT_ELEMENT => ControlAndContent];
+    SystemMenu, msaa [OfWindow(SystemMenu)];
+    UiaProvider, msaa [OfWindow(Provider)];
+    FrameworkId, uia [FRAMEWORK_ID => Text];
+    ProviderDescription, uia [PROVIDER_DESCRIPTION => Text];
+    Offscreen, uia [IS_OFFSCREEN => Flag];
+    ItemStatus, uia [ITEM_STATUS => Text];
+    ControlType, uia [CONTROL_TYPE => ControlType];
+    RowSpan, uia [GRID_ITEM_ROW_SPAN => Count];
+    ColumnSpan, uia [GRID_ITEM_COLUMN_SPAN => Count];
+    LocalizedControlType, uia [LOCALIZED_CONTROL_TYPE => Text];
+    AriaRole, uia [ARIA_ROLE => Text];
+    AriaProperties, uia [ARIA_PROPERTIES => Text];
+    LandmarkType, uia [LANDMARK_TYPE => LandmarkType];
+    HasTablePattern, uia [IS_TABLE_PATTERN_AVAILABLE => Flag];
+    HasInvokePattern, uia [IS_INVOKE_PATTERN_AVAILABLE => Flag];
+    WindowControlId, uia [NATIVE_WINDOW => NearestWindowControlId], msaa [OfWindow(ControlId)];
+    ParentWindowClass, uia [NATIVE_WINDOW => NearestWindowParentClass], msaa [OfWindow(ParentClass)];
+    TopLevelWindowClass, uia [NATIVE_WINDOW => NearestWindowTopLevelClass], msaa [OfWindow(TopLevelClass)];
+    LiveSetting, uia [LIVE_SETTING => LiveSetting];
+    LegacyState, uia [LEGACY_STATE => Integer];
+    LegacyDescription, uia [LEGACY_DESCRIPTION => Text];
+    WindowFocused, msaa [OfWindow(Focused)];
 }

@@ -1,7 +1,7 @@
 //! Each property's value read from a UI Automation element.
 
 use super::{Asked, Nearest, cached, class_above, facts, own_window_read, rect, uia};
-use crate::api_reads::{CachedRead, UiaRead, uia_read};
+use crate::api_reads::{CachedRead, UiaConversion, UiaRead, uia_read};
 use crate::facts::header_text::Headers;
 use crate::platform::{
     Ancestor, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally, Value,
@@ -9,7 +9,7 @@ use crate::platform::{
 };
 use ::verbatim_log::{self as log};
 use verbatim_log::Category;
-use verbatim_model::property::{Number, PropertyValue, UiaConversion};
+use verbatim_model::property::{Number, PropertyValue};
 use verbatim_model::{CellPosition, LiveSetting, Pid, Role, State, TableCounts, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, UiaProperty};
 use verbatim_windows_calls::api::program::ReadOnly;
