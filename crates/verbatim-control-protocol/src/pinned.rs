@@ -10,9 +10,13 @@
 //! a row does not compile. Each struct and variant is built with every field
 //! named, so neither does a field added.
 //!
+//! What Core is asked ([`Asked`]) is pinned too, as Verbatim's recordings hold it: it
+//! is on no wire, so a change of it breaks older recordings, not the protocol.
+//!
 //! [`pin`] also takes each `null` out in turn, which must be refused.
 
 use std::num::NonZeroU64;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -173,6 +177,54 @@ fn every_request_is_pinned() {
         InjectedFault::Crash => [InjectedFault::Crash => r#""Crash""#],
         InjectedFault::FastFail => [InjectedFault::FastFail => r#""FastFail""#],
         InjectedFault::Hang => [InjectedFault::Hang => r#""Hang""#],
+    );
+}
+
+/// What Core is asked, as a recording holds it: one made before a change of these types
+/// is read after it.
+#[test]
+fn every_recorded_request_is_pinned() {
+    type Recorded = Asked<(), String>;
+    pinned!(Recorded:
+        Asked::Read(_) => [Asked::Read(Read::Status(())) => r#"{"Read":"Status"}"#],
+        Asked::AwaitIdle { .. } => [
+            Asked::AwaitIdle { after: Some(7), within: Duration::from_millis(1_500), reply: () }
+                => r#"{"AwaitIdle":{"after":7,"within":{"secs":1,"nanos":500000000}}}"#,
+            Asked::AwaitIdle { after: None, within: Duration::from_secs(1), reply: () }
+                => r#"{"AwaitIdle":{"after":null,"within":{"secs":1,"nanos":0}}}"#,
+        ],
+        Asked::DumpTree { .. } => [
+            Asked::DumpTree { locations: true, reply: () } => r#"{"DumpTree":{"locations":true}}"#,
+        ],
+        Asked::ReloadRules { .. } => [
+            Asked::ReloadRules { of: ReloadOf::All, reply: () }
+                => r#"{"ReloadRules":{"of":"All"}}"#,
+            Asked::ReloadRules { of: ReloadOf::Module("explorer".into()), reply: () }
+                => r#"{"ReloadRules":{"of":{"Module":"explorer"}}}"#,
+        ],
+        Asked::Quit => [Asked::Quit => r#""Quit""#],
+        Asked::OpenMenu(()) => [Asked::OpenMenu(()) => r#""OpenMenu""#],
+        Asked::DumpRecorder(()) => [Asked::DumpRecorder(()) => r#""DumpRecorder""#],
+        Asked::StartRecording { .. } => [
+            Asked::StartRecording { folder: r"C:\kept".into(), video: false, reply: () }
+                => r#"{"StartRecording":{"folder":"C:\\kept","video":false}}"#,
+        ],
+        Asked::StopRecording(()) => [Asked::StopRecording(()) => r#""StopRecording""#],
+        Asked::InjectFault(_) => [
+            Asked::InjectFault(CoreFault::Hang) => r#"{"InjectFault":"hang"}"#,
+        ],
+    );
+    pinned!(Read<()>:
+        Read::Status(()) => [Read::Status(()) => r#""Status""#],
+        Read::Focus(()) => [Read::Focus(()) => r#""Focus""#],
+        Read::Queue(()) => [Read::Queue(()) => r#""Queue""#],
+    );
+    pinned!(CoreFault:
+        CoreFault::PanicCore => [CoreFault::PanicCore => r#""panic_core""#],
+        CoreFault::PanicThread => [CoreFault::PanicThread => r#""panic_thread""#],
+        CoreFault::Crash => [CoreFault::Crash => r#""crash""#],
+        CoreFault::FastFail => [CoreFault::FastFail => r#""fast_fail""#],
+        CoreFault::Hang => [CoreFault::Hang => r#""hang""#],
     );
 }
 

@@ -24,8 +24,9 @@
 //!   the exact JSON of every message, and a change of it is a new version.
 //! - Of this crate, Verbatim's recordings save only what `asked.rs` holds: a request
 //!   as Core takes it, which is never on the wire, with the [`ReloadOf`] in it, which
-//!   is. A test in `verbatim-core-shell-logic`, whose item carries it, holds the text
-//!   of each. So nothing else saved follows the public form.
+//!   is. `pinned.rs` holds the text of each too: a change of `asked.rs` alone breaks
+//!   older recordings but is no new version. So nothing else saved follows the public
+//!   form.
 
 #![forbid(unsafe_code)]
 // Unit tests may panic, index, cast and compute freely.

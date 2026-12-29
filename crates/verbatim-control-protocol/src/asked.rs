@@ -21,7 +21,9 @@ pub enum Asked<R, M> {
     Read(Read<R>),
     /// [`Request::AwaitIdle`](crate::Request::AwaitIdle), stepped.
     AwaitIdle {
-        /// The harness's numbered input to wait for, if any.
+        /// The harness's numbered input to wait for, if any: none is
+        /// written `null`, and a line without it is refused.
+        #[serde(deserialize_with = "verbatim_model::required::present")]
         after: Option<u64>,
         /// How long Core waits, on its own clock.
         within: Duration,
