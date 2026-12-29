@@ -29,8 +29,8 @@
 //! 3. `crates/verbatim-live/src/program/steps.rs`: its instructions and registers.
 //! 4. `crates/verbatim-reader-rules/src/execute/steps.rs`: its line in the table,
 //!    `always_fits` or `goes_on`, its shape, and its reads by calls and by window
-//!    messages and its answer. A new point has its arm in `of`
-//!    (`programs/mod.rs`).
+//!    messages and its answer. A new point has its arm in
+//!    `point_of`.
 //!
 //! A step that no program runs skips the second and the third, and one that no
 //! reader has yet is refused in the fourth. A text read with its controls and

@@ -17,7 +17,7 @@ use verbatim_protocol::peer::batch::{
 };
 use verbatim_protocol::peer::{Failure, Id, NodeWindow, NonEmpty, Time};
 use verbatim_windows_calls::api::program::{
-    Fields, FieldsAnswer, MoveAnswer, Movement, Reading, Shape, Spot, StepRead, VisibleAnswer,
+    Fields, FieldsAnswer, MoveAnswer, Movement, Of, Reading, Shape, Spot, StepRead, VisibleAnswer,
 };
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit};
 
@@ -358,6 +358,20 @@ impl Fused<'_> {
             | Self::ComparePoints(_)
             | Self::CompareSelection(_) => None,
         }
+    }
+}
+
+/// Which point of an earlier step's read a point names.
+pub(crate) const fn point_of(point: PointOf) -> Of {
+    match point {
+        PointOf::Caret => Of::Caret,
+        PointOf::SelectionStart => Of::SelectionStart,
+        PointOf::SelectionEnd => Of::SelectionEnd,
+        PointOf::ChunkStart => Of::ChunkStart,
+        PointOf::ChunkEnd => Of::ChunkEnd,
+        PointOf::VisibleStart => Of::VisibleStart,
+        PointOf::VisibleEnd => Of::VisibleEnd,
+        PointOf::Moved => Of::Moved,
     }
 }
 

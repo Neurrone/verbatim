@@ -36,14 +36,14 @@ pub mod table;
 use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::Named;
-use verbatim_protocol::peer::batch::{self, Before, Point, PointOf, StepPlace};
+use verbatim_protocol::peer::batch::{self, Before, Point, StepPlace};
 use verbatim_windows_calls::api::program::{
     Ends, Movement, Of, ProgramAnswer, Shape, Shapes, Spot, StepRead,
 };
 use verbatim_windows_calls::api::uia::TextUnit;
 use verbatim_windows_calls::api::{Missed, Unmade};
 
-use crate::execute::{Fused, Imported, Raw, Segment, fusable, parse, text_range_unit};
+use crate::execute::{Fused, Imported, Raw, Segment, fusable, parse, point_of, text_range_unit};
 use crate::platform::{Abandoned, Apis, Classic, Platform};
 use crate::values::Object;
 
@@ -252,20 +252,6 @@ pub(crate) fn same(one: &Named<'_>, other: &Named<'_>) -> bool {
         ) => place == other_place && item == other_item,
         // A focus or a window may be read anew by each step's calls.
         _ => false,
-    }
-}
-
-/// Which point of an earlier step's read a point names.
-const fn of(point: PointOf) -> Of {
-    match point {
-        PointOf::Caret => Of::Caret,
-        PointOf::SelectionStart => Of::SelectionStart,
-        PointOf::SelectionEnd => Of::SelectionEnd,
-        PointOf::ChunkStart => Of::ChunkStart,
-        PointOf::ChunkEnd => Of::ChunkEnd,
-        PointOf::VisibleStart => Of::VisibleStart,
-        PointOf::VisibleEnd => Of::VisibleEnd,
-        PointOf::Moved => Of::Moved,
     }
 }
 
@@ -509,12 +495,12 @@ impl<A: Apis> Points<'_, '_, A> {
         match point {
             Point::Start => return Some(Spot::Start),
             Point::End => return Some(Spot::End),
-            Point::Of(place, point_of) => {
+            Point::Of(place, of) => {
                 // A point of a step before the program's first is imported.
                 if let Some(index) = usize::from(place.0).checked_sub(self.plan.first) {
                     // `Shapes::push` takes it only of a step that reads it.
                     let shape = self.plan.places.get(index)?;
-                    return Some(Spot::Step(*shape, of(*point_of)));
+                    return Some(Spot::Step(*shape, point_of(*of)));
                 }
             }
             Point::Held { .. } | Point::Baseline { .. } => {}

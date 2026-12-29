@@ -21,7 +21,7 @@ mod walks;
 pub use self::program_reads::Misread;
 use self::program_reads::ProgramReads;
 pub use self::steps::{CaretRead, FormattedRead, MoveRead, Raw, TABLE, TextRead, VisibleRead};
-pub(crate) use self::steps::{Fused, fusable, parse};
+pub(crate) use self::steps::{Fused, fusable, parse, point_of};
 use self::text::UiaPlaces;
 pub(crate) use self::text::order_of;
 pub(crate) use self::walks::SubtreeWalk;
