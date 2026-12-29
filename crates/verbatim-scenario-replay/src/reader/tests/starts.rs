@@ -20,10 +20,11 @@ use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet, Subjec
 use verbatim_protocol::peer::fixtures::{TRACE, request, window};
 use verbatim_protocol::peer::{
     Addressed, Ask, Cancel, CancelReason, CoreRef, FromListener, Handled, HeldView, Id, Keeper,
-    ListenerAsk, PlainWindow, Time, ToListener, ToUnstartedListener, Worked,
+    ListenerAsk, ListenerTell, PlainWindow, Time, ToListener, ToUnstartedListener, Worked,
 };
 use verbatim_reader_rules::bench::Element;
 use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::event::Listened;
 use verbatim_reader_rules::job::ToWorker;
 use verbatim_reader_rules::platform::ReplayMayBlock;
 use verbatim_reader_rules::reader::Effect;
@@ -493,11 +494,12 @@ fn delivered_once(log: Log) {
     let [told] = replayed.written.as_slice() else {
         panic!("the event told once: {:?}", replayed.written);
     };
-    let Item::Delivered(heard) = heard_focus(1) else {
+    let Item::Delivered(Listened::WinEvent(heard)) = heard_focus(1) else {
         unreachable!("an event");
     };
-    let heard = serde_json::to_value(&heard).unwrap();
-    assert_eq!(told["Event"]["tell"], heard);
+    // Core is told all but the class the hook read for the root.
+    let tell = serde_json::to_value(ListenerTell::WinEvent(heard.tell)).unwrap();
+    assert_eq!(told["Event"]["tell"], tell);
     assert_eq!(told["Event"]["rules"], 1);
 }
 

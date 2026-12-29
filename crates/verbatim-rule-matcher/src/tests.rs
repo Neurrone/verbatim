@@ -6,6 +6,7 @@ use verbatim_rule_types::{ChildCount, OneStep, SpokenText, Text};
 use super::*;
 use verbatim_extension_rules::{Module, Supported, load};
 
+mod early;
 mod rounds;
 mod windows;
 

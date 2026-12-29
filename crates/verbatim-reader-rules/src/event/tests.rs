@@ -485,7 +485,9 @@ fn an_acceptance_reads_each_window_once() {
 /// The calls of a focus's check, all told, those that read its window's class,
 /// and those that read a program. The rules add none, though those of one
 /// program are among them: the program's name came with the event, or is what
-/// the check reads to place the element, by the four calls of one read. Only a
+/// the check reads to place the element, by the four calls of one read. The
+/// refusals ask for a window's class, its parent's and its program, but none is
+/// possible, by the event's kind or by what it brought. Only a
 /// window of Explorer has its top-level window read as well. The class is worked
 /// out once, so its reads are the judging's, the probe's, the acceptance's and
 /// the placing's; a window that a rule says how to read has no probe.
@@ -507,6 +509,26 @@ id = "taskbar"
 top-level-window-class = "Shell_TrayWnd"
 [window-rules.action]
 read-with = "uia"
+"#;
+    const REFUSALS: &str = r#"
+applications = ["explorer", "notepad"]
+[[event-rules]]
+id = "of another kind"
+backend = "uia"
+[event-rules.match]
+kind = "notification"
+parent-window-class = "Notepad"
+[event-rules.action]
+event = "refuse"
+[[event-rules]]
+id = "of another element"
+backend = "uia"
+[event-rules.match]
+kind = "focus"
+uia-class-name = "Pear"
+parent-window-class = "Notepad"
+[event-rules.action]
+event = "refuse"
 "#;
     let own = Pid::of::<8120>();
     // The event's own program, whose name came with it, or another's window.
@@ -556,7 +578,7 @@ read-with = "uia"
             Ok(Value::Bool(true)),
         );
         let check = EventCheck {
-            rules: listener_rules_of(&[FOR_EVERY_PROGRAM, OF_ANOTHER]),
+            rules: listener_rules_of(&[FOR_EVERY_PROGRAM, OF_ANOTHER, REFUSALS]),
             about: About {
                 said: Said::Focus,
                 process: own,
@@ -594,16 +616,103 @@ read-with = "uia"
     );
 }
 
+/// What a notification of the element "sender" brings.
+struct Notified<'a> {
+    automation_id: &'a str,
+    class_name: &'a str,
+}
+
+/// Where the element is.
+#[derive(Clone, Copy)]
+enum In {
+    /// The check is over before it asks.
+    NotAsked,
+    /// No window.
+    NoWindow,
+    /// A window of this class, and of the program of this name where the check
+    /// reads it.
+    Window(&'static str, Option<&'static str>),
+}
+
+/// Whether the check refuses the notification, by the modules `rules`, making
+/// just the calls that `within` answers.
+fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
+    use crate::scripted::rules::listener_rules_of;
+    use verbatim_model::property::{PropertyId, PropertyValue};
+    use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program, PropertyRead};
+    let mut script = scripted();
+    let world = script.world();
+    match within {
+        In::NotAsked => {}
+        In::NoWindow => {
+            world.caches("sender", uia::NATIVE_WINDOW, &Value::Absent);
+            let windowed = Condition::Not(Box::new(Condition::Property(
+                UiaPropertyId(30020),
+                verbatim_windows_calls::api::uia::ConditionValue::I4(0),
+            )));
+            let read = [UiaPropertyId(30020)];
+            world.walk(
+                el("sender"),
+                TreeStep::Normalize,
+                &windowed,
+                &read,
+                Ok(None),
+            );
+        }
+        In::Window(class, program) => {
+            world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
+            let pid = Pid::of::<9000>();
+            let now = WindowNow {
+                class: Class::of(class),
+                program: pid,
+                ..crate::scripted::window_now()
+            };
+            world.window(WindowHandle::of::<31>(), Some(now));
+            if let Some(name) = program {
+                let key = ProcessKey::Run(ProcessRun { pid, created: 1 });
+                let name = AppName::of(name);
+                world.program(pid, Some(Program { key, name }));
+            }
+        }
+    }
+    let read = |id, text: &str| PropertyRead {
+        id,
+        value: Ok(Some(PropertyValue::Text(text.to_owned()))),
+    };
+    let cached = PropertyReads(vec![
+        read(PropertyId::AutomationId, brought.automation_id),
+        read(PropertyId::ClassName, brought.class_name),
+    ]);
+    let check = EventCheck {
+        rules: listener_rules_of(rules),
+        about: About {
+            said: Said::Uia(UiaEvent::Notification {
+                text: String::new(),
+                kind: verbatim_model::NotificationKind::Other,
+                processing: verbatim_model::NotificationProcessing::All,
+                activity: String::new(),
+            }),
+            process: Pid::of::<8120>(),
+            program: None,
+            at: Time(0),
+            hung: None,
+            cached: Cached::new(cached).unwrap(),
+            trace: verbatim_protocol::peer::fixtures::TRACE,
+        },
+        element: UnopenedElement::of::<Apis>(el("sender")),
+        runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
+        probes: BTreeMap::new(),
+    };
+    let found = check.run(&mut script, &Names::new(), &MayBlock);
+    assert!(script.world().done(), "{script:?}");
+    matches!(found.element, super::CheckedElement::Refused(_))
+}
+
 /// A refusal by what an event brought alone stops the check before it makes any
-/// call; one by the window's class, after the walk to it alone; and one that
-/// neither decides leaves the check to go on.
+/// call; one by the window's class, after the walk to it alone.
 #[test]
 fn a_refused_event_has_no_call_made_that_its_rule_does_not_need() {
-    use crate::scripted::rules::listener_rules_of;
-    use verbatim_model::class::Class;
-    use verbatim_model::property::{PropertyId, PropertyValue};
-    use verbatim_protocol::peer::PropertyRead;
-    const REFUSED: &str = r#"
+    const RULES: &str = r#"
 applications = "any"
 [[event-rules]]
 id = "a"
@@ -623,52 +732,76 @@ window-class = "Basket"
 [event-rules.action]
 event = "refuse"
 "#;
-    let window = WindowHandle::of::<31>();
-    let run = |cached: PropertyReads, window_class: Option<&str>| {
-        let mut script = scripted();
-        if let Some(class) = window_class {
-            let world = script.world();
-            world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
-            let now = crate::platform::WindowNow {
-                class: Class::of(class),
-                ..crate::scripted::window_now()
-            };
-            world.window(window, Some(now));
-        }
-        let check = EventCheck {
-            rules: listener_rules_of(&[REFUSED]),
-            about: About {
-                said: Said::Uia(UiaEvent::Notification {
-                    text: String::new(),
-                    kind: verbatim_model::NotificationKind::Other,
-                    processing: verbatim_model::NotificationProcessing::All,
-                    activity: String::new(),
-                }),
-                process: Pid::of::<8120>(),
-                program: None,
-                at: Time(0),
-                hung: None,
-                cached: Cached::new(cached).unwrap(),
-                trace: verbatim_protocol::peer::fixtures::TRACE,
-            },
-            element: UnopenedElement::of::<Apis>(el("sender")),
-            runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
-            probes: BTreeMap::new(),
-        };
-        let found = check.run(&mut script, &Names::new(), &MayBlock);
-        assert!(script.world().done(), "{script:?}");
-        matches!(found.element, super::CheckedElement::Refused(_))
+    let pear = Notified {
+        automation_id: "",
+        class_name: "Pear",
     };
-    let brought = |id: &str, class: &str| {
-        let read = |id, text: &str| PropertyRead {
-            id,
-            value: Ok(Some(PropertyValue::Text(text.to_owned()))),
-        };
-        PropertyReads(vec![
-            read(PropertyId::AutomationId, id),
-            read(PropertyId::ClassName, class),
-        ])
+    assert!(refused(&[RULES], &pear, In::NotAsked));
+    let text = Notified {
+        automation_id: "Text",
+        class_name: "Plum",
     };
-    assert!(run(brought("", "Pear"), None));
-    assert!(run(brought("Text", "Plum"), Some("Basket")));
+    assert!(refused(&[RULES], &text, In::Window("Basket", None)));
+}
+
+/// A refusal of one program's waits for the window, whose program is judged,
+/// and not the program of the process that sent the event.
+#[test]
+fn a_refusal_for_one_program_leaves_the_events_of_another() {
+    const RULES: &str = r#"
+applications = ["word"]
+[[event-rules]]
+id = "a"
+backend = "uia"
+[event-rules.match]
+kind = "notification"
+uia-class-name = "Pear"
+[event-rules.action]
+event = "refuse"
+"#;
+    let pear = Notified {
+        automation_id: "",
+        class_name: "Pear",
+    };
+    let refused = |within| refused(&[RULES], &pear, within);
+    assert!(refused(In::Window("Basket", Some("word"))));
+    assert!(!refused(In::NoWindow), "its program is not known");
+}
+
+/// An event in no window has no class and no parent, and is refused only by a
+/// rule that says so or asks neither.
+#[test]
+fn an_event_in_no_window_is_refused_by_what_it_brought() {
+    let rules = |window: &str| {
+        format!(
+            r#"
+applications = "any"
+[[event-rules]]
+id = "a"
+backend = "uia"
+[event-rules.match]
+kind = "notification"
+automation-id = "Text"
+{window}
+[event-rules.action]
+event = "refuse"
+"#
+        )
+    };
+    let text = Notified {
+        automation_id: "Text",
+        class_name: "",
+    };
+    for (window, is) in [
+        ("window-class = \"Basket\"", false),
+        ("not.window-class = \"Basket\"", true),
+        ("parent-window-class.missing = true", true),
+        ("not.parent-window-class.missing = true", false),
+    ] {
+        assert_eq!(
+            refused(&[&rules(window)], &text, In::NoWindow),
+            is,
+            "{window}"
+        );
+    }
 }
