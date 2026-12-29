@@ -245,28 +245,19 @@ impl SpeechSequence {
     /// what is synthesized.
     #[must_use]
     pub fn text(&self) -> String {
-        Self::text_of(self.items.iter().filter_map(|item| match item {
-            SpeechItem::Sound(cue) => Some(format!("sound: {}", cue.indication)),
-            SpeechItem::Text(_)
-            | SpeechItem::Character(_)
-            | SpeechItem::Break { .. }
-            | SpeechItem::Mark(_)
-            | SpeechItem::Pitch(_) => item.words().map(Cow::into_owned),
-        }))
-    }
-
-    /// [`text`](Self::text) of its `words`, its texts and sounds in order, for
-    /// a sequence read from its line, which holds no samples.
-    pub fn text_of(words: impl Iterator<Item = String>) -> String {
         let mut joined = String::new();
-        for (index, words) in words.enumerate() {
+        let heard = |item: &SpeechItem| match item.sound() {
+            Some(cue) => Some(format!("sound: {}", cue.indication)),
+            None => item.words().map(Cow::into_owned),
+        };
+        for (index, item) in self.items.iter().filter_map(heard).enumerate() {
             if index > 0
                 && !joined.ends_with(char::is_whitespace)
-                && !words.starts_with(char::is_whitespace)
+                && !item.starts_with(char::is_whitespace)
             {
                 joined.push(' ');
             }
-            joined.push_str(&words);
+            joined.push_str(&item);
         }
         joined
     }

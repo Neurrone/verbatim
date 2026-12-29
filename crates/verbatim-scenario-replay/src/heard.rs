@@ -14,7 +14,7 @@ use std::fmt::{self, Display};
 
 use serde::Deserialize;
 use verbatim_core_shell_logic::speech::{CUT, END, FAILED, SOUND};
-use verbatim_model::UtteranceEnding;
+use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Recorded};
 use verbatim_recording::load::Folder;
@@ -23,9 +23,8 @@ use verbatim_recording::start::Start;
 use verbatim_scenario::held::{Held, Level, Run, Said, ends_with_the_reader};
 use verbatim_scenario::scenario::{Scenario, Step};
 use verbatim_scenario::speech::{Expected, Steps};
-use verbatim_speech::SpeechSequence;
 
-use crate::recording::hand_of;
+use crate::recording::utterance_of;
 
 /// Why a recording's speech is not its scenario's.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -202,39 +201,10 @@ fn level(folder: &Folder) -> Result<Level, Unheard> {
 /// `verbatim_process::recording::args` writes it, which only Windows builds.
 const RECORDING: &str = "--recording";
 
-/// How a hand-off to speech that says an utterance begins.
-const SAY: &str = r#"{"Say":"#;
-
-/// What a hand-off to speech holds of the utterance it says.
-#[derive(Deserialize)]
-enum Handed {
-    Say { sequence: Sequence },
-}
-
-#[derive(Deserialize)]
-struct Sequence {
-    utterance: u64,
-    items: Vec<serde_json::Value>,
-}
-
-impl Sequence {
-    fn text(&self) -> String {
-        SpeechSequence::text_of(self.items.iter().filter_map(|item| {
-            let words = item.get("Text").or_else(|| item.get("Character"));
-            let words = words.and_then(|words| words.as_str());
-            let sound = item.pointer("/Sound/indication");
-            words.map(str::to_owned).or_else(|| {
-                let sound = sound?.as_str()?;
-                Some(format!("sound: {sound}"))
-            })
-        }))
-    }
-}
-
 /// An `end`, `cut` or `failed` line's item.
 #[derive(Deserialize)]
 struct Ended {
-    utterance: u64,
+    utterance: UtteranceId,
     ending: UtteranceEnding,
 }
 
@@ -262,16 +232,14 @@ fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
         // Each utterance's place in `said`: a Core gives each its own number.
         let mut places = BTreeMap::new();
         for numbered in &log.lines {
+            let unread = |error: serde_json::Error| Unheard::Unread {
+                log: log.id,
+                n: numbered.n.get(),
+                why: error.to_string(),
+            };
             // Core's thread's other hand-offs to speech say nothing.
-            if let Some(hand) = hand_of(&numbered.line.kind)
-                && hand.starts_with(SAY)
-            {
-                let Handed::Say { sequence } =
-                    serde_json::from_str(hand).map_err(|error| Unheard::Unread {
-                        log: log.id,
-                        n: numbered.n.get(),
-                        why: error.to_string(),
-                    })?;
+            if let Some(sequence) = utterance_of(&numbered.line.kind) {
+                let sequence = sequence.map_err(unread)?;
                 places.insert(sequence.utterance, said.len());
                 let text = sequence.text();
                 let at = numbered.line.t;
@@ -280,11 +248,6 @@ fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
             }
             let Kind::Speech(speech) = &numbered.line.kind else {
                 continue;
-            };
-            let unread = |error: serde_json::Error| Unheard::Unread {
-                log: log.id,
-                n: numbered.n.get(),
-                why: error.to_string(),
             };
             match &*speech.what {
                 END | CUT | FAILED => {
@@ -318,17 +281,30 @@ fn item<'a, T: Deserialize<'a>>(speech: &'a Recorded) -> Result<T, serde_json::E
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use verbatim_audio::{Sound, SoundId};
     use verbatim_model::SpeechMark;
-    use verbatim_speech::{IndexMark, SpeechItem};
+    use verbatim_recording::line::Sent;
+    use verbatim_speech::{IndexMark, SoundCue, SpeechItem, SpeechSequence};
+    use verbatim_windows_calls::api::route::Route;
 
     use super::*;
 
-    /// A character's item is among the words read from a recording, as it is
-    /// among those the live run reads.
+    /// An utterance read back from its line has the words and the sounds of the one
+    /// handed on, though the line holds no samples.
     #[test]
     fn a_recorded_utterance_has_the_words_of_the_live_one() {
+        let sound = SoundCue {
+            indication: "spelling-error".to_owned(),
+            sound: Arc::new(Sound::silent(SoundId::Tone {
+                frequency_hz: 440,
+                duration_ms: 20,
+            })),
+            gain: 1.0,
+        };
         let sequence = SpeechSequence {
-            utterance: verbatim_model::UtteranceId(1),
+            utterance: UtteranceId(1),
             trace_id: "core-1:1".parse().unwrap(),
             language: None,
             items: vec![
@@ -337,12 +313,18 @@ mod tests {
                 SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
                 SpeechItem::Pitch(30),
                 SpeechItem::Character('B'),
+                SpeechItem::Sound(sound),
                 SpeechItem::Pitch(0),
             ],
         };
-        let recorded = serde_json::to_value(&sequence).unwrap();
-        let recorded: Sequence = serde_json::from_value(recorded).unwrap();
-        assert_eq!(sequence.text(), "Alt+ F B");
+        let item = serde_json::json!({"Say": {"sequence": &sequence}});
+        let item = serde_json::from_value(item).unwrap();
+        let line = Kind::Send(Sent::Hand {
+            route: Route::ToSpeech,
+            item,
+        });
+        let recorded = utterance_of(&line).expect("an utterance").unwrap();
+        assert_eq!(sequence.text(), "Alt+ F B sound: spelling-error");
         assert_eq!(recorded.text(), sequence.text());
     }
 }

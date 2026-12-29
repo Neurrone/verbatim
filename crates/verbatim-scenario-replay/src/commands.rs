@@ -15,22 +15,9 @@ use verbatim_core_shell_logic::speech::{CUT, END, FAILED, SOUND, START, UNPLAYED
 use verbatim_model::UtteranceId;
 use verbatim_protocol::speech::SpeechAsk;
 use verbatim_recording::line::{Kind, Line, Sent};
-use verbatim_speech::SpeechSequence;
 use verbatim_windows_calls::api::route::Route;
 
-use crate::recording::Process;
-
-/// What Core tells speech, by the names of
-/// [`FromCore`](verbatim_speech::reducer::FromCore): of an utterance, only its
-/// sequence is read.
-#[derive(Deserialize)]
-enum Told {
-    Say {
-        sequence: SpeechSequence,
-    },
-    #[serde(untagged)]
-    Asked(#[expect(dead_code, reason = "it is read to be held to its form")] SpeechAsk),
-}
+use crate::recording::{Process, utterance_of};
 
 /// What a line of speech's that tells of an utterance names.
 #[derive(Deserialize)]
@@ -80,13 +67,14 @@ pub(crate) fn unlike(process: &Process) -> Vec<String> {
         let read = if let Kind::Send(Sent::Hand { route, item }) = &line.kind
             && *route == Route::ToSpeech
         {
-            serde_json::from_str(item.text()).map(|told| match told {
-                Told::Say { sequence } => {
+            match utterance_of(&line.kind) {
+                Some(said) => said.map(|sequence| {
                     places.insert(sequence.utterance, handed.len());
                     handed.push((sequence.utterance, false));
-                }
-                Told::Asked(_) => {}
-            })
+                }),
+                // Read to be held to its form.
+                None => serde_json::from_str::<SpeechAsk>(item.text()).map(drop),
+            }
         } else if let Kind::Speech(speech) = &line.kind
             && [START, END, CUT, FAILED].contains(&&*speech.what)
         {

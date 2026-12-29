@@ -60,9 +60,11 @@ pub(super) struct Replaying {
     pub(super) tickets: Vec<ActTicket>,
     pub(super) children: Children,
     pub(super) hook: Hook,
-    /// The view the replayed Core last gave the keyboard hook.
+    /// The view the replayed Core last gave the keyboard hook, as the live shell's cell
+    /// holds it, by which the shell's turn judges whether to give it another.
     pub(super) view: Option<HookForeground>,
-    /// The generation of the table it last gave it.
+    /// The generation of the table it last gave it, as the live shell's holds it, which
+    /// a root part names and the next table is numbered after.
     pub(super) table: TableGeneration,
     /// The number of the line the turn under way began at.
     pub(super) at: u64,

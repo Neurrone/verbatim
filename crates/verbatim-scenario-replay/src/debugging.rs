@@ -8,6 +8,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use verbatim_core_shell_logic::inbox::Control;
 use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
 use verbatim_core_shell_logic::speech::{
     AUDIO_DROPPED, DroppedAudio, HOST_ENDED, HOST_STARTED, UNPLAYED,
@@ -22,6 +23,8 @@ use verbatim_recording::line::{
 use verbatim_recording::load::Log;
 use verbatim_speech::reducer::HostNumber;
 use verbatim_windows_calls::api::{Call, Injected, ShellCall, route::Route};
+
+use crate::core::Item;
 
 /// What `logs`, one recording's, hold for debugging: a heading and a line for each
 /// thing, by time, those alike gathered into one with their count; or one sentence
@@ -353,25 +356,13 @@ fn of_hand(route: Route, item: &str) -> Read {
 
 /// What a client asked of a recording, where the item of Core's inbox is such.
 fn asked(item: &str) -> serde_json::Result<Option<String>> {
-    /// A client's request to start one.
-    #[derive(Deserialize)]
-    struct Start {
-        /// The recording's folder.
-        folder: String,
-        /// Whether it has a video.
-        video: bool,
-    }
-    let item: serde_json::Value = serde_json::from_str(item)?;
-    let Some(asked) = item.get("Control") else {
-        return Ok(None);
-    };
-    if asked == "StopRecording" {
+    let item = serde_json::from_str(item)?;
+    if let Item::Control(Control::StopRecording(())) = item {
         return Ok(Some("A client asked for the recording to stop".to_owned()));
     }
-    let Some(start) = asked.get("StartRecording") else {
+    let Item::Control(Control::StartRecording { folder, video, .. }) = item else {
         return Ok(None);
     };
-    let Start { folder, video } = Start::deserialize(start)?;
     let video = if video { "with" } else { "without" };
     Ok(Some(format!(
         "A client asked for a recording {video} a video, in {folder}"

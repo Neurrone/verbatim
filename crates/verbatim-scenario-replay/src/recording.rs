@@ -10,6 +10,7 @@ use verbatim_recording::ids::{LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Checkpoint, Kind, Line, Origin, Panic, Part, Profile, Sent, Take};
 use verbatim_recording::load::Lacks;
 use verbatim_recording::threads;
+use verbatim_speech::SpeechSequence;
 
 use crate::parts;
 
@@ -434,6 +435,26 @@ pub fn taken(kind: &Kind) -> Option<&Take> {
     } else {
         None
     }
+}
+
+/// How a hand-off to speech that says an utterance begins, by the name
+/// [`FromCore`](verbatim_speech::reducer::FromCore) gives it.
+const SAY: &str = r#"{"Say":"#;
+
+/// The utterance that a line hands speech, as speech's own type reads it back; none
+/// for a line that hands on anything else.
+///
+/// # Errors
+///
+/// What it hands on does not read back as an utterance.
+pub(crate) fn utterance_of(kind: &Kind) -> Option<serde_json::Result<SpeechSequence>> {
+    /// Of an utterance, its sequence alone is read.
+    #[derive(serde::Deserialize)]
+    enum Handed {
+        Say { sequence: SpeechSequence },
+    }
+    let hand = hand_of(kind).filter(|hand| hand.starts_with(SAY))?;
+    Some(serde_json::from_str(hand).map(|Handed::Say { sequence }| sequence))
 }
 
 /// A `send` line's hand-off content, as JSON text.
