@@ -98,7 +98,7 @@ fn every_events_cache_holds_its_senders_runtime_id() {
     for kind in EVENT_KINDS {
         let cache = super::uia_cache(*kind);
         for id in [uia::RUNTIME_ID, uia::PROCESS_ID] {
-            assert!(cache.iter().any(|cached| *cached == id), "{kind:?}: {id}");
+            assert!(cache.contains(&id), "{kind:?}: {id}");
         }
     }
 }

@@ -324,6 +324,7 @@ pub(super) fn get_property_value(
     let node = &guard.nodes[index];
     if let Some(answer) = node.answers.of(property_id) {
         match answer {
+            Answer::Flag(flag) => bool_variant(*flag),
             Answer::Number(number) => i32_variant(*number),
             Answer::Text(text) => bstr_variant(text),
         }

@@ -1,0 +1,27 @@
+{
+  "id": "root",
+  "role": "window",
+  "name": "Matrix Window",
+  "children": [
+    {
+      "id": "notes",
+      "role": "editable_text",
+      "name": "Address",
+      "answers": {
+        "UIA_IsRequiredForFormPropertyId": true,
+        "UIA_IsDataValidForFormPropertyId": false,
+        "UIA_IsDialogPropertyId": false
+      }
+    },
+    {
+      "id": "level",
+      "role": "editable_text",
+      "name": "Confirm",
+      "answers": {
+        "UIA_IsRequiredForFormPropertyId": false,
+        "UIA_IsDataValidForFormPropertyId": false,
+        "UIA_IsDialogPropertyId": true
+      }
+    }
+  ]
+}

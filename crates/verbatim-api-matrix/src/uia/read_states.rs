@@ -3,18 +3,18 @@
 //! UI Automation fills the element's cache in one call whatever property it
 //! names.
 
-use verbatim_model::State;
 use verbatim_model::property::PropertyId;
+use verbatim_model::{Role, State};
 use windows::Win32::UI::Controls::{TVE_EXPAND, TVM_EXPAND};
 use windows::Win32::UI::WindowsAndMessaging::LB_SETSEL;
 
 use crate::common::control::{self, Controls, send, tree_item};
-use crate::common::{Api, Child, MockApp, property, states};
+use crate::common::{Api, Child, MockApp, property, role, states};
 
 /// The value the fixture gives the node, and beside it one whose states are
 /// answered by the patterns of a selection, of an item of one and of a drag,
 /// and by its annotations. In the fixture of details, a text with no value,
-/// which its document says is read-only. Then real controls.
+/// which its document says is read-only. Then a form's fields, and real controls.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
@@ -40,6 +40,7 @@ fn value() {
         states(&[State::ReadOnly])
     );
     drop(details);
+    a_forms_fields();
     real_controls();
 }
 
@@ -77,6 +78,27 @@ fn real_controls() {
     let group = tree_item(on.tree, 1);
     send(on.tree, TVM_EXPAND, TVE_EXPAND.0 as usize, group);
     assert_eq!(item(on.tree), with(State::Expanded));
+}
+
+/// What a form says of its fields, each answered by Windows' own name for the property
+/// and no two alike in both, so that a read that asks one by another's number is wrong
+/// in one. That a field says it is a dialog is its role, which its states are read with.
+fn a_forms_fields() {
+    let app = MockApp::start_form();
+    let read = |child| {
+        [PropertyId::Role, PropertyId::States].map(|property_id| property(&app, child, property_id))
+    };
+    assert_eq!(
+        read(Child::Notes),
+        [
+            role(Role::EditableText),
+            states(&[State::Required, State::InvalidEntry]),
+        ]
+    );
+    assert_eq!(
+        read(Child::Level),
+        [role(Role::Dialog), states(&[State::InvalidEntry])]
+    );
 }
 
 /// A node with no state, whose set is empty.

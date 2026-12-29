@@ -136,6 +136,12 @@ impl MockApp {
         Self::start_over(Api::Uia, "faulty.json")
     }
 
+    /// The same over a form (`fixtures/form.json`): a field that must be filled in and
+    /// is filled in wrong, and one filled in wrong that says it is a dialog.
+    pub fn start_form() -> Self {
+        Self::start_over(Api::Uia, "form.json")
+    }
+
     /// The same over a document of one line (`fixtures/lacking.json`), whose
     /// controls lack what the others have: a checked box, a slider, a link, a
     /// cell, and one of no control type that does not say whether it is enabled.

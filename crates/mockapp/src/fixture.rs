@@ -155,6 +155,8 @@ impl Answers {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum Answer {
+    /// Yes or no, given as a `VT_BOOL`.
+    Flag(bool),
     /// A number, given as a `VT_I4`.
     Number(i32),
     /// A text, given as a `VT_BSTR`.
