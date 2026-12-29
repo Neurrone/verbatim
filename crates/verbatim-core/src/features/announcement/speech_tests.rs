@@ -4,7 +4,7 @@
 use verbatim_model::property::Plain;
 use verbatim_model::{Landmark, Message, Role, State, StateSet};
 
-use super::{Position, Values, label_states, properties_speech, shortcut_spans};
+use super::{Position, Values, label_states, negative_states, properties_speech, shortcut_spans};
 use crate::features::announcement::{Presented, Reason, Said, TextContent};
 use crate::machinery::speech::Span;
 
@@ -335,6 +335,22 @@ fn the_state_rules_drop_and_negate_as_nvda() {
         Some(StateSet::new()),
     );
     assert_eq!(said, [Span::state(State::Linked)]);
+}
+
+/// The states whose absence a rule says are those with words for it, so that no
+/// such words are left with no rule. A rule for a control with other states than
+/// these joins `controls`.
+#[test]
+fn each_state_with_words_for_its_absence_has_a_rule_that_says_them() {
+    let controls = [set(&[]), set(&[State::Selectable, State::Focusable])];
+    let said: StateSet = Role::ALL
+        .into_iter()
+        .flat_map(|role| controls.map(|states| negative_states(role, states, Reason::Focus, None)))
+        .flat_map(StateSet::iter)
+        .collect();
+    for state in State::ALL {
+        assert_eq!(said.contains(state), state.absence_has_words(), "{state:?}");
+    }
 }
 
 /// A change says the states gained and, of those lost, only the negatives a
