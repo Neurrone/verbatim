@@ -4,18 +4,20 @@ The codebase prepared so that a change which adds one thing touches few files: a
 
 ## The cause
 
-Each layer keeps its own list of the kinds of thing that pass through it, even where it only passes them on, while a new thing cuts across every layer. It has four forms, and the phase removes each wherever it stands, not only for the kinds of change listed below (Dickson, 2026-12-29):
+Where one small thing crosses many layers, most of the files it changes hold nothing of it: each layer keeps its own list of the kinds of thing that pass through it, even where it only passes them on. This has four forms, and the phase removes each wherever it stands, not only for the kinds of change listed below (Dickson, 2026-12-29):
 
 - **One list written again in each layer.** One declaration generates every layer's form of it.
 - **What is so of a kind, asked in a `match` far from it.** The kind's declaration answers it, once, and the compiler still asks its author.
 - **Code that only passes things on, naming what it carries.** It carries one whole value and names nothing inside: facts that belong together are one type, and an act travels as itself.
-- **Tests that spell out what they do not test.** They start from defaults.
+- **Tests that spell out what they do not test.** They start from defaults, and one builder for each machine makes it, so that a type replaced or a constructor changed edits no test of something else.
+
+A wide change is not always this: most of a wide change's files hold its own logic and tests, and some changes, such as a new lifecycle or a trait that every saved type must have, are rightly wide once.
 
 The easy way to add a thing is then the right one, so nothing measures or polices it: no scan and no report (Dickson, 2026-12-29).
 
 ## Rules
 
-- The aim is about 5 files for a change that adds one thing, with tests and documents counted (Dickson, 2026-12-29). One file is not reachable, since Windows' code and the logic are in separate crates. Each file holds something of the change; none only passes it on or repeats it, and no test of something else changes.
+- The aim is about 5 product files for a change that adds one thing, with its tests and documents reported beside them, and at most 15 files in all (Dickson, 2026-12-29). One file is not reachable, since Windows' code and the logic are in separate crates. Each file holds something of the change; none only passes it on or repeats it, and no test of something else changes.
 - A kind of change is judged by adding one: a made-up example, whole and working, before and after its preparation. A count made by reading alone has been wrong by three times. For a design, its data types and function signatures are compiled alone, and the files the compiler names are counted; then the tests are run, since one that states today's list or rule fails only there, and documents are added by hand.
 - That nothing on the roadmap needs a kind of change yet is no reason to leave it wide, since rules and later code serve applications nobody has thought of (Dickson, 2026-12-29).
 - Speech, calls into applications and the messages to readers stay as they are. An invalid state stays impossible to write, and each fact has one owner.
@@ -36,11 +38,14 @@ Each item lands by itself.
 ### Other kinds
 
 - [ ] What Core does outside its thread, and what comes back, travels whole from its declaration to the place that does it: the shell's logic, the replay and the tests name no single act, effect told or answer that they only pass on.
+- [ ] What the replay keeps of Core's state a second time is found, and each copy goes or has its reason.
+- [ ] A sound in the mixer's store is added, started, dropped and released in one place, tried and kept only if it is simpler (`crates/verbatim-audio/src/mixer/store/`).
+- [ ] The code between a control's record and the handle that outlives a wait (`Control` and `ControlRef`, `crates/verbatim-core/src/machinery/`) names none of the facts that both hold.
 - [ ] A setting is declared once: its field, default, key and NVDA's name, then its range check. The settings file's format does not change. The box in the dialog stays in the pages' table.
 - [ ] What Core does with a kind of event is one row: whom it is accepted from and what it becomes.
 - [ ] Rules are asked about a window, not a program's name, so that a new fact of a window edits no caller.
 - [ ] The further facts of a window, beside its class and control id, are one type that travels whole, and the rules' format states each fact it can name in one row. A new fact of a window that a rule can name takes 39 code files today; with the first of the two and the item above it, about 14, and a new Windows call and its rule come on top. The row is measured before either is built.
-- [ ] A kind of reading step is declared once: its forms as asked, run, answered and read come from that declaration, and what it needs is stated there.
+- [ ] A kind of reading step is declared once: what it needs is stated there, and each crate has the code of the steps in one place. A text read and then its controls and formatting are one mechanism, for a unit and for a range.
 - [ ] A request of the control protocol travels whole from the plane to what answers it, under the protocol's own type. The protocol's form does not change.
 - [ ] Every fact a rule can name, of a window, an object or an event, is one row.
 - [ ] A small list that several crates write again has one owner: the faults injected for tests, the directions of a tree, the kinds of a property's value.
@@ -63,4 +68,4 @@ Each item lands by itself.
 
 ## Exit
 
-- Each kind above takes about 5 files, or Dickson has ruled on the reason it does not.
+- Each kind above takes about 5 product files and at most 15 files in all, or Dickson has ruled on the reason it does not.
