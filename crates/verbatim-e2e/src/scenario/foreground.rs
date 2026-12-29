@@ -316,12 +316,17 @@ pub(super) fn foreground_report(agent: &mut AgentClient) -> String {
     }
 }
 
-/// `window`'s title, class, process id, and program, and whether Windows
-/// judges it not responding, for a report.
+/// `window`'s title, class, process id, and program, whether Windows judges
+/// it not responding, and whether it can never be activated, for a report.
 pub(super) fn describe_window(window: &WindowInfo) -> String {
     let hung = if window.hung { ", not responding" } else { "" };
+    let no_activate = if window.no_activate {
+        ", no-activate"
+    } else {
+        ""
+    };
     format!(
-        "{:?} (class {}, pid {}, {}{hung})",
+        "{:?} (class {}, pid {}, {}{hung}{no_activate})",
         window.title, window.class, window.pid, window.image
     )
 }

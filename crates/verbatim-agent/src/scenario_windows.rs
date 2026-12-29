@@ -23,7 +23,9 @@
 //! judges by
 //! (`desktop::shown_top_level_windows`), so a window that is cloaked when
 //! it closes, as the Settings app keeps its closed window, has gone, as it
-//! has for [`desktop::close_window`]. A window is identified by its
+//! has for [`desktop::close_window`]. A popup of Windows' shell is not
+//! checked ([`desktop::is_shell_popup`]): the shell makes it when it first
+//! needs one, which can be during a scenario that never opened it. A window is identified by its
 //! handle with its process and class ([`WindowIdentity`]), never by its
 //! title.
 //!
@@ -268,10 +270,17 @@ fn lock() -> MutexGuard<'static, Watch> {
     WATCH.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The shown top-level windows' identities.
+/// The identities of the shown top-level windows a scenario can have opened.
 fn shown() -> Vec<WindowIdentity> {
-    desktop::shown_top_level_windows()
+    openable(desktop::shown_top_level_windows(), desktop::shell_pid())
+}
+
+/// The identities of `windows` without the popups of the shell, whose process
+/// is `shell`.
+fn openable(windows: Vec<HWND>, shell: Option<u32>) -> Vec<WindowIdentity> {
+    windows
         .into_iter()
+        .filter(|&window| !desktop::is_shell_popup(window, shell))
         .map(WindowIdentity::of)
         .collect()
 }
@@ -458,6 +467,55 @@ mod tests {
             pid: 100,
             class: "Test".to_owned(),
         }
+    }
+
+    /// A popup of the shell is no scenario's, though it is new since the
+    /// baseline; a folder window, of the same process, is, and so is a popup of
+    /// any other program. The windows are never shown.
+    #[test]
+    fn a_popup_of_the_shell_is_not_a_window_the_scenario_opened() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_EX_NOACTIVATE, WS_POPUP,
+        };
+        use windows::core::w;
+
+        let make = |style: WINDOW_EX_STYLE| {
+            // SAFETY: a class of Windows' own and static strings.
+            unsafe {
+                CreateWindowExW(
+                    style,
+                    w!("STATIC"),
+                    w!("made by a test"),
+                    WS_POPUP,
+                    0,
+                    0,
+                    10,
+                    10,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .expect("creates a window")
+        };
+        let popup = make(WS_EX_NOACTIVATE);
+        let folder = make(WINDOW_EX_STYLE::default());
+        let new = |shell: Option<u32>| {
+            let shown = openable(vec![popup, folder], shell);
+            new_windows(&HashSet::new(), &shown)
+        };
+        let both = [popup, folder].map(WindowIdentity::of);
+        let of_shell = new(Some(std::process::id()));
+        let of_another = new(Some(0));
+        let without_a_shell = new(None);
+        for window in [popup, folder] {
+            // SAFETY: a live window of this thread.
+            unsafe { DestroyWindow(window) }.expect("destroys it");
+        }
+        assert_eq!(of_shell, both[1..]);
+        assert_eq!(of_another, both);
+        assert_eq!(without_a_shell, both);
     }
 
     #[test]

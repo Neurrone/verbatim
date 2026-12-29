@@ -32,9 +32,9 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, SendInput};
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumWindows, FindWindowExW, FindWindowW, GA_ROOTOWNER, GWL_EXSTYLE,
-    GWL_STYLE, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowTextW,
-    GetWindowThreadProcessId, HWND_MESSAGE, IsHungAppWindow, IsIconic, IsWindowVisible,
-    PostMessageW, SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE,
+    GWL_STYLE, GetAncestor, GetClassNameW, GetForegroundWindow, GetShellWindow, GetWindowLongPtrW,
+    GetWindowTextW, GetWindowThreadProcessId, HWND_MESSAGE, IsHungAppWindow, IsIconic,
+    IsWindowVisible, PostMessageW, SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE,
     SendMessageTimeoutW, SetForegroundWindow, ShowWindowAsync, WM_CLOSE, WM_COMMAND,
     WS_EX_NOACTIVATE, WS_MINIMIZEBOX,
 };
@@ -486,6 +486,23 @@ fn no_activate(window: HWND) -> bool {
     // SAFETY: reads a window's extended style; 0 for an invalid handle.
     let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) };
     u32::try_from(style).is_ok_and(|style| style & WS_EX_NOACTIVATE.0 != 0)
+}
+
+/// The process of Windows' shell, which draws the desktop and the taskbar,
+/// `None` when none runs.
+pub(crate) fn shell_pid() -> Option<u32> {
+    // SAFETY: GetShellWindow has no preconditions; null when there is none.
+    let shell = unsafe { GetShellWindow() };
+    (!shell.is_invalid()).then(|| window_pid(shell))
+}
+
+/// Whether `window` is a popup of the shell, whose process is `shell`: one that
+/// no program opens and nothing closes, such as `PopupHost`
+/// (`Xaml_WindowedPopupClass`), which Explorer makes when it first shows a
+/// popup and keeps, hidden or shown, while it runs. A folder window, which a
+/// scenario can open, has the same process and can be activated.
+pub(crate) fn is_shell_popup(window: HWND, shell: Option<u32>) -> bool {
+    no_activate(window) && shell == Some(window_pid(window))
 }
 
 /// Whether `window` is cloaked: kept by the window manager but not shown,
