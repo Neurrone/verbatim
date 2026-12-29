@@ -76,8 +76,8 @@ pub enum WorkFailed {
     /// The work failed.
     Failed,
     /// Another work's answer came: only a defect of Core's own could make
-    /// it, since the shell answers each work through its own kind's
-    /// [`WorkAnswer`](crate::WorkAnswer).
+    /// it, since the shell answers local work through its own kind's
+    /// [`WorkAnswer`](crate::WorkAnswer), and held work by its own `done`.
     Malformed,
 }
 

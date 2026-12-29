@@ -4088,7 +4088,7 @@ setting	config/configSpec.py	featureFlag.playErrorSound	logging-tools	core	loggi
 setting	config/configSpec.py	featureFlag.speechDictsUseModernRegex	speech-text	core	speech dictionaries
 setting	config/configSpec.py	general.askToExit	own-windows		
 setting	config/configSpec.py	general.language	input-help	core	localization
-setting	config/configSpec.py	general.loggingLevel	logging-tools	core	logging
+setting	config/configSpec.py	general.loggingLevel	logging-tools	out	Verbatim's log levels are its own (Dickson, 2026-12-29)
 setting	config/configSpec.py	general.playStartAndExitSounds	own-windows		
 setting	config/configSpec.py	general.preventDisplayTurningOff	audio-themes	core	general option
 setting	config/configSpec.py	general.saveConfigurationOnExit	own-windows		

@@ -75,7 +75,7 @@ impl Drop for Open {
 }
 
 /// The clipboard's text, none where it holds none (NVDA's `getClipData`, `api.py` 427
-/// to 435).
+/// to 435). A surrogate with no other half is U+FFFD here, where NVDA keeps it.
 ///
 /// # Errors
 ///

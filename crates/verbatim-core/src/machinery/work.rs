@@ -114,8 +114,8 @@ impl<W: LocalWork> WorkAnswer<W> {
     }
 }
 
-/// A local work's answer, as [`WorkAnswer`] made it, or a held one's as it was posted: its number, and what it gave
-/// or why it gave nothing.
+/// A local work's answer, as [`WorkAnswer`] made it, or a held one's as it was posted:
+/// its number, and what it gave or why it gave nothing.
 #[derive(Clone, Debug)]
 pub struct WorkAnswered {
     number: RequestNumber,
@@ -178,7 +178,7 @@ impl HeldWork {
     }
 }
 
-/// The clipboard's text, as much of it as is said (`globalCommands.py` 4101 to 4133).
+/// The clipboard's text, as much of it as is said (`globalCommands.py` 4101 to 4128).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClipboardText {
     /// There is none, or white space alone.

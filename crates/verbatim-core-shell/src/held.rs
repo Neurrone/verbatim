@@ -43,7 +43,7 @@ pub(crate) fn start_by(
             Err(error) => {
                 log::warning!(
                     Category::Processes,
-                    %error, "work that another program can hold failed"
+                    ?request, %error, "work that another program can hold failed"
                 );
             }
         });
