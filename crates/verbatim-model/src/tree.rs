@@ -16,17 +16,32 @@ pub enum Backend {
     Msaa,
 }
 
-/// Verbatim's role vocabulary, a superset both backends map into: NVDA's roles
-/// (`controlTypes/role.py`) that a control can have. No reader answers those
-/// from [`Role::Heading`] to [`Role::RedundantObject`] yet. A role is written
-/// by its name in recordings and files, so a new one may stand anywhere.
-///
-/// Of NVDA's 156 roles 20 stay out (Dickson, 2026-12-25), since rule files can
-/// use the name of every role here: 12 name a text's formatting, which no
-/// control has, six are the headings by level, one is a table's header group,
-/// and one is a second "menu".
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum Role {
+/// Declares [`Role`] and makes [`Role::ALL`] from the same lines.
+macro_rules! roles {
+    ($($(#[$doc:meta])* $role:ident,)+) => {
+        /// Verbatim's role vocabulary, a superset both backends map into: NVDA's roles
+        /// (`controlTypes/role.py`) that a control can have. No reader answers those
+        /// from [`Role::Heading`] to [`Role::RedundantObject`] yet. A role is written
+        /// by its name in recordings and files, so a new one may stand anywhere.
+        ///
+        /// Of NVDA's 156 roles 20 stay out (Dickson, 2026-12-25), since rule files can
+        /// use the name of every role here: 12 name a text's formatting, which no
+        /// control has, six are the headings by level, one is a table's header group,
+        /// and one is a second "menu".
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        pub enum Role {
+            $($(#[$doc])* $role,)+
+        }
+
+        impl Role {
+            /// Every role, in declaration order: the roles of the indication
+            /// catalogue (`verbatim_config::Indication`).
+            pub const ALL: [Self; [$(Self::$role,)+].len()] = [$(Self::$role,)+];
+        }
+    };
+}
+
+roles! {
     /// A top-level window.
     Window,
     /// A dialog window.
@@ -327,148 +342,6 @@ impl Role {
     pub const fn has_navigable_text(self) -> bool {
         matches!(self, Self::EditableText | Self::Terminal | Self::Document)
     }
-
-    /// Every role, in declaration order: the roles of the indication
-    /// catalogue (`verbatim_config::Indication`). A role added to the enum is added
-    /// here too.
-    pub const ALL: [Role; 136] = [
-        Role::Window,
-        Role::Dialog,
-        Role::Pane,
-        Role::PropertyPage,
-        Role::Group,
-        Role::MenuBar,
-        Role::Menu,
-        Role::MenuItem,
-        Role::Button,
-        Role::ToggleButton,
-        Role::CheckBox,
-        Role::RadioButton,
-        Role::ComboBox,
-        Role::List,
-        Role::ListItem,
-        Role::Slider,
-        Role::SpinButton,
-        Role::TabControl,
-        Role::Tab,
-        Role::StaticText,
-        Role::EditableText,
-        Role::Link,
-        Role::ToolBar,
-        Role::StatusBar,
-        Role::Tree,
-        Role::TreeItem,
-        Role::SplitButton,
-        Role::DropDownButton,
-        Role::MenuButton,
-        Role::Graphic,
-        Role::ProgressBar,
-        Role::ScrollBar,
-        Role::Table,
-        Role::Row,
-        Role::Cell,
-        Role::ColumnHeader,
-        Role::RowHeader,
-        Role::Header,
-        Role::HeaderItem,
-        Role::DataGrid,
-        Role::DataItem,
-        Role::Calendar,
-        Role::ToolTip,
-        Role::TitleBar,
-        Role::Separator,
-        Role::Document,
-        Role::Application,
-        Role::Alert,
-        Role::HotkeyField,
-        Role::Thumb,
-        Role::Terminal,
-        Role::IpAddress,
-        Role::Animation,
-        Role::Clock,
-        Role::DropList,
-        Role::Dial,
-        Role::Grip,
-        Role::Indicator,
-        Role::Border,
-        Role::Whitespace,
-        Role::Math,
-        Role::Chart,
-        Role::Diagram,
-        Role::Column,
-        Role::Character,
-        Role::Sound,
-        Role::TreeViewButton,
-        Role::DropDownButtonGrid,
-        Role::HelpBalloon,
-        Role::Caret,
-        Role::Cursor,
-        Role::BusyIndicator,
-        Role::Heading,
-        Role::Paragraph,
-        Role::BlockQuote,
-        Role::Section,
-        Role::Article,
-        Role::Region,
-        Role::Landmark,
-        Role::Figure,
-        Role::Caption,
-        Role::Footnote,
-        Role::Endnote,
-        Role::Note,
-        Role::Comment,
-        Role::Suggestion,
-        Role::Definition,
-        Role::MarkedContent,
-        Role::InsertedContent,
-        Role::DeletedContent,
-        Role::Page,
-        Role::Footer,
-        Role::Form,
-        Role::Frame,
-        Role::InternalFrame,
-        Role::TextFrame,
-        Role::EmbeddedObject,
-        Role::Icon,
-        Role::DesktopIcon,
-        Role::ImageMap,
-        Role::Canvas,
-        Role::Shape,
-        Role::ChartElement,
-        Role::Video,
-        Role::Audio,
-        Role::Switch,
-        Role::Label,
-        Role::Box,
-        Role::Panel,
-        Role::Filler,
-        Role::Line,
-        Role::Ruler,
-        Role::Viewport,
-        Role::LayeredPane,
-        Role::RootPane,
-        Role::ScrollPane,
-        Role::SplitPane,
-        Role::GlassPane,
-        Role::OptionPane,
-        Role::DesktopPane,
-        Role::DirectoryPane,
-        Role::InputWindow,
-        Role::EditBar,
-        Role::RichEdit,
-        Role::PasswordEdit,
-        Role::DateEditor,
-        Role::CheckMenuItem,
-        Role::RadioMenuItem,
-        Role::TearOffMenu,
-        Role::ColorChooser,
-        Role::FileChooser,
-        Role::FontChooser,
-        Role::TableBody,
-        Role::TableFooter,
-        Role::RedundantObject,
-        Role::Unknown,
-    ];
 }
 
 /// Hands to the macro `$then` each state, with its number, which never changes since a

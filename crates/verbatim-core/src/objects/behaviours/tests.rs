@@ -100,21 +100,12 @@ fn a_base_a_rule_removed_comes_back_with_a_behaviour_that_needs_it() {
     // that brings a tree view item in turn: the needs are followed
     // until nothing more is added.
     fn needs(is: Is) -> &'static [Is] {
-        match is {
-            Is::EditableText => &[Is::TreeViewItem],
-            Is::TreeViewItem => &[Is::EditableText],
-            Is::ListViewItem
-            | Is::ProgressBar
-            | Is::Desktop
-            | Is::Dialog
-            | Is::GenericClient
-            | Is::ChromiumToggleButton
-            | Is::PageObject
-            | Is::Region
-            | Is::Switch
-            | Is::SuggestionItem
-            | Is::OwnMenu
-            | Is::SelectionDetected => &[],
+        if is == Is::EditableText {
+            &[Is::TreeViewItem]
+        } else if is == Is::TreeViewItem {
+            &[Is::EditableText]
+        } else {
+            &[]
         }
     }
     let rule = [BehaviourRule::new(
