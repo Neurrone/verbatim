@@ -23,10 +23,11 @@ The guardian restarts Core after a crash, but one that repeats ends Verbatim at 
 
 ### Hung and flooding applications
 
+- [ ] First of the items on floods (Dickson, 2026-12-29): the event rates real applications reach measured (a terminal's output, bursts of notifications), then a flood of about 10,000 UI Automation events a second, which stops UI Automation's delivery thread in the receiving process, detected in the listener and in an outpost, and the stuck process replaced, since the fault holds that process alone. What happens while the flood goes on is the design's to settle.
+  - Measured on 2026-12-29, one run: of 5,000 notifications at about 25,000 a second the listener heard 243, then no UI Automation event for the rest of the run, so none of its 4 focuses was spoken. The busiest moment of any recording is 7,300 events a second, for 15.6 ms.
 - [ ] A UI Automation call cannot be cancelled (`CoCancelCall` ends none), so the readers keep abandonment and Core's due time.
 - [ ] An outpost's worker takes the event queue's requests ahead of the others; today it takes requests in the order they arrive ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md)).
-- [ ] The event rates real applications reach measured first (a terminal's output, bursts of notifications), then a flood of about 10,000 UI Automation events a second, which stops UI Automation's delivery thread in the receiving process, detected in the listener and in an outpost.
-  - Measured on 2026-12-29, one run: of 5,000 notifications at about 25,000 a second the listener heard 243, then no UI Automation event for the rest of the run, so none of its 4 focuses was spoken. The busiest moment of any recording is 7,300 events a second, for 15.6 ms.
+- [ ] `WinEvent`s that no rule refuses go from the hook's thread to the root in batches, with no timer, once a real program comes near 33,000 a second (Dickson, 2026-12-29). A trial heard a focus 21 to 40 ms sooner at full speed.
 - [ ] Waiting UI Automation tells coalesced in transit, as NVDA's limiter does (`nvda/nvdaHelper/local/UIAEventLimiter/rateLimitedEventHandler.cpp:30`, keyed as `eventRecord.h`): "Copying 1 of 3" then "Copying 2 of 3" raised while the queue is busy says only the second.
   - Measured on 2026-12-29, one run each: with 5,000 selection events of one element at full speed a focus was spoken 1.8 s late, and with them at 7,300 a second 10.9 ms after it was raised.
 - [ ] The listener's cost per event measured.

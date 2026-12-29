@@ -10,11 +10,8 @@ Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md),
 
 ### One place for each fact
 
-So that a new fact read from an application changes few files. [Rules-only extensions](rules-only-extensions.md) has the part that comes before the corrections are moved.
+So that a new fact read from an application changes few files. [Changes in few files](few-files.md) has the larger part.
 
-- [ ] A table of plain property reads for each API in the real-API matrix, in place of a file for each, and mockapp's plain answers from its fixture, typed by the property's row. Each cell keeps a named test. Tests of the matrix that repeat another's check merge then.
-- [ ] One macro writes what `verbatim-live` only passes on to Windows' APIs.
-- [ ] What every event carries (its time and trace) is one value, and so is the head of every request (its number, trace and deadline).
 - [ ] NVDA's states that Verbatim lacks, 20 of them, added in one change, with their order, labels and rules of silence, before the first control that needs one, so that a feature then only has its reader answer the state. With them, "has comment" and "dragging" are said, which Verbatim reads and leaves out (`TODO(port)`, `crates/verbatim-core/src/features/announcement/speech.rs`).
 - [ ] A UI Automation focus and every other focus share one ending, from where the walk met the held ancestry to the commit; today it is written twice (`gain_element` and `read_and_commit`). Before the first step that judges a focus. With it goes the handling of `PastDue` in reads, which never give it.
 - [ ] Whether a control is presented is a table of behaviours, as its name, role and states are, before the first class that overrides it. The set of behaviours, 64 at most, says so at compile time.

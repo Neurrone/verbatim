@@ -59,11 +59,19 @@ Speech in Core's process on its own thread: one record per utterance, stale focu
 - Exit: the old speech lanes and locks are gone, and the speech scenarios pass.
 - [Speech reducer](roadmap/speech-reducer.md).
 
+### Changes in few files
+
+The codebase prepared so that a change which adds one thing, such as a property, an event, a setting or a rule, touches about 10 files and at most 15. It comes before the rest of rules-only extensions (Dickson, 2026-12-29).
+
+- Depends on: nothing still open.
+- Exit: each kind of change is measured by adding one, and takes at most 15 files or has a ruling.
+- [Changes in few files](roadmap/few-files.md).
+
 ### Rules-only extensions
 
 Extensions that hold only rules, which correct what applications report wrongly: read from a folder beside Verbatim, sent to the readers by generation, and reloaded while Verbatim runs.
 
-- Depends on: the skeleton's typed protocol and common reads.
+- Depends on: the skeleton's typed protocol and common reads; for what is still open, changes in few files.
 - Exit: a rule is edited and reloaded with no build and no restart, and no focus is lost during a reload.
 - [Rules-only extensions](roadmap/rules-only-extensions.md).
 
@@ -434,6 +442,7 @@ The rules, every size and the script are in [the schedule's rates](../experiment
 - **Pace.** The finished items were sized by the same rules. The likely date takes the five days after recording and replay were finished on 2026-12-23, 10.5 hours a day; the slow one all 17 days from 2026-12-12, two of them idle, 7.6 a day. Both leave out work outside the pieces and the skeleton, 16 percent of the later days' work.
 - **Found on the way.** For each hour finished, 0.19 hours of new items were added to these pieces; the dates include it. That leaves out 2026-12-24 and 25, when 67 hours were added at once, most by the designs of extensions and the web. At the rate since 2026-12-26, 0.49, the likely date of browse mode becomes 2027-03-02, and with those two days counted as well, 0.63, about 2027-03-26, so this is the least certain figure.
 - **Waiting for a decision** is not in the dates.
+- **Changes in few files** was added on 2026-12-29 and is not in the table: it is not sized, and every date moves by what it takes.
 - **Rules-only extensions** was split out of events and objects on 2026-12-28, after the count: 17 of its items keep their sizes, and what is new was sized by the same rules, which adds 4.2 hours.
 - **Unfinished items.** A piece stays open until its own items are done, and holds none that needs a later piece; its unfinished items are never moved into a later piece.
 - **Check.** When a piece ends, its finished items and what was added are sized again, and the dates after it are derived again.

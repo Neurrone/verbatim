@@ -4,7 +4,13 @@ Extensions that hold only rules, read from a folder beside Verbatim and reloaded
 
 Rules: [the rules of extensions](../design/extension-rules.md), the format and its meaning; [the extension system](../design/extensions.md), "Loading" and "What is built when"; [the typed protocol](../design/typed-protocol.md) and [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md). NVDA's corrections written in the format, none of them tried in its program, are in [their own folder](../porting/rules/readme.md).
 
-Designs: owed before the build, a short one of the generations of rules and the reload, with `REVIEW.md`'s tables, reviewed once. If its review changes a message, in its fields or its meaning, the build goes on with the change and the report says what changed and why (Dickson, 2026-12-29). Its model and its messages, which he approved, are in [the rules of extensions](../design/extension-rules.md), "When the rules change while Verbatim runs".
+Designs: the generations of rules and the reload are built; their model is in [the rules of extensions](../design/extension-rules.md), "When the rules change while Verbatim runs". The matcher's steps and the version of a program are designed and reviewed, and become explanations as they are built.
+
+The rest waits for [changes in few files](few-files.md) (Dickson, 2026-12-29). Rules for every step:
+
+- The first rule of a new type takes at most 15 files and aims at 10, tests and documents counted; the next takes 2 to 6 (Dickson, 2026-12-29). The files are counted before the build from the types and signatures compiled alone. A step that passes the limit stops and is designed again; what is over it is not landed because it is written.
+- Nothing is left out of the phase or moved later without Dickson's yes, though no shipped rule needs it yet.
+- Applications nobody has thought of are what rules are for, so a fact of a window or a program is made cheap to add.
 
 [The extension host](extension-host.md) keeps extensions with code, installing one, watching the folders and the reload key.
 
@@ -19,7 +25,7 @@ Designs: owed before the build, a short one of the generations of rules and the 
 - [x] A heading for each kind of rule and one form of `action` ([the rules of extensions](../design/extension-rules.md), "A rule's parts"). Each kind is a type and a list of its own in a parsed module.
 - [x] The rule types (`crates/verbatim-rule-types`) and the parser of `module.toml` with its load checks (`crates/verbatim-extension-rules`), which says when each rule is judged and what it reads. Its tests load every rule under `docs/porting/rules/`. The judging is a crate of its own, `crates/verbatim-rule-matcher`, which knows no parser.
 - [x] What Windows answers for `window-focused` when another program is in front: no, once the window's thread has handled losing its place. The real-API matrix's test (`crates/verbatim-api-matrix/src/msaa/read_window_focused.rs`) brings one in front, and the rules of extensions, the Extensions guide and the property say so.
-- [x] Each rule says what it reads that Verbatim would not have by then, for each moment it is judged at (`Judged::reads` in `crates/verbatim-extension-rules`): which control along a path, and what of it, `attributes`, `window-focused`, `current-focus` states, `application-version` and where a `redirect-focus` goes among them. A new fact does not compile until it is placed. A program's version is read from the numbers its text starts with.
+- [x] Until [changes in few files](few-files.md) takes it out, since only tests call it: each rule says what it reads that Verbatim would not have by then, for each moment it is judged at (`Judged::reads` in `crates/verbatim-extension-rules`): which control along a path, and what of it, `attributes`, `window-focused`, `current-focus` states, `application-version` and where a `redirect-focus` goes among them. A new fact does not compile until it is placed. A program's version is read from the numbers its text starts with.
 - [x] An attribute's `missing = true` or `blank = true` does not count as the identifying fact that some rules need beside them ([the rules of extensions](../design/extension-rules.md), "What can be matched"; Dickson, 2026-12-28).
 
 ### One place for each fact
@@ -41,7 +47,9 @@ Before the corrections in code are moved:
 - [x] The relatives NVDA takes by window (`crates/verbatim-reader-rules/src/node/windows.rs`): a window reached by a relation, NVDA's usable windows as siblings, and an MSAA parent that skips its own window's object. The desktop is a parent that has none, which `context-menu-has-no-name` asks for.
 - [ ] A walk past the edge of the program. `walk_step` ends at `ProcessBoundary`; Start's search results need the windows above described from Windows' state in the same request. NVDA asks that window itself, by either interface, so both answers are compared on a real Start menu.
 - [ ] The matcher, and what the loader says of each rule logged ([the extension system](../design/extensions.md), "What is built when", which lists what this build settles). What else it needs:
-  - *`application-version`,* which five of the rules use, is read by `QueryHandle::version` in `verbatim-win32`, which nothing asks yet. The process that reads from the program reads it on demand ([the rules of extensions](../design/extension-rules.md), "What can be matched"), with this build or with the first rule that needs it, and it must be in the recording. It is a property of the control's window, asked in three places: by Core of the outpost before it judges an MSAA focus, by the listener's check worker for a UI Automation focus, and by the outpost as it chooses the interface. The program is the one that owns the window: the application inside a Store app's frame, not the frame. Office's four rules test only for versions that every supported Office reaches (10 and 16), so without those tests the fact is needed for `object-tree-level` alone, in Visual Studio and Management Studio, until [Word's module](office-word-outlook.md). For `windows-version` Core holds the build of Windows from its start (`Reducer::windows`).
+  - *The steps, in order, each a landing:* one gate that every event passes, one statement of where each fact comes from, and the old entry for rules removed, with no change of speech; `refuse` and `allow-any-source` by what an event brings, and what the loader logs; `refuse`, `trust-focus` and `allow-repeat` by the object's facts, and an MSAA object's relatives; `use-inner-window`; `refuse` at the turn by relatives, one start and many; silence, `redirect-focus`, and the `active-child` of an element; the walk past the edge of the program, and the focused window in it; one place that corrects a control, then names, roles, states, level, position and presentation; behaviours; a dialog's text, `items-view-value-uia` and a header's text. A header's text by rules changes nothing heard until table cells are said.
+  - *`application-version`,* which rules on a window and on a control both test. A program's version is read once and kept with what is known of the program, as NVDA keeps it on its app module (Dickson, 2026-12-29): `nvda/source/appModuleHandler.py:558`. The reader's worker keeps it, in an API of its own that callbacks cannot call, since the read may wait for the disk. A rule on a window that names it is judged where the window's provider is probed, so Core is told the answer and not the version; for a control's fact Core asks once and keeps it in its record of the program. No window, job or event carries it. Excel's `rich-edit-uses-uia` first, then Outlook's, then `object-tree-level` after the level. Then `read-class-as` and controls read by UI Automation, which no ported rule needs. The tests for Office 16 stay in the rules, for a user with an older Office (Dickson, 2026-12-29).
+  - *`windows-build`,* which `suggestion-count-is-named` and `clipboard-name-changes` test: one number, read as Core starts and sent to the readers with the rules. Until it is built, those two are refused as they load.
   - *The limit of 1,000 other controls* a rule may look at ("Relatives are what Verbatim's reader gives" in the rules). The rules' types hold the number (`MOST_CONTROLS_SEEN`); the matcher counts, does nothing at the limit, and logs the rule and the control.
   - *Each control asked for each fact once in one read,* whichever rules, paths or judged controls want it, those the read already holds among them. Otherwise `parent.child` on each of 500 controls in a dialog asks 250,000 times.
   - *Long rows of siblings,* which `child`, `child-count` and `active-child` ask for: a remote program may read them in place of calls, by the two rules under "Rows of siblings" in [the extension system](../design/extensions.md), "What is built when".
@@ -59,7 +67,7 @@ Before the corrections in code are moved:
 Before the first corrections are tried, since each is written from it (Dickson, 2026-12-28).
 
 - [ ] `verbatim-inspect focus` prints, of the focus and each ancestor, the facts a rule can name, under the names rules use, so that a line can be copied into one: its states, which the control protocol sends and the command leaves out; its window's classes, real and corrected, and control id; its automation id, UI Automation class name and framework, or its IAccessible2 attributes; and each property a rule changed, with the rule's module and id and what the application had said. The control protocol gains the fields, on every entry of the ancestry (Dickson, 2026-12-29): `window_class`, seen and real; `control_id`; `identity`, which is UI Automation's automation id, class name, framework and control type, or MSAA's attributes, or a plain window's none; and `changed_by`, a list of the module, the rule, the property and what it was. A fact Core does not hold is read for the command alone, never with every focus.
-- [ ] The log names the module and the rule that refused a focus or another event, or left its announcement out, with the control as far as it was read. A refused focus never becomes Core's, so `verbatim-inspect focus` cannot show it.
+- [ ] The log names the module and the rule that refused a focus or another event, or left its announcement out, with the control as far as it was read. A refused focus never becomes Core's, so `verbatim-inspect focus` cannot show it. An event the listener refuses early never reaches Core, so the listener logs it.
 
 ### The first corrections
 
@@ -81,6 +89,7 @@ Corrections in code today that have a rule. The code goes in the change that shi
   - the lists: `windows-read-by-uia`, `windows-read-by-msaa` and `shell-windows-use-uia`, the last in Explorer only.
 - [x] The test for list views in `crates/verbatim-reader-rules/src/node/choice.rs`: `list-views-by-msaa`.
 - [x] The listener's drops by a window's class: `excel-cells-proxied-events`, `ime-candidate-menus`, `desktop-and-taskbar-foreground` and `messenger-hidden-window`.
+- [ ] `messenger-hidden-window` goes, with what names it: Windows Live Messenger is not supported (Dickson, 2026-12-29). The other rules whose program is long gone, or whose version is, are listed for Dickson.
 - [ ] `facts/role.rs`, `facts/value.rs`, `facts/value_from_selection.rs` and `facts/suggestions.rs` in `crates/verbatim-reader-rules/src`: `dialogs-known-by-class`, `terminals-are-terminals` (not the console's half), `looping-selector-value`, and `search-fields-are-edit-fields` in part.
 - [ ] `value_of` in `crates/verbatim-core/src/objects/uia.rs`: `items-view-value-uia`. The reader answers the value, which a dump of the tree shows, and Core leaves it out, of the focus, its ancestors, a dialog's texts and a change of the value. `text_of` in `crates/verbatim-reader-rules/src/facts/header_text.rs` leaves it out of a cell's header text too, which the reader joins.
 - [ ] `TOAST_PARENT` in `crates/verbatim-core/src/machinery/acceptance.rs` and `SHOW_CLASSES` in `verbatim-window-classes`: `notices-are-heard-to-appear` and `toasts-are-heard`.
@@ -90,6 +99,15 @@ Corrections in code today that have a rule. The code goes in the change that shi
 - [ ] `crates/verbatim-core/src/features/own_program.rs`: `own-invisible-unknowns` and `own-invisible-unknowns-state`. Core tests its own process, the rule a program's name.
 - [x] A terminal's notifications, which repeat its output, are dropped in the listener (ADR 0003). `console-notifications` and `terminal-notifications` are the one place.
 
+### Applications on GitHub
+
+- [ ] End-to-end tests of applications as a job apart from the present end-to-end one, which it does not hold up: VLC, Acrobat Reader and Notepad++ first (Dickson, 2026-12-29), after their trials here have shown the screens each asks at its first run. Pinned versions, installed quietly, cached where the licence and size allow.
+
+### Measurements
+
+- [ ] After the trials: what a flood of events that no rule refuses costs a focus, to its speech, by MSAA and by UI Automation, and the event rates VLC and Acrobat Reader reach. The item in [resilience and security](resilience.md) moves forward only if normal use shows a delay.
+- [ ] What a refused notification of a terminal costs, once a terminal scenario can run, and Verbatim's start with every shipped rule, in a release build. In a development build 229 rules added about 45 ms.
+
 ### Recordings
 
 - [ ] Every committed recording made again, in one round, as the last work of the phase (Dickson, 2026-12-29): the rules' messages, the matcher's reads and the rule files of the corrections moved out of the code each change what a recording holds. The change that first stops the old recordings replaying deletes them and lists their scenarios in `crates/verbatim-scenario-replay/awaiting-recording.txt`; until the round, those scenarios are judged by their live runs. Each one's speech is then compared with its old recording's, from git, and any difference is reported.
@@ -98,7 +116,8 @@ Corrections in code today that have a rule. The code goes in the change that shi
 
 - No shipped rule has a unit test of its own, which would only say the rule again (Dickson, 2026-12-29): one test loads every file that ships, and a rule is judged in its program or by a scenario.
 - The matcher and the layers by unit tests; the generations by tests of Core with a listener and an outpost that change over at different times, a focus told on each side of the change among them; the facts by the real-API matrix.
-- One scenario that edits a rule, reloads it and hears the difference, with the focus moving during the reload.
+- One scenario that edits a rule, reloads it and hears the difference, with the focus moving during the reload: `rules_reloaded`, extended. The reload's message and the moving focus race and both orders are right, so that step compares what is said and not its order.
+- At the end, someone who has only the documents adds a fact and an action to the rules on a throwaway branch, and reports the files and what was hard to find.
 
 ## Exit
 
