@@ -62,7 +62,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use verbatim_audio::PcmFormat;
 use verbatim_log::{self as log, Category};
-use verbatim_speech::ssml::{Characters, Controls, ssml, strip_embedded};
+use verbatim_speech::ssml::{Characters, Controls, is_tag, ssml, strip_embedded};
 use verbatim_speech::{
     IndexMark, Setting, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
     SynthError, SynthId, SynthSink,
@@ -862,17 +862,6 @@ fn syntheses(items: &[SpeechItem]) -> Vec<Vec<SpeechItem>> {
     }
     pieces.push(piece);
     pieces
-}
-
-/// Whether eSpeak NG is given `item` as a tag of SSML.
-const fn is_tag(item: &SpeechItem) -> bool {
-    match item {
-        SpeechItem::Mark(_)
-        | SpeechItem::Pitch(_)
-        | SpeechItem::Character(_)
-        | SpeechItem::Break { .. } => true,
-        SpeechItem::Text(_) | SpeechItem::Sound(_) => false,
-    }
 }
 
 /// Whether eSpeak NG ends the clause at a full stop that the tag at the start

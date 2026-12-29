@@ -85,41 +85,76 @@ pub fn ssml(
     let mut ssml = String::new();
     let mut open = false;
     for item in items {
-        match item {
-            SpeechItem::Text(text) => ssml.push_str(&escape(text, controls)),
-            SpeechItem::Character(character) => {
-                let character = escape(&character.to_string(), controls);
-                let _ = match characters {
-                    Characters::Spelled => write!(
-                        ssml,
-                        "<say-as interpret-as=\"characters\">{character}</say-as>"
-                    ),
-                    Characters::AsText => write!(ssml, "{character}"),
-                };
-            }
-            SpeechItem::Break { milliseconds } => {
-                let _ = write!(ssml, "<break time=\"{milliseconds}ms\"/>");
-            }
-            SpeechItem::Mark(mark) => {
-                let _ = write!(ssml, "<mark name=\"{}\"/>", mark.number());
-            }
-            SpeechItem::Pitch(offset) => {
-                if open {
-                    ssml.push_str("</prosody>");
-                    open = false;
-                }
-                if *offset != 0 {
-                    let _ = write!(ssml, "<prosody pitch=\"{}%\">", pitch_percent(*offset));
-                    open = true;
-                }
-            }
-            SpeechItem::Sound(_) => {}
-        }
+        let written = written(item, controls, characters, &pitch_percent, &mut open);
+        let (Written::Text(part) | Written::Tag(part)) = written;
+        ssml.push_str(&part);
     }
     if open {
         ssml.push_str("</prosody>");
     }
     ssml
+}
+
+/// Whether [`ssml`] gives `item` as a tag, where characters are
+/// [`Spelled`](Characters::Spelled): a return to the configured pitch is one, though
+/// it writes nothing where no other pitch was in force.
+#[must_use]
+pub fn is_tag(item: &SpeechItem) -> bool {
+    let characters = Characters::Spelled;
+    let written = written(
+        item,
+        Controls::Keep,
+        characters,
+        &|offset| offset,
+        &mut false,
+    );
+    matches!(written, Written::Tag(_))
+}
+
+/// What [`ssml`] writes of one item.
+enum Written {
+    /// Text, none for what is left out.
+    Text(String),
+    /// A tag, with what it holds.
+    Tag(String),
+}
+
+/// `item` as [`ssml`] writes it, where `open` says whether a `prosody` element is.
+fn written(
+    item: &SpeechItem,
+    controls: Controls,
+    characters: Characters,
+    pitch_percent: &impl Fn(i32) -> i32,
+    open: &mut bool,
+) -> Written {
+    match item {
+        SpeechItem::Text(text) => Written::Text(escape(text, controls)),
+        SpeechItem::Character(character) => {
+            let character = escape(&character.to_string(), controls);
+            match characters {
+                Characters::Spelled => Written::Tag(format!(
+                    "<say-as interpret-as=\"characters\">{character}</say-as>"
+                )),
+                Characters::AsText => Written::Text(character),
+            }
+        }
+        SpeechItem::Break { milliseconds } => {
+            Written::Tag(format!("<break time=\"{milliseconds}ms\"/>"))
+        }
+        SpeechItem::Mark(mark) => Written::Tag(format!("<mark name=\"{}\"/>", mark.number())),
+        SpeechItem::Pitch(offset) => {
+            let mut tag = String::new();
+            if *open {
+                tag.push_str("</prosody>");
+            }
+            *open = *offset != 0;
+            if *open {
+                let _ = write!(tag, "<prosody pitch=\"{}%\">", pitch_percent(*offset));
+            }
+            Written::Tag(tag)
+        }
+        SpeechItem::Sound(_) => Written::Text(String::new()),
+    }
 }
 
 #[cfg(test)]
