@@ -1,6 +1,7 @@
 //! What a walk down answers: its nodes in order, each end it has, and its
 //! pauses, the same in one part as in several.
 
+use crate::values::uia;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue, props};
@@ -29,9 +30,9 @@ use crate::worker::Outcome;
 /// The pane every element of these walks is below.
 const PANE: WindowHandle = WindowHandle::of::<34>();
 /// `UIA_NamePropertyId`.
-const NAME: UiaPropertyId = UiaPropertyId(30005);
+const NAME: UiaPropertyId = uia::NAME;
 /// `UIA_AutomationIdPropertyId`.
-const AUTOMATION_ID: UiaPropertyId = UiaPropertyId(30011);
+const AUTOMATION_ID: UiaPropertyId = uia::AUTOMATION_ID;
 
 /// The two trees of elements a walk goes down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -315,7 +315,7 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     use verbatim_windows_calls::api::Replayed;
     use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-    const NAME: [UiaPropertyId; 1] = [UiaPropertyId(30005)];
+    const NAME: [UiaPropertyId; 1] = [verbatim_windows_calls::api::uia::numbers::property::NAME];
     let runs = Runs::Outpost(ReadsBy::Calls);
     let desktop = verbatim_win32::window::desktop_window()
         .and_then(WindowHandle::new)

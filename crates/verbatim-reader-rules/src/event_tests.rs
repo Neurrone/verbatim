@@ -1,6 +1,7 @@
 //! What a callback stamps on an event: the programs a window names, its trace,
 //! and what its sender is cached with.
 
+use crate::values::uia;
 use verbatim_model::ThreadId;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
@@ -96,8 +97,8 @@ fn every_events_cache_holds_its_senders_runtime_id() {
     use verbatim_protocol::peer::tell::EVENT_KINDS;
     for kind in EVENT_KINDS {
         let cache = super::uia_cache(*kind);
-        for id in [30000, 30002] {
-            assert!(cache.iter().any(|cached| cached.0 == id), "{kind:?}: {id}");
+        for id in [uia::RUNTIME_ID, uia::PROCESS_ID] {
+            assert!(cache.iter().any(|cached| *cached == id), "{kind:?}: {id}");
         }
     }
 }

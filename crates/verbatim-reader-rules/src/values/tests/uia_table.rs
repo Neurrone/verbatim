@@ -182,7 +182,10 @@ fn values() -> Vec<Row> {
     let of_type = |kind| (uia::CONTROL_TYPE, Value::I4(kind));
     let five = (uia::VALUE, text("5"));
     let has_pattern = |has| (uia::IS_VALUE_PATTERN_AVAILABLE, Value::Bool(has));
-    let slider = [of_type(50015), (uia::RANGE_VALUE, Value::R8(50.0))];
+    let slider = [
+        of_type(uia::control_type::SLIDER),
+        (uia::RANGE_VALUE, Value::R8(50.0)),
+    ];
     let bar = [
         of_type(uia::control_type::PROGRESS_BAR),
         (uia::VALUE, text("busy")),

@@ -3,12 +3,14 @@
 //! as the property alone, and nothing for a property no follow asks, a kind no
 //! handler is added for, or a sender whose runtime id is not read.
 
+use crate::values::uia;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::{TRACE, element_key};
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program, Time};
 use verbatim_windows_calls::api::callback::UiaCallback;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::uia::numbers::event as uia_event;
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -34,10 +36,10 @@ fn cached_sender(kind: EventKind, runtime_id: &Value) -> Scripted {
     }
     script
         .world()
-        .caches("sender", UiaPropertyId(30002), &Value::I4(8120));
+        .caches("sender", uia::PROCESS_ID, &Value::I4(8120));
     script
         .world()
-        .caches("sender", UiaPropertyId(30020), &Value::I4(31));
+        .caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
     script.world().caches("sender", RUNTIME_ID, runtime_id);
     script
 }
@@ -85,7 +87,7 @@ fn a_focus_and_an_event_are_heard_from_the_senders_cache() {
             EventKind::UiaMenuOpened,
             UiaCallback::Event {
                 sender: el("sender"),
-                event: 20003,
+                event: uia_event::MENU_OPENED,
             },
         ),
     ] {
@@ -217,13 +219,13 @@ fn changes(property: UiaPropertyId) -> UiaCallback<ObjectId> {
 /// control's, a scroll bar's here, is dropped.
 #[test]
 fn a_range_value_is_heard_of_a_progress_bar_alone() {
-    let bar = |control: i32, range: &[(i32, f64)], place: &Value| {
+    let bar = |control: i32, range: &[(UiaPropertyId, f64)], place: &Value| {
         let mut cached = vec![
-            (UiaPropertyId(30003), Value::I4(control)),
-            (UiaPropertyId(30001), place.clone()),
+            (uia::CONTROL_TYPE, Value::I4(control)),
+            (uia::BOUNDING_RECTANGLE, place.clone()),
         ];
         let range = range.iter();
-        cached.extend(range.map(|(id, value)| (UiaPropertyId(*id), Value::R8(*value))));
+        cached.extend(range.map(|(id, value)| (*id, Value::R8(*value))));
         cached
     };
     let kind = EventKind::UiaProgress;
@@ -235,18 +237,22 @@ fn a_range_value_is_heard_of_a_progress_bar_alone() {
             place,
         }))
     };
-    let half = [(30047, 15.0), (30049, 10.0), (30050, 20.0)];
+    let half = [
+        (uia::RANGE_VALUE, 15.0),
+        (uia::RANGE_MINIMUM, 10.0),
+        (uia::RANGE_MAXIMUM, 20.0),
+    ];
     let place = Value::R8s(vec![100.0, 200.0, 50.0, 20.0]);
     assert_eq!(
-        heard(&bar(50012, &half, &place)),
+        heard(&bar(uia::control_type::PROGRESS_BAR, &half, &place)),
         progress(5_000, Some((125, 210)))
     );
     // With no range, the value itself.
-    let bare = [(30047, 42.0)];
-    let unplaced = bar(50012, &bare, &Value::Absent);
+    let bare = [(uia::RANGE_VALUE, 42.0)];
+    let unplaced = bar(uia::control_type::PROGRESS_BAR, &bare, &Value::Absent);
     assert_eq!(heard(&unplaced), progress(4_200, None));
-    assert!(dropped(&bar(50012, &[], &place)));
-    assert!(dropped(&bar(50014, &half, &place)));
+    assert!(dropped(&bar(uia::control_type::PROGRESS_BAR, &[], &place)));
+    assert!(dropped(&bar(uia::control_type::SCROLL_BAR, &half, &place)));
 }
 
 /// A drag's effects are heard with the text of the event's cache, empty when
@@ -325,8 +331,8 @@ fn an_invocation_no_handler_asks_is_dropped_unread() {
     let unasked = UiaCallback::Property {
         sender: el("sender"),
         // The control type, which no follow asks.
-        property: UiaPropertyId(30003),
-        value: Raw::Int(50004),
+        property: uia::CONTROL_TYPE,
+        value: Raw::Int(uia::control_type::EDIT.into()),
     };
     assert!(delivered(&mut platform, EventKind::UiaPropertyChanged, unasked).is_none());
     let structure = UiaCallback::Structure {

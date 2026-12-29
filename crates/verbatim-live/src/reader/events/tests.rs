@@ -60,7 +60,7 @@ fn a_dropped_events_line_shows_the_events_trace() {
             for _ in 0..2 {
                 sink.deliver(UiaCallback::Event {
                     sender: sender.clone(),
-                    event: 20015,
+                    event: verbatim_windows_calls::api::uia::numbers::event::TEXT_CHANGED,
                 });
             }
         });

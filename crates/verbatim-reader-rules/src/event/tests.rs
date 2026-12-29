@@ -9,7 +9,7 @@ use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, Cached, NoAnswer, PropertyReads, Time, UiaEvent};
 use verbatim_test_log::{kinds, logged};
-use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
+use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
 
 use super::check::has_focus;
@@ -34,10 +34,10 @@ fn checked(
         .world()
         .caches("sender", uia::NATIVE_WINDOW, &Value::Absent);
     let windowed = Condition::Not(Box::new(Condition::Property(
-        UiaPropertyId(30020),
+        uia::NATIVE_WINDOW,
         verbatim_windows_calls::api::uia::ConditionValue::I4(0),
     )));
-    let walk_to = (TreeStep::Normalize, &windowed, &[UiaPropertyId(30020)]);
+    let walk_to = (TreeStep::Normalize, &windowed, &[uia::NATIVE_WINDOW]);
     if walk == Err(CallError::Refused) {
         // The walk is the check's first counted call.
         script.world().refuse_from(0);
@@ -677,10 +677,10 @@ fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
         In::NoWindow => {
             world.caches("sender", uia::NATIVE_WINDOW, &Value::Absent);
             let windowed = Condition::Not(Box::new(Condition::Property(
-                UiaPropertyId(30020),
+                uia::NATIVE_WINDOW,
                 verbatim_windows_calls::api::uia::ConditionValue::I4(0),
             )));
-            let read = [UiaPropertyId(30020)];
+            let read = [uia::NATIVE_WINDOW];
             world.walk(
                 el("sender"),
                 TreeStep::Normalize,

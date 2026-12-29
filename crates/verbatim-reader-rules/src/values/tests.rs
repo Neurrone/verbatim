@@ -40,31 +40,14 @@ pub(crate) fn of_uia(ids: &[PropertyId]) -> Vec<UiaProperty> {
 /// The window the elements and objects are read in.
 pub(crate) const WINDOW: WindowHandle = WindowHandle::of::<0x100>();
 
-/// UI Automation's numbers for the properties `uia` does not name.
-pub(crate) const BOUNDING_RECTANGLE: UiaPropertyId = UiaPropertyId(30001);
-pub(crate) const PROCESS_ID: UiaPropertyId = UiaPropertyId(30002);
-pub(crate) const ACCELERATOR_KEY: UiaPropertyId = UiaPropertyId(30006);
-pub(crate) const ACCESS_KEY: UiaPropertyId = UiaPropertyId(30007);
-pub(crate) const HELP_TEXT: UiaPropertyId = UiaPropertyId(30013);
-pub(crate) const IS_CONTROL_ELEMENT: UiaPropertyId = UiaPropertyId(30016);
-pub(crate) const IS_CONTENT_ELEMENT: UiaPropertyId = UiaPropertyId(30017);
-pub(crate) const IS_VALUE_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30043);
-pub(crate) const VALUE_VALUE: UiaPropertyId = UiaPropertyId(30045);
-pub(crate) const GRID_ROW_COUNT: UiaPropertyId = UiaPropertyId(30062);
-pub(crate) const GRID_COLUMN_COUNT: UiaPropertyId = UiaPropertyId(30063);
-pub(crate) const GRID_ITEM_ROW: UiaPropertyId = UiaPropertyId(30064);
-pub(crate) const GRID_ITEM_COLUMN: UiaPropertyId = UiaPropertyId(30065);
-pub(crate) const POSITION_IN_SET: UiaPropertyId = UiaPropertyId(30152);
-pub(crate) const FULL_DESCRIPTION: UiaPropertyId = UiaPropertyId(30159);
-
-/// UI Automation's control types the tests name.
-pub(crate) const BUTTON: i32 = 50000;
-pub(crate) const CHECK_BOX: i32 = 50002;
-pub(crate) const COMBO_BOX: i32 = 50003;
-pub(crate) const LIST_ITEM: i32 = 50007;
-pub(crate) const LIST: i32 = 50008;
-pub(crate) const RADIO_BUTTON: i32 = 50013;
-pub(crate) const SEPARATOR: i32 = 50038;
+pub(crate) use crate::values::uia::control_type::{
+    BUTTON, CHECK_BOX, COMBO_BOX, LIST, LIST_ITEM, RADIO_BUTTON, SEPARATOR,
+};
+pub(crate) use crate::values::uia::{
+    ACCELERATOR_KEY, ACCESS_KEY, BOUNDING_RECTANGLE, FULL_DESCRIPTION, GRID_COLUMN_COUNT,
+    GRID_ITEM_COLUMN, GRID_ITEM_ROW, GRID_ROW_COUNT, HELP_TEXT, IS_CONTENT_ELEMENT,
+    IS_CONTROL_ELEMENT, IS_VALUE_PATTERN_AVAILABLE, POSITION_IN_SET, PROCESS_ID, VALUE,
+};
 
 /// A platform whose element `e` caches `values`, and every other property
 /// a role or state read looks at as absent.
@@ -188,7 +171,7 @@ fn a_cache_holds_the_native_window_and_what_each_property_reads() {
             uia::CLASS_NAME,
             uia::NATIVE_WINDOW,
             uia::IS_VALUE_PATTERN_AVAILABLE,
-            VALUE_VALUE,
+            VALUE,
             uia::RANGE_VALUE,
             uia::RANGE_MINIMUM,
             uia::RANGE_MAXIMUM

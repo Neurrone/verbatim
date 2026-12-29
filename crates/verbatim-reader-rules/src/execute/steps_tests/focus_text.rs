@@ -7,6 +7,7 @@ use super::super::calls_tests::Reader;
 use super::{element, focus, focuses_document};
 use crate::platform::element_key;
 use crate::scripted::el;
+use crate::values::uia;
 use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::{FormatSet, TextUnit};
 use verbatim_protocol::peer::ReaderNodeRef;
@@ -21,7 +22,7 @@ use verbatim_windows_calls::api::program::{
     ProgramFailure, Reading, SelectionAnswer, Shape, Shapes, Spot, StepAnswer, StepRead,
     TextAnswer, UnitAnswer,
 };
-use verbatim_windows_calls::api::uia::{TextUnit as RangeUnit, UiaAttributeId};
+use verbatim_windows_calls::api::uia::TextUnit as RangeUnit;
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -198,7 +199,7 @@ fn a_read_with_formatting_is_in_the_program_of_the_steps_beside_it() {
             from: FieldsFrom::Start(Spot::Step(3, Of::Chunk)),
             properties: vec![NATIVE_WINDOW],
             // The language, which is asked whatever is.
-            attributes: vec![UiaAttributeId(40004)],
+            attributes: vec![uia::attribute::CULTURE],
             lent: 9_575,
         }),
         // The steps after it are named by their own shapes, though it has two.

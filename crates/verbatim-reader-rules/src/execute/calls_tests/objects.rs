@@ -1,12 +1,12 @@
 //! A node's reads: its failures, its identity, `IAccessible2` and its children.
 
+use crate::values::uia;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Done, Op, ReadSet, Redirect, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{AppFailure, MsaaNodeRef, ReaderMsaaNodeRef, ReaderNodeRef, Time};
-use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::{
     CLIENT, IN_EDIT, IN_TREE, NOTEPAD, Reader, TREE, facts, fruit, node, place, read,
@@ -139,8 +139,8 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
     for (error, lines_logged) in cases {
         let mut reader = Reader::new();
         let script = reader.script();
-        script.focused(&[UiaPropertyId(30020)], Ok::<_, CallError>(el("document")));
-        script.caches("document", UiaPropertyId(30020), &Value::I4(31));
+        script.focused(&[uia::NATIVE_WINDOW], Ok::<_, CallError>(el("document")));
+        script.caches("document", uia::NATIVE_WINDOW, &Value::I4(31));
         place(script, IN_EDIT, true);
         let kept = reader.ask(vec![read(focus_subject(), Vec::new())]);
         let [StepOutcome::Done(document)] = kept.as_slice() else {
@@ -156,11 +156,7 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
             el("document"),
             Err::<verbatim_model::objects::ElementKey, _>(error),
         );
-        script.caches(
-            "document",
-            UiaPropertyId(30005),
-            &Value::Text("fruit".to_owned()),
-        );
+        script.caches("document", uia::NAME, &Value::Text("fruit".to_owned()));
         let (outcomes, lines) = logged(|| reader.ask(vec![read(Subject::from(&document), set)]));
         let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
             panic!("{outcomes:?}");

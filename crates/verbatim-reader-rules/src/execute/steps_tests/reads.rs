@@ -8,6 +8,7 @@ use crate::arena::Names;
 use crate::platform::{Ancestor, Condition};
 use crate::platform::{CallError, Value};
 use crate::scripted::el;
+use crate::values::uia;
 use crate::values::uia::NATIVE_WINDOW;
 use crate::worker::{Job, Opening, Outcome, OutpostJob};
 use verbatim_model::objects::FollowGroup;
@@ -28,7 +29,7 @@ use verbatim_protocol::peer::{
     CoreRef, Id, Keeper, MsaaNodeRef, NonEmpty, PlainWindow, PropertyRead, PropertyReads,
     ReaderNodeRef, ReaderRef, Time, UiaNode,
 };
-use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
+use verbatim_windows_calls::api::uia::ConditionValue;
 use verbatim_windows_calls::api::uia::{Endpoint, TreeStep};
 
 /// The program's focus is read through UI Automation whatever its
@@ -39,10 +40,10 @@ use verbatim_windows_calls::api::uia::{Endpoint, TreeStep};
 fn the_programs_focus_is_read_through_ui_automation_with_no_hung_check() {
     let mut reader = Reader::new();
     let script = reader.script();
-    focuses_document(script, true, &[UiaPropertyId(30005), NATIVE_WINDOW]);
+    focuses_document(script, true, &[uia::NAME, NATIVE_WINDOW]);
     script.caches(
         "document",
-        UiaPropertyId(30005),
+        uia::NAME,
         &Value::Text("Text editor".to_owned()),
     );
     let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
@@ -62,10 +63,10 @@ fn a_test_answers_whether_its_matcher_holds_with_what_it_read() {
     use verbatim_protocol::peer::batch::Test;
     let mut reader = Reader::new();
     let script = reader.script();
-    focuses_document(script, true, &[UiaPropertyId(30005), NATIVE_WINDOW]);
+    focuses_document(script, true, &[uia::NAME, NATIVE_WINDOW]);
     script.caches(
         "document",
-        UiaPropertyId(30005),
+        uia::NAME,
         &Value::Text("Text editor".to_owned()),
     );
     let named = Matcher::is::<props::Name>("Text editor".to_owned());

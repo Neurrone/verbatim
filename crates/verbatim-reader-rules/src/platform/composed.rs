@@ -609,7 +609,7 @@ impl<A: Apis> Windows for Platform<A> {
 #[cfg(test)]
 mod cache_tests {
     use verbatim_model::{ThreadId, WindowHandle};
-    use verbatim_windows_calls::api::uia::UiaPropertyId;
+    use verbatim_windows_calls::api::uia::numbers::property;
 
     use super::{Classic, ReplayMayBlock, Runs};
     use crate::crew::WorkerId;
@@ -623,7 +623,7 @@ mod cache_tests {
     #[test]
     fn a_workers_part_holds_its_caches() {
         let mut platform = scripted();
-        let requests = vec![UiaPropertyId(30005)];
+        let requests = vec![property::NAME];
         let (window, thread) = (
             WindowHandle::of::<0x40>(),
             ThreadId::new(7).expect("a thread"),

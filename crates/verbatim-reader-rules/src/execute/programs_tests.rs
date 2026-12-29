@@ -4,6 +4,7 @@
 //! on, chosen alike live and in the replay, since both run this logic over
 //! the API's answers.
 
+use crate::values::uia;
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::batch::{
@@ -14,7 +15,6 @@ use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_windows_calls::api::program::{
     CaretAnswer, Ends, ProgramAnswer, ProgramFailure, Shape, Shapes, Spot, StepAnswer, StepRead,
 };
-use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -36,8 +36,8 @@ fn caret() -> Op {
 /// Notepad. The time is read as a program is sent.
 fn focuses_document(script: &mut Script, first: bool) {
     script.now(Time(5));
-    script.focused(&[UiaPropertyId(30020)], Ok::<_, CallError>(el("document")));
-    script.caches("document", UiaPropertyId(30020), &Value::I4(31));
+    script.focused(&[uia::NATIVE_WINDOW], Ok::<_, CallError>(el("document")));
+    script.caches("document", uia::NATIVE_WINDOW, &Value::I4(31));
     place(script, IN_EDIT, first);
 }
 
@@ -444,8 +444,8 @@ fn a_step_read_by_calls_and_taken_as_a_programs_read_answers_as_the_calls() {
     let mut reader = Reader::new();
     let script = reader.script();
     // As `focuses_document`, with no clock read, since no program is sent.
-    script.focused(&[UiaPropertyId(30020)], Ok::<_, CallError>(el("document")));
-    script.caches("document", UiaPropertyId(30020), &Value::I4(31));
+    script.focused(&[uia::NATIVE_WINDOW], Ok::<_, CallError>(el("document")));
+    script.caches("document", uia::NATIVE_WINDOW, &Value::I4(31));
     place(script, IN_EDIT, true);
     caret_by_calls(script);
     let batch = Batch::new(vec![caret()], Vec::new()).expect("a well-formed batch");

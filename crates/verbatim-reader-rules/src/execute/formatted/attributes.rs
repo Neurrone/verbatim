@@ -348,10 +348,14 @@ mod tests {
             &asked,
             &[
                 (LINK, Attribute::Object),
-                (STYLE_ID, Attribute::Value(Value::I4(70002))),
+                (STYLE_ID, Attribute::Value(Value::I4(HEADING_1 + 1))),
                 (
                     ANNOTATION_TYPES,
-                    Attribute::Value(Value::I4s(vec![60001, 60012, 60003])),
+                    Attribute::Value(Value::I4s(vec![
+                        annotation::SPELLING_ERROR,
+                        annotation::DELETION,
+                        annotation::COMMENT,
+                    ])),
                 ),
                 (FONT_WEIGHT, Attribute::Value(Value::I4(700))),
                 (UNDERLINE_STYLE, Attribute::Value(Value::I4(7))),
@@ -371,11 +375,14 @@ mod tests {
             ..Format::default()
         };
         assert_eq!(format, expected);
-        let grammar = [(ANNOTATION_TYPES, Attribute::Value(Value::I4(60002)))];
+        let grammar = [(
+            ANNOTATION_TYPES,
+            Attribute::Value(Value::I4(annotation::GRAMMAR_ERROR)),
+        )];
         let format = read(&[FormatAttribute::GrammarErrors], &grammar);
         assert_eq!(format.grammar_error, Some(true));
         assert_eq!(format.spelling_error, None);
-        let past = [(STYLE_ID, Attribute::Value(Value::I4(70010)))];
+        let past = [(STYLE_ID, Attribute::Value(Value::I4(HEADING_1 + 9)))];
         assert_eq!(read(&[FormatAttribute::Headings], &past).heading, None);
     }
 
@@ -392,7 +399,10 @@ mod tests {
             };
             attributes.annotated()
         };
-        assert!(named(Value::I4s(vec![60001])) && named(Value::I4(60001)));
+        assert!(
+            named(Value::I4s(vec![annotation::SPELLING_ERROR]))
+                && named(Value::I4(annotation::SPELLING_ERROR))
+        );
         let none = [
             Value::I4s(Vec::new()),
             Value::I4(0),

@@ -8,6 +8,7 @@ use super::{BOX, FORM, WHOLE, always, at, msaa_ids, place_in, read_first, up_fro
 use crate::platform::{Ancestor, Condition, Field, TextField};
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Script, el};
+use crate::values::uia;
 use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -66,17 +67,21 @@ fn an_element_gone_after_its_cache_fill_answers_its_role() {
     let mut reader = Reader::new();
     let script = reader.script();
     let cache = [
-        UiaPropertyId(30003),
-        UiaPropertyId(30012),
+        uia::CONTROL_TYPE,
+        uia::CLASS_NAME,
         NATIVE_WINDOW,
-        UiaPropertyId(30086),
-        UiaPropertyId(30174),
+        uia::TOGGLE_STATE,
+        uia::IS_DIALOG,
     ];
     script.focused(&cache, Ok::<_, CallError>(el("notepad")));
     script.caches("notepad", NATIVE_WINDOW, &Value::I4(30));
-    script.caches("notepad", UiaPropertyId(30003), &Value::I4(50004));
-    script.caches("notepad", UiaPropertyId(30012), &Value::Absent);
-    script.caches("notepad", UiaPropertyId(30174), &Value::Absent);
+    script.caches(
+        "notepad",
+        uia::CONTROL_TYPE,
+        &Value::I4(uia::control_type::EDIT),
+    );
+    script.caches("notepad", uia::CLASS_NAME, &Value::Absent);
+    script.caches("notepad", uia::IS_DIALOG, &Value::Absent);
     place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), true);
     script.walk(
         el("notepad"),
@@ -371,7 +376,7 @@ fn below(
         script.walk(el(from), TreeStep::Parent, raw, cache, above);
         script.caches(parent, NATIVE_WINDOW, &Value::I4(34));
         let name = Value::Text((*parent).to_owned());
-        script.caches(parent, UiaPropertyId(30005), &name);
+        script.caches(parent, uia::NAME, &name);
         from = parent;
     }
     Subject::<CoreRef<UiaNode>>::window(pane).into()
@@ -423,11 +428,7 @@ fn a_walk_up_ends_with_the_node_it_is_at_or_after_its_most() {
     let mut reader = Reader::new();
     let start = below(reader.script(), &[], (&cache, &cache));
     let script = reader.script();
-    script.caches(
-        "pane",
-        UiaPropertyId(30005),
-        &Value::Text("pane".to_owned()),
-    );
+    script.caches("pane", uia::NAME, &Value::Text("pane".to_owned()));
     let outcomes = reader.ask(vec![Op::Ancestors(BatchStep::boxed(Ancestors::Raw {
         start,
         up: UpBy::Parent,

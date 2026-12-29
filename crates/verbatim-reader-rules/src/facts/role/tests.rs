@@ -152,7 +152,7 @@ fn a_terminal_control_is_a_terminal() {
         assert_eq!(
             one(
                 &[
-                    (uia::CONTROL_TYPE, Value::I4(50033)),
+                    (uia::CONTROL_TYPE, Value::I4(uia::control_type::PANE)),
                     (uia::CLASS_NAME, text(class))
                 ],
                 PropertyId::Role

@@ -9,6 +9,7 @@ mod objects;
 use crate::api_reads::{MsaaRead, MsaaRow, msaa};
 use crate::event_source::{Source as KindSource, source};
 use crate::facts::ObjectRule;
+use crate::values::uia;
 use verbatim_model::class::Class;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{PROPERTIES, PropertyId};
@@ -25,7 +26,6 @@ use verbatim_protocol::peer::{
     AppName, FromOutpost, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, ReaderNodeRef,
     Time, UiaProperty,
 };
-use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -315,8 +315,8 @@ pub(super) fn values(outcomes: &[StepOutcome]) -> String {
 fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.focused(&[UiaPropertyId(30020)], Ok::<_, CallError>(el("document")));
-    script.caches("document", UiaPropertyId(30020), &Value::I4(31));
+    script.focused(&[uia::NATIVE_WINDOW], Ok::<_, CallError>(el("document")));
+    script.caches("document", uia::NATIVE_WINDOW, &Value::I4(31));
     place(script, IN_EDIT, true);
     reader.fetches_fruit(false);
     let kept = reader.ask(vec![
@@ -441,18 +441,22 @@ fn no_event_kind_reads_its_sender_by_a_call() {
         }
         script
             .world()
-            .caches("sender", UiaPropertyId(30002), &Value::I4(8120));
+            .caches("sender", uia::PROCESS_ID, &Value::I4(8120));
         script
             .world()
-            .caches("sender", UiaPropertyId(30020), &Value::I4(31));
+            .caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
         script
             .world()
-            .caches("sender", UiaPropertyId(30000), &Value::I4s(vec![42, 1]));
+            .caches("sender", uia::RUNTIME_ID, &Value::I4s(vec![42, 1]));
         // A progress bar's change is heard of one with a range value.
         if kind == EventKind::UiaProgress {
             let world = script.world();
-            world.caches("sender", UiaPropertyId(30003), &Value::I4(50012));
-            world.caches("sender", UiaPropertyId(30047), &Value::R8(1.0));
+            world.caches(
+                "sender",
+                uia::CONTROL_TYPE,
+                &Value::I4(uia::control_type::PROGRESS_BAR),
+            );
+            world.caches("sender", uia::RANGE_VALUE, &Value::R8(1.0));
         }
         script.world().program(Pid::of::<8120>(), notepad());
         script.world().hung(WindowHandle::of::<31>(), false);

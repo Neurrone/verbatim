@@ -4,8 +4,8 @@ use crate::platform::{Access, CallError, Field, TextField, Value};
 use crate::scripted::{el, scripted};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{
-    COMBO_BOX, IS_VALUE_PATTERN_AVAILABLE, LIST, VALUE_VALUE, WINDOW, by_program, element, facts,
-    one, readings, shown, text,
+    COMBO_BOX, IS_VALUE_PATTERN_AVAILABLE, LIST, VALUE, WINDOW, by_program, element, facts, one,
+    readings, shown, text,
 };
 use crate::values::{ControlReads, Told, uia};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -107,25 +107,22 @@ fn a_combo_box_a_program_found_has_the_name_the_program_told() {
 #[test]
 fn a_value_is_the_value_patterns_else_the_range_rounded_and_none_for_explorers_items() {
     let value = |values: &[(UiaPropertyId, Value)]| {
-        let mut all = vec![
-            (VALUE_VALUE, Value::Absent),
-            (uia::RANGE_VALUE, Value::Absent),
-        ];
+        let mut all = vec![(VALUE, Value::Absent), (uia::RANGE_VALUE, Value::Absent)];
         all.extend_from_slice(values);
         one(&all, PropertyId::Value)
     };
-    assert_eq!(value(&[(VALUE_VALUE, text("50%"))]), Some(shown("50%")));
+    assert_eq!(value(&[(VALUE, text("50%"))]), Some(shown("50%")));
     let range = (uia::RANGE_VALUE, Value::R8(42.6));
     assert_eq!(value(std::slice::from_ref(&range)), Some(shown("43")));
     // An empty value is one, which NVDA's `is not None` finds
     // (`NVDAObjects/UIA/__init__.py` 2371), so the range is not said.
-    assert_eq!(value(&[(VALUE_VALUE, text("")), range]), Some(shown("")));
+    assert_eq!(value(&[(VALUE, text("")), range]), Some(shown("")));
     assert_eq!(value(&[]), None);
-    assert_eq!(value(&[(VALUE_VALUE, text(""))]), Some(shown("")));
+    assert_eq!(value(&[(VALUE, text(""))]), Some(shown("")));
     assert_eq!(
         value(&[
             (uia::CLASS_NAME, text("UIItem")),
-            (VALUE_VALUE, text("readme.txt"))
+            (VALUE, text("readme.txt"))
         ]),
         Some(shown("readme.txt")),
         "Core leaves out the value of an item of File Explorer"
@@ -140,7 +137,7 @@ fn a_range_value_not_finite_fails_alone_and_a_rounded_one_is_never_minus_zero() 
     let slider = |range: f64| {
         let mut script = element(&[
             (uia::NAME, text("Volume")),
-            (VALUE_VALUE, Value::Absent),
+            (VALUE, Value::Absent),
             (uia::RANGE_VALUE, Value::R8(range)),
         ]);
         readings(&mut script, &[PropertyId::Value, PropertyId::Name])
@@ -171,7 +168,7 @@ fn a_combo_box_with_no_value_pattern_has_its_selected_items_name() {
             (uia::CONTROL_TYPE, Value::I4(control_type)),
             (uia::CLASS_NAME, text(class)),
             (IS_VALUE_PATTERN_AVAILABLE, Value::Bool(value_pattern)),
-            (VALUE_VALUE, text("typed")),
+            (VALUE, text("typed")),
             (uia::RANGE_VALUE, Value::Absent),
         ]);
         let chooses =
@@ -221,7 +218,7 @@ fn a_progress_bars_value_is_its_range_as_a_percentage() {
                     uia::CONTROL_TYPE,
                     Value::I4(uia::control_type::PROGRESS_BAR),
                 ),
-                (VALUE_VALUE, text("busy")),
+                (VALUE, text("busy")),
                 (uia::RANGE_VALUE, range),
                 (uia::RANGE_MINIMUM, low),
                 (uia::RANGE_MAXIMUM, high),

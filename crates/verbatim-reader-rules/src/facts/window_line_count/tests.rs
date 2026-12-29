@@ -17,8 +17,8 @@ use verbatim_protocol::peer::{AppFailure, FailureCode, NodeRef, ReadSet};
 #[test]
 fn only_an_element_that_is_a_window_is_asked_the_lines_at_the_caret() {
     use verbatim_windows_calls::api::msaa::IntegerMessage::LineCount;
-    const PANE: i32 = 50033;
-    const DOCUMENT: i32 = 50030;
+    const PANE: i32 = uia::control_type::PANE;
+    const DOCUMENT: i32 = uia::control_type::DOCUMENT;
     let thread = facts("", true).thread;
     let native = i32::try_from(WINDOW.get()).expect("a small handle");
     let of = |control_type, has_text, native| {

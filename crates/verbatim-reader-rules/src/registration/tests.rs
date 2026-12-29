@@ -1,11 +1,13 @@
 //! The registration plan's calls, made through a replayed API whose source
 //! answers each registration call as a test says, and keeps the calls.
 
+use crate::values::uia;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::uia::numbers::event as uia_event;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
@@ -246,21 +248,40 @@ fn the_desktop_registers_its_root_then_its_focus_then_its_group() {
 #[test]
 fn the_desktops_registrations_are_nvdas() {
     let facts = [
-        30000, 30002, 30003, 30005, 30011, 30012, 30020, 30024, 30040, 30086, 30107, 30174,
+        uia::RUNTIME_ID,
+        uia::PROCESS_ID,
+        uia::CONTROL_TYPE,
+        uia::NAME,
+        uia::AUTOMATION_ID,
+        uia::CLASS_NAME,
+        uia::NATIVE_WINDOW,
+        uia::FRAMEWORK_ID,
+        uia::HAS_TEXT,
+        uia::TOGGLE_STATE,
+        uia::PROVIDER_DESCRIPTION,
+        uia::IS_DIALOG,
     ];
     let event = |event| Handled::Event {
         event,
         scope: TreeScope::Subtree,
     };
     let property = |property| Handled::Properties {
-        properties: vec![UiaPropertyId(property)],
+        properties: vec![property],
         scope: TreeScope::Subtree,
     };
     let scope = TreeScope::Subtree;
-    let expected: Vec<(EventKind, Handled, &[i32])> = vec![
-        (EventKind::UiaMenuOpened, event(20003), &[]),
-        (EventKind::UiaElementSelected, event(20012), &[]),
-        (EventKind::UiaWindowOpened, event(20016), &[]),
+    let expected: Vec<(EventKind, Handled, &[UiaPropertyId])> = vec![
+        (EventKind::UiaMenuOpened, event(uia_event::MENU_OPENED), &[]),
+        (
+            EventKind::UiaElementSelected,
+            event(uia_event::ELEMENT_SELECTED),
+            &[],
+        ),
+        (
+            EventKind::UiaWindowOpened,
+            event(uia_event::WINDOW_OPENED),
+            &[],
+        ),
         (
             EventKind::UiaNotification,
             Handled::Notification { scope },
@@ -268,20 +289,66 @@ fn the_desktops_registrations_are_nvdas() {
         ),
         (
             EventKind::UiaProgress,
-            property(30047),
-            &[30001, 30022, 30047, 30049, 30050],
+            property(uia::RANGE_VALUE),
+            &[
+                uia::BOUNDING_RECTANGLE,
+                uia::IS_OFFSCREEN,
+                uia::RANGE_VALUE,
+                uia::RANGE_MINIMUM,
+                uia::RANGE_MAXIMUM,
+            ],
         ),
-        (EventKind::UiaSelectionAdded, event(20010), &[]),
-        (EventKind::UiaSelectionRemoved, event(20011), &[]),
-        (EventKind::UiaLiveRegionChanged, event(20024), &[30135]),
-        (EventKind::UiaToolTipOpened, event(20000), &[]),
-        (EventKind::UiaSystemAlert, event(20023), &[]),
-        (EventKind::UiaLayoutInvalidated, event(20008), &[]),
-        (EventKind::UiaDragStarted, event(20026), &[]),
-        (EventKind::UiaDragCancelled, event(20027), &[]),
-        (EventKind::UiaDragCompleted, event(20028), &[]),
-        (EventKind::UiaDragEffect, property(30139), &[30139]),
-        (EventKind::UiaDropTargetEffect, property(30142), &[30142]),
+        (
+            EventKind::UiaSelectionAdded,
+            event(uia_event::ADDED_TO_SELECTION),
+            &[],
+        ),
+        (
+            EventKind::UiaSelectionRemoved,
+            event(uia_event::REMOVED_FROM_SELECTION),
+            &[],
+        ),
+        (
+            EventKind::UiaLiveRegionChanged,
+            event(uia_event::LIVE_REGION_CHANGED),
+            &[uia::LIVE_SETTING],
+        ),
+        (
+            EventKind::UiaToolTipOpened,
+            event(uia_event::TOOL_TIP_OPENED),
+            &[],
+        ),
+        (
+            EventKind::UiaSystemAlert,
+            event(uia_event::SYSTEM_ALERT),
+            &[],
+        ),
+        (
+            EventKind::UiaLayoutInvalidated,
+            event(uia_event::LAYOUT_INVALIDATED),
+            &[],
+        ),
+        (EventKind::UiaDragStarted, event(uia_event::DRAG_START), &[]),
+        (
+            EventKind::UiaDragCancelled,
+            event(uia_event::DRAG_CANCEL),
+            &[],
+        ),
+        (
+            EventKind::UiaDragCompleted,
+            event(uia_event::DRAG_COMPLETE),
+            &[],
+        ),
+        (
+            EventKind::UiaDragEffect,
+            property(uia::DRAG_DROP_EFFECT),
+            &[uia::DRAG_DROP_EFFECT],
+        ),
+        (
+            EventKind::UiaDropTargetEffect,
+            property(uia::DROP_TARGET_EFFECT),
+            &[uia::DROP_TARGET_EFFECT],
+        ),
         (
             EventKind::UiaActiveTextPosition,
             Handled::ActiveTextPosition { scope },
@@ -299,7 +366,7 @@ fn the_desktops_registrations_are_nvdas() {
     let parts: Vec<_> = desktop_parts()
         .into_iter()
         .map(|part| {
-            let cache = part.cache.iter().map(|id| id.0).collect();
+            let cache = part.cache;
             (part.kind, part.handled, cache)
         })
         .collect();

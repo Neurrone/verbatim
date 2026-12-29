@@ -437,7 +437,10 @@ fn more_than_one_selectable_item_a_comment_and_a_drag_are_states() {
         ),
         (
             uia::ANNOTATION_TYPES,
-            Value::I4s(vec![60001, 60003]),
+            Value::I4s(vec![
+                uia::annotation::SPELLING_ERROR,
+                uia::annotation::COMMENT,
+            ]),
             State::HasComment,
         ),
         (uia::IS_GRABBED, Value::Bool(true), State::Dragging),
@@ -445,7 +448,10 @@ fn more_than_one_selectable_item_a_comment_and_a_drag_are_states() {
         assert_eq!(read(property, value), Some(states(&[state])));
         assert_eq!(read(property, Value::Absent), Some(states(&[])));
     }
-    for none in [Value::I4s(Vec::new()), Value::I4s(vec![60001])] {
+    for none in [
+        Value::I4s(Vec::new()),
+        Value::I4s(vec![uia::annotation::SPELLING_ERROR]),
+    ] {
         assert_eq!(read(uia::ANNOTATION_TYPES, none), Some(states(&[])));
     }
     for property in [uia::CAN_SELECT_MULTIPLE, uia::IS_GRABBED] {

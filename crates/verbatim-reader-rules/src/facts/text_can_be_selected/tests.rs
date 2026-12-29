@@ -14,9 +14,9 @@ use verbatim_protocol::peer::AppFailure;
 /// call no longer finds has no text to select.
 #[test]
 fn text_is_asked_for_its_selection_only_where_the_role_does_not_say() {
-    const TEXT: i32 = 50020;
-    const EDIT: i32 = 50004;
-    const DOCUMENT: i32 = 50030;
+    const TEXT: i32 = uia::control_type::TEXT;
+    const EDIT: i32 = uia::control_type::EDIT;
+    const DOCUMENT: i32 = uia::control_type::DOCUMENT;
     let of = |control_type, has_text| {
         element(&[
             (uia::HAS_TEXT, Value::Bool(has_text)),

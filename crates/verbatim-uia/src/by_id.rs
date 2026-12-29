@@ -452,9 +452,9 @@ mod tests {
     use crate::Uia;
     use verbatim_win32::threads::Mta;
 
-    const NAME: i32 = 30005;
-    const NATIVE_WINDOW: i32 = 30020;
-    const IS_ENABLED: i32 = 30010;
+    const NAME: i32 = verbatim_windows_calls::api::uia::numbers::property::NAME.0;
+    const NATIVE_WINDOW: i32 = verbatim_windows_calls::api::uia::numbers::property::NATIVE_WINDOW.0;
+    const IS_ENABLED: i32 = verbatim_windows_calls::api::uia::numbers::property::IS_ENABLED.0;
 
     /// A program's element is read only with what the program told it lacks,
     /// neither more nor less, and then says that it lacks it.

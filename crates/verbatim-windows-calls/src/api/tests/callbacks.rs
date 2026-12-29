@@ -7,7 +7,7 @@ use crate::api::callback::{
     Handled, MsaaCallback, ReplayedSink, Route, TreeScope, UiaCallback, UiaEventApi, UiaSink,
     WinEventApi, WinEventSink,
 };
-use crate::api::uia::UiaPropertyId;
+use crate::api::uia::numbers::property;
 use crate::api::{Recorded, Replayed};
 
 thread_local! {
@@ -189,7 +189,7 @@ impl UiaEventApi for Fake {
 /// The handler of a follow's name changes, for the handler tests.
 fn names() -> Handled {
     Handled::Properties {
-        properties: vec![UiaPropertyId(30005)],
+        properties: vec![property::NAME],
         scope: TreeScope::Element,
     }
 }
@@ -359,7 +359,7 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
     );
     let property = UiaCallback::Property {
         sender: "button".to_owned(),
-        property: UiaPropertyId(30005),
+        property: property::NAME,
         value: crate::raw::Raw::Bool(true),
     };
     UIA_SINKS.with(|sinks| sinks.borrow()[0].deliver(property));
@@ -375,7 +375,7 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
         [(
             UiaCallback::Property {
                 sender: (),
-                property: UiaPropertyId(30005),
+                property: property::NAME,
                 value: crate::raw::Raw::Bool(true),
             },
             sender,
