@@ -10,7 +10,7 @@ use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, OutputDevice, Pid, Trace
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::{
-    AppName, FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber,
+    FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
@@ -52,9 +52,9 @@ pub enum Input {
     /// A child's process could not be started: its launch's ticket, given
     /// back.
     LaunchFailed(LaunchTicket),
-    /// A program was opened for its outpost: its run, as read, with its name
-    /// and its integrity level.
-    Opened(PeerGeneration, ProcessRun, AppName, Integrity),
+    /// A program was opened for its outpost: its run, as read, with its
+    /// integrity level.
+    Opened(PeerGeneration, ProcessRun, Integrity),
     /// A program could not be opened for its outpost, for this reason.
     Unopened(PeerGeneration, Unopened),
     /// A child's process exited, for this reason.

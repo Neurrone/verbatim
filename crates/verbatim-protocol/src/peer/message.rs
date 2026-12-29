@@ -351,7 +351,7 @@ pub enum ToAssignedOutpost {
     Cancel(Cancel),
     /// The held view alone, once Core has stepped a reader's whole window.
     HeldView(HeldView),
-    /// The rules for its program, whole, by which it reads each request
+    /// The rules on windows, whole, by which it reads each request
     /// written after this. It answers nothing, since the pipe keeps that order.
     Rules(WindowRules),
     /// To start or stop recording.
@@ -441,7 +441,7 @@ impl Follow {
 pub struct Assignment {
     /// The run, which the outpost opens and checks.
     pub program: ProcessRun,
-    /// The rules for that program, those in force as Core writes this.
+    /// The rules on windows, those in force as Core writes this.
     pub rules: WindowRules,
 }
 

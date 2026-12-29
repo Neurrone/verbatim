@@ -183,7 +183,7 @@ impl Unheld {
 }
 
 /// The file name of the program an outpost holds as `held`, read once for
-/// its log; one Windows does not give is [`windows::ExeName::Unread`].
+/// its log and as the program's name; one Windows does not give is [`windows::ExeName::Unread`].
 ///
 /// # Errors
 ///

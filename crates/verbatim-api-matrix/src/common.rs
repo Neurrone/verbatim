@@ -315,6 +315,7 @@ pub fn hung_after(
             batch(all),
             verbatim_protocol::peer::fixtures::TRACE,
             crate::common::rules::held_rules(),
+            verbatim_reader_rules::run::AnswerPrograms::default(),
         ))
     });
     let Outcome::Abandoned(run) = outcome else {
@@ -390,6 +391,7 @@ pub fn abandoned(
         batch(steps),
         verbatim_protocol::peer::fixtures::TRACE,
         crate::common::rules::held_rules(),
+        verbatim_reader_rules::run::AnswerPrograms::default(),
     ))) {
         Outcome::Ran(run) => run.finish(),
         other @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
@@ -660,6 +662,7 @@ pub fn follow_as(node: &ReaderNodeRef, number: u64) -> Job {
         request(number),
         follow,
         verbatim_protocol::peer::fixtures::TRACE,
+        verbatim_reader_rules::run::AnswerPrograms::default(),
     )))
 }
 

@@ -170,10 +170,7 @@ fn app() -> Program {
 
 /// An opening of process 7 that found it running at this level.
 fn running(integrity: Option<u32>) -> RunOpened {
-    RunOpened::Running {
-        integrity,
-        name: AppName::of("app7"),
-    }
+    RunOpened::Running { integrity }
 }
 
 /// An opening finds the run asked for running with its level, and tells
@@ -230,18 +227,8 @@ fn an_opening_is_the_reducers_input() {
         .map(input),
         [
             Input::Unopened(generation, Unopened::Ignored),
-            Input::Opened(
-                generation,
-                run(70),
-                AppName::of("app7"),
-                Integrity::Level(0x2000)
-            ),
-            Input::Opened(
-                generation,
-                run(70),
-                AppName::of("app7"),
-                Integrity::Unreadable
-            ),
+            Input::Opened(generation, run(70), Integrity::Level(0x2000)),
+            Input::Opened(generation, run(70), Integrity::Unreadable),
             Input::Unopened(generation, Unopened::Gone),
             Input::Unopened(generation, Unopened::Refused),
             Input::Unopened(generation, Unopened::Failed),

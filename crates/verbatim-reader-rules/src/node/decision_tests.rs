@@ -27,7 +27,7 @@ fn a_consoles_provider_is_used_only_when_it_reports_formatting() {
     use verbatim_windows_calls::api::uia::{ConditionValue, TreeStep};
     use verbatim_windows_calls::utf16::Utf16;
 
-    use super::{AUTOMATION_ID_TEXT_AREA, AnswerPrograms, FONT_NAME, probe};
+    use super::{AUTOMATION_ID_TEXT_AREA, FONT_NAME, probe};
     use crate::platform::{CallError, Condition, GoneBy, WindowNow};
     use crate::scripted::{Scripted, el, scripted, scripted_listener, window_now};
 
@@ -43,6 +43,7 @@ fn a_consoles_provider_is_used_only_when_it_reports_formatting() {
         script.now(Time(0));
         script.provider(console, Ok::<_, CallError>(ProviderAnswer::Provider));
         script.window(console, facts.clone());
+        script.program(Pid::of::<71>(), None);
     };
     let text_area = Condition::Property(
         crate::values::uia::AUTOMATION_ID,
@@ -58,7 +59,7 @@ fn a_consoles_provider_is_used_only_when_it_reports_formatting() {
         script.attribute(el("range"), FONT_NAME, Ok::<_, CallError>(font));
     };
     let answer = |platform: &mut Scripted| {
-        let seen = platform.seen_window(&mut AnswerPrograms::default(), console);
+        let seen = platform.seen_window(console);
         let seen = seen.expect("judged").expect("a window");
         probe(platform, &seen).expect("a probe").answer
     };

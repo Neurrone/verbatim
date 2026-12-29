@@ -1,10 +1,11 @@
 //! The rules as Core sends them to a reader, each generation whole.
 
 use std::num::NonZeroU64;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::applications::Applications;
+use crate::applications::{Applications, ProgramName};
 use crate::early::EarlyRefusal;
 use crate::ids::{ModuleName, RuleId};
 use crate::rule::WindowRule;
@@ -106,7 +107,7 @@ pub struct Named<R> {
     pub rule: R,
 }
 
-/// A rule for a reader that judges for every program.
+/// A rule with the programs it is for, since a reader meets windows of any.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForPrograms<R> {
     /// The programs of its module.
@@ -115,22 +116,34 @@ pub struct ForPrograms<R> {
     pub rule: Named<R>,
 }
 
-/// What an outpost judges by: the window rules for its program.
+/// The rules on windows, of which every reader is sent the same: each window
+/// is judged by those of the program that owns it, whichever process reads it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowRules {
     /// Which loading they are of.
     pub generation: RulesGeneration,
-    /// The rules.
-    pub rules: Vec<Named<WindowRule>>,
+    /// The rules, in the order they are tried.
+    pub rules: Vec<ForPrograms<WindowRule>>,
+}
+
+impl WindowRules {
+    /// The rules on a window of the program `name`, in their order: those for
+    /// every program alone where it is `None`.
+    pub fn of<'r>(
+        &'r self,
+        name: Option<&'r ProgramName>,
+    ) -> impl Iterator<Item = &'r WindowRule> + Clone {
+        let rules = self.rules.iter();
+        let rules = rules.filter(move |rule| rule.programs.include(name));
+        rules.map(|rule| &rule.rule.rule)
+    }
 }
 
 /// What the listener judges by.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListenerRules {
-    /// Which loading they are of.
-    pub generation: RulesGeneration,
-    /// Every window rule.
-    pub windows: Vec<ForPrograms<WindowRule>>,
+    /// The rules on windows, which name the loading that all of these are of.
+    pub windows: Arc<WindowRules>,
     /// The built-in refusals it judges as it hears an event.
     pub refusals: Vec<ForPrograms<EarlyRefusal>>,
 }

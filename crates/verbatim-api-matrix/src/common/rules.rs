@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use verbatim_extension_rules::{Supported, load};
-use verbatim_rule_types::{ModuleName, Named, Origin, RulesGeneration, WindowRules};
+use verbatim_rule_types::{ForPrograms, ModuleName, Named, Origin, RulesGeneration, WindowRules};
 
 const STANDARD_CONTROLS: &str = r#"
 applications = "any"
@@ -24,10 +24,14 @@ pub fn held_rules() -> Arc<WindowRules> {
         &Supported::whole_format(),
     )
     .expect("the matrix's module loads");
-    let rules = module.window_rules.into_iter().map(|rule| Named {
-        module: ModuleName::new("Matrix").expect("a module's name"),
-        id: rule.id,
-        rule: rule.rule,
+    let programs = module.applications;
+    let rules = module.window_rules.into_iter().map(|rule| ForPrograms {
+        programs: programs.clone(),
+        rule: Named {
+            module: ModuleName::new("Matrix").expect("a module's name"),
+            id: rule.id,
+            rule: rule.rule,
+        },
     });
     Arc::new(WindowRules {
         generation: RulesGeneration::FIRST,

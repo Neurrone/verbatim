@@ -14,10 +14,10 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
 use verbatim_protocol::peer::walk::Ancestors;
 use verbatim_protocol::peer::{
-    AppName, Ask, FromListener, FromOutpost, HeldView, ListenerAsk, ListenerResult, NamesIds,
-    NodeRef, NodeWindow, Outcome, OutpostAsk, OutpostResult, PeerGeneration, Plan, ProcessKey,
-    ProcessRun, ProgramOf, PropertySet as _, RequestNumber, ServedBy, ToAssignedOutpost,
-    ToListener, ToUnassignedOutpost, ToUnstartedListener,
+    Ask, FromListener, FromOutpost, HeldView, ListenerAsk, ListenerResult, NamesIds, NodeRef,
+    NodeWindow, Outcome, OutpostAsk, OutpostResult, PeerGeneration, Plan, ProcessKey, ProcessRun,
+    ProgramOf, PropertySet as _, RequestNumber, ServedBy, ToAssignedOutpost, ToListener,
+    ToUnassignedOutpost, ToUnstartedListener,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 use verbatim_rule_types::{ListenerRules, WindowRules};
@@ -25,7 +25,7 @@ use verbatim_rule_types::{ListenerRules, WindowRules};
 use verbatim_settings::dialog::{ChangeNumber, Problem, ToDialog, WaitingKeep};
 
 use super::inputs::{reasons, vitals, watched};
-use super::rig::{Did, Rig, Synthesizer, named, number, stray};
+use super::rig::{Did, Rig, Synthesizer, number, stray};
 use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
 use crate::probe::{self, Job};
 use crate::{
@@ -292,7 +292,11 @@ impl Rig {
             | ToChild::Assigned(ToAssignedOutpost::HeldView(_))
             | ToChild::Unassigned(ToUnassignedOutpost::Handled(_)) => format!("held view {peer}"),
             ToChild::Unassigned(ToUnassignedOutpost::Assign(assigned)) => {
-                let rules = assigned.rules.rules.iter().map(|rule| rule.id.as_str());
+                let rules = assigned
+                    .rules
+                    .rules
+                    .iter()
+                    .map(|rule| rule.rule.id.as_str());
                 let rules: Vec<_> = rules
                     .filter(|id| !id.starts_with(super::rig::IS_THE_RIGS))
                     .collect();
@@ -306,13 +310,16 @@ impl Rig {
             ToChild::Listener(ToListener::Exited(run)) => {
                 format!("exited {peer} {}", run.pid.get())
             }
-            ToChild::Listener(ToListener::Rules(ListenerRules { generation, .. }))
-            | ToChild::Assigned(ToAssignedOutpost::Rules(WindowRules { generation, .. })) => {
+            ToChild::Listener(ToListener::Rules(ListenerRules { windows, .. })) => {
+                self.rules.insert(to, windows.generation);
+                format!("rules {} {peer}", windows.generation)
+            }
+            ToChild::Assigned(ToAssignedOutpost::Rules(WindowRules { generation, .. })) => {
                 self.rules.insert(to, generation);
                 format!("rules {generation} {peer}")
             }
             ToChild::UnstartedListener(ToUnstartedListener::Rules(rules)) => {
-                let before = self.rules.insert(to, rules.generation);
+                let before = self.rules.insert(to, rules.windows.generation);
                 assert_eq!(before, None, "{peer} was told its rules twice");
                 return None;
             }
@@ -457,12 +464,7 @@ impl Rig {
         } else {
             let level = self.levels.get(&run.pid.get());
             let level = level.copied().unwrap_or(Integrity::Level(INTEGRITY));
-            let name = if self.nameless.contains(&run.pid.get()) {
-                AppName::NotRead
-            } else {
-                named(ProcessKey::Run(run)).name
-            };
-            Input::Opened(generation, run, name, level)
+            Input::Opened(generation, run, level)
         };
         self.shell.push_back(opened);
         format!("open {}", run.pid.get())
@@ -566,7 +568,6 @@ pub(super) fn decision(decision: &Decision) -> String {
         Decision::NotOpened(peer, by, why) => {
             format!("not opened {} {} {why:?}", peer_name(peer), generation(by))
         }
-        Decision::Unnamed(program) => format!("unnamed {}", program.pid().get()),
         Decision::Exited(by, end) => format!("exited {} {end:?}", generation(by)),
         Decision::ManyHeld(by, count) => format!("many held {} {count}", generation(by)),
         Decision::Refused(why) => format!("refused {why:?}"),

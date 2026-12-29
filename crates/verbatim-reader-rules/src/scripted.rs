@@ -36,7 +36,7 @@ use serde::Serialize;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::HeldIds;
-use verbatim_protocol::peer::{FailureCode, Time};
+use verbatim_protocol::peer::{AppName, FailureCode, ProcessKey, ProcessRun, Program, Time};
 use verbatim_windows_calls::api::msaa::{Ia2Call, MsaaCall, Reached};
 use verbatim_windows_calls::api::uia::UiaCall;
 use verbatim_windows_calls::api::{Call, Replayed, Source, WindowsCall};
@@ -45,12 +45,12 @@ use verbatim_windows_calls::object::{ObjectId, ThreadNo};
 use verbatim_windows_calls::raw::{F64Bits, Raw, RawAnswer};
 use verbatim_windows_calls::utf16::Utf16;
 
+use crate::node::AnswerPrograms;
 pub(crate) use crate::platform::ReplayMayBlock as MayBlock;
 use crate::platform::{
     Call as Answer, CallError, Condition, GoneBy, MsaaObject, Platform, ReadsBy, Runs, TextLength,
     Value,
 };
-use crate::run::HeldRules;
 
 thread_local! {
     /// The names a test's thread has used, in order: each name's id is its
@@ -107,6 +107,17 @@ pub(crate) fn most(count: usize) -> TextLength {
 /// The APIs a logic test's platform runs over.
 pub(crate) type Apis = Replayed<Script>;
 
+/// The program of [`window_now`]'s window, known as an answer that has placed it
+/// knows it: a read of one fact alone is of a window placed already.
+fn of_the_window() -> AnswerPrograms {
+    let pid = window_now().program;
+    let program = Program {
+        key: ProcessKey::Run(ProcessRun { pid, created: 1 }),
+        name: AppName::of("notepad"),
+    };
+    AnswerPrograms::seeded(pid, Some(program))
+}
+
 /// A platform over a scripted world.
 pub(crate) type Scripted = Platform<Apis>;
 
@@ -118,14 +129,14 @@ pub(crate) fn scripted() -> Scripted {
 /// A platform over a world with nothing in it, reading as `reads` says.
 pub(crate) fn scripted_reading(reads: ReadsBy) -> Scripted {
     let mut platform = Platform::new(Replayed::new(Script::new()), Runs::Outpost(reads));
-    platform.judge_by(HeldRules::Outpost(rules::outpost_rules()));
+    platform.judge_by(rules::rules(), of_the_window());
     platform
 }
 
 /// The listener's platform over a world with nothing in it.
 pub(crate) fn scripted_listener() -> Scripted {
     let mut platform = Platform::new(Replayed::new(Script::new()), Runs::Listener);
-    platform.judge_by(HeldRules::Listener(rules::listener_rules()));
+    platform.judge_by(rules::rules(), of_the_window());
     platform
 }
 

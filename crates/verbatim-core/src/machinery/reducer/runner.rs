@@ -26,7 +26,7 @@ use crate::machinery::reads::Reads;
 use crate::machinery::started::Started;
 use crate::machinery::thing::{Reader, Thing};
 use crate::machinery::tickets::{Timed, after};
-use crate::machinery::work::{ShellWork, Work, WorkAnswered, WorkDone};
+use crate::machinery::work::{ShellWork, Work, WorkAnswered};
 
 /// How many calls jobs may make in one step before the `sim` build takes it for
 /// endless.
@@ -416,10 +416,6 @@ impl Shared {
         });
         match taken {
             Some((deliver, trace, counted)) => {
-                let named = done.iter().flat_map(WorkDone::programs);
-                for program in named {
-                    self.learn(program);
-                }
                 deliver(done.ok_or(WorkFailed::NotStarted));
                 self.spoiled(trace, counted);
             }

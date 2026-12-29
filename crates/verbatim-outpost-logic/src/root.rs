@@ -8,7 +8,7 @@ use std::fmt::Debug;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{
-    Assignment, FromOutpost, Time, ToAssignedOutpost, ToUnassignedOutpost,
+    AppName, Assignment, FromOutpost, Time, ToAssignedOutpost, ToUnassignedOutpost,
 };
 use verbatim_reader_rules::answers::{Unheld, held_exe, hold_run};
 use verbatim_reader_rules::reader::Effect;
@@ -72,12 +72,12 @@ impl<E: Clone + Debug, A: ProcessApi> OutpostRoot<E, A> {
 
 /// Holds the run `assignment` names through `api`, or ends the outpost
 /// before it answers anything, as [`Unheld::stop`] says. Its log then names
-/// the program, by its executable too: a name Windows does not give is said
-/// to be unread, and ends nothing.
+/// the program, by its executable too, whose name is the program's to the rules:
+/// one Windows does not give is said to be unread, and ends nothing.
 fn hold<A: ProcessApi + Witnessed>(
     api: &mut A,
     assignment: &Assignment,
-) -> Result<A::Process, Stop> {
+) -> Result<(A::Process, AppName), Stop> {
     let program = assignment.program;
     let held = hold_run(api, program).map_err(|unheld| {
         if unheld != Unheld::Gone {
@@ -98,7 +98,7 @@ fn hold<A: ProcessApi + Witnessed>(
         "{}",
         log::ASSIGNED
     );
-    Ok(held)
+    Ok((held, exe.app_name()))
 }
 
 /// Its part: the outpost's state with its outbox's data, each element and

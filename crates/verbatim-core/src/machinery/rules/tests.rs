@@ -89,10 +89,10 @@ fn a_generation_the_listener_uses_no_more_goes() {
 fn the_listener_is_sent_the_rules_it_judges() {
     let mut rules = Generations::first(BTreeMap::new());
     let sent = rules.newest().listener_rules();
-    assert_eq!((sent.windows.len(), sent.refusals.len()), (0, 0));
+    assert_eq!((sent.windows.rules.len(), sent.refusals.len()), (0, 0));
     let sent = rules.begin(modules("word")).expect("a second");
     let sent = sent.listener_rules();
-    assert_eq!(sent.generation.get(), 2);
+    assert_eq!(sent.windows.generation.get(), 2);
     let [early] = sent.refusals.as_slice() else {
         panic!("one refusal: {:?}", sent.refusals);
     };

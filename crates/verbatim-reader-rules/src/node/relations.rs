@@ -453,7 +453,7 @@ impl<P: Apis> Finder<'_, P> {
         let judged = if hung {
             None
         } else {
-            judged(self.platform, self.reads, window)?
+            judged(self.platform, window)?
         };
         let by_rules = judged.as_ref().and_then(|(_, backend)| *backend);
         Ok(match api_of(window, hung, by_rules, crossing.verdicts) {

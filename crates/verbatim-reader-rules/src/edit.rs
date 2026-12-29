@@ -31,7 +31,7 @@ mod offsets;
 mod tests;
 
 use verbatim_model::{EditSelection, State, WindowHandle};
-use verbatim_protocol::peer::{AppFailure, ProgramOf};
+use verbatim_protocol::peer::AppFailure;
 use verbatim_rule_matcher::SeenClass;
 
 use self::offsets::{CodePoints, find_end_of_line, find_end_of_word, find_start_of_line};
@@ -55,11 +55,7 @@ pub(crate) fn answers<P: Apis>(platform: &mut Platform<P>, node: &Node<P>) -> Ca
     if object.is_ia2() {
         return Ok(false);
     }
-    let name = match &node.window.program {
-        ProgramOf::Owner(program) => program.name.read(),
-        ProgramOf::Unreadable | ProgramOf::NotRead => None,
-    };
-    let class = platform.seen_class(real, name)?;
+    let class = platform.seen_class(real, node.window.program.name())?;
     is_edit(platform, object, &class)
 }
 

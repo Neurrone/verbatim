@@ -100,7 +100,7 @@ impl<P: Apis> Segment<'_, P> {
         let half = |Time(due): Time| Time(began.midpoint(due.max(began)));
         let half = self.run.deadline.map(half);
         let element = &text_of(platform, node)?.element.clone();
-        let mut walk = self.walk_of(platform, node, element, half, step)?;
+        let mut walk = Self::walk_of(platform, node, element, half, step)?;
         let mut units = text.units.into_iter();
         let first = units.next().ok_or(Unanswered::Failed(Failure::NoUnit))?;
         let bytes = first.text.len();

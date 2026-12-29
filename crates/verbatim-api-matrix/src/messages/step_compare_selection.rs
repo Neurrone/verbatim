@@ -127,6 +127,7 @@ fn hang() {
             batch(steps),
             TRACE,
             crate::common::rules::held_rules(),
+            verbatim_reader_rules::run::AnswerPrograms::default(),
         ))
     };
     let (held, outcome) = abandoned(&mut app, Child::Notes, |run, _| {

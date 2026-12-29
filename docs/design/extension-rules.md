@@ -494,22 +494,22 @@ Rules are reloaded while Verbatim runs, and Core and the readers change over at 
 - Core keeps an old generation until the listener says every check begun under it has ended. As a listener that replaces another is given its first rules, Core drops all but the newest. A hung application's check can hold one longer, which costs only memory.
 - A control rule, a `redirect-focus`, a `silent` and a `silent-in-speech`, judged at an event's turn or when a control is read, use the generation in force then.
 - Core judges the window of an event by the event's own generation, and a window no event brought, or a control as it is read, by the one in force (Claude, 2026-12-29).
-- The listener and Core judge a window by the rules for the program that owns it, not the one that serves it: a console's client, not its console host. Core takes its name from what was read with the window, by which the listener judged it too, and never from its own record of names, since the two could differ (Claude, 2026-12-29). An element told of with no owner named is judged by the rules for every program alone.
+- **Whose rules.** The listener, each outpost and Core judge a window by the rules for the program that owns it, whichever process serves or reads it: a console by its client's, not its console host's, and a child window of another program inside an application by that program's, as NVDA asks the module of the window's own process (`UIAHandler/__init__.py`, `_isUIAWindowHelper`) (Claude, 2026-12-29). So every reader is sent the same rules on windows, each with its programs, and is told of none that they are its own. An element told of with no owner named is judged by the rules for every program alone.
+- **The owner's name** is read with the window, and Core takes it from what named the window, by which the reader judged it too; it keeps no record of names, since the two could differ (Claude, 2026-12-29). A reader reads each program once in an answer, and begins with what it knows: an outpost its own program, whose name it reads as it takes hold of it; an event's check the event's program; and a run on a kept element the program that the element's window is of. So the rules add a read only for a window of another program, which an answer that places the window reads anyway.
 - An outpost's read that is running as the rules change ends under the generation it began with (Dickson, 2026-12-28).
 
 **What is sent** (Dickson, 2026-12-29), already parsed and checked, each rule with its module and id, for the log. The types are `crates/verbatim-rule-types`'. A type with a checked constructor decodes through it; what no type says, such as that a rule's facts suit its backend, only the parser checks. An `EarlyRefusal` holds only facts the listener has:
 
 ```rust
-struct WindowRules   { generation: RulesGeneration, rules: Vec<Named<WindowRule>> }
-struct ListenerRules { generation: RulesGeneration,
-                       windows: Vec<ForPrograms<WindowRule>>, refusals: Vec<ForPrograms<EarlyRefusal>> }
+struct WindowRules   { generation: RulesGeneration, rules: Vec<ForPrograms<WindowRule>> }
+struct ListenerRules { windows: Arc<WindowRules>, refusals: Vec<ForPrograms<EarlyRefusal>> }
 struct Named<R>       { module: ModuleName, id: RuleId, rule: R }
 struct ForPrograms<R> { programs: Applications, rule: Named<R> }
 ```
 
 - *Core to the listener:* `ListenerRules`, every window rule and the early refusals: the built-in `refuse` rules judged before Core is told of an event ("When each rule is judged"). A listener that has not started, a replaced one included, has a type of message of its own, `ToUnstartedListener`, with `Rules` and `Recording` alone, so that it cannot listen before it has rules. `ToListener::Rules` brings them at each reload.
-- *Core to an outpost:* `WindowRules`, those for its program. It goes in the `Assignment` that gives the outpost its program, and as `ToAssignedOutpost::Rules` at each reload. An outpost with no program holds no rules.
-- *The listener to Core:* `Event { rules: RulesGeneration, tell }`, the generation each event was judged by; `RulesInUse { newest, oldest }`, the generation it now uses and the oldest that an unfinished check still uses, when either changes, but not for its first rules, which Core chose; and `Process(Program)`, which gains the program's name, so that Core can choose an outpost's rules before it has a program. The reads of Core's own shell bring the name too, and so does its opening of a program for an outpost, since a program that only an outpost's answer named has brought none.
+- *Core to an outpost:* `WindowRules`, the same as the listener's. It goes in the `Assignment` that gives the outpost its program, and as `ToAssignedOutpost::Rules` at each reload. An outpost with no program holds no rules.
+- *The listener to Core:* `Event { rules: RulesGeneration, tell }`, the generation each event was judged by; `RulesInUse { newest, oldest }`, the generation it now uses and the oldest that an unfinished check still uses, when either changes, but not for its first rules, which Core chose; and each window it names carries the program that owns it, with its name, by which Core judges it.
 - *An outpost to Core:* nothing. A pipe keeps order, so whatever Core asks an outpost after its `Rules` is read under them.
 
 Everything else stays in Core: names, roles, states, silence, and every other judgement of a focus.

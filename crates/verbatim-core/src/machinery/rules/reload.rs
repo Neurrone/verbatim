@@ -344,7 +344,7 @@ impl Shared {
             if self.core.links.linked(outpost).is_none() {
                 continue;
             }
-            let rules = ToAssignedOutpost::Rules(self.rules_for(run));
+            let rules = ToAssignedOutpost::Rules(begun.window_rules());
             if let Some((_, _, open)) = self.core.links.sending(outpost) {
                 open.send(&mut self.effects, ToChild::Assigned(rules), None);
             }

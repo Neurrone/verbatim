@@ -134,7 +134,7 @@ impl<E: Debug> Role<E> for FromListener {
     }
 
     fn judged_by(check: &Self::Job) -> Option<RulesGeneration> {
-        Some(check.rules.generation)
+        Some(check.rules.windows.generation)
     }
 
     fn trace(check: &Self::Job) -> TraceId {
@@ -226,7 +226,7 @@ impl<E: Debug> Role<E> for FromOutpost {
         E: Clone,
     {
         match job {
-            OutpostJob::Open(opening) => Outcome::Own(worker.open(&opening, names)),
+            OutpostJob::Open(opening) => Outcome::Own(worker.open(opening, names)),
         }
     }
 

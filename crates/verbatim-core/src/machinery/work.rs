@@ -319,34 +319,6 @@ pub enum WindowRead {
     Gone,
 }
 
-impl WorkDone {
-    /// The programs it names, which Core learns as it arrives.
-    pub(crate) fn programs(&self) -> Vec<&Program> {
-        match self {
-            Self::Acceptance(windows) => {
-                let named = windows.iter().filter_map(|(_, read)| match read {
-                    WindowRead::Found { program, .. } | WindowRead::Hung { program, .. } => {
-                        Some(program)
-                    }
-                    WindowRead::Ignored | WindowRead::Unserved | WindowRead::Gone => None,
-                });
-                named.collect()
-            }
-            Self::FocusWindow(FocusWindowRead::Program { program, .. }) => vec![program],
-            Self::FocusWindow(_)
-            | Self::Failed
-            | Self::NotBuilt
-            | Self::Read(_)
-            | Self::Written(())
-            | Self::Opened(())
-            | Self::Foreground(_)
-            | Self::KeyState(_)
-            | Self::Hung(_)
-            | Self::Pointer(_) => Vec::new(),
-        }
-    }
-}
-
 /// A move of the mouse pointer, as NVDA's Explorer module moves it off the
 /// notification area (`appModules/explorer.py` 80 to 95).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

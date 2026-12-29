@@ -708,7 +708,7 @@ impl Of {
     }
 }
 
-/// The first rules of a run for one program, which hold none.
+/// The first rules on windows, which hold none.
 #[must_use]
 pub const fn window_rules() -> verbatim_rule_types::WindowRules {
     verbatim_rule_types::WindowRules {
@@ -717,7 +717,7 @@ pub const fn window_rules() -> verbatim_rule_types::WindowRules {
     }
 }
 
-/// The same, as an outpost's run holds them.
+/// The same, as a reader's run holds them.
 #[must_use]
 pub fn held_rules() -> std::sync::Arc<verbatim_rule_types::WindowRules> {
     std::sync::Arc::new(window_rules())
@@ -725,10 +725,9 @@ pub fn held_rules() -> std::sync::Arc<verbatim_rule_types::WindowRules> {
 
 /// The first rules of a run, which hold none.
 #[must_use]
-pub const fn rules() -> verbatim_rule_types::ListenerRules {
+pub fn rules() -> verbatim_rule_types::ListenerRules {
     verbatim_rule_types::ListenerRules {
-        generation: verbatim_rule_types::RulesGeneration::FIRST,
-        windows: Vec::new(),
+        windows: held_rules(),
         refusals: Vec::new(),
     }
 }

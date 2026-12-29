@@ -252,28 +252,17 @@ impl Generation {
     /// What the listener judges by.
     pub(crate) fn listener_rules(&self) -> ListenerRules {
         ListenerRules {
-            generation: self.number,
-            windows: self.each(|module| &module.window_rules),
+            windows: Arc::new(self.window_rules()),
             refusals: self.each(|module| &module.refusals),
         }
     }
 
-    /// What the outpost of the program `name` judges by: the window rules of
-    /// each module that is for it, those for every program alone where its name
-    /// was not read.
-    pub(crate) fn window_rules(&self, name: Option<&ProgramName>) -> WindowRules {
-        let modules = self.modules.iter();
-        let modules = modules.filter(|(_, module)| module.applications.include(name));
-        let rules = modules.flat_map(|(name, module)| {
-            module.window_rules.iter().map(|rule| Named {
-                module: name.clone(),
-                id: rule.id.clone(),
-                rule: rule.rule.clone(),
-            })
-        });
+    /// The rules on windows, which every reader is sent: each judges a window by
+    /// those for the program that owns it.
+    pub(crate) fn window_rules(&self) -> WindowRules {
         WindowRules {
             generation: self.number,
-            rules: rules.collect(),
+            rules: self.each(|module| &module.window_rules),
         }
     }
 

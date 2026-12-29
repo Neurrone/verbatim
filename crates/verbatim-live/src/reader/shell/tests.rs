@@ -452,7 +452,7 @@ fn named(length: usize) -> FromListener {
     }]))
     .expect("a name's text");
     FromListener::Event {
-        rules: verbatim_protocol::peer::fixtures::rules().generation,
+        rules: verbatim_protocol::peer::fixtures::window_rules().generation,
         tell: Box::new(ListenerTell::UiaFocus(tell)),
     }
 }

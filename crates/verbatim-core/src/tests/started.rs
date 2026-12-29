@@ -352,7 +352,6 @@ fn a_programs_start_names_it() {
         rig.starts(),
         ["applications, no event, program unopenable 50"]
     );
-    assert_eq!(rig.decided(), ["unnamed 50"]);
 }
 
 /// A new outpost's reattach names the program it serves.

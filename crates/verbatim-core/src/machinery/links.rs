@@ -475,7 +475,7 @@ impl Links {
     }
 
     /// Gives the outpost `pooled` the program `run`, whose address the caller
-    /// has found empty, with the rules for it: the assignment is written now,
+    /// has found empty, with `rules`: the assignment is written now,
     /// before any request, and it becomes the child at that program's address,
     /// so the program written and the address it is kept at are one. Gives its
     /// generation.

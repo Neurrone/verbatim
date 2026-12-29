@@ -9,8 +9,7 @@ use verbatim_protocol::peer::batch::{MOST_ABANDONED, Malformed};
 use verbatim_protocol::peer::tell::Teller as HeardBy;
 use verbatim_protocol::peer::{
     Answer, EventKind, FromListener, FromOutpost, IntoCore, ListenerTell, PeerGeneration,
-    ProcessKey, ProcessRun, Program, ReaderOutpostTell, RequestNumber, ToListener, WinEvent,
-    WinEventTell,
+    ProcessKey, ProcessRun, ReaderOutpostTell, RequestNumber, ToListener, WinEvent, WinEventTell,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechProgress};
 
@@ -21,7 +20,7 @@ use super::{SILENT_FOR, Shared};
 use crate::features::Job;
 use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
 use crate::machinery::acceptance::{Background, Requested};
-use crate::machinery::applications::{self, Learned};
+use crate::machinery::applications;
 use crate::machinery::event::Event;
 use crate::machinery::events::{self as lists};
 use crate::machinery::focus;
@@ -71,7 +70,6 @@ impl Shared {
             }
             FromListener::RulesInUse(used) => self.rules_in_use(from, used),
             FromListener::Process(program) => {
-                self.learn(&program);
                 let made = applications::Job(applications::Told::Started(program.key));
                 self.queue(made.into());
             }
@@ -97,14 +95,6 @@ impl Shared {
             open.send(&mut self.effects, exited, None);
         }
         self.program_exited(run);
-    }
-
-    /// Keeps the name of `program`, as a read that names it arrives: ahead of
-    /// the queued job that records it, since an outpost can be given it first.
-    pub(super) fn learn(&mut self, program: &Program) {
-        if self.core.names.learn(program) == Learned::Unnamed {
-            self.log_own(Decision::Unnamed(program.key));
-        }
     }
 
     /// Takes a message of an outpost's: an answer, or an event of a follow.

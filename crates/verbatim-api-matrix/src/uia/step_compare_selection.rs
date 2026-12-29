@@ -106,6 +106,7 @@ fn hang() {
                 batch(steps),
                 TRACE,
                 crate::common::rules::held_rules(),
+                verbatim_reader_rules::run::AnswerPrograms::default(),
             ))
         };
         let at = match run(steps(1, vec![caret(subject.clone())])) {

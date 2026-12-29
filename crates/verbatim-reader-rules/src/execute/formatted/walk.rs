@@ -10,7 +10,7 @@ use verbatim_windows_calls::api::uia::{Endpoint, TreeStep, UiaAttributeId};
 
 use super::list::{Full, List, Start};
 use crate::arena::Node;
-use crate::node::{AnswerPrograms, place};
+use crate::node::place;
 use crate::platform::{Apis, Call, CallError, Condition, Platform};
 use crate::values::{ControlReads, Told, alone, own_window};
 use verbatim_model::FormatSet;
@@ -76,7 +76,6 @@ pub(super) struct Control<P: Apis> {
 #[derive(Debug)]
 pub(super) struct Walk<'a, P: Apis> {
     pub(super) platform: &'a mut Platform<P>,
-    pub(super) programs: &'a mut AnswerPrograms,
     /// The text's own element, and its text pattern, read once, for the first
     /// control met.
     pub(super) root: Known<P::Element>,
@@ -480,7 +479,7 @@ impl<P: Apis> Walk<'_, P> {
             return Ok(around.clone());
         };
         let around = around.clone();
-        let placed = place(self.platform, self.programs, own).map_err(Stop::from);
+        let placed = place(self.platform, own).map_err(Stop::from);
         let placed = unless_failed(placed, "the window around it is taken")?;
         Ok(placed.map_or(around, |(window, _)| window))
     }

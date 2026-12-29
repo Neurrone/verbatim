@@ -2,6 +2,8 @@
 //! interface they say it is read through. The class is worked out where the
 //! window is read and handed on, so that no caller judges it again.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use verbatim_log::{self as log, Category};
 use verbatim_model::class::Class;
@@ -10,13 +12,14 @@ use verbatim_rule_matcher::{
     Answer, EarlyEvent, EarlyWindow, Near, OpenWindow, RawWindow, SeenClass, WindowJudge,
     WindowOutcome, is_of,
 };
-use verbatim_rule_types::{Applications, ProgramName, WindowRule};
+use verbatim_rule_types::{
+    Applications, EarlyRefusal, ForPrograms, ProgramName, WindowRule, WindowRules,
+};
 
 use super::composed::{Apis, Platform};
 use super::{Ancestor, Call, CallError, Read, WindowNow, Windows as _};
 use crate::event::About;
-use crate::node::{AnswerPrograms, top};
-use crate::run::HeldRules;
+use crate::node::top;
 
 /// A window as read now, with the class the rules have it seen as, which only
 /// [`Platform`] makes.
@@ -67,11 +70,11 @@ impl WindowNow {
 
 /// The judge of `rules` on a window of the program `name`.
 fn judge<'r>(
-    rules: &'r HeldRules,
+    rules: &'r WindowRules,
     name: Option<&'r ProgramName>,
 ) -> WindowJudge<'r, impl Iterator<Item = &'r WindowRule> + Clone> {
     WindowJudge {
-        rules: rules.windows(name),
+        rules: rules.of(name),
         // Neither is read yet, and a rule that names one is refused as its
         // file is loaded (`Core::supported`).
         windows_build: Answer::Unreadable,
@@ -113,7 +116,7 @@ fn unanswerable(open: OpenWindow) -> CallError {
 
 impl<A: Apis> Platform<A> {
     /// The rules of the job it runs.
-    fn job_rules(&self) -> Call<HeldRules> {
+    fn job_rules(&self) -> Call<Arc<WindowRules>> {
         let Some(rules) = self.rules() else {
             log::defect!(
                 Category::Events,
@@ -121,31 +124,15 @@ impl<A: Apis> Platform<A> {
             );
             return Err(CallError::Defect);
         };
-        Ok(rules.clone())
+        Ok(Arc::clone(rules))
     }
 
-    /// The name of the program `window` is of, by which the listener's rules
-    /// are narrowed: `None`, with nothing read, where no rule asks for one,
-    /// and for a program with none, which the rules for every program judge.
-    fn judged_program(
-        &mut self,
-        programs: &mut AnswerPrograms,
-        rules: &HeldRules,
-        window: &WindowNow,
-    ) -> Read<Option<ProgramName>> {
-        if !rules.names_programs() {
-            return Ok(None);
-        }
-        self.program_of(programs, window)
-    }
-
-    /// The name of the program `window` is of, `None` for one with none.
-    fn program_of(
-        &mut self,
-        programs: &mut AnswerPrograms,
-        window: &WindowNow,
-    ) -> Read<Option<ProgramName>> {
-        let program = programs.program(self, window.program)?;
+    /// The name of the program `window` is of, whose rules judge it, as NVDA
+    /// asks the module of the window's own process (`UIAHandler/__init__.py`
+    /// `_isUIAWindowHelper`): `None` for one with none, which the rules for
+    /// every program judge.
+    fn owner_of(&mut self, window: &WindowNow) -> Read<Option<ProgramName>> {
+        let program = self.program(window.program)?;
         Ok(program.and_then(|program| program.name.read().cloned()))
     }
 
@@ -160,28 +147,24 @@ impl<A: Apis> Platform<A> {
         real: &RealClass,
         name: Option<&ProgramName>,
     ) -> Call<SeenClass> {
-        match judge(&self.job_rules()?, name).seen(real.raw()) {
+        match judge(self.job_rules()?.as_ref(), name).seen(real.raw()) {
             WindowOutcome::Judged(class) => Ok(class),
             WindowOutcome::Open(open) => Err(unanswerable(open)),
         }
     }
 
     /// `window` with the class it is seen as, `None` for one that does not
-    /// exist. Its program is read by `programs`, the answer's own.
+    /// exist.
     ///
     /// # Errors
     ///
     /// A replay's miss, and [`CallError::Defect`].
-    pub(crate) fn seen_window(
-        &mut self,
-        programs: &mut AnswerPrograms,
-        window: WindowHandle,
-    ) -> Call<Option<SeenWindow>> {
+    pub(crate) fn seen_window(&mut self, window: WindowHandle) -> Call<Option<SeenWindow>> {
         let Some(now) = self.window(window)? else {
             return Ok(None);
         };
         let rules = self.job_rules()?;
-        let name = self.judged_program(programs, &rules, &now)?;
+        let name = self.owner_of(&now)?;
         match judge(&rules, name.as_ref()).seen(now.raw()) {
             WindowOutcome::Judged(class) => Ok(Some(SeenWindow {
                 handle: window,
@@ -199,13 +182,9 @@ impl<A: Apis> Platform<A> {
     /// # Errors
     ///
     /// As [`Self::seen_window`]'s.
-    pub(crate) fn backend_by_rules(
-        &mut self,
-        programs: &mut AnswerPrograms,
-        window: &SeenWindow,
-    ) -> Call<Option<Backend>> {
+    pub(crate) fn backend_by_rules(&mut self, window: &SeenWindow) -> Call<Option<Backend>> {
         let rules = self.job_rules()?;
-        let name = self.judged_program(programs, &rules, &window.now)?;
+        let name = self.owner_of(&window.now)?;
         let judge = judge(&rules, name.as_ref());
         let raw = window.now.raw();
         self.beside(window, |parent, top_level| {
@@ -213,33 +192,31 @@ impl<A: Apis> Platform<A> {
         })
     }
 
-    /// Whether one of the job's refusals refuses the event `about`, whose window
-    /// `walked` found. Of the window, and of its program, only what a refusal
-    /// still possible asks for is read.
+    /// Whether one of `refusals` refuses the event `about`, whose window
+    /// `walked` found. The refusals for one program judge the windows it owns,
+    /// as its rules on windows do, and an event in no window by the event's own
+    /// program. Nothing is read of the window unless a refusal is still possible.
     ///
     /// # Errors
     ///
     /// As [`Self::seen_window`]'s.
     pub(crate) fn refuses(
         &mut self,
-        programs: &mut AnswerPrograms,
+        refusals: &[ForPrograms<EarlyRefusal>],
         about: &About,
         walked: Walked,
     ) -> Call<bool> {
-        let held = self.job_rules()?;
-        let HeldRules::Listener(rules) = &held else {
-            return Ok(false);
-        };
         let Some(happened) = about.happened() else {
             return Ok(false);
         };
-        let refusals = rules.refusals.iter();
         let mut possible: Vec<_> = refusals
+            .iter()
             .filter(|refusal| is_of(&refusal.rule.rule, &happened))
             .collect();
         if possible.is_empty() {
             return Ok(false);
         }
+        let rules = self.job_rules()?;
         let texts = about.early_texts();
         let event = EarlyEvent {
             happened: &happened,
@@ -251,7 +228,7 @@ impl<A: Apis> Platform<A> {
         let mut is_refused = false;
         possible.retain(|refusal| {
             let rule = std::iter::once(&refusal.rule);
-            match judge(&held, None).refusal(event, rule) {
+            match judge(&rules, None).refusal(event, rule) {
                 WindowOutcome::Judged(None) => false,
                 WindowOutcome::Judged(Some(_)) => {
                     is_refused |= refusal.programs == Applications::Any;
@@ -265,21 +242,16 @@ impl<A: Apis> Platform<A> {
         }
         let seen = match walked {
             Walked::NotYet => return Ok(false),
-            Walked::To(window) => self.seen_window(programs, window)?,
+            Walked::To(window) => self.seen_window(window)?,
             Walked::ToNone | Walked::Failed => None,
         };
-        let names_programs = possible
-            .iter()
-            .any(|refusal| refusal.programs != Applications::Any);
-        let name = match &seen {
-            Some(seen) if names_programs => self.program_of(programs, &seen.now)?,
-            Some(_) => None,
-            None => {
-                let program = about.program.as_ref();
-                program.and_then(|program| program.name.read().cloned())
-            }
+        let name = if let Some(seen) = &seen {
+            self.owner_of(&seen.now)?
+        } else {
+            let program = about.program.as_ref();
+            program.and_then(|program| program.name.read().cloned())
         };
-        let judge = judge(&held, name.as_ref());
+        let judge = judge(&rules, name.as_ref());
         let of_program = || {
             let possible = possible.iter();
             let possible = possible.filter(|refusal| refusal.programs.include(name.as_ref()));
@@ -342,12 +314,14 @@ impl<A: Apis> Platform<A> {
 #[cfg(test)]
 mod tests {
     use verbatim_model::class::Class;
+    use verbatim_model::window::ServingProcess;
     use verbatim_model::{Backend, Pid, WindowHandle};
     use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
 
-    use super::{Ancestor, AnswerPrograms, HeldRules, WindowNow};
-    use crate::scripted::rules::listener_rules_of;
-    use crate::scripted::{Scripted, scripted_listener, window_now};
+    use super::{Ancestor, WindowNow};
+    use crate::node::AnswerPrograms;
+    use crate::scripted::rules::rules_of;
+    use crate::scripted::{Scripted, scripted, scripted_listener, window_now};
 
     const WINDOW: WindowHandle = WindowHandle::of::<31>();
     const PARENT: WindowHandle = WindowHandle::of::<30>();
@@ -359,8 +333,8 @@ mod tests {
         }
     }
 
-    fn chosen(platform: &mut Scripted, programs: &mut AnswerPrograms) -> Option<Backend> {
-        let judged = crate::node::judged(platform, programs, WINDOW);
+    fn chosen(platform: &mut Scripted) -> Option<Backend> {
+        let judged = crate::node::judged(platform, WINDOW);
         judged.expect("judged").expect("a window").1
     }
 
@@ -400,16 +374,57 @@ read-with = "uia"
             ("", "Pear", Some(Backend::Msaa)),
         ] {
             let mut platform = scripted_listener();
-            platform.judge_by(HeldRules::Listener(listener_rules_of(&[EVERY, WORD])));
+            let known = AnswerPrograms::seeded(pid, Some(run(name)));
+            platform.judge_by(rules_of(&[EVERY, WORD]), known);
             platform.world().window(WINDOW, Some(of(class)));
-            let mut programs = AnswerPrograms::seeded(pid, Some(run(name)));
-            let read = chosen(&mut platform, &mut programs);
+            let read = chosen(&mut platform);
             assert_eq!(read, backend, "{class} of {name}");
         }
     }
 
-    /// With no rule for one program, no program is read; and a window's parent
-    /// is read only while a rule that names it can still apply.
+    /// Every reader judges a console's window by the rules for the program that
+    /// owns it, its client, whose name is read once. A rule for the host that
+    /// serves it, which an outpost knows from its start, judges no such window.
+    #[test]
+    fn every_reader_judges_a_console_by_its_clients_rules() {
+        let (host, client) = (Pid::of::<70>(), Pid::of::<71>());
+        let run = |pid, name| Program {
+            key: ProcessKey::Run(ProcessRun { pid, created: 1 }),
+            name: AppName::of(name),
+        };
+        let rules = |program: &str| {
+            let text = format!(
+                r#"
+applications = ["{program}"]
+[[window-rules]]
+id = "a"
+[window-rules.match]
+window-class = "ConsoleWindowClass"
+[window-rules.action]
+read-with = "msaa"
+"#
+            );
+            rules_of(&[&text])
+        };
+        for (named, backend) in [("cmd", Some(Backend::Msaa)), ("conhost", None)] {
+            for mut platform in [scripted(), scripted_listener()] {
+                let known = AnswerPrograms::seeded(host, Some(run(host, "conhost")));
+                platform.judge_by(rules(named), known);
+                let console = WindowNow {
+                    process: ServingProcess::Process(host),
+                    program: client,
+                    ..of("ConsoleWindowClass")
+                };
+                let world = platform.world();
+                world.window(WINDOW, Some(console));
+                world.program(client, Some(run(client, "cmd")));
+                assert_eq!(chosen(&mut platform), backend, "{named} in {platform:?}");
+                assert!(platform.world().done(), "{platform:?}");
+            }
+        }
+    }
+
+    /// A window's parent is read only while a rule that names it can still apply.
     #[test]
     fn only_a_rule_still_possible_has_anything_read_for_it() {
         const IN_BASKET: &str = r#"
@@ -428,14 +443,15 @@ read-with = "uia"
             ("Fruit", Some("Box"), None),
         ] {
             let mut platform = scripted_listener();
-            platform.judge_by(HeldRules::Listener(listener_rules_of(&[IN_BASKET])));
+            let known = AnswerPrograms::seeded(Pid::of::<8120>(), None);
+            platform.judge_by(rules_of(&[IN_BASKET]), known);
             platform.world().window(WINDOW, Some(of(class)));
             if let Some(parent) = parent {
                 let world = platform.world();
                 world.ancestor(WINDOW, Ancestor::Parent, Some(PARENT));
                 world.window(PARENT, Some(of(parent)));
             }
-            let read = chosen(&mut platform, &mut AnswerPrograms::default());
+            let read = chosen(&mut platform);
             assert_eq!(read, backend, "{class} in {parent:?}");
             assert!(platform.world().done(), "{platform:?}");
         }

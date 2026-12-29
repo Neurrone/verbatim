@@ -14,8 +14,8 @@ use verbatim_model::class::Class;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::ToUnstartedListener;
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::fixtures::rules;
 use verbatim_protocol::peer::fixtures::{request, text};
+use verbatim_protocol::peer::fixtures::{rules, window_rules};
 use verbatim_protocol::peer::{AppFailure, Ask, Handled, HeldView, ListenerAsk, Time, ToListener};
 use verbatim_protocol::peer::{WinEvent, fixtures};
 use verbatim_reader_rules::platform::CallError;
@@ -23,7 +23,7 @@ use verbatim_reader_rules::rig::Element;
 use verbatim_reader_rules::role::ListenerAnswer;
 use verbatim_reader_rules::shell::{Root, ShellInput, Stop, Unstepped};
 use verbatim_reader_rules::win_event::Hooked;
-use verbatim_rule_types::ListenerRules;
+use verbatim_rule_types::{ListenerRules, WindowRules};
 use verbatim_windows_calls::api::At;
 
 const NOW: Time = Time(1_000);
@@ -134,8 +134,12 @@ fn a_due_is_the_shells_defect() {
 /// An event is told with the generation of the rules the root holds.
 #[test]
 fn an_event_names_its_rules() {
-    let third = ListenerRules {
+    let windows = WindowRules {
         generation: serde_json::from_str("3").expect("a generation"),
+        ..window_rules()
+    };
+    let third = ListenerRules {
+        windows: windows.into(),
         ..rules()
     };
     let (mut listener, _) = Listener::<Element>::new(ignored(), third);

@@ -3,19 +3,21 @@
 //! releases; the jobs only one reader gives are its role's ([`Role`]).
 
 use std::fmt::Debug;
+use std::sync::Arc;
 
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::{Follow, Id, NamesIds, RequestNumber};
-use verbatim_rule_types::RulesGeneration;
+use verbatim_rule_types::{RulesGeneration, WindowRules};
 
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
 use crate::execute::{self, Segment, Unanswered};
+use crate::node::AnswerPrograms;
 use crate::platform::Apis;
 use crate::platform::Caches;
 use crate::platform::{Abandoned, Opens, Platform, Runs, UnopenedElement};
 use crate::role::Role;
-use crate::run::{HeldRules, Opened, Run};
+use crate::run::{Opened, Run};
 use crate::saved::{Saved, Unrestorable, Unsaved};
 
 /// A job of a reader whose role is `M`.
@@ -62,12 +64,20 @@ pub struct Opening {
     pub trace: TraceId,
     /// The ids it names.
     ids: Vec<Id>,
+    /// The programs its outpost knows, to which it adds those it reads.
+    reads: AnswerPrograms,
 }
 
 impl Opening {
-    /// The opening of the follow `number`.
+    /// The opening of the follow `number`, by an outpost that knows the
+    /// programs `reads` holds.
     #[must_use]
-    pub fn new(number: RequestNumber, mut follow: Follow, trace: TraceId) -> Self {
+    pub fn new(
+        number: RequestNumber,
+        mut follow: Follow,
+        trace: TraceId,
+        reads: AnswerPrograms,
+    ) -> Self {
         let mut ids = Vec::new();
         follow.names_ids(&mut |named| ids.push(named.id()));
         Self {
@@ -75,6 +85,7 @@ impl Opening {
             follow,
             trace,
             ids,
+            reads,
         }
     }
 
@@ -111,7 +122,7 @@ pub enum Outcome<E: Debug, M: Role<E>> {
 pub enum Completed<E: Debug, M: Role<E>> {
     /// A batch, some steps further on, with the rules it judges by, as its
     /// worker was given it.
-    Ran(Box<Run<RulesGeneration>>, Option<HeldRules>),
+    Ran(Box<Run<RulesGeneration>>, Option<Arc<WindowRules>>),
     /// What a job only this reader gives gave.
     Own(M::Done),
     /// Nothing to tell.
@@ -309,9 +320,10 @@ impl<P: Apis> Worker<P> {
     /// Finds what a follow registers on.
     pub(crate) fn open(
         &mut self,
-        opening: &Opening,
+        opening: Opening,
         names: &Names<P::Element>,
     ) -> OpenedFollow<P::Element> {
+        self.platform.read_by(opening.reads);
         let opened = execute::open(&mut self.platform, &self.arena, names, &opening.follow);
         OpenedFollow {
             number: opening.number,
@@ -327,7 +339,8 @@ impl<P: Apis> Worker<P> {
         drive: impl FnOnce(&mut Platform<P>, Segment<'_, P>) -> Result<(), Abandoned>,
     ) -> Outcome<P::Element, M> {
         if run.next().is_some() {
-            self.platform.judge_by(run.rules().clone());
+            let reads = run.take_reads();
+            self.platform.judge_by(Arc::clone(run.rules()), reads);
             let arena = &mut self.arena;
             let segment = Segment {
                 run: &mut run,
@@ -335,7 +348,9 @@ impl<P: Apis> Worker<P> {
                 names,
                 edit: None,
             };
-            if let Err(Abandoned) = drive(&mut self.platform, segment) {
+            let driven = drive(&mut self.platform, segment);
+            run.give_reads(self.platform.take_programs());
+            if let Err(Abandoned) = driven {
                 // No step runs after a refusal, so what no answer names is
                 // let go now, as at a run's end.
                 self.arena.release(&run.unnamed());

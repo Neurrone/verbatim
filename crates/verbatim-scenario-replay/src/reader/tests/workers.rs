@@ -114,6 +114,7 @@ fn a_workers_end_is_the_one_its_root_sent() {
                 Batch::new(vec![read], Vec::new()).unwrap(),
                 TRACE,
                 verbatim_protocol::peer::fixtures::held_rules(),
+                verbatim_reader_rules::run::AnswerPrograms::default(),
             )
             .returned(),
         )

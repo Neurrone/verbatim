@@ -248,6 +248,7 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
         verbatim_protocol::peer::fixtures::request(20),
         Follow::fixture(save_node, FollowGroup::Base),
         verbatim_protocol::peer::fixtures::TRACE,
+        crate::node::AnswerPrograms::default(),
     );
     // The crew runs an opening as the outpost's own job.
     let job = Job::<_, FromOutpost>::Own(OutpostJob::Open(opening));

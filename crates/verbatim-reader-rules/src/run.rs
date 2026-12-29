@@ -11,12 +11,10 @@ use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::Named;
 use verbatim_protocol::peer::batch::{Batch, Done, Op, PointOf, StepOutcome, StepPlace};
 use verbatim_protocol::peer::{Failure, Id, NamesIds, RequestNumber, Time};
-use verbatim_rule_types::{
-    Applications, ListenerRules, ProgramName, RulesGeneration, WindowRule, WindowRules,
-};
+use verbatim_rule_types::{RulesGeneration, WindowRules};
 
 use crate::event::Programs;
-use crate::node::AnswerPrograms;
+pub use crate::node::AnswerPrograms;
 use crate::platform::UnopenedElement;
 
 /// What a later step may name of a step.
@@ -56,63 +54,15 @@ pub struct Opened<E> {
     pub group: FollowGroup,
 }
 
-/// The rules a job judges windows by, which its reader's root holds.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum HeldRules {
-    /// The listener's, each with the programs it is for.
-    Listener(Arc<ListenerRules>),
-    /// An outpost's, which are for its program.
-    Outpost(Arc<WindowRules>),
-}
-
-impl HeldRules {
-    /// Which loading they are of.
-    #[must_use]
-    pub fn generation(&self) -> RulesGeneration {
-        match self {
-            Self::Listener(rules) => rules.generation,
-            Self::Outpost(rules) => rules.generation,
-        }
-    }
-
-    /// Whether some of its rules on windows are for programs it is to be told
-    /// from: an outpost's were narrowed to its own as they were sent.
-    pub(crate) fn names_programs(&self) -> bool {
-        match self {
-            Self::Listener(rules) => {
-                let mut rules = rules.windows.iter();
-                rules.any(|rule| rule.programs != Applications::Any)
-            }
-            Self::Outpost(_) => false,
-        }
-    }
-
-    /// The rules on a window of the program `name`, in their order.
-    pub(crate) fn windows<'r>(
-        &'r self,
-        name: Option<&'r ProgramName>,
-    ) -> impl Iterator<Item = &'r WindowRule> + Clone {
-        let (listeners, outposts) = match self {
-            Self::Listener(rules) => (rules.windows.as_slice(), [].as_slice()),
-            Self::Outpost(rules) => ([].as_slice(), rules.rules.as_slice()),
-        };
-        let listeners = listeners
-            .iter()
-            .filter(move |rule| rule.programs.include(name));
-        let listeners = listeners.map(|rule| &rule.rule.rule);
-        listeners.chain(outposts.iter().map(|rule| &rule.rule))
-    }
-}
-
 /// The rules a run is judged by: its reader's as it took the run's message,
 /// whatever it is given since. Written as their generation, which the reader
 /// was sent whole, so that no hand-off grows with the rules.
 #[derive(Debug)]
-pub struct Judging(HeldRules);
+pub struct Judging(Arc<WindowRules>);
 
 impl serde::Serialize for Judging {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.generation().serialize(serializer)
+        self.0.generation.serialize(serializer)
     }
 }
 
@@ -140,9 +90,9 @@ pub struct Run<R = Judging> {
     pub(crate) of: Of,
     /// The rules it is judged by to its end.
     rules: R,
-    /// The programs it has read, so that it reads each process once: its own
-    /// scratch, dropped with it.
-    pub(crate) reads: AnswerPrograms,
+    /// The programs it has read, so that it reads each process once. The
+    /// platform holds them while a job runs it ([`Self::take_reads`]).
+    reads: AnswerPrograms,
 }
 
 /// Which reader's a run is, with what only that reader's has.
@@ -157,7 +107,7 @@ pub(crate) enum Of {
 
 impl Run {
     /// An outpost's batch with every step still to run, which judges by
-    /// `rules`.
+    /// `rules` and knows the programs `reads` holds.
     #[must_use]
     pub fn new(
         number: RequestNumber,
@@ -165,15 +115,10 @@ impl Run {
         batch: Batch,
         trace: TraceId,
         rules: Arc<WindowRules>,
+        reads: AnswerPrograms,
     ) -> Self {
-        Self::begun(
-            number,
-            deadline,
-            batch,
-            trace,
-            Of::Outpost,
-            HeldRules::Outpost(rules),
-        )
+        let judging = (rules, reads);
+        Self::begun(number, deadline, batch, trace, Of::Outpost, judging)
     }
 
     fn begun(
@@ -182,7 +127,7 @@ impl Run {
         mut batch: Batch,
         trace: TraceId,
         of: Of,
-        rules: HeldRules,
+        (rules, reads): (Arc<WindowRules>, AnswerPrograms),
     ) -> Self {
         let mut ids = Vec::new();
         batch.names_ids(&mut |named| ids.push(named.id()));
@@ -196,7 +141,7 @@ impl Run {
             kept: Vec::new(),
             of,
             rules: Judging(rules),
-            reads: AnswerPrograms::default(),
+            reads,
         }
     }
 
@@ -209,29 +154,23 @@ impl Run {
         deadline: Option<Time>,
         batch: Batch,
         trace: TraceId,
-        rules: Arc<ListenerRules>,
+        rules: Arc<WindowRules>,
     ) -> Self {
         let of = Of::Listener(Programs::new());
-        Self::begun(
-            number,
-            deadline,
-            batch,
-            trace,
-            of,
-            HeldRules::Listener(rules),
-        )
+        let judging = (rules, AnswerPrograms::default());
+        Self::begun(number, deadline, batch, trace, of, judging)
     }
 
     /// The rules it judges by.
     #[must_use]
-    pub const fn rules(&self) -> &HeldRules {
+    pub const fn rules(&self) -> &Arc<WindowRules> {
         &self.rules.0
     }
 
     /// The run as its worker gives it back.
     #[must_use]
     pub fn returned(self) -> Run<RulesGeneration> {
-        let generation = self.rules.0.generation();
+        let generation = self.rules.0.generation;
         self.with(generation)
     }
 }
@@ -242,15 +181,25 @@ impl Run<RulesGeneration> {
     /// # Errors
     ///
     /// The run itself, whose rules are not those.
-    pub fn judged_by(self, rules: Option<HeldRules>) -> Result<Run, Box<Self>> {
+    pub fn judged_by(self, rules: Option<Arc<WindowRules>>) -> Result<Run, Box<Self>> {
         match rules {
-            Some(rules) if rules.generation() == self.rules => Ok(self.with(Judging(rules))),
+            Some(rules) if rules.generation == self.rules => Ok(self.with(Judging(rules))),
             Some(_) | None => Err(Box::new(self)),
         }
     }
 }
 
 impl<R> Run<R> {
+    /// Takes the programs it has read, for the platform that runs its next job.
+    pub(crate) fn take_reads(&mut self) -> AnswerPrograms {
+        std::mem::take(&mut self.reads)
+    }
+
+    /// Gives it the programs read by the end of a job of its.
+    pub(crate) fn give_reads(&mut self, reads: AnswerPrograms) {
+        self.reads = reads;
+    }
+
     /// The same run, which holds `rules`.
     fn with<S>(self, rules: S) -> Run<S> {
         Run {
@@ -533,6 +482,7 @@ mod tests {
             batch(),
             TRACE,
             verbatim_protocol::peer::fixtures::held_rules(),
+            super::AnswerPrograms::default(),
         );
         assert_eq!(outposts.read_owner(program.clone()), Err(ReadsNoOwners));
         let mut listeners = Run::reading_owners(
@@ -540,7 +490,7 @@ mod tests {
             None,
             batch(),
             TRACE,
-            std::sync::Arc::new(verbatim_protocol::peer::fixtures::rules()),
+            verbatim_protocol::peer::fixtures::held_rules(),
         );
         assert_eq!(listeners.read_owner(program), Ok(()));
     }

@@ -71,28 +71,25 @@ top-level-window-class = "Shell_TrayWnd"
 read-with = "uia"
 "#;
 
-static LISTENERS: LazyLock<Arc<ListenerRules>> =
+static RULES: LazyLock<Arc<ListenerRules>> =
     LazyLock::new(|| listener_rules_of(&[FOR_EVERY_PROGRAM, FOR_THE_TASKBAR]));
 
-static OUTPOSTS: LazyLock<Arc<WindowRules>> = LazyLock::new(|| {
-    let rules = LISTENERS.windows.iter().map(|rule| rule.rule.clone());
-    Arc::new(WindowRules {
-        generation: LISTENERS.generation,
-        rules: rules.collect(),
-    })
-});
-
-/// The tests' rules, as an outpost holds them.
-pub(crate) fn outpost_rules() -> Arc<WindowRules> {
-    Arc::clone(&OUTPOSTS)
+/// The tests' rules on windows.
+pub(crate) fn rules() -> Arc<WindowRules> {
+    Arc::clone(&RULES.windows)
 }
 
 /// The tests' rules, as the listener holds them.
 pub(crate) fn listener_rules() -> Arc<ListenerRules> {
-    Arc::clone(&LISTENERS)
+    Arc::clone(&RULES)
 }
 
-/// The rules on windows of the modules `texts`, as the listener holds them.
+/// The rules on windows of the modules `texts`.
+pub(crate) fn rules_of(texts: &[&str]) -> Arc<WindowRules> {
+    Arc::clone(&listener_rules_of(texts).windows)
+}
+
+/// The rules of the modules `texts`, as the listener holds them.
 pub(crate) fn listener_rules_of(texts: &[&str]) -> Arc<ListenerRules> {
     let modules = texts.iter().map(|text| {
         let module = load(text, Origin::BuiltIn, &Supported::whole_format());
@@ -117,8 +114,10 @@ pub(crate) fn listener_rules_of(texts: &[&str]) -> Arc<ListenerRules> {
         refusals.extend(each(&module.applications, module.refusals));
     }
     Arc::new(ListenerRules {
-        generation: RulesGeneration::FIRST,
-        windows,
+        windows: Arc::new(WindowRules {
+            generation: RulesGeneration::FIRST,
+            rules: windows,
+        }),
         refusals,
     })
 }

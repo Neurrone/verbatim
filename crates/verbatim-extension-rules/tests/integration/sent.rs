@@ -54,14 +54,15 @@ fn every_ported_rule_is_the_same_written_and_read_back() {
             rule: named(rule),
         }));
     }
-    let generation = RulesGeneration::FIRST;
     is_the_same_read_back(&WindowRules {
-        generation,
-        rules: windows.iter().map(|each| each.rule.clone()).collect(),
+        generation: RulesGeneration::FIRST,
+        rules: windows.clone(),
     });
     is_the_same_read_back(&ListenerRules {
-        generation,
-        windows,
+        windows: std::sync::Arc::new(WindowRules {
+            generation: RulesGeneration::FIRST,
+            rules: windows,
+        }),
         refusals,
     });
 }

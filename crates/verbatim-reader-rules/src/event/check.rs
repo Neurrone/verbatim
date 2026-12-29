@@ -20,7 +20,6 @@ use crate::platform::{
     Access, Apis, Call, CallError, CallErrorExt as _, Condition, Opens, Platform, UnopenedElement,
     Value, Walked,
 };
-use crate::run::HeldRules;
 use crate::values::uia;
 
 /// The calls to make as an event is delivered.
@@ -98,7 +97,7 @@ fn generation<S: serde::Serializer>(
     rules: &Arc<ListenerRules>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    serde::Serialize::serialize(&rules.generation, serializer)
+    serde::Serialize::serialize(&rules.windows.generation, serializer)
 }
 
 impl<E> EventCheck<E> {
@@ -134,11 +133,13 @@ impl<E: Clone> EventCheck<E> {
         } = self;
         // It is opened on the worker, which hands a copy back to its root.
         let element = element.open(may_block);
-        platform.judge_by(HeldRules::Listener(Arc::clone(&rules)));
+        // The event's own program was read as it was stamped.
+        let known = AnswerPrograms::seeded(about.process, about.program.clone());
+        platform.judge_by(Arc::clone(&rules.windows), known);
         let notification = about.kind() == EventKind::UiaNotification;
         let focus = matches!(about.kind(), EventKind::UiaFocus | EventKind::UiaMenuOpened);
         let mut found = CheckedEvent {
-            rules: rules.generation,
+            rules: rules.windows.generation,
             element: CheckedElement::Unplaced(UnopenedElement::of::<P>(element.clone())),
             programs: Programs::new(),
             window: Ok(None),
@@ -148,19 +149,16 @@ impl<E: Clone> EventCheck<E> {
             keyboard_focus: None,
             kept: Vec::new(),
         };
-        // The programs of the windows it judges and places, each read once: the
-        // event's own was read as it was stamped.
-        let mut reads = AnswerPrograms::seeded(about.process, about.program.clone());
         // Judged first by what the event brought, so that one refused by that
         // alone, as each notification of a terminal is, has no call made for it.
-        let refused = |platform: &mut Platform<P>, reads: &mut AnswerPrograms, walked| {
-            let refused = platform.refuses(reads, &about, walked);
+        let refused = |platform: &mut Platform<P>, walked| {
+            let refused = platform.refuses(&rules.refusals, &about, walked);
             refused.unwrap_or_else(|error| {
                 let _ = error.into_message("a refusal's reads, so that no rule refuses the event");
                 false
             })
         };
-        if refused(platform, &mut reads, Walked::NotYet) {
+        if refused(platform, Walked::NotYet) {
             return found.refused();
         }
         let walked = nearest_window(platform, &element);
@@ -175,7 +173,7 @@ impl<E: Clone> EventCheck<E> {
                 | CallError::Missed(_),
             ) => Walked::Failed,
         };
-        if refused(platform, &mut reads, to) {
+        if refused(platform, to) {
             if let Err(error) = walked {
                 let _ = error.into_message("the walk to a refused event's window");
             }
@@ -197,7 +195,7 @@ impl<E: Clone> EventCheck<E> {
         // NVDA tests whether neither of these two is of a native element
         // (`UIAHandler/__init__.py` 1063 to 1204).
         if !notification && about.kind() != EventKind::UiaActiveTextPosition {
-            match standing_probe(&probes, platform, &mut reads, window) {
+            match standing_probe(&probes, platform, window) {
                 Ok(probe) => found.probe = probe,
                 Err(error) => {
                     found.window = Err(error.into_message("the event's probe"));
@@ -215,9 +213,9 @@ impl<E: Clone> EventCheck<E> {
         }
         found.window = acceptance(platform, window)
             .map_err(|miss| CallError::from(miss).into_message("an event's window facts"));
-        let placed = place(platform, &mut reads, window).ok();
+        let placed = place(platform, window).ok();
         if let Some((place, _)) = placed {
-            named_programs(&mut found.programs, &place, &reads);
+            named_programs(&mut found.programs, &place, platform.programs());
             let element = found.element.into_element();
             found.element = CheckedElement::Placed(Lent::new(element, place));
         }
@@ -275,10 +273,9 @@ fn focus_reads<P: Apis>(
 fn standing_probe<P: Apis>(
     probes: &BTreeMap<WindowHandle, Probe>,
     platform: &mut Platform<P>,
-    reads: &mut AnswerPrograms,
     window: WindowHandle,
 ) -> Call<Option<Probe>> {
-    let judged = judged(platform, reads, window)?;
+    let judged = judged(platform, window)?;
     if let Some((_, Some(_))) = judged {
         return Ok(None);
     }

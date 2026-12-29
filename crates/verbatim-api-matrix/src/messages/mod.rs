@@ -90,6 +90,7 @@ pub(crate) fn held(op: impl Fn(Subject<TextNodeRef>) -> Op) -> (String, Option<S
             batch(vec![client(edit)]),
             TRACE,
             crate::common::rules::held_rules(),
+            verbatim_reader_rules::run::AnswerPrograms::default(),
         ));
         let Outcome::Ran(kept) = run(job) else {
             panic!("the edit's object was not read");

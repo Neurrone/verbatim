@@ -8,8 +8,8 @@ use verbatim_protocol::peer::end::{
     ChildEnd, EndWhy, ReaderEnd, SHUTDOWN_LIMIT, SNAPSHOT_LIMIT, TERMINATED_BOUND,
 };
 use verbatim_protocol::peer::{
-    AppName, CancelReason, Counted, Handled, HeldObjects, Outcome, PeerGeneration, ProcessKey,
-    ProcessRun, Program, RequestNumber, Spent, Time, ToUnstartedListener, Unanswered,
+    CancelReason, Counted, Handled, HeldObjects, Outcome, PeerGeneration, ProcessKey, ProcessRun,
+    RequestNumber, Spent, Time, ToUnstartedListener, Unanswered,
 };
 
 use super::decisions::{Decision, Defect, Dropped};
@@ -25,7 +25,6 @@ use crate::machinery::links::{
 };
 use crate::machinery::peers::{self, Became};
 use crate::machinery::tickets::{Timed, after};
-use verbatim_rule_types::WindowRules;
 
 impl Shared {
     // Peers.
@@ -144,7 +143,6 @@ impl Shared {
         &mut self,
         generation: PeerGeneration,
         run: ProcessRun,
-        name: AppName,
         integrity: Integrity,
     ) {
         let opening = |child: &Child| {
@@ -164,7 +162,6 @@ impl Shared {
         // A program that only an outpost's answer named is told of here first:
         // it is recorded as any, so that its exit is watched.
         let key = ProcessKey::Run(run);
-        self.learn(&Program { key, name });
         if !self.core.applications.holds(key) {
             self.queue(applications::Job(applications::Told::Started(key)).into());
         }
@@ -212,25 +209,13 @@ impl Shared {
         else {
             return self.core.links.put_back(taken);
         };
-        let rules = self.rules_for(run);
+        let rules = self.core.rules.newest().window_rules();
         let links = &mut self.core.links;
         let generation = links.assign(taken, (run, rules), &mut self.effects);
         for unsent in requests {
             self.post(generation, unsent);
         }
         self.queue(focus::Job::reattach(run).into());
-    }
-
-    /// The rules in force for the program `run`, which its outpost judges by.
-    /// Its name was learned as it was opened, at the latest.
-    pub(in crate::machinery) fn rules_for(&mut self, run: ProcessRun) -> WindowRules {
-        let rules = self.core.rules.newest();
-        if let Some(name) = self.core.names.of(ProcessKey::Run(run)) {
-            return rules.window_rules(name.read());
-        }
-        let rules = rules.window_rules(None);
-        self.log_own(Decision::Defect(Defect::Nameless(run)));
-        rules
     }
 
     /// The program of the outpost `generation` could not be opened: it is
@@ -260,7 +245,7 @@ impl Shared {
     }
 
     /// The child `generation`'s process runs: a listener is told its rules, an
-    /// outpost its program with the rules for it, if it has one, and it is then
+    /// outpost its program with the rules, if it has one, and it is then
     /// asked whether it is up. One Core no longer holds pending is ended
     /// unwritten: its launch's ticket comes back once, so a child held is
     /// pending, and any other is ended rather than left running.
@@ -313,7 +298,7 @@ impl Shared {
                 Some(ToChild::UnstartedListener(rules))
             }
             Peer::Outpost(program) => {
-                let rules = self.rules_for(program);
+                let rules = self.core.rules.newest().window_rules();
                 Some(ToChild::assignment(program, rules))
             }
             Peer::UnassignedOutpost => None,

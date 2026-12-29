@@ -46,6 +46,17 @@ pub enum ExeName {
     Unread(i32),
 }
 
+impl ExeName {
+    /// The name it gives its program, `NotRead` for one that was not read.
+    #[must_use]
+    pub fn app_name(&self) -> AppName {
+        match self {
+            Self::Read(file) => app_name(file),
+            Self::Unread(_) => AppName::NotRead,
+        }
+    }
+}
+
 impl std::fmt::Display for ExeName {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -95,29 +106,6 @@ fn app_name(image: &str) -> AppName {
         .and_then(|(_, ending)| file.strip_suffix(ending)?.strip_suffix('.'))
         .unwrap_or(&file);
     AppName::of(if stem == CORE { "verbatim" } else { stem })
-}
-
-/// The name of the program `process`, held open, runs: `NotRead` where
-/// Windows does not give its image. A local call that asks no other process.
-///
-/// # Errors
-///
-/// A read's miss.
-pub fn held_name<A: ProcessApi + Witnessed>(
-    api: &mut A,
-    process: &A::Process,
-) -> Result<AppName, A::Miss> {
-    Ok(match api.image(process)? {
-        Ok(image) => app_name(&image.lossy()),
-        Err(code) => {
-            log::handled!(
-                Category::Processes,
-                code,
-                "a program's image could not be read"
-            );
-            AppName::NotRead
-        }
-    })
 }
 
 /// The program process `pid` runs, as Core and the readers name it: its

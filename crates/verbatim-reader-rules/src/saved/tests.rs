@@ -48,6 +48,7 @@ fn run(number: u64) -> Run {
         batch,
         TRACE,
         verbatim_protocol::peer::fixtures::held_rules(),
+        crate::node::AnswerPrograms::default(),
     )
 }
 

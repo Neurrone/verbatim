@@ -200,14 +200,14 @@ pub(crate) fn top<P: Windows>(
     Ok(platform.desktop()?.filter(|desktop| *desktop == window))
 }
 
-/// The programs one answer has read, by process id, so that it reads each
-/// process at most once however many of its windows it places.
+/// The programs one answer knows, by process id, so that it reads each
+/// process at most once however many of its windows it places and judges.
 /// It is the answer's own scratch, made with the answer and
 /// dropped with it, never a record of a program: no later answer meets it,
-/// so a process id used again is read afresh. A read that found the process
+/// so a process id used again is read afresh. It begins with what its reader
+/// knows already: an outpost's with its own program, an event's check with
+/// the event's. A read that found the process
 /// ended is kept as `None` for the rest of the answer.
-// TODO(port): when change 2's `Assign` lands, an outpost's starts with its
-// assigned run, so that its own process is never read.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
 pub struct AnswerPrograms(BTreeMap<Pid, Option<Program>>);
 
@@ -225,32 +225,27 @@ impl AnswerPrograms {
         read.filter(|program| program.key == key)
     }
 
-    /// Process `process`'s program, read from `platform` unless this answer
-    /// has read it.
-    pub(crate) fn program<P: Apis>(
-        &mut self,
-        platform: &mut Platform<P>,
-        process: Pid,
-    ) -> Read<Option<Program>> {
-        if let Some(read) = self.0.get(&process) {
-            return Ok(read.clone());
-        }
-        let read = platform.program(process)?;
-        self.0.insert(process, read.clone());
-        Ok(read)
+    /// Process `process`'s program as this answer knows it, the inner `None`
+    /// for one that had ended; `None` for one it is still to read.
+    pub(crate) fn of(&self, process: Pid) -> Option<&Option<Program>> {
+        self.0.get(&process)
+    }
+
+    /// Adds process `process`'s program, unless it knows that already.
+    pub(crate) fn add(&mut self, process: Pid, program: Option<Program>) {
+        self.0.entry(process).or_insert(program);
     }
 }
 
 /// A window's place among others, and its real class, with the process that
 /// serves it and its program each read as a message names it, each process
-/// once in the answer `reads` holds.
+/// once in what `platform` runs.
 ///
 /// # Errors
 ///
 /// [`CallError::Gone`] when it does not exist.
 pub fn place<P: Apis>(
     platform: &mut Platform<P>,
-    reads: &mut AnswerPrograms,
     handle: WindowHandle,
 ) -> Call<(NodeWindow, RealClass)> {
     let facts = platform
@@ -261,10 +256,10 @@ pub fn place<P: Apis>(
     };
     let top_level = above(Ancestor::Root)?;
     let root_owner = above(Ancestor::RootOwner)?;
-    let program = reads.program(platform, facts.program)?;
+    let program = platform.program(facts.program)?;
     // The desktop window is always NVDA's plain `Window`
     // (`NVDAObjects/window/__init__.py` 409 to 413).
-    let process = served(platform, reads, facts.process)?;
+    let process = served(platform, facts.process)?;
     let process = if platform.desktop()? == Some(handle) {
         ServedBy::Plain
     } else {
@@ -289,11 +284,10 @@ pub fn place<P: Apis>(
 /// Windows named none or it had ended.
 pub(crate) fn served<P: Apis>(
     platform: &mut Platform<P>,
-    reads: &mut AnswerPrograms,
     process: ServingProcess,
 ) -> Read<ServedBy> {
     let program = match process {
-        ServingProcess::Process(pid) => reads.program(platform, pid)?,
+        ServingProcess::Process(pid) => platform.program(pid)?,
         ServingProcess::UnreadConsole => None,
     };
     Ok(program.map_or(ServedBy::Unreadable, |program| {
@@ -327,13 +321,12 @@ pub fn nearest_window<P: Apis>(
 /// `None` for a window that does not exist.
 pub(crate) fn judged<P: Apis>(
     platform: &mut Platform<P>,
-    reads: &mut AnswerPrograms,
     window: WindowHandle,
 ) -> Call<Option<(SeenWindow, Option<Backend>)>> {
-    let Some(seen) = platform.seen_window(reads, window)? else {
+    let Some(seen) = platform.seen_window(window)? else {
         return Ok(None);
     };
-    let backend = platform.backend_by_rules(reads, &seen)?;
+    let backend = platform.backend_by_rules(&seen)?;
     Ok(Some((seen, backend)))
 }
 
@@ -433,8 +426,6 @@ pub(crate) fn probe<P: Apis>(platform: &mut Platform<P>, seen: &SeenWindow) -> C
 /// Finds the objects steps name.
 pub(crate) struct Finder<'a, P: Apis> {
     pub(crate) platform: &'a mut Platform<P>,
-    /// The programs its answer has read.
-    pub(crate) reads: &'a mut AnswerPrograms,
     pub(crate) arena: &'a Arena<P>,
     pub(crate) names: &'a Names<P::Element>,
 }
@@ -454,7 +445,7 @@ impl<P: Apis> Finder<'_, P> {
     }
 
     fn node_in(&mut self, object: Object<P>, window: WindowHandle) -> Call<Node<P>> {
-        let (window, class) = place(self.platform, self.reads, window)?;
+        let (window, class) = place(self.platform, window)?;
         Ok(Node::read(object, window, class))
     }
 
@@ -469,7 +460,7 @@ impl<P: Apis> Finder<'_, P> {
 
     /// Checks that a window read through MSAA is the one at its handle now.
     pub(crate) fn still_at(&mut self, was: &NodeWindow, real: &RealClass) -> Call<()> {
-        let (window, now) = place(self.platform, self.reads, was.handle)?;
+        let (window, now) = place(self.platform, was.handle)?;
         // A process that cannot be read now or then is not known the same.
         let same = match window.process.same_process(was.process) {
             Same::Yes => window.thread == was.thread && now.class == real.class,
@@ -616,7 +607,7 @@ impl<P: Apis> Finder<'_, P> {
         self.platform
             .window(window)?
             .ok_or(CallError::Gone(GoneBy::Check))?;
-        let (window, class) = place(self.platform, self.reads, window)?;
+        let (window, class) = place(self.platform, window)?;
         Ok(WindowNode { window, class })
     }
 
@@ -626,7 +617,7 @@ impl<P: Apis> Finder<'_, P> {
         match self.platform.plain(window)? {
             PlainRead::Gone => Err(CallError::Gone(GoneBy::Check)),
             PlainRead::Found(facts) => {
-                let (window, _class) = place(self.platform, self.reads, window)?;
+                let (window, _class) = place(self.platform, window)?;
                 let window = NodeWindow {
                     process: ServedBy::Plain,
                     ..window
@@ -673,7 +664,7 @@ impl<P: Apis> Finder<'_, P> {
     /// The process that serves a window, as a message names it.
     fn served_at(&mut self, window: WindowHandle) -> Read<ServedBy> {
         match self.platform.window(window)? {
-            Some(facts) => served(self.platform, self.reads, facts.process),
+            Some(facts) => served(self.platform, facts.process),
             // A window gone names no process.
             None => Ok(ServedBy::Unreadable),
         }

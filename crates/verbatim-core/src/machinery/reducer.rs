@@ -530,7 +530,6 @@ impl Reducer {
     pub(crate) fn knows(&self, program: &verbatim_protocol::peer::Program) {
         let core = &mut self.shared.borrow_mut().core;
         core.applications.knows(program.key);
-        core.names.learn(program);
     }
 
     /// How many outposts with no program Core holds, in any state, and how
@@ -683,9 +682,7 @@ impl Shared {
             Input::ProgramExited(run) => self.run_exited(run),
             // Its ticket comes back once, so a child it names is still pending.
             Input::LaunchFailed(ticket) => self.close(ticket.generation(), Unanswered::ReaderEnded),
-            Input::Opened(generation, run, name, integrity) => {
-                self.opened(generation, run, name, integrity);
-            }
+            Input::Opened(generation, run, integrity) => self.opened(generation, run, integrity),
             Input::Unopened(generation, why) => self.unopened(generation, why),
             Input::Exited(generation, end) => self.exited(generation, end),
             Input::Hooked => {

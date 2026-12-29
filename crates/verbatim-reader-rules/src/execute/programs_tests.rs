@@ -404,7 +404,8 @@ fn a_step_read_by_calls_and_taken_as_a_programs_read_answers_as_the_calls() {
         None,
         batch,
         verbatim_protocol::peer::fixtures::TRACE,
-        crate::scripted::rules::outpost_rules(),
+        crate::scripted::rules::rules(),
+        crate::node::AnswerPrograms::default(),
     );
     let subject: verbatim_protocol::peer::Subject<verbatim_protocol::peer::TextNodeRef> =
         focus_subject();

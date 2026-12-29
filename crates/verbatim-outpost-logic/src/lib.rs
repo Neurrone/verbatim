@@ -38,9 +38,10 @@ use std::sync::Arc;
 
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
-    Answer, Ask, Assignment, CancelReason, EventKind, FromOutpost, HeldView, Id, Outcome as Ending,
-    OutpostAsk, OutpostResult, ReaderOutpostTell, ReaderTerminalTell, ReaderTold, ReaderUiaTell,
-    RequestNumber, Spent, ToAssignedOutpost, ToUnassignedOutpost, UiaNode, Worked,
+    Answer, AppName, Ask, Assignment, CancelReason, EventKind, FromOutpost, HeldView, Id,
+    Outcome as Ending, OutpostAsk, OutpostResult, ProcessKey, ReaderOutpostTell,
+    ReaderTerminalTell, ReaderTold, ReaderUiaTell, RequestNumber, Spent, ToAssignedOutpost,
+    ToUnassignedOutpost, UiaNode, Worked,
 };
 use verbatim_reader_rules::arena::Lent;
 use verbatim_reader_rules::crew::{Retired, Slot, WorkerId};
@@ -50,6 +51,7 @@ use verbatim_reader_rules::platform::CallError;
 use verbatim_reader_rules::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules::registration::Following;
 use verbatim_reader_rules::role::{FollowRegistered, OutpostAsks};
+use verbatim_reader_rules::run::AnswerPrograms;
 use verbatim_reader_rules::run::{Opened, Run};
 use verbatim_reader_rules::saved::{NotQuiet, Quiet, Scoped};
 use verbatim_reader_rules::worker::{Completed, Job, OpenedFollow, Opening, Outcome, OutpostJob};
@@ -130,22 +132,25 @@ enum Program<R> {
         /// Held for the outpost's life, for its drop; read only by its
         /// saved form, as its recording id.
         run: R,
-        /// The rules for the program. Each run takes them as its message is
+        /// The program, which each answer knows from its start, so that no
+        /// window of it has it read again.
+        program: verbatim_protocol::peer::Program,
+        /// The rules it judges windows by. Each run takes them as its message is
         /// stepped, so one begun before they change ends under those it began
         /// with.
         rules: Arc<WindowRules>,
     },
 }
 
-/// Holds nothing of an assigned program's run: for a root with no process
+/// Holds nothing of an assigned program's run, whose name is not read: for a root with no process
 /// of its own, such as a replay's.
 ///
 /// # Errors
 ///
 /// Never.
 #[must_use = "it is a hold"]
-pub const fn hold_nothing(_: &Assignment) -> Result<(), std::convert::Infallible> {
-    Ok(())
+pub const fn hold_nothing(_: &Assignment) -> Result<((), AppName), std::convert::Infallible> {
+    Ok(((), AppName::NotRead))
 }
 
 /// An outpost's root, which holds its program's run as `R`, saved as its
@@ -234,7 +239,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
     }
 
     /// Takes a message of Core's to an outpost with no program; an
-    /// `Assign` holds its program's run by `hold` first.
+    /// `Assign` holds its program's run by `hold` first, which reads its name.
     ///
     /// # Errors
     ///
@@ -243,7 +248,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
     pub fn unassigned<X>(
         &mut self,
         message: &ToUnassignedOutpost,
-        hold: impl FnOnce(&Assignment) -> Result<R, X>,
+        hold: impl FnOnce(&Assignment) -> Result<(R, AppName), X>,
     ) -> Result<Vec<Effect<E, FromOutpost>>, Refused<X>> {
         if let Program::Assigned { .. } = self.program {
             return Err(Refused::Untaken(Untaken(Stage::Assigned)));
@@ -254,9 +259,17 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         };
         match message {
             ToUnassignedOutpost::Assign(assignment) => {
-                let run = hold(assignment).map_err(Refused::Unheld)?;
+                let (run, name) = hold(assignment).map_err(Refused::Unheld)?;
                 let rules = Arc::new(assignment.rules.clone());
-                self.program = Program::Assigned { run, rules };
+                let program = verbatim_protocol::peer::Program {
+                    key: ProcessKey::Run(assignment.program),
+                    name,
+                };
+                self.program = Program::Assigned {
+                    run,
+                    program,
+                    rules,
+                };
             }
             &ToUnassignedOutpost::Ping {
                 number, handled, ..
@@ -281,11 +294,11 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         &mut self,
         message: ToAssignedOutpost,
     ) -> Result<Vec<Effect<E, FromOutpost>>, Untaken> {
-        let Program::Assigned { rules, .. } = &self.program else {
+        let Program::Assigned { program, rules, .. } = &self.program else {
             return Err(Untaken(Stage::Unassigned));
         };
-        let rules = Arc::clone(rules);
-        self.message(message, rules);
+        let known = AnswerPrograms::seeded(program.key.pid(), Some(program.clone()));
+        self.message(message, Arc::clone(rules), known);
         Ok(self.finish())
     }
 
@@ -323,8 +336,14 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         self.reader.crew.abandoned_workers()
     }
 
-    /// Takes `message`, a run it begins judging by `rules`.
-    fn message(&mut self, message: ToAssignedOutpost, rules: Arc<WindowRules>) {
+    /// Takes `message`, an answer it begins judging by `rules` and knowing the
+    /// programs `known` holds.
+    fn message(
+        &mut self,
+        message: ToAssignedOutpost,
+        rules: Arc<WindowRules>,
+        known: AnswerPrograms,
+    ) {
         match message {
             ToAssignedOutpost::Ask(Ask {
                 number,
@@ -336,7 +355,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 self.reader.held(&held);
                 match ask {
                     OutpostAsk::Steps(batch) => {
-                        let run = Run::new(number, deadline, batch.question(), trace, rules);
+                        let run = Run::new(number, deadline, batch.question(), trace, rules, known);
                         self.advance(run, Spent::NoWorker);
                     }
                     OutpostAsk::Follow(follow) => {
@@ -344,7 +363,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                         // Core holds the node as long as the follow lasts.
                         let following = Request::Following(follow.node.id(), Follow::Opening);
                         self.requests.insert(number, following);
-                        let opening = Opening::new(number, follow, trace);
+                        let opening = Opening::new(number, follow, trace, known);
                         self.reader
                             .crew
                             .give(self.reading, Job::Own(OutpostJob::Open(opening)));

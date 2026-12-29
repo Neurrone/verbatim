@@ -18,9 +18,11 @@ use std::convert::Infallible;
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Debug};
+use std::sync::Arc;
 
 use verbatim_log::{self as log, Category};
-use verbatim_protocol::peer::Program;
+use verbatim_protocol::peer::{Program, ProgramOf};
+use verbatim_rule_types::WindowRules;
 
 use verbatim_model::ThreadId;
 use verbatim_model::objects::{MsaaIds, ProviderAnswer};
@@ -41,7 +43,7 @@ use super::{
 use crate::answers::windows as facts;
 use crate::answers::{self, Api};
 use crate::execute::Segment;
-use crate::run::HeldRules;
+use crate::node::AnswerPrograms;
 
 pub use edit::{LineCount, LineStart};
 pub(crate) use msaa::saved_object;
@@ -187,7 +189,10 @@ pub struct Platform<A: Apis> {
     api: Gated<A, Tally>,
     runs: Runs,
     /// The rules of the job it runs, none before the first that has any.
-    rules: Option<HeldRules>,
+    rules: Option<Arc<WindowRules>>,
+    /// The programs known to what it runs, a run or an answer of its own, to
+    /// which each read of a program is added.
+    programs: AnswerPrograms,
     /// Its call caches, which its worker's part holds.
     caches: Caches<A::Request, A::Walker>,
     /// The most instructions a read of a text's controls is lent.
@@ -306,7 +311,7 @@ fn unmade_error<M: Into<Missed>>(unmade: Unmade<M>) -> CallError {
 impl<A: Apis> Platform<A> {
     /// A platform over `api` that runs its steps as `runs` says. An API
     /// whose calls no line of a recording holds does not compile here.
-    pub const fn new(api: A, runs: Runs) -> Self
+    pub fn new(api: A, runs: Runs) -> Self
     where
         A: Witnessed,
     {
@@ -322,6 +327,7 @@ impl<A: Apis> Platform<A> {
             ),
             runs,
             rules: None,
+            programs: AnswerPrograms::default(),
             caches: Caches::new(),
             lends: u32::MAX,
         }
@@ -339,14 +345,39 @@ impl<A: Apis> Platform<A> {
         self.runs = runs;
     }
 
-    /// Judges windows by `rules` from now on: each job that judges any sets its
-    /// own as it begins.
-    pub fn judge_by(&mut self, rules: HeldRules) {
+    /// Judges windows by `rules` from now on, and knows the programs `reads`
+    /// holds: each job that judges any sets its own as it begins.
+    pub fn judge_by(&mut self, rules: Arc<WindowRules>, reads: AnswerPrograms) {
         self.rules = Some(rules);
+        self.read_by(reads);
+    }
+
+    /// Knows the programs `reads` holds, and none read before: for a job that
+    /// places windows and judges none.
+    pub(crate) fn read_by(&mut self, reads: AnswerPrograms) {
+        self.programs = reads;
+    }
+
+    /// The programs known to what it runs.
+    pub(crate) const fn programs(&self) -> &AnswerPrograms {
+        &self.programs
+    }
+
+    /// Takes those, for the run they are of, as its job ends.
+    pub(crate) fn take_programs(&mut self) -> AnswerPrograms {
+        std::mem::take(&mut self.programs)
+    }
+
+    /// Knows the program that the window of a kept element is of, as it was
+    /// read when that was placed, so that a run on the element reads it no more.
+    pub(crate) fn knows(&mut self, owner: &ProgramOf) {
+        if let ProgramOf::Owner(program) = owner {
+            self.programs.add(program.key.pid(), Some(program.clone()));
+        }
     }
 
     /// The rules of the job it runs.
-    pub(super) const fn rules(&self) -> Option<&HeldRules> {
+    pub(super) const fn rules(&self) -> Option<&Arc<WindowRules>> {
         self.rules.as_ref()
     }
 
@@ -496,9 +527,15 @@ impl<A: Apis> Platform<A> {
         Self::msaa(read)
     }
 
-    /// The program process `process` runs, `None` for one that has ended.
+    /// The program process `process` runs, `None` for one that has ended,
+    /// read unless what it runs knows it.
     pub fn program(&mut self, process: Pid) -> Read<Option<Program>> {
-        self.reads().program(process).map_err(Into::into)
+        if let Some(known) = self.programs.of(process) {
+            return Ok(known.clone());
+        }
+        let read = self.reads().program(process).map_err(Into::into)?;
+        self.programs.add(process, read.clone());
+        Ok(read)
     }
 
     /// What a window's provider is, by the raw probe.

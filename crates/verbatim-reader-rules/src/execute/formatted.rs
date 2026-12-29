@@ -62,7 +62,7 @@ impl<P: Apis> Segment<'_, P> {
         let char_offset = step.char_offset.then(|| text.char_offset(&first.start));
         let char_offset = char_offset.transpose()?;
         let element = &text.element.clone();
-        let mut walk = self.walk_of(platform, node, element, half, step)?;
+        let mut walk = Self::walk_of(platform, node, element, half, step)?;
         let units = walk.units(element, first, (step.unit, step.count))?;
         self.formatted_answer(node, step.unit, units, (end, char_offset), found)
     }
@@ -109,7 +109,6 @@ impl<P: Apis> Segment<'_, P> {
 
     /// The walk of the text of `node`, whose element is `element`.
     fn walk_of<'w>(
-        &'w mut self,
         platform: &'w mut Platform<P>,
         node: &Node<P>,
         element: &P::Element,
@@ -126,7 +125,6 @@ impl<P: Apis> Segment<'_, P> {
         };
         Ok(Walk {
             platform,
-            programs: &mut self.run.reads,
             root: Known {
                 element: element.clone(),
                 key,

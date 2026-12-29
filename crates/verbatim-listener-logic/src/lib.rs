@@ -202,7 +202,7 @@ impl<E: Clone + Debug> Listener<E> {
             scoped: Scoped::default(),
             reader,
             ignored,
-            in_use: RulesInUse::only(rules.generation),
+            in_use: RulesInUse::only(rules.windows.generation),
             rules: Arc::new(rules),
             desktop: Desktop::Hooking,
             barriers: BTreeSet::new(),
@@ -275,7 +275,10 @@ impl<E: Clone + Debug> Listener<E> {
             // read.
             Input::WinEvent(hooked) => {
                 if !self.refuses(&hooked) {
-                    self.tell(self.rules.generation, ListenerTell::WinEvent(hooked.tell));
+                    self.tell(
+                        self.rules.windows.generation,
+                        ListenerTell::WinEvent(hooked.tell),
+                    );
                 }
             }
             Input::HooksSet(hooks) => self.hooked(hooks),
@@ -324,7 +327,7 @@ impl<E: Clone + Debug> Listener<E> {
     /// step told. The oldest is worked out only while a check may have older
     /// rules than the newest.
     fn tell_rules_in_use(&mut self) {
-        let newest = self.rules.generation;
+        let newest = self.rules.windows.generation;
         if self.in_use == RulesInUse::only(newest) {
             return;
         }
@@ -379,7 +382,7 @@ impl<E: Clone + Debug> Listener<E> {
                             deadline,
                             batch.into_batch(),
                             trace,
-                            Arc::clone(&self.rules),
+                            Arc::clone(&self.rules.windows),
                         );
                         self.start(run);
                     }
@@ -776,7 +779,7 @@ impl<E: Clone + Debug> Listener<E> {
             .is_some_and(|app| app.key == hung.process);
         let window = Ok(Some(hung.window.clone()));
         if current && !self.root_ignored(&window) {
-            self.tell(self.rules.generation, ListenerTell::Hung(hung));
+            self.tell(self.rules.windows.generation, ListenerTell::Hung(hung));
         }
     }
 

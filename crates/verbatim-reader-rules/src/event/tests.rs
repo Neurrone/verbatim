@@ -618,6 +618,8 @@ event = "refuse"
 
 /// What a notification of the element "sender" brings.
 struct Notified<'a> {
+    /// The name of the program whose process sent it, where that was read.
+    program: Option<&'a str>,
     automation_id: &'a str,
     class_name: &'a str,
 }
@@ -629,9 +631,11 @@ enum In {
     NotAsked,
     /// No window.
     NoWindow,
-    /// A window of this class, and of the program of this name where the check
-    /// reads it.
-    Window(&'static str, Option<&'static str>),
+    /// A window of this class, of a program of this name.
+    Window(&'static str, &'static str),
+    /// The same, where the check goes on to place the element, as no rule
+    /// refuses the event.
+    Placed(&'static str, &'static str),
 }
 
 /// Whether the check refuses the notification, by the modules `rules`, making
@@ -659,7 +663,7 @@ fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
                 Ok(None),
             );
         }
-        In::Window(class, program) => {
+        In::Window(class, program) | In::Placed(class, program) => {
             world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
             let pid = Pid::of::<9000>();
             let now = WindowNow {
@@ -668,10 +672,17 @@ fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
                 ..crate::scripted::window_now()
             };
             world.window(WindowHandle::of::<31>(), Some(now));
-            if let Some(name) = program {
-                let key = ProcessKey::Run(ProcessRun { pid, created: 1 });
-                let name = AppName::of(name);
-                world.program(pid, Some(Program { key, name }));
+            let key = ProcessKey::Run(ProcessRun { pid, created: 1 });
+            let name = AppName::of(program);
+            world.program(pid, Some(Program { key, name }));
+            if matches!(within, In::Placed(..)) {
+                let window = WindowHandle::of::<31>();
+                world.ancestor(window, Ancestor::Root, Some(window));
+                world.ancestor(window, Ancestor::RootOwner, Some(window));
+                world.ancestor(window, Ancestor::Parent, None);
+                world.desktop(None);
+                world.foreground(Some(window));
+                world.foreground_thread(None);
             }
         }
     }
@@ -683,6 +694,14 @@ fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
         read(PropertyId::AutomationId, brought.automation_id),
         read(PropertyId::ClassName, brought.class_name),
     ]);
+    let process = Pid::of::<8120>();
+    let program = brought.program.map(|name| Program {
+        key: ProcessKey::Run(ProcessRun {
+            pid: process,
+            created: 1,
+        }),
+        name: AppName::of(name),
+    });
     let check = EventCheck {
         rules: listener_rules_of(rules),
         about: About {
@@ -692,8 +711,8 @@ fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
                 processing: verbatim_model::NotificationProcessing::All,
                 activity: String::new(),
             }),
-            process: Pid::of::<8120>(),
-            program: None,
+            process,
+            program,
             at: Time(0),
             hung: None,
             cached: Cached::new(cached).unwrap(),
@@ -709,7 +728,8 @@ fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
 }
 
 /// A refusal by what an event brought alone stops the check before it makes any
-/// call; one by the window's class, after the walk to it alone.
+/// call; one by the window's class, after the walk to it and the read of its
+/// program, whose rules say what class it is seen as.
 #[test]
 fn a_refused_event_has_no_call_made_that_its_rule_does_not_need() {
     const RULES: &str = r#"
@@ -733,19 +753,22 @@ window-class = "Basket"
 event = "refuse"
 "#;
     let pear = Notified {
+        program: None,
         automation_id: "",
         class_name: "Pear",
     };
     assert!(refused(&[RULES], &pear, In::NotAsked));
     let text = Notified {
+        program: None,
         automation_id: "Text",
         class_name: "Plum",
     };
-    assert!(refused(&[RULES], &text, In::Window("Basket", None)));
+    assert!(refused(&[RULES], &text, In::Window("Basket", "notepad")));
 }
 
 /// A refusal of one program's waits for the window, whose program is judged,
-/// and not the program of the process that sent the event.
+/// and not the program of the process that sent the event, which only an event
+/// in no window is judged by.
 #[test]
 fn a_refusal_for_one_program_leaves_the_events_of_another() {
     const RULES: &str = r#"
@@ -760,12 +783,19 @@ uia-class-name = "Pear"
 event = "refuse"
 "#;
     let pear = Notified {
+        program: None,
         automation_id: "",
         class_name: "Pear",
     };
-    let refused = |within| refused(&[RULES], &pear, within);
-    assert!(refused(In::Window("Basket", Some("word"))));
-    assert!(!refused(In::NoWindow), "its program is not known");
+    let of_words = Notified {
+        program: Some("word"),
+        ..pear
+    };
+    let refused = |brought, within| refused(&[RULES], brought, within);
+    assert!(refused(&pear, In::Window("Basket", "word")));
+    assert!(!refused(&of_words, In::Placed("Basket", "notepad")));
+    assert!(refused(&of_words, In::NoWindow));
+    assert!(!refused(&pear, In::NoWindow), "its program is not known");
 }
 
 /// An event in no window has no class and no parent, and is refused only by a
@@ -789,6 +819,7 @@ event = "refuse"
         )
     };
     let text = Notified {
+        program: None,
         automation_id: "Text",
         class_name: "",
     };

@@ -32,20 +32,10 @@ fn told_run(rig: &mut Rig, created: u64) {
     assert_eq!(rig.tells(item), [format!("watch 40 created {created}")]);
 }
 
-/// Core's records, each of which has its program's name and no other has one,
-/// but for Verbatim's own, which these tests' shell never opens.
+/// Core's records.
 #[track_caller]
 fn records(rig: &mut Rig) -> Vec<String> {
-    let names = |record: &String| match record.split_once(' ') {
-        Some((pid, "unopenable")) => format!("{pid} unopenable unnamed"),
-        Some((pid, _)) => format!("{record} app{pid}"),
-        None => unreachable!("a record's id and its run"),
-    };
-    let records = rig.read(|core| core.applications.records());
-    let others = records.iter().filter(|record| *record != "7 created 1");
-    let named: Vec<_> = others.map(names).collect();
-    assert_eq!(rig.read(|core| core.names.names()), named);
-    records
+    rig.read(|core| core.applications.records())
 }
 
 /// A job's request about run 1 after it exited, and its id went to run 2,
@@ -134,7 +124,6 @@ fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
     let unopenable = FromListener::Process(unopenable);
     // It is never watched.
     rig.tells(unopenable).nothing();
-    assert_eq!(rig.decided(), ["unnamed 40"]);
     assert_eq!(records(&mut rig), ["7 created 1", "40 unopenable"]);
     told_run(&mut rig, 2);
     assert_eq!(records(&mut rig), ["7 created 1", "40 created 2"]);

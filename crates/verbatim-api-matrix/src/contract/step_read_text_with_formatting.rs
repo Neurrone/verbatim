@@ -115,6 +115,7 @@ fn timed(reader: &Reader, step: Op, mut way: Driver) -> Way {
         batch(vec![step]),
         TRACE,
         crate::common::rules::held_rules(),
+        verbatim_reader_rules::run::AnswerPrograms::default(),
     );
     let Outcome::Ran(run) = reader.worker.run_uncounted(run, drive) else {
         panic!("the step did not run");

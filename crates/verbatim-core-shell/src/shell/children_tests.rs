@@ -19,7 +19,7 @@ use verbatim_protocol::peer::message::{
     ToListener, ToUnassignedOutpost, ToUnstartedListener,
 };
 use verbatim_protocol::peer::{
-    Answer, AppName, Outcome, PeerGeneration, ProcessRun, RequestNumber, fixtures,
+    Answer, Outcome, PeerGeneration, ProcessRun, RequestNumber, fixtures,
 };
 
 use super::tests::{apply, detached, launcher, readers, until};
@@ -254,8 +254,8 @@ fn a_program_is_opened_inline_only_while_its_run_runs() {
     let level = verbatim_win32::integrity::process_integrity(run.pid.get()).expect("a level");
     let opened = open(&mut shell, run);
     assert!(
-        matches!(opened.as_slice(), [Input::Opened(g, read, name, Integrity::Level(read_level))]
-            if *g == outpost && *read == run && *name == AppName::of("sort") && *read_level == level),
+        matches!(opened.as_slice(), [Input::Opened(g, read, Integrity::Level(read_level))]
+            if *g == outpost && *read == run && *read_level == level),
         "{opened:?}"
     );
     let later = ProcessRun {

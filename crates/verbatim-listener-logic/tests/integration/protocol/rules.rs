@@ -2,11 +2,10 @@
 //! those it uses.
 
 use verbatim_listener_logic::Input;
-use verbatim_protocol::peer::fixtures::rules;
+use verbatim_protocol::peer::fixtures::{rules, window_rules};
 use verbatim_protocol::peer::{CancelReason, EventKind, FromListener, ToListener, WinEvent};
 use verbatim_reader_rules::event::CheckedEvent;
-use verbatim_reader_rules::run::HeldRules;
-use verbatim_rule_types::{ListenerRules, RulesGeneration};
+use verbatim_rule_types::{ListenerRules, RulesGeneration, WindowRules};
 
 use crate::protocol::rig::Listening;
 use crate::protocol::{
@@ -15,8 +14,12 @@ use crate::protocol::{
 
 /// Gives the listener the rules of generation `number`.
 fn given_rules(listening: &mut Listening, number: u64) {
-    let rules = ListenerRules {
+    let windows = WindowRules {
         generation: generation(number),
+        ..window_rules()
+    };
+    let rules = ListenerRules {
+        windows: windows.into(),
         ..rules()
     };
     listening.input(Input::Core(ToListener::Rules(rules)));
@@ -49,8 +52,7 @@ fn a_run_keeps_the_rules_it_was_asked_under() {
     given_rules(&mut listening, 2);
     for last in [false, true] {
         let run = listening.steps_job(READING, 2, &[root(0)]);
-        assert!(matches!(run.rules(), HeldRules::Listener(_)));
-        assert_eq!(run.rules().generation(), generation(1));
+        assert_eq!(run.rules().generation, generation(1));
         if last {
             listening.cancel(2, CancelReason::Withdrawn);
         }

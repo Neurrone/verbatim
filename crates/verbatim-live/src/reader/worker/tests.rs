@@ -57,6 +57,7 @@ fn reads() -> Job<crate::reader::platform::Element, FromListener> {
         batch,
         verbatim_protocol::peer::fixtures::TRACE,
         verbatim_protocol::peer::fixtures::held_rules(),
+        verbatim_reader_rules::run::AnswerPrograms::default(),
     ))
 }
 

@@ -14,8 +14,8 @@ use verbatim_protocol::peer::batch::Vitals;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::fixtures::{RUN, request, text};
 use verbatim_protocol::peer::{
-    Answer, Ask, Assignment, FromOutpost, Handled, HeldView, Outcome, OutpostAsk, OutpostResult,
-    Position, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost, WINDOW,
+    Answer, AppName, Ask, Assignment, FromOutpost, Handled, HeldView, Outcome, OutpostAsk,
+    OutpostResult, Position, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost, WINDOW,
 };
 use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::rig::Element;
@@ -242,20 +242,29 @@ fn an_assignment_whose_run_cannot_be_held_ends_the_outpost() {
     assert_eq!(end(denied), ReaderEnd::StartFailed);
 }
 
-/// A program whose image Windows does not give is held all the same: its
-/// name is the log's alone.
+/// The outpost names its program by the image of the process it holds, as the
+/// listener names one, so that both judge its windows by the same rules. One
+/// whose image Windows does not give is held all the same, with no name.
 #[test]
-fn a_program_whose_image_is_not_read_is_held() {
-    let mut outpost = outpost(Program {
+fn an_outposts_program_is_named_by_its_image() {
+    let unread = Program {
         image: Err(ACCESS_DENIED),
         ..RUNNING
-    });
-    outpost.start();
-    assert_eq!(
-        text(&outpost.message(&assign(), &mut At(NOW.0).turn()).unwrap()),
-        "[]"
-    );
-    assert_eq!(outpost.outpost().stage(), Stage::Assigned);
+    };
+    for (program, name) in [
+        (RUNNING, AppName::of("notepad")),
+        (unread, AppName::NotRead),
+    ] {
+        let mut outpost = outpost(program);
+        outpost.start();
+        assert_eq!(
+            text(&outpost.message(&assign(), &mut At(NOW.0).turn()).unwrap()),
+            "[]"
+        );
+        assert_eq!(outpost.outpost().stage(), Stage::Assigned);
+        let held = text(outpost.outpost());
+        assert!(held.contains(&format!("name: {name:?}")), "{held}");
+    }
 }
 
 /// The outpost asks for no due, so a due its shell steps is the shell's

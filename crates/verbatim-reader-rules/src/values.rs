@@ -12,7 +12,6 @@ use crate::answers::windows::thread_focus;
 use crate::api_reads::{MsaaRead, WindowRead, cached_read, msaa_read, plain_row, uia_read};
 use crate::facts::PlainRule;
 use crate::facts::header_text::Headers;
-use crate::node::AnswerPrograms;
 use crate::platform::{
     Access, Ancestor, Apis, Call, CallError, CallErrorExt as _, CallbackApis, GoneBy, MsaaObject,
     PlainFacts, Platform, Read, SeenWindow, Value, WindowNow, Windows,
@@ -347,7 +346,7 @@ pub(crate) enum PlainField {
 // `DisplayModelEditableText` (149 to 157; `docs/parity/focus-events.md`,
 // "Reads of the focus NVDA makes itself").
 fn plain_field<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<PlainField> {
-    let Some(seen) = platform.seen_window(&mut AnswerPrograms::default(), window)? else {
+    let Some(seen) = platform.seen_window(window)? else {
         return Ok(PlainField::NoField);
     };
     Ok(match seen.class().name() {
@@ -629,16 +628,15 @@ pub(crate) fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<
         .ok_or(CallError::Gone(GoneBy::Check))
 }
 
-/// `window` with the class it is seen as, for a read that holds no answer's
-/// programs: one of an outpost's, whose rules are for its program already, so
-/// that none is read. The listener's would read the window's at each.
+/// `window` with the class it is seen as by the rules for the program that owns
+/// it, which is read only where what `platform` runs does not know it.
 ///
 /// # Errors
 ///
 /// As [`facts`]'s.
 pub(crate) fn seen<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<SeenWindow> {
     platform
-        .seen_window(&mut AnswerPrograms::default(), window)?
+        .seen_window(window)?
         .ok_or(CallError::Gone(GoneBy::Check))
 }
 

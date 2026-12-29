@@ -3,17 +3,18 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Debug;
+use std::sync::Arc;
 
 use verbatim_protocol::peer::batch::MOST_ABANDONED;
 use verbatim_protocol::peer::{CancelReason, Failure, FromListener, RequestNumber};
-use verbatim_rule_types::RulesGeneration;
+use verbatim_rule_types::{RulesGeneration, WindowRules};
 
 use crate::arena::Names;
 use crate::event::EventCheck;
 use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::role::Role;
-use crate::run::{HeldRules, Run};
+use crate::run::Run;
 use crate::saved::{NotQuiet, Quiet};
 use crate::worker::{Completed, Job, Outcome};
 
@@ -77,7 +78,7 @@ enum Stage {
     /// Its job is this request's, and judges by these rules if it is a
     /// run, which gives back only their number: held here, they last until the
     /// run comes back, whatever its root is given meanwhile.
-    Running(RequestNumber, Option<HeldRules>),
+    Running(RequestNumber, Option<Arc<WindowRules>>),
     /// Its job is this request's, which Core awaits no more.
     Withdrawn(RequestNumber),
 }
@@ -475,7 +476,7 @@ impl<E: Debug> Crew<E, FromListener> {
                 Stage::Idle | Stage::Running(..) | Stage::Withdrawn(_) => None,
             };
             let waiting = post.jobs.iter().filter_map(|job| match job {
-                Job::Own(check) => Some(check.rules.generation),
+                Job::Own(check) => Some(check.rules.windows.generation),
                 Job::Steps(_) | Job::Release(..) => None,
             });
             under_way.into_iter().chain(waiting)
@@ -535,6 +536,7 @@ mod tests {
             batch,
             TRACE,
             verbatim_protocol::peer::fixtures::held_rules(),
+            crate::node::AnswerPrograms::default(),
         )
     }
 

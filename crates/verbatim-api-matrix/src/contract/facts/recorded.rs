@@ -44,6 +44,7 @@ where
             batch(steps),
             TRACE,
             crate::common::rules::held_rules(),
+            verbatim_reader_rules::run::AnswerPrograms::default(),
         );
         match worker.run(Job::<_, FromOutpost>::Steps(run), Names::new()) {
             Outcome::Ran(run) => run.finish(),

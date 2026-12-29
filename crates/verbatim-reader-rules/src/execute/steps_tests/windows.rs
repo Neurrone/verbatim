@@ -9,29 +9,36 @@ use std::sync::Arc;
 use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, notepad};
 use super::ancestors::walked;
 use super::{BOX, FORM, OWN, WHOLE, always, at, msaa_ids, msaa_verdict, place_in};
-use crate::arena::Names;
+use crate::arena::{Lent, Names};
 use crate::crew::WorkerId;
+use crate::node::AnswerPrograms;
 use crate::platform::{
-    Ancestor, CallError, Condition, Field, PlainFacts, PlainRead, Step, Stepped, Value,
+    Ancestor, CallError, Condition, Field, PlainFacts, PlainRead, Step, Stepped, UnopenedElement,
+    Value,
 };
 use crate::run::Run;
-use crate::scripted::rules::{listener_rules, listener_rules_of};
-use crate::scripted::{Apis, MayBlock, Script, el, scripted_listener};
-use crate::values::uia::NATIVE_WINDOW;
+use crate::scripted::rules::{rules, rules_of};
+use crate::scripted::{Apis, MayBlock, Script, el, scripted, scripted_listener, window_now};
+use crate::values::cache_for;
+use crate::values::tests::of_uia;
+use crate::values::uia::{self, NATIVE_WINDOW};
 use crate::worker::{Job, Outcome, Worker};
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::{MsaaIds, ProviderAnswer};
 use verbatim_model::property::PropertyId;
-use verbatim_protocol::peer::batch::{Batch, BatchStep, Done, Op, Redirect, StepOutcome, Subject};
-use verbatim_protocol::peer::fixtures::{TRACE, request};
+use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::batch::{
+    Batch, BatchStep, Done, Op, Read, ReadSet, Redirect, StepOutcome, Subject,
+};
+use verbatim_protocol::peer::fixtures::{self, TRACE, request};
 use verbatim_protocol::peer::walk::{
     Ancestors, NamedChild, PathFrom, RawPath, Relation, StepMove, Steps, UpBy, WalkStop,
 };
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{
-    AppFailure, CoreRef, MsaaNodeRef, NodeRef, ReaderNodeRef, Time, UiaNode,
+    AppFailure, AppName, CoreRef, Id, Keeper, MsaaNodeRef, NodeRef, NodeWindow, ProcessKey,
+    ProcessRun, Program, ProgramOf, ReaderNodeRef, ReaderRef, Time, UiaNode,
 };
-use verbatim_rule_types::ListenerRules;
+use verbatim_rule_types::WindowRules;
 use verbatim_windows_calls::api::msaa::NavDir;
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
@@ -220,7 +227,7 @@ fn a_hung_window_a_relation_reaches_is_read_plain() {
 fn listeners_path(
     worker: &mut Worker<Apis>,
     class: &str,
-    (rules, asks_top): (Arc<ListenerRules>, bool),
+    (rules, asks_top): (Arc<WindowRules>, bool),
 ) -> To {
     let script = worker.platform.world();
     let start = pane_with_a_window(script, true);
@@ -250,7 +257,7 @@ fn listeners_path(
 #[test]
 fn the_listeners_path_says_the_msaa_window_it_ends_at() {
     let mut worker = Worker::new(WorkerId::mint(1), scripted_listener(), MayBlock);
-    let to = listeners_path(&mut worker, "Edit", (listener_rules(), true));
+    let to = listeners_path(&mut worker, "Edit", (rules(), true));
     assert_eq!(to, To::Msaa(0, INNER));
 }
 
@@ -270,12 +277,137 @@ read-with = "msaa"
 "#;
     let mut worker = Worker::new(WorkerId::mint(1), scripted_listener(), MayBlock);
     for (class, rules) in [
-        ("Pear", (listener_rules_of(&[PEAR]), false)),
-        ("Edit", (listener_rules(), true)),
+        ("Pear", (rules_of(&[PEAR]), false)),
+        ("Edit", (rules(), true)),
     ] {
         let to = listeners_path(&mut worker, class, rules);
         assert_eq!(to, To::Msaa(0, INNER), "{class}");
     }
+}
+
+/// An outpost reads a child window of another program by the rules for that
+/// program, as NVDA asks the module of the window's own process
+/// (`UIAHandler/__init__.py`, `_isUIAWindowHelper`): a rule for the program the
+/// outpost serves, which would have it read through UI Automation, says nothing of it.
+/// The outpost knows its own program, and reads the other's once.
+#[test]
+fn an_outpost_reads_a_window_of_another_program_by_that_programs_rules() {
+    const OF_ITS_OWN: &str = r#"
+applications = ["notepad"]
+[[window-rules]]
+id = "a"
+[window-rules.match]
+window-class = "Static"
+[window-rules.action]
+read-with = "uia"
+"#;
+    const OF_THE_OTHER: &str = r#"
+applications = ["other"]
+[[window-rules]]
+id = "a"
+[window-rules.match]
+window-class = "Static"
+[window-rules.action]
+read-with = "msaa"
+"#;
+    const OTHER: Pid = Pid::of::<9000>();
+    let mut worker = Worker::new(WorkerId::mint(1), scripted(), MayBlock);
+    let script = worker.platform.world();
+    let pane = WindowHandle::of::<34>();
+    let start = pane_with_a_window(script, false);
+    script.window(pane, facts("Fruit", NOTEPAD));
+    script.ancestor(pane, Ancestor::Root, Some(pane));
+    script.ancestor(pane, Ancestor::RootOwner, Some(pane));
+    script.hung(INNER, false);
+    script.window(INNER, facts("Static", OTHER));
+    let other = Program {
+        key: ProcessKey::Run(ProcessRun {
+            pid: OTHER,
+            created: 1,
+        }),
+        name: AppName::of("other"),
+    };
+    script.program(OTHER, Some(other));
+    script.object(own(INNER, 0), Ok::<_, CallError>(el("inner_window")));
+    place_in(script, (INNER, "Static", OTHER), INNER.get());
+    script.desktop(Some(DESKTOP));
+    let first = Relation::Move(StepMove::FirstChild);
+    let batch = Batch::new(vec![path_from(start, &[first])], Vec::new()).expect("a batch");
+    let run = Run::new(
+        request(1),
+        None,
+        batch,
+        TRACE,
+        rules_of(&[OF_ITS_OWN, OF_THE_OTHER]),
+        AnswerPrograms::seeded(NOTEPAD, notepad()),
+    );
+    let job = Job::<_, verbatim_protocol::peer::FromOutpost>::Steps(run);
+    let Outcome::Ran(run) = worker.run(job, Names::new()) else {
+        panic!("the steps ran");
+    };
+    assert_eq!(reached(&run.finish()), To::Object(INNER));
+    assert!(worker.platform.world().done(), "{:?}", worker.platform);
+}
+
+/// The calls of the listener's read of a focused element that is a window, all
+/// told and those that read a program: the rules add none, though those of one
+/// program are among them, since the element is kept with the program its
+/// window is of.
+#[test]
+fn a_focused_window_element_is_read_with_no_call_for_the_rules() {
+    const OF_ANOTHER: &str = r#"
+applications = ["explorer"]
+[[window-rules]]
+id = "a"
+[window-rules.match]
+window-class = "Drawn"
+[window-rules.action]
+read-with = "uia"
+"#;
+    let mut worker = Worker::new(WorkerId::mint(1), scripted_listener(), MayBlock);
+    let focused = Id::mint(Keeper::Root, 1);
+    let window = NodeWindow {
+        program: ProgramOf::Owner(notepad().expect("a program")),
+        ..fixtures::window(35)
+    };
+    let names = Names::from([(
+        focused,
+        Lent::new(UnopenedElement::of::<Apis>(el("focused")), window.clone()),
+    )]);
+    let script = worker.platform.world();
+    let set = [PropertyId::WindowLineCount];
+    let cached = cache_for(&of_uia(&set));
+    script.refresh(el("focused"), &cached, Ok::<_, CallError>(el("focused")));
+    for (property, value) in [
+        (NATIVE_WINDOW, Value::I4(35)),
+        (uia::HAS_TEXT, Value::Bool(false)),
+    ] {
+        script.caches("focused", property, &value);
+    }
+    script.window(INNER, facts("Drawn", NOTEPAD));
+    script.blinking_caret(window_now().thread, None);
+    let subject = Subject::from(&ReaderRef::<UiaNode>::sent(focused, Some(window)));
+    let step = Op::Read(BatchStep::boxed(Read {
+        subject,
+        set: ReadSet::of(&set),
+    }));
+    let batch = Batch::new(vec![step], Vec::new()).expect("a batch");
+    let run = Run::reading_owners(request(1), None, batch, TRACE, rules_of(&[OF_ANOTHER]));
+    let job = Job::<_, verbatim_protocol::peer::FromListener>::Steps(run);
+    let Outcome::Ran(run) = worker.run(job, names) else {
+        panic!("the steps ran");
+    };
+    let outcomes = run.finish();
+    let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let [lines] = read.values.0.as_slice() else {
+        panic!("{read:?}");
+    };
+    assert_eq!(lines.value, Ok(None));
+    let made = worker.platform.world().made();
+    let of_programs = made.iter().filter(|call| call.contains("process "));
+    assert_eq!((made.len(), of_programs.count()), (12, 0), "{made:?}");
 }
 
 /// The windows beside the edit box: hidden, hung, then one NVDA steps to.

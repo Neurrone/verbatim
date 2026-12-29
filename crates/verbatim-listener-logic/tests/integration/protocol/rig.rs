@@ -4,7 +4,6 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 
-use std::sync::Arc;
 use verbatim_listener_logic::{Input, Listener, StartFailed};
 use verbatim_model::class::Class;
 use verbatim_model::objects::{ElementKey, MsaaIds, Probe};
@@ -364,7 +363,7 @@ impl Listening {
             panic!("not a check: {:?}", taken.job);
         };
         let expected = EventCheck {
-            rules: Arc::new(rules()),
+            rules: std::sync::Arc::new(rules()),
             about: about.clone(),
             element: unopened(element),
             runtime_id,
@@ -385,7 +384,7 @@ impl Listening {
             panic!("not a check: {:?}", taken.job);
         };
         drop(check.element.open(&MayBlock));
-        check.rules.generation
+        check.rules.windows.generation
     }
 
     /// Worker `worker`'s check found `found`.

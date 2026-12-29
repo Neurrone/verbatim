@@ -44,7 +44,7 @@ use verbatim_protocol::peer::{
 
 use crate::arena::{self, Arena, Held, HeldObject, Names, Node, NotHeld, WindowNode};
 use crate::event::named_programs;
-use crate::node::{AnswerPrograms, Crossing, Finder, PlainNow, Reached};
+use crate::node::{Crossing, Finder, PlainNow, Reached};
 use crate::platform::Apis;
 use crate::platform::{
     Abandoned, CallError, PlainFacts, PlainRead, Platform, UnopenedElement, Windows as _,
@@ -75,7 +75,6 @@ pub fn open<P: Apis>(
     names: &Names<P::Element>,
     follow: &Follow,
 ) -> Result<Opened<P::Element>, Unanswered> {
-    let mut reads = AnswerPrograms::default();
     let mut elements = Vec::new();
     for followed in [Some(&follow.node), follow.extra.as_ref()]
         .into_iter()
@@ -83,7 +82,6 @@ pub fn open<P: Apis>(
     {
         let mut finder = Finder {
             platform: &mut *platform,
-            reads: &mut reads,
             arena,
             names,
         };
@@ -128,6 +126,7 @@ fn reach<P: Apis>(
     Ok(match held.map_err(missed)? {
         HeldObject::Node(node) => {
             finder.still(&node).map_err(kept)?;
+            finder.platform.knows(&node.window.program);
             Reached::Node(node)
         }
         HeldObject::Window(window) => {
@@ -375,7 +374,7 @@ impl<P: Apis> Segment<'_, P> {
                 Ok(done) => StepOutcome::Done(done),
                 Err(unanswered) => unanswered.outcome()?,
             };
-            self.answer(outcome, found);
+            self.answer(platform, outcome, found);
         }
         Ok(())
     }
@@ -383,7 +382,7 @@ impl<P: Apis> Segment<'_, P> {
     /// Gives the next step its outcome, gathering the programs of the
     /// windows it names for a run that tells them. It takes the step's
     /// failure, so logs it: a defect was logged where it was found.
-    fn answer(&mut self, mut outcome: StepOutcome, found: Found) {
+    fn answer(&mut self, platform: &Platform<P>, mut outcome: StepOutcome, found: Found) {
         if let StepOutcome::Failed(why) = &outcome
             && *why != Failure::Defect
         {
@@ -395,7 +394,7 @@ impl<P: Apis> Segment<'_, P> {
             );
         }
         if let Of::Listener(programs) = &mut self.run.of {
-            let reads = &self.run.reads;
+            let reads = platform.programs();
             outcome.names_ids(&mut |named| {
                 if let Some(window) = named.window() {
                     named_programs(programs, &window, reads);
@@ -486,7 +485,7 @@ impl<P: Apis> Segment<'_, P> {
                     match read {
                         Ok(read) => {
                             let done = StepOutcome::Done(Done::ReadTextWithFormatting(read));
-                            self.answer(done, found);
+                            self.answer(platform, done, found);
                             continue;
                         }
                         // The calls answer it and the steps after it, or meet the
@@ -507,7 +506,7 @@ impl<P: Apis> Segment<'_, P> {
                 Ok(done) => StepOutcome::Done(done),
                 Err(unassembled) => unassembled.outcome(),
             };
-            self.answer(outcome, found);
+            self.answer(platform, outcome, found);
         }
         Ok(())
     }
@@ -546,7 +545,6 @@ impl<P: Apis> Segment<'_, P> {
     fn finder<'b>(&'b mut self, platform: &'b mut Platform<P>) -> Finder<'b, P> {
         Finder {
             platform,
-            reads: &mut self.run.reads,
             arena: self.arena,
             names: self.names,
         }

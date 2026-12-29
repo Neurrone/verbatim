@@ -11,18 +11,18 @@ use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::ToAssignedOutpost;
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
-use verbatim_protocol::peer::fixtures::{self, request, text, window_of_class};
+use verbatim_protocol::peer::fixtures::{self, RUN, request, text, window_of_class};
 use verbatim_protocol::peer::{
-    Answer, AppFailure, CancelReason, Failure, FromOutpost, Outcome as Ending, OutpostAsk,
-    OutpostResult, ReaderRef, UiaNode,
+    Answer, AppFailure, AppName, CancelReason, Failure, FromOutpost, Outcome as Ending, OutpostAsk,
+    OutpostResult, ProcessKey, Program, ReaderRef, UiaNode,
 };
 use verbatim_reader_rules::execute::Unanswered;
 use verbatim_reader_rules::platform::{CallError, GoneBy};
 use verbatim_reader_rules::rig::Element;
-use verbatim_reader_rules::run::HeldRules;
-use verbatim_reader_rules::worker::{Job, Outcome};
+use verbatim_reader_rules::worker::{Job, Outcome, OutpostJob};
 use verbatim_rule_types::{
-    Matcher, ModuleName, Named, RuleId, RulesGeneration, WindowFact, WindowRule, WindowRules,
+    Applications, ForPrograms, Matcher, ModuleName, Named, RuleId, RulesGeneration, WindowFact,
+    WindowRule, WindowRules,
 };
 
 /// The focus, read by request 1 as the reading worker's first object,
@@ -112,25 +112,63 @@ fn a_run_takes_its_outposts_rules() {
     let Job::Steps(run) = &taken.job else {
         panic!("not a run: {:?}", taken.job);
     };
-    assert_eq!(
-        run.rules(),
-        &HeldRules::Outpost(std::sync::Arc::new(rules.clone()))
-    );
+    assert_eq!(run.rules(), &std::sync::Arc::new(rules.clone()));
     let why = Failure::Call(AppFailure::TimedOut);
     served.ran(taken, 1, vec![failed(why)]);
     assert_eq!(served.did(), [answered(1, vec![StepOutcome::Failed(why)])]);
+}
+
+/// Each answer of an outpost knows its own program from its start, so that no
+/// window of it has it read: a run of Core's steps, and the opening of a follow.
+#[test]
+fn each_answer_knows_the_outposts_program() {
+    let known = serde_json::json!({ RUN.pid.get().to_string(): Program {
+        key: ProcessKey::Run(RUN),
+        name: AppName::NotRead,
+    } });
+    let mut served = Served::new(0);
+    served.send(1, vec![focus()]);
+    assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
+    let taken = served.job();
+    let Job::Steps(run) = &taken.job else {
+        panic!("not a run: {:?}", taken.job);
+    };
+    let written = serde_json::to_value(run).expect("a run is written");
+    assert_eq!(written.pointer("/reads"), Some(&known));
+    served.ran(taken, 1, vec![failed(Failure::Defect)]);
+    let failure = StepOutcome::Failed(Failure::Defect);
+    assert_eq!(served.did(), [answered(1, vec![failure])]);
+
+    let mut served = Served::new(0);
+    let node = served.focused(1, kept_by(READING, 0));
+    served.follow(20, &node);
+    assert_eq!(served.did(), [gave(READING, Given::Open(20))]);
+    let taken = served.job();
+    let Job::Own(OutpostJob::Open(opening)) = &taken.job else {
+        panic!("not an opening: {:?}", taken.job);
+    };
+    let written = serde_json::to_value(opening).expect("an opening is written");
+    assert_eq!(written.pointer("/reads"), Some(&known));
+    let opened = Served::opened(taken.job, 20, Ok(Vec::new()));
+    served.complete(taken.worker, opened);
+    assert_eq!(served.did(), [Did::Registers(20)]);
+    assert_eq!(served.registration(20), []);
+    served.registered(20, Ok(()));
 }
 
 /// Rules of the generation after the first, with one rule.
 fn one_rule() -> WindowRules {
     WindowRules {
         generation: RulesGeneration::FIRST.next().expect("a second"),
-        rules: vec![Named {
-            module: ModuleName::new("module").expect("a module's name"),
-            id: RuleId::new("rule".to_owned()).expect("a rule's name"),
-            rule: WindowRule::ReadWith {
-                backend: Backend::Msaa,
-                when: Matcher::Fact(WindowFact::MissingApplicationVersion),
+        rules: vec![ForPrograms {
+            programs: Applications::Any,
+            rule: Named {
+                module: ModuleName::new("module").expect("a module's name"),
+                id: RuleId::new("rule".to_owned()).expect("a rule's name"),
+                rule: WindowRule::ReadWith {
+                    backend: Backend::Msaa,
+                    when: Matcher::Fact(WindowFact::MissingApplicationVersion),
+                },
             },
         }],
     }
@@ -190,10 +228,7 @@ fn a_run_given_back_goes_on_by_the_rules_of_its_generation() {
     let Job::Steps(run) = &taken.job else {
         panic!("not a run: {:?}", taken.job);
     };
-    assert_eq!(
-        run.rules(),
-        &HeldRules::Outpost(std::sync::Arc::new(one_rule()))
-    );
+    assert_eq!(run.rules(), &std::sync::Arc::new(one_rule()));
     served.ran(taken, 1, vec![failed(Failure::Defect)]);
     let failures = || [Failure::Defect; 2].map(StepOutcome::Failed).into();
     assert_eq!(served.did(), [answered(1, failures())]);
@@ -231,10 +266,7 @@ fn a_run_keeps_its_rules_when_its_outpost_is_given_others() {
         let Job::Steps(run) = &taken.job else {
             panic!("not a run: {:?}", taken.job);
         };
-        assert_eq!(
-            run.rules(),
-            &HeldRules::Outpost(std::sync::Arc::new(rules.clone()))
-        );
+        assert_eq!(run.rules(), &std::sync::Arc::new(rules.clone()));
         served.ran(taken, number, vec![failed(Failure::Defect)]);
         let failures = (0..outcomes).map(|_| StepOutcome::Failed(Failure::Defect));
         let next = (number == 1).then(|| gave(READING, Given::Steps(2)));
