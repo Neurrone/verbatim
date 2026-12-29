@@ -49,7 +49,7 @@ Each item lands by itself.
 - [x] What a rule can name of a window as Windows tells it is one type that travels whole (`RawWindow`, `crates/verbatim-model`), and the rules' format states each fact beside the classes in one row (`window_facts!`, `crates/verbatim-rule-types`).
 - [x] What Windows tells of a control's window is one property (`RawWindow`), so that a new fact of a window is its field, its read and its row, for a rule on a window and on a control alike.
 - [x] A kind of reading step is declared once: what it needs is stated there, and each crate has the code of the steps in one place. A text read and then its controls and formatting are one mechanism, for a unit and for a range.
-- [ ] A request of the control protocol travels whole from the plane to what answers it, under the protocol's own type. The protocol's form does not change.
+- [x] A request of the control protocol travels whole from the plane to what answers it, as one type of the protocol's crate (`Asked`), and what Core answers says itself what the client is told. The protocol's form does not change.
 - [ ] Every fact a rule can name, of a window, an object or an event, is one row.
 - [ ] A small list that several crates write again has one owner: the faults injected for tests, the directions of a tree, the kinds of a property's value.
 - [ ] A new Windows call is declared, made and scripted once each: a macro writes what `verbatim-live` only passes on, and the tests share one stand-in that still refuses a call nobody scripted.
