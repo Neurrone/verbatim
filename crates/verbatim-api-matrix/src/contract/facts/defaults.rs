@@ -1,8 +1,7 @@
 //! What a program's answer says of a property that an element does not have,
-//! beside a call's, for every property that a read asks, by the readers' own list
-//! ([`PROPERTIES`]), and every other that UI Automation knows: its cache holds the
-//! property's default there, which only `verbatim_live::elements` tells from an
-//! answer of the application.
+//! beside a call's, for every property of UI Automation's ([`PROPERTIES`]): its cache
+//! holds the property's default there, which only `verbatim_live::elements` tells from
+//! an answer of the application.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -87,12 +86,8 @@ fn says_nothing(value: &Raw) -> bool {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_property_that_is_lacking_is_told_as_by_a_call() {
     let client = Uia::new().expect("a client");
-    let known = |id: &i32| client.id_request(&[*id]).is_ok();
-    let read = PROPERTIES.iter().map(|property| property.0);
-    let ids: BTreeSet<i32> = (30_000..30_300).filter(known).chain(read).collect();
-    let ids: Vec<i32> = ids.into_iter().collect();
+    let ids: Vec<i32> = PROPERTIES.iter().map(|property| property.0).collect();
     let request = client.id_request(&ids).expect("a request");
-    let asked: Vec<_> = ids.iter().copied().map(UiaPropertyId).collect();
     let read = |of: &ById, id| match of.cached(id) {
         Ok(Held::Value(value)) => Some(raw_variant(&value)),
         Ok(Held::NotSupported) => None,
@@ -109,7 +104,7 @@ fn a_property_that_is_lacking_is_told_as_by_a_call() {
         let app = app();
         let mut compared = 0;
         for element in all(&client, &app) {
-            let Some(found) = by_program(&element, &asked) else {
+            let Some(found) = by_program(&element, PROPERTIES) else {
                 continue;
             };
             compared += 1;

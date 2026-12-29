@@ -110,14 +110,15 @@ pub(crate) struct FixtureCell {
 /// What a node answers for properties of UI Automation, by Windows' own name for each,
 /// such as `UIA_AriaRolePropertyId` (`answers` in a fixture), with the value UI
 /// Automation is given. So the number answered at is Windows', and not the one that the
-/// reader asks by. A fixture that names what no read asks
-/// ([`uia_numbers!`](verbatim_windows_calls::uia_numbers)) is refused. A property that
-/// shapes more of a node than its own answer has a field of its own instead.
+/// reader asks by. A fixture that names no property of UI Automation's
+/// ([`uia_numbers!`](verbatim_windows_calls::uia_numbers)) is refused; one that no
+/// read asks is taken. A property that shapes more of a node than its own answer has a
+/// field of its own instead.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(try_from = "BTreeMap<String, Answer>")]
 pub(crate) struct Answers(Vec<(UIA_PROPERTY_ID, Answer)>);
 
-/// The property of UI Automation that Windows names `name`, if a read asks it.
+/// The property of UI Automation that Windows names `name`, if there is one.
 fn windows_property(name: &str) -> Option<UIA_PROPERTY_ID> {
     macro_rules! by_name {
         (property { $($ours:ident = $windows:ident($id:literal),)+ } $($others:tt)*) => {
@@ -136,7 +137,7 @@ impl TryFrom<BTreeMap<String, Answer>> for Answers {
     fn try_from(answers: BTreeMap<String, Answer>) -> Result<Self, String> {
         let numbered = answers.into_iter().map(|(name, answer)| {
             let property = windows_property(&name)
-                .ok_or_else(|| format!("`answers`: no read asks a property `{name}`"))?;
+                .ok_or_else(|| format!("`answers`: UI Automation has no property `{name}`"))?;
             Ok((property, answer))
         });
         numbered.collect::<Result<_, _>>().map(Self)
