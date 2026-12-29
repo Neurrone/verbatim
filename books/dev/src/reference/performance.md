@@ -11,7 +11,7 @@ How a measurement is taken is in [measuring](../how-to/measuring.md). "This mach
 
 ## What counts as a call
 
-A call counts when it reaches the application's process. The three kinds are counted separately (`verbatim_model::CallKind`): a UI Automation call the application's provider answers, each `Execute` of a remote program being one; an MSAA call, an `IAccessible` method or acquisition, or a `QueryInterface` for any interface but `IUnknown` on an object from the application; and a window message answered by the application's window procedure. UI Automation calls that connect to a window by its handle are also counted apart, as connections (`CallCounts::connections`).
+A call counts when it reaches the application's process. The three kinds are counted separately (`verbatim_windows_calls::counts::CallKind`): a UI Automation call the application's provider answers, each `Execute` of a remote program being one; an MSAA call, an `IAccessible` method or acquisition, or a `QueryInterface` for any interface but `IUnknown` on an object from the application; and a window message answered by the application's window procedure. UI Automation calls that connect to a window by its handle are also counted apart, as connections (`CallCounts::connections`).
 
 The rules for the edge cases, each with its reason:
 

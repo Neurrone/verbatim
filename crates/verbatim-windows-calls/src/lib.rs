@@ -20,7 +20,7 @@
 //! - Only the readers' gate, in their `Platform`, makes a `CallError::Refused`; no wrapper does, so no code is compared to learn that a gate refused. The error type lives here because a logic crate reaches no Windows binding.
 //! - `api::desk`, behind `test-support`, is the one desktop that a test scripts in place of Windows' windows and processes: it fails the test that asks it what no test said.
 //! - `UiaCacheApi` is apart from `UiaApi`, so code bound by it alone can make no call into an application. `Ia2Api` takes an `I2` only, which only `MsaaApi::ia2_of` gives, as NVDA's `QueryService` does (`nvda/source/IAccessibleHandler/__init__.py`).
-//! - Every API's arguments are typed, so no call takes a value Windows would read otherwise. The live implementation holds Windows' numbers for these types, but UI Automation's for what the readers name, which [`api::uia::numbers`] writes once.
+//! - Every API's arguments are typed, so no call takes a value Windows would read otherwise. The live implementation holds Windows' numbers for these types, but for what our code names of UI Automation's, MSAA's and the `WinEvent`s, which [`api::uia::numbers`] and [`api::msaa::numbers`] write once, held to Windows' own as the wrapper crates compile.
 //! - A handler's id is minted before its registration call, and that call's line holds it, so Windows may invoke it before the call returns: a `delivered` line names what a line before it gave, whether or not the call was answered.
 
 #![forbid(unsafe_code)]

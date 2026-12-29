@@ -100,6 +100,10 @@ impl GuiCore {
     /// drain, of whatever was posted before the GUI ran, runs from the main loop
     /// once it runs, never inside wxWidgets' start, where a shutdown would
     /// find no main loop to end.
+    #[expect(
+        clippy::unused_self,
+        reason = "the native layer reports it to the core as it does everything else"
+    )]
     pub(super) fn ready(&self, tray_icon: bool, refusal: u32) {
         // Logged whether or not the shell took the icon.
         log::info!(Category::Gui, tray_icon, "Verbatim's frame and menu are up");

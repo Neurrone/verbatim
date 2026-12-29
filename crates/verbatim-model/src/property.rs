@@ -154,7 +154,7 @@ impl PropertyApis {
     };
 }
 
-/// One property's entry: everything about it, declared in one place.
+/// One property's entry: its name, the type of its value and which APIs read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PropertyEntry {
     /// The property.
