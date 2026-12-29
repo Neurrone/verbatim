@@ -445,6 +445,13 @@ fn replay_told(log: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Cargo with `cargo_args`, whose tests list themselves where they do not run.
+fn command(cargo_args: &[String]) -> Command {
+    let mut command = Command::new(env!("CARGO"));
+    command.args(cargo_args).envs([not_run::variable()]);
+    command
+}
+
 /// Runs cargo with `cargo_args`, its output and errors both written to
 /// `log`, failing when it cannot start or exits with failure. Each program that
 /// a `cargo build` names with `--bin` is then started once ([`first_start`]).
@@ -454,9 +461,7 @@ pub(super) fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
     let errors = file
         .try_clone()
         .map_err(|error| format!("could not share {}: {error}", log.display()))?;
-    let status = Command::new(env!("CARGO"))
-        .args(cargo_args)
-        .envs([not_run::variable()])
+    let status = command(cargo_args)
         .stdout(file)
         .stderr(errors)
         .status()
@@ -807,6 +812,15 @@ mod tests {
             "uia-facts-copies-of-the-main-workspace-s-settings.log"
         );
         assert_eq!(log_name("unit tests", 3, 8), "unit-tests-3.log");
+    }
+
+    /// Without it, a run would end as if every test had run.
+    #[test]
+    fn a_steps_tests_are_told_where_to_say_they_did_not_run() {
+        let (name, list) = not_run::variable();
+        let command = command(&[]);
+        let given: Vec<_> = command.get_envs().collect();
+        assert_eq!(given, [(name.as_ref(), Some(list.as_os_str()))]);
     }
 
     /// Both hosts lint the rewrite's Core with `sim` off, which no other

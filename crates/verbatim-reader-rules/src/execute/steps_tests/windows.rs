@@ -345,8 +345,9 @@ read-with = "msaa"
 }
 
 /// The listener's read of a focused element that is a window makes the same calls
-/// with the rules of one program as with none, and none reads a program, since the
-/// element is kept with the program its window is of.
+/// with the rules of one program as with none: one of UI Automation, one read of the
+/// window, and none of a program, since the element is kept with the program its
+/// window is of.
 #[test]
 fn a_focused_window_element_is_read_with_no_call_for_the_rules() {
     const OF_ANOTHER: &str = r#"
@@ -404,8 +405,9 @@ read-with = "uia"
     };
     let made = calls(&[OF_ANOTHER]);
     assert_eq!(made, calls(&[]));
-    let of_programs = made.iter().filter(|call| call.contains("process "));
-    assert_eq!(of_programs.count(), 0, "{made:?}");
+    let count = |of: &str| made.iter().filter(|call| call.starts_with(of)).count();
+    let counts = ["[\"uia ", "[\"windows class_name\"", "[\"process "].map(count);
+    assert_eq!(counts, [1, 1, 0], "{made:?}");
 }
 
 /// The windows beside the edit box: hidden, hung, then one NVDA steps to.

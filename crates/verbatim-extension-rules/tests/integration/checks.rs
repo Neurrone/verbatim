@@ -84,13 +84,16 @@ fn what_core_does_not_have_yet_is_refused_by_name() {
     for key in ["add-behaviours", "remove-behaviours"] {
         let change = |names: &str| refused(&rule("role = \"pane\"", &format!("{key} = {names}")));
         assert_eq!(change("[\"dialog\"]"), [""; 0]);
-        assert_eq!(
-            change("[\"dialog\", \"tree-view-item\"]"),
-            [format!(
-                "rule \"a\": action.{key}: `tree-view-item` is not supported by this version of \
-                 Verbatim yet"
-            )]
-        );
+        for other in Behaviour::ALL.iter().filter(|it| **it != Behaviour::Dialog) {
+            let name = other.name();
+            assert_eq!(
+                change(&format!("[\"dialog\", \"{name}\"]")),
+                [format!(
+                    "rule \"a\": action.{key}: `{name}` is not supported by this version of \
+                     Verbatim yet"
+                )]
+            );
+        }
     }
     let heard = |matched| refused(&rule(matched, "event = \"refuse\""));
     assert_eq!(heard("kind = \"focus\""), [""; 0]);

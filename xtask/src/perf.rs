@@ -378,6 +378,18 @@ mod tests {
         );
     }
 
+    /// The refusal of a build in `folder`, which has only `there` of what a run stages.
+    fn refusal(folder: &Path, there: &[&str]) -> String {
+        let staged = REWRITE.staged();
+        let staged = staged.chain(["espeak-ng-data", "sounds", EXTENSIONS]);
+        let lacking: Vec<_> = staged.filter(|name| !there.contains(name)).collect();
+        format!(
+            "{} lacks what a run stages: {}",
+            folder.display(),
+            lacking.join(", ")
+        )
+    }
+
     /// A relative path is taken from where the command was given, as the
     /// scenarios, which run elsewhere, are handed it.
     #[test]
@@ -390,9 +402,7 @@ mod tests {
         let folder = std::env::current_dir()
             .expect("the current folder")
             .join("no-such-build");
-        let refused = run_options(&args, false).err().unwrap_or_default();
-        let folder = folder.display().to_string();
-        assert!(refused.starts_with(&folder), "{refused}");
+        assert_eq!(run_options(&args, false).err(), Some(refusal(&folder, &[])));
     }
 
     /// A worktree of a commit before the built-in modules can still be compared
@@ -414,22 +424,13 @@ mod tests {
     fn a_build_folder_missing_staged_items_is_refused_naming_each() {
         let folder = verbatim_test_temp::TempFolder::new("xtask-perf");
         fs::create_dir(folder.join("sounds")).expect("create the folder");
-        let there = ["verbatim-guardian.exe", "text_box_form.exe"];
-        for program in there {
+        let there = ["verbatim-guardian.exe", "text_box_form.exe", "sounds"];
+        for program in &there[..2] {
             fs::write(folder.join(program), b"").expect("write a program");
         }
-        let staged = REWRITE.staged().chain(["espeak-ng-data", EXTENSIONS]);
-        let lacking: Vec<_> = staged.filter(|name| !there.contains(name)).collect();
         let exe = folder.join("verbatim-guardian.exe").display().to_string();
         let args = arguments(&["review_word", "--verbatim-exe", &exe]);
         let result = run_options(&args, false);
-        assert_eq!(
-            result.err(),
-            Some(format!(
-                "{} lacks what a run stages: {}",
-                folder.display(),
-                lacking.join(", ")
-            ))
-        );
+        assert_eq!(result.err(), Some(refusal(folder.path(), &there)));
     }
 }

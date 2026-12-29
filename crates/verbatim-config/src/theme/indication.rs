@@ -431,6 +431,20 @@ mod tests {
         assert_eq!(Indication::from_id("state-unheard-of"), None);
     }
 
+    /// A state that is said negated is one that is spoken: the catalogue has it
+    /// beside its state.
+    #[test]
+    fn the_catalogue_holds_every_role_state_and_fixed_indication() {
+        let catalogue = Indication::catalogue();
+        let roles = Role::ALL.iter().copied().map(Indication::Role);
+        let states = SPOKEN_STATES.into_iter().map(Indication::State);
+        let negated = NEGATED_STATES.into_iter().map(Indication::NegatedState);
+        let fixed = FIXED.iter().map(|(indication, _)| *indication);
+        for each in roles.chain(states).chain(negated).chain(fixed) {
+            assert!(catalogue.contains(&each), "{each:?}");
+        }
+    }
+
     #[test]
     fn spans_and_earcons_find_their_indications() {
         assert_eq!(

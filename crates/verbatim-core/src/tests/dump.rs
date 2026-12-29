@@ -212,6 +212,7 @@ fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
         ),
         "{walk}"
     );
+    assert!(walk.ends_with("budget: Budget(4096) }"), "{walk}");
     let tree = descended(
         element(1, named(1)),
         vec![

@@ -489,6 +489,11 @@ fn an_acceptance_reads_each_window_once() {
 /// brought. Only a window of Explorer, for whose rule it is asked, has its top-level
 /// window read as well; and a window that a rule says how to read has no probe, so it
 /// is compared with that rule alone.
+///
+/// The class is worked out once, so the window's reads are the judging's, the
+/// probe's, the acceptance's and the placing's, and its top-level window's the
+/// acceptance's. UI Automation is called for the probe and for whether the element has
+/// the focus, and a program is read by the four calls of one read.
 #[test]
 fn a_focus_is_checked_with_no_call_for_the_rules() {
     use crate::platform::{Ancestor, WindowNow};
@@ -597,21 +602,33 @@ event = "refuse"
         };
     let uia = Some(ProviderAnswer::Provider);
     let none = Some(ProviderAnswer::NoProvider);
+    let count = |made: &[String]| {
+        let calls = [
+            "windows class_name\",31",
+            "windows class_name\",30",
+            "uia ",
+            "process ",
+        ];
+        calls.map(|call| {
+            let call = format!("[\"{call}");
+            made.iter().filter(|each| each.starts_with(&call)).count()
+        })
+    };
     let every = [FOR_EVERY_PROGRAM, OF_ANOTHER, REFUSALS];
     let on_window: &[&str] = &[FOR_EVERY_PROGRAM];
-    for (class, provider, named, without) in [
-        ("Fruit", none, None, &[][..]),
-        ("Fruit", none, Some("notepad"), &[]),
-        ("TEdit", None, None, on_window),
-        ("RichEditD2DPT", uia, None, &[]),
+    for (class, provider, named, without, counts) in [
+        ("Fruit", none, None, &[][..], [4, 1, 2, 0]),
+        ("Fruit", none, Some("notepad"), &[], [4, 1, 2, 4]),
+        ("TEdit", None, None, on_window, [3, 1, 1, 0]),
+        ("RichEditD2DPT", uia, None, &[], [4, 1, 2, 0]),
     ] {
         let made = calls(&every, class, provider, named);
         let without = calls(without, class, provider, named);
         assert_eq!(made, without, "{class} {named:?}");
-        let reads_program = made.iter().any(|call| call.contains("process "));
-        assert_eq!(reads_program, named.is_some(), "{class}: {made:?}");
+        assert_eq!(count(&made), counts, "{class} {named:?}: {made:?}");
     }
     let mut made = calls(&every, "Fruit", none, Some("explorer"));
+    assert_eq!(count(&made), [4, 2, 2, 4], "{made:?}");
     for call in calls(&[], "Fruit", none, Some("explorer")) {
         let at = made.iter().position(|each| *each == call);
         made.remove(at.unwrap_or_else(|| panic!("{call} is not made")));

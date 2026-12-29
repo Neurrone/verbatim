@@ -286,12 +286,16 @@ fn a_rows_live_lines_follow_its_cells() {
 /// kind's in every column.
 #[test]
 fn a_reads_outcomes_leave_out_what_cannot_miss_and_what_step_read_covers() {
-    let row = |kind: RowKind, name: &str| Row {
-        kind,
-        name: name.to_owned(),
-        line: 1,
-        cells: [const { Status::NotApplicable }; 7],
-        live: Vec::new(),
+    let row = |kind: RowKind, name: &str| {
+        let name = name.to_owned();
+        assert!(members().contains(&(kind, name.clone())), "{name}");
+        Row {
+            kind,
+            name,
+            line: 1,
+            cells: [const { Status::NotApplicable }; 7],
+            live: Vec::new(),
+        }
     };
     let (uia, msaa) = (0, 2);
     let outcomes = |kind, name, column| row(kind, name).outcomes(column).to_vec();

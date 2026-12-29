@@ -148,25 +148,66 @@ mod tests {
         assert!(named(&args(&["lints", "units"])).is_err());
     }
 
-    /// The replay names no recording and the doctests no package, since either would
-    /// leave the others out.
+    /// Each check is a step of its part, over all it is for, and with what has it fail
+    /// on what it finds. The replay names no recording and the doctests no package,
+    /// since either would leave the others out.
     #[test]
-    fn the_replay_and_the_doctests_leave_nothing_out() {
+    fn each_check_is_a_step_that_can_fail() {
         let workspace = workspace(&["app", "library"], &["app"]);
-        let programs = Part::Programs.steps(&workspace);
-        for (name, command) in [
+        let serial = "unit tests that run one at a time";
+        for (part, name, holds) in [
             (
-                "scenario replay",
-                "run --quiet --bin verbatim-scenario-replay --",
+                Part::Lints,
+                "workspace-hack",
+                &["hakari generate", "--diff"][..],
             ),
-            ("doctests", "test --workspace --doc"),
+            (
+                Part::Lints,
+                "workspace-hack dependencies",
+                &["hakari manage-deps", "--dry-run"],
+            ),
+            (Part::Lints, "rustfmt", &["fmt --all", "--check"]),
+            (
+                Part::Lints,
+                "clippy",
+                &["clippy --workspace --all-targets", "-- -D warnings"],
+            ),
+            (
+                Part::Lints,
+                "clippy without the sim feature",
+                &["clippy -p verbatim-core --lib", "-- -D warnings"],
+            ),
+            (Part::Units, serial, &["nextest run", "--test-threads 1"]),
+            (Part::Units, "unit tests", &["nextest run", "-E not ("]),
+            (
+                Part::Programs,
+                "programs the tests run",
+                &["build -p app", "--bin program"],
+            ),
+            (Part::Programs, serial, &["nextest run", "--test-threads 1"]),
+            (Part::Programs, "unit tests", &["nextest run", "-E not ("]),
         ] {
-            let step = programs.iter().find(|(step, _)| *step == name);
-            assert_eq!(
-                step.map(|(_, args)| args.join(" ")).as_deref(),
-                Some(command)
-            );
+            let command = command(part, name, &workspace);
+            for each in holds {
+                assert!(command.contains(each), "{name}: {command}");
+            }
         }
+        assert_eq!(
+            command(Part::Programs, "scenario replay", &workspace),
+            "run --quiet --bin verbatim-scenario-replay --"
+        );
+        assert_eq!(
+            command(Part::Programs, "doctests", &workspace),
+            "test --workspace --doc"
+        );
+    }
+
+    /// The command of the step `name` of `part`.
+    #[track_caller]
+    fn command(part: Part, name: &str, workspace: &Workspace) -> String {
+        let steps = part.steps(workspace);
+        let step = steps.iter().find(|(step, _)| *step == name);
+        step.unwrap_or_else(|| panic!("no {name}")).1.join(" ")
     }
 
     /// Each package's unit tests run in one part and no other: the packages

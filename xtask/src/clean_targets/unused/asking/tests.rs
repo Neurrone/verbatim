@@ -65,12 +65,14 @@ fn a_command_is_asked_about_by_what_it_builds() {
     }
 }
 
-/// A command of a kind not known here is an error, never left out.
+/// Every alias is a command. One of a kind not known here is an error, never left out.
 #[test]
 fn an_unknown_command_is_refused() {
     for command in ["bench --workspace", "test --workspace", "nextest list"] {
         assert!(asked(&words(command)).is_err(), "{command}");
     }
+    let both = aliases("[alias]\na = \"build -p a\"\nb = \"run -p b --\"");
+    assert_eq!(both, Ok(vec![words("build -p a"), words("run -p b --")]));
     assert!(aliases("[build]\njobs = 1").is_err());
     assert!(aliases("[alias]\nb = [\"build\"]").is_err());
 }

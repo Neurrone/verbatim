@@ -60,6 +60,12 @@ fn not_idle(answers: &Receiver<Answered<Idleness>>) -> Outstanding {
     outstanding
 }
 
+/// The requests, timers, readers starting or ending, utterances and queue's entries of
+/// what was outstanding.
+fn counts(of: &Outstanding) -> [usize; 5] {
+    [of.requests, of.dues, of.unsettled, of.utterances, of.queue]
+}
+
 const LONG: Duration = Duration::from_secs(60);
 
 /// A round asks the listener and each assigned outpost up, and no outpost
@@ -186,6 +192,9 @@ fn a_barrier_given_up_answers_not_idle_naming_its_reader() {
     let answer = format!("answer NotIdle({outstanding:?})");
     assert_eq!(did, [answer.as_str(), "cancel 50 Withdrawn"]);
     assert_eq!(outstanding.unanswered, [CHILD]);
+    let inputs = (outstanding.awaited_input, outstanding.handled_input);
+    assert_eq!((inputs, &outstanding.front), ((None, None), &None));
+    assert_eq!(counts(&outstanding), [0; 5]);
 }
 
 /// A reader that ends mid-round answers its barrier by its end, but its
@@ -236,9 +245,8 @@ fn a_waiters_due_answers_not_idle_with_what_was_outstanding() {
     let inputs = (outstanding.awaited_input, outstanding.handled_input);
     assert_eq!(inputs, (Some(2), Some(1)));
     assert_eq!(outstanding.unanswered, []);
-    let front = outstanding.front.as_deref();
-    assert_eq!((outstanding.queue, front), (1, Some("probe")));
-    assert_eq!(outstanding.requests, 1);
+    assert_eq!(outstanding.front.as_deref(), Some("probe"));
+    assert_eq!(counts(&outstanding), [1, 0, 0, 0, 1]);
 }
 
 /// Each count of what was outstanding is of its own records: here each is a
@@ -277,14 +285,7 @@ fn each_count_of_what_was_outstanding_is_its_own() {
     let inputs = (outstanding.awaited_input, outstanding.handled_input);
     assert_eq!(inputs, (Some(7), Some(6)));
     assert_eq!(outstanding.front.as_deref(), Some("probe"));
-    let counts = [
-        outstanding.requests,
-        outstanding.dues,
-        outstanding.unsettled,
-        outstanding.utterances,
-        outstanding.queue,
-    ];
-    assert_eq!(counts, [1, 2, 3, 4, 5]);
+    assert_eq!(counts(&outstanding), [1, 2, 3, 4, 5]);
 }
 
 /// A child starting keeps idle back.
