@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use rtrb::Producer;
 
 use super::parts::Reached;
-use super::{Behind, Holds, Kind, SourceState, Tracked, Voice, VoiceState, voice_len};
+use super::{Behind, Holds, Kind, SourceState, Tracked, Voice, VoiceState};
 use crate::mixer::part_lane::OutputGeneration;
 use crate::mixer::records::Outbound;
 use crate::numbers::u64_to_f64;
@@ -169,14 +169,9 @@ impl SourceState {
             return true;
         }
         let channels = self.channels;
-        let ended = |voice: &Voice| match voice.state {
-            VoiceState::Waiting | VoiceState::Resume { .. } => false,
-            VoiceState::Playing { start } => {
-                start.saturating_add(voice_len(voice, channels)) <= played
-            }
-            VoiceState::Retired => true,
-        };
-        self.sounds_of(part).all(ended) || later.any(|later| self.has_begun(later, played))
+        let mut sounds = self.sounds_of(part);
+        sounds.all(|voice| voice.has_ended(played, channels))
+            || later.any(|later| self.has_begun(later, played))
     }
 
     /// The mix position of the first frame of `part`, whose place in the source is
@@ -271,9 +266,7 @@ impl SourceState {
     fn release_voices(&mut self, played: u64) {
         let channels = self.channels;
         for voice in &mut self.voices {
-            if let VoiceState::Playing { start } = voice.state
-                && start.saturating_add(voice_len(voice, channels)) <= played
-            {
+            if voice.has_ended(played, channels) {
                 voice.state = VoiceState::Retired;
             }
         }
@@ -309,13 +302,14 @@ impl SourceState {
         let channels = self.channels;
         for voice in &mut self.voices {
             if let VoiceState::Playing { start } = voice.state {
-                let heard = played.saturating_sub(start);
                 voice.state = if start >= played {
                     VoiceState::Waiting
-                } else if heard >= voice_len(voice, channels) {
+                } else if voice.has_ended(played, channels) {
                     VoiceState::Retired
                 } else {
-                    VoiceState::Resume { heard }
+                    VoiceState::Resume {
+                        heard: played.saturating_sub(start),
+                    }
                 };
             }
         }

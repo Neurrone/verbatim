@@ -143,6 +143,19 @@ enum VoiceState {
     Retired,
 }
 
+impl Voice {
+    /// Whether it has played to its end, the device having played to `played`.
+    fn has_ended(&self, played: u64, channels: NonZeroUsize) -> bool {
+        match self.state {
+            VoiceState::Waiting | VoiceState::Resume { .. } => false,
+            VoiceState::Playing { start } => {
+                start.saturating_add(voice_len(self, channels)) <= played
+            }
+            VoiceState::Retired => true,
+        }
+    }
+}
+
 /// Whether a source is held where it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hold {
