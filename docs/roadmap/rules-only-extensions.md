@@ -111,8 +111,8 @@ Corrections in code today that have a rule. The code goes in the change that shi
 
 ### Measurements
 
-- [ ] After the trials: what a flood of events that no rule refuses costs a focus, to its speech, by MSAA and by UI Automation, and the event rates VLC and Acrobat Reader reach. The item in [resilience and security](resilience.md) moves forward only if normal use shows a delay.
-- [ ] What a refused notification of a terminal costs, once a terminal scenario can run, and Verbatim's start with every shipped rule, in a release build. In a development build 229 rules added about 45 ms.
+- [x] What a flood of events costs a focus, to its speech, by MSAA and by UI Automation, and the event rates VLC and Acrobat Reader reach ([a flood that goes on](../../books/dev/src/reference/performance/readers.md#a-flood-that-goes-on)). Normal use shows no delay, so the item in [resilience and security](resilience.md) stays where it is.
+- [x] What a refused notification of a terminal costs, measured with Windows Terminal itself ([a notification before a focus](../../books/dev/src/reference/performance/readers.md#a-notification-before-a-focus)), and Verbatim's start with every shipped rule ([what the rules cost](../../books/dev/src/reference/performance/core.md#what-the-rules-of-extensions-cost)), in a release build.
 
 ### Recordings
 

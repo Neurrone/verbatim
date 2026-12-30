@@ -42,6 +42,25 @@ The runs spread widely. Three cases that ran the same code had medians of 27.7, 
 
 A reload in the middle of a flood, in a debug build (2026-12-29, five runs): "Reloaded" is given to the synthesizer within 55 ms of the command. At 7,300 refused events a second the hook's thread takes the new refusals within 1 ms of the listener taking the new rules (three runs). A flood that keeps that thread's queue full, there 10,000 to 12,000 a second, holds them until it ends: 4 and 18 seconds in the two such runs. Until then the old refusals judge, and each event names them. Nothing in the tree pins the figures of this section.
 
+### A flood that goes on
+
+How long after a key Verbatim asks for the speech of the control the key moved the focus to, while the scripted provider `mockapp`, in the background, raises events for 3 to 4 seconds. Release builds, 2026-12-31, on 26H2, 20 keys a case, median and worst; nothing in the tree pins them.
+
+By MSAA, value changes, with Tab in a Win32 dialog:
+
+- No flood: 7.3 ms, 13.3 at worst.
+- 1,000 a second: 7.0 ms, 19.2 at worst. 3,000: 7.4 and 9.0. 7,000: 10.6 and 13.0, with the listener at 32 to 39 per cent of a processor and Core at 24 to 26.
+- As fast as `mockapp` raises them, 9,000 to 12,000 a second: no focus is said while the flood lasts, whether or not a rule refuses the events. The hook's thread, though not busy, hears only 5,000 to 6,000 a second while they are raised, so each waits longer than the last, up to 1.6 s in the run looked at. Windows then drops events: 9,537 value changes waited at once, against its limit of 10,000 messages for a thread, and 2,199 of 33,029 were never heard. The last focus was among those lost, and it stayed unsaid after the flood until the focus moved again.
+
+By UI Automation, notifications, with Tab in a WPF window:
+
+- No flood: 15.7 ms, 34.1 at worst.
+- 100 a second: 16.1 ms, 35.6 at worst. 1,000: 25.1 and 33.5, or 17.2 and 30.8 where a rule refuses them. 3,000: 26.4 and 44.9, or 20.2 and 38.8 refused.
+- At 1,000 a second the listener takes 68 per cent of a processor, and 26 to 34 where a rule refuses them, most of which is UI Automation's delivery.
+- As fast as `mockapp` raises them, about 22,000 a second: no focus that UI Automation tells is said while the flood lasts, refused or not. One that MSAA tells is said as fast as with no flood.
+
+No program measured comes near these rates. VLC 3 raises at most 16 events a second as it plays a file with its window in front, and Acrobat Reader at most 28 as it opens a document of 200 pages, all by MSAA; Acrobat Reader's prompt at its start covered the page a few seconds after it was drawn, so reading on in the document was not measured (`verbatim-event-record`, 2026-12-31).
+
 ## Event caches
 
 UI Automation fills an event registration's cache request inside the application for every event, so each request holds only what is read from it, by property id, and a read of any other id is refused (`crates/verbatim-uia/src/by_id.rs`). A reader registers its subscriptions on an element as one event handler group, in one `AddEventHandlerGroup` call, as NVDA does (`Registrar` in `crates/deterministic/verbatim-reader-rules/src/registration.rs`).
