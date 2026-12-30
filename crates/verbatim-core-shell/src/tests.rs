@@ -5,7 +5,6 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 
-use verbatim_config::gui::{MenuPosted, ToGui};
 use verbatim_core::Exit;
 use verbatim_core::commands::hook_rules;
 use verbatim_core::commands::{Refused, Resolved};
@@ -397,10 +396,6 @@ impl Outside for Commits {
         None
     }
 
-    fn tell_gui(&mut self, told: &ToGui) -> Result<MenuPosted, Infallible> {
-        panic!("the GUI is told nothing: {told:?}")
-    }
-
     fn ticket<T: Ticketed>(&mut self, named: T) -> Result<T, Exit> {
         Ok(named)
     }
@@ -460,7 +455,7 @@ impl Outside for Commits {
         Reply::new(|_| {})
     }
 
-    fn menu_told(&mut self, (): (), _: MenuPosted) {}
+    fn open_menu(&mut self, (): ()) {}
 
     fn dump(&mut self, (): ()) {}
 

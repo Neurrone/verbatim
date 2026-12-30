@@ -5,7 +5,6 @@ use std::cell::RefCell;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
-use verbatim_config::gui::{MenuPosted, ToGui};
 use verbatim_core::Exit;
 use verbatim_core::{ActTicket, Decision, ForClient, Reply, ShellAct, Ticketed, ToChild};
 use verbatim_core_shell_logic::act::Acted;
@@ -29,7 +28,7 @@ use verbatim_speech::reducer::{FromCore, Say, ToSpeech};
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
-    Hands, MenuApi as _, Missed, Replayed, Sends, ShellApi as _, TestFault, tell_gui,
+    Hands, MenuApi as _, Missed, Replayed, Sends, ShellApi as _, TestFault,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::object::ObjectId;
@@ -50,7 +49,7 @@ pub(super) struct Replaying {
     pub(super) log: LogId,
     pub(super) world: Rc<RefCell<World>>,
     pub(super) windows: Composing<Replayed<Turns>>,
-    /// The GUI's menu, each post checked against Core's log where the
+    /// The GUI's end and the wait for it, each checked against Core's log where the
     /// shell makes it and answered from it.
     pub(super) menu: Replayed<Turns>,
     /// Tickets of Core's acts, each kept from its act, or from Core's restore, until
@@ -315,10 +314,6 @@ impl Outside for Replaying {
         (&mut self.windows, &self.facts.ignored)
     }
 
-    fn tell_gui(&mut self, told: &ToGui) -> Result<MenuPosted, Missed> {
-        tell_gui(&mut self.menu, told)
-    }
-
     fn ticket<T: Ticketed>(&mut self, named: T::Name) -> Result<T, Stopped> {
         for at in 0..self.tickets.len() {
             match T::out_of(self.tickets.remove(at), &named) {
@@ -436,7 +431,7 @@ impl Outside for Replaying {
         Reply::new(self.finished.answer())
     }
 
-    fn menu_told(&mut self, (): (), _: MenuPosted) -> Judged {
+    fn open_menu(&mut self, (): ()) -> Judged {
         Judged::Not(Why::AnswersAClient)
     }
 
@@ -487,7 +482,6 @@ impl Outside for Replaying {
             | Told::Opened(..)
             | Told::Ready
             | Told::ReadySet(..)
-            | Told::GuiTold(..)
             | Told::KeysSent(_)
             | Told::KeysReleased { .. } => None,
         };

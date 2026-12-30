@@ -4,7 +4,7 @@
 
 use std::convert::Infallible;
 
-use verbatim_config::gui::{MenuPosted, ToGui};
+use verbatim_config::gui::{MenuAt, MenuPosted, ToGui};
 use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core::Exit;
 use verbatim_core::{ForClient, Reply, ShellAct, Tell, Ticketed, ToChild};
@@ -67,6 +67,15 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             ShellAct::Work(work) => crate::held::start(work, self.inbox.outside()),
             ShellAct::EndChild { generation, why } => self.end_process(generation, why),
             ShellAct::Watch(run) => self.watch_run(run, by),
+            ShellAct::Gui(told) => {
+                let too_late = told_too_late(&told);
+                match self.devices.tell_gui(told) {
+                    MenuPosted::Taken => {}
+                    MenuPosted::Ended => {
+                        verbatim_log::handled!(Category::Processes, "{too_late}");
+                    }
+                }
+            }
             ShellAct::Save(save) => {
                 let (settings, keep) = save.into_parts();
                 let waits = keep.map(|keep| Waits::new(keep, self.inbox.outside()));
@@ -105,10 +114,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
 
     fn ready_event(&self) -> Option<Utf16> {
         self.ready.name()
-    }
-
-    fn tell_gui(&mut self, told: &ToGui) -> Result<MenuPosted, Infallible> {
-        Ok(self.devices.tell_gui(told))
     }
 
     fn ticket<T: Ticketed>(&mut self, named: T) -> Result<T, Exit> {
@@ -191,7 +196,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         crate::control::reply(reply)
     }
 
-    fn menu_told(&mut self, reply: Responder, posted: MenuPosted) {
+    fn open_menu(&mut self, reply: Responder) {
+        let posted = self.devices.tell_gui(ToGui::Menu(MenuAt::Pointer));
         crate::control::answer_open_menu(reply, posted);
     }
 
@@ -245,10 +251,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             Told::Opened(generation, run, opened) => log_opened(generation, run, &opened),
             Told::Ready => verbatim_log::info!(Category::Processes, "Core is ready"),
             Told::ReadySet(name, set) => log_ready_set(&name.lossy(), &set),
-            Told::GuiTold(_, MenuPosted::Taken) => {}
-            Told::GuiTold(told, MenuPosted::Ended) => {
-                verbatim_log::handled!(Category::Processes, "{}", told_too_late(&told));
-            }
             Told::KeysSent(sent) => sending::log_sent(sent),
             Told::KeysReleased { named, released } => sending::log_released(named, released),
         }

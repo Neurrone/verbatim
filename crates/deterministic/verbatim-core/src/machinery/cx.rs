@@ -37,7 +37,7 @@ use super::links::Peer;
 use super::queue::last_focus::{Joining, ReadObject};
 use super::queue::{Arrival, Awaiting, Jobs, Pause, ReadsTold, SharedTurn, Waits};
 use super::reducer::runner::WaitsFor;
-use super::reducer::{Decision, Effect, Shared};
+use super::reducer::{Decision, Effect, Shared, ShellAct};
 use super::speech::{Marked, Speech};
 use super::thing::Thing;
 use super::tickets::Ticket;
@@ -402,7 +402,8 @@ impl Cx {
 
     /// Has the GUI's thread told `told`.
     pub fn tell_gui(&mut self, told: ToGui) {
-        self.with(true, |shared| shared.effects.push(Effect::Gui(told)));
+        let told = Effect::Act(ShellAct::Gui(told));
+        self.with(true, |shared| shared.effects.push(told));
     }
 
     /// Speaks the announcement of the committed focus `focus`, unless there

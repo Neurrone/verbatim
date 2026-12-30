@@ -2784,7 +2784,6 @@ dependencies = [
  "serde",
  "serde_json",
  "verbatim-model",
- "verbatim-settings",
  "workspace-hack",
 ]
 

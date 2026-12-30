@@ -3,7 +3,6 @@
 
 use std::time::Duration;
 
-use verbatim_config::gui::{MenuAt, ToGui};
 use verbatim_control_protocol::CoreFault;
 use verbatim_core::{ControlInput, HarnessNumber, Input, Leaving, ShellAct};
 use verbatim_input::{FromHook, ToHook};
@@ -205,11 +204,8 @@ fn controlled<O: Outside, D: Steps>(
             })]
         }
         Control::Quit => exit(outside, by),
-        // As a click on the tray icon: at the pointer, without Core's queue
-        // (`verbatim_control_protocol::Request::OpenMenu`).
         Control::OpenMenu(reply) => {
-            let posted = outside.tell_gui(&ToGui::Menu(MenuAt::Pointer))?;
-            outside.menu_told(reply, posted);
+            outside.open_menu(reply);
             Vec::new()
         }
         Control::DumpRecorder(reply) => {

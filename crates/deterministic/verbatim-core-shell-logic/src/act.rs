@@ -55,6 +55,7 @@ impl HandOff for ShellActLine<'_> {
             ShellAct::Work(_) => Route::CoreToHeldWork,
             ShellAct::EndChild { .. } => Route::CoreEndsChild,
             ShellAct::Watch(_) => Route::CoreWatches,
+            ShellAct::Gui(_) => Route::CoreToGui,
             ShellAct::Save(_) => Route::CoreToSaver,
             ShellAct::Audio(_) => Route::CoreToAudio,
         }

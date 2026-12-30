@@ -20,7 +20,7 @@ use verbatim_recording::line::PartName;
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, carrier};
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::FromCore;
-use verbatim_windows_calls::api::{Held, MenuApi, Recorded, tell_gui};
+use verbatim_windows_calls::api::{Held, MenuApi, Recorded};
 
 use super::to_core::{Inboxes, Item};
 use crate::harness::Keyboard;
@@ -96,8 +96,8 @@ pub trait Devices {
     /// plays.
     fn passes(&self) -> Option<PassRecorder>;
 
-    /// Tells the GUI's thread `told`.
-    fn tell_gui(&mut self, told: &ToGui) -> MenuPosted;
+    /// Tells the GUI's thread `told`, and says whether it took it.
+    fn tell_gui(&mut self, told: ToGui) -> MenuPosted;
 
     /// Asks the GUI to end, its end to be waited for up to `within` by
     /// [`Devices::menu_ended`], which takes the end this gives.
@@ -107,26 +107,26 @@ pub trait Devices {
     fn menu_ended(&mut self, ending: Self::MenuEnding) -> MenuEnded;
 }
 
-/// The GUI's menu calls, each recorded: a shell's devices hold one.
+/// The GUI as a shell's devices hold it.
 #[derive(Debug)]
-struct Menu(Recorded<Gui>);
+struct Menu {
+    /// What tells it, each time by an act whose line is written.
+    tells: MenuHandle,
+    /// Its end and the wait for it, each a recorded call.
+    ends: Recorded<Gui>,
+}
 
 impl Menu {
-    /// The GUI behind `menu`, its calls recorded to `recorder`.
+    /// The GUI behind `menu`, its end recorded to `recorder`.
     fn new(menu: MenuHandle, recorder: &'static Recorder) -> Self {
-        Self(Recorded::new(Gui::new(menu), recorder))
-    }
-
-    fn tell(&mut self, told: &ToGui) -> MenuPosted {
-        let result = tell_gui(&mut self.0, told);
-        match result {
-            Ok(answer) => answer,
-            Err(never) => match never {},
+        Self {
+            tells: menu.clone(),
+            ends: Recorded::new(Gui::new(menu), recorder),
         }
     }
 
     fn end(&mut self, within: Duration) -> MenuEnding {
-        let result = self.0.end(&within);
+        let result = self.ends.end(&within);
         match result {
             Ok(ending) => MenuEnding(ending),
             Err(never) => match never {},
@@ -136,7 +136,7 @@ impl Menu {
     /// Waits for `ending`, which is let go once waited for.
     fn ended(&mut self, ending: MenuEnding) -> MenuEnded {
         let MenuEnding(held) = ending;
-        let result = self.0.ended(&held);
+        let result = self.ends.ended(&held);
         // Its `release` line follows the wait's answer.
         drop(held);
         match result {
@@ -370,8 +370,8 @@ impl Devices for Attached {
         self.speech.passes()
     }
 
-    fn tell_gui(&mut self, told: &ToGui) -> MenuPosted {
-        self.menu.tell(told)
+    fn tell_gui(&mut self, told: ToGui) -> MenuPosted {
+        self.menu.tells.tell(told)
     }
 
     fn end_menu(&mut self, within: Duration) -> MenuEnding {
@@ -492,8 +492,8 @@ impl Devices for Detached {
         self.passes.clone()
     }
 
-    fn tell_gui(&mut self, told: &ToGui) -> MenuPosted {
-        self.menu.tell(told)
+    fn tell_gui(&mut self, told: ToGui) -> MenuPosted {
+        self.menu.tells.tell(told)
     }
 
     fn end_menu(&mut self, within: Duration) -> MenuEnding {

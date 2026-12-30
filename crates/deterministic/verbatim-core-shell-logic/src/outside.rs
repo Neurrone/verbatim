@@ -3,7 +3,6 @@
 //! rules over it are [`crate::items`]' and [`crate::effects`]' alone, so none
 //! is written twice.
 
-use verbatim_config::gui::{MenuPosted, ToGui};
 #[cfg(doc)]
 use verbatim_core::Posted;
 use verbatim_core::{Exit, ForClient, Reply, ShellAct, Tell, Ticketed, ToChild};
@@ -105,13 +104,6 @@ pub trait Outside {
     /// named one.
     fn ready_event(&self) -> Option<Utf16>;
 
-    /// Has the GUI's thread told `told`: whether the GUI took it.
-    ///
-    /// # Errors
-    ///
-    /// The recording holds no such post.
-    fn tell_gui(&mut self, told: &ToGui) -> Result<MenuPosted, Self::Miss>;
-
     /// The ticket of an act of Core's that its answer names.
     ///
     /// # Errors
@@ -200,12 +192,11 @@ pub trait Outside {
     /// The reducer's token of a stepped request's `reply`.
     fn reply<T: ForClient>(&mut self, reply: <Self::Parts as Parts>::Reply) -> Reply<T>;
 
-    /// Answers an `OpenMenu`'s `reply` with what became of the menu's post.
-    fn menu_told(
-        &mut self,
-        reply: <Self::Parts as Parts>::Reply,
-        posted: MenuPosted,
-    ) -> Self::Judged;
+    /// Has the GUI pop the menu that an `OpenMenu` asks for, as a click on the tray
+    /// icon does: at the pointer, without Core's queue
+    /// (`verbatim_control_protocol::Request::OpenMenu`). Answers its `reply` with
+    /// whether the GUI took it.
+    fn open_menu(&mut self, reply: <Self::Parts as Parts>::Reply) -> Self::Judged;
 
     /// Starts the dump a `DumpRecorder` asks for, which answers its `reply`.
     fn dump(&mut self, reply: <Self::Parts as Parts>::Reply) -> Self::Judged;
@@ -265,11 +256,12 @@ pub enum Why {
     /// Not noticed: what is logged of the exit, or that nothing is, and whether a
     /// dump and the call stacks of a reader that crashed are made.
     LetsGo,
-    /// It answers a client of the control plane, or makes the dump one asked for.
-    /// The replay has no client. The post of the menu that an `OpenMenu` asks for is
-    /// held as a call ([`Outside::tell_gui`]).
+    /// It answers a client of the control plane, or does what one asked for: a dump,
+    /// or the menu opened. The replay has no client, and the item of Core's inbox shows
+    /// what it asked.
     ///
-    /// Not noticed: a client told something else, or nothing, and a dump not made.
+    /// Not noticed: a client told something else, or nothing, a dump not made, and a
+    /// menu that did not open for a client.
     AnswersAClient,
     /// It asks for, writes or ends a recording, of which a replay makes no files.
     /// What a client asked, with its level and folder, and what the guardian answered
@@ -282,7 +274,7 @@ pub enum Why {
     /// and a log or a sound file that is not copied, not saved or not closed.
     MakesTheRecording,
     /// It writes the log or tells the control plane's subscribers. What it tells of
-    /// a call, as of keys sent, the menu, a program opened and the ready event, is
+    /// a call, as of keys sent, a program opened and the ready event, is
     /// held where the call is made.
     ///
     /// Not noticed: a line or a frame that is missing, added or says something else;
@@ -315,8 +307,6 @@ pub enum Told {
     Ready,
     /// The harness's ready event of this name was set, or could not be.
     ReadySet(Utf16, Signalled),
-    /// What the GUI's thread was told for an effect, and what became of it.
-    GuiTold(ToGui, MenuPosted),
     /// What Windows took of the keys sent.
     KeysSent(Injected),
     /// What Windows took of the keys released at Core's exit.

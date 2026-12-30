@@ -5,7 +5,7 @@
 use std::thread::{JoinHandle, ThreadId};
 use std::time::Duration;
 
-use verbatim_config::gui::{MenuEnded, MenuPosted, ToGui};
+use verbatim_config::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamp, Stamped, testing::by};
@@ -18,7 +18,7 @@ use verbatim_control::protocol::{
 };
 use verbatim_core::{
     ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket, NotReloaded,
-    Posted, Reducer, ReducerStart, ReloadOf, Tell, ToAudio, ToChild, Wake,
+    Posted, Reducer, ReducerStart, ReloadOf, ShellAct, Tell, ToAudio, ToChild, Wake,
 };
 use verbatim_faults::{Fault, Guard, arm};
 use verbatim_input::{RaisedGesture, ToHook};
@@ -273,7 +273,7 @@ fn a_reload_is_stepped_and_its_token_answers_the_client() {
 pub(super) type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
 /// The keyboard hook and speech, of which the hook's key records, its stop, the
-/// start of an utterance and what the audio thread is told alone are told; anything else asked of them panics, but for a
+/// start of an utterance and what the audio thread and the GUI are told alone are told; anything else asked of them panics, but for a
 /// recording's passes, of which there are none. With a channel a dump's answer is
 /// told on, the drain of the key records waits a second for it, and notes whether
 /// it came; with the plane's inbox, each utterance starts as they are handed it.
@@ -293,7 +293,9 @@ pub(super) type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 /// never as it is handed on, which is the case of
 /// `an_utterances_frame_comes_before_its_start_with_its_keys_time`. What the audio
 /// thread is told is
-/// `what_core_has_the_audio_thread_do_reaches_its_devices`'.
+/// `what_core_has_the_audio_thread_do_reaches_its_devices`', and the GUI
+/// `open_menu_pops_the_menu_at_the_pointer_and_is_answered_ok`'s: a real one gives
+/// what it was told to its own loop alone, which shows windows.
 pub(super) struct Noting {
     noted: Noted,
     dumped: Option<std::sync::mpsc::Receiver<()>>,
@@ -390,8 +392,9 @@ impl Devices for Noting {
         None
     }
 
-    fn tell_gui(&mut self, told: &ToGui) -> MenuPosted {
-        panic!("no test tells the GUI: {told:?}");
+    fn tell_gui(&mut self, told: ToGui) -> MenuPosted {
+        self.note(format!("{told:?}"));
+        MenuPosted::Taken
     }
 
     fn end_menu(&mut self, _: std::time::Duration) {
@@ -628,20 +631,19 @@ fn a_line_written_making_an_effect_shows_its_trace() {
 /// answered `Ok` once the GUI takes the post.
 #[test]
 fn open_menu_pops_the_menu_at_the_pointer_and_is_answered_ok() {
-    let (mut shell, _menu_loop, memory) = recorded();
+    let (mut shell, noted) = noted_shell();
     let reducer = reducer();
     let client = ask(&test_pipe(), Request::OpenMenu);
-    // The first is that no hook is to be waited for.
-    assert!(matches!(
-        taken(&mut shell, &reducer).as_slice(),
-        [Input::Posted(Posted::Hooked)]
-    ));
     assert!(taken(&mut shell, &reducer).is_empty());
     let Frame::Reply { payload, .. } = client.join().expect("the client") else {
         panic!("a reply");
     };
     assert_eq!(payload, ReplyPayload::Ok);
-    assert_eq!(did(&memory), ["HookTable", r#"["menu show","pointer"]"#]);
+    let at_the_pointer = ToGui::Menu(MenuAt::Pointer);
+    assert_eq!(
+        *noted.lock().expect("noted"),
+        [format!("{at_the_pointer:?}")]
+    );
 }
 
 /// `OpenMenu` once the GUI's loop has ended is answered with the error
@@ -656,6 +658,22 @@ fn open_menu_after_the_gui_has_ended_is_answered_with_an_error() {
         panic!("an error");
     };
     assert_eq!(message, MENU_ENDED);
+}
+
+/// What Core tells the GUI once its loop has ended goes nowhere, and the log says so.
+#[test]
+fn what_the_gui_is_told_too_late_is_logged() {
+    let (mut shell, _pipe) = shell();
+    let told = ToGui::Menu(MenuAt::CentreOfDesktop);
+    let too_late = crate::menu::told_too_late(&told);
+    let effect = Effect::Act(ShellAct::Gui(told));
+    let ((), lines) = logged(|| {
+        shell
+            .apply(effect, crate::tests::now(), &by(), &mut Vec::new())
+            .expect("Core goes on");
+    });
+    let said = lines.iter().filter(|line| line.message == too_late);
+    assert_eq!(said.count(), 1, "{lines:?}");
 }
 
 /// A lost GUI loop's `ReleaseHeldKeys`, posted as the main thread posts it,

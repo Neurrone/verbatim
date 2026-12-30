@@ -23,6 +23,7 @@ use verbatim_model::{Earcon, OutputDevice, TraceId};
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_settings::dialog::{FromDialog, SaveOutcome, WaitingKeep};
+use verbatim_settings::gui::ToGui;
 use verbatim_settings::{AwakeSeconds, Settings};
 
 use super::decisions::Decision;
@@ -68,6 +69,9 @@ pub enum ShellAct {
     /// Do this held work of a job's, which another program can hold, off Core's thread,
     /// and answer its number, once, by a [`Posted::Worked`].
     Work(HeldWork),
+    /// Tell the GUI's thread this, which nothing answers. What the user then does in its
+    /// windows is a [`Posted::Dialog`], or an item of the shell's own.
+    Gui(ToGui),
     /// Save the settings file.
     #[serde(untagged)]
     Save(Save),
@@ -139,6 +143,7 @@ impl ShellAct {
             Self::EndChild { .. }
             | Self::Watch(_)
             | Self::Work(_)
+            | Self::Gui(_)
             | Self::Save(_)
             | Self::Audio(_) => None,
         }
@@ -153,6 +158,7 @@ impl ShellAct {
             | Self::ReadModules(_)
             | Self::EndChild { .. }
             | Self::Watch(_)
+            | Self::Gui(_)
             | Self::Save(_)
             | Self::Audio(_) => None,
         }
@@ -165,11 +171,12 @@ impl ShellAct {
             Self::Work(work) => work.act(),
             // A child is one of Verbatim's own processes; a program's exit is waited
             // on, which changes nothing; the modules and the settings are Verbatim's
-            // own files.
+            // own files, and the menu and the settings dialog its own windows.
             Self::Launch { .. }
             | Self::ReadModules(_)
             | Self::EndChild { .. }
             | Self::Watch(_)
+            | Self::Gui(_)
             | Self::Save(_)
             | Self::Audio(_) => None,
         }

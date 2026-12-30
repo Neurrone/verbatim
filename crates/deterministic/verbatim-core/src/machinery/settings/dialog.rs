@@ -45,7 +45,7 @@ use super::speech::{SpeechSettings, put_speech};
 use crate::machinery::cx::Cx;
 use crate::machinery::message;
 use crate::machinery::queue::{Entry, Running};
-use crate::machinery::reducer::{Decision, Effect, Shared};
+use crate::machinery::reducer::{Decision, Effect, Shared, ShellAct};
 use crate::machinery::started::About;
 
 impl crate::Core {
@@ -157,7 +157,8 @@ fn sent(core: &crate::Core, change: &Change, how: How, alone: bool) -> Sent {
 impl Shared {
     /// Has the dialog told `told`.
     pub(super) fn tell_dialog(&mut self, told: ToDialog) {
-        self.effects.push(Effect::Gui(told.into()));
+        let told = ShellAct::Gui(told.into());
+        self.effects.push(Effect::Act(told));
     }
 
     /// Answers the change `number` with what its windows are to show now.

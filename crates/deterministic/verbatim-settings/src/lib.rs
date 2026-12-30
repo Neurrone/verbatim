@@ -21,8 +21,9 @@
 //!   [`Settings::with`] alone, for the settings dialog, whose messages with Core
 //!   are [`dialog`]'s.
 //! - All that Core tells the GUI's thread, the menu as well as the settings dialog, is
-//!   [`gui`]'s: Core, the GUI and the recorded calls all reach this crate, and no
-//!   lower one could hold the settings dialog's messages, which are made of its types.
+//!   [`gui`]'s: Core and the GUI both reach this crate, and no lower one could hold the
+//!   settings dialog's messages, which are made of its types. The recorded calls do
+//!   not reach it, since nearly every crate is above them.
 //! - Each key is on one page of the windows ([`pages::windows`]) or in
 //!   [`pages::NO_CONTROL`] with the reason, which a test holds.
 //! - A key a file lacks reads as its default; a key no field names is ignored.

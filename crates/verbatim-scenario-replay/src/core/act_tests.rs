@@ -1,11 +1,14 @@
 //! What Core does outside its thread, held against its own lines: a launch, a
 //! read of the modules, an end of a child, a close of its pipe, a program watched and no longer watched,
-//! the keyboard hook's view, table and stop, and the settings file saved.
+//! the keyboard hook's view, table and stop, the GUI told, and the settings file saved.
 
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_config::dialog::{ChangeNumber, Problem, SettingAt, WaitingKeep};
+use verbatim_config::dialog::{
+    ChangeNumber, Notice, Problem, SaveFailure, SettingAt, ToDialog, WaitingKeep,
+};
+use verbatim_config::gui::{MenuAt, ToGui};
 use verbatim_config::{AwakeSeconds, Settings};
 use verbatim_core::{
     BuiltInModules, ChildKind, ClipboardText, Effect, Held, HeldDone, HeldWork, Input,
@@ -242,6 +245,8 @@ fn acts_done_as_recorded_list_nothing() {
         awake(5),
         device(1, "one"),
         reads_clipboard(1, 8),
+        menu(MenuAt::CentreOfDesktop),
+        notice(Notice::SettingsFileFailed),
         table(&[("kb:a", KeyUse::Held)]),
         stop_keys(),
     ];
@@ -259,7 +264,7 @@ fn acts_done_as_recorded_list_nothing() {
 /// An act that differs from its line is a departure: another child ended, or
 /// for another reason, another child's pipe closed, or a pipe closed where the
 /// process was ended, another kind launched, another program watched or no longer
-/// watched, and another view or a stop.
+/// watched, another view or a stop, and the GUI told something else.
 #[test]
 fn an_act_that_differs_departs() {
     for (recorded, done) in [
@@ -279,6 +284,15 @@ fn an_act_that_differs_departs() {
         (device(1, "one"), device(2, "one")),
         (reads_clipboard(1, 8), reads_clipboard(2, 8)),
         (reads_clipboard(1, 8), reads_clipboard(1, 9)),
+        (menu(MenuAt::CentreOfDesktop), menu(MenuAt::Pointer)),
+        (
+            menu(MenuAt::CentreOfDesktop),
+            notice(Notice::SettingsFileFailed),
+        ),
+        (
+            notice(Notice::SettingsFileFailed),
+            notice(Notice::NotSaved(SaveFailure::Other)),
+        ),
         (close(GENERATION), close(OTHER)),
         (end(GENERATION, EndWhy::Unwanted), close(GENERATION)),
     ] {
@@ -302,6 +316,7 @@ fn an_extra_or_a_missing_act_is_listed() {
         awake(5),
         device(1, "one"),
         reads_clipboard(1, 8),
+        menu(MenuAt::CentreOfDesktop),
         table(&[]),
         stop_keys(),
     ] {
@@ -313,6 +328,16 @@ fn an_extra_or_a_missing_act_is_listed() {
             "{act:?}"
         );
     }
+}
+
+/// That the GUI is to pop the menu, here.
+fn menu(at: MenuAt) -> Act {
+    act(move || ShellAct::Gui(ToGui::Menu(at)))
+}
+
+/// That the GUI is to show the box of `notice`.
+fn notice(notice: Notice) -> Act {
+    act(move || ShellAct::Gui(ToDialog::Notice(notice).into()))
 }
 
 /// That the device is to be kept awake for `seconds`.

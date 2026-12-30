@@ -3,7 +3,6 @@
 
 use std::convert::Infallible;
 
-use verbatim_config::gui::{MenuPosted, ToGui};
 use verbatim_control_protocol::CoreFault;
 use verbatim_core::{
     ChildKind, Exit, ForClient, Input, LaunchTicket, Leaving, Posted, Reply, ShellAct, Ticketed,
@@ -289,11 +288,6 @@ impl Outside for Noting {
         (&mut self.windows, &self.ignored)
     }
 
-    fn tell_gui(&mut self, told: &ToGui) -> Result<MenuPosted, Infallible> {
-        self.see(told);
-        Ok(MenuPosted::Taken)
-    }
-
     fn ticket<T: Ticketed>(&mut self, named: T) -> Result<T, Exit> {
         Ok(named)
     }
@@ -376,9 +370,7 @@ impl Outside for Noting {
         Reply::new(|_| {})
     }
 
-    fn menu_told(&mut self, (): (), posted: MenuPosted) {
-        self.see(posted);
-    }
+    fn open_menu(&mut self, (): ()) {}
 
     fn dump(&mut self, (): ()) {}
 

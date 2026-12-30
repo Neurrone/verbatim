@@ -486,22 +486,6 @@ fn launches(recorder: &'static Recorder, number: u64, kind: verbatim_core::Child
     let _ = recorder.send(Route::CoreToLauncher, launch);
 }
 
-/// A menu's post the recording does not hold stops Core there.
-#[test]
-fn a_menu_the_recording_lacks_stops_core() {
-    let (mut core, judge) = running(|recorder| {
-        taken(recorder, serde_json::json!({ "Control": "OpenMenu" }));
-    });
-    wake(&mut core);
-    assert!(matches!(core.state, State::Missed(_)), "{:?}", core.state);
-    let judge = judge.borrow();
-    assert!(
-        matches!(judge.misses.as_slice(), [miss] if miss.contains("Pointer")),
-        "{:?}",
-        judge.misses
-    );
-}
-
 /// A fault acted by Core's shell whose recorded call has no answer ended
 /// Core there: the replayed Core ends with the call a note, and what its end
 /// drops is no output of its. One that returned, such as a panic asked of

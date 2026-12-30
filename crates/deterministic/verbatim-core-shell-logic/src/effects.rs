@@ -163,10 +163,6 @@ fn applied<O: Outside>(
                 outside.tell(Told::ReadySet(name, set));
             }
         }
-        Effect::Gui(told) => {
-            let posted = outside.tell_gui(&told)?;
-            outside.tell(Told::GuiTold(told, posted));
-        }
         Effect::SendKeys(keys) => {
             let sent = outside.acts().send_keys(&keys)?;
             outside.tell(Told::KeysSent(sent));

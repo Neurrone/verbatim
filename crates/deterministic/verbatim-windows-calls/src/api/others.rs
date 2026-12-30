@@ -3,9 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::{Pid, ProgramVersion};
-use verbatim_settings::dialog::ToDialog;
-use verbatim_settings::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
+use verbatim_model::{MenuEnded, Pid, ProgramVersion};
 
 use std::sync::Arc;
 
@@ -303,17 +301,10 @@ objects! {
 }
 
 api! {
-    /// Core's posts to the GUI's thread, which pops Verbatim's menu, has
-    /// the settings dialog show what Core says, and ends: each a call whose answer Core's shell acts on, so that the
-    /// replay checks it where it is made and answers it from the log. The
-    /// GUI's own drawing is not replayed. Its end and the wait for it read,
-    /// since they come after Core's last step.
+    /// The end of the GUI's thread, which Core's shell asks for and waits for after
+    /// Core's last step, so both read. What Core tells the GUI before is an act of
+    /// Core's, whose line is a hand-off's.
     pub trait MenuApi, calls MenuCall, kinds MenuKind, in Menu, open, over MenuObjects {
-        /// Asks the GUI to pop the menu, as `at` says.
-        Show => fn show(at: P<MenuAt>) -> P<MenuPosted>, acts;
-        /// Tells the settings dialog `told`, boxed so that a line of a loaded
-        /// recording stays small.
-        Tell => fn tell(told: P<Box<ToDialog>>) -> P<MenuPosted>, acts;
         /// Asks the GUI to end, its end to be waited for up to `within`
         /// from now: the end asked for, which [`MenuApi::ended`] waits on,
         /// so that no wait is made for an end not asked. A GUI already gone
@@ -398,16 +389,4 @@ pub enum TestFault {
     /// The calling thread parked for good: `InjectFault`'s `Hang`, and
     /// `core:hang-start` before Core reports its start.
     Hang,
-}
-
-/// Posts `told` to `gui`, by the call of its kind.
-///
-/// # Errors
-///
-/// As that call.
-pub fn tell_gui<A: MenuApi>(gui: &mut A, told: &ToGui) -> Result<MenuPosted, A::Miss> {
-    match told {
-        ToGui::Menu(at) => gui.show(at),
-        ToGui::Dialog(told) => gui.tell(told),
-    }
 }

@@ -12,7 +12,6 @@ use verbatim_protocol::peer::{
     FromListener, FromOutpost, PeerGeneration, ProcessRun, RequestNumber,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
-use verbatim_settings::gui::ToGui;
 
 use verbatim_settings::Rendering;
 
@@ -173,8 +172,6 @@ pub enum Effect {
     Ready,
     /// Answer a control request now.
     Answer(harness::Answer),
-    /// Tell the GUI's thread this.
-    Gui(ToGui),
     /// Give the keyboard hook a table of these rules, in place of the one it has:
     /// asked in the step that changes a setting they come from, by the one function
     /// that replaces the settings file. Core's shell numbers the table.
@@ -314,7 +311,6 @@ impl Effect {
             | Self::Check(_)
             | Self::Ready
             | Self::Answer(_)
-            | Self::Gui(_)
             | Self::Speech(_)
             | Self::SendKeys(_)
             | Self::ReleaseAtExit(_)
@@ -339,8 +335,7 @@ impl Effect {
             Self::Work(work) => work.asked().act(),
             Self::Act(act) => act.act(),
             // A message to a reader runs in the batch; whether a window is hung
-            // is read, which changes nothing; a popped menu and the settings
-            // dialog are Verbatim's own windows.
+            // is read, which changes nothing.
             Self::Send(..)
             | Self::ClosePipe(_)
             | Self::Open(..)
@@ -349,7 +344,6 @@ impl Effect {
             | Self::Check(_)
             | Self::Ready
             | Self::Answer(_)
-            | Self::Gui(_)
             | Self::KeyTable(_)
             | Self::Reminded
             | Self::Play(_)

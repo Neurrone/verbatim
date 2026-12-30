@@ -112,9 +112,7 @@ impl Rig {
                 self.names.works("device", request);
                 format!("open device {device:?}")
             }
-            // Any other is shown as it is, so that a new act has no arm here.
-            Effect::Act(act) => format!("{act:?}"),
-            Effect::Gui(ToGui::Dialog(told)) => {
+            Effect::Act(ShellAct::Gui(ToGui::Dialog(told))) => {
                 let told = match *told {
                     ToDialog::Show { page, shown } => {
                         self.dialog = Some(shown);
@@ -134,7 +132,9 @@ impl Rig {
                 };
                 format!("dialog {told}")
             }
-            Effect::Gui(told) => format!("{told:?}"),
+            Effect::Act(ShellAct::Gui(told)) => format!("{told:?}"),
+            // Any other is shown as it is, so that a new act has no arm here.
+            Effect::Act(act) => format!("{act:?}"),
             Effect::Tell(Tell::OutpostEnded(run, end)) => {
                 self.outposts_ended.push((run, end));
                 return None;

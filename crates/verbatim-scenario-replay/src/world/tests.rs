@@ -6,8 +6,7 @@ use std::cell::RefCell;
 use std::convert::Infallible;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
-use verbatim_config::dialog::ToDialog;
-use verbatim_config::gui::{MenuAt, MenuEnded, MenuPosted};
+use verbatim_config::gui::MenuEnded;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
 use verbatim_windows_calls::api::route::Route;
@@ -357,14 +356,6 @@ fn a_clone_whose_copy_the_ring_lost_replays_by_its_object() {
 }
 
 impl MenuApi for Fake {
-    fn show(&mut self, _: &MenuAt) -> Result<MenuPosted, Infallible> {
-        Ok(MenuPosted::Taken)
-    }
-
-    fn tell(&mut self, _: &Box<ToDialog>) -> Result<MenuPosted, Infallible> {
-        Ok(MenuPosted::Taken)
-    }
-
     fn end(&mut self, _: &std::time::Duration) -> Result<(), Infallible> {
         Ok(())
     }
@@ -374,27 +365,22 @@ impl MenuApi for Fake {
     }
 }
 
-/// What Core's shell asks of the GUI: the menu popped at `at`, then the
-/// GUI's end asked for and waited for.
-fn menu_session<A: MenuApi>(api: &mut A, at: MenuAt) -> Result<(MenuPosted, MenuEnded), A::Miss> {
-    let posted = api.show(&at)?;
+/// The GUI's end, asked for and waited for, as Core's shell does.
+fn gui_ends<A: MenuApi>(api: &mut A) -> Result<MenuEnded, A::Miss> {
     let ending = api.end(&std::time::Duration::from_secs(2))?;
-    Ok((posted, api.ended(&ending)?))
+    api.ended(&ending)
 }
 
-/// The GUI's menu calls replay where Core's shell made them, answered from
-/// the log.
+/// The GUI's end replays where Core's shell asked for it and waited for it, answered
+/// from the log.
 #[test]
-fn cores_menu_calls_replay_as_they_ran() {
+fn the_guis_end_replays_as_it_ran() {
     let mut recorded = None;
     let (turns, judge) = replaying(|mut api| {
-        recorded = Some(menu_session(&mut api, MenuAt::Pointer).unwrap());
+        recorded = Some(gui_ends(&mut api).unwrap());
     });
     let mut replayed = Replayed::new(turns);
-    assert_eq!(
-        Some(menu_session(&mut replayed, MenuAt::Pointer).unwrap()),
-        recorded
-    );
+    assert_eq!(Some(gui_ends(&mut replayed).unwrap()), recorded);
     assert!(
         judge.borrow().misses.is_empty(),
         "{:?}",

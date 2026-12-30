@@ -1,13 +1,11 @@
-//! The GUI's menu as Core's shell calls it: [`MenuApi`] over the GUI's
-//! handle, so that each post and the wait for the GUI's end is recorded
-//! through `Recorded` and answered by the replay from the log. The GUI's
-//! own drawing is not replayed.
+//! The GUI's end as Core's shell asks for it and waits for it: [`MenuApi`] over the
+//! GUI's handle, recorded through `Recorded` and answered by the replay from the log.
+//! And what the log says of what the GUI was told too late.
 
 use std::convert::Infallible;
 use std::time::{Duration, Instant};
 
-use verbatim_config::dialog::ToDialog;
-use verbatim_config::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
+use verbatim_config::gui::{MenuEnded, ToGui};
 use verbatim_gui::{Ending, MenuHandle};
 use verbatim_windows_calls::api::{MenuApi, MenuObjects, Misses};
 
@@ -52,14 +50,6 @@ pub const fn told_too_late(told: &ToGui) -> &'static str {
 }
 
 impl MenuApi for Gui {
-    fn show(&mut self, at: &MenuAt) -> Result<MenuPosted, Infallible> {
-        Ok(self.menu.tell(ToGui::Menu(*at)))
-    }
-
-    fn tell(&mut self, told: &Box<ToDialog>) -> Result<MenuPosted, Infallible> {
-        Ok(self.menu.tell(ToGui::Dialog(told.clone())))
-    }
-
     fn end(&mut self, within: &Duration) -> Result<GuiEnding, Infallible> {
         #[expect(
             clippy::arithmetic_side_effects,
@@ -83,39 +73,27 @@ mod tests {
     use std::num::NonZeroU32;
     use std::time::Duration;
 
-    use verbatim_config::dialog::{ChangeNumber, Shown, ToDialog};
-    use verbatim_config::gui::{MenuAt, MenuEnded, MenuPosted};
+    use verbatim_config::gui::MenuEnded;
     use verbatim_recording::ids::LogId;
     use verbatim_recording::memory::Memory;
     use verbatim_windows_calls::api::{MenuApi, Recorded};
 
     use super::Gui;
 
-    /// Each of Core's posts to the GUI is written as a typed call with its
-    /// answer, here over a GUI whose loop has gone: the menu's post is
-    /// refused, and the end, an object of its own, is at once.
+    /// The GUI's end and the wait for it are each written as a typed call with its
+    /// answer, here over a GUI whose loop has gone: the end, an object of its own, is
+    /// at once.
     #[test]
-    fn the_guis_calls_are_written_with_their_answers() {
+    fn the_guis_end_is_written_with_its_answers() {
         let memory = Memory::start(LogId::Core {
             pid: NonZeroU32::MIN,
             generation: NonZeroU32::MIN,
         })
         .expect("a recorder");
         let (menu, gone) = verbatim_gui::menu();
-        // The loop is dropped unrun, so the handle's posts are refused.
+        // The loop is dropped unrun, so the GUI is gone at once.
         drop(gone);
         let mut gui = Recorded::new(Gui::new(menu), memory.recorder);
-        assert_eq!(gui.show(&MenuAt::Pointer), Ok(MenuPosted::Ended));
-        let told = Box::new(ToDialog::Answer {
-            number: ChangeNumber(std::num::NonZeroU64::MIN),
-            shown: Shown {
-                values: Vec::new(),
-                choices: Vec::new(),
-                synthesizer: None,
-            },
-            problems: Vec::new(),
-        });
-        assert_eq!(gui.tell(&told), Ok(MenuPosted::Ended));
         let Ok(ending) = gui.end(&Duration::from_secs(2));
         assert_eq!(gui.ended(&ending), Ok(MenuEnded::Gone));
         drop(ending);
@@ -128,14 +106,10 @@ mod tests {
         assert_eq!(
             written,
             [
-                r#"typed ["menu show","pointer"]"#,
-                r#"returned [3,"ended"]"#,
-                r#"typed ["menu tell",{"Answer":{"number":1,"shown":{"values":[],"choices":[],"synthesizer":null},"problems":[]}}]"#,
-                r#"returned [5,"ended"]"#,
                 r#"typed ["menu end",{"secs":2,"nanos":0}]"#,
-                r#"returned [7,"o1.1"]"#,
+                r#"returned [3,"o1.1"]"#,
                 r#"typed ["menu ended","o1.1"]"#,
-                r#"returned [9,"gone"]"#,
+                r#"returned [5,"gone"]"#,
                 r#"release {"reference":"r1.1","object":"o1.1"}"#,
             ]
         );

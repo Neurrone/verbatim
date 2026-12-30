@@ -50,6 +50,9 @@ pub enum Route {
     /// A program whose exit Core has watched for, or watches for no more, which no
     /// line takes: the exit is an item of Core's inbox.
     CoreWatches,
+    /// What Core tells the GUI's thread, which no line takes: what the user then does in
+    /// the GUI's windows is an item of Core's inbox.
+    CoreToGui,
     /// The settings file Core has its saver write, which no line takes.
     CoreToSaver,
     /// What Core has the audio thread do, which no line takes: the answer to a device
@@ -134,6 +137,7 @@ impl Route {
             | Self::CoreEndsChild
             | Self::CoreToHook
             | Self::CoreWatches
+            | Self::CoreToGui
             | Self::CoreToSaver
             | Self::CoreToAudio
             | Self::ToSpeech

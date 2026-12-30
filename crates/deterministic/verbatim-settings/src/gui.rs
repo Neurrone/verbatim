@@ -1,12 +1,15 @@
 //! What Core tells the GUI's thread ([`ToGui`]) and what that answers, declared here
-//! once: Core, the GUI and the recording carry the same values.
+//! once: Core, the GUI and the recording carry the same values. How its end came is
+//! [`MenuEnded`], which a recorded call of Core's shell answers, so it is declared below
+//! the crate of those calls, which an edit of a setting then does not rebuild.
 
 use serde::{Deserialize, Serialize};
+pub use verbatim_model::MenuEnded;
 
 use crate::dialog::ToDialog;
 
 /// What Core tells the GUI's thread.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ToGui {
     /// Pop Verbatim's menu, here.
     Menu(MenuAt),
@@ -33,24 +36,11 @@ pub enum MenuAt {
 }
 
 /// Whether a post reached the GUI.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use]
 pub enum MenuPosted {
     /// The GUI's channel took it.
     Taken,
     /// The GUI's loop had returned and dropped its channel.
     Ended,
-}
-
-/// How the wait for the GUI's end ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[must_use]
-pub enum MenuEnded {
-    /// The GUI has removed its tray icon and ended its nested loops, or its loop had
-    /// already returned.
-    Gone,
-    /// Its bound came first.
-    TimedOut,
 }
