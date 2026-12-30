@@ -236,6 +236,40 @@ fn a_silence_of_the_control_that_gets_a_windows_focus_names_the_windows_event() 
     }
 }
 
+/// The element that gets a window's or a menu's focus is corrected by the rules on what is
+/// read through UI Automation, as it is itself, though the event is one of MSAA's.
+#[test]
+fn an_element_that_gets_a_windows_focus_is_corrected_as_an_element() {
+    let element = || {
+        let read = called(of_app(inputs::control(30, 9)), "Red");
+        let role = PropertyValue::Role(Role::ListItem);
+        telling(read, PropertyId::Role, role)
+    };
+    let rule = |backend, name| {
+        let does = format!("set.name = \"{name}\"");
+        let module = module_with(backend, &[("name = \"Red\"", &*does)], "");
+        module.expect("rules that load").control_rules
+    };
+    for (kind, role) in [
+        (EventKind::Foreground, Role::List),
+        (EventKind::MenuStart, Role::Menu),
+    ] {
+        let next = ("redirect-focus next", "role = [\"list\", \"menu\"]");
+        let mut module = on_focus(kind, &[next]);
+        module.control_rules = [rule("uia", "Element"), rule("msaa", "Object")].concat();
+        let (mut rig, did) = moves_by(kind, role, module);
+        assert_eq!(did, ["ask 40 PathFrom"], "{kind:?}");
+        let there = path(Some(inputs::as_found(inputs::control(30, 9))));
+        let did = rig.answer(APP, inputs::answered([there])).all();
+        assert_eq!(did, READ_TARGET, "{kind:?}");
+        let walk = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+        let read = [inputs::committed_read(element()), walk].map(StepOutcome::Done);
+        let did = rig.answer(APP, inputs::answered(read)).all().concat();
+        assert!(did.contains("say Element"), "{kind:?}: {did}");
+        let _ = rig.decided();
+    }
+}
+
 /// Whether the element that gets a window's or a menu's focus is what fills a window is
 /// asked of it, by whether it has a window of its own.
 #[test]

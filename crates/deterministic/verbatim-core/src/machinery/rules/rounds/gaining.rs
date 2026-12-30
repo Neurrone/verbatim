@@ -48,7 +48,7 @@ pub(super) fn in_force(cx: &Cx) -> Arc<Generation> {
 impl<'a> Rounds<'a> {
     /// The rules of `by` on `focus`, told what its read gave; `None` for NVDA's plain
     /// window, which no event names.
-    pub(super) fn of_focus(cx: &Cx, by: &'a Generation, focus: &'a NewFocus) -> Option<Self> {
+    pub(super) fn of_focus(cx: &Cx, by: &'a Generation, focus: &NewFocus) -> Option<Self> {
         let node = focus.node().cloned();
         Self::of_control(cx, by, focus.control(), focus.kind(), node)
     }
@@ -58,7 +58,7 @@ impl<'a> Rounds<'a> {
     pub(super) fn of_control(
         cx: &Cx,
         by: &'a Generation,
-        focus: &'a Control,
+        focus: &Control,
         kind: FocusKind,
         node: Option<NodeRef>,
     ) -> Option<Self> {
@@ -68,7 +68,7 @@ impl<'a> Rounds<'a> {
             (NodeApi::Uia, FocusKind::Focus) => Happened::Uia(UiaPlainKind::Focus),
             // An element has the others only from an MSAA object that gave it its focus.
             (NodeApi::Uia, FocusKind::Foreground | FocusKind::MenuStart) => {
-                Happened::MsaaToElement(msaa_kind(kind))
+                Happened::MsaaToElement(kind)
             }
             (NodeApi::Msaa | NodeApi::Ia2, _) => {
                 let ids = focus.identity.as_ref().and_then(Identity::event_ids);
@@ -107,7 +107,7 @@ impl<'a> Rounds<'a> {
     /// The control that a rule gives the focus to. Where several match, the last in
     /// their order has its way, so each waits for the answers to those after it.
     async fn target(&mut self, cx: &mut Cx) -> Result<Option<Target>, Left> {
-        let rules = self.by.event_rules(self.program).filter_map(|on| {
+        let rules = self.by.event_rules(self.program.as_ref()).filter_map(|on| {
             let rule = &on.rule.rule;
             let redirects = done_on(rule, &self.happened) == Some(Does::Redirects);
             Some((on, Redirect::of(rule).filter(|_| redirects)?))

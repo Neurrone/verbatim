@@ -241,7 +241,7 @@ struct Rounds<'a> {
     by: &'a Generation,
     happened: Happened,
     /// The program the control's window is of.
-    program: Option<&'a ProgramName>,
+    program: Option<ProgramName>,
     brought: Brought<'a>,
     table: Table<Option<Identity>, IdentityKey>,
     own: ControlNumber,
@@ -441,7 +441,7 @@ impl<'a> Rounds<'a> {
     fn on(
         cx: &Cx,
         by: &'a Generation,
-        (happened, program, brought): (Happened, Option<&'a ProgramName>, Brought<'a>),
+        (happened, program, brought): (Happened, Option<&ProgramName>, Brought<'a>),
         (identity, own_window, own_node): (Option<Identity>, &NodeWindow, Option<NodeRef>),
     ) -> Self {
         let (is_focus, in_its_window, held) = cx.with(false, |shared| {
@@ -479,7 +479,7 @@ impl<'a> Rounds<'a> {
         let mut rounds = Self {
             by,
             happened,
-            program,
+            program: program.cloned(),
             brought,
             table,
             own,
@@ -512,7 +512,7 @@ impl<'a> Rounds<'a> {
 
     /// The rules that `wanted` names, on what happened and the program's.
     fn tried(&self, wanted: Wanted) -> Vec<Trying<'a>> {
-        let program = self.program;
+        let program = self.program.as_ref();
         let of_listener = match wanted {
             Wanted::AnyRefusal => self.by.each(|module| &module.refusals),
             Wanted::ObjectRefusal
@@ -621,7 +621,7 @@ impl<'a> Rounds<'a> {
             }
             Brought::Change { window, cached } => (*window, Some(*cached), None),
         };
-        let window = (window, self.program);
+        let window = (window, self.program.as_ref());
         let told = self.by.brought(window, cached, &self.happened, ask);
         told.or_else(|| self.of_raw(raw?, ask))
     }
@@ -800,7 +800,7 @@ impl<'a> Rounds<'a> {
         let class = |name: &str| {
             let class = class::Class::of(name);
             let window = KnownWindow::OfClass(&class);
-            self.by.class(self.program, window)
+            self.by.class(self.program.as_ref(), window)
         };
         let name = match value {
             Some(PropertyValue::Text(name)) => Some(name),
@@ -862,7 +862,7 @@ impl<'a> Rounds<'a> {
     fn of_raw(&self, window: &RawWindow, ask: Ask) -> Option<Told> {
         let class = || -> Option<Class> {
             let window = KnownWindow::Read(window);
-            self.by.class(self.program, window)
+            self.by.class(self.program.as_ref(), window)
         };
         if ask == Ask::RawWindowClass {
             return Some(Told::RawWindowClass(Answer::Is(class()?.raw)));

@@ -246,7 +246,10 @@ fn the_rules_on_all_that_is_entered_ask_together() {
     let mut rig = Rig::listening_with(&[APP]);
     let asks = "uia-class-name = \"Row\"\nparent.automation-id = \"list\"";
     begins(&mut rig, &[(asks, does)]);
-    assert_eq!(focused(&mut rig, rows()), ["ask 40 Ancestors"]);
+    let above: Vec<_> = rows().into_iter().chain([content(8, "Other")]).collect();
+    assert_eq!(focused(&mut rig, above), ["ask 40 Ancestors"]);
+    let walk = rig.steps_asked.concat();
+    assert!(walk.contains("most: Some(Steps(6))"), "{walk}");
     let did = answers_with(&mut rig, vec![found_above(2..8)]);
     assert_eq!(did, [format!("ask 40 {}", ["PathFrom"; 6].join(" "))]);
     let parent = |id: &str| {

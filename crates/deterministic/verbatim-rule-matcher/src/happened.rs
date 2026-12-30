@@ -1,6 +1,8 @@
 //! An event as rules are judged of it: what each kind says of itself.
 
-use verbatim_rule_types::{Event, EventFact, MsaaKind, Property, UiaKind, UiaPlainKind};
+use verbatim_rule_types::{
+    Event, EventFact, FocusEvent, FocusKind, MsaaKind, Property, UiaKind, UiaPlainKind,
+};
 
 use super::values::{Passes as _, is_blank};
 
@@ -21,7 +23,7 @@ pub enum Happened {
     MsaaUnnamed(MsaaKind),
     /// One of MSAA's whose focus a rule gave to an element of UI Automation: it passes
     /// no test of ids, and whether the element fills a window is asked of that one.
-    MsaaToElement(MsaaKind),
+    MsaaToElement(FocusKind),
     /// One of UI Automation's that carries nothing more.
     Uia(UiaPlainKind),
     /// UI Automation's change of this property, which says its kind.
@@ -41,9 +43,8 @@ impl Happened {
     #[must_use]
     pub const fn event(&self) -> Event {
         match self {
-            Self::Msaa { kind, .. } | Self::MsaaUnnamed(kind) | Self::MsaaToElement(kind) => {
-                Event::Msaa(*kind)
-            }
+            Self::Msaa { kind, .. } | Self::MsaaUnnamed(kind) => Event::Msaa(*kind),
+            Self::MsaaToElement(kind) => FocusEvent::Msaa(*kind).event(),
             Self::Uia(kind) => Event::Uia(kind.kind()),
             Self::UiaChange(property) => Event::Uia(property.change()),
             Self::UiaStatesChange => Event::Uia(UiaKind::StateChange),

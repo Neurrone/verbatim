@@ -7,6 +7,7 @@
 //! A request that fails leaves the rules it was for undone, and those that matched before
 //! it stand. Rules begun later apply from the control's next read.
 
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
@@ -18,12 +19,12 @@ use verbatim_model::class::NonEmptyString;
 use verbatim_model::{Backend, Role, State, StateSet};
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::step::{Ancestors, Found};
-use verbatim_protocol::peer::walk::{UpBy, WalkStop};
-use verbatim_protocol::peer::{Identity, NodeRef, Plan};
+use verbatim_protocol::peer::walk::{Steps, UpBy, WalkStop};
+use verbatim_protocol::peer::{Identity, NodeApi, NodeRef, Plan};
 use verbatim_rule_matcher::{Copied, Judge, Outcome, Questions};
 use verbatim_rule_types::{
-    Change, ControlRule, Event, FocusKind, LevelChange, ModuleName, Origin, Presentation,
-    ProgramName, RoleName, Rule, RuleId, SpokenText, StateName, TextChange, TextSource, Transform,
+    Change, ControlRule, FocusKind, LevelChange, ModuleName, Origin, Presentation, ProgramName,
+    RoleName, Rule, RuleId, SpokenText, StateName, TextChange, TextSource, Transform,
 };
 
 use super::gaining::in_force;
@@ -68,7 +69,7 @@ impl RuledControl {
     pub(in crate::machinery) const fn fixture(control: Control) -> Self {
         Self {
             control,
-            corrections: Corrections(Vec::new()),
+            corrections: Corrections::none(),
         }
     }
 
@@ -175,6 +176,10 @@ fn tidied(text: &str, how: Transform) -> String {
 }
 
 impl Corrections {
+    const fn none() -> Self {
+        Self(Vec::new())
+    }
+
     /// Changes `presented`, what the application said with its behaviours' overrides.
     pub(crate) fn correct(&self, presented: &mut Presented) {
         for each in &self.0 {
@@ -301,19 +306,16 @@ pub(in crate::machinery) async fn ruled(
     node: Option<NodeRef>,
 ) -> Result<RuledControl, Left> {
     let by: Arc<Generation> = in_force(cx);
-    let mut one = Rounds::on_control(cx, &by, &control, node);
-    let (corrections, _) = judge_all(cx, (one.as_mut(), &[]), &mut [], None).await?;
-    Ok(RuledControl {
-        control,
-        corrections,
-    })
+    let mut one = OnControl::new(cx, &by, control, node);
+    judge_all::<_, ()>(cx, (&mut one, &[]), &mut [], None).await?;
+    Ok(one.ruled())
 }
 
 /// What the rules make of `focus`, the control that the focus goes to, and of those
-/// entered above it, `above`, each with its node by `node`, and the rule that leaves out
-/// the focus's announcement, with how much it leaves out. What all of them ask goes
-/// together. A control above that the listener read has no node, and is found by its
-/// identity among those above the focus's.
+/// entered above it, `above`, the nearest first, each with its node by `node`, and the
+/// rule that leaves out the focus's announcement, with how much it leaves out. What all of
+/// them ask goes together. A control above that the listener read has no node, and is
+/// found by its identity among those above the focus's.
 ///
 /// The rules that leave out the more are asked first, since theirs stands where both match.
 pub(in crate::machinery) async fn gained<K>(
@@ -324,44 +326,43 @@ pub(in crate::machinery) async fn gained<K>(
 ) -> Result<Gained<K>, Left> {
     let by = in_force(cx);
     let below = focus.node().cloned();
-    let mut of_focus = Rounds::of_focus(cx, &by, &focus);
-    let entered = above
-        .iter()
-        .map(|(control, kept)| Rounds::on_control(cx, &by, control, node(kept)));
+    let mut of_focus = OnControl {
+        control: focus.control(),
+        judging: Rounds::of_focus(cx, &by, &focus).map(Judging::begun),
+    };
+    let entered = above.into_iter().map(|(control, kept)| {
+        let node = node(&kept);
+        (OnControl::new(cx, &by, control, node), kept)
+    });
     let mut entered: Vec<_> = entered.collect();
     let silences = [Silence::Everywhere, Silence::InSpeech];
-    let beside = of_focus.iter().flat_map(|rounds| {
-        let tried = silences.map(|silence| rounds.tried(Wanted::Silence(silence)));
+    let beside = of_focus.judging.iter().flat_map(|judging| {
+        let tried = silences.map(|silence| judging.rounds.tried(Wanted::Silence(silence)));
         tried.into_iter().flatten()
     });
     let beside: Vec<_> = beside.collect();
-    let first = (of_focus.as_mut(), &*beside);
-    let (corrections, entered) = judge_all(cx, first, &mut entered, below).await?;
+    judge_all(cx, (&mut of_focus, &*beside), &mut entered, below).await?;
     let mut silenced = None;
-    if let Some(rounds) = &mut of_focus {
+    let mut corrections = Corrections::none();
+    if let Some(mut judging) = of_focus.judging {
         for silence in silences {
             if silenced.is_none() {
-                let by = rounds.matching(cx, Wanted::Silence(silence)).await?;
+                let by = judging
+                    .rounds
+                    .matching(cx, Wanted::Silence(silence))
+                    .await?;
                 silenced = by.map(|by| (by, silence));
             }
         }
+        corrections = judging.corrections;
     }
+    let entered = entered.into_iter().map(|(on, kept)| (on.ruled(), kept));
     Ok(Gained {
         focus: focus.with(|control| RuledControl {
             control,
             corrections,
         }),
-        above: above
-            .into_iter()
-            .zip(entered)
-            .map(|((control, kept), corrections)| {
-                let control = RuledControl {
-                    control,
-                    corrections,
-                };
-                (control, kept)
-            })
-            .collect(),
+        above: entered.collect(),
         silenced,
     })
 }
@@ -373,44 +374,104 @@ pub(in crate::machinery) struct Gained<K> {
     pub(in crate::machinery) silenced: Option<(ByRule, Silence)>,
 }
 
-/// What the rules on the control `first` and on those of `above` make of each, `None` one
-/// that no rule is for. What they have to ask goes together, with what `beside` has, other
-/// rules on the first; the nodes that the listener did not keep are looked for above
-/// `below`.
-async fn judge_all<'a>(
+/// A control with the judging of it, `None` where no rule is for it.
+struct OnControl<'a, C> {
+    control: C,
+    judging: Option<Judging<'a>>,
+}
+
+/// The rules on one control, with what those that match so far make of it.
+struct Judging<'a> {
+    rounds: Rounds<'a>,
+    corrections: Corrections,
+}
+
+impl<'a> Judging<'a> {
+    const fn begun(rounds: Rounds<'a>) -> Self {
+        Self {
+            rounds,
+            corrections: Corrections::none(),
+        }
+    }
+}
+
+impl<'a> OnControl<'a, Control> {
+    /// The rules of `by` on `control`, whose program's modules alone are looked at where
+    /// none has a rule on one.
+    fn new(cx: &Cx, by: &'a Generation, control: Control, node: Option<NodeRef>) -> Self {
+        let program = control.window().program.name();
+        let is_ruled = by.control_rules(program).next().is_some();
+        let rounds = is_ruled.then(|| Rounds::of_control(cx, by, &control, FocusKind::Focus, node));
+        let judging = rounds.flatten().map(Judging::begun);
+        Self { control, judging }
+    }
+
+    /// The control with what was made of it.
+    fn ruled(self) -> RuledControl {
+        let made = self.judging.map(|judging| judging.corrections);
+        RuledControl {
+            control: self.control,
+            corrections: made.unwrap_or_else(Corrections::none),
+        }
+    }
+}
+
+impl<'a, C: Borrow<Control>> OnControl<'a, C> {
+    /// Judges it again by all that is told, and answers what the rules still possible ask.
+    /// The interface is the control's own, which is not its event's where a rule gave the
+    /// focus of an MSAA window to an element.
+    fn judge(&mut self) -> Option<(&mut Rounds<'a>, Option<Questions>)> {
+        let backend = match self.control.borrow().api() {
+            NodeApi::Uia => Backend::Uia,
+            NodeApi::Msaa | NodeApi::Ia2 => Backend::Msaa,
+            NodeApi::Window => return None,
+        };
+        let Judging {
+            rounds,
+            corrections,
+        } = self.judging.as_mut()?;
+        let (made, open) = rounds.corrected(backend);
+        *corrections = made;
+        Some((rounds, open))
+    }
+}
+
+/// Judges the control `first` and those of `above`, the nearest first. What the rules have
+/// to ask goes together, with what `beside` has, other rules on the first; the nodes that
+/// the listener did not keep are looked for above `below`, as far as the farthest of them.
+async fn judge_all<'a, C: Borrow<Control>, K>(
     cx: &mut Cx,
-    (mut first, beside): (Option<&mut Rounds<'a>>, &[Trying<'a>]),
-    above: &mut [Option<Rounds<'a>>],
+    (first, beside): (&mut OnControl<'a, C>, &[Trying<'a>]),
+    above: &mut [(OnControl<'a, Control>, K)],
     mut below: Option<NodeRef>,
-) -> Result<(Corrections, Vec<Corrections>), Left> {
-    let judged = |rounds: Option<&mut Rounds<'a>>| match rounds {
-        Some(rounds) => rounds.corrected(),
-        None => (Corrections(Vec::new()), None),
-    };
+) -> Result<(), Left> {
     loop {
-        let (of_first, mut asked) = judged(first.as_deref_mut());
-        let of_above = above.iter_mut().map(|rounds| judged(rounds.as_mut()));
-        let (of_above, asked_above): (Vec<_>, Vec<_>) = of_above.unzip();
-        let made = (of_first, of_above);
-        if asked.is_none() && asked_above.iter().all(Option::is_none) {
-            return Ok(made);
+        let of_first = first.judge();
+        let mut farthest = None;
+        let mut open = Vec::new();
+        for (place, (on, _)) in above.iter_mut().enumerate() {
+            if let Some((rounds, Some(asked))) = on.judge() {
+                if matches!(rounds.asking, Asking::NoNode) {
+                    let steps = u8::try_from(place.saturating_add(1)).ok();
+                    farthest = steps.and_then(Steps::new);
+                }
+                open.push((rounds, asked));
+            }
         }
-        if let Some(rounds) = &mut first {
-            asked = rounds.also_open(beside, asked);
+        if let Some((rounds, asked)) = of_first
+            && (asked.is_some() || !open.is_empty())
+            && let Some(asked) = rounds.also_open(beside, asked)
+        {
+            open.insert(0, (rounds, asked));
         }
-        let above = above.iter_mut().map(Option::as_mut).zip(asked_above);
-        let all = std::iter::once((first.as_deref_mut(), asked)).chain(above);
-        let mut open: Vec<_> = all.filter_map(|(on, asked)| on.zip(asked)).collect();
-        if open
-            .iter()
-            .any(|(rounds, _)| matches!(rounds.asking, Asking::NoNode))
+        if let Some(most) = farthest
             && let Some(below) = below.take()
         {
-            Rounds::find_above(cx, &below, &mut open).await?;
+            Rounds::find_above(cx, (&below, most), &mut open).await?;
         }
         open.retain(|(rounds, _)| matches!(rounds.asking, Asking::Of { .. }));
         if open.is_empty() {
-            return Ok(made);
+            return Ok(());
         }
         Rounds::ask_all(cx, open).await?;
     }
@@ -430,30 +491,14 @@ impl Generation {
 }
 
 impl<'a> Rounds<'a> {
-    /// The rules on `control`, `None` where there is none for its program, for which its
-    /// modules alone are looked at.
-    fn on_control(
-        cx: &Cx,
-        by: &'a Generation,
-        control: &'a Control,
-        node: Option<NodeRef>,
-    ) -> Option<Self> {
-        let _any = by.control_rules(control.window().program.name()).next()?;
-        Self::of_control(cx, by, control, FocusKind::Focus, node)
-    }
-
     /// What the rules that match so far make of the control, and what the others ask that
-    /// its read and its window did not tell.
-    fn corrected(&mut self) -> (Corrections, Option<Questions>) {
-        let backend = match self.happened.event() {
-            Event::Uia(_) => Backend::Uia,
-            Event::Msaa(_) => Backend::Msaa,
-        };
+    /// its read and its window did not tell. The control was read through `backend`.
+    fn corrected(&mut self, backend: Backend) -> (Corrections, Option<Questions>) {
         loop {
             // Every module that loads yet is built in.
             let judge = Judge::new(&self.table, Origin::BuiltIn);
             let (mut all, mut open) = (Vec::new(), None);
-            for (module, rule) in self.by.control_rules(self.program) {
+            for (module, rule) in self.by.control_rules(self.program.as_ref()) {
                 match judge.control(self.own, &rule.rule, backend) {
                     Outcome::Matched(copied) => {
                         let makes = made(&rule.rule, &copied).into_iter().flatten();
@@ -492,11 +537,11 @@ impl<'a> Rounds<'a> {
         }
     }
 
-    /// Finds those of these controls that have no node among those above `below`, to ask
-    /// them: one request. Without an answer nothing more is asked of that outpost.
+    /// Finds those of these controls that have no node among the `most` above `below`, to
+    /// ask them: one request. Without an answer nothing more is asked of that outpost.
     async fn find_above(
         cx: &mut Cx,
-        below: &NodeRef,
+        (below, most): (&NodeRef, Steps),
         open: &mut [(&mut Self, Questions)],
     ) -> Result<(), Left> {
         let mut plan = Plan::new();
@@ -507,7 +552,7 @@ impl<'a> Rounds<'a> {
             stop: WalkStop {
                 before: Vec::new(),
                 at: None,
-                most: None,
+                most: Some(most),
             },
             set: PhantomData,
         });
