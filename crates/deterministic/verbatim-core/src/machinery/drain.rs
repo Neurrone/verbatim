@@ -16,15 +16,15 @@ use verbatim_protocol::peer::{
     NotRead, ProcessKey, Program, ProgramOf, Time, Unanswered, WinEvent,
 };
 
-use super::acceptance::{Acceptance, Background, Requested, WhyNot, accept_read};
+use super::acceptance::Background;
 use super::cx::Cx;
 use super::desktop;
 use super::event::{Event, EventMsaa, EventObject};
 use super::events as lists;
 use super::failure::{GaveUp, WorkFailed, WorkLeft};
 use super::focus::{self, Candidate, Tests, WhichControl};
+use super::gate::{self, Arrived, InWindow, Unread};
 use super::kinds::{Kind, Teller};
-use super::named::Named;
 use super::pump::{Unsorted, Urgency};
 use super::queue::last_focus::{CaretEvents, CaretTarget, JoinRule, Joining};
 use super::queue::{Arrival, Awaiting, Entry, Running};
@@ -213,12 +213,6 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
     let mut runs = Runs::default();
     let mut fake: Option<Fake> = None;
     while let Some(heard) = events.pop_front() {
-        if heard.tell().event.kind() == EventKind::Foreground {
-            let ids = heard.tell().ids;
-            cx.with(false, |shared| {
-                shared.core.queue.last_focus.window_in_front(ids);
-            });
-        }
         if !accepted(cx, &heard, &reads) {
             continue;
         }
@@ -428,10 +422,11 @@ fn refused(shared: &mut Shared, heard: &Heard, why: Decision) {
     shared.fate(heard.cause(), why);
 }
 
-/// Whether `heard` is accepted by the facts `reads` of its window, its
-/// refusal logged otherwise (`IAccessibleHandler/__init__.py` 1036 to 1057):
-/// an event of an ignored process's window or of one no program Core can
-/// name serves is dropped first, as the listener told none.
+/// Whether `heard` passes the gate by the facts `reads` of its window, its
+/// refusal logged otherwise (`IAccessibleHandler/__init__.py` 1036 to 1057).
+/// Between the rules on it and acceptance, a foreground that no rule refused is
+/// told to the last queued focus: one of an ignored process's window, or of one
+/// that no program Core can name serves, says too that the user was elsewhere.
 fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) -> bool {
     let ids = heard.tell().ids;
     let kind = heard.tell().event.kind();
@@ -439,29 +434,44 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
         cx.with(false, |shared| refused(shared, heard, decision));
         false
     };
-    let facts = match reads.get(&ids.window) {
+    let (window, program) = match reads.get(&ids.window) {
         None => return fate(Decision::Defect(Defect::AcceptanceMissed)),
-        Some(WindowRead::Found { facts, .. } | WindowRead::Hung { facts, .. }) => Some(&**facts),
+        Some(WindowRead::Found { facts, owner, .. }) => (InWindow::Of(facts), owner.name()),
+        // Its program is not read, since its events are refused once tried.
+        Some(WindowRead::Hung { facts, .. }) => (InWindow::Of(facts), None),
         // Judged by acceptance, which takes the ends of rule 7 from a
         // window gone.
-        Some(WindowRead::Gone) => None,
-        Some(WindowRead::Ignored) => return fate(Decision::Refused(Refusal::Ignored)),
-        Some(WindowRead::Unserved) => return fate(Decision::Refused(Refusal::Unserved)),
+        Some(WindowRead::Gone) => (InWindow::Gone, None),
+        Some(WindowRead::Ignored) => (InWindow::NotRead(Unread::Ignored), None),
+        Some(WindowRead::Unserved) => (InWindow::NotRead(Unread::Unserved), None),
     };
+    let by = heard.rules();
+    let passed = match gate::rules(Arrived::win_event(heard.tell(), window, program), &by) {
+        Ok(passed) => passed,
+        Err(stopped) => {
+            let log = |by| cx.with(false, |shared| shared.fate(heard.cause(), by));
+            return fate(stopped.why(log));
+        }
+    };
+    if kind == EventKind::Foreground {
+        cx.with(false, |shared| {
+            shared.core.queue.last_focus.window_in_front(ids, &passed);
+        });
+    }
     // #7332: a caret's show or hide is judged by the last queued focus,
     // whose `shouldAcceptShowHideCaretEvent` is true by default.
     // TODO(port): the classes that answer false (`NVDAObjects/IAccessible/
     // __init__.py`'s overrides).
+    // Not one in a window left unread, whose events are all refused.
     let caret = ids.object == objid::CARET && matches!(kind, EventKind::Show | EventKind::Hide);
+    let caret = caret && passed.was_read();
     if caret && cx.with(false, |shared| shared.core.queue.last_focus.is_set()) {
         return true;
     }
-    let named = Named::tested(kind, None);
     let background = cx.with(false, |shared| background(&shared.core));
-    match accept_read(named, facts, background, &Requested::default()) {
-        Acceptance::Accepted(_) => true,
-        Acceptance::Refused(WhyNot::WindowGone) => fate(Decision::Dropped(Dropped::WindowGone)),
-        Acceptance::Refused(why) => fate(Decision::Refused(Refusal::Acceptance(why))),
+    match passed.accept(background) {
+        Ok(()) => true,
+        Err(why) => fate(why),
     }
 }
 

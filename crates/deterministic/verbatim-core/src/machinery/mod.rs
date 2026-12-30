@@ -16,6 +16,7 @@ pub(crate) mod events;
 pub(crate) mod failure;
 pub(crate) mod focus;
 pub(crate) mod foreground;
+pub(crate) mod gate;
 pub(crate) mod harness;
 pub(crate) mod keys;
 pub(crate) mod kinds;

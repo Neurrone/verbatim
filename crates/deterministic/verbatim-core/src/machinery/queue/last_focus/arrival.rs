@@ -7,44 +7,40 @@ use verbatim_protocol::peer::{CoreRef, Token, UiaFocusTell};
 use verbatim_rule_matcher::KnownWindow;
 
 use super::{CaretTarget, LastQueuedFocus, QueuedFocus};
-use crate::machinery::acceptance::{Acceptance, Background, Requested, should_accept};
+use crate::machinery::acceptance::Background;
 use crate::machinery::event;
 use crate::machinery::focus::Focus;
-use crate::machinery::named::Named;
+use crate::machinery::gate::{self, Arrived, Stopped};
 use crate::machinery::reducer::{Decision, Defect, Refusal};
 use crate::machinery::rules::{Generation, ProgramRules};
 use crate::machinery::what::{Unclassed, class_cached};
 
 /// What `tell`, a listener's UI Automation focus on the element of `token`,
 /// queues, judged against the last queued focus `last` and the committed focus
-/// `focus` in NVDA's order (`UIAHandler/__init__.py` 874 to 958), its window by
-/// `rules`, those its listener judged it by; `Err` is why
-/// nothing is queued.
+/// `focus` in NVDA's order (`UIAHandler/__init__.py` 874 to 958), after the
+/// rules of `by`, those its listener judged it by, which judge its window too;
+/// `Err` is why nothing is queued.
 pub(super) fn judge(
     (last, focus): (&LastQueuedFocus, &Focus),
     (tell, token): (&UiaFocusTell, &CoreRef<Token>),
-    rules: &Generation,
+    by: &Generation,
     background: Background,
-    requested: &Requested,
-) -> Result<QueuedFocus, Decision> {
+) -> Result<QueuedFocus, Stopped> {
     // The listener placed the element, and so read the program its window is of.
     let window = token.object().window();
-    let rules = rules.on(window.and_then(|window| window.program.name()));
+    let passed = gate::rules(Arrived::focus(tell, window), by)?;
+    let rules = by.on(window.and_then(|window| window.program.name()));
     if !native(tell, rules) {
-        return Err(Decision::Refused(Refusal::NotNative));
+        return Err(Decision::Refused(Refusal::NotNative).into());
     }
     if last.uia_repeat(tell, focus) {
-        return Err(Decision::Refused(Refusal::Repeat));
+        return Err(Decision::Refused(Refusal::Repeat).into());
+    }
+    passed.accept(background)?;
+    if event::unfocused(tell.checked.keyboard_focus.as_ref()) {
+        return Err(Decision::Refused(Refusal::NoKeyboardFocus).into());
     }
     let facts = &*tell.window;
-    if let Acceptance::Refused(why) =
-        should_accept(Some(Named::GainFocus), Some(facts), background, requested)
-    {
-        return Err(Decision::Refused(Refusal::Acceptance(why)));
-    }
-    if event::unfocused(tell.checked.keyboard_focus.as_ref()) {
-        return Err(Decision::Refused(Refusal::NoKeyboardFocus));
-    }
     let class = rules.seen(KnownWindow::Read(&facts.window.raw));
     match class_cached(class, &tell.cached) {
         Ok(class) => Ok(QueuedFocus::Element {
@@ -54,9 +50,9 @@ pub(super) fn judge(
             caret: CaretTarget::of_element(&class, window),
         }),
         // NVDA makes no object of it (`UIAHandler/__init__.py` 931 to 945).
-        Err(Unclassed::Failed) => Err(Decision::Refused(Refusal::Unclassed)),
+        Err(Unclassed::Failed) => Err(Decision::Refused(Refusal::Unclassed).into()),
         // Its tell broke the listener's caching rule.
-        Err(Unclassed::Uncached) => Err(Decision::Defect(Defect::Uncached)),
+        Err(Unclassed::Uncached) => Err(Decision::Defect(Defect::Uncached).into()),
     }
 }
 

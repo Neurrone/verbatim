@@ -1,18 +1,24 @@
 //! An MSAA focus that repeats the last one accepted, or is not the focused
 //! object.
 
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::WindowHandle;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{State, StateSet};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::fixtures;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
+use super::items::{SAID, focused_as, item};
 use super::{answers, candidate, client, drawn, msaa_focus, object, object_committed, unread};
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
+use crate::tests::drain::{front_is, ids, reads, win};
 use crate::tests::inputs::{self, first, focuses};
 use crate::tests::rig::{Did, Rig};
 use crate::tests::startup::{FOCUS_READ, READS, answered, program, started};
+use crate::{Input, WindowRead, WorkDone};
 
 /// Commits the MSAA focus on `ids`, in a window whose class says MSAA, its
 /// object read as node `number`.
@@ -86,6 +92,32 @@ fn a_focus_event_on_the_page_object_read_at_startup_is_a_repeat() {
         };
         assert_eq!(did, expected, "{unique_id}");
         assert_eq!(rig.decided(), decided, "{unique_id}");
+    }
+}
+
+/// A window that no reader reads comes to the front and the user returns to the
+/// item with no key: the window's foreground is refused, but the item is said
+/// again, since the user was elsewhere (ADR 0004, "MSAA candidates").
+#[test]
+fn an_item_is_said_again_after_an_ignored_or_unserved_window_came_to_the_front() {
+    const ELSEWHERE: u64 = 30;
+    for (read, refused) in [
+        (WindowRead::Ignored, "refused Ignored"),
+        (WindowRead::Unserved, "refused Unserved"),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        assert_eq!(focused_as(&mut rig, 20, item(20)), SAID);
+        rig.decided();
+        let front = win(EventKind::Foreground, ids(ELSEWHERE, objid::WINDOW, 0));
+        rig.heard(front).nothing();
+        assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+        assert_eq!(front_is(&mut rig, ELSEWHERE), [reads(&[ELSEWHERE])]);
+        let work = rig.work.expect("the window's facts were asked");
+        let done = WorkDone::Acceptance(vec![(WindowHandle::of::<ELSEWHERE>(), read)]);
+        rig.step(Input::worked(work, Ok(done))).nothing();
+        // Twice, since the limiter gives a foreground two places.
+        assert_eq!(rig.decided(), [refused, refused]);
+        assert_eq!(focused_as(&mut rig, 29, item(29)), SAID, "{refused}");
     }
 }
 

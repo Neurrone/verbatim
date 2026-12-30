@@ -22,9 +22,10 @@ use verbatim_protocol::peer::{
 
 use crate::core::Core;
 use crate::features::CandidateRead;
-use crate::machinery::acceptance::{Background, Requested};
+use crate::machinery::acceptance::Background;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus::{Focus, Instance, Job, WhichControl};
+use crate::machinery::gate::{Passed, Stopped};
 use crate::machinery::kinds::Kind;
 use crate::machinery::queue::{Arrival, Awaiting};
 use crate::machinery::reducer::{Decision, Refusal, Shared};
@@ -235,7 +236,6 @@ pub(in crate::machinery) enum Joining {
         /// The rules the listener judged it by.
         rules: Arc<Generation>,
         background: Background,
-        requested: Requested,
     },
     /// An object Core read, of `node`, joining by `rule`.
     Drawn {
@@ -286,12 +286,14 @@ impl Shared {
         joining: Joining,
         cause: Cause,
     ) -> Result<(), Decision> {
-        let job = LastQueuedFocus::join(&mut self.core, joining).inspect_err(|why| {
-            self.core.queue.last_focus.not_joined(why);
+        let job = LastQueuedFocus::join(&mut self.core, joining).map_err(|stopped| {
+            let why = stopped.why(|by| self.log_of(cause.trace(), by));
+            self.core.queue.last_focus.not_joined(&why);
             // The committed focus may be told again as its program answers.
             if matches!(why, Decision::Refused(Refusal::Repeat)) {
                 self.look_again(cause.trace());
             }
+            why
         })?;
         self.arrive(Arrival {
             kind: Kind::Focus,
@@ -308,27 +310,21 @@ impl LastQueuedFocus {
     /// `core` holds now allows it, and gives its job; or says why not.
     /// Private to this file, so that only [`Shared::join_focus`], which
     /// queues the job, writes a focus.
-    fn join(core: &mut Core, joining: Joining) -> Result<Job, Decision> {
+    fn join(core: &mut Core, joining: Joining) -> Result<Job, Stopped> {
         let last = &core.queue.last_focus;
         let (instance, queued, job) = match joining {
             Joining::Arrived {
                 tell,
                 rules,
                 background,
-                requested,
             } => {
                 let Told::Element { token, .. } = &tell.element else {
                     // A follow's focus, which only its watch takes.
-                    return Err(Decision::Refused(Refusal::Followed));
+                    return Err(Decision::Refused(Refusal::Followed).into());
                 };
                 let token = token.clone();
-                let queued = arrival::judge(
-                    (last, &core.focus),
-                    (&tell, &token),
-                    &rules,
-                    background,
-                    &requested,
-                )?;
+                let queued =
+                    arrival::judge((last, &core.focus), (&tell, &token), &rules, background)?;
                 let instance = core.focus.new_instance();
                 (
                     instance,
@@ -345,7 +341,7 @@ impl LastQueuedFocus {
                 let newest = core.queue.newest_key();
                 let may_repeat = match rule {
                     JoinRule::Foreground(ids) => match last.drops_foreground(ids) {
-                        Some(why) => return Err(Decision::Refused(why)),
+                        Some(why) => return Err(Decision::Refused(why).into()),
                         None => None,
                     },
                     JoinRule::MsaaFocus => last.may_be_repeated_by(&object, newest),
@@ -434,8 +430,9 @@ impl LastQueuedFocus {
 
     /// The window of `ids` came to the front, whatever becomes of its
     /// foreground: when that is not the focus's own, a later focus on the same
-    /// item is a return to it, as after [`Self::not_joined`].
-    pub(in crate::machinery) fn window_in_front(&mut self, ids: MsaaIds) {
+    /// item is a return to it, as after [`Self::not_joined`]. Only a foreground
+    /// that no rule refused can say so, which its passing the gate shows.
+    pub(in crate::machinery) fn window_in_front(&mut self, ids: MsaaIds, _: &Passed<'_>) {
         if self.drops_foreground(ids).is_none() {
             self.end_repeats();
         }

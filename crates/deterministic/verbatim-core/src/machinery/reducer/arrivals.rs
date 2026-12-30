@@ -19,11 +19,11 @@ use super::requests::NotTaken;
 use super::{SILENT_FOR, Shared};
 use crate::features::Job;
 use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
-use crate::machinery::acceptance::{Background, Requested};
+use crate::machinery::acceptance::Background;
 use crate::machinery::applications;
 use crate::machinery::event::Event;
 use crate::machinery::events::{self as lists};
-use crate::machinery::focus;
+use crate::machinery::gate;
 use crate::machinery::kinds::{Facts, JobKind, Kind, Teller};
 use crate::machinery::links::{Ending, Halt, Life, Owner, Pair, Peer, Replied, ToChild};
 use crate::machinery::message;
@@ -358,7 +358,6 @@ impl Shared {
                     tell,
                     rules,
                     background,
-                    requested: Requested::default(),
                 };
                 if let Err(why) = self.join_focus(joining, cause) {
                     self.log_of(trace, why);
@@ -372,9 +371,10 @@ impl Shared {
                 self.core.verdicts.write(checked.probe, self.core.now);
                 let check = Check::Checked(checked.worked);
                 let cause = self.told_cause(tell.stamp, check);
-                let judged = focus::judge_event(&tell, background, &Requested::default());
-                if let Err(why) = judged {
-                    return self.log_of(cause.trace(), why);
+                if let Err(stopped) = gate::uia_event(&tell, &rules, background) {
+                    let trace = cause.trace();
+                    let why = stopped.why(|by| self.log_of(trace, by));
+                    return self.log_of(trace, why);
                 }
                 let event = Event::listened(tell, rules);
                 let job = lists::Job::new(event.map(On::Element)).into();
