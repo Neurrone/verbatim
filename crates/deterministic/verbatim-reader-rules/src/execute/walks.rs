@@ -10,17 +10,19 @@ use verbatim_model::Role;
 use verbatim_model::objects::{MsaaIds, RuntimeId};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{Batch, Done, Missing};
+use verbatim_protocol::peer::subject::Named;
 use verbatim_protocol::peer::walk::{
     Ancestors, Budget, Depth, DepthAndPause, NodeReads, PathFrom, Relation, Resume, Subtree,
     UiaControllerFor, UiaWalker, WalkOrder,
 };
 use verbatim_protocol::peer::walk_answers::{
     PauseWhy, ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd, ReaderNodeAnswer, ReaderPathAnswer,
-    ReaderTreeAnswer, ReaderTreeEnd, ReaderUiaTreeAnswer, StopWhy, SubtreeAnswer, TreeNode,
+    ReaderPathEnd, ReaderTreeAnswer, ReaderTreeEnd, ReaderUiaTreeAnswer, StopWhy, SubtreeAnswer,
+    TreeNode,
 };
 use verbatim_protocol::peer::{
-    AppFailure, CoreRef, Failure, Id, Matcher, NodeRef, PropertyReads, ReaderNodeRef, ReaderRef,
-    UiaNode,
+    AppFailure, CoreRef, Failure, Id, Matcher, NoAnswer, NodeRef, PropertyReads, ReaderNodeRef,
+    ReaderRef, UiaNode,
 };
 use verbatim_windows_calls::api::uia::TreeStep;
 
@@ -53,8 +55,35 @@ fn given<T>(call: Call<T>, taken: &'static str) -> Answered<Option<T>> {
     }
 }
 
+/// A path's end from one start of several, or why that start has none, logged as
+/// taken. What fails the whole step is passed on: a time-out, as [`given`] says,
+/// and what is no fact about one start.
+fn of_one_start(
+    end: Answered<ReaderPathEnd<NodeRef>>,
+) -> Answered<Result<ReaderPathEnd<NodeRef>, NoAnswer>> {
+    let why = match end {
+        Ok(end) => return Ok(Ok(end)),
+        Err(why) => why,
+    };
+    match why {
+        Unanswered::NotThere(_) => Ok(Err(NoAnswer::Gone)),
+        Unanswered::Failed(Failure::Call(
+            failure @ (AppFailure::Unreadable | AppFailure::Code(_)),
+        )) => {
+            CallError::Failed(failure).log_taken("one of a path's starts has no answer");
+            Ok(Err(NoAnswer::Failed(failure)))
+        }
+        Unanswered::Failed(_)
+        | Unanswered::Refused(_)
+        | Unanswered::Skipped
+        | Unanswered::Abandoned => Err(why),
+    }
+}
+
 impl<P: Apis> Segment<'_, P> {
-    /// The node at the end of a path, whose hops are read nothing of.
+    /// The node at the end of a path, or of the same path from each of several
+    /// starts, one whose start is gone or cannot be read leaving the others
+    /// their answers.
     pub(super) fn path_from(
         &mut self,
         platform: &mut Platform<P>,
@@ -62,21 +91,50 @@ impl<P: Apis> Segment<'_, P> {
         batch: &Batch,
         found: &mut Found,
     ) -> Answered<Done> {
-        let PathFrom::Raw {
-            start: _,
-            path: relations,
-            reads,
-        } = path;
-        let reads = WalkReads::new(reads.clone(), []);
-        let missed = |at| Ok(Done::PathFrom(ReaderPathAnswer::Missed { at }));
-        let relations = relations.relations();
+        // One for every start, so that a window several reach is probed once.
+        let mut crossing = self.crossing(batch.verdicts());
+        Ok(Done::PathFrom(match path {
+            PathFrom::Raw { start, path, reads } => {
+                let reads = WalkReads::new(reads.clone(), []);
+                let path = (start.named(), path.relations());
+                let end = self.path_along(platform, path, &reads, &mut crossing, found)?;
+                end.into()
+            }
+            PathFrom::Each {
+                starts,
+                path,
+                reads,
+            } => {
+                let reads = WalkReads::new(reads.clone(), []);
+                let mut ends = Vec::with_capacity(starts.nodes().len());
+                for start in starts.nodes() {
+                    let path = (Named::Node(start.clone()), path.relations());
+                    let end = self.path_along(platform, path, &reads, &mut crossing, found);
+                    ends.push(of_one_start(end)?);
+                }
+                ReaderPathAnswer::Each(ends)
+            }
+        }))
+    }
+
+    /// The end of the path of `relations` from `start`, whose hops are read
+    /// nothing of.
+    fn path_along(
+        &mut self,
+        platform: &mut Platform<P>,
+        (start, relations): (Named<'_>, &[Relation]),
+        reads: &WalkReads,
+        crossing: &mut Crossing<'_, P>,
+        found: &mut Found,
+    ) -> Answered<ReaderPathEnd<NodeRef>> {
+        let missed = |at| Ok(ReaderPathEnd::Missed { at });
         // The start is read only when the path goes nowhere.
         let cache = if relations.is_empty() {
             &reads.cache[..]
         } else {
             &OWN_WINDOW
         };
-        let reached = self.one_reached(platform, path.start(), cache)?;
+        let reached = self.one_reached(platform, start, cache)?;
         let node = match reached {
             Reached::Fetched(node) => node,
             // A plain window has no relation it reads, the approved
@@ -85,7 +143,7 @@ impl<P: Apis> Segment<'_, P> {
             Reached::Plain(..) if !relations.is_empty() => return missed(0),
             reached @ Reached::Plain(..) => {
                 let node = self.read(platform, reached, reads.always(), found)?;
-                return Ok(Done::PathFrom(ReaderPathAnswer::Node(node)));
+                return Ok(ReaderPathEnd::Node(node));
             }
             reached @ (Reached::Node(_) | Reached::Window(_)) => {
                 let mut node = self.fetch(platform, reached)?;
@@ -95,11 +153,10 @@ impl<P: Apis> Segment<'_, P> {
                 node
             }
         };
-        let mut crossing = self.crossing(batch.verdicts());
         let mut to = Relative::Node(node);
         let mut last = 0;
         for (at, relation) in (0..).zip(relations) {
-            let (crossing, cache) = (&mut crossing, &reads.cache[..]);
+            let cache = &reads.cache[..];
             let mut finder = self.finder(platform);
             let moved = match (&to, relation) {
                 (Relative::Node(node), Relation::Move(step)) => {
@@ -130,17 +187,17 @@ impl<P: Apis> Segment<'_, P> {
                 };
                 let plain = Reached::Plain(window, PlainNow::Read(facts));
                 let node = self.read(platform, plain, reads.always(), found)?;
-                return Ok(Done::PathFrom(ReaderPathAnswer::Node(node)));
+                return Ok(ReaderPathEnd::Node(node));
             }
             Relative::Msaa(window) => {
-                return Ok(Done::PathFrom(ReaderPathAnswer::Msaa { at: last, window }));
+                return Ok(ReaderPathEnd::Msaa { at: last, window });
             }
         };
         let mut met = WindowsMet::default();
         let node = Taken::Node(node);
-        let record = Record::read(platform, &node, &reads, &mut met)?;
-        let node = self.answer_record(platform, node, record, &reads, &mut met, found)?;
-        Ok(Done::PathFrom(ReaderPathAnswer::Node(node)))
+        let record = Record::read(platform, &node, reads, &mut met)?;
+        let node = self.answer_record(platform, node, record, reads, &mut met, found)?;
+        Ok(ReaderPathEnd::Node(node))
     }
 
     /// The elements a UI Automation element's controller-for relation names.

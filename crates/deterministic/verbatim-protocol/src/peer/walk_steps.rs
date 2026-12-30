@@ -8,7 +8,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::Probe;
 
 use super::batch::{BatchStep, Conditioned, Done, Malformed, Op, Subject};
-use super::failure::StepFailed;
+use super::failure::{NoAnswer, StepFailed};
 use super::matcher::Matcher;
 use super::properties::NodeApi;
 use super::reference::{CoreRef, Holding, IntoCore as _, NodeRef, ReaderRef, UiaNode};
@@ -17,11 +17,12 @@ use super::step::sealed::Sealed;
 use super::step::{Found, GivesNodes, Step, asked, asked_of_uia};
 use super::subject::Slot;
 use super::walk::{
-    self, Budget, DepthAndPause, NodeReads, RawPath, Resume, UiaWalker, UpBy, WalkOrder, WalkStop,
+    self, Budget, DepthAndPause, NodeReads, RawPath, Resume, Starts, UiaWalker, UpBy, WalkOrder,
+    WalkStop,
 };
 use super::walk_answers::{
     CrossingWalkEnd, PauseWhy, PausedTree, PausedUiaTree, ReaderCrossingWalkAnswer,
-    ReaderPathAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer, TreeNode, within,
+    ReaderPathAnswer, ReaderPathEnd, ReaderTreeEnd, StopWhy, SubtreeAnswer, TreeNode, within,
 };
 
 /// Declares the steps that start at a subject and read the set `S` of each
@@ -93,17 +94,7 @@ walks! {
         let Done::PathFrom(answer) = done else {
             return Err(Malformed::Kind);
         };
-        match answer {
-            ReaderPathAnswer::Node(node) => Found::parse(node, by).map(PathAnswer::Node),
-            ReaderPathAnswer::Missed { at } => {
-                let at = PathPlace(within(at, relations)?);
-                Ok(PathAnswer::Missed { at })
-            }
-            ReaderPathAnswer::Msaa { at, window } => {
-                let at = PathPlace(within(at, relations)?);
-                Ok(PathAnswer::Msaa { at, window })
-            }
-        }
+        PathAnswer::parse(answer.alone().ok_or(Malformed::Kind)?, relations, by)
     };
 
     /// The elements its start's controller-for relation names.
@@ -284,6 +275,81 @@ pub enum PathAnswer<S> {
         /// The window.
         window: WindowHandle,
     },
+}
+
+impl<S: PropertySet> PathAnswer<S> {
+    /// The end of a path of `relations` relations.
+    fn parse(
+        end: ReaderPathEnd<NodeRef>,
+        relations: usize,
+        by: &mut Holding<'_>,
+    ) -> Result<Self, Malformed> {
+        Ok(match end {
+            ReaderPathEnd::Node(node) => Self::Node(Found::parse(node, by)?),
+            ReaderPathEnd::Missed { at } => Self::Missed {
+                at: PathPlace(within(at, relations)?),
+            },
+            ReaderPathEnd::Msaa { at, window } => Self::Msaa {
+                at: PathPlace(within(at, relations)?),
+                window,
+            },
+        })
+    }
+}
+
+/// The nodes at the end of one path from each of several starts, answered in
+/// their order, each as [`PathFrom`] is or why its start has no answer. No later
+/// step names one of its nodes ([`GivesNodes`]), whose places are not the starts'
+/// where a path missed. Core asks for it nowhere yet.
+#[derive(Debug)]
+pub struct PathFromEach<S> {
+    /// Where the path starts, each time.
+    pub starts: Starts,
+    /// The relations.
+    pub path: RawPath,
+    /// The properties of each node.
+    pub set: PhantomData<fn() -> S>,
+}
+
+/// One more than the most relations, by which [`PathFromEach`] keeps both of its
+/// counts in its one number of places: the starts by it, and the relations over.
+const PATH_PLACES: usize = RawPath::MOST + 1;
+
+impl<S> Sealed for PathFromEach<S> {}
+
+impl<S: PropertySet> Step for PathFromEach<S> {
+    type Answer = Vec<Result<PathAnswer<S>, NoAnswer>>;
+    type Condition = <walk::PathFrom as Conditioned>::Condition;
+
+    fn places(&self) -> usize {
+        let starts = self.starts.nodes().len().saturating_mul(PATH_PLACES);
+        starts.saturating_add(self.path.relations().len())
+    }
+
+    fn op(self, when: Option<Self::Condition>) -> Op {
+        let step = walk::PathFrom::Each {
+            starts: self.starts,
+            path: self.path,
+            reads: NodeReads::always(asked::<S>()),
+        };
+        BatchStep { step, when }.into()
+    }
+
+    fn parse(done: Done, places: usize, by: &mut Holding<'_>) -> Result<Self::Answer, Malformed> {
+        let Done::PathFrom(ReaderPathAnswer::Each(ends)) = done else {
+            return Err(Malformed::Kind);
+        };
+        let (starts, relations) = (places / PATH_PLACES, places % PATH_PLACES);
+        if ends.len() != starts {
+            return Err(Malformed::Walk);
+        }
+        let ends = ends.into_iter();
+        ends.map(|end| match end {
+            Ok(end) => PathAnswer::parse(end, relations, by).map(Ok),
+            Err(why) => Ok(Err(why)),
+        })
+        .collect()
+    }
 }
 
 /// A place in the path a request gave, as only its answer's parse makes it.

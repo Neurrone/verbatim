@@ -13,7 +13,7 @@ use super::batch::{Known, Subject};
 use super::ids::{NamesIds, SeenRef, names_no_ids};
 use super::matcher::Matcher;
 use super::properties::ReadSet;
-use super::reference::{CoreRef, NodeRef, ReaderRef, UiaNode};
+use super::reference::{CoreRef, NodeRef, ReaderNodeRef, ReaderRef, UiaNode};
 use super::subject::{Named, Slot};
 use super::walk_answers::{PausedTree, PausedUiaTree};
 
@@ -174,6 +174,47 @@ impl From<RawPath> for Vec<Relation> {
     }
 }
 
+/// The nodes one path is walked from in one step, at least one and at most
+/// [`Starts::MOST`].
+#[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
+#[serde(try_from = "Vec<ReaderNodeRef>", into = "Vec<ReaderNodeRef>")]
+pub struct Starts(Vec<ReaderNodeRef>);
+
+impl Starts {
+    /// The most nodes: as many as a walk along one line answers
+    /// ([`Steps::MAX`]), so that each node of one can be a start. It bounds one
+    /// step's calls, never a list, whose rest is another step's.
+    pub const MOST: usize = 100;
+
+    /// `starts`, `None` when there are none or too many.
+    #[must_use]
+    pub fn new(starts: Vec<ReaderNodeRef>) -> Option<Self> {
+        (1..=Self::MOST)
+            .contains(&starts.len())
+            .then_some(Self(starts))
+    }
+
+    /// The nodes, in order.
+    #[must_use]
+    pub fn nodes(&self) -> &[ReaderNodeRef] {
+        &self.0
+    }
+}
+
+impl TryFrom<Vec<ReaderNodeRef>> for Starts {
+    type Error = &'static str;
+
+    fn try_from(starts: Vec<ReaderNodeRef>) -> Result<Self, Self::Error> {
+        Self::new(starts).ok_or("a path from no start, or from more than one step takes")
+    }
+}
+
+impl From<Starts> for Vec<ReaderNodeRef> {
+    fn from(starts: Starts) -> Self {
+        starts.0
+    }
+}
+
 /// What a walk reads of each node it answers: one set always, then each set
 /// whose matcher the node holds. A property is read at most once of a node
 /// in a request.
@@ -238,14 +279,28 @@ pub enum PathFrom {
         /// What is read of the node it reaches.
         reads: NodeReads<NodeRef>,
     },
+    /// The same path along NVDA's relations from each of several nodes, with an
+    /// answer for each, so that a list's items asked for one relation are one
+    /// step. Core asks for this path nowhere yet.
+    Each {
+        /// Where the path starts, each time.
+        starts: Starts,
+        /// Its relations.
+        path: RawPath,
+        /// What is read of each node it reaches.
+        reads: NodeReads<NodeRef>,
+    },
 }
 
 impl PathFrom {
-    /// What its start names.
+    /// What its one start names, `None` for a path from each of several nodes,
+    /// none of which is an earlier step's answer or a window to read as NVDA's
+    /// plain `Window`.
     #[must_use]
-    pub fn start(&self) -> Named<'_> {
+    pub fn start(&self) -> Option<Named<'_>> {
         match self {
-            Self::Raw { start, .. } => start.named(),
+            Self::Raw { start, .. } => Some(start.named()),
+            Self::Each { .. } => None,
         }
     }
 }

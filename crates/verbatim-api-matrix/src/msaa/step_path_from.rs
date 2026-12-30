@@ -1,19 +1,26 @@
 //! `step PathFrom` through MSAA: each relation from mockapp's objects, and from
 //! a real list view's simple children, whose sibling is one `accNavigate` from
 //! the child id and whose list's first child is `AccessibleChildren`'s first;
-//! and the relations NVDA takes by window.
+//! one step from each of its items; and the relations NVDA takes by window.
 
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
-use verbatim_protocol::peer::batch::{Op, Redirect, Subject};
-use verbatim_protocol::peer::walk::{NamedChild, Relation, StepMove};
-use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NodeRef, UiaNode};
+use verbatim_protocol::peer::batch::{
+    BatchStep, Done, Op, ReadSet, Redirect, StepOutcome, Subject,
+};
+use verbatim_protocol::peer::walk::{
+    NamedChild, NodeReads, PathFrom, RawPath, Relation, Starts, StepMove,
+};
+use verbatim_protocol::peer::walk_answers::{ReaderPathAnswer, ReaderPathEnd};
+use verbatim_protocol::peer::{
+    CoreRef, MsaaNodeRef, NamesIds as _, NoAnswer, NodeRef, ReaderNodeRef, UiaNode,
+};
 use verbatim_win32::window::desktop_window;
 
 use crate::common::{
-    Api, Child, MockApp, Reached, after_gone, answer, answer_alone, hide, hung, msaa_child, path,
-    path_name, path_of, path_window, place_under, role, text,
+    Api, Child, Job, MockApp, Reached, Reader, after_gone, answer, answer_alone, hide, hung,
+    msaa_child, path, path_name, path_of, path_window, place_under, role, text,
 };
 
 /// The path of `moves` from a node, reading the name of the one it reaches.
@@ -58,6 +65,66 @@ fn value() {
     named_children();
     windows_beside();
     a_skipped_window_object();
+    several_starts();
+}
+
+/// One step from each of a list view's three items, held by the worker: the item
+/// before each, the first of which has none, and a start released since is gone
+/// while the others are answered.
+fn several_starts() {
+    let app = MockApp::start_native();
+    let list = app.native("SysListView32");
+    let mut reader = Reader::new();
+    let read = (1..=3).map(|child| path(msaa_child(list, child), &[], &[PropertyId::Name]));
+    let mut items = reader.keep(read.collect());
+    let names: Vec<_> = items.iter().map(path_name).collect();
+    let nodes: Vec<_> = items.iter().map(held).collect();
+    let before = |reader: &mut Reader| {
+        let step = PathFrom::Each {
+            starts: Starts::new(nodes.clone()).expect("some starts"),
+            path: RawPath::of([Relation::Move(StepMove::Previous)]),
+            reads: NodeReads::always(ReadSet::of(&[PropertyId::Name])),
+        };
+        reader.keep(vec![BatchStep { step, when: None }.into()])
+    };
+    let mut answered = before(&mut reader);
+    let none = Ok(Err(0));
+    let [first, second] = [names[0].clone(), names[1].clone()].map(Ok);
+    assert_eq!(ends(&answered[0]), [none.clone(), first, second.clone()]);
+    let mut released = Vec::new();
+    items[1].names_ids(&mut |named| released.push(named.id()));
+    reader.run(Job::Release(released, Vec::new()));
+    items.remove(1);
+    let mut again = before(&mut reader);
+    assert_eq!(ends(&again[0]), [none, Err(NoAnswer::Gone), second]);
+    reader.release_all(&mut [&mut items, &mut answered, &mut again]);
+}
+
+/// The node a path from one start reached, as the worker holds it.
+fn held(outcome: &StepOutcome) -> ReaderNodeRef {
+    let StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Node(node))) = outcome else {
+        panic!("no node: {outcome:?}");
+    };
+    node.node.clone()
+}
+
+/// What the path from each of several starts answered: the name read of the node
+/// it reached, or the place of the relation that gave none, or why the start has
+/// no answer.
+fn ends(outcome: &StepOutcome) -> Vec<Result<Result<Option<PropertyValue>, u8>, NoAnswer>> {
+    let StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Each(ends))) = outcome else {
+        panic!("not an answer for each start: {outcome:?}");
+    };
+    let end = |end: &ReaderPathEnd<NodeRef>| match end {
+        ReaderPathEnd::Node(node) => match node.values.0.as_slice() {
+            [name] => Ok(name.value.clone().expect("its name is read")),
+            reads => panic!("not a name alone: {reads:?}"),
+        },
+        ReaderPathEnd::Missed { at } | ReaderPathEnd::Msaa { at, .. } => Err(*at),
+    };
+    let ends = ends.iter();
+    ends.map(|each| each.as_ref().map(end).map_err(|why| *why))
+        .collect()
 }
 
 /// `window`'s own window object.

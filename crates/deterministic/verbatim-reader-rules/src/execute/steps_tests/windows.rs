@@ -97,6 +97,7 @@ fn reached(outcomes: &[StepOutcome]) -> To {
         },
         ReaderPathAnswer::Missed { at } => To::Missed(*at),
         ReaderPathAnswer::Msaa { at, window } => To::Msaa(*at, *window),
+        ReaderPathAnswer::Each(_) => panic!("a path from one start: {answer:?}"),
     }
 }
 

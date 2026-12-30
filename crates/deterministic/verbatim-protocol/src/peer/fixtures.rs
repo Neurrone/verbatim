@@ -22,7 +22,7 @@ use super::tell::{
     EventKind, EventStamp, EventThread, HungTell, ListenerTell, ReaderChecked, ReaderOutpostTell,
     ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, UiaEvent, WinEvent, WinEventTell,
 };
-use super::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer, SubtreeAnswer};
+use super::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer, ReaderPathEnd, SubtreeAnswer};
 use super::window::{Active, Facet, InFront, Topmost, WindowFacts};
 use verbatim_model::ThreadId;
 use verbatim_model::class::Class;
@@ -206,6 +206,14 @@ fn done_as_read(done: &mut Done) {
         DonePart::Read(read) | DonePart::PathFrom(ReaderPathAnswer::Node(read)) => keep_asked(read),
         DonePart::Test(tested) => keep_asked(&mut tested.node),
         DonePart::UiaControllerFor(reads) => reads.iter_mut().for_each(keep_asked),
+        DonePart::PathFrom(ReaderPathAnswer::Each(ends)) => {
+            for end in ends {
+                match end {
+                    Ok(ReaderPathEnd::Node(read)) => keep_asked(read),
+                    Ok(ReaderPathEnd::Missed { .. } | ReaderPathEnd::Msaa { .. }) | Err(_) => {}
+                }
+            }
+        }
         DonePart::Ancestors(walked) => walked.nodes.iter_mut().for_each(keep_asked),
         DonePart::Subtree(SubtreeAnswer::Tree(tree)) | DonePart::Resume(SubtreeAnswer::Tree(tree)) => {
             let nodes = tree.nodes.iter_mut();

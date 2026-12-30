@@ -23,9 +23,9 @@ pub use super::fields::{
     ControlStart, EndEdge, Fields, FormattedChunks, Inner, Piece, StartEdge, TextRun,
 };
 pub use super::walk_steps::{
-    Ancestors, Branch, CrossingWalkAnswer, Heard, NodePlace, PathAnswer, PathFrom, PathPlace,
-    PausedRef, PausedTreeRef, PausedUiaTreeRef, ResumeTree, ResumeUiaTree, Subtree, TreeAnswer,
-    TreeEnd, UiaControllerFor, UiaSubtree, UiaTreeAnswer,
+    Ancestors, Branch, CrossingWalkAnswer, Heard, NodePlace, PathAnswer, PathFrom, PathFromEach,
+    PathPlace, PausedRef, PausedTreeRef, PausedUiaTreeRef, ResumeTree, ResumeUiaTree, Subtree,
+    TreeAnswer, TreeEnd, UiaControllerFor, UiaSubtree, UiaTreeAnswer,
 };
 pub use chosen::{Choosing, Chosen};
 

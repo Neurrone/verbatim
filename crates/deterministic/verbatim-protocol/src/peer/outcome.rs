@@ -12,7 +12,9 @@ use super::failure::Failure;
 use super::ids::names_no_ids;
 use super::reference::NodeRef;
 use super::subject::Slot;
-use super::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer, ReaderTested, SubtreeAnswer};
+use super::walk_answers::{
+    ReaderNodeAnswer, ReaderPathAnswer, ReaderPathEnd, ReaderTested, SubtreeAnswer,
+};
 
 /// What a step found not there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +72,13 @@ impl Probes for ReaderPathAnswer<NodeRef> {
         match self {
             Self::Missed { .. } | Self::Msaa { .. } => Vec::new(),
             Self::Node(node) => node.probe().into_iter().collect(),
+            Self::Each(ends) => {
+                let nodes = ends.iter().filter_map(|end| match end {
+                    Ok(ReaderPathEnd::Node(node)) => Some(node),
+                    Ok(ReaderPathEnd::Missed { .. } | ReaderPathEnd::Msaa { .. }) | Err(_) => None,
+                });
+                nodes.filter_map(ReaderNodeAnswer::probe).collect()
+            }
         }
     }
 }

@@ -25,7 +25,8 @@ impl Op {
         }
     }
 
-    /// What its subject names, `None` for a step that names no object.
+    /// What its subject names, `None` for a step that names no object
+    /// or several.
     #[must_use]
     pub fn subject(&self) -> Option<Named<'_>> {
         Some(match self.part() {
@@ -35,7 +36,7 @@ impl Op {
             Part::Activate(step) => step.subject.named(),
             Part::TakeFocus(step) => step.subject.named(),
             Part::Text(step) => return Some(step.subject()),
-            Part::PathFrom(walk) => walk.start(),
+            Part::PathFrom(walk) => return walk.start(),
             Part::UiaControllerFor(walk) => walk.start.named(),
             Part::Ancestors(walk) => walk.start(),
             Part::Subtree(walk) => walk.start(),

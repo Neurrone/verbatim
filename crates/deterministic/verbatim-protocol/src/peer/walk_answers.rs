@@ -105,6 +105,53 @@ pub enum ReaderPathAnswer<R: Slot> {
         /// The window.
         window: WindowHandle,
     },
+    /// What a [`PathFrom::Each`](super::walk::PathFrom::Each) found from each
+    /// start, in their order, or why nothing was: the start is gone, or it or
+    /// the node reached could not be read. A call that timed out fails the step
+    /// instead, since the application answers no later start either.
+    Each(Vec<Result<ReaderPathEnd<R>, NoAnswer>>),
+}
+
+/// Where one path ends, as [`ReaderPathAnswer`] says of a path from one start.
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
+#[serde(bound(serialize = "R: Slot", deserialize = "R: Slot"))]
+pub enum ReaderPathEnd<R: Slot> {
+    /// The node it reaches.
+    Node(ReaderNodeAnswer<R>),
+    /// A relation that gave no node, by its place in the path.
+    Missed {
+        /// Its place in the path.
+        at: u8,
+    },
+    /// A relation the listener took into a window read through MSAA.
+    Msaa {
+        /// Its place in the path.
+        at: u8,
+        /// The window.
+        window: WindowHandle,
+    },
+}
+
+impl<R: Slot> From<ReaderPathEnd<R>> for ReaderPathAnswer<R> {
+    fn from(end: ReaderPathEnd<R>) -> Self {
+        match end {
+            ReaderPathEnd::Node(node) => Self::Node(node),
+            ReaderPathEnd::Missed { at } => Self::Missed { at },
+            ReaderPathEnd::Msaa { at, window } => Self::Msaa { at, window },
+        }
+    }
+}
+
+impl<R: Slot> ReaderPathAnswer<R> {
+    /// Where the path from one start ended, `None` for one from several.
+    pub(super) fn alone(self) -> Option<ReaderPathEnd<R>> {
+        Some(match self {
+            Self::Node(node) => ReaderPathEnd::Node(node),
+            Self::Missed { at } => ReaderPathEnd::Missed { at },
+            Self::Msaa { at, window } => ReaderPathEnd::Msaa { at, window },
+            Self::Each(_) => return None,
+        })
+    }
 }
 
 /// An [`Ancestors::Raw`](super::walk::Ancestors::Raw)'s answer.
