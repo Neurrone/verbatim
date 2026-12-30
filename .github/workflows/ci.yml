@@ -471,6 +471,28 @@ jobs:
           cargo build -p xtask
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build -p verbatim-scenario-replay
+      # For the `applications` job, which runs this build rather than making its
+      # own. The test binary has a hash in its name, so it is copied to one of
+      # its own.
+      - name: Gather the built programs for the applications job
+        if: matrix.group == 1 && github.event_name != 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          $built = cargo test -p verbatim-e2e --test e2e --no-run --message-format=json | ConvertFrom-Json | Where-Object { $_.executable }
+          if ($LASTEXITCODE -ne 0 -or @($built).Count -ne 1) { throw "cargo named $(@($built).Count) test binaries, not one" }
+          Copy-Item $built.executable target\debug\e2e-tests.exe
+      - name: Upload the built programs for the applications job
+        if: matrix.group == 1 && github.event_name != 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-programs
+          path: |
+            target/debug/*.exe
+            target/debug/espeak-ng-data/
+            target/debug/extensions/
+            target/debug/sounds/
+          if-no-files-found: error
+          retention-days: 1
       # The scenarios' video.
       - uses: ./.github/actions/ffmpeg
       # The Windows Terminal scenarios drive the harness's own portable copy
@@ -550,21 +572,8 @@ jobs:
           Remove-Item -Force target\e2e-run.lock -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force target\coverage-profiles -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force target\coverage -ErrorAction SilentlyContinue
-          # Start-Process's own redirection would give it the step's handles.
-          Start-Process cmd.exe '/c target\debug\verbatim-agent.exe --bind-address 127.0.0.1 --port 44001 > verbatim-agent-stdout.log 2> verbatim-agent-stderr.log'
-          $ready = $false
-          for ($attempt = 0; $attempt -lt 40; $attempt++) {
-            $probe = Test-NetConnection -ComputerName 127.0.0.1 -Port 44001 -WarningAction SilentlyContinue
-            if ($probe.TcpTestSucceeded) {
-              $ready = $true
-              break
-            }
-            Start-Sleep -Milliseconds 500
-          }
-          if (-not $ready) {
-            Write-Error "verbatim-agent never started listening on 127.0.0.1:44001"
-            exit 1
-          }
+          ./.github/scripts/start-agent.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($env:E2E_SCENARIO) {
             # Started by hand: one scenario, run E2E_REPEAT times, each in
             # its own test process as a suite run would run it; a failed
@@ -753,6 +762,80 @@ jobs:
             if (failed.length > 0) {
               core.setFailed(`no artifact for: ${failed.join(', ')}`);
             }
+
+  # The scenarios that open an application Windows does not have, today VLC
+  # (books/dev/src/how-to/e2e.md): apart from the e2e job, which waits for
+  # nothing here and whose build this runs, so it starts once that job has
+  # ended, passed or failed. A run started by hand has no such job: the e2e
+  # job runs one of these scenarios when it is named.
+  applications:
+    needs: [changes, e2e]
+    if: "!cancelled() && needs.changes.outputs.code == 'true' && needs.e2e.result != 'skipped' && github.event_name != 'workflow_dispatch'"
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # First, so that the logon it lets go on ends beside the downloads.
+      - uses: ./.github/actions/clear-desktop
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-programs
+          path: target/debug
+      - uses: ./.github/actions/ffmpeg
+      # Cached, as Windows Terminal is in the e2e job, by the file that pins its
+      # version and SHA-256, and saved before a run writes settings into it.
+      - id: windows-terminal-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: target/e2e-stage/windows-terminal-*
+          key: windows-terminal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/verbatim-e2e/src/windows_terminal.rs') }}
+      - id: vlc-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: target/e2e-stage/vlc-*
+          key: vlc-${{ runner.os }}-${{ hashFiles('crates/verbatim-e2e/src/vlc.rs') }}
+      - name: Download the pinned VLC
+        run: target\debug\xtask.exe vlc
+      - if: steps.vlc-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: target/e2e-stage/vlc-*
+          key: ${{ steps.vlc-cache.outputs.cache-primary-key }}
+      - uses: ./.github/actions/quiet-runner
+      - name: Run the applications' scenarios against a local agent
+        timeout-minutes: 8
+        env:
+          VERBATIM_E2E_ENDPOINT: 127.0.0.1:44001
+          # A folder of executables, so that nothing is built.
+          VERBATIM_E2E_VERBATIM_EXE: ${{ github.workspace }}\target\debug\verbatim-guardian.exe
+        shell: pwsh
+        run: |
+          ./.github/scripts/start-agent.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # No filter would run every test, so an empty list fails the step.
+          $names = @(target\debug\xtask.exe e2e-group applications)
+          if ($LASTEXITCODE -ne 0 -or $names.Count -eq 0) { throw "no scenario opens an application" }
+          target\debug\e2e-tests.exe --ignored --exact @names --test-threads=1 2>&1 | Tee-Object -FilePath verbatim-e2e-test-output.log
+          $status = $LASTEXITCODE
+          Stop-Process -Name verbatim-agent -ErrorAction SilentlyContinue
+          exit $status
+      # As in the e2e job, for a run that the step's limit or a crash cut short.
+      - name: Keep the recording of a scenario cut short
+        if: always()
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./.github/scripts/end-e2e-run.ps1
+      - name: Upload the scenarios' directories and the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-applications
+          path: |
+            target/e2e-artifacts/
+            verbatim-e2e-test-output.log
+            verbatim-agent-stdout.log
+            verbatim-agent-stderr.log
+          if-no-files-found: ignore
 
   # The real-API matrix (crates/verbatim-api-matrix), on both Windows
   # runners: every test but the one .config/nextest.toml's `matrix` profile

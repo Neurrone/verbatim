@@ -1,4 +1,4 @@
-# Ends one run of the e2e job of ci.yml that ran scenarios, however it
+# Ends one run of the e2e or applications job of ci.yml that ran scenarios, however it
 # ended, so that every scenario that ran leaves its recording: called when
 # the test process has ended, and again after the suite's step, whose time
 # may have run out. It finds nothing to do the second time.
@@ -18,8 +18,9 @@ if ($guardians) {
 Get-Process verbatim-recorder -ErrorAction SilentlyContinue | Wait-Process -Timeout 120 -ErrorAction Continue
 
 # Finalizes the recording a run cut short left, and copies it to the
-# scenario's folder with a note.
-cargo xtask e2e-cut-short
+# scenario's folder with a note. The job has built this program, or has it from
+# the job that did.
+target\debug\xtask.exe e2e-cut-short
 $status = $LASTEXITCODE
 
 # A repeated scenario's folder is cleared by its next run, so each run's gets
