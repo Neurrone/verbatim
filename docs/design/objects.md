@@ -267,7 +267,7 @@ An object has a text interface when it has a text pattern or the edit field's be
 
 ### Executor changes
 
-The relations are built, with NVDA's API correction, its fallback to the window's parent and Core's standing verdicts: `node/relations.rs` and `node/windows.rs` in `crates/deterministic/verbatim-reader-rules/src`, with their matrix rows (`step_path_from.rs`). So is `SystemMenu`. A relation asked of a held plain window, such as the desktop, is not ("Open for Dickson"). Left, each with its real-API matrix row before it is trusted:
+The relations are built, with NVDA's API correction, its fallback to the window's parent and Core's standing verdicts: `node/relations.rs` and `node/windows.rs` in `crates/deterministic/verbatim-reader-rules/src`, with their matrix rows (`step_path_from.rs`). So is `SystemMenu`. A relation asked of a held plain window, such as the desktop, is not ("Another program's window"). Left, each with its real-API matrix row before it is trusted:
 
 | Change | NVDA | New platform calls | Calls into the application |
 |---|---|---|---|
@@ -487,7 +487,7 @@ Each is built and goes into the parity ledger as pending at the build.
 | A simple walk across more than 1,000 nodes | walks a wide layout subtree to its end; only a deep chain meets Python's recursion limit | cut at 1,000 nodes: nothing said, the navigator unchanged |
 | A parent move in a hung application | the cancelled call fails, and the parent falls back to the window's parent (`UIA/__init__.py` 2137 to 2145) | the edge's message, "No containing object" |
 | Current object after a move onto the focus | speaks and caches as the moved-to object, a new instance with an empty cache (`speech/speech.py` 770 to 773) | speaks as the focus and writes the focus's `Reported`, so a property spoken earlier of the focus may be left out |
-| A navigator object in another program's window | read in NVDA's process | see "Open for Dickson" |
+| A navigator object in another program's window | read in NVDA's process | see "Another program's window" |
 
 ## Claude's decisions
 
@@ -512,6 +512,8 @@ Each recorded as (Claude, 2026-12-09), for Dickson to reverse:
 - Roles that only IAccessible2, Java and web objects report (section, paragraph, landmark, region and the rest of step 5 and 6), `roleText` and `landmark` join the classification with those backends.
 - Braille and touch gestures are not built.
 
-## Open for Dickson
+## Another program's window
 
-1. **Which reader reads an object in another program's window, and the desktop.** A parent of a top-level window is the desktop; the desktop's children, and a top-level window's siblings by `GetWindow`, are other programs' windows. Today's executor keeps such a node in the outpost that reached it, which then calls into the other program (`node.rs` `place` reads the other window's program per answer, as `verbatim-core-shell`'s documented limits allow). Kind: which process runs which work. Neither containment nor [the security model](security-model.md) forbids an outpost to call into other programs, so what is open is whose outpost reads such a window: the one that reached it, or its own program's, which Core would ask for the window's object. Recommendation: keep today's behaviour, the outpost that reached it, since the reader's abandonment of a hung worker already contains a hung target and no new mechanism is needed. The build tests only moves within one program until this is answered. With either answer the desktop's children are still to build: the built `PathFrom` answers that a held plain window has no relation (`execute/walks.rs`), so first child from the desktop would say "No objects inside" where NVDA reaches a top-level window (`IAccessible/__init__.py` 1311 to 1333).
+An object in another program's window is read by that program's own reader. Navigation that reaches such a window, from a top-level window to its parent, the desktop, and on to the desktop's children or the window's siblings, hands over to that reader, and so does the control at a point of the screen. A reader has one worker, and Core never abandons that of the program in use (`spared`, `crates/deterministic/verbatim-core/src/machinery/reducer/check.rs`), so a program that froze during a read would otherwise hold up the reader of the program in use.
+
+Not built: today the outpost that reached such a window keeps it and calls into the other program (`place`, `node.rs`), and a held plain window answers that it has no relation (`execute/walks.rs`), so first child from the desktop would say "No objects inside" where NVDA reaches a top-level window (`IAccessible/__init__.py` 1311 to 1333). Its test freezes the second program partway through a read and shows that the first still reads its caret keys.

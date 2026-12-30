@@ -22,7 +22,7 @@ So that a new fact read from an application changes few files. [Changes in few f
 
 The format, its matcher and the corrections in code that have a rule are built before this phase, in [rules-only extensions](rules-only-extensions.md).
 
-- [ ] The rest moved from `docs/porting/rules/` into their modules under `extensions/builtin/`, each as it is tried in its program.
+- [ ] The rest moved from `docs/porting/rules/` into their modules under `extensions/builtin/`, each as it is tried in its program. Those for Windows itself are tried first, then those for Notepad++ and Visual Studio. A rule for a program that is not installed waits for the phase that has the program.
 
 Corrections in code that no rule covers yet. Each goes in the change that ships its rule, or stays with its reason:
 

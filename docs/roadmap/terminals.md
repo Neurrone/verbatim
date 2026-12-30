@@ -91,6 +91,7 @@ Waiting for Dickson:
 - [ ] A reviewed line stays on its text as new output is written below it, in both terminals; once the history is full, staying on the same row is acceptable.
 - [ ] The typed word is forgotten when a terminal shows new lines of output (`nvda/source/NVDAObjects/behaviors.py:568`).
 - [ ] The console's caret events follow NVDA's ([text](../parity/text.md), "The system caret beside other caret events").
+- [ ] The terminal simulator's missing tests: its oracle finding `OutOfOrder`, `Misquoted` and `Padded`.
 
 ### Moved from the skeleton
 

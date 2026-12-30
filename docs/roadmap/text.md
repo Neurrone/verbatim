@@ -95,6 +95,7 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] Class `EditableText`: editable text with the caret scripts. `nvda/source/NVDAObjects/behaviors.py:323`. Legacy: "Caret keys".
 - [ ] Class `EditableTextWithAutoSelectDetection`: editable text whose selection changes are found from caret and text events. `nvda/source/NVDAObjects/behaviors.py:331`. Legacy: "Selecting with Shift".
 - [ ] Class `EditableTextWithoutAutoSelectDetection`: editable text whose selection changes are found by the selection scripts. `nvda/source/NVDAObjects/behaviors.py:361`. Legacy: "Selecting with Shift".
+- [ ] Notepad++: its edit control, text through Scintilla's messages for 64-bit builds 8.3 and later with ranges past 2 GB (`nvda/source/appModules/notepadPlusPlus.py:1`, 22, 35, 52, 70, 71). With it come the read-only window messages it needs, and a value of `read-text-with` for Scintilla with large positions, set by a built-in module for Notepad++.
 
 ### Verbatim's work
 
@@ -124,6 +125,7 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] One text attribute that fails no longer loses all the run's formatting, if Windows gives the others: tested first, with mockapp's `italic_fails`.
 - [ ] What the Chinese dictionary costs as each application's outpost loads it at a word key, measured.
 - [ ] The agent answers the same end of a selection as its caret in a classic edit and through UI Automation.
+- [ ] One Verbatim window that shows long text to read, given a title and the text, as NVDA's browseable message (`nvda/source/ui.py:99`). The fourth press of Report selection opens it, and extensions open it later.
 
 ### Text with controls and formatting
 

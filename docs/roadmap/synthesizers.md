@@ -18,6 +18,7 @@ Designs: the contract suite and host, restated against the speech reducer: what 
 - [ ] A value that a restart of the host dropped is told to Core as it happens, not with the answer to its next request; so are the values that move with another, as where a driver changes other settings with the voice.
 - [ ] The synthesizer host's state as it reads held as one value, not loose flags: its current, cancelled, ended and clean-end flags. With it, `verbatim-synth-host` is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency.
 - [ ] With its feature, the test of the old fix 3ebb7be05 (a cancel that wakes a synthesizer's driver).
+- [ ] The synthesizer interface covers changes of language, rate, volume and phonemes within an utterance, before it is published.
 
 ### The synthesizers
 

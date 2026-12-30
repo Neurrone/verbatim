@@ -99,6 +99,7 @@ These are alike and stay apart, since taking one for the other says something wr
 - [ ] Formatting in review commands and say-all.
 - [ ] Where NVDA's say-all starts, settled from NVDA's speech log before any say-all expectation changes.
 - [ ] Say-all by sentence held to the sentence ends of `nvda/tests/unit/test_sentenceHelper.py`, which [the text phase](text.md) ports.
+- [ ] Navigation that reaches another program's window hands over to that program's reader ([objects](../design/objects.md), "Another program's window").
 
 ### The old product's features
 

@@ -41,6 +41,13 @@ Core holds every rule that decides what is spoken, written to read like NVDA's, 
 - One request list is shared by Core's own features and the extension surface: properties, navigation, find a descendant by property, and text reads. Reason: a new command is then its gesture and its handler, and adds no kind of request.
 - A classic edit control's text is read by window messages in its outpost's worker, as NVDA's `EditTextInfo` reads a version 0 control, but a line's text by itself, with `EM_GETLINE`, where NVDA slices it from the whole text (Claude, 2026-12-19). Reason: offsets have one representation, in the process that reads them; what users hear matches NVDA, whose whole read only finds the line; and a caret pass takes the same time at any length of text ([classic edit text](../../explanation/design/classic-edit.md)).
 
+What review, text, keys and the recovery from hung programs need beyond properties, each because NVDA has it, or because a user would otherwise hear nothing:
+
+- **Asked of an application:** the control at a point of the screen, a new form of a step's subject, by which NVDA finds a status bar (`nvda/source/api.py:447`).
+- **Done by Core's own process:** copying text to the clipboard and a click at a point, both of which a command waits for; keeping the display on during say-all; and one Verbatim window for long text, given a title and the text.
+- **Told to Core:** a window that came to the front with no event; the keyboard layout or input language that changed, once a short test shows that it can be heard from outside the application; and a reader's own end because its events stopped, after which Core replaces it as any other.
+
+
 ### Core's inbox and the event queue
 
 - Everything enters Core's inbox in arrival order. Every application event, key and command, and every entry Core makes itself, joins one event queue and is handled in arrival order. Only the front entry may have a request out. Reason: this is NVDA's one queue, so keys and events are judged against the focus NVDA would have.
