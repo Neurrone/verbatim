@@ -107,3 +107,32 @@ impl<M> Correction<M> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::objects::behaviours::Is;
+    use verbatim_rule_types::Behaviour;
+
+    /// What is saved is what was chosen and what the rules made of it, by which the
+    /// behaviours are worked out again; a word that Core has no behaviour for is refused.
+    #[test]
+    fn a_kind_is_saved_as_what_it_comes_of() {
+        let module = ModuleName::new("test").expect("a module's name");
+        let rule: RuleId = serde_json::from_str("\"rule\"").expect("a rule's id");
+        let named = Is::named(Behaviour::Dialog).expect("one that Core has");
+        let given = Given((named, Change::Add));
+        let mut kind = Kind::chosen([Is::ProgressBar].into_iter().collect());
+        kind.give(vec![Correction::by_rule(&module, &rule, given)]);
+        let saved = serde_json::to_string(&kind).expect("it saves");
+        let read: Kind = serde_json::from_str(&saved).expect("it reads");
+        let has = read.composed().behaviours();
+        assert_eq!(has, [Is::ProgressBar, Is::Dialog].into_iter().collect());
+        assert_eq!(serde_json::to_string(&read).expect("it saves again"), saved);
+        let word = |word| serde_json::to_string(&word).expect("a word");
+        let (known, unknown) = (word(Behaviour::Dialog), word(Behaviour::RowNavigation));
+        let changed = saved.replace(&known, &unknown);
+        assert_ne!(changed, saved);
+        assert!(serde_json::from_str::<Kind>(&changed).is_err());
+    }
+}
