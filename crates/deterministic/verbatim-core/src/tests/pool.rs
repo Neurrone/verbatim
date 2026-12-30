@@ -110,7 +110,8 @@ fn core_says_it_is_ready_once_when_its_five_facts_hold() {
 }
 
 /// None of the facts alone, nor all but the hook's, makes it ready.
-/// A committed focus leaves the startup none to read.
+/// A committed focus leaves the startup none to read; one older than the registration
+/// is read again once that is made, which readiness does not wait for.
 #[test]
 fn core_is_not_ready_while_any_fact_is_missing() {
     let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
@@ -126,7 +127,8 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     let mut rig = Rig::pooled();
     rig.step(Input::Posted(Posted::Hooked)).nothing();
     rig.change(commit).nothing();
-    assert_eq!(rig.ready(Peer::Listener), ["ready"]);
+    let read = "work FocusWindow(Focus)";
+    assert_eq!(rig.ready(Peer::Listener), [read, "ready"]);
     // Its listener is up, but has yet to answer its registration.
     let mut rig = Rig::pooled();
     rig.step(Input::Posted(Posted::Hooked)).nothing();
@@ -134,7 +136,7 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     assert_eq!(super::peers::starts(&mut rig), super::peers::opening());
     assert_eq!(
         rig.answer(Peer::Listener, super::inputs::registered()),
-        ["ready"]
+        [read, "ready"]
     );
 }
 

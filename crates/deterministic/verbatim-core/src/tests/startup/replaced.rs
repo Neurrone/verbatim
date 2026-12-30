@@ -9,7 +9,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{EventKind, Outcome, fixtures};
+use verbatim_protocol::peer::{EventKind, Outcome, RequestNumber, fixtures};
 
 use super::super::APP;
 use super::super::events::property_now;
@@ -444,27 +444,64 @@ fn a_focus_said_during_the_start_is_not_said_again_as_it_ends() {
     assert!(rig.idle());
 }
 
-/// The first listener replaced none, so its registration has no focus read, also
-/// where a focus was told before it was made.
+/// A focus that came while the first listener registered was told by no one, so once it
+/// has, the object with the focus is read although a focus is committed, such as the
+/// window's whose foreground the hooks told, and is said when it is another.
 #[test]
-fn the_first_listeners_registration_reads_no_focus() {
-    let mut rig = Rig::pooled();
-    rig.knows(APP);
-    let first = rig.generation(Peer::Listener);
-    rig.deaf.insert(first);
-    rig.listening();
-    let registration = rig.last(Peer::Listener);
+fn a_focus_lost_before_the_first_registration_is_read_once_it_is_made() {
+    let (mut rig, registration) = first_unregistered();
     let asked = inputs::focuses(&mut rig, 7, 1);
     assert_eq!(asked, [told::LISTENER_READ]);
-    rig.answers(Peer::Listener, registration, inputs::registered())
-        .nothing();
-    // A read of the focus would wait behind the one told.
     let end = ReaderCrossingWalkEnd::Exhausted;
     assert_eq!(
         inputs::hears(&mut rig, 7, 1, &[], end),
         ["open 40", "assign 40", "ask 40 Read", "launch Outpost"]
     );
     assert_eq!(inputs::finds(&mut rig, 7, 1), SAID);
+    let did = rig.answers(Peer::Listener, registration, inputs::registered());
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    let moved = drain::ids(9, objid::CLIENT, 6);
+    assert_eq!(found(&mut rig, 21, moved), ["ask 40 Read Ancestors"]);
+    let said = [
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c21",
+    ];
+    assert_eq!(drain::answers_object(&mut rig, 21, moved), said);
+}
+
+/// The first listener, its registration not made yet, and the request for that.
+fn first_unregistered() -> (Rig, RequestNumber) {
+    let mut rig = Rig::pooled();
+    rig.knows(APP);
+    let first = rig.generation(Peer::Listener);
+    rig.deaf.insert(first);
+    rig.listening();
+    let registration = rig.last(Peer::Listener);
+    (rig, registration)
+}
+
+/// A focus whose read began before the first registration was made is said, and the
+/// focus is read behind it.
+#[test]
+fn a_focus_read_during_the_first_registration_has_the_focus_read_behind_it() {
+    let (mut rig, registration) = first_unregistered();
+    let asked = inputs::focuses(&mut rig, 7, 1);
+    assert_eq!(asked, [told::LISTENER_READ]);
+    rig.answers(Peer::Listener, registration, inputs::registered())
+        .nothing();
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    assert_eq!(
+        inputs::hears(&mut rig, 7, 1, &[], end),
+        ["open 40", "assign 40", "ask 40 Read", "launch Outpost"]
+    );
+    let [follow, window, stop, say] = SAID;
+    let said = [follow, window, stop, say, READS];
+    assert_eq!(inputs::finds(&mut rig, 7, 1), said);
+    answered(&mut rig, FocusWindowRead::Hung(WindowHandle::of::<9>())).nothing();
+    assert_eq!(rig.decided(), ["no object Hung"]);
     assert!(rig.idle());
 }
 
