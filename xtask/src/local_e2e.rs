@@ -9,8 +9,10 @@
 //! instead against an agent already started on another machine, launching
 //! the Verbatim in that machine's folder; no agent is built or started here.
 //!
-//! `--local-only` adds every scenario of the suite the registry marks
-//! local-only, those GitHub's runner leaves out.
+//! `--local-only` adds every scenario the registry marks local-only, those
+//! GitHub's runner leaves out, that is not named already and has a snapshot.
+//! One with none has nothing to hold its speech to, as while it uses features
+//! not built yet, so it is named as left out and runs only by its own name.
 //!
 //! Each run is its own `cargo test` of the one scenario, so each has its
 //! own log, `target/e2e-runs/<scenario>-<run>.log`. The suite writes a
@@ -135,16 +137,14 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             );
         } else if arg == "--local-only" {
             local_only = true;
-            scenarios.extend(
-                verbatim_e2e::registry::every()
-                    .filter(|def| def.local_only.is_some())
-                    .map(|def| def.name.to_owned()),
-            );
         } else if arg.starts_with('-') {
             return Err(format!("unknown option {arg}"));
         } else {
             scenarios.push(arg.clone());
         }
+    }
+    if local_only {
+        add_local_only(&mut scenarios)?;
     }
     if scenarios.is_empty() && !failing {
         return Err("name at least one scenario".to_owned());
@@ -201,6 +201,22 @@ fn parse(args: &[String]) -> Result<Asked, String> {
         keep,
         failing,
     })
+}
+
+/// Adds to `scenarios` each local-only one that has a snapshot and is not among
+/// them, and prints the name of each that has none.
+fn add_local_only(scenarios: &mut Vec<String>) -> Result<(), String> {
+    for def in verbatim_e2e::registry::every().filter(|def| def.local_only.is_some()) {
+        if scenarios.iter().any(|named| named == def.name) {
+            continue;
+        }
+        if def.found.snapshot()?.is_some() {
+            scenarios.push(def.name.to_owned());
+        } else {
+            println!("left out, with no snapshot: {}", def.name);
+        }
+    }
+    Ok(())
 }
 
 /// `asked`, unless it keeps a recording and `level`, the level the
@@ -522,6 +538,35 @@ mod tests {
             parse(&args(&["a", "--runs", "3", "b"])),
             Ok(asked(&["a", "b"], 3))
         );
+    }
+
+    /// Each local-only scenario runs once, one that is named too included, and
+    /// one with no snapshot only by its name.
+    #[test]
+    fn local_only_adds_each_scenario_with_a_snapshot_once() {
+        let local: Vec<_> = verbatim_e2e::registry::every()
+            .filter(|def| def.local_only.is_some())
+            .collect();
+        let has_snapshot = |def: &verbatim_e2e::registry::ScenarioDef| {
+            def.found.snapshot().expect("reads").is_some()
+        };
+        let named = local
+            .iter()
+            .rfind(|def| has_snapshot(def))
+            .expect("one with a snapshot")
+            .name;
+        for line in [[named, "--local-only"], ["--local-only", named]] {
+            let asked = parse(&args(&line)).expect("parses");
+            for def in &local {
+                let times = asked.scenarios.iter().filter(|name| *name == def.name);
+                assert_eq!(
+                    times.count(),
+                    usize::from(has_snapshot(def)),
+                    "{}",
+                    def.name
+                );
+            }
+        }
     }
 
     /// A recording is kept of each scenario's one run on this machine, at the
