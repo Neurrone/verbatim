@@ -93,13 +93,13 @@ What users hear: in a list where several rows can be selected, with a selected r
 
 **Approved** (Dickson, 2026-12-30).
 
-### A window, a menu or a focus read by NVDA itself that gives its focus away
+### A focus read by NVDA itself that gives its focus away
 
-NVDA hands on every `gainFocus` (`focusRedirect`, `eventHandler.py` 329 to 332), and makes one of a window that comes to the front (`IAccessibleHandler/internalWinEventHandler.py` 36, queued by `processForegroundWinEvent`) and of a menu that opens (`processMenuStartWinEvent`). A focus it reads itself, at its start, after a menu and on the return from the secure desktop, it hands on twice: as it reads it (`objectWithFocus`, `NVDAObjects/__init__.py` 351 to 368), before its tests of it and as its last queued focus, and again as the event runs.
+NVDA hands on every `gainFocus` as it runs (`focusRedirect`, `eventHandler.py` 329 to 332). A focus it reads itself, at its start, after a menu and on the return from the secure desktop, it hands on twice: as it reads it (`objectWithFocus`, `NVDAObjects/__init__.py` 351 to 368), before its tests of it and as its last queued focus, and again as that `gainFocus` runs.
 
-Verbatim: `redirect-focus` is for `kind = "focus"` alone, and hands a focus on once however it was found. The tests of a focus, and the last queued focus, are of the control that reported it.
+Verbatim: `redirect-focus` hands a focus on once however it was found. The tests of a focus, and the last queued focus, are of the control that reported it.
 
-What users hear: when a window of Qt 4 whose content holds one control comes to the front, NVDA says that control, and Verbatim the pane around it until the control's own focus comes. If the focus is on such a pane around a list as the reader starts, NVDA says the list's item and Verbatim the list. By source: not heard yet.
+What users hear: if the focus is on a pane of Qt 4 that holds a list alone as the reader starts, NVDA says the list's item and Verbatim the list. By source: not heard yet.
 
 **Pending** (Claude, 2026-12-30).
 

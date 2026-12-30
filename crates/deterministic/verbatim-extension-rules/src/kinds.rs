@@ -184,13 +184,14 @@ impl KindParser<'_, '_> {
 const fn only_for(does: OnEvent) -> Option<&'static str> {
     match does {
         OnEvent::Word(EventWord::Refuse | EventWord::AllowAnySource) => None,
-        OnEvent::Word(EventWord::UseInnerWindow) | OnEvent::RedirectFocus => Some("focus"),
+        OnEvent::Word(EventWord::UseInnerWindow) => Some("focus"),
         OnEvent::Word(
             EventWord::Silent
             | EventWord::SilentInSpeech
             | EventWord::TrustFocus
             | EventWord::AllowRepeat,
-        ) => Some("focus, foreground, menu-start"),
+        )
+        | OnEvent::RedirectFocus => Some("focus, foreground, menu-start"),
     }
 }
 

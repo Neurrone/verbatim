@@ -104,6 +104,88 @@ fn a_silence_is_of_the_control_that_gets_the_focus() {
     }
 }
 
+/// A window that comes to the front, or a menu that opens, gives its focus away as a focus
+/// does: the item is said, below what is above it. Of a window's own steps none follows the
+/// item: the window in front is asked for again, the speech is stopped, and the title is
+/// said first, as that of the outermost control that the focus enters.
+#[test]
+fn a_window_or_a_menu_gives_its_focus_away() {
+    let above = |number, role, named| {
+        let read = msaa::ancestor(number, 9, false);
+        let role = telling(read, PropertyId::Role, PropertyValue::Role(role));
+        called(role, named)
+    };
+    let outer = || {
+        let title = inputs::addressed(above(22, Role::Pane, "Fruit - Shop"), msaa::client(0));
+        telling(title, PropertyId::SystemMenu, PropertyValue::Flag(true))
+    };
+    for (kind, role, on) in [
+        (EventKind::Foreground, Role::List, TO_ACTIVE.1),
+        (EventKind::MenuStart, Role::Menu, "role = \"menu\""),
+        (EventKind::PopupStart, Role::Menu, "role = \"menu\""),
+    ] {
+        let (mut rig, did) = moves(kind, role, &[(TO_ACTIVE.0, on)]);
+        assert_eq!(did, ASKED, "{kind:?}");
+        let did = rig.answer(APP, inputs::answered(item_is_active())).all();
+        assert_eq!(did, READ_TARGET, "{kind:?}");
+        let [item, _] = item_read();
+        let around = vec![above(21, Role::List, "Rows"), outer()];
+        let around = inputs::walk(around, ReaderCrossingWalkEnd::Exhausted);
+        let read = [item, StepOutcome::Done(around)];
+        let did = rig.answer(APP, inputs::answered(read)).all();
+        let said = [
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say Fruit - Shop",
+            "say Rows List",
+            "say Red",
+        ];
+        assert_eq!(did, said, "{kind:?}");
+        let logged = rig.decided();
+        let moved = logged.iter().filter(|line| line.contains("redirected"));
+        assert_eq!(moved.collect::<Vec<_>>(), [REDIRECTED], "{kind:?}");
+    }
+}
+
+/// What gets the focus of a window or a menu has it by that event, by which a silence is
+/// judged, also where it is an element that an MSAA object gave its focus to.
+#[test]
+fn a_silence_of_the_control_that_gets_a_windows_focus_names_the_windows_event() {
+    let element = || {
+        let role = PropertyValue::Role(Role::ListItem);
+        let read = of_app(inputs::control(30, 9));
+        called(telling(read, PropertyId::Role, role), "Red")
+    };
+    let walk = || inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+    for is_element in [false, true] {
+        for (kind, role) in [
+            (EventKind::Foreground, Role::List),
+            (EventKind::MenuStart, Role::Menu),
+        ] {
+            let next = ("redirect-focus next", "role = [\"list\", \"menu\"]");
+            let silent = ("silent", "role = \"list-item\"");
+            let (mut rig, did) = moves(kind, role, &[next, silent]);
+            assert_eq!(did, ["ask 40 PathFrom"], "{kind:?}");
+            let (there, read) = if is_element {
+                let there = inputs::as_found(inputs::control(30, 9));
+                let read = [inputs::committed_read(element()), walk()];
+                (there, read.map(StepOutcome::Done))
+            } else {
+                (bare(near(30, 30, &[])), item_read())
+            };
+            let did = rig.answer(APP, inputs::answered([path(Some(there))])).all();
+            assert_eq!(did, READ_TARGET, "{kind:?}");
+            let did = rig.answer(APP, inputs::answered(read)).all().concat();
+            assert!(!did.contains("say Red"), "{kind:?} {is_element}: {did}");
+            let logged = rig.decided().concat();
+            assert!(
+                logged.contains("by test silentd: left out of announcement"),
+                "{kind:?} {is_element}: {logged}"
+            );
+        }
+    }
+}
+
 /// The focus stays where there is no such control, where whether there is one could not be
 /// read, where it answers no more, and where it is in another program or in one not known.
 /// The log says why a control that the rule found did not get it.

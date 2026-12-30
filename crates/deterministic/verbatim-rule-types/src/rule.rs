@@ -16,9 +16,7 @@ use crate::flags::{ControlFlag, FocusFlag};
 use crate::further::FurtherFact;
 use crate::ids::RuleId;
 use crate::list::OneOrMore;
-use crate::names::{
-    Behaviour, ControlType, MsaaKind, Pattern, Presentation, Relative, Transform, UiaKind,
-};
+use crate::names::{Behaviour, ControlType, MsaaKind, Pattern, Presentation, Relative, Transform};
 use crate::planned::{RoleName, StateName};
 use crate::texts::{SpokenText, Text};
 use crate::values::TextTest;
@@ -362,9 +360,9 @@ pub enum EventAction {
     /// For an MSAA focus: the content of a window inside the control's
     /// takes its place if that window has the keyboard focus.
     UseInnerWindow,
-    /// For a focus these interfaces report: the control at this path takes
-    /// it instead. It stays if there is none.
-    RedirectFocus(ControlPath, Backends),
+    /// The control at this path takes the focus that one of these events moves.
+    /// It stays if there is none.
+    RedirectFocus(ControlPath, OneOrMore<FocusEvent>),
 }
 
 impl EventAction {
@@ -373,16 +371,10 @@ impl EventAction {
     pub fn events(&self) -> Vec<Event> {
         match self {
             Self::Refuse(events) | Self::AllowAnySource(events) => events.iter().copied().collect(),
-            Self::Focus(_, events) => events.iter().map(|event| event.event()).collect(),
-            Self::UseInnerWindow => vec![Event::Msaa(MsaaKind::Focus)],
-            Self::RedirectFocus(_, backends) => {
-                let each = backends.each().iter();
-                each.map(|backend| match backend {
-                    Backend::Uia => Event::Uia(UiaKind::Focus),
-                    Backend::Msaa => Event::Msaa(MsaaKind::Focus),
-                })
-                .collect()
+            Self::Focus(_, events) | Self::RedirectFocus(_, events) => {
+                events.iter().map(|event| event.event()).collect()
             }
+            Self::UseInnerWindow => vec![Event::Msaa(MsaaKind::Focus)],
         }
     }
 }

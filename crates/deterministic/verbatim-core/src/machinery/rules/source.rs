@@ -251,9 +251,7 @@ const fn done(does: OnEvent, at: Moment) -> Option<Does> {
         OnEvent::Word(word) => word,
         OnEvent::RedirectFocus => {
             return match at {
-                Moment::Turn(Event::Msaa(MsaaKind::Focus) | Event::Uia(UiaKind::Focus)) => {
-                    Some(Does::Redirects)
-                }
+                Moment::Turn(event) if gains_focus(event) => Some(Does::Redirects),
                 Moment::Turn(_)
                 | Moment::Early(_)
                 | Moment::Arrived(_)

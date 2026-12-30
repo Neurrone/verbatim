@@ -55,8 +55,9 @@ pub(super) struct Commit {
 }
 
 /// The focus that a commit writes, with what was found of its node, and the kind of event
-/// by which the rules judge it: a foreground or a menu start of an MSAA object alone, as
-/// its constructors take it.
+/// by which the rules judge it. A reader tells a foreground and a menu start of an MSAA
+/// object alone, and [`Self::for_reporter`] hands the kind on to a control of either
+/// interface.
 pub(in crate::machinery) struct NewFocus {
     control: Control,
     node: NodeFound,
@@ -90,6 +91,15 @@ impl NewFocus {
             control,
             node,
             kind: FocusKind::Focus,
+        }
+    }
+
+    /// This control, which gets the focus in the place of `reporter`: by the event of that
+    /// one, as NVDA executes it on `focusRedirect` (`eventHandler.py` 331 to 332).
+    pub(super) fn for_reporter(self, reporter: &Self) -> Self {
+        Self {
+            kind: reporter.kind,
+            ..self
         }
     }
 

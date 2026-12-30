@@ -1211,8 +1211,8 @@ both | kind = "focus" | event = "redirect-focus"
 action.event: needs a control; write `redirect-focus = "parent"` or another path in place of `event`
 
 # a redirect of another kind of event
-both | kind = "foreground" ; role = "pane" | redirect-focus = "next"
-match.kind: `redirect-focus` is only for focus, not "foreground"
+both | kind = "name-change" ; role = "pane" | redirect-focus = "next"
+match.kind: `redirect-focus` is only for focus, foreground, menu-start, not "name-change"
 
 # a redirect with a fact of a focus not yet accepted
 msaa | kind = "focus" ; role = "pane" ; is-current-focus = true | redirect-focus = "next"

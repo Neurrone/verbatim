@@ -94,9 +94,9 @@ With `applications = "any"`, every rule must name a class, framework, automation
 - `trust-focus`: skip checking that the control says it is focused.
 - `allow-repeat`: the same control reported again is never a repeat.
 
-Or, in place of `event` and only with `kind = "focus"`:
+Or, in place of `event` and only when the focus moves, so with `kind` as `focus`, `foreground` (a window comes to the front) or `menu-start` (a menu opens, only with `backend = "msaa"`):
 
-- `redirect-focus`: the focus goes to the control at a path, such as `"active-child"`, the child focused or selected, `"first-child"`, `"next"` or `"ancestor"`. An ancestor or child is the one your match found, so its conditions stand there: `ancestor.role = "menu"`. The rule must also say directly which controls it is about, as by `role`. UI Automation does not tell which child has the focus, so there `"active-child"` is the child it says is selected, or else the first of up to 1,000 children that is focused or selected. If there is no such control, the focus stays.
+- `redirect-focus`: the focus goes to the control at a path, such as `"active-child"`, the child focused or selected, `"first-child"`, `"next"` or `"ancestor"`. An ancestor or child is the one your match found, so its conditions stand there: `ancestor.role = "menu"`. The rule must also say directly which controls it is about, as by `role`. UI Automation does not tell which child has the focus, so there `"active-child"` is the child it says is selected, or else the first of up to 1,000 children that is focused or selected. If there is no such control, the focus stays. A `silent` for the control it goes to names the same `kind`.
 
 **On a control, one or more:**
 

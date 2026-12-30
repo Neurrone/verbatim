@@ -199,7 +199,7 @@ impl ReadRule for PlacedRule {
             );
             parser.is_identified(path, does, value, backends);
         }
-        let action = event_action(parser.report, action?, events.all?, backends?)?;
+        let action = event_action(parser.report, action?, events.all?)?;
         let rule = EventRule {
             action,
             when: when?,
@@ -396,18 +396,17 @@ fn event_action(
     report: &mut Report,
     act: EventAct,
     events: OneOrMore<Event>,
-    backends: Backends,
 ) -> Parsed<EventAction> {
-    let word = match act {
-        EventAct::RedirectFocus(to) => return Ok(EventAction::RedirectFocus(to, backends)),
-        EventAct::Word(word) => word,
-    };
-    let mut focus = |action| {
+    let mut focuses = || {
         // Every other kind has been refused.
         OneOrMore::new(events.iter().filter_map(|event| event.focus()))
-            .map(|events| EventAction::Focus(action, events))
             .ok_or_else(|| report.refuse("match.kind", "names no event that moves the focus"))
     };
+    let word = match act {
+        EventAct::RedirectFocus(to) => return Ok(EventAction::RedirectFocus(to, focuses()?)),
+        EventAct::Word(word) => word,
+    };
+    let mut focus = |action| Ok(EventAction::Focus(action, focuses()?));
     match word {
         EventWord::Silent => focus(FocusAction::Silent),
         EventWord::SilentInSpeech => focus(FocusAction::SilentInSpeech),

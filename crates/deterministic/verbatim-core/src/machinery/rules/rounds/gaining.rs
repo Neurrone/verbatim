@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use verbatim_protocol::peer::{Identity, NodeApi, NodeRef};
 use verbatim_rule_matcher::{Answer, Happened, Judge, Redirect, Told};
-use verbatim_rule_types::{Text, UiaPlainKind};
+use verbatim_rule_types::{FocusKind, Text, UiaPlainKind};
 
 use super::super::source::{Does, done_on};
 use super::{
@@ -74,13 +74,15 @@ impl<'a> Rounds<'a> {
         let (node, kind) = (focus.node().cloned(), focus.kind());
         let focus = focus.control();
         let api = focus.api();
-        let happened = match api {
-            NodeApi::Uia => Happened::Uia(UiaPlainKind::Focus),
-            NodeApi::Msaa | NodeApi::Ia2 => {
+        let happened = match (api, kind) {
+            (NodeApi::Window, _) => return None,
+            (NodeApi::Uia, FocusKind::Focus) => Happened::Uia(UiaPlainKind::Focus),
+            // An element has the others only from an MSAA object that gave it its focus.
+            (NodeApi::Uia, FocusKind::Foreground | FocusKind::MenuStart)
+            | (NodeApi::Msaa | NodeApi::Ia2, _) => {
                 let ids = focus.identity.as_ref().and_then(Identity::event_ids);
                 msaa_found(msaa_kind(kind), ids)
             }
-            NodeApi::Window => return None,
         };
         let (read, window) = (&focus.read, focus.window());
         let brought = Brought::Read {

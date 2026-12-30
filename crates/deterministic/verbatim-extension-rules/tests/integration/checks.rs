@@ -5,7 +5,7 @@ use crate::cases::{file, rule};
 use crate::supported::all;
 use verbatim_extension_rules::{Fact, Module, Supported, load};
 use verbatim_rule_types::{
-    Backends, Behaviour, ControlPath, Event, EventAction, FurtherName, MsaaKind, Origin, Relative,
+    Behaviour, ControlPath, Event, EventAction, FurtherName, MsaaKind, Origin, Relative,
     SpokenText, StateName, Text, TextChange, TextSource, UiaKind, Vocabulary as _,
 };
 
@@ -463,7 +463,7 @@ fn an_action_keeps_the_path_it_names() {
         "kind = \"focus\"\nrole = \"pane\"\nancestor.role = \"menu\"",
         "redirect-focus = \"ancestor.first-child\"",
     );
-    let EventAction::RedirectFocus(to, Backends::Both) =
+    let EventAction::RedirectFocus(to, _) =
         good(&text).event_rules.remove(0).rule.rule().action.clone()
     else {
         panic!("{text}")

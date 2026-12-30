@@ -396,13 +396,14 @@ redirect-focus = "active-child"
 # NVDAObjects/IAccessible/qt.py 35 to 57. Hear: the control and not the pane around it. Two children count as one when the second holds a scroll bar.
 # The map gives NVDA's class only to MSAA's client; its pane is `pane` here too, so a Qt pane with one child also hands on.
 # No other rule here is about a pane of this class. The focus is moved once, as NVDA moves one that an event tells: a list it goes to does not hand it on.
-# NVDA moves a focus that it reads itself twice (docs/parity/focus-events.md, "A window, a menu or a focus read by NVDA itself that gives its focus away").
+# The class is a window's own, so its pane is what comes to the front, and NVDA hands that focus on too (eventHandler.py 329 to 332). No menu is a pane.
+# NVDA moves a focus that it reads itself twice (docs/parity/focus-events.md, "A focus read by NVDA itself that gives its focus away").
 # Unverified: not heard yet.
 [[event-rules]]
 id = "qt-client-with-one-widget"
 backend = "msaa"
 [event-rules.match]
-kind = "focus"
+kind = ["focus", "foreground"]
 window-class = "QWidget"
 role = "pane"
 any-of = [{ child-count = 1 }, { first-child.next.first-child.role = "scroll-bar" }]
@@ -410,12 +411,13 @@ any-of = [{ child-count = 1 }, { first-child.next.first-child.role = "scroll-bar
 redirect-focus = "first-child"
 
 # NVDAObjects/IAccessible/qt.py 72 to 73; the map gives Qt 5 only lists and trees. Hear: the item and not only the list.
+# A list or a tree can be all that a window holds, and so what comes to the front.
 # Unverified: not heard yet.
 [[event-rules]]
 id = "qt-container-focus"
 backend = "msaa"
 [event-rules.match]
-kind = "focus"
+kind = ["focus", "foreground"]
 any-of = [
   { window-class = "QWidget", role = ["list", "tree", "menu-bar", "row"] },
   { window-class = "Qt5QWindowIcon", role = ["list", "tree"] },

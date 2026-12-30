@@ -172,7 +172,10 @@ impl Redirected {
         let process = |of: &Commit| of.focus.control().window().process;
         let (commit, came) = match read(cx, commit.instance, &to).await {
             Ok(Some(went)) => match process(&went).same_process(process(&commit)) {
-                Same::Yes => (went, Redirection::Went),
+                Same::Yes => {
+                    let focus = went.focus.for_reporter(&commit.focus);
+                    (Commit { focus, ..went }, Redirection::Went)
+                }
                 Same::No => (commit, Redirection::OtherProgram),
                 Same::Unknown => (commit, Redirection::ProgramUnread),
             },
