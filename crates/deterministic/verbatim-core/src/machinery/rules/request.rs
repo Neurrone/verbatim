@@ -256,28 +256,29 @@ impl Request {
 }
 
 impl Awaited {
-    /// The answer among `answers`, `None` where the control had none.
+    /// The answer among `answers`, `None` where the control had none, whatever the
+    /// reason, since a rule tells no two of them apart.
     fn told(self, answers: &mut Answers, set: &[PropertyId]) -> Result<Option<Told>, Malformed> {
         Ok(match self {
-            Self::Own(step) => match answers.get(step) {
-                Ok(found) => Some(Told::Own(Met::of(found, set)?)),
-                Err(_) => None,
+            Self::Own(step) => match answers.get(step).ok() {
+                Some(found) => Some(Told::Own(Met::of(found, set)?)),
+                None => None,
             },
-            Self::Named { by, child, parent } => match answers.get(child) {
-                Ok(PathAnswer::Node(child)) => {
-                    let parent = match answers.get(parent) {
-                        Ok(PathAnswer::Node(parent)) => parent.identity,
-                        Ok(PathAnswer::Missed { .. } | PathAnswer::Msaa { .. }) | Err(_) => None,
+            Self::Named { by, child, parent } => match answers.get(child).ok() {
+                Some(PathAnswer::Node(child)) => {
+                    let parent = match answers.get(parent).ok() {
+                        Some(PathAnswer::Node(parent)) => parent.identity,
+                        Some(PathAnswer::Missed { .. } | PathAnswer::Msaa { .. }) | None => None,
                     };
                     Some(Told::Named(by, Some((Met::of(child, set)?, parent))))
                 }
-                Ok(PathAnswer::Missed { .. } | PathAnswer::Msaa { .. }) => {
+                Some(PathAnswer::Missed { .. } | PathAnswer::Msaa { .. }) => {
                     Some(Told::Named(by, None))
                 }
-                Err(_) => None,
+                None => None,
             },
-            Self::Ancestors(step) => match answers.get(step) {
-                Ok(walked) => {
+            Self::Ancestors(step) => match answers.get(step).ok() {
+                Some(walked) => {
                     let end = match walked.end {
                         CrossingWalkEnd::Exhausted => End::Whole,
                         CrossingWalkEnd::Most
@@ -292,10 +293,10 @@ impl Awaited {
                     let met = met.collect::<Result<_, _>>()?;
                     Some(Told::Listed(Many::Ancestors, met, end))
                 }
-                Err(_) => None,
+                None => None,
             },
-            Self::Children(many, step) => match answers.get(step) {
-                Ok(tree) => {
+            Self::Children(many, step) => match answers.get(step).ok() {
+                Some(tree) => {
                     let end = match tree.end {
                         TreeEnd::Done => End::Whole,
                         // Its reader lets the walk go as this drops it.
@@ -310,7 +311,7 @@ impl Awaited {
                     let met = met.collect::<Result<_, _>>()?;
                     Some(Told::Listed(many, met, end))
                 }
-                Err(_) => None,
+                None => None,
             },
         })
     }
@@ -349,11 +350,9 @@ fn children(many: Many) -> (DepthAndPause, Budget) {
 /// Whether `reads`, of a walk that asked for the states, say that the control is
 /// focused.
 pub(super) fn is_focused(reads: &PropertyReads) -> Option<bool> {
-    let states = &reads.answer(PropertyId::States)?.value;
-    Some(match states {
-        Ok(Some(PropertyValue::States(states))) => states.contains(State::Focused),
-        Ok(_) | Err(_) => false,
-    })
+    let states = reads.answer(PropertyId::States)?.value.as_ref();
+    let states = states.ok().and_then(Option::as_ref);
+    Some(matches!(states, Some(PropertyValue::States(states)) if states.contains(State::Focused)))
 }
 
 /// The property that a control is asked to answer `ask`, `None` for what no read
