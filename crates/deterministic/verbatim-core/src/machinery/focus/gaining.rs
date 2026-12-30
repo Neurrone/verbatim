@@ -4,7 +4,6 @@
 
 use super::cells::Cells;
 use super::commit::{Commit, Lent, Level};
-use super::finding::NodeFound;
 use super::foreground::foreground_steps;
 use crate::features::announcement::Presented;
 use crate::machinery::cx::Cx;
@@ -37,12 +36,8 @@ pub(super) enum Ran {
 /// A rule may leave out the announcement of the focus itself, judged before the commit
 /// on each try: then nothing is read for it. The logs name the
 /// rule once, as the focus is committed.
-pub(super) async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit) -> Ran {
-    let node = match &found {
-        NodeFound::Node(node) => Some(node.clone()),
-        NodeFound::Unfound | NodeFound::Unanswered | NodeFound::ReaderEnded => None,
-    };
-    let silenced = silenced(cx, &commit.focus, node).await;
+pub(super) async fn commit_and_run(cx: &mut Cx, commit: Commit) -> Ran {
+    let silenced = silenced(cx, &commit.focus).await;
     let is_silent = silenced.is_some();
     let cells = Cells::of(&commit);
     let cells = if is_silent {
@@ -52,7 +47,7 @@ pub(super) async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit
     };
     let committed = cx.with_turn(true, |shared, turn| {
         let trace = turn.borrow().trace();
-        shared.commit_focus(trace, found, commit)
+        shared.commit_focus(trace, commit)
     });
     let Some((lent, expired)) = committed else {
         return Ran::Stale;

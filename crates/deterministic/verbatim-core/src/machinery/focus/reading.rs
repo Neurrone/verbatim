@@ -98,7 +98,7 @@ impl ToCommit {
 
 /// The read of the focus itself in the request of [`read_and_commit`].
 enum Asked {
-    Started(Handle<ReadMsaaNode<FocusedRead>>, Started),
+    Started(MsaaNodeRef, Handle<ReadMsaaNode<FocusedRead>>, Started),
     Focus(Handle<ReadNode<FocusedRead>>),
 }
 
@@ -123,7 +123,8 @@ pub(super) async fn read_and_commit(
         let mut plan = Plan::new();
         let read = match &focus {
             ToCommit::Started(node, by) => {
-                Asked::Started(plan.add(ReadMsaaNode::of(Subject::from(node))), *by)
+                let read = plan.add(ReadMsaaNode::of(Subject::from(node)));
+                Asked::Started(node.clone(), read, *by)
             }
             ToCommit::Focus(_) | ToCommit::InPlace(..) | ToCommit::Now(_) => {
                 Asked::Focus(plan.add(ReadStep::of(Subject::from(&node)).with_node()))
@@ -141,7 +142,9 @@ pub(super) async fn read_and_commit(
         });
         let mut got = cx.ask(&node, plan).await?;
         let new = match read {
-            Asked::Started(read, by) => NewFocus::started(made(got.get(read)?)?, by, cx),
+            Asked::Started(node, read, by) => {
+                NewFocus::started((node, made(got.get(read)?)?), by, cx)
+            }
             Asked::Focus(read) => {
                 let mut found = made(got.get(read)?)?;
                 if let Some(of) = in_place {
@@ -149,7 +152,7 @@ pub(super) async fn read_and_commit(
                     let shortcut = of.read.shortcut().map(Option::<&_>::cloned);
                     found.read = found.read.called(name, shortcut);
                 }
-                NewFocus::focus(Control::of(found, cx))
+                NewFocus::focus(Control::of(found, cx), NodeFound::Node(node.clone()))
             }
         };
         if let Some(last) = may_repeat
@@ -203,7 +206,7 @@ pub(super) async fn read_and_commit(
             held: held.held,
         };
         let commit = corrected(cx, commit);
-        if commit_and_run(cx, NodeFound::Node(node.clone()), commit).await == Ran::Stale {
+        if commit_and_run(cx, commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
             continue;

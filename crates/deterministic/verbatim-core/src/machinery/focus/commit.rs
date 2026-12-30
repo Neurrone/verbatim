@@ -38,7 +38,7 @@ use crate::machinery::tickets::Ticket;
 use crate::machinery::what::{Entered, Gained};
 use crate::objects::behaviours::Behaviours;
 
-/// What a commit writes, besides its node.
+/// What a commit writes.
 pub(super) struct Commit {
     /// Which focus it commits.
     pub(super) instance: Instance,
@@ -54,26 +54,35 @@ pub(super) struct Commit {
     pub(super) held: AsOf<Focus, Held>,
 }
 
-/// The focus that a commit writes, with the kind of event by which the rules judge it:
-/// a foreground or a menu start of an MSAA object alone, as its constructors take it.
+/// The focus that a commit writes, with what was found of its node, and the kind of event
+/// by which the rules judge it: a foreground or a menu start of an MSAA object alone, as
+/// its constructors take it.
 pub(in crate::machinery) struct NewFocus {
     control: Control,
+    node: NodeFound,
     kind: FocusKind,
 }
 
 impl NewFocus {
-    /// That of a focus, or of the object with the focus, of any API.
-    pub(super) const fn focus(control: Control) -> Self {
+    /// That of a focus, or of the object with the focus, of any API: `control`, as it was
+    /// read at `node`, or as the listener read the element whose node `node` was sought.
+    pub(super) const fn focus(control: Control, node: NodeFound) -> Self {
         Self {
             control,
+            node,
             kind: FocusKind::Focus,
         }
     }
 
-    /// The object `found` of the event `by`.
-    pub(super) fn started(found: Found<FocusedRead, MsaaNodeRef>, by: Started, cx: &Cx) -> Self {
+    /// The object of the event `by`, read at `node` as `found`.
+    pub(super) fn started(
+        (node, found): (MsaaNodeRef, Found<FocusedRead, MsaaNodeRef>),
+        by: Started,
+        cx: &Cx,
+    ) -> Self {
         Self {
             control: Control::of(Found::<_, NodeRef>::from(found), cx),
+            node: NodeFound::Node(node.into()),
             kind: by.kind(),
         }
     }
@@ -81,6 +90,14 @@ impl NewFocus {
     /// The control.
     pub(in crate::machinery) const fn control(&self) -> &Control {
         &self.control
+    }
+
+    /// Its node, where it was found.
+    pub(in crate::machinery) const fn node(&self) -> Option<&NodeRef> {
+        match &self.node {
+            NodeFound::Node(node) => Some(node),
+            NodeFound::Unfound | NodeFound::Unanswered | NodeFound::ReaderEnded => None,
+        }
     }
 
     /// The control alone.
@@ -110,7 +127,7 @@ impl Commit {
         Self {
             focus: NewFocus {
                 control: under(self.focus.control),
-                kind: self.focus.kind,
+                ..self.focus
             },
             walked: self
                 .walked
@@ -185,7 +202,7 @@ pub(super) enum Level {
 }
 
 impl Shared {
-    /// Commits the focus, `found` as a node or not, with its watch and no
+    /// Commits the focus, found as a node or not, with its watch and no
     /// review position;
     /// detached once committed when the reader asked for its node ended.
     /// `None`, with nothing written, when the ancestry its walk was given is no
@@ -193,7 +210,6 @@ impl Shared {
     pub(super) fn commit_focus(
         &mut self,
         trace: TraceId,
-        found: NodeFound,
         commit: Commit,
     ) -> Option<(Lent, Vec<UtteranceId>)> {
         let never_ending = commit.never_ending();
@@ -204,10 +220,11 @@ impl Shared {
         if let Some(never_ending) = never_ending {
             self.log_of(trace, never_ending);
         }
-        let ended = matches!(found, NodeFound::ReaderEnded);
-        let reach = match found {
+        let ended = matches!(commit.focus.node, NodeFound::ReaderEnded);
+        let reach = match &commit.focus.node {
             NodeFound::Node(node) => {
-                self.reach(trace, &next.found(commit.focus.control(), node), None)
+                let found = next.found(commit.focus.control(), node.clone());
+                self.reach(trace, &found, None)
             }
             NodeFound::Unfound | NodeFound::ReaderEnded => Reach::Unfound,
             NodeFound::Unanswered => Reach::Unanswered(None),
@@ -419,7 +436,7 @@ pub(super) fn fixture_commit(
     Commit {
         instance: focus.new_instance(),
         walked: walked.collect(),
-        focus: NewFocus::focus(entry(focused)),
+        focus: NewFocus::focus(entry(focused), NodeFound::Unfound),
         met: None,
         end: CrossingWalkEnd::Exhausted,
         held: focus.held().held,

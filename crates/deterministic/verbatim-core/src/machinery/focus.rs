@@ -432,14 +432,14 @@ async fn gain_element(
         // "Extensions").
         let commit = Commit {
             instance,
-            focus: NewFocus::focus(Control::of(heard.element, cx)),
+            focus: NewFocus::focus(Control::of(heard.element, cx), node),
             walked,
             met,
             end,
             held: held.held,
         };
         let commit = corrected(cx, commit);
-        if commit_and_run(cx, node, commit).await == Ran::Stale {
+        if commit_and_run(cx, commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
             continue;

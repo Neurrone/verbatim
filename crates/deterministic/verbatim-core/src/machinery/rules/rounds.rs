@@ -473,7 +473,7 @@ pub(in crate::machinery) async fn refused_change(
 }
 
 /// The rule that leaves out the announcement of `focus`, which is about to be made
-/// the focus, with how much it leaves out. `node` is its node, where it was found.
+/// the focus, with how much it leaves out.
 /// The rules in force judge it, by the control that the focus goes to: its ids are the
 /// control's own, not those of an event on the list around it. The committed focus is
 /// still the one before.
@@ -482,8 +482,8 @@ pub(in crate::machinery) async fn refused_change(
 pub(in crate::machinery) async fn silenced(
     cx: &mut Cx,
     focus: &NewFocus,
-    node: Option<NodeRef>,
 ) -> Option<(ByRule, Silence)> {
+    let node = focus.node().cloned();
     let (focus, kind) = (focus.control(), focus.kind());
     let api = focus.api();
     let happened = match api {
