@@ -155,16 +155,12 @@ impl<'a> OfChange<'a> {
 /// A change of a control as its rules judge it, all of it made of the one control.
 struct Changing<'a> {
     by: &'a Generation,
-    named: Named,
     happened: Happened,
     brought: Brought<'a>,
-    /// What the control's own read gave of it that no event of it changes, of a change that
-    /// Core made of an element: a reader's event brings its own.
-    lasting: Vec<Told>,
+    /// What Core holds of it that is so still.
+    held: Vec<Told>,
     identity: Option<Identity>,
     window: NodeWindow,
-    role: Option<Role>,
-    states: Option<StateSet>,
     node: Option<NodeRef>,
 }
 
@@ -432,7 +428,7 @@ pub(in crate::machinery) async fn refused_change(
     let changing = cx.with(false, |shared| {
         let focus = &shared.core.focus;
         let control = focus.entry(&at)?.control();
-        let (by, named, happened, brought, lasting) = match came {
+        let (by, named, happened, brought, mut held) = match came {
             Came::Told(event) => {
                 let brought = Brought::Change {
                     window: NearWindow::told(event.window())?,
@@ -443,26 +439,30 @@ pub(in crate::machinery) async fn refused_change(
                 (by, named, happened, brought, Vec::new())
             }
             Came::Made(changed) => {
-                let (happened, lasting) = made(changed, control)?;
+                let (happened, held) = made(changed, control)?;
                 let brought = Brought::Read {
                     facts: None,
                     raw: control.read.raw_window().or_empty().cloned(),
                 };
                 let named = Named::Change(changed);
-                (&*in_force, named, happened, brought, lasting)
+                (&*in_force, named, happened, brought, held)
             }
         };
+        // Core has just read both for a change of the states, and neither for another.
+        if named == Named::Change(ChangedProperty::States) {
+            held.extend(kind_told(
+                control.read.role().or_empty().copied(),
+                control.read.states().or_empty().copied(),
+            ));
+        }
         let node = focus.node_at(&at)?.if_found();
         Some(Changing {
             by,
-            named,
             happened,
             brought,
-            lasting,
+            held,
             identity: control.identity.clone(),
             window: control.window().clone(),
-            role: control.read.role().or_empty().copied(),
-            states: control.read.states().or_empty().copied(),
             node: node.map(|node| node.node().clone()),
         })
     });
@@ -478,11 +478,7 @@ pub(in crate::machinery) async fn refused_change(
     let judged = (changing.happened, program, changing.brought);
     let about = (changing.identity, &changing.window, changing.node);
     let mut rounds = Rounds::on(cx, changing.by, judged, about);
-    rounds.tell(changing.lasting);
-    // Core has just read both for a change of the states, and neither for another.
-    if changing.named == Named::Change(ChangedProperty::States) {
-        rounds.tell_kind(changing.role, changing.states);
-    }
+    rounds.tell(changing.held);
     let wanted = if is_ungated {
         Wanted::AnyRefusal
     } else {
@@ -508,6 +504,15 @@ fn element_told(facts: &UiaFacts, control: &Control) -> Vec<Told> {
         control_type.map_or(Answer::Unreadable, Answer::Is),
     ));
     told
+}
+
+/// This role and these states as a rule's own request would tell them, a failed read of
+/// either as none.
+fn kind_told(role: Option<Role>, states: Option<StateSet>) -> [Told; 2] {
+    [
+        Told::Role(Answer::Is(role.unwrap_or(Role::Unknown))),
+        Told::States(Answer::Is(states.unwrap_or_default())),
+    ]
 }
 
 /// These texts of an element: one whose read failed is empty.
@@ -603,13 +608,9 @@ impl<'a> Rounds<'a> {
         rounds
     }
 
-    /// Keeps the role and the states that the control's own read gave, a failed read of
-    /// either as none.
+    /// Keeps the role and the states that the control's own read gave.
     fn tell_kind(&mut self, role: Option<Role>, states: Option<StateSet>) {
-        self.tell([
-            Told::Role(Answer::Is(role.unwrap_or(Role::Unknown))),
-            Told::States(Answer::Is(states.unwrap_or_default())),
-        ]);
+        self.tell(kind_told(role, states));
     }
 
     /// Keeps what is known of the control with no request.
@@ -956,10 +957,10 @@ fn made(changed: ChangedProperty, control: &Control) -> Option<(Happened, Vec<To
                 ChangedProperty::States => Happened::UiaStatesChange,
                 ChangedProperty::Description => Happened::UiaChange(Property::HelpText),
             };
-            let mut lasting = element_told(facts, control);
+            let mut held = element_told(facts, control);
             let role = control.read.role().or_empty();
-            lasting.extend(role.map(|role| Told::Role(Answer::Is(*role))));
-            Some((happened, lasting))
+            held.extend(role.map(|role| Told::Role(Answer::Is(*role))));
+            Some((happened, held))
         }
         Through::Window => None,
     }
