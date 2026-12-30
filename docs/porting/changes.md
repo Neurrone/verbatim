@@ -71,6 +71,14 @@ A property that is read as an event is handled, such as the effect of a drop, is
 - **Tests and documents:** a good and a bad file in `verbatim-extension-rules/tests/integration/cases/`; `books/extensions/src/reference/matchers.md`; and [the rules of extensions](../design/extension-rules.md), "What can be matched".
 - **Example:** the window's control id, `WindowControlId` in `window_facts!` and `control_id` elsewhere.
 
+## A property that a rule can correct
+
+- **Named:** its field in `Changed` (`verbatim-rule-types/src/rule.rs`) and its key and value in `verbatim-extension-rules/src/action.rs`.
+- **Corrected:** its variant of `Makes` (`verbatim-core/src/machinery/rules/rounds/controls.rs`), whose matches ask for what it makes of the control and what a report tells of it, and how `Presented` takes it (`verbatim-core/src/features/announcement.rs`).
+- **Told by a report:** its variant of `PropertyChange` (`verbatim-control-protocol/src/state.rs`), with `PROTOCOL_VERSION` raised and its line in `src/pinned.rs`, and its words in `verbatim-inspect/src/report.rs`.
+- **Tests and documents:** a good and a bad file in `verbatim-extension-rules/tests/integration/cases/`; a row in `verbatim-core/src/tests/rules/controls.rs`; `books/extensions/src/reference/rules.md`.
+- **A text** is less: its row in the first group of `texts!` (`verbatim-rule-types/src/texts.rs`), which gives it a variant of `SpokenText`, and then `rounds/controls.rs`, the protocol and the report, as above. The parser and the matcher take it with the others.
+
 ## A step that reads text
 
 - **Declared:** its row in `steps!` (`verbatim-protocol/src/peer/batch.rs`), with what it is asked, what it answers and what it needs. A point that later steps can start from is a variant of `PointOf` there. An answer of a new type has its type beside the others', in `text_answers.rs` or `fields.rs`. A step marked `by_hand`, whose answer's type depends on what the job reads, also has the form a job asks it in in `step.rs`.
