@@ -42,7 +42,7 @@ use crate::answers::windows::{AskedProvider, CONSOLE_WINDOW_CLASS};
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
     Ancestor, Call, CallError, Condition, Field, GoneBy, PlainFacts, PlainRead, Platform, Read,
-    Runs, SeenWindow, Value, Windows, or_none,
+    SeenWindow, Value, Windows, or_none,
 };
 use crate::platform::{Apis, MsaaObject};
 use crate::values::{Object, SaysFocus, own_window, uia};
@@ -169,6 +169,8 @@ pub(crate) enum Relative<P: Apis> {
     Window(WindowHandle),
     /// This window, read through MSAA, which the listener does not read.
     Msaa(WindowHandle),
+    /// This window, as [`Parent::Unheld`].
+    Unheld(WindowHandle),
 }
 
 /// The object one step above another, by the API of its window.
@@ -184,6 +186,10 @@ pub(crate) enum Parent<P: Apis> {
     /// The client object of this window, read through MSAA, which the
     /// listener's walk does not read.
     Msaa(WindowHandle),
+    /// This window, read through UI Automation, which the listener reached by its
+    /// handle alone: it holds no element of it, and only a new connection to its
+    /// application gives one.
+    Unheld(WindowHandle),
     /// This window, whose application is hung, or is one the walk does not ask
     /// ([`UpBy::ParentPastEdge`]): only plain calls read it.
     Plain(WindowHandle),
@@ -378,14 +384,17 @@ fn usable<P: Apis>(platform: &mut Platform<P>, window: &SeenWindow) -> Read<bool
     if !window.class().is(CONSOLE_WINDOW_CLASS) {
         return Ok(true);
     }
-    Ok(match platform.runs() {
-        Runs::Outpost(_) => console_formatted(platform, window.handle)?,
-        // The listener makes no connection to an application,
-        // which the check
-        // needs, so it counts a console's provider unchecked: every console
-        // of Windows 11 reports its formatting, so the two agree there.
-        Runs::Listener => true,
-    })
+    let console = platform.connecting();
+    Ok(
+        match console.map(|mut to| to.window_element(window.handle, &[])) {
+            Some(console) => console_formatted(platform, (window.handle, console))?,
+            // The listener makes no connection to an application,
+            // which the check
+            // needs, so it counts a console's provider unchecked: every console
+            // of Windows 11 reports its formatting, so the two agree there.
+            None => true,
+        },
+    )
 }
 
 /// The automation id of a console's text area.
@@ -397,9 +406,12 @@ const AUTOMATION_ID_TEXT_AREA: &str = "Text Area";
 /// string, a console that reports its formatting. Any miss is an older
 /// console, read through MSAA, as NVDA's exception handler answers; a
 /// replay's miss is passed on.
-fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Read<bool> {
+fn console_formatted<P: Apis>(
+    platform: &mut Platform<P>,
+    (window, console): (WindowHandle, Call<P::Element>),
+) -> Read<bool> {
     let formatted = |platform: &mut Platform<P>| -> Call<bool> {
-        let console = platform.window_element(window, &[])?;
+        let console = console?;
         let text_area = Condition::Property(
             uia::AUTOMATION_ID,
             ConditionValue::Text(Utf16::from(AUTOMATION_ID_TEXT_AREA)),
@@ -632,24 +644,23 @@ impl<P: Apis> Finder<'_, P> {
     /// window by its own verdict, so no API is chosen here: NVDA's focus
     /// object is the element its focus event built, after the native test
     /// (`UIAHandler/__init__.py` 887 and 931). Its `cache`, which holds its own
-    /// window, is filled as it is fetched.
-    pub(crate) fn focus(&mut self, cache: &[UiaPropertyId]) -> Call<Node<P>> {
-        let element = self.platform.focused(cache)?;
-        self.node(Object::Uia(element))
+    /// window, is filled as it is fetched. `None` for the listener's, which
+    /// [connects](crate::platform::Connecting) to no application.
+    pub(crate) fn focus(&mut self, cache: &[UiaPropertyId]) -> Option<Call<Node<P>>> {
+        let element = self.platform.connecting()?.focused(cache);
+        Some(element.and_then(|element| self.node(Object::Uia(element))))
     }
 
     /// A window's own element, its `cache` filled as [`Self::focus`]'s is;
-    /// not there when no window has its handle.
+    /// not there when no window has its handle, and `None` where that is.
     pub(crate) fn uia_window(
         &mut self,
         window: WindowHandle,
         cache: &[UiaPropertyId],
-    ) -> Call<Node<P>> {
-        self.platform
-            .window(window)?
-            .ok_or(CallError::Gone(GoneBy::Check))?;
-        let element = self.platform.window_element(window, cache)?;
-        self.node_in(Object::Uia(element), window)
+    ) -> Option<Call<Node<P>>> {
+        let mut to = self.platform.connecting()?;
+        let element = to.standing_window_element(window, cache);
+        Some(element.and_then(|element| self.node_in(Object::Uia(element), window)))
     }
 
     /// A window's own MSAA object, not fetched until a step needs it; not

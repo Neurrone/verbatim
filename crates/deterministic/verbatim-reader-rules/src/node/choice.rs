@@ -6,7 +6,7 @@ use verbatim_model::window::Same;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::batch::Verdict;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{NoAnswer, ServedBy};
+use verbatim_protocol::peer::{AppFailure, NoAnswer, ServedBy};
 
 use crate::platform::Value;
 use verbatim_windows_calls::api::msaa::numbers::role;
@@ -145,6 +145,8 @@ pub(crate) enum Above<N> {
     /// A window read through MSAA, at which the listener's walk stops,
     /// served by `process`.
     Msaa { at: WindowHandle, process: ServedBy },
+    /// A window whose element the listener does not hold, served by `process`.
+    Unheld { at: WindowHandle, process: ServedBy },
     /// A window read by plain calls, hung or one the walk does not ask, served by
     /// `process`.
     Plain { at: WindowHandle, process: ServedBy },
@@ -175,7 +177,8 @@ pub(crate) fn crosses(from: ServedBy, process: ServedBy) -> bool {
 /// the chain goes on by plain windows (a walk that goes on there itself does not come
 /// here), at a hung window, and for the
 /// listener's walk at a window read through MSAA, which the outpost goes on
-/// from (ADR 0003, "A UI Automation focus read").
+/// from (ADR 0003, "A UI Automation focus read"), and at one whose element it does
+/// not hold.
 pub(crate) fn walk_step<N>(
     from: ServedBy,
     (window, top): (WindowHandle, WindowHandle),
@@ -191,6 +194,14 @@ pub(crate) fn walk_step<N>(
         | Above::Top => return WalkStep::End(ReaderCrossingWalkEnd::Exhausted),
         Above::Node { node, process } => (process, WalkStep::Take(node)),
         Above::Msaa { at, process } => (process, WalkStep::End(ReaderCrossingWalkEnd::Msaa(at))),
+        // The application gave no parent, and the listener asks for no other.
+        Above::Unheld { at, process } => {
+            let end = ReaderCrossingWalkEnd::ParentFailed {
+                why: NoAnswer::Failed(AppFailure::Unreadable),
+                from: Some(at),
+            };
+            (process, WalkStep::End(end))
+        }
         Above::Plain { at, process } => {
             let end = ReaderCrossingWalkEnd::PlainFrom(at);
             (process, WalkStep::End(end))

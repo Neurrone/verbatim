@@ -61,6 +61,7 @@ impl<P: Apis> Parent<P> {
                 Some(Relative::Window(window))
             }
             Self::Msaa(window) => Some(Relative::Msaa(window)),
+            Self::Unheld(window) => Some(Relative::Unheld(window)),
         }
     }
 }

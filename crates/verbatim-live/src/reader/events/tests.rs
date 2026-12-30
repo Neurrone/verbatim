@@ -304,6 +304,8 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
             .expect("a live read misses nothing")
             .expect("the desktop's window");
         let element = platform
+            .connecting()
+            .expect("an outpost\'s")
             .window_element(desktop, &[])
             .expect("the desktop's element");
         let before = release_lines();

@@ -14,7 +14,7 @@ use verbatim_process::transport::{BlockingWriter, put_frame};
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::message::{ListenerAsk, ToListener};
 use verbatim_protocol::peer::{FromListener, Time};
-use verbatim_reader_rules::platform::Runs;
+use verbatim_reader_rules::platform::{ReadsBy, Runs};
 use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::role::ListenerAnswer;
 use verbatim_reader_rules::shell::{
@@ -795,13 +795,16 @@ fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panick
         let recorder = stderr_recorder();
         let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
         let (lease, leased) = crate::Lease::new();
-        let mut platform = crate::reader::platform::worker(mta, Runs::Listener, leased, recorder)
-            .expect("a client");
+        let mut platform =
+            crate::reader::platform::worker(mta, Runs::Outpost(ReadsBy::Calls), leased, recorder)
+                .expect("a client");
         let desktop = platform
             .desktop()
             .expect("a live read misses nothing")
             .expect("the desktop's window");
         let element = platform
+            .connecting()
+            .expect("an outpost\'s")
             .window_element(desktop, &[])
             .expect("the desktop's element");
         let in_flight = UnopenedElement::of::<crate::reader::platform::WinApis>(element);

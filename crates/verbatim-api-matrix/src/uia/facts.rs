@@ -202,6 +202,8 @@ fn a_held_read_ends_at_the_transaction_timeout() {
             // Made before the hold, so that the held call is a transaction,
             // not a connection.
             let element = platform
+                .connecting()
+                .expect("an outpost\'s")
                 .window_element(window, &[uia::NAME])
                 .expect("mockapp's window's element");
             ready.send(()).expect("the test waits");
@@ -297,7 +299,11 @@ fn named(
     id: &str,
     cache: &[UiaPropertyId],
 ) -> Element {
-    let root = platform.window_element(window, &[]).expect("the window");
+    let root = platform
+        .connecting()
+        .expect("an outpost\'s")
+        .window_element(window, &[])
+        .expect("the window");
     let id = ConditionValue::Text(Utf16::from(id));
     let view = Condition::Property(uia::AUTOMATION_ID, id);
     let found = platform.walk(&root, TreeStep::FirstChild, &view, cache);
@@ -321,7 +327,11 @@ fn a_texts_controls_are_read_by_raw_calls() {
     on_platform(move |platform| {
         let page = named(platform, window, "page", &[]);
         let list = named(platform, window, "list", &[]);
-        let root = platform.window_element(window, &[]).expect("the window");
+        let root = platform
+            .connecting()
+            .expect("an outpost\'s")
+            .window_element(window, &[])
+            .expect("the window");
         let whole = platform.document(&page).expect("a read").expect("a text");
         let api = platform.api();
         let pattern = api.text_pattern(&page).expect("made").expect("a read");
@@ -385,7 +395,11 @@ fn a_cached_property_names_its_elements() {
     let window = app.window();
     on_platform(move |platform| {
         let asked = [uia::CONTAINING_GRID, uia::COLUMN_HEADER_ITEMS];
-        let root = platform.window_element(window, &[]).expect("the window");
+        let root = platform
+            .connecting()
+            .expect("an outpost\'s")
+            .window_element(window, &[])
+            .expect("the window");
         let mut child = |id: &str, cache: &[UiaPropertyId]| {
             let name = Condition::Property(uia::NAME, ConditionValue::Text(Utf16::from(id)));
             let found = platform.walk(&root, TreeStep::FirstChild, &name, cache);
@@ -627,7 +641,15 @@ fn a_search_answers() {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_windows_element_answers() {
     let of = |window: WindowHandle| {
-        on_platform(move |platform| ended(platform.window_element(window, CACHE).map(Some)))
+        on_platform(move |platform| {
+            ended(
+                platform
+                    .connecting()
+                    .expect("an outpost\'s")
+                    .window_element(window, CACHE)
+                    .map(Some),
+            )
+        })
     };
     let mut app = MockApp::start_page();
     let closed = app.thread_window();
@@ -652,13 +674,25 @@ fn the_focus_answers() {
     let end = after(
         &mut app,
         |platform, _| {
-            let focus = platform.focused(&[uia::NAME]).expect("the focus");
+            let focus = platform
+                .connecting()
+                .expect("an outpost\'s")
+                .focused(&[uia::NAME])
+                .expect("the focus");
             let kind = cached(platform.api(), &focus, uia::NAME, Access::DefaultIfLacking);
             let name = kind.or_fail().expect("its name");
             assert_eq!(name, Value::Text("Notes".to_owned()));
         },
         &format!("disconnect {}", Child::Notes.id()),
-        |platform, ()| ended(platform.focused(CACHE).map(Some)),
+        |platform, ()| {
+            ended(
+                platform
+                    .connecting()
+                    .expect("an outpost\'s")
+                    .focused(CACHE)
+                    .map(Some),
+            )
+        },
     );
     assert_eq!(end, Ended::Gone);
 }
@@ -728,7 +762,10 @@ fn a_windows_element_by_handle_has_the_runtime_id_of_its_own_focus_event() {
     let heard = listener.focuses(app.process(), 1).remove(0);
     let window = app.window();
     let found = on_platform(move |platform| {
-        let element = platform.window_element(window, &[]);
+        let element = platform
+            .connecting()
+            .expect("an outpost\'s")
+            .window_element(window, &[]);
         platform.runtime_id(&element.expect("the window's element"))
     });
     assert_eq!(found, Ok(heard.object.runtime_id));

@@ -15,7 +15,8 @@ While a remote operation from one process waits in an application, a new connect
 ## The rule
 
 - An outpost may send remote operations into its application, connect to its windows by handle, and walk up within it. It does not connect to, or send a remote operation into, a window whose provider process is another.
-- The listener makes no remote operation and no connection. Its calls into applications are on held elements, and it probes a window only with the raw probe. Where a check needs a connection, as the check that a console reports its formatting does, the listener does without it (`crates/deterministic/verbatim-reader-rules/src/node.rs`).
+- The listener makes no remote operation and no connection. Its calls into applications are on held elements, and it probes a window only with the raw probe. Where a check needs a connection, as the check that a console reports its formatting does, the listener does without it (`crates/deterministic/verbatim-reader-rules/src/node.rs`). The lookups by handle and of the focus are `verbatim_reader_rules::platform::Connecting`'s, which only an outpost's platform gives, so a step both kinds of reader run says what it does without one.
+- An element whose application gives it no parent, such as one that has just gone, has its parent found by window. Where that window is read through UI Automation, the listener's walk up ends there, as at a parent with no answer, because its element comes only by a connection. Core then takes the ancestors found so far as the chain.
 - Every probe is the raw probe, the outposts' as well as the listener's, because `UiaHasServerSideProvider` answers a false "no" after 3 seconds for a new console window while another process has an event handler.
 
 UI Automation's connection timeout is its default of 2 seconds and the transaction timeout 10 seconds (`verbatim_uia::UIA_CONNECTION_TIMEOUT` and `UIA_TRANSACTION_TIMEOUT`).

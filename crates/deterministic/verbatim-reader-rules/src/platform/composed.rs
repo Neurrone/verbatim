@@ -51,7 +51,7 @@ use crate::node::AnswerPrograms;
 pub use edit::{LineCount, LineStart};
 pub(crate) use msaa::saved_object;
 pub use msaa::{ChildId, MsaaKind, MsaaObject};
-pub use uia::cached;
+pub use uia::{Connecting, cached};
 
 /// What a UI Automation handler calls, none of it a call into an
 /// application: its event's cache, Windows' facts of windows and processes,

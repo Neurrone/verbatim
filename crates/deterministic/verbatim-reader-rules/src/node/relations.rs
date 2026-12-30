@@ -424,7 +424,10 @@ impl<P: Apis> Finder<'_, P> {
         Ok(
             match self.in_window(into, reached, Asks::Every, crossing, cache)? {
                 Parent::Node(node) => Some(node),
-                Parent::Plain(window) | Parent::Unread(window) | Parent::Msaa(window) => {
+                Parent::Plain(window)
+                | Parent::Unread(window)
+                | Parent::Msaa(window)
+                | Parent::Unheld(window) => {
                     log::handled!(
                         Category::Uia,
                         ?window,
@@ -462,7 +465,8 @@ impl<P: Apis> Finder<'_, P> {
     /// The object of `window` that a step into it reaches, `reached` when
     /// that is already in the window's API: else the window's own element,
     /// or `own`, its own MSAA object of the step's relation, and
-    /// [`Parent::Unread`] where that cannot be fetched. It is plain where the step,
+    /// [`Parent::Unread`] where that cannot be fetched, [`Parent::Unheld`] where the
+    /// listener would connect for the element. It is plain where the step,
     /// which asks `asks`, does not ask it.
     pub(super) fn in_window(
         &mut self,
@@ -484,7 +488,10 @@ impl<P: Apis> Finder<'_, P> {
             Into::Plain => return Ok(Parent::Plain(window)),
             Into::Stop => return Ok(Parent::Msaa(window)),
             Into::Reached(reached) => reached,
-            Into::Element => Object::Uia(self.platform.window_element(window, cache)?),
+            Into::Element => match self.platform.connecting() {
+                Some(mut to) => Object::Uia(to.window_element(window, cache)?),
+                None => return Ok(Parent::Unheld(window)),
+            },
             Into::Object => {
                 let object = match crossing.client.take() {
                     Some((of, client)) if of == window && own == Own::Client => Some(client),
@@ -643,6 +650,10 @@ impl<P: Apis> Finder<'_, P> {
                 at,
                 process: self.served_at(at)?,
             },
+            Parent::Unheld(at) => Above::Unheld {
+                at,
+                process: self.served_at(at)?,
+            },
             Parent::Plain(at) => Above::Plain {
                 at,
                 process: self.served_at(at)?,
@@ -712,7 +723,9 @@ fn past_edge<P: Apis>(inside: Inside, above: &Above<Taken<P>>) -> Option<WindowH
         }
         | Above::Top => return None,
         Above::Node { node, process } => (node.window().handle, *process),
-        Above::Msaa { at, process } | Above::Plain { at, process } => (*at, *process),
+        Above::Msaa { at, process }
+        | Above::Unheld { at, process }
+        | Above::Plain { at, process } => (*at, *process),
     };
     crosses(inside.from, process).then_some(window)
 }

@@ -108,6 +108,8 @@ fn after_its_window_is_destroyed() {
     let calls = std::thread::spawn(move || {
         on_platform(move |platform| {
             let element = platform
+                .connecting()
+                .expect("an outpost\'s")
                 .window_element(
                     WindowHandle::new(child).expect("a window"),
                     &[uia::CLASS_NAME],

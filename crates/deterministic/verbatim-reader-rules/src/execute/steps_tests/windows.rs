@@ -63,7 +63,7 @@ fn path(start: MsaaIds, relations: &[Relation]) -> Op {
     path_from(start, relations)
 }
 
-fn path_from(start: Subject<NodeRef>, relations: &[Relation]) -> Op {
+pub(super) fn path_from(start: Subject<NodeRef>, relations: &[Relation]) -> Op {
     Op::PathFrom(BatchStep::boxed(PathFrom::Raw {
         start,
         path: RawPath::try_from(relations.to_vec()).expect("a path"),
@@ -181,6 +181,12 @@ fn pane_with_a_window(script: &mut Script, first: bool) -> Subject<NodeRef> {
         script.program(NOTEPAD, notepad());
         script.desktop(Some(DESKTOP));
     }
+    names_inner(script);
+    Subject::<CoreRef<UiaNode>>::window(pane).into()
+}
+
+/// Scripts the pane's first child, an element that is the root of [`INNER`].
+fn names_inner(script: &mut Script) {
     let child = Ok::<_, CallError>(Some(el("inner")));
     script.walk(
         el("pane"),
@@ -191,7 +197,6 @@ fn pane_with_a_window(script: &mut Script, first: bool) -> Subject<NodeRef> {
     );
     script.caches("inner", NATIVE_WINDOW, &Value::I4(35));
     script.desktop(Some(DESKTOP));
-    Subject::<CoreRef<UiaNode>>::window(pane).into()
 }
 
 /// A hung window a relation reaches is NVDA's plain `Window`, read by calls to
@@ -228,7 +233,8 @@ fn listeners_path(
     (rules, asks_top): (Arc<WindowRules>, bool),
 ) -> To {
     let script = worker.platform.world();
-    let start = pane_with_a_window(script, true);
+    let (names, start) = super::listener::held("pane", super::listener::of_notepad(34));
+    names_inner(script);
     script.hung(INNER, false);
     script.window(INNER, facts(class, NOTEPAD));
     if asks_top {
@@ -240,7 +246,7 @@ fn listeners_path(
     let run = Run::reading_owners(head(1), batch, rules);
     let outcome = worker.run(
         Job::<_, verbatim_protocol::peer::FromListener>::Steps(run),
-        Names::new(),
+        names,
     );
     let Outcome::Ran(run) = outcome else {
         panic!("the steps ran");

@@ -272,6 +272,17 @@ const fn missed(miss: NotHeld) -> Unanswered {
 
 const UNSUPPORTED: Unanswered = Unanswered::Refused(StepRefusal::Unsupported);
 
+/// The refusal of a step on `subject`, which only a new connection reaches, by the
+/// listener: Core asks it of an outpost alone.
+fn connects(subject: &Named<'_>) -> Unanswered {
+    log::defect!(
+        Category::Uia,
+        ?subject,
+        "the listener was asked for an element it does not hold"
+    );
+    UNSUPPORTED
+}
+
 impl<P: Apis> Segment<'_, P> {
     /// The steps it runs.
     pub fn steps(&self) -> impl Iterator<Item = &Op> {
@@ -764,12 +775,17 @@ impl<P: Apis> Segment<'_, P> {
             Named::UiaWindow(window) => self
                 .finder(platform)
                 .uia_window(window, cache)
+                .ok_or_else(|| connects(&subject))?
                 .map(Reached::Fetched),
             Named::MsaaWindow(window) => self
                 .finder(platform)
                 .msaa_window(window)
                 .map(Reached::Window),
-            Named::Focus => self.finder(platform).focus(cache).map(Reached::Fetched),
+            Named::Focus => self
+                .finder(platform)
+                .focus(cache)
+                .ok_or_else(|| connects(&subject))?
+                .map(Reached::Fetched),
             Named::Plain(window) => self
                 .finder(platform)
                 .plain(window)

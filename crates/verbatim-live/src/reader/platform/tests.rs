@@ -124,12 +124,23 @@ fn a_call_of_an_abandoned_worker_is_refused() {
             platform.object(desktop_client()).map(drop),
             Err(CallError::Refused)
         );
-        assert_eq!(platform.focused(&[]).map(drop), Err(CallError::Refused));
+        assert_eq!(
+            platform
+                .connecting()
+                .expect("an outpost\'s")
+                .focused(&[])
+                .map(drop),
+            Err(CallError::Refused)
+        );
         let desktop = verbatim_win32::window::desktop_window()
             .and_then(WindowHandle::new)
             .expect("the desktop");
         assert_eq!(
-            platform.window_element(desktop, &[]).map(drop),
+            platform
+                .connecting()
+                .expect("an outpost\'s")
+                .window_element(desktop, &[])
+                .map(drop),
             Err(CallError::Refused)
         );
         // None was counted: none was made.

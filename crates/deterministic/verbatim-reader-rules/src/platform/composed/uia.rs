@@ -12,7 +12,9 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Apis, Platform, Runs, missed};
 use crate::answers::{self, Api};
-use crate::platform::{Access, Call, CallError, Condition, Read, TextLength, Value, element_key};
+use crate::platform::{
+    Access, Call, CallError, Condition, GoneBy, Read, TextLength, Value, Windows as _, element_key,
+};
 use crate::values::Asked;
 
 /// A property from an element's cache, its failure decoded once and opened by
@@ -47,16 +49,36 @@ fn uncached(property: UiaPropertyId, why: CachedFailure) -> CallError {
     }
 }
 
+/// The calls of an outpost's platform that reach a window by its handle, each a new
+/// connection to its application. Only [`Platform::connecting`] makes one, so that a
+/// step the listener runs too says what it does without.
+#[derive(Debug)]
+pub struct Connecting<'p, A: Apis>(&'p mut Platform<A>);
+
 #[expect(
     clippy::missing_errors_doc,
     reason = "every call fails alike, as `CallError` says"
 )]
-impl<A: Apis> Platform<A> {
-    /// The focused element, with `cache` cached.
+impl<A: Apis> Connecting<'_, A> {
+    /// The focused element, with `cache` cached: a new connection to the
+    /// application that has the focus.
     pub fn focused(&mut self, cache: &[UiaPropertyId]) -> Call<A::Element> {
-        let request = self.request(cache)?;
-        let read = self.api.focused(&request);
-        Self::uia(read)
+        let request = self.0.request(cache)?;
+        let read = self.0.api.focused(&request);
+        Platform::<A>::uia(read)
+    }
+
+    /// [`Self::window_element`] of a window that stands, [`CallError::Gone`] for one that
+    /// does not, with no connection.
+    pub(crate) fn standing_window_element(
+        &mut self,
+        window: WindowHandle,
+        cache: &[UiaPropertyId],
+    ) -> Call<A::Element> {
+        self.0
+            .window(window)?
+            .ok_or(CallError::Gone(GoneBy::Check))?;
+        self.window_element(window, cache)
     }
 
     /// A window's element, with `cache` cached: a new connection to its
@@ -66,18 +88,24 @@ impl<A: Apis> Platform<A> {
         window: WindowHandle,
         cache: &[UiaPropertyId],
     ) -> Call<A::Element> {
-        if self.runs == Runs::Listener {
-            // A defect, which an end-to-end run fails on; the call is still
-            // made.
-            log::defect!(
-                Category::Uia,
-                window = window.get(),
-                "the listener made a new connection to an application (ElementFromHandle)"
-            );
+        let request = self.0.request(cache)?;
+        let read = self.0.api.element_from_handle(&window, &request);
+        Platform::<A>::uia(read)
+    }
+}
+
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "every call fails alike, as `CallError` says"
+)]
+impl<A: Apis> Platform<A> {
+    /// Its calls that connect to an application anew, which an outpost's alone
+    /// has: `None` for the listener's.
+    pub const fn connecting(&mut self) -> Option<Connecting<'_, A>> {
+        match self.runs {
+            Runs::Outpost(_) => Some(Connecting(self)),
+            Runs::Listener => None,
         }
-        let request = self.request(cache)?;
-        let read = self.api.element_from_handle(&window, &request);
-        Self::uia(read)
     }
 
     /// The element again, with `cache` cached anew.

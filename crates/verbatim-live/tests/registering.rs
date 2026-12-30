@@ -111,6 +111,8 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
             .expect("a live read misses nothing")
             .expect("the desktop's window");
         let element = platform
+            .connecting()
+            .expect("an outpost\'s")
             .window_element(desktop, &[])
             .expect("the desktop's element");
         let root = lines(memory).last().expect("the element's answer").th;
@@ -131,6 +133,8 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
         let answered = answers.recv().expect("the registration's answer");
         // A stray, once the removal is made: its release follows it there.
         let stray = platform
+            .connecting()
+            .expect("an outpost\'s")
             .window_element(desktop, &[])
             .expect("the desktop's element");
         blocked();

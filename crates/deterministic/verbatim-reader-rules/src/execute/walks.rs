@@ -114,7 +114,7 @@ impl<P: Apis> Segment<'_, P> {
                 // NVDA's plain `Window` names no child
                 // (`NVDAObjects/__init__.py`, `activeChild`).
                 (Relative::Window(_), Relation::Names(_)) => Ok(None),
-                (Relative::Msaa(_), _) => break,
+                (Relative::Msaa(_) | Relative::Unheld(_), _) => break,
             };
             match given(moved, "a path's relation gives no node")?.flatten() {
                 Some(next) => (to, last) = (next, at),
@@ -134,6 +134,15 @@ impl<P: Apis> Segment<'_, P> {
             }
             Relative::Msaa(window) => {
                 return Ok(Done::PathFrom(ReaderPathAnswer::Msaa { at: last, window }));
+            }
+            // An object stands there, so the relation is not missed.
+            Relative::Unheld(window) => {
+                log::handled!(
+                    Category::Uia,
+                    ?window,
+                    "a path enters a window whose element the listener does not hold: it fails"
+                );
+                return Err(Unanswered::Failed(Failure::Call(AppFailure::Unreadable)));
             }
         };
         let mut met = WindowsMet::default();

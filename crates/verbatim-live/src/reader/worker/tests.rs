@@ -338,11 +338,23 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
         let platform =
             crate::reader::platform::worker(mta, runs, leased, recorder).expect("a platform");
         let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
-        drop(worker.platform.window_element(desktop, &NAME));
+        drop(
+            worker
+                .platform
+                .connecting()
+                .expect("an outpost\'s")
+                .window_element(desktop, &NAME),
+        );
         super::checkpoint(WorkerId::mint(1), root, Some(worker.checkpoint()), recorder);
         // A part is written between two jobs, so the read is the next one's.
         recorder.take(next);
-        drop(worker.platform.window_element(desktop, &NAME));
+        drop(
+            worker
+                .platform
+                .connecting()
+                .expect("an outpost\'s")
+                .window_element(desktop, &NAME),
+        );
         crate::reader::platform::end(worker.end()).leave();
         drop(lease);
     })
@@ -366,9 +378,15 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     let started = Rc::new(RefCell::new(world()));
     let mut replayed = Platform::new(turns(&started), runs);
     // The replay makes no checkpoint item, so it writes no part between them.
-    let _read = replayed.window_element(desktop, &NAME);
+    let _read = replayed
+        .connecting()
+        .expect("an outpost\'s")
+        .window_element(desktop, &NAME);
     assert!(started.borrow_mut().enter(thread, next));
-    let _read = replayed.window_element(desktop, &NAME);
+    let _read = replayed
+        .connecting()
+        .expect("an outpost\'s")
+        .window_element(desktop, &NAME);
     assert_eq!(judge.borrow().misses, Vec::<String>::new());
 
     let part = process
@@ -415,6 +433,10 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     .expect("a worker's part");
     world.borrow_mut().start_at(next);
     assert!(world.borrow_mut().enter(thread, next));
-    let _read = restored.platform.window_element(desktop, &NAME);
+    let _read = restored
+        .platform
+        .connecting()
+        .expect("an outpost\'s")
+        .window_element(desktop, &NAME);
     assert_eq!(judge.borrow().misses, Vec::<String>::new());
 }

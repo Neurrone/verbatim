@@ -38,6 +38,8 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
             .expect("a live read misses nothing")
             .expect("the desktop's window");
         let element = platform
+            .connecting()
+            .expect("an outpost\'s")
             .window_element(desktop, &[])
             .expect("the desktop's element");
         let mut shapes = Shapes::new();
