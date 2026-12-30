@@ -20,7 +20,7 @@ use verbatim_rule_matcher::Happened;
 use verbatim_rule_types::{EventRule, ModuleName, ProgramName, Rule, UiaPlainKind};
 
 use super::acceptance::{
-    Acceptance, Background, Requested, Why, WhyNot, accept_from_gone, should_accept,
+    Acceptance, Background, Requested, WhyNot, accept_from_gone, should_accept,
 };
 use super::named::Named;
 use super::reducer::{Decision, Defect, Dropped, Refusal, RuleSaw, Ruled};
@@ -311,8 +311,8 @@ pub(in crate::machinery) fn rules<'a>(
 
 impl Passed<'_> {
     /// Whether its window counts, with background progress bars reported as
-    /// `background` says: `Ok` has what a rule did, where one made it count, and `Err`
-    /// is why it does not.
+    /// `background` says: `Ok` has what a rule did, where it counts by that rule alone,
+    /// and `Err` is why it does not. A window that is gone counts by no rule.
     pub(in crate::machinery) fn accept(
         &self,
         background: Background,
@@ -331,27 +331,28 @@ impl Passed<'_> {
             | Of::Uia { .. } => {
                 let facts = self.event.window().facts();
                 let requested = Requested::default();
-                should_accept(event, facts, &self.matched, background, &requested)
+                should_accept(event, facts, background, &requested)
             }
         };
         match judged {
-            Acceptance::Accepted(Why::ByRule) => {
-                Ok(self.did(self.matched.allows_any_source, Ruled::AnySource))
-            }
             Acceptance::Accepted(_) => Ok(None),
             Acceptance::Refused(WhyNot::WindowGone) => Err(Decision::Dropped(Dropped::WindowGone)),
-            Acceptance::Refused(why) => Err(Decision::Refused(Refusal::Acceptance(why))),
+            Acceptance::Refused(why) => match self.matched.allows_any_source {
+                Some(rule) => Ok(Some(self.did(rule, Ruled::AnySource))),
+                None => Err(Decision::Refused(Refusal::Acceptance(why))),
+            },
         }
     }
 
     /// What a rule that lets it repeat the last focus did, if one does.
     pub(in crate::machinery) fn repeats(&self) -> Option<Decision> {
-        self.did(self.matched.allows_repeat, Ruled::Repeats)
+        let rule = self.matched.allows_repeat?;
+        Some(self.did(rule, Ruled::Repeats))
     }
 
-    /// That `rule`, if there is one, did `did` to it.
-    fn did(&self, rule: Option<RuleOn<'_>>, did: Ruled) -> Option<Decision> {
-        rule.map(|rule| Decision::ByRule(self.by.rule_on(rule, &self.event), did))
+    /// That `rule` did `did` to it.
+    fn did(&self, rule: RuleOn<'_>, did: Ruled) -> Decision {
+        Decision::ByRule(self.by.rule_on(rule, &self.event), did)
     }
 
     /// What it says came to the front, `None` for an event that is no foreground.

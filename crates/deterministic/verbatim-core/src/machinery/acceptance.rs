@@ -10,7 +10,6 @@ use verbatim_model::objects::WindowRelation;
 use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::window::{Topmost, WindowFacts};
 
-use super::gate::Matched;
 use super::named::Named;
 
 /// The class prefix of a Windows Runtime core window (536).
@@ -51,8 +50,6 @@ pub(crate) enum Why {
     /// Something asked for events of its name from its window's process
     /// and class (rule 2).
     Requested,
-    /// A module's rule takes it from any window (`allow-any-source`).
-    ByRule,
     /// A value change, with background progress bars reported (rule 3).
     BackgroundProgress,
     /// A menu end, switch end or desktop switch, from any window (rule 7).
@@ -140,12 +137,11 @@ impl Requested {
 /// Whether an event named `event`, `None` for a kind NVDA tests at no point
 /// ([`Named::tested`]), whose window has the facts `window`
 /// (`None` when it has none), is accepted, with background progress bars
-/// reported as `background` says and the events `requested` asked for, and the
-/// rules `matched` on it.
+/// reported as `background` says and the events `requested` asked for. A
+/// module's `allow-any-source` lifts a refusal of it ([`gate`](super::gate)).
 pub(super) fn should_accept(
     event: Option<Named>,
     window: Option<&WindowFacts>,
-    matched: &Matched<'_>,
     background: Background,
     requested: &Requested,
 ) -> Acceptance {
@@ -159,9 +155,6 @@ pub(super) fn should_accept(
     };
     if requested.has(event, facts) {
         return Accepted(Why::Requested);
-    }
-    if matched.allows_any_source.is_some() {
-        return Accepted(Why::ByRule);
     }
     let class = &facts.window.raw.class;
     match event.test() {
@@ -223,9 +216,7 @@ pub(super) fn accept_from_gone(event: Option<Named>) -> Acceptance {
 
 #[cfg(test)]
 mod tests {
-    use crate::machinery::gate::RuleOn;
     use crate::machinery::named::ChangedProperty;
-    use crate::machinery::rules::AtArrival;
     use verbatim_model::class::Class;
     use verbatim_model::objects::WindowRelation;
     use verbatim_model::window::ServingProcess;
@@ -234,13 +225,10 @@ mod tests {
     use verbatim_protocol::peer::fixtures::raw_window;
     use verbatim_protocol::peer::tell::{Changed, EVENT_KINDS, StateBy};
     use verbatim_protocol::peer::window::{Active, Facet, InFront, Topmost, WindowFacts};
-    use verbatim_rule_types::{
-        Event, EventAction, EventRule, ModuleName, MsaaKind, OneOrMore, Rule, RuleId,
-    };
 
     use super::{
-        Acceptance, Background, CORE_WINDOW_PREFIX, Matched, Named, Request, Requested, Why,
-        WhyNot, accept_from_gone, should_accept,
+        Acceptance, Background, CORE_WINDOW_PREFIX, Named, Request, Requested, Why, WhyNot,
+        accept_from_gone, should_accept,
     };
 
     const PROCESS: Pid = Pid::of::<40>();
@@ -304,13 +292,7 @@ mod tests {
         } else {
             Background::NotReported
         };
-        should_accept(
-            event.into(),
-            facts,
-            &Matched::default(),
-            background,
-            &Requested::default(),
-        )
+        should_accept(event.into(), facts, background, &Requested::default())
     }
 
     fn refused(event: Named, facts: &WindowFacts) -> bool {
@@ -330,7 +312,6 @@ mod tests {
         should_accept(
             Some(event),
             Some(facts),
-            &Matched::default(),
             Background::NotReported,
             &requested,
         )
@@ -646,48 +627,6 @@ mod tests {
         for event in [Named::MenuEnd, Named::SwitchEnd, Named::DesktopSwitch] {
             let gone = accept_from_gone(Some(event));
             assert_eq!(gone, Acceptance::Accepted(Why::AnyWindow), "{event:?}");
-        }
-    }
-
-    /// A module's `allow-any-source` lifts every test of where an event comes
-    /// from; a rule matched for another action lifts none.
-    #[test]
-    fn a_rule_takes_an_event_from_any_window() {
-        let focus = Event::Msaa(MsaaKind::Focus);
-        let rule = Rule {
-            id: RuleId::new("from-any".to_owned()).expect("a rule's name"),
-            rule: EventRule {
-                action: EventAction::AllowAnySource(OneOrMore::new([focus]).expect("one event")),
-                when: None,
-            },
-        };
-        let module = ModuleName::new("a-module").expect("a module's name");
-        let on = RuleOn {
-            module: &module,
-            rule: &rule,
-        };
-        let facts = background("Button");
-        let judged = |event, does| {
-            let mut matched = Matched::default();
-            matched.add(does, on);
-            let none = Requested::default();
-            should_accept(
-                Some(event),
-                Some(&facts),
-                &matched,
-                Background::NotReported,
-                &none,
-            )
-        };
-        for (event, refused) in [
-            (Named::GainFocus, WhyNot::Unrelated),
-            (Named::Hide, WhyNot::Never),
-            (Named::Show, WhyNot::Never),
-        ] {
-            let taken = judged(event, AtArrival::AllowsAnySource);
-            assert_eq!(taken, Acceptance::Accepted(Why::ByRule), "{event:?}");
-            let other = judged(event, AtArrival::AllowsRepeat);
-            assert_eq!(other, Acceptance::Refused(refused), "{event:?}");
         }
     }
 }

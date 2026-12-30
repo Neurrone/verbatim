@@ -242,7 +242,8 @@ fn the_listener_judges_a_refusal_by_what_it_has_of_the_event() {
 
 /// A rule takes an event of a window behind the one in front, of either interface,
 /// and a show, which is taken from no window without one. It takes no event that it
-/// does not match, and none that another rule refuses.
+/// does not match, and none that another rule refuses, and it is no reason of one that is
+/// taken without it.
 #[test]
 fn a_rule_takes_an_event_from_any_source() {
     const ALLOW: &str = "allow-any-source";
@@ -256,7 +257,7 @@ fn a_rule_takes_an_event_from_any_source() {
         facts.parent = Some(fixtures::raw_window("Bar"));
         facts
     };
-    let decided = |module: Module, tell: ListenerTell| {
+    let decided_from = |facts, module: Module, tell: ListenerTell| {
         let mut rig = Rig::listening_with(&[APP]);
         drain::msaa_focus_committed(&mut rig);
         let rules = begin_module(&mut rig, module);
@@ -264,10 +265,11 @@ fn a_rule_takes_an_event_from_any_source() {
         let tell = Box::new(tell);
         let did = rig.tells(FromListener::Event { rules, tell });
         if rig.pumped(did).all() == [drain::reads(&[9])] {
-            drop(rig.accepts([behind()]).all());
+            drop(rig.accepts([facts]).all());
         }
         rig.decided()
     };
+    let decided = |module, tell| decided_from(behind(), module, tell);
     let focus = || win(EventKind::MsaaFocus, msaa::client(1));
     let show = || win(EventKind::Show, msaa::client(0));
     let alert = || win(EventKind::Alert, msaa::client(0));
@@ -279,6 +281,16 @@ fn a_rule_takes_an_event_from_any_source() {
     };
     let (unrelated, never) = ("refused Acceptance(Unrelated)", "refused Acceptance(Never)");
     let raw = "raw-window-class = \"Grid\"";
+    let in_front = || {
+        let mut facts = behind();
+        let front = facts.foreground.as_mut().expect("a window in front");
+        front.window_is = WindowRelation::Under;
+        facts
+    };
+    let any = "backend = \"msaa\"\n[event-rules.match]\nkind = \"focus\"\nwindow-class = \"Grid\"";
+    let module = ruled("\"any\"", &[(ALLOW, any)], Origin::Installed);
+    let no_reason = decided_from(in_front(), module, focus());
+    assert_eq!(no_reason, [""; 0]);
     let cases: [(&dyn Fn() -> ListenerTell, _, _, _, _); 4] = [
         (&focus, "msaa", "focus", raw, unrelated),
         (&show, "msaa", "show", raw, never),
