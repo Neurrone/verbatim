@@ -8,12 +8,12 @@
 //! Core takes is not refused for a slow answer. A focus that overtakes the job
 //! meanwhile ends nothing here: who asked looks again once this has answered.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use verbatim_extension_rules::{EventWord, OnEvent};
 use verbatim_model::class;
 use verbatim_model::objects::{CHILDID_SELF, EventIds, objid};
-use verbatim_model::property::{Attribute, PropertyValue};
+use verbatim_model::property::PropertyValue;
 use verbatim_model::window::RawWindow;
 use verbatim_model::{Role, StateSet};
 use verbatim_protocol::peer::set::PropertyReads;
@@ -29,7 +29,7 @@ use verbatim_rule_types::{
 };
 
 use super::Generation;
-use super::request::{Asked, Learned, Told as Learnt, is_focused, property};
+use super::request::{Answered, Asked, Learned, Told as Learnt, is_focused, property};
 use super::source::{further, of_window, on_focus_read, waits_for_object};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
@@ -309,9 +309,17 @@ impl<'a> Rounds<'a> {
                 others.get(&of)
             }
         });
-        for request in Asked::requests(asked) {
+        let mut requests = VecDeque::from(Asked::requests(asked));
+        while let Some(request) = requests.pop_front() {
             match cx.ask_prepared(about.clone(), request).await {
-                Ok(all) => all.into_iter().for_each(|learned| self.learn(learned)),
+                Ok(all) => {
+                    for answered in all {
+                        match answered {
+                            Answered::Whole(learned) => self.learn(learned),
+                            Answered::Paused(rest) => requests.push_back(rest.request()),
+                        }
+                    }
+                }
                 Err(why) => {
                     cx.note(Decision::RulesUnjudged(why));
                     self.asking = Asking::Failed;
@@ -441,7 +449,10 @@ impl<'a> Rounds<'a> {
             Ask::Focus(flag) => Told::Focus(flag, Answer::Is(is_true)),
             // Only an MSAA object can have them.
             Ask::Attributes if matches!(api, NodeApi::Uia | NodeApi::Window) => return None,
-            Ask::Attributes => Told::Attributes(Answer::Is(attributes(value))),
+            Ask::Attributes => Told::Attributes(Answer::Is(match value {
+                Some(PropertyValue::Attributes(attributes)) => attributes.0.clone(),
+                _ => BTreeMap::new(),
+            })),
             Ask::UnwrappedWindowClass | Ask::ApplicationVersion | Ask::Presentation => return None,
         })
     }
@@ -461,18 +472,6 @@ impl<'a> Rounds<'a> {
         }
         further(window, ask)
     }
-}
-
-/// The texts among the attributes: one made of parts is no text to test.
-fn attributes(value: Option<&PropertyValue>) -> BTreeMap<String, String> {
-    let Some(PropertyValue::Attributes(attributes)) = value else {
-        return BTreeMap::new();
-    };
-    let texts = attributes.0.iter().filter_map(|(name, is)| match is {
-        Attribute::Text(text) => Some((name.clone(), text.clone())),
-        Attribute::Parts(_) => None,
-    });
-    texts.collect()
 }
 
 fn by_rule(module: &ModuleName, rule: &RuleId, does: EventWord) -> Decision {

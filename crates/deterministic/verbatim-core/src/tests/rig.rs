@@ -133,6 +133,8 @@ pub(super) struct Rig {
     pub(super) deadlines: Vec<Option<Time>>,
     /// Where the last walk up the tree asked for stops.
     pub(super) until: Option<String>,
+    /// The steps of the last request that has any, as Core wrote them.
+    pub(super) steps_asked: Vec<String>,
     /// The last walk down the tree asked: its subject and its walk.
     pub(super) descended: Option<String>,
     /// What the last walk up goes by, the node it ends at and its most nodes,
@@ -472,6 +474,7 @@ impl Rig {
             judged: None,
             deadlines: Vec::new(),
             until: None,
+            steps_asked: Vec::new(),
             descended: None,
             ends_at: None,
             verdicts: None,

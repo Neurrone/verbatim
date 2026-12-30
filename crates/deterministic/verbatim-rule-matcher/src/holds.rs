@@ -1,5 +1,6 @@
 //! Whether a match holds, fact by fact.
 
+use verbatim_model::property::Attribute;
 use verbatim_rule_types::{
     AttributeFact, AttributeTest, ClassFact, ClassStep, EventRuleFact, FocusTest, FurtherFact,
     Matcher, ModelName, NearFact, ObjectFact, OneOrMore, Origin, RenameFact, RuleFact, SetTest,
@@ -282,11 +283,17 @@ impl Holds<Subject> for ObjectFact {
                 Ask::Attributes,
                 |facts| facts.attributes.as_ref(),
                 |attributes| {
-                    let text = attributes.get(name);
-                    match test {
-                        AttributeTest::Text(tests) => text.is_some_and(|text| tests.passes(text)),
-                        AttributeTest::Missing => text.is_none(),
-                        AttributeTest::Blank => text.is_none_or(|text| is_blank(text)),
+                    let is = attributes.get(name);
+                    match (test, is) {
+                        (AttributeTest::Text(tests), Some(Attribute::Text(text))) => {
+                            tests.passes(text)
+                        }
+                        (AttributeTest::Blank, Some(Attribute::Text(text))) => is_blank(text),
+                        (AttributeTest::Missing | AttributeTest::Blank, None) => true,
+                        // One made of parts is there, and has no text to test.
+                        (AttributeTest::Text(_), Some(Attribute::Parts(_)) | None)
+                        | (AttributeTest::Missing, Some(_))
+                        | (AttributeTest::Blank, Some(Attribute::Parts(_))) => false,
                     }
                 },
             ),

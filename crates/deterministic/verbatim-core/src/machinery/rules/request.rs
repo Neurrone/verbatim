@@ -10,13 +10,14 @@ use verbatim_protocol::peer::batch::{MAX_STEPS, Malformed, Subject};
 use verbatim_protocol::peer::plan::{Answers, Asks as _, Handle, Plan, Prepared};
 use verbatim_protocol::peer::set::PropertyReads;
 use verbatim_protocol::peer::step::{
-    Ancestors, Choosing, Chosen, Found, PathAnswer, PathFrom, Read, ReadNode, Subtree, TreeEnd,
+    Ancestors, Choosing, Chosen, Found, PathAnswer, PathFrom, PausedTreeRef, Read, ReadNode,
+    ResumeTree, Subtree, TreeAnswer, TreeEnd,
 };
 use verbatim_protocol::peer::walk::{
     Budget, Depth, DepthAndPause, NamedChild, Pause, RawPath, Relation, StepMove,
 };
-use verbatim_protocol::peer::walk_answers::{CrossingWalkEnd, PauseWhy};
-use verbatim_protocol::peer::{Identity, Matcher, NodeApi, NodeRef, NonEmpty};
+use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
+use verbatim_protocol::peer::{Failure, Identity, Matcher, NodeApi, NodeRef, NonEmpty, StepFailed};
 use verbatim_rule_matcher::{Ask, ControlNumber, End, Many, NamedBy, Question, Questions, Way};
 use verbatim_rule_types::{
     ControlFlag, FocusFlag, MOST_CONTROLS_SEEN, Pattern, Text, window_facts,
@@ -35,6 +36,14 @@ pub(super) struct Asked {
     /// The facts asked of it, or of each control there.
     asks: Vec<Ask>,
     set: Vec<PropertyId>,
+}
+
+/// What became of one of those that its control answered.
+#[derive(Debug)]
+pub(super) enum Answered {
+    Whole(Learned),
+    /// Its walk paused before it had what was asked, and is to be resumed.
+    Paused(Rest),
 }
 
 /// What one of those had for an answer, with the facts it was asked for. One that
@@ -56,6 +65,42 @@ pub(super) enum Told {
     Named(NamedBy, Option<(Met, Option<Identity>)>),
     /// Several controls near it.
     Listed(Many, Vec<Met>, End),
+}
+
+/// The rest of a walk whose budget went on children that the reader left out, as it
+/// does one that is gone: those it answered are too few to say how many there are.
+#[derive(Debug)]
+pub(super) struct Rest {
+    of: ControlNumber,
+    asks: Vec<Ask>,
+    set: Vec<PropertyId>,
+    before: Before,
+    walk: PausedTreeRef<Chosen>,
+    budget: Budget,
+}
+
+impl Rest {
+    /// The request that walks on.
+    pub(super) fn request(self) -> Prepared<Vec<Answered>> {
+        let mut request = Request::default();
+        let walk = request.plan.add(ResumeTree::new(self.walk, self.budget));
+        request.steps.push(Step {
+            of: self.of,
+            asks: self.asks,
+            set: self.set,
+            answers: Awaited::Rest(self.before, walk),
+        });
+        request.prepared()
+    }
+}
+
+/// What a walk over children had before the part of it that is awaited.
+#[derive(Debug)]
+struct Before {
+    many: Many,
+    met: Vec<Met>,
+    /// The budgets of all its parts, with the awaited one's.
+    budget: u16,
 }
 
 /// A control that a request read.
@@ -122,7 +167,7 @@ impl Asked {
     }
 
     /// The requests that ask `all` of them, each of as many steps as one may have.
-    pub(super) fn requests(all: Vec<Self>) -> Vec<Prepared<Vec<Learned>>> {
+    pub(super) fn requests(all: Vec<Self>) -> Vec<Prepared<Vec<Answered>>> {
         let mut requests = Vec::new();
         let mut request = Request::default();
         for asked in all {
@@ -166,7 +211,8 @@ enum Awaited {
         parent: Handle<PathFrom<()>>,
     },
     Ancestors(Handle<Choosing<Ancestors<Chosen>>>),
-    Children(Many, Handle<Choosing<Subtree<Chosen>>>),
+    Children(Before, Handle<Choosing<Subtree<Chosen>>>),
+    Rest(Before, Handle<ResumeTree<Chosen>>),
 }
 
 impl Request {
@@ -216,15 +262,20 @@ impl Request {
             Some(Way::Many(
                 many @ (Many::Children | Many::ChildrenToActive | Many::ChildrenPast(_)),
             )) => {
-                let (levels, budget) = children(many);
+                let (levels, most) = children(many);
                 let walk = Subtree {
                     start: start(),
                     enter: None,
                     levels,
-                    budget,
+                    budget: budget(most),
                     set: PhantomData,
                 };
-                Awaited::Children(many, plan.add(Choosing::new(walk, chosen)))
+                let before = Before {
+                    many,
+                    met: Vec::new(),
+                    budget: most,
+                };
+                Awaited::Children(before, plan.add(Choosing::new(walk, chosen)))
             }
         };
         self.steps.push(Step {
@@ -235,10 +286,10 @@ impl Request {
         });
     }
 
-    fn prepared(self) -> Prepared<Vec<Learned>> {
+    fn prepared(self) -> Prepared<Vec<Answered>> {
         let Self { plan, steps, .. } = self;
         plan.prepare().parsed(move |mut answers| {
-            let mut learned = Vec::new();
+            let mut answered = Vec::new();
             for step in steps {
                 let Step {
                     of,
@@ -246,20 +297,89 @@ impl Request {
                     set,
                     answers: awaited,
                 } = step;
-                if let Some(told) = awaited.told(&mut answers, &set)? {
-                    learned.push(Learned { of, asks, told });
-                }
+                answered.extend(match awaited.told(&mut answers, &set)? {
+                    None => None,
+                    Some(Part::Told(told)) => Some(Answered::Whole(Learned { of, asks, told })),
+                    Some(Part::Paused(before, walk, budget)) => Some(Answered::Paused(Rest {
+                        of,
+                        asks,
+                        set,
+                        before,
+                        walk,
+                        budget,
+                    })),
+                });
             }
-            Ok(learned)
+            Ok(answered)
         })
+    }
+}
+
+/// What one part of an answer came to.
+enum Part {
+    Told(Told),
+    /// The walk is to go on for this budget, after what it had.
+    Paused(Before, PausedTreeRef<Chosen>, Budget),
+}
+
+impl Before {
+    /// What the walk came to with the part `tree`. A list that could not be read,
+    /// though its control answers, has none that a rule finds; `None` where the
+    /// control had no answer.
+    fn with(
+        mut self,
+        tree: Result<TreeAnswer<Chosen>, StepFailed>,
+        set: &[PropertyId],
+    ) -> Result<Option<Part>, Malformed> {
+        let tree = match tree {
+            Ok(tree) => tree,
+            Err(StepFailed::Failed(Failure::Call(_))) => {
+                return Ok(Some(self.ends(End::Unread)));
+            }
+            Err(StepFailed::Failed(_) | StepFailed::NotThere | StepFailed::Refused(_)) => {
+                return Ok(None);
+            }
+        };
+        for branch in tree.nodes {
+            self.met.push(Met::of(branch.node, set)?);
+        }
+        Ok(Some(match tree.end {
+            TreeEnd::Done => self.ends(End::Whole),
+            TreeEnd::Stopped(_) => self.ends(End::Unread),
+            // Its reader lets a walk go as this drops it.
+            TreeEnd::Paused { why: _, walk } => match self.more() {
+                Some(more) => {
+                    self.budget = self.budget.saturating_add(more);
+                    Part::Paused(self, walk, budget(more))
+                }
+                None => self.ends(End::More),
+            },
+        }))
+    }
+
+    fn ends(self, end: End) -> Part {
+        Part::Told(Told::Listed(self.many, self.met, end))
+    }
+
+    /// The budget to go on for, `None` once what it has is enough or it may see no
+    /// more: as many again as were asked for, so that a long list takes few requests.
+    fn more(&self) -> Option<u16> {
+        let Many::ChildrenPast(count) = self.many else {
+            return None;
+        };
+        let left = MOST_CONTROLS_SEEN.saturating_sub(self.budget);
+        let is_enough = self.met.len() > usize::from(count.get());
+        (!is_enough && left > 0).then(|| self.budget.min(left))
     }
 }
 
 impl Awaited {
     /// The answer among `answers`, `None` where the control had none, whatever the
     /// reason, since a rule tells no two of them apart.
-    fn told(self, answers: &mut Answers, set: &[PropertyId]) -> Result<Option<Told>, Malformed> {
-        Ok(match self {
+    fn told(self, answers: &mut Answers, set: &[PropertyId]) -> Result<Option<Part>, Malformed> {
+        let told = match self {
+            Self::Children(before, step) => return before.with(answers.get(step), set),
+            Self::Rest(before, step) => return before.with(answers.get(step), set),
             Self::Own(step) => match answers.get(step).ok() {
                 Some(found) => Some(Told::Own(Met::of(found, set)?)),
                 None => None,
@@ -295,37 +415,17 @@ impl Awaited {
                 }
                 None => None,
             },
-            Self::Children(many, step) => match answers.get(step).ok() {
-                Some(tree) => {
-                    let end = match tree.end {
-                        TreeEnd::Done => End::Whole,
-                        // Its reader lets the walk go as this drops it.
-                        TreeEnd::Paused {
-                            why: PauseWhy::Matched | PauseWhy::Budget,
-                            walk: _,
-                        } => End::More,
-                        TreeEnd::Stopped(_) => End::Unread,
-                    };
-                    let met = tree.nodes.into_iter();
-                    let met = met.map(|branch| Met::of(branch.node, set));
-                    let met = met.collect::<Result<_, _>>()?;
-                    Some(Told::Listed(many, met, end))
-                }
-                None => None,
-            },
-        })
+        };
+        Ok(told.map(Part::Told))
     }
 }
 
 /// How far a walk over the children goes for `many`: past none that is not needed,
-/// and over no more than a rule may see. A bound that could not be made is left out,
+/// and over no more than a rule may see. A pause that could not be made is left out,
 /// since the whole list answers a shorter one too.
-fn children(many: Many) -> (DepthAndPause, Budget) {
+fn children(many: Many) -> (DepthAndPause, u16) {
     const CHILDREN: Depth = Depth::of::<1>();
-    let whole = (
-        DepthAndPause::down_to(CHILDREN),
-        Budget::of::<MOST_CONTROLS_SEEN>(),
-    );
+    let whole = (DepthAndPause::down_to(CHILDREN), MOST_CONTROLS_SEEN);
     match many {
         Many::Ancestors | Many::Children => whole,
         Many::ChildrenToActive => {
@@ -340,11 +440,13 @@ fn children(many: Many) -> (DepthAndPause, Budget) {
             let levels = DepthAndPause::new(Some(CHILDREN), Some(pause));
             (levels.unwrap_or(whole.0), whole.1)
         }
-        Many::ChildrenPast(count) => {
-            let budget = Budget::try_from(count.get().saturating_add(1));
-            (whole.0, budget.unwrap_or(whole.1))
-        }
+        Many::ChildrenPast(count) => (whole.0, count.get().saturating_add(1)),
     }
+}
+
+/// A budget of `most` children, which is always one that a request may name.
+fn budget(most: u16) -> Budget {
+    Budget::try_from(most).unwrap_or(Budget::of::<MOST_CONTROLS_SEEN>())
 }
 
 /// Whether `reads`, of a walk that asked for the states, say that the control is

@@ -391,6 +391,7 @@ impl Rig {
             asked.into_iter().any(|it| alone.contains(&it.id()))
         };
         self.focus_reads_of = steps.iter().map(of_focus).collect();
+        self.steps_asked = steps.iter().map(|step| format!("{step:?}")).collect();
         for step in steps {
             if matches!(step, Op::Ancestors(_) | Op::Subtree(_) | Op::Resume(_)) {
                 self.verdicts = Some(format!("{:?}", batch.verdicts()));

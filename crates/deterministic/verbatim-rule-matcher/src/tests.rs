@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use verbatim_model::objects::objid;
+use verbatim_model::property::Attribute;
 use verbatim_model::{Backend, ProgramVersion, Role, State};
 use verbatim_rule_types::{
     ChildCount, ControlFlag, FocusFlag, MsaaKind, OneStep, Property, SpokenText, Text, UiaPlainKind,
@@ -163,7 +164,11 @@ fn missing_empty_unreadable_and_open_are_four_things() {
 #[test]
 fn a_missing_attribute_passes_no_test_of_its_text() {
     let mut told = table();
-    let attributes = [("tag".to_owned(), "p".to_owned())];
+    let parts = [("a".to_owned(), "b".to_owned())];
+    let attributes = [
+        ("tag".to_owned(), Attribute::Text("p".to_owned())),
+        ("formula".to_owned(), Attribute::Parts(parts.into())),
+    ];
     told.tell(OWN, Told::Attributes(Answer::Is(attributes.into())));
     let mut unreadable = table();
     unreadable.tell(OWN, Told::Attributes(Answer::Unreadable));
@@ -173,6 +178,9 @@ fn a_missing_attribute_passes_no_test_of_its_text() {
         ("attributes.level.missing = true", true, false),
         ("attributes.level.blank = true", true, false),
         ("attributes.tag.missing = false", true, true),
+        ("attributes.formula = \"b\"", false, false),
+        ("attributes.formula.missing = true", false, false),
+        ("attributes.formula.blank = true", false, false),
     ] {
         assert_eq!(matched(&told, test) == Outcome::Matched(()), is, "{test}");
         let unreadable = matched(&unreadable, test) == Outcome::Matched(());
@@ -545,6 +553,9 @@ fn children_are_counted_no_further_than_needed() {
         table.list(OWN, past, found, End::Unread);
         assert_eq!(matched(&table, &rule(count)), Outcome::Not);
     }
+    // As many as a rule may look at, of which the reader left some out.
+    let short = list_of(2, End::More);
+    assert_eq!(matched(&short, &rule(2)), Outcome::OverLimit);
     // Only the first of a thousand is looked at.
     let table = list_of(1000, End::More);
     let first = format!("{}\nchild.role = \"button\"", rule(0));

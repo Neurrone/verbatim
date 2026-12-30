@@ -5,6 +5,7 @@ use super::super::{APP, drain, inputs, msaa, rig, startup};
 use super::*;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::property::{Attribute, Attributes};
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::walk_answers::{
     PauseWhy, PausedTree, ReaderCrossingWalkEnd, ReaderPathAnswer, ReaderTreeAnswer, ReaderTreeEnd,
@@ -448,6 +449,30 @@ fn a_ui_automation_focus_may_repeat_by_a_rule() {
     }
 }
 
+/// An attribute made of parts, as the formula of a cell is, is there, though it has no
+/// text to test.
+#[test]
+fn an_attribute_made_of_parts_is_there() {
+    let on = "role = \"document\"\nattributes.formula.missing = false";
+    let parts = Attribute::Parts([("a".to_owned(), "b".to_owned())].into());
+    for (attributes, taken, lines) in [
+        (vec![("formula".to_owned(), parts)], &[][..], &REFUSED[..]),
+        (Vec::new(), &TAKEN, &[]),
+    ] {
+        let (mut rig, did) = tried(&[("refuse", on)], Role::Document, true);
+        assert_eq!(did, ["ask 40 Read"]);
+        let attributes = Attributes(attributes.into_iter().collect());
+        let told = inputs::has(
+            PropertyId::Ia2Attributes,
+            PropertyValue::Attributes(attributes),
+        );
+        let read = fixtures::node_read(21, 9, PropertyReads(vec![told]));
+        let read = msaa::ia2(read, Some(OBJECT), 7);
+        assert_eq!(msaa::answers(&mut rig, vec![Done::Read(read)]).all(), taken);
+        assert_eq!(rig.decided(), lines);
+    }
+}
+
 /// The control at the client's child `child` of the node number `number`, as a rule's
 /// walk reads its `states`, beside that it is focusable.
 fn near(number: u64, child: i32, states: &[State]) -> NodeRead {
@@ -468,13 +493,22 @@ fn bare(mut read: NodeRead) -> NodeRead {
 
 /// The answer of a walk over children that read `nodes`.
 fn children(nodes: Vec<NodeRead>, end: ReaderTreeEnd<PausedTree>) -> StepOutcome {
+    StepOutcome::Done(Done::Subtree(tree(nodes, end)))
+}
+
+/// The answer of such a walk that went on.
+fn further(nodes: Vec<NodeRead>, end: ReaderTreeEnd<PausedTree>) -> StepOutcome {
+    StepOutcome::Done(Done::Resume(tree(nodes, end)))
+}
+
+fn tree(nodes: Vec<NodeRead>, end: ReaderTreeEnd<PausedTree>) -> SubtreeAnswer {
     let nodes = nodes.into_iter();
     let nodes = nodes.map(|node| TreeNode { node, parent: None });
-    StepOutcome::Done(Done::Subtree(SubtreeAnswer::Tree(ReaderTreeAnswer {
+    SubtreeAnswer::Tree(ReaderTreeAnswer {
         nodes: nodes.collect(),
         probes: Vec::new(),
         end,
-    })))
+    })
 }
 
 fn paused(why: PauseWhy) -> ReaderTreeEnd<PausedTree> {
@@ -610,6 +644,116 @@ fn children_are_looked_at_and_counted_to_the_end_of_their_list() {
             "{case}"
         );
     }
+}
+
+/// A child that the reader leaves out takes of a walk's budget, so a count whose
+/// walk paused with too few children walks on, over no more than a rule may see.
+#[test]
+fn a_count_walks_on_past_children_left_out() {
+    let none = || Vec::new();
+    let one = || vec![bare(near(30, 30, &[]))];
+    let other = || vec![bare(near(31, 31, &[]))];
+    let budget = || paused(PauseWhy::Budget);
+    let whole = || ReaderTreeEnd::Done;
+    for (on, rest, is_refused) in [
+        ("child-count = 1", vec![further(none(), whole())], true),
+        ("child-count = 1", vec![further(other(), whole())], false),
+        (
+            "not.child-count = 1",
+            vec![further(other(), budget())],
+            true,
+        ),
+        (
+            "child-count = 1",
+            vec![further(none(), budget()), further(none(), whole())],
+            true,
+        ),
+        ("child-count = 1", vec![failed()], false),
+    ] {
+        let case = format!("{on} {rest:?}");
+        let mut asked = vec![("Subtree", vec![children(one(), budget())])];
+        asked.extend(rest.into_iter().map(|part| ("Resume", vec![part])));
+        assert_eq!(refuses(on, asked), is_refused, "{case}");
+    }
+    let on = "role = \"button\"\nnot.child-count = 0";
+    let (mut rig, mut did) = tried(&[("refuse", on)], Role::Button, true);
+    let mut part = children(none(), budget());
+    let mut budgets = Vec::new();
+    while did != TAKEN && budgets.len() < 20 {
+        let [step] = &*rig.steps_asked else {
+            panic!("{:?}", rig.steps_asked);
+        };
+        let (_, most) = step.split_once("budget: Budget(").expect("a budget");
+        let (most, _) = most.split_once(')').expect("a number");
+        budgets.push(most.parse::<u16>().expect("a number"));
+        let part = std::mem::replace(&mut part, further(none(), budget()));
+        did = rig.answer(APP, inputs::answered(vec![part])).all();
+    }
+    assert_eq!(budgets, [1, 1, 2, 4, 8, 16, 32, 64, 128, 256, 488]);
+    assert_eq!(rig.decided(), [""; 0]);
+}
+
+/// The answer of a step whose call failed, of a control that is still there.
+fn failed() -> StepOutcome {
+    StepOutcome::Failed(inputs::TIMED_OUT)
+}
+
+/// Children that could not be read, of a control that answers, are none that a rule
+/// finds, and have no number; those of a control that is gone say nothing.
+#[test]
+fn children_that_fail_to_be_read_are_none_that_a_rule_finds() {
+    use verbatim_protocol::peer::batch::Missing;
+    const NAMES: &str = "PathFrom PathFrom PathFrom PathFrom";
+    let names = || (NAMES, (0..4).map(|_| path(None)).collect());
+    let gone = || StepOutcome::NotThere(Missing::Object);
+    for (on, answer, is_refused) in [
+        ("active-child.missing = true", failed(), true),
+        ("active-child.missing = false", failed(), false),
+        ("active-child.missing = true", gone(), false),
+    ] {
+        let case = format!("{on} {answer:?}");
+        let asked = vec![names(), ("Subtree", vec![answer])];
+        assert_eq!(refuses(on, asked), is_refused, "{case}");
+    }
+    let count = vec![("Subtree", vec![failed()])];
+    assert!(!refuses("child-count = 0", count));
+}
+
+/// A walk goes no further than its rule needs, and the child that a control names is
+/// asked for with its own parent.
+#[test]
+fn what_is_asked_of_children_is_what_a_rule_needs() {
+    let asked = |on: &str| {
+        let on = &format!("role = \"button\"\n{on}");
+        tried(&[("refuse", on)], Role::Button, true).0
+    };
+    let has = |step: &str, parts: &[&str]| {
+        for part in parts {
+            assert!(step.contains(part), "{part} in {step}");
+        }
+    };
+    let rig = asked("child-count = 2");
+    has(&rig.steps_asked[0], &["pause: None", "budget: Budget(3)"]);
+    let rig = asked("child.states = \"busy\"");
+    has(
+        &rig.steps_asked[0],
+        &["pause: None", "budget: Budget(1000)"],
+    );
+    let mut rig = asked("active-child.missing = false");
+    let path_of = |steps: &str| format!("path: RawPath([{steps}])");
+    for (step, steps) in rig.steps_asked.iter().zip([
+        "Names(Focused)",
+        "Names(Focused), Move(Parent)",
+        "Names(Selected)",
+        "Names(Selected), Move(Parent)",
+    ]) {
+        has(step, &[&path_of(steps)]);
+    }
+    let names: Vec<_> = (0..4).map(|_| path(None)).collect();
+    let did = rig.answer(APP, inputs::answered(names));
+    assert_eq!(did, ["ask 40 Subtree"]);
+    let pause = "at: Any(NonEmpty { first: HasState(Focused), rest: [HasState(Selected)] })";
+    has(&rig.steps_asked[0], &[pause, "budget: Budget(1000)"]);
 }
 
 /// The active child is the one the control names as focused, else as selected, if that

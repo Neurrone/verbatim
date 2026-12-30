@@ -336,7 +336,12 @@ impl<'a> Judging<'a> {
                 return Truth::OverLimit;
             }
         }
-        Truth::of(list.end == End::Whole && list.controls.len() == count)
+        match list.end {
+            // Those left out of it were as many as a rule may look at.
+            End::More if list.controls.len() <= count => Truth::OverLimit,
+            End::Whole => Truth::of(list.controls.len() == count),
+            End::More | End::Unread => Truth::No,
+        }
     }
 
     /// The control an action names by `path`: what the match found there, if

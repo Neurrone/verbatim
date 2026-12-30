@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 use verbatim_extension_rules::Module;
+use verbatim_model::property::Attribute;
 use verbatim_model::{ProgramVersion, Role, State, StateSet};
 use verbatim_rule_matcher::{
     Answer, Ask, Class, ControlNumber, End, Happened, Judge, Many, NamedBy, NamedChild, Outcome,
@@ -509,7 +510,9 @@ impl Words {
                     texts().map(move |text| BTreeMap::from([(name.clone(), text)]))
                 }));
                 each.extend([self.attributes.clone(), BTreeMap::new()]);
+                let texts = |(name, text)| (name, Attribute::Text(text));
                 each.into_iter()
+                    .map(|each| each.into_iter().map(texts).collect())
                     .map(|each| Told::Attributes(Answer::Is(each)))
                     .collect()
             }

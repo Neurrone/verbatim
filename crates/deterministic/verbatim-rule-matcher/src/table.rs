@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use verbatim_model::property::Attribute;
 use verbatim_model::{Role, StateSet};
 use verbatim_rule_types::{
     ControlFlag, ControlType, FocusFlag, OneStep, Pattern, Presentation, Text, window_facts,
@@ -142,7 +143,7 @@ window_facts! { facts! { facts {
     /// UI Automation's type of it.
     ControlType, control_type: ControlType, Own;
     /// Its `IAccessible2` attributes, by their names.
-    Attributes, attributes: BTreeMap<String, String>, Own;
+    Attributes, attributes: BTreeMap<String, Attribute>, Own;
 } keyed {
     /// One of its texts.
     Text(_: Text), texts: Option<String>, false;
