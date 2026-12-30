@@ -68,13 +68,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             ShellAct::EndChild { generation, why } => self.end_process(generation, why),
             ShellAct::Watch(run) => self.watch_run(run, by),
             ShellAct::Gui(told) => {
-                let too_late = told_too_late(&told);
-                match self.devices.tell_gui(told) {
-                    MenuPosted::Taken => {}
-                    MenuPosted::Ended => {
-                        verbatim_log::handled!(Category::Processes, "{too_late}");
-                    }
-                }
+                // Nobody waits for whether it was taken.
+                let _ = tell_gui(&mut self.devices, told);
             }
             ShellAct::Save(save) => {
                 let (settings, keep) = save.into_parts();
@@ -197,7 +192,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     }
 
     fn open_menu(&mut self, reply: Responder) {
-        let posted = self.devices.tell_gui(ToGui::Menu(MenuAt::Pointer));
+        let posted = tell_gui(&mut self.devices, ToGui::Menu(MenuAt::Pointer));
         crate::control::answer_open_menu(reply, posted);
     }
 
@@ -293,6 +288,17 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             ),
         }
     }
+}
+
+/// Tells the GUI `told`, logged where the GUI had ended: whether it was taken.
+fn tell_gui(devices: &mut impl Devices, told: ToGui) -> MenuPosted {
+    let too_late = told_too_late(&told);
+    let posted = devices.tell_gui(told);
+    match posted {
+        MenuPosted::Taken => {}
+        MenuPosted::Ended => verbatim_log::handled!(Category::Processes, "{too_late}"),
+    }
+    posted
 }
 
 fn log_stop(stop: Stop) {

@@ -647,13 +647,17 @@ fn open_menu_pops_the_menu_at_the_pointer_and_is_answered_ok() {
 }
 
 /// `OpenMenu` once the GUI's loop has ended is answered with the error
-/// saying so.
+/// saying so, and the log says so too.
 #[test]
 fn open_menu_after_the_gui_has_ended_is_answered_with_an_error() {
     let (mut shell, pipe) = shell();
     let reducer = reducer();
     let client = ask(&pipe, Request::OpenMenu);
-    assert!(taken(&mut shell, &reducer).is_empty());
+    let (effects, lines) = logged(|| taken(&mut shell, &reducer));
+    assert!(effects.is_empty());
+    let too_late = crate::menu::told_too_late(&ToGui::Menu(MenuAt::Pointer));
+    let said = lines.iter().filter(|line| line.message == too_late);
+    assert_eq!(said.count(), 1, "{lines:?}");
     let Frame::Error { message, .. } = client.join().expect("the client") else {
         panic!("an error");
     };

@@ -5,8 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use verbatim_config::dialog::{Notice, ToDialog};
-use verbatim_config::gui::ToGui;
+use verbatim_config::dialog::Notice;
 use verbatim_recording::line::{Kind, Sent};
 use verbatim_recording::load::Folder;
 use verbatim_windows_calls::api::route::Route;
@@ -74,14 +73,9 @@ fn told(whole: &Folder) -> Vec<Notice> {
     let lines = whole.logs.iter().flat_map(|log| &log.lines);
     let told = lines.filter_map(|line| match &line.line.kind {
         Kind::Send(Sent::Hand { route, item }) if *route == Route::CoreToGui => {
-            let mut act: serde_json::Value = serde_json::from_str(item.text()).expect("an act");
-            match serde_json::from_value(act["Gui"].take()).expect("what the GUI is told") {
-                ToGui::Dialog(told) => match *told {
-                    ToDialog::Notice(notice) => Some(notice),
-                    ToDialog::Show { .. } | ToDialog::Answer { .. } => None,
-                },
-                ToGui::Menu(_) => None,
-            }
+            let act: serde_json::Value = serde_json::from_str(item.text()).expect("an act");
+            let notice = act.pointer("/Gui/Dialog/Notice")?;
+            Some(serde_json::from_value(notice.clone()).expect("a notice"))
         }
         _ => None,
     });

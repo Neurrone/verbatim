@@ -3,13 +3,13 @@
 //! [`MenuEnded`], which a recorded call of Core's shell answers, so it is declared below
 //! the crate of those calls, which an edit of a setting then does not rebuild.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 pub use verbatim_model::MenuEnded;
 
 use crate::dialog::ToDialog;
 
 /// What Core tells the GUI's thread.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum ToGui {
     /// Pop Verbatim's menu, here.
     Menu(MenuAt),
@@ -25,7 +25,7 @@ impl From<ToDialog> for ToGui {
 
 /// Where the menu pops: NVDA's two ways (`gui/__init__.py` 202 to 207 and 763 to
 /// 775).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MenuAt {
     /// At the desktop's centre: the pointer is moved there first, and the menu
