@@ -1,6 +1,10 @@
 //! Sets of properties fixed at compile time: what a read asks, and the one
 //! type its answer parses into (ADR 0007, "The rewrite", "How the source is organized").
 
+use std::fmt;
+use std::marker::PhantomData;
+
+use super::identity::Identity;
 use super::properties::{NodeApi, ReadSet};
 use super::reference::NodeRef;
 
@@ -20,15 +24,58 @@ pub trait PropertySet: Sized + Send + 'static {
     /// [`SetMismatch`] unless `values` answer every property of the set
     /// once, with a value of its type, and nothing else.
     fn parse(values: PropertyReads) -> Result<Self, SetMismatch>;
+}
+
+/// What a step reads each node it answers as: a [`PropertySet`], or
+/// [`Chosen`](super::step::Chosen).
+pub trait ReadAs: Sized + Send + 'static {
+    /// What says which properties are read. The step holds it, and its answer is
+    /// parsed by the same.
+    type Asked: Clone + fmt::Debug + Send + 'static;
+
+    /// The properties asked of a node, with those of its identity.
+    fn properties(asked: &Self::Asked) -> Vec<PropertyId>;
 
     /// The answer of a node of `api`, whose `values` are those that such a node
     /// is asked: one its API has no read for is none to the set.
     ///
     /// # Errors
     ///
-    /// As [`parse`](Self::parse).
-    fn of_node(api: NodeApi, values: PropertyReads) -> Result<Self, SetMismatch> {
-        Self::parse(of_node(Self::PROPERTIES, api, values)?)
+    /// [`SetMismatch`] unless `values` answer each of the others once, with a
+    /// value of its type, and nothing else.
+    fn of_node(
+        asked: &Self::Asked,
+        api: NodeApi,
+        values: PropertyReads,
+    ) -> Result<Self, SetMismatch>;
+}
+
+/// Its type alone says what is read.
+impl<S: PropertySet> ReadAs for S {
+    type Asked = PhantomData<fn() -> S>;
+
+    fn properties(_asked: &Self::Asked) -> Vec<PropertyId> {
+        [S::PROPERTIES, identity_asked(S::PROPERTIES)].concat()
+    }
+
+    fn of_node(
+        _asked: &Self::Asked,
+        api: NodeApi,
+        values: PropertyReads,
+    ) -> Result<Self, SetMismatch> {
+        S::parse(of_node(S::PROPERTIES, api, values)?)
+    }
+}
+
+/// The properties of a node's identity asked beside `set`. A window asked its
+/// provider alone is told by its address: an `IAccessible2` object's unique id
+/// needs that object, whose fetch from another process takes longer than the
+/// probe does.
+fn identity_asked(set: &[PropertyId]) -> &'static [PropertyId] {
+    if set == [PropertyId::UiaProvider] {
+        &[PropertyId::RuntimeId, PropertyId::MsaaAddress]
+    } else {
+        &Identity::PROPERTIES
     }
 }
 

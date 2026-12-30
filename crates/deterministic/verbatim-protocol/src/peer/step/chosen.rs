@@ -1,140 +1,57 @@
 //! A read whose set of properties is chosen as the program runs, as the rules of
-//! extensions choose what is asked of a control: every value in an answer names
-//! its own property, so the set need not be known where the answer is parsed.
+//! extensions choose what is asked of a control.
+
+use std::collections::BTreeSet;
 
 use verbatim_model::property::PropertyId;
 
-use super::sealed::Sealed;
-use super::{Ancestors, GivesNodes, PathFrom, ReadNode, Step, Subtree, asked};
-use crate::peer::batch::{self, BatchStep, Done, Malformed, Op};
-use crate::peer::properties::{NodeApi, ReadSet};
+use super::Read;
+use crate::peer::batch;
+use crate::peer::identity::Identity;
+use crate::peer::properties::NodeApi;
 use crate::peer::read::{PropertyReads, SetMismatch};
-use crate::peer::reference::{Holding, NodeRef};
-use crate::peer::set::{PropertySet, of_node};
-use crate::peer::walk::{self, NodeReads, WalkOrder};
+use crate::peer::reference::NodeRef;
+use crate::peer::set::{ReadAs, of_node};
 
-/// What was read of a set chosen as the program runs. Nothing of it was checked
-/// yet, so only [`Self::answers`] gives it.
+/// What a node answered of a set chosen as the program runs, which each step that
+/// reads one holds.
 #[derive(Debug)]
 pub struct Chosen(PropertyReads);
 
 impl Chosen {
-    /// What a node of `api` answered of `set`, the one that was asked of it, in
-    /// its order: none for a property its API has no read for.
-    ///
-    /// # Errors
-    ///
-    /// [`Malformed`] unless each of the others was answered once, with a value of
-    /// its type, and nothing else was.
-    pub fn answers(self, set: &[PropertyId], api: NodeApi) -> Result<PropertyReads, Malformed> {
-        of_node(set, api, self.0).map_err(|_mismatch| Malformed::Properties)
-    }
-}
-
-/// It names no property, since those are the step's: [`Choosing`] adds them.
-impl PropertySet for Chosen {
-    const PROPERTIES: &'static [PropertyId] = &[];
-
-    fn parse(values: PropertyReads) -> Result<Self, SetMismatch> {
-        Ok(Self(values))
-    }
-
-    fn of_node(_api: NodeApi, values: PropertyReads) -> Result<Self, SetMismatch> {
-        Self::parse(values)
-    }
-}
-
-/// The step `S` of [`Chosen`], reading a set of each node it answers.
-#[derive(Debug)]
-pub struct Choosing<S> {
-    step: S,
-    set: Vec<PropertyId>,
-}
-
-impl<S: ReadsChosen> Choosing<S> {
-    /// `step`, reading `set`.
+    /// The answers, in the set's order: none for a property that the node's API has
+    /// no read for.
     #[must_use]
-    pub const fn new(step: S, set: Vec<PropertyId>) -> Self {
-        Self { step, set }
+    pub fn into_reads(self) -> PropertyReads {
+        self.0
     }
 }
 
-/// A step that answers nodes, each read as [`Chosen`].
-pub trait ReadsChosen: Step {
-    /// The step as it travels, reading `set` of each node.
-    fn reading(self, set: ReadSet<NodeRef>, when: Option<Self::Condition>) -> Op;
-}
+impl ReadAs for Chosen {
+    type Asked = BTreeSet<PropertyId>;
 
-impl<S> Sealed for Choosing<S> {}
-
-impl GivesNodes for Choosing<ReadNode<Chosen>> {
-    type Node = NodeRef;
-}
-
-impl<S: ReadsChosen> Step for Choosing<S> {
-    type Answer = S::Answer;
-    type Condition = S::Condition;
-
-    fn places(&self) -> usize {
-        self.step.places()
+    fn properties(set: &Self::Asked) -> Vec<PropertyId> {
+        Identity::PROPERTIES.iter().chain(set).copied().collect()
     }
 
-    fn op(self, when: Option<Self::Condition>) -> Op {
-        let set = asked::<Chosen>().with(&ReadSet::<NodeRef>::of(&self.set));
-        self.step.reading(set, when)
-    }
-
-    fn parse(done: Done, places: usize, by: &mut Holding<'_>) -> Result<S::Answer, Malformed> {
-        S::parse(done, places, by)
+    fn of_node(
+        set: &Self::Asked,
+        api: NodeApi,
+        values: PropertyReads,
+    ) -> Result<Self, SetMismatch> {
+        let set: Vec<_> = set.iter().copied().collect();
+        of_node(&set, api, values).map(Self)
     }
 }
 
-impl ReadsChosen for ReadNode<Chosen> {
-    fn reading(self, set: ReadSet<NodeRef>, when: Option<Self::Condition>) -> Op {
-        let Self(read) = self;
-        let step = batch::Read {
-            subject: read.subject,
+impl Read<Chosen> {
+    /// Reads `set` of `subject`.
+    #[must_use]
+    pub fn chosen(subject: impl Into<batch::Subject<NodeRef>>, set: BTreeSet<PropertyId>) -> Self {
+        Self {
+            subject: subject.into(),
             set,
-        };
-        BatchStep { step, when }.into()
-    }
-}
-
-impl ReadsChosen for PathFrom<Chosen> {
-    fn reading(self, set: ReadSet<NodeRef>, when: Option<Self::Condition>) -> Op {
-        let step = walk::PathFrom::Raw {
-            start: self.start,
-            path: self.path,
-            reads: NodeReads::always(set),
-        };
-        BatchStep { step, when }.into()
-    }
-}
-
-impl ReadsChosen for Ancestors<Chosen> {
-    fn reading(self, set: ReadSet<NodeRef>, when: Option<Self::Condition>) -> Op {
-        let step = walk::Ancestors::Raw {
-            start: self.start,
-            up: self.up,
-            include_start: self.include_start,
-            stop: self.stop,
-            reads: NodeReads::always(set),
-        };
-        BatchStep { step, when }.into()
-    }
-}
-
-impl ReadsChosen for Subtree<Chosen> {
-    fn reading(self, set: ReadSet<NodeRef>, when: Option<Self::Condition>) -> Op {
-        let step = walk::Subtree::Raw {
-            start: self.start,
-            enter: self.enter,
-            levels: self.levels,
-            order: WalkOrder::Depth,
-            reads: NodeReads::always(set),
-            budget: self.budget,
-        };
-        BatchStep { step, when }.into()
+        }
     }
 }
 
@@ -152,33 +69,41 @@ mod tests {
         }
     }
 
-    fn answers(reads: &[PropertyRead], api: NodeApi) -> Result<Vec<PropertyRead>, Malformed> {
-        let set = [PropertyId::FocusInside, PropertyId::Ia2Attributes];
-        let chosen = Chosen(PropertyReads(reads.to_vec()));
-        chosen.answers(&set, api).map(|reads| reads.0)
+    fn answers(reads: &[PropertyRead], api: NodeApi) -> Result<Vec<PropertyRead>, SetMismatch> {
+        let set = [PropertyId::FocusInside, PropertyId::Ia2Attributes].into();
+        let chosen = Chosen::of_node(&set, api, PropertyReads(reads.to_vec()));
+        chosen.map(|chosen| chosen.into_reads().0)
     }
 
     /// Each that the node was asked is answered once, with a value of its type, and
     /// one that its API has no read for is none.
     #[test]
-    fn a_chosen_set_is_answered_whole_or_malformed() {
+    fn a_chosen_set_is_answered_whole_or_refused() {
         let inside = answered(PropertyId::FocusInside, PropertyValue::Flag(true));
         let none = PropertyRead {
             id: PropertyId::Ia2Attributes,
             value: Ok(None),
         };
         let both = [inside.clone(), none.clone()];
-        assert_eq!(answers(&both[..1], NodeApi::Msaa), Ok(both.to_vec()));
+        let in_order = |reads: Vec<PropertyRead>| {
+            let mut reads = reads;
+            reads.sort_by_key(|read| read.id);
+            reads
+        };
+        assert_eq!(
+            answers(&both[..1], NodeApi::Msaa),
+            Ok(in_order(both.to_vec()))
+        );
         let turned = [none, inside.clone()];
-        assert_eq!(answers(&turned, NodeApi::Ia2), Ok(both.to_vec()));
+        assert_eq!(answers(&turned, NodeApi::Ia2), Ok(in_order(both.to_vec())));
         let wrong = answered(PropertyId::FocusInside, PropertyValue::Integer(1));
         for reads in [
             &both[..1],
             &[inside.clone(), inside.clone(), both[1].clone()],
             &[wrong, both[1].clone()],
         ] {
-            assert_eq!(answers(reads, NodeApi::Ia2), Err(Malformed::Properties));
+            assert!(answers(reads, NodeApi::Ia2).is_err());
         }
-        assert_eq!(answers(&both, NodeApi::Msaa), Err(Malformed::Properties));
+        assert!(answers(&both, NodeApi::Msaa).is_err());
     }
 }

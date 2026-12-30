@@ -28,17 +28,26 @@ type Parsed = Result<Box<dyn Any + Send>, StepFailed>;
 
 /// Parses one step's outcome, given why the step its condition tests has no
 /// answer, if it has none.
-type ParseStep =
-    fn(StepOutcome, usize, Option<StepFailed>, &mut Holding<'_>) -> Result<Parsed, Malformed>;
+type ParseStep = Box<
+    dyn FnOnce(StepOutcome, Option<StepFailed>, &mut Holding<'_>) -> Result<Parsed, Malformed>
+        + Send,
+>;
 
-/// One step's parse, with what its answer is parsed by.
-#[derive(Debug)]
+/// One step's parse, which holds what the step [`kept`](Step::kept).
 struct Awaited {
     parse: ParseStep,
-    /// The step's own [`places`](Step::places).
-    places: usize,
     /// The step its condition tests.
     tested: Option<StepPlace>,
+}
+
+impl fmt::Debug for Awaited {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { parse: _, tested } = self;
+        formatter
+            .debug_struct("Awaited")
+            .field("tested", tested)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What tells one plan from another.
@@ -76,14 +85,12 @@ impl<S> fmt::Debug for Handle<S> {
     }
 }
 
-fn parse_boxed<S: Step>(
-    step: StepOutcome,
-    places: usize,
-    tested: Option<StepFailed>,
-    by: &mut Holding<'_>,
-) -> Result<Parsed, Malformed> {
-    let answer = outcome::<S>(step, places, tested, by)?;
-    Ok(answer.map(|answer| -> Box<dyn Any + Send> { Box::new(answer) }))
+/// The parse of a step `S` that kept `kept`.
+fn parse_by<S: Step>(kept: S::Kept) -> ParseStep {
+    Box::new(move |step, tested, by| {
+        let answer = outcome::<S>(step, kept, tested, by)?;
+        Ok(answer.map(|answer| -> Box<dyn Any + Send> { Box::new(answer) }))
+    })
 }
 
 impl Plan {
@@ -158,8 +165,7 @@ impl Plan {
         let place = self.parse.len();
         let tested = when.as_ref().and_then(Guard::tested);
         self.parse.push(Awaited {
-            parse: parse_boxed::<S>,
-            places: step.places(),
+            parse: parse_by::<S>(step.kept()),
             tested,
         });
         self.steps.push(step.op(when));
@@ -307,12 +313,12 @@ pub trait Asks: Sized + Closed {
 /// step its condition tests, `tested`, when that is why it was not run.
 fn outcome<S: Step>(
     outcome: StepOutcome,
-    places: usize,
+    kept: S::Kept,
     tested: Option<StepFailed>,
     by: &mut Holding<'_>,
 ) -> Result<Result<S::Answer, StepFailed>, Malformed> {
     Ok(match outcome {
-        StepOutcome::Done(done) => Ok(S::parse(done, places, by)?),
+        StepOutcome::Done(done) => Ok(S::parse(done, kept, by)?),
         StepOutcome::Refused(refusal) => Err(StepFailed::Refused(refusal)),
         StepOutcome::NotThere(_missing) => Err(StepFailed::NotThere),
         StepOutcome::Failed(why) => Err(StepFailed::Failed(why)),
@@ -340,14 +346,10 @@ impl Asks for Plan {
                 }
                 let mut steps: Vec<Option<Parsed>> = Vec::with_capacity(parse.len());
                 for (step, awaited) in results.steps.into_iter().zip(parse) {
-                    let Awaited {
-                        parse,
-                        places,
-                        tested,
-                    } = awaited;
+                    let Awaited { parse, tested } = awaited;
                     let tested = tested.and_then(|on| steps.get(usize::from(on.0))?.as_ref());
                     let tested = tested.and_then(|tested| tested.as_ref().err().copied());
-                    steps.push(Some(parse(step, places, tested, by)?));
+                    steps.push(Some(parse(step, tested, by)?));
                 }
                 Ok(Ok(Answers {
                     mark,
@@ -535,12 +537,12 @@ impl<S: Step> Asks for S {
     type Failure = NotRead;
 
     fn prepare(self) -> Prepared<Self::Answer, NotRead> {
-        let places = self.places();
+        let kept = self.kept();
         Prepared {
             steps: vec![self.op(None)],
             verdicts: Vec::new(),
             parse: Box::new(move |results, _misread, by| {
-                let answer = outcome::<S>(lone(results)?, places, None, by)?;
+                let answer = outcome::<S>(lone(results)?, kept, None, by)?;
                 Ok(answer.map_err(NotRead::Step))
             }),
         }

@@ -299,7 +299,7 @@ fn paused<P>() -> ReaderTreeEnd<P> {
     }
 }
 
-fn places<S, N, P>(tree: &TreeAnswer<S, N, P>) -> Vec<Option<usize>> {
+fn places<S: ReadAs, N, P>(tree: &TreeAnswer<S, N, P>) -> Vec<Option<usize>> {
     let nodes = tree.nodes.iter();
     nodes
         .map(|branch| branch.parent.map(NodePlace::get))

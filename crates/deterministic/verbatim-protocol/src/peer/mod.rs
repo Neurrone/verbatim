@@ -52,5 +52,5 @@ pub use verbatim_windows_calls::failure::{AppFailure, FailureCode, NAMED, NotAFa
 pub use matcher::Matcher;
 pub use plan::{Answers, Asks, Handle, Misread, NoPlace, Plan};
 pub use read::{Cached, PropertyRead, PropertyReads, Reading, SetMismatch};
-pub use set::{PropertySet, property_set, props};
+pub use set::{PropertySet, ReadAs, property_set, props};
 pub use subject::{Earlier, Named, Slot, Subject, SubjectSeal};

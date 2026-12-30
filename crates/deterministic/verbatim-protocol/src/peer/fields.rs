@@ -4,6 +4,8 @@
 //! is made or decoded, so that whoever holds one can walk it without testing
 //! its balance (`books/dev/src/explanation/design/text-with-formatting.md`).
 
+use std::marker::PhantomData;
+
 use serde::{Deserialize, Serialize};
 use verbatim_model::{Format, MAX_CHUNK_BYTES};
 use verbatim_names_ids::NamesIds;
@@ -244,7 +246,8 @@ impl ReaderFields {
     /// The list as Core holds it, each control read as the set `S`.
     fn parse<S: PropertySet>(self, by: &mut Holding<'_>) -> Result<Fields<S>, Malformed> {
         let pieces = self.pieces.into_iter();
-        let pieces = pieces.map(|piece| piece.turned(|control| Found::parse(control, by)));
+        let pieces =
+            pieces.map(|piece| piece.turned(|control| Found::parse(control, &PhantomData, by)));
         Ok(Fields {
             pieces: pieces.collect::<Result<_, _>>()?,
             outer_missing: self.outer_missing,

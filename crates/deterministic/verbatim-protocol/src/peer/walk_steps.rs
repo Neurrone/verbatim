@@ -2,8 +2,6 @@
 //! set `S` of each node they answer, and their answers as Core holds them,
 //! every place in one checked as it is parsed.
 
-use std::marker::PhantomData;
-
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::Probe;
 
@@ -12,7 +10,7 @@ use super::failure::StepFailed;
 use super::matcher::Matcher;
 use super::properties::NodeApi;
 use super::reference::{CoreRef, Holding, IntoCore as _, NodeRef, ReaderRef, UiaNode};
-use super::set::PropertySet;
+use super::set::ReadAs;
 use super::step::sealed::Sealed;
 use super::step::{Found, GivesNodes, Step, asked, asked_of_uia};
 use super::subject::Slot;
@@ -31,33 +29,34 @@ macro_rules! walks {
         $(#[$doc:meta])*
         $step:ident from $start:ty { $( $(#[$field_doc:meta])* $field:ident : $type:ty ),* $(,)? }
         sent as $kind:ident($asked:ident) $op:expr,
-        places $places:expr,
-        answers $answer:ty: |$done:ident, $count:ident, $by:ident| $parse:expr
+        keeps $kept:ty: $keeps:expr,
+        answers $answer:ty: |$done:ident, $by_kept:ident, $by:ident| $parse:expr
     );+ $(;)?) => {
         $(
             $(#[$doc])*
             #[derive(Debug)]
-            pub struct $step<S> {
+            pub struct $step<S: ReadAs> {
                 /// Where it starts.
                 pub start: Subject<$start>,
                 $( $(#[$field_doc])* pub $field: $type, )*
                 /// The properties of each node.
-                pub set: PhantomData<fn() -> S>,
+                pub set: S::Asked,
             }
 
-            impl<S> Sealed for $step<S> {}
+            impl<S: ReadAs> Sealed for $step<S> {}
 
-            impl<S: PropertySet> GivesNodes for $step<S> {
+            impl<S: ReadAs> GivesNodes for $step<S> {
                 type Node = $start;
             }
 
-            impl<S: PropertySet> Step for $step<S> {
+            impl<S: ReadAs> Step for $step<S> {
                 type Answer = $answer;
                 type Condition = <walk::$kind as Conditioned>::Condition;
+                type Kept = $kept;
 
-                fn places(&self) -> usize {
-                    let places: fn(&Self) -> usize = $places;
-                    places(self)
+                fn kept(&self) -> $kept {
+                    let keeps: fn(&Self) -> $kept = $keeps;
+                    keeps(self)
                 }
 
                 fn op(self, when: Option<Self::Condition>) -> Op {
@@ -67,7 +66,7 @@ macro_rules! walks {
 
                 fn parse(
                     $done: Done,
-                    $count: usize,
+                    $by_kept: $kept,
                     $by: &mut Holding<'_>,
                 ) -> Result<$answer, Malformed> {
                     $parse
@@ -86,15 +85,16 @@ walks! {
     sent as PathFrom(step) walk::PathFrom::Raw {
         start: step.start,
         path: step.path,
-        reads: NodeReads::always(asked::<S>()),
+        reads: NodeReads::always(asked::<S>(&step.set)),
     },
-    places |step| step.path.relations().len(),
-    answers PathAnswer<S>: |done, relations, by| {
+    keeps (S::Asked, usize): |step| (step.set.clone(), step.path.relations().len()),
+    answers PathAnswer<S>: |done, kept, by| {
+        let (set, relations) = kept;
         let Done::PathFrom(answer) = done else {
             return Err(Malformed::Kind);
         };
         match answer {
-            ReaderPathAnswer::Node(node) => Found::parse(node, by).map(PathAnswer::Node),
+            ReaderPathAnswer::Node(node) => Found::parse(node, &set, by).map(PathAnswer::Node),
             ReaderPathAnswer::Missed { at } => {
                 let at = PathPlace(within(at, relations)?);
                 Ok(PathAnswer::Missed { at })
@@ -110,14 +110,14 @@ walks! {
     UiaControllerFor from CoreRef<UiaNode> {}
     sent as UiaControllerFor(step) walk::UiaControllerFor {
         start: step.start,
-        reads: NodeReads::always(asked_of_uia::<S, _>()),
+        reads: NodeReads::always(asked_of_uia::<S, _>(&step.set)),
     },
-    places |_| 0,
-    answers Vec<Found<S, CoreRef<UiaNode>>>: |done, _places, by| {
+    keeps S::Asked: |step| step.set.clone(),
+    answers Vec<Found<S, CoreRef<UiaNode>>>: |done, set, by| {
         let Done::UiaControllerFor(nodes) = done else {
             return Err(Malformed::Kind);
         };
-        nodes.into_iter().map(|node| Found::parse(node, by)).collect()
+        nodes.into_iter().map(|node| Found::parse(node, &set, by)).collect()
     };
 
     /// Its start's ancestors, nearest first.
@@ -134,14 +134,15 @@ walks! {
         up: step.up,
         include_start: step.include_start,
         stop: step.stop,
-        reads: NodeReads::always(asked::<S>()),
+        reads: NodeReads::always(asked::<S>(&step.set)),
     },
-    places |step| step.stop.before.len(),
-    answers CrossingWalkAnswer<S>: |done, stops, by| {
+    keeps (S::Asked, usize): |step| (step.set.clone(), step.stop.before.len()),
+    answers CrossingWalkAnswer<S>: |done, kept, by| {
+        let (set, stops) = kept;
         let Done::Ancestors(walked) = done else {
             return Err(Malformed::Kind);
         };
-        CrossingWalkAnswer::parse(walked, stops, by)
+        CrossingWalkAnswer::parse(walked, (&set, stops), by)
     };
 
     /// The nodes below its start, by NVDA's children.
@@ -159,15 +160,15 @@ walks! {
         enter: step.enter,
         levels: step.levels,
         order: WalkOrder::Depth,
-        reads: NodeReads::always(asked::<S>()),
+        reads: NodeReads::always(asked::<S>(&step.set)),
         budget: step.budget,
     },
-    places |_| 0,
-    answers TreeAnswer<S>: |done, _places, by| {
+    keeps S::Asked: |step| step.set.clone(),
+    answers TreeAnswer<S>: |done, set, by| {
         let Done::Subtree(SubtreeAnswer::Tree(tree)) = done else {
             return Err(Malformed::Kind);
         };
-        TreeAnswer::parse((tree.nodes, tree.end, tree.probes), 0, by)
+        TreeAnswer::parse((tree.nodes, tree.end, tree.probes), (&set, 0), by)
     };
 
     /// The elements below its start, by a UI Automation tree walker.
@@ -188,15 +189,15 @@ walks! {
         enter: step.enter,
         levels: step.levels,
         order: WalkOrder::Depth,
-        reads: NodeReads::always(asked_of_uia::<S, _>()),
+        reads: NodeReads::always(asked_of_uia::<S, _>(&step.set)),
         budget: step.budget,
     },
-    places |_| 0,
-    answers UiaTreeAnswer<S>: |done, _places, by| {
+    keeps S::Asked: |step| step.set.clone(),
+    answers UiaTreeAnswer<S>: |done, set, by| {
         let Done::Subtree(SubtreeAnswer::Uia(tree)) = done else {
             return Err(Malformed::Kind);
         };
-        TreeAnswer::parse((tree.nodes, tree.end, Vec::new()), 0, by)
+        TreeAnswer::parse((tree.nodes, tree.end, Vec::new()), (&set, 0), by)
     };
 }
 
@@ -210,12 +211,12 @@ macro_rules! resumes {
         $(
             $(#[$doc])*
             #[derive(Debug)]
-            pub struct $step<S> {
+            pub struct $step<S: ReadAs> {
                 paused: $paused<S>,
                 budget: Budget,
             }
 
-            impl<S> $step<S> {
+            impl<S: ReadAs> $step<S> {
                 /// The walk `paused`, on for `budget` nodes more.
                 #[must_use]
                 pub const fn new(paused: $paused<S>, budget: Budget) -> Self {
@@ -223,14 +224,15 @@ macro_rules! resumes {
                 }
             }
 
-            impl<S> Sealed for $step<S> {}
+            impl<S: ReadAs> Sealed for $step<S> {}
 
-            impl<S: PropertySet> Step for $step<S> {
+            impl<S: ReadAs> Step for $step<S> {
                 type Answer = $answer<S>;
                 type Condition = <Resume as Conditioned>::Condition;
+                type Kept = (S::Asked, usize);
 
-                fn places(&self) -> usize {
-                    self.paused.answered
+                fn kept(&self) -> Self::Kept {
+                    (self.paused.set.clone(), self.paused.answered)
                 }
 
                 fn op(self, when: Option<Self::Condition>) -> Op {
@@ -241,12 +243,12 @@ macro_rules! resumes {
 
                 fn parse(
                     done: Done,
-                    answered: usize,
+                    (set, answered): Self::Kept,
                     by: &mut Holding<'_>,
                 ) -> Result<$answer<S>, Malformed> {
                     match done {
                         Done::Resume(SubtreeAnswer::$tree($walked)) => {
-                            TreeAnswer::parse($parts, answered, by)
+                            TreeAnswer::parse($parts, (&set, answered), by)
                         }
                         _ => Err(Malformed::Kind),
                     }
@@ -309,16 +311,16 @@ pub struct CrossingWalkAnswer<S, N = NodeRef> {
     pub probes: Vec<Probe>,
 }
 
-impl<S: PropertySet> CrossingWalkAnswer<S> {
-    /// The answer to a request that named `stops` nodes to stop before.
+impl<S: ReadAs> CrossingWalkAnswer<S> {
+    /// The answer to a request that read `set` and named `stops` nodes to stop before.
     fn parse(
         walked: ReaderCrossingWalkAnswer,
-        stops: usize,
+        (set, stops): (&S::Asked, usize),
         by: &mut Holding<'_>,
     ) -> Result<Self, Malformed> {
         let ReaderCrossingWalkAnswer { nodes, end, probes } = walked;
         let end = end.parsed(stops)?;
-        let nodes = nodes.into_iter().map(|node| Found::parse(node, by));
+        let nodes = nodes.into_iter().map(|node| Found::parse(node, set, by));
         Ok(Self {
             nodes: nodes.collect::<Result<_, _>>()?,
             end,
@@ -363,7 +365,7 @@ impl<S, A> Heard<S, A> {
 /// reference type `N` and pauses as the kind `P`, or of one part of it. A
 /// part's nodes follow those of the parts before it.
 #[derive(Debug)]
-pub struct TreeAnswer<S, N = NodeRef, P = PausedTree> {
+pub struct TreeAnswer<S: ReadAs, N = NodeRef, P = PausedTree> {
     /// The nodes, in the walk's order.
     pub nodes: Vec<Branch<S, N>>,
     /// Where it ended.
@@ -399,7 +401,7 @@ impl NodePlace {
 
 /// Where a subtree's walk, or one part of it, ended.
 #[derive(Debug)]
-pub enum TreeEnd<S, P> {
+pub enum TreeEnd<S: ReadAs, P> {
     /// At the tree's end.
     Done,
     /// Paused, until a resume takes the walk.
@@ -416,12 +418,13 @@ pub enum TreeEnd<S, P> {
 /// A paused walk of the kind `P` that reads the set `S`, which the reader
 /// keeps until this is resumed or dropped. It has no second copy to resume.
 #[derive(Debug)]
-pub struct PausedRef<S, P> {
+pub struct PausedRef<S: ReadAs, P> {
     walk: CoreRef<P>,
     /// How many nodes its parts have answered, which the next part's count
     /// goes on from.
     answered: usize,
-    set: PhantomData<fn() -> S>,
+    /// What its parts read of each node.
+    set: S::Asked,
 }
 
 /// A paused [`Subtree`].
@@ -430,12 +433,12 @@ pub type PausedTreeRef<S> = PausedRef<S, PausedTree>;
 /// A paused [`UiaSubtree`].
 pub type PausedUiaTreeRef<S> = PausedRef<S, PausedUiaTree>;
 
-impl<S: PropertySet, N: Slot, P> TreeAnswer<S, N, P> {
-    /// The part of a walk whose earlier parts answered `answered` nodes,
+impl<S: ReadAs, N: Slot, P> TreeAnswer<S, N, P> {
+    /// The part of a walk that reads `set`, whose earlier parts answered `answered` nodes,
     /// each node's parent checked to come before it.
     fn parse(
         (sent, end, probes): (Vec<TreeNode<N>>, ReaderTreeEnd<P>, Vec<Probe>),
-        answered: usize,
+        (set, answered): (&S::Asked, usize),
         by: &mut Holding<'_>,
     ) -> Result<Self, Malformed> {
         let mut nodes = Vec::with_capacity(sent.len());
@@ -446,7 +449,7 @@ impl<S: PropertySet, N: Slot, P> TreeAnswer<S, N, P> {
                 None => None,
             };
             nodes.push(Branch {
-                node: Found::parse(node, by)?,
+                node: Found::parse(node, set, by)?,
                 parent,
             });
         }
@@ -458,7 +461,7 @@ impl<S: PropertySet, N: Slot, P> TreeAnswer<S, N, P> {
                 walk: PausedRef {
                     walk: walk.into_core(by),
                     answered,
-                    set: PhantomData,
+                    set: set.clone(),
                 },
             },
             ReaderTreeEnd::Stopped(why) => TreeEnd::Stopped(why),

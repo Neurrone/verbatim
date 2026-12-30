@@ -152,6 +152,9 @@ macro_rules! job_step {
         impl $crate::peer::step::Step for $step {
             type Answer = $core;
             type Condition = <$step as Conditioned>::Condition;
+            type Kept = ();
+
+            fn kept(&self) {}
 
             fn op(self, when: Option<Self::Condition>) -> Op {
                 BatchStep { step: self, when }.into()
@@ -159,7 +162,7 @@ macro_rules! job_step {
 
             fn parse(
                 done: Done,
-                _places: usize,
+                (): (),
                 $by: &mut $crate::peer::reference::Holding<'_>,
             ) -> Result<$core, Malformed> {
                 match done {

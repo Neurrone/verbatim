@@ -10,10 +10,9 @@ use super::identity::Identity;
 use super::program::NodeWindow;
 use super::properties::{NodeApi, ReadSet};
 use super::reference::{FormattedTextNodeRef, Holding, IntoCore as _, NodeRef, ReaderNodeRef};
-use super::set::PropertySet;
+use super::set::{PropertySet, ReadAs};
 use super::subject::{Can, Slot};
 use super::walk_answers::ReaderNodeAnswer;
-use verbatim_model::property::PropertyId;
 use verbatim_model::{FormatSet, TextUnit};
 
 mod chosen;
@@ -27,7 +26,7 @@ pub use super::walk_steps::{
     PausedRef, PausedTreeRef, PausedUiaTreeRef, ResumeTree, ResumeUiaTree, Subtree, TreeAnswer,
     TreeEnd, UiaControllerFor, UiaSubtree, UiaTreeAnswer,
 };
-pub use chosen::{Choosing, Chosen};
+pub use chosen::Chosen;
 
 /// Keeps [`Step`] and [`Asks`](super::plan::Asks) to the types declared here.
 pub(super) mod sealed {
@@ -46,23 +45,24 @@ pub trait Step: Sized + sealed::Sealed {
     /// The condition its kind takes.
     type Condition: Guard;
 
+    /// What of the step its answer is parsed by.
+    type Kept: Send + 'static;
+
+    /// What its plan keeps to parse its answer by, since [`op`](Self::op) uses
+    /// the step up.
+    fn kept(&self) -> Self::Kept;
+
     /// The step as it travels, run when `when` holds.
     fn op(self, when: Option<Self::Condition>) -> Op;
 
-    /// How many places its answer may name of what it asks, which the parse
-    /// checks each against: its plan keeps this count, since
-    /// [`op`](Self::op) uses the step up.
-    fn places(&self) -> usize {
-        0
-    }
-
-    /// Its answer, parsed once, its references held by `by`, to a step whose
-    /// [`places`](Self::places) were `places`.
+    /// Its answer, parsed once, its references held by `by`, to the step that
+    /// `kept` is of.
     ///
     /// # Errors
     ///
     /// [`Malformed`] when `done` is not an answer to it.
-    fn parse(done: Done, places: usize, by: &mut Holding<'_>) -> Result<Self::Answer, Malformed>;
+    fn parse(done: Done, kept: Self::Kept, by: &mut Holding<'_>)
+    -> Result<Self::Answer, Malformed>;
 
     /// Its answer when its condition does not hold; `None` for a step with
     /// no condition.
@@ -93,32 +93,33 @@ impl GivesNodes for Test {
     type Node = NodeRef;
 }
 
-impl<S: PropertySet> GivesNodes for Read<S> {
+impl<S: ReadAs> GivesNodes for Read<S> {
     type Node = NodeRef;
 }
 
-impl<S: PropertySet> GivesNodes for ReadNode<S> {
+impl<S: ReadAs> GivesNodes for ReadNode<S> {
     type Node = NodeRef;
 }
 
 impl<S: Step> Step for If<S> {
     type Answer = Option<S::Answer>;
     type Condition = S::Condition;
+    type Kept = S::Kept;
+
+    fn kept(&self) -> S::Kept {
+        self.0.kept()
+    }
 
     fn op(self, when: Option<Self::Condition>) -> Op {
         self.0.op(when)
     }
 
-    fn places(&self) -> usize {
-        self.0.places()
-    }
-
     fn parse(
         done: Done,
-        places: usize,
+        kept: S::Kept,
         by: &mut Holding<'_>,
     ) -> Result<Option<S::Answer>, Malformed> {
-        S::parse(done, places, by).map(Some)
+        S::parse(done, kept, by).map(Some)
     }
 
     fn skipped() -> Option<Option<S::Answer>> {
@@ -128,12 +129,12 @@ impl<S: Step> Step for If<S> {
 
 /// The object whose properties the set `S` reads.
 #[derive(Debug)]
-pub struct Read<S> {
+pub struct Read<S: ReadAs> {
     subject: batch::Subject<NodeRef>,
-    set: PhantomData<fn() -> S>,
+    set: S::Asked,
 }
 
-impl<S> Read<S> {
+impl<S: PropertySet> Read<S> {
     /// Reads `subject`.
     #[must_use]
     pub fn of(subject: impl Into<batch::Subject<NodeRef>>) -> Self {
@@ -142,52 +143,64 @@ impl<S> Read<S> {
             set: PhantomData,
         }
     }
+}
 
+impl<S: ReadAs> Read<S> {
     /// Answers the node too, for a subject Core has no reference to yet.
     #[must_use]
-    pub const fn with_node(self) -> ReadNode<S> {
+    pub fn with_node(self) -> ReadNode<S> {
         ReadNode(self)
     }
 }
 
-impl<S> sealed::Sealed for Read<S> {}
+impl<S: ReadAs> sealed::Sealed for Read<S> {}
 
-impl<S: PropertySet> Step for Read<S> {
+impl<S: ReadAs> Step for Read<S> {
     type Answer = S;
     type Condition = <batch::Read as Conditioned>::Condition;
+    type Kept = S::Asked;
+
+    fn kept(&self) -> S::Asked {
+        self.set.clone()
+    }
 
     fn op(self, when: Option<Self::Condition>) -> Op {
         let step = batch::Read {
+            set: asked::<S>(&self.set),
             subject: self.subject,
-            set: asked::<S>(),
         };
         BatchStep { step, when }.into()
     }
 
-    fn parse(done: Done, places: usize, by: &mut Holding<'_>) -> Result<S, Malformed> {
-        ReadNode::<S>::parse(done, places, by).map(|found| found.read)
+    fn parse(done: Done, set: S::Asked, by: &mut Holding<'_>) -> Result<S, Malformed> {
+        ReadNode::<S>::parse(done, set, by).map(|found| found.read)
     }
 }
 
 /// A [`Read`] that answers its node with the properties.
 #[derive(Debug)]
-pub struct ReadNode<S>(Read<S>);
+pub struct ReadNode<S: ReadAs>(Read<S>);
 
-impl<S> sealed::Sealed for ReadNode<S> {}
+impl<S: ReadAs> sealed::Sealed for ReadNode<S> {}
 
-impl<S: PropertySet> Step for ReadNode<S> {
+impl<S: ReadAs> Step for ReadNode<S> {
     type Answer = Found<S>;
     type Condition = <Read<S> as Step>::Condition;
+    type Kept = S::Asked;
+
+    fn kept(&self) -> S::Asked {
+        self.0.kept()
+    }
 
     fn op(self, when: Option<Self::Condition>) -> Op {
         self.0.op(when)
     }
 
-    fn parse(done: Done, _places: usize, by: &mut Holding<'_>) -> Result<Found<S>, Malformed> {
+    fn parse(done: Done, set: S::Asked, by: &mut Holding<'_>) -> Result<Found<S>, Malformed> {
         let Done::Read(read) = done else {
             return Err(Malformed::Kind);
         };
-        Found::parse(read, by)
+        Found::parse(read, &set, by)
     }
 }
 
@@ -217,6 +230,9 @@ impl<S> sealed::Sealed for ReadTextWithFormatting<S> {}
 impl<S: PropertySet> Step for ReadTextWithFormatting<S> {
     type Answer = FormattedChunks<S>;
     type Condition = <batch::ReadTextWithFormatting as Conditioned>::Condition;
+    type Kept = ();
+
+    fn kept(&self) {}
 
     fn op(self, when: Option<Self::Condition>) -> Op {
         let step = batch::ReadTextWithFormatting {
@@ -230,17 +246,13 @@ impl<S: PropertySet> Step for ReadTextWithFormatting<S> {
             // whatever the set names. Another API's subject brings lists of
             // its own and leaves these as they are, or every UI Automation
             // text's recorded request changes (Claude, 2026-12-25).
-            controls: asked_of_uia::<S, _>(),
+            controls: asked_of_uia::<S, _>(&self.set),
             char_offset: self.char_offset,
         };
         BatchStep { step, when }.into()
     }
 
-    fn parse(
-        done: Done,
-        _places: usize,
-        by: &mut Holding<'_>,
-    ) -> Result<FormattedChunks<S>, Malformed> {
+    fn parse(done: Done, (): (), by: &mut Holding<'_>) -> Result<FormattedChunks<S>, Malformed> {
         let Done::ReadTextWithFormatting(read) = done else {
             return Err(Malformed::Kind);
         };
@@ -248,27 +260,15 @@ impl<S: PropertySet> Step for ReadTextWithFormatting<S> {
     }
 }
 
-/// The properties asked of a node a step answers: the set's, then those of
-/// its identity, each in the list of the APIs that read it.
-pub(super) fn asked<S: PropertySet>() -> ReadSet<NodeRef> {
-    ReadSet::<NodeRef>::of(&[S::PROPERTIES, identity_asked(S::PROPERTIES)].concat())
-}
-
-/// The properties of a node's identity asked beside `set`. A window asked its
-/// provider alone is told by its address: an `IAccessible2` object's unique id
-/// needs that object, whose fetch from another process takes longer than the
-/// probe does.
-fn identity_asked(set: &[PropertyId]) -> &'static [PropertyId] {
-    if set == [PropertyId::UiaProvider] {
-        &[PropertyId::RuntimeId, PropertyId::MsaaAddress]
-    } else {
-        &Identity::PROPERTIES
-    }
+/// The properties asked of a node a step answers, each in the list of the APIs
+/// that read it.
+pub(super) fn asked<S: ReadAs>(set: &S::Asked) -> ReadSet<NodeRef> {
+    ReadSet::<NodeRef>::of(&S::properties(set))
 }
 
 /// The same of a step that answers only UI Automation elements.
-pub(super) fn asked_of_uia<S: PropertySet, R: Slot<Uia = Can<true>>>() -> ReadSet<R> {
-    ReadSet::of_an_element(&[S::PROPERTIES, &Identity::PROPERTIES].concat())
+pub(super) fn asked_of_uia<S: ReadAs, R: Slot<Uia = Can<true>>>(set: &S::Asked) -> ReadSet<R> {
+    ReadSet::of_an_element(&S::properties(set))
 }
 
 /// A node a step found, with the set it read.
@@ -285,12 +285,13 @@ pub struct Found<S, N = NodeRef> {
     pub read: S,
 }
 
-impl<S: PropertySet, N: Slot> Found<S, N> {
-    /// The node `read` answers, its properties those the set asks of a
+impl<S: ReadAs, N: Slot> Found<S, N> {
+    /// The node `read` answers, its properties those `set` asks of a
     /// node of its API: one its API has no read for was not asked, and is
     /// none to the set. Core holds its node only once the rest is right.
     pub(super) fn parse(
         read: ReaderNodeAnswer<N>,
+        set: &S::Asked,
         by: &mut Holding<'_>,
     ) -> Result<Self, Malformed> {
         let ReaderNodeAnswer { node, mut values } = read;
@@ -298,12 +299,12 @@ impl<S: PropertySet, N: Slot> Found<S, N> {
         let identity = Identity::take(&of, &mut values)?;
         let window = of.window().ok_or(Malformed::Windowless)?;
         let api = NodeApi::of(&of);
-        let set = S::of_node(api, values).map_err(|_mismatch| Malformed::Properties)?;
+        let read = S::of_node(set, api, values).map_err(|_mismatch| Malformed::Properties)?;
         Ok(Self {
             node: node.into_core(by),
             window,
             identity,
-            read: set,
+            read,
         })
     }
 }

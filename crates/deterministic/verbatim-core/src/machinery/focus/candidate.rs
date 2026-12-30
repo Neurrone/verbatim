@@ -11,7 +11,7 @@ use verbatim_protocol::peer::walk::{UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    EventKind, Identity, Matcher, MsaaNodeRef, NodeRef, NotRead, Unanswered,
+    EventKind, Identity, Matcher, MsaaNodeRef, NodeRef, NotRead, ReadAs, Unanswered,
 };
 use verbatim_rule_types::FocusKind;
 
@@ -466,7 +466,7 @@ pub(super) async fn gain_drawn(
 /// limit; this one ends where a focus's ancestry does, at the most nodes its
 /// request names, the focus ancestry's 99, NVDA's limit.
 async fn focused_above(cx: &mut Cx, node: &NodeRef) -> Result<bool, GaveUp> {
-    let walk = parents_of::<()>(node, Some(Matcher::HasState(State::Focused)));
+    let walk = parents_of::<()>(node, Some(Matcher::HasState(State::Focused)), PhantomData);
     let ancestry = cx.ask(node, walk).await?;
     Ok(ancestry.end == CrossingWalkEnd::Matched)
 }
@@ -474,7 +474,11 @@ async fn focused_above(cx: &mut Cx, node: &NodeRef) -> Result<bool, GaveUp> {
 /// The walk up from `node` by `parent`, to the first that holds `at` or to the most
 /// that a focus's ancestry has, for the focused-state test and for the rules that
 /// stand beside it.
-pub(in crate::machinery) fn parents_of<S>(node: &NodeRef, at: Option<Matcher>) -> Ancestors<S> {
+pub(in crate::machinery) fn parents_of<S: ReadAs>(
+    node: &NodeRef,
+    at: Option<Matcher>,
+    set: S::Asked,
+) -> Ancestors<S> {
     Ancestors {
         start: Subject::from(node),
         up: UpBy::Parent,
@@ -484,6 +488,6 @@ pub(in crate::machinery) fn parents_of<S>(node: &NodeRef, at: Option<Matcher>) -
             at,
             most: Some(MOST_ANCESTORS),
         },
-        set: PhantomData,
+        set,
     }
 }

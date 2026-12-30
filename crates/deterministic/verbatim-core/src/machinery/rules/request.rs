@@ -6,18 +6,18 @@ use std::marker::PhantomData;
 
 use verbatim_model::State;
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_protocol::peer::batch::{MAX_STEPS, Malformed, Subject};
+use verbatim_protocol::peer::batch::{MAX_STEPS, Subject};
 use verbatim_protocol::peer::plan::{Answers, Asks as _, Handle, Plan, Prepared};
 use verbatim_protocol::peer::set::PropertyReads;
 use verbatim_protocol::peer::step::{
-    Ancestors, Choosing, Chosen, Found, PathAnswer, PathFrom, PausedTreeRef, Read, ReadNode,
-    ResumeTree, Subtree, TreeAnswer, TreeEnd,
+    Ancestors, Chosen, Found, PathAnswer, PathFrom, PausedTreeRef, Read, ReadNode, ResumeTree,
+    Subtree, TreeAnswer, TreeEnd,
 };
 use verbatim_protocol::peer::walk::{
     Budget, DepthAndPause, NamedChild, RawPath, Relation, StepMove,
 };
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{Failure, Identity, Matcher, NodeApi, NodeRef, NonEmpty, StepFailed};
+use verbatim_protocol::peer::{Failure, Identity, Matcher, NodeRef, NonEmpty, StepFailed};
 use verbatim_rule_matcher::{Ask, ControlNumber, End, Many, NamedBy, Question, Questions, Way};
 use verbatim_rule_types::{
     ChildCount, ControlFlag, FocusFlag, MOST_CONTROLS_SEEN, OneStep, Pattern, Text, window_facts,
@@ -35,7 +35,7 @@ pub(super) struct Asked {
     way: Option<Way>,
     /// The facts asked of it, or of each control there.
     asks: Vec<Ask>,
-    set: Vec<PropertyId>,
+    set: BTreeSet<PropertyId>,
 }
 
 /// What became of one of those that its control answered.
@@ -75,7 +75,6 @@ pub(super) enum Told {
 pub(super) struct Rest {
     of: ControlNumber,
     asks: Vec<Ask>,
-    set: Vec<PropertyId>,
     before: Before,
     walk: PausedTreeRef<Chosen>,
     budget: Budget,
@@ -89,7 +88,6 @@ impl Rest {
         request.steps.push(Step {
             of: self.of,
             asks: self.asks,
-            set: self.set,
             answers: Awaited::Rest(self.before, walk),
         });
         request.prepared()
@@ -134,13 +132,12 @@ pub(super) struct Met {
 }
 
 impl Met {
-    fn of(found: Found<Chosen>, set: &[PropertyId]) -> Result<Self, Malformed> {
-        let api = NodeApi::of_held(&found.node);
-        Ok(Self {
+    fn of(found: Found<Chosen>) -> Self {
+        Self {
             node: found.node,
             identity: found.identity,
-            reads: found.read.answers(set, api)?,
-        })
+            reads: found.read.into_reads(),
+        }
     }
 }
 
@@ -174,7 +171,7 @@ impl Asked {
                     node: node(of)?.clone(),
                     way,
                     asks,
-                    set: set.into_iter().collect(),
+                    set,
                 })
             });
         asked.collect()
@@ -220,21 +217,20 @@ struct Request {
 struct Step {
     of: ControlNumber,
     asks: Vec<Ask>,
-    set: Vec<PropertyId>,
     answers: Awaited,
 }
 
 /// Where the answer to one is.
 enum Awaited {
-    Own(Handle<Choosing<ReadNode<Chosen>>>),
-    At(OneStep, Handle<Choosing<PathFrom<Chosen>>>),
+    Own(Handle<ReadNode<Chosen>>),
+    At(OneStep, Handle<PathFrom<Chosen>>),
     Named {
         by: NamedBy,
-        child: Handle<Choosing<PathFrom<Chosen>>>,
+        child: Handle<PathFrom<Chosen>>,
         parent: Handle<PathFrom<()>>,
     },
-    Ancestors(Handle<Choosing<Ancestors<Chosen>>>),
-    Children(Before, Handle<Choosing<Subtree<Chosen>>>),
+    Ancestors(Handle<Ancestors<Chosen>>),
+    Children(Before, Handle<Subtree<Chosen>>),
     Rest(Before, Handle<ResumeTree<Chosen>>),
 }
 
@@ -249,19 +245,15 @@ impl Request {
         } = asked;
         let plan = &mut self.plan;
         let start = || Subject::from(&node);
-        let chosen = set.clone();
         let answers = match way {
-            None => {
-                let read = Read::<Chosen>::of(&node).with_node();
-                Awaited::Own(plan.add(Choosing::new(read, chosen)))
-            }
+            None => Awaited::Own(plan.add(Read::chosen(&node, set).with_node())),
             Some(Way::One(step)) => {
                 let there = PathFrom {
                     start: start(),
                     path: RawPath::of([Relation::Move(move_of(step))]),
-                    set: PhantomData,
+                    set,
                 };
-                Awaited::At(step, plan.add(Choosing::new(there, chosen)))
+                Awaited::At(step, plan.add(there))
             }
             Some(Way::Named(by)) => {
                 let named = Relation::Names(match by {
@@ -271,7 +263,7 @@ impl Request {
                 let child = PathFrom {
                     start: start(),
                     path: RawPath::of([named]),
-                    set: PhantomData,
+                    set,
                 };
                 let parent = PathFrom {
                     start: start(),
@@ -280,28 +272,23 @@ impl Request {
                 };
                 Awaited::Named {
                     by,
-                    child: plan.add(Choosing::new(child, chosen)),
+                    child: plan.add(child),
                     parent: plan.add(parent),
                 }
             }
             Some(Way::Many(Many::Ancestors)) => {
-                let walk = parents_of(&node, None);
-                Awaited::Ancestors(plan.add(Choosing::new(walk, chosen)))
+                let walk = parents_of(&node, None, set);
+                Awaited::Ancestors(plan.add(walk))
             }
-            Some(Way::Many(Many::Children)) => children(plan, (start(), Children::All), chosen),
+            Some(Way::Many(Many::Children)) => children(plan, (start(), Children::All), set),
             Some(Way::Many(Many::ChildrenToActive)) => {
-                children(plan, (start(), Children::ToActive), chosen)
+                children(plan, (start(), Children::ToActive), set)
             }
             Some(Way::Many(Many::ChildrenPast(count))) => {
-                children(plan, (start(), Children::Past(count)), chosen)
+                children(plan, (start(), Children::Past(count)), set)
             }
         };
-        self.steps.push(Step {
-            of,
-            asks,
-            set,
-            answers,
-        });
+        self.steps.push(Step { of, asks, answers });
     }
 
     fn prepared(self) -> Prepared<Vec<Answered>> {
@@ -312,16 +299,14 @@ impl Request {
                 let Step {
                     of,
                     asks,
-                    set,
                     answers: awaited,
                 } = step;
-                answered.extend(match awaited.told(&mut answers, &set)? {
+                answered.extend(match awaited.told(&mut answers) {
                     None => None,
                     Some(Part::Told(told)) => Some(Answered::Whole(Learned { of, asks, told })),
                     Some(Part::Paused(before, walk, budget)) => Some(Answered::Paused(Rest {
                         of,
                         asks,
-                        set,
                         before,
                         walk,
                         budget,
@@ -344,24 +329,19 @@ impl Before {
     /// What the walk came to with the part `tree`. A list that could not be read,
     /// though its control answers, has none that a rule finds; `None` where the
     /// control had no answer.
-    fn with(
-        mut self,
-        tree: Result<TreeAnswer<Chosen>, StepFailed>,
-        set: &[PropertyId],
-    ) -> Result<Option<Part>, Malformed> {
+    fn with(mut self, tree: Result<TreeAnswer<Chosen>, StepFailed>) -> Option<Part> {
         let tree = match tree {
             Ok(tree) => tree,
             Err(StepFailed::Failed(Failure::Call(_))) => {
-                return Ok(Some(self.ends(End::Unread)));
+                return Some(self.ends(End::Unread));
             }
             Err(StepFailed::Failed(_) | StepFailed::NotThere | StepFailed::Refused(_)) => {
-                return Ok(None);
+                return None;
             }
         };
-        for branch in tree.nodes {
-            self.met.push(Met::of(branch.node, set)?);
-        }
-        Ok(Some(match tree.end {
+        let met = tree.nodes.into_iter().map(|branch| Met::of(branch.node));
+        self.met.extend(met);
+        Some(match tree.end {
             TreeEnd::Done => self.ends(End::Whole),
             TreeEnd::Stopped(_) => self.ends(End::Unread),
             // Its reader lets a walk go as this drops it.
@@ -369,7 +349,7 @@ impl Before {
                 Some((more, spent)) => Part::Paused(Self { spent, ..self }, walk, more),
                 None => self.ends(End::More),
             },
-        }))
+        })
     }
 
     fn ends(self, end: End) -> Part {
@@ -397,16 +377,13 @@ impl Before {
 impl Awaited {
     /// The answer among `answers`, `None` where the control had none, whatever the
     /// reason, since a rule tells no two of them apart.
-    fn told(self, answers: &mut Answers, set: &[PropertyId]) -> Result<Option<Part>, Malformed> {
+    fn told(self, answers: &mut Answers) -> Option<Part> {
         let told = match self {
-            Self::Children(before, step) => return before.with(answers.get(step), set),
-            Self::Rest(before, step) => return before.with(answers.get(step), set),
-            Self::Own(step) => match answers.get(step).ok() {
-                Some(found) => Some(Told::Own(Met::of(found, set)?)),
-                None => None,
-            },
+            Self::Children(before, step) => return before.with(answers.get(step)),
+            Self::Rest(before, step) => return before.with(answers.get(step)),
+            Self::Own(step) => answers.get(step).ok().map(Met::of).map(Told::Own),
             Self::At(step, there) => match answers.get(there).ok() {
-                Some(PathAnswer::Node(there)) => Some(Told::At(step, Some(Met::of(there, set)?))),
+                Some(PathAnswer::Node(there)) => Some(Told::At(step, Some(Met::of(there)))),
                 Some(PathAnswer::Missed { .. }) => Some(Told::At(step, None)),
                 // One stands there, in a window whose process this reader does not
                 // ask, so it is neither read nor missing.
@@ -418,7 +395,7 @@ impl Awaited {
                         Some(PathAnswer::Node(parent)) => parent.identity,
                         Some(PathAnswer::Missed { .. } | PathAnswer::Msaa { .. }) | None => None,
                     };
-                    Some(Told::Named(by, Some((Met::of(child, set)?, parent))))
+                    Some(Told::Named(by, Some((Met::of(child), parent))))
                 }
                 Some(PathAnswer::Missed { .. } | PathAnswer::Msaa { .. }) => {
                     Some(Told::Named(by, None))
@@ -437,14 +414,13 @@ impl Awaited {
                         | CrossingWalkEnd::PlainFrom(_)
                         | CrossingWalkEnd::Msaa(_) => End::Unread,
                     };
-                    let met = walked.nodes.into_iter().map(|node| Met::of(node, set));
-                    let met = met.collect::<Result<_, _>>()?;
+                    let met = walked.nodes.into_iter().map(Met::of).collect();
                     Some(Told::Listed(Many::Ancestors, met, end))
                 }
                 None => None,
             },
         };
-        Ok(told.map(Part::Told))
+        told.map(Part::Told)
     }
 }
 
@@ -464,7 +440,7 @@ const fn move_of(step: OneStep) -> StepMove {
 fn children(
     plan: &mut Plan,
     (start, children): (Subject<NodeRef>, Children),
-    chosen: Vec<PropertyId>,
+    set: BTreeSet<PropertyId>,
 ) -> Awaited {
     const MOST: Budget = Budget::of::<MOST_CONTROLS_SEEN>();
     let (pause_at, budget) = match children {
@@ -483,14 +459,14 @@ fn children(
         enter: None,
         levels: DepthAndPause::one_level(pause_at),
         budget,
-        set: PhantomData,
+        set,
     };
     let before = Before {
         children,
         met: Vec::new(),
         spent: budget,
     };
-    Awaited::Children(before, plan.add(Choosing::new(walk, chosen)))
+    Awaited::Children(before, plan.add(walk))
 }
 
 /// Whether `reads`, of a walk that asked for the states, say that the control is
