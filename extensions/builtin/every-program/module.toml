@@ -239,8 +239,10 @@ any-of = [
 event = "trust-focus"
 
 # NVDAObjects/IAccessible/adobeAcrobat.py 259 to 269. Hear: the form field, not the document before it.
-# Unverified: in a form of one page in Acrobat Reader it did not refuse the document's focus that followed the field's as the
-# window came to the front; why is not known. Foxit is not installed where this was written.
+# Unverified: in Acrobat Reader it had nothing to refuse while tabbing through a form of one page. As the window comes to
+# the front, the document's focus is judged before the field's is the current one, so it is let in, as by NVDA's test
+# (`docs/parity/focus-events.md`, "A document's focus as Acrobat's window comes to the front"). Foxit is not installed
+# where this was written.
 [[event-rules]]
 id = "acrobat-document-before-its-field"
 backend = "msaa"
@@ -751,7 +753,7 @@ clear = "value"
 
 # IAccessible/ia2Web.py 526 to 533. Hear: the name of a dialog or tab panel on a page, not all the text in it.
 # In Firefox. Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
-# Heard in Firefox, as NVDA says it.
+# Heard in Firefox, as NVDA says it; without this, the dialog's text too.
 [[control-rules]]
 id = "aria-dialog-has-no-text"
 backend = "msaa"
@@ -775,16 +777,20 @@ attributes.tag = "blockquote"
 [control-rules.action]
 set.role = "block-quote"
 
-# IAccessible/chromium.py 197. Hear: "figure", not "grouping". NVDA takes the tag in any case of letters; only a mixed "Figure" is missed.
-# Verbatim reads Chrome's pages by UI Automation, so it matches nothing until browse mode (`docs/roadmap/browse.md`).
-# Unverified: not tried in a browser yet.
+# IAccessible/ia2Web.py 495 and chromium.py 197. Hear: "figure", not "grouping". A page's ARIA role says so in either browser, and in
+# Chrome the tag of an element without one, which NVDA takes in any case of letters; only a mixed "Figure" is missed.
+# In Firefox. Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
+# Heard in Firefox, as NVDA says it; without this, "grouping".
 [[control-rules]]
-id = "chromium-figure"
+id = "web-figure"
 backend = "msaa"
 [control-rules.match]
-window-class.prefix = "Chrome_"
 role = "group"
-attributes.tag = ["figure", "FIGURE"]
+any-of = [
+  { window-class.prefix = ["Mozilla", "Chrome_"], attributes.xml-roles = "figure" },
+  { window-class.prefix = ["Mozilla", "Chrome_"], attributes.xml-roles.prefix = "figure " },
+  { window-class.prefix = "Chrome_", attributes.tag = ["figure", "FIGURE"] },
+]
 [control-rules.action]
 set.role = "figure"
 
@@ -1109,8 +1115,8 @@ add-states = "selectable"
 
 # IAccessible/adobeAcrobat.py 99 to 109. Hear: "text frame" at most, not "pane", inside a document. In Foxit too, by window
 # class. Missing: the role that the document's own tags give (99 to 103), which is code.
-# Heard in Acrobat Reader, as NVDA says it: nothing of the panes around a field. Unverified in Foxit, which is not installed
-# where this was written.
+# Unverified: in Acrobat Reader it made the panes around a field text frames, but neither is said around a focus, so it is
+# only heard on such a pane itself. Foxit is not installed where this was written.
 [[control-rules]]
 id = "acrobat-pane-is-text-frame"
 backend = "msaa"
@@ -1136,7 +1142,7 @@ remove-states = ["focusable", "focused"]
 
 # IAccessible/mozilla.py 127 to 137. Hear: no "table" for one that Firefox says is only for layout. What is in such a table is layout in NVDA
 # too; that needs the nearest table, so it is Core's, with tables.
-# Heard in Firefox, as NVDA says it: no "table". Its cell is still said.
+# Heard in Firefox, as NVDA says it: no "table", which is said without this. Its cell is still said.
 [[control-rules]]
 id = "gecko-layout-table"
 backend = "msaa"
@@ -1149,7 +1155,8 @@ set.presentation = "layout"
 
 # IAccessible/ia2Web.py 187 to 192. Hear: the cell with its row and column, not the row before it.
 # Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
-# Heard in Firefox, as NVDA says it: no row. The cell's row and column are not said yet.
+# Unverified: in Firefox the cell was said without its row, as NVDA says it, but the same was said without this, of rows
+# with no name. The cell's row and column are not said yet.
 [[control-rules]]
 id = "web-table-row-is-not-a-container"
 backend = "msaa"
@@ -1162,7 +1169,7 @@ set.announced-as-container = false
 # IAccessible/ia2Web.py 257 to 258, 511 to 518. Hear: a page's title, not its address after it. The same for ARIA applications and dialogs, but
 # not for an article, which NVDA leaves alone.
 # Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
-# Heard in Firefox, as NVDA says it.
+# Heard in Firefox, as NVDA says it; without this, the address after the title.
 [[control-rules]]
 id = "web-document-has-no-address"
 backend = "msaa"

@@ -36,7 +36,8 @@ clear = ["value", "description"]
 
 # MSHTML.py 1226 to 1232 and 1270 to 1271. Hear: not the page's address and "MSAAHTML Registered Handler".
 # Waits for a match that tells the control's root from the page: in HTML Help it took the page itself, and cleared its title,
-# which NVDA says.
+# which NVDA says. NVDA's class takes MSAA's role "client" alone, and Verbatim, as NVDA's own table of roles, makes both
+# "client" and "pane" a pane. In HTML Help the root is a client and the page's body, its child, a pane.
 [[file.control-rules]]
 id = "mshtml-root-has-no-name"
 backend = "msaa"

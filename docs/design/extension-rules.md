@@ -593,5 +593,6 @@ Until 1.0 a name may still change, and built-in files change with it (Dickson, 2
 
 - **A misspelt text loads without a word,** wherever only the program knows the right one: the program's own name, a window's class, an automation id, a UI Automation class name, a framework, an attribute, an activity, or any other text. None can be checked, since the program may not be installed. The focus report shows them as Verbatim sees them. The same for two children where one is meant ("Matchers").
 - **A rule in [the rules for NVDA's corrections](../porting/rules/readme.md) has not met its application:** it was written from NVDA's source. Nor has one that ships with "Unverified" in its comment.
+- **A version can be another program's.** It is asked by the window's handle, so if the window closes and its handle goes to another program before the read, that program's version is kept for the first until it exits; of the built-in rules only `object-tree-level` could meet it.
 - **Some corrections fit awkwardly.** Refusing a focus takes five facts beyond the object's own, and Office's dialogs an action with one user.
 - **A wrong built-in `refuse` cannot be undone by an extension.** It needs an update.

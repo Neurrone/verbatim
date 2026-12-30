@@ -104,6 +104,16 @@ What users hear: if the focus is on a pane of Qt 4 that holds a list alone as th
 
 **Pending** (Claude, 2026-12-30).
 
+### A document's focus as Acrobat's window comes to the front
+
+NVDA lets in a focus on Acrobat's document unless the focus is already in that window and the document says that something inside it has the focus (`Document._get_shouldAllowIAccessibleFocusEvent`, `NVDAObjects/IAccessible/adobeAcrobat.py` 259 to 269). It takes the newest focus of each group of events that no other event divides, and tests them all before any becomes the current focus (`pumpAll`, `IAccessibleHandler/__init__.py`).
+
+Verbatim: the rule `acrobat-document-before-its-field` makes the same test at the same moment. In the run recorded, a change of the window's title divided the field's focus from the document's, so both were let in, and the second cut the first after 11 ms. By NVDA's source the same events would do so there too; in its run Acrobat focused another field, and no document's focus was let in.
+
+What users hear, one run each on 2026-12-30, with Alt+Tab to a form of one page in Acrobat Reader: NVDA said "Trial form - Adobe Acrobat Reader (64-bit)", then "document" with the file's path and "1 pages". Verbatim said the same title, "pane", the same document, "Your city edit xy", and then "document 1/1" with the path and "1 pages". Both then went on to a tip of Acrobat's. The word "pane" does not come from this rule.
+
+**Pending** (Claude, 2026-12-31).
+
 ### While a focus is pending
 
 NVDA runs its event queue inside a script with `flushQueue`, which takes the head of the queue `qsize() + 1` times (`queueHandler.py` 61 to 63), so one event that arrived meanwhile can run too.
