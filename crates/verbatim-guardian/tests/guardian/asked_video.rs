@@ -2,6 +2,12 @@
 //! screen is copied from the user's own desktop, the one that is shown, and no
 //! other; a video needs ffmpeg on the `PATH` too. Verbatim reads what is in
 //! front there, so a test that waits for speech to end puts [`Front`] there first.
+//!
+//! There Verbatim hears every program's events, and one that remakes a long list
+//! has had the listener write 940 KB between two looks of its copier (Claude,
+//! 2026-12-31). So those tests keep the rings of [`Names::new`], which hold nearly
+//! four times that, and not [`COPIED_RING`]: the recording's start makes the one
+//! checkpoint they need due, whatever the ring's size.
 
 use std::collections::HashSet;
 use std::process::Command;
@@ -12,6 +18,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Kind;
 use verbatim_recording::video::{VideoEnd, VideoLine};
 use verbatim_recording_db::video_of;
+use verbatim_scenario_replay::whole::{Checked, Checks, Of, check};
 
 use super::super::frames;
 use super::*;
@@ -229,6 +236,17 @@ fn when(core: &Log, text: &str) -> u64 {
     line.unwrap_or_else(|| panic!("no line of {text}")).line.t
 }
 
+/// Holds that `folder`'s one Core and each reader replay, with no departure. It asks
+/// no more, as [`passes`] does: the time that takes grows with what every program on
+/// the desktop did, so only tests on desktops of their own ask it.
+fn replays_once(folder: Folder) {
+    let checked = check(folder, Of::Opened, Checks::Plain).expect("one Core");
+    let [one] = <[Checked; 1]>::try_from(checked).expect("one Core");
+    assert_eq!(one.not_run, []);
+    let listed = one.outcome.unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(listed.departures, Vec::<String>::new());
+}
+
 /// Asked for with a video, a recording holds the screen and Verbatim's sound,
 /// which is in step with Core's log, falling silent as it says its last utterance
 /// ended, and runs to the stop, beside logs that replay.
@@ -237,8 +255,7 @@ fn when(core: &Log, text: &str) -> u64 {
 #[test]
 fn a_video_has_the_sound_of_its_recording() {
     let _front = Front::new();
-    let mut names = Names::new("asked-video");
-    names.ring = COPIED_RING;
+    let names = Names::new("asked-video");
     let mut guardian = Guardian::start(&names, &[], None);
     let (mut asker, core) = Asker::of(&mut guardian, &names, 1);
     let core = format!("core-{core}-1");
@@ -264,7 +281,7 @@ fn a_video_has_the_sound_of_its_recording() {
         "{sound_ends} {stopped}"
     );
     assert!(seen.ends + STEP > stopped, "{} {stopped}", seen.ends);
-    passes(&"the first", whole);
+    replays_once(whole);
 
     let second = asker.runs_video(&mut guardian, "second", |folder| {
         std::fs::create_dir(folder.join(&sound)).expect("in the sound's way");
@@ -289,8 +306,7 @@ fn a_video_has_the_sound_of_its_recording() {
 #[test]
 fn a_crash_leaves_its_sound_and_the_next_cores_in_one_video() {
     let _front = Front::new();
-    let mut names = Names::new("asked-video-crash");
-    names.ring = COPIED_RING;
+    let names = Names::new("asked-video-crash");
     let mut guardian = Guardian::start(&names, &[], None);
     let (mut asker, first) = Asker::of(&mut guardian, &names, 1);
     let said = frames(&names);

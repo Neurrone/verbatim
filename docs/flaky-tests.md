@@ -139,13 +139,6 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: outside Verbatim. The test's own output names who had the program's file open a moment before: `Taskmgr.exe`, beside the program itself. Task Manager looks at each process it lists, and any test that removes a program it just ran can meet it.
 - Fix: none; close Task Manager before a whole run. A recurrence is matched to this entry only by `Taskmgr.exe` among the processes that the failure names.
 
-## A test's recording ended early by Task Manager's events
-
-- Tests: `verbatim-guardian`'s `asked::video::a_crash_leaves_its_sound_and_the_next_cores_in_one_video` and `asked::video::a_video_has_the_sound_of_its_recording`, locally, in most runs on 2026-12-31, with Task Manager open.
-- How: the stop is answered "Verbatim is not recording". The recording had ended by itself in its first second, and its `recorder.jsonl` says of Core's and the listener's logs that nothing holds what their rings had after a place.
-- Cause: outside Verbatim. In seven recordings looked at, all but three of the events the listener heard came from one thread of `Taskmgr.exe`, up to 770 of them in that second: its list makes and destroys its items as it refreshes. These tests' Verbatim has a ring of 512 KiB (`COPIED_RING`), so that it wraps early, and these events overrun it before they are copied. That the tests pass with Task Manager closed was not tried.
-- Fix: none; close Task Manager before a whole run. A recurrence is matched to this entry only by the thread that the recording's `win_event` lines name.
-
 ## A killed child's exit code missing from the agent's job
 
 - Test: `verbatim-agent`'s `process::tests::killing_a_launched_child_ends_what_it_started_and_the_job_records_both_exits`, locally, once on 2026-12-09 during a guardian build's `cargo xtask check`; it passed on the rerun and in the check after.
