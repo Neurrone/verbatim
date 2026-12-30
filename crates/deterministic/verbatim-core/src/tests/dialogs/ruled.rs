@@ -2,7 +2,7 @@
 
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Role, State};
-use verbatim_protocol::peer::walk_answers::{PauseWhy, ReaderCrossingWalkEnd};
+use verbatim_protocol::peer::walk_answers::{PauseWhy, ReaderCrossingWalkEnd, ReaderTreeEnd};
 
 use super::super::msaa;
 use super::super::rig::rigs_module;
@@ -78,6 +78,31 @@ fn a_dialog_whose_description_a_rule_says_is_not_walked_for_its_text() {
             did.last().map(String::as_str),
             Some(last),
             "{does}: {did:?}"
+        );
+    }
+}
+
+/// The focus is in the text of the dialog around it what the rules make of it too: one
+/// made a link gives its text, and one that is no link by a rule gives none.
+#[test]
+fn the_focus_is_what_the_rules_make_of_it_in_a_dialogs_text() {
+    for (role, made, last) in [
+        (Role::CheckBox, "link", "ask 40 Read"),
+        (Role::Link, "check-box", "say c1 CheckBox not Checked"),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let does = format!("set.role = \"{made}\"");
+        begins(&mut rig, &[("uia-class-name = \"Key\"", &does)]);
+        let of_role = |read, role| telling(read, PropertyId::Role, PropertyValue::Role(role));
+        let dialog = of_role(content(3, "Form"), Role::Dialog);
+        focused(&mut rig, vec![dialog]);
+        let nodes = vec![child(1, role, &[State::Focused], None)];
+        let part = part(nodes, ReaderTreeEnd::Done);
+        let did = rig.answer(APP, from_window(3, part)).all();
+        assert_eq!(
+            did.last().map(String::as_str),
+            Some(last),
+            "{made}: {did:?}"
         );
     }
 }

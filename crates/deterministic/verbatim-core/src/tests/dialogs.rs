@@ -263,13 +263,13 @@ fn a_dialog_the_outpost_read_is_walked_from_its_node() {
     let values =
         answers::<ChildRead>([has(PropertyId::Role, PropertyValue::Role(Role::StaticText))]);
     let mut children = vec![TreeNode {
-        node: inputs::addressed(fixtures::node_read(107, 9, values), ids),
+        node: inputs::addressed(fixtures::node_read(107, 9, values), super::msaa::client(6)),
         parent: None,
     }];
     // An edit control's, a rich edit control's and an `IAccessible2` one.
-    children.extend([108, 109, 110].map(|number| {
+    children.extend([(108, 7), (109, 8), (110, 9)].map(|(number, id)| {
         let mut field = child(number, Role::EditableText, &[State::ReadOnly], None);
-        field.node = inputs::addressed(field.node, ids);
+        field.node = inputs::addressed(field.node, super::msaa::client(id));
         if number == 110 {
             let sent = fixtures::sent(number, 1);
             field.node.node = ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(sent));

@@ -55,12 +55,12 @@ property_set! {
     }
 }
 
-/// What Core holds of an ancestor of the focus, by which it is judged in the text of a
+/// What Core holds of the focus or an ancestor of it, by which it is judged in the text of a
 /// dialog around it in place of what the walk read of it. NVDA makes the same classes
 /// of an object however it is reached; no rule of an extension is judged of what a walk
 /// reads.
 // TODO(port): the rules of extensions judged of every control that the walk reads, by the
-// facts it asks for ([`ChildRead`]). Until then one that is no ancestor of the focus gives
+// facts it asks for ([`ChildRead`]). Until then one that Core does not hold gives
 // its text, or is gone into, by the role that the application said, whatever a rule calls it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ruled {
@@ -258,7 +258,7 @@ impl<N> Descendants<N> {
 
 impl Descendants {
     /// Takes the walk's next node, a failed read empty, as NVDA's getters
-    /// empty one, with what it is by its rules where it is an ancestor of the focus.
+    /// empty one, with what it is by its rules where Core holds it.
     pub fn take(&mut self, branch: Branch<ChildRead>, ruled: Option<Ruled>) {
         let Branch { node, parent } = branch;
         let facts = Facts {

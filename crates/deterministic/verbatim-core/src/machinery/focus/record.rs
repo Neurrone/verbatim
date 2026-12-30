@@ -233,13 +233,13 @@ impl Focus {
         self.now.iter().flat_map(|ancestry| ancestry.entries())
     }
 
-    /// The ancestor of the focus held now that `identity` names, by its rules, the nearest
-    /// where two are one; `None` when none is.
-    pub(in crate::machinery) fn ancestor_that_is(
+    /// The control in the ancestry held now, the focus or an ancestor, that `identity`
+    /// names, by its rules, the nearest where two are one; `None` when none is.
+    pub(in crate::machinery) fn held_that_is(
         &self,
         identity: Option<&Identity>,
     ) -> Option<&RuledControl> {
-        let mut controls = self.entries().skip(1).map(|entry| &entry.control);
+        let mut controls = self.entries().map(|entry| &entry.control);
         controls.find(|control| Identity::same(control.identity.as_ref(), identity))
     }
 

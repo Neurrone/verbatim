@@ -219,7 +219,7 @@ async fn text_of(cx: &mut Cx, dialog: &Undescribed) -> Result<String, NoText> {
                 let held = shared
                     .core
                     .focus
-                    .ancestor_that_is(branch.node.identity.as_ref());
+                    .held_that_is(branch.node.identity.as_ref());
                 let ruled = held.map(|held| Ruled::of(held.presented().role(), held.behaviours()));
                 below.take(branch, ruled);
             }
