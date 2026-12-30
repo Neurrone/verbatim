@@ -99,6 +99,29 @@ pub enum Attribute {
     Parts(BTreeMap<String, String>),
 }
 
+/// What a cell's header has for a text, apart, so that a rule can judge the header
+/// before Core joins what is said of it: NVDA's `makeTextInfo` of the whole object
+/// (`nvda/source/NVDAObjects/UIA/__init__.py` 2257 to 2264).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HeaderText {
+    /// All the text of its text pattern.
+    Whole(String),
+    /// Of one with no text pattern, what its text is made of
+    /// (`nvda/source/NVDAObjects/__init__.py` 1450 to 1463), blank or not, and the
+    /// class that a rule knows it by.
+    Parts {
+        /// Its name.
+        name: Option<String>,
+        /// Its value, none for an item of File Explorer's, which repeats its name
+        /// there.
+        value: Option<String>,
+        /// Its description.
+        description: Option<String>,
+        /// The class name that UI Automation gives.
+        class_name: Option<String>,
+    },
+}
+
 /// One property's value, as an answer carries it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PropertyValue {
@@ -141,6 +164,8 @@ pub enum PropertyValue {
     Attributes(Attributes),
     /// What Windows tells of a window that a rule can name.
     RawWindow(RawWindow),
+    /// What each of a cell's headers has for a text.
+    HeaderTexts(Vec<HeaderText>),
 }
 
 impl PropertyValue {
@@ -167,6 +192,7 @@ impl PropertyValue {
             Self::Probe(_) => ValueKind::Probe,
             Self::Attributes(_) => ValueKind::Attributes,
             Self::RawWindow(_) => ValueKind::RawWindow,
+            Self::HeaderTexts(_) => ValueKind::HeaderTexts,
         }
     }
 }

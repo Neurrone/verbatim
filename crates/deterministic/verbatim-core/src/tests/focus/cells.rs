@@ -1,7 +1,7 @@
 //! What a focus's commit reads of what holds the focus: how many are selected
 //! there, and the table that it, or an ancestor it enters, is a cell of.
 
-use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::property::{HeaderText, PropertyId, PropertyValue};
 use verbatim_model::{CellPosition, HANDLING_DEADLINE, Role, State, StateSet};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
@@ -55,7 +55,7 @@ fn asks(asked: &str) -> Vec<&str> {
 
 /// What a cell answers, and one that is none.
 fn told() -> StepOutcome {
-    let column = PropertyValue::Text("Size".to_owned());
+    let column = PropertyValue::HeaderTexts(vec![HeaderText::Whole("Size".to_owned())]);
     let values = answers::<CellRead>([has(PropertyId::ColumnHeaderText, column)]);
     StepOutcome::Done(Done::Read(identified(1, 1, values)))
 }

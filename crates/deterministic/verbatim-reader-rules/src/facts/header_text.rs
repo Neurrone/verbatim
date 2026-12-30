@@ -1,13 +1,13 @@
-//! The texts of a cell's row and column headers.
+//! What each of a cell's row and column headers has for a text.
 
 use super::{OfElement, Reads};
 use crate::platform::{Apis, Call, CallError, Platform, ReadsBy, Runs, TextLength};
 use crate::text::range_text;
-use crate::values::{Told, Uia, alone, cache_for, flag_of, text_of, uia};
+use crate::values::{Told, Uia, alone, cache_for, flag_of, uia};
 use verbatim_model::objects::ElementKey;
-use verbatim_model::property::{PropertyId, PropertyValue, props};
+use verbatim_model::property::{HeaderText, Property, PropertyId, props};
 use verbatim_model::{MAX_RANGE_BYTES, WindowHandle};
-use verbatim_protocol::peer::{CachedId, UiaProperty};
+use verbatim_protocol::peer::UiaProperty;
 use verbatim_windows_calls::api::program::Text;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::utf16::Utf16;
@@ -18,7 +18,7 @@ impl OfElement for props::RowHeaderText {
         also: &[],
     };
 
-    fn read<P: Apis>(from: &mut Uia<'_, P>) -> Call<Option<String>> {
+    fn read<P: Apis>(from: &mut Uia<'_, P>) -> Call<Option<Vec<HeaderText>>> {
         from.header_text(uia::ROW_HEADER_ITEMS)
     }
 }
@@ -29,22 +29,27 @@ impl OfElement for props::ColumnHeaderText {
         also: &[],
     };
 
-    fn read<P: Apis>(from: &mut Uia<'_, P>) -> Call<Option<String>> {
+    fn read<P: Apis>(from: &mut Uia<'_, P>) -> Call<Option<Vec<HeaderText>>> {
         from.header_text(uia::COLUMN_HEADER_ITEMS)
     }
 }
 
-/// The properties that a header with no text pattern has its text of.
-fn basic_text() -> impl Iterator<Item = UiaProperty> {
-    [PropertyId::Name, PropertyId::Value, PropertyId::Description]
-        .into_iter()
-        .filter_map(UiaProperty::of)
-}
-
-/// What is cached of a header to tell its text.
+/// What is cached of a header to tell its text: whether it has a text pattern, and
+/// what is read of one with none.
 pub(crate) fn header_cache() -> Vec<UiaPropertyId> {
-    let has_text = CachedId::of_type::<props::HasTextPattern>().into();
-    cache_for(&basic_text().chain([has_text]).collect::<Vec<_>>())
+    let read = [
+        PropertyId::HasTextPattern,
+        PropertyId::Name,
+        PropertyId::Value,
+        PropertyId::Description,
+        PropertyId::ClassName,
+    ];
+    cache_for(
+        &read
+            .into_iter()
+            .filter_map(UiaProperty::of)
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// The headers that programs read, each once, by its runtime id: its element with
@@ -145,19 +150,14 @@ fn others<P: Apis>(
     Ok(Some(others))
 }
 
-/// `texts` with spaces between, those with none left out.
-fn joined(mut texts: Vec<String>) -> String {
-    texts.retain(|text| !text.is_empty());
-    texts.join(" ")
-}
-
 impl<P: Apis> Uia<'_, P> {
-    /// The texts of the headers `items` names, but the element itself, with
-    /// spaces between, those with none left out; none when it has no such
-    /// property. NVDA catches no failure of a header
-    /// (`NVDAObjects/UIA/__init__.py` 2257 to 2309), so one that failed, or has
-    /// gone, fails the text and leaves the cell's other properties.
-    fn header_text(&mut self, items: UiaPropertyId) -> Call<Option<String>> {
+    /// What each of the headers `items` names, but the element itself, has for a
+    /// text; none when it has no such property. One with no text is answered too,
+    /// which NVDA leaves out of what it joins once its classes have judged it. NVDA
+    /// catches no failure of a header (`NVDAObjects/UIA/__init__.py` 2257 to 2309),
+    /// so one that failed, or has gone, fails them all and leaves the cell's other
+    /// properties.
+    fn header_text(&mut self, items: UiaPropertyId) -> Call<Option<Vec<HeaderText>>> {
         let Some(others) = others(self.platform, self.element, items)? else {
             return Ok(None);
         };
@@ -170,20 +170,20 @@ impl<P: Apis> Uia<'_, P> {
                 None => self.text_of(header),
             })?);
         }
-        Ok(Some(joined(texts)))
+        Ok(Some(texts))
     }
 
-    /// All the text of another element, as NVDA's text info of the whole
-    /// object is: its text pattern's, else its name, value and description
+    /// What another element has for a text, as NVDA's text info of the whole
+    /// object has it: its text pattern's, else its name, value and description
     /// (`NVDAObjects/__init__.py` 1450 to 1463). One call fills what it reads.
-    fn text_of(&mut self, header: &P::Element) -> Call<String> {
+    fn text_of(&mut self, header: &P::Element) -> Call<HeaderText> {
         let header = self.platform.refresh(header, &header_cache())?;
         self.text_in(&header, None)
     }
 
     /// The same of a header with [`header_cache`] cached, `told` its text pattern's
     /// text where a program read it.
-    fn text_in(&mut self, header: &P::Element, told: Option<&Utf16>) -> Call<String> {
+    fn text_in(&mut self, header: &P::Element, told: Option<&Utf16>) -> Call<HeaderText> {
         let mut read = Uia {
             platform: &mut *self.platform,
             element: header,
@@ -195,28 +195,33 @@ impl<P: Apis> Uia<'_, P> {
         let has_text = read.cached().ask(uia::HAS_TEXT).or_fail()?;
         let has_text = flag_of(&has_text) == Some(true);
         if has_text && let Some(told) = told {
-            return Ok(range_text(told.units()).0);
+            return Ok(HeaderText::Whole(range_text(told.units()).0));
         }
         if has_text && let Some(document) = read.platform.document(header)? {
             let length = TextLength::most(MAX_RANGE_BYTES + 1)?;
             let units = read.platform.text(&document, length)?;
-            return Ok(range_text(&units).0);
+            return Ok(HeaderText::Whole(range_text(&units).0));
         }
+        let class_name = read.text::<props::ClassName>()?;
         // File Explorer's items repeat their name as their value, which NVDA's
         // `UIItem` leaves out of their text.
-        let item = text_of(read.cached().ask(uia::CLASS_NAME).or_fail()?) == "UIItem";
-        let mut all = Vec::new();
-        for property in basic_text() {
-            if item && property.id() == PropertyId::Value {
-                continue;
-            }
-            if let Some(PropertyValue::Text(text)) = read.read(property)?
-                && !text.trim().is_empty()
-            {
-                all.push(text);
-            }
-        }
-        Ok(all.join(" "))
+        let value = if class_name.as_deref() == Some("UIItem") {
+            None
+        } else {
+            read.text::<props::Value>()?
+        };
+        Ok(HeaderText::Parts {
+            name: read.text::<props::Name>()?,
+            value,
+            description: read.text::<props::Description>()?,
+            class_name,
+        })
+    }
+
+    /// Its property `T`, a text.
+    fn text<T: Property<Value = String>>(&mut self) -> Call<Option<String>> {
+        let property = UiaProperty::of(T::ID).ok_or(CallError::Defect)?;
+        Ok(self.read(property)?.and_then(T::take))
     }
 }
 

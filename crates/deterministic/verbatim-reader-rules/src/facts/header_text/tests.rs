@@ -7,11 +7,36 @@ use crate::values::tests::{
 };
 use crate::values::{ControlReads, Told, cache_for, uia};
 use verbatim_model::MAX_RANGE_BYTES;
-use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::property::{HeaderText, PropertyId, PropertyValue};
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
 use verbatim_windows_calls::api::program::ProgramFailure;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::utf16::Utf16;
+
+/// A header with no text pattern: its name, value, description and class.
+fn parts(name: &str, value: Option<&str>, description: &str, class: &str) -> HeaderText {
+    HeaderText::Parts {
+        name: Some(name.to_owned()),
+        value: value.map(str::to_owned),
+        description: Some(description.to_owned()),
+        class_name: Some(class.to_owned()),
+    }
+}
+
+/// One of no class that has a name alone.
+fn named(name: &str) -> HeaderText {
+    parts(name, None, "", "")
+}
+
+/// One with a text pattern.
+fn whole(text: &str) -> HeaderText {
+    HeaderText::Whole(text.to_owned())
+}
+
+/// What a property answers of `headers`.
+fn told<const N: usize>(headers: [HeaderText; N]) -> PropertyValue {
+    PropertyValue::HeaderTexts(headers.into())
+}
 
 /// What cells `e` and `f` say of their columns where a program answers `told` of
 /// the headers they name, each asked once though both name "size" and `f` is one
@@ -23,13 +48,13 @@ fn two_cells(
 ) -> ([Result<Option<PropertyValue>, AppFailure>; 2], u32) {
     let mut script = element_reading(reads, &[]);
     let world = script.world();
-    let named = |names: &[&'static str]| Ok(Some(names.iter().copied().map(el).collect()));
+    let headers = |names: &[&'static str]| Ok(Some(names.iter().copied().map(el).collect()));
     world
-        .cached_elements(el("e"), uia::COLUMN_HEADER_ITEMS, named(&["size", "f"]))
+        .cached_elements(el("e"), uia::COLUMN_HEADER_ITEMS, headers(&["size", "f"]))
         .cached_elements(
             el("f"),
             uia::COLUMN_HEADER_ITEMS,
-            named(&["f", "text", "size"]),
+            headers(&["f", "text", "size"]),
         );
     world.runtime_id(el("e"), Ok(key("e")));
     told(world);
@@ -69,20 +94,20 @@ fn header(script: &mut Scripted, header: &'static str, values: &[(UiaPropertyId,
     }
 }
 
-/// A cell's headers are their texts but its own, those of none left out: a
-/// text pattern's whole text, else the name, value and description that are not
-/// blank, and an item of File Explorer's without its value.
+/// A cell's headers but itself are answered one by one, in its order, one with no
+/// text too: a text pattern's whole text, else the name, value, description and
+/// class, blank or not, an item of File Explorer's without its value.
 #[test]
-fn a_cells_headers_are_their_texts_but_its_own() {
+fn a_cells_headers_are_answered_one_by_one_but_itself() {
     for (items, id) in [
         (uia::ROW_HEADER_ITEMS, PropertyId::RowHeaderText),
         (uia::COLUMN_HEADER_ITEMS, PropertyId::ColumnHeaderText),
     ] {
         let mut script = element(&[]);
-        let named = ["e", "plain", "empty", "item", "text"].map(el).to_vec();
+        let names = ["e", "plain", "empty", "item", "text"].map(el).to_vec();
         script
             .world()
-            .cached_elements(el("e"), items, Ok(Some(named)));
+            .cached_elements(el("e"), items, Ok(Some(names)));
         script.world().runtime_id(el("e"), Ok(key("e")));
         header(
             &mut script,
@@ -121,7 +146,12 @@ fn a_cells_headers_are_their_texts_but_its_own() {
             );
         assert_eq!(
             readings(&mut script, &[id]),
-            [Ok(Some(shown("Size in bytes readme on disk")))],
+            [Ok(Some(told([
+                parts("Size", Some(" "), "in bytes", ""),
+                named(""),
+                parts("readme", None, "", "UIItem"),
+                whole("on disk"),
+            ])))],
             "{id:?}"
         );
         assert!(script.world().done(), "{script:?}");
@@ -155,8 +185,14 @@ fn a_lines_headers_are_read_by_one_program() {
         },
         |_| (),
     );
-    let said = |said| Ok(Some(shown(said)));
-    assert_eq!(read, ([said("Size Own"), said("on disk Size")], 1));
+    let first = Ok(Some(told([named("Size"), named("Own")])));
+    assert_eq!(
+        read,
+        (
+            [first, Ok(Some(told([whole("on disk"), named("Size")])))],
+            1
+        )
+    );
 }
 
 /// One that the program could not read, all of a program that fails, and all where
@@ -170,8 +206,10 @@ fn a_header_no_program_read_is_read_by_calls() {
         header(script, "f", &[(uia::NAME, text("Own"))]);
         header(script, "text", &[(uia::NAME, text("on disk"))]);
     };
-    let said = |said| Ok(Some(shown(said)));
-    let both = [said("Size Own"), said("on disk Size")];
+    let both = [
+        Ok(Some(told([named("Size"), named("Own")]))),
+        Ok(Some(told([named("on disk"), named("Size")]))),
+    ];
     let by_calls = two_cells(ReadsBy::Calls, |_| (), calls);
     assert_eq!(by_calls, (both.clone(), 4));
     let failed = Err(ProgramFailure::Execute(-7));
@@ -195,8 +233,8 @@ fn a_header_no_program_read_is_read_by_calls() {
     assert_eq!(read, ([Err(gone()), Err(gone())], 3));
 }
 
-/// An element that is no cell has no headers and no grid; a cell with none has
-/// an empty text.
+/// An element that is no cell has no headers and no grid; a cell with none names
+/// none.
 #[test]
 fn what_is_no_cell_has_no_headers_and_no_grid() {
     let set = [
@@ -219,7 +257,7 @@ fn what_is_no_cell_has_no_headers_and_no_grid() {
         .world()
         .cached_elements(el("e"), uia::ROW_HEADER_ITEMS, none)
         .runtime_id(el("e"), Ok(key("e")));
-    assert_eq!(readings(&mut script, &set[..1]), [Ok(Some(shown("")))]);
+    assert_eq!(readings(&mut script, &set[..1]), [Ok(Some(told([])))]);
 }
 
 /// A header, a grid or a list of them that has gone fails its property, never

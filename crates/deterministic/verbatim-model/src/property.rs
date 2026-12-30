@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 pub use crate::objects::RuntimeId;
 
 pub use table::{PROPERTIES, Plain, PropertyId, props};
-pub use value::{Attribute, Attributes, Number, PropertyValue};
+pub use value::{Attribute, Attributes, HeaderText, Number, PropertyValue};
 
 impl PropertyId {
     /// Whether it is `other`, for a check made as a crate compiles.
@@ -83,6 +83,8 @@ pub enum ValueKind {
     Attributes,
     /// A [`RawWindow`](crate::window::RawWindow).
     RawWindow,
+    /// The [`HeaderText`]s of a cell.
+    HeaderTexts,
 }
 
 impl ValueKind {

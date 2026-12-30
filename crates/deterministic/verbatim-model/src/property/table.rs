@@ -32,6 +32,7 @@ macro_rules! value_type {
     (Probe) => { crate::objects::Probe };
     (Attributes) => { crate::property::Attributes };
     (RawWindow) => { crate::window::RawWindow };
+    (HeaderTexts) => { Vec<crate::property::HeaderText> };
 }
 
 /// Marks a property whose reader the table says is UI Automation's cache.
@@ -285,14 +286,15 @@ properties! {
     /// NVDA's `tableID` (`nvda/source/NVDAObjects/UIA/__init__.py` 2322 to
     /// 2334). None for what is no cell.
     ContainingGrid, "containing grid", RuntimeId, UIA_RULE;
-    /// The texts of a cell's row headers but itself, with spaces between, those
-    /// with none left out: NVDA's `rowHeaderText`
-    /// (`nvda/source/NVDAObjects/UIA/__init__.py` 2266 to 2281). None for what
-    /// is no cell of a table. Reading it calls the application for each header.
-    RowHeaderText, "row header text", Text, UIA_RULE;
-    /// The texts of a cell's column headers, as [`Self::RowHeaderText`] (2294 to
-    /// 2309).
-    ColumnHeaderText, "column header text", Text, UIA_RULE;
+    /// What each of a cell's row headers but itself has for a text, in the
+    /// application's order: what NVDA's `rowHeaderText` joins with spaces, leaving
+    /// out those with none (`nvda/source/NVDAObjects/UIA/__init__.py` 2266 to
+    /// 2281). None for what is no cell of a table. Reading it calls the application
+    /// for each header.
+    RowHeaderText, "row header text", HeaderTexts, UIA_RULE;
+    /// What each of a cell's column headers has for a text, as
+    /// [`Self::RowHeaderText`] (2294 to 2309).
+    ColumnHeaderText, "column header text", HeaderTexts, UIA_RULE;
     /// The class name of the parent of the object's own window, or of its
     /// nearest ancestor's, none for a window with no parent: read from
     /// Windows with no call into the application.

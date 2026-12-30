@@ -40,8 +40,19 @@ mod step_uia_controller_for;
 
 use crate::common::{count, flag, integer, own_window, text};
 use crate::plain::reads;
-use verbatim_model::property::PropertyValue;
+use verbatim_model::property::{HeaderText, PropertyValue};
 use verbatim_model::{CellPosition, LiveSetting};
+
+/// Headers with no text pattern, value or description, of these names and classes.
+fn headers(headers: &[[&str; 2]]) -> PropertyValue {
+    let parts = headers.iter().map(|[name, class]| HeaderText::Parts {
+        name: Some((*name).to_owned()),
+        value: None,
+        description: Some(String::new()),
+        class_name: Some((*class).to_owned()),
+    });
+    PropertyValue::HeaderTexts(parts.collect())
+}
 
 reads! {
     Uia:
@@ -77,8 +88,8 @@ reads! {
     }
     read_column_header_text ColumnHeaderText start_details {
         /// Its column headers are the cell itself, left out, an element with no text,
-        /// left out, and one with a name.
-        value: Level => text("Files");
+        /// and one with a name and a class.
+        value: Level => Some(headers(&[["", ""], ["Files", "DetailList"]]));
         /// An element that is no cell of a table.
         missing: Bare => None;
     }
@@ -208,8 +219,8 @@ reads! {
         value: Notes => own_window();
     }
     read_row_header_text RowHeaderText start_details {
-        /// The name of its one row header.
-        value: Level => text("Files");
+        /// Its one row header, which has a name and a class.
+        value: Level => Some(headers(&[["Files", "DetailList"]]));
         /// An element that is no cell of a table.
         missing: Bare => None;
     }

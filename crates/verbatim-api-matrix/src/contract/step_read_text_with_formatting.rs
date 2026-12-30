@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_log::LineKind;
-use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::property::{HeaderText, PropertyId, PropertyValue};
 use verbatim_model::{FormatAttribute, State};
 use verbatim_protocol::peer::FormattedTextNodeRef;
 use verbatim_protocol::peer::batch::{
@@ -45,6 +45,41 @@ fn whole(read: &ReaderFormattedChunks) -> Vec<String> {
         }));
     }
     all
+}
+
+/// What is said of each header that `value` answers, one with no text pattern by its
+/// name, value and description.
+pub(super) fn headers(value: &PropertyValue) -> Vec<String> {
+    let PropertyValue::HeaderTexts(headers) = value else {
+        panic!("no headers: {value:?}");
+    };
+    let said = headers.iter().map(|header| match header {
+        HeaderText::Whole(text) => text.clone(),
+        HeaderText::Parts {
+            name,
+            value,
+            description,
+            ..
+        } => {
+            let parts = [name, value, description].into_iter().flatten();
+            let parts: Vec<_> = parts.filter(|part| !part.is_empty()).cloned().collect();
+            parts.join(" ")
+        }
+    });
+    said.collect()
+}
+
+/// What [`headers`] gives of the property `id` of each control that is a cell.
+fn cells_headers(read: &ReaderFormattedChunks, id: PropertyId) -> Vec<Vec<String>> {
+    let pieces = read.chunks.iter().flat_map(|chunk| chunk.fields().pieces());
+    let cells = pieces.filter_map(|piece| {
+        let Piece::Start(start) = piece else {
+            return None;
+        };
+        let answer = start.control.values.answer(id)?.value.as_ref();
+        answer.expect("a read").as_ref().map(headers)
+    });
+    cells.collect()
 }
 
 /// The first `count` lines of `app`'s page by programs and by calls, `then`
@@ -255,9 +290,11 @@ fn what_a_control_says_by_others_is_read_as_by_calls() {
     let [programs, by_calls] = of(1);
     println!("RESULT cells: {programs:?} and {by_calls:?}");
     let read = whole(&programs.read).concat();
-    for said in ["\"Files\"", "\"Size 40 on disk Files\"", "\"Dark\""] {
-        assert!(read.contains(said), "{said} in {read}");
-    }
+    assert!(read.contains("\"Dark\""), "{read}");
+    let told = |id| cells_headers(&programs.read, id);
+    assert_eq!(told(PropertyId::RowHeaderText), [["Files"]]);
+    let columns = [["Size 40", "on disk", "Files"]];
+    assert_eq!(told(PropertyId::ColumnHeaderText), columns);
     assert_eq!(programs.calls, 2);
     let [programs, _] = of(2);
     assert_eq!(programs.calls, 4);
@@ -274,12 +311,12 @@ fn a_lines_headers_are_read_by_one_program_more() {
         .collect();
     let mut app = MockApp::start_headers();
     for (place, columns, programs) in [
-        (0, "", 1),
-        (1, "Name 0", 2),
-        (2, &names[1..7].join(" "), 2),
-        (3, "Name 0 Text 1 Name 2", 2),
-        (4, &names.join(" "), 3),
-        (5, "Name 0 Text 1", 2),
+        (0, &[][..], 1),
+        (1, &names[..1], 2),
+        (2, &names[1..7], 2),
+        (3, &names[..3], 2),
+        (4, &names[..], 3),
+        (5, &names[..2], 2),
     ] {
         let mut steps = vec![StepMove::LastChild];
         steps.resize(place + 1, StepMove::Previous);
@@ -288,8 +325,8 @@ fn a_lines_headers_are_read_by_one_program_more() {
             "RESULT headers {place}: {:?}",
             ways.each_ref().map(|way| (way.calls, way.took))
         );
-        let read = whole(&ways[0].read).concat();
-        assert!(read.contains(columns), "{columns} in {read}");
+        let read = cells_headers(&ways[0].read, PropertyId::ColumnHeaderText);
+        assert_eq!(read.concat(), columns, "page {place}");
         assert_eq!(ways[0].calls, programs, "page {place}");
     }
 }

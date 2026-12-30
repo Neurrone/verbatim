@@ -11,6 +11,7 @@ use verbatim_protocol::peer::{ReadSet, ReaderRef, UiaNode};
 use verbatim_reader_rules::platform::{ReadsBy, Runs};
 use verbatim_win32::calls;
 
+use super::super::step_read_text_with_formatting::headers;
 use crate::common::{
     Api, Driver, MockApp, Outcome, Reader, batch, element, path, read, run_of, window,
 };
@@ -210,14 +211,20 @@ fn a_cells_headers_cost_its_focus() {
     let read = |node: &ReaderRef<UiaNode>| read(node, &TABLE);
     for (what, place, calls, programs, column) in [
         ("no cell", 0, 1, 1, None),
-        ("one header each way", 1, 3, 2, Some("Name 0")),
-        ("four", 7, 9, 2, Some("Name 8 Name 10 Name 12 Name 14")),
+        ("one header each way", 1, 3, 2, Some(&["Name 0"][..])),
+        (
+            "four",
+            7,
+            9,
+            2,
+            Some(&["Name 8", "Name 10", "Name 12", "Name 14"]),
+        ),
         (
             "four texts",
             6,
             33,
             2,
-            Some("Text 9 Text 11 Text 13 Text 15"),
+            Some(&["Text 9", "Text 11", "Text 13", "Text 15"]),
         ),
     ] {
         let mut steps = vec![StepMove::LastChild];
@@ -228,8 +235,9 @@ fn a_cells_headers_cost_its_focus() {
         println!("RESULT {what}: {by_calls:?} and {by_programs:?}");
         assert_eq!((by_calls.0, by_programs.0), (calls, programs), "{what}");
         assert_eq!(by_calls.2, by_programs.2, "{what}");
-        let told = column.map(|column| PropertyValue::Text(column.to_owned()));
-        assert_eq!(by_programs.2[2], told, "{what}");
+        let told = by_programs.2[2].as_ref().map(headers);
+        let names = column.map(|names| names.iter().map(ToString::to_string).collect());
+        assert_eq!(told, names, "{what}");
         assert_eq!(by_programs.2[0].is_some(), column.is_some(), "{what}");
         if place == 7 {
             steps.push(StepMove::FirstChild);
