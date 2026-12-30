@@ -6,7 +6,9 @@
 //! started before starts at once (Claude, 2026-12-28). Every copy with
 //! a Core has the synthesizer host, eSpeak NG's data and the built-in modules
 //! beside it, as an installed Verbatim has, so eSpeak NG speaks, and nothing is
-//! said to be missing; it has no sounds, so each is spoken by its words.
+//! said to be missing; it has no sounds, so each is spoken by its words. The one
+//! a test starts unless it makes its own ([`guardian`]) has the sounds, and the
+//! tests' rules for the shipped ones.
 //!
 //! Only a test on a desktop of its own runs a copy ([`copy_into`] holds it to
 //! that). Of a program whose window is on the desktop that is shown, Explorer
@@ -30,6 +32,62 @@ const ESPEAK_DATA: &str = "espeak-ng-data";
 /// The built-in modules, which Core's build puts beside it.
 const EXTENSIONS: &str = "extensions";
 
+/// The sounds, which Core's build puts beside it.
+const SOUNDS: &str = "sounds";
+
+/// The programs beside Core that read, and the recording process.
+const READERS_AND_RECORDER: [&str; 3] = [
+    "verbatim-listener.exe",
+    "verbatim-outpost.exe",
+    "verbatim-recorder.exe",
+];
+
+/// The tests' own rules, by their modules' names: one of each kind, which a test
+/// meets as it opens Verbatim's menu.
+const RULES: [(&str, &str); 2] = [
+    ("every-program", include_str!("rules/every-program.toml")),
+    ("verbatim", include_str!("rules/verbatim.toml")),
+];
+
+/// The guardian a test starts: on a desktop of its own, one in the test's own
+/// folder whose Core has [`RULES`] alone, made once for the test's launches; on
+/// the desktop that is shown, the build's own, with the shipped rules.
+///
+/// Core saves its rules in each checkpoint, and a replay from Core's start parses
+/// each, so with the shipped ones a test's ring and time would have to grow with
+/// every rule that ships.
+pub fn guardian(names: &Names) -> PathBuf {
+    let core = core();
+    if super::desktop::deadline().is_none() {
+        return GUARDIAN.into();
+    }
+    let folder = names.folder.join("verbatim");
+    let guardian = folder.join(Path::new(GUARDIAN).file_name().expect("its name"));
+    if guardian.exists() {
+        return guardian;
+    }
+    std::fs::create_dir_all(&folder).expect("a folder for the copies");
+    copy_core(&core, &folder);
+    copy_folder(&core.with_file_name(SOUNDS), &folder.join(SOUNDS));
+    for beside in READERS_AND_RECORDER {
+        copy_into(&core.with_file_name(beside), &folder);
+    }
+    for (name, rules) in RULES {
+        let module = folder.join(EXTENSIONS).join("builtin").join(name);
+        std::fs::create_dir_all(&module).expect("a module's folder");
+        std::fs::write(module.join("module.toml"), rules).expect("a module is written");
+    }
+    std::fs::write(folder.join("settings.toml"), "").expect("the settings are written");
+    copy_into(Path::new(GUARDIAN), &folder)
+}
+
+/// Copies `core`, its synthesizer host and that one's data into `folder`.
+fn copy_core(core: &Path, folder: &Path) {
+    copy_into(core, folder);
+    copy_into(&core.with_file_name(SYNTH_HOST), folder);
+    copy_folder(&core.with_file_name(ESPEAK_DATA), &folder.join(ESPEAK_DATA));
+}
+
 /// Copies the guardian alone to `names`'s own folder: the copy.
 pub fn copied_alone(names: &Names) -> PathBuf {
     let copies = names.copies();
@@ -43,9 +101,7 @@ pub fn copied_without_readers(names: &Names) -> PathBuf {
     let copies = names.copies();
     std::fs::create_dir_all(&copies).expect("a folder for the copies");
     let core = core();
-    copy_into(&core, &copies);
-    copy_into(&core.with_file_name(SYNTH_HOST), &copies);
-    copy_folder(&core.with_file_name(ESPEAK_DATA), &copies.join(ESPEAK_DATA));
+    copy_core(&core, &copies);
     copy_folder(&core.with_file_name(EXTENSIONS), &copies.join(EXTENSIONS));
     copy_into(Path::new(GUARDIAN), &copies)
 }
@@ -55,11 +111,7 @@ pub fn copied_without_readers(names: &Names) -> PathBuf {
 /// there: the guardian's copy.
 pub fn copied(names: &Names, settings: &str) -> PathBuf {
     let guardian = copied_without_readers(names);
-    for beside in [
-        "verbatim-listener.exe",
-        "verbatim-outpost.exe",
-        "verbatim-recorder.exe",
-    ] {
+    for beside in READERS_AND_RECORDER {
         copy_into(&core().with_file_name(beside), &names.copies());
     }
     std::fs::write(guardian.with_file_name("settings.toml"), settings)

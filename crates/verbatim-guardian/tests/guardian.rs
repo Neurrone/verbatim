@@ -348,12 +348,12 @@ impl Guardian {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
-        // A copy's logs are beside it, in the test's own folder.
-        let parent = if exe == Path::new(GUARDIAN) {
+        // A copy a test made itself has its logs beside it.
+        let parent = if exe.starts_with(names.copies()) {
+            exe.parent().expect("the copy's folder")
+        } else {
             command.env("VERBATIM_GUARDIAN_TEST_LOGS", &names.logs);
             names.logs.as_path()
-        } else {
-            exe.parent().expect("the copy's folder")
         };
         match fault {
             Some(fault) => command.env("VERBATIM_TEST_FAULT", fault),
@@ -375,8 +375,7 @@ impl Guardian {
     }
 
     fn start(names: &Names, arguments: &[&str], fault: Option<&str>) -> Self {
-        let _ = core();
-        Self::start_at(Path::new(GUARDIAN), names, arguments, fault)
+        Self::start_at(&copies::guardian(names), names, arguments, fault)
     }
 
     /// Waits for a line holding `needle`, giving it.

@@ -1,0 +1,22 @@
+# Rules of the guardian's tests (copies.rs), met as a test opens Verbatim's menu.
+# Both name the class that the rule in the other module gives the menu's window.
+
+applications = "any"
+
+[[event-rules]]
+id = "menu-gives-the-focus-to-its-first-item"
+backend = "msaa"
+[event-rules.match]
+kind = "menu-start"
+window-class = "TestsMenu"
+role = "menu"
+[event-rules.action]
+redirect-focus = "first-child"
+
+[[control-rules]]
+id = "menu-item-is-named"
+[control-rules.match]
+window-class = "TestsMenu"
+role = "menu-item"
+[control-rules.action]
+set.name = "an item named by a rule"

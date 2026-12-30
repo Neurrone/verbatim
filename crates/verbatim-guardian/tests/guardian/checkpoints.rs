@@ -23,7 +23,7 @@ use verbatim_scenario_replay::{Options, dump as replay_dump, replay_with};
 
 use super::dumps::{Loaded, RING, ask, dump, load, mixed, spoil, until_whole};
 use super::removed::each_form_is_missed;
-use super::{Guardian, Names, bound, connected};
+use super::{Guardian, Names, bound, connected, subscribe};
 
 /// How many times Core is asked whether it is idle before the first dump,
 /// which wraps its ring.
@@ -118,6 +118,43 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     let seen = from_base.broken(&breaks).expect("each broken rule is seen");
     assert!(!seen.is_empty(), "the rule was broken nowhere");
     eprintln!("the broken rule: {seen:?}");
+}
+
+/// What Verbatim says of its menu as it opens, by the tests' rules alone
+/// (`rules/`): one gives the menu's window the class that the others name, one
+/// gives the focus to the menu's first item, and one names that item.
+const SAID_BY_RULES: &str = "an item named by a rule";
+
+/// The rules a checkpoint holds judge what comes after it: Core, replayed from a
+/// root part written before Verbatim's menu was opened, says of the menu what a rule
+/// of each kind has it say.
+#[test]
+fn the_rules_a_checkpoint_holds_judge_what_comes_after_it() {
+    on_own_desktop!();
+    let mut names = Names::new("restored-rules");
+    names.ring = RING;
+    let mut guardian = Guardian::start(&names, &[], None);
+    guardian.core_started();
+    guardian.expect_once("Core is ready");
+    guardian.gui_up(1);
+    let mut client = connected(&names.control);
+    ask(&mut client, ASKS, Instant::now() + bound());
+    let said = subscribe(&names, |line| line.contains(SAID_BY_RULES));
+    client
+        .send(Request::OpenMenu)
+        .expect("the menu is asked for");
+    said.recv_timeout(bound())
+        .expect("what the rules make said");
+    let loaded = load(&dump(&mut client));
+    guardian.end(&names);
+    let start = oldest(&loaded);
+    assert!(start.is_some(), "a root part of Core's to start at");
+    let from_start = Base::of(&loaded.part, start).expect("the dump replays");
+    let replayed = from_start.replayed();
+    assert_eq!(replayed.judge.misses, Vec::<String>::new());
+    assert_eq!(replayed.judge.departures, Vec::<String>::new());
+    let spoken = format!("{:?}", replayed.spoken);
+    assert!(spoken.contains(SAID_BY_RULES), "{spoken}");
 }
 
 /// How long Core is left silent, on its own clock, before it is dumped:

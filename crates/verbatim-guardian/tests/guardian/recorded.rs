@@ -20,15 +20,13 @@ use verbatim_scenario_replay::recording::{Process, Role};
 use verbatim_scenario_replay::whole::{Checked, Checks, Of, check};
 use verbatim_windows_calls::api::{Call, MenuCall, ProcessCall};
 
-use super::copies::copy_folder;
+use super::copies::{copy_folder, guardian};
 use super::desktop::replaying;
 use super::dumps::ask;
 use super::low::launched_after;
 use super::removed::each_line_is_missed;
 use super::traces::dumps_all;
-use super::{
-    BOUND, GUARDIAN, Guardian, InjectedFault, Names, bound, connected, inject, pid_of, quit,
-};
+use super::{BOUND, Guardian, InjectedFault, Names, bound, connected, inject, pid_of, quit};
 
 /// The executable of a listener.
 pub const LISTENER: &str = "verbatim-listener.exe";
@@ -134,7 +132,7 @@ pub fn ends_recorded(
 /// A run recorded as Verbatim runs, its harness given `fault`: its guardian,
 /// its recording process and its folder.
 pub fn recording(names: &Names, fault: Option<&str>) -> (Guardian, ProcessHandle, PathBuf) {
-    recording_at(GUARDIAN.as_ref(), names, fault, "info")
+    recording_at(&guardian(names), names, fault, "info")
 }
 
 /// [`recording`], by the guardian at `exe`, its `RUST_LOG` `filter`.

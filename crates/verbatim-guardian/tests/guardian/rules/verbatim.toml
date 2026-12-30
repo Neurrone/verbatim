@@ -1,0 +1,10 @@
+# The rule of the guardian's tests (copies.rs) that those of the other module need.
+
+applications = ["verbatim"]
+
+[[window-rules]]
+id = "menu-has-the-tests-class"
+[window-rules.match]
+raw-window-class = "#32768"
+[window-rules.action]
+read-class-as = "TestsMenu"

@@ -14,7 +14,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::{FramesLog, load_recorded};
 
-use super::copies::{copied_alone, copied_without_readers, synthesizer_host};
+use super::copies::{self, copied_alone, copied_without_readers, synthesizer_host};
 use super::held::{self, Held};
 use super::recorded::recording;
 use super::{
@@ -96,9 +96,10 @@ fn a_refused_launch_says_why_on_its_own_standard_error() {
 struct Boxed(Child, ProcessHandle);
 
 impl Boxed {
-    /// Launches the guardian on `instance`.
-    fn launch(instance: &str) -> Self {
-        Self::started(Command::new(GUARDIAN), instance)
+    /// Launches on `names`' instance the guardian the test's others are of, as
+    /// one of another file takes them for no Verbatim.
+    fn launch(names: &Names) -> Self {
+        Self::started(Command::new(copies::guardian(names)), &names.instance)
     }
 
     /// [`Self::launch`], its logs' folder made in `parent`.
@@ -189,7 +190,7 @@ fn a_launch_the_running_verbatim_declines_shows_why() {
     let (mut old, recorder, folder) = recording(&names, None);
     let core = old.core_started();
     let guardian = Held::hold(old.child.id());
-    let mut launch = Boxed::launch(&names.instance);
+    let mut launch = Boxed::launch(&names);
     let_no_one_open(&launch.0);
     drop(guardian);
     let (shown, given) = launch.told();
@@ -267,7 +268,7 @@ fn a_launch_refused_by_the_running_verbatim_shows_why() {
         )
     };
     assert!(!pipe.is_invalid(), "{}", std::io::Error::last_os_error());
-    let (shown, given) = Boxed::launch(&names.instance).told();
+    let (shown, given) = Boxed::launch(&names).told();
     // SAFETY: the pipe made above, closed once.
     unsafe { windows::Win32::Foundation::CloseHandle(pipe) }.expect("it closes");
     let (plain, detail) = shown.split_once('\n').expect("two lines");
