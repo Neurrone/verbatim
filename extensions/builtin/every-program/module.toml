@@ -458,3 +458,85 @@ previous.missing = true
 ancestor.role = "menu"
 [event-rules.action]
 redirect-focus = "ancestor"
+
+# Corrections of what a control says.
+
+# IAccessible/__init__.py 2417 to 2428. Hear: a "button" named by the time.
+# Unverified: not heard where this was written.
+[[control-rules]]
+id = "clock-with-no-value"
+backend = "msaa"
+[control-rules.match]
+window-class = "TrayClockWClass"
+role = ["button", "clock"]
+value.missing = true
+[control-rules.action]
+set.role = "button"
+
+# IAccessible/__init__.py 2417 to 2434. Hear: "clock" and the time, without the name that repeats them.
+# Unverified: not heard where this was written.
+[[control-rules]]
+id = "clock-with-a-value"
+backend = "msaa"
+[control-rules.match]
+window-class = "TrayClockWClass"
+role = ["button", "clock"]
+value.missing = false
+[control-rules.action]
+set.role = "clock"
+clear = "name"
+
+# IAccessible/__init__.py 2480. Hear: the icon alone, not "list" before it.
+# Unverified: not heard where this was written.
+[[control-rules]]
+id = "task-list-is-not-a-container"
+backend = "msaa"
+[control-rules.match]
+window-class = ["#32771", "TaskSwitcherWnd"]
+role = "list"
+[control-rules.action]
+set.announced-as-container = false
+
+# IAccessible/__init__.py 2493 to 2494. Hear: "icon" and not "list item".
+# Unverified: not heard where this was written.
+[[control-rules]]
+id = "task-list-icon"
+backend = "msaa"
+[control-rules.match]
+window-class = ["#32771", "TaskSwitcherWnd"]
+role = "list-item"
+[control-rules.action]
+set.role = "icon"
+
+# IAccessible/__init__.py 2834 to 2835. Hear: the item's name once; without it, twice.
+# Unverified: not heard where this was written.
+[[control-rules]]
+id = "directui-item-repeats-its-name"
+backend = "msaa"
+[control-rules.match]
+window-class = "DirectUIHWND"
+role = "list-item"
+[control-rules.action]
+clear = "value"
+
+# IAccessible/__init__.py 2447 to 2448; map entry SysListView32 with a grouping role. Hear: "list" and not "grouping".
+# Unverified: not heard where this was written.
+[[control-rules]]
+id = "grouped-list-view-is-a-list"
+backend = "msaa"
+[control-rules.match]
+window-class = "SysListView32"
+role = "group"
+[control-rules.action]
+set.role = "list"
+
+# UIA/winConsoleUIA.py 361 to 363. Without it: a name that is never translated is said on entering a console.
+# Unverified: not heard where this was written.
+[[control-rules]]
+id = "console-has-no-name"
+backend = "uia"
+[control-rules.match]
+window-class = "ConsoleWindowClass"
+automation-id = "Text Area"
+[control-rules.action]
+clear = "name"

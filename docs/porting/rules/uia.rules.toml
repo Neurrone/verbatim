@@ -279,16 +279,6 @@ remove-states = "selected"
 [[file]]
 applications = "any"
 
-# winConsoleUIA.py 361 to 363. Without it: a name that is never translated is said on entering a console.
-[[file.control-rules]]
-id = "console-has-no-name"
-backend = "uia"
-[file.control-rules.match]
-window-class = "ConsoleWindowClass"
-automation-id = "Text Area"
-[file.control-rules.action]
-clear = "name"
-
 # winConsoleUIA.py 356 to 358. Without it: the console's window can take the focus from its text.
 [[file.event-rules]]
 id = "console-window-focus"

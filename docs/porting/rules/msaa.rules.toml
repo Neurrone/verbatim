@@ -17,62 +17,9 @@ role = "pane"
 [file.control-rules.action]
 set.name = { message = "taskbar" }
 
-# __init__.py 2417 to 2428. Hear: a "button" named by the time.
-[[file.control-rules]]
-id = "clock-with-no-value"
-backend = "msaa"
-[file.control-rules.match]
-window-class = "TrayClockWClass"
-role = ["button", "clock"]
-value.missing = true
-[file.control-rules.action]
-set.role = "button"
-
-# __init__.py 2417 to 2434. Hear: "clock" and the time, without the name that repeats them.
-[[file.control-rules]]
-id = "clock-with-a-value"
-backend = "msaa"
-[file.control-rules.match]
-window-class = "TrayClockWClass"
-role = ["button", "clock"]
-value.missing = false
-[file.control-rules.action]
-set.role = "clock"
-clear = "name"
-
-# __init__.py 2480. Hear: the icon alone, not "list" before it.
-[[file.control-rules]]
-id = "task-list-is-not-a-container"
-backend = "msaa"
-[file.control-rules.match]
-window-class = ["#32771", "TaskSwitcherWnd"]
-role = "list"
-[file.control-rules.action]
-set.announced-as-container = false
-
-# __init__.py 2493 to 2494. Hear: "icon" and not "list item".
-[[file.control-rules]]
-id = "task-list-icon"
-backend = "msaa"
-[file.control-rules.match]
-window-class = ["#32771", "TaskSwitcherWnd"]
-role = "list-item"
-[file.control-rules.action]
-set.role = "icon"
-
 [[file]]
 # windows-controls: Windows' common controls and their relatives, in every program
 applications = "any"
-
-# __init__.py 2834 to 2835. Hear: the item's name once; without it, twice.
-[[file.control-rules]]
-id = "directui-item-repeats-its-name"
-backend = "msaa"
-[file.control-rules.match]
-window-class = "DirectUIHWND"
-role = "list-item"
-[file.control-rules.action]
-clear = "value"
 
 # __init__.py 2461 to 2464. A link control whose link is not a child is called "link" in object navigation and in braille.
 # On focus nothing is spoken, by the rule `syslink-container-focus`, as in NVDA.
@@ -85,16 +32,6 @@ role = "pane"
 child-count = 0
 [file.control-rules.action]
 set.role = "link"
-
-# __init__.py 2447 to 2448; map entry SysListView32 with a grouping role. Hear: "list" and not "grouping".
-[[file.control-rules]]
-id = "grouped-list-view-is-a-list"
-backend = "msaa"
-[file.control-rules.match]
-window-class = "SysListView32"
-role = "group"
-[file.control-rules.action]
-set.role = "list"
 
 # sysListView32.py 452. Hear: not the columns a second time.
 [[file.control-rules]]
