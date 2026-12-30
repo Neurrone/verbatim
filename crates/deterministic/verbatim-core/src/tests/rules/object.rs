@@ -349,19 +349,19 @@ fn item_at(number: u64, ids: MsaaIds) -> NodeRead {
     read.values
         .0
         .retain(|each| each.id != PropertyId::MsaaAddress);
-    inputs::addressed(read, ids)
+    inputs::addressed(of_app(read), ids)
 }
 
 /// What Core did as a focus was read, and what it then said.
 type DidAndSaid = (Vec<String>, Vec<String>);
 
-/// The button of `ids`, focused three times in a row by the rules `rules`: what Core
+/// The item of `ids`, focused three times in a row by the rules `rules`: what Core
 /// did as each was read, which the first always joins by, and what each then said.
 fn thrice(ids: MsaaIds, rules: &[(&str, &str)]) -> (Rig, [DidAndSaid; 3]) {
     let mut rig = Rig::listening_with(&[APP]);
     let rules = begin_module(&mut rig, of_focus(rules));
     let all = [21, 22, 23].map(|number| {
-        let did = tried_on(&mut rig, rules, (number, ids), (Role::Button, true));
+        let did = tried_on(&mut rig, rules, (number, ids), (Role::ListItem, true));
         if did != TAKEN {
             return (did, Vec::new());
         }
@@ -381,7 +381,7 @@ fn a_focus_that_a_rule_lets_repeat_is_said_again() {
     let taken = || (TAKEN.map(str::to_owned).to_vec(), said());
     let other = ("allow-repeat", "role = \"document\"\nfocus-inside = true");
     for ids in [msaa::client(0), OBJECT] {
-        let (mut rig, all) = thrice(ids, &[("allow-repeat", "role = \"button\"")]);
+        let (mut rig, all) = thrice(ids, &[("allow-repeat", "role = \"list-item\"")]);
         assert_eq!(all, [taken(), taken(), taken()], "{ids:?}");
         assert_eq!(rig.decided(), [REPEATED, REPEATED], "{ids:?}");
         let (mut rig, without) = thrice(ids, &[]);
@@ -395,30 +395,39 @@ fn a_focus_that_a_rule_lets_repeat_is_said_again() {
 }
 
 /// What such a rule needs beyond the object's one read is asked of a repeat alone,
-/// and one it does not match, or that another refuses, is dropped.
+/// once it is known to be one, and one it does not match, or that another refuses, is
+/// dropped.
 #[test]
 fn a_rule_that_lets_a_focus_repeat_is_asked_of_a_repeat_alone() {
-    let let_in = ("allow-repeat", "role = \"button\"\nfocus-inside = true");
+    let let_in = ("allow-repeat", "role = \"list-item\"\nfocus-inside = true");
     for ids in [msaa::client(0), OBJECT] {
         for (inside, lines) in [(true, [REPEATED]), (false, ["repeat"])] {
             let mut rig = Rig::listening_with(&[APP]);
             let rules = begin_module(&mut rig, of_focus(&[let_in]));
-            let button = (Role::Button, true);
-            assert_eq!(tried_on(&mut rig, rules, (21, ids), button), TAKEN);
+            let item = (Role::ListItem, true);
+            assert_eq!(tried_on(&mut rig, rules, (21, ids), item), TAKEN);
             let said = msaa::items::answers_focus(&mut rig, item_at(21, ids)).said();
             assert_eq!(said, msaa::items::SAID);
-            let did = tried_on(&mut rig, rules, (22, ids), button);
+            let mut did = tried_on(&mut rig, rules, (22, ids), item);
+            // What an item reads as at its turn tells whether it is a repeat; the ids
+            // alone tell it of any other.
+            let of_item = ids == OBJECT;
+            if of_item {
+                assert_eq!(did, TAKEN);
+                did = msaa::items::answers_focus(&mut rig, item_at(22, ids)).all();
+            }
             assert_eq!(did, ["ask 40 Read"], "{ids:?}");
             let told = one_told(22, PropertyId::FocusInside, Flag(inside));
-            if msaa::answers(&mut rig, vec![told]).all() == TAKEN {
-                let said = msaa::items::answers_focus(&mut rig, item_at(22, ids)).said();
-                assert_eq!(!said.is_empty(), inside, "{ids:?}");
+            let mut did = msaa::answers(&mut rig, vec![told]).all();
+            if !of_item && did == TAKEN {
+                did = msaa::items::answers_focus(&mut rig, item_at(22, ids)).said();
             }
+            assert_eq!(did.concat().contains("say "), inside, "{ids:?} {did:?}");
             assert_eq!(rig.decided(), lines, "{ids:?}");
         }
     }
     let refuse = ("refuse", "is-current-focus = true");
-    let (mut rig, all) = thrice(OBJECT, &[("allow-repeat", "role = \"button\""), refuse]);
+    let (mut rig, all) = thrice(OBJECT, &[("allow-repeat", "role = \"list-item\""), refuse]);
     assert_eq!(all[1], (Vec::new(), Vec::new()));
     assert_eq!(rig.decided(), [REFUSED, REFUSED].concat());
 }

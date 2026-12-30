@@ -68,7 +68,7 @@ What users hear: nothing of the refused control in either. If another control's 
 
 NVDA asks the last queued focus whether the new one repeats it: `isDuplicateIAccessibleEvent` is the last object's (`IAccessibleHandler/__init__.py` 773 to 777), and so is `shouldAllowDuplicateUIAFocusEvent` (`UIAHandler/__init__.py` 902 to 910).
 
-Verbatim: asks the `allow-repeat` rules of the new focus, once it is known to have the last one's ids, so that no other focus is asked. The two differ only where one control at those ids matches the rule and the other does not. Of the rules shipped, only `date-picker-focus-is-never-a-repeat` can, since the others for MSAA name only the window and the ids, and a UI Automation repeat is the same element.
+Verbatim: asks the `allow-repeat` rules of the new focus, once it is known to repeat the last one, so that no other focus is asked. Of one that a rule hands on (`redirect-focus`) it asks them of the control that reported it, as NVDA, which tests for a repeat before it hands the focus on, and of the control that gets it. The two differ only where one control at those ids matches the rule and the other does not. Of the rules shipped, only `date-picker-focus-is-never-a-repeat` can, since the others for MSAA name only the window and the ids, and a UI Automation repeat is the same element.
 
 What users hear: in Outlook's date picker, if the focus goes from a day to a control with the same ids that is no table cell, NVDA says it and Verbatim says nothing. The other way round, Verbatim says the day and NVDA says nothing. By source: Outlook is not installed where this was written, and whether such a control is there was not seen.
 

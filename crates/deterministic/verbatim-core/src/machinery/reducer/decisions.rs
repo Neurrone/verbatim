@@ -90,11 +90,18 @@ pub enum Redirection {
     /// It was committed in place of the one that reported the focus, or had the focus
     /// already ([`Decision::Repeat`]).
     Went,
-    /// It could not be read, so the focus was committed where it was reported.
+    /// Not that: the focus was committed where it was reported.
+    Stayed(Stayed),
+}
+
+/// Why the control that a rule gives a focus to did not get it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stayed {
+    /// It could not be read.
     Unread(GaveUp),
     /// The same, since the job's time was used up.
     TimeUsedUp,
-    /// It is in another program, so the focus was committed where it was reported.
+    /// It is in another program.
     OtherProgram,
     /// The same, since the program of one of the two could not be read.
     ProgramUnread,
@@ -103,9 +110,6 @@ pub enum Redirection {
 impl std::fmt::Display for Ruled {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            Self::Redirected(Redirection::Unread(why)) => {
-                return write!(formatter, "not redirected, control not read: {why:?}");
-            }
             Self::Refused(RuleSaw::Event) => "refused by its event",
             Self::Refused(RuleSaw::Object) => "refused by its object",
             Self::AnySource => "taken from any source",
@@ -115,9 +119,14 @@ impl std::fmt::Display for Ruled {
             Self::LeftOut(Silence::Everywhere) => "left out of announcement",
             Self::LeftOut(Silence::InSpeech) => "left out of speech",
             Self::Redirected(Redirection::Went) => "redirected",
-            Self::Redirected(Redirection::TimeUsedUp) => "not redirected, time used up",
-            Self::Redirected(Redirection::OtherProgram) => "not redirected, in another program",
-            Self::Redirected(Redirection::ProgramUnread) => "not redirected, program not read",
+            Self::Redirected(Redirection::Stayed(why)) => match why {
+                Stayed::Unread(why) => {
+                    return write!(formatter, "not redirected, control not read: {why:?}");
+                }
+                Stayed::TimeUsedUp => "not redirected, time used up",
+                Stayed::OtherProgram => "not redirected, in another program",
+                Stayed::ProgramUnread => "not redirected, program not read",
+            },
         })
     }
 }
@@ -325,10 +334,7 @@ impl Decision {
             | Self::ByRule(
                 _,
                 Ruled::Redirected(
-                    Redirection::Unread(_)
-                    | Redirection::TimeUsedUp
-                    | Redirection::OtherProgram
-                    | Redirection::ProgramUnread,
+                    Redirection::Stayed(_),
                 ),
             )
             | Self::SettingNotTaken { .. }

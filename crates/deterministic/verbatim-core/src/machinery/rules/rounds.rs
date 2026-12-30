@@ -54,7 +54,7 @@ use crate::machinery::failure::GaveUp;
 pub(in crate::machinery) use changes::{OfChange, refused_change};
 pub(crate) use controls::{Corrections, RuledControl};
 pub(in crate::machinery) use controls::{ToRule, gained, ruled};
-pub(in crate::machinery) use gaining::redirected;
+pub(in crate::machinery) use gaining::{lets_repeat, redirected};
 
 /// What a rule on a focus is judged of, beside its object: an MSAA focus, foreground or
 /// menu start, or a UI Automation focus.

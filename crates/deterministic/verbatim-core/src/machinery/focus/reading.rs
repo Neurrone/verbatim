@@ -23,8 +23,8 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::object::UnruledControl;
 use crate::machinery::queue::last_focus::{MayRepeat, Started, Swapped};
-use crate::machinery::reducer::{ByRule, Decision, Redirection, Ruled};
-use crate::machinery::rules::rounds::redirected;
+use crate::machinery::reducer::{ByRule, Decision, Redirection, Ruled, Stayed};
+use crate::machinery::rules::rounds::{lets_repeat, redirected};
 use crate::machinery::thing::Thing;
 
 property_set! {
@@ -110,7 +110,8 @@ enum Asked {
 /// (`eventHandler.py` 386, `api.py` 80 to 150): read again when another
 /// commit replaced that ancestry during the read or the watch's pump. One on the
 /// control of the committed focus, queued as `may_repeat`, that reads the same ends here,
-/// neither committed nor said ([`Focus::repeated`](super::Focus::repeated)).
+/// neither committed nor said ([`Focus::repeated`](super::Focus::repeated)), unless a
+/// rule lets it repeat.
 pub(super) async fn read_and_commit(
     cx: &mut Cx,
     (instance, focus): (Instance, ToCommit),
@@ -125,12 +126,9 @@ pub(super) async fn read_and_commit(
         };
         let focused = Redirected::of(cx, commit).await?;
         if let Some(last) = focused.on_control_of(cx, may_repeat).await?
-            && cx.with(true, |shared| {
-                let new = focused.commit.focus.control();
-                shared.core.focus.repeated(last, (instance, new))
-            })
+            && focused.repeats(cx, instance, last).await?
         {
-            if let Some((by, came)) = focused.by {
+            if let Some((by, came)) = focused.handed.by_rule() {
                 cx.note(Decision::ByRule(by, Ruled::Redirected(came)));
             }
             cx.note(Decision::Repeat);
@@ -154,8 +152,32 @@ pub(super) async fn read_and_commit(
 /// reported the focus. It is made once for each try, so a focus is moved once.
 pub(super) struct Redirected {
     commit: Commit,
+    handed: Handed,
+}
+
+/// Whether a rule gave a focus to another control.
+enum Handed {
+    /// None does.
+    No,
+    /// This one does, and the focus stayed all the same, for this.
+    Stayed(ByRule, Stayed),
+    /// This one did: the commit is of the control that got it.
+    Went {
+        by: ByRule,
+        /// The one that reported it.
+        reporter: Box<NewFocus>,
+    },
+}
+
+impl Handed {
     /// The rule that gives it to another control, if one does, and what came of that.
-    by: Option<(ByRule, Redirection)>,
+    fn by_rule(self) -> Option<(ByRule, Redirection)> {
+        match self {
+            Self::No => None,
+            Self::Stayed(by, why) => Some((by, Redirection::Stayed(why))),
+            Self::Went { by, reporter: _ } => Some((by, Redirection::Went)),
+        }
+    }
 }
 
 impl Redirected {
@@ -169,26 +191,35 @@ impl Redirected {
     /// That the user left the program, which stopped answering.
     pub(super) async fn of(cx: &mut Cx, commit: Commit) -> Result<Self, GaveUp> {
         let Some(target) = redirected(cx, &commit.focus).await? else {
-            return Ok(Self { commit, by: None });
+            return Ok(Self {
+                commit,
+                handed: Handed::No,
+            });
         };
         let to = ToCommit::Focus(target.node);
         let process = |of: &Commit| of.focus.control().window().process;
-        let (commit, came) = match read(cx, commit.instance, &to).await {
+        let why = match read(cx, commit.instance, &to).await {
             Ok(Some(went)) => match process(&went).same_process(process(&commit)) {
                 Same::Yes => {
                     let focus = went.focus.for_reporter(&commit.focus);
-                    (Commit { focus, ..went }, Redirection::Went)
+                    return Ok(Self {
+                        commit: Commit { focus, ..went },
+                        handed: Handed::Went {
+                            by: target.by,
+                            reporter: Box::new(commit.focus),
+                        },
+                    });
                 }
-                Same::No => (commit, Redirection::OtherProgram),
-                Same::Unknown => (commit, Redirection::ProgramUnread),
+                Same::No => Stayed::OtherProgram,
+                Same::Unknown => Stayed::ProgramUnread,
             },
-            Ok(None) => (commit, Redirection::TimeUsedUp),
+            Ok(None) => Stayed::TimeUsedUp,
             Err(why) if why == Unanswered::Left.into() => return Err(why),
-            Err(why) => (commit, Redirection::Unread(why)),
+            Err(why) => Stayed::Unread(why),
         };
         Ok(Self {
             commit,
-            by: Some((target.by, came)),
+            handed: Handed::Stayed(target.by, why),
         })
     }
 
@@ -205,7 +236,7 @@ impl Redirected {
         cx: &mut Cx,
         may_repeat: MayRepeat,
     ) -> Result<Option<Instance>, GaveUp> {
-        let went = matches!(self.by, Some((_, Redirection::Went)));
+        let went = matches!(self.handed, Handed::Went { .. });
         let last = match may_repeat {
             MayRepeat::Item(last) if !went => return Ok(Some(last)),
             MayRepeat::Item(last) | MayRepeat::Other(last) if went => last,
@@ -233,6 +264,42 @@ impl Redirected {
         }
     }
 
+    /// Whether it says nothing that `last`, the committed focus on the same control, did
+    /// not, and so that one stands for it, as `instance`. A rule on the control that
+    /// reported it or on the one that it goes to may let it be said again. The rules are
+    /// asked only of a focus that would go unsaid, so that no other pays for them.
+    ///
+    /// # Errors
+    ///
+    /// That the user left the program, which stopped answering.
+    async fn repeats(
+        &self,
+        cx: &mut Cx,
+        instance: Instance,
+        last: Instance,
+    ) -> Result<bool, GaveUp> {
+        let new = &self.commit.focus;
+        if !cx.with(false, |shared| {
+            shared.core.focus.is_repeated(last, new.control())
+        }) {
+            return Ok(false);
+        }
+        let reporter = match &self.handed {
+            Handed::Went { by: _, reporter } => Some(&**reporter),
+            Handed::No | Handed::Stayed(..) => None,
+        };
+        for focus in reporter.into_iter().chain([new]) {
+            if let Some(by) = lets_repeat(cx, focus).await? {
+                cx.note(Decision::ByRule(by, Ruled::Repeats));
+                return Ok(false);
+            }
+        }
+        // Judged once more, since a rule may have asked, and waited.
+        Ok(cx.with(true, |shared| {
+            shared.core.focus.repeated(last, (instance, new.control()))
+        }))
+    }
+
     /// Runs the committed focus's waiting changes if this one is inside it, once for
     /// each commit tried: the narrow ordering rule (ADR 0003).
     pub(super) async fn pump(&self, cx: &mut Cx, pumped: &mut bool) -> Pumped {
@@ -242,7 +309,7 @@ impl Redirected {
     /// Its commit, each control's kind chosen by its parent, and what a rule did with it, to
     /// be logged once it is committed.
     pub(super) fn corrected(self, cx: &Cx) -> (Commit, Option<(ByRule, Redirection)>) {
-        (corrected(cx, self.commit), self.by)
+        (corrected(cx, self.commit), self.handed.by_rule())
     }
 }
 

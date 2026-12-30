@@ -83,7 +83,7 @@ enum Repeatable {
 /// ([`Focus::repeated`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) enum MayRepeat {
-    /// None: something came between, or a rule lets this one be said again.
+    /// None: something came between.
     Nothing,
     /// That one, on the same item by its ids.
     Item(Instance),
@@ -405,14 +405,6 @@ impl Shared {
         });
         Ok(())
     }
-
-    /// Whether an MSAA focus on `now` that joined now would be judged at its turn
-    /// as a repeat ([`MsaaFocus`]).
-    pub(in crate::machinery) fn may_repeat_item(&self, now: Option<&Identity>) -> bool {
-        let queue = &self.core.queue;
-        let last = queue.last_focus.may_be_repeated_by(now, queue.newest_key());
-        matches!(last, MayRepeat::Item(_))
-    }
 }
 
 impl LastQueuedFocus {
@@ -469,13 +461,9 @@ impl LastQueuedFocus {
                 (instance, queued, job)
             }
             Joining::MsaaFocus(focus) => {
-                let (ReadObject { object, node }, may_repeat, from) = focus.into_parts();
+                let (ReadObject { object, node }, from) = focus.into_parts();
                 let newest = core.queue.newest_key();
-                let may_repeat = if may_repeat {
-                    last.may_be_repeated_by(object.identity.as_ref(), newest)
-                } else {
-                    MayRepeat::Nothing
-                };
+                let may_repeat = last.may_be_repeated_by(object.identity.as_ref(), newest);
                 let instance = core.focus.new_instance();
                 let job = Job::msaa_focus(instance, (node, from), may_repeat);
                 let queued = QueuedFocus::Object(object, Repeatable::Until(newest));

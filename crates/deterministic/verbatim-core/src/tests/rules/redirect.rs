@@ -12,7 +12,7 @@ use crate::machinery::reducer::CHECK;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
-use verbatim_protocol::peer::walk_answers::{PauseWhy, ReaderCrossingWalkEnd};
+use verbatim_protocol::peer::walk_answers::{PauseWhy, ReaderCrossingWalkEnd, ReaderTreeEnd};
 use verbatim_protocol::peer::{AppFailure, Failure, ServedBy};
 
 const TO_ACTIVE: (&str, &str) = ("redirect-focus active-child", "role = \"list\"");
@@ -833,6 +833,47 @@ fn a_focus_left_as_it_is_read_again_is_not_queued() {
     }
 }
 
+/// What Core does as the list 22 tells of its focus after its item did, by these rules, and
+/// gives it to an item named `named`, or, after a key, what it has done once that is said;
+/// with nothing between them, it asks last whether that is the item with the focus.
+fn list_after_its_item(rules: &[(&str, &str)], named: &str, key: bool) -> (Rig, Vec<String>) {
+    let (mut rig, _) = moves(EventKind::MsaaFocus, Role::ListItem, rules);
+    rig.decided();
+    if key {
+        press(&mut rig, 1, inputs::says("key")).all();
+    }
+    let ids = msaa::client(4);
+    let role = |read, role| telling(read, PropertyId::Role, PropertyValue::Role(role));
+    assert_eq!(msaa::msaa_focus(&mut rig, ids, "Edit"), ["ask 40 Read"]);
+    let list = role(of_app(msaa::candidate(22, ids, true)), Role::List);
+    let did = msaa::answers(&mut rig, vec![Done::Read(list)]).all();
+    assert_eq!(did, [msaa::MSAA_READ]);
+    let none = || inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+    let list = role(of_app(msaa::object(22, ids, true)), Role::List);
+    let did = msaa::answers(&mut rig, vec![inputs::committed_read(list), none()]).all();
+    assert_eq!(did, ASKED);
+    let mut there = item_is_active();
+    there[1] = path(Some(bare(near(22, 4, &[]))));
+    let did = rig.answer(APP, inputs::answered(there)).all();
+    assert_eq!(did, READ_TARGET);
+    let item = msaa::object(30, msaa::client(30), true);
+    let item = called(role(of_app(item), Role::ListItem), named);
+    let did = msaa::answers(&mut rig, vec![inputs::committed_read(item), none()]).all();
+    (rig, did)
+}
+
+const IS_IT: [&str; 1] = ["ask 40 Ancestors"];
+
+/// Whether the item is the one with the focus, answered so.
+fn is_the_focus(rig: &mut Rig, is_it: bool) -> Vec<String> {
+    let met = if is_it {
+        ReaderCrossingWalkEnd::Before(0)
+    } else {
+        ReaderCrossingWalkEnd::Exhausted
+    };
+    msaa::answers(rig, vec![inputs::walk(Vec::new(), met)]).all()
+}
+
 /// A list that tells of its focus after its item did, with nothing between, as Qt's does,
 /// hands it on to the item that has it: said once. Another control, one that reads
 /// otherwise, and the item after a key are said.
@@ -845,36 +886,20 @@ fn a_list_that_gives_the_focus_to_the_item_that_has_it_says_nothing() {
         (true, "Bold", true, true),
     ] {
         let case = format!("{is_it} {named} {key}");
-        let (mut rig, _) = moves(EventKind::MsaaFocus, Role::ListItem, &[TO_ACTIVE]);
-        rig.decided();
-        if key {
-            press(&mut rig, 1, inputs::says("key")).all();
-        }
-        let ids = msaa::client(4);
-        let role = |read, role| telling(read, PropertyId::Role, PropertyValue::Role(role));
-        assert_eq!(msaa::msaa_focus(&mut rig, ids, "Edit"), ["ask 40 Read"]);
-        let list = role(of_app(msaa::candidate(22, ids, true)), Role::List);
-        let did = msaa::answers(&mut rig, vec![Done::Read(list)]).all();
-        assert_eq!(did, [msaa::MSAA_READ], "{case}");
-        let none = || inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
-        let list = role(of_app(msaa::object(22, ids, true)), Role::List);
-        let did = msaa::answers(&mut rig, vec![inputs::committed_read(list), none()]).all();
-        assert_eq!(did, ASKED, "{case}");
-        let mut there = item_is_active();
-        there[1] = path(Some(bare(near(22, 4, &[]))));
-        let did = rig.answer(APP, inputs::answered(there)).all();
-        assert_eq!(did, READ_TARGET, "{case}");
-        let item = msaa::object(30, msaa::client(30), true);
-        let item = called(role(of_app(item), Role::ListItem), named);
-        let mut did = msaa::answers(&mut rig, vec![inputs::committed_read(item), none()]).all();
+        let (mut rig, mut did) = list_after_its_item(&[TO_ACTIVE], named, key);
         if !key {
-            assert_eq!(did, ["ask 40 Ancestors"], "{case}");
-            let met = if is_it {
-                ReaderCrossingWalkEnd::Before(0)
-            } else {
-                ReaderCrossingWalkEnd::Exhausted
-            };
-            did = msaa::answers(&mut rig, vec![inputs::walk(Vec::new(), met)]).all();
+            assert_eq!(did, IS_IT, "{case}");
+            // The item itself is compared, and nothing above it, with the committed focus.
+            assert!(are_of(&rig, 30), "{:?}", rig.steps_asked);
+            let step = &rig.steps_asked[0];
+            for part in [
+                "include_start: true",
+                "number: 21 }",
+                "most: Some(Steps(1))",
+            ] {
+                assert!(step.contains(part), "{part}: {step}");
+            }
+            did = is_the_focus(&mut rig, is_it);
         }
         assert_eq!(did.concat().contains("say "), says, "{case}: {did:?}");
         let logged: &[&str] = if says {
@@ -882,6 +907,36 @@ fn a_list_that_gives_the_focus_to_the_item_that_has_it_says_nothing() {
         } else {
             &[REDIRECTED, "repeat"]
         };
+        assert_eq!(rig.decided(), logged, "{case}");
+    }
+}
+
+/// A rule that lets a focus repeat, on the list that hands it on or on the item that has
+/// it, has the item said again. It is asked of a focus that would go unsaid alone, and what
+/// it does is logged only there.
+#[test]
+fn a_focus_handed_on_to_the_item_that_has_it_repeats_by_a_rule() {
+    const LETS: &str = "by test allow-repeatd: allowed to repeat";
+    let counts = "role = \"list-item\"\nchild-count = 0";
+    for (on, named, asks, logged) in [
+        ("role = \"list\"", "Bold", false, &[LETS, REDIRECTED][..]),
+        ("role = \"list-item\"", "Bold", false, &[LETS, REDIRECTED]),
+        (counts, "Bold", true, &[LETS, REDIRECTED]),
+        (counts, "Thin", false, &[REDIRECTED]),
+        ("role = \"button\"", "Bold", false, &[REDIRECTED, "repeat"]),
+    ] {
+        let case = format!("{on} {named}");
+        let rules = [TO_ACTIVE, ("allow-repeat", on)];
+        let (mut rig, did) = list_after_its_item(&rules, named, false);
+        assert_eq!(did, IS_IT, "{case}");
+        let mut did = is_the_focus(&mut rig, true);
+        if asks {
+            assert_eq!(did, ["ask 40 Subtree"], "{case}");
+            let none = children(Vec::new(), ReaderTreeEnd::Done);
+            did = rig.answer(APP, inputs::answered([none])).all();
+        }
+        let is_said = did.concat().contains(&format!("say {named}"));
+        assert_eq!(is_said, !logged.contains(&"repeat"), "{case}: {did:?}");
         assert_eq!(rig.decided(), logged, "{case}");
     }
 }

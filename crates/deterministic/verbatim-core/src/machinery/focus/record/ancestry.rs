@@ -13,6 +13,7 @@ use crate::features::FocusSlot;
 use crate::features::announcement::Reported;
 use crate::machinery::control::Reached;
 use crate::machinery::focus::{Subject, WhichControl};
+use crate::machinery::object::Control;
 use crate::machinery::rules::rounds::RuledControl;
 use crate::machinery::tickets::Ticket;
 use crate::objects::behaviours::Through;
@@ -195,6 +196,13 @@ impl Ancestry {
             limited,
             nodes,
         }
+    }
+
+    /// Whether its focus, if queued as `last`, reads as `control` and its node was found.
+    pub(super) fn is_repeated(&self, last: Instance, control: &Control) -> bool {
+        self.focus.instance() == last
+            && matches!(self.reach(), Some(Reach::Watched(_)))
+            && self.focus.control.reads_the_same(control)
     }
 
     /// Its focus stands for the later focus `instance` too, which was the same

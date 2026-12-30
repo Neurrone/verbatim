@@ -1,6 +1,6 @@
 //! The rules on a focus about to be committed, at its turn: which control gets it instead,
-//! and then how much of that one's announcement is left out. The rules in force judge
-//! both, by the ids of the control itself, not those of an event on the list around it.
+//! whether it may be said again, and then how much of that one's announcement is left out.
+//! The rules in force judge all three, by the ids of the control itself, not those of an event on the list around it.
 //! The committed focus is still the one before.
 
 use std::sync::Arc;
@@ -10,7 +10,9 @@ use verbatim_rule_matcher::{Answer, Happened, Judge, MsaaStart, Redirect, Told};
 use verbatim_rule_types::{FocusKind, Text, UiaPlainKind};
 
 use super::super::source::{Does, done_on};
-use super::{Asking, Brought, FocusRounds, Left, Rounds, element_told, msaa_found, msaa_kind};
+use super::{
+    Asking, Brought, FocusRounds, Left, Rounds, Wanted, element_told, msaa_found, msaa_kind,
+};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus::NewFocus;
@@ -38,6 +40,19 @@ pub(in crate::machinery) async fn redirected(
     match (focus.node(), Rounds::of_focus(cx, &by, focus)) {
         (Some(_), Some(mut rounds)) => rounds.target(cx).await,
         (None, _) | (_, None) => Ok(None),
+    }
+}
+
+/// The rule, if one does, that lets `focus` be said again though it repeats the committed
+/// focus by what both read as.
+pub(in crate::machinery) async fn lets_repeat(
+    cx: &mut Cx,
+    focus: &NewFocus<UnruledControl>,
+) -> Result<Option<ByRule>, Left> {
+    let by = in_force(cx);
+    match Rounds::of_focus(cx, &by, focus) {
+        Some(mut rounds) => rounds.matching(cx, Wanted::Repeat).await,
+        None => Ok(None),
     }
 }
 
