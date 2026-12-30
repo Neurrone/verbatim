@@ -91,14 +91,6 @@ Event intake as NVDA queues it, and MSAA, UI Automation and window objects with 
 - Exit: every event kind is queued and judged as NVDA's, and each object class is chosen as NVDA chooses it.
 - [Events and objects](roadmap/events-objects.md).
 
-### Text, editing and native lists
-
-The text interface's product half, classic, rich and UI Automation text, and lists, trees and tables.
-
-- Depends on: events and objects, the skeleton's text read with its controls and formatting, and [the text interface's design](design/rewrite/text-interface.md).
-- Exit: caret, selection and line speech match NVDA in Notepad, WordPad and the Windows Forms text box.
-- [Text, editing and native lists](roadmap/text.md).
-
 ### Focus and announcements
 
 The committed focus's announcements, dialogs, menus, toasts and progress bars, the navigator record and the had-focus mark.
@@ -106,6 +98,14 @@ The committed focus's announcements, dialogs, menus, toasts and progress bars, t
 - Depends on: events and objects.
 - Exit: the focus scenarios in File Explorer, Settings, dialogs and Alt+Tab match NVDA's reference.
 - [Focus and announcements](roadmap/focus.md).
+
+### Text, editing and native lists
+
+The text interface's product half, classic, rich and UI Automation text, and lists, trees and tables.
+
+- Depends on: events and objects, the focus, whose navigator the column commands move, the skeleton's text read with its controls and formatting, and [the text interface's design](design/rewrite/text-interface.md).
+- Exit: caret, selection and line speech match NVDA in Notepad and the Windows Forms text box and rich text box.
+- [Text, editing and native lists](roadmap/text.md).
 
 ### Keys and commands
 
@@ -115,13 +115,13 @@ Every caret and editing key sent by Core from its unsent keys, and typed echo.
 - Exit: every key has one sender.
 - [Keys and commands](roadmap/keys.md).
 
-### Extension host and API
+### Recovery from hung programs
 
-The host on Wasmtime, the interface, Core's side of a call, rules as data, hooks, commands, reload, the breaker, boundary enforcement, security and the install dialogs. Dickson decides the API's gaps during this work.
+What Verbatim says and does when a program stops answering or floods it, and once it answers again.
 
-- Depends on: rules-only extensions, the speech reducer and the focus.
-- Exit: a module with code is hot-reloaded, an import a module lacks is unreachable, and File Explorer's first built-in works.
-- [Extension host and API](roadmap/extension-host.md).
+- Depends on: events and objects, and the focus. It comes before browse mode, whose large pages stop a browser for longer than Windows waits before it calls a window hung.
+- Exit: every item of its section checked or ruled, but for what terminals need, which their phase finishes.
+- [Resilience and security, "Hung and flooding applications"](roadmap/resilience.md#hung-and-flooding-applications).
 
 ### Review, navigation and say-all
 
@@ -130,6 +130,22 @@ The review cursor, object navigation, say-all and the small parity items.
 - Depends on: text, focus and the speech reducer.
 - Exit: the review and say-all scenarios match NVDA.
 - [Review, navigation and say-all](roadmap/review.md).
+
+### Developer mode and the split control endpoint
+
+A setting, `developer_mode`, off in releases and on in development builds. While it is off, recordings, dumps, sent keys and rule reloads through the control pipe are refused.
+
+- Depends on: the saved settings. The extension host uses both.
+- Exit: each refusal has its test.
+- [Resilience and security](roadmap/resilience.md).
+
+### Extension host and API
+
+The host on Wasmtime, the interface, Core's side of a call, rules as data, hooks, commands, reload, the breaker, boundary enforcement, security and the install dialogs. Dickson is present for this work and decides the API's gaps in it. If he is away when review ends, [Verbatim's own windows](#verbatims-own-windows-and-everyday-settings) come next and then [terminals](#terminals), whose design he approves first.
+
+- Depends on: rules-only extensions, the speech reducer, the focus, and developer mode with the split control endpoint.
+- Exit: a module with code is hot-reloaded, an import a module lacks is unreachable, and File Explorer's first built-in works.
+- [Extension host and API](roadmap/extension-host.md).
 
 ### Synthesizers
 
@@ -157,7 +173,7 @@ Terminal reading rebuilt on NVDA's loop, with Verbatim's own terminal features.
 
 ### Resilience and security
 
-Hung and flooding applications, outpost retirement, the security fixes, and what is left of containment, the guardian and the compile-time hardening.
+Outpost retirement, the security fixes, and what is left of containment, the guardian and the compile-time hardening. Recovery from hung programs, and developer mode, are built earlier.
 
 - Depends on: the skeleton's launcher and containment.
 - Exit: each mitigation has its test.
@@ -419,18 +435,18 @@ F1 help in the settings dialog.
 
 ## Plan
 
-One line of work builds the pieces in order. The items are the open ones of each piece's file on 2026-12-28, sized one by one, and the dates follow from the sized work finished until then (Claude, 2026-12-28). "Small" to "Process" count the changes that build the items, by size.
+One line of work builds the pieces in order. The items are the open ones of each piece's file on 2026-12-28, sized one by one, and the dates follow from the sized work finished until then (Claude, 2026-12-28). "Small" to "Process" count the changes that build the items, by size. The figures and dates predate the order of the rows, and the items that moved with it: "Resilience and security" still counts recovery from hung programs and developer mode, which come before review and before the extension host.
 
 | Piece | Open items | Small | Medium | Large | Process | Hours | Ends, likely | Ends, slow |
 |---|---|---|---|---|---|---|---|---|
 | Rules-only extensions | 26 | 6 | 11 | 5 | 0 | 13.5 | 2026-12-31 | 2027-01-01 |
 | The GUI | 3 | 1 | 1 | 0 | 0 | 0.5 | 2026-12-31 | 2027-01-01 |
 | Events and objects | 107 | 35 | 21 | 11 | 0 | 33.4 | 2027-01-04 | 2027-01-06 |
-| Text, editing and native lists | 91 | 17 | 21 | 13 | 0 | 33.5 | 2027-01-08 | 2027-01-11 |
 | Focus and announcements | 84 | 20 | 22 | 9 | 0 | 26.8 | 2027-01-11 | 2027-01-16 |
+| Text, editing and native lists | 91 | 17 | 21 | 13 | 0 | 33.5 | 2027-01-08 | 2027-01-11 |
 | Keys and commands | 27 | 9 | 10 | 2 | 0 | 8.2 | 2027-01-12 | 2027-01-17 |
-| Extension host and API | 59 | 5 | 24 | 22 | 1 | 52.0 | 2027-01-18 | 2027-01-26 |
 | Review, navigation and say-all | 62 | 6 | 16 | 5 | 0 | 14.8 | 2027-01-20 | 2027-01-28 |
+| Extension host and API | 59 | 5 | 24 | 22 | 1 | 52.0 | 2027-01-18 | 2027-01-26 |
 | Synthesizers | 22 | 2 | 11 | 9 | 0 | 20.3 | 2027-01-22 | 2027-01-31 |
 | Windows built-ins | 63 | 11 | 25 | 4 | 0 | 16.1 | 2027-01-24 | 2027-02-03 |
 | Terminals | 64 | 13 | 13 | 11 | 0 | 26.9 | 2027-01-27 | 2027-02-07 |

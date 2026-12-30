@@ -17,6 +17,7 @@ Waiting for Dickson: the lock and logon screens' placement and the secure-deskto
 - [x] "Secure Desktop" said when Windows switches to it (B11; `nvda/source/winAPI/secureDesktop.py:53`), after speech is cut. Built (`crates/deterministic/verbatim-core/src/machinery/desktop.rs`); its difference from NVDA is in [focus events](../parity/focus-events.md), "The secure desktop".
 - [ ] The sleeping focus: on a switch to the secure desktop Core commits a focus no reader read, so that every key passes to Windows ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md)).
 - [ ] The secure instance's own screen curtain.
+- [ ] A matrix test, large, of a switch to the secure desktop and back, `EVENT_SYSTEM_DESKTOPSWITCH`, across which the keyboard hook is given no release of a key held down and the input desktop does not open.
 
 ### Lock and logon screens
 

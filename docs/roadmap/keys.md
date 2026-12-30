@@ -8,7 +8,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 
 ## The work
 
-- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [input](../parity/input.md), shown to him with what each reader says (Dickson, 2026-12-27).
+- [x] Dickson has ruled on the differences from NVDA that were pending in [input](../parity/input.md).
 
 ### NVDA's keys and typing
 
@@ -25,13 +25,15 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 - [ ] Setting `keyboard.speakCommandKeys`, `boolean(default=false)`. `nvda/source/config/configSpec.py:207`. port: keyboard setting. Generated.
 - [x] Setting `keyboard.speechInterruptForCharacters`, `boolean(default=true)`. `nvda/source/config/configSpec.py:208`. port: keyboard setting. Legacy: "Speech interrupt settings". Generated.
 - [x] Setting `keyboard.speechInterruptForEnter`, `boolean(default=true)`. `nvda/source/config/configSpec.py:209`. port: keyboard setting. Legacy: "Speech interrupt settings". Generated.
-- [ ] Setting `keyboard.allowSkimReadingInSayAll`, `boolean(default=False)`. `nvda/source/config/configSpec.py:210`. port: keyboard setting. Generated.
 - [ ] Setting `keyboard.alertForSpellingErrors`, `boolean(default=True)`. `nvda/source/config/configSpec.py:211`. port: keyboard setting. Generated.
 - [ ] Setting `keyboard.handleInjectedKeys`, `boolean(default=true)`. `nvda/source/config/configSpec.py:212`. port: keyboard setting. Generated. With it on, a key that Verbatim sends itself is waited for until it comes back, within a limit; without this, Backspace is silent with the Kannada input program Nudi, or Nudi warns of too many keys (`nvda/source/keyboardHandler.py:383` and 812).
 - [x] Setting `keyboard.multiPressTimeout`, `integer(default=500, min=100, max=20000)`. `nvda/source/config/configSpec.py:213`. port: keyboard setting. Generated.
 - [ ] Setting `editableText.caretMoveTimeoutMs`, `integer(min=0, max=2000, default=100)`. `nvda/source/config/configSpec.py:363`. port: caret wait timing. Generated.
 - [ ] A change of keyboard layout or input language spoken, the language named only when it changed ("French - French"), and never during say-all (`nvdaControllerInternal_inputLangChangeNotify`, `nvda/source/NVDAHelper/__init__.py:601`; `nvda/nvdaHelper/remote/inputLangChange.cpp:26`). NVDA hears it from inside the application; whether Verbatim can be told of it from outside needs a short test first. Only text services of the keyboard kind count, not speech or handwriting; without this, "Speech Recognition" is said as a new keyboard layout when dictation starts (`nvda/nvdaHelper/remote/tsf.cpp:543`). A change in a thread other than the focus's is dropped, except where the focus is an old console window (`ConsoleWindowClass`), whose thread is told wrongly; without this exception, a change in a console says nothing (`nvda/source/NVDAHelper/__init__.py:614`).
 - [ ] The key layouts of NVDA's languages, one `gestures.ini` a language under `nvda/source/locale/`, taken for the interface language, or else for the language without its region, as NVDA's `loadLocaleGestureMap` does. The mechanism is built here; each binding lands with its command.
+- [ ] `NVDAObject.event_typedCharacter`: echoes a typed character and word. `nvda/source/NVDAObjects/__init__.py:1256`. Legacy: "Typed character echo". A control once protected stays so for its lifetime, since a password field loses the state as it closes and the end of a PIN would be echoed (`nvda/source/NVDAObjects/__init__.py:1130`).
+- [ ] `EditableTextBase.event_typedCharacter`: echoes a typed character and word. `nvda/source/NVDAObjects/behaviors.py:303`. Legacy: "Typed character echo".
+- [ ] The spelling check after a word ends, NVDA's 50 ms (`nvda/source/NVDAObjects/behaviors.py:260`), a request a record owns, reading later than NVDA's.
 
 ### Verbatim's own features
 
@@ -47,14 +49,14 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 - [x] Core's shell reads the foreground window's process integrity level, at its outpost's `Open`, which the guard on held keys judges.
 - [ ] Caps Lock, Num Lock and Scroll Lock announced as on or off after the key, as NVDA's `_reportToggleKey` does (`nvda/source/keyboardHandler.py` 494 and 740 to 752).
 - [ ] NVDA's Caps Lock lowercase beep (`keyboard.beepForLowercaseWithCapslock` above), not built today.
-- [ ] Typed characters echoed from the application's typed-character event, as NVDA does, rather than from the hook, so a letter typed within about 40 ms of Tab is echoed.
 - [ ] Tab into a protected field followed at once by a character: NVDA captured first, then matched.
 - [ ] Typed characters judged against the focus they were typed in (L9), tested by a password field that closes on its last character.
 - [ ] The caret-move timeout setting as NVDA's: `[reader] caret_move_timeout_ms`, default 100, clamped to 0 to 2000 (`nvda/source/config/configSpec.py:364`), a spin control in the settings dialog's Advanced panel (`nvda/source/gui/settingsDialogs.py:4720`), three times the bound in Windows Terminal (`nvda/source/NVDAObjects/UIA/winConsoleUIA.py:486`); a file without the key loads with 100.
 - [ ] Key holding's cases: a word read in a rich edit control; left and right Shift, Control and Alt kept apart; a key whose release is never seen leaves no key recorded as down, such as Insert let go while an elevated window is in front, where the hook is given no key (`crates/verbatim-api-matrix/src/system/keyboard_hook.rs`): back in another window, B alone is then taken as Verbatim+B.
-- [ ] The hook's eight kinds of report that nothing reads go (`KeyReport`, `crates/verbatim-input-windows/src/lib.rs`), and whether a key is a modifier is decided in one place.
+- [ ] The hook's eight kinds of report that nothing reads go (`KeyReport`, `crates/verbatim-input-windows/src/lib.rs`), and whether a key is a modifier is decided in one place. The reports of typed text and of control characters stay, since the echo reads them.
 - [ ] Every modifier, not only Alt, is compared with what Windows says is down.
 - [ ] A real keyboard hook's records filling half their ring, tested.
+- [ ] Typed echo is built once, from the keyboard hook, behind one input to Core, so that the application's own event replaces only who sends it once the helper exists. A word with a zero-width joiner or non-joiner is echoed whole, and composed input is not echoed until the helper gives the finished text.
 
 ### Documents
 

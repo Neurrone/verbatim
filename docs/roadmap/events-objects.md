@@ -36,7 +36,7 @@ Decided, and not wired into the rewrite:
 
 ### Event intake
 
-- [ ] Two matrix tests of events Verbatim already hears, each large (Dickson, 2026-12-26): a real Alt+Tab, whose end is `EVENT_SYSTEM_SWITCHEND`, heard in the scenario `windows_in_turn`; and a switch to the secure desktop and back, `EVENT_SYSTEM_DESKTOPSWITCH`, across which the keyboard hook is given no release of a key held down and the input desktop does not open.
+- [ ] A matrix test, large, of an event Verbatim already hears: a real Alt+Tab, whose end is `EVENT_SYSTEM_SWITCHEND`, heard in the scenario `windows_in_turn`.
 - [x] A changed property read again where NVDA does, whichever API told it (`read_now` in `crates/deterministic/verbatim-core/src/machinery/events.rs`), so that Verbatim's own menu keeps its name after a change of it, and a dialog's text is read again once its description is empty (`Dialog._get_description`, `nvda/source/NVDAObjects/behaviors.py:189`).
 - [ ] Event `desktopSwitch` from WinEvents: EVENT_SYSTEM_DESKTOPSWITCH raises `event_desktopSwitch`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:35`. Legacy: "The secure desktop and the lock state".
 - [ ] Event `alert` from WinEvents: EVENT_SYSTEM_ALERT raises `event_alert`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:37`. Legacy: "Help balloons and progress bars".
@@ -56,7 +56,6 @@ Decided, and not wired into the rewrite:
 - [x] Event `selectionWithIn` from WinEvents: EVENT_OBJECT_SELECTIONWITHIN raises `event_selectionWithIn`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:55`.
 - [x] Event `stateChange` from WinEvents: EVENT_OBJECT_STATECHANGE raises `event_stateChange`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:56`. Legacy: "State changes".
 - [x] Event `valueChange` from WinEvents: EVENT_OBJECT_VALUECHANGE raises `event_valueChange`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:57`. Legacy: "Value changes and sliders".
-- [ ] Event `caret` from WinEvents: IA2_EVENT_TEXT_CARET_MOVED raises `event_caret`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:59`. Legacy: "Caret keys".
 - [ ] Event `liveRegionChange` from UIAEvent: UIA_LiveRegionChangedEventId raises `event_liveRegionChange`. `nvda/source/UIAHandler/__init__.py:259`.
 - [ ] Event `UIA_elementSelected` from UIAEvent: UIA_SelectionItem_ElementSelectedEventId raises `event_UIA_elementSelected`. `nvda/source/UIAHandler/__init__.py:260`. Legacy: "Selection and controlled lists".
 - [ ] Event `gainFocus` from UIAEvent: UIA_MenuOpenedEventId raises `event_gainFocus`. `nvda/source/UIAHandler/__init__.py:261`. Legacy: "Focus announcement". The rules of extensions come with it (Dickson, 2026-12-30): `silent` and `silent-in-speech` with `kind = "menu-start"` then work for a menu told by UI Automation as they do for MSAA (`TODO(port)` in `crates/deterministic/verbatim-core/src/machinery/rules/source.rs`).
@@ -75,7 +74,7 @@ Decided, and not wired into the rewrite:
 - [ ] Event `UIA_dropTargetEffect` from UIAProperty: UIA_DropTargetDropTargetEffectPropertyId raises `event_UIA_dropTargetEffect`. `nvda/source/UIAHandler/__init__.py:238`.
 - [ ] Setting `UIA.enabled`, `boolean(default=true)`. `nvda/source/config/configSpec.py:301`. covered: Verbatim chooses the backend per window. Legacy: "A window's backend". Generated.
 - [ ] Setting `UIA.winConsoleImplementation`, `option("auto", "legacy", "UIA", default="auto")`. `nvda/source/config/configSpec.py:303`. covered: Verbatim chooses the backend per window. Legacy: "Console windows". Generated.
-- [ ] Setting `UIA.eventRegistration`, `option("auto", "selective", "global", default="auto")`. `nvda/source/config/configSpec.py:304`. port: UI Automation event subscription choice. Generated.
+- [x] Setting `UIA.eventRegistration`: left out. `nvda/source/config/configSpec.py:304`.
 - [ ] Setting `UIA.enhancedEventProcessing`, `featureFlag(optionsEnum="BoolFlag", behaviorOfDefault="enabled")`. `nvda/source/config/configSpec.py:309`. covered: Verbatim chooses the backend per window. Legacy: "A window's backend". Generated.
 - [ ] Before the first capture, the event recorder (`verbatim-event-record`) keeps what the phase needs: the drag and drop effects, a notification's kind, processing and activity, and the elements a `ControllerFor` change names. A how-to says how to use it.
 - [ ] Text that Windows gives with an unpaired surrogate is kept whole, as the other reads keep it: MSAA text, a window's text and class, a notification's text and a program's path.
@@ -83,7 +82,6 @@ Decided, and not wired into the rewrite:
 
 ### MSAA objects
 
-- [ ] Class `IA2TextTextInfo`: text read through IAccessible2's text interface. `nvda/source/NVDAObjects/IAccessible/__init__.py:233`. A character's rectangle with no width and no height, as Gecko and Chromium can answer, counts as no place; without this, the highlight and the mouse go to a corner of the screen or of the control (`nvda/source/NVDAObjects/IAccessible/__init__.py:256`). A selection of nothing is set by moving the caret, since Chrome otherwise selects a whole table cell (`nvda/source/NVDAObjects/IAccessible/__init__.py:347`). A character of two UTF-16 units is widened to both, since Gecko and Chromium answer one of them; without this, half an emoji is read (`nvda/source/NVDAObjects/IAccessible/__init__.py:396`, issue 8953). A word that does not hold the offset asked for is replaced by the one offset; without this, moving by word reads a wrong word or stands still (`nvda/source/NVDAObjects/IAccessible/__init__.py:412`). Its text with controls and formatting is answered as [the one list that UI Automation's is](../../books/dev/src/explanation/design/text-with-formatting.md): `FormattedTextNodeRef` gains the variant `Ia2`, and the step's lists of IAccessible2 and MSAA properties are filled for such a text alone, `attributes` among them, so no other text's request changes. A property of the set that an interface cannot read is not asked of it. It ports `_getText` and `_iterRecursiveText` (`nvda/source/NVDAObjects/IAccessible/ia2TextMozilla.py:356` and 302), going into each embedded object character; a picture there is a `StandIn`. A run whose attributes cannot be read has that failure as its formatting. The source works out an offset in a chunk that joins several objects itself. An object with no unique id has no identity.
 - [ ] Class `IAccessible`: the MSAA and IAccessible2 object: its properties, events and position. `nvda/source/NVDAObjects/IAccessible/__init__.py:513`. Legacy: "Focus announcement".
 - [ ] Class `ContentGenericClient`: a generic client area with content. `nvda/source/NVDAObjects/IAccessible/__init__.py:2288`. Verbatim has its choice and its unknown role, `Is::GenericClient`, built ahead of the objects row as a part of it (Claude, 2026-12-11; `books/dev/src/explanation/design/focus-in-core.md`, "Verbatim's own program"); its display-model text waits for the display model.
 - [ ] Class `GenericWindow`: a generic window. `nvda/source/NVDAObjects/IAccessible/__init__.py:2301`.
@@ -120,7 +118,6 @@ Decided, and not wired into the rewrite:
 
 ### UI Automation objects
 
-- [ ] Class `UIATextInfo`: text read through UI Automation's text pattern. `nvda/source/NVDAObjects/UIA/__init__.py:92`. Legacy: "Caret keys". The line a focus with text says is the skeleton's, with classic edit text.
 - [ ] Class `UIA`: the UI Automation object: its properties, events and position. `nvda/source/NVDAObjects/UIA/__init__.py:1142`. Legacy: "Focus announcement".
 - [ ] Class `XamlEditableText`: XAML editable text. `nvda/source/NVDAObjects/UIA/__init__.py:2597`.
 - [ ] Class `TreeviewItem`: a UI Automation tree item, its level and expanded state. `nvda/source/NVDAObjects/UIA/__init__.py:2601`. Legacy: "State changes".
@@ -135,26 +132,21 @@ Decided, and not wired into the rewrite:
 - [ ] Class `ListItem`: a UI Automation list item and its selection. `nvda/source/NVDAObjects/UIA/__init__.py:2769`. Legacy: "Selection and controlled lists". Moving through a closed combo box is silent today: selecting an item in a combo box with no value pattern, or one that raises no value change, speaks the combo box's new value (`ListItem.event_stateChange`, `nvda/source/NVDAObjects/UIA/__init__.py:2786`), which for a combo box with no value pattern is the name of the item selected in it (`ComboBoxWithoutValuePattern._get_value`, line 2762). Verbatim reads that name at the focus, not yet as it changes. With it ships the rule `core-window-combo-box`.
 - [x] Class `Dialog`: a UI Automation dialog. `nvda/source/NVDAObjects/UIA/__init__.py:2807`. Legacy: "A dialog read once it is shown".
 - [ ] Class `Toast_win8`: Windows 8 toasts. `nvda/source/NVDAObjects/UIA/__init__.py:2811`. not applicable: Windows 8 toasts (`ToastContentHost`, `NVDAObjects/UIA/__init__.py:1276`); Verbatim supports Windows 11 only.
-- [ ] Class `Toast_win10`: Windows 10 and 11 toasts, with a repeat within a second dropped. `nvda/source/NVDAObjects/UIA/__init__.py:2815`. Legacy: "Toasts". With it ships the rule `toasts-are-spoken`.
-- [ ] Class `ToolTip`: a UI Automation tooltip. `nvda/source/NVDAObjects/UIA/__init__.py:2837`. Legacy: "Help balloons and progress bars".
 - [ ] Class `WpfTextView`: a WPF text view, its name and state changes ignored. `nvda/source/NVDAObjects/UIA/__init__.py:2841`. Reading a text attribute makes it raise them too, so no read may follow from them (`nvda/source/NVDAObjects/UIA/__init__.py:2842`).
-- [ ] Class `SearchField`: a search field with suggestions. `nvda/source/NVDAObjects/UIA/__init__.py:2855`. Legacy: "Selection and controlled lists".
 - [ ] Class `SuggestionsList`: a suggestion list, its count spoken when its layout changes. `nvda/source/NVDAObjects/UIA/__init__.py:2861`. Legacy: "Selection and controlled lists". Earlier speech is stopped before each count, since the Microsoft Store's search raises the change over and over; without this, "5 suggestions" queues up (`nvda/source/NVDAObjects/UIA/__init__.py:2867` to 2882).
 - [ ] Class `SuggestionListItem`: a suggestion, spoken when selected. `nvda/source/NVDAObjects/UIA/__init__.py:2885`. Legacy: "Selection and controlled lists". Its role and states are built (`suggestion_item`, `crates/deterministic/verbatim-core/src/objects/uia.rs`). A check box with no Toggle pattern is said "not checked" there, found by reading only: every check box is made checkable, where NVDA makes one so only by its toggle state (`nvda/source/NVDAObjects/UIA/__init__.py:2067` to 2086).
-- [ ] Class `ProgressBar`: a UI Automation progress bar. `nvda/source/NVDAObjects/UIA/__init__.py:2933`. Legacy: "Progress bars as Core's asks".
 - [x] `UIA.event_loseFocus`: ends what was kept for the focus that left. `nvda/source/NVDAObjects/UIA/__init__.py:1628`.
 - [ ] `UIA.event_UIA_controllerFor`: notices a changed controlled element. `nvda/source/NVDAObjects/UIA/__init__.py:2505`. Legacy: "Selection and controlled lists".
 - [ ] `UIA.event_UIA_elementSelected`: speaks the item selected. `nvda/source/NVDAObjects/UIA/__init__.py:2508`. Legacy: "Selection and controlled lists".
 - [ ] `UIA.event_valueChange`: speaks a changed value. `nvda/source/NVDAObjects/UIA/__init__.py:2511`. Legacy: "Value changes and sliders".
 - [ ] `UIA.event_UIA_systemAlert`: speaks a system alert. `nvda/source/NVDAObjects/UIA/__init__.py:2516`.
-- [ ] `UIA.event_UIA_notification`: speaks a UI Automation notification. `nvda/source/NVDAObjects/UIA/__init__.py:2528`. Legacy: "UIA notifications". While say all runs, a notification marked "most recent" is spoken at once and say all goes on; without this, "Loading complete" in Edge ends the reading of a page (`nvda/source/NVDAObjects/UIA/__init__.py:2552`).
+- [ ] `UIA.event_UIA_notification`: speaks a UI Automation notification. `nvda/source/NVDAObjects/UIA/__init__.py:2528`. Legacy: "UIA notifications".
 - [ ] `UIA.event_UIA_dragDropEffect`: speaks a drag's drop effect. `nvda/source/NVDAObjects/UIA/__init__.py:2559`.
 - [ ] `UIA.event_UIA_dropTargetEffect`: speaks a drop target's effect. `nvda/source/NVDAObjects/UIA/__init__.py:2566`. Where the sender's own effect is empty, the one of the nearest focus ancestor that has one is spoken; without this, a drag can say nothing (`nvda/source/NVDAObjects/UIA/__init__.py:2575`).
 - [ ] `SensitiveSlider.event_focusEntered`: speaks a container the focus entered. `nvda/source/NVDAObjects/UIA/__init__.py:2711`. Legacy: "Focus ancestry and window on switching".
 - [ ] `SensitiveSlider.event_valueChange`: speaks a changed value. `nvda/source/NVDAObjects/UIA/__init__.py:2714`. Legacy: "Value changes and sliders". The slider is the parent of the focused thumb, and its change reaches Core by no way today: the follow is of the focus alone, and the listener drops the range value of anything but a progress bar (`unwanted`, `crates/deterministic/verbatim-reader-rules/src/event.rs`). It needs the focus's parent followed too, or that drop narrowed.
 - [ ] `ListItem.event_UIA_elementSelected`: speaks the item selected. `nvda/source/NVDAObjects/UIA/__init__.py:2770`. Legacy: "Selection and controlled lists".
 - [ ] `ListItem.event_stateChange`: speaks a changed state. `nvda/source/NVDAObjects/UIA/__init__.py:2786`. Legacy: "State changes".
-- [ ] `Toast_win10.event_UIA_window_windowOpen`: speaks a toast as its window opens. `nvda/source/NVDAObjects/UIA/__init__.py:2826`. Legacy: "Toasts".
 - [ ] `WpfTextView.event_nameChange`: speaks a changed name. `nvda/source/NVDAObjects/UIA/__init__.py:2848`. Legacy: "Focus announcement".
 - [ ] `WpfTextView.event_stateChange`: speaks a changed state. `nvda/source/NVDAObjects/UIA/__init__.py:2851`. Legacy: "State changes".
 - [ ] `SuggestionsList.event_UIA_layoutInvalidated`: speaks the count of a changed suggestion list. `nvda/source/NVDAObjects/UIA/__init__.py:2867`.
@@ -172,7 +164,7 @@ Decided, and not wired into the rewrite:
 ### Moved from the skeleton
 
 - [ ] The English texts split by area, such as roles and states, commands, settings, and character names, in place of the one `verbatim.ftl` (Dickson, 2026-12-28). Code names a text by its key alone, checked as it compiles. The pseudo-locale test and `cargo xtask`'s checks read every file, and a language's folder may hold the same files. With it, the guide of `verbatim-i18n` is rewritten.
-- [ ] Event acceptance as NVDA's `shouldAcceptEvent` (`nvda/source/eventHandler.py` 481 to 599). Built: `machinery/acceptance.rs`. Remaining: the windowless Chromium rule, which needs a design, and the Windows Forms combo box.
+- [ ] Event acceptance as NVDA's `shouldAcceptEvent` (`nvda/source/eventHandler.py` 481 to 599). Built: `machinery/acceptance.rs`. Remaining: the Windows Forms combo box, whose requested events the acceptance is given none of today ([focus events](../parity/focus-events.md), "The value of a Windows Forms combo box as the user arrows through it").
 - [ ] Port NVDA's exact-output tests as tests of the existing ports: `nvda/tests/unit/test_speechShortcutKeys.py` (10) and the four of `nvda/tests/unit/test_controlTypes.py` in `TestProcessStates` and `TestStateOrder`.
 - [ ] Sleep mode as a field of the application's record.
 - [ ] The guide of `verbatim-uia` and `books/dev/src/explanation/design/listener-without-connections.md`, `uia-shapes.md`, `wake-ups.md` and `ownership.md` (on `legacy`) rewritten with the readers they describe.

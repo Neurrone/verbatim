@@ -51,6 +51,10 @@ Waiting for Dickson:
 - [ ] Setting `terminals.keyboardSupportInLegacy`, `boolean(default=True)`. `nvda/source/config/configSpec.py:317`. port: terminal setting. Generated.
 - [ ] Setting `terminals.diffAlgo`, `option("auto", "dmp", "difflib", default="auto")`. `nvda/source/config/configSpec.py:318`. covered: Verbatim's terminal model (parity/terminals.md). Legacy: "New output and floods". Generated.
 - [ ] Setting `terminals.wtStrategy`, `featureFlag(optionsEnum="WindowsTerminalStrategyFlag", behaviorOfDefault="diffing")`. `nvda/source/config/configSpec.py:319`. covered: Verbatim's terminal model (parity/terminals.md). Legacy: "New output and floods". Generated.
+- [ ] Class `LiveText`: text watched for changes, new lines spoken (the terminal's loop). `nvda/source/NVDAObjects/behaviors.py:372`. Legacy: "New output and floods".
+- [ ] Class `Terminal`: a terminal: live text while focused. `nvda/source/NVDAObjects/behaviors.py:511`. Legacy: "New output and floods".
+- [ ] Class `EnhancedTermTypedCharSupport`: terminal typing: characters held and echoed once the terminal shows them. `nvda/source/NVDAObjects/behaviors.py:540`. Legacy: "Typing in terminals".
+- [ ] Class `KeyboardHandlerBasedTypedCharSupport`: typed characters taken from the keyboard rather than the application. `nvda/source/NVDAObjects/behaviors.py:622`. Legacy: "Typing in terminals".
 
 ### Verbatim's own features
 
@@ -84,6 +88,9 @@ Waiting for Dickson:
 - [ ] [The terminals parity entry](../parity/terminals.md) and the terminal model's explanation brought in line.
 
 - [ ] A review command in a terminal whose whole history is too large for one answer. The old product's Review top then said nothing. What it says is decided with NVDA's speech beside it.
+- [ ] A reviewed line stays on its text as new output is written below it, in both terminals; once the history is full, staying on the same row is acceptable.
+- [ ] The typed word is forgotten when a terminal shows new lines of output (`nvda/source/NVDAObjects/behaviors.py:568`).
+- [ ] The console's caret events follow NVDA's ([text](../parity/text.md), "The system caret beside other caret events").
 
 ### Moved from the skeleton
 

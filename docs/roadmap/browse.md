@@ -137,6 +137,8 @@ The roadmap's Alt+Up and Alt+Down by control, native selection mode, quick navig
 - [ ] **`VirtualBuffer` in `__init__`**: a kind of browseMode.BrowseModeDocumentTreeInterceptor. `nvda/source/virtualBuffers/__init__.py:512`.
 - [ ] **Dialog `ElementsListDialog`** `nvda/source/browseMode.py:1454`.
 - [ ] **Dialog `HtmlMessageDialog`** `nvda/source/gui/message.py:1203`.
+- [ ] `reviewMode_next`: Switches to the next review mode (e.g. object, document or screen) and positions the review position at the point of the navigator object. `nvda/source/globalCommands.py:1455`. Traversal: typed-protocol site 12. Built here with document review, the first mode beside object review.
+- [ ] `reviewMode_previous`: Switches to the previous review mode (e.g. object, document or screen) and positions the review position at the point of the navigator object. `nvda/source/globalCommands.py:1476`.
 
 ### The browse mode cursor, find and selection
 

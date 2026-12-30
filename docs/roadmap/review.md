@@ -6,7 +6,7 @@ Rules: NVDA's behaviour in [review modes](../nvda/review-modes.md) and [speech](
 
 ## The work
 
-- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [review](../parity/review.md), shown to him with what each reader says (Dickson, 2026-12-27).
+- [x] Dickson has ruled on the differences from NVDA that were pending in [review](../parity/review.md): the commands do as NVDA's do.
 
 ### The shared questions
 
@@ -38,11 +38,9 @@ These are alike and stay apart, since taking one for the other says something wr
 
 ### NVDA's review and navigation
 
-- [ ] `reviewMode_next`: Switches to the next review mode (e.g. object, document or screen) and positions the review position at the point of the navigator object. `nvda/source/globalCommands.py:1455`. Traversal: typed-protocol site 12.
-- [ ] `reviewMode_previous`: Switches to the previous review mode (e.g. object, document or screen) and positions the review position at the point of the navigator object. `nvda/source/globalCommands.py:1476`.
 - [ ] `toggleSimpleReviewMode`: Toggles simple review mode on and off. `nvda/source/globalCommands.py:1493`. Traversal: typed-protocol site 14.
-- [ ] `navigatorObject_current`: Reports the current navigator object. Pressing twice spells this information, and pressing three times Copies name and value of this object to the clipboard. `nvda/source/globalCommands.py:1515`. Legacy: "Report current object". The second and third presses read the selection or the caret's line only for an edit field, a document or a terminal, where NVDA reads them for any object with a text interface (`nvda/source/globalCommands.py:1530` to 1557; `docs/parity/review.md`, "Report current object pressed again").
-- [ ] `reportReviewCursorLocation`: Reports information about the location of the text at the review cursor, or location of the navigator object if there is no text under review cursor. `nvda/source/globalCommands.py:1584`. Legacy: "Review location".
+- [ ] `navigatorObject_current`: Reports the current navigator object. Pressing twice spells this information, and pressing three times Copies name and value of this object to the clipboard. `nvda/source/globalCommands.py:1515`. Legacy: "Report current object". The second and third presses read the selection or the caret's line for any object with a text interface (`nvda/source/globalCommands.py:1530` to 1557).
+- [ ] `reportReviewCursorLocation`: Reports information about the location of the text at the review cursor, or location of the navigator object if the text gives no place, and "No location information" only when that is missing too. `nvda/source/globalCommands.py:1584`. Legacy: "Review location".
 - [ ] `reportCurrentNavigatorObjectLocation`: Reports information about the location of the current navigator object. `nvda/source/globalCommands.py:1595`.
 - [ ] `navigatorObject_currentDimensions`: Reports information about the location of the text or object at the review cursor. Pressing twice may provide further detail. `nvda/source/globalCommands.py:1635`. Legacy: "Review location".
 - [ ] `navigatorObject_toFocus`: Sets the navigator object to the current focus, and the review cursor to the position of the caret inside it, if possible. `nvda/source/globalCommands.py:1668`. Legacy: "To focus".
@@ -69,7 +67,6 @@ These are alike and stay apart, since taking one for the other says something wr
 - [ ] `review_endOfLine`: Moves the review cursor to the last character of the line where it is situated in the current navigator object and speaks it. `nvda/source/globalCommands.py:2389`. Legacy: "End of line".
 - [ ] `review_startOfSelection`: Moves the review cursor to the first character of the selection, and speaks it. `nvda/source/globalCommands.py:2417`. Legacy: "Selection start and end".
 - [ ] `review_endOfSelection`: Moves the review cursor to the last character of the selection, and speaks it. `nvda/source/globalCommands.py:2445`. Legacy: "Selection start and end".
-- [ ] `review_currentSymbol`: Reports the symbol where the review cursor is positioned. Pressed twice, shows the symbol and the text used to speak it in browse mode. `nvda/source/globalCommands.py:2482`.
 - [ ] `review_sayAll`: Reads from the review cursor up to the end of the current text, moving the review cursor as it goes. `nvda/source/globalCommands.py:2649`. Legacy: "Say all from review".
 - [ ] `sayAll`: Reads from the system caret up to the end of the text, moving the caret as it goes. `nvda/source/globalCommands.py:2661`. Legacy: "Say all from caret". For every program, say all ends at a line that does not advance; without this, it reads the last line for ever (`nvda/source/speech/sayAll.py:288`).
 - [ ] Read the active window (Verbatim+B) is built here, with say all, as Core's own command; its item is in [the Windows built-ins](windows-builtins.md).
@@ -82,7 +79,7 @@ These are alike and stay apart, since taking one for the other says something wr
 - [ ] `toggleFocusMovesNavigatorObject`: Toggles on and off the movement of the navigator object due to focus changes. `nvda/source/globalCommands.py:3408`.
 - [ ] `review_markStartForCopy`: Marks the current position of the review cursor as the start of text to be selected or copied. `nvda/source/globalCommands.py:4139`. Legacy: "Set start marker".
 - [ ] `review_moveToStartMarkedForCopy`: Move the review cursor to the position marked as the start of text to be selected or copied. `nvda/source/globalCommands.py:4157`. Legacy: "Move to start marker".
-- [ ] `review_copy`: If pressed once, the text from the previously set start marker up to and including the current position of the review cursor is selected. If pressed twice, the text is copied to the clipboard. `nvda/source/globalCommands.py:4190`. Legacy: "Select then copy".
+- [ ] `review_copy`: If pressed once, the text from the previously set start marker up to and including the current position of the review cursor is selected. If pressed twice, the text is copied to the clipboard. `nvda/source/globalCommands.py:4190`. Legacy: "Select then copy". With nothing between the marker and the cursor it says "No text to copy". A copy that fails says nothing and keeps the marker, as in NVDA, and plays the error sound.
 - [ ] `navigatorObject_nextInFlow`: Moves to the next object in a flattened view of the object navigation hierarchy. Local layouts generated. `nvda/source/globalCommands.py:4616`. Traversal: typed-protocol site 16.
 - [ ] `navigatorObject_previousInFlow`: Moves to the previous object in a flattened view of the object navigation hierarchy. Local layouts generated. `nvda/source/globalCommands.py:4654`. Traversal: typed-protocol site 16.
 - [ ] Local layouts for `review_currentLine` (its command is above): `kb(laptop):shift+NVDA+ز` (ar), `kb(laptop):NVDA+shift+.` (fa), `kb(laptop):nvda+shift+;` (fr), `kb(laptop):NVDA+shift+ю` (ru), `kb(laptop):NVDA+shift+ю` (uk); the `gestures.ini` file of each NVDA locale folder. port: key layouts are matched for familiarity. Generated.
@@ -90,14 +87,18 @@ These are alike and stay apart, since taking one for the other says something wr
 - [ ] Setting `reviewCursor.followFocus`, `boolean(default=True)`. `nvda/source/config/configSpec.py:296`. port: review cursor. Generated.
 - [ ] Setting `reviewCursor.followCaret`, `boolean(default=True)`. `nvda/source/config/configSpec.py:297`. port: review cursor. Legacy: "Follow caret toggle". Generated.
 - [ ] Setting `speech.sayAllReadingUnit`, `featureFlag(optionsEnum="SayAllReadingUnitFlag", behaviorOfDefault="sentence")`. `nvda/source/config/configSpec.py:53`. port: say all settings. Legacy: "Say all settings". Generated.
+- [ ] Setting `keyboard.allowSkimReadingInSayAll`, `boolean(default=False)`. `nvda/source/config/configSpec.py:210`. port: keyboard setting. Generated.
 
 ### Verbatim's work
 
-- [ ] An interrupting priority that resumes: a MostRecent or ImportantMostRecent UI Automation notification during say-all is spoken at once and say-all resumes where it was, as NVDA's NOW priority (`nvda/source/NVDAObjects/UIA/__init__.py:2546`, `nvda/source/speech/priorities.py:22`, `nvda/source/speech/manager.py:257`); say-all pauses in the same step that emits the notification. It adds two queues in front of the reducer's one, NVDA's `Now` and `Next`, which use the same way of taking back what is handed on. They come with the lane half of the old `next_lane_jumps_ahead_of_queued_and_each_completes_once_played`. Until this is built, neither queue is in the reducer. [Its design](../design/interrupting-announcements.md) is written, not reviewed.
+- [ ] An interrupting priority that resumes: a MostRecent or ImportantMostRecent UI Automation notification during say-all is spoken at once and say-all resumes where it was, as NVDA's NOW priority; without this, "Loading complete" in Edge ends the reading of a page (`nvda/source/NVDAObjects/UIA/__init__.py:2546` to 2552, `nvda/source/speech/priorities.py:22`, `nvda/source/speech/manager.py:257`); say-all pauses in the same step that emits the notification. It adds two queues in front of the reducer's one, NVDA's `Now` and `Next`, which use the same way of taking back what is handed on. They come with the lane half of the old `next_lane_jumps_ahead_of_queued_and_each_completes_once_played`. Until this is built, neither queue is in the reducer. [Its design](../design/interrupting-announcements.md) is written, not reviewed.
 - [ ] An MSAA alert (an alert-role object raising its alert event) spoken at NOW priority, interrupting queued speech (`nvda/source/NVDAObjects/IAccessible/__init__.py:2025`).
 - [ ] The audit of the speech pipeline against NVDA ([the speech reducer's](speech-reducer.md)) for what this phase adds: priorities, and say-all's continuation.
 - [ ] NVDA's six cases of `nvda/tests/unit/test_speechManager/` with priorities, as behaviour cases of the speech reducer beside those built (`crates/verbatim-speech/src/reducer/tests/nvda.rs`), and a scenario of say-all with an interrupting notification.
-- [ ] The review cursor on objects that no longer exist: review commands read live from the application; a gone answer for the navigator's node re-seeds it from the focus, or says "No navigator object" when the dead node is the focus; held MSAA nodes are forgotten with their window; in both terminals a reviewed line stays on its text as new output is written below it (once the history is full, staying on the same row is acceptable); flat review's current-line command does not move the review position; object navigation from a node whose element is gone says what NVDA says ("No next", "No objects inside", or the window for a parent step, `nvda/source/NVDAObjects/UIA/__init__.py:2136`), settled against a capture; after an outpost ends and its element is retaken, the review position is kept, as NVDA keeps it (parity: Review after a silent re-take).
+- [ ] The review cursor on objects that no longer exist: review commands read live from the application; a gone answer for the navigator's node re-seeds it from the focus, or says "No navigator object" when the dead node is the focus; held MSAA nodes are forgotten with their window; flat review's current-line command does not move the review position; object navigation from a node whose element is gone says what NVDA says ("No next", "No objects inside", or the window for a parent step, `nvda/source/NVDAObjects/UIA/__init__.py:2136`), settled against a capture; after an outpost ends and its element is retaken, the review position is kept, as NVDA keeps it.
+- [ ] Formatting in review commands and say-all.
+- [ ] Where NVDA's say-all starts, settled from NVDA's speech log before any say-all expectation changes.
+- [ ] Say-all by sentence held to the sentence ends of `nvda/tests/unit/test_sentenceHelper.py`, which [the text phase](text.md) ports.
 
 ### The old product's features
 

@@ -63,6 +63,7 @@ Waiting for Dickson: which process runs symbol processing, dictionaries and lang
 - [ ] **Menu item "Punctuation/symbol pronunciation"** `nvda/source/gui/__init__.py:668`.
 - [ ] **Menu item "Edit"** `nvda/source/gui/speechDict.py:253`.
 - [ ] **Menu item "Remove"** `nvda/source/gui/speechDict.py:255`.
+- [ ] `review_currentSymbol`: Reports the symbol where the review cursor is positioned. Pressed twice, shows the symbol and the text used to speak it in browse mode. `nvda/source/globalCommands.py:2482`.
 
 ### NVDA's tests worth porting
 

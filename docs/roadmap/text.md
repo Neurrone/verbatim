@@ -6,7 +6,8 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 
 ## The work
 
-- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [text](../parity/text.md), shown to him with what each reader says (Dickson, 2026-12-27).
+- [x] Dickson has ruled on the differences from NVDA that were pending in [text](../parity/text.md).
+- [ ] The text interface built from its design, and every caret, selection, review and say-all read moved onto it. It is the first item built here. The text of web pages through IAccessible2 is [the helper's phase](ia2-helper.md).
 
 ### Native lists, trees and tables
 
@@ -32,6 +33,9 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] `GroupingItem.collapseOrExpand`: Left and Right on a list view group: collapses or expands it and speaks the state. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:434`, `nvda/source/NVDAObjects/IAccessible/sysListView32.py:409`. Legacy: "Native controls".
 - [ ] `ListItemWithoutColumnSupport.event_stateChange`: speaks a changed state. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:468`. Legacy: "State changes".
 - [ ] `TreeViewItem.event_stateChange`: speaks a changed state. `nvda/source/NVDAObjects/IAccessible/sysTreeView32.py:216`. Legacy: "State changes".
+- [ ] Class `RowWithFakeNavigation`: a list view row read as a table row, with column and row commands. `nvda/source/NVDAObjects/behaviors.py:713`. Legacy: "Table cells". Traversal: typed-protocol site 18. With it ship the rules `gecko-rows`, `wpf-rows-move-by-cell` and `windows-forms-list-rows-move-by-cell`.
+- [ ] Class `RowWithoutCellObjects`: a row whose cells are not objects, read by column. `nvda/source/NVDAObjects/behaviors.py:861`. Legacy: "Table cells".
+- [ ] Class `_FakeTableCell`: a made-up table cell for a row without cell objects. `nvda/source/NVDAObjects/behaviors.py:913`. Legacy: "Table cells".
 
 ### NVDA's text and editing
 
@@ -50,7 +54,7 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] Class `Edit`: a classic Edit control. `nvda/source/NVDAObjects/window/edit.py:1037`. Chosen by 26 class map entries (`nvda/source/NVDAObjects/window/__init__.py`, lines 445 to 488). Legacy: "Native controls' window messages".
 - [ ] Class `RichEdit`: a RichEdit 1 control. `nvda/source/NVDAObjects/window/edit.py:1087`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/window/__init__.py`, lines 458 to 471). Legacy: "Native controls' window messages".
 - [ ] Class `RichEdit20`: a RichEdit 2 control. `nvda/source/NVDAObjects/window/edit.py:1103`. Chosen by 14 class map entries (`nvda/source/NVDAObjects/window/__init__.py`, lines 449 to 489). Legacy: "Native controls' window messages".
-- [ ] Class `RichEdit30`: a RichEdit 3 control. `nvda/source/NVDAObjects/window/edit.py:1107`. Legacy: "Native controls' window messages". not applicable: NVDA defines the class and never chooses it.
+- [x] Class `RichEdit30`: a RichEdit 3 control. `nvda/source/NVDAObjects/window/edit.py:1107`. Legacy: "Native controls' window messages". not applicable: NVDA defines the class and never chooses it.
 - [ ] Class `RichEdit50`: a RichEdit 5 control. `nvda/source/NVDAObjects/window/edit.py:1111`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/window/__init__.py`, lines 479 to 487). Legacy: "Native controls' window messages".
 - [ ] Class `UnidentifiedEdit`: an edit control of unknown kind. `nvda/source/NVDAObjects/window/edit.py:1115`.
 - [ ] Class `ScintillaTextInfo`: Scintilla's text read through its window messages. `nvda/source/NVDAObjects/window/scintilla.py:69`. Its window-message structures: `CharacterRangeStruct` (`nvda/source/NVDAObjects/window/scintilla.py:62`). After the reader moves the caret by `SCI_GOTOPOS`, NVDA raises a caret event itself, since one does not always come; without this, braille stays where the caret was (`nvda/source/NVDAObjects/window/scintilla.py:172`, issue 5678). Scintilla counts a run of spaces as a word, so the word is asked for again where its edge is a space; without this, moving by word in Notepad++ stops on spaces and says them (`nvda/source/NVDAObjects/window/scintilla.py:260`, issue 8295). With word wrap on, Scintilla tells only whole lines of the document, so the line shown is found by the points at the control's left and right edges; without this, Up and Down in a wrapped paragraph read all of it (`nvda/source/NVDAObjects/window/scintilla.py:277`).
@@ -73,40 +77,41 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] `reportCaretLocation`: Reports information about the location of the text at the caret, or location of the currently focused object if there is no caret. `nvda/source/globalCommands.py:1608`. Legacy: "Caret location" (with ".Not supported" and "No caret" where NVDA falls back).
 - [ ] `reportFocusObjectLocation`: Reports information about the location of the currently focused object. `nvda/source/globalCommands.py:1622`.
 - [ ] `caretPos_currentDimensions`: Reports information about the location of the text or object at the position of system caret. Pressing twice may provide further detail. `nvda/source/globalCommands.py:1653`. Legacy: "Caret location".
-- [ ] `EditableTextBase.event_typedCharacter`: echoes a typed character and word. `nvda/source/NVDAObjects/behaviors.py:303`. Legacy: "Typed character echo".
 - [ ] `EditableTextWithAutoSelectDetection.event_gainFocus`: speaks the newly focused object. `nvda/source/NVDAObjects/behaviors.py:338`. Legacy: "Focus announcement".
 - [ ] `EditableTextWithAutoSelectDetection.event_loseFocus`: ends what was kept for the focus that left. `nvda/source/NVDAObjects/behaviors.py:342`.
 - [ ] `EditableTextWithAutoSelectDetection.event_caret`: speaks the caret's movement. `nvda/source/NVDAObjects/behaviors.py:346`. Legacy: "Caret keys".
 - [ ] `EditableTextWithAutoSelectDetection.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:351`. Legacy: "New output and floods".
-- [ ] `EditableTextWithAutoSelectDetection.event_textInsert`: text inserted. `nvda/source/NVDAObjects/behaviors.py:354`.
-- [ ] `EditableTextWithAutoSelectDetection.event_textRemove`: text removed. `nvda/source/NVDAObjects/behaviors.py:357`.
+- [x] `EditableTextWithAutoSelectDetection.event_textInsert`: text inserted. `nvda/source/NVDAObjects/behaviors.py:354`. Closed: nothing in NVDA raises it; it has the handler alone.
+- [x] `EditableTextWithAutoSelectDetection.event_textRemove`: text removed. `nvda/source/NVDAObjects/behaviors.py:357`. Closed: nothing in NVDA raises it; it has the handler alone.
 - [ ] `NVDAObject.event_caret`, with `Edit.event_caret`'s drop of an unchanged selection ([classic edit](../../books/dev/src/explanation/design/classic-edit.md), "Rules"). `nvda/source/NVDAObjects/__init__.py:1424`.
 - [ ] `IAccessible.event_caret`. `nvda/source/NVDAObjects/IAccessible/__init__.py:2068`.
-- [ ] `Edit.event_caret`: speaks the caret's movement. `nvda/source/NVDAObjects/window/edit.py:1068`. Legacy: "Caret keys".
+- [ ] `Edit.event_caret`: speaks the caret's movement. `nvda/source/NVDAObjects/window/edit.py:1068`. Legacy: "Caret keys". A caret event whose selection offsets equal the last one's is dropped.
 - [ ] `Edit.event_valueChange`: speaks a changed value. `nvda/source/NVDAObjects/window/edit.py:1083`. Legacy: "Value changes and sliders".
 - [ ] Setting `documentNavigation.wordSegmentationStandard`, `featureFlag(optionsEnum="WordNavigationUnitFlag", behaviorOfDefault="Auto")`. `nvda/source/config/configSpec.py:291`. port: the settings package: word segmentation standard. Generated. Under Dickson's ruling ([Text and documents](../parity/text.md), "Text is segmented by Unicode's rules") Verbatim's own words always follow `verbatim-text`'s ICU rules, jieba for Chinese, so the setting keeps Automatic, Chinese and Unicode, and NVDA's Uniscribe choice is dropped (2026-12-19).
+- [ ] Class `UIATextInfo`: text read through UI Automation's text pattern. `nvda/source/NVDAObjects/UIA/__init__.py:92`. Legacy: "Caret keys". The line a focus with text says is the skeleton's, with classic edit text.
+- [ ] Class `NVDAObjectTextInfo`: text of an object with no text interface: its name, value and description as text. `nvda/source/NVDAObjects/__init__.py:54`.
+- [ ] Class `EditableTextBase`: the base of editable text: typed character and word echo. `nvda/source/NVDAObjects/behaviors.py:239`. Legacy: "Caret keys".
+- [ ] Class `EditableTextWithSuggestions`: editable text with suggestions. `nvda/source/NVDAObjects/behaviors.py:317`.
+- [ ] Class `EditableText`: editable text with the caret scripts. `nvda/source/NVDAObjects/behaviors.py:323`. Legacy: "Caret keys".
+- [ ] Class `EditableTextWithAutoSelectDetection`: editable text whose selection changes are found from caret and text events. `nvda/source/NVDAObjects/behaviors.py:331`. Legacy: "Selecting with Shift".
+- [ ] Class `EditableTextWithoutAutoSelectDetection`: editable text whose selection changes are found by the selection scripts. `nvda/source/NVDAObjects/behaviors.py:361`. Legacy: "Selecting with Shift".
 
 ### Verbatim's work
 
-- [ ] The text interface built from its design, and every caret, selection, review and say-all read moved onto it.
 - [ ] A rich edit control read through its own object model (`ITextDocument`) as NVDA reads it whenever it can get the model (`nvda/source/NVDAObjects/window/edit.py:1041`): its paragraphs for Control+Up and Control+Down, its sentences for Alt+Up, Alt+Down and say-all, its embedded objects named, its alignment and links ([text](../parity/text.md), "TextInfo-equivalent layer").
 - [ ] Formatting in classic edit controls, plain and rich, as NVDA reads it.
   - The line number, when its setting is on (`nvda/source/textInfos/offsets.py:428`), is added to the answer of `ReadText`, which reads a plain edit control.
   - Rich edit controls and Scintilla are plain MSAA nodes in Core today. The reader, which sees the window's class, gives them a kind of reference of their own as it makes the reference, as it does for `Ia2Node`, and `FormattedTextNodeRef` gains it. So asking the formatting of a plain edit control still does not compile.
   - "Report formatting changes after the cursor" is obeyed by these sources alone (`nvda/source/NVDAObjects/window/edit.py:909`, `nvda/source/textInfos/offsets.py:765`). It becomes a bit of `FormatSet`; it is off by default, so no request of the default settings changes.
-- [ ] Formatting in review commands and say-all.
 - [ ] Formatting raising caret events of its own, each told and read once.
 - [ ] A whole grapheme cluster read as one character where the provider's character is smaller (`text_range_unit`, `crates/deterministic/verbatim-reader-rules/src/text.rs`).
-- [ ] Where NVDA's say-all starts, settled from NVDA's speech log before any say-all expectation changes.
 - [ ] Notepad's Find box (Control+F) matched to NVDA's capture: "Popup window", then "Find edit selected beta" as one utterance, then the notification; settled with a capture that does not depend on the text Notepad remembers.
 - [x] A selection change spoken as NVDA orders it: every text selected, then every text unselected (`nvda/source/speech/speech.py:1367`).
-- [ ] A classic edit control's caret event whose selection offsets equal the last one's dropped, as NVDA's (`nvda/source/NVDAObjects/window/edit.py:1068`).
-- [ ] Scintilla's rule that a caret being shown or hidden is not a caret event (`shouldAcceptShowHideCaretEvent`, `nvda/source/NVDAObjects/IAccessible/scintilla.py:15`).
+- [ ] Scintilla's rule that a caret being shown or hidden is not a caret event (`shouldAcceptShowHideCaretEvent`, `nvda/source/NVDAObjects/IAccessible/scintilla.py:15`). It comes before braille and the review cursor follow the caret, since its blinking caret otherwise pulls both back.
 - [ ] A UI Automation text field's selection change told again while the first waits keeps the first one's place in Core's queue, as a property change does (`Kind::stands`), so what is said keeps NVDA's order ([changes and selection](../parity/changes-and-selection.md), "A selection change told again after another change"). With a unit test.
 - [ ] The new value of an MSAA field with the edit role is spoken as it changes, where NVDA has neither IAccessible2 text nor a system caret for it (`IAccessible.event_valueChange`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2019`; [changes and selection](../parity/changes-and-selection.md), "Typing in a classic text field Verbatim cannot read yet"; Dickson, 2026-12-28). It needs NVDA's test for a caret, without which the whole text would be said at each key in a field that has one.
 - [ ] The remote caret program leaves out its two comparisons of the old and new selections' ends when the old selection is known at build time to hold nothing.
-- [ ] Location commands fall back as NVDA's: report caret location gives the text's start with no caret, the focus object's location with no text location ("Object edges positioned 20.0 percent from left edge of screen, ...", `nvda/source/NVDAObjects/__init__.py:650`), and "No location information" with neither; report review cursor location falls back to the navigator object's location the same way; NVDA's navigator and focus object location commands come with it, with NVDA's gestures. The wording is taken from an NVDA capture on a button and on a field with no caret first.
-- [ ] The spelling check after a word ends, NVDA's 50 ms (`nvda/source/NVDAObjects/behaviors.py:260`), a request a record owns, reading later than NVDA's.
+- [ ] Location commands fall back as NVDA's: report caret location gives the text's start with no caret, the focus object's location with no text location ("Object edges positioned 20.0 percent from left edge of screen, ...", `nvda/source/NVDAObjects/__init__.py:650`), and "No location information" with neither; NVDA's focus object location command comes with it, with NVDA's gestures. The wording is taken from an NVDA capture on a button and on a field with no caret first.
 - [ ] Alt+Up and Alt+Down speaking the line when the application moves the caret, settled by a capture.
 - [ ] Control+Delete over a selection and Control+V in the Windows Forms text box, each a scenario step, as NVDA speaks them.
 - [ ] A double-click inside a word says the word selected. Where Verbatim computes the words, they are segmented by `verbatim-text`'s ICU rules (jieba for Chinese) per Dickson's ruling ([Text and documents](../parity/text.md), "Text is segmented by Unicode's rules"), not by NVDA's Uniscribe or its own rules.
@@ -130,7 +135,7 @@ Core already asks for controls and formatting after a caret key and at the focus
 - [ ] A control spoken as it is entered and left (`getControlFieldSpeech`, `nvda/source/speech/speech.py:2288`), as part of reading text with fields (`getTextInfoSpeech`, `nvda/source/speech/speech.py:1570`). Which controls are said, and whether as a container or a single one, is `getPresentationCategory` (`nvda/source/textInfos/__init__.py:71`). Through UI Automation, a button, a link, an image, a menu item, a tab, a static text or a split button is given no name, because its name is its text; without this, a link in Word is said twice, "link Home Home" (`nvda/source/NVDAObjects/UIA/__init__.py:581` and 623).
   - What the application answered corrected once, by one function of Core's, before anything is compared or spoken. Its result is a type of its own, the only one that speech takes. In this order:
     - Core's own reading of roles and states, then the built-in rules, then the extensions', by the one way Core reads any object (`crates/deterministic/verbatim-core/src/machinery/object.rs`). `Object::of` makes each control an object with its kind. `Object::under` chooses the kind again by the automation id of the control around it in the list, or of the text's own object for an outermost one. `correct` makes the reads that its kind's corrections need.
-    - NVDA's work on the whole list: obvious states removed (`nvda/source/NVDAObjects/UIA/__init__.py:615`); "clickable" said once of controls inside each other (`nvda/source/NVDAObjects/UIA/web.py:277`); Edge's extra white space and ends removed (293 and 303); a control's content said in place of its text (321), and the text of a stand-in's run never said, since a source can give it several characters; Word's bullets and equations (`nvda/source/NVDAObjects/UIA/wordDocument.py:712`); and, in Word, a control left out whose start repeats the one just before it, with no text or end between (838 to 862). For web pages it is `nvda/source/NVDAObjects/UIA/web.py:193` to 340.
+    - NVDA's work on the whole list: obvious states removed (`nvda/source/NVDAObjects/UIA/__init__.py:615`); "clickable" said once of controls inside each other (`nvda/source/NVDAObjects/UIA/web.py:277`); Edge's extra white space and ends removed (293 and 303); a control's content said in place of its text (321), and the text of a stand-in's run never said, since a source can give it several characters. What only Word needs is [Word's extension](office-word-outlook.md)'s. For web pages it is `nvda/source/NVDAObjects/UIA/web.py:193` to 340.
     - Whether a control has a value or a name to say in place of its text is tested by whether it is empty, as NVDA does. One that could not be read counts as neither empty nor filled.
     - The chunk's text and offsets stay raw, so that moving Word's bullet out of the text changes what is said and never where a position is.
     - For web pages the same place holds the facts, whatever form a rule takes there. The helper asks a browser for no HTML attributes to fill them before the check of [ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md) has passed.
@@ -143,7 +148,7 @@ Core already asks for controls and formatting after a caret key and at the focus
     - *Very deep text is aligned first.* Keeping the innermost 1,024 controls shifts the list when the depth changes by one, so a comparison from the outermost would find nothing in common. When `outer_missing` is set on either side, the comparison finds the outermost control that both lists hold, by identity, and starts NVDA's count there. The controls outside it are spoken neither as left nor as entered. With a unit test: of two such texts whose depths differ by one, only the control that differs is spoken.
     - *Where a control starts and ends* (`StartEdge`, `EndEdge`) is left out of the comparison, as NVDA deletes both first (`nvda/source/speech/speech.py:1604` to 1618).
 - [ ] Formatting changes spoken (`getFormatFieldSpeech`, `nvda/source/speech/speech.py:2620`), with NVDA's negative for an attribute that disappears ("no bold", `nvda/source/speech/speech.py:2909`). First those that NVDA's default settings report and the read already asks for: links, headings, spelling and grammar errors, comments, bookmarks and revisions. NVDA asks for no spelling errors when the caret moves by paragraph or table cell (`nvda/source/speech/speech.py:1597`), so Core leaves them out of the set it asks. With this item come the parity entries of what is heard only once controls and formatting are spoken:
-  - Before any is spoken, the time that controls and formatting add is measured for a line in a table, with Word's first real run, and in a slow application, with mockapp, and reported to Dickson.
+  - The time that controls and formatting add is measured for a line in a table in Edge, and in a slow application, with mockapp. They are spoken before Word is measured, which its own phase does.
   - *An annotated stretch.* One that answers an annotation whole is split by format in every application, where NVDA splits one outside Word only for mixed values. NVDA says a misspelling at the start of the stretch, and Verbatim at the word.
   - *A control's own window.* A control has its own window, where NVDA gives every control the text's (`nvda/source/NVDAObjects/UIA/__init__.py:830` and 839) and chooses its class by it. So in Word a control that is a window of its own, of an unknown control type, is "edit" in NVDA (`nvda/source/NVDAObjects/UIA/wordDocument.py:1037` to 1044), and here "unknown" may be said, since neither that rule nor one on Word's window class is about it. No such control was seen in a recording.
   - *Formatting that cannot be read at all.* The text is spoken and the last formatting is left as it was, so that a failure is never said as "no bold". NVDA's error rises out of the read (`nvda/source/UIAHandler/utils.py:265`).
@@ -153,7 +158,7 @@ Core already asks for controls and formatting after a caret key and at the focus
 ### NVDA's tests worth porting
 
 - [ ] The 27 spelling tests of `nvda/tests/unit/test_speech.py` (exact speech sequences with character mode, capital pitch, beeps, "cap", normalization, ligatures and decomposed characters), with capitals and spelling.
-- [ ] The 16 sentence-end tests of `nvda/tests/unit/test_sentenceHelper.py`, Western and full-width, with sentence navigation and say-all by sentence; the offset tests of `nvda/tests/unit/test_textInfos.py` that apply, across surrogate pairs.
+- [ ] The 16 sentence-end tests of `nvda/tests/unit/test_sentenceHelper.py`, Western and full-width, with sentence navigation; the offset tests of `nvda/tests/unit/test_textInfos.py` that apply, across surrogate pairs.
 
 ### The old product's features
 
@@ -161,11 +166,11 @@ Core already asks for controls and formatting after a caret key and at the focus
 
 ## Verification
 
-- Scenarios in Notepad, WordPad and the Windows Forms text box for every caret key, selection and line, and the native list, tree and table controls; matrix cells for Edit, RichEdit with `ITextDocument`, Scintilla, and the list view and tree view messages.
+- Scenarios in Notepad and the Windows Forms text box and rich text box, which is the rich edit test program, for every caret key, selection and line, and the native list, tree and table controls; matrix cells for Edit, RichEdit with `ITextDocument`, Scintilla, and the list view and tree view messages.
 
 ## Exit
 
-- Caret, selection and line speech match NVDA in Notepad, WordPad and the Windows Forms text box.
+- Caret, selection and line speech match NVDA in Notepad and the Windows Forms text box and rich text box.
 - Every item checked or ruled; each difference from NVDA's speech has its parity entry; the area's NVDA reference runs retired once its NVDA items are built.
 
 ## Progress

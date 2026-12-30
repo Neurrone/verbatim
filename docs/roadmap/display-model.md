@@ -54,6 +54,8 @@ Every row of the port list in this phase (27 rows), one item per behaviour, with
 - [ ] Event `valueChange` handled by `DisplayModelEditableText` in `NVDAObjects`. `nvda/source/NVDAObjects/window/__init__.py:420`.
 - [ ] Class `__init__.DisplayModelEditableText` (bases: EditableTextWithoutAutoSelectDetection, Window): a window that no class knows as an edit field, which holds a blinking caret and gives no text. `nvda/source/NVDAObjects/window/__init__.py:416`, `nvda/source/NVDAObjects/window/__init__.py:157`. Edit fields of class `EDTBX` in Excel's old dialogs are read this way too, their class `UnidentifiedEdit` taken off; without this, such a field has no text (`nvda/source/appModules/excel.py:127`). Visual Studio's old editor (`VsTextEditPane`) is not, once Visual Studio's object model answers: the class is taken off it (`nvda/source/appModules/devenv.py:66`).
 - [ ] Class `__init__.DisplayModelLiveText` (bases: LiveText, Window; selected by: (obj.windowClassName == 'Static' and obj.windowControlID == 32918) [appModules/mirc.py:34 chooseNVDAOb). `nvda/source/NVDAObjects/window/__init__.py:425`.
+- [ ] Screen review mode, which joins the review modes that [browse mode](browse.md)'s commands switch between.
+- [ ] The text drawn on the screen as the name of a control that has none, and as the text of a list that its program paints: a static text around the focus (`nvda/source/NVDAObjects/IAccessible/__init__.py:2768` to 2776), a menu item with no name (2700), and one of the fallbacks for an embedded object's name (`nvda/source/NVDAObjects/window/edit.py:816`).
 
 ### NVDA mechanisms behind the items
 
