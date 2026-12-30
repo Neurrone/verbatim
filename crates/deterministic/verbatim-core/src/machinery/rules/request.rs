@@ -161,6 +161,9 @@ pub(super) enum Told {
     Listed(Many, Vec<Met>, End),
 }
 
+/// A request of the rules' own, which answers each question beside whose it is.
+type RequestOf<T> = Prepared<Vec<(T, Answered)>>;
+
 /// The rest of a walk whose budget went on children that the reader left out, as it
 /// does one that is gone: those it answered are too few to say how many there are.
 #[derive(Debug)]
@@ -174,7 +177,7 @@ pub(super) struct Rest {
 
 impl Rest {
     /// The request that walks on, for `whose`.
-    pub(super) fn request<T: Send + 'static>(self, whose: T) -> Prepared<Vec<(T, Answered)>> {
+    pub(super) fn request<T: Send + 'static>(self, whose: T) -> RequestOf<T> {
         let mut request = Request::new();
         let walk = request.plan.add(ResumeTree::new(self.walk, self.budget));
         request.steps.push(Step {
@@ -312,7 +315,7 @@ impl Asked {
     /// [`NoPlace`] where a step could not name the one it goes on from, a defect.
     pub(super) fn requests<T: Send + 'static>(
         all: Vec<(T, Self)>,
-    ) -> Result<Vec<Prepared<Vec<(T, Answered)>>>, NoPlace> {
+    ) -> Result<Vec<RequestOf<T>>, NoPlace> {
         let mut requests = Vec::new();
         let mut request = Request::new();
         for (whose, asked) in all {
@@ -422,7 +425,7 @@ impl<T: Send + 'static> Request<T> {
         Ok(())
     }
 
-    fn prepared(self) -> Prepared<Vec<(T, Answered)>> {
+    fn prepared(self) -> RequestOf<T> {
         let Self { plan, steps, .. } = self;
         plan.prepare().parsed(move |mut answers| {
             let mut answered = Vec::new();
