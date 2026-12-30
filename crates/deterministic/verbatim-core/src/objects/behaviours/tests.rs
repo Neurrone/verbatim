@@ -348,24 +348,18 @@ fn a_popup_menu_is_the_tray_menu_in_the_own_process_alone() {
     assert_eq!(super::choose(&item), none);
 }
 
-/// NVDA's `ToggleButton` and `Switch` are chosen in a browser's window
-/// alone, and the first only in Chromium's.
+/// NVDA's `Region` and `Switch` are chosen by their ARIA role, in a browser's window alone.
 #[test]
-fn a_pages_toggle_buttons_and_switches_are_told_apart() {
+fn a_pages_regions_and_switches_are_chosen_by_their_aria_role() {
     const CHROME: &str = "Chrome_RenderWidgetHostHWND";
     let chosen = |role, aria, class| super::choose(&page(role, aria, class));
-    assert_eq!(
-        chosen(Role::ToggleButton, "button", CHROME),
-        set(&[Is::PageObject, Is::ChromiumToggleButton])
-    );
-    assert_eq!(
-        chosen(Role::ToggleButton, "switch", CHROME),
-        set(&[Is::PageObject, Is::ChromiumToggleButton, Is::Switch])
-    );
-    assert_eq!(
-        chosen(Role::ToggleButton, "switch", "MozillaWindowClass"),
-        set(&[Is::PageObject, Is::Switch])
-    );
+    for class in [CHROME, "MozillaWindowClass"] {
+        assert_eq!(
+            chosen(Role::ToggleButton, "switch", class),
+            set(&[Is::PageObject, Is::Switch]),
+            "{class}"
+        );
+    }
     assert_eq!(
         chosen(Role::Landmark, "region", "MozillaWindowClass"),
         set(&[Is::PageObject, Is::Region])
@@ -384,10 +378,9 @@ fn a_pages_toggle_buttons_and_switches_are_told_apart() {
     }
 }
 
-/// Chromium's toggle button is no more checkable, and a switch is on or
-/// not, neither pressed nor checked.
+/// A switch is on or not, neither pressed nor checked.
 #[test]
-fn a_pages_toggle_buttons_and_switches_have_their_own_states() {
+fn a_pages_switch_has_its_own_states() {
     use verbatim_model::{State, StateSet};
     let shown = |states: &[State], is: &[Is]| {
         let states = states.iter().fold(StateSet::new(), |set, &it| set.with(it));
@@ -400,16 +393,13 @@ fn a_pages_toggle_buttons_and_switches_have_their_own_states() {
             presented.states().iter().collect::<Vec<_>>(),
         )
     };
-    let toggle = [State::Pressed, State::Checkable];
-    let button = shown(&toggle, &[Is::ChromiumToggleButton]);
-    assert_eq!(button, (Some(Role::ToggleButton), vec![State::Pressed]));
     let on = [
         State::Focused,
         State::Checked,
         State::Checkable,
         State::Pressed,
     ];
-    let switch = shown(&on, &[Is::ChromiumToggleButton, Is::Switch]);
+    let switch = shown(&on, &[Is::Switch]);
     assert_eq!(
         switch,
         (Some(Role::Switch), vec![State::Focused, State::On])

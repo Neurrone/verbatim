@@ -97,7 +97,7 @@ Corrections in code today that have a rule. The code goes in the change that shi
 - [x] `crates/deterministic/verbatim-core/src/objects/iaccessible.rs`: `msi-dialog`.
 - [ ] The same file: `tree-menu-item-is-a-tree-item`, in part.
 - [ ] `is_generic_client` there names the window classes whose clients are no generic ones. A client that a rule gives a behaviour is none, whatever its class, so a name goes in the change that ships such a rule or has Core choose a behaviour for it.
-- [ ] `ChromiumToggleButton` in `crates/deterministic/verbatim-core/src/objects/behaviours.rs`: `chromium-toggle-button-not-checkable`.
+- [x] `ChromiumToggleButton` in `crates/deterministic/verbatim-core/src/objects/behaviours.rs`: `chromium-toggle-button-not-checkable`.
 - [x] `crates/deterministic/verbatim-core/src/features/own_program.rs`: `own-invisible-unknowns` and `own-invisible-unknowns-state`. The name of Verbatim's menu stays there.
 - [x] A terminal's notifications, which repeat its output, are dropped in the listener (ADR 0003). `console-notifications` and `terminal-notifications` are the one place.
 

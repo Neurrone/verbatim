@@ -9,8 +9,8 @@
 //! role that is the first of the attribute `xml-roles`.
 // TODO(port): the rest of `ia2Web.findExtraOverlayClasses` (474 to 534) and
 // Chromium's own (182 to 205): tree grids, articles, figures by their ARIA role,
-// math, documents, editors, presentational lists and combo box items. Block quotes
-// and Chromium's figures by their tag are built-in rules.
+// math, documents, editors, presentational lists and combo box items. Block quotes,
+// Chromium's figures by their tag and its toggle buttons' states are built-in rules.
 
 use verbatim_model::{Role, State};
 
@@ -23,14 +23,10 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
     let Some(class) = window_class.filter(|_| read.is_ia2()) else {
         return;
     };
-    let chromium = class.starts_with("Chrome_");
-    if !chromium && !class.starts_with("Mozilla") {
+    if !class.starts_with("Chrome_") && !class.starts_with("Mozilla") {
         return;
     }
     chosen.add(Is::PageObject);
-    if chromium && read.role() == Some(Role::ToggleButton) {
-        chosen.add(Is::ChromiumToggleButton);
-    }
     match read.aria_role() {
         Some("region") => chosen.add(Is::Region),
         Some("switch") => chosen.add(Is::Switch),
@@ -44,13 +40,6 @@ pub(in crate::objects) fn region(presented: &mut Presented) {
     if presented.name().is_some() {
         presented.set_role(Some(Role::Region));
     }
-}
-
-/// NVDA's `ToggleButton._get_states` (`chromium.py` 135 to 139).
-pub(in crate::objects) fn chromium_toggle_button(presented: &mut Presented) {
-    let mut states = presented.states();
-    states.remove(State::Checkable);
-    presented.set_states(states);
 }
 
 /// NVDA's `Switch` (`ia2Web.py` 458 to 471).

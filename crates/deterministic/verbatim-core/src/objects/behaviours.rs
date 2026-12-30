@@ -82,10 +82,6 @@ behaviours! {
     // TODO(port): its display-model text (2289), once Verbatim has a
     // display model.
     GenericClient = 4,
-    /// A toggle button of a Chromium page, NVDA's `ToggleButton`
-    /// (`NVDAObjects/IAccessible/chromium.py` 134 to 139): it is not
-    /// checkable, as Chromium says it is.
-    ChromiumToggleButton = 5,
     /// An object of a web page, NVDA's `Ia2Web`
     /// (`NVDAObjects/IAccessible/ia2Web.py` 103 to 255), of which its row's
     /// presentation is ported (`features::announcement::presentation`).
@@ -125,7 +121,7 @@ impl Is {
             | Self::PageObject
             | Self::SuggestionItem
             | Self::OwnMenu => &[],
-            Self::ChromiumToggleButton | Self::Region | Self::Switch => &[Self::PageObject],
+            Self::Region | Self::Switch => &[Self::PageObject],
         }
     }
 
@@ -160,7 +156,6 @@ impl Is {
             | Self::Desktop
             | Self::Dialog
             | Self::GenericClient
-            | Self::ChromiumToggleButton
             | Self::PageObject
             | Self::Region
             | Self::Switch
@@ -886,7 +881,6 @@ pub const PRESENT: &[(Is, Override)] = &[
     (Is::Desktop, window::desktop),
     (Is::Dialog, dialog),
     (Is::GenericClient, iaccessible::generic_client),
-    (Is::ChromiumToggleButton, web::chromium_toggle_button),
     (Is::Region, web::region),
     (Is::Switch, web::switch),
     (Is::SuggestionItem, uia::suggestion_item),

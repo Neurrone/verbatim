@@ -643,3 +643,15 @@ role = "group"
 attributes.tag = ["figure", "FIGURE"]
 [control-rules.action]
 set.role = "figure"
+
+# IAccessible/chromium.py 135 to 139. Hear: "toggle button", not "toggle button, not checked".
+# Verbatim reads Chrome's pages by UI Automation, so it matches nothing until browse mode (`docs/roadmap/browse.md`).
+# Unverified: not tried in a browser yet.
+[[control-rules]]
+id = "chromium-toggle-button-not-checkable"
+backend = "msaa"
+[control-rules.match]
+window-class.prefix = "Chrome_"
+role = "toggle-button"
+[control-rules.action]
+remove-states = "checkable"

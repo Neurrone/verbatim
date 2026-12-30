@@ -563,16 +563,6 @@ role = "row"
 [file.control-rules.action]
 add-behaviours = "row-navigation"
 
-# chromium.py 135 to 139. Hear: "toggle button", not "toggle button, checkable" or "not checked".
-[[file.control-rules]]
-id = "chromium-toggle-button-not-checkable"
-backend = "msaa"
-[file.control-rules.match]
-window-class.prefix = "Chrome_"
-role = "toggle-button"
-[file.control-rules.action]
-remove-states = "checkable"
-
 # ia2Web.py 187 to 192. Hear: the cell with its row and column, not the row before it.
 [[file.control-rules]]
 id = "web-table-row-is-not-a-container"
