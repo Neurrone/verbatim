@@ -1,10 +1,13 @@
 # The rules of a module of Verbatim's own reloaded while it runs: the module added
 # with none, then edited to refuse the focus of a text box while the focus moves,
 # then given a mistake, which leaves its rules as they were
-# (docs/design/extensions.md, "Loading"). Back from Verbatim's menu, the text box is
-# said until a rule refuses it. The focus that moves during the reload is the
-# menu's, which the rule does not refuse. Whether it or the reload's message is
-# said first is chance, so its step has both orders.
+# (docs/design/extensions.md, "Loading"). Back from Verbatim's menu, the window's
+# title is said alone, since the rule refuses the text box in it. The menu is not left
+# before that rule: whether the title is said before a text box that is not refused
+# is chance, by how long after the window its program has the box take the focus. The
+# focus that moves during the reload is the menu's, which the rule does not refuse.
+# Whether it or the reload's message is said first is chance, so its step has both
+# orders.
 reference none Verbatim's own rules, reloaded through its control plane; NVDA has neither
 fixture text-box text="gamma delta"
 
@@ -13,10 +16,6 @@ reload trial-rules.toml as Trial
   until handled
 press rightarrow
   until caret 1
-press verbatim+v
-  until handled
-press escape
-  until handled
 reload trial-rules-edited.toml as Trial
   then press verbatim+v
   until handled
