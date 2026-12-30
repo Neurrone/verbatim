@@ -116,13 +116,13 @@ impl HookRefusals {
         let WindowOutcome::Judged(Some(by)) = judge.refusal(event, self.refusals.iter()) else {
             return false;
         };
-        log_refusal(by, &happened, Some(ids.window), Some(class), &[]);
+        log_refusal(by, &happened, Some((ids.window, class)), &[]);
         true
     }
 }
 
-/// Logs that `refusal` refuses the event that `happened` in `window`, by whose class
-/// and the element's texts it was judged, each as far as it was read: Core is never
+/// Logs that `refusal` refuses the event that `happened` in `window`, given with its
+/// class, by which and the element's texts it was judged, as far as read: Core is never
 /// told of such an event, so this alone names the rule. It makes no call, and formats
 /// and copies nothing unless the routine detail of [`Category::Events`] is switched on,
 /// which the level `debug` alone does not do, since the hook's thread writes it too, once
@@ -130,10 +130,10 @@ impl HookRefusals {
 pub(crate) fn log_refusal(
     refusal: &Named<EarlyRefusal>,
     happened: &Happened,
-    window: Option<WindowHandle>,
-    class: Option<&Class>,
+    window: Option<(WindowHandle, &Class)>,
     texts: &[(EarlyText, FactAnswer<Option<String>>)],
 ) {
+    let (window, class) = window.unzip();
     log::debug!(
         Category::Events,
         module = refusal.module.as_str(),

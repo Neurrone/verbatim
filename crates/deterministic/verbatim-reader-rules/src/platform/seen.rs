@@ -286,7 +286,7 @@ impl<A: Apis> Platform<A> {
             }
         });
         if let Some(by) = refused_by {
-            log_refusal(by, &happened, None, None, &texts);
+            log_refusal(by, &happened, None, &texts);
             return Ok(true);
         }
         if possible.is_empty() {
@@ -317,7 +317,7 @@ impl<A: Apis> Platform<A> {
             return match judge.refusal(EarlyEvent { window, ..event }, of_program()) {
                 WindowOutcome::Judged(refusal) => {
                     if let Some(by) = refusal {
-                        log_refusal(by, &happened, None, None, &texts);
+                        log_refusal(by, &happened, None, &texts);
                     }
                     Ok(refusal.is_some())
                 }
@@ -335,7 +335,7 @@ impl<A: Apis> Platform<A> {
         })?;
         if let Some(by) = refusal {
             let class = &seen.now.raw.class;
-            log_refusal(by, &happened, Some(seen.handle), Some(class), &texts);
+            log_refusal(by, &happened, Some((seen.handle, class)), &texts);
         }
         Ok(refusal.is_some())
     }
