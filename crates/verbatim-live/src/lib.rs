@@ -50,7 +50,7 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use verbatim_ia2::Accessible;
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::{Pid, ProgramVersion, WindowHandle};
 use verbatim_reader_rules::platform::{Apis, CallbackApis};
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::{ById, IdRequest, InMta, Uia};
@@ -58,7 +58,7 @@ use verbatim_win32::process::QueryHandle;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{
     Ancestor, ClockApi, GuiThreadOf, LinkApi, Misses, MsaaObjects, ProcessApi, ProcessObjects,
-    Route, ThreadWindows, UiaObjects, WindowOwner, WindowsApi,
+    ProgramApi, Route, ThreadWindows, UiaObjects, WindowOwner, WindowsApi,
 };
 use verbatim_windows_calls::failure::{Call, CallError};
 
@@ -132,7 +132,17 @@ impl Live {
 /// }
 /// ```
 ///
-/// A live read of a property is not its to make, nor is a step of the tree.
+/// A live read of a property is not its to make, nor is a step of the tree. Nor
+/// is a call that may wait for the disk, though the process is in its hands:
+///
+/// ```compile_fail,E0599
+/// use verbatim_live::{CallbackCalls, Process};
+/// use verbatim_windows_calls::api::ProgramApi;
+///
+/// fn in_a_handler(calls: &mut CallbackCalls, process: &Process) {
+///     let _ = calls.version(process);
+/// }
+/// ```
 #[derive(Debug)]
 pub struct CallbackCalls {
     mta: Mta,
@@ -243,6 +253,15 @@ impl UiaObjects for CallbackCalls {
 
 impl ProcessObjects for CallbackCalls {
     type Process = Process;
+}
+
+impl ProgramApi for Live {
+    fn version(
+        &mut self,
+        process: &Process,
+    ) -> Result<Result<Option<ProgramVersion>, i32>, Infallible> {
+        Ok(process.0.version())
+    }
 }
 
 impl Apis for Live {

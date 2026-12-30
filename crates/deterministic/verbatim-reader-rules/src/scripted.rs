@@ -633,7 +633,8 @@ impl Source for Script {
             | Call::UiaCache(_)
             | Call::Msaa(_)
             | Call::Ia2(_)
-            | Call::Process(_) => {}
+            | Call::Process(_)
+            | Call::Program(_) => {}
             Call::Registration(_) => panic!("the test scripted no hook"),
             Call::Files(_) => panic!("a reader reads no file while it runs"),
             Call::Menu(_) => panic!("a reader pops no menu"),

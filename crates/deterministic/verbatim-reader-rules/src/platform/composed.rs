@@ -21,19 +21,22 @@ use std::fmt::{self, Debug};
 use std::sync::Arc;
 
 use verbatim_log::{self as log, Category};
-use verbatim_protocol::peer::{Program, ProgramOf};
+use verbatim_protocol::peer::{ProcessRun, Program, ProgramOf};
+use verbatim_rule_matcher::Answer;
 use verbatim_rule_types::WindowRules;
 
 use verbatim_model::ThreadId;
 use verbatim_model::objects::{MsaaIds, ProviderAnswer};
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::{Pid, ProgramVersion, WindowHandle};
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{
     ClockApi, Count, Counted, Gated, Held, Ia2Api, LinkApi, Missed, Misses, MsaaApi, ProcessApi,
-    Recorded, Replayed, Source, UiaApi, UiaCacheApi, UiaObjects, Unmade, WindowsApi, Witnessed,
+    ProgramApi, Recorded, Replayed, Source, UiaApi, UiaCacheApi, UiaObjects, Unmade, WindowsApi,
+    Witnessed,
 };
 use verbatim_windows_calls::counts::{CallCounts, CallKind};
+use verbatim_windows_calls::ended::{RunState, run_state};
 use verbatim_windows_calls::object::ObjectId;
 
 use super::{
@@ -79,8 +82,8 @@ pub trait CallbackApis:
 }
 
 /// Every API a reader's worker and registration thread call: a handler's,
-/// and those that call into applications.
-pub trait Apis: CallbackApis + UiaApi + MsaaApi + Ia2Api + LinkApi {
+/// and those that call into applications or may wait for the disk.
+pub trait Apis: CallbackApis + ProgramApi + UiaApi + MsaaApi + Ia2Api + LinkApi {
     /// Proof that the thread may block, which opening an element takes
     /// ([`super::UnopenedElement::open`]): only a thread whose work may wait
     /// on an application has one, a worker's or the registration thread's,
@@ -221,6 +224,10 @@ pub(crate) struct Caches<R, W> {
     /// with their owning thread, so that a reused handle costs calls at most.
     #[serde(with = "crate::saved::pairs")]
     classic: BTreeMap<WindowHandle, (ThreadId, Classic)>,
+    /// The version of each program it was read for, `None` for one that gives
+    /// none: it stays the same while the program runs.
+    #[serde(with = "crate::saved::pairs")]
+    versions: BTreeMap<ProcessRun, Option<ProgramVersion>>,
 }
 
 /// Which programs a window's provider was found not to run, whose steps are
@@ -241,6 +248,7 @@ impl<R, W> Caches<R, W> {
             raw: None,
             control: None,
             classic: BTreeMap::new(),
+            versions: BTreeMap::new(),
         }
     }
 }
@@ -535,6 +543,25 @@ impl<A: Apis> Platform<A> {
         Ok(read)
     }
 
+    /// The version of the program that `run` is of, `Is(None)` for one that
+    /// gives none, read once. A failure is not kept, as in NVDA, whose
+    /// `_setProductInfo` sets nothing when it raises
+    /// (`nvda/source/appModuleHandler.py`).
+    pub fn version(&mut self, run: ProcessRun) -> Read<Answer<Option<ProgramVersion>>> {
+        if let Some(known) = self.caches.versions.get(&run) {
+            return Ok(Answer::Is(known.clone()));
+        }
+        let state = run_state(&mut self.api, run.pid, run.created).map_err(Into::into)?;
+        let RunState::Runs(process) = state else {
+            return Ok(Answer::Unreadable);
+        };
+        let Ok(version) = self.api.version(&process).map_err(Into::into)? else {
+            return Ok(Answer::Unreadable);
+        };
+        self.caches.versions.insert(run, version.clone());
+        Ok(Answer::Is(version))
+    }
+
     /// What a window's provider is, by the raw probe.
     pub fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer> {
         match self.api.provider_probe(&window) {
@@ -605,7 +632,9 @@ impl<A: Apis> Windows for Platform<A> {
 
 #[cfg(test)]
 mod cache_tests {
-    use verbatim_model::{ThreadId, WindowHandle};
+    use verbatim_model::{Pid, ProgramVersion, ThreadId, WindowHandle};
+    use verbatim_protocol::peer::ProcessRun;
+    use verbatim_rule_matcher::Answer;
     use verbatim_windows_calls::api::uia::numbers::property;
 
     use super::{Classic, ReplayMayBlock, Runs};
@@ -633,6 +662,12 @@ mod cache_tests {
         platform.caches.control = Some(el("control"));
         let classic = (thread, Classic::Formatted);
         platform.caches.classic.insert(window, classic);
+        let run = ProcessRun {
+            pid: Pid::of::<9>(),
+            created: 1,
+        };
+        let version = ProgramVersion::written("16.1");
+        platform.caches.versions.insert(run, version.clone());
         let worker_id = WorkerId::mint(2);
         let worker = Worker::new(worker_id, platform, ReplayMayBlock);
         let part = worker.checkpoint().expect("its part");
@@ -647,6 +682,34 @@ mod cache_tests {
         assert_eq!(caches.raw, Some(el("raw")));
         assert_eq!(caches.control, Some(el("control")));
         assert_eq!(caches.classic.get(&window), Some(&classic));
+        assert_eq!(caches.versions.get(&run), Some(&version));
         assert_eq!(restored.checkpoint().expect("its part again"), part);
+    }
+
+    /// A program's version is read once for each run of a program, a program
+    /// without one included, and a read that failed is made again.
+    #[test]
+    fn a_version_is_kept_for_its_run_and_a_failure_is_not() {
+        let run = |created| ProcessRun {
+            pid: Pid::of::<9>(),
+            created,
+        };
+        let sixteen = ProgramVersion::written("16");
+        let mut platform = scripted();
+        let world = platform.world();
+        // Each answer in turn: one read more or fewer gives another's.
+        world.version(run(1), &Err(-1));
+        world.version(run(1), &Ok(sixteen.clone()));
+        world.version(run(2), &Ok(None));
+        for (created, answer) in [
+            (1, Answer::Unreadable),
+            (1, Answer::Is(sixteen.clone())),
+            (1, Answer::Is(sixteen)),
+            (2, Answer::Is(None)),
+            (2, Answer::Is(None)),
+        ] {
+            assert_eq!(platform.version(run(created)), Ok(answer), "{created}");
+        }
+        assert!(platform.world().done(), "{platform:?}");
     }
 }

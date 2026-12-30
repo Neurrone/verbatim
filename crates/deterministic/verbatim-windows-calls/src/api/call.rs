@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::WindowsCall;
 use super::callback::Registration;
 use super::msaa::{Ia2Call, MsaaCall};
-use super::others::{FilesCall, MenuCall, ProcessCall, ShellCall};
+use super::others::{FilesCall, MenuCall, ProcessCall, ProgramCall, ShellCall};
 #[cfg(test)]
 use super::tests;
 use super::uia::{UiaCacheCall, UiaCall};
@@ -34,6 +34,8 @@ pub enum Call {
     Ia2(Ia2Call),
     /// A call of [`ProcessApi`](super::ProcessApi).
     Process(ProcessCall),
+    /// A call of [`ProgramApi`](super::ProgramApi).
+    Program(ProgramCall),
     /// A call of [`FilesApi`](super::FilesApi).
     Files(FilesCall),
     /// A call of [`MenuApi`](super::MenuApi).
@@ -58,6 +60,7 @@ impl Call {
             Self::Msaa(call) => ("msaa", call.method()),
             Self::Ia2(call) => ("ia2", call.method()),
             Self::Process(call) => ("process", call.method()),
+            Self::Program(call) => ("program", call.method()),
             Self::Files(call) => ("files", call.method()),
             Self::Menu(call) => ("menu", call.method()),
             Self::Shell(call) => ("shell", call.method()),
@@ -80,6 +83,7 @@ impl Call {
             Self::Msaa(call) => call.acts(),
             Self::Ia2(call) => call.acts(),
             Self::Process(call) => call.acts(),
+            Self::Program(call) => call.acts(),
             Self::Files(call) => call.acts(),
             Self::Menu(call) => call.acts(),
             Self::Shell(call) => call.acts(),
@@ -99,6 +103,7 @@ impl Call {
             Self::Msaa(call) => call.objects(),
             Self::Ia2(call) => call.objects(),
             Self::Process(call) => call.objects(),
+            Self::Program(call) => call.objects(),
             Self::Files(call) => call.objects(),
             Self::Menu(call) => call.objects(),
             Self::Shell(call) => call.objects(),
@@ -120,6 +125,7 @@ impl Call {
             | Self::Msaa(_)
             | Self::Ia2(_)
             | Self::Process(_)
+            | Self::Program(_)
             | Self::Files(_)
             | Self::Menu(_)
             | Self::Shell(_) => None,
@@ -137,6 +143,7 @@ impl Call {
             Self::Msaa(call) => call.objects_mut(change),
             Self::Ia2(call) => call.objects_mut(change),
             Self::Process(call) => call.objects_mut(change),
+            Self::Program(call) => call.objects_mut(change),
             Self::Files(call) => call.objects_mut(change),
             Self::Menu(call) => call.objects_mut(change),
             Self::Shell(call) => call.objects_mut(change),
@@ -159,6 +166,7 @@ impl Call {
             Self::Msaa(call) => call.answered(answer),
             Self::Ia2(call) => call.answered(answer),
             Self::Process(call) => call.answered(answer),
+            Self::Program(call) => call.answered(answer),
             Self::Files(call) => call.answered(answer),
             Self::Menu(call) => call.answered(answer),
             Self::Shell(call) => call.answered(answer),
@@ -182,6 +190,7 @@ impl Call {
             Self::Msaa(call) => call.answered_blobs(answer),
             Self::Ia2(call) => call.answered_blobs(answer),
             Self::Process(call) => call.answered_blobs(answer),
+            Self::Program(call) => call.answered_blobs(answer),
             Self::Files(call) => call.answered_blobs(answer),
             Self::Menu(call) => call.answered_blobs(answer),
             Self::Shell(call) => call.answered_blobs(answer),
@@ -203,6 +212,7 @@ impl Serialize for Call {
             Self::Msaa(call) => call.write_args(&mut seq)?,
             Self::Ia2(call) => call.write_args(&mut seq)?,
             Self::Process(call) => call.write_args(&mut seq)?,
+            Self::Program(call) => call.write_args(&mut seq)?,
             Self::Files(call) => call.write_args(&mut seq)?,
             Self::Menu(call) => call.write_args(&mut seq)?,
             Self::Shell(call) => call.write_args(&mut seq)?,
@@ -246,6 +256,7 @@ impl<'de> Visitor<'de> for CallVisitor {
             "msaa" => MsaaCall::read_args(method, &mut seq)?.map(Call::Msaa),
             "ia2" => Ia2Call::read_args(method, &mut seq)?.map(Call::Ia2),
             "process" => ProcessCall::read_args(method, &mut seq)?.map(Call::Process),
+            "program" => ProgramCall::read_args(method, &mut seq)?.map(Call::Program),
             "files" => FilesCall::read_args(method, &mut seq)?.map(Call::Files),
             "menu" => MenuCall::read_args(method, &mut seq)?.map(Call::Menu),
             "shell" => ShellCall::read_args(method, &mut seq)?.map(Call::Shell),

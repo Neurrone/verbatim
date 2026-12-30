@@ -2,8 +2,8 @@
 //! processes, its clock, its worker's charge and its files.
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::Pid;
 use verbatim_model::stroke::{SentTransition, Stroke};
+use verbatim_model::{Pid, ProgramVersion};
 use verbatim_settings::dialog::ToDialog;
 use verbatim_settings::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
 
@@ -49,6 +49,15 @@ api! {
         /// The integrity level of the process's token, its mandatory
         /// label's relative identifier; none when the token cannot be read.
         Integrity => fn integrity(process: Pr) -> P<Option<u32>>, reads;
+    }
+}
+
+api! {
+    /// What is asked of the program of an open process and may wait for the
+    /// disk, so no callback has it.
+    pub trait ProgramApi, calls ProgramCall, kinds ProgramKind, in Program, open, over ProcessObjects {
+        /// Its version, none for a program that gives none.
+        Version => fn version(process: Pr) -> Result<P<Option<ProgramVersion>>, P<i32>>, reads;
     }
 }
 

@@ -3,15 +3,17 @@
 use serde::Serialize;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::window::ServingProcess;
-use verbatim_model::{Pid, ThreadId, WindowHandle};
+use verbatim_model::{Pid, ProgramVersion, ThreadId, WindowHandle};
 use verbatim_protocol::peer::fixtures::raw_window;
-use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, Program};
+use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, ProcessRun, Program};
 use verbatim_windows_calls::api::msaa::{IntegerMessage, MsaaCall};
 use verbatim_windows_calls::api::program::{Header, ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_windows_calls::api::uia::{
     ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, PROVIDER_ANSWER, Probe, UiaCall, UiaPropertyId,
 };
-use verbatim_windows_calls::api::{Call, GuiThreadOf, ProcessCall, WindowOwner, WindowsCall};
+use verbatim_windows_calls::api::{
+    Call, GuiThreadOf, ProcessCall, ProgramCall, WindowOwner, WindowsCall,
+};
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -106,6 +108,27 @@ impl Script {
         self.put(fact, &created, &Ok::<_, i32>(run.created));
         let read = Call::Process(ProcessCall::Image { process });
         self.put(fact, &read, &Ok::<_, i32>(Utf16::from(image.as_str())));
+        self
+    }
+
+    /// The version of the program that `run` is of, or the failure to read it,
+    /// its process opened for it.
+    #[track_caller]
+    pub(crate) fn version(
+        &mut self,
+        run: ProcessRun,
+        version: &Result<Option<ProgramVersion>, i32>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("version({}): {version:?}", run.pid.get()));
+        let process = id_of(4, usize::try_from(run.pid.get()).unwrap_or(usize::MAX));
+        let open = Call::Process(ProcessCall::Open { pid: run.pid });
+        self.put(fact, &open, &Ok::<_, i32>(process));
+        let created = Call::Process(ProcessCall::Created { process });
+        self.put(fact, &created, &Ok::<_, i32>(run.created));
+        let exited = Call::Process(ProcessCall::HasExited { process });
+        self.put(fact, &exited, &Ok::<bool, i32>(false));
+        let call = Call::Program(ProgramCall::Version { process });
+        self.put(fact, &call, version);
         self
     }
 
