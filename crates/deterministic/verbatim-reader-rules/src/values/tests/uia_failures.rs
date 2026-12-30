@@ -81,7 +81,6 @@ type Control<'a> = (
 /// tells alone: the role goes on without a dialog's flag or a toggle state,
 /// and the states without that one. The class name and the control type, which
 /// it does not, fail the role, and the states of a control whose states ask it.
-/// A window class's own window fails the role it alone decides.
 #[test]
 fn each_cached_property_failing_costs_only_what_it_tells() {
     use State::{Focusable, Focused, Pressed, Selectable, Selected};
@@ -98,8 +97,8 @@ fn each_cached_property_failing_costs_only_what_it_tells() {
         (uia::IS_SELECTED, Value::Bool(true)),
     ];
     let dialog = [
-        (uia::CLASS_NAME, text("#32770")),
-        (uia::NATIVE_WINDOW, Value::I4(7)),
+        (uia::CONTROL_TYPE, Value::I4(LIST_ITEM)),
+        (uia::IS_DIALOG, Value::Bool(true)),
         (uia::IS_KEYBOARD_FOCUSABLE, Value::Bool(true)),
     ];
     let plain = [
@@ -149,7 +148,7 @@ fn each_cached_property_failing_costs_only_what_it_tells() {
             (Some(Role::Dialog), Some(&[Focusable])),
             &[
                 (uia::CLASS_NAME, (None, Some(&[Focusable]))),
-                (uia::NATIVE_WINDOW, (None, Some(&[Focusable]))),
+                (uia::IS_DIALOG, (Some(Role::ListItem), Some(&[Focusable]))),
                 (uia::IS_KEYBOARD_FOCUSABLE, (Some(Role::Dialog), Some(&[]))),
             ],
         ),

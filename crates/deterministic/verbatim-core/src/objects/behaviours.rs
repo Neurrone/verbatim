@@ -818,9 +818,8 @@ pub fn choose(read: &ClassRead) -> Behaviours {
 /// Whether NVDA makes the control a `Dialog` by its role: a dialog, an alert
 /// or a property page (`_staticMap`, `IAccessible/__init__.py` 2847 to
 /// 2849), which for UI Automation is the dialog role its reader gives an
-/// element whose `IsDialog` holds or a window of a dialog class
-/// (`UIA/__init__.py` 1407 to 1417). MSAA's client of a dialog class is one by a
-/// built-in rule.
+/// element whose `IsDialog` holds (`UIA/__init__.py` 1407 to 1412). A window with a
+/// dialog's class, by either interface, is one by a built-in rule.
 const fn is_dialog(role: Option<Role>) -> bool {
     matches!(role, Some(Role::Dialog | Role::Alert | Role::PropertyPage))
 }

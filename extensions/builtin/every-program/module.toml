@@ -605,6 +605,18 @@ role = "pane"
 [control-rules.action]
 add-behaviours = "dialog"
 
+# UIA/__init__.py 1409 to 1417, 2807 to 2808; the names are in UIAHandler/__init__.py 136 to 143. Hear: "dialog" and
+# its text. One that says itself that it is a dialog is one without this.
+[[control-rules]]
+id = "dialogs-known-by-class"
+backend = "uia"
+[control-rules.match]
+is-window-content = true
+uia-class-name = ["#32770", "NUIDialog", "Credential Dialog Xaml Host", "Shell_Dialog", "Shell_Flyout", "Shell_SystemDialog"]
+[control-rules.action]
+set.role = "dialog"
+add-behaviours = "dialog"
+
 # IAccessible/ia2Web.py 526 to 533. Hear: the name of a dialog or tab panel on a page, not all the text in it.
 # In Firefox. Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
 # Unverified: not tried in a browser yet.

@@ -15,7 +15,6 @@ pub(crate) const ROLE: &[UiaPropertyId] = &[
     uia::TOGGLE_STATE,
     uia::CLASS_NAME,
     uia::IS_DIALOG,
-    uia::NATIVE_WINDOW,
 ];
 
 impl OfCache for props::Role {
@@ -63,23 +62,15 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         Ok(role)
     }
 
-    /// `NVDAObjects/UIA/__init__.py` `_get_role` and `_get_isDialog`, from
-    /// the cache. NVDA catches the failure of whether it is a dialog (1407 to
-    /// 1412) and of its toggle state (1904 to 1908), and not of the class name,
-    /// the control type and the element's own window, by which it is judged.
+    /// `NVDAObjects/UIA/__init__.py` `_get_role`, and whether the element says that it
+    /// is a dialog, from the cache. NVDA catches the failure of that (1407 to 1412) and
+    /// of its toggle state (1904 to 1908), and not of the class name and the control
+    /// type, by which it is judged. A dialog known by its class name is one by a rule of
+    /// the built-in modules.
     fn judge_role(&mut self) -> Call<Role> {
-        const DIALOGS: [&str; 6] = [
-            "#32770",
-            "NUIDialog",
-            "Credential Dialog Xaml Host",
-            "Shell_Dialog",
-            "Shell_Flyout",
-            "Shell_SystemDialog",
-        ];
         let class = text_of(self.ask(uia::CLASS_NAME).or_fail()?);
         let class = class.as_str();
-        let named = DIALOGS.contains(&class);
-        if self.set_or_unset(uia::IS_DIALOG)? || (named && self.own_window()?.is_some()) {
+        if self.set_or_unset(uia::IS_DIALOG)? {
             return Ok(Role::Dialog);
         }
         if matches!(class, "TermControl" | "WPFTermControl") {

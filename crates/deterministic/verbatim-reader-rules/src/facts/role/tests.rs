@@ -131,8 +131,7 @@ fn a_button_with_a_toggle_state_is_a_toggle_button() {
 }
 
 #[test]
-fn a_dialog_is_one_by_its_flag_or_by_a_dialog_class_on_a_window_of_its_own() {
-    let dialog = Some(PropertyValue::Role(Role::Dialog));
+fn a_dialog_is_one_by_its_flag() {
     assert_eq!(
         one(
             &[
@@ -141,21 +140,8 @@ fn a_dialog_is_one_by_its_flag_or_by_a_dialog_class_on_a_window_of_its_own() {
             ],
             PropertyId::Role
         ),
-        dialog
+        Some(PropertyValue::Role(Role::Dialog))
     );
-    let classed = |window| {
-        one(
-            &[
-                (uia::CONTROL_TYPE, Value::I4(LIST)),
-                (uia::CLASS_NAME, text("#32770")),
-                (uia::NATIVE_WINDOW, Value::I4(window)),
-            ],
-            PropertyId::Role,
-        )
-    };
-    assert_eq!(classed(0x200), dialog);
-    // No window of its own: its control type's role.
-    assert_eq!(classed(0), Some(PropertyValue::Role(Role::List)));
 }
 
 #[test]
