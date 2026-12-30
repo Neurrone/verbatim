@@ -506,7 +506,6 @@ role = "group"
 set.role = "list"
 
 # UIA/winConsoleUIA.py 361 to 363. Without it: a name that is never translated is said on entering a console.
-# Unverified: not heard where this was written.
 [[control-rules]]
 id = "console-has-no-name"
 backend = "uia"
