@@ -130,15 +130,6 @@ read-with = "uia"
 [[file]]
 applications = ["outlook"]
 
-# outlook.py 114 to 123. Heard: fields such as the search dialog's date picker, read better.
-[[file.window-rules]]
-id = "rich-edit-through-uia"
-[file.window-rules.match]
-raw-window-class = "RICHEDIT60W"
-application-version.at-least = "16"
-[file.window-rules.action]
-read-with = "uia"
-
 # outlook.py 125 to 129. Heard: the day reached in the date picker.
 [[file.event-rules]]
 id = "date-picker-window-is-heard"

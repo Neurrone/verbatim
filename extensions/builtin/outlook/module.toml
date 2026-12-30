@@ -1,0 +1,13 @@
+# Outlook. Line numbers are of nvda/source/appModules.
+
+applications = ["outlook"]
+
+# outlook.py 114 to 123. Fields such as the date picker in the search dialog are read better.
+# Unverified: Office is not installed where this was written.
+[[window-rules]]
+id = "rich-edit-through-uia"
+[window-rules.match]
+raw-window-class = "RICHEDIT60W"
+application-version.at-least = "16"
+[window-rules.action]
+read-with = "uia"
