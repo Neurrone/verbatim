@@ -106,9 +106,14 @@ pub enum ReaderPathAnswer<R: Slot> {
         window: WindowHandle,
     },
     /// What a [`PathFrom::Each`](super::walk::PathFrom::Each) found from each
-    /// start, in their order, or why nothing was: the start is gone, or it or
-    /// the node reached could not be read. A call that timed out fails the step
-    /// instead, since the application answers no later start either.
+    /// start, in their order, or why nothing was: the start is released or its
+    /// window is gone, or it or the node reached could not be read. An object gone
+    /// from a window that stands, and an element whose program has ended, are
+    /// found gone only by the first relation's call, so on a path with one each is
+    /// answered as from one start: `Missed` at 0, as where there is no such node,
+    /// or for an MSAA object's parent perhaps the window above. A call that timed
+    /// out fails the step instead, since the application answers no later start
+    /// either.
     Each(Vec<Result<ReaderPathEnd<R>, NoAnswer>>),
 }
 

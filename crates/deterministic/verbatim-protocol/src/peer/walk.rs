@@ -182,9 +182,9 @@ impl From<RawPath> for Vec<Relation> {
 pub struct Starts(Vec<ReaderNodeRef>);
 
 impl Starts {
-    /// The most nodes: as many as a walk along one line answers
-    /// ([`Steps::MAX`]), so that each node of one can be a start. It bounds one
-    /// step's calls, never a list, whose rest is another step's.
+    /// The most nodes: the most that a walk can be told to stop after
+    /// ([`Steps::MAX`]). It bounds one step's calls, never a list, whose rest is
+    /// another step's: Core splits a longer one, since [`Starts::new`] refuses it.
     pub const MOST: usize = 100;
 
     /// `starts`, `None` when there are none or too many.
