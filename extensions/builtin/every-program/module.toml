@@ -291,3 +291,22 @@ window-control-id = 18
 is-window-content = true
 [event-rules.action]
 event = "allow-repeat"
+
+# NVDAObjects/IAccessible/adobeAcrobat.py 298 to 299 and 329 to 352. Heard: not the whole field after each key, in Adobe
+# Acrobat, Adobe Reader and Foxit, by window class. Nothing is heard of it until Verbatim reads the text of such a field,
+# whose value it does not say.
+# Unverified: not tried in a form yet.
+[[event-rules]]
+id = "acrobat-field-value-change"
+backend = "msaa"
+[event-rules.match]
+kind = "value-change"
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+role = "editable-text"
+states = "focusable"
+not.any-of = [
+  { states.all-of = ["read-only", "linked"] },
+  { is-window-content = true },
+]
+[event-rules.action]
+event = "refuse"

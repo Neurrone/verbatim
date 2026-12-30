@@ -1,0 +1,15 @@
+# Visual Studio, and SQL Server Management Studio, which is built on it. Line numbers are of
+# nvda/source/appModules/devenv.py.
+
+applications = ["devenv", "ssms"]
+
+# Lines 229, 230. Heard: typing in the old editor does not say its whole value. NVDA drops the change only if
+# Visual Studio's automation object answers; this always.
+# Unverified: not tried in Visual Studio yet.
+[[event-rules]]
+id = "old-editor-value-changes"
+[event-rules.match]
+kind = "value-change"
+window-class = "VsTextEditPane"
+[event-rules.action]
+event = "refuse"

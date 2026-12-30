@@ -1,0 +1,16 @@
+# Eclipse and the programs built on it. Line numbers are of nvda/source/appModules/eclipse.py.
+
+applications = ["eclipse", "dbeaver", "springtoolsuite4", "sts", "zend-eclipse-php", "zendstudio"]
+
+# Lines 29 to 34. Heard: selecting text says what was added, not the whole selection.
+# Nothing is heard of it until Verbatim reads the text of such a field, whose value it does not say.
+# Unverified: Eclipse is not installed where this was written.
+[[event-rules]]
+id = "selection-is-not-a-value-change"
+backend = "msaa"
+[event-rules.match]
+kind = "value-change"
+window-class = "SWT_Window0"
+role = "editable-text"
+[event-rules.action]
+event = "refuse"

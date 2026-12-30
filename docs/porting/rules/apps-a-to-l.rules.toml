@@ -62,16 +62,6 @@ sleep-mode = true
 [[file]]
 applications = ["devenv", "ssms"]
 
-# devenv.py 229, 230. Typing in the old editor does not read its whole value. NVDA drops the change only if
-# Visual Studio's automation object answers; this always.
-[[file.event-rules]]
-id = "old-editor-value-changes"
-[file.event-rules.match]
-kind = "value-change"
-window-class = "VsTextEditPane"
-[file.event-rules.action]
-event = "refuse"
-
 # devenv.py 69. In the old editor Shift with an arrow says what was selected; the editor sends no event for it.
 # Its text waits for the object-model bridge.
 [[file.control-rules]]
@@ -96,17 +86,6 @@ set.level = { from = "value" }
 
 [[file]]
 applications = ["eclipse", "dbeaver", "springtoolsuite4", "sts", "zend-eclipse-php", "zendstudio"]
-
-# eclipse.py 29 to 34. Selecting text says what was added, not the whole selection.
-[[file.event-rules]]
-id = "selection-is-not-a-value-change"
-backend = "msaa"
-[file.event-rules.match]
-kind = "value-change"
-window-class = "SWT_Window0"
-role = "editable-text"
-[file.event-rules.action]
-event = "refuse"
 
 # eclipse.py 177 to 185. Moving in a tree does not say the item you left first.
 [[file.event-rules]]

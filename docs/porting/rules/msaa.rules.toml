@@ -756,22 +756,6 @@ not.any-of = [
 [file.control-rules.action]
 add-behaviours = "editable-text"
 
-# adobeAcrobat.py 298 to 299. Hear: not the whole field after each key.
-[[file.event-rules]]
-id = "acrobat-field-value-change"
-backend = "msaa"
-[file.event-rules.match]
-kind = "value-change"
-window-class = ["AVL_AVView", "FoxitDocWnd"]
-role = "editable-text"
-states = "focusable"
-not.any-of = [
-  { states.all-of = ["read-only", "linked"] },
-  { is-window-content = true },
-]
-[file.event-rules.action]
-event = "refuse"
-
 # adobeAcrobat.py 323 to 326. Hear: link text as text, not a read-only edit field you could enter.
 [[file.control-rules]]
 id = "acrobat-link-text-states"
