@@ -164,9 +164,12 @@ pub(in crate::machinery) async fn unforced(
     // A walk that gave up shows no focused ancestor.
     let allowed = focused
         || rounds.trusted(cx).await
-        || focused_above(cx, &object.node)
-            .await
-            .is_ok_and(|above| above);
+        || match rounds.is_below_focused() {
+            Some(is_below) => is_below,
+            None => focused_above(cx, &object.node)
+                .await
+                .is_ok_and(|above| above),
+        };
     if !allowed {
         return Err(Unforced::NotFocused);
     }
@@ -239,17 +242,24 @@ pub(super) async fn gain_drawn(
 /// limit; this one ends where a focus's ancestry does, at the most nodes its
 /// request names, the focus ancestry's 99, NVDA's limit.
 async fn focused_above(cx: &mut Cx, node: &NodeRef) -> Result<bool, GaveUp> {
-    let walk = Ancestors::<()> {
+    let walk = parents_of::<()>(node, Some(Matcher::HasState(State::Focused)));
+    let ancestry = cx.ask(node, walk).await?;
+    Ok(ancestry.end == CrossingWalkEnd::Matched)
+}
+
+/// The walk up from `node` by `parent`, to the first that holds `at` or to the most
+/// that a focus's ancestry has, for the focused-state test and for the rules that
+/// stand beside it.
+pub(in crate::machinery) fn parents_of<S>(node: &NodeRef, at: Option<Matcher>) -> Ancestors<S> {
+    Ancestors {
         start: Subject::from(node),
         up: UpBy::Parent,
         include_start: false,
         stop: WalkStop {
             before: Vec::new(),
-            at: Some(Matcher::HasState(State::Focused)),
+            at,
             most: Some(MOST_ANCESTORS),
         },
         set: PhantomData,
-    };
-    let ancestry = cx.ask(node, walk).await?;
-    Ok(ancestry.end == CrossingWalkEnd::Matched)
+    }
 }

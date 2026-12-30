@@ -40,7 +40,7 @@ impl MsaaIds {
 /// 829, which replaces only a window never given). Two objects whose ids
 /// name no window are the same as NVDA's 0 equals 0
 /// (`isDuplicateIAccessibleEvent`, 863 to 872).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct EventIds {
     /// The window, `None` where the identity string names 0; written as 0.
     #[serde(with = "crate::event::window_or_zero")]
@@ -207,7 +207,7 @@ pub enum FollowGroup {
 }
 
 /// A UI Automation runtime id.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct RuntimeId(pub Vec<i32>);
 
@@ -226,7 +226,7 @@ pub enum WindowRelation {
 /// told from no other, so it has no identity and its events are never
 /// merged. The one parse of the rule, made where the id is read, and again
 /// where a peer's message is read.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "RuntimeId", into = "RuntimeId")]
 pub struct ElementKey(RuntimeId);
 

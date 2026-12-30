@@ -226,6 +226,42 @@ any-of = [
 [event-rules.action]
 event = "refuse"
 
+# NVDAObjects/IAccessible/adobeAcrobat.py 323 to 326. Hear: no focus on link text unless something around it is focused; NVDA's test sees the removed state.
+# Unverified, as the rules above.
+[[event-rules]]
+id = "acrobat-link-text-focus"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+role = "editable-text"
+states.all-of = ["read-only", "focusable", "linked"]
+not.any-of = [
+  { ancestor.states = "focused" },
+  { is-window-content = true },
+]
+[event-rules.action]
+event = "refuse"
+
+# NVDAObjects/IAccessible/qt.py 64 to 70 and 131 to 136. Hear: no controls that are not really focused.
+# QPopup is here because its items have the application as an ancestor. Another Qt window class would need its own line.
+# A focus passes only if it, or an ancestor other than the application, is focused, or it is a container with an active child.
+# Unverified: not tried in a Qt program yet.
+[[event-rules]]
+id = "qt-application-focus-proves-nothing"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = ["QWidget", "Qt5QWindowIcon", "QPopup"]
+not.any-of = [
+  { states = "focused", not.role = "application" },
+  { ancestor.states = "focused", ancestor.not.role = "application" },
+  { window-class = "QWidget", role = ["list", "tree", "menu-bar", "row"], active-child.missing = false },
+  { window-class = "Qt5QWindowIcon", role = ["list", "tree"], active-child.missing = false },
+]
+[event-rules.action]
+event = "refuse"
+
 # NVDAObjects/IAccessible/winword.py 561 to 564. In Word's spelling window each new error is said, though the focus
 # never leaves the field. By window class in every program, as NVDA does.
 # Unverified: Office is not installed where this was written.

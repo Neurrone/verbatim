@@ -50,6 +50,20 @@ enum Which {
     Window(WindowHandle),
 }
 
+/// A part of an [`Identity`] to look it up by: two that are the same object share one
+/// of their [keys](Identity::keys) at least, and two that share one may be different.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum IdentityKey {
+    /// An element's runtime id.
+    Element(ElementKey),
+    /// The ids an MSAA object's events name it by.
+    Events(EventIds),
+    /// An `IAccessible2` object's window and its unique id there.
+    Unique(WindowHandle, NonZeroI32),
+    /// A plain window.
+    Window(WindowHandle),
+}
+
 impl Identity {
     /// The properties a node's identity is read from.
     pub(super) const PROPERTIES: [PropertyId; 3] = [
@@ -218,6 +232,28 @@ impl Identity {
             _ => (self.ia2().zip(other.ia2()))
                 .and_then(|(one, other)| one.same(other))
                 .unwrap_or_else(|| self.has_ids_of(other)),
+        }
+    }
+
+    /// What to look it up by: each thing that alone can make it the
+    /// [same](Self::is) as another.
+    #[must_use]
+    pub fn keys(&self) -> Vec<IdentityKey> {
+        match &self.0 {
+            Which::Element(key) => vec![IdentityKey::Element(key.clone())],
+            Which::Window(window) => vec![IdentityKey::Window(*window)],
+            Which::Object { ids, .. } | Which::Unnumbered { ids, .. } => {
+                vec![IdentityKey::Events(*ids)]
+            }
+            Which::Ia2 {
+                window,
+                unique_id,
+                ids,
+                ..
+            } => vec![
+                IdentityKey::Unique(*window, *unique_id),
+                IdentityKey::Events(*ids),
+            ],
         }
     }
 

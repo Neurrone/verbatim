@@ -434,25 +434,6 @@ role = "application"
 clear = "description"
 remove-states = "focused"
 
-# qt.py 64 to 70 and 131 to 136. Hear: no controls that are not really focused.
-# QPopup is here because its items have the application as an ancestor. Another Qt window class would need its own line.
-# A focus passes only if it, or an ancestor other than the application, is focused, or it is a container with an active child.
-# To be tried in its program before it ships: the item is asked of the container first.
-[[file.event-rules]]
-id = "qt-application-focus-proves-nothing"
-backend = "msaa"
-[file.event-rules.match]
-kind = "focus"
-window-class = ["QWidget", "Qt5QWindowIcon", "QPopup"]
-not.any-of = [
-  { states = "focused", not.role = "application" },
-  { ancestor.states = "focused", ancestor.not.role = "application" },
-  { window-class = "QWidget", role = ["list", "tree", "menu-bar", "row"], active-child.missing = false },
-  { window-class = "Qt5QWindowIcon", role = ["list", "tree"], active-child.missing = false },
-]
-[file.event-rules.action]
-event = "refuse"
-
 # qt.py 77 to 78. Hear: the cell alone.
 [[file.control-rules]]
 id = "qt-table-row"
@@ -802,22 +783,6 @@ states.all-of = ["read-only", "focusable", "linked"]
 not.is-window-content = true
 [file.control-rules.action]
 remove-states = ["focusable", "focused"]
-
-# adobeAcrobat.py 323 to 326. Hear: no focus on link text unless something around it is focused; NVDA's test sees the removed state.
-[[file.event-rules]]
-id = "acrobat-link-text-focus"
-backend = "msaa"
-[file.event-rules.match]
-kind = "focus"
-window-class = ["AVL_AVView", "FoxitDocWnd"]
-role = "editable-text"
-states.all-of = ["read-only", "focusable", "linked"]
-not.any-of = [
-  { ancestor.states = "focused" },
-  { is-window-content = true },
-]
-[file.event-rules.action]
-event = "refuse"
 
 [[file]]
 # browsers: Firefox's and Chromium's controls. These reach the focus and the controls Core reads one at a time. In a page's text

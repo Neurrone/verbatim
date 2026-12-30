@@ -5,12 +5,13 @@
 use verbatim_model::property::PropertyId;
 
 use super::sealed::Sealed;
-use super::{Found, GivesNodes, ReadNode, Step, asked};
+use super::{Ancestors, GivesNodes, PathFrom, ReadNode, Step, Subtree, asked};
 use crate::peer::batch::{self, BatchStep, Done, Malformed, Op};
 use crate::peer::properties::{NodeApi, ReadSet};
 use crate::peer::read::{PropertyReads, SetMismatch};
 use crate::peer::reference::{Holding, NodeRef};
 use crate::peer::set::{PropertySet, of_node};
+use crate::peer::walk::{self, NodeReads, WalkOrder};
 
 /// What was read of a set chosen as the program runs. Nothing of it was checked
 /// yet, so only [`Self::answers`] gives it.
@@ -50,12 +51,18 @@ pub struct Choosing<S> {
     set: Vec<PropertyId>,
 }
 
-impl<S> Choosing<S> {
+impl<S: ReadsChosen> Choosing<S> {
     /// `step`, reading `set`.
     #[must_use]
     pub const fn new(step: S, set: Vec<PropertyId>) -> Self {
         Self { step, set }
     }
+}
+
+/// A step that answers nodes, each read as [`Chosen`].
+pub trait ReadsChosen: Step {
+    /// The step as it travels, reading `set` of each node.
+    fn reading(self, set: ReadSet<NodeRef>, when: Option<Self::Condition>) -> Op;
 }
 
 impl<S> Sealed for Choosing<S> {}
@@ -64,22 +71,70 @@ impl GivesNodes for Choosing<ReadNode<Chosen>> {
     type Node = NodeRef;
 }
 
-impl Step for Choosing<ReadNode<Chosen>> {
-    type Answer = Found<Chosen>;
-    type Condition = <ReadNode<Chosen> as Step>::Condition;
+impl<S: ReadsChosen> Step for Choosing<S> {
+    type Answer = S::Answer;
+    type Condition = S::Condition;
+
+    fn places(&self) -> usize {
+        self.step.places()
+    }
 
     fn op(self, when: Option<Self::Condition>) -> Op {
-        let Self { step, set } = self;
-        let ReadNode(read) = step;
+        let set = asked::<Chosen>().with(&ReadSet::<NodeRef>::of(&self.set));
+        self.step.reading(set, when)
+    }
+
+    fn parse(done: Done, places: usize, by: &mut Holding<'_>) -> Result<S::Answer, Malformed> {
+        S::parse(done, places, by)
+    }
+}
+
+impl ReadsChosen for ReadNode<Chosen> {
+    fn reading(self, set: ReadSet<NodeRef>, when: Option<Self::Condition>) -> Op {
+        let Self(read) = self;
         let step = batch::Read {
             subject: read.subject,
-            set: asked::<Chosen>().with(&ReadSet::<NodeRef>::of(&set)),
+            set,
         };
         BatchStep { step, when }.into()
     }
+}
 
-    fn parse(done: Done, places: usize, by: &mut Holding<'_>) -> Result<Found<Chosen>, Malformed> {
-        <ReadNode<Chosen> as Step>::parse(done, places, by)
+impl ReadsChosen for PathFrom<Chosen> {
+    fn reading(self, set: ReadSet<NodeRef>, when: Option<Self::Condition>) -> Op {
+        let step = walk::PathFrom::Raw {
+            start: self.start,
+            path: self.path,
+            reads: NodeReads::always(set),
+        };
+        BatchStep { step, when }.into()
+    }
+}
+
+impl ReadsChosen for Ancestors<Chosen> {
+    fn reading(self, set: ReadSet<NodeRef>, when: Option<Self::Condition>) -> Op {
+        let step = walk::Ancestors::Raw {
+            start: self.start,
+            up: self.up,
+            include_start: self.include_start,
+            stop: self.stop,
+            reads: NodeReads::always(set),
+        };
+        BatchStep { step, when }.into()
+    }
+}
+
+impl ReadsChosen for Subtree<Chosen> {
+    fn reading(self, set: ReadSet<NodeRef>, when: Option<Self::Condition>) -> Op {
+        let step = walk::Subtree::Raw {
+            start: self.start,
+            enter: self.enter,
+            levels: self.levels,
+            order: WalkOrder::Depth,
+            reads: NodeReads::always(set),
+            budget: self.budget,
+        };
+        BatchStep { step, when }.into()
     }
 }
 

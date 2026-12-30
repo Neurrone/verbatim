@@ -8,28 +8,27 @@
 //! Core takes is not refused for a slow answer. A focus that overtakes the job
 //! meanwhile ends nothing here: who asked looks again once this has answered.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use verbatim_extension_rules::{EventWord, OnEvent};
 use verbatim_model::class;
 use verbatim_model::objects::{CHILDID_SELF, EventIds, objid};
-use verbatim_model::property::{Attribute, PropertyId, PropertyValue};
+use verbatim_model::property::{Attribute, PropertyValue};
 use verbatim_model::window::RawWindow;
 use verbatim_model::{Role, StateSet};
-use verbatim_protocol::peer::plan::{Asks as _, Handle, Plan};
 use verbatim_protocol::peer::set::PropertyReads;
-use verbatim_protocol::peer::step::{Choosing, Chosen, Found, Read, ReadNode};
-use verbatim_protocol::peer::{Identity, NodeApi, NodeRef};
+use verbatim_protocol::peer::step::Found;
+use verbatim_protocol::peer::{Identity, IdentityKey, NodeApi, NodeRef};
 use verbatim_rule_matcher::{
-    Answer, Ask, Class, ControlNumber, Happened, Judge, KnownWindow, Outcome, Question, Questions,
-    Table, Told,
+    Answer, Ask, Class, ControlNumber, Happened, Judge, KnownWindow, Many, NamedChild, Outcome,
+    Question, Questions, Table, Told,
 };
 use verbatim_rule_types::{
-    ControlFlag, FocusFlag, ModuleName, MsaaKind, Origin, Pattern, ProgramName, RuleId, Text,
-    window_facts,
+    ControlFlag, FocusFlag, ModuleName, MsaaKind, Origin, ProgramName, RuleId, Text, window_facts,
 };
 
 use super::Generation;
+use super::request::{Asked, Learned, Told as Learnt, is_focused, property};
 use super::source::{control_type, further, of_window, on_focus_read, waits_for_object};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
@@ -70,11 +69,12 @@ pub(in crate::machinery) const fn msaa(kind: MsaaKind, object_id: i32, child_id:
 /// Whom the rules' requests ask.
 #[derive(Debug)]
 enum Asking {
-    /// The object, and the committed focus where it is another control that the same
-    /// process serves and its node is held.
+    /// The object, and the others met by their numbers: the committed focus where it is
+    /// another control that the same process serves and its node is held, and those
+    /// that a way led to.
     Of {
         own: NodeRef,
-        focus: Option<(ControlNumber, NodeRef)>,
+        others: BTreeMap<ControlNumber, NodeRef>,
     },
     /// No one: a request had no answer.
     Failed,
@@ -97,9 +97,12 @@ pub(in crate::machinery) struct Rounds<'a> {
     tried: Tried<'a>,
     /// The window of the object, as its one read gave it.
     raw: Option<RawWindow>,
-    table: Table<Option<Identity>, ()>,
+    table: Table<Option<Identity>, IdentityKey>,
     own: ControlNumber,
     asking: Asking,
+    /// Whether an ancestor of the object is focused, `None` until a rule's walk up has
+    /// read the states.
+    is_below_focused: Option<bool>,
 }
 
 /// The committed focus, as the rules of another may name it.
@@ -136,8 +139,7 @@ impl<'a> Rounds<'a> {
         let node = held.as_ref().and_then(|held| held.node.clone());
         let mut table = Table::new(
             by.build(),
-            // Two controls at most, so that one key serves.
-            |_| vec![()],
+            |one: &Option<Identity>| one.as_ref().map_or_else(Vec::new, Identity::keys),
             |one: &Option<Identity>, other| Identity::same(one.as_ref(), other.as_ref()),
             held.map(|held| held.identity),
         );
@@ -157,19 +159,6 @@ impl<'a> Rounds<'a> {
             table.tell(own, told);
         }
         let focus = focus.filter(|focus| *focus != own).zip(node);
-        let nodes = [(own, &object.node)];
-        for (of, node) in nodes
-            .into_iter()
-            .chain(focus.as_ref().map(|(of, node)| (*of, node)))
-        {
-            if NodeApi::of_held(node) != NodeApi::Uia {
-                let ids = table.identity(of).and_then(Option::as_ref);
-                let ids = ids.and_then(Identity::event_ids);
-                let is =
-                    ids.is_some_and(|ids| ids.object == objid::CLIENT && ids.child == CHILDID_SELF);
-                table.tell(of, Told::Flag(ControlFlag::IsWindowContent, Answer::Is(is)));
-            }
-        }
         if NodeApi::of_held(&object.node) == NodeApi::Uia {
             for (text, read) in [
                 (Text::UiaClassName, read.class_name()),
@@ -179,7 +168,7 @@ impl<'a> Rounds<'a> {
                 table.tell(own, Told::Text(text, Answer::Is(is)));
             }
         }
-        Self {
+        let mut rounds = Self {
             by,
             tried,
             raw: read.raw_window().or_empty().cloned(),
@@ -187,9 +176,21 @@ impl<'a> Rounds<'a> {
             own,
             asking: Asking::Of {
                 own: object.node.clone(),
-                focus,
+                others: BTreeMap::new(),
             },
+            is_below_focused: None,
+        };
+        rounds.meet(own, object.node.clone());
+        if let Some((focus, node)) = focus {
+            rounds.meet(focus, node);
         }
+        rounds
+    }
+
+    /// Whether an ancestor of the object is focused, where a rule's walk up told, so
+    /// that the focused-state test walks no second time.
+    pub(in crate::machinery) const fn is_below_focused(&self) -> Option<bool> {
+        self.is_below_focused
     }
 
     /// The line that names the rule which waited for the object and refuses it.
@@ -264,12 +265,9 @@ impl<'a> Rounds<'a> {
             if self.tell_window(&asked, &happened) {
                 continue;
             }
-            let read = self.ask(cx, &asked).await?;
-            self.table.round(asked, |table, _| {
-                for (of, told) in read {
-                    table.tell(of, told);
-                }
-            });
+            self.ask(cx, &asked).await?;
+            // What no control told is unreadable.
+            self.table.round(asked, |_, _| {});
         }
     }
 
@@ -295,73 +293,93 @@ impl<'a> Rounds<'a> {
         is_told
     }
 
-    /// Asks the controls what is asked of each, in one request, and gives what they
-    /// told: nothing of one that did not answer. `None` when the request had no
-    /// answer, now or before.
-    async fn ask(&mut self, cx: &mut Cx, asked: &Questions) -> Option<Vec<(ControlNumber, Told)>> {
-        let Asking::Of { own, focus } = &self.asking else {
+    /// Asks the controls met what is asked of each, and keeps what they told:
+    /// nothing of one that did not answer. `None` when a request had no answer, now
+    /// or before.
+    async fn ask(&mut self, cx: &mut Cx, asked: &Questions) -> Option<()> {
+        let Asking::Of { own, others } = &self.asking else {
             return None;
         };
-        let nodes = [(self.own, own)].into_iter();
-        let nodes = nodes.chain(focus.as_ref().map(|(of, node)| (*of, node)));
-        let mut plan = Plan::new();
-        let mut steps: Vec<AskedOf> = Vec::new();
-        for (of, node) in nodes {
-            let asks: Vec<Ask> = asked
-                .iter()
-                .filter_map(|question| match question {
-                    Question::Fact(at, ask) => (at == of).then_some(ask),
-                    Question::Way(..) | Question::There(..) => None,
-                })
-                .collect();
-            let set: BTreeSet<PropertyId> = asks.iter().filter_map(|ask| property(*ask)).collect();
-            if set.is_empty() {
-                continue;
+        let about = Thing::from(own);
+        let asked = Asked::all(self.own, asked, |of| {
+            if of == self.own {
+                Some(own)
+            } else {
+                others.get(&of)
             }
-            let set: Vec<PropertyId> = set.into_iter().collect();
-            let read = Read::<Chosen>::of(node).with_node();
-            let step = plan.add(Choosing::new(read, set.clone()));
-            steps.push(AskedOf {
-                of,
-                asks,
-                set,
-                step,
-            });
-        }
-        if steps.is_empty() {
-            return Some(Vec::new());
-        }
-        let request = plan.prepare().parsed(move |mut answers| {
-            let mut read = Vec::new();
-            for AskedOf {
-                of,
-                asks,
-                set,
-                step,
-            } in steps
-            {
-                // One that is gone answers nothing, and its questions are then
-                // unreadable, so that a `not` around one holds.
-                if let Ok(found) = answers.get(step) {
-                    let api = NodeApi::of_held(&found.node);
-                    read.push((of, asks, api, found.read.answers(&set, api)?));
+        });
+        for request in Asked::requests(asked) {
+            match cx.ask_prepared(about.clone(), request).await {
+                Ok(all) => all.into_iter().for_each(|learned| self.learn(learned)),
+                Err(why) => {
+                    cx.note(Decision::RulesUnjudged(why));
+                    self.asking = Asking::Failed;
+                    return None;
                 }
             }
-            Ok(read)
-        });
-        let read = match cx.ask_prepared(Thing::from(own), request).await {
-            Ok(read) => read,
-            Err(why) => {
-                cx.note(Decision::RulesUnjudged(why));
-                self.asking = Asking::Failed;
-                return None;
+        }
+        Some(())
+    }
+
+    /// Keeps what one question had for an answer, and the controls it led to.
+    fn learn(&mut self, learned: Learned) {
+        let Learned { of, asks, told } = learned;
+        let met = match told {
+            Learnt::Own(met) => vec![(of, met.node, met.reads)],
+            Learnt::Named(by, None) => {
+                self.table.name(of, by, None);
+                return;
+            }
+            Learnt::Named(by, Some((met, parent))) => {
+                let child = NamedChild {
+                    child: met.identity,
+                    parent: parent.map(Some),
+                };
+                let child = self.table.name(of, by, Some(child));
+                let child = child.map(|child| (child, met.node, met.reads));
+                child.into_iter().collect()
+            }
+            Learnt::Listed(many, met, end) => {
+                if of == self.own && many == Many::Ancestors && asks.contains(&Ask::States) {
+                    let mut above = met.iter().filter_map(|met| is_focused(&met.reads));
+                    self.is_below_focused = Some(above.any(|is| is));
+                }
+                let (identities, rest): (Vec<_>, Vec<_>) = met
+                    .into_iter()
+                    .map(|met| (met.identity, (met.node, met.reads)))
+                    .unzip();
+                let numbers = self.table.list(of, many, identities, end).into_iter();
+                let met = numbers.zip(rest);
+                met.map(|(of, (node, reads))| (of, node, reads)).collect()
             }
         };
-        let told = read.iter().flat_map(|(of, asks, api, reads)| {
-            let told = asks.iter().filter_map(|ask| self.told(*ask, *api, reads));
-            told.map(|told| (*of, told))
-        });
-        Some(told.collect())
+        for (of, node, reads) in met {
+            let api = NodeApi::of_held(&node);
+            self.meet(of, node);
+            for ask in &asks {
+                if let Some(told) = self.told(*ask, api, &reads) {
+                    self.table.tell(of, told);
+                }
+            }
+        }
+    }
+
+    /// Holds the node of a control met, to ask it more, and says whether it is its
+    /// window's content, which an object that is no element tells by its ids.
+    fn meet(&mut self, of: ControlNumber, node: NodeRef) {
+        if NodeApi::of_held(&node) != NodeApi::Uia {
+            let ids = self.table.identity(of).and_then(Option::as_ref);
+            let ids = ids.and_then(Identity::event_ids);
+            let is =
+                ids.is_some_and(|ids| ids.object == objid::CLIENT && ids.child == CHILDID_SELF);
+            let flag = ControlFlag::IsWindowContent;
+            self.table.tell(of, Told::Flag(flag, Answer::Is(is)));
+        }
+        if of != self.own
+            && let Asking::Of { others, .. } = &mut self.asking
+        {
+            others.entry(of).or_insert(node);
+        }
     }
 
     /// What `reads`, of a control of `api` that answered, tell of `ask`. A call that
@@ -420,6 +438,8 @@ impl<'a> Rounds<'a> {
                 Told::Flag(flag, Answer::Is(value.is_some()))
             }
             Ask::Focus(flag) => Told::Focus(flag, Answer::Is(is_true)),
+            // Only an MSAA object can have them.
+            Ask::Attributes if matches!(api, NodeApi::Uia | NodeApi::Window) => return None,
             Ask::Attributes => Told::Attributes(Answer::Is(attributes(value))),
             Ask::UnwrappedWindowClass | Ask::ApplicationVersion | Ask::Presentation => return None,
         })
@@ -442,14 +462,6 @@ impl<'a> Rounds<'a> {
     }
 }
 
-/// One control's step of a request, and what it is asked for.
-struct AskedOf {
-    of: ControlNumber,
-    asks: Vec<Ask>,
-    set: Vec<PropertyId>,
-    step: Handle<Choosing<ReadNode<Chosen>>>,
-}
-
 /// The texts among the attributes: one made of parts is no text to test.
 fn attributes(value: Option<&PropertyValue>) -> BTreeMap<String, String> {
     let Some(PropertyValue::Attributes(attributes)) = value else {
@@ -468,30 +480,4 @@ fn by_rule(module: &ModuleName, rule: &RuleId, does: EventWord) -> Decision {
         rule: rule.clone(),
         does: OnEvent::Word(does),
     }
-}
-
-/// The property that a control is asked to answer `ask`, `None` for what no read
-/// gives.
-const fn property(ask: Ask) -> Option<PropertyId> {
-    Some(match ask {
-        Ask::RawWindowClass | Ask::WindowClass | window_facts! { of_window! {} } => {
-            PropertyId::RawWindow
-        }
-        Ask::ParentWindowClass => PropertyId::ParentWindowClass,
-        Ask::TopLevelWindowClass => PropertyId::TopLevelWindowClass,
-        Ask::Text(text) => Text::property(text),
-        Ask::Role => PropertyId::Role,
-        Ask::States => PropertyId::States,
-        Ask::ControlType => PropertyId::ControlType,
-        Ask::Attributes => PropertyId::Ia2Attributes,
-        Ask::Supports(Pattern::Text) => PropertyId::HasTextPattern,
-        Ask::Flag(ControlFlag::IsWindowContent) => PropertyId::NativeWindow,
-        Ask::Focus(FocusFlag::FocusInside) => PropertyId::FocusInside,
-        Ask::Focus(FocusFlag::WindowFocused) => PropertyId::WindowFocused,
-        Ask::UnwrappedWindowClass
-        | Ask::ApplicationVersion
-        | Ask::Presentation
-        | Ask::Focus(FocusFlag::IsCurrentFocus | FocusFlag::InCurrentFocusWindow)
-        | Ask::Supports(Pattern::Value | Pattern::Selection | Pattern::Table) => return None,
-    })
 }

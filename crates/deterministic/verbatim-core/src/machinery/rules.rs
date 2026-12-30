@@ -4,6 +4,7 @@
 //! "When the rules change while Verbatim runs").
 
 pub(crate) mod reload;
+mod request;
 pub(crate) mod rounds;
 mod source;
 

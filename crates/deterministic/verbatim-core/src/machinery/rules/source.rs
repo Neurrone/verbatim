@@ -18,7 +18,8 @@ use verbatim_rule_matcher::{
 };
 use verbatim_rule_types::{
     Behaviour, ControlFlag, ControlType, Event, EventAction, EventFactName, EventRule, FocusAction,
-    FocusEvent, FocusKind, MsaaKind, Origin, Pattern, ProgramName, ToldBy, UiaKind, window_facts,
+    FocusEvent, FocusKind, MsaaKind, Origin, Pattern, ProgramName, Relative, ToldBy, UiaKind,
+    window_facts,
 };
 
 use super::Generation;
@@ -103,23 +104,24 @@ const fn source(used: Used, at: Moment) -> Source {
                 Fact::Role
                 | Fact::States
                 | Fact::Attributes
+                | Fact::ChildCount
                 | Fact::Flag(ControlFlag::IsWindowContent)
                 | Fact::Focus(_),
             )
+            | Used::Relative(Relative::Ancestor | Relative::Child | Relative::ActiveChild)
             | Used::CurrentFocus => Source::Object,
-            // A rule that names one of these is refused by its own row, but for a
-            // relative and the children to count, which nothing in Core asks for yet.
+            // A rule that names one of these is refused by its own row, but for the
+            // relatives at a place, which nothing in Core asks for yet.
             Used::Fact(
                 Fact::Event(EventFactName::Activity | EventFactName::Property)
                 | Fact::Text(_)
                 | Fact::ControlType
                 | Fact::Supports
                 | Fact::Presentation
-                | Fact::UnwrappedWindowClass
-                | Fact::ChildCount,
+                | Fact::UnwrappedWindowClass,
             )
             | Used::Pattern(_)
-            | Used::Relative(_) => Source::Never,
+            | Used::Relative(Relative::One(_)) => Source::Never,
         },
         // The first two are a reader's, which `supported` has beside this.
         Moment::Early(_) | Moment::BackendChosen | Moment::Turn(_) | Moment::ControlRead(_) => {

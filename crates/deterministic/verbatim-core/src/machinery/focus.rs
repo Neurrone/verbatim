@@ -72,7 +72,9 @@ use verbatim_control_protocol::JobPlace;
 
 pub(super) use candidate::Candidate;
 use candidate::gain_drawn;
-pub(in crate::machinery) use candidate::{Tests, Unforced, candidate, unforced, window_api};
+pub(in crate::machinery) use candidate::{
+    Tests, Unforced, candidate, parents_of, unforced, window_api,
+};
 use cells::Cells;
 pub use finding::CaretFocus;
 use finding::NodeFound;
