@@ -173,6 +173,17 @@ pub(crate) enum Relative<P: Apis> {
     Unheld(WindowHandle),
 }
 
+impl<P: Apis> Clone for Relative<P> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Node(node) => Self::Node(node.clone()),
+            Self::Window(window) => Self::Window(*window),
+            Self::Msaa(window) => Self::Msaa(*window),
+            Self::Unheld(window) => Self::Unheld(*window),
+        }
+    }
+}
+
 /// The object one step above another, by the API of its window.
 #[derive(Debug)]
 pub(crate) enum Parent<P: Apis> {
