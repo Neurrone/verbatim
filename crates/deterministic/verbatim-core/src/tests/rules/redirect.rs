@@ -2,7 +2,7 @@
 
 use super::super::dialogs::one_text;
 use super::super::{AppOutpost, OTHER};
-use super::object::{bare, children, failed, near, of_focus, path, paused, read_again_by};
+use super::object::{bare, children, failed, near, of_focus, path, paused, read_again_by, tried};
 use super::turn::{heard_by, moves, of_app};
 use super::*;
 use crate::machinery::reducer::CHECK;
@@ -516,5 +516,46 @@ fn a_focus_left_while_a_rule_asks_is_not_said() {
         assert!(!did.contains("say "), "{rule:?}: {did}");
         let logged = rig.decided().concat();
         assert!(logged.contains("rules unjudged Left"), "{rule:?}: {logged}");
+    }
+}
+
+/// What Core logs once the user left the program while a rule's own question is out, after
+/// the end of its request, with which nothing is said, committed or asked.
+fn left(rig: &mut Rig) -> Vec<String> {
+    rig.goes_to(&[3]);
+    let did = rig.pass(CHECK * 2).all();
+    assert_eq!(did, ["cancel 40 Withdrawn"]);
+    rig.decided().split_off(1)
+}
+
+/// If the user leaves while the drain tries a focus, it is not queued, with a refusal that could not
+/// be judged as with one that would let it in.
+#[test]
+fn a_focus_left_as_the_drain_tries_it_is_not_queued() {
+    for rule in [
+        ("refuse", "role = \"document\"\nfocus-inside = true"),
+        ("trust-focus", "role = \"document\"\nchild-count = 2"),
+    ] {
+        let (mut rig, asked) = tried(&[rule], Role::Document, false);
+        assert_eq!(asked.len(), 1, "{rule:?} {asked:?}");
+        let refused = "refused Unread(Unanswered(Left))";
+        assert_eq!(left(&mut rig), ["rules unjudged Left", refused], "{rule:?}");
+    }
+}
+
+/// If the user leaves while the focus is read again for a new listener: the committed one stands, and
+/// the one read is not queued.
+#[test]
+fn a_focus_left_as_it_is_read_again_is_not_queued() {
+    let refuse = ("refuse", "states = \"focused\"\nfocus-inside = true");
+    let next = ("redirect-focus next", "role = \"editable-text\"");
+    for rule in [refuse, next] {
+        let edit = PropertyValue::Role(Role::EditableText);
+        let (mut rig, asked) = read_again_by(of_focus(&[rule]), |read| {
+            telling(read, PropertyId::Role, edit)
+        });
+        assert_eq!(asked.len(), 1, "{rule:?} {asked:?}");
+        let none = "no object Unread(Unanswered(Left))";
+        assert_eq!(left(&mut rig), ["rules unjudged Left", none], "{rule:?}");
     }
 }

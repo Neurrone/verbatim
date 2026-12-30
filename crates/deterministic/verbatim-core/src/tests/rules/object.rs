@@ -37,7 +37,7 @@ pub(super) fn of_focus(rules: &[(&str, &str)]) -> Module {
 
 /// What Core does by the rules `rules` with an event of a focus on [`OBJECT`], once
 /// its one read told `role` and whether it is `focused`. Node 20 is committed.
-fn tried(rules: &[(&str, &str)], role: Role, focused: bool) -> (Rig, Vec<String>) {
+pub(super) fn tried(rules: &[(&str, &str)], role: Role, focused: bool) -> (Rig, Vec<String>) {
     let mut rig = Rig::listening_with(&[APP]);
     drain::msaa_focus_committed(&mut rig);
     let rules = begin_module(&mut rig, of_focus(rules));

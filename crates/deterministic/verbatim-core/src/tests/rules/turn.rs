@@ -255,6 +255,19 @@ fn a_change_whose_question_has_no_answer_is_said() {
     assert_eq!(rig.decided(), ["rules unjudged NotThere"]);
 }
 
+/// If the user leaves the program while that question is out, the change is not said.
+#[test]
+fn a_change_left_while_a_rule_asks_is_not_said() {
+    let (mut rig, did) = renamed(
+        "kind = \"name-change\"\nuia-class-name = \"Key\"\nnot.parent.automation-id = \"list\"",
+    );
+    assert_eq!(did, [STEP]);
+    rig.goes_to(&[3]);
+    let did = rig.pass(crate::machinery::reducer::CHECK * 2).all();
+    assert_eq!(did, ["cancel 40 Withdrawn"]);
+    assert_eq!(rig.decided()[1..], ["rules unjudged Left"]);
+}
+
 /// A change of the value of the focus, control 1's, is refused as a change of its
 /// name is, by what the event carries or by another control.
 #[test]
