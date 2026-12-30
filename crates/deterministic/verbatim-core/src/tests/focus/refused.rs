@@ -1,5 +1,7 @@
 //! A focus whose read or walk fails, or that is not accepted.
 
+use std::time::Duration;
+
 use verbatim_model::Role;
 use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -10,15 +12,17 @@ use verbatim_protocol::peer::{
 };
 
 use super::{gained, held, stops_at};
+use crate::Input;
 use crate::Peer;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
 use crate::tests::APP;
-use crate::tests::drain::{front_is, reads, win};
+use crate::tests::drain::{front_is, holding, reads, win};
 use crate::tests::inputs::{
-    TIMED_OUT, answered, ask, control, control_of, finds, first, focus_of, focus_tell, focuses,
-    has, hears, identified, ids, reacted, walk,
+    TIMED_OUT, activated, answered, ask, control, control_of, finds, first, focus_of, focus_tell,
+    focuses, has, hears, identified, ids, reacted, walk,
 };
+use crate::tests::msaa::candidate;
 use crate::tests::rig::{Did, Rig};
 
 /// The request unanswered, the element's read failed, or the read of whether its
@@ -101,13 +105,57 @@ fn a_focus_left_while_its_program_hangs_leaves_the_record_as_it_was() {
 }
 
 /// A focus told in window 2, whose program does not answer, with control 1 of
-/// window 1 committed and window 1 in front.
+/// window 1 committed and window 1 in front, once a pump may run again.
 fn slow_elsewhere() -> Rig {
+    let mut rig = in_window_1();
+    assert_eq!(rig.heard(told_in(4, 2)), ["ask Listener Read Ancestors"]);
+    rig.pass(PUMP_MAX_DELAY).nothing();
+    rig
+}
+
+/// Control 1 of window 1 committed, and window 1 in front.
+fn in_window_1() -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     rig.goes_to(&[1]);
-    assert_eq!(rig.heard(told_in(4, 2)), ["ask Listener Read Ancestors"]);
     rig
+}
+
+/// The same with `told` told one after another while a job ran, whose one pump then
+/// asked for the windows `windows`.
+#[track_caller]
+fn told_together(told: impl IntoIterator<Item = ListenerTell>, windows: &[u64]) -> Rig {
+    let mut rig = in_window_1();
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    for tell in told {
+        rig.pass(Duration::from_millis(1)).nothing();
+        rig.heard(tell).nothing();
+    }
+    let did = rig.answer(APP, activated()).and(rig.pass(PUMP_MAX_DELAY));
+    assert_eq!(did, ["say Ok(None)", reads(windows).as_str()]);
+    rig
+}
+
+/// The first check of a read begun now: what Core did. One planned for an earlier
+/// request of [`told_together`]'s may come first, before the read has lasted.
+#[track_caller]
+fn checked(rig: &mut Rig) -> Did {
+    rig.pass(CHECK).and(rig.pass(CHECK))
+}
+
+/// The shell answers the facts of `windows`, each with its class: what Core did.
+#[track_caller]
+fn accepts(rig: &mut Rig, windows: &[(u64, &str)]) -> Did {
+    let windows = windows.iter().copied();
+    rig.accepts(windows.map(|(window, class)| fixtures::window_of_class(window, class)))
+}
+
+/// The application answers the read of the object of window `window`'s client, which
+/// is focused: what Core did.
+#[track_caller]
+fn reads_client(rig: &mut Rig, window: u64) -> Did {
+    let object = Done::Read(candidate(20, client(window), true));
+    rig.answer(APP, answered([StepOutcome::Done(object)]))
 }
 
 /// A focus on control `number`, which its event says is in window `window`.
@@ -119,12 +167,16 @@ fn told_in(number: u64, window: u64) -> ListenerTell {
 
 /// An MSAA event of `kind` on the client of window `window`.
 fn msaa(kind: EventKind, window: u64) -> ListenerTell {
-    let ids = MsaaIds {
+    win(kind, client(window))
+}
+
+/// The client of window `window`.
+fn client(window: u64) -> MsaaIds {
+    MsaaIds {
         window: fixtures::window(window).handle,
         object: objid::CLIENT,
         child: CHILDID_SELF,
-    };
-    win(kind, ids)
+    }
 }
 
 /// The user went to a window whose program is slow and came back at once: the
@@ -167,7 +219,6 @@ fn a_slow_focus_gives_way_to_a_newer_one_not_sorted_yet() {
     ];
     for (kind, did) in pumps {
         let mut rig = slow_elsewhere();
-        rig.pass(PUMP_MAX_DELAY).nothing();
         rig.heard(msaa(kind, 1)).nothing();
         assert_eq!(rig.pass(CHECK), did, "{kind:?}");
         rig.decided();
@@ -189,7 +240,6 @@ fn a_slow_focus_with_no_newer_one_in_use_is_waited_for() {
     for other in others {
         let told = format!("{other:?}");
         let mut rig = slow_elsewhere();
-        rig.pass(PUMP_MAX_DELAY).nothing();
         if let Some(other) = other {
             rig.heard(other).nothing();
         }
@@ -202,23 +252,73 @@ fn a_slow_focus_with_no_newer_one_in_use_is_waited_for() {
 /// newer: it waits unsorted while its foreground is deferred.
 #[test]
 fn a_slow_focus_does_not_give_way_to_an_older_one() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    rig.goes_to(&[1]);
+    let mut rig = in_window_1();
     let did = rig.heard(msaa(EventKind::Foreground, 1));
     did.nothing();
+    rig.pass(Duration::from_millis(1)).nothing();
     // The pump that the focus asks for finds the older window not in front yet.
     assert_eq!(rig.heard(told_in(4, 2)), ["work ForegroundWindow"]);
     assert_eq!(front_is(&mut rig, 2), ["ask Listener Read Ancestors"]);
     assert_eq!(rig.pass(CHECK), [""; 0]);
 }
 
+/// Nor is one whose own pump queued it, for all that it joined after that pump:
+/// it and the slow one were taken together, and it is the older.
+#[test]
+fn a_slow_msaa_focus_does_not_give_way_to_an_older_one_queued_by_its_pump() {
+    let told = [
+        msaa(EventKind::MsaaFocus, 1),
+        // It ends the run of focuses, so the first is tried on its own.
+        msaa(EventKind::NameChange, 1),
+        msaa(EventKind::MsaaFocus, 2),
+    ];
+    let mut rig = told_together(told, &[1, 2]);
+    let edits = [(1, "Edit"), (2, "Edit")];
+    assert_eq!(accepts(&mut rig, &edits), ["ask 40 Read"]);
+    assert_eq!(reads_client(&mut rig, 1), [reads(&[2])]);
+    assert_eq!(accepts(&mut rig, &edits[1..]), ["ask 40 Read"]);
+    assert_eq!(checked(&mut rig), [""; 0]);
+}
+
+/// It does to one told before its pump began, whose place in the queue is ahead of
+/// that pump's.
+#[test]
+fn a_slow_msaa_focus_gives_way_to_a_newer_one_told_before_its_pump() {
+    let told = [msaa(EventKind::MsaaFocus, 2), told_in(1, 1)];
+    let mut rig = told_together(told, &[2]);
+    assert_eq!(accepts(&mut rig, &[(2, "Edit")]), ["ask 40 Read"]);
+    let gives_way = ["ask Listener Read Ancestors", "cancel 40 Withdrawn"];
+    assert_eq!(checked(&mut rig), gives_way);
+    rig.decided();
+}
+
+/// What a pump reads for a change does not give way, before a focus or after one.
+#[test]
+fn a_pumps_slow_read_for_a_change_does_not_give_way() {
+    let change = || msaa(EventKind::NameChange, 3);
+    // Whether it has a provider is asked, as its class does not say.
+    let undecided = (3, "Undecided");
+
+    let mut alone = told_together([change()], &[3]);
+    assert_eq!(accepts(&mut alone, &[undecided]), ["ask 40 Read"]);
+
+    let focus = msaa(EventKind::MsaaFocus, 2);
+    let mut after = told_together([focus, change()], &[2, 3]);
+    let did = accepts(&mut after, &[(2, "Edit"), undecided]);
+    assert_eq!(did, ["ask 40 Read"], "the focus's object");
+    assert_eq!(reads_client(&mut after, 2), ["ask 40 Read"]);
+
+    for mut rig in [alone, after] {
+        rig.pass(Duration::from_millis(1)).nothing();
+        rig.heard(told_in(1, 1)).nothing();
+        assert_eq!(checked(&mut rig), [""; 0]);
+    }
+}
+
 /// Only a focus's own read gives way, not that of another job.
 #[test]
 fn a_slow_read_of_another_job_does_not_give_way_to_a_newer_focus() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    rig.goes_to(&[1]);
+    let mut rig = in_window_1();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 2)), ["ask 40 Activate"]);
     rig.heard(told_in(1, 1)).nothing();
     assert_eq!(rig.pass(CHECK), [""; 0]);
@@ -227,9 +327,7 @@ fn a_slow_read_of_another_job_does_not_give_way_to_a_newer_focus() {
 /// The object of an MSAA focus is the focus's read too, before it is queued.
 #[test]
 fn a_slow_msaa_focus_gives_way_as_its_object_is_read() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    rig.goes_to(&[1]);
+    let mut rig = in_window_1();
     let did = rig.heard(msaa(EventKind::MsaaFocus, 2));
     assert_eq!(did, [reads(&[2])]);
     let did = rig.accepts([fixtures::window_of_class(2, "Edit")]);

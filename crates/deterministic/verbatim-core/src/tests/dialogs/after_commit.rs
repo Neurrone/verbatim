@@ -11,6 +11,7 @@ use super::{
     paused,
 };
 use crate::commands::Resolved;
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
 use crate::{Input, probe};
 
@@ -27,13 +28,19 @@ fn on_a_pane() -> Rig {
 /// nearest first: the commit, then the outermost dialog's text asked for.
 #[track_caller]
 fn enters(rig: &mut Rig, dialogs: &[u64]) {
+    enters_in(rig, 1, dialogs);
+}
+
+/// The same, the dialogs being in window `window`.
+#[track_caller]
+fn enters_in(rig: &mut Rig, window: u64, dialogs: &[u64]) {
     assert_eq!(focuses(rig, 5, 1), ["ask Listener Read Ancestors"]);
     let named = |number: &u64| {
         let given = [
             has(PropertyId::Role, PropertyValue::Role(Role::Dialog)),
             has(PropertyId::IsContent, PropertyValue::Flag(true)),
         ];
-        identified(*number, 1, control_of(*number, given))
+        identified(*number, window, control_of(*number, given))
     };
     let field = control(5, Role::EditableText, "Edit", Some(true));
     let steps = [
@@ -109,6 +116,18 @@ fn a_newer_focus_while_a_dialogs_text_is_read_is_said_after_it_and_drops_its_spe
             "cancel 40 Withdrawn"
         ]
     );
+}
+
+/// Nor does a slow read of that text give way to it at a check, though the dialog's
+/// window is not in use: the focus is committed, so no focus is lost by the wait.
+#[test]
+fn a_dialogs_slow_text_does_not_give_way_to_a_newer_focus() {
+    let mut rig = on_a_pane();
+    rig.goes_to(&[1]);
+    enters_in(&mut rig, 2, &[4]);
+    rig.pass(PUMP_MAX_DELAY).nothing();
+    focuses(&mut rig, 7, 1).nothing();
+    assert_eq!(rig.pass(CHECK), [""; 0]);
 }
 
 /// Each dialog's text is read as that dialog is said, the outer first.

@@ -28,7 +28,7 @@ use super::kinds::{Kind, Teller};
 use super::pump::{Unsorted, Urgency};
 use super::queue::last_focus::MenuStart;
 use super::queue::last_focus::{CaretEvents, CaretTarget};
-use super::queue::{Arrival, Awaiting, Entry, Reads, Running};
+use super::queue::{Arrival, Awaiting, Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
 use super::started::About;
@@ -520,12 +520,10 @@ async fn try_run(
             hung(cx, &heard, &seen, (teller, &mut runs.hung));
             continue;
         }
-        cx.reads = Reads::ToldFocus;
         let tried = match candidacy {
             Candidacy::Foreground => foreground(cx, &heard, &seen).await,
             Candidacy::Focus => focus_event(cx, &heard, &seen).await,
         };
-        cx.reads = Reads::Else;
         let valid = match tried {
             Candidate::Valid(drawn) => {
                 let joining = drawn.joining();
@@ -561,9 +559,15 @@ async fn try_run(
 /// judged.
 // TODO(port): the Java rule (720 to 734), with the Java access bridge.
 async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
-    let ids = heard.tell().ids;
-    let told = (ids, &*seen.facts, seen.thing());
-    focus::candidate(cx, told, &heard.rules(), Tests::Focus).await
+    candidate(cx, heard, seen, Tests::Focus).await
+}
+
+/// Reads and tests the object of `heard`, for that event: the pump runs for many.
+async fn candidate(cx: &mut Cx, heard: &Heard, seen: &Seen, tests: Tests) -> Candidate {
+    let told = (heard.tell().ids, &*seen.facts, seen.thing());
+    let rules = heard.rules();
+    let read = async |cx: &mut Cx| focus::candidate(cx, told, &rules, tests).await;
+    cx.read_told(heard.cause(), read).await
 }
 
 /// NVDA's `processForegroundWinEvent` (`IAccessibleHandler/__init__.py`
@@ -584,8 +588,7 @@ async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
     if let Some(why) = dropped {
         return Candidate::Refused(why);
     }
-    let told = (ids, &*seen.facts, seen.thing());
-    focus::candidate(cx, told, &heard.rules(), Tests::Forced).await
+    candidate(cx, heard, seen, Tests::Forced).await
 }
 
 /// NVDA's handling of an accepted event that closes a run
@@ -733,12 +736,7 @@ async fn menu_start(
     if seen.hung {
         return hung(cx, fake, seen, (teller, reported));
     }
-    let ids = fake.tell().ids;
-    let told = (ids, &*seen.facts, seen.thing());
-    cx.reads = Reads::ToldFocus;
-    let tried = focus::candidate(cx, told, &fake.rules(), Tests::MenuStart(start)).await;
-    cx.reads = Reads::Else;
-    let ended = match tried {
+    let ended = match candidate(cx, fake, seen, Tests::MenuStart(start)).await {
         Candidate::Valid(drawn) => {
             let joining = drawn.joining();
             let joined = cx.with(true, |shared| shared.join_focus(joining, fake.cause()));

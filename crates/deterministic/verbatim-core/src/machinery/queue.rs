@@ -30,7 +30,7 @@ use last_focus::LastQueuedFocus;
 use run::Round;
 pub(crate) use run::{Arrival, Awaiting, EntryId, Placed, Task, Waiting};
 pub use run::{Entry, Running, WaitPoint};
-pub(super) use run::{Pause, Reads, Waits};
+pub(super) use run::{Pause, Waits};
 pub use turn::{Asks, Path, Unsaid};
 pub(crate) use turn::{Front, SharedTurn, Turn};
 
@@ -586,28 +586,21 @@ impl Jobs {
         queued || self.focus_pumps()
     }
 
-    /// Whether a focus or a foreground newer than what the job at the front
-    /// is about, told of a window that `in_use` holds, waits: heard and not
-    /// sorted yet in `queue`, or queued behind that job. One that would be
-    /// refused at its turn counts too.
-    pub(super) fn newer_focus_waits(&self, queue: &Queue, in_use: &InUse) -> bool {
-        let Some(front) = &self.front else {
-            return false;
-        };
-        let (id, cause) = {
-            let turn = front.turn.borrow();
-            (turn.id, turn.cause)
-        };
-        // An unsorted event has no entry yet, so what took it says its place.
+    /// Whether a focus or a foreground that Core took after the event of `read`,
+    /// told of a window that `in_use` holds, waits: heard and not sorted yet in
+    /// `queue`, or queued. One that would be refused at its turn counts too.
+    /// Entries are numbered as they join, which an older event can do later, so
+    /// their numbers do not say which is newer.
+    pub(super) fn newer_focus_waits(&self, queue: &Queue, read: Cause, in_use: &InUse) -> bool {
         let unsorted = match &queue.pump {
             Pump::Asked {
                 unsorted: Unsorted::Heard { limiter, .. },
                 ..
-            } => limiter.focus_told_after(cause.stepped(), |tell| in_use.holds_event(tell)),
+            } => limiter.focus_told_after(read.stepped(), |tell| in_use.holds_event(tell)),
             Pump::Asked { .. } | Pump::Idle => false,
         };
         let queued = |entry: &Waiting| {
-            entry.id > id
+            entry.arrival.cause.stepped() > read.stepped()
                 && matches!(&entry.arrival.job, Job::Focus(job)
                     if job.told_in().is_some_and(|window| in_use.holds(&window)))
         };

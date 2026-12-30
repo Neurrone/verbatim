@@ -35,7 +35,7 @@ use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
 use super::queue::last_focus::{Joining, ReadObject};
-use super::queue::{Arrival, Awaiting, Jobs, Pause, Reads, SharedTurn, Waits};
+use super::queue::{Arrival, Awaiting, Jobs, Pause, SharedTurn, Waits};
 use super::reducer::runner::WaitsFor;
 use super::reducer::{Decision, Effect, Shared};
 use super::speech::{Marked, Speech};
@@ -71,8 +71,6 @@ pub struct Cx {
     turn: SharedTurn,
     /// The events the job runs, nested in one another.
     pub(super) nesting: Nesting,
-    /// What its requests read for, from here on.
-    pub(super) reads: Reads,
 }
 
 impl fmt::Debug for Cx {
@@ -195,7 +193,6 @@ impl Cx {
             shared,
             turn,
             nesting: Nesting::default(),
-            reads: Reads::default(),
         }
     }
 
@@ -746,27 +743,24 @@ impl Cx {
         about: Thing,
         asked: Prepared<A, F>,
     ) -> impl Future<Output = Result<A, F>> {
-        let waits: WaitsFor<F> = match self.reads {
-            Reads::ToldFocus => (
-                |number, began| Waits::Answer {
-                    number,
-                    began,
-                    reads: Reads::ToldFocus,
-                },
-                || None,
-            ),
-            Reads::Else => (
-                |number, began| Waits::Answer {
-                    number,
-                    began,
-                    reads: Reads::Else,
-                },
-                || None,
-            ),
-        };
         self.wait(true, move |shared, turn, answer| {
+            let waits: WaitsFor<F> = (|number, began| Waits::Answer { number, began }, || None);
             shared.ask_front(turn, at, about, asked, answer, waits);
         })
+    }
+
+    /// Runs `read`, the read of the focus that the event of `cause` told, which
+    /// ends with it: until then a check judges the job's waits by that event, not
+    /// by the job's own.
+    pub(crate) async fn read_told<T>(
+        &mut self,
+        cause: Cause,
+        read: impl AsyncFnOnce(&mut Self) -> T,
+    ) -> T {
+        let own = self.turn.borrow_mut().uncommitted.replace(cause);
+        let done = read(self).await;
+        self.turn.borrow_mut().uncommitted = own;
+        done
     }
 
     /// Reads an event's element, of set `S`, and its parent, of set `P`, `None`

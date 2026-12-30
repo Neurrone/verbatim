@@ -12,7 +12,7 @@ use verbatim_protocol::peer::{CancelReason, RequestNumber, Time, Unanswered, Win
 use super::{CHECK, Decision, Effect, Shared};
 use crate::machinery::failure::WorkLeft;
 use crate::machinery::links::{CallPlace, GenerationRecord};
-use crate::machinery::queue::{Reads, Waits};
+use crate::machinery::queue::Waits;
 use crate::machinery::tickets::{Due, Timed, after};
 
 /// Which windows are in use, as Windows says when the shell answers a check.
@@ -162,10 +162,9 @@ impl Shared {
             return;
         };
         let newer = in_use.is_some_and(|in_use| {
-            let waits = &front.turn.borrow().run.waits;
-            let told = Reads::ToldFocus;
-            matches!(waits, Waits::Answer { reads, .. } if *reads == told)
-                && self.jobs.newer_focus_waits(&self.core.queue, &in_use)
+            let read = front.turn.borrow().uncommitted;
+            let waits = |read| self.jobs.newer_focus_waits(&self.core.queue, read, &in_use);
+            read.is_some_and(waits)
         });
         let now = self.core.now;
         let lasted = |began, time| after(began, time) <= now;
@@ -182,7 +181,7 @@ impl Shared {
             self.spoiled(trace, counted);
             self.log_of(trace, Decision::Left(number));
             deliver(Err(WorkLeft));
-        } else if let Waits::Answer { number, began, .. } | Waits::CaretPass { number, began } =
+        } else if let Waits::Answer { number, began } | Waits::CaretPass { number, began } =
             turn.run.waits
         {
             let trace = turn.trace();

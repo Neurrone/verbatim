@@ -363,16 +363,6 @@ pub(in crate::machinery) enum FoundBy {
     AfterMenu,
 }
 
-impl FoundBy {
-    /// Whether an event told it.
-    pub(in crate::machinery) const fn is_told(&self) -> bool {
-        match self {
-            Self::Event | Self::InPlace(_) => true,
-            Self::AfterMenu => false,
-        }
-    }
-}
-
 impl Shared {
     /// Queues a focus and makes it the last queued focus, as NVDA's
     /// `queueEvent("gainFocus", ...)`, if its join allows it now; otherwise

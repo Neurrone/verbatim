@@ -10,7 +10,6 @@ use crate::features::announcement::Presented;
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{self, Ended, Start};
 use crate::machinery::object::{self, Described};
-use crate::machinery::queue::Reads;
 use crate::machinery::reducer::{Decision, Ruled};
 use crate::machinery::rules::rounds::{Left, silenced};
 use crate::machinery::what::{Announce, Carried, Gained, On};
@@ -49,14 +48,10 @@ pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Result<R
     } else {
         cells
     };
-    let committed = cx.with_turn(true, |shared, turn| {
-        let trace = turn.borrow().trace();
-        shared.commit_focus(trace, commit)
-    });
+    let committed = cx.with_turn(true, |shared, turn| shared.commit_focus(turn, commit));
     let Some((lent, expired)) = committed else {
         return Ok(Ran::Stale);
     };
-    cx.reads = Reads::Else;
     if let Some((by, came)) = redirected {
         cx.note(Decision::ByRule(by, Ruled::Redirected(came)));
     }

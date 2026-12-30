@@ -35,6 +35,16 @@ pub(crate) struct Turn {
     pub(in crate::machinery) run: Run,
     /// What began its trace.
     pub(in crate::machinery) cause: Cause,
+    /// The event that told of the focus its job reads and has not committed: at a
+    /// check it gives way to a newer one too ([`Jobs::newer_focus_waits`]). `None`
+    /// for a job that reads for anything else, such as a change, what a committed
+    /// focus says, or the focus as Core finds it of its own accord. A focus's job
+    /// begins with its own event, which its commit takes; the pump's has each
+    /// candidate's while it reads that one ([`Cx::read_told`]).
+    ///
+    /// [`Jobs::newer_focus_waits`]: super::Jobs::newer_focus_waits
+    /// [`Cx::read_told`]: crate::machinery::cx::Cx::read_told
+    pub(in crate::machinery) uncommitted: Option<Cause>,
     /// The step that queued it.
     pub(in crate::machinery) joined: Time,
     /// The step it began running.
@@ -174,6 +184,7 @@ impl Turn {
         let Arrival {
             job, awaits, cause, ..
         } = waiting.arrival;
+        let is_told_focus = matches!(&job, Job::Focus(focus) if focus.is_told());
         let turn = Self {
             id: waiting.id,
             latest_key: waiting.latest_key,
@@ -190,6 +201,7 @@ impl Turn {
                 reads: crate::machinery::reads::Reads::default(),
             },
             cause,
+            uncommitted: is_told_focus.then_some(cause),
             joined: waiting.joined,
             ran,
             asks: Ok(Asks::default()),

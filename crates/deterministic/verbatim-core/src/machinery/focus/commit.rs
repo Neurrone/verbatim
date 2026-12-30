@@ -28,6 +28,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::links::Watcher;
 use crate::machinery::object::Control;
+use crate::machinery::queue::SharedTurn;
 use crate::machinery::queue::last_focus::Started;
 use crate::machinery::reducer::{Decision, NotKept, Shared};
 #[cfg(any(test, feature = "sim"))]
@@ -222,12 +223,14 @@ impl Shared {
     /// review position;
     /// detached once committed when the reader asked for its node ended.
     /// `None`, with nothing written, when the ancestry its walk was given is no
-    /// longer the one held.
+    /// longer the one held. The job of `turn` reads for no focus to commit from
+    /// then on.
     pub(super) fn commit_focus(
         &mut self,
-        trace: TraceId,
+        turn: &SharedTurn,
         commit: Commit,
     ) -> Option<(Lent, Vec<UtteranceId>)> {
+        let trace = turn.borrow().trace();
         let never_ending = commit.never_ending();
         let Some(next) = self.core.focus.next(&commit) else {
             self.log_of(trace, Decision::NotFocused(NotKept::Walk));
@@ -249,6 +252,7 @@ impl Shared {
         if ended {
             self.core.focus.detach();
         }
+        turn.borrow_mut().uncommitted = None;
         Some(committed)
     }
 
