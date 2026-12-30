@@ -256,7 +256,7 @@ pub(crate) fn build_dump_replay() -> io::Result<()> {
 /// loop where nothing changed since the last run.
 ///
 /// The terminal scenarios' portable Windows Terminal is unpacked there too
-/// ([`crate::windows_terminal::prepare`]), downloaded only when it is
+/// ([`crate::portable::prepare`]), downloaded only when it is
 /// missing.
 ///
 /// # Errors
@@ -266,7 +266,7 @@ pub(crate) fn build_dump_replay() -> io::Result<()> {
 pub(super) fn stage_binaries(source_dir: &Path, images: &Images) -> io::Result<PathBuf> {
     let stage_dir = stage_directory();
     copy_into_stage(source_dir, &stage_dir, images)?;
-    crate::windows_terminal::prepare(&stage_dir)?;
+    crate::portable::prepare(&crate::windows_terminal::RELEASE, &stage_dir)?;
     Ok(stage_dir)
 }
 

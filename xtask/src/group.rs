@@ -3,9 +3,12 @@
 //! for the job to run with `--exact`. The count is the one `cargo xtask e2e-plan` chose
 //! (`xtask/src/plan.rs`), which the job passes as its matrix's size.
 //!
-//! The scenarios are the e2e test binary's own listing (`cargo test -p
-//! verbatim-e2e --test e2e -- --ignored --list`) less those the registry
-//! marks local-only. The
+//! `cargo xtask e2e-group applications` prints those of the `applications` job
+//! instead: the scenarios that open an application Windows does not have.
+//!
+//! The scenarios of a group are the e2e test binary's own listing (`cargo test -p
+//! verbatim-e2e --test e2e -- --ignored --list`) less those that no
+//! run of the whole suite has (`Scenario::in_suite`). The
 //! command fails, naming the difference, when that list is not the one the
 //! planner read from the source, so a scenario is never dropped silently;
 //! it then assigns the list as the planner does.
@@ -20,9 +23,17 @@ use crate::plan;
 /// Runs the command with its arguments after `e2e-group`.
 pub fn run(args: &[String]) -> ExitCode {
     let [group] = args else {
-        eprintln!("usage: cargo xtask e2e-group <index>/<count>, such as 2/4");
+        eprintln!(
+            "usage: cargo xtask e2e-group <index>/<count>, such as 2/4, or cargo xtask e2e-group applications"
+        );
         return ExitCode::from(2);
     };
+    if group == "applications" {
+        for name in of_applications() {
+            println!("{name}");
+        }
+        return ExitCode::SUCCESS;
+    }
     let (index, count) = match parse_group(group) {
         Ok(group) => group,
         Err(error) => {
@@ -61,6 +72,9 @@ pub fn run(args: &[String]) -> ExitCode {
         suite.len(),
         plan::total(&table, group) / 60.0
     );
+    for name in of_applications() {
+        eprintln!("e2e-group: not run here: {name}, which the applications job runs");
+    }
     for name in group {
         println!("{name}");
     }
@@ -147,9 +161,16 @@ fn list_tests() -> Result<Vec<String>, String> {
 }
 
 /// Whether the test `name` is part of the CI suite by the real registry:
-/// not local-only. A test the registry does not hold is.
+/// what its file says. A test the registry does not hold is.
 fn in_suite(name: &str) -> bool {
-    registry::find(name).is_none_or(|def| def.local_only.is_none())
+    registry::find(name).is_none_or(|def| def.found.scenario.in_suite())
+}
+
+/// The names of the scenarios that open an application.
+fn of_applications() -> impl Iterator<Item = &'static str> {
+    registry::every()
+        .filter(|def| def.found.scenario.application().is_some())
+        .map(|def| def.name)
 }
 
 #[cfg(test)]

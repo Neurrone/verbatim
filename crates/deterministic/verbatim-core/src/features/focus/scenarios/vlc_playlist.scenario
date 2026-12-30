@@ -1,0 +1,24 @@
+# VLC's playlist gets the focus; End, Up, Home and Down in it; and it gets the
+# focus again with the row that was active.
+parity docs/parity/focus-events.md
+fixture application vlc playlist=alpha.wav,beta.wav,gamma.wav,delta.wav
+
+body
+press control+l
+  until handled
+press tab
+  until handled
+press tab
+  until focus alpha.wav
+press end
+  until focus delta.wav
+press uparrow
+  until focus gamma.wav
+press tab
+  until handled
+press shift+tab
+  until focus gamma.wav
+press home
+  until focus alpha.wav
+press downarrow
+  until focus beta.wav

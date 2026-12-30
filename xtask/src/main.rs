@@ -90,7 +90,8 @@
 //! scenario's artifacts (`verbatim_e2e::cut_short`).
 //!
 //! `windows-terminal` downloads and unpacks the pinned portable Windows
-//! Terminal the terminal scenarios drive (`verbatim_e2e::windows_terminal`).
+//! Terminal the terminal scenarios drive (`verbatim_e2e::windows_terminal`), and `vlc` the
+//! pinned VLC that an `application vlc` fixture opens (`verbatim_e2e::vlc`).
 //!
 //! `park` moves this Remote Desktop session onto the machine's console, so a
 //! local end-to-end run keeps working with no RDP client connected. See
@@ -290,7 +291,9 @@ fn main() -> ExitCode {
         #[cfg(windows)]
         Some("e2e-cut-short") => cut_short(),
         #[cfg(windows)]
-        Some("windows-terminal") => windows_terminal(),
+        Some("windows-terminal") => unpack(&verbatim_e2e::windows_terminal::RELEASE),
+        #[cfg(windows)]
+        Some("vlc") => unpack(&verbatim_e2e::vlc::RELEASE),
         #[cfg(windows)]
         Some("warm-speech") => warm_speech(),
         #[cfg(windows)]
@@ -390,7 +393,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  e2e-group  print the end-to-end scenarios of one of the CI e2e job's groups (cargo xtask e2e-group <index>/<count>)"
+        "  e2e-group  print the end-to-end scenarios of one of the CI e2e job's groups, or the applications job's (cargo xtask e2e-group <index>/<count>, or applications)"
     );
     #[cfg(windows)]
     eprintln!(
@@ -403,6 +406,10 @@ fn usage() {
     #[cfg(windows)]
     eprintln!(
         "  windows-terminal  download and unpack the terminal scenarios' pinned portable Windows Terminal into target/e2e-stage"
+    );
+    #[cfg(windows)]
+    eprintln!(
+        "  vlc  download and unpack the pinned VLC that an application vlc fixture opens into target/e2e-stage"
     );
     #[cfg(windows)]
     eprintln!(
@@ -502,26 +509,26 @@ fn cut_short() -> ExitCode {
     }
 }
 
-/// Downloads, checks, and unpacks the pinned portable Windows Terminal the
-/// terminal scenarios drive into the runner-direct stage, as the suite's
-/// first launch would: CI runs it as a step of its own, so a failed
-/// download is reported before the suite starts.
+/// Downloads, checks, and unpacks a program's pinned release into the
+/// runner-direct stage, as the first run that needs it would: CI runs it as a
+/// step of its own, so a failed download is reported before a scenario starts.
 #[cfg(windows)]
-fn windows_terminal() -> ExitCode {
+fn unpack(release: &verbatim_e2e::portable::Release) -> ExitCode {
     let stage = verbatim_e2e::scenario::stage_directory();
-    match verbatim_e2e::windows_terminal::prepare(&stage) {
+    match verbatim_e2e::portable::prepare(release, &stage) {
         Ok(folder) => {
             println!(
-                "Windows Terminal {} is ready, in portable mode, in {}",
-                verbatim_e2e::windows_terminal::VERSION,
+                "{} {} is ready, in portable mode, in {}",
+                release.name,
+                release.version,
                 folder.display()
             );
             ExitCode::SUCCESS
         }
         Err(error) => {
             eprintln!(
-                "could not prepare Windows Terminal {}: {error}",
-                verbatim_e2e::windows_terminal::VERSION
+                "could not prepare {} {}: {error}",
+                release.name, release.version
             );
             ExitCode::FAILURE
         }

@@ -13,17 +13,18 @@ use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::held::{Held, Run, Said, spoken};
 use verbatim_scenario::scenario::{
-    Action, After, Browser, Check, Evidence, Fault, Fixture, Keys, Start, Step, Text,
+    Action, After, Application, Browser, Check, Evidence, Fault, Fixture, Keys, Start, Step, Text,
 };
 use verbatim_scenario::speech;
 
 use crate::artifacts;
 use crate::scenario::{
-    Document, Opened, ScenarioRun, TextBox, WINDOW_TIMEOUT, harness_marker, run_token,
-    workspace_root,
+    Document, Opened, ScenarioRun, TextBox, WINDOW_TIMEOUT, harness_marker, is_remote, run_token,
+    stage_directory, workspace_root,
 };
 use crate::scenarios::{terminal, text_box, web_page};
 use crate::speech::{Heard, SpeechCollector, playing_limit};
+use crate::{portable, vlc};
 
 mod windows;
 
@@ -71,8 +72,23 @@ fn text_of(found: &Found, text: &Text) -> io::Result<String> {
 /// fixture's document, which the start minimizes and the fixture brings
 /// forward once the reader has started; or, in a `start body` scenario, its
 /// one fixture, a text box, brought to the front for the reader to start
-/// on.
+/// on. An application that a fixture opens is unpacked on the stage first.
 pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
+    // Before the reader starts, since a download takes a while. The other
+    // machine of a remote run has the stage's folders copied to it.
+    if let Some(application) = found.scenario.application()
+        && !is_remote()
+    {
+        let release = match application {
+            Application::Vlc(_) => &vlc::RELEASE,
+        };
+        portable::prepare(release, &stage_directory()).map_err(|error| {
+            io::Error::other(format!(
+                "{} {} is not here, so the scenario did not run: {error}",
+                release.name, release.version
+            ))
+        })?;
+    }
     let fixtures = &found.scenario.fixtures;
     if found.scenario.start == Start::InBody {
         return fixtures
@@ -87,7 +103,8 @@ pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
                 | Fixture::WindowsTerminal
                 | Fixture::FolderOptions
                 | Fixture::ExplorerFolder(_)
-                | Fixture::WebPage { .. } => Err(io::Error::other(format!(
+                | Fixture::WebPage { .. }
+                | Fixture::Application(_) => Err(io::Error::other(format!(
                     "a start body scenario's fixture is a text box, which the parser holds it to, not {}",
                     fixture.name()
                 ))),
@@ -100,7 +117,8 @@ pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
         | Fixture::WindowsTerminal
         | Fixture::ExplorerFolder(_)
         | Fixture::FolderOptions
-        | Fixture::WebPage { .. } => None,
+        | Fixture::WebPage { .. }
+        | Fixture::Application(_) => None,
     });
     text.map(|text| {
         Ok(Opened::Document(Document {
@@ -124,11 +142,12 @@ fn window_name(found: &Found, fixture: &Fixture) -> String {
             format!("{}-{}", found.scenario.name, fixture.name())
         }
         Fixture::FolderOptions => crate::scenario::FOLDER_OPTIONS.to_owned(),
+        Fixture::Application(Application::Vlc(_)) => vlc::TITLE.to_owned(),
     }
 }
 
 /// What the title of the window that `fixture` opens as `name` holds: the
-/// harness's mark, but for a window of Windows' own.
+/// harness's mark, but for a window that the harness cannot title.
 fn window_title(fixture: &Fixture, name: &str) -> String {
     match fixture {
         Fixture::Notepad(_)
@@ -136,7 +155,7 @@ fn window_title(fixture: &Fixture, name: &str) -> String {
         | Fixture::WindowsTerminal
         | Fixture::ExplorerFolder(_)
         | Fixture::WebPage { .. } => harness_marker(name),
-        Fixture::FolderOptions => name.to_owned(),
+        Fixture::FolderOptions | Fixture::Application(_) => name.to_owned(),
     }
 }
 
@@ -241,6 +260,12 @@ fn open_one(
             held(&focused, scenario)?;
             // A reader says the focused element's name with what it is.
             hear(scenario, focus)
+        }
+        Fixture::Application(Application::Vlc(playlist)) => {
+            vlc::open(scenario, playlist)?;
+            // NVDA says the window that comes to the front (`event_foreground`,
+            // `NVDAObjects/__init__.py`).
+            hear(scenario, vlc::TITLE)
         }
     }
 }

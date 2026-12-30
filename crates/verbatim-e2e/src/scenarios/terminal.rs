@@ -312,8 +312,12 @@ fn new_tab(title: &str, start: &str, shell_titles: bool) -> Vec<String> {
 
 /// The harness's Windows Terminal's folder and executable.
 fn windows_terminal_paths(scenario: &ScenarioRun) -> (String, String) {
-    let folder = format!(r"{}\{}", scenario.run_directory(), windows_terminal::FOLDER);
-    let executable = format!(r"{folder}\{}", windows_terminal::EXECUTABLE);
+    let folder = format!(
+        r"{}\{}",
+        scenario.run_directory(),
+        windows_terminal::RELEASE.folder
+    );
+    let executable = format!(r"{folder}\{}", windows_terminal::RELEASE.executable);
     (folder, executable)
 }
 

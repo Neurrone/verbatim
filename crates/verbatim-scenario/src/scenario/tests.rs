@@ -10,6 +10,7 @@ fixture explorer-folder files=folder
 fixture windows-terminal
 fixture folder-options
 fixture web-page browser=edge page=page.html focus=Some lines
+fixture application vlc playlist=a b.wav,c.wav
 
 body
 type " a"
@@ -23,9 +24,26 @@ hold tab 3
   until focus alpha
 "#;
 
+/// A scenario that a machine may lack the program or the Windows for is in no
+/// run of the whole suite.
+#[test]
+fn the_suite_has_no_local_only_scenario_and_none_of_an_application() {
+    let in_suite = |header: &str| {
+        let text = format!("{header}\nbody\npress a\n  until handled\n");
+        Scenario::parse("a", &text).expect("parses").in_suite()
+    };
+    assert!(in_suite("fixture text-box text=a.txt"));
+    assert!(!in_suite(
+        "local-only a reason\nfixture text-box text=a.txt"
+    ));
+    assert!(!in_suite("fixture application vlc playlist=a.wav"));
+}
+
 #[test]
 fn a_scenario_holds_its_header_fixtures_and_steps() {
     let scenario = Scenario::parse("whole", WHOLE).expect("parses");
+    let playlist = Playlist::parse("a b.wav,c.wav").expect("two files");
+    assert_eq!(playlist.files().collect::<Vec<_>>(), ["a b.wav", "c.wav"]);
     assert_eq!(
         scenario.parity,
         ["docs/parity/text.md#caret", "docs/parity/review.md"]
@@ -44,6 +62,7 @@ fn a_scenario_holds_its_header_fixtures_and_steps() {
                 page: "page.html".to_owned(),
                 focus: "Some lines".to_owned(),
             },
+            Fixture::Application(Application::Vlc(playlist)),
         ]
     );
     assert_eq!(
@@ -318,6 +337,10 @@ fn what_is_no_valid_scenario_is_refused() {
         (
             "fixture web-page browser=chrome page=a.html focus=a",
             "line 1: \"chrome\" is no browser a web-page opens in; today there is edge",
+        ),
+        (
+            "fixture application vlc playlist=a.wav,",
+            "line 1: \"vlc playlist=a.wav,\" is not vlc playlist=<file>,<file>, the one application today",
         ),
         (
             "fixture web-page browser=firefox page=a.html focus=a",

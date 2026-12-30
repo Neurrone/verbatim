@@ -119,7 +119,8 @@ pub fn table() -> Result<HashMap<String, f64>, String> {
     parse_durations(DURATIONS).map_err(|error| format!("xtask/e2e-durations.txt: {error}"))
 }
 
-/// The suite: the scenario files not marked local-only, then
+/// The suite: the scenario files that every run has
+/// ([`Scenario::in_suite`](verbatim_scenario::scenario::Scenario::in_suite)), then
 /// [`SESSION_CHECK`].
 ///
 /// # Errors
@@ -131,7 +132,7 @@ pub fn read_suite() -> Result<Vec<String>, String> {
     let mut suite: Vec<String> = files
         .into_iter()
         .map(|found| found.scenario)
-        .filter(|scenario| scenario.local_only.is_none())
+        .filter(verbatim_scenario::scenario::Scenario::in_suite)
         .map(|scenario| scenario.name)
         .collect();
     suite.push(SESSION_CHECK.to_string());

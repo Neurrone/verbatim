@@ -2,6 +2,7 @@
 //! holds only a scenario the runner can drive.
 
 mod action;
+mod application;
 mod awaited;
 mod key;
 mod reload;
@@ -15,6 +16,7 @@ use verbatim_config::themes::is_valid_theme_id;
 use verbatim_input::keys::vk_from_name;
 
 pub use action::{Action, CoreFault, Fault, ReaderCrash, Reload};
+pub use application::{Application, Playlist};
 pub use awaited::AwaitedWindow;
 pub use key::Key;
 pub use saved::Saved;
@@ -154,6 +156,9 @@ pub enum Fixture {
         /// loads.
         focus: String,
     },
+    /// A program that is no part of Windows, the release the harness pins, with
+    /// settings of the run's own.
+    Application(Application),
 }
 
 /// A browser that a [`Fixture::WebPage`] opens its page in.
@@ -185,14 +190,13 @@ impl Fixture {
             Self::ExplorerFolder(_) => "explorer-folder",
             Self::FolderOptions => "folder-options",
             Self::WebPage { .. } => "web-page",
+            Self::Application(_) => "application",
         }
     }
 
     fn parse(written: &str) -> Result<Self, String> {
-        let (name, argument) = head(written);
-        let argument = argument
-            .split_once('=')
-            .filter(|(_, value)| !value.is_empty());
+        let (name, rest) = head(written);
+        let argument = rest.split_once('=').filter(|(_, value)| !value.is_empty());
         let shown = |value: &str| {
             Ok::<_, String>(if value.starts_with('"') {
                 Text::Inline(text::read(value)?)
@@ -207,6 +211,7 @@ impl Fixture {
                 Ok(Self::ExplorerFolder(folder.to_owned()))
             }
             ("web-page", _) => Self::web_page(written),
+            ("application", _) => Application::parse(rest).map(Self::Application),
             _ if written == "windows-terminal" => Ok(Self::WindowsTerminal),
             _ if written == "folder-options" => Ok(Self::FolderOptions),
             _ => Err(format!("{written:?} is no fixture with its argument")),
@@ -929,6 +934,27 @@ impl Scenario {
         self.steps.iter().map(Step::heading).collect()
     }
 
+    /// The application it opens, if any: such a scenario is in no run of the
+    /// whole suite, only in GitHub's `applications` job and where it is named.
+    #[must_use]
+    pub fn application(&self) -> Option<&Application> {
+        self.fixtures.iter().find_map(|fixture| match fixture {
+            Fixture::Application(application) => Some(application),
+            Fixture::Notepad(_)
+            | Fixture::TextBox(_)
+            | Fixture::WindowsTerminal
+            | Fixture::ExplorerFolder(_)
+            | Fixture::FolderOptions
+            | Fixture::WebPage { .. } => None,
+        })
+    }
+
+    /// Whether every run of the whole suite on GitHub has it.
+    #[must_use]
+    pub fn in_suite(&self) -> bool {
+        self.local_only.is_none() && self.application().is_none()
+    }
+
     /// The files beside the scenario that its fixtures and reloads read.
     pub fn files(&self) -> impl Iterator<Item = &str> {
         let rules = self.steps.iter().filter_map(|step| {
@@ -946,7 +972,8 @@ impl Scenario {
             Fixture::Notepad(_)
             | Fixture::TextBox(_)
             | Fixture::WindowsTerminal
-            | Fixture::FolderOptions => None,
+            | Fixture::FolderOptions
+            | Fixture::Application(_) => None,
         });
         fixtures.chain(rules)
     }
