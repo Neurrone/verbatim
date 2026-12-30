@@ -194,7 +194,7 @@ event = "allow-any-source"
 
 # NVDAObjects/IAccessible/adobeAcrobat.py 238 and 329 to 354. Hear: the document, or the message shown instead of it.
 # By window class in every program, as NVDA does, since Foxit has one of the two.
-# Unverified in Foxit, which is not installed where this was written.
+# Unverified: not tried in Acrobat yet, nor in Foxit, which is not installed where this was written.
 [[event-rules]]
 id = "acrobat-document-is-trusted"
 backend = "msaa"
@@ -210,6 +210,7 @@ any-of = [
 event = "trust-focus"
 
 # NVDAObjects/IAccessible/adobeAcrobat.py 259 to 269. Hear: the form field, not the document before it.
+# Unverified, as the rule above.
 [[event-rules]]
 id = "acrobat-document-before-its-field"
 backend = "msaa"
