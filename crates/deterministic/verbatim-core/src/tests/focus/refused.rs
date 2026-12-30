@@ -267,6 +267,8 @@ fn a_slow_focus_does_not_give_way_to_an_older_one() {
 #[test]
 fn a_slow_msaa_focus_does_not_give_way_to_an_older_one_queued_by_its_pump() {
     let told = [
+        // Its pump is this event's, older than both.
+        msaa(EventKind::ValueChange, 1),
         msaa(EventKind::MsaaFocus, 1),
         // It ends the run of focuses, so the first is tried on its own.
         msaa(EventKind::NameChange, 1),
