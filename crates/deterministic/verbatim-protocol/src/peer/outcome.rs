@@ -73,9 +73,9 @@ impl Probes for ReaderPathAnswer<NodeRef> {
             Self::Missed { .. } | Self::Msaa { .. } => Vec::new(),
             Self::Node(node) => node.probe().into_iter().collect(),
             Self::Each(ends) => {
-                let nodes = ends.iter().filter_map(|end| match end {
-                    Ok(ReaderPathEnd::Node(node)) => Some(node),
-                    Ok(ReaderPathEnd::Missed { .. } | ReaderPathEnd::Msaa { .. }) | Err(_) => None,
+                let nodes = ends.iter().flatten().filter_map(|end| match end {
+                    ReaderPathEnd::Node(node) => Some(node),
+                    ReaderPathEnd::Missed { .. } | ReaderPathEnd::Msaa { .. } => None,
                 });
                 nodes.filter_map(ReaderNodeAnswer::probe).collect()
             }

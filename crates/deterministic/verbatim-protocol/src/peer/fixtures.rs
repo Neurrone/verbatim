@@ -207,10 +207,10 @@ fn done_as_read(done: &mut Done) {
         DonePart::Test(tested) => keep_asked(&mut tested.node),
         DonePart::UiaControllerFor(reads) => reads.iter_mut().for_each(keep_asked),
         DonePart::PathFrom(ReaderPathAnswer::Each(ends)) => {
-            for end in ends {
+            for end in ends.iter_mut().flatten() {
                 match end {
-                    Ok(ReaderPathEnd::Node(read)) => keep_asked(read),
-                    Ok(ReaderPathEnd::Missed { .. } | ReaderPathEnd::Msaa { .. }) | Err(_) => {}
+                    ReaderPathEnd::Node(read) => keep_asked(read),
+                    ReaderPathEnd::Missed { .. } | ReaderPathEnd::Msaa { .. } => {}
                 }
             }
         }
