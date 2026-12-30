@@ -41,10 +41,9 @@ use crate::machinery::as_of::AsOf;
 use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, Said};
 use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::focus::{Focus, Place};
+use crate::machinery::focus::{Focus, NewFocus, Place};
 use crate::machinery::gate::{NearWindow, RuleOn};
 use crate::machinery::named::{ChangedProperty, Named};
-use crate::machinery::object::Control;
 use crate::machinery::reducer::{ByRule, Decision};
 use crate::machinery::thing::Thing;
 use crate::machinery::what::{On, Silence};
@@ -148,14 +147,21 @@ impl<'a> OfChange<'a> {
 
 /// What Core keeps of the control of a change.
 struct Kept {
-    api: NodeApi,
+    through: Through,
     identity: Option<Identity>,
     window: NodeWindow,
     raw: Option<RawWindow>,
     role: Option<Role>,
     states: Option<StateSet>,
-    /// What UI Automation alone answered of it, `None` for another API's control.
-    element: Option<Element>,
+}
+
+/// The API that such a control is read through.
+enum Through {
+    Msaa,
+    /// UI Automation, with what it alone answered.
+    Uia(Element),
+    /// NVDA's plain window.
+    Window,
 }
 
 /// What Core keeps of an element that no event of it changes.
@@ -403,20 +409,23 @@ pub(in crate::machinery) async fn refused_change(
         let focus = &shared.core.focus;
         let control = focus.entry(&at)?.control();
         let kept = Kept {
-            api: control.api(),
             identity: control.identity.clone(),
             window: control.window().clone(),
             raw: control.read.raw_window().or_empty().cloned(),
             role: control.read.role().or_empty().copied(),
             states: control.read.states().or_empty().copied(),
-            element: control.class.uia().map(|facts| Element {
-                facts: facts.clone(),
-                control_type: control
-                    .read
-                    .control_type()
-                    .or_empty()
-                    .and_then(|number| ControlType::numbered(*number)),
-            }),
+            through: match control.class.uia() {
+                Some(facts) => Through::Uia(Element {
+                    facts: facts.clone(),
+                    control_type: control
+                        .read
+                        .control_type()
+                        .or_empty()
+                        .and_then(|number| ControlType::numbered(*number)),
+                }),
+                None if control.api() == NodeApi::Window => Through::Window,
+                None => Through::Msaa,
+            },
         };
         let node = focus.node_at(&at)?.if_found();
         Some((kept, node.map(|node| node.node().clone())))
@@ -432,7 +441,7 @@ pub(in crate::machinery) async fn refused_change(
             (event.generation(), event.named(), happened, brought)
         }
         Came::Made(changed) => {
-            let happened = made(changed, kept.api, kept.identity.as_ref())?;
+            let happened = made(changed, &kept.through, kept.identity.as_ref())?;
             let brought = Brought::Read {
                 facts: None,
                 raw: kept.raw,
@@ -441,14 +450,14 @@ pub(in crate::machinery) async fn refused_change(
         }
     };
     // The gate and the listener judged none of these as it arrived.
-    let (is_ungated, made_of) = match came {
-        Came::Told(_) => (is_of_outpost(happened.event()), None),
-        Came::Made(_) => (true, kept.element),
+    let is_ungated = match came {
+        Came::Told(_) => is_of_outpost(happened.event()),
+        Came::Made(_) => true,
     };
     let judged = (happened, kept.window.program.name(), brought);
     let about = (kept.identity, &kept.window, node);
     let mut rounds = Rounds::on(cx, by, judged, about);
-    if let Some(element) = made_of {
+    if let (Came::Made(_), Through::Uia(element)) = (came, kept.through) {
         rounds.tell_element(element, kept.role);
     }
     // Core has just read both for a change of the states, and neither for another.
@@ -463,8 +472,8 @@ pub(in crate::machinery) async fn refused_change(
     rounds.matching(cx, wanted).await
 }
 
-/// The rule that leaves out the announcement of `focus`, which an event of `kind` is about
-/// to make the focus, with how much it leaves out. `node` is its node, where it was found.
+/// The rule that leaves out the announcement of `focus`, which is about to be made
+/// the focus, with how much it leaves out. `node` is its node, where it was found.
 /// The rules in force judge it, by the control that the focus goes to: its ids are the
 /// control's own, not those of an event on the list around it. The committed focus is
 /// still the one before.
@@ -472,9 +481,10 @@ pub(in crate::machinery) async fn refused_change(
 /// The rules that leave out the more are asked first, since theirs stands where both match.
 pub(in crate::machinery) async fn silenced(
     cx: &mut Cx,
-    kind: FocusKind,
-    (focus, node): (&Control, Option<NodeRef>),
+    focus: &NewFocus,
+    node: Option<NodeRef>,
 ) -> Option<(ByRule, Silence)> {
+    let (focus, kind) = (focus.control(), focus.kind());
     let api = focus.api();
     let happened = match api {
         NodeApi::Uia => Happened::Uia(UiaPlainKind::Focus),
@@ -902,12 +912,16 @@ impl<'a> Rounds<'a> {
 }
 
 /// What the rules know of a change of `changed` that Core made of the control
-/// `identity`, read through `api`, as the reader of that API tells one: which property
+/// `identity`, read through `through`, as the reader of that API tells one: which property
 /// of an element's states changed is not known. `None` for a plain window, which tells
 /// none.
-fn made(changed: ChangedProperty, api: NodeApi, identity: Option<&Identity>) -> Option<Happened> {
-    match api {
-        NodeApi::Msaa | NodeApi::Ia2 => {
+fn made(
+    changed: ChangedProperty,
+    through: &Through,
+    identity: Option<&Identity>,
+) -> Option<Happened> {
+    match through {
+        Through::Msaa => {
             let kind = match changed {
                 ChangedProperty::Name => MsaaKind::NameChange,
                 ChangedProperty::Value => MsaaKind::ValueChange,
@@ -916,13 +930,13 @@ fn made(changed: ChangedProperty, api: NodeApi, identity: Option<&Identity>) -> 
             };
             Some(msaa_found(kind, identity.and_then(Identity::event_ids)))
         }
-        NodeApi::Uia => Some(match changed {
+        Through::Uia(_) => Some(match changed {
             ChangedProperty::Name => Happened::UiaChange(Property::Name),
             ChangedProperty::Value => Happened::UiaChange(Property::Value),
             ChangedProperty::States => Happened::UiaStatesChange,
             ChangedProperty::Description => Happened::UiaChange(Property::HelpText),
         }),
-        NodeApi::Window => None,
+        Through::Window => None,
     }
 }
 

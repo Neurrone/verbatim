@@ -6,12 +6,12 @@ use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_model::{Backend, Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::{Redirect, Subject};
 use verbatim_protocol::peer::plan::{Plan, of_msaa_event};
-use verbatim_protocol::peer::step::{Ancestors, Found, Read as ReadStep};
+use verbatim_protocol::peer::step::{Ancestors, Found, Read as ReadStep, ReadMsaaNode};
 use verbatim_protocol::peer::walk::{UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    EventKind, Identity, Matcher, MsaaNodeRef, NodeRef, NotRead, ReadAs, Unanswered,
+    Identity, Matcher, MsaaNodeRef, NodeRef, NotRead, ReadAs, Unanswered,
 };
 use verbatim_rule_types::FocusKind;
 
@@ -22,7 +22,7 @@ use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::last_focus::{
-    CaretTarget, FoundBy, Joining, MsaaFocus, QueuedObject, Swapped, SwappedRead,
+    CaretTarget, FoundBy, Joining, MenuStart, MsaaFocus, QueuedObject, Swapped, SwappedRead,
 };
 use crate::machinery::reducer::{ByRule, Decision, NoObject, Refusal};
 use crate::machinery::rules::Generation;
@@ -39,7 +39,7 @@ pub(in crate::machinery) enum Tests {
     Forced,
     /// A menu start's: its object must be a menu (`processMenuStartWinEvent`,
     /// 963 to 965).
-    MenuStart,
+    MenuStart(MenuStart),
 }
 
 /// What became of a candidate the drain tried.
@@ -60,22 +60,22 @@ pub(in crate::machinery) enum Candidate {
 #[derive(Debug)]
 pub(in crate::machinery) enum Drawn {
     /// The object of a foreground with these event ids.
-    Foreground(MsaaIds, NodeRef, QueuedObject),
-    /// The object of a menu start.
-    MenuStart(NodeRef, QueuedObject),
+    Foreground(MsaaIds, MsaaNodeRef, QueuedObject),
+    /// The object of this menu start.
+    MenuStart(MenuStart, MsaaNodeRef, QueuedObject),
     /// The object of a focus, or what was read in its place.
     MsaaFocus(MsaaFocus),
 }
 
 impl Drawn {
-    /// It as it joins, a menu start's chosen from an event of the kind `event`.
-    pub(in crate::machinery) fn joining(self, event: EventKind) -> Joining {
+    /// It as it joins.
+    pub(in crate::machinery) fn joining(self) -> Joining {
         match self {
             Self::Foreground(ids, node, object) => Joining::Foreground { ids, object, node },
-            Self::MenuStart(node, object) => Joining::Object {
+            Self::MenuStart(start, node, object) => Joining::MenuStart {
+                start,
                 object,
                 node,
-                event: Some(event),
             },
             Self::MsaaFocus(focus) => Joining::MsaaFocus(focus),
         }
@@ -88,7 +88,7 @@ impl Tests {
         match self {
             Self::Focus => FocusKind::Focus,
             Self::Forced => FocusKind::Foreground,
-            Self::MenuStart => FocusKind::MenuStart,
+            Self::MenuStart(_) => FocusKind::MenuStart,
         }
     }
 
@@ -97,7 +97,7 @@ impl Tests {
     const fn redirect(self) -> Redirect {
         match self {
             Self::Focus => Redirect::ListChild,
-            Self::Forced | Self::MenuStart => Redirect::No,
+            Self::Forced | Self::MenuStart(_) => Redirect::No,
         }
     }
 }
@@ -132,7 +132,7 @@ pub(in crate::machinery) async fn candidate(
         Err(why) => return Candidate::Refused(Refusal::Unread(why)),
     };
     let role = object.read.role().or_empty().copied();
-    if tests == Tests::MenuStart && role != Some(Role::Menu) {
+    if matches!(tests, Tests::MenuStart(_)) && role != Some(Role::Menu) {
         return Candidate::Refused(Refusal::NotMenu);
     }
     let tried = Tried::msaa(
@@ -144,7 +144,7 @@ pub(in crate::machinery) async fn candidate(
     let mut rounds = FocusRounds::of(cx, rules, tried, &object);
     let inner = match tests {
         Tests::Focus => inner_content(cx, ids, &mut rounds).await,
-        Tests::Forced | Tests::MenuStart => None,
+        Tests::Forced | Tests::MenuStart(_) => None,
     };
     match inner {
         Some(Inner::InPlace(content)) => return inner_judged(cx, *content, rules).await,
@@ -159,13 +159,17 @@ pub(in crate::machinery) async fn candidate(
     Candidate::Valid(match tests {
         Tests::Focus => return focus_judged(cx, &mut let_in, window).await,
         Tests::Forced => Drawn::Foreground(ids, node, queued(&let_in, window)),
-        Tests::MenuStart => Drawn::MenuStart(node, queued(&let_in, window)),
+        Tests::MenuStart(start) => Drawn::MenuStart(start, node, queued(&let_in, window)),
     })
 }
 
 /// What becomes of the object of `let_in`, of the window `window`, that a focus event
 /// is about, by the tests of a focus.
-async fn focus_judged(cx: &mut Cx, let_in: &mut Unrefused<'_>, window: &WindowFacts) -> Candidate {
+async fn focus_judged(
+    cx: &mut Cx,
+    let_in: &mut Unrefused<'_, MsaaNodeRef>,
+    window: &WindowFacts,
+) -> Candidate {
     match unforced(cx, let_in).await {
         Ok((node, may_repeat)) => Candidate::Valid(Drawn::MsaaFocus(MsaaFocus {
             object: queued(let_in, window),
@@ -255,7 +259,11 @@ struct Content {
 /// (`event_windowHandle=window`), whose class for the dialog refuses the focus while the
 /// keyboard is in another (`msOffice.py` 21 to 26). The item is said from the list's own
 /// event alone.
-async fn inner_content(cx: &mut Cx, ids: MsaaIds, rounds: &mut FocusRounds<'_>) -> Option<Inner> {
+async fn inner_content(
+    cx: &mut Cx,
+    ids: MsaaIds,
+    rounds: &mut FocusRounds<'_, MsaaNodeRef>,
+) -> Option<Inner> {
     let object = rounds.object();
     if !says_focused(object) {
         return None;
@@ -282,10 +290,11 @@ async fn inner_content(cx: &mut Cx, ids: MsaaIds, rounds: &mut FocusRounds<'_>) 
         Redirect::No
     };
     let content = Subject::<MsaaNodeRef>::event(client(facts.window.handle), redirect);
+    let control = NodeRef::from(object.node.clone());
     let mut plan = Plan::new();
-    let content = plan.add(ReadStep::<CandidateRead>::of(content).with_node());
-    let taken = plan.add(ReadStep::<SwappedRead>::of(Subject::from(&object.node)));
-    let mut got = match cx.ask(&object.node, plan).await {
+    let content = plan.add(ReadMsaaNode::<CandidateRead>::of(content));
+    let taken = plan.add(ReadStep::<SwappedRead>::of(Subject::from(&control)));
+    let mut got = match cx.ask(&control, plan).await {
         Ok(got) => got,
         Err(why) => {
             cx.note(Decision::RulesUnjudged(why));
@@ -304,21 +313,10 @@ async fn inner_content(cx: &mut Cx, ids: MsaaIds, rounds: &mut FocusRounds<'_>) 
         cx.note(Decision::InnerWindowByRule(rule));
         return Some(Inner::Item);
     }
-    let NodeRef::Msaa(node) = content.node else {
-        // The read of an MSAA event's object answers no other.
-        cx.note(Decision::RulesUnjudged(Unanswered::Malformed));
-        return None;
-    };
-    let object = Found {
-        node,
-        window: content.window,
-        identity: content.identity,
-        read: content.read,
-    };
     cx.note(Decision::InnerWindowByRule(rule));
     Some(Inner::InPlace(Box::new(Content {
         facts,
-        object,
+        object: content,
         swapped: Swapped {
             read: taken,
             window,
@@ -344,7 +342,7 @@ fn says_focused<N>(object: &Found<CandidateRead, N>) -> bool {
 pub(in crate::machinery) enum Unforced {
     /// It repeats the last queued focus.
     Repeat,
-    /// So: neither it nor an ancestor is focused, or its read answered no MSAA object.
+    /// So: neither it nor an ancestor is focused.
     Refused(Refusal),
 }
 
@@ -372,7 +370,7 @@ impl From<Unforced> for Candidate {
 /// [`MsaaFocus::may_repeat`].
 pub(in crate::machinery) async fn unforced(
     cx: &mut Cx,
-    let_in: &mut Unrefused<'_>,
+    let_in: &mut Unrefused<'_, MsaaNodeRef>,
 ) -> Result<(MsaaNodeRef, bool), Unforced> {
     unrepeated(cx, let_in).await?;
     let object = let_in.object();
@@ -381,19 +379,14 @@ pub(in crate::machinery) async fn unforced(
         || let_in.trusted(cx).await
         || match let_in.is_below_focused() {
             Some(is_below) => is_below,
-            None => focused_above(cx, &object.node)
+            None => focused_above(cx, &object.node.clone().into())
                 .await
                 .is_ok_and(|above| above),
         };
     if !allowed {
         return Err(Unforced::Refused(Refusal::NotFocused));
     }
-    let NodeRef::Msaa(node) = &object.node else {
-        // The read of an MSAA event's object answers no other.
-        let why = NotRead::Unanswered(Unanswered::Malformed);
-        return Err(Unforced::Refused(Refusal::Unread(why)));
-    };
-    Ok((node.clone(), may_repeat(cx, let_in).await))
+    Ok((object.node.clone(), may_repeat(cx, let_in).await))
 }
 
 /// Tells of a focus that repeats the last queued one by its ids, if no rule lets it.

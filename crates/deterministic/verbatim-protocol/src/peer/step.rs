@@ -9,7 +9,9 @@ use super::batch::{self, BatchStep, Conditioned, Done, Guard, Malformed, Op};
 use super::identity::Identity;
 use super::program::NodeWindow;
 use super::properties::{NodeApi, ReadSet};
-use super::reference::{FormattedTextNodeRef, Holding, IntoCore as _, NodeRef, ReaderNodeRef};
+use super::reference::{
+    FormattedTextNodeRef, Holding, IntoCore as _, MsaaNodeRef, NodeRef, ReaderNodeRef,
+};
 use super::set::{PropertySet, ReadAs};
 use super::subject::{Can, Slot};
 use super::walk_answers::ReaderNodeAnswer;
@@ -204,6 +206,49 @@ impl<S: ReadAs> Step for ReadNode<S> {
     }
 }
 
+/// A [`Read`] of an MSAA object, which answers its node as MSAA's own: a reader that
+/// answers another breaks a rule.
+#[derive(Debug)]
+pub struct ReadMsaaNode<S: ReadAs>(Read<S>);
+
+impl<S: PropertySet> ReadMsaaNode<S> {
+    /// Reads `subject`.
+    #[must_use]
+    pub fn of(subject: batch::Subject<MsaaNodeRef>) -> Self {
+        Self(Read::of(subject))
+    }
+}
+
+impl<S: ReadAs> sealed::Sealed for ReadMsaaNode<S> {}
+
+impl<S: ReadAs> Step for ReadMsaaNode<S> {
+    type Answer = Found<S, MsaaNodeRef>;
+    type Condition = <Read<S> as Step>::Condition;
+    type Kept = S::Asked;
+
+    fn kept(&self) -> S::Asked {
+        self.0.kept()
+    }
+
+    fn op(self, when: Option<Self::Condition>) -> Op {
+        self.0.op(when)
+    }
+
+    fn parse(
+        done: Done,
+        set: S::Asked,
+        by: &mut Holding<'_>,
+    ) -> Result<Found<S, MsaaNodeRef>, Malformed> {
+        let Done::Read(ReaderNodeAnswer { node, values }) = done else {
+            return Err(Malformed::Kind);
+        };
+        let ReaderNodeRef::Msaa(node) = node else {
+            return Err(Malformed::Kind);
+        };
+        Found::parse(ReaderNodeAnswer { node, values }, &set, by)
+    }
+}
+
 /// Units of text with the controls they are in, each read as the set `S`, and
 /// their formatting: NVDA's `getTextWithFields` (`textInfos/__init__.py` 449).
 /// It asks UI Automation alone, so its subject is an element.
@@ -306,6 +351,17 @@ impl<S: ReadAs, N: Slot> Found<S, N> {
             identity,
             read,
         })
+    }
+}
+
+impl<S> From<Found<S, MsaaNodeRef>> for Found<S> {
+    fn from(found: Found<S, MsaaNodeRef>) -> Self {
+        Self {
+            node: found.node.into(),
+            window: found.window,
+            identity: found.identity,
+            read: found.read,
+        }
     }
 }
 

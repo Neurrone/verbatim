@@ -437,7 +437,7 @@ fn of_app(read: NodeRead) -> NodeRead {
 fn on_focus(kind: EventKind, rules: &[(&str, &str)]) -> Module {
     let kind = match kind {
         EventKind::Foreground => "foreground",
-        EventKind::MenuStart => "menu-start",
+        EventKind::MenuStart | EventKind::PopupStart => "menu-start",
         _ => "focus",
     };
     let of = format!("backend = \"msaa\"\n[event-rules.match]\nkind = \"{kind}\"");
@@ -489,11 +489,26 @@ fn moves(kind: EventKind, role: Role, rules: &[(&str, &str)]) -> (Rig, Vec<Strin
 }
 
 /// The kinds that move the focus, each with a role that its object may have.
-const MOVES: [(EventKind, Role); 3] = [
+const MOVES: [(EventKind, Role); 4] = [
     (EventKind::MsaaFocus, Role::Button),
     (EventKind::Foreground, Role::Button),
     (EventKind::MenuStart, Role::Menu),
+    (EventKind::PopupStart, Role::Menu),
 ];
+
+/// The job that commits the object of each kind of event names that kind as it starts.
+#[test]
+fn a_focus_names_the_event_that_moved_it() {
+    for (kind, role) in MOVES {
+        let (mut rig, _) = moves(kind, role, &[]);
+        let starts = rig.starts();
+        rig.decided();
+        let focuses = starts.iter().filter(|line| line.starts_with("focus,"));
+        let name = kind.entry().name;
+        let named = format!("focus, {name}, window 9 of 40");
+        assert_eq!(focuses.collect::<Vec<_>>(), [&named]);
+    }
+}
 
 /// A silent focus, foreground or menu start is committed and its hooks run, and what is
 /// entered above it is said, but nothing of itself. The log names the rule, and the one

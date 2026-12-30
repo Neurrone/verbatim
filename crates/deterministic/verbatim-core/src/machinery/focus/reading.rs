@@ -3,21 +3,25 @@
 use std::marker::PhantomData;
 
 use verbatim_protocol::peer::batch::Subject;
-use verbatim_protocol::peer::step::{Ancestors, CrossingWalkAnswer, Read as ReadStep};
+use verbatim_protocol::peer::plan::Handle;
+use verbatim_protocol::peer::step::{
+    Ancestors, CrossingWalkAnswer, Found, Read as ReadStep, ReadMsaaNode, ReadNode,
+};
 use verbatim_protocol::peer::walk::UpBy;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
     CoreRef, Failure, MsaaNodeRef, NodeRef, PlainWindow, Plan, StepFailed, property_set, props,
 };
-use verbatim_rule_types::FocusKind;
 
 use super::record::{Kept, MOST_ANCESTORS, Walk};
-use super::{Commit, Instance, NodeFound, Ran, commit_and_run, corrected, left_of, pumped_watch};
+use super::{
+    Commit, Instance, NewFocus, NodeFound, Ran, commit_and_run, corrected, left_of, pumped_watch,
+};
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::object::Control;
-use crate::machinery::queue::last_focus::Swapped;
+use crate::machinery::queue::last_focus::{Started, Swapped};
 use crate::machinery::reducer::Decision;
 use crate::machinery::thing::Thing;
 
@@ -53,15 +57,49 @@ pub(super) fn read_no_ancestry<S, N>(
 /// ordering rule, the committed focus's watch pumped when the walk met it.
 #[derive(Debug)]
 pub(super) enum ToCommit {
-    /// A focus queued by an event of this kind, which keeps the rule.
-    Queued(NodeRef, FocusKind),
-    /// The same, in the place of this control: it has that one's name and
+    /// The object of a foreground or a menu start, which keeps the rule.
+    Started(MsaaNodeRef, Started),
+    /// The object of a focus, or with the focus, which keeps it too.
+    Focus(NodeRef),
+    /// A focus in the place of this control: it has that one's name and
     /// shortcut to everything that reads it, and its ancestors begin with the content of
     /// that one's window. That one's own parent is not asked, since the answer is wrong
     /// (`NVDAObjects/IAccessible/msOffice.py` 38 to 48).
     InPlace(MsaaNodeRef, Swapped),
     /// That of [`Cx::focus_now`], NVDA's `executeEvent`, which skips the rule.
     Now(NodeRef),
+}
+
+impl ToCommit {
+    /// Its node.
+    fn node(&self) -> NodeRef {
+        match self {
+            Self::Started(node, _) | Self::InPlace(node, _) => node.clone().into(),
+            Self::Focus(node) | Self::Now(node) => node.clone(),
+        }
+    }
+
+    /// The control that it is in the place of, if it is in one's.
+    const fn in_place(&self) -> Option<&Swapped> {
+        match self {
+            Self::InPlace(_, swapped) => Some(swapped),
+            Self::Started(..) | Self::Focus(_) | Self::Now(_) => None,
+        }
+    }
+
+    /// Whether its commit runs the ordering rule.
+    const fn is_narrow(&self) -> bool {
+        match self {
+            Self::Started(..) | Self::Focus(_) | Self::InPlace(..) => true,
+            Self::Now(_) => false,
+        }
+    }
+}
+
+/// The read of the focus itself in the request of [`read_and_commit`].
+enum Asked {
+    Started(Handle<ReadMsaaNode<FocusedRead>>, Started),
+    Focus(Handle<ReadNode<FocusedRead>>),
 }
 
 /// Reads the node of `focus` and its ancestors up to the ancestry held, and
@@ -79,17 +117,20 @@ pub(super) async fn read_and_commit(
     // Whether this commit tried ran the committed focus's waiting watch
     // items: once per commit tried, as in `gain_element`.
     let mut pumped = false;
-    let (node, kind, in_place, is_narrow) = match focus {
-        ToCommit::Queued(node, kind) => (node, kind, None, true),
-        ToCommit::InPlace(node, swapped) => (node.into(), FocusKind::Focus, Some(swapped), true),
-        ToCommit::Now(node) => (node, FocusKind::Focus, None, false),
-    };
+    let (node, in_place) = (focus.node(), focus.in_place());
     loop {
         let held = cx.read(|core| core.focus.held());
         let mut plan = Plan::new();
-        let read = plan.add(ReadStep::<FocusedRead>::of(Subject::from(&node)).with_node());
+        let read = match &focus {
+            ToCommit::Started(node, by) => {
+                Asked::Started(plan.add(ReadMsaaNode::of(Subject::from(node))), *by)
+            }
+            ToCommit::Focus(_) | ToCommit::InPlace(..) | ToCommit::Now(_) => {
+                Asked::Focus(plan.add(ReadStep::of(Subject::from(&node)).with_node()))
+            }
+        };
         let ancestry = plan.add(Ancestors::<EnteredRead> {
-            start: in_place.as_ref().map_or_else(
+            start: in_place.map_or_else(
                 || Subject::from(&node),
                 |of| Subject::<MsaaNodeRef>::window(of.window).into(),
             ),
@@ -99,19 +140,21 @@ pub(super) async fn read_and_commit(
             set: PhantomData,
         });
         let mut got = cx.ask(&node, plan).await?;
-        let mut found = got.get(read)?;
-        if let Some(why) = found.read.unmade() {
-            return Err(why.into());
-        }
-        if let Some(of) = &in_place {
-            let name = of.read.name().map(Option::<&_>::cloned);
-            let shortcut = of.read.shortcut().map(Option::<&_>::cloned);
-            found.read = found.read.called(name, shortcut);
-        }
-        let focus = Control::of(found, cx);
+        let new = match read {
+            Asked::Started(read, by) => NewFocus::started(made(got.get(read)?)?, by, cx),
+            Asked::Focus(read) => {
+                let mut found = made(got.get(read)?)?;
+                if let Some(of) = in_place {
+                    let name = of.read.name().map(Option::<&_>::cloned);
+                    let shortcut = of.read.shortcut().map(Option::<&_>::cloned);
+                    found.read = found.read.called(name, shortcut);
+                }
+                NewFocus::focus(Control::of(found, cx))
+            }
+        };
         if let Some(last) = may_repeat
             && cx.with(true, |shared| {
-                shared.core.focus.repeated(last, (instance, &focus))
+                shared.core.focus.repeated(last, (instance, new.control()))
             })
         {
             cx.note(Decision::Repeat);
@@ -140,7 +183,7 @@ pub(super) async fn read_and_commit(
             };
         }
         let met = held.held.met(end)?;
-        if is_narrow
+        if focus.is_narrow()
             && !pumped
             && met == Some(0)
             && let Some(mark) = cx.read(pumped_watch)
@@ -153,19 +196,27 @@ pub(super) async fn read_and_commit(
         }
         let commit = Commit {
             instance,
-            focus,
+            focus: new,
             walked,
             met,
             end,
             held: held.held,
         };
         let commit = corrected(cx, commit);
-        if commit_and_run(cx, kind, NodeFound::Node(node.clone()), commit).await == Ran::Stale {
+        if commit_and_run(cx, NodeFound::Node(node.clone()), commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
             continue;
         }
         return Ok(());
+    }
+}
+
+/// `found`, if NVDA would have made an object of what was read.
+fn made<N>(found: Found<FocusedRead, N>) -> Result<Found<FocusedRead, N>, GaveUp> {
+    match found.read.unmade() {
+        Some(why) => Err(why.into()),
+        None => Ok(found),
     }
 }
 

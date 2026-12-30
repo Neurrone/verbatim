@@ -35,7 +35,7 @@ impl Cells {
         let place = commit.walked.iter().rposition(|(control, _)| control.cell);
         let place = place.and_then(|place| u8::try_from(place.saturating_add(1)).ok());
         Self {
-            focus: commit.focus.cell,
+            focus: commit.focus.control().cell,
             entered: place.and_then(Steps::new),
         }
     }

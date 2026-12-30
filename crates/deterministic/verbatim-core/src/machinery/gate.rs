@@ -8,6 +8,9 @@
 //! An event whose reader broke its own rule, or whose window was never answered
 //! for or was left unread ([`Unread`]), ends before it: nothing of it is judged.
 
+use std::collections::BTreeMap;
+
+use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
@@ -20,7 +23,7 @@ use super::acceptance::{
     Acceptance, Background, Requested, WhyNot, accept_from_gone, should_accept,
 };
 use super::named::Named;
-use super::reducer::{ByRule, Decision, Dropped, Refusal, RuleSaw};
+use super::reducer::{ByRule, Decision, Defect, Dropped, Refusal, RuleSaw};
 use super::rules::{AtArrival, Generation};
 use super::work::WindowRead;
 
@@ -89,20 +92,26 @@ enum WhyUnread {
     Ignored,
     /// No program Core can name serves it.
     Unserved,
+    /// The drain read none for it, which breaks a rule of Core's own.
+    Missed,
 }
 
 impl Unread<'_> {
     /// What it says came to the front, `None` for an event that is no foreground.
     pub(in crate::machinery) fn in_front(&self) -> Option<CameToFront> {
-        CameToFront::told(self.tell)
+        match self.why {
+            WhyUnread::Ignored | WhyUnread::Unserved => CameToFront::told(self.tell),
+            WhyUnread::Missed => None,
+        }
     }
 
     /// Its refusal.
     pub(in crate::machinery) const fn refusal(&self) -> Decision {
-        Decision::Refused(match self.why {
-            WhyUnread::Ignored => Refusal::Ignored,
-            WhyUnread::Unserved => Refusal::Unserved,
-        })
+        match self.why {
+            WhyUnread::Ignored => Decision::Refused(Refusal::Ignored),
+            WhyUnread::Unserved => Decision::Refused(Refusal::Unserved),
+            WhyUnread::Missed => Decision::Defect(Defect::AcceptanceMissed),
+        }
     }
 }
 
@@ -146,13 +155,16 @@ enum Of<'a> {
 }
 
 impl<'a> Arrived<'a> {
-    /// The event of `tell`, whose window the drain read as `read`, or it as one whose
+    /// The event of `tell`, whose window the drain read among `reads`, or it as one whose
     /// window is never read.
     pub(in crate::machinery) fn win_event(
         tell: &'a WinEventTell,
-        read: &'a WindowRead,
+        reads: &'a BTreeMap<WindowHandle, WindowRead>,
     ) -> Result<Self, Unread<'a>> {
         let unread = |why| Err(Unread { tell, why });
+        let Some(read) = reads.get(&tell.ids.window) else {
+            return unread(WhyUnread::Missed);
+        };
         let window = match read {
             WindowRead::Found { facts, owner, .. } => HookWindow::Read {
                 facts,

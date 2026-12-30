@@ -17,9 +17,10 @@ use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
     CoreRef, EventKind, Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, PeerGeneration, Token,
-    UiaFocusTell,
+    UiaFocusTell, WinEvent,
 };
 use verbatim_protocol::peer::{property_set, props};
+use verbatim_rule_types::FocusKind;
 
 use crate::core::Core;
 use crate::features::CandidateRead;
@@ -265,36 +266,73 @@ pub(in crate::machinery) enum Joining {
     Foreground {
         ids: MsaaIds,
         object: QueuedObject,
-        node: NodeRef,
+        node: MsaaNodeRef,
     },
-    /// An object Core read, of `node`, which joins with no test, as NVDA queues
+    /// The object of a menu start, which joins with no test, as NVDA queues
     /// `gainFocus` with none against a focus its other thread queued while the
-    /// object was read:
-    /// - a menu start (`processMenuStartWinEvent`, 940 to 974);
+    /// object was read (`processMenuStartWinEvent`, 940 to 974).
+    MenuStart {
+        start: MenuStart,
+        object: QueuedObject,
+        node: MsaaNodeRef,
+    },
+    /// The object with the focus, which no event named and which joins with no test
+    /// either:
     /// - the startup focus, which tests that no focus is set before it reads
     ///   the object (`_setInitialFocus`, `core.py` 422 to 435);
     /// - the fake focus on an object that is not MSAA, which tests that the
     ///   focus object is the same before it reads the object (`_fakeFocus`,
     ///   `IAccessibleHandler/__init__.py` 991 to 1002);
     /// - the return to the user's desktop (`_handleUserDesktop`, 809 to 813).
-    Object {
-        object: QueuedObject,
-        node: NodeRef,
-        /// The kind of the menu start, `None` for the object with the focus, which
-        /// no event named.
-        event: Option<EventKind>,
-    },
+    WithFocus { object: QueuedObject, node: NodeRef },
     /// An MSAA focus.
     MsaaFocus(MsaaFocus),
 }
 
-impl Joining {
-    /// The object with the focus, which joins with no test ([`Self::Object`]).
-    pub(in crate::machinery) const fn unjudged(object: QueuedObject, node: NodeRef) -> Self {
-        Self::Object {
-            object,
-            node,
-            event: None,
+/// The event of a menu that opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery) enum MenuStart {
+    /// `EVENT_SYSTEM_MENUSTART`.
+    Menu,
+    /// `EVENT_SYSTEM_MENUPOPUPSTART`.
+    Popup,
+}
+
+impl MenuStart {
+    /// That of `event`, `None` for any other event.
+    pub(in crate::machinery) fn of(event: WinEvent) -> Option<Self> {
+        if event == WinEvent::MenuStart {
+            Some(Self::Menu)
+        } else if event == WinEvent::PopupStart {
+            Some(Self::Popup)
+        } else {
+            None
+        }
+    }
+}
+
+/// An MSAA event other than a focus whose object becomes the focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery) enum Started {
+    Foreground,
+    Menu(MenuStart),
+}
+
+impl Started {
+    /// Its kind.
+    pub(in crate::machinery) const fn event(self) -> EventKind {
+        match self {
+            Self::Foreground => EventKind::Foreground,
+            Self::Menu(MenuStart::Menu) => EventKind::MenuStart,
+            Self::Menu(MenuStart::Popup) => EventKind::PopupStart,
+        }
+    }
+
+    /// The same as the rules name it.
+    pub(in crate::machinery) const fn kind(self) -> FocusKind {
+        match self {
+            Self::Foreground => FocusKind::Foreground,
+            Self::Menu(_) => FocusKind::MenuStart,
         }
     }
 }
@@ -389,18 +427,25 @@ impl LastQueuedFocus {
                 }
                 let newest = core.queue.newest_key();
                 let instance = core.focus.new_instance();
-                let job = Job::object(instance, node, Some(EventKind::Foreground));
+                let job = Job::started(instance, node, Started::Foreground);
                 let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
                 (instance, queued, job)
             }
-            Joining::Object {
+            Joining::MenuStart {
+                start,
                 object,
                 node,
-                event,
             } => {
                 let newest = core.queue.newest_key();
                 let instance = core.focus.new_instance();
-                let job = Job::object(instance, node, event);
+                let job = Job::started(instance, node, Started::Menu(start));
+                let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
+                (instance, queued, job)
+            }
+            Joining::WithFocus { object, node } => {
+                let newest = core.queue.newest_key();
+                let instance = core.focus.new_instance();
+                let job = Job::with_focus(instance, node);
                 let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
                 (instance, queued, job)
             }

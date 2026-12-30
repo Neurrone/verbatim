@@ -775,13 +775,13 @@ impl Cx {
 
     /// Queues `object`, of `node`, as a focus and makes it the last queued
     /// focus, as NVDA's `queueEvent("gainFocus", ...)` outside a drain, with
-    /// no test against a focus queued meanwhile ([`Joining::unjudged`]). The
+    /// no test against a focus queued meanwhile ([`Joining::WithFocus`]). The
     /// caller read `object`, and decided from that read that it is a focus.
     ///
     /// The native lists use it first among features, for a group, whose
     /// focus Windows tells of its list (`sysListView32.py` 270).
     pub(crate) fn queue_focus(&mut self, object: QueuedObject, node: NodeRef) {
-        self.join_focus(Joining::unjudged(object, node));
+        self.join_focus(Joining::WithFocus { object, node });
     }
 
     /// The same of `joining`, judged as it joins.

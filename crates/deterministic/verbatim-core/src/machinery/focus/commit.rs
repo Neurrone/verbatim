@@ -5,12 +5,14 @@ use std::iter;
 
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{TraceId, UtteranceId};
+use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{Identity, NodeRef, ProcessRun};
+use verbatim_protocol::peer::{Identity, MsaaNodeRef, NodeRef, ProcessRun};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::{NodeApi, NodeWindow, step::Found};
+use verbatim_protocol::peer::{NodeApi, NodeWindow};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::{ProgramOf, PropertyRead, PropertyReads, PropertySet};
+use verbatim_rule_types::FocusKind;
 
 use super::finding::{NodeFound, SoughtFocus};
 use super::record::{Held, Kept, Next, Reach, Watched};
@@ -18,9 +20,7 @@ use super::{
     AncestorNode, AncestryEntry, Focus, FocusCommit, FocusHandle, FocusNode, Instance,
     LastSelection, MenuItem, Review,
 };
-use crate::features::FocusSlot;
-#[cfg(any(test, feature = "sim"))]
-use crate::features::FocusedRead;
+use crate::features::{FocusSlot, FocusedRead};
 use crate::machinery::as_of::AsOf;
 use crate::machinery::commands::{self, SayAllAtPress};
 use crate::machinery::control::ControlRef;
@@ -28,6 +28,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::links::Watcher;
 use crate::machinery::object::Control;
+use crate::machinery::queue::last_focus::Started;
 use crate::machinery::reducer::{Decision, NotKept, Shared};
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::rules::Generation;
@@ -41,7 +42,7 @@ use crate::objects::behaviours::Behaviours;
 pub(super) struct Commit {
     /// Which focus it commits.
     pub(super) instance: Instance,
-    pub(super) focus: Control,
+    pub(super) focus: NewFocus,
     /// The ancestors walked, nearest first, each with its node.
     pub(super) walked: Vec<(Control, Kept)>,
     /// The place in the held ancestry of the entry the walk met.
@@ -51,6 +52,46 @@ pub(super) struct Commit {
     /// The places of the ancestry the walk was given, which the commit refuses
     /// once another commit replaced that ancestry.
     pub(super) held: AsOf<Focus, Held>,
+}
+
+/// The focus that a commit writes, with the kind of event by which the rules judge it:
+/// a foreground or a menu start of an MSAA object alone, as its constructors take it.
+pub(in crate::machinery) struct NewFocus {
+    control: Control,
+    kind: FocusKind,
+}
+
+impl NewFocus {
+    /// That of a focus, or of the object with the focus, of any API.
+    pub(super) const fn focus(control: Control) -> Self {
+        Self {
+            control,
+            kind: FocusKind::Focus,
+        }
+    }
+
+    /// The object `found` of the event `by`.
+    pub(super) fn started(found: Found<FocusedRead, MsaaNodeRef>, by: Started, cx: &Cx) -> Self {
+        Self {
+            control: Control::of(Found::<_, NodeRef>::from(found), cx),
+            kind: by.kind(),
+        }
+    }
+
+    /// The control.
+    pub(in crate::machinery) const fn control(&self) -> &Control {
+        &self.control
+    }
+
+    /// The control alone.
+    pub(super) fn into_control(self) -> Control {
+        self.control
+    }
+
+    /// The kind of the event.
+    pub(in crate::machinery) const fn kind(&self) -> FocusKind {
+        self.kind
+    }
 }
 
 impl Commit {
@@ -67,7 +108,10 @@ impl Commit {
         let mut above = above.iter().map(Option::as_deref);
         let mut under = |control: Control| control.under(above.next().flatten(), own);
         Self {
-            focus: under(self.focus),
+            focus: NewFocus {
+                control: under(self.focus.control),
+                kind: self.focus.kind,
+            },
             walked: self
                 .walked
                 .into_iter()
@@ -81,7 +125,7 @@ impl Commit {
     /// it: the rest of what the walk took, then `met`, the entry of the ancestry
     /// held that it met and all above that one.
     fn with_menu_items(mut self, met: &[&Control]) -> Self {
-        let read: Vec<_> = iter::once(&self.focus)
+        let read: Vec<_> = iter::once(&self.focus.control)
             .chain(self.walked.iter().map(|(control, _)| control))
             .chain(met.iter().copied())
             .collect();
@@ -89,7 +133,7 @@ impl Commit {
         let items = (1..).zip(&read).map(|(up, it)| MenuItem::of(it, above(up)));
         let items: Vec<_> = items.collect();
         let walked = self.walked.iter_mut().map(|(control, _)| control);
-        for (control, item) in iter::once(&mut self.focus).chain(walked).zip(items) {
+        for (control, item) in iter::once(&mut self.focus.control).chain(walked).zip(items) {
             control.lasting.menu_item = item;
         }
         self
@@ -104,7 +148,10 @@ impl Commit {
         if self.end != CrossingWalkEnd::Most {
             return None;
         }
-        let last = self.walked.last().map_or(&self.focus, |(entry, _)| entry);
+        let last = self
+            .walked
+            .last()
+            .map_or(&self.focus.control, |(entry, _)| entry);
         Some(Decision::NeverEndingAncestry {
             role: last.read.role().or_empty().copied(),
             window_class: last.class.window_class().map(str::to_owned),
@@ -159,7 +206,9 @@ impl Shared {
         }
         let ended = matches!(found, NodeFound::ReaderEnded);
         let reach = match found {
-            NodeFound::Node(node) => self.reach(trace, &next.found(&commit.focus, node), None),
+            NodeFound::Node(node) => {
+                self.reach(trace, &next.found(commit.focus.control(), node), None)
+            }
             NodeFound::Unfound | NodeFound::ReaderEnded => Reach::Unfound,
             NodeFound::Unanswered => Reach::Unanswered(None),
         };
@@ -370,7 +419,7 @@ pub(super) fn fixture_commit(
     Commit {
         instance: focus.new_instance(),
         walked: walked.collect(),
-        focus: entry(focused),
+        focus: NewFocus::focus(entry(focused)),
         met: None,
         end: CrossingWalkEnd::Exhausted,
         held: focus.held().held,

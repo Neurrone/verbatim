@@ -77,6 +77,7 @@ impl Focus {
             held: _,
         } = commit;
         let Next(_bumped) = next;
+        let focus = focus.into_control();
         let level = self.level(&focus, &walked, met, end);
         let entered = walked
             .iter()

@@ -31,11 +31,11 @@ use verbatim_model::{Backend, Phrase};
 use verbatim_protocol::peer::UiaFocusTell;
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{completion, focus_of, of_msaa_event};
+use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{CoreRef, EventKind, ProcessKey, ProcessRun, Token};
 use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, NotRead, Unanswered};
-use verbatim_rule_types::FocusKind;
 
 #[cfg(test)]
 pub(crate) use record::EntryFields;
@@ -52,7 +52,7 @@ use super::event::{Event, EventElement};
 use super::events::{Ended, Refocused};
 use super::failure::GaveUp;
 use super::object::Control;
-use super::queue::last_focus::FoundBy;
+use super::queue::last_focus::{FoundBy, Started};
 use super::queue::{Entry, Running};
 use super::reducer::Decision;
 use super::started::{About, place_of_node};
@@ -66,6 +66,7 @@ pub(super) use candidate::Candidate;
 pub(in crate::machinery) use candidate::{
     Tests, Unforced, candidate, parents_of, unforced, window_api,
 };
+pub(in crate::machinery) use commit::NewFocus;
 use commit::{Commit, corrected};
 pub use finding::CaretFocus;
 use finding::NodeFound;
@@ -86,14 +87,17 @@ pub struct Job(Kind);
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Kind {
     Gain(Instance, Box<Event<EventElement>>),
-    /// The object of a foreground or a menu start, or the object with the focus, that
-    /// a path queued as NVDA queues `gainFocus` on an object it built: its node, read
-    /// with its ancestors at the job's turn, with the kind of the event it was chosen
-    /// from, `None` for the object with the focus.
-    Object(
+    /// The object of a foreground or a menu start, queued as NVDA queues `gainFocus`
+    /// on an object it built: its node, read with its ancestors at the job's turn.
+    Started(
+        Instance,
+        #[serde(with = "crate::machinery::saved::held")] MsaaNodeRef,
+        Started,
+    ),
+    /// The same of the object with the focus, which no event named.
+    WithFocus(
         Instance,
         #[serde(with = "crate::machinery::saved::held")] NodeRef,
-        Option<EventKind>,
     ),
     /// The same of an MSAA focus, with how it was found and the focus it may repeat,
     /// `None` when it repeats none.
@@ -152,17 +156,21 @@ impl Job {
         Self(Kind::Reattach(run))
     }
 
-    /// The focus job of the object of `node`, NVDA's object queued with
+    /// The focus job of the object `node` of the event `by`, NVDA's object queued with
     /// `gainFocus` (`IAccessibleHandler/__init__.py` 782): read with its
     /// ancestors at its turn, as `doPreGainFocus` reads them
-    /// (`eventHandler.py` 386). `event` is the kind of the event it was
-    /// chosen from, if one named it, and `instance` what it is queued as.
-    pub(in crate::machinery) const fn object(
+    /// (`eventHandler.py` 386). `instance` is what it is queued as.
+    pub(in crate::machinery) const fn started(
         instance: Instance,
-        node: NodeRef,
-        event: Option<EventKind>,
+        node: MsaaNodeRef,
+        by: Started,
     ) -> Self {
-        Self(Kind::Object(instance, node, event))
+        Self(Kind::Started(instance, node, by))
+    }
+
+    /// The same of the object with the focus, `node`.
+    pub(in crate::machinery) const fn with_focus(instance: Instance, node: NodeRef) -> Self {
+        Self(Kind::WithFocus(instance, node))
     }
 
     /// The same of the MSAA focus `node`, found as `from`, with `may_repeat` the focus
@@ -205,7 +213,9 @@ impl From<Job> for features::Job {
 impl Entry for Job {
     fn name(&self) -> &'static str {
         match self.0 {
-            Kind::Gain(..) | Kind::Object(..) | Kind::MsaaFocus(..) => "focus",
+            Kind::Gain(..) | Kind::Started(..) | Kind::WithFocus(..) | Kind::MsaaFocus(..) => {
+                "focus"
+            }
             Kind::Searched(_) => "focus search",
             Kind::Reattach(_) => "reattach",
             Kind::Initial => "initial focus",
@@ -217,10 +227,11 @@ impl Entry for Job {
     fn about(&self) -> About {
         match &self.0 {
             Kind::Gain(_, event) => About::event(event),
-            Kind::Object(_, node, event) => About {
-                event: *event,
-                place: place_of_node(node),
+            Kind::Started(_, node, by) => About {
+                event: Some(by.event()),
+                place: place_of_node(&node.clone().into()),
             },
+            Kind::WithFocus(_, node) => About::place(place_of_node(node)),
             Kind::MsaaFocus(_, node, from, _) => About {
                 event: match from {
                     FoundBy::Event | FoundBy::InPlace(_) => Some(EventKind::MsaaFocus),
@@ -241,16 +252,19 @@ impl Entry for Job {
                 let gained = gain_element(&mut cx, instance, *event).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
-            Kind::Object(instance, node, event) => Box::pin(async move {
-                let focus = ToCommit::Queued(node, drawn_from(event));
+            Kind::Started(instance, node, by) => Box::pin(async move {
+                let focus = ToCommit::Started(node, by);
+                let gained = read_and_commit(&mut cx, (instance, focus), None).await;
+                or_gave_up(&mut cx, instance, gained)
+            }),
+            Kind::WithFocus(instance, node) => Box::pin(async move {
+                let focus = ToCommit::Focus(node);
                 let gained = read_and_commit(&mut cx, (instance, focus), None).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
             Kind::MsaaFocus(instance, node, from, may_repeat) => Box::pin(async move {
                 let focus = match from {
-                    FoundBy::Event | FoundBy::AfterMenu => {
-                        ToCommit::Queued(node.into(), FocusKind::Focus)
-                    }
+                    FoundBy::Event | FoundBy::AfterMenu => ToCommit::Focus(node.into()),
                     FoundBy::InPlace(swapped) => ToCommit::InPlace(node, swapped),
                 };
                 let gained = read_and_commit(&mut cx, (instance, focus), may_repeat).await;
@@ -262,16 +276,6 @@ impl Entry for Job {
             Kind::Fake => Box::pin(with_focus::fake(cx)),
             Kind::Retake(after) => Box::pin(with_focus::retake(cx, after)),
         }
-    }
-}
-
-/// The kind of focus event that the rules judge an object drawn from `event` by: a
-/// focus, too, for the object with the focus, which no event named.
-fn drawn_from(event: Option<EventKind>) -> FocusKind {
-    match event {
-        Some(EventKind::Foreground) => FocusKind::Foreground,
-        Some(EventKind::MenuStart | EventKind::PopupStart) => FocusKind::MenuStart,
-        _ => FocusKind::Focus,
     }
 }
 
@@ -298,13 +302,15 @@ async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
         return Ok(());
     };
     let window = detached.control().window();
-    let asked = match api {
-        Backend::Uia => focus_of::<()>(),
+    let about = Thing::from(window);
+    let found = match api {
+        Backend::Uia => cx.ask_prepared(about, focus_of::<()>()).await,
         Backend::Msaa => {
-            of_msaa_event::<()>(with_focus::client(window.handle), Redirect::FocusChain)
+            let client = with_focus::client(window.handle);
+            let asked = of_msaa_event::<()>(client, Redirect::FocusChain);
+            cx.ask_prepared(about, asked).await.map(Found::from)
         }
     };
-    let found = cx.ask_prepared(Thing::from(window), asked).await;
     let Ok(found) = found else {
         return Ok(());
     };
@@ -426,14 +432,14 @@ async fn gain_element(
         // "Extensions").
         let commit = Commit {
             instance,
-            focus: Control::of(heard.element, cx),
+            focus: NewFocus::focus(Control::of(heard.element, cx)),
             walked,
             met,
             end,
             held: held.held,
         };
         let commit = corrected(cx, commit);
-        if commit_and_run(cx, FocusKind::Focus, node, commit).await == Ran::Stale {
+        if commit_and_run(cx, node, commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
             continue;

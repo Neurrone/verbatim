@@ -26,6 +26,7 @@ use super::focus::{self, Candidate, Tests, WhichControl};
 use super::gate::{self, Arrived, CameToFront};
 use super::kinds::{Kind, Teller};
 use super::pump::{Unsorted, Urgency};
+use super::queue::last_focus::MenuStart;
 use super::queue::last_focus::{CaretEvents, CaretTarget};
 use super::queue::{Arrival, Awaiting, Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
@@ -249,11 +250,8 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
     let Some(fake) = fake else {
         return;
     };
-    if matches!(
-        fake.heard.tell().event,
-        WinEvent::MenuStart | WinEvent::PopupStart
-    ) {
-        menu_start(cx, &fake, runs.valid, (teller, &mut runs.hung)).await;
+    if let Some(start) = MenuStart::of(fake.heard.tell().event) {
+        menu_start(cx, (start, &fake), runs.valid, (teller, &mut runs.hung)).await;
     } else if runs.valid {
         cx.with(false, |shared| {
             shared.fate(fake.heard.cause(), Decision::Skipped);
@@ -345,7 +343,7 @@ async fn caret_events(
     };
     let asked = of_msaa_event::<()>(own, Redirect::No);
     let object = cx.ask_prepared(Thing::from(&*window), asked).await?;
-    let does = CaretEvents::of_object(&object.node);
+    let does = CaretEvents::of_object(&object.node.into());
     cx.with(false, |shared| {
         shared.core.queue.last_focus.caret_judged(to, does);
     });
@@ -441,10 +439,7 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
             });
         }
     };
-    let Some(read) = reads.get(&ids.window) else {
-        return fate(Decision::Defect(Defect::AcceptanceMissed));
-    };
-    let arrived = match Arrived::win_event(heard.tell(), read) {
+    let arrived = match Arrived::win_event(heard.tell(), reads) {
         Ok(arrived) => arrived,
         Err(unread) => {
             in_front(unread.in_front());
@@ -531,7 +526,7 @@ async fn try_run(
         };
         let valid = match tried {
             Candidate::Valid(drawn) => {
-                let joining = drawn.joining(heard.tell().event.kind());
+                let joining = drawn.joining();
                 cx.with(true, |shared| shared.join_focus(joining, heard.cause()))
             }
             Candidate::Repeat => {
@@ -717,7 +712,7 @@ async fn other(
 // default.
 async fn menu_start(
     cx: &mut Cx,
-    Fake { heard: fake, seen }: &Fake,
+    (start, Fake { heard: fake, seen }): (MenuStart, &Fake),
     valid: bool,
     (teller, reported): (Teller, &mut BTreeSet<WindowHandle>),
 ) {
@@ -738,9 +733,9 @@ async fn menu_start(
     }
     let ids = fake.tell().ids;
     let told = (ids, &*seen.facts, seen.thing());
-    let ended = match focus::candidate(cx, told, &fake.rules(), Tests::MenuStart).await {
+    let ended = match focus::candidate(cx, told, &fake.rules(), Tests::MenuStart(start)).await {
         Candidate::Valid(drawn) => {
-            let joining = drawn.joining(fake.tell().event.kind());
+            let joining = drawn.joining();
             let joined = cx.with(true, |shared| shared.join_focus(joining, fake.cause()));
             joined.err()
         }

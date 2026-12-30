@@ -87,12 +87,21 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
         }
     };
     // The rules on a UI Automation focus are not judged here, nor its repeat.
-    let tried = match object.node {
-        NodeRef::Msaa(_) => tried(facts.as_deref(), &object),
-        NodeRef::Uia(_) | NodeRef::Window(_) => None,
-    };
-    let joining = match tried {
-        Some(tried) => {
+    let Found {
+        node,
+        window,
+        identity,
+        read,
+    } = object;
+    let joining = match node {
+        NodeRef::Msaa(node) => {
+            let object = Found {
+                node,
+                window,
+                identity,
+                read,
+            };
+            let tried = msaa_tried(facts.as_deref(), &object);
             let rules = in_force(&cx);
             let rounds = FocusRounds::of(&cx, &rules, tried, &object);
             let judged = match rounds.refused(&mut cx).await {
@@ -117,7 +126,10 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
                 }
             }
         }
-        None => Joining::unjudged(queued, object.node),
+        node @ (NodeRef::Uia(_) | NodeRef::Window(_)) => Joining::WithFocus {
+            object: queued,
+            node,
+        },
     };
     cx.join_focus(joining);
     Ok(())
@@ -265,16 +277,24 @@ fn tried<'a>(
     facts: Option<&'a WindowFacts>,
     object: &'a Found<CandidateRead>,
 ) -> Option<Tried<'a>> {
-    let window = facts.filter(|facts| facts.window.handle == object.window.handle);
-    let program = object.window.program.name();
     match object.node {
-        NodeRef::Uia(_) => Some(Tried::uia(window, program)),
-        NodeRef::Msaa(_) => {
-            let ids = object.identity.as_ref().and_then(Identity::event_ids);
-            Some(Tried::msaa(FocusKind::Focus, ids, window, program))
+        NodeRef::Uia(_) => {
+            let window = facts.filter(|facts| facts.window.handle == object.window.handle);
+            Some(Tried::uia(window, object.window.program.name()))
         }
+        NodeRef::Msaa(_) => Some(msaa_tried(facts, object)),
         NodeRef::Window(_) => None,
     }
+}
+
+/// The same of an MSAA object.
+fn msaa_tried<'a, N>(
+    facts: Option<&'a WindowFacts>,
+    object: &'a Found<CandidateRead, N>,
+) -> Tried<'a> {
+    let window = facts.filter(|facts| facts.window.handle == object.window.handle);
+    let ids = object.identity.as_ref().and_then(Identity::event_ids);
+    Tried::msaa(FocusKind::Focus, ids, window, object.window.program.name())
 }
 
 /// The object with the focus, what it is queued as and the facts of the window with the
@@ -345,14 +365,14 @@ async fn object_in(cx: &mut Cx, window: FocusWindowRead) -> WithFocus {
     };
     let handle = facts.window.handle;
     let root = facts.root.handle;
-    let asked = match api {
-        Backend::Uia => focus_of::<CandidateRead>(),
-        Backend::Msaa => of_msaa_event::<CandidateRead>(client(handle), Redirect::FocusChain),
+    let object = match api {
+        Backend::Uia => cx.ask_prepared(about, focus_of::<CandidateRead>()).await,
+        Backend::Msaa => {
+            let asked = of_msaa_event::<CandidateRead>(client(handle), Redirect::FocusChain);
+            cx.ask_prepared(about, asked).await.map(Found::from)
+        }
     };
-    let object = cx
-        .ask_prepared(about, asked)
-        .await
-        .map_err(NoObject::Unread)?;
+    let object = object.map_err(NoObject::Unread)?;
     let rules = in_force(cx);
     let caret = match api {
         Backend::Uia => {

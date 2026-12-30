@@ -14,7 +14,6 @@ use crate::machinery::reducer::Decision;
 use crate::machinery::rules::rounds::silenced;
 use crate::machinery::what::{Announce, Carried, Gained, On};
 use crate::objects::behaviours::{Behaviours, Judged};
-use verbatim_rule_types::FocusKind;
 
 /// Whether a commit ran, or was refused since the ancestry its walk was given
 /// was replaced, so that its walk starts again.
@@ -36,19 +35,14 @@ pub(super) enum Ran {
 /// while it is read a key is judged by the new focus.
 ///
 /// A rule may leave out the announcement of the focus itself, judged before the commit
-/// as an event of `kind`, on each try: then nothing is read for it. The logs name the
+/// on each try: then nothing is read for it. The logs name the
 /// rule once, as the focus is committed.
-pub(super) async fn commit_and_run(
-    cx: &mut Cx,
-    kind: FocusKind,
-    found: NodeFound,
-    commit: Commit,
-) -> Ran {
+pub(super) async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit) -> Ran {
     let node = match &found {
         NodeFound::Node(node) => Some(node.clone()),
         NodeFound::Unfound | NodeFound::Unanswered | NodeFound::ReaderEnded => None,
     };
-    let silenced = silenced(cx, kind, (&commit.focus, node)).await;
+    let silenced = silenced(cx, &commit.focus, node).await;
     let is_silent = silenced.is_some();
     let cells = Cells::of(&commit);
     let committed = cx.with_turn(true, |shared, turn| {

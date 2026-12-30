@@ -6,7 +6,7 @@ use verbatim_model::objects::{ElementKey, EventIds, HeldIds, MsaaIds, RuntimeId,
 use verbatim_model::property::{PropertyId, PropertyValue};
 
 use super::{Named, answer_to, name};
-use crate::peer::batch::{Done, Malformed, StepOutcome};
+use crate::peer::batch::{Done, Malformed, Redirect, StepOutcome};
 use crate::peer::fixtures::{focus_subject, msaa_node, node, node_read, request, result, sent};
 use crate::peer::set::{PropertySet, property_set, props};
 use crate::peer::*;
@@ -85,6 +85,29 @@ fn ia2_identity(window: u64, child: Option<i32>, id: PropertyRead) -> Option<Ide
     let ask = step::Read::<Named>::of(focus_subject::<NodeRef>()).with_node();
     let answer = result(request(3), StepOutcome::Done(Done::Read(read)));
     answer_to(ask, answer).unwrap().unwrap().identity
+}
+
+/// An MSAA event's object is answered as MSAA's own, and an answer that holds an element
+/// is not taken for one.
+#[test]
+fn an_msaa_events_object_is_msaas() {
+    let answered = |node: ReaderNodeRef| {
+        let id = match &node {
+            ReaderNodeRef::Msaa(_) => address(None),
+            ReaderNodeRef::Uia(_) | ReaderNodeRef::Window(_) => PropertyRead {
+                id: PropertyId::RuntimeId,
+                value: Ok(None),
+            },
+        };
+        let read = Done::Read(read_of(node, &[id]));
+        let event = batch::Subject::<MsaaNodeRef>::event(msaa(0), Redirect::No);
+        let asked = step::ReadMsaaNode::<Named>::of(event);
+        answer_to(asked, result(request(3), StepOutcome::Done(read)))
+    };
+    let object = answered(msaa_node(7, 1)).unwrap().unwrap();
+    assert!(matches!(object.node, MsaaNodeRef::Plain(_)));
+    let element = answered(ReaderNodeRef::Uia(sent(7, 1)));
+    assert!(matches!(element, Err(Malformed::Kind)), "{element:?}");
 }
 
 /// NVDA's `_isEqual` (`NVDAObjects/IAccessible/__init__.py` 905 to 928): the

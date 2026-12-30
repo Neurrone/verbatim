@@ -16,7 +16,8 @@ use super::reference::{CoreRef, Holding, MsaaNodeRef, PlainWindow, Token, UiaNod
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
 use super::step::{
-    Ancestors, CrossingWalkAnswer, Found, GivesNodes, Heard, If, PathAnswer, PathFrom, Read, Step,
+    Ancestors, CrossingWalkAnswer, Found, GivesNodes, Heard, If, PathAnswer, PathFrom, Read,
+    ReadMsaaNode, Step,
 };
 use super::subject::{Earlier, Subject, SubjectSeal};
 use super::walk::{RawPath, Relation, StepMove, UpBy, WalkStop};
@@ -499,10 +500,8 @@ pub fn completion<S: PropertySet, A: PropertySet>(
 pub fn of_msaa_event<S: PropertySet>(
     ids: MsaaIds,
     redirect: Redirect,
-) -> Prepared<Found<S>, NotRead> {
-    Read::<S>::of(Subject::<MsaaNodeRef>::event(ids, redirect))
-        .with_node()
-        .prepare()
+) -> Prepared<Found<S, MsaaNodeRef>, NotRead> {
+    ReadMsaaNode::<S>::of(Subject::<MsaaNodeRef>::event(ids, redirect)).prepare()
 }
 
 /// The read of `window` as NVDA's plain `Window`, with its node and no walk, by
