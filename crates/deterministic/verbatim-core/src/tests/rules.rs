@@ -539,7 +539,7 @@ fn swapping(rules: &[(&str, &str)]) -> (Rig, RulesGeneration) {
 }
 
 /// `read` with `value` as what `id` answered.
-fn telling(mut read: NodeRead, id: PropertyId, value: PropertyValue) -> NodeRead {
+pub(super) fn telling(mut read: NodeRead, id: PropertyId, value: PropertyValue) -> NodeRead {
     let told = read.values.0.iter_mut().find(|each| each.id == id);
     *told.expect("a property the read asks") = inputs::has(id, value);
     read

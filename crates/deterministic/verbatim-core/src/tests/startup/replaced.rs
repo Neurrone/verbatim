@@ -14,6 +14,7 @@ use verbatim_protocol::peer::{EventKind, Outcome, RequestNumber, fixtures};
 use super::super::APP;
 use super::super::events::property_now;
 use super::super::rig::{Did, Rig};
+use super::super::rules::telling;
 use super::super::{drain, inputs, msaa};
 use super::{
     FOCUS_READ, READS, answered, draws, plain_candidate, plain_read, program, started, told,
@@ -603,8 +604,17 @@ fn the_control_behind_an_open_menu_is_not_said() {
             msaa::answers(&mut rig, candidate),
             ["ask 40 Read Ancestors"]
         );
-        let said = ["work FocusWindow(Foreground)", "stop all speech", "say c30"];
-        assert_eq!(drain::answers_object(&mut rig, 30, menu), said);
+        let named = if role == Role::Menu {
+            "say c30 Menu"
+        } else {
+            "say c30"
+        };
+        let said = ["work FocusWindow(Foreground)", "stop all speech", named];
+        let of_role = PropertyValue::Role(role);
+        let read = telling(msaa::object(30, menu, true), PropertyId::Role, of_role);
+        let above = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+        let read = vec![inputs::committed_read(read), above];
+        assert_eq!(msaa::answers(&mut rig, read), said);
         relaunched(&mut rig);
         rig.listening_asking(["ask 40 Read"]);
         rig.decided();

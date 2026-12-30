@@ -1,7 +1,7 @@
 //! A focus that a rule gives to another control: what is read, said and compared then.
 
 use super::super::dialogs::one_text;
-use super::super::{AppOutpost, OTHER};
+use super::super::{AppOutpost, OTHER, startup};
 use super::object::{bare, children, failed, near, of_focus, path, paused, read_again_by, tried};
 use super::turn::{heard_by, moves, of_app};
 use super::*;
@@ -221,6 +221,48 @@ fn an_element_that_gets_a_windows_focus_is_asked_whether_it_fills_a_window() {
             let logged = rig.decided().concat();
             assert_eq!(logged.contains("by test silentd"), !is_said, "{logged}");
         }
+    }
+}
+
+/// Whether the focus is in an open menu, as a new listener has it read again, is told of
+/// the control that got the focus, and not of the one that reported it: one in a menu is
+/// asked whether it is selected still, and for any other the control with the focus is.
+#[test]
+fn an_open_menu_is_told_of_the_control_that_got_the_focus() {
+    let next = ("redirect-focus next", "role = [\"list\", \"menu\"]");
+    for (kind, reporter, target, asks) in [
+        (
+            EventKind::MsaaFocus,
+            Role::List,
+            Role::MenuItem,
+            "ask 40 Read",
+        ),
+        (
+            EventKind::MenuStart,
+            Role::Menu,
+            Role::ListItem,
+            startup::READS,
+        ),
+    ] {
+        let (mut rig, _) = moves(kind, reporter, &[next]);
+        let there = path(Some(bare(near(30, 30, &[]))));
+        let did = rig.answer(APP, inputs::answered([there])).all();
+        assert_eq!(did, READ_TARGET, "{reporter:?}");
+        let item = msaa::object(30, msaa::client(30), true);
+        let item = telling(of_app(item), PropertyId::Role, PropertyValue::Role(target));
+        let read = inputs::committed_read(called(item, "Red"));
+        let above = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+        let read = [read, above].map(StepOutcome::Done);
+        let did = rig.answer(APP, inputs::answered(read)).all().concat();
+        assert!(did.contains("say Red"), "{did}");
+        rig.step(Input::PipeEnded(rig.generation(Peer::Listener)))
+            .all();
+        rig.pass(std::time::Duration::ZERO).all();
+        rig.listening_asking([asks]);
+        assert!(
+            rig.decided()
+                .contains(&"by test nextd: redirected".to_owned())
+        );
     }
 }
 

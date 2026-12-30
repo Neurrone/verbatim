@@ -47,6 +47,12 @@ impl MenuItem {
     }
 }
 
+/// Whether `control` was read as an MSAA menu or menu item.
+pub(super) fn is_in_menu(control: &Control) -> bool {
+    let role = control.read.role().or_empty();
+    is_msaa(control) && matches!(role, Some(Role::Menu | Role::MenuItem))
+}
+
 /// Whether `control` was read as an MSAA object.
 fn is_msaa(control: &Control) -> bool {
     let identity = control.identity.as_ref();

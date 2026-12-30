@@ -15,6 +15,7 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{Identity, NodeRef, NotRead};
 use verbatim_rule_types::FocusKind;
 
+use super::subject::is_in_menu;
 use super::{Job, MsaaFocus, RetakenAfter, Thing, Unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
@@ -221,11 +222,15 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
 /// Whether the committed focus is an MSAA menu still open or its selected item.
 /// Windows gives a menu no window's focus, so the object with the focus is then
 /// the control behind it. A closed menu's window is gone, and its object says
-/// that it is invisible; an item says that it is focused only while selected.
+/// that it is invisible; an item says that it is focused only while selected. The
+/// control asked is the one that has the focus, also where another reported it.
 async fn in_open_menu(cx: &mut Cx) -> bool {
     let menu = cx.with(false, |shared| {
-        let menu = shared.core.queue.last_focus.is_menu();
-        menu.then(|| shared.core.focus.node()).flatten()
+        let focus = &shared.core.focus;
+        focus
+            .focused()
+            .filter(|focused| is_in_menu(focused))
+            .and_then(|_| focus.node())
     });
     let Some(menu) = menu else {
         return false;
