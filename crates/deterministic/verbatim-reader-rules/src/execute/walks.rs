@@ -239,7 +239,7 @@ impl<P: Apis> Segment<'_, P> {
             stop,
             reads,
         } = walk;
-        let reads = WalkReads::new(reads.clone(), &stop.at);
+        let reads = WalkReads::new(reads.clone(), &stop.at).going_up(*up);
         let cache = if *include_start {
             &reads.cache[..]
         } else {

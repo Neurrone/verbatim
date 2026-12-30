@@ -1,9 +1,10 @@
 //! `step Ancestors` through MSAA: the walk up from a node of
 //! mockapp's fixture.
 
-use verbatim_model::Role;
-use verbatim_model::property::PropertyValue;
-use verbatim_protocol::peer::walk::UpBy;
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, State};
+use verbatim_protocol::peer::batch::{BatchStep, ReadSet};
+use verbatim_protocol::peer::walk::{Ancestors, NodeReads, UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use crate::common::{
@@ -64,6 +65,7 @@ fn value() {
     assert_eq!(walked(&app), (window_above(), end));
     drop(app);
     answers_past_the_edge();
+    says_focus_past_the_edge();
 }
 
 /// What is above mockapp's window once it is in Windows' own `STATIC`, which
@@ -103,6 +105,36 @@ fn answers_past_the_edge() {
         assert_eq!(walked(UpBy::ParentPastEdge), (expected, end), "{api:?}");
         reader.release(&mut kept);
     }
+}
+
+/// The other program's window says past the edge that it has the keyboard focus
+/// while it has it, and not once this program's own window inside it has: the two
+/// threads share their focus, as Windows has a window and those in it do.
+fn says_focus_past_the_edge() {
+    let mut app = MockApp::start(Api::Msaa);
+    let mut host = MockApp::start_beside(&app);
+    place_under(isize::from(app.window()), isize::from(host.window()));
+    let host_is_focused = |app: &MockApp| {
+        let outcome = answer(app, Child::Notes, |start| {
+            let step = Ancestors::Raw {
+                start: start.into(),
+                up: UpBy::ParentPastEdge,
+                include_start: false,
+                stop: WalkStop::default(),
+                reads: NodeReads::always(ReadSet::of(&[PropertyId::States])),
+            };
+            BatchStep { step, when: None }.into()
+        });
+        let (nodes, _) = ancestry(&outcome);
+        match nodes.last().map(Vec::as_slice) {
+            Some([Some(PropertyValue::States(states))]) => states.contains(State::Focused),
+            other => panic!("no states of the host: {other:?}"),
+        }
+    };
+    host.focus(host.window());
+    assert!(host_is_focused(&app), "the host has the focus");
+    app.focus(app.window());
+    assert!(!host_is_focused(&app), "the window inside it has the focus");
 }
 
 /// A walk from a node gone where it stands goes on from the window above its

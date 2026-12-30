@@ -329,7 +329,17 @@ pub enum UpBy {
     /// where the others end at the edge: each window there is answered as NVDA's
     /// plain `Window`, from what Windows holds of it, with no call into the program
     /// that shows it. UI Automation may ask that program itself for the parent of an
-    /// element below the edge. Core asks for this walk nowhere yet.
+    /// element below the edge. A plain window's states say in this walk alone
+    /// whether it has the keyboard focus on its own thread, as the window's object
+    /// would, which this walk does not ask.
+    ///
+    /// It does not always reach the top: one that starts at or meets a hung window
+    /// below the edge ends
+    /// [`PlainFrom`](super::walk_answers::CrossingWalkEnd::PlainFrom) it, and a step
+    /// up that has no answer ends it
+    /// [`ParentFailed`](super::walk_answers::CrossingWalkEnd::ParentFailed). Both
+    /// mean that what is above cannot be read, not that there is no such ancestor.
+    /// Core asks for this walk nowhere yet.
     ParentPastEdge,
 }
 

@@ -12,19 +12,19 @@ use crate::values::uia;
 use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{Backend, Pid, Role, WindowHandle};
+use verbatim_model::{Backend, Pid, Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::batch::{
     BatchStep, Done, Op, ReadSet, Redirect, StepOutcome, Subject, Verdict,
 };
 use verbatim_protocol::peer::fixtures::{focus_subject, raw_window};
-use verbatim_protocol::peer::walk::{Ancestors, Steps, UpBy, WalkStop};
+use verbatim_protocol::peer::walk::{Ancestors, NodeReads, Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::{
     ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd as WalkEnd,
 };
 use verbatim_protocol::peer::{
-    AppName, CoreRef, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, ServedBy, Time,
-    UiaNode,
+    AppName, CoreRef, Matcher, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, ServedBy,
+    Time, UiaNode,
 };
 use verbatim_test_log::{kinds, logged};
 use verbatim_windows_calls::api::msaa::numbers::role;
@@ -580,6 +580,49 @@ fn a_walk_past_the_edge_answers_the_windows_above_with_no_call() {
         matches!(served[..], [ServedBy::Plain, ServedBy::Plain]),
         "{served:?}"
     );
+}
+
+/// The windows past the edge say which of them has the keyboard focus on its own
+/// thread, by a call to Windows, also where a matcher alone reads their states.
+#[test]
+fn a_walk_past_the_edge_says_which_window_is_focused() {
+    let always = NodeReads::always(ReadSet::of(&[PropertyId::States]));
+    let when = NodeReads {
+        always: ReadSet::new(),
+        when: vec![(
+            Matcher::HasState(State::Focused),
+            ReadSet::of(&[PropertyId::States]),
+        )],
+    };
+    let focused = Some(PropertyValue::States(StateSet::new().with(State::Focused)));
+    let none = Some(PropertyValue::States(StateSet::new()));
+    for (reads, expected) in [
+        (always, [vec![focused.clone()], vec![none]]),
+        (when, [vec![focused], Vec::new()]),
+    ] {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        let set = [PropertyId::States];
+        let cache = crate::values::cache_for(&ReadSet::of(&set).of_uia());
+        let start = below(script, &[], (&[NATIVE_WINDOW], &cache));
+        script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
+        script.ancestor(WindowHandle::of::<34>(), Ancestor::Parent, Some(HOST));
+        host(script);
+        plain_above(script, (HOST, "Host", REUSER), "Search", FRAME);
+        plain_above(script, (FRAME, "Frame", REUSER), "Outer", DESKTOP);
+        let thread = facts("Host", REUSER).expect("facts").thread;
+        script.thread_focus(thread, Some(HOST));
+        let mut step = past_edge(start, &[]);
+        let Op::Ancestors(walk) = &mut step else {
+            unreachable!("a walk up");
+        };
+        let Ancestors::Raw { reads: asked, .. } = &mut walk.step;
+        *asked = reads;
+        let outcomes = reader.ask(vec![step]);
+        let walked = walked(&outcomes);
+        let states: Vec<_> = above(walked).into_iter().map(|(_, read)| read).collect();
+        assert_eq!(states, expected);
+    }
 }
 
 /// A window that is a top-level one to Windows, whose element UI Automation places in

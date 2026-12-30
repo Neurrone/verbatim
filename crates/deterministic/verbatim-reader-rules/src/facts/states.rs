@@ -142,7 +142,8 @@ impl OfObject for props::States {
     }
 }
 
-/// Invisible and unavailable from the window's style.
+/// Invisible and unavailable from the window's style, and focused in the one walk
+/// that asks for it ([`Plain::says_it_is_focused`]).
 impl OfPlain for props::States {
     fn read<P: Apis>(from: &mut Plain<'_, P>) -> Call<Option<StateSet>> {
         let mut states = StateSet::new();
@@ -159,6 +160,9 @@ impl OfPlain for props::States {
         };
         if multiline {
             states.insert(State::Multiline);
+        }
+        if from.says_it_is_focused()? {
+            states.insert(State::Focused);
         }
         Ok(Some(states))
     }

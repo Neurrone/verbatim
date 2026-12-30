@@ -23,7 +23,7 @@ use verbatim_log::Category;
 use verbatim_model::objects::{CHILDID_SELF, ElementKey, HeldIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
-use verbatim_model::{Rect, WindowHandle};
+use verbatim_model::{Rect, ThreadId, WindowHandle};
 use verbatim_protocol::peer::{
     AppFailure, CachedId, CommonProperty, Ia2Property, MsaaProperty, NodeRef, PropertyRead,
     PropertyReads, ReadSet, UiaProperty,
@@ -194,7 +194,7 @@ pub(crate) fn read_among<P: Apis>(
 pub fn read_plain<P: Apis>(
     platform: &mut Platform<P>,
     window: WindowHandle,
-    facts: &PlainFacts,
+    (facts, says_focus): (&PlainFacts, SaysFocus),
     set: impl IntoIterator<Item = CommonProperty>,
 ) -> Call<PropertyReads> {
     // One reader for the whole set, so that its edit field is read once.
@@ -202,6 +202,7 @@ pub fn read_plain<P: Apis>(
         platform,
         window,
         facts,
+        says_focus,
         field: None,
     };
     let read = answers(set.into_iter().map(|p| (p.id(), p)), |property| {
@@ -223,12 +224,37 @@ pub(crate) struct Plain<'a, P: Apis> {
     pub(crate) window: WindowHandle,
     /// What the window's style and text say.
     pub(crate) facts: &'a PlainFacts,
+    says_focus: SaysFocus,
     /// The edit field it is, once read: its role and its states are both judged
     /// from it.
     field: Option<PlainField>,
 }
 
+/// Whether a plain window's states say that it has the keyboard focus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SaysFocus {
+    /// They do not, as NVDA's plain `Window`'s do not (`NVDAObjects/window/__init__.py`
+    /// 299 to 306): the read of a hung focus, and every walk but the one below.
+    #[default]
+    No,
+    /// They do, in a walk past the edge of a program, where NVDA has the window's
+    /// own object, which says so, and the walk asks that program nothing.
+    Yes,
+}
+
 impl<P: Apis> Plain<'_, P> {
+    /// Whether its states are to say that it has the keyboard focus, and it has it
+    /// on its own thread: a window gone has none. No call into the application.
+    pub(crate) fn says_it_is_focused(&mut self) -> Call<bool> {
+        if self.says_focus == SaysFocus::No {
+            return Ok(false);
+        }
+        match self.platform.seen_window(self.window)? {
+            Some(seen) => has_focus(self.platform, self.window, seen.now.thread),
+            None => Ok(false),
+        }
+    }
+
     /// The edit field it is to NVDA, if one.
     pub(crate) fn field(&mut self) -> Call<PlainField> {
         if let Some(field) = self.field {
@@ -579,6 +605,17 @@ fn class_above<P: Windows>(
     Ok(above.map(|above| above.raw.class.into_text()))
 }
 
+/// Whether `window` has the keyboard focus on `thread`, its own.
+fn has_focus<P: Apis>(
+    platform: &mut Platform<P>,
+    window: WindowHandle,
+    thread: ThreadId,
+) -> Call<bool> {
+    let focus = thread_focus(platform.api(), Some(thread));
+    let focus = focus.map_err(|miss| CallError::Missed(miss.into()))?;
+    Ok(focus == Some(window))
+}
+
 /// `fact` of `window`, read from the window alone.
 fn read_window<P: Apis>(
     platform: &mut Platform<P>,
@@ -613,9 +650,8 @@ fn read_window<P: Apis>(
         // Core refuses a focus that is not in front anyway.
         WindowRead::Focused => {
             let thread = facts(platform, window)?.thread;
-            let focus = thread_focus(platform.api(), Some(thread))
-                .map_err(|miss| CallError::Missed(miss.into()))?;
-            Some(PropertyValue::Flag(focus == Some(window)))
+            let focused = has_focus(platform, window, thread)?;
+            Some(PropertyValue::Flag(focused))
         }
         // A window gone has no probe, and fails the read.
         WindowRead::Provider => {

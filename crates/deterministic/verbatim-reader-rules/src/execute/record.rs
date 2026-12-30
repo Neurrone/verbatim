@@ -6,7 +6,7 @@
 //! two nodes in it.
 
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_protocol::peer::walk::NodeReads;
+use verbatim_protocol::peer::walk::{NodeReads, UpBy};
 use verbatim_protocol::peer::{AppFailure, Matcher, NodeApi, NodeRef, PropertyReads, ReadSet};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -14,7 +14,7 @@ use super::Answered;
 use crate::arena;
 use crate::node::Taken;
 use crate::platform::{Apis, Call, Platform};
-use crate::values::{self, Source, WindowsMet, cache_for};
+use crate::values::{self, SaysFocus, Source, WindowsMet, cache_for};
 
 /// What a walk reads of each node, with the UI Automation cache that a hop
 /// asks for it.
@@ -24,6 +24,8 @@ pub(crate) struct WalkReads {
     /// Every property that may be read of an element, since one not cached
     /// cannot be.
     pub(crate) cache: Vec<UiaPropertyId>,
+    /// Whether the states of a plain window say that it has the focus.
+    says_focus: SaysFocus,
 }
 
 impl WalkReads {
@@ -42,7 +44,17 @@ impl WalkReads {
         Self {
             cache: cache_for(&all.of_uia()),
             reads,
+            says_focus: SaysFocus::No,
         }
+    }
+
+    /// The same, for a walk up by `up`.
+    pub(crate) fn going_up(self, up: UpBy) -> Self {
+        let says_focus = match up {
+            UpBy::Parent | UpBy::Container => SaysFocus::No,
+            UpBy::ParentPastEdge => SaysFocus::Yes,
+        };
+        Self { says_focus, ..self }
     }
 
     /// What is read of every node.
@@ -55,6 +67,7 @@ impl WalkReads {
 #[derive(Debug)]
 pub(crate) struct Record {
     api: NodeApi,
+    says_focus: SaysFocus,
     /// Each property read so far, once.
     values: PropertyReads,
 }
@@ -67,19 +80,21 @@ impl Record {
         reads: &WalkReads,
         met: &mut WindowsMet,
     ) -> Call<Self> {
+        let says_focus = reads.says_focus;
         Ok(Self {
             api: match node {
                 Taken::Node(node) => arena::api(node),
                 Taken::Plain(..) => NodeApi::Window,
             },
-            values: Self::values(platform, node, &reads.reads.always, met)?,
+            says_focus,
+            values: Self::values(platform, (node, says_focus), &reads.reads.always, met)?,
         })
     }
 
     /// `set` read of `node`, a plain window's from its facts.
     fn values<P: Apis>(
         platform: &mut Platform<P>,
-        node: &Taken<P>,
+        (node, says_focus): (&Taken<P>, SaysFocus),
         set: &ReadSet<NodeRef>,
         met: &mut WindowsMet,
     ) -> Call<PropertyReads> {
@@ -89,7 +104,7 @@ impl Record {
                 values::read_among(platform, node.window.handle, source, met)
             }
             Taken::Plain(window, facts) => {
-                values::read_plain(platform, window.handle, facts, set.commons())
+                values::read_plain(platform, window.handle, (facts, says_focus), set.commons())
             }
         }
     }
@@ -106,7 +121,7 @@ impl Record {
         missing.retain(|id| self.values.answer(*id).is_none());
         if !missing.is_empty() {
             let missing = ReadSet::of(&missing);
-            let read = Self::values(platform, node, &missing, met)?;
+            let read = Self::values(platform, (node, self.says_focus), &missing, met)?;
             self.values.0.extend(read.0);
         }
         Ok(())

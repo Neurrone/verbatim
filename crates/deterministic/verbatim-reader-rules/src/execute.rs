@@ -57,7 +57,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::edit::EditRead;
 use crate::text::Miss;
-use crate::values::{self, Object, Source, WindowSet, cache_for};
+use crate::values::{self, Object, SaysFocus, Source, WindowSet, cache_for};
 
 /// What an element is fetched with when its step reads nothing of it: the
 /// window it is, which places it.
@@ -820,7 +820,12 @@ impl<P: Apis> Segment<'_, P> {
                         PlainRead::Gone => PlainFacts::GONE,
                     },
                 };
-                let values = values::read_plain(platform, window.handle, &facts, set.commons())?;
+                let values = values::read_plain(
+                    platform,
+                    window.handle,
+                    (&facts, SaysFocus::No),
+                    set.commons(),
+                )?;
                 return Ok(self.read_plain(window, values, found));
             }
             Reached::Fetched(node) => return self.read_cached(platform, node, set, found),
