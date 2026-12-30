@@ -45,6 +45,11 @@ pub(super) async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit
     let silenced = silenced(cx, &commit.focus, node).await;
     let is_silent = silenced.is_some();
     let cells = Cells::of(&commit);
+    let cells = if is_silent {
+        cells.above_focus()
+    } else {
+        cells
+    };
     let committed = cx.with_turn(true, |shared, turn| {
         let trace = turn.borrow().trace();
         shared.commit_focus(trace, found, commit)

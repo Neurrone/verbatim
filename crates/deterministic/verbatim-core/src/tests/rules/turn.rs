@@ -6,7 +6,7 @@ use super::*;
 use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::sim::Key;
 use crate::{Goes, Input};
-use verbatim_model::GestureId;
+use verbatim_model::{CellPosition, GestureId};
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
@@ -559,6 +559,11 @@ fn a_silent_dialogs_text_is_not_read() {
 /// The application's control 1, silent where it matches `on`, read as the focus by the
 /// listener: its node is asked for next.
 fn heard(on: &str) -> Rig {
+    heard_as(on, inputs::control(1, 1), Vec::new())
+}
+
+/// The same, control 1 read as `read` below the controls `above`.
+fn heard_as(on: &str, read: NodeRead, above: Vec<NodeRead>) -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
     let on = format!("backend = \"uia\"\n[event-rules.match]\nkind = \"focus\"\n{on}");
     begin_module(
@@ -566,14 +571,43 @@ fn heard(on: &str) -> Rig {
         ruled("[\"app40\"]", &[("silent", &on)], Origin::BuiltIn),
     );
     inputs::focuses(&mut rig, 1, 1).all();
-    let focus = inputs::committed_read(of_app(inputs::control(1, 1)));
-    let steps = [
-        focus,
-        inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
-    ];
+    let focus = inputs::committed_read(of_app(read));
+    let steps = [focus, inputs::walk(above, ReaderCrossingWalkEnd::Exhausted)];
     let heard = inputs::answered(steps.map(StepOutcome::Done));
     assert_eq!(rig.answer(Peer::Listener, heard), [READ]);
     rig
+}
+
+/// The headers of a silent cell are not asked for, of which nothing is said, but those
+/// of the cell entered above it are.
+#[test]
+fn a_silent_cells_headers_are_not_read() {
+    let place = PropertyValue::Cell(CellPosition { row: 2, column: 3 });
+    let cell = |number| {
+        let cell = [inputs::has(PropertyId::Cell, place.clone())];
+        identified(number, 1, inputs::control_of(number, cell))
+    };
+    for (on, above, asks) in [
+        ("role = \"unknown\"", vec![], None),
+        ("role = \"button\"", vec![], Some("ask 40 Read")),
+        (
+            "role = \"unknown\"",
+            vec![cell(2)],
+            Some("ask 40 Ancestors"),
+        ),
+        (
+            "role = \"button\"",
+            vec![cell(2)],
+            Some("ask 40 Read Ancestors"),
+        ),
+    ] {
+        let mut rig = heard_as(on, cell(1), above);
+        let did = inputs::finds(&mut rig, 1, 1).all();
+        let asked = did.iter().skip_while(|line| *line != "stop all speech");
+        let asked: Vec<_> = asked.filter(|line| line.starts_with("ask ")).collect();
+        assert_eq!(asked, Vec::from_iter(asks), "{on}");
+        rig.decided();
+    }
 }
 
 /// Nothing was said of a silent focus, so the first change of its name says the name,

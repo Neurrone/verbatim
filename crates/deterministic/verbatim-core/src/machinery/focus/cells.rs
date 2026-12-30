@@ -40,6 +40,14 @@ impl Cells {
         }
     }
 
+    /// Those entered above the focus alone, where nothing is said of the focus.
+    pub(super) const fn above_focus(self) -> Self {
+        Self {
+            focus: false,
+            entered: self.entered,
+        }
+    }
+
     /// Reads them, and when `counted` how many are selected beside the focus, by one
     /// request about the committed focus's node, before anything is said of the
     /// commit, where NVDA reads them as it says each (`speech/speech.py` 797 to 816);

@@ -70,6 +70,33 @@ event = "refuse"
     assert_eq!(["destroy", "hide", "any"].map(is_good), [false, true, true]);
 }
 
+/// A rule that leaves out a menu start's announcement loads for MSAA's, which alone
+/// becomes the focus, and is refused as its file is loaded for UI Automation's, so for
+/// both too.
+#[test]
+fn a_silence_of_a_menu_start_is_msaas_alone() {
+    let loads = |backend: &str| {
+        let text = format!(
+            r#"
+applications = "any"
+[[event-rules]]
+id = "a"
+{backend}
+[event-rules.match]
+kind = "menu-start"
+window-class = "Grid"
+role = "menu"
+[event-rules.action]
+event = "silent"
+"#
+        );
+        let supported = crate::Core::supported();
+        verbatim_extension_rules::load(&text, Origin::BuiltIn, &supported).is_ok()
+    };
+    let all = ["", "backend = \"msaa\"", "backend = \"uia\""].map(loads);
+    assert_eq!(all, [false, true, false]);
+}
+
 /// Each generation is numbered one after the last, and an older one stays
 /// until no listener can name it.
 #[test]
