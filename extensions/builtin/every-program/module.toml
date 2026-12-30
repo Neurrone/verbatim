@@ -540,3 +540,101 @@ window-class = "ConsoleWindowClass"
 automation-id = "Text Area"
 [control-rules.action]
 clear = "name"
+
+# IAccessible/delphi.py 28. Hear: "dialog" and its text.
+# Unverified: no Delphi program is installed where this was written.
+[[control-rules]]
+id = "delphi-dialogs"
+backend = "msaa"
+[control-rules.match]
+raw-window-class = ["TWizardForm", "TFormOptions", "TMessageForm"]
+role = "pane"
+[control-rules.action]
+set.role = "dialog"
+add-behaviours = "dialog"
+
+# IAccessible/delphi.py 28; map entry TFormOptions with a window role, the window's frame. Hear: "dialog" for the frame in object navigation
+# only. An event for the window is taken as one for its content, and Core knows a frame by its raw role, so the dialog is not
+# announced twice.
+# Unverified: no Delphi program is installed where this was written.
+[[control-rules]]
+id = "delphi-options-window"
+backend = "msaa"
+[control-rules.match]
+raw-window-class = "TFormOptions"
+role = "window"
+[control-rules.action]
+set.role = "dialog"
+add-behaviours = "dialog"
+
+# IAccessible/delphi.py 32. Hear: "property page" and its text.
+# Unverified: no Delphi program is installed where this was written.
+[[control-rules]]
+id = "delphi-tab-sheet"
+backend = "msaa"
+[control-rules.match]
+raw-window-class = "TTabSheet"
+role = "pane"
+[control-rules.action]
+set.role = "property-page"
+add-behaviours = "dialog"
+
+# IAccessible/msOffice.py 217 to 218; its map entry also makes it a dialog, whose value NVDA drops. Hear: not every text on the page.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "netui-page-has-no-description"
+backend = "msaa"
+[control-rules.match]
+window-class = "NetUIHWND"
+role = "property-page"
+[control-rules.action]
+clear = ["description", "value"]
+remove-behaviours = "dialog"
+
+# IAccessible/__init__.py 2373. Hear: "dialog" and its text.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "nui-dialog"
+backend = "msaa"
+[control-rules.match]
+window-class = "NUIDialog"
+role = "pane"
+[control-rules.action]
+set.role = "dialog"
+add-behaviours = "dialog"
+
+# IAccessible/ia2Web.py 526 to 533. Hear: the name of a dialog or tab panel on a page, not all the text in it.
+# Unverified: not tried in a browser yet.
+[[control-rules]]
+id = "aria-dialog-has-no-text"
+backend = "msaa"
+[control-rules.match]
+window-class.prefix = ["Mozilla", "Chrome_"]
+role = ["dialog", "property-page"]
+attributes.xml-roles.has-word = ["dialog", "tabpanel"]
+[control-rules.action]
+remove-behaviours = "dialog"
+
+# IAccessible/ia2Web.py 487. Hear: "block quote".
+# Unverified: not tried in a browser yet.
+[[control-rules]]
+id = "web-block-quote"
+backend = "msaa"
+[control-rules.match]
+window-class.prefix = ["Mozilla", "Chrome_"]
+role = "section"
+attributes.tag = "blockquote"
+[control-rules.action]
+set.role = "block-quote"
+
+# IAccessible/chromium.py 197. Hear: "figure", not "grouping". NVDA takes the tag in any case of letters; only a mixed "Figure" is missed.
+# Unverified: not tried in a browser yet.
+[[control-rules]]
+id = "chromium-figure"
+backend = "msaa"
+[control-rules.match]
+window-class.prefix = "Chrome_"
+role = "group"
+attributes.tag = ["figure", "FIGURE"]
+[control-rules.action]
+set.role = "figure"

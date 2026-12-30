@@ -174,41 +174,6 @@ role = "pane"
 [file.control-rules.action]
 set.role = "group"
 
-# delphi.py 28. Hear: "dialog" and its text.
-[[file.control-rules]]
-id = "delphi-dialogs"
-backend = "msaa"
-[file.control-rules.match]
-raw-window-class = ["TWizardForm", "TFormOptions", "TMessageForm"]
-role = "pane"
-[file.control-rules.action]
-set.role = "dialog"
-add-behaviours = "dialog"
-
-# delphi.py 28; map entry TFormOptions with a window role, the window's frame. Hear: "dialog" for the frame in object navigation
-# only. An event for the window is taken as one for its content, and Core knows a frame by its raw role, so the dialog is not
-# announced twice.
-[[file.control-rules]]
-id = "delphi-options-window"
-backend = "msaa"
-[file.control-rules.match]
-raw-window-class = "TFormOptions"
-role = "window"
-[file.control-rules.action]
-set.role = "dialog"
-add-behaviours = "dialog"
-
-# delphi.py 32. Hear: "property page" and its text.
-[[file.control-rules]]
-id = "delphi-tab-sheet"
-backend = "msaa"
-[file.control-rules.match]
-raw-window-class = "TTabSheet"
-role = "pane"
-[file.control-rules.action]
-set.role = "property-page"
-add-behaviours = "dialog"
-
 # __init__.py 2447 to 2448; map entry TTntDrawGrid.UnicodeClass. Hear: "list" and not a pane.
 [[file.control-rules]]
 id = "tnt-draw-grid-is-a-list"
@@ -428,17 +393,6 @@ value = "Ribbon"
 [file.control-rules.action]
 set.announced-as-container = false
 
-# msOffice.py 217 to 218; its map entry also makes it a dialog, whose value NVDA drops. Hear: not every text on the page.
-[[file.control-rules]]
-id = "netui-page-has-no-description"
-backend = "msaa"
-[file.control-rules.match]
-window-class = "NetUIHWND"
-role = "property-page"
-[file.control-rules.action]
-clear = ["description", "value"]
-remove-behaviours = "dialog"
-
 # msOffice.py 228 to 232. Hear: "grouping" for a section of the ribbon.
 [[file.control-rules]]
 id = "ribbon-section"
@@ -449,17 +403,6 @@ role = "tool-bar"
 value = "Group"
 [file.control-rules.action]
 set.role = "group"
-
-# __init__.py 2373. Hear: "dialog" and its text.
-[[file.control-rules]]
-id = "nui-dialog"
-backend = "msaa"
-[file.control-rules.match]
-window-class = "NUIDialog"
-role = "pane"
-[file.control-rules.action]
-set.role = "dialog"
-add-behaviours = "dialog"
 
 # winword.py 65 to 71, __init__.py 625 to 632. Hear: "edit, multi line".
 [[file.control-rules]]
@@ -686,42 +629,9 @@ attributes.goog-editable = "false"
 [file.control-rules.action]
 remove-states = "editable"
 
-# ia2Web.py 526 to 533. Hear: the name of a dialog or tab panel on a page, not all the text in it.
-[[file.control-rules]]
-id = "aria-dialog-has-no-text"
-backend = "msaa"
-[file.control-rules.match]
-window-class.prefix = ["Mozilla", "Chrome_"]
-role = ["dialog", "property-page"]
-attributes.xml-roles.has-word = ["dialog", "tabpanel"]
-[file.control-rules.action]
-remove-behaviours = "dialog"
-
 # ia2Web.py 487 to 502 and chromium.py 197 choose the first class that fits, so the rules from here to gecko-text-leaf stand in the
 # reverse of NVDA's order: the later rule wins. The roles that come from a page's own markup (switch, figure, region, article and tree
 # grid) are Core's, not rules (docs/design/extension-rules.md, "Rules in documents").
-
-# ia2Web.py 487. Hear: "block quote".
-[[file.control-rules]]
-id = "web-block-quote"
-backend = "msaa"
-[file.control-rules.match]
-window-class.prefix = ["Mozilla", "Chrome_"]
-role = "section"
-attributes.tag = "blockquote"
-[file.control-rules.action]
-set.role = "block-quote"
-
-# chromium.py 197. Hear: "figure", not "grouping". NVDA takes the tag in any case of letters; only a mixed "Figure" is missed.
-[[file.control-rules]]
-id = "chromium-figure"
-backend = "msaa"
-[file.control-rules.match]
-window-class.prefix = "Chrome_"
-role = "group"
-attributes.tag = ["figure", "FIGURE"]
-[file.control-rules.action]
-set.role = "figure"
 
 # mozilla.py 237 and mozilla.py 241 to 291. Hear: "text" or nothing, not "edit".
 # NVDA chooses this class before all of the web's (mozilla.py 250 to 263), so it stands after them.
