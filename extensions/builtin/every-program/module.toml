@@ -324,3 +324,41 @@ role = ["list-item", "menu-item", "check-box"]
 not.states = "focused"
 [event-rules.action]
 event = "refuse"
+
+# NVDAObjects/IAccessible/__init__.py 2482 to 2487. Heard: not the task list itself, only the icon in it. NVDA leaves it out of braille too.
+# Unverified: not heard yet.
+[[event-rules]]
+id = "task-list-focus"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = ["#32771", "TaskSwitcherWnd"]
+role = "list"
+not.child-count = 0
+[event-rules.action]
+event = "silent"
+
+# NVDAObjects/IAccessible/__init__.py 2496 to 2499. Heard: nothing for an icon that is not shown. Braille still shows it, as in NVDA.
+# Unverified: not heard yet.
+[[event-rules]]
+id = "invisible-task-list-icon"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = ["#32771", "TaskSwitcherWnd"]
+role = "list-item"
+states = "invisible"
+[event-rules.action]
+event = "silent-in-speech"
+
+# NVDAObjects/IAccessible/__init__.py 2458 to 2459. Heard: only the link inside, not the container first. Braille still shows the container, as in NVDA.
+# Unverified: not heard yet.
+[[event-rules]]
+id = "syslink-container-focus"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = "SysLink"
+role = "pane"
+[event-rules.action]
+event = "silent-in-speech"

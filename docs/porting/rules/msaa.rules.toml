@@ -40,18 +40,6 @@ value.missing = false
 set.role = "clock"
 clear = "name"
 
-# __init__.py 2482 to 2487. Hear: not the task list itself, only the icon in it. NVDA leaves it out of braille too.
-[[file.event-rules]]
-id = "task-list-focus"
-backend = "msaa"
-[file.event-rules.match]
-kind = "focus"
-window-class = ["#32771", "TaskSwitcherWnd"]
-role = "list"
-not.child-count = 0
-[file.event-rules.action]
-event = "silent"
-
 # __init__.py 2480. Hear: the icon alone, not "list" before it.
 [[file.control-rules]]
 id = "task-list-is-not-a-container"
@@ -72,18 +60,6 @@ role = "list-item"
 [file.control-rules.action]
 set.role = "icon"
 
-# __init__.py 2496 to 2499. Hear: nothing for an icon that is not shown. Braille still shows it, as in NVDA.
-[[file.event-rules]]
-id = "invisible-task-list-icon"
-backend = "msaa"
-[file.event-rules.match]
-kind = "focus"
-window-class = ["#32771", "TaskSwitcherWnd"]
-role = "list-item"
-states = "invisible"
-[file.event-rules.action]
-event = "silent-in-speech"
-
 [[file]]
 # windows-controls: Windows' common controls and their relatives, in every program
 applications = "any"
@@ -99,7 +75,7 @@ role = "list-item"
 clear = "value"
 
 # __init__.py 2461 to 2464. A link control whose link is not a child is called "link" in object navigation and in braille.
-# On focus nothing is spoken, by the next rule, as in NVDA.
+# On focus nothing is spoken, by the rule `syslink-container-focus`, as in NVDA.
 [[file.control-rules]]
 id = "syslink-without-links-is-a-link"
 backend = "msaa"
@@ -109,17 +85,6 @@ role = "pane"
 child-count = 0
 [file.control-rules.action]
 set.role = "link"
-
-# __init__.py 2458 to 2459. Hear: only the link inside, not the container first. Braille still shows the container, as in NVDA.
-[[file.event-rules]]
-id = "syslink-container-focus"
-backend = "msaa"
-[file.event-rules.match]
-kind = "focus"
-window-class = "SysLink"
-role = "pane"
-[file.event-rules.action]
-event = "silent-in-speech"
 
 # __init__.py 2447 to 2448; map entry SysListView32 with a grouping role. Hear: "list" and not "grouping".
 [[file.control-rules]]
