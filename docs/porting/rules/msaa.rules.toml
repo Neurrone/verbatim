@@ -3,7 +3,7 @@
 # The application or class in each comment is NVDA's own condition.
 
 [[file]]
-# windows-shell: the taskbar and the old Alt+Tab window. NVDA names only window classes, so these are for every program.
+# windows-shell: the taskbar. NVDA names only its window class, so this is for every program.
 applications = "any"
 
 # __init__.py 2729 to 2730; map entry Shell_TrayWnd. Hear: "taskbar" in your language when the bar itself gets the focus.
@@ -17,6 +17,10 @@ window-class = "Shell_TrayWnd"
 role = "pane"
 [file.control-rules.action]
 set.name = { message = "taskbar" }
+
+[[file]]
+# windows-controls: Windows' common controls and their relatives, in every program
+applications = "any"
 
 # sysListView32.py 452 and 827. Hear: not the columns a second time.
 # Waits for a list view's columns to be read: NVDA says them in the item's name (790 to 825), and until Verbatim does, the
@@ -43,10 +47,6 @@ is-window-content = true
 [file.control-rules.action]
 clear = ["name", "description"]
 
-[[file]]
-# windows-controls: Windows' common controls and their relatives, in every program
-applications = "any"
-
 # SysMonthCal32.py 12 to 45. Hear: "calendar" and the date as its value, and the new date after an arrow key, for which the
 # control sends no event. NVDA also says it after Home, End, Page Up and Page Down, the first two also with Control;
 # the behaviour covers those keys.
@@ -62,10 +62,6 @@ set.role = "calendar"
 set.value = { from = "name" }
 clear = "name"
 add-behaviours = "value-after-keys"
-
-[[file]]
-# delphi: Delphi's controls, in every program that uses them
-applications = "any"
 
 [[file]]
 # qt: Qt's own accessibility, versions 4 and 5

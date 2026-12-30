@@ -313,7 +313,7 @@ What an app module chooses, overrides or refuses becomes a rule: the porting gui
 - `event_x` with `nextHandler()`: `on-event`, answering `pass`; without it, `handled`.
 - `obj.name is None`: `missing`, with `backend = "msaa"`. `not obj.name`: `blank`. `event_objectID` and `event_childID` compared with the client: `is-window-content`.
 - `script_x`: a command. `getLastScriptRepeatCount`: `presses`.
-- `productVersion`: `cx.application()`.
+- `productVersion`: `application-version` where it chooses a correction; in a hook, `cx.application()`. `winVersion.getWinVer()`: `windows-build`.
 - `api.getStatusBar()`: `cx.status_bar()`. `_get_statusBar`: the `status-bar` hook.
 - `ui.message`: `message`. `speech.speakObject(obj, FOCUS)`: `announce`. `config.conf`: `cx.setting`.
 - `core.callLater`, `queueHandler`, `winUser.sendMessage`, `api.getClipData`, a script on one control, own windows: not in the first version ("What is built when").

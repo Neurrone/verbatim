@@ -553,7 +553,8 @@ impl<A: Apis> Platform<A> {
     /// The read has no time limit, so while the disk does not answer, as for a
     /// program on a network drive that is gone, this worker waits, and its
     /// program's events with it. A read that fails is made again for each window
-    /// whose probe no longer stands, which is at once if it took half a second.
+    /// whose probe no longer stands, which is at once if it took half a second,
+    /// and each time a rule on a control or an event needs it.
     pub fn version(&mut self, run: ProcessRun) -> Read<Answer<Option<ProgramVersion>>> {
         if let Some(known) = self.caches.versions.get(&run) {
             return Ok(Answer::Is(known.clone()));

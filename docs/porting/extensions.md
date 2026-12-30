@@ -27,17 +27,21 @@ A correction in an app module, or in a class NVDA chooses by a raw fact such as 
 | `windowClassMap`, `normalizeWindowClassName` | `read-class-as`: `toolkit-edit-class` |
 | `isGoodUIAWindow`, `isBadUIAWindow`, `goodUIAWindowClassNames`, `badUIAWindowClassNames` | `read-with`: `shell-windows-use-uia`, `windows-read-by-msaa`. A choice by a user's setting is Core's |
 | `findOverlayClasses`, `_staticMap`, `chooseNVDAObjectOverlayClasses`, `event_NVDAObject_init` | a control rule whose match is the choice and whose action is what the class overrides, by the rows below. For what the class does: `add-behaviours`, `tree-menu-item-is-a-tree-item`; `clsList.remove` is `remove-behaviours`, `aria-dialog-has-no-text`. What no rule can say is `on-node`, with the extension host |
-| `_get_role` | `set.role`: `task-list-icon`. The new role brings no behaviour, so a dialog also adds `dialog`: `delphi-dialogs` |
+| a choice by `productVersion` or `winVersion.getWinVer()` | `application-version.at-least`, `object-tree-level`; `windows-build.at-least`, `clipboard-name-changes`. A test that every supported version passes is left out. A rule judged as an event arrives, such as any on a UI Automation focus but `silent`, `silent-in-speech` and `redirect-focus`, cannot name the program's version |
+| `initOverlayClass` that binds gestures | no rule: a command, with the extension host |
+| `role`, as an attribute of the class, set in `event_NVDAObject_init` or by `_get_role`; so for each property below | `set.role`: `task-list-icon`. The new role brings no behaviour, so a dialog also adds `dialog`: `delphi-dialogs` |
 | `_get_states` | `add-states`, `remove-states`: `chromium-toggle-button-not-checkable` |
-| `_get_name`, `_get_value`, `_get_description` | none: `clear`, `console-has-no-name`, `items-view-value-uia`, `netui-page-has-no-description`. Another text of the control or of a neighbour: `set` with `from`, `drop-down-is-named-by-its-label`. The module's own words, `{ message = .. }`, and a text worked out, by `on-node`, come with [the extension host](../roadmap/extension-host.md) |
-| `_get_positionInfo` | `clear = "position"`: `sdm-position-only-in-lists`. `set.level`: `object-tree-level` |
+| `_get_name`, `_get_value`, `_get_description` | none: `clear`, `console-has-no-name`, `items-view-value-uia`, `netui-page-has-no-description`. Another text of the control or of a neighbour: `set` with `from`, `drop-down-is-named-by-its-label`. Without its `&`: `transform`, `button-names-without-ampersands`. The module's own words, `{ message = .. }`, and a text worked out, by `on-node`, come with [the extension host](../roadmap/extension-host.md) |
+| `_get_positionInfo` | `clear = "position"`: `sdm-position-only-in-lists`. `set.level`: `object-tree-level`. No rule sets the position or the count |
 | `presentationType` | `set.presentation`: `web-wrapper-is-layout` |
 | `isPresentableFocusAncestor` | `set.announced-as-container`: `task-list-is-not-a-container` |
+| `_get_keyboardShortcut`, `_get_roleText`, `_get_childCount`, the row, column and header getters, and any other | no rule: `on-node`, or a property that a rule can correct is added ([A property that a rule can correct](changes.md#a-property-that-a-rule-can-correct)) |
 | `_get_container`, `_get_parent` and the other relations | no rule: the tree is the reader's. Where NVDA overrides one only to leave a container unsaid, the row above |
 | `shouldAllowIAccessibleFocusEvent` | false: `refuse`, `acrobat-document-before-its-field`. True: `trust-focus`, `acrobat-document-is-trusted` |
 | `shouldAllowUIAFocusEvent` | false: `refuse`, by what the event carries, `console-window-focus`. True: no rule, since `trust-focus` is for MSAA; the one class that needs it is in the reader (`focus_reads`) |
 | `shouldAllowDuplicateUIAFocusEvent`, `isDuplicateIAccessibleEvent` | `allow-repeat`: `excel-cell-focus-repeats`, `spelling-error-repeats` |
 | `focusRedirect`, or an `event_gainFocus` that only gives the focus to a child | `redirect-focus`: `qt-client-with-one-widget`, `help-keyword-list-focus` |
+| `SDMChild`, a real field inside a dialog's own window | `event = "use-inner-window"`: `office-dialog-field`, for built-in rules alone |
 | `event_gainFocus` that returns and says nothing | `silent`: `staging-windows-are-silent`. A `reportFocus` that does: `silent-in-speech`, `syslink-container-focus` |
 | any other `event_` that returns early, `shouldProcessUIAPropertyChangedEvent` | `refuse`, with `property` for one property: `clipboard-name-changes`. By a control around it, only for a change of the focus or an ancestor; for a live region with [browse mode](../roadmap/browse.md) |
 | an `event_` that speaks, or passes the event to another object | no rule: `on-event`, with the extension host |

@@ -1,6 +1,6 @@
 # The rules for NVDA's corrections
 
-NVDA's corrections of applications and UI frameworks, written as rules for Verbatim and waiting to be built. The format is in [the Extensions guide](../../../books/extensions/src/reference/rules.md), its full lists in [the rules of extensions](../../design/extension-rules.md). None here has been tried in its program. NVDA files in the comments are under `nvda/source/`.
+NVDA's corrections of applications and UI frameworks, written as rules for Verbatim and waiting to be built. The format is in [the Extensions guide](../../../books/extensions/src/reference/rules.md), its full lists in [the rules of extensions](../../design/extension-rules.md). A comment says so where one has been tried in its program. NVDA files in the comments are under `nvda/source/`.
 
 - `apps-a-to-l`, `apps-m-to-z`, `msaa`, `shared` and `uia`, each ending in `.rules.toml`: the rules to build, each with NVDA's lines and what is heard. What each lacks is what the loader refuses it for, or what its comment says it waits for. Each moves into its module under `extensions/builtin/` once Verbatim can do what it asks and it passes [the checks before a rule ships](../extensions.md#before-a-rule-ships) (the first in [rules-only extensions](../../roadmap/rules-only-extensions.md), the rest in [events and objects](../../roadmap/events-objects.md), "Corrections"), and a file goes when it is empty.
 - `not-shipped.rules.toml`: rules for programs and versions Verbatim leaves out, kept as test cases for the parser. It goes with the last of the others.
