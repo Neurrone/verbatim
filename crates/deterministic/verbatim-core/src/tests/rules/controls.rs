@@ -24,7 +24,7 @@ const COMMITTED: [&str; 3] = [
 ];
 
 /// The element `number` of the program, in a window of its own, of this class.
-fn of_class(number: u64, class: &str) -> NodeRead {
+pub(in crate::tests) fn of_class(number: u64, class: &str) -> NodeRead {
     let class = PropertyValue::Text(class.to_owned());
     of_app(telling(
         inputs::control(number, number),
@@ -60,13 +60,13 @@ pub(in crate::tests) fn module_with(
         .map_err(|why| format!("{why:?}"))
 }
 
-fn begins(rig: &mut Rig, rules: &[(&str, &str)]) {
+pub(in crate::tests) fn begins(rig: &mut Rig, rules: &[(&str, &str)]) {
     begin_module(rig, module(rules).expect("rules that load"));
 }
 
 /// The element 1, of the class "Key", is told as the focus and read below `above`, and
 /// found: what Core does then.
-fn focused(rig: &mut Rig, above: Vec<NodeRead>) -> Vec<String> {
+pub(in crate::tests) fn focused(rig: &mut Rig, above: Vec<NodeRead>) -> Vec<String> {
     focused_on(rig, 1, above, ReaderCrossingWalkEnd::Exhausted)
 }
 
@@ -105,7 +105,7 @@ fn focused_by(rules: &[(&str, &str)]) -> (Rig, Vec<String>) {
 }
 
 /// What is said among `did`.
-fn said(did: &[String]) -> Vec<&str> {
+pub(in crate::tests) fn said(did: &[String]) -> Vec<&str> {
     did.iter()
         .filter_map(|line| line.strip_prefix("say "))
         .collect()
@@ -113,7 +113,7 @@ fn said(did: &[String]) -> Vec<&str> {
 
 /// The element `number` of this class, one that UI Automation has among its content, as
 /// what is announced must be.
-fn content(number: u64, class: &str) -> NodeRead {
+pub(in crate::tests) fn content(number: u64, class: &str) -> NodeRead {
     telling(of_class(number, class), PropertyId::IsContent, Flag(true))
 }
 

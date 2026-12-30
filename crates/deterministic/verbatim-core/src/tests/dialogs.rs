@@ -3,6 +3,7 @@
 //! are the requests.
 
 mod after_commit;
+mod ruled;
 
 use verbatim_model::objects::{HeldIds, Probe, ProviderAnswer};
 use verbatim_model::property::{PropertyId, PropertyValue};

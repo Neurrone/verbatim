@@ -7,6 +7,7 @@ use super::commit::{Lent, Level};
 use super::foreground::foreground_steps;
 use super::reading::Redirected;
 use crate::features::announcement::Presented;
+use crate::features::announcement::presentation::whatever_it_says;
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{self, Ended, Start};
 use crate::machinery::object::{self, Described};
@@ -32,7 +33,8 @@ pub(super) enum Ran {
 ///
 /// A dialog's text is read just before its own list runs, as NVDA reads it
 /// inside the event, once its focus is set (`eventHandler.py` 386 to 419): so
-/// while it is read a key is judged by the new focus.
+/// while it is read a key is judged by the new focus. That of an ancestor that is not
+/// announced, whatever its text, is not read.
 ///
 /// A rule may leave out the announcement of the focus itself, judged before the commit
 /// on each try: then nothing is read for it. The logs name
@@ -81,7 +83,11 @@ pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Result<R
     let (mut texts, alone) = cells.read(cx, counted).await;
     for (ancestor, data, behaviours) in entered {
         let on = On::Ancestor(ancestor);
-        let data = match texts.presented(cx, &on).await {
+        let text = match whatever_it_says(data.presented(), data.shape()) {
+            Some(false) => None,
+            Some(true) | None => texts.presented(cx, &on).await,
+        };
+        let data = match text {
             Some(presented) => data.presented_as(presented),
             None => data,
         };

@@ -55,6 +55,21 @@ property_set! {
     }
 }
 
+/// What Core holds of an ancestor of the focus, by which it is judged in the text of a
+/// dialog around it in place of what the walk read of it. NVDA makes the same classes
+/// of an object however it is reached; no rule of an extension is judged of what a walk
+/// reads.
+// TODO(port): the rules of extensions judged of every control that the walk reads, by the
+// facts it asks for ([`ChildRead`]). Until then one that is no ancestor of the focus gives
+// its text, or is gone into, by the role that the application said, whatever a rule calls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ruled {
+    /// Its role, as it is said.
+    pub role: Option<Role>,
+    /// Whether its behaviours make it a `Dialog`.
+    pub is_dialog: bool,
+}
+
 /// The roles `getDialogText` descends into (`behaviors.py` 111 to 122).
 const CONTAINERS: [Role; 10] = [
     Role::OptionPane,
@@ -121,9 +136,8 @@ struct Child<N> {
     automation_id: Option<String>,
     /// Its class name, by which its value may be left out.
     class_name: Option<String>,
-    /// Whether NVDA descends into it, which it does not into a container the
-    /// reader entered by its own role that is a suggestion.
-    entered: bool,
+    /// Whether NVDA descends into it.
+    descent: Descent,
     /// The API its node was read through.
     api: NodeApi,
     states: StateSet,
@@ -139,6 +153,28 @@ struct Child<N> {
     after: Option<usize>,
     /// The last of its children.
     last: Option<usize>,
+}
+
+/// Whether NVDA descends into a descendant for its text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Descent {
+    /// It does not: one of another role, though the reader may have entered it by the role
+    /// it said, as it does a suggestion or a container that a rule calls something else.
+    None,
+    /// It does.
+    Into,
+    /// It does, and the focus right in it ends the whole text: it is a `Dialog` too.
+    IntoDialog,
+}
+
+impl Descent {
+    /// Whether it does.
+    const fn enters(self) -> bool {
+        match self {
+            Self::Into | Self::IntoDialog => true,
+            Self::None => false,
+        }
+    }
 }
 
 /// A descendant that gives its text, unless it is the next one's label.
@@ -211,8 +247,8 @@ impl<N> Descendants<N> {
 
 impl Descendants {
     /// Takes the walk's next node, a failed read empty, as NVDA's getters
-    /// empty one.
-    pub fn take(&mut self, branch: Branch<ChildRead>) {
+    /// empty one, with what it is by its rules where it is an ancestor of the focus.
+    pub fn take(&mut self, branch: Branch<ChildRead>, ruled: Option<Ruled>) {
         let Branch { node, parent } = branch;
         let facts = Facts {
             role: node.read.role().or_empty().copied(),
@@ -221,12 +257,13 @@ impl Descendants {
             automation_id: node.read.automation_id().or_empty().cloned(),
             class_name: node.read.class_name().or_empty().cloned(),
             textless: node.read.text_pattern().or_empty() == Some(&false),
+            ruled,
         };
         self.push(facts, parent.map(NodePlace::get), node.node);
     }
 }
 
-/// What the walk's read says of a descendant itself.
+/// What the walk's read says of a descendant itself, and Core of one it holds.
 struct Facts {
     role: Option<Role>,
     states: StateSet,
@@ -234,6 +271,7 @@ struct Facts {
     automation_id: Option<String>,
     class_name: Option<String>,
     textless: bool,
+    ruled: Option<Ruled>,
 }
 
 impl<N> Descendants<N> {
@@ -245,13 +283,24 @@ impl<N> Descendants<N> {
             automation_id,
             class_name,
             textless,
+            ruled,
         } = facts;
         let place = self.nodes.len();
         let above = parent.and_then(|parent| self.nodes.get(parent));
         let up = above.map_or(&self.dialog, |up| &up.automation_id);
-        let role = role_under(role, api, up.as_deref());
-        let reached = above.is_none_or(|above| above.entered);
-        let entered = reached && role.is_some_and(|role| CONTAINERS.contains(&role));
+        let role = match ruled {
+            Some(ruled) => ruled.role,
+            None => role_under(role, api, up.as_deref()),
+        };
+        let reached = above.is_none_or(|above| above.descent.enters());
+        let is_container = role.is_some_and(|role| CONTAINERS.contains(&role));
+        let descent = if !(reached && is_container) {
+            Descent::None
+        } else if ruled.map_or_else(|| is_dialog(role, api), |ruled| ruled.is_dialog) {
+            Descent::IntoDialog
+        } else {
+            Descent::Into
+        };
         let last = match parent {
             Some(parent) => self.nodes.get_mut(parent).map(|under| &mut under.last),
             None => Some(&mut self.last),
@@ -267,7 +316,7 @@ impl<N> Descendants<N> {
             role,
             automation_id,
             class_name,
-            entered,
+            descent,
             api,
             states,
             textless,
@@ -287,8 +336,7 @@ impl<N> Descendants<N> {
     pub fn end_the_text(&self) -> bool {
         let last = self.nodes.last();
         let container = last.and_then(|last| self.nodes.get(last.parent?));
-        container
-            .is_some_and(|container| container.entered && is_dialog(container.role, container.api))
+        container.is_some_and(|container| container.descent == Descent::IntoDialog)
     }
 
     /// The descendants that give text, in the order it is said, by every
@@ -301,7 +349,9 @@ impl<N> Descendants<N> {
 
     fn text<'a>(&'a self, child: &'a Child<N>) -> Option<Text<'a, N>> {
         let above = child.parent.and_then(|parent| self.nodes.get(parent));
-        if !gives_text(child.role, child.states) || above.is_some_and(|above| !above.entered) {
+        if !gives_text(child.role, child.states)
+            || above.is_some_and(|above| !above.descent.enters())
+        {
             return None;
         }
         let before = |child: &Child<N>| self.nodes.get(child.before?);
@@ -370,9 +420,8 @@ fn gives_text(role: Option<Role>, states: StateSet) -> bool {
 }
 
 /// Whether NVDA makes a container of `role`, read through `api`, a
-/// `Dialog`, by the behaviours its role chooses.
-// TODO(port): an MSAA client of a dialog's window class inside a dialog, whose
-// class the walk reads and nothing uses yet, as it would change what is said.
+/// `Dialog`, by the behaviours its role chooses. One that is a `Dialog` by its window's
+/// class matters only with the focus in it, and is then an ancestor of the focus ([`Ruled`]).
 fn is_dialog(role: Option<Role>, api: NodeApi) -> bool {
     let read = ClassRead::of_role(api, role);
     behaviours::of(&read).has(Is::Dialog)

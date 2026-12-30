@@ -258,6 +258,7 @@ impl RuledControl {
         let identity = self.identity.as_ref();
         match self.api() {
             NodeApi::Msaa | NodeApi::Ia2 => Shape::Object {
+                role: self.read.role().or_empty().copied(),
                 at: identity.and_then(Identity::event_ids),
                 system_menu: flag(self.read.system_menu()),
                 page: self.composed().has(Is::PageObject),

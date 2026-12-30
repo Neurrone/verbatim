@@ -441,7 +441,7 @@ fn a_focus_told_as_a_change_is_judged_waits_for_it() {
 }
 
 /// `read` in a window of the application's.
-pub(super) fn of_app(read: NodeRead) -> NodeRead {
+pub(in crate::tests) fn of_app(read: NodeRead) -> NodeRead {
     let program = ProgramOf::Owner(named(ProcessKey::Run(APP.run())));
     inputs::windowed(read, |window| window.program = program)
 }

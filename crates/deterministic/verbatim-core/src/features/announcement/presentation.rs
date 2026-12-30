@@ -35,6 +35,10 @@ pub enum Shape {
     },
     /// An MSAA object.
     Object {
+        /// The role that the application gave it, by which MSAA's rules judge it, as NVDA's
+        /// read `IAccessibleRole` and choose its classes: no rule of an extension changes
+        /// what an object is, only what it is said as.
+        role: Option<Role>,
         /// Its event ids, none for one with no address of its own.
         at: Option<EventIds>,
         /// Whether its window has a system menu (`WS_SYSMENU`).
@@ -131,25 +135,11 @@ pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation 
     }
 }
 
-/// NVDA's `isPresentableFocusAncestor`, with MSAA's overrides
-/// ([`iaccessible::presentable`]), and a rule's before them all.
+/// NVDA's `isPresentableFocusAncestor`, by [`whatever_it_says`] or else by its
+/// presentation.
 pub(super) fn presentable(presented: &Presented, shape: Shape) -> bool {
-    if let Some(ruled) = presented.announced_as_container {
-        return ruled;
-    }
-    if let Shape::Object {
-        at,
-        system_menu,
-        page,
-    } = shape
-    {
-        // `ia2Web.py` 187 to 192: a page's row, whose cells say it.
-        if page && presented.role == Some(Role::Row) {
-            return false;
-        }
-        if let Some(verdict) = iaccessible::presentable(presented.role, at, system_menu) {
-            return verdict;
-        }
+    if let Some(verdict) = whatever_it_says(presented, shape) {
+        return verdict;
     }
     match presentation(presented, shape) {
         Presentation::Layout | Presentation::Unavailable => false,
@@ -157,6 +147,27 @@ pub(super) fn presentable(presented: &Presented, shape: Shape) -> bool {
             presented.role,
             Some(Role::TreeItem | Role::ListItem | Role::ProgressBar | Role::EditableText)
         ),
+    }
+}
+
+/// Whether an entered ancestor is announced, where neither its name nor its description has
+/// a part in that: by a rule, or else by MSAA's overrides ([`iaccessible::presentable`]).
+/// The text of a dialog that is not, as a window's own object is not, is not read, as NVDA
+/// does not (`GenericWindow.isPresentableFocusAncestor`).
+pub(crate) fn whatever_it_says(presented: &Presented, shape: Shape) -> Option<bool> {
+    if let Some(ruled) = presented.announced_as_container {
+        return Some(ruled);
+    }
+    match shape {
+        // `ia2Web.py` 187 to 192: a page's row, whose cells say it.
+        Shape::Object { page: true, .. } if presented.role == Some(Role::Row) => Some(false),
+        Shape::Object {
+            role,
+            at,
+            system_menu,
+            page: _,
+        } => iaccessible::presentable(role, at, system_menu),
+        Shape::Element { .. } | Shape::Unknown => None,
     }
 }
 

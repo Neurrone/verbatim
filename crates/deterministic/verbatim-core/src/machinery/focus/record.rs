@@ -14,7 +14,7 @@ use std::iter;
 
 use verbatim_control_protocol::{CommittedFocus, FocusAncestry};
 use verbatim_model::{UtteranceId, WindowHandle};
-use verbatim_protocol::peer::PeerGeneration;
+use verbatim_protocol::peer::{Identity, PeerGeneration};
 
 use super::WatchPump;
 use super::finding::CaretFocus;
@@ -231,6 +231,16 @@ impl Focus {
     /// nearest first, also after its reader ended.
     fn entries(&self) -> impl Iterator<Item = &AncestryEntry> {
         self.now.iter().flat_map(|ancestry| ancestry.entries())
+    }
+
+    /// The ancestor of the focus held now that `identity` names, by its rules, the nearest
+    /// where two are one; `None` when none is.
+    pub(in crate::machinery) fn ancestor_that_is(
+        &self,
+        identity: Option<&Identity>,
+    ) -> Option<&RuledControl> {
+        let mut controls = self.entries().skip(1).map(|entry| &entry.control);
+        controls.find(|control| Identity::same(control.identity.as_ref(), identity))
     }
 
     /// The control `which` in the ancestry held now: the entry that is that very

@@ -27,7 +27,7 @@ mod arrival;
 pub(super) mod controls;
 mod object;
 mod redirect;
-mod turn;
+pub(super) mod turn;
 
 use super::inputs::NodeRead;
 use super::rig::{Rig, module_of, named};

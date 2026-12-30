@@ -1,7 +1,7 @@
 use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::NodeApi;
 
-use super::{CONTAINERS, Descendants, Facts, Words};
+use super::{CONTAINERS, Descendants, Facts, Ruled, Words};
 
 /// One child: its name, role and states, and its container's place.
 type Row = (&'static str, Role, &'static [State], Option<usize>);
@@ -29,6 +29,7 @@ fn tree_with(
             automation_id: id.map(|(_, id)| (*id).to_owned()),
             class_name: Some(if name == "readme.txt" { "UIItem" } else { "" }.to_owned()),
             textless: false,
+            ruled: None,
         };
         tree.push(facts, parent, name);
     }
@@ -285,4 +286,46 @@ fn an_items_view_items_value_is_left_out_of_a_dialogs_text() {
             ("a label", Some("its value".to_owned()))
         ]
     );
+}
+
+/// A container that Core holds is what the rules made of it: gone into by the role it is
+/// said with, and ending the text as they make it a dialog or none.
+#[test]
+fn a_container_that_core_holds_is_judged_as_the_rules_made_it() {
+    let texts_and_end = |is: Role, ruled| {
+        let mut tree = Descendants::of(None);
+        let facts = |role, focused: bool, ruled| Facts {
+            role: Some(role),
+            states: if focused {
+                StateSet::new().with(State::Focused)
+            } else {
+                StateSet::new()
+            },
+            api: NodeApi::Uia,
+            automation_id: None,
+            class_name: None,
+            textless: false,
+            ruled,
+        };
+        tree.push(facts(is, false, Some(ruled)), None, "container");
+        tree.push(facts(Role::StaticText, false, None), Some(0), "text");
+        tree.push(facts(Role::Button, true, None), Some(0), "focus");
+        (tree.texts().len(), tree.end_the_text())
+    };
+    let ruled = |role, is_dialog| Ruled {
+        role: Some(role),
+        is_dialog,
+    };
+    for (is, ruled, texts, ends) in [
+        (Role::Pane, ruled(Role::PropertyPage, true), 1, true),
+        (
+            Role::PropertyPage,
+            ruled(Role::PropertyPage, false),
+            1,
+            false,
+        ),
+        (Role::Pane, ruled(Role::Dialog, true), 0, false),
+    ] {
+        assert_eq!(texts_and_end(is, ruled), (texts, ends), "{is:?} {ruled:?}");
+    }
 }

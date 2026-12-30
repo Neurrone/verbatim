@@ -11,7 +11,9 @@ use verbatim_protocol::peer::{
 };
 
 use crate::features::announcement::Presented;
-use crate::features::announcement::dialog::{self, BasicRead, Descendants, NameRead, Text, Words};
+use crate::features::announcement::dialog::{
+    self, BasicRead, Descendants, NameRead, Ruled, Text, Words,
+};
 use crate::features::{FailedReads, FocusRead};
 use crate::machinery::as_of::AsOf;
 use crate::machinery::control::{ControlRef, Reached, text_subject};
@@ -213,9 +215,19 @@ async fn text_of(cx: &mut Cx, dialog: &Undescribed) -> Result<String, NoText> {
     let mut part = got.get(walk)?;
     let mut below = Descendants::of(dialog.automation_id.clone());
     loop {
-        for branch in part.nodes {
-            below.take(branch);
-        }
+        cx.with(false, |shared| {
+            for branch in part.nodes {
+                let held = shared
+                    .core
+                    .focus
+                    .ancestor_that_is(branch.node.identity.as_ref());
+                let ruled = held.map(|held| Ruled {
+                    role: held.presented().role(),
+                    is_dialog: held.behaviours().has(Is::Dialog),
+                });
+                below.take(branch, ruled);
+            }
+        });
         part = match part.end {
             TreeEnd::Done => break,
             TreeEnd::Stopped(why) => {

@@ -133,6 +133,9 @@ pub(super) fn told_behaviours(cx: &Cx, event: &Event<On>) -> Option<Judged> {
 /// kind caches not all of them, as an MSAA event's caches nothing, or
 /// its window's walk failed. `None` when the event is given up
 /// ([`Unclassed::Failed`]).
+// TODO(port): the rules of extensions on behaviours, for a progress bar outside the focus,
+// once it is reported (`docs/roadmap/focus.md`, "Background progress bar reporting"): no
+// rule makes one, or keeps one from being so, by these facts alone.
 pub(crate) fn chosen_told(
     window: &TellWindow,
     told: &Cached,
