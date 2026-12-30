@@ -11,8 +11,8 @@
 //! control of the focus ancestry keeps them, with their facts, in its
 //! [`Composed`]; any other control's are a value of its event, [`Judged`].
 
-use verbatim_model::Role;
 use verbatim_model::objects::EventIds;
+use verbatim_model::{Role, State};
 use verbatim_protocol::peer::{AppFailure, Identity, NodeApi};
 use verbatim_rule_matcher::SeenClass;
 use verbatim_rule_types::{Behaviour, Change};
@@ -51,6 +51,15 @@ behaviours! {
     /// `EditableTextWithAutoSelectDetection` (`NVDAObjects/behaviors.py` 325
     /// to 360).
     SelectionDetected = 10,
+    /// A text read through MSAA that is not yet an edit field here, as NVDA chooses
+    /// `EditableTextWithAutoSelectDetection` or `UnidentifiedEdit` for it
+    /// (`objects::iaccessible`): what it tells of its value is its content, of which
+    /// nothing is said (`event_valueChange`, `NVDAObjects/IAccessible/__init__.py` 2019
+    /// to 2023).
+    // TODO(port): both as edit fields; and an MSAA edit field with neither
+    // `IAccessible2` nor a caret of its own (`UnidentifiedEdit`), whose value
+    // NVDA says.
+    UnportedText = 14,
     /// An item of a Win32 tree view (`NVDAObjects/IAccessible/sysTreeView32.py`
     /// 46 to 226).
     TreeViewItem = 1,
@@ -105,6 +114,7 @@ impl Is {
     pub const fn needs(self) -> &'static [Self] {
         match self {
             Self::EditableText
+            | Self::UnportedText
             | Self::TreeViewItem
             | Self::ProgressBar
             | Self::Desktop
@@ -120,21 +130,22 @@ impl Is {
 
     /// The behaviour that a rule names by `word`, with those it needs; `None` for one
     /// that Core does not have yet, which is refused as its file loads.
-    pub(crate) const fn named(word: Behaviour) -> Option<Self> {
-        match word {
-            Behaviour::EditableText => Some(Self::SelectionDetected),
-            Behaviour::EditableTextWithoutSelectionEvents => Some(Self::EditableText),
-            Behaviour::Dialog => Some(Self::Dialog),
-            Behaviour::TreeViewItem => Some(Self::TreeViewItem),
-            Behaviour::ProgressBar => Some(Self::ProgressBar),
+    pub(crate) const fn named(word: Behaviour) -> Option<NamedBehaviour> {
+        let is = match word {
+            Behaviour::EditableText => Self::SelectionDetected,
+            Behaviour::EditableTextWithoutSelectionEvents => Self::EditableText,
+            Behaviour::Dialog => Self::Dialog,
+            Behaviour::TreeViewItem => Self::TreeViewItem,
+            Behaviour::ProgressBar => Self::ProgressBar,
             // TODO(port): each of these, in the step that builds it.
             Behaviour::RowNavigation
             | Behaviour::ValueFromSelection
             | Behaviour::ValueAfterListSelection
             | Behaviour::PositionInDescription
             | Behaviour::SpokenWhenShown
-            | Behaviour::ValueAfterKeys => None,
-        }
+            | Behaviour::ValueAfterKeys => return None,
+        };
+        Some(NamedBehaviour { word, is })
     }
 
     /// Its bit in a [`Behaviours`]: its number where it is declared.
@@ -144,6 +155,40 @@ impl Is {
     )]
     const fn bit(self) -> u64 {
         1 << self as u64
+    }
+}
+
+/// A behaviour that a rule may name and that Core has: the rule's word for it, and it.
+/// [`Is::named`] alone makes one, a saved one too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "Behaviour", into = "Behaviour")]
+pub(crate) struct NamedBehaviour {
+    word: Behaviour,
+    is: Is,
+}
+
+impl NamedBehaviour {
+    /// The rule's word.
+    pub(crate) const fn word(self) -> Behaviour {
+        self.word
+    }
+
+    /// The behaviour.
+    pub(crate) const fn is(self) -> Is {
+        self.is
+    }
+}
+
+impl TryFrom<Behaviour> for NamedBehaviour {
+    type Error = &'static str;
+    fn try_from(word: Behaviour) -> Result<Self, Self::Error> {
+        Is::named(word).ok_or("a behaviour that Core does not have")
+    }
+}
+
+impl From<NamedBehaviour> for Behaviour {
+    fn from(named: NamedBehaviour) -> Self {
+        named.word
     }
 }
 
@@ -220,6 +265,7 @@ impl Composed {
         match is {
             Is::EditableText => self.edit.is_some(),
             Is::SelectionDetected
+            | Is::UnportedText
             | Is::TreeViewItem
             | Is::ProgressBar
             | Is::Desktop
@@ -259,6 +305,8 @@ pub struct ClassRead {
     facts: ClassFacts,
     /// Its role.
     role: Option<Role>,
+    /// Whether it says that it is editable, `false` where its states were not read.
+    is_editable: bool,
     /// The MSAA object it is, as its identity holds it: `None` for an element,
     /// or an object with no address.
     msaa: Option<EventIds>,
@@ -458,6 +506,8 @@ impl ClassRead {
         Self {
             facts: facts.clone(),
             role: read.role().or_empty().copied(),
+            is_editable: (read.states().or_empty())
+                .is_some_and(|states| states.contains(State::Editable)),
             msaa: identity.and_then(Identity::event_ids),
             aria_role: read
                 .ia2_attributes()
@@ -491,6 +541,7 @@ impl ClassRead {
         Self {
             facts,
             role,
+            is_editable: false,
             msaa: None,
             aria_role: None,
             parent_automation_id: None,
@@ -527,6 +578,16 @@ impl ClassRead {
     /// Its role.
     pub(super) const fn role(&self) -> Option<Role> {
         self.role
+    }
+
+    /// Whether it says that it is editable.
+    pub(super) const fn is_editable(&self) -> bool {
+        self.is_editable
+    }
+
+    /// The API it was read through.
+    pub(super) const fn api(&self) -> NodeApi {
+        self.facts.api()
     }
 
     /// The class its nearest window is seen as.
@@ -681,18 +742,20 @@ const fn is_dialog(role: Option<Role>) -> bool {
 
 /// `chosen`, as the rules' `changes` have it, in their order, and then with what each
 /// behaviour needs: one that a rule took away comes back with another that needs it, as
-/// a class that an NVDA module leaves out is still there as another's base. The two kinds
-/// of editable text count as one, so a change of either replaces or takes away both.
+/// a class that an NVDA module leaves out is still there as another's base. The kinds of
+/// editable text count as one, one that is no edit field here yet among them, so a change
+/// of either replaces or takes away all.
 pub(crate) fn changed(
     chosen: Behaviours,
-    changes: impl Iterator<Item = (Behaviour, Change)>,
+    changes: impl Iterator<Item = (Is, Change)>,
 ) -> Behaviours {
+    const TEXTS: [Is; 3] = [Is::EditableText, Is::SelectionDetected, Is::UnportedText];
     let mut set = chosen;
-    for (word, change) in changes {
-        let Some(is) = Is::named(word) else { continue };
-        if matches!(is, Is::EditableText | Is::SelectionDetected) {
-            set.remove(Is::EditableText);
-            set.remove(Is::SelectionDetected);
+    for (is, change) in changes {
+        if TEXTS.contains(&is) {
+            for text in TEXTS {
+                set.remove(text);
+            }
         }
         match change {
             Change::Add => set.add(is),

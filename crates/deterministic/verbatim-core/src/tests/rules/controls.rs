@@ -39,7 +39,7 @@ fn module(rules: &[(&str, &str)]) -> Result<Module, String> {
 }
 
 /// The same of rules on what is read through `backend`, with the text `more` after them.
-pub(super) fn module_with(
+pub(in crate::tests) fn module_with(
     backend: &str,
     rules: &[(&str, &str)],
     more: &str,

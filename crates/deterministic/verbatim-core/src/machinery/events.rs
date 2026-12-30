@@ -779,7 +779,7 @@ fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
                 && cx.read(|core| {
                     core.focus
                         .focused()
-                        .is_some_and(|focus| focus.unported_text)
+                        .is_some_and(|focus| focus.composed().has(Is::UnportedText))
                 }) =>
         {
             event

@@ -30,8 +30,7 @@ use crate::machinery::commands::AncestryNode;
 use crate::machinery::control::{ControlRef, Reached};
 use crate::machinery::dump::TopLevelApi;
 use crate::machinery::foreground::Foreground;
-use crate::machinery::object::Control;
-use crate::machinery::rules::rounds::RuledControl;
+use crate::machinery::rules::rounds::{RuledControl, ToRule};
 use crate::machinery::settings::AppName;
 use crate::machinery::speech::Utterances;
 use crate::machinery::text::HeldRange;
@@ -294,7 +293,7 @@ impl Focus {
         };
         let above = (1..).map(|place| AncestryNode::Ancestor(self.stamp(Place(place))));
         let nodes = iter::once(AncestryNode::Focus(focus)).chain(above);
-        let composed = self.entries().map(|entry| &entry.control.composed);
+        let composed = self.entries().map(|entry| entry.control.composed());
         nodes.zip(composed).collect()
     }
 
@@ -306,12 +305,12 @@ impl Focus {
         &self,
         at: &AsOf<Self, Place>,
         now: impl FnOnce(&mut FocusReadFields),
-    ) -> Option<(Control, FailedReads)> {
+    ) -> Option<(ToRule, FailedReads)> {
         let control = &self.entry(at)?.control;
         let mut fields = control.read.copied();
         now(&mut fields);
         let (now, failed) = FocusRead::new(fields).or_held(&control.read);
-        Some((control.reading(now), failed))
+        Some((control.read_as(control.reading(now)), failed))
     }
 
     /// Writes the ancestry entry `at` names as it was read again and judged. `None` once
@@ -366,7 +365,7 @@ impl Focus {
                 read: format!("{:?}", entry.control.read),
                 text: entry.control.text.clone(),
                 placed: format!("{:?}", entry.control.placed),
-                composed: format!("{:?}", entry.control.composed),
+                composed: format!("{:?}", entry.control.composed()),
                 reported: format!("{:?}", entry.reported),
             })
             .collect()

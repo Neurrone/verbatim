@@ -107,6 +107,32 @@ fn a_silence_is_of_the_control_that_gets_the_focus() {
     }
 }
 
+/// An element that an MSAA object gave its focus to is silenced as any element with a
+/// focus, by a rule of its own interface: NVDA's `gainFocus` names none.
+#[test]
+fn a_silence_of_an_element_that_gets_an_objects_focus_is_one_of_elements() {
+    for (backend, is_said) in [("uia", false), ("msaa", true)] {
+        let next = ("redirect-focus next", "role = \"list\"");
+        let mut module = on_focus(EventKind::MsaaFocus, &[next]);
+        let on = format!("backend = \"{backend}\"\n[event-rules.match]\nkind = \"focus\"");
+        let silent = ruled("[\"app40\"]", &[("silent", &on)], Origin::BuiltIn);
+        module.event_rules.extend(silent.event_rules);
+        let (mut rig, did) = moves_by(EventKind::MsaaFocus, Role::List, module);
+        assert_eq!(did, ["ask 40 PathFrom"]);
+        let there = path(Some(inputs::as_found(inputs::control(30, 9))));
+        let did = rig.answer(APP, inputs::answered([there])).all();
+        assert_eq!(did, READ_TARGET);
+        let role = PropertyValue::Role(Role::ListItem);
+        let read = called(of_app(inputs::control(30, 9)), "Red");
+        let read = inputs::committed_read(telling(read, PropertyId::Role, role));
+        let walk = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+        let read = [read, walk].map(StepOutcome::Done);
+        let did = rig.answer(APP, inputs::answered(read)).all().concat();
+        assert_eq!(did.contains("say Red"), is_said, "{backend}: {did}");
+        let _ = rig.decided();
+    }
+}
+
 /// What is said where the list gives its focus to its item by the event rules
 /// `on_event`, and `on_control` correct the controls.
 fn corrected_after(on_event: &[(&str, &str)], on_control: &[(&str, &str)]) -> String {

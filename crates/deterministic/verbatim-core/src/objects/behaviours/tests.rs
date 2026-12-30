@@ -94,7 +94,7 @@ fn a_behaviour_brings_all_that_it_needs() {
     assert_eq!(super::needs(set(&Is::ALL)), set(&Is::ALL));
 }
 
-/// Of one behaviour the last rule has its way, and the two kinds of editable text are one
+/// Of one behaviour the last rule has its way, and the kinds of editable text are one
 /// to them. What a behaviour needs comes with it.
 #[test]
 fn the_rules_change_what_was_chosen_in_their_order() {
@@ -110,6 +110,13 @@ fn the_rules_change_what_was_chosen_in_their_order() {
         (&edit, &[(EditableText, Remove)], &[]),
         (&other, &[(EditableText, Remove)], &[]),
         (&edit, &[(Without, Remove)], &[]),
+        (&[Is::UnportedText], &[(EditableText, Add)], &edit),
+        (&[Is::UnportedText], &[(Without, Remove)], &[]),
+        (
+            &[Is::UnportedText],
+            &[(Dialog, Remove)],
+            &[Is::UnportedText],
+        ),
         (&[], &[(Dialog, Add), (Dialog, Remove)], &[]),
         (
             &[Is::Dialog],
@@ -118,6 +125,11 @@ fn the_rules_change_what_was_chosen_in_their_order() {
         ),
         (&edit, &[(Dialog, Remove)], &edit),
     ] {
+        let changes = changes.iter().map(|(word, change)| {
+            let named = Is::named(*word).expect("one that Core has");
+            (named.is(), *change)
+        });
+        let changes: Vec<_> = changes.collect();
         let changed = super::changed(set(chosen), changes.iter().copied());
         assert_eq!(changed, set(has), "{chosen:?} {changes:?}");
     }
@@ -222,16 +234,22 @@ fn the_client_object_of_an_edit_or_rich_edit_window_is_an_edit_field() {
         msaa: None,
         ..msaa(Role::EditableText, "Edit", CLIENT, 0)
     };
-    for other in [child, element, unaddressed] {
-        assert_eq!(super::choose(&other), Behaviours::NONE, "{other:?}");
+    // An object that is not is a text still, which is no edit field here yet.
+    let text = set(&[Is::UnportedText]);
+    for (other, has) in [
+        (child, text),
+        (element, Behaviours::NONE),
+        (unaddressed, text),
+    ] {
+        assert_eq!(super::choose(&other), has, "{other:?}");
     }
     // A client object of another class.
     let combo = msaa(Role::EditableText, "ComboBox", CLIENT, 0);
-    assert_eq!(super::choose(&combo), Behaviours::NONE);
+    assert_eq!(super::choose(&combo), text);
     // An `IAccessible2` client object takes no class of its window's
     // (765, #3872).
     let ia2 = msaa_of(NodeApi::Ia2, Role::EditableText, "Edit", CLIENT, 0);
-    assert_eq!(super::choose(&ia2), Behaviours::NONE);
+    assert_eq!(super::choose(&ia2), text);
 }
 
 #[test]

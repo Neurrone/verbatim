@@ -12,14 +12,15 @@ use verbatim_protocol::peer::{
 };
 
 use super::APP;
-use super::caret::{classic_edit, edit_field};
+use super::caret::{classic_edit, edit_field, focused_edit_in};
 use super::drain::carets::caret_drained;
 use super::drain::{accepts, reads, win};
 use super::inputs::{addressed, answered, focuses, has};
 use super::keys::{deferred, held_by_the_hook};
 use super::msaa::{client, provider};
 use super::rig::{Did, Rig};
-use super::rules::begin_with;
+use super::rules::controls::module_with;
+use super::rules::{begin_module, begin_with};
 use super::settings::caret;
 use crate::commands::{Refused, Resolved};
 use crate::machinery::keys::RELEASE_AFTER;
@@ -191,6 +192,28 @@ fn typing_over_a_selection_says_it_was_removed() {
         answers(&mut rig, extended(now)),
         ["say Selected(Character(\"a\"))"]
     );
+}
+
+/// The same of an edit field that a rule alone makes one, its window's class being none
+/// that Core knows: NVDA's class takes the change of value as a change of the text
+/// (`NVDAObjects/IAccessible/__init__.py` 2019 to 2023), whatever chose it.
+#[test]
+fn typing_over_a_selection_in_an_edit_field_by_a_rule_says_the_same() {
+    let field = [(
+        "window-class = \"Button\"",
+        "add-behaviours = \"editable-text\"",
+    )];
+    let mut module = module_with("msaa", &field, "").expect("rules that load");
+    let rigs = super::rig::rigs_module();
+    let rigs = &rigs.outcome().expect("it loads").module().window_rules;
+    module.window_rules.clone_from(rigs);
+    module.applications = verbatim_rule_types::Applications::Any;
+    let mut rig = Rig::listening_with(&[APP]);
+    begin_module(&mut rig, module);
+    let mut rig = focused_edit_in(rig, "Button", false);
+    value_run(&mut rig);
+    in_edit(&mut rig);
+    assert_eq!(answers(&mut rig, typed_over()), ["say SelectionRemoved"]);
 }
 
 /// The same, the caret event first: the drain finds the value changes

@@ -21,7 +21,7 @@ use super::{Commit, Instance, NewFocus, Ran, commit_and_run, left_of, pumped_wat
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
-use crate::machinery::object::Control;
+use crate::machinery::object::UnruledControl;
 use crate::machinery::queue::last_focus::{Started, Swapped};
 use crate::machinery::reducer::{ByRule, Decision, Redirection};
 use crate::machinery::rules::rounds::redirected;
@@ -274,7 +274,7 @@ async fn read(cx: &mut Cx, instance: Instance, focus: &ToCommit) -> Result<Optio
     let mut end = ancestry.end;
     let walked = ancestry.nodes.into_iter().map(|found| {
         let node = Kept::Node(found.node.clone());
-        (Control::of(found, cx), node)
+        (UnruledControl::of(found, cx), node)
     });
     let mut walked: Vec<_> = walked.collect();
     // A plain focus below another window is only a hung window's, read by
@@ -316,7 +316,7 @@ fn made<N>(found: Found<FocusedRead, N>) -> Result<Found<FocusedRead, N>, GaveUp
 async fn plain_above(
     cx: &mut Cx,
     held: &Walk,
-    walked: &mut Vec<(Control, Kept)>,
+    walked: &mut Vec<(UnruledControl, Kept)>,
     mut end: CrossingWalkEnd,
 ) -> Result<Option<CrossingWalkEnd>, GaveUp> {
     while let CrossingWalkEnd::PlainFrom(window) = end {
@@ -341,7 +341,7 @@ async fn plain_above(
         end = match both {
             Ok((found, above)) => {
                 let node = Kept::Node(found.node.clone());
-                walked.push((Control::of(found, cx), node));
+                walked.push((UnruledControl::of(found, cx), node));
                 above
             }
             // A window gone since ends the chain, as a parent not read does.

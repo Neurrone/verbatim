@@ -201,9 +201,13 @@ pub(super) fn classic_edit(ia2: bool) -> Rig {
 
 /// The same in a window of the real class `class`.
 fn focused_edit(class: &str, ia2: bool) -> Rig {
+    focused_edit_in(Rig::listening_with(&[APP]), class, ia2)
+}
+
+/// The same in `rig`.
+pub(super) fn focused_edit_in(mut rig: Rig, class: &str, ia2: bool) -> Rig {
     use super::msaa::{WINDOW, answers, client, drawn, msaa_focus, object_committed};
     use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(msaa_focus(&mut rig, client(0), class), ["ask 40 Read"]);
     drawn(&mut rig, 20, client(0));
     let read = vec![

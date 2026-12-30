@@ -243,6 +243,33 @@ fn a_fresh_read_of_the_focus_reads_no_text() {
     assert_eq!(probed, ["ask 40 Read"]);
 }
 
+/// A read of the focus that another focus replaced gives up: with the
+/// entry gone, whose behaviours stand while it is held, the control is not judged afresh
+/// as one outside the focus ancestry.
+#[test]
+fn a_read_of_a_focus_replaced_meanwhile_gives_up() {
+    use crate::machinery::object::presented;
+    use crate::machinery::what::On;
+    use verbatim_protocol::peer::{NodeApi, Unanswered};
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(said_in(&mut rig, "alpha"), ["say c1 Document alpha"]);
+    let probed = rig.probe(|mut cx| async move {
+        let focus = cx.read(|core| core.focus().focus_handle());
+        let focus = focus.expect("a focus is committed");
+        cx.change(|core| {
+            let window = fixtures::window(1);
+            core.commit_ancestry_fixture((NodeApi::Uia, window), Vec::new());
+        });
+        let read = presented(&mut cx, &On::Focus(focus)).await;
+        let gave_up = read.is_err_and(|why| why == Unanswered::NotThere.into());
+        cx.say(if gave_up { "gave up" } else { "presented" });
+        Ok(())
+    });
+    assert_eq!(probed, ["ask 40 Read", "cancel 40 Withdrawn"]);
+    let read = answered(vec![StepOutcome::Done(Done::Read(document()))]);
+    assert_eq!(rig.answer(APP, read), ["say gave up"]);
+}
+
 /// A focused document in `rig` whose caret's line is `line_text`: what was
 /// said once its text answered.
 #[track_caller]

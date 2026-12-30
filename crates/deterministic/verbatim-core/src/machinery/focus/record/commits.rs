@@ -153,7 +153,7 @@ impl Focus {
         // ancestors (`api.py` 111 to 142): one held is met at its own level,
         // 1 for the desktop alone. The walk compares only the ancestors.
         // TODO(port): so for a focus with an identity, too.
-        let plain = focus.api() == NodeApi::Window && !focus.composed.has(Is::Desktop);
+        let plain = focus.api() == NodeApi::Window && !focus.composed().has(Is::Desktop);
         let is_focus = |held: &AncestryEntry| held.control.is_same_as(focus);
         if plain && old.entries().any(is_focus) {
             return Level::Deeper;

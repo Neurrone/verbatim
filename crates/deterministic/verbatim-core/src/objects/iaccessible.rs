@@ -10,6 +10,7 @@ pub(super) mod web;
 
 use verbatim_model::Role;
 use verbatim_model::objects::{CHILDID_SELF, EventIds, objid};
+use verbatim_protocol::peer::NodeApi;
 
 use super::behaviours::{Behaviours, ClassRead, Is};
 use super::window;
@@ -44,8 +45,23 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
     if is_client(read.msaa()) && !read.is_ia2() {
         window::choose_client(window_class, chosen);
     }
+    if is_text(read) && !chosen.has(Is::EditableText) {
+        chosen.add(Is::UnportedText);
+    }
     if *chosen == Behaviours::NONE && is_generic_client(read, window_class) {
         chosen.add(Is::GenericClient);
+    }
+}
+
+/// Whether the control is a text read through MSAA: `IAccessible2`'s, by its role or its
+/// editable state, as NVDA chooses `EditableTextWithAutoSelectDetection` as it makes the
+/// object (595 to 597); and any other of the edit field's role.
+fn is_text(read: &ClassRead) -> bool {
+    let is_edit = read.role() == Some(Role::EditableText);
+    match read.api() {
+        NodeApi::Ia2 => is_edit || read.is_editable(),
+        NodeApi::Msaa => is_edit,
+        NodeApi::Uia | NodeApi::Window => false,
     }
 }
 

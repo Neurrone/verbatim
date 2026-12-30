@@ -24,7 +24,7 @@ use verbatim_rule_types::{
 
 mod around;
 mod arrival;
-mod controls;
+pub(super) mod controls;
 mod object;
 mod redirect;
 mod turn;

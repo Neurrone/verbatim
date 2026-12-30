@@ -112,7 +112,7 @@ impl Cx {
             let core = &mut shared.core;
             let beside = Beside {
                 classic: core.focus.focused().is_some_and(|focus| {
-                    focus.api() == NodeApi::Msaa && focus.composed.has(Is::SelectionDetected)
+                    focus.api() == NodeApi::Msaa && focus.composed().has(Is::SelectionDetected)
                 }),
                 running: turn.borrow().id,
                 last: core.queue.last(),

@@ -52,7 +52,7 @@ use super::cx::Cx;
 use super::event::{Event, EventElement};
 use super::events::{Ended, Refocused};
 use super::failure::GaveUp;
-use super::object::Control;
+use super::object::UnruledControl;
 use super::queue::last_focus::{FoundBy, Started};
 use super::queue::{Entry, Running};
 use super::reducer::Decision;
@@ -393,7 +393,7 @@ async fn gain_element(
         };
         let mut walked: Vec<_> = nodes
             .into_iter()
-            .map(|found| (Control::of(found, cx), Kept::Unkept))
+            .map(|found| (UnruledControl::of(found, cx), Kept::Unkept))
             .collect();
         // The program's focus, with the walk on from a window that the
         // listener's stopped at (ADR 0003, "A UI Automation focus read").
@@ -447,7 +447,7 @@ async fn gain_element(
         // "Extensions").
         let commit = Commit {
             instance,
-            focus: NewFocus::sought_apart(Control::of(heard.element, cx), node),
+            focus: NewFocus::sought_apart(UnruledControl::of(heard.element, cx), node),
             walked,
             met,
             end,
@@ -476,7 +476,7 @@ async fn gain_element(
 /// the desktop, would take a focus inside the same window for a change of window.
 fn completed_walk(
     cx: &mut Cx,
-    walked: &mut Vec<(Control, Kept)>,
+    walked: &mut Vec<(UnruledControl, Kept)>,
     window: WindowHandle,
     completed: Result<Completed<(), EnteredRead>, Unanswered>,
 ) -> Result<(CrossingWalkEnd, Option<finding::ProgramFocus>), GaveUp> {
@@ -490,7 +490,7 @@ fn completed_walk(
                 Ok(ancestry) => {
                     walked.extend(ancestry.nodes.into_iter().map(|found| {
                         let node = Kept::Node(found.node.clone());
-                        (Control::of(found, cx), node)
+                        (UnruledControl::of(found, cx), node)
                     }));
                     ancestry.end
                 }

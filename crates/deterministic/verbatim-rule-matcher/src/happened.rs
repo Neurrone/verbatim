@@ -6,6 +6,25 @@ use verbatim_rule_types::{
 
 use super::values::{Passes as _, is_blank};
 
+/// A kind of event that gives a control the focus and that MSAA alone tells of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MsaaStart {
+    /// A window comes to the front.
+    Foreground,
+    /// A menu opens.
+    MenuStart,
+}
+
+impl MsaaStart {
+    /// The same among every kind that gives a focus.
+    const fn kind(self) -> FocusKind {
+        match self {
+            Self::Foreground => FocusKind::Foreground,
+            Self::MenuStart => FocusKind::MenuStart,
+        }
+    }
+}
+
 /// An event, with the facts that only it has.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Happened {
@@ -22,8 +41,9 @@ pub enum Happened {
     /// no test of them, and fills no window.
     MsaaUnnamed(MsaaKind),
     /// One of MSAA's whose focus a rule gave to an element of UI Automation: it passes
-    /// no test of ids, and whether the element fills a window is asked of that one.
-    MsaaToElement(FocusKind),
+    /// no test of ids, and whether the element fills a window is asked of that one. An
+    /// element that got an MSAA focus is judged as any element with a focus.
+    MsaaToElement(MsaaStart),
     /// One of UI Automation's that carries nothing more.
     Uia(UiaPlainKind),
     /// UI Automation's change of this property, which says its kind.
@@ -44,7 +64,7 @@ impl Happened {
     pub const fn event(&self) -> Event {
         match self {
             Self::Msaa { kind, .. } | Self::MsaaUnnamed(kind) => Event::Msaa(*kind),
-            Self::MsaaToElement(kind) => FocusEvent::Msaa(*kind).event(),
+            Self::MsaaToElement(kind) => FocusEvent::Msaa(kind.kind()).event(),
             Self::Uia(kind) => Event::Uia(kind.kind()),
             Self::UiaChange(property) => Event::Uia(property.change()),
             Self::UiaStatesChange => Event::Uia(UiaKind::StateChange),

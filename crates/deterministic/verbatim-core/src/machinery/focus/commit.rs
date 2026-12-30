@@ -27,7 +27,7 @@ use crate::machinery::control::ControlRef;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::links::Watcher;
-use crate::machinery::object::Control;
+use crate::machinery::object::{Control, UnruledControl};
 use crate::machinery::queue::SharedTurn;
 use crate::machinery::queue::last_focus::Started;
 use crate::machinery::reducer::{ByRule, Decision, NotKept, Shared};
@@ -42,7 +42,7 @@ use crate::objects::behaviours::Behaviours;
 
 /// What a commit writes, its controls as they were read until the rules have judged them
 /// ([`Commit::ruled`]).
-pub(super) struct Commit<C = Control> {
+pub(super) struct Commit<C = UnruledControl> {
     /// Which focus it commits.
     pub(super) instance: Instance,
     pub(super) focus: NewFocus<C>,
@@ -61,7 +61,7 @@ pub(super) struct Commit<C = Control> {
 /// by which the rules judge it. A reader tells a foreground and a menu start of an MSAA
 /// object alone, and [`Self::for_reporter`] hands the kind on to a control of either
 /// interface.
-pub(in crate::machinery) struct NewFocus<C = Control> {
+pub(in crate::machinery) struct NewFocus<C = UnruledControl> {
     control: C,
     node: NodeFound,
     kind: FocusKind,
@@ -82,14 +82,14 @@ impl NewFocus {
     fn read_as(kind: FocusKind, found: Found<FocusedRead, NodeRef>, cx: &Cx) -> Self {
         Self {
             node: NodeFound::Node(found.node.clone()),
-            control: Control::of(found, cx),
+            control: UnruledControl::of(found, cx),
             kind,
         }
     }
 
     /// That of an element that the listener read, `control`, and whose node its own
     /// program was then asked for apart, with what that found.
-    pub(super) const fn sought_apart(control: Control, node: NodeFound) -> Self {
+    pub(super) const fn sought_apart(control: UnruledControl, node: NodeFound) -> Self {
         Self {
             control,
             node,
@@ -120,6 +120,21 @@ impl<C> NewFocus<C> {
             node: self.node,
             kind: self.kind,
         }
+    }
+
+    /// The control, and the rest of it, for [`Self::with`] to put it back.
+    pub(in crate::machinery) fn apart(self) -> (C, NewFocus<()>) {
+        let Self {
+            control,
+            node,
+            kind,
+        } = self;
+        let rest = NewFocus {
+            control: (),
+            node,
+            kind,
+        };
+        (control, rest)
     }
 
     /// The control.
@@ -153,7 +168,7 @@ impl Commit {
             .map(|(control, _)| control.automation_id());
         let above: Vec<_> = above.chain([met]).map(|id| id.map(str::to_owned)).collect();
         let mut above = above.iter().map(Option::as_deref);
-        let mut under = |control: Control| control.under(above.next().flatten(), own);
+        let mut under = |control: UnruledControl| control.under(above.next().flatten(), own);
         Self {
             focus: self.focus.with(&mut under),
             walked: self
@@ -195,8 +210,8 @@ impl Commit {
     /// it: the rest of what the walk took, then `met`, the entry of the ancestry
     /// held that it met and all above that one.
     fn with_menu_items(mut self, met: &[&Control]) -> Self {
-        let read: Vec<_> = iter::once(&self.focus.control)
-            .chain(self.walked.iter().map(|(control, _)| control))
+        let read: Vec<&Control> = iter::once(&*self.focus.control)
+            .chain(self.walked.iter().map(|(control, _)| &**control))
             .chain(met.iter().copied())
             .collect();
         let above = |place: usize| read.iter().skip(place).copied();
@@ -204,7 +219,7 @@ impl Commit {
         let items: Vec<_> = items.collect();
         let walked = self.walked.iter_mut().map(|(control, _)| control);
         for (control, item) in iter::once(&mut self.focus.control).chain(walked).zip(items) {
-            control.lasting.menu_item = item;
+            control.is_item(item);
         }
         self
     }
@@ -486,7 +501,7 @@ pub(super) fn fixture_commit(
             window,
             read,
         };
-        RuledControl::fixture(Control::made(found, own, rules))
+        RuledControl::fixture(UnruledControl::made(found, own, rules))
     };
     let walked = ancestors
         .into_iter()
