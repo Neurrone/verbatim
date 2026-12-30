@@ -979,6 +979,6 @@ async fn version_of(cx: &mut Cx, about: &NodeRef) -> Result<Option<ProgramVersio
             Some(version) => Ok(Some(version)),
             None => Err(NotRead::Unanswered(Unanswered::Malformed)),
         },
-        Err(_) => Err(unread),
+        Err(why) => Err(NotRead::Step(StepFailed::Failed(Failure::Call(why)))),
     }
 }
