@@ -47,6 +47,7 @@ mod advice;
 mod built_in;
 mod denial;
 mod early;
+mod event_facts;
 mod file;
 mod kinds;
 mod level;

@@ -2,9 +2,11 @@
 //! and the name an author meant by a wrong one.
 
 use verbatim_rule_types::{
-    ControlFlag, Event, FocusFlag, FurtherName, MsaaKnown, Says, Text, UiaKind, UiaKnown,
-    Vocabulary, names,
+    ControlFlag, Event, EventFactName, FocusFlag, FurtherName, MsaaKnown, Says, Text, UiaKind,
+    UiaKnown, Vocabulary, names,
 };
+
+use crate::event_facts::Only;
 
 /// What one fact belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +36,7 @@ pub(crate) struct Row {
     /// When a UI Automation element or its event has it, or `None` for a fact of
     /// MSAA's controls alone. It is the moment only: a fact of an MSAA event has one
     /// here too, and `of` tells the interface.
-    uia: Option<UiaKnown>,
+    pub(crate) uia: Option<UiaKnown>,
     /// When an MSAA object or its event has it, or `None` for a fact of UI
     /// Automation's controls alone. It is the moment only, as `uia` is.
     pub(crate) msaa: Option<MsaaKnown>,
@@ -96,78 +98,33 @@ impl Row {
     }
 }
 
-/// The UI Automation events that alone have a fact.
-#[derive(Clone, Copy)]
-pub(crate) struct Only {
-    is_one: fn(UiaKind) -> bool,
-    /// Such an event, as a refusal names it.
-    pub(crate) an_event: &'static str,
-}
-
-impl Only {
-    pub(crate) fn has(self, event: Event) -> bool {
-        match event {
-            Event::Uia(kind) => (self.is_one)(kind),
-            Event::Msaa(_) => false,
-        }
-    }
-}
-
 /// The [`Row`] of a fact, from what it belongs to and its words: when each
 /// interface that has it knows it, and what it says.
 macro_rules! row {
-    ($of:ident, $uia:expr, $msaa:expr, $says:ident, $only:expr) => {
+    ($of:ident, $uia:expr, $msaa:expr, $says:ident) => {
         Row {
             of: FactOf::$of,
             uia: $uia,
             msaa: $msaa,
             says: Says::$says,
-            only: $only,
+            only: None,
         }
     };
     // Of the window or the event itself, so known as the event arrives.
-    ($of:ident, $says:ident, $only:expr) => {
-        row!(
-            $of,
-            Some(UiaKnown::Event),
-            Some(MsaaKnown::Event),
-            $says,
-            $only
-        )
-    };
     (Window($says:ident)) => {
-        row!(Window, $says, None)
+        row!(Window, Some(UiaKnown::Event), Some(MsaaKnown::Event), $says)
     };
     (Event($says:ident)) => {
-        row!(Event, $says, None)
-    };
-    (MsaaEvent($says:ident)) => {
-        row!(MsaaEvent, $says, None)
-    };
-    (UiaEvent($says:ident, $is_one:expr, $an_event:literal)) => {
-        row!(
-            UiaEvent,
-            $says,
-            Some(Only {
-                is_one: $is_one,
-                an_event: $an_event
-            })
-        )
+        row!(Event, Some(UiaKnown::Event), Some(MsaaKnown::Event), $says)
     };
     (Control($uia:ident, $msaa:ident, $says:ident)) => {
-        row!(
-            Control,
-            Some(UiaKnown::$uia),
-            Some(MsaaKnown::$msaa),
-            $says,
-            None
-        )
+        row!(Control, Some(UiaKnown::$uia), Some(MsaaKnown::$msaa), $says)
     };
     (UiaControl($uia:ident, $says:ident)) => {
-        row!(UiaControl, Some(UiaKnown::$uia), None, $says, None)
+        row!(UiaControl, Some(UiaKnown::$uia), None, $says)
     };
     (MsaaControl($msaa:ident, $says:ident)) => {
-        row!(MsaaControl, None, Some(MsaaKnown::$msaa), $says, None)
+        row!(MsaaControl, None, Some(MsaaKnown::$msaa), $says)
     };
 }
 
@@ -274,14 +231,7 @@ facts! {
     Event {
         Kind = "kind": (Nothing),
     }
-    UiaEvent {
-        Property = "property": (Nothing, |kind| !kind.properties().is_empty(), "a change"),
-        Activity = "activity": (Where, |kind| matches!(kind, UiaKind::Notification), "a notification"),
-    }
-    MsaaEvent {
-        ObjectId = "object-id": (Nothing),
-        ChildId = "child-id": (Nothing),
-    }
+    [Event: EventFactName]
     [Focus: FocusFlag]
     [Further: FurtherName]
 }

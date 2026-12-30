@@ -49,6 +49,7 @@
 mod applications;
 mod early;
 mod event;
+mod event_facts;
 mod flags;
 mod further;
 mod ids;
@@ -66,6 +67,7 @@ mod vocabulary;
 pub use applications::{Applications, EmptyName, ProgramName};
 pub use early::{EarlyRefusal, MsaaEarlyFact, UiaEarlyFact, UiaElementKind};
 pub use event::{Event, FocusEvent};
+pub use event_facts::{EventFact, EventFactName};
 pub use flags::{ControlFlag, FocusFlag};
 pub use further::{FurtherFact, FurtherName, OrMissing, ToldBy};
 pub use ids::{ModuleName, RuleId};
@@ -79,10 +81,10 @@ pub use names::{
 pub use planned::{ModelName, OfModel, PlannedName, RoleName, StateName};
 pub use rule::{
     AttributeFact, AttributeTest, Backends, Change, Changed, Changes, ChildCount, ClassFact,
-    ClassPart, ClassStep, ControlPath, ControlRule, EventAction, EventFact, EventRule,
-    EventRuleFact, FirstStepFact, FocusAction, FocusTest, LevelChange, MOST_CONTROLS_SEEN,
-    MOST_STEPS, Matcher, NearFact, NoSuchChange, ObjectFact, RenameFact, Rule, RuleFact, SetTest,
-    Step, TextChange, TextSource, WindowClass, WindowFact, WindowRule,
+    ClassPart, ClassStep, ControlPath, ControlRule, EventAction, EventRule, EventRuleFact,
+    FirstStepFact, FocusAction, FocusTest, LevelChange, MOST_CONTROLS_SEEN, MOST_STEPS, Matcher,
+    NearFact, NoSuchChange, ObjectFact, RenameFact, Rule, RuleFact, SetTest, Step, TextChange,
+    TextSource, WindowClass, WindowFact, WindowRule,
 };
 pub use sent::{ForPrograms, ListenerRules, Named, RulesGeneration, RulesInUse, WindowRules};
 pub use texts::{EarlyText, SpokenText, Text};

@@ -11,16 +11,17 @@ use verbatim_model::class::NonEmptyString;
 use verbatim_model::required::present;
 
 use crate::event::{Event, FocusEvent};
+use crate::event_facts::EventFact;
 use crate::flags::{ControlFlag, FocusFlag};
 use crate::further::FurtherFact;
 use crate::ids::RuleId;
 use crate::list::OneOrMore;
 use crate::names::{
-    Behaviour, ControlType, MsaaKind, Pattern, Presentation, Property, Relative, Transform, UiaKind,
+    Behaviour, ControlType, MsaaKind, Pattern, Presentation, Relative, Transform, UiaKind,
 };
 use crate::planned::{RoleName, StateName};
 use crate::texts::{SpokenText, Text};
-use crate::values::{NumberTest, TextTest};
+use crate::values::TextTest;
 
 /// One rule, which is about a window, an event or a control: `R` is its
 /// [`WindowRule`], [`EventRule`] or [`ControlRule`].
@@ -334,21 +335,6 @@ pub enum EventRuleFact {
     Event(EventFact),
     /// This is true of the focus.
     Focus(FocusFlag),
-}
-
-/// A fact only an event has.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum EventFact {
-    /// The property that changed is one of these.
-    Property(OneOrMore<Property>),
-    /// A notification's activity.
-    Activity(OneOrMore<TextTest>),
-    /// The activity is empty or only white space.
-    BlankActivity,
-    /// The MSAA object id, -4 for a window's contents and 0 for the window itself.
-    ObjectId(OneOrMore<NumberTest>),
-    /// The MSAA child id.
-    ChildId(OneOrMore<NumberTest>),
 }
 
 /// A rule on an event.

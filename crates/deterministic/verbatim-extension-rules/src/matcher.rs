@@ -4,9 +4,9 @@
 use toml::Value;
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    AttributeFact, AttributeTest, Backends, ChildCount, ClassFact, EventFact, EventRuleFact,
-    FocusTest, MOST_STEPS, Matcher, ObjectFact, OneOrMore, OneStep, Origin, Relative, SpokenText,
-    Step, Text, TextTest, UiaGives, Vocabulary as _, WindowClass, WindowFact,
+    AttributeFact, AttributeTest, Backends, ChildCount, ClassFact, EventRuleFact, FocusTest,
+    MOST_STEPS, Matcher, ObjectFact, OneOrMore, OneStep, Origin, Relative, SpokenText, Step, Text,
+    TextTest, UiaGives, Vocabulary as _, WindowClass, WindowFact,
 };
 
 use crate::absence::{Absence, Tested, blank, is_only_absence, missing_of_window, split};
@@ -529,17 +529,14 @@ impl MatchParser<'_, '_> {
             Fact::Supports => ObjectFact::Supports(self.tests(fact, value, path)?).into(),
             // Read apart, since it holds a fact for each of its names.
             Fact::Attributes | Fact::Kind => return Err(self.misplaced_kind(path)),
-            Fact::Property => self.property(value, path)?.into(),
-            Fact::Activity => EventFact::Activity(self.tests(fact, value, path)?).into(),
-            Fact::ObjectId => EventFact::ObjectId(self.tests(fact, value, path)?).into(),
-            Fact::ChildId => EventFact::ChildId(self.tests(fact, value, path)?).into(),
+            Fact::Event(name) => self.event_fact(name, value, path)?.into(),
             Fact::Focus(flag) => self
                 .yes_no(value, path)
                 .map(|_| EventRuleFact::Focus(flag).into())?,
         })
     }
 
-    fn tests<C: Condition>(
+    pub(crate) fn tests<C: Condition>(
         &mut self,
         fact: Fact,
         value: &Value,
@@ -549,7 +546,7 @@ impl MatchParser<'_, '_> {
     }
 
     /// The names of a fact with one value.
-    fn one_of<T: verbatim_rule_types::Vocabulary>(
+    pub(crate) fn one_of<T: verbatim_rule_types::Vocabulary>(
         &mut self,
         fact: Fact,
         value: &Value,
@@ -655,32 +652,6 @@ impl MatchParser<'_, '_> {
             }
         }
         wrong.map(|()| found)
-    }
-
-    /// The properties of a change, each one some kind of the rule tells.
-    fn property(&mut self, value: &Value, path: &str) -> Parsed<EventFact> {
-        let properties: OneOrMore<verbatim_rule_types::Property> =
-            self.one_of(Fact::Property, value, path)?;
-        let is_told = |property| {
-            self.moments
-                .iter()
-                .any(|moment| moment.properties().contains(property))
-        };
-        let untold: Vec<_> = properties.iter().filter(|each| !is_told(each)).collect();
-        let mut result = Ok(());
-        // With no property at all, its own refusal says so.
-        if self
-            .moments
-            .iter()
-            .all(|moment| !moment.properties().is_empty())
-            && !self.moments.is_empty()
-        {
-            for each in untold {
-                let reason = format!("\"{}\" changes with none of the rule's kinds", each.name());
-                result = Err(self.report.refuse(path, reason));
-            }
-        }
-        result.map(|()| EventFact::Property(properties))
     }
 
     /// A `missing` or `blank` of a fact, which its value holds.

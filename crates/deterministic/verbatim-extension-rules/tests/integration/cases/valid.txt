@@ -207,3 +207,6 @@ file | applications = ["notepad"] ; [[control-rules]] ; id = "a" ; match.role = 
 
 # every change of one text that one rule may make
 both | role = "pane" | set.name = "a" ; transform.name = "strip-ampersand"
+
+# a refusal of a UI Automation focus by whether it fills its window, which the event brings
+uia | kind = "focus" ; is-window-content = true | event = "refuse"

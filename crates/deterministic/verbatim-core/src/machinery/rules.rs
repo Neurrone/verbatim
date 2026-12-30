@@ -15,9 +15,9 @@ use verbatim_model::{Backend, Phrase};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_rule_matcher::{Answer, KnownWindow, Near, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{
-    ControlFlag, EarlyText, Event, ForPrograms, FurtherName, ListenerRules, Module, ModuleName,
-    MsaaKind, Named, ProgramName, Rule, RulesGeneration, RulesInUse, ToldBy, UiaKind, WindowRule,
-    WindowRules,
+    ControlFlag, EarlyText, Event, EventFactName, ForPrograms, FurtherName, ListenerRules, Module,
+    ModuleName, MsaaKind, Named, ProgramName, Rule, RulesGeneration, RulesInUse, ToldBy, UiaKind,
+    WindowRule, WindowRules,
 };
 
 use crate::core::{Core, NotSend};
@@ -64,8 +64,8 @@ impl Core {
         };
         let of_msaa = refuses(&[
             Fact::RawWindowClass,
-            Fact::ObjectId,
-            Fact::ChildId,
+            Fact::Event(EventFactName::ObjectId),
+            Fact::Event(EventFactName::ChildId),
             Fact::Flag(ControlFlag::IsWindowContent),
         ]);
         let mut of_uia = Judges {

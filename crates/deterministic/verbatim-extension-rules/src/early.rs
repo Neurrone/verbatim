@@ -2,10 +2,12 @@
 //! each rule is judged" in the design).
 
 use verbatim_rule_types::{
-    ClassFact, ControlFlag, EarlyRefusal, Event, EventAction, EventFact, EventRule, EventRuleFact,
-    Matcher, MsaaEarlyFact, MsaaKind, ObjectFact, OneOrMore, Origin, RuleFact, UiaEarlyFact,
-    UiaElementKind, UiaKind, WindowFact,
+    ClassFact, ControlFlag, EarlyRefusal, Event, EventAction, EventRule, EventRuleFact, Matcher,
+    MsaaEarlyFact, MsaaKind, ObjectFact, OneOrMore, Origin, RuleFact, UiaEarlyFact, UiaElementKind,
+    UiaKind, WindowFact,
 };
+
+use crate::event_facts;
 
 /// The rule as the listener judges it, or `None` for one that Core judges: any
 /// but a built-in refusal, and one that tests more than the listener has for
@@ -94,20 +96,12 @@ fn class(fact: &EventRuleFact) -> Option<ClassFact> {
 
 fn by_msaa(fact: &EventRuleFact) -> Option<MsaaEarlyFact> {
     match fact {
-        EventRuleFact::Event(EventFact::ObjectId(tests)) => {
-            Some(MsaaEarlyFact::ObjectId(tests.clone()))
-        }
-        EventRuleFact::Event(EventFact::ChildId(tests)) => {
-            Some(MsaaEarlyFact::ChildId(tests.clone()))
-        }
+        EventRuleFact::Event(fact) => event_facts::early(fact),
         EventRuleFact::Control(RuleFact::Object(ObjectFact::Flag(
             ControlFlag::IsWindowContent,
         ))) => Some(MsaaEarlyFact::IsWindowContent),
         EventRuleFact::Control(_) => class(fact).map(MsaaEarlyFact::Class),
-        EventRuleFact::Event(
-            EventFact::Property(_) | EventFact::Activity(_) | EventFact::BlankActivity,
-        )
-        | EventRuleFact::Focus(_) => None,
+        EventRuleFact::Focus(_) => None,
     }
 }
 

@@ -8,8 +8,8 @@ use verbatim_extension_rules::{
 };
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    Event, FocusKind, FurtherName, MsaaKind, NumberTest, OneOrMore, OneStep, OrMissing, Origin,
-    Pattern, Relative, Text, UiaKind, VersionTest, window_facts,
+    Event, EventFactName, FocusKind, FurtherName, MsaaKind, NumberTest, OneOrMore, OneStep,
+    OrMissing, Origin, Pattern, Relative, Text, UiaKind, VersionTest, window_facts,
 };
 
 use crate::cases::file;
@@ -115,9 +115,13 @@ fn sample(thing: Thing) -> Line {
                 Fact::ControlType => "\"Button\"",
                 Fact::States => "\"checked\"",
                 Fact::Presentation => "\"content\"",
-                Fact::Property => "\"name\"",
+                Fact::Event(name) => match name {
+                    EventFactName::Property => "\"name\"",
+                    EventFactName::Activity => "\"c\"",
+                    EventFactName::ObjectId | EventFactName::ChildId => "3",
+                },
                 Fact::Further(name) => further(name),
-                Fact::ObjectId | Fact::ChildId | Fact::ChildCount => "3",
+                Fact::ChildCount => "3",
                 Fact::Supports => "\"text\"",
                 Fact::Attributes => "{ tag = \"a\" }",
                 Fact::Flag(_) | Fact::Focus(_) => "true",
@@ -126,8 +130,7 @@ fn sample(thing: Thing) -> Line {
                 | Fact::UnwrappedWindowClass
                 | Fact::TopLevelWindowClass
                 | Fact::ParentWindowClass
-                | Fact::Text(_)
-                | Fact::Activity => "\"c\"",
+                | Fact::Text(_) => "\"c\"",
             };
             format!("{} = {value}", fact.name())
         }

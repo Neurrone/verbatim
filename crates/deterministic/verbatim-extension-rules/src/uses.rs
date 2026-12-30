@@ -1,8 +1,8 @@
 //! What a rule asks for, everything inside its match included.
 
 use verbatim_rule_types::{
-    ClassFact, EventFact, EventRuleFact, FocusTest, Matcher, NearFact, ObjectFact, Pattern,
-    Relative, RenameFact, RuleFact, SetTest, Step, WindowClass, WindowFact,
+    ClassFact, EventRuleFact, FocusTest, Matcher, NearFact, ObjectFact, Pattern, Relative,
+    RenameFact, RuleFact, SetTest, Step, WindowClass, WindowFact,
 };
 
 use crate::names::Fact;
@@ -120,10 +120,7 @@ impl Uses for EventRuleFact {
     fn uses(&self, see: &mut dyn FnMut(Used)) {
         see(Used::Fact(match self {
             Self::Control(fact) => return fact.uses(see),
-            Self::Event(EventFact::Property(_)) => Fact::Property,
-            Self::Event(EventFact::Activity(_) | EventFact::BlankActivity) => Fact::Activity,
-            Self::Event(EventFact::ObjectId(_)) => Fact::ObjectId,
-            Self::Event(EventFact::ChildId(_)) => Fact::ChildId,
+            Self::Event(fact) => Fact::Event(fact.name()),
             Self::Focus(flag) => Fact::Focus(*flag),
         }));
     }
