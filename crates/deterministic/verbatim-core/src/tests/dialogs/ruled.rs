@@ -2,6 +2,7 @@
 
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Role, State};
+use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::walk_answers::{PauseWhy, ReaderCrossingWalkEnd, ReaderTreeEnd};
 
 use super::super::msaa;
@@ -105,6 +106,34 @@ fn the_focus_is_what_the_rules_make_of_it_in_a_dialogs_text() {
             "{made}: {did:?}"
         );
     }
+}
+
+/// A container whose role was not read as the focus was committed is gone into by the role
+/// that the walk read of it.
+#[test]
+fn a_container_whose_role_the_commit_did_not_read_is_judged_by_the_walks() {
+    let mut rig = Rig::listening_with(&[APP]);
+    begins(
+        &mut rig,
+        &[("uia-class-name = \"Key\"", "clear = \"value\"")],
+    );
+    let mut row = content(2, "Row");
+    let role = row
+        .values
+        .0
+        .iter_mut()
+        .find(|read| read.id == PropertyId::Role);
+    role.expect("it is asked").value = Err(AppFailure::TimedOut);
+    let dialog = PropertyValue::Role(Role::Dialog);
+    let dialog = telling(content(3, "Form"), PropertyId::Role, dialog);
+    focused(&mut rig, vec![row, dialog]);
+    let nodes = vec![
+        child(2, Role::Pane, &[], None),
+        child(6, Role::StaticText, &[], Some(0)),
+    ];
+    let part = part(nodes, ReaderTreeEnd::Done);
+    let did = rig.answer(APP, from_window(3, part)).all();
+    assert_eq!(did, ["ask 40 Read"]);
 }
 
 /// A container of the focus is in the text of the dialog around it what the rules make of

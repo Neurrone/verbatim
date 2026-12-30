@@ -65,19 +65,21 @@ property_set! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ruled {
     /// Its role, as it is said.
-    role: Option<Role>,
+    role: Role,
     /// Whether its behaviours make it a `Dialog`.
     is_dialog: bool,
 }
 
 impl Ruled {
-    /// One said with `role`, whose behaviours these are.
+    /// One said with `role`, whose behaviours these are; `None` where its role was not
+    /// read as it was committed, by which its behaviours were chosen too, so that the walk's
+    /// own read of it, which is newer, counts.
     #[must_use]
-    pub fn of(role: Option<Role>, behaviours: Behaviours) -> Self {
-        Self {
+    pub fn of(role: Option<Role>, behaviours: Behaviours) -> Option<Self> {
+        role.map(|role| Self {
             role,
             is_dialog: behaviours.has(Is::Dialog),
-        }
+        })
     }
 }
 
@@ -300,7 +302,7 @@ impl<N> Descendants<N> {
         let above = parent.and_then(|parent| self.nodes.get(parent));
         let up = above.map_or(&self.dialog, |up| &up.automation_id);
         let role = match ruled {
-            Some(ruled) => ruled.role,
+            Some(ruled) => Some(ruled.role),
             None => role_under(role, api, up.as_deref()),
         };
         let reached = above.is_none_or(|above| above.descent.enters());

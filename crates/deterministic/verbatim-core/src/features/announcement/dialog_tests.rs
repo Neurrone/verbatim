@@ -312,10 +312,7 @@ fn a_container_that_core_holds_is_judged_as_the_rules_made_it() {
         tree.push(facts(Role::Button, true, None), Some(0), "focus");
         (tree.texts().len(), tree.end_the_text())
     };
-    let ruled = |role, is_dialog| Ruled {
-        role: Some(role),
-        is_dialog,
-    };
+    let ruled = |role, is_dialog| Ruled { role, is_dialog };
     for (is, ruled, texts, ends) in [
         (Role::Pane, ruled(Role::PropertyPage, true), 1, true),
         (
