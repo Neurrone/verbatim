@@ -69,7 +69,7 @@ fn an_active_child_is_not_judged_by_another_rules_list() {
                 table.tell(child, name("a"));
             }
         });
-        assert_eq!(active(&table), Outcome::Matched(focused));
+        assert_eq!(Some(active(&table)), focused.map(Outcome::Matched));
         assert_eq!(matched(&table, named), Outcome::Not);
 
         // The states of the fourth child were not asked, so they still are.
@@ -102,7 +102,7 @@ fn a_list_that_serves_another_rule_is_asked_what_that_needs() {
     let is_active = Question::Fact(child, Ask::States);
     assert_eq!(asks(active(&table)), [is_active].into());
     table.tell(child, states(&[State::Focused]));
-    assert_eq!(active(&table), Outcome::Matched(Some(child)));
+    assert_eq!(active(&table), Outcome::Matched(child));
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn a_child_named_first_is_waited_for() {
     let is_focused = Question::Fact(focused, Ask::States);
     assert_eq!(asks(active(&table)), [is_focused].into());
     table.tell(focused, states(&[State::Focused]));
-    assert_eq!(active(&table), Outcome::Matched(Some(focused)));
+    assert_eq!(active(&table), Outcome::Matched(focused));
 }
 
 #[test]

@@ -665,14 +665,7 @@ impl<'a> Rounds<'a> {
             };
             for rule in &rules {
                 let judged = match rule {
-                    Trying::Core(on) => {
-                        match judge.event(self.own, &on.rule.rule, &self.happened) {
-                            Outcome::Matched(_) => Outcome::Matched(()),
-                            Outcome::Not => Outcome::Not,
-                            Outcome::OverLimit => Outcome::OverLimit,
-                            Outcome::Open(asked) => Outcome::Open(asked),
-                        }
-                    }
+                    Trying::Core(on) => judge.event(self.own, &on.rule.rule, &self.happened),
                     Trying::Listener(each) => {
                         judge.early(self.own, &each.rule.rule, &self.happened)
                     }

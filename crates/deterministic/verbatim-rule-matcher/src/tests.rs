@@ -371,11 +371,23 @@ const FOCUS: Happened = Happened::Msaa {
 };
 
 /// What the table says of a rule on an MSAA focus.
-fn on_focus(table: &Table, matched: &str, action: &str) -> Outcome<Option<ControlNumber>> {
-    let matched = format!("kind = \"focus\"\n{matched}");
-    let module = module("event-rules", "backend = \"msaa\"", &matched, action);
+fn on_focus(table: &Table, matched: &str, action: &str) -> Outcome<()> {
+    let module = on_a_focus(matched, action);
     let rule = module.event_rules.first().unwrap().rule.rule();
     Judge::new(table, Origin::BuiltIn).event(OWN, rule, &FOCUS)
+}
+
+fn on_a_focus(matched: &str, action: &str) -> Module {
+    let matched = format!("kind = \"focus\"\n{matched}");
+    module("event-rules", "backend = \"msaa\"", &matched, action)
+}
+
+/// Where a rule that gives such a focus away has it go.
+fn redirected(table: &Table, matched: &str, action: &str) -> Outcome<ControlNumber> {
+    let module = on_a_focus(matched, action);
+    let rule = module.event_rules.first().unwrap().rule.rule();
+    let rule = Redirect::of(rule).unwrap();
+    Judge::new(table, Origin::BuiltIn).redirect(OWN, rule, &FOCUS)
 }
 
 #[test]
@@ -401,29 +413,30 @@ fn a_redirect_needs_its_target() {
     table.tell(OWN, role(Role::List));
     let ancestors = Way::Many(Many::Ancestors);
     assert_eq!(
-        asks(on_focus(&table, rule, action)),
+        asks(redirected(&table, rule, action)),
         way(OWN, ancestors, &[Ask::Role])
     );
     let above = table.list(OWN, Many::Ancestors, [Some(1), Some(2)], End::Whole);
     table.tell(above[0], role(Role::Pane));
     table.tell(above[1], role(Role::Menu));
     let first = Way::One(OneStep::FirstChild);
-    let from_menu = asks(on_focus(&table, rule, action));
+    let from_menu = asks(redirected(&table, rule, action));
     assert_eq!(from_menu, way(above[1], first, &[]));
     let mut without = table.clone();
     without.reach(above[1], OneStep::FirstChild, None);
+    assert_eq!(redirected(&without, rule, action), Outcome::Not);
     assert_eq!(on_focus(&without, rule, action), Outcome::Not);
     let target = table.reach(above[1], OneStep::FirstChild, Some(Some(3)));
-    assert!(target.is_some());
-    assert_eq!(on_focus(&table, rule, action), Outcome::Matched(target));
+    let target = target.unwrap();
+    assert_eq!(redirected(&table, rule, action), Outcome::Matched(target));
 }
 
 /// An active child: a list's button that is focused or selected gets the
 /// focus.
 const ACTIVE: (&str, &str) = ("role = \"list\"", "redirect-focus = \"active-child\"");
 
-fn active(table: &Table) -> Outcome<Option<ControlNumber>> {
-    on_focus(table, ACTIVE.0, ACTIVE.1)
+fn active(table: &Table) -> Outcome<ControlNumber> {
+    redirected(table, ACTIVE.0, ACTIVE.1)
 }
 
 #[test]
@@ -449,7 +462,7 @@ fn a_named_child_counts_only_as_a_child_that_says_it_is_active() {
     assert_eq!(asks(active(&named)), [is_active].into());
     let mut selected = named.clone();
     selected.tell(own, states(&[State::Selected]));
-    assert_eq!(active(&selected), Outcome::Matched(Some(own)));
+    assert_eq!(active(&selected), Outcome::Matched(own));
 
     // Neither counts, so the list decides.
     named.tell(own, states(&[]));
@@ -459,7 +472,7 @@ fn a_named_child_counts_only_as_a_child_that_says_it_is_active() {
     let children = named.list(OWN, Many::ChildrenToActive, children, End::More);
     assert_eq!(children[0], own);
     named.tell(children[1], states(&[State::Focused]));
-    assert_eq!(active(&named), Outcome::Matched(Some(children[1])));
+    assert_eq!(active(&named), Outcome::Matched(children[1]));
 
     // A parent that is not told, or that nothing tells from another, is none.
     for parent in [None, Some(None)] {
@@ -650,7 +663,7 @@ fn the_current_focus_is_no_step() {
     assert_eq!(asks(on_focus(&table, on)), [role_of_it].into());
     assert_eq!(on_focus(&table, without), Outcome::Not);
     table.tell(focus, role(Role::List));
-    assert_eq!(on_focus(&table, on), Outcome::Matched(None));
+    assert_eq!(on_focus(&table, on), Outcome::Matched(()));
 }
 
 #[test]
@@ -671,7 +684,7 @@ fn a_rule_is_for_its_own_events_and_interfaces() {
             &happened,
         )
     };
-    assert_eq!(of(notified(" ")), Outcome::Matched(None));
+    assert_eq!(of(notified(" ")), Outcome::Matched(()));
     assert_eq!(of(notified("a")), Outcome::Not);
     assert_eq!(of(Happened::Uia(UiaPlainKind::Alert)), Outcome::Not);
     let changes = module(
@@ -684,7 +697,7 @@ fn a_rule_is_for_its_own_events_and_interfaces() {
         let rule = changes.event_rules.first().unwrap().rule.rule();
         judge.event(OWN, rule, &Happened::UiaChange(property))
     };
-    assert_eq!(of(Property::ToggleState), Outcome::Matched(None));
+    assert_eq!(of(Property::ToggleState), Outcome::Matched(()));
     assert_eq!(of(Property::IsEnabled), Outcome::Not);
     assert_eq!(of(Property::Name), Outcome::Not);
     let ids = module(
@@ -701,7 +714,7 @@ fn a_rule_is_for_its_own_events_and_interfaces() {
         };
         judge.event(OWN, ids.event_rules.first().unwrap().rule.rule(), &happened)
     };
-    assert_eq!(of(objid::CLIENT, 3), Outcome::Matched(None));
+    assert_eq!(of(objid::CLIENT, 3), Outcome::Matched(()));
     for (object_id, child_id) in [
         (objid::CLIENT, 2),
         (objid::CLIENT, 4),

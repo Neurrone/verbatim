@@ -509,7 +509,7 @@ impl Generation {
                 // Every module that loads yet is built in.
                 let judge = Judge::new(&table, Origin::BuiltIn);
                 match judge.event(own, rule, happened) {
-                    Outcome::Matched(_) => break true,
+                    Outcome::Matched(()) => break true,
                     Outcome::Not | Outcome::OverLimit => break false,
                     Outcome::Open(asked) => table.round(asked, |table, asked| {
                         for question in asked.iter() {

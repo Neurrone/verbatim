@@ -80,8 +80,8 @@ use std::collections::BTreeMap;
 
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    ControlRule, EventAction, EventRule, LevelChange, Origin, SpokenText, TextChange, TextSource,
-    WindowRule,
+    ControlPath, ControlRule, EventAction, EventRule, LevelChange, Origin, SpokenText, TextChange,
+    TextSource, WindowRule,
 };
 
 use holds::Holds as _;
@@ -167,31 +167,27 @@ impl<'a> Judge<'a> {
         truth.map(|_| ()).into()
     }
 
-    /// Whether a rule applies to the control of an event, and for a
-    /// `redirect-focus` the control that gets the focus.
+    /// Whether a rule applies to the control of an event: a `redirect-focus` does only
+    /// where it finds the control that gets the focus ([`Self::redirect`]).
     #[must_use]
-    pub fn event(
+    pub fn event(&self, of: ControlNumber, rule: &EventRule, happened: &Happened) -> Outcome<()> {
+        let judging = &mut self.judging(of);
+        let applies = match Redirect::of(rule) {
+            Some(redirect) => redirect.target(judging, happened).map(|_| ()),
+            None => applies(judging, rule, happened).map(|_| ()),
+        };
+        applies.into()
+    }
+
+    /// The control that gets the focus by a `redirect-focus`, where it applies.
+    #[must_use]
+    pub fn redirect(
         &self,
         of: ControlNumber,
-        rule: &EventRule,
+        rule: Redirect<'_>,
         happened: &Happened,
-    ) -> Outcome<Option<ControlNumber>> {
-        if !rule.action.events().contains(&happened.event()) {
-            return Outcome::Not;
-        }
-        let judging = &mut self.judging(of);
-        let matched = match &rule.when {
-            Some(when) => when.holds(judging, happened),
-            None => Truth::of(true),
-        };
-        let target = matched.then(|found| match &rule.action {
-            EventAction::RedirectFocus(path, _) => judging.target(path, &found).map(Some),
-            EventAction::Refuse(_)
-            | EventAction::AllowAnySource(_)
-            | EventAction::Focus(..)
-            | EventAction::UseInnerWindow => Truth::Yes(None),
-        });
-        target.into()
+    ) -> Outcome<ControlNumber> {
+        rule.target(&mut self.judging(of), happened).into()
     }
 
     /// Whether a rule applies to the control, which was read through `backend`,
@@ -210,6 +206,44 @@ impl<'a> Judge<'a> {
         let own = judging.own();
         let matched = rule.when.holds(judging, own);
         matched.then(|found| copies(rule, judging, &found)).into()
+    }
+}
+
+/// A rule that gives the focus to another control. Made only by [`Redirect::of`].
+#[derive(Clone, Copy, Debug)]
+pub struct Redirect<'a> {
+    rule: &'a EventRule,
+    /// Its path to that control.
+    to: &'a ControlPath,
+}
+
+impl<'a> Redirect<'a> {
+    /// `rule`, if it is one.
+    #[must_use]
+    pub const fn of(rule: &'a EventRule) -> Option<Self> {
+        match &rule.action {
+            EventAction::RedirectFocus(to, _) => Some(Self { rule, to }),
+            EventAction::Refuse(_)
+            | EventAction::AllowAnySource(_)
+            | EventAction::Focus(..)
+            | EventAction::UseInnerWindow => None,
+        }
+    }
+
+    fn target(self, judging: &mut Judging<'_>, happened: &Happened) -> Truth<ControlNumber> {
+        let found = applies(judging, self.rule, happened);
+        found.then(|found| judging.target(self.to, &found))
+    }
+}
+
+/// Whether the match of `rule` holds of what `happened`, with what it found.
+fn applies(judging: &mut Judging<'_>, rule: &EventRule, happened: &Happened) -> Truth {
+    if !rule.action.events().contains(&happened.event()) {
+        return Truth::No;
+    }
+    match &rule.when {
+        Some(when) => when.holds(judging, happened),
+        None => Truth::of(true),
     }
 }
 
