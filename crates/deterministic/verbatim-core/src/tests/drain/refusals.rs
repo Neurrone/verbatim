@@ -89,6 +89,25 @@ fn an_event_of_an_ignored_or_unserved_window_is_refused() {
     }
 }
 
+/// A caret shown in such a window is refused too, though one in a window read
+/// is taken unjudged while there is a last queued focus.
+#[test]
+fn a_caret_shown_in_an_ignored_or_unserved_window_is_refused() {
+    for (read, refused) in [
+        (crate::WindowRead::Ignored, "refused Ignored"),
+        (crate::WindowRead::Unserved, "refused Unserved"),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        super::msaa_focus_committed(&mut rig);
+        rig.decided();
+        let caret = ids(9, objid::CARET, 0);
+        told(&mut rig, EventKind::Show, caret).nothing();
+        assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+        read_as(&mut rig, read).nothing();
+        assert_eq!(rig.decided(), [refused]);
+    }
+}
+
 /// A hung window's events are refused, as NVDA's `winEventToNVDAEvent`
 /// drops an event whose window `isHungAppWindow` names
 /// (`IAccessibleHandler/__init__.py`), and its hang is queued in their

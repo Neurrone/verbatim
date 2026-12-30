@@ -437,7 +437,7 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
     let (window, program) = match reads.get(&ids.window) {
         None => return fate(Decision::Defect(Defect::AcceptanceMissed)),
         Some(WindowRead::Found { facts, owner, .. }) => (InWindow::Of(facts), owner.name()),
-        // Its program is not read, since its events are refused once tried.
+        // The read of a hung window does not say which program it is of.
         Some(WindowRead::Hung { facts, .. }) => (InWindow::Of(facts), None),
         // Judged by acceptance, which takes the ends of rule 7 from a
         // window gone.
@@ -459,13 +459,13 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
         });
     }
     // #7332: a caret's show or hide is judged by the last queued focus,
-    // whose `shouldAcceptShowHideCaretEvent` is true by default.
+    // whose `shouldAcceptShowHideCaretEvent` is true by default, but for one in a
+    // window left unread, whose every event is refused.
     // TODO(port): the classes that answer false (`NVDAObjects/IAccessible/
     // __init__.py`'s overrides).
-    // Not one in a window left unread, whose events are all refused.
     let caret = ids.object == objid::CARET && matches!(kind, EventKind::Show | EventKind::Hide);
-    let caret = caret && passed.was_read();
-    if caret && cx.with(false, |shared| shared.core.queue.last_focus.is_set()) {
+    if caret && passed.was_read() && cx.with(false, |shared| shared.core.queue.last_focus.is_set())
+    {
         return true;
     }
     let background = cx.with(false, |shared| background(&shared.core));
