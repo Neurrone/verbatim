@@ -6,12 +6,12 @@
 //! replay's decoding both parse that, by [`Listed::parsed`], so nothing parsed is
 //! recorded beside its source.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize, Serializer};
 use verbatim_core::{BuiltInModules, Core, GoodModule, ReadModule};
-use verbatim_extension_rules::{Fact, Judged, Moment, Refusal, Supported, Used, load};
+use verbatim_extension_rules::{Judged, Moment, Refusal, Supported, Used, load};
 use verbatim_log::Category;
 use verbatim_rule_types::{EventAction, Module, ModuleName, Origin, Rule, RuleId};
 use verbatim_windows_calls::api::{EntryKind, FilesApi, FolderRead};
@@ -263,20 +263,13 @@ fn log_module(folder: &str, module: &Module) {
 fn log_rule(folder: &str, id: &RuleId, rule: &impl Judged, is_refusal: bool) {
     let rule_id = id.as_str();
     let mut times: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
-    for at in rule.moments() {
-        let events = times.entry(judged_at(at)).or_default();
+    let moments = rule.moments();
+    for at in &moments {
+        let events = times.entry(judged_at(*at)).or_default();
         events.extend(at.event().map(|event| event.to_string()));
     }
     let asks = rule.asks();
-    let named = |only_denied: bool| {
-        let asks = asks
-            .iter()
-            .filter(|(_, is_denied)| *is_denied || !only_denied);
-        let mut names: Vec<_> = asks.map(|(used, _)| used.name()).collect();
-        names.sort_unstable();
-        names.dedup();
-        names.join(", ")
-    };
+    let names = all_named(asks.iter().map(|(used, _)| *used));
     for ((by, when), events) in times {
         verbatim_log::debug!(
             Category::General,
@@ -285,25 +278,33 @@ fn log_rule(folder: &str, id: &RuleId, rule: &impl Judged, is_refusal: bool) {
             by,
             when,
             events = (!events.is_empty()).then(|| events.join(", ")),
-            names = named(false),
+            names,
             "a rule is loaded"
         );
     }
-    // An event always says what it is and of what ids.
-    let is_read = |used: &Used| !matches!(used, Used::Fact(Fact::Kind | Fact::Event(_)));
-    if is_refusal
-        && asks
-            .iter()
-            .any(|(used, is_denied)| *is_denied && is_read(used))
-    {
+    if !is_refusal {
+        return;
+    }
+    let may_be_unread = |used: Used| moments.iter().any(|at| !at.always_tells(used));
+    let denied = asks
+        .iter()
+        .filter(|(used, is_denied)| *is_denied && may_be_unread(*used));
+    let denied = all_named(denied.map(|(used, _)| *used));
+    if !denied.is_empty() {
         verbatim_log::debug!(
             Category::General,
             module = folder,
             rule = rule_id,
-            denied = named(true),
+            denied,
             "a refusal with a `not` also refuses where what is denied cannot be read"
         );
     }
+}
+
+/// The names of these, each once and in order.
+fn all_named(used: impl Iterator<Item = Used>) -> String {
+    let names: BTreeSet<_> = used.map(Used::name).collect();
+    names.into_iter().collect::<Vec<_>>().join(", ")
 }
 
 /// Who judges a rule at `at`, and when that is.

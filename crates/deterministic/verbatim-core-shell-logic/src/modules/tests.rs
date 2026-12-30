@@ -237,7 +237,8 @@ fn a_rule_is_refused_until_core_supports_it() {
 
 /// The log says of each rule who judges it, when, of which events and by what, and
 /// of a refusal that denies something that it also refuses where that cannot be read.
-/// What the event always says, as its ids, is never unread.
+/// What the event itself answers is never unread: its ids, and of an MSAA event what
+/// follows from them, which UI Automation reads.
 #[test]
 fn the_log_says_when_each_rule_is_judged_and_by_what() {
     let on_event = |id: &str, kind: &str, matched: &str, does: &str| {
@@ -249,7 +250,7 @@ fn the_log_says_when_each_rule_is_judged_and_by_what() {
     let raw = "raw-window-class = \"Grid\"";
     let text = format!(
         "applications = \"any\"\n[[window-rules]]\nid = \"window\"\n[window-rules.match]\n\
-         window-class = \"Grid\"\n[window-rules.action]\nread-with = \"uia\"\n{}{}{}{}{}",
+         window-class = \"Grid\"\n[window-rules.action]\nread-with = \"uia\"\n{}{}{}{}{}{}{}{}",
         on_event(
             "early",
             "[\"show\", \"hide\"]",
@@ -282,6 +283,27 @@ fn the_log_says_when_each_rule_is_judged_and_by_what() {
             "window-class = \"RichEdit20A\"",
             "refuse"
         ),
+        on_event(
+            "content-denied",
+            "\"show\"",
+            &format!("{raw}\nnot.is-window-content = true"),
+            "refuse"
+        ),
+        on_event(
+            "id-and-parent",
+            "\"show\"",
+            &format!(
+                "{raw}\nnot.any-of = [{{ object-id = 3 }}, {{ parent-window-class = \"Bar\" }}]"
+            ),
+            "refuse"
+        ),
+        on_event(
+            "content-by-uia",
+            "\"tool-tip-open\"",
+            &format!("{raw}\nnot.is-window-content = true"),
+            "refuse"
+        )
+        .replace("\"msaa\"", "\"uia\""),
     );
     let entries = vec![FolderEntry {
         name: "Module".into(),
@@ -318,6 +340,12 @@ fn the_log_says_when_each_rule_is_judged_and_by_what() {
                 .to_owned(),
         ),
         (
+            "content-denied",
+            "by the listener; when before Core is told of the event; events MSAA show; names \
+             is-window-content, raw-window-class"
+                .to_owned(),
+        ),
+        (
             "of-core",
             format!("{core}; events MSAA show; names parent-window-class, raw-window-class"),
         ),
@@ -337,10 +365,26 @@ fn the_log_says_when_each_rule_is_judged_and_by_what() {
             "renamed",
             format!("{core}; events MSAA show; names window-class"),
         ),
+        (
+            "id-and-parent",
+            format!(
+                "{core}; events MSAA show; names object-id, parent-window-class, raw-window-class"
+            ),
+        ),
+        ("id-and-parent", "denied parent-window-class".to_owned()),
+        (
+            "content-by-uia",
+            format!(
+                "{core}; events UI Automation tool-tip-open; names is-window-content, \
+                 raw-window-class"
+            ),
+        ),
+        ("content-by-uia", "denied is-window-content".to_owned()),
     ];
     let wanted = wanted.map(|(rule, said)| (rule.to_owned(), said));
-    assert_eq!(lines.get(..8), Some(wanted.as_slice()), "{lines:#?}");
-    let [(warning, _), _count] = &lines[8..] else {
+    let (said, rest) = lines.split_at(wanted.len().min(lines.len()));
+    assert_eq!(said, wanted, "{lines:#?}");
+    let [(warning, _), _count] = rest else {
         panic!("what to change, and the count: {lines:#?}");
     };
     assert!(warning.contains("RichEdit20A"), "{warning}");

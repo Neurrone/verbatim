@@ -106,6 +106,17 @@ impl Moment {
         }
     }
 
+    /// Whether what a rule asks is never unread then, since the event itself answers it.
+    #[must_use]
+    pub fn always_tells(self, used: Used) -> bool {
+        match (self.event(), used) {
+            (Some(event), Used::Fact(fact)) => fact.row().is_answered_by(event),
+            (Some(_), Used::Pattern(_) | Used::Relative(_) | Used::CurrentFocus) | (None, _) => {
+                false
+            }
+        }
+    }
+
     /// Why this moment of an event lacks what a rule asks for, or `None` if it has it.
     pub(crate) fn lacks(self, used: Used) -> Option<String> {
         let row = match used {

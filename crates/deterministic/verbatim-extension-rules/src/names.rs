@@ -96,6 +96,21 @@ impl Row {
             Event::Uia(_) => self.uia == Some(UiaKnown::Event),
         }
     }
+
+    /// Whether this event itself answers it, so that no read of it can fail. An MSAA
+    /// event brings its ids alone, so what it carries of its control follows from
+    /// them; a UI Automation event's element brings properties that may be missing.
+    pub(crate) fn is_answered_by(self, event: Event) -> bool {
+        self.is_carried_by(event)
+            && match self.of {
+                FactOf::Event | FactOf::UiaEvent | FactOf::MsaaEvent => true,
+                FactOf::Control | FactOf::UiaControl | FactOf::MsaaControl => {
+                    matches!(event, Event::Msaa(_) | Event::Uia(UiaKind::Foreground))
+                }
+                // Read of the window, or of the object before its focus is accepted.
+                FactOf::Window | FactOf::Focus => false,
+            }
+    }
 }
 
 /// The [`Row`] of a fact, from what it belongs to and its words: when each
