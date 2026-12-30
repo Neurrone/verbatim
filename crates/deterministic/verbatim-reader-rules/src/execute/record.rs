@@ -11,10 +11,10 @@ use verbatim_protocol::peer::{AppFailure, Matcher, NodeApi, NodeRef, PropertyRea
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::Answered;
-use crate::arena;
+use crate::arena::{self, Node};
 use crate::node::Taken;
 use crate::platform::{Apis, Call, Platform};
-use crate::values::{self, Source, WindowsMet, cache_for};
+use crate::values::{self, Object, Source, WindowsMet, cache_for};
 
 /// What a walk reads of each node, with the UI Automation cache that a hop
 /// asks for it.
@@ -74,6 +74,33 @@ impl Record {
             },
             values: Self::values(platform, node, &reads.reads.always, met)?,
         })
+    }
+
+    /// The same of `node`, a child whose `accState`, `state`, a walk to the active one
+    /// has read: its states are judged by that, as NVDA judges each child by one read
+    /// (`nvda/source/NVDAObjects/IAccessible/qt.py` 28 to 32), and none is read again. A
+    /// node of another object, the client of a window whose own object the child was, is
+    /// read as any other.
+    pub(crate) fn of_tested<P: Apis>(
+        platform: &mut Platform<P>,
+        (node, state): (&Node<P>, i32),
+        reads: &WalkReads,
+        met: &mut WindowsMet,
+    ) -> Call<Option<Self>> {
+        let object = match node.object() {
+            // An object that a walk reached has no event's ids, and a window's client has.
+            Object::Msaa(object) if object.event_ids().is_none() => object,
+            Object::Msaa(_) | Object::Uia(_) => return Ok(None),
+        };
+        let set = reads
+            .always()
+            .clone()
+            .with(&ReadSet::of(&[PropertyId::States]));
+        let source = Source::Stated(object, state, &set);
+        Ok(Some(Self {
+            api: arena::api(node),
+            values: values::read_among(platform, node.window.handle, source, met)?,
+        }))
     }
 
     /// `set` read of `node`, a plain window's from its facts.

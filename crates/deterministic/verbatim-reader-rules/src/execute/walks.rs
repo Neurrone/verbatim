@@ -387,8 +387,10 @@ impl<P: Apis> Segment<'_, P> {
                 continue;
             };
             reached = reached.saturating_add(1);
-            let Next::Child(child, parent) = next else {
-                continue;
+            let (child, state, parent) = match next {
+                Next::Child(child, parent) => (child, None, parent),
+                Next::Tested(child, state, parent) => (Object::Msaa(child), Some(state), parent),
+                Next::LeftOut => continue,
             };
             let Some(node) = walk.child(&mut finder, child, crossing)? else {
                 continue;
@@ -400,8 +402,15 @@ impl<P: Apis> Segment<'_, P> {
                 break PartEnd::Stopped(StopWhy::TooDeep);
             }
             let under = node.clone();
+            let tested = match state {
+                Some(state) => {
+                    Record::of_tested(platform, (&node, state), &walk.reads, &mut met).transpose()
+                }
+                None => None,
+            };
             let node = Taken::Node(node);
-            let record = Record::read(platform, &node, &walk.reads, &mut met);
+            let record =
+                tested.unwrap_or_else(|| Record::read(platform, &node, &walk.reads, &mut met));
             let Some(mut record) = given(record, "a walk's child gone as it was read")? else {
                 continue;
             };
@@ -674,6 +683,9 @@ impl<P: Apis, T> Listed<P, T> {
 enum Next<P: Apis> {
     /// It, with its parent's place.
     Child(Object<P>, Option<u32>),
+    /// The same of one that may be the active one the walk is for, by this `accState` or
+    /// since it is a window's own object, which tells nothing of itself.
+    Tested(MsaaObject<P>, i32, Option<u32>),
     /// One that is not the active one the walk is for.
     LeftOut,
 }
@@ -787,7 +799,8 @@ impl<P: Apis> SubtreeWalk<P> {
                 level.children = Children::Untested(list);
                 let child = given(child, "a walk's child not read: left out")?.flatten();
                 return Ok(Some(match child {
-                    Some(child) => Next::Child(Object::Msaa(child), level.place),
+                    Some((child, Some(state))) => Next::Tested(child, state, level.place),
+                    Some((child, None)) => Next::Child(Object::Msaa(child), level.place),
                     None => Next::LeftOut,
                 }));
             }

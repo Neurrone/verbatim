@@ -94,6 +94,8 @@ pub enum Source<'a, P: Apis> {
     /// `set` of an object, what it asks of the object's API, a UI
     /// Automation one's from its cache ([`cache_for`]).
     Object(&'a Object<P>, &'a ReadSet<NodeRef>),
+    /// The same of an MSAA object whose `accState`, this number, was read already.
+    Stated(&'a MsaaObject<P>, i32, &'a ReadSet<NodeRef>),
     /// A set of a window's own facts, which needs no object.
     Window(&'a WindowSet),
 }
@@ -149,27 +151,11 @@ pub(crate) fn read_among<P: Apis>(
                 met.once(window, p.id(), || uia.read(p))
             })
         }
-        // One reader for the whole set, so that a field two of its
-        // properties judge is read once.
         Source::Object(Object::Msaa(object), set) => {
-            let mut msaa = Msaa {
-                platform,
-                object,
-                window,
-                role_field: None,
-                state_field: None,
-                place: None,
-                tree_item: None,
-                attributes: None,
-            };
-            let of_msaa = set.of_msaa().into_iter().map(MsaaPart::Msaa);
-            let ia2 = if object.is_ia2() { set.of_ia2() } else { &[] };
-            let of_ia2 = ia2.iter().copied().map(MsaaPart::Ia2);
-            let parts = of_msaa.chain(of_ia2).map(|part| (part.id(), part));
-            answers(parts, |part| match part {
-                MsaaPart::Msaa(property) => met.once(window, property.id(), || msaa.read(property)),
-                MsaaPart::Ia2(property) => msaa.read_ia2(property),
-            })
+            read_msaa(platform, window, (object, None), set, met)
+        }
+        Source::Stated(object, state, set) => {
+            read_msaa(platform, window, (object, Some(state)), set, met)
         }
         Source::Window(set) => answers(set.0.iter().copied(), |fact| match fact {
             WindowAnswer::Fact(fact) => read_window(platform, window, fact),
@@ -177,6 +163,36 @@ pub(crate) fn read_among<P: Apis>(
         }),
     };
     read.map_err(CallError::from)
+}
+
+/// `set` of an MSAA object, whose `accState` is `state` where that was read already.
+fn read_msaa<P: Apis>(
+    platform: &mut Platform<P>,
+    window: WindowHandle,
+    (object, state): (&MsaaObject<P>, Option<i32>),
+    set: &ReadSet<NodeRef>,
+    met: &mut WindowsMet,
+) -> Result<PropertyReads, Unread> {
+    // One reader for the whole set, so that a field two of its
+    // properties judge is read once.
+    let mut msaa = Msaa {
+        platform,
+        object,
+        window,
+        role_field: None,
+        state_field: state.map(|state| Ok(Some(state))),
+        place: None,
+        tree_item: None,
+        attributes: None,
+    };
+    let of_msaa = set.of_msaa().into_iter().map(MsaaPart::Msaa);
+    let ia2 = if object.is_ia2() { set.of_ia2() } else { &[] };
+    let of_ia2 = ia2.iter().copied().map(MsaaPart::Ia2);
+    let parts = of_msaa.chain(of_ia2).map(|part| (part.id(), part));
+    answers(parts, |part| match part {
+        MsaaPart::Msaa(property) => met.once(window, property.id(), || msaa.read(property)),
+        MsaaPart::Ia2(property) => msaa.read_ia2(property),
+    })
 }
 
 /// The properties `set` of a window as NVDA's plain `Window` reads them

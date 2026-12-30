@@ -661,12 +661,13 @@ impl<A: Apis> Platform<A> {
     /// else an object is asked for is no part of those two. A state that failed is none, as in
     /// NVDA. The own object of a window tells nothing of itself, since NVDA takes that
     /// window's client object for it (`NVDAObjects/IAccessible/__init__.py` 1398 to
-    /// 1414), so a child that is an object is asked for its identity too.
+    /// 1414), so a child that is an object is asked for its identity too. With it, its
+    /// `accState`, `None` where that is no number.
     pub(crate) fn maybe_active_child(
         &mut self,
         parent: &MsaaObject<A>,
         child: Reached<A::Object>,
-    ) -> Call<Option<MsaaObject<A>>> {
+    ) -> Call<Option<(MsaaObject<A>, Option<i32>)>> {
         let made;
         let (object, own) = match &child {
             Reached::Nothing | Reached::Other => return Ok(None),
@@ -680,12 +681,13 @@ impl<A: Apis> Platform<A> {
         };
         let state = self.api.state(object);
         let state = Self::answered(state, "a failed accState is no states")?;
-        let states = match state.map(|raw| answers::value(&raw)) {
-            Some(Ok(Value::I4(bits))) => states_of_msaa(bits),
-            Some(_) | None => StateSet::default(),
+        let state = match state.map(|raw| answers::value(&raw)) {
+            Some(Ok(Value::I4(bits))) => Some(bits),
+            Some(_) | None => None,
         };
+        let states = state.map_or_else(StateSet::default, states_of_msaa);
         if states.contains(State::Focused) || states.contains(State::Selected) {
-            return Ok(self.reach(parent, child)?);
+            return Ok(self.reach(parent, child)?.map(|object| (object, state)));
         }
         let Some(object) = own else {
             return Ok(None);
@@ -698,11 +700,8 @@ impl<A: Apis> Platform<A> {
             return Ok(None);
         }
         let object = object.clone();
-        Ok(Some(self.msaa_object(
-            object,
-            ChildId::Own,
-            Acquired::Reached(identity),
-        )?))
+        let object = self.msaa_object(object, ChildId::Own, Acquired::Reached(identity))?;
+        Ok(Some((object, state)))
     }
 
     /// An MSAA object's `accChildCount` as NVDA's child reads take it: one
