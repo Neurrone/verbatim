@@ -23,6 +23,9 @@ pub enum Happened {
     Uia(UiaPlainKind),
     /// UI Automation's change of this property, which says its kind.
     UiaChange(Property),
+    /// The same of an element's states, where Core found the change itself and so not
+    /// which property it is of: it passes no test of one.
+    UiaStatesChange,
     /// UI Automation's notification.
     UiaNotification {
         /// What it is about, in its program's words.
@@ -38,6 +41,7 @@ impl Happened {
             Self::Msaa { kind, .. } | Self::MsaaUnnamed(kind) => Event::Msaa(*kind),
             Self::Uia(kind) => Event::Uia(kind.kind()),
             Self::UiaChange(property) => Event::Uia(property.change()),
+            Self::UiaStatesChange => Event::Uia(UiaKind::StateChange),
             Self::UiaNotification { .. } => Event::Uia(UiaKind::Notification),
         }
     }
@@ -53,6 +57,7 @@ impl Happened {
             Self::MsaaUnnamed(_)
             | Self::Uia(_)
             | Self::UiaChange(_)
+            | Self::UiaStatesChange
             | Self::UiaNotification { .. } => None,
         }
     }
@@ -79,17 +84,23 @@ impl Happened {
                 Self::Msaa { .. }
                 | Self::MsaaUnnamed(_)
                 | Self::Uia(_)
+                | Self::UiaStatesChange
                 | Self::UiaNotification { .. },
             )
             | (
                 EventFact::Activity(_) | EventFact::BlankActivity,
-                Self::Msaa { .. } | Self::MsaaUnnamed(_) | Self::Uia(_) | Self::UiaChange(_),
+                Self::Msaa { .. }
+                | Self::MsaaUnnamed(_)
+                | Self::Uia(_)
+                | Self::UiaChange(_)
+                | Self::UiaStatesChange,
             )
             | (
                 EventFact::ObjectId(_) | EventFact::ChildId(_),
                 Self::MsaaUnnamed(_)
                 | Self::Uia(_)
                 | Self::UiaChange(_)
+                | Self::UiaStatesChange
                 | Self::UiaNotification { .. },
             ) => false,
         }

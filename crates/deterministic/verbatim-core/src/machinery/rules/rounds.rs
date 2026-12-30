@@ -47,6 +47,7 @@ use crate::machinery::named::{ChangedProperty, Named};
 use crate::machinery::reducer::{ByRule, Decision};
 use crate::machinery::thing::Thing;
 use crate::machinery::what::On;
+use crate::objects::behaviours::UiaFacts;
 
 /// What a rule on a focus is judged of, beside its object: an MSAA focus, foreground or
 /// menu start, or a UI Automation focus.
@@ -148,6 +149,14 @@ struct Kept {
     raw: Option<RawWindow>,
     role: Option<Role>,
     states: Option<StateSet>,
+    /// What UI Automation alone answered of it, `None` for another API's control.
+    element: Option<Element>,
+}
+
+/// What Core keeps of an element that no event of it changes.
+struct Element {
+    facts: UiaFacts,
+    control_type: Option<ControlType>,
 }
 
 /// Whom the rules' requests ask.
@@ -387,6 +396,14 @@ pub(in crate::machinery) async fn refused_change(
             raw: control.read.raw_window().or_empty().cloned(),
             role: control.read.role().or_empty().copied(),
             states: control.read.states().or_empty().copied(),
+            element: control.class.uia().map(|facts| Element {
+                facts: facts.clone(),
+                control_type: control
+                    .read
+                    .control_type()
+                    .or_empty()
+                    .and_then(|number| ControlType::numbered(*number)),
+            }),
         };
         let node = focus.node_at(&at)?.if_found();
         Some((kept, node.map(|node| node.node().clone())))
@@ -411,13 +428,16 @@ pub(in crate::machinery) async fn refused_change(
         }
     };
     // The gate and the listener judged none of these as it arrived.
-    let is_ungated = match came {
-        Came::Told(_) => is_of_outpost(happened.event()),
-        Came::Made(_) => true,
+    let (is_ungated, made_of) = match came {
+        Came::Told(_) => (is_of_outpost(happened.event()), None),
+        Came::Made(_) => (true, kept.element),
     };
     let judged = (happened, kept.window.program.name(), brought);
     let about = (kept.identity, &kept.window, node);
     let mut rounds = Rounds::on(cx, by, judged, about);
+    if let Some(element) = made_of {
+        rounds.tell_element(element, kept.role);
+    }
     // Core has just read both for a change of the states, and neither for another.
     if named == Named::Change(ChangedProperty::States) {
         rounds.tell_kind(kept.role, kept.states);
@@ -501,6 +521,32 @@ impl<'a> Rounds<'a> {
             Told::States(Answer::Is(states.unwrap_or_default())),
         ] {
             self.table.tell(self.own, told);
+        }
+    }
+
+    /// Tells of the control, an element whose change Core made itself, what each event of
+    /// it brings and Core holds: `element` and its role, but not its name, which can have
+    /// changed since. What was not read is asked.
+    fn tell_element(&mut self, element: Element, role: Option<Role>) {
+        let Element {
+            facts,
+            control_type,
+        } = element;
+        for (text, read) in [
+            (Text::UiaClassName, facts.class_name()),
+            (Text::AutomationId, facts.automation_id()),
+            (Text::Framework, facts.framework()),
+        ] {
+            if let Ok(is) = read {
+                self.table
+                    .tell(self.own, Told::Text(text, Answer::Is(is.clone())));
+            }
+        }
+        if let Some(role) = role {
+            self.table.tell(self.own, Told::Role(Answer::Is(role)));
+        }
+        if let Some(is) = control_type {
+            self.table.tell(self.own, Told::ControlType(Answer::Is(is)));
         }
     }
 
@@ -787,20 +833,27 @@ impl<'a> Rounds<'a> {
 }
 
 /// What the rules know of a change of `changed` that Core made of the control
-/// `identity`, read through `api`, as MSAA tells one. `None` for an element, whose
-/// events name a property of UI Automation, which Core does not know here.
+/// `identity`, read through `api`, as the reader of that API tells one: which property
+/// of an element's states changed is not known. `None` for a plain window, which tells
+/// none.
 fn made(changed: ChangedProperty, api: NodeApi, identity: Option<&Identity>) -> Option<Happened> {
-    let kind = match changed {
-        ChangedProperty::Name => MsaaKind::NameChange,
-        ChangedProperty::Value => MsaaKind::ValueChange,
-        ChangedProperty::States => MsaaKind::StateChange,
-        ChangedProperty::Description => MsaaKind::DescriptionChange,
-    };
     match api {
         NodeApi::Msaa | NodeApi::Ia2 => {
+            let kind = match changed {
+                ChangedProperty::Name => MsaaKind::NameChange,
+                ChangedProperty::Value => MsaaKind::ValueChange,
+                ChangedProperty::States => MsaaKind::StateChange,
+                ChangedProperty::Description => MsaaKind::DescriptionChange,
+            };
             Some(msaa_found(kind, identity.and_then(Identity::event_ids)))
         }
-        NodeApi::Uia | NodeApi::Window => None,
+        NodeApi::Uia => Some(match changed {
+            ChangedProperty::Name => Happened::UiaChange(Property::Name),
+            ChangedProperty::Value => Happened::UiaChange(Property::Value),
+            ChangedProperty::States => Happened::UiaStatesChange,
+            ChangedProperty::Description => Happened::UiaChange(Property::HelpText),
+        }),
+        NodeApi::Window => None,
     }
 }
 

@@ -398,7 +398,7 @@ impl ClassFacts {
     }
 
     /// What UI Automation alone answers of it, `None` for another API's.
-    const fn uia(&self) -> Option<&UiaFacts> {
+    pub(crate) const fn uia(&self) -> Option<&UiaFacts> {
         match &self.through {
             Through::Uia(facts) => Some(facts),
             Through::Msaa { .. } | Through::Ia2 | Through::Window => None,

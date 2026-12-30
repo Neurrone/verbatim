@@ -624,6 +624,7 @@ impl Generation {
                     // It has a window of its own.
                     Happened::Uia(_)
                     | Happened::UiaChange(_)
+                    | Happened::UiaStatesChange
                     | Happened::UiaNotification { .. } => {
                         value(PropertyId::NativeWindow)?.is_some()
                     }

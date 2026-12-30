@@ -3,8 +3,7 @@
 use super::super::inputs::{self, answers, first, identified};
 use super::super::{APP, classic, drain, msaa};
 use super::*;
-use crate::features::{NameRead, StatesRead, ValueRead};
-use verbatim_protocol::peer::batch::StepOutcome;
+use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{AppFailure, Cached, Failure, ReaderOutpostTell, RequestNumber};
@@ -26,11 +25,34 @@ fn focused_by(on: &str, origin: Origin) -> (Rig, RequestNumber) {
     first(&mut rig);
     let watch = rig.last(APP);
     if !on.is_empty() {
-        let matched = format!("backend = \"uia\"\n[event-rules.match]\n{on}");
-        begin_module(&mut rig, refusal("\"any\"", &matched, origin));
+        begins(&mut rig, on, origin);
     }
     rig.decided();
     (rig, watch)
+}
+
+/// A rule of `origin` that refuses what an element tells, by the tests `on`, comes into
+/// force.
+fn begins(rig: &mut Rig, on: &str, origin: Origin) {
+    let matched = format!("backend = \"uia\"\n[event-rules.match]\n{on}");
+    begin_module(rig, refusal("\"any\"", &matched, origin));
+}
+
+/// A first focus on control 1, an element of the class `class`, found.
+fn found_of_class(rig: &mut Rig, class: &str) {
+    inputs::focuses(rig, 1, 1).all();
+    let mut read = inputs::control(1, 1);
+    for answer in &mut read.values.0 {
+        if answer.id == PropertyId::ClassName {
+            answer.value = Ok(Some(PropertyValue::Text(class.to_owned())));
+        }
+    }
+    let steps = vec![
+        StepOutcome::Done(Done::Read(read)),
+        StepOutcome::Done(inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted)),
+    ];
+    rig.answer(Peer::Listener, inputs::answered(steps)).all();
+    inputs::finds(rig, 1, 1).all();
 }
 
 /// What Core does once a change of `property` was told and read as `read`.
@@ -158,6 +180,62 @@ fn a_change_of_states_is_judged_by_its_own_read() {
     }
 }
 
+/// Core makes the changes of a focus found late itself. A rule refuses one as it does the
+/// change that the outpost tells, by what Core holds of the control, with no call but the
+/// change's own. Which property of UI Automation changed is known but for the states'.
+#[test]
+fn a_change_that_core_makes_of_an_element_is_refused() {
+    let text = |id, text: &str| inputs::has(id, PropertyValue::Text(text.to_owned()));
+    for (kind, test, refused) in [
+        ("name-change", "", true),
+        ("name-change", "property = \"name\"", true),
+        ("value-change", "property = \"value\"", true),
+        ("description-change", "property = \"help-text\"", true),
+        ("state-change", "", true),
+        ("state-change", "property = \"toggle-state\"", false),
+        ("state-change", "not.property = \"toggle-state\"", true),
+    ] {
+        let on = format!("kind = \"{kind}\"\nuia-class-name = \"Key\"\n{test}");
+        let mut rig = Rig::listening_with(&[APP]);
+        found_of_class(&mut rig, "Key");
+        begins(&mut rig, &on, Origin::Installed);
+        rig.decided();
+        let asked = rig.does(move |cx| {
+            let focus = cx.focus().expect("a focus");
+            match kind {
+                "name-change" => cx.raise::<crate::NameChange>(focus),
+                "value-change" => cx.raise::<crate::ValueChange>(focus),
+                "description-change" => cx.raise::<crate::DescriptionChange>(focus),
+                _ => cx.raise::<crate::StateChange>(focus),
+            }
+        });
+        asked.nothing();
+        assert_eq!(rig.pass(PUMP_MAX_DELAY), [READ], "{on}");
+        let read = match kind {
+            "name-change" => answers::<NameRead>([text(PropertyId::Name, "new")]),
+            "value-change" => answers::<ValueRead>([text(PropertyId::Value, "new")]),
+            "description-change" => {
+                answers::<DescriptionRead>([text(PropertyId::Description, "new")])
+            }
+            _ => answers::<StatesRead>([
+                inputs::has(PropertyId::Role, PropertyValue::Role(Role::CheckBox)),
+                inputs::has(
+                    PropertyId::States,
+                    PropertyValue::States(StateSet::new().with(State::Checked)),
+                ),
+            ]),
+        };
+        let read = StepOutcome::Done(Done::Read(identified(1, 1, read)));
+        let did = rig.answer(APP, inputs::answered([read])).all();
+        assert_eq!(did.is_empty(), refused, "{on} {did:?}");
+        assert_eq!(
+            rig.decided(),
+            if refused { &REFUSED[..] } else { &[] },
+            "{on}"
+        );
+    }
+}
+
 /// A question that has no answer, as its window hangs, leaves the change to be said.
 #[test]
 fn a_change_whose_question_has_no_answer_is_said() {
@@ -281,27 +359,17 @@ fn an_msaa_change_of_value_is_refused_by_a_read_of_its_control() {
 
 /// An MSAA change of states waits for its turn, where its own read tells them: judged
 /// as it arrives, with none read, a rule that denies one would refuse every change. So
-/// is one that Core makes, of a change of the selection or of a focus found late.
+/// is one that Core makes, of a change of the selection.
 #[test]
 fn an_msaa_change_of_states_is_judged_by_its_own_read() {
-    let ways = [
-        Some(EventKind::StateChange),
-        Some(EventKind::SelectionRemove),
-        None,
-    ];
+    let ways = [EventKind::StateChange, EventKind::SelectionRemove];
     for (way, focus) in ways.into_iter().flat_map(|way| [(way, true), (way, false)]) {
         let mut rig = classic::item("Button", Role::Button);
         let matched = "backend = \"msaa\"\n[event-rules.match]\nkind = \"state-change\"\n\
                        window-class = [\"Edit\", \"Button\"]\nnot.states = \"focused\"";
         let rules = begin_with(&mut rig, matched);
         rig.decided();
-        let did = if let Some(told) = way {
-            msaa_changed(&mut rig, rules, told)
-        } else {
-            rig.does(|cx| cx.raise::<crate::StateChange>(cx.focus().expect("a focus")))
-                .nothing();
-            rig.pass(PUMP_MAX_DELAY).all()
-        };
+        let did = msaa_changed(&mut rig, rules, way);
         assert_eq!(did, [READ], "{way:?}");
         let states = [State::Pressed, State::Focused];
         let did = classic::now_with(&mut rig, if focus { &states } else { &states[..1] }).all();
