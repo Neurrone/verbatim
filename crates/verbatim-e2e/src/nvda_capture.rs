@@ -147,18 +147,28 @@ impl Log {
             // It empties the name of a combo box's edit field
             // (`NVDAObjects/IAccessible/__init__.py`, `_get_name`).
             // Qt's focus comes to a list with no name, which speaks its active
-            // item instead (`NVDAObjects/IAccessible/qt.py`, `Container`).
+            // item instead (`NVDAObjects/IAccessible/qt.py`, `Container`). One
+            // with no name is taken for the step's only as the last focus since
+            // its last key. The capture writes an event once it is executed, so
+            // the item is said before it, and after any focus before that.
             Evidence::Focus(name) => {
-                let focused = |is: &dyn Fn(Option<&str>) -> bool| {
-                    since.iter().any(|entry| {
-                        matches!(&entry.did, Did::Event(event, of)
-                            if event == "gainFocus" && is(of.as_deref()))
-                    })
-                };
-                let said =
+                let is_focus = |entry: &Entry| matches!(&entry.did, Did::Event(event, _) if event == "gainFocus");
+                let is_press = |entry: &Entry| matches!(&entry.did, Did::Key(_, _, flags, ..) if flags & RELEASED == 0);
+                let is_said =
                     |entry: &Entry| matches!(&entry.did, Did::Say(_, said) if says(said, name));
-                focused(&|of| of.is_some_and(|of| of == name || of.is_empty()))
-                    || focused(&|of| of.is_none()) && since.iter().any(said)
+                let named = since.iter().filter(|entry| is_focus(entry)).any(|entry| {
+                    matches!(&entry.did, Did::Event(_, Some(of)) if of == name || of.is_empty())
+                });
+                let item_said = since.iter().rposition(is_focus).is_some_and(|last| {
+                    matches!(since[last].did, Did::Event(_, None))
+                        && !since[last..].iter().any(is_press)
+                        && since[..last]
+                            .iter()
+                            .rev()
+                            .take_while(|entry| !is_focus(entry) && !is_press(entry))
+                            .any(is_said)
+                });
+                named || item_said
             }
             // A caret key's script waits for the caret itself
             // (`editableText.py`, `_caretMovementScriptHelper`), and a
@@ -624,15 +634,24 @@ mod tests {
         ];
         assert!(log(&lines).received(0, &field));
 
-        // A list with no name, whose active item is said in its place.
+        // A list with no name, whose active item is said in its place, before
+        // the capture writes the focus: one before the last key does not count,
+        // nor one whose own words lack the item.
         let mut lines = vec![
             r#"[1,"key",[160,42,16,"",null,2]]"#,
-            r#"[3,"key",[9,15,16,"\t",null,4]]"#,
-            r#"[5,"event",["gainFocus",null]]"#,
+            r#"[3,"say",[1,"alpha not selected"]]"#,
+            r#"[4,"event",["gainFocus",null]]"#,
+            r#"[5,"key",[9,15,16,"\t",null,6]]"#,
         ];
         assert!(!log(&lines).received(0, &tab));
-        lines.push(r#"[6,"say",[1,"alpha not selected"]]"#);
+        lines.push(r#"[7,"event",["gainFocus",null]]"#);
+        assert!(!log(&lines).received(0, &tab));
+        lines.push(r#"[8,"say",[2,"alpha not selected"]]"#);
+        assert!(!log(&lines).received(0, &tab));
+        lines.push(r#"[9,"event",["gainFocus",null]]"#);
         assert!(log(&lines).received(0, &tab));
+        lines.push(r#"[10,"event",["gainFocus","beta"]]"#);
+        assert!(!log(&lines).received(0, &tab));
 
         let typing = step("type aB", "caret 2");
         let mut lines = vec![
