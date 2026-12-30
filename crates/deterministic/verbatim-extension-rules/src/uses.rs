@@ -124,10 +124,7 @@ impl Uses for EventRuleFact {
             Self::Event(EventFact::Activity(_) | EventFact::BlankActivity) => Fact::Activity,
             Self::Event(EventFact::ObjectId(_)) => Fact::ObjectId,
             Self::Event(EventFact::ChildId(_)) => Fact::ChildId,
-            Self::IsCurrentFocus => Fact::IsCurrentFocus,
-            Self::InCurrentFocusWindow => Fact::InCurrentFocusWindow,
-            Self::FocusInside => Fact::FocusInside,
-            Self::WindowFocused => Fact::WindowFocused,
+            Self::Focus(flag) => Fact::Focus(*flag),
         }));
     }
 }

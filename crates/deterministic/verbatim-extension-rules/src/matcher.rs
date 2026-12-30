@@ -291,7 +291,8 @@ impl MatchParser<'_, '_> {
     /// Whether this read needs a fact that says which controls the rule is
     /// about. A focus has few parents, and there is one focus an event.
     fn is_costly(&self, key: &str, value: &Value, around: Around) -> bool {
-        let is_of_event = Fact::named(key) == Some(Fact::FocusInside) && around.inside.is_some();
+        let is_of_event =
+            matches!(Fact::named(key), Some(Fact::Focus(_))) && around.inside.is_some();
         let relative = Relative::named(key);
         let is_misplaced = around.inside == Some("current-focus") && relative.is_some();
         let kind = self.subject.kind();
@@ -532,18 +533,9 @@ impl MatchParser<'_, '_> {
             Fact::Activity => EventFact::Activity(self.tests(fact, value, path)?).into(),
             Fact::ObjectId => EventFact::ObjectId(self.tests(fact, value, path)?).into(),
             Fact::ChildId => EventFact::ChildId(self.tests(fact, value, path)?).into(),
-            Fact::IsCurrentFocus => self
+            Fact::Focus(flag) => self
                 .yes_no(value, path)
-                .map(|_| EventRuleFact::IsCurrentFocus.into())?,
-            Fact::InCurrentFocusWindow => self
-                .yes_no(value, path)
-                .map(|_| EventRuleFact::InCurrentFocusWindow.into())?,
-            Fact::FocusInside => self
-                .yes_no(value, path)
-                .map(|_| EventRuleFact::FocusInside.into())?,
-            Fact::WindowFocused => self
-                .yes_no(value, path)
-                .map(|_| EventRuleFact::WindowFocused.into())?,
+                .map(|_| EventRuleFact::Focus(flag).into())?,
         })
     }
 

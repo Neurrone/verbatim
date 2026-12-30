@@ -81,10 +81,7 @@ const fn own(fact: &EventRuleFact) -> Option<&ObjectFact> {
         EventRuleFact::Control(RuleFact::Object(fact)) => Some(fact),
         EventRuleFact::Control(RuleFact::Step(_) | RuleFact::CurrentFocus(_))
         | EventRuleFact::Event(_)
-        | EventRuleFact::IsCurrentFocus
-        | EventRuleFact::InCurrentFocusWindow
-        | EventRuleFact::FocusInside
-        | EventRuleFact::WindowFocused => None,
+        | EventRuleFact::Focus(_) => None,
     }
 }
 
@@ -110,10 +107,7 @@ fn by_msaa(fact: &EventRuleFact) -> Option<MsaaEarlyFact> {
         EventRuleFact::Event(
             EventFact::Property(_) | EventFact::Activity(_) | EventFact::BlankActivity,
         )
-        | EventRuleFact::IsCurrentFocus
-        | EventRuleFact::InCurrentFocusWindow
-        | EventRuleFact::FocusInside
-        | EventRuleFact::WindowFocused => None,
+        | EventRuleFact::Focus(_) => None,
     }
 }
 

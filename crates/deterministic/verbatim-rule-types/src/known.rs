@@ -31,6 +31,24 @@ pub enum UiaGives {
     Sometimes,
 }
 
+/// Which request answers a fact of a control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Request {
+    /// The one that the control's other facts come with.
+    Shared,
+    /// One of its own.
+    Own,
+}
+
+impl Request {
+    pub(crate) const fn is_own(self) -> bool {
+        match self {
+            Self::Shared => false,
+            Self::Own => true,
+        }
+    }
+}
+
 /// What a test of a fact says of the control a rule is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Says {

@@ -72,10 +72,7 @@ macro_rules! tells {
                     | Ask::IsWindowContent
                     | Ask::ControlType
                     | Ask::Attributes
-                    | Ask::IsCurrentFocus
-                    | Ask::InCurrentFocusWindow
-                    | Ask::WindowFocused
-                    | Ask::FocusInside
+                    | Ask::Focus(_)
                     | Ask::Supports(_) => {}
                 }
             }

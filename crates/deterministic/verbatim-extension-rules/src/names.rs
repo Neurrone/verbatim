@@ -2,7 +2,7 @@
 //! and the name an author meant by a wrong one.
 
 use verbatim_rule_types::{
-    Event, FurtherName, MsaaKnown, Says, Text, UiaKind, UiaKnown, Vocabulary, names,
+    Event, FocusFlag, FurtherName, MsaaKnown, Says, Text, UiaKind, UiaKnown, Vocabulary, names,
 };
 
 /// What one fact belongs to.
@@ -42,8 +42,8 @@ pub(crate) struct Row {
     pub(crate) only: Option<Only>,
 }
 
-impl Row {
-    const fn of_text(text: Text) -> Self {
+impl From<Text> for Row {
+    fn from(text: Text) -> Self {
         let msaa = text.msaa_known();
         Self {
             of: if msaa.is_some() {
@@ -57,7 +57,21 @@ impl Row {
             only: None,
         }
     }
+}
 
+impl From<FocusFlag> for Row {
+    fn from(flag: FocusFlag) -> Self {
+        Self {
+            of: FactOf::Focus,
+            uia: None,
+            msaa: Some(MsaaKnown::Focus),
+            says: flag.says(),
+            only: None,
+        }
+    }
+}
+
+impl Row {
     /// Whether it is known as this event arrives ("What each kind of event
     /// carries" in the design).
     pub(crate) fn is_carried_by(self, event: Event) -> bool {
@@ -142,53 +156,63 @@ macro_rules! row {
     (MsaaControl($msaa:ident, $says:ident)) => {
         row!(MsaaControl, None, Some(MsaaKnown::$msaa), $says, None)
     };
-    (Focus($says:ident)) => {
-        row!(Focus, None, Some(MsaaKnown::Focus), $says, None)
-    };
 }
 
-/// The facts that have no list of their own, as [`Text`] and [`FurtherName`]
-/// are, each below what it belongs to, with the words of its [`row!`]: of a
-/// control, when UI Automation knows it, when MSAA does, and what it says.
+impl From<FurtherName> for Row {
+    fn from(_: FurtherName) -> Self {
+        row!(Window(Nothing))
+    }
+}
+
+/// Every fact, in the order that a refusal names them. One in brackets is a list of
+/// its own, whose rows say all of each. Any other stands below what it belongs to,
+/// with the words of its [`row!`]: of a control, when UI Automation knows it, when
+/// MSAA does, and what it says.
 macro_rules! facts {
-    ($($of:ident { $($variant:ident = $name:literal: $words:tt,)+ })+) => {
+    ($(
+        [$list:ident: $each:ident]
+        $($of:ident { $($variant:ident = $name:literal: $words:tt,)+ })*
+    )+) => {
         /// A fact a rule can match.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub enum Fact {
-            /// A text of a control.
-            Text(Text),
-            $($(#[doc = concat!("`", $name, "`.")] $variant,)+)+
-            /// One of its window beside the classes.
-            Further(FurtherName),
+            $(
+                #[doc = concat!("One of [`", stringify!($each), "`]'s.")]
+                $list($each),
+                $($(#[doc = concat!("`", $name, "`.")] $variant,)+)*
+            )+
         }
 
         impl Fact {
             /// Every one.
             pub fn all() -> impl Iterator<Item = Self> {
-                let texts = Text::ALL.iter().copied().map(Self::Text);
-                let further = FurtherName::ALL.iter().copied().map(Self::Further);
-                texts.chain([$($(Self::$variant),+),+]).chain(further)
+                std::iter::empty()$(
+                    .chain($each::ALL.iter().copied().map(Self::$list))
+                    .chain([$($(Self::$variant,)+)*])
+                )+
             }
 
             /// Its name in a rule file.
             #[must_use]
             pub const fn name(self) -> &'static str {
                 match self {
-                    $($(Self::$variant => $name,)+)+
-                    Self::Text(text) => text.name(),
-                    Self::Further(fact) => fact.name(),
+                    $(
+                        Self::$list(each) => each.name(),
+                        $($(Self::$variant => $name,)+)*
+                    )+
                 }
             }
 
-            pub(crate) const fn row(self) -> Row {
+            pub(crate) fn row(self) -> Row {
                 match self {
-                    $($(Self::$variant => row!($of $words),)+)+
-                    Self::Text(text) => Row::of_text(text),
-                    Self::Further(_) => row!(Window(Nothing)),
+                    $(
+                        Self::$list(each) => each.into(),
+                        $($(Self::$variant => row!($of $words),)+)*
+                    )+
                 }
             }
 
-            pub(crate) const fn of(self) -> FactOf {
+            pub(crate) fn of(self) -> FactOf {
                 self.row().of
             }
         }
@@ -196,10 +220,8 @@ macro_rules! facts {
         impl Vocabulary for Fact {
             fn named(name: &str) -> Option<Self> {
                 match name {
-                    $($($name => Some(Self::$variant),)+)+
-                    _ => Text::named(name)
-                        .map(Self::Text)
-                        .or_else(|| FurtherName::named(name).map(Self::Further)),
+                    $($($($name => Some(Self::$variant),)+)*)+
+                    _ => None$(.or_else(|| $each::named(name).map(Self::$list)))+,
                 }
             }
 
@@ -211,6 +233,7 @@ macro_rules! facts {
 }
 
 facts! {
+    [Text: Text]
     Window {
         WindowClass = "window-class": (Where),
         RawWindowClass = "raw-window-class": (Where),
@@ -244,12 +267,8 @@ facts! {
         ObjectId = "object-id": (Nothing),
         ChildId = "child-id": (Nothing),
     }
-    Focus {
-        IsCurrentFocus = "is-current-focus": (Nothing),
-        InCurrentFocusWindow = "in-current-focus-window": (Nothing),
-        FocusInside = "focus-inside": (Asks),
-        WindowFocused = "window-focused": (Nothing),
-    }
+    [Focus: FocusFlag]
+    [Further: FurtherName]
 }
 
 names! {

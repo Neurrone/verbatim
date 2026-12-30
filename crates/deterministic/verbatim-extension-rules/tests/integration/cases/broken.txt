@@ -446,6 +446,10 @@ match.child-count: is read on demand, so the rule must also directly say which c
 msaa | kind = "focus" ; ancestor.child-count = 1 | event = "refuse"
 match.ancestor.child-count: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, is-window-content = true, attributes; one inside a `not` does not count, nor one with only `missing` or `blank`
 
+# what asks an object for the focus inside it, beside nothing that says which
+msaa | kind = "focus" ; window-class = "Pane" ; focus-inside = true | event = "refuse"
+match.focus-inside: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, is-window-content = true, attributes; one inside a `not` does not count, nor one with only `missing` or `blank`
+
 # a count that is no number
 both | role = "pane" ; child-count = "1"
 match.child-count: must be one whole number from 0 to 999, not "1"

@@ -47,6 +47,7 @@
 mod applications;
 mod early;
 mod event;
+mod flags;
 mod further;
 mod ids;
 mod known;
@@ -63,6 +64,7 @@ mod vocabulary;
 pub use applications::{Applications, EmptyName, ProgramName};
 pub use early::{EarlyRefusal, MsaaEarlyFact, UiaEarlyFact, UiaElementKind};
 pub use event::{Event, FocusEvent};
+pub use flags::FocusFlag;
 pub use further::{FurtherFact, FurtherName, OrMissing, ToldBy};
 pub use ids::{ModuleName, RuleId};
 pub use known::{MsaaKnown, Says, UiaGives, UiaKnown};

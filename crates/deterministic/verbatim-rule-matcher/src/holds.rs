@@ -382,18 +382,9 @@ impl Holds<&Happened> for EventRuleFact {
         match self {
             Self::Control(fact) => fact.holds(judging, own),
             Self::Event(fact) => Truth::of(is_told(fact, happened)),
-            Self::IsCurrentFocus => judging.yes(own, Ask::IsCurrentFocus, |facts| {
-                facts.is_current_focus.as_ref()
-            }),
-            Self::InCurrentFocusWindow => judging.yes(own, Ask::InCurrentFocusWindow, |facts| {
-                facts.in_current_focus_window.as_ref()
-            }),
-            Self::FocusInside => {
-                judging.yes(own, Ask::FocusInside, |facts| facts.focus_inside.as_ref())
+            Self::Focus(flag) => {
+                judging.yes(own, Ask::Focus(*flag), |facts| facts.focus_flags.get(flag))
             }
-            Self::WindowFocused => judging.yes(own, Ask::WindowFocused, |facts| {
-                facts.window_focused.as_ref()
-            }),
         }
     }
 
@@ -401,10 +392,7 @@ impl Holds<&Happened> for EventRuleFact {
         match self {
             Self::Control(fact) => fact.price(),
             Self::Event(_) => Price::Own,
-            Self::IsCurrentFocus => Ask::IsCurrentFocus.price(),
-            Self::InCurrentFocusWindow => Ask::InCurrentFocusWindow.price(),
-            Self::FocusInside => Ask::FocusInside.price(),
-            Self::WindowFocused => Ask::WindowFocused.price(),
+            Self::Focus(flag) => Ask::Focus(*flag).price(),
         }
     }
 }

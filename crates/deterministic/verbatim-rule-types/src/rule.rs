@@ -11,6 +11,7 @@ use verbatim_model::class::NonEmptyString;
 use verbatim_model::required::present;
 
 use crate::event::{Event, FocusEvent};
+use crate::flags::FocusFlag;
 use crate::further::FurtherFact;
 use crate::ids::RuleId;
 use crate::list::OneOrMore;
@@ -331,14 +332,8 @@ pub enum EventRuleFact {
     Control(RuleFact),
     /// One the event carries beside its control's.
     Event(EventFact),
-    /// The object is the committed focus.
-    IsCurrentFocus,
-    /// The committed focus is in the object's window.
-    InCurrentFocusWindow,
-    /// The object says that something inside it has the focus.
-    FocusInside,
-    /// The object's window has the keyboard focus of its own thread.
-    WindowFocused,
+    /// This is true of the focus.
+    Focus(FocusFlag),
 }
 
 /// A fact only an event has.

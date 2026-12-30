@@ -12,8 +12,8 @@ use verbatim_rule_matcher::{
     Question, Questions, Told, Way,
 };
 use verbatim_rule_types::{
-    ControlRule, ControlType, Event, EventRule, OneStep, Origin, Pattern, Presentation, Rule,
-    StateName, Text, UiaKind, UiaPlainKind, Vocabulary as _, WindowRule, window_facts,
+    ControlRule, ControlType, Event, EventRule, FocusFlag, OneStep, Origin, Pattern, Presentation,
+    Rule, StateName, Text, UiaKind, UiaPlainKind, Vocabulary as _, WindowRule, window_facts,
 };
 
 use crate::files::ported;
@@ -141,7 +141,8 @@ fn drive(
             Question::Fact(_, Ask::ApplicationVersion) => 2,
             Question::Fact(
                 of,
-                Ask::FocusInside | Ask::Supports(Pattern::Selection | Pattern::Table),
+                Ask::Focus(FocusFlag::FocusInside)
+                | Ask::Supports(Pattern::Selection | Pattern::Table),
             ) if of == own => 1,
             Question::Fact(of, _) if of == own => 0,
             Question::Fact(..) | Question::Way(..) | Question::There(..) => 1,
@@ -509,10 +510,7 @@ impl Words {
                     .collect()
             }
             Ask::IsWindowContent => yes_or_no().map(Told::IsWindowContent).collect(),
-            Ask::IsCurrentFocus => yes_or_no().map(Told::IsCurrentFocus).collect(),
-            Ask::InCurrentFocusWindow => yes_or_no().map(Told::InCurrentFocusWindow).collect(),
-            Ask::WindowFocused => yes_or_no().map(Told::WindowFocused).collect(),
-            Ask::FocusInside => yes_or_no().map(Told::FocusInside).collect(),
+            Ask::Focus(flag) => yes_or_no().map(|is| Told::Focus(flag, is)).collect(),
             Ask::Supports(pattern) => yes_or_no().map(|is| Told::Supports(pattern, is)).collect(),
             Ask::Text(text) => texts()
                 .map(Some)

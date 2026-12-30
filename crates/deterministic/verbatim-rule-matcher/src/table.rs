@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use verbatim_model::{Role, StateSet};
-use verbatim_rule_types::{ControlType, OneStep, Pattern, Presentation, Text, window_facts};
+use verbatim_rule_types::{
+    ControlType, FocusFlag, OneStep, Pattern, Presentation, Text, window_facts,
+};
 
 use super::question::{ControlNumber, Many, NamedBy, Price, Question, Questions, Way};
 
@@ -29,9 +31,9 @@ pub struct Class {
 
 /// Declares the facts of a control: how each is asked, what answers it and
 /// where the table keeps that, so that no answer is of another type than its
-/// question. A `keyed` fact is one of several of its kind. The rows of
-/// [`window_facts`] join the others, but for what Windows tells of itself, which
-/// is asked of no control.
+/// question. A `keyed` fact is one of several of its kind, and says which of them are
+/// a request of their own. The rows of [`window_facts`] join the others, but for what
+/// Windows tells of itself, which is asked of no control.
 macro_rules! facts {
     (
         facts { $($own:tt)* }
@@ -58,7 +60,7 @@ macro_rules! facts {
     (
         $($(#[doc = $doc:literal])+ $ask:ident, $field:ident: $answer:ty, $price:ident;)+
         keyed
-        $($(#[doc = $keyed_doc:literal])+ $keyed:ident($key:ty), $keyed_field:ident: $value:ty;)+
+        $($(#[doc = $keyed_doc:literal])+ $keyed:ident($of:tt: $key:ty), $keyed_field:ident: $value:ty, $is_own:expr;)+
     ) => {
         /// A fact of one control.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -108,9 +110,8 @@ macro_rules! facts {
         impl Ask {
             pub(super) const fn price(self) -> Price {
                 match self {
-                    Self::Supports(pattern) if pattern.is_own_request() => Price::Nearby,
                     $(Self::$ask => Price::$price,)+
-                    $(Self::$keyed(_) => Price::Own,)+
+                    $(Self::$keyed($of) => Price::of($is_own),)+
                 }
             }
         }
@@ -141,19 +142,13 @@ window_facts! { facts! { facts {
     ControlType, control_type: ControlType, Own;
     /// Its `IAccessible2` attributes, by their names.
     Attributes, attributes: BTreeMap<String, String>, Own;
-    /// Whether it is the committed focus.
-    IsCurrentFocus, is_current_focus: bool, Own;
-    /// Whether the committed focus is in its window.
-    InCurrentFocusWindow, in_current_focus_window: bool, Own;
-    /// Whether its window has the keyboard focus of its own thread.
-    WindowFocused, window_focused: bool, Own;
-    /// Whether it says that something inside it has the focus.
-    FocusInside, focus_inside: bool, Nearby;
 } keyed {
     /// One of its texts.
-    Text(Text), texts: Option<String>;
+    Text(_: Text), texts: Option<String>, false;
+    /// Whether this is true of it as a focus.
+    Focus(flag: FocusFlag), focus_flags: bool, flag.is_own_request();
     /// Whether it offers this UI Automation pattern.
-    Supports(Pattern), supports: bool;
+    Supports(pattern: Pattern), supports: bool, pattern.is_own_request();
 } } }
 
 /// How a list of controls ends.
