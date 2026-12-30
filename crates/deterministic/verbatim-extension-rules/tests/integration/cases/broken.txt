@@ -578,7 +578,7 @@ match.kind: Windows tells "foreground" of a window, by MSAA's event whatever rea
 both | kind = "foreground" ; role = "pane" | event = "refuse"
 match.role: cannot be used by `refuse` when an MSAA "foreground" event arrives: it is judged before any read, so only facts of the window, `object-id`, `child-id` and `is-window-content` are known
 
-# a role on a UI Automation foreground on an ancestor
+# a value of an ancestor on an MSAA focus
 msaa | kind = "focus" ; ancestor = { value = "a" } | event = "trust-focus"
 match.ancestor.value: cannot be used by `trust-focus` before an MSAA "focus" event is accepted: name, value, description and presentation are not read before an MSAA focus is accepted
 

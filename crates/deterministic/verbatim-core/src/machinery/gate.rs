@@ -6,7 +6,7 @@
 //! event, which an outpost tells, and the report that a window is hung do not pass it.
 //!
 //! An event whose reader broke its own rule, or whose window was never answered
-//! for, ends before it: nothing of it is judged.
+//! for or was left unread ([`Unread`]), ends before it: nothing of it is judged.
 
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
