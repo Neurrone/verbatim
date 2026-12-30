@@ -2,6 +2,7 @@
 
 use std::marker::PhantomData;
 
+use verbatim_model::window::Same;
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::plan::Handle;
 use verbatim_protocol::peer::step::{
@@ -22,7 +23,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::object::Control;
 use crate::machinery::queue::last_focus::{Started, Swapped};
-use crate::machinery::reducer::{Decision, Ruled};
+use crate::machinery::reducer::{ByRule, Decision, Redirection};
 use crate::machinery::rules::rounds::redirected;
 use crate::machinery::thing::Thing;
 
@@ -125,7 +126,7 @@ pub(super) async fn read_and_commit(
         let focused = Redirected::of(cx, commit).await?;
         if let Some(last) = may_repeat
             && cx.with(true, |shared| {
-                let new = focused.0.focus.control();
+                let new = focused.commit.focus.control();
                 shared.core.focus.repeated(last, (instance, new))
             })
         {
@@ -148,44 +149,53 @@ pub(super) async fn read_and_commit(
 /// gets it, whose commit this then is. Only the step that asks the
 /// rules makes one, so nothing is committed, or left unsaid, for the control that merely
 /// reported the focus. It is made once for each try, so a focus is moved once.
-pub(super) struct Redirected(Commit);
+pub(super) struct Redirected {
+    commit: Commit,
+    /// The rule that gives it to another control, if one does, and what came of that.
+    by: Option<(ByRule, Redirection)>,
+}
 
 impl Redirected {
     /// The focus read as `commit`, or the control that a rule
     /// gives it to, as NVDA executes the event on `focusRedirect` (`eventHandler.py` 329
     /// to 331). It stays where no rule finds one, and where the one found no longer answers
-    /// or is in another program.
+    /// or is not known to be in the same program.
     ///
     /// # Errors
     ///
     /// That the user left the program, which stopped answering.
     pub(super) async fn of(cx: &mut Cx, commit: Commit) -> Result<Self, GaveUp> {
         let Some(target) = redirected(cx, &commit.focus).await? else {
-            return Ok(Self(commit));
+            return Ok(Self { commit, by: None });
         };
         let to = ToCommit::Focus(target.node);
-        let went = match read(cx, commit.instance, &to).await {
-            Ok(Some(went)) => went,
+        let process = |of: &Commit| of.focus.control().window().process;
+        let (commit, came) = match read(cx, commit.instance, &to).await {
+            Ok(Some(went)) => match process(&went).same_process(process(&commit)) {
+                Same::Yes => (went, Redirection::Went),
+                Same::No => (commit, Redirection::OtherProgram),
+                Same::Unknown => (commit, Redirection::ProgramUnread),
+            },
+            Ok(None) => (commit, Redirection::TimeUsedUp),
             Err(why) if why == Unanswered::Left.into() => return Err(why),
-            Ok(None) | Err(_) => return Ok(Self(commit)),
+            Err(why) => (commit, Redirection::Unread(why)),
         };
-        let process = |of: &Commit| of.focus.control().window().process.key();
-        if process(&went) != process(&commit) {
-            return Ok(Self(commit));
-        }
-        cx.note(Decision::ByRule(target.by, Ruled::Redirected));
-        Ok(Self(went))
+        Ok(Self {
+            commit,
+            by: Some((target.by, came)),
+        })
     }
 
     /// Runs the committed focus's waiting changes if this one is inside it, once for
     /// each commit tried: the narrow ordering rule (ADR 0003).
     pub(super) async fn pump(&self, cx: &mut Cx, pumped: &mut bool) -> Pumped {
-        pump(cx, self.0.met, pumped).await
+        pump(cx, self.commit.met, pumped).await
     }
 
-    /// Its commit, each control's kind chosen by its parent.
-    pub(super) fn corrected(self, cx: &Cx) -> Commit {
-        corrected(cx, self.0)
+    /// Its commit, each control's kind chosen by its parent, and what a rule did with it, to
+    /// be logged once it is committed.
+    pub(super) fn corrected(self, cx: &Cx) -> (Commit, Option<(ByRule, Redirection)>) {
+        (corrected(cx, self.commit), self.by)
     }
 }
 

@@ -35,11 +35,11 @@ pub(super) enum Ran {
 /// while it is read a key is judged by the new focus.
 ///
 /// A rule may leave out the announcement of the focus itself, judged before the commit
-/// on each try: then nothing is read for it. The logs name the
-/// rule once, as the focus is committed. Where the user leaves the program while that is
+/// on each try: then nothing is read for it. The logs name
+/// that rule, and one that gives the focus away, once, as the focus is committed. Where the user leaves the program while that is
 /// asked, nothing is committed or said.
 pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Result<Ran, Left> {
-    let commit = focused.corrected(cx);
+    let (commit, redirected) = focused.corrected(cx);
     let silenced = silenced(cx, &commit.focus).await?;
     let is_silent = silenced.is_some();
     let cells = Cells::of(&commit);
@@ -55,6 +55,9 @@ pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Result<R
     let Some((lent, expired)) = committed else {
         return Ok(Ran::Stale);
     };
+    if let Some((by, came)) = redirected {
+        cx.note(Decision::ByRule(by, Ruled::Redirected(came)));
+    }
     if let Some((by, silence)) = silenced {
         cx.note(Decision::ByRule(by, Ruled::LeftOut(silence)));
     }

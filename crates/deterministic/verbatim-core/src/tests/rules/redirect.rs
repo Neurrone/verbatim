@@ -7,10 +7,10 @@ use super::turn::{heard_by, moves, of_app};
 use super::*;
 use crate::machinery::reducer::CHECK;
 use verbatim_model::property::PropertyId;
-use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
 use verbatim_protocol::peer::walk_answers::{PauseWhy, ReaderCrossingWalkEnd};
+use verbatim_protocol::peer::{AppFailure, Failure, ServedBy};
 
 const TO_ACTIVE: (&str, &str) = ("redirect-focus active-child", "role = \"list\"");
 const REDIRECTED: &str = "by test active-childd: redirected";
@@ -30,17 +30,22 @@ fn item_is_active() -> Vec<StepOutcome> {
 
 /// The item's own read, below a list named "Rows".
 fn item_read() -> [StepOutcome; 2] {
-    item_read_in(APP)
+    item_read_in(served_by(APP))
 }
 
-/// The same of an item in a window of the program `of`.
-fn item_read_in(of: AppOutpost) -> [StepOutcome; 2] {
-    let program = ProgramOf::Owner(named(ProcessKey::Run(of.run())));
+const fn served_by(of: AppOutpost) -> ServedBy {
+    ServedBy::Process(ProcessKey::Run(of.run()))
+}
+
+/// The same of an item in a window that `process` serves.
+fn item_read_in(process: ServedBy) -> [StepOutcome; 2] {
     let role = |read, role| telling(read, PropertyId::Role, PropertyValue::Role(role));
     let item = msaa::object(30, msaa::client(30), true);
     let item = inputs::windowed(item, |window| {
-        window.process = verbatim_protocol::peer::ServedBy::Process(ProcessKey::Run(of.run()));
-        window.program = program;
+        window.process = process;
+        if let Some(key) = process.key() {
+            window.program = ProgramOf::Owner(named(key));
+        }
     });
     let item = called(role(item, Role::ListItem), "Red");
     let list = called(role(msaa::ancestor(21, 9, false), Role::List), "Rows");
@@ -100,18 +105,34 @@ fn a_silence_is_of_the_control_that_gets_the_focus() {
 }
 
 /// The focus stays where there is no such control, where whether there is one could not be
-/// read, where it answers no more, and where it is in another program.
+/// read, where it answers no more, and where it is in another program or in one not known.
+/// The log says why a control that the rule found did not get it.
 #[test]
 fn a_focus_with_no_control_to_go_to_stays() {
     let next = ("redirect-focus next", "role = \"list\"");
-    let elsewhere = || item_read_in(OTHER).into();
     let gone = || vec![failed(), failed()];
     let found = || path(Some(bare(near(30, 30, &[]))));
-    for (there, read) in [
-        (path(None), None),
-        (failed(), None),
-        (found(), Some(gone())),
-        (found(), Some(elsewhere())),
+    let mut late = item_read();
+    late[1] = StepOutcome::Failed(Failure::PastDue);
+    for (there, read, why) in [
+        (path(None), None, None),
+        (failed(), None, None),
+        (
+            found(),
+            Some(gone()),
+            Some("control not read: GaveUp(Step(Failed(Call(TimedOut))))"),
+        ),
+        (found(), Some(late.into()), Some("time used up")),
+        (
+            found(),
+            Some(item_read_in(served_by(OTHER)).into()),
+            Some("in another program"),
+        ),
+        (
+            found(),
+            Some(item_read_in(ServedBy::Unreadable).into()),
+            Some("program not read"),
+        ),
     ] {
         let case = format!("{there:?} {read:?}");
         let (mut rig, did) = moves(EventKind::MsaaFocus, Role::List, &[next]);
@@ -122,9 +143,38 @@ fn a_focus_with_no_control_to_go_to_stays() {
             did = rig.answer(APP, inputs::answered(read)).all();
         }
         assert!(did.concat().contains("say Bold"), "{did:?} {case}");
-        let logged = rig.decided().concat();
-        assert!(!logged.contains("redirected"), "{case}: {logged}");
+        let logged = rig.decided();
+        let logged = logged.iter().filter(|line| line.contains("redirected"));
+        let why = why.map(|why| format!("by test nextd: not redirected, {why}"));
+        assert_eq!(logged.collect::<Vec<_>>(), Vec::from_iter(&why), "{case}");
     }
+}
+
+/// Where another focus is committed while the control that gets it is read, the focus is
+/// read and given away again, and the log has only the time that it was committed.
+#[test]
+fn a_focus_given_away_twice_for_a_stale_commit_is_logged_once() {
+    let (mut rig, did) = list_to_item(&[TO_ACTIVE]);
+    assert_eq!(did, READ_TARGET);
+    rig.reducer
+        .change_ahead(|core| core.commit_focus_fixture(None, fixtures::window(1)));
+    let did = rig.answer(APP, inputs::answered(item_read())).all();
+    assert_eq!(did.first().map(String::as_str), Some(READ_TARGET[0]));
+    assert_eq!(rig.decided(), ["not focused Walk"]);
+    let list = msaa::object(21, msaa::client(0), true);
+    let list = telling(
+        of_app(list),
+        PropertyId::Role,
+        PropertyValue::Role(Role::List),
+    );
+    let above = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+    let did = msaa::answers(&mut rig, vec![inputs::committed_read(list), above]).all();
+    assert_eq!(did, ASKED);
+    let did = rig.answer(APP, inputs::answered(item_is_active())).all();
+    assert_eq!(did, READ_TARGET);
+    let did = rig.answer(APP, inputs::answered(item_read())).all();
+    assert!(did.concat().contains("say Red"), "{did:?}");
+    assert_eq!(rig.decided(), [REDIRECTED]);
 }
 
 /// A rule that the control rules out asks nothing.
@@ -165,6 +215,27 @@ fn an_element_is_asked_for_its_selected_child() {
         .concat();
     assert!(did.contains("say Red"), "{did}");
     assert_eq!(rig.decided(), [REDIRECTED]);
+}
+
+/// Two programs that could not be read may be two, so the focus stays with the element that
+/// reported it.
+#[test]
+fn a_focus_stays_where_neither_program_is_known() {
+    let list = PropertyValue::Role(Role::List);
+    let list = telling(inputs::control(1, 1), PropertyId::Role, list);
+    let list = inputs::windowed(list, |window| window.process = ServedBy::Unreadable);
+    let mut rig = heard_by(&[TO_ACTIVE], list, Vec::new());
+    let did = inputs::finds(&mut rig, 1, 1).all();
+    assert_eq!(did, ["ask 40 PathFrom PathFrom"]);
+    let item = path(Some(near(30, 30, &[State::Selected])));
+    let list = path(Some(inputs::as_found(inputs::control(1, 1))));
+    let did = rig.answer(APP, inputs::answered([item, list])).all();
+    assert_eq!(did, READ_TARGET, "{:?}", rig.decided());
+    let read = inputs::answered(item_read_in(ServedBy::Unreadable));
+    let did = rig.answer(APP, read).all().concat();
+    assert!(did.contains("say c1"), "{did}");
+    let stayed = "by test active-childd: not redirected, program not read";
+    assert_eq!(rig.decided(), [stayed]);
 }
 
 /// The focus read again after a new listener is compared by the control that a rule gives
@@ -282,8 +353,9 @@ fn a_focus_whose_new_control_hangs_stays_unless_the_user_left() {
     assert_eq!(did, READ_TARGET);
     let did = rig.answer(APP, Outcome::NotResponding).all().concat();
     assert!(did.contains("say Bold"), "{did}");
-    let logged = rig.decided().concat();
-    assert!(!logged.contains("redirected"), "{logged}");
+    let why = "control not read: GaveUp(Unanswered(NotResponding))";
+    let stayed = format!("by test active-childd: not redirected, {why}");
+    assert!(rig.decided().contains(&stayed));
 
     let (mut rig, did) = list_to_item(&[TO_ACTIVE]);
     assert_eq!(did, READ_TARGET);

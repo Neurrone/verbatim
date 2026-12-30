@@ -73,19 +73,40 @@ pub enum Ruled {
     InnerWindow,
     /// It left out this much of the announcement of a focus.
     LeftOut(Silence),
-    /// It gave the focus to another control, whose commit follows.
-    Redirected,
+    /// It gives the focus to another control, which came to this.
+    Redirected(Redirection),
+}
+
+/// What came of the control that a rule gives a focus to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Redirection {
+    /// It was committed in place of the one that reported the focus.
+    Went,
+    /// It could not be read, so the focus was committed where it was reported.
+    Unread(GaveUp),
+    /// The same, since the job's time was used up.
+    TimeUsedUp,
+    /// It is in another program, so the focus was committed where it was reported.
+    OtherProgram,
+    /// The same, since the program of one of the two could not be read.
+    ProgramUnread,
 }
 
 impl std::fmt::Display for Ruled {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
+            Self::Redirected(Redirection::Unread(why)) => {
+                return write!(formatter, "not redirected, control not read: {why:?}");
+            }
             Self::Refused(RuleSaw::Event) => "refused by its event",
             Self::Refused(RuleSaw::Object) => "refused by its object",
             Self::InnerWindow => "inner window",
             Self::LeftOut(Silence::Everywhere) => "left out of announcement",
             Self::LeftOut(Silence::InSpeech) => "left out of speech",
-            Self::Redirected => "redirected",
+            Self::Redirected(Redirection::Went) => "redirected",
+            Self::Redirected(Redirection::TimeUsedUp) => "not redirected, time used up",
+            Self::Redirected(Redirection::OtherProgram) => "not redirected, in another program",
+            Self::Redirected(Redirection::ProgramUnread) => "not redirected, program not read",
         })
     }
 }
@@ -290,6 +311,15 @@ impl Decision {
             | Self::NoCellTable(_)
             | Self::NoSelectedCount(_)
             | Self::RulesUnjudged(_)
+            | Self::ByRule(
+                _,
+                Ruled::Redirected(
+                    Redirection::Unread(_)
+                    | Redirection::TimeUsedUp
+                    | Redirection::OtherProgram
+                    | Redirection::ProgramUnread,
+                ),
+            )
             | Self::SettingNotTaken { .. }
             | Self::ChangeRefused(..)
             | Self::DialogTextCut(_)
@@ -298,7 +328,13 @@ impl Decision {
             | Self::Refused(Refusal::Unread(_) | Refusal::Due | Refusal::Hung)
             | Self::Dropped(Dropped::Unread | Dropped::ReaderBroke | Dropped::ReaderEnded)
             | Self::NeverEndingAncestry { .. } => Severity::DebugWarning,
-            Self::ByRule(..)
+            Self::ByRule(
+                _,
+                Ruled::Refused(_)
+                | Ruled::InnerWindow
+                | Ruled::LeftOut(_)
+                | Ruled::Redirected(Redirection::Went),
+            )
             | Self::Entry { .. }
             | Self::Runs { .. }
             | Self::Joined(_)
