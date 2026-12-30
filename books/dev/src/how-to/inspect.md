@@ -205,7 +205,8 @@ logs `host request` and `host audio` with each trace id.
   also need its `backend`. A line that begins with `#` is a fact that cannot be
   copied: `none` when the control has none, or `not read`, with the failure. The
   facts are those Core holds, as last read: the role, name and states, the
-  focus's value, the window's class as the rules have it and as Windows gives
+  focus's value (`none` for an item of File Explorer, whose value Core leaves
+  out), the window's class as the rules have it and as Windows gives
   it, its control id, and by API the automation id, class name, framework and
   control type, or the attributes. A rule can name others, which are in
   [the format](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md).
