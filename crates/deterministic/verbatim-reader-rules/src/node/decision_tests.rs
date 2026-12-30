@@ -167,6 +167,9 @@ fn a_probe_decides_ui_automation_only_for_a_provider() {
     ] {
         assert_eq!(probed(answer), Backend::Msaa, "{answer:?}");
     }
+    for backend in [Backend::Uia, Backend::Msaa] {
+        assert_eq!(probed(ProviderAnswer::ByRule(backend)), backend);
+    }
 }
 
 /// A step into a window keeps the object it reached when that is in the
