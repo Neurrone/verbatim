@@ -92,11 +92,10 @@ enum Case {
     /// The main thread panics reading Core's third message, a ping after
     /// a ping after its rules, which ends the reader.
     MainThread,
-    /// No fault: Core asks a ping, and closes its end once it has read the
-    /// focus's event.
+    /// No fault: Core asks for the registration, then a ping, and closes its
+    /// end once it has read the event of a focus that came after.
     Plain,
-    /// The focus handler's first invocation panics: Core asks a ping once it
-    /// has, and closes its end once it has read a later focus's event.
+    /// The focus handler's first invocation panics: once it has, as `Plain`.
     Callback,
     /// No fault: Core asks a read, and closes its end once it is answered.
     Read,
@@ -157,14 +156,10 @@ impl Case {
         match self {
             Self::Job => vec![plain_read(2), ping(3)],
             Self::Read => vec![plain_read(2)],
-            // Core asks nothing and keeps its end open.
-            Self::Registration
-            | Self::UnstartedJob
-            | Self::UnstartedEnd
-            | Self::EndedSilently
-            | Self::RefusedPost => Vec::new(),
+            Self::Registration | Self::RefusedPost => Vec::new(),
+            Self::UnstartedJob | Self::UnstartedEnd | Self::EndedSilently => vec![barrier(2)],
             Self::MainThread => vec![ping(2), ping(3)],
-            Self::Plain | Self::Callback | Self::End => vec![ping(2)],
+            Self::Plain | Self::Callback | Self::End => vec![barrier(2), ping(3)],
         }
     }
 }
@@ -247,10 +242,12 @@ fn plain_read(number: u64) -> ToListener {
 
 /// Core's `Ping`, request `number`.
 fn ping(number: u64) -> ToListener {
-    ToListener::Ask(verbatim_protocol::peer::fixtures::ask(
-        number,
-        ListenerAsk::Ping,
-    ))
+    ToListener::Ask(fixtures::ask(number, ListenerAsk::Ping))
+}
+
+/// Core's `Barrier`, request `number`, answered once the registration is made.
+fn barrier(number: u64) -> ToListener {
+    ToListener::Ask(fixtures::ask(number, ListenerAsk::Barrier))
 }
 
 /// A sink appending each line to a file.
@@ -336,21 +333,29 @@ fn install_recorder(folder: &Path) -> &'static Recorder {
     installed
 }
 
+/// When Core closes its end.
+#[derive(Clone, Copy)]
+enum Closes {
+    /// As its last ask is answered.
+    Answered,
+    /// Once that is and it has read a focus's event.
+    ToldFocus,
+    /// Never, so that the reader ends by what happened to it, not by Core.
+    Never,
+}
+
 /// When Core plays its part.
 struct Pacing {
     /// A fault point whose firing Core waits for before its first ask.
     after: Option<verbatim_faults::Guard>,
-    /// Whether Core keeps its end open, once answered, until it has read the
-    /// focus's event.
-    until_focus: bool,
+    closes: Closes,
     /// Whether Core says the first program it is told of has exited.
     exits: bool,
 }
 
 /// Core's side, on a thread of the child's: sends each of `asks` once the
 /// reader answered the one before, writing every message it reads to
-/// `read.jsonl` in `folder` as it reads it, then closes its end after the
-/// last answer, as `pacing` says, or keeps it open when it asks nothing,
+/// `read.jsonl` in `folder` as it reads it, then closes its end as `pacing` says,
 /// and reads until the reader's end.
 fn play_core(
     asks: Vec<ToListener>,
@@ -382,8 +387,6 @@ fn play_core(
         std::mem::forget(after);
     }
     let mut asks = asks.into_iter();
-    // With nothing to ask, Core keeps its end open until the reader's own
-    // end, so that the reader ends by what happened to it, not by Core.
     if let Some(first) = asks.next() {
         send(&mut core, &first);
     }
@@ -396,7 +399,11 @@ fn play_core(
         file.write_all(b"\n").expect("written");
         file.flush().expect("flushed");
         let message: serde_json::Value = serde_json::from_slice(&body).expect("a message");
-        if message.get("Answer").is_some() {
+        if let Some(answer) = message.get("Answer") {
+            // Only a `Barrier` is answered so.
+            if answer.to_string().contains("\"Idle\"") {
+                focus::registered();
+            }
             match asks.next() {
                 Some(ask) => send(&mut core, &ask),
                 None => answered = true,
@@ -411,7 +418,12 @@ fn play_core(
             exits = false;
         }
         read.push(message);
-        if answered && (!pacing.until_focus || told_focus(&read)) {
+        let closes = match pacing.closes {
+            Closes::Answered => answered,
+            Closes::ToldFocus => answered && told_focus(&read),
+            Closes::Never => false,
+        };
+        if closes {
             drop(core.take());
         }
     }
@@ -422,7 +434,7 @@ fn play_core(
 fn child(case: Case, folder: &Path) -> ! {
     verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
     let recorder = install_recorder(folder);
-    focus::make_own_window(matches!(case, Case::Callback));
+    focus::make_own_window();
     let armed = match case {
         Case::Plain | Case::Read => None,
         // The root starts the plain reads' worker, 0, then the focus's
@@ -471,37 +483,26 @@ fn child(case: Case, folder: &Path) -> ! {
             1,
         )),
     };
-    let pacing = match case {
-        Case::Plain | Case::End => {
-            // The process ends without dropping it, as the reader ends.
-            std::mem::forget(armed);
-            Pacing {
-                after: None,
-                until_focus: true,
-                exits: false,
-            }
-        }
-        Case::Callback => Pacing {
-            after: armed,
-            until_focus: true,
-            exits: false,
-        },
-        Case::Job
-        | Case::Read
-        | Case::Registration
-        | Case::MainThread
+    let after = if matches!(case, Case::Callback) {
+        armed
+    } else {
+        // The process ends without dropping it, as the reader ends.
+        std::mem::forget(armed);
+        None
+    };
+    let closes = match case {
+        Case::Plain | Case::Callback | Case::End => Closes::ToldFocus,
+        Case::Job | Case::Read | Case::MainThread => Closes::Answered,
+        Case::Registration
         | Case::UnstartedJob
         | Case::UnstartedEnd
         | Case::EndedSilently
-        | Case::RefusedPost => {
-            // The process ends without dropping it, as the reader ends.
-            std::mem::forget(armed);
-            Pacing {
-                after: None,
-                until_focus: false,
-                exits: matches!(case, Case::UnstartedEnd),
-            }
-        }
+        | Case::RefusedPost => Closes::Never,
+    };
+    let pacing = Pacing {
+        after,
+        closes,
+        exits: matches!(case, Case::UnstartedEnd),
     };
     let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
     let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
@@ -754,23 +755,34 @@ fn went_past(ran: &Ran, past: Option<&str>) {
     assert!(judge.notes.iter().all(|note| checked.notes.contains(note)));
 }
 
+/// Core was answered that the registration is made, then its ping, and told of a
+/// focus, but never of the one numbered `early`, which came before.
+fn told_a_later_focus(ran: &Ran, early: NonZeroU64) {
+    let told = focus::told(&ran.read);
+    assert!(
+        !told.is_empty() && !told.contains(&early),
+        "{early}: {told:?}"
+    );
+    let answered = answers(&ran.read);
+    assert_eq!(answered.len(), 2, "{:?}", ran.read);
+    assert!(answered[0].contains("Idle"), "{:?}", ran.read);
+    assert!(answered[1].contains("Pong"), "{:?}", ran.read);
+}
+
 /// The focus handler is called as the listener registers it, on the
 /// registering thread inside `AddFocusChangedEventHandler`; the replay
-/// delivers it inside that call, so the registration's turn goes on whole,
-/// each later registration is answered, and the focus's event reaches Core as
-/// it did live.
+/// delivers it inside that call, so the registration's turn goes on whole and
+/// each later registration is answered. Core is not told of that focus, only of
+/// one that came after, as live.
 #[test]
 fn a_callback_delivered_inside_its_registration_call_replays_inside_it() {
     let ran = run(
         Case::Plain,
         "reader::shell::contained::a_callback_delivered_inside_its_registration_call_replays_inside_it",
     );
-    ran.heard.inside();
+    let early = ran.heard.inside();
     went_past(&ran, None);
-    assert!(told_focus(&ran.read), "{:?}", ran.read);
-    let answered = answers(&ran.read);
-    assert_eq!(answered.len(), 1, "{:?}", ran.read);
-    assert!(answered[0].contains("Pong"), "{:?}", ran.read);
+    told_a_later_focus(&ran, early);
     assert_eq!(ran.code, Some(ReaderEnd::PipeClosed.code()));
 }
 
@@ -972,14 +984,6 @@ fn a_contained_callback_panic_replays_past_it() {
     let panicked = ran.heard.inside();
     assert_eq!(ran.panics, 1);
     went_past(&ran, None);
-    let told = focus::told(&ran.read);
-    assert!(
-        !told.is_empty() && !told.contains(&panicked),
-        "{panicked} panicked: {:?}",
-        ran.read
-    );
-    let answered = answers(&ran.read);
-    assert_eq!(answered.len(), 1, "{:?}", ran.read);
-    assert!(answered[0].contains("Pong"), "{:?}", ran.read);
+    told_a_later_focus(&ran, panicked);
     assert_eq!(ran.code, Some(ReaderEnd::PipeClosed.code()));
 }
