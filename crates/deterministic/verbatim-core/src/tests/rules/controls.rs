@@ -297,30 +297,47 @@ fn an_ancestor_that_the_next_focus_shares_stays_corrected() {
 }
 
 /// Of two modules that change one property, the one of the higher layer has its way; of a
-/// text, it changes what the lower one left.
+/// text, it changes what the lower one left. One for the program is above one for every
+/// program, whatever their names, and of one layer they go by name.
 #[test]
 fn the_module_of_the_higher_layer_has_its_way() {
     let (named, tidied) = (
         "set.name = \"&One\"",
         "transform.name = \"strip-ampersand\"",
     );
+    let of = |name: &str, applications: &str, does: &str| {
+        let text = format!(
+            "applications = {applications}\n[[control-rules]]\nid = \"rule\"\n\
+             backend = \"uia\"\n[control-rules.match]\nuia-class-name = \"Key\"\n\
+             [control-rules.action]\n{does}\n"
+        );
+        let supported = crate::Core::supported();
+        let loaded = verbatim_extension_rules::load(&text, Origin::BuiltIn, &supported);
+        let module = loaded.expect("it loads").held().0;
+        let name = ModuleName::new(name).expect("a module's name");
+        (name, std::sync::Arc::new(module))
+    };
+    let app = "[\"app40\"]";
     for (lower, higher, is) in [
         ("set.role = \"button\"", "set.role = \"list\"", "c1 List"),
         ("set.role = \"list\"", "set.role = \"button\"", "c1 Button"),
         (named, tidied, "One"),
         (tidied, named, "&One"),
     ] {
-        let mut rig = Rig::listening_with(&[APP]);
-        let modules = [("lower", lower), ("upper", higher)].map(|(name, does)| {
-            let module = module(&[("uia-class-name = \"Key\"", does)]).expect("it loads");
-            let name = ModuleName::new(name).expect("a module's name");
-            (name, std::sync::Arc::new(module))
-        });
-        rig.read(|core| {
-            let begun = core.rules.begin(BTreeMap::from(modules));
-            begun.expect("a generation");
-        });
-        assert_eq!(said(&focused(&mut rig, Vec::new())), [is], "{lower}");
+        for (named, programs) in [(["lower", "upper"], app), (["b", "a"], "\"any\"")] {
+            let [first, second] = named;
+            let modules = [of(first, programs, lower), of(second, app, higher)];
+            let mut rig = Rig::listening_with(&[APP]);
+            rig.read(|core| {
+                let begun = core.rules.begin(BTreeMap::from(modules));
+                begun.expect("a generation");
+            });
+            assert_eq!(
+                said(&focused(&mut rig, Vec::new())),
+                [is],
+                "{named:?} {lower}"
+            );
+        }
     }
 }
 

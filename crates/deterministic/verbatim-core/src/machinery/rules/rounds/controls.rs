@@ -484,8 +484,7 @@ impl Generation {
         &'a self,
         name: Option<&ProgramName>,
     ) -> impl Iterator<Item = (&'a ModuleName, &'a Rule<ControlRule>)> {
-        let modules = self.modules.iter();
-        let modules = modules.filter(move |(_, module)| module.applications.include(name));
+        let modules = self.for_program(name);
         modules.flat_map(|(name, module)| module.control_rules.iter().map(move |rule| (name, rule)))
     }
 }

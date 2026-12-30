@@ -612,8 +612,7 @@ impl Generation {
         &'a self,
         name: Option<&ProgramName>,
     ) -> impl Iterator<Item = RuleOn<'a>> {
-        let modules = self.modules.iter();
-        let modules = modules.filter(move |(_, module)| module.applications.include(name));
+        let modules = self.for_program(name);
         modules.flat_map(|(module, rules)| {
             let rules = rules.event_rules.iter();
             rules.map(move |rule| RuleOn { module, rule })

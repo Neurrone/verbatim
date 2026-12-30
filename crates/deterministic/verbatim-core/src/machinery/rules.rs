@@ -20,9 +20,9 @@ use verbatim_model::{Backend, Phrase};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_rule_matcher::{Answer, KnownWindow, Near, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{
-    ControlFlag, EarlyText, Event, EventFactName, ForPrograms, FurtherName, ListenerRules, Module,
-    ModuleName, Named, ProgramName, Rule, RulesGeneration, RulesInUse, ToldBy, WindowRule,
-    WindowRules,
+    Applications, ControlFlag, EarlyText, Event, EventFactName, ForPrograms, FurtherName,
+    ListenerRules, Module, ModuleName, Named, ProgramName, Rule, RulesGeneration, RulesInUse,
+    ToldBy, WindowRule, WindowRules,
 };
 
 use crate::core::{Core, NotSend};
@@ -292,10 +292,31 @@ impl Generation {
         ProgramRules { of: self, name }
     }
 
+    /// The modules, the lowest layer first: those for any application, then those for
+    /// some, and of one layer by name. Whatever goes through them does by this, so that
+    /// rules on events, windows and controls have one order.
+    fn in_order(&self) -> impl Iterator<Item = (&ModuleName, &Module)> + Clone {
+        let is_for_any = |module: &Module| module.applications == Applications::Any;
+        let of_layer = move |any| {
+            let modules = self.modules.iter().map(|(name, module)| (name, &**module));
+            modules.filter(move |(_, module)| is_for_any(module) == any)
+        };
+        of_layer(true).chain(of_layer(false))
+    }
+
+    /// Those for the program `name`, in the same order.
+    fn for_program<'a>(
+        &'a self,
+        name: Option<&ProgramName>,
+    ) -> impl Iterator<Item = (&'a ModuleName, &'a Module)> + Clone {
+        let modules = self.in_order();
+        modules.filter(move |(_, module)| module.applications.include(name))
+    }
+
     /// Every module's rules of the kind `of` picks, each named and with the
     /// programs it is for.
     fn each<R: Clone>(&self, of: impl Fn(&Module) -> &[Rule<R>]) -> Vec<ForPrograms<R>> {
-        let modules = self.modules.iter();
+        let modules = self.in_order();
         let rules = modules.flat_map(|(name, module)| {
             of(module).iter().map(|rule| ForPrograms {
                 programs: module.applications.clone(),
@@ -320,10 +341,10 @@ pub(crate) struct ProgramRules<'a> {
 
 impl<'a> ProgramRules<'a> {
     fn judge(self) -> WindowJudge<'a, impl Iterator<Item = &'a WindowRule> + Clone> {
-        let modules = self.of.modules.values();
-        let modules = modules.filter(move |module| module.applications.include(self.name));
+        let modules = self.of.for_program(self.name);
         WindowJudge {
-            rules: modules.flat_map(|module| module.window_rules.iter().map(|rule| &rule.rule)),
+            rules: modules
+                .flat_map(|(_, module)| module.window_rules.iter().map(|rule| &rule.rule)),
             windows_build: self.of.build(),
             // Core is told no window's: the window's probe judges by it.
             version: None,
