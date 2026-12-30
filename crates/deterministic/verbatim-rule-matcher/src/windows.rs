@@ -141,8 +141,8 @@ pub enum WindowOutcome<T> {
 /// Judges a program's rules on its windows.
 #[derive(Clone, Copy, Debug)]
 pub struct WindowJudge<'a, R> {
-    /// The rules for the program, in their order. Where two make another class
-    /// of one window at one step, the first is the one.
+    /// The rules for the program, the lowest layer first. Where two make another class
+    /// of one window at one step, the last is the one.
     pub rules: R,
     /// Windows' build, for which no test holds while it is unreadable.
     pub windows_build: Answer<u32>,
@@ -196,24 +196,25 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
         (table, own)
     }
 
-    /// The first of the rules `made` picks that applies, with what it makes. A
-    /// rule before it that is still open leaves the whole open.
-    fn first<T>(
+    /// The last of the rules `made` picks that applies, with what it makes. A rule after
+    /// it that is still open leaves the whole open.
+    fn last<T>(
         &self,
         (table, own): (&OneWindow, ControlNumber),
         made: impl Fn(&'a WindowRule) -> Option<T>,
     ) -> WindowOutcome<Option<T>> {
         let judge = Judge::new(table, Origin::BuiltIn);
+        let mut last = WindowOutcome::Judged(None);
         for rule in self.rules.clone() {
             let Some(made) = made(rule) else { continue };
             match judge.window(own, rule) {
-                Outcome::Matched(()) => return WindowOutcome::Judged(Some(made)),
+                Outcome::Matched(()) => last = WindowOutcome::Judged(Some(made)),
                 // A rule on a window looks at no other control.
                 Outcome::Not | Outcome::Unjudged(_) => {}
-                Outcome::Open(questions) => return WindowOutcome::Open(open(questions.iter())),
+                Outcome::Open(questions) => last = WindowOutcome::Open(open(questions.iter())),
             }
         }
-        WindowOutcome::Judged(None)
+        last
     }
 
     /// The class the window is seen as, in the design's three steps.
@@ -231,12 +232,12 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
                 | WindowRule::ReadWith { .. } => None,
             }
         };
-        match self.first((&table, own), renamed_at(ClassStep::Raw)) {
+        match self.last((&table, own), renamed_at(ClassStep::Raw)) {
             WindowOutcome::Judged(Some(class)) => return seen(class),
             WindowOutcome::Judged(None) => {}
             WindowOutcome::Open(open) => return WindowOutcome::Open(open),
         }
-        let taken = self.first((&table, own), |rule| match rule {
+        let taken = self.last((&table, own), |rule| match rule {
             WindowRule::TakePart { part, .. } => Some(part),
             WindowRule::Rename { .. } | WindowRule::ReadWith { .. } => None,
         });
@@ -247,7 +248,7 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
         let unwrapped = unwrapped.unwrap_or(raw);
         let told = Answer::Is(unwrapped.to_owned());
         table.tell(own, Told::UnwrappedWindowClass(told));
-        match self.first((&table, own), renamed_at(ClassStep::Unwrapped)) {
+        match self.last((&table, own), renamed_at(ClassStep::Unwrapped)) {
             WindowOutcome::Judged(class) => seen(class.unwrap_or(unwrapped)),
             WindowOutcome::Open(open) => WindowOutcome::Open(open),
         }

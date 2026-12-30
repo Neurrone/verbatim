@@ -4,10 +4,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use verbatim_model::Backend;
+use verbatim_model::class::Class;
 use verbatim_protocol::peer::{WinEvent, fixtures};
+use verbatim_rule_matcher::{Answer, KnownWindow, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{
     Applications, EarlyRefusal, Event, EventAction, EventRule, Module, ModuleName, MsaaKind,
-    OneOrMore, Origin, Rule, RuleId, RulesGeneration, RulesInUse,
+    OneOrMore, Origin, ProgramName, Rule, RuleId, RulesGeneration, RulesInUse,
 };
 
 use super::{Generation, Generations};
@@ -225,6 +227,53 @@ event = "allow-any-source"
                 "{build:?}"
             );
             assert_eq!(of.window_rules().windows_build, build);
+        }
+    }
+}
+
+/// Of two modules' names for one window's class, that of the module for the program is the
+/// one, whatever the modules are called, for Core and for the readers, which take the rules
+/// in the order that they are sent; in another program, that of the module for every one.
+#[test]
+fn a_windows_class_is_the_one_the_module_for_its_program_gives() {
+    let of = |name: &str, applications: &str, class: &str| {
+        let text = format!(
+            "applications = {applications}\n[[window-rules]]\nid = \"a\"\n\
+             [window-rules.match]\nraw-window-class = \"Fruit\"\n\
+             [window-rules.action]\nread-class-as = \"{class}\"\n"
+        );
+        let supported = crate::Core::supported();
+        let loaded = verbatim_extension_rules::load(&text, Origin::BuiltIn, &supported);
+        let (module, _) = loaded.expect("a good file").held();
+        (ModuleName::new(name).expect("a name"), Arc::new(module))
+    };
+    let program = |name| ProgramName::new(name).expect("a program's name");
+    let (word, other) = (program("word"), program("other"));
+    let class = Class::of("Fruit");
+    for [every, one] in [["a", "b"], ["b", "a"]] {
+        let modules = [of(every, "\"any\"", "Edit"), of(one, "[\"word\"]", "List")];
+        let generation = Generation::none();
+        let generation = Generation {
+            modules: BTreeMap::from(modules),
+            ..generation
+        };
+        let sent = generation.window_rules();
+        for (name, is) in [(&word, "List"), (&other, "Edit")] {
+            let window = KnownWindow::OfClass(&class);
+            let seen = generation.on(Some(name)).seen(window);
+            assert_eq!(seen.as_ref().and_then(SeenClass::name), Some(is), "{one}");
+            let of_program = sent.rules.iter();
+            let of_program = of_program.filter(|each| each.programs.include(Some(name)));
+            let judge = WindowJudge {
+                rules: of_program.map(|each| &each.rule.rule),
+                windows_build: Answer::Unreadable,
+                version: None,
+            };
+            assert_eq!(
+                judge.seen(window),
+                WindowOutcome::Judged(seen.expect("a class")),
+                "{one}"
+            );
         }
     }
 }

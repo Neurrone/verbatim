@@ -94,6 +94,47 @@ fn a_class_is_unwrapped_once_and_then_renamed_once() {
     assert_eq!(seen(&[], "EDIT").as_deref(), Some("EDIT"));
 }
 
+/// Of two rules on one window at one step, the later decides: which fixed name, and which
+/// part. One still open leaves the class open where it comes last, and only there.
+#[test]
+fn the_later_of_two_rules_at_one_step_names_the_class() {
+    let raw_name = "raw-window-class = \"T:EDIT\"";
+    let unwrapped = "unwrapped-window-class = \"T:EDIT\"";
+    for matched in [raw_name, unwrapped] {
+        let (list, edit) = (
+            (matched, "read-class-as = \"List\""),
+            (matched, "read-class-as = \"Edit\""),
+        );
+        for (written, is) in [([list, edit], "Edit"), ([edit, list], "List")] {
+            assert_eq!(seen(&rules(&written), "T:EDIT").as_deref(), Some(is));
+        }
+        let of_version = format!("{matched}\napplication-version.at-least = \"2\"");
+        let waits = (of_version.as_str(), "read-class-as = \"Edit\"");
+        assert_eq!(
+            seen(&rules(&[waits, list]), "T:EDIT").as_deref(),
+            Some("List")
+        );
+        let last = rules(&[list, waits]);
+        let window = raw("T:EDIT", 0);
+        let version = OpenWindow {
+            version: true,
+            ..OpenWindow::default()
+        };
+        assert_eq!(
+            judge(&last, None).seen(KnownWindow::Read(&window)),
+            WindowOutcome::Open(version)
+        );
+    }
+    let of_wrapped = "raw-window-class.prefix = \"T:\"";
+    let (after, before) = (
+        (of_wrapped, "read-class-as = { after = \":\" }"),
+        (of_wrapped, "read-class-as = { before = \":\" }"),
+    );
+    for (written, is) in [([after, before], "T"), ([before, after], "EDIT")] {
+        assert_eq!(seen(&rules(&written), "T:EDIT").as_deref(), Some(is));
+    }
+}
+
 #[test]
 fn ui_automation_is_chosen_before_msaa_whichever_rule_is_first() {
     let mut written = WRAPPED.to_vec();
