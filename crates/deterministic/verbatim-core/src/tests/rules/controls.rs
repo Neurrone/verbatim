@@ -315,8 +315,8 @@ fn a_change_is_said_as_the_rules_correct_it() {
     assert_eq!(said(&renamed_by(&mut rig, watch, "c3")), ["Mine"]);
 }
 
-/// Rules loaded again are asked of a control as it is next read; until then, and for a
-/// container that the next focus shares, what the old ones made stands.
+/// Rules loaded again are asked of the focus as it is next read; until then what the old
+/// ones made of it stands.
 #[test]
 fn rules_loaded_again_are_asked_of_the_next_read() {
     let on = "uia-class-name = \"Key\"";
