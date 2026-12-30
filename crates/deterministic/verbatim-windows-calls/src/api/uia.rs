@@ -324,6 +324,9 @@ api! {
         TreeWalker => fn tree_walker(condition: Cd) -> Result<Wk, P<i32>>, reads, counts nothing;
         /// A walker's step, building `request`'s cache.
         Walk => fn walk(walker: Wk, from: El, step: P<TreeStep>, request: Rq) -> Result<Option<El>, P<i32>>, reads, counts Uia;
+        /// `BuildUpdatedCache` of the children alone and `GetCachedChildren`: the
+        /// element's children in `view`, each building `request`'s cache, in one call.
+        ElementChildren => fn element_children(element: El, view: Cd, request: Rq) -> Result<Vec<El>, P<i32>>, reads, counts Uia;
         /// `GetCurrentPatternAs` of the text pattern, none when the element
         /// has none.
         TextPattern => fn text_pattern(element: El) -> Result<Option<Pt>, P<i32>>, reads, counts Uia;

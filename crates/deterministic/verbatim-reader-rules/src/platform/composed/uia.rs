@@ -202,6 +202,22 @@ impl<A: Apis> Platform<A> {
         Self::uia(read)
     }
 
+    /// The element's children in `view`'s tree, each with `cache` cached, by one call:
+    /// NVDA's `UIAChildren` (`nvda/source/NVDAObjects/UIA/__init__.py` 2211 to 2218).
+    /// One that goes later takes none of the others with it, as it does in a walk by
+    /// [`TreeStep::Next`].
+    pub fn children(
+        &mut self,
+        element: &A::Element,
+        view: &Condition,
+        cache: &[UiaPropertyId],
+    ) -> Call<Vec<A::Element>> {
+        let view = self.condition(view)?;
+        let request = self.request(cache)?;
+        let read = self.api.element_children(element, &view, &request);
+        Self::uia(read)
+    }
+
     /// The walker of `view`, the raw and control views' made once.
     fn walker(&mut self, view: &Condition) -> Call<A::Walker> {
         match view {

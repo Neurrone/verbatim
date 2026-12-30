@@ -299,6 +299,16 @@ impl UiaApi for Live {
         code(stepped.map(|found| found.map(|found| self.element(found))))
     }
 
+    fn element_children(
+        &mut self,
+        element: &Element,
+        view: &Condition,
+        request: &Request,
+    ) -> Result<Result<Vec<Element>, i32>, Infallible> {
+        let children = request.0.children(self.opened(element).element(), &view.0);
+        code(children.map(|all| all.into_iter().map(|child| self.element(child)).collect()))
+    }
+
     fn text_pattern(
         &mut self,
         element: &Element,

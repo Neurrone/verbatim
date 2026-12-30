@@ -557,6 +557,44 @@ fn a_step_to_a_last_child_answers() {
     );
 }
 
+/// The ids of the children of the page's inner list, all asked in one call once
+/// `change` was made.
+fn children_after(change: &str) -> Result<Vec<Value>, Ended> {
+    let (tell, told) = mpsc::channel();
+    let end = after(
+        &mut MockApp::start_page(),
+        |platform, window| named(platform, window, "inner", &[]),
+        change,
+        move |platform, inner| {
+            let children = platform.children(&inner, &Condition::Raw, &[uia::AUTOMATION_ID]);
+            let ids = children.as_ref().ok().map(|children| {
+                let id = |child| {
+                    let api = platform.api();
+                    cached(api, child, uia::AUTOMATION_ID, Access::DefaultIfLacking).or_fail()
+                };
+                children.iter().map(id).collect::<Call<Vec<_>>>()
+            });
+            tell.send(ids).expect("the test waits");
+            ended(children.map(Some))
+        },
+    );
+    match told.recv().expect("the platform answered") {
+        Some(ids) => Ok(ids.expect("their ids")),
+        None => Err(end),
+    }
+}
+
+/// An element's children in one call: each in order with its cache filled, none of
+/// an element that has gone, and none at all where it still lists one that has.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn an_elements_children_answer() {
+    let ids = ["apple", "pear"].map(|id| Value::Text(id.to_owned()));
+    assert_eq!(children_after("slow 0"), Ok(ids.to_vec()));
+    assert_eq!(children_after("disconnect inner"), Ok(Vec::new()));
+    assert_eq!(children_after("disconnect pear"), Err(Ended::Gone));
+}
+
 /// The nearest ancestor a condition matches: that ancestor gone, one below it
 /// gone, and the start gone, which fails with `E_FAIL`.
 #[test]

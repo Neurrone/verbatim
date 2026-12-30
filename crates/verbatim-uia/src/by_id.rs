@@ -24,7 +24,8 @@ use std::sync::Arc;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
-    IUIAutomationTextRange, IUIAutomationTextRange3, IUIAutomationTreeWalker, UIA_PROPERTY_ID,
+    IUIAutomationTextRange, IUIAutomationTextRange3, IUIAutomationTreeWalker, TreeScope_Children,
+    UIA_PROPERTY_ID,
 };
 use windows::core::Interface as _;
 
@@ -36,7 +37,7 @@ use verbatim_windows_calls::failure::{Call, CallError};
 use crate::Uia;
 use crate::com::{Called as _, is_not_supported, variant_optional_bool};
 use crate::defaults::{LackTold, lack_told, told_by_program};
-use crate::element::{ElementExt, WalkerExt};
+use crate::element::{ElementExt, WalkerExt, elements_read};
 
 /// A cache request of property ids, for the element alone, in full mode.
 #[derive(Clone, Debug)]
@@ -229,6 +230,34 @@ impl IdRequest {
             TreeStep::Normalize => walker.normalize(from, cache),
         }?;
         Ok(reached.map(|element| self.filled(element)))
+    }
+
+    /// `element`'s children in `view`, each filled by this request, in one call as
+    /// NVDA makes it (`NVDAObjects/UIA/__init__.py`, `_get_UIAChildren`).
+    /// Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error when the element is gone or the provider fails.
+    pub fn children(
+        &self,
+        element: &IUIAutomationElement,
+        view: &IUIAutomationCondition,
+    ) -> Call<Vec<ById>> {
+        // SAFETY: a local call on a live request.
+        let request = unsafe { self.request.Clone() }.called()?;
+        // SAFETY: a local call on the request just made.
+        unsafe { request.SetTreeScope(TreeScope_Children) }.called()?;
+        // SAFETY: as above, with a live condition.
+        unsafe { request.SetTreeFilter(view) }.called()?;
+        let filled = element.build_updated_cache(&request)?;
+        // SAFETY: a read of the live element's cache, null where it has no child.
+        let children = unsafe { filled.GetCachedChildren() }.found()?;
+        let children = children.map_or_else(|| Ok(Vec::new()), |all| elements_read(&all))?;
+        Ok(children
+            .into_iter()
+            .map(|child| self.filled(child))
+            .collect())
     }
 
     /// The innermost element around all of `range`, filled by this request

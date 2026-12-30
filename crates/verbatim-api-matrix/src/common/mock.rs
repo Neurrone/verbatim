@@ -97,6 +97,11 @@ impl MockApp {
         Self::start_over(api, "tree.json")
     }
 
+    /// The same with the text "Plums" after the box (`fixtures/tree_after.json`).
+    pub fn start_tree_after(api: Api) -> Self {
+        Self::start_over(api, "tree_after.json")
+    }
+
     /// The same over a document of two paragraphs with links and a picture and
     /// a nested list between them (`fixtures/page.json`), its elements in the
     /// order and with the spans seen in Microsoft Edge
