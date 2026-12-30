@@ -13,11 +13,7 @@ use verbatim_windows_calls::object::ObjectId;
 
 #[test]
 fn a_property_that_could_not_be_cached_carries_its_failure_and_the_rest_are_read() {
-    let mut script = element(&[
-        (uia::HAS_TEXT, Value::Bool(true)),
-        (uia::AUTOMATION_ID, text("")),
-        (uia::NAME, text("Search")),
-    ]);
+    let mut script = element(&[(uia::NAME, text("Search"))]);
     let gone = Err::<Option<Vec<ObjectId>>, _>(crate::scripted::uia_gone());
     script
         .world()

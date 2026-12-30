@@ -73,11 +73,6 @@ fn texts() -> Vec<Row> {
     let helped = [(uia::HELP_TEXT, text("Opens settings"))];
     let keys = [(ACCESS_KEY, text("Alt+L")), (ACCELERATOR_KEY, text("F2"))];
     let list = [(uia::CONTROL_TYPE, Value::I4(LIST)), keys[0].clone()];
-    let field = [(uia::HAS_TEXT, yes()), (uia::AUTOMATION_ID, text("Box"))];
-    let search = [
-        (uia::HAS_TEXT, Value::Bool(false)),
-        (uia::AUTOMATION_ID, text("SearchTextBox")),
-    ];
     let content = [(IS_CONTENT_ELEMENT, yes()), (IS_CONTROL_ELEMENT, yes())];
     let help_kept = says("Opens settings");
     vec![
@@ -159,19 +154,6 @@ fn texts() -> Vec<Row> {
             &content,
             flag(true),
             &[(IS_CONTENT_ELEMENT, Failed), (IS_CONTROL_ELEMENT, Failed)],
-        ),
-        // 1417 and 1866 to 1871: an id that failed is empty.
-        row(
-            PropertyId::Suggestions,
-            &field,
-            flag(true),
-            &[(uia::HAS_TEXT, Is::Read(None))],
-        ),
-        row(
-            PropertyId::Suggestions,
-            &search,
-            flag(true),
-            &[(uia::AUTOMATION_ID, Is::Read(None))],
         ),
     ]
 }
@@ -281,7 +263,7 @@ fn values() -> Vec<Row> {
 }
 
 /// The control of `row`, with the calls that read `expected`: its first
-/// selected element, named "Second", or its open suggestions.
+/// selected element, named "Second".
 fn control(row: &Row, expected: &Is) -> Scripted {
     let mut script = element(&[]);
     for property in cache_for(&of_uia(&[row.of])) {
@@ -297,11 +279,6 @@ fn control(row: &Row, expected: &Is) -> Scripted {
             .world()
             .elements(el("e"), uia::SELECTED_ITEMS, one)
             .current(el("first"), uia::NAME, Access::DefaultIfLacking, second);
-    } else if row.of == PropertyId::Suggestions && *expected == flag(true) {
-        let one = one.map(Some);
-        script
-            .world()
-            .cached_elements(el("e"), uia::CONTROLLER_FOR, one);
     }
     script
 }

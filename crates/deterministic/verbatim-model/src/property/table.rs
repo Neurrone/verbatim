@@ -159,11 +159,10 @@ properties! {
     /// combo box without the `Value` pattern, or a looping selector, as
     /// NVDA's `ComboBoxWithoutValuePattern` reads it.
     ValueFromSelection, "value from selection", Flag, UIA;
-    /// Whether the object reports suggestions opening and closing and they
-    /// are open: absent when it reports none (neither editable text nor a
-    /// search field); else whether its controller-for relation names any
-    /// element, read live, as NVDA's `EditableTextWithSuggestions` reads
-    /// `controllerFor` when it handles the change.
+    /// Whether the object's suggestions are open: whether its controller-for
+    /// relation names any element, read live, as NVDA's
+    /// `EditableTextWithSuggestions` reads `controllerFor` when it handles the
+    /// change.
     Suggestions, "suggestions", Flag, UIA_RULE;
     /// Whether the object has UI Automation's `Value` pattern.
     HasValuePattern, "has value pattern", Flag, UIA;
