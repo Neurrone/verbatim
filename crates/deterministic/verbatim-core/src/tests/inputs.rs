@@ -21,7 +21,7 @@ use verbatim_rule_types::RulesGeneration;
 use super::effects::{Reply, Said, at, plan};
 use super::rig::{Did, Rig, stray};
 use super::{APP, child_of, keys};
-use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
+use crate::features::{CandidateRead, DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{Focused, Job};
 use crate::{AppOutpost, Cx, GaveUp, InUse, Input, Peer};
@@ -554,11 +554,11 @@ pub(super) fn finds(rig: &mut Rig, number: u64, window: u64) -> Did {
     rig.answer(APP, answered(steps))
 }
 
-/// The application answers a reattach's find as [`finds`] does, with no
-/// text read: a reattach speaks nothing.
+/// The application answers a reattach's find as [`finds`] does, with what the rules
+/// on a focus are judged by and no text read: a reattach speaks nothing.
 #[track_caller]
 pub(super) fn refinds(rig: &mut Rig, number: u64, window: u64) -> Did {
-    let mut read = identified(number, window, PropertyReads::default());
+    let mut read = identified(number, window, answers::<CandidateRead>([]));
     read.node = fixtures::node(number.saturating_add(100), window);
     rig.answer(APP, answered([StepOutcome::Done(Done::Read(read))]))
 }

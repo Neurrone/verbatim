@@ -59,7 +59,7 @@ use super::started::{About, place_of_node};
 use super::thing::{KeptElement, Thing};
 use super::tickets::Awaited;
 use crate::core::Core;
-use crate::features::{self, EnteredRead, FocusedRead};
+use crate::features::{self, CandidateRead, EnteredRead, FocusedRead};
 use verbatim_control_protocol::JobPlace;
 
 pub(super) use candidate::Candidate;
@@ -291,7 +291,8 @@ fn or_gave_up(cx: &mut Cx, instance: Instance, gained: Result<(), GaveUp>) -> Re
 }
 
 /// A focus detached on `run` becomes live again, silently, when `run`'s new
-/// outpost reports the same element focused: only its node is found again,
+/// outpost reports the same element focused, itself or as the control that a rule gives
+/// the focus to: only its node is found again,
 /// under a new commit's number, so that nothing held across a wait writes
 /// into it. The element is asked for by the API that the focus was read by, since
 /// UI Automation's identity of an MSAA focus's window is not the object's.
@@ -304,19 +305,25 @@ async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
     let window = detached.control().window();
     let about = Thing::from(window);
     let found = match api {
-        Backend::Uia => cx.ask_prepared(about, focus_of::<()>()).await,
+        Backend::Uia => cx.ask_prepared(about, focus_of::<CandidateRead>()).await,
         Backend::Msaa => {
             let client = with_focus::client(window.handle);
-            let asked = of_msaa_event::<()>(client, Redirect::FocusChain);
+            let asked = of_msaa_event::<CandidateRead>(client, Redirect::FocusChain);
             cx.ask_prepared(about, asked).await.map(Found::from)
         }
     };
     let Ok(found) = found else {
         return Ok(());
     };
+    let rules = with_focus::in_force(&cx);
+    let with_focus::Compared::Same(node) =
+        with_focus::compared(&mut cx, &rules, (None, &found)).await?
+    else {
+        return Ok(());
+    };
     cx.with_turn(true, |shared, turn| {
         let trace = turn.borrow().trace();
-        shared.reattach(trace, &detached, found.identity.as_ref(), found.node);
+        shared.reattach(trace, &detached, node);
     });
     Ok(())
 }

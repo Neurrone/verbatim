@@ -268,8 +268,7 @@ fn an_msaa_caret_event_runs_on_its_focus_of_other_ids_after_a_reattach() {
     assert_eq!(ended, ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
-    let found = fixtures::node_read(21, 9, PropertyReads::default());
-    let found = inputs::addressed(found, client(3));
+    let found = crate::tests::msaa::candidate(21, client(3), true);
     answers(&mut rig, vec![Done::Read(found)]).nothing();
     assert!(rig.read(|core| core.focus().node()).is_some());
     caret_drained(&mut rig).nothing();
@@ -502,8 +501,7 @@ fn an_msaa_focus_is_attached_again_silently_at_its_programs_new_outpost() {
     let asked = rig.read.take().expect("a read");
     assert!(asked.contains("FocusChain"), "{asked}");
     let ids = client(0);
-    let found = fixtures::node_read(21, ids.window.get(), PropertyReads::default());
-    let found = crate::tests::inputs::addressed(found, ids);
+    let found = crate::tests::msaa::candidate(21, ids, true);
     // Its WinEvents are heard without a watch at its outpost.
     answers(&mut rig, vec![Done::Read(found)]).nothing();
     assert!(rig.read(|core| core.focus().caret_focus().is_some()));

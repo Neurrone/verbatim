@@ -503,8 +503,7 @@ fn a_reattach_leaves_the_ancestors_with_no_node() {
     let runs = rig.pass(std::time::Duration::ZERO);
     assert_eq!(runs, ["open 40", "launch Outpost"]);
     assert_eq!(rig.ready(APP), ["assign 40", READ]);
-    let found = fixtures::node_read(31, WINDOW, PropertyReads::default());
-    let found = Done::Read(addressed(found, client(1)));
+    let found = Done::Read(super::msaa::candidate(31, client(1), true));
     answers(&mut rig, vec![found]).nothing();
     assert_eq!(ancestors(&mut rig), [false; 3]);
     assert_eq!(unavailable(&mut rig), [0; 0]);

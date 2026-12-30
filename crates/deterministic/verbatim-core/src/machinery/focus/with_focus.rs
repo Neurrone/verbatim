@@ -305,28 +305,53 @@ enum ReadAgain {
     Another,
 }
 
+/// What the object that a program answers has the focus is to the committed focus.
+pub(super) enum Compared<'a> {
+    /// The same, at this node: itself, or the control that a rule gives the focus to.
+    Same(NodeRef),
+    /// Another, with the rules on it.
+    Another(Box<FocusRounds<'a>>),
+    /// Another, NVDA's plain `Window`, on which there is no rule.
+    AnotherWindow,
+}
+
+/// Which of them `object` is, in the window of `facts` if those are known, by the rules
+/// `rules`.
+pub(super) async fn compared<'a>(
+    cx: &mut Cx,
+    rules: &'a Generation,
+    (facts, object): (Option<&'a WindowFacts>, &'a Found<CandidateRead>),
+) -> Result<Compared<'a>, Left> {
+    let is_focus = |cx: &Cx, identity: Option<&Identity>| {
+        cx.with(false, |shared| shared.core.focus.is_focus(identity))
+    };
+    if is_focus(cx, object.identity.as_ref()) {
+        return Ok(Compared::Same(object.node.clone()));
+    }
+    let Some(tried) = tried(facts, object) else {
+        return Ok(Compared::AnotherWindow);
+    };
+    let mut rounds = FocusRounds::of(cx, rules, tried, object);
+    if let Some(target) = rounds.goes_to(cx).await?
+        && is_focus(cx, target.identity.as_ref())
+    {
+        return Ok(Compared::Same(target.node));
+    }
+    Ok(Compared::Another(Box::new(rounds)))
+}
+
 /// Which of them `object` is, in the window of `facts`, by the rules in force.
 async fn read_again_judged(
     cx: &mut Cx,
     facts: Option<&WindowFacts>,
     object: &Found<CandidateRead, NodeRef>,
 ) -> Result<ReadAgain, Left> {
-    let is_focus = |cx: &Cx, identity: Option<&Identity>| {
-        cx.with(false, |shared| shared.core.focus.is_focus(identity))
-    };
-    if is_focus(cx, object.identity.as_ref()) {
-        return Ok(ReadAgain::Stands);
-    }
     let rules = in_force(cx);
-    let Some(tried) = tried(facts, object) else {
-        return Ok(ReadAgain::Another);
+    let rounds = match compared(cx, &rules, (facts, object)).await? {
+        Compared::Same(_) => return Ok(ReadAgain::Stands),
+        Compared::AnotherWindow => return Ok(ReadAgain::Another),
+        Compared::Another(rounds) => rounds,
     };
-    let mut rounds = FocusRounds::of(cx, &rules, tried, object);
-    if let Some(target) = rounds.goes_to(cx).await?
-        && is_focus(cx, target.identity.as_ref())
-    {
-        return Ok(ReadAgain::Stands);
-    }
     let refused = rounds.refused_at_all(cx).await?;
     Ok(refused.map_or(ReadAgain::Another, ReadAgain::Refused))
 }
@@ -419,7 +444,7 @@ async fn object_in(cx: &mut Cx, window: FocusWindowRead) -> WithFocus {
 }
 
 /// The rules in force, by which what no event brought is judged.
-fn in_force(cx: &Cx) -> Arc<Generation> {
+pub(super) fn in_force(cx: &Cx) -> Arc<Generation> {
     cx.with(false, |shared| Arc::clone(shared.core.rules.newest()))
 }
 

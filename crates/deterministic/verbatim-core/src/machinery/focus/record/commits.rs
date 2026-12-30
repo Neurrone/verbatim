@@ -235,20 +235,15 @@ impl Focus {
     }
 
     /// The reattach of the commit `detached`, allowed while it is still the
-    /// detached one held and its focus is `identity`, the rewrite's own
-    /// rule. Allowed, it bumps the generation and takes the detached ancestry,
+    /// detached one held, the rewrite's own rule. Allowed, it bumps the generation and takes the detached ancestry,
     /// which the token carries to [`Focus::reattach`] in the same step; the
     /// watch made between reads no focus.
     pub(in crate::machinery::focus) fn next_reattach(
         &mut self,
         detached: &FocusHandle,
-        identity: Option<&Identity>,
     ) -> Option<Reattach> {
         let still = self.generation.still(detached, &SEAL);
-        let ancestry = self.now.take_if(|ancestry| {
-            let held = ancestry.focus.control.identity.as_ref();
-            still && ancestry.nodes.is_none() && Identity::same(held, identity)
-        })?;
+        let ancestry = (self.now).take_if(|ancestry| still && ancestry.nodes.is_none())?;
         self.generation.bump(&SEAL);
         Some(Reattach {
             at: self.stamp(()),

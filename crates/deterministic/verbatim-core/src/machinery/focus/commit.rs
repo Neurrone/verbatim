@@ -261,16 +261,11 @@ impl Shared {
     }
 
     /// The focus of the commit `detached`, held detached, is attached again
-    /// at `node` when its program reports it, `identity`, focused; otherwise
-    /// nothing changes.
-    pub(super) fn reattach(
-        &mut self,
-        trace: TraceId,
-        detached: &FocusHandle,
-        identity: Option<&Identity>,
-        node: NodeRef,
-    ) {
-        let Some(next) = self.core.focus.next_reattach(detached, identity) else {
+    /// at `node`, by which its program reports it focused
+    /// ([`compared`](super::with_focus::compared)); nothing changes once another
+    /// commit replaced it.
+    pub(super) fn reattach(&mut self, trace: TraceId, detached: &FocusHandle, node: NodeRef) {
+        let Some(next) = self.core.focus.next_reattach(detached) else {
             return;
         };
         let reach = self.reach(trace, &next.found(node), Some(LastSelection::STARTED));

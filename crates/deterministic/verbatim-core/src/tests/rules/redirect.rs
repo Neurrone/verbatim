@@ -190,6 +190,44 @@ fn a_focus_read_again_that_a_rule_gave_away_is_not_said_again() {
     }
 }
 
+/// The focus that a rule gave to an item is attached again at the item when the program's
+/// new outpost answers that the list has the focus, and nothing is said. Where the item in
+/// it is another by now, or none, it stays detached.
+#[test]
+fn a_focus_that_a_rule_gave_away_is_attached_again_at_the_control_that_got_it() {
+    let there = |child| {
+        let mut all = item_is_active();
+        if child != 30 {
+            all.splice(0..1, [path(Some(near(30, child, &[State::Focused])))]);
+        }
+        all
+    };
+    for (child, attached) in [(30, true), (31, false)] {
+        let (mut rig, did) = list_to_item(&[TO_ACTIVE]);
+        assert_eq!(did, READ_TARGET);
+        rig.answer(APP, inputs::answered(item_read())).all();
+        rig.step(Input::PipeEnded(rig.generation(APP))).all();
+        rig.pass(std::time::Duration::ZERO).all();
+        assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+        let _ = (rig.decided(), rig.ended());
+        let list = msaa::candidate(21, msaa::client(0), true);
+        let list = telling(
+            of_app(list),
+            PropertyId::Role,
+            PropertyValue::Role(Role::List),
+        );
+        let did = msaa::answers(&mut rig, vec![Done::Read(list)]);
+        assert_eq!(did, ASKED, "{child}");
+        rig.answer(APP, inputs::answered(there(child))).nothing();
+        assert_eq!(
+            rig.read(|core| core.focus().detached()),
+            !attached,
+            "{child}"
+        );
+        assert_eq!(rig.decided(), [""; 0], "{child}");
+    }
+}
+
 /// The client's child that is the committed focus there.
 const COMMITTED: i32 = 0;
 
