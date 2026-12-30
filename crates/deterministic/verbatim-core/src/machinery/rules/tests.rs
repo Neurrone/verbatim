@@ -11,8 +11,9 @@ use verbatim_rule_types::{
 };
 
 use super::{Generation, Generations};
-use crate::machinery::gate::{Arrived, HookWindow};
+use crate::machinery::gate::Arrived;
 use crate::machinery::saved::round_trip;
+use crate::machinery::work::WindowRead;
 
 /// The rules of one module, `name`: a refusal the listener judges, `early`,
 /// beside one that Core does, `late`.
@@ -167,13 +168,11 @@ event = "allow-any-source"
     let facts = fixtures::window_of_class(7, "Fruit");
     let plum = fixtures::window_of_class(7, "Plum");
     let tell = fixtures::win(WinEvent::Focus, fixtures::client(7));
-    let arrived = Arrived::WinEvent {
-        tell: &tell,
-        window: HookWindow::Read {
-            facts: &facts,
-            program: None,
-        },
+    let read = WindowRead::Hung {
+        facts: facts.clone(),
+        program: fixtures::program(fixtures::RUN),
     };
+    let arrived = Arrived::win_event(&tell, &read).expect("a window read");
     for (build, holds) in [
         (Some(21_999), false),
         (Some(22_000), true),

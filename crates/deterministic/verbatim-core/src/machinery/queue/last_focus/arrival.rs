@@ -3,7 +3,7 @@
 //! writes the focus.
 
 use verbatim_model::Backend;
-use verbatim_protocol::peer::{CoreRef, Token, UiaFocusTell};
+use verbatim_protocol::peer::{CoreRef, Token, Told, UiaFocusTell};
 use verbatim_rule_matcher::KnownWindow;
 
 use super::{CaretTarget, LastQueuedFocus, QueuedFocus};
@@ -15,23 +15,25 @@ use crate::machinery::reducer::{Decision, Defect, Refusal};
 use crate::machinery::rules::{Generation, ProgramRules};
 use crate::machinery::what::{Unclassed, class_cached};
 
-/// What `tell`, a listener's UI Automation focus on the element of `token`,
-/// queues, judged against the last queued focus `last` and the committed focus
+/// What `tell`, a listener's UI Automation focus, queues, with the token of its
+/// element, judged against the last queued focus `last` and the committed focus
 /// `focus` in NVDA's order (`UIAHandler/__init__.py` 874 to 958), after the
 /// rules of `by`, those its listener judged it by, which judge its window too and
 /// may let it repeat (`shouldAllowDuplicateUIAFocusEvent`);
 /// `Err` is why nothing is queued.
 pub(super) fn judge(
     (last, focus): (&LastQueuedFocus, &Focus),
-    (tell, token): (&UiaFocusTell, &CoreRef<Token>),
+    tell: &UiaFocusTell,
     by: &Generation,
     background: Background,
-) -> Result<QueuedFocus, Decision> {
-    // The listener placed the element, and so read the program its window is of.
-    let window = token.object().window();
-    let program = window.and_then(|window| window.program.name());
-    let passed = gate::rules(Arrived::Focus { tell, program }, by)?;
-    let rules = by.on(program);
+) -> Result<(QueuedFocus, CoreRef<Token>), Decision> {
+    let Told::Element { token, .. } = &tell.element else {
+        // A follow's focus, which only its watch takes.
+        return Err(Decision::Refused(Refusal::Followed));
+    };
+    let arrived = Arrived::focus(tell);
+    let rules = by.on(arrived.program());
+    let passed = gate::rules(arrived, by)?;
     if !native(tell, rules) {
         return Err(Decision::Refused(Refusal::NotNative));
     }
@@ -45,12 +47,15 @@ pub(super) fn judge(
     let facts = &*tell.window;
     let class = rules.seen(KnownWindow::Read(&facts.window.raw));
     match class_cached(class, &tell.cached) {
-        Ok(class) => Ok(QueuedFocus::Element {
-            token: token.clone(),
-            identity: tell.element.identity(),
-            root: facts.root.handle,
-            caret: CaretTarget::of_element(&class, window),
-        }),
+        Ok(class) => {
+            let queued = QueuedFocus::Element {
+                token: token.clone(),
+                identity: tell.element.identity(),
+                root: facts.root.handle,
+                caret: CaretTarget::of_element(&class, token.object().window()),
+            };
+            Ok((queued, token.clone()))
+        }
         // NVDA makes no object of it (`UIAHandler/__init__.py` 931 to 945).
         Err(Unclassed::Failed) => Err(Decision::Refused(Refusal::Unclassed)),
         // Its tell broke the listener's caching rule.

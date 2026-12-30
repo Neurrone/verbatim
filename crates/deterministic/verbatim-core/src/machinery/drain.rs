@@ -23,7 +23,7 @@ use super::event::{Event, EventMsaa, EventObject};
 use super::events as lists;
 use super::failure::{GaveUp, WorkFailed, WorkLeft};
 use super::focus::{self, Candidate, Tests, WhichControl};
-use super::gate::{self, Arrived, CameToFront, HookWindow, Unread};
+use super::gate::{self, Arrived, CameToFront};
 use super::kinds::{Kind, Teller};
 use super::pump::{Unsorted, Urgency};
 use super::queue::last_focus::{CaretEvents, CaretTarget};
@@ -441,32 +441,17 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
             });
         }
     };
-    let unread = |why: Unread| {
-        in_front(CameToFront::unread(heard.tell(), why));
-        fate(why.into())
+    let Some(read) = reads.get(&ids.window) else {
+        return fate(Decision::Defect(Defect::AcceptanceMissed));
     };
-    let window = match reads.get(&ids.window) {
-        None => return fate(Decision::Defect(Defect::AcceptanceMissed)),
-        Some(WindowRead::Found { facts, owner, .. }) => HookWindow::Read {
-            facts,
-            program: owner.name(),
-        },
-        // The read of a hung window does not say which program it is of.
-        Some(WindowRead::Hung { facts, .. }) => HookWindow::Read {
-            facts,
-            program: None,
-        },
-        // Judged by acceptance, which takes the ends of rule 7 from a
-        // window gone.
-        Some(WindowRead::Gone) => HookWindow::Gone,
-        Some(WindowRead::Ignored) => return unread(Unread::Ignored),
-        Some(WindowRead::Unserved) => return unread(Unread::Unserved),
+    let arrived = match Arrived::win_event(heard.tell(), read) {
+        Ok(arrived) => arrived,
+        Err(unread) => {
+            in_front(unread.in_front());
+            return fate(unread.refusal());
+        }
     };
     let by = heard.rules();
-    let arrived = Arrived::WinEvent {
-        tell: heard.tell(),
-        window,
-    };
     let passed = match gate::rules(arrived, &by) {
         Ok(passed) => passed,
         Err(why) => return fate(why),

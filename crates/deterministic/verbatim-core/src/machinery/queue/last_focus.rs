@@ -17,7 +17,7 @@ use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
     CoreRef, EventKind, Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, PeerGeneration, Token,
-    Told, UiaFocusTell,
+    UiaFocusTell,
 };
 use verbatim_protocol::peer::{property_set, props};
 
@@ -381,13 +381,8 @@ impl LastQueuedFocus {
                 rules,
                 background,
             } => {
-                let Told::Element { token, .. } = &tell.element else {
-                    // A follow's focus, which only its watch takes.
-                    return Err(Decision::Refused(Refusal::Followed));
-                };
-                let token = token.clone();
-                let queued =
-                    arrival::judge((last, &core.focus), (&tell, &token), &rules, background)?;
+                let (queued, token) =
+                    arrival::judge((last, &core.focus), &tell, &rules, background)?;
                 let instance = core.focus.new_instance();
                 (
                     instance,

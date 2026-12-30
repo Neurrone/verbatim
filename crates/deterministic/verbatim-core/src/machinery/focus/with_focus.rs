@@ -8,11 +8,11 @@ use std::sync::Arc;
 
 use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_model::{Backend, Role, State, WindowHandle};
-use verbatim_protocol::peer::Identity;
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_protocol::peer::{Identity, NodeRef};
 use verbatim_rule_types::FocusKind;
 
 use super::{Job, RetakenAfter, Thing, Unforced, unforced, window_api};
@@ -79,17 +79,21 @@ fn focus_is_first(cx: &mut Cx) -> bool {
 /// no others, since NVDA makes this focus past what judges the event alone
 /// (`IAccessibleHandler/__init__.py` 991 to 1002).
 pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
-    let (object, queued, served) = match object_with_focus(&mut cx).await {
+    let (object, queued, facts) = match object_with_focus(&mut cx).await {
         Ok(found) => found,
         Err(none) => {
             not_queued(&mut cx, Decision::NoObject(none));
             return Ok(());
         }
     };
-    let joining = match &served {
-        Served::Api(Backend::Msaa, facts) => {
+    // The rules on a UI Automation focus are not judged here, nor its repeat.
+    let tried = match object.node {
+        NodeRef::Msaa(_) => tried(facts.as_deref(), &object),
+        NodeRef::Uia(_) | NodeRef::Window(_) => None,
+    };
+    let joining = match tried {
+        Some(tried) => {
             let rules = in_force(&cx);
-            let tried = tried(Backend::Msaa, facts, &object);
             let rounds = FocusRounds::of(&cx, &rules, tried, &object);
             let judged = match rounds.refused(&mut cx).await {
                 Ok(mut let_in) => unforced(&mut cx, &mut let_in)
@@ -113,7 +117,7 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
                 }
             }
         }
-        Served::Api(Backend::Uia, _) | Served::Plain => Joining::unjudged(queued, object.node),
+        None => Joining::unjudged(queued, object.node),
     };
     cx.join_focus(joining);
     Ok(())
@@ -170,7 +174,7 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
         return;
     }
     match read {
-        Ok((object, queued, served)) => {
+        Ok((object, queued, facts)) => {
             if cx.with(false, |shared| {
                 shared.core.focus.is_focus(object.identity.as_ref())
             }) {
@@ -183,14 +187,12 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
                 return;
             }
             let rules = in_force(cx);
-            let refused = match &served {
-                Served::Api(api, facts) => {
-                    let tried = tried(*api, facts, &object);
+            let refused = match tried(facts.as_deref(), &object) {
+                Some(tried) => {
                     let rounds = FocusRounds::of(cx, &rules, tried, &object);
                     rounds.refused_at_all(cx).await
                 }
-                // No event could name it, so no rule is tried on it.
-                Served::Plain => None,
+                None => None,
             };
             // A focus told during the rules' request is newer too.
             if cx.queued(Jobs::focus_waits) {
@@ -256,32 +258,28 @@ fn not_queued(cx: &mut Cx, why: Decision) {
     cx.note(why);
 }
 
-/// How the object with the focus was read: through an API, in the window of these
-/// facts, or as NVDA's plain `Window`.
-#[derive(Debug)]
-enum Served {
-    Api(Backend, Box<WindowFacts>),
-    Plain,
-}
-
-/// `object`, read through `api` in the window with the focus, whose facts are `facts`,
-/// as the rules on a focus try it: by its own ids, and by those facts only if it is in
-/// that window.
-fn tried<'a>(api: Backend, facts: &'a WindowFacts, object: &'a Found<CandidateRead>) -> Tried<'a> {
-    let window = (facts.window.handle == object.window.handle).then_some(facts);
+/// `object`, read in the window with the focus, whose facts are `facts` if it is a
+/// program's, as the rules on a focus try it: by its own ids, and by those facts only if
+/// it is in that window. `None` for NVDA's plain `Window`, which no event could name.
+fn tried<'a>(
+    facts: Option<&'a WindowFacts>,
+    object: &'a Found<CandidateRead>,
+) -> Option<Tried<'a>> {
+    let window = facts.filter(|facts| facts.window.handle == object.window.handle);
     let program = object.window.program.name();
-    match api {
-        Backend::Uia => Tried::uia(window, program),
-        Backend::Msaa => {
+    match object.node {
+        NodeRef::Uia(_) => Some(Tried::uia(window, program)),
+        NodeRef::Msaa(_) => {
             let ids = object.identity.as_ref().and_then(Identity::event_ids);
-            Tried::msaa(FocusKind::Focus, ids, window, program)
+            Some(Tried::msaa(FocusKind::Focus, ids, window, program))
         }
+        NodeRef::Window(_) => None,
     }
 }
 
-/// The object with the focus, what it is queued as and how it was read, or why
-/// there is none.
-type WithFocus = Result<(Found<CandidateRead>, QueuedObject, Served), NoObject>;
+/// The object with the focus, what it is queued as and the facts of the window with the
+/// focus if it is a program's, or why there is none.
+type WithFocus = Result<(Found<CandidateRead>, QueuedObject, Option<Box<WindowFacts>>), NoObject>;
 
 /// The window with the focus, from the foreground's thread, read in Core's
 /// shell.
@@ -365,7 +363,7 @@ async fn object_in(cx: &mut Cx, window: FocusWindowRead) -> WithFocus {
         Backend::Msaa => CaretTarget::of_object(&object.node),
     };
     let queued = QueuedObject::of(&object, root, caret);
-    Ok((object, queued, Served::Api(api, facts)))
+    Ok((object, queued, Some(facts)))
 }
 
 /// The rules in force, by which what no event brought is judged.
@@ -396,5 +394,5 @@ async fn plain_with_focus(cx: &mut Cx, window: WindowHandle) -> WithFocus {
         object.window.top_level,
         CaretTarget::Judged(CaretEvents::Takes),
     );
-    Ok((object, queued, Served::Plain))
+    Ok((object, queued, None))
 }
