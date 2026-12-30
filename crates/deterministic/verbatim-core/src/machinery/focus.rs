@@ -66,14 +66,14 @@ pub(super) use candidate::Candidate;
 pub(in crate::machinery) use candidate::{
     Tests, Unforced, candidate, parents_of, unforced, window_api,
 };
+use commit::Commit;
 pub(in crate::machinery) use commit::NewFocus;
-use commit::{Commit, corrected};
 pub use finding::CaretFocus;
 use finding::NodeFound;
 use gaining::{Ran, commit_and_run};
 pub(in crate::machinery) use instance::Instance;
 pub(crate) use instance::WhichControl;
-use reading::{ToCommit, read_and_commit, read_no_ancestry};
+use reading::{Pumped, Redirected, ToCommit, pump, read_and_commit, read_no_ancestry};
 pub(in crate::machinery) use subject::MenuItem;
 pub(crate) use subject::Subject;
 pub(crate) use text::FocusText;
@@ -388,18 +388,10 @@ async fn gain_element(
             }
         }
         let met = held.held.met(end)?;
-        // The narrow ordering rule (ADR 0003): a focus inside the committed
-        // one comes after that focus's waiting changes, which another process
-        // told.
-        if !pumped
-            && met == Some(0)
-            && let Some(mark) = cx.read(pumped_watch)
-        {
-            pumped = true;
-            cx.run_watch_pending(mark.pump()).await;
-            if !cx.still(&mark) {
-                continue;
-            }
+        // A focus inside the committed one comes after that focus's waiting changes,
+        // which another process told.
+        if pump(cx, met, &mut pumped).await == Pumped::Replaced {
+            continue;
         }
         // The node: the program's focus, when it is the element read, or else
         // the event's own window's element, when it is: by now the
@@ -438,8 +430,12 @@ async fn gain_element(
             end,
             held: held.held,
         };
-        let commit = corrected(cx, commit);
-        if commit_and_run(cx, commit).await == Ran::Stale {
+        let focused = Redirected::of(cx, commit).await?;
+        // The control it went to may be inside where the reporter was not.
+        if focused.pump(cx, &mut pumped).await == Pumped::Replaced {
+            continue;
+        }
+        if commit_and_run(cx, focused).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
             continue;

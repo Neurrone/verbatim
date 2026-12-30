@@ -1,0 +1,352 @@
+//! A focus that a rule gives to another control: what is read, said and compared then.
+
+use super::super::dialogs::one_text;
+use super::super::{AppOutpost, OTHER};
+use super::object::{bare, children, failed, near, of_focus, path, paused, read_again_by};
+use super::turn::{heard_by, moves, of_app};
+use super::*;
+use crate::machinery::reducer::CHECK;
+use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::batch::StepOutcome;
+use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
+use verbatim_protocol::peer::walk_answers::{PauseWhy, ReaderCrossingWalkEnd};
+
+const TO_ACTIVE: (&str, &str) = ("redirect-focus active-child", "role = \"list\"");
+const REDIRECTED: &str = "by test active-childd: redirected";
+const ASKED: [&str; 1] = ["ask 40 PathFrom PathFrom PathFrom PathFrom"];
+const READ_TARGET: [&str; 1] = ["ask 40 Read Ancestors"];
+
+/// The item 30 of the list 21, which names it as focused.
+fn item_is_active() -> Vec<StepOutcome> {
+    let item = near(30, 30, &[State::Focused]);
+    vec![
+        path(Some(item)),
+        path(Some(bare(near(21, 0, &[])))),
+        path(None),
+        path(None),
+    ]
+}
+
+/// The item's own read, below a list named "Rows".
+fn item_read() -> [StepOutcome; 2] {
+    item_read_in(APP)
+}
+
+/// The same of an item in a window of the program `of`.
+fn item_read_in(of: AppOutpost) -> [StepOutcome; 2] {
+    let program = ProgramOf::Owner(named(ProcessKey::Run(of.run())));
+    let role = |read, role| telling(read, PropertyId::Role, PropertyValue::Role(role));
+    let item = msaa::object(30, msaa::client(30), true);
+    let item = inputs::windowed(item, |window| {
+        window.process = verbatim_protocol::peer::ServedBy::Process(ProcessKey::Run(of.run()));
+        window.program = program;
+    });
+    let item = called(role(item, Role::ListItem), "Red");
+    let list = called(role(msaa::ancestor(21, 9, false), Role::List), "Rows");
+    let above = inputs::walk(vec![list], ReaderCrossingWalkEnd::Exhausted);
+    [inputs::committed_read(item), above].map(StepOutcome::Done)
+}
+
+/// Whether each step last asked begins at the node `number`.
+fn are_of(rig: &Rig, number: u64) -> bool {
+    let id = format!("number: {number} }}");
+    rig.steps_asked.iter().all(|step| step.contains(&id))
+}
+
+/// A list named "Bold" that says it has the focus, by these rules, up to the read of the
+/// item that it goes to.
+fn list_to_item(rules: &[(&str, &str)]) -> (Rig, Vec<String>) {
+    let (mut rig, did) = moves(EventKind::MsaaFocus, Role::List, rules);
+    assert_eq!(did, ASKED);
+    let did = rig.answer(APP, inputs::answered(item_is_active())).all();
+    (rig, did)
+}
+
+/// The target is read with its own ancestors, and said with them; of the control that
+/// reported the focus, and of what is above that one, nothing is. It is not moved on by a
+/// rule about it.
+#[test]
+fn the_control_that_gets_the_focus_is_said_in_place_of_the_one_that_reported_it() {
+    let on = ("redirect-focus parent", "role = \"list-item\"");
+    let (mut rig, did) = list_to_item(&[TO_ACTIVE, on]);
+    assert_eq!(did, READ_TARGET);
+    let did = rig
+        .answer(APP, inputs::answered(item_read()))
+        .all()
+        .concat();
+    assert!(did.contains("say Rows") && did.contains("say Red"), "{did}");
+    assert!(!did.contains("Bold") && !did.contains("Format"), "{did}");
+    let logged = rig.decided();
+    let moved = logged.iter().filter(|line| line.contains("redirected"));
+    assert_eq!(moved.collect::<Vec<_>>(), [REDIRECTED]);
+}
+
+/// A silence is judged on the control that the focus goes to, and not on the reporter.
+#[test]
+fn a_silence_is_of_the_control_that_gets_the_focus() {
+    for (role, is_said) in [("list", true), ("list-item", false)] {
+        let on = format!("role = \"{role}\"");
+        let (mut rig, did) = list_to_item(&[TO_ACTIVE, ("silent", &on)]);
+        assert_eq!(did, READ_TARGET);
+        let did = rig
+            .answer(APP, inputs::answered(item_read()))
+            .all()
+            .concat();
+        assert_eq!(did.contains("say Red"), is_said, "{role}: {did}");
+        assert!(did.contains("say Rows"), "{role}: {did}");
+        let _ = rig.decided();
+    }
+}
+
+/// The focus stays where there is no such control, where whether there is one could not be
+/// read, where it answers no more, and where it is in another program.
+#[test]
+fn a_focus_with_no_control_to_go_to_stays() {
+    let next = ("redirect-focus next", "role = \"list\"");
+    let elsewhere = || item_read_in(OTHER).into();
+    let gone = || vec![failed(), failed()];
+    let found = || path(Some(bare(near(30, 30, &[]))));
+    for (there, read) in [
+        (path(None), None),
+        (failed(), None),
+        (found(), Some(gone())),
+        (found(), Some(elsewhere())),
+    ] {
+        let case = format!("{there:?} {read:?}");
+        let (mut rig, did) = moves(EventKind::MsaaFocus, Role::List, &[next]);
+        assert_eq!(did, ["ask 40 PathFrom"], "{case}");
+        let mut did = rig.answer(APP, inputs::answered([there])).all();
+        if let Some(read) = read {
+            assert_eq!(did, READ_TARGET, "{case}");
+            did = rig.answer(APP, inputs::answered(read)).all();
+        }
+        assert!(did.concat().contains("say Bold"), "{did:?} {case}");
+        let logged = rig.decided().concat();
+        assert!(!logged.contains("redirected"), "{case}: {logged}");
+    }
+}
+
+/// A rule that the control rules out asks nothing.
+#[test]
+fn a_focus_that_no_rule_gives_away_costs_no_more() {
+    let (_, plain) = moves(EventKind::MsaaFocus, Role::Button, &[]);
+    let (_, ruled) = moves(EventKind::MsaaFocus, Role::Button, &[TO_ACTIVE]);
+    assert_eq!(ruled, plain);
+}
+
+/// Of several rules that match, the last gives the focus, though an earlier one is
+/// answered already.
+#[test]
+fn the_last_rule_that_matches_gives_the_focus() {
+    let next = ("redirect-focus next", "role = \"list\"");
+    let (mut rig, did) = moves(EventKind::MsaaFocus, Role::List, &[next, TO_ACTIVE]);
+    assert_eq!(did, ASKED);
+    let did = rig.answer(APP, inputs::answered(item_is_active())).all();
+    assert_eq!(did, READ_TARGET);
+}
+
+/// An element is asked for the selected child alone, since UI Automation names no focused
+/// one; it goes there with the node that the answer gave.
+#[test]
+fn an_element_is_asked_for_its_selected_child() {
+    let list = PropertyValue::Role(Role::List);
+    let list = telling(inputs::control(1, 1), PropertyId::Role, list);
+    let mut rig = heard_by(&[TO_ACTIVE], list, Vec::new());
+    let did = inputs::finds(&mut rig, 1, 1).all();
+    assert_eq!(did, ["ask 40 PathFrom PathFrom"]);
+    let item = path(Some(near(30, 30, &[State::Selected])));
+    let list = path(Some(inputs::as_found(inputs::control(1, 1))));
+    let did = rig.answer(APP, inputs::answered([item, list])).all();
+    assert_eq!(did, READ_TARGET, "{:?}", rig.decided());
+    let did = rig
+        .answer(APP, inputs::answered(item_read()))
+        .all()
+        .concat();
+    assert!(did.contains("say Red"), "{did}");
+    assert_eq!(rig.decided(), [REDIRECTED]);
+}
+
+/// The focus read again after a new listener is compared by the control that a rule gives
+/// it to: that one has the focus already, so nothing is said again.
+#[test]
+fn a_focus_read_again_that_a_rule_gave_away_is_not_said_again() {
+    let next = ("redirect-focus next", "role = \"editable-text\"");
+    let edit = |read| {
+        telling(
+            read,
+            PropertyId::Role,
+            PropertyValue::Role(Role::EditableText),
+        )
+    };
+    for (child, stands) in [(COMMITTED, true), (30, false)] {
+        let (mut rig, did) = read_again_by(of_focus(&[next]), edit);
+        assert_eq!(did, ["ask 40 PathFrom"]);
+        let there = path(Some(bare(near(20, child, &[]))));
+        let did = rig.answer(APP, inputs::answered([there])).all();
+        assert_eq!(did.is_empty(), stands, "{child}: {did:?}");
+        let logged: &[&str] = if stands { &["repeat"] } else { &[] };
+        assert_eq!(rig.decided(), logged, "{child}");
+    }
+}
+
+/// The client's child that is the committed focus there.
+const COMMITTED: i32 = 0;
+
+/// The committed focus read again stands though a rule would give it away: it was not given
+/// away as it came, for want of a control that could get it. Nothing is asked.
+#[test]
+fn a_committed_focus_read_again_that_no_rule_gave_away_stands() {
+    let next = ("redirect-focus next", "role = \"editable-text\"");
+    let itself = |_| {
+        let edit = PropertyValue::Role(Role::EditableText);
+        let read = msaa::candidate(21, msaa::client(COMMITTED), true);
+        telling(of_app(read), PropertyId::Role, edit)
+    };
+    let (mut rig, did) = read_again_by(of_focus(&[next]), itself);
+    assert_eq!(did, [""; 0]);
+    assert_eq!(rig.decided(), ["repeat"]);
+}
+
+/// A refusal is judged on the control that reported the focus, and never on the one that
+/// it goes to: nothing is refused for what that one is.
+#[test]
+fn a_refusal_is_of_the_control_that_reported_the_focus() {
+    let refuse = ("refuse", "role = \"list-item\"");
+    let (mut rig, did) = list_to_item(&[TO_ACTIVE, refuse]);
+    assert_eq!(did, READ_TARGET);
+    let did = rig
+        .answer(APP, inputs::answered(item_read()))
+        .all()
+        .concat();
+    assert!(did.contains("say Red"), "{did}");
+    assert_eq!(rig.decided(), [REDIRECTED]);
+
+    let edit = |read| {
+        let edit = PropertyValue::Role(Role::EditableText);
+        telling(read, PropertyId::Role, edit)
+    };
+    let next = ("redirect-focus next", "role = \"editable-text\"");
+    let refuse = ("refuse", "role = \"editable-text\"");
+    let (mut rig, did) = read_again_by(of_focus(&[next, refuse]), edit);
+    assert_eq!(did, ["ask 40 PathFrom"]);
+    let there = path(Some(bare(near(20, 30, &[]))));
+    rig.answer(APP, inputs::answered([there])).nothing();
+    let refused = "by test refused: refused by its object";
+    assert_eq!(rig.decided(), [refused]);
+}
+
+/// The focus stays where the window of the control that would get it hangs, and is said
+/// in full. If the user has left the program meanwhile, nothing is.
+#[test]
+fn a_focus_whose_new_control_hangs_stays_unless_the_user_left() {
+    let (mut rig, did) = list_to_item(&[TO_ACTIVE]);
+    assert_eq!(did, READ_TARGET);
+    let did = rig.answer(APP, Outcome::NotResponding).all().concat();
+    assert!(did.contains("say Bold"), "{did}");
+    let logged = rig.decided().concat();
+    assert!(!logged.contains("redirected"), "{logged}");
+
+    let (mut rig, did) = list_to_item(&[TO_ACTIVE]);
+    assert_eq!(did, READ_TARGET);
+    rig.goes_to(&[3]);
+    let did = rig.pass(CHECK * 2).all().concat();
+    assert!(!did.contains("say "), "{did}");
+    let logged = rig.decided().concat();
+    assert!(
+        logged.contains("Left") && !logged.contains("redirected"),
+        "{logged}"
+    );
+}
+
+/// A newer focus told while the control is read waits, as behind any focus: the control
+/// is committed, and the newer one after it.
+#[test]
+fn a_newer_focus_waits_for_the_control_that_gets_the_focus() {
+    let (mut rig, did) = list_to_item(&[TO_ACTIVE]);
+    assert_eq!(did, READ_TARGET);
+    inputs::focuses(&mut rig, 7, 1).nothing();
+    let did = rig.answer(APP, inputs::answered(item_read())).all();
+    assert!(did.contains(&"say Red".to_owned()), "{did:?}");
+    let newer = "ask Listener Read Ancestors";
+    assert_eq!(did.last().map(String::as_str), Some(newer), "{did:?}");
+    assert_eq!(rig.decided(), [REDIRECTED]);
+}
+
+/// Each path leads to its own control: the ancestor is the one that the match found, and
+/// not the nearest.
+#[test]
+fn a_focus_goes_to_an_ancestor_or_a_first_child() {
+    let ancestor = (
+        "redirect-focus ancestor",
+        "role = \"menu-item\"\nancestor.role = \"menu\"",
+    );
+    let (mut rig, did) = moves(EventKind::MsaaFocus, Role::MenuItem, &[ancestor]);
+    assert_eq!(did, ["ask 40 Ancestors"]);
+    let above = |number, role| {
+        let mut read = bare(near(number, 30, &[]));
+        let role = inputs::has(PropertyId::Role, PropertyValue::Role(role));
+        read.values.0.push(role);
+        read
+    };
+    let above = vec![above(29, Role::Pane), above(28, Role::Menu)];
+    let above = inputs::walk(above, ReaderCrossingWalkEnd::Exhausted);
+    let did = rig
+        .answer(APP, inputs::answered([StepOutcome::Done(above)]))
+        .all();
+    assert_eq!(did, READ_TARGET);
+    assert!(are_of(&rig, 28), "{:?}", rig.steps_asked);
+
+    let first = ("redirect-focus first-child", "role = \"list\"");
+    let (mut rig, did) = moves(EventKind::MsaaFocus, Role::List, &[first]);
+    assert_eq!(did, ["ask 40 PathFrom"]);
+    let path_of = RawPath::of([Relation::Move(StepMove::FirstChild)]);
+    assert_eq!(rig.read, Some(format!("{path_of:?}")));
+    let there = path(Some(bare(near(30, 30, &[]))));
+    let did = rig.answer(APP, inputs::answered([there])).all();
+    assert_eq!(did, READ_TARGET);
+    assert!(are_of(&rig, 30), "{:?}", rig.steps_asked);
+}
+
+/// The text of a dialog that the focus goes to is read from it and said, and none of the
+/// dialog that reported the focus.
+#[test]
+fn the_text_of_the_dialog_that_gets_the_focus_is_said() {
+    let next = ("redirect-focus next", "role = \"dialog\"");
+    let (mut rig, did) = moves(EventKind::MsaaFocus, Role::Dialog, &[next]);
+    assert_eq!(did, ["ask 40 PathFrom"]);
+    let there = path(Some(bare(near(30, 30, &[]))));
+    let did = rig.answer(APP, inputs::answered([there])).all();
+    assert_eq!(did, READ_TARGET);
+    let [item, above] = item_read();
+    let StepOutcome::Done(Done::Read(item)) = item else {
+        panic!("a read");
+    };
+    let dialog = telling(item, PropertyId::Role, PropertyValue::Role(Role::Dialog));
+    let read = [StepOutcome::Done(Done::Read(dialog)), above];
+    let did = rig.answer(APP, inputs::answered(read)).all();
+    assert_eq!(did.last().map(String::as_str), Some("ask 40 Subtree"));
+    assert!(are_of(&rig, 30), "{:?}", rig.steps_asked);
+    let did = one_text(&mut rig, "Saving").all();
+    assert_eq!(did, ["say Red Dialog Saving"]);
+    assert_eq!(rig.decided(), ["by test nextd: redirected"]);
+}
+
+/// An element that names no selected child gives the focus to the first of its children
+/// that says it is focused or selected.
+#[test]
+fn an_elements_active_child_is_found_among_its_children() {
+    let list = PropertyValue::Role(Role::List);
+    let list = telling(inputs::control(1, 1), PropertyId::Role, list);
+    let mut rig = heard_by(&[TO_ACTIVE], list, Vec::new());
+    let did = inputs::finds(&mut rig, 1, 1).all();
+    assert_eq!(did, ["ask 40 PathFrom PathFrom"]);
+    let did = rig
+        .answer(APP, inputs::answered([path(None), path(None)]))
+        .all();
+    assert_eq!(did, ["ask 40 Subtree"]);
+    let rows = vec![near(29, 29, &[]), near(30, 30, &[State::Focused])];
+    let rows = children(rows, paused(PauseWhy::Matched));
+    let did = rig.answer(APP, inputs::answered([rows])).all();
+    assert_eq!(did, READ_TARGET);
+    assert!(are_of(&rig, 30), "{:?}", rig.steps_asked);
+}

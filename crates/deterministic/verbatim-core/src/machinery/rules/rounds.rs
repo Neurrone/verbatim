@@ -29,8 +29,8 @@ use verbatim_rule_matcher::{
     Outcome, Question, Questions, Table, Told,
 };
 use verbatim_rule_types::{
-    ControlFlag, ControlType, EarlyRefusal, FocusFlag, FocusKind, ForPrograms, MsaaKind, Origin,
-    ProgramName, Property, Text, UiaPlainKind, window_facts,
+    ControlFlag, ControlType, EarlyRefusal, FocusFlag, FocusKind, ForPrograms, ModuleName,
+    MsaaKind, Origin, ProgramName, Property, RuleId, Text, UiaPlainKind, window_facts,
 };
 
 use super::Generation;
@@ -41,13 +41,17 @@ use crate::machinery::as_of::AsOf;
 use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, Said};
 use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::focus::{Focus, NewFocus, Place};
+use crate::machinery::focus::{Focus, Place};
 use crate::machinery::gate::{NearWindow, RuleOn};
 use crate::machinery::named::{ChangedProperty, Named};
 use crate::machinery::reducer::{ByRule, Decision};
 use crate::machinery::thing::Thing;
 use crate::machinery::what::{On, Silence};
 use crate::objects::behaviours::UiaFacts;
+
+mod gaining;
+
+pub(in crate::machinery) use gaining::{redirected, silenced};
 
 /// What a rule on a focus is judged of, beside its object: an MSAA focus, foreground or
 /// menu start, or a UI Automation focus.
@@ -235,7 +239,10 @@ impl Wanted {
     const fn takes(self, does: Does) -> bool {
         match does {
             Does::AtArrival(AtArrival::Refuses) => matches!(self, Self::AnyRefusal),
-            Does::AtArrival(AtArrival::AllowsAnySource | AtArrival::AllowsRepeat) => false,
+            // The last is asked for the control that it gives the focus to
+            // (`Rounds::target`).
+            Does::AtArrival(AtArrival::AllowsAnySource | AtArrival::AllowsRepeat)
+            | Does::Redirects => false,
             Does::OnObject(OnObject::Refuses) => {
                 matches!(self, Self::ObjectRefusal | Self::AnyRefusal)
             }
@@ -472,62 +479,6 @@ pub(in crate::machinery) async fn refused_change(
     rounds.matching(cx, wanted).await
 }
 
-/// The rule that leaves out the announcement of `focus`, which is about to be made
-/// the focus, with how much it leaves out.
-/// The rules in force judge it, by the control that the focus goes to: its ids are the
-/// control's own, not those of an event on the list around it. The committed focus is
-/// still the one before.
-///
-/// The rules that leave out the more are asked first, since theirs stands where both match.
-pub(in crate::machinery) async fn silenced(
-    cx: &mut Cx,
-    focus: &NewFocus,
-) -> Option<(ByRule, Silence)> {
-    let node = focus.node().cloned();
-    let (focus, kind) = (focus.control(), focus.kind());
-    let api = focus.api();
-    let happened = match api {
-        NodeApi::Uia => Happened::Uia(UiaPlainKind::Focus),
-        NodeApi::Msaa | NodeApi::Ia2 => {
-            let ids = focus.identity.as_ref().and_then(Identity::event_ids);
-            msaa_found(msaa_kind(kind), ids)
-        }
-        // No event names NVDA's plain window.
-        NodeApi::Window => return None,
-    };
-    let by = cx.with(false, |shared| Arc::clone(shared.core.rules.newest()));
-    let (read, window) = (&focus.read, focus.window());
-    let brought = Brought::Read {
-        facts: None,
-        raw: read.raw_window().or_empty().cloned(),
-    };
-    let judged = (happened, window.program.name(), brought);
-    let about = (focus.identity.clone(), window, node);
-    let mut rounds = Rounds::on(cx, &by, judged, about);
-    rounds.tell_kind(
-        read.role().or_empty().copied(),
-        read.states().or_empty().copied(),
-    );
-    for (text, read) in [
-        (Text::Name, read.name()),
-        (Text::Value, read.value()),
-        (Text::Description, read.description()),
-    ] {
-        let is = match read {
-            Err(_) if api == NodeApi::Uia => Some(String::new()),
-            read => read.or_empty().cloned(),
-        };
-        let own = rounds.own;
-        rounds.table.tell(own, Told::Text(text, Answer::Is(is)));
-    }
-    for silence in [Silence::Everywhere, Silence::InSpeech] {
-        if let Some(by) = rounds.matching(cx, Wanted::Silence(silence)).await {
-            return Some((by, silence));
-        }
-    }
-    None
-}
-
 impl<'a> Rounds<'a> {
     /// The rules on a control of this identity, window and node, of which nothing is
     /// told yet but whether it is the committed focus.
@@ -650,9 +601,28 @@ impl<'a> Rounds<'a> {
     }
 
     /// The first of the rules that `wanted` names that matches.
-    /// Each turn answers all that the rules still possible asked, so it ends.
     async fn matching(&mut self, cx: &mut Cx, wanted: Wanted) -> Option<ByRule> {
         let rules = self.tried(wanted);
+        let judged = |judge: &Judge<'_>, own, happened: &Happened, rule: &Trying<'a>| match rule {
+            Trying::Core(on) => judge.event(own, &on.rule.rule, happened),
+            Trying::Listener(each) => judge.early(own, &each.rule.rule, happened),
+        };
+        let (rule, ()) = self.first(cx, &rules, judged).await?;
+        Some(match rule {
+            Trying::Core(on) => self.by_rule(on.module, &on.rule.id),
+            Trying::Listener(each) => self.by_rule(&each.rule.module, &each.rule.id),
+        })
+    }
+
+    /// The first of `rules` that applies as `judged` says of the control and what
+    /// happened to it, with what that answers.
+    /// Each turn answers all that the rules still possible asked, so it ends.
+    async fn first<'r, R, T>(
+        &mut self,
+        cx: &mut Cx,
+        rules: &'r [R],
+        judged: impl Fn(&Judge<'_>, ControlNumber, &Happened, &R) -> Outcome<T>,
+    ) -> Option<(&'r R, T)> {
         loop {
             // Every module that loads yet is built in.
             let judge = Judge::new(&self.table, Origin::BuiltIn);
@@ -663,15 +633,9 @@ impl<'a> Rounds<'a> {
                     None => asked,
                 });
             };
-            for rule in &rules {
-                let judged = match rule {
-                    Trying::Core(on) => judge.event(self.own, &on.rule.rule, &self.happened),
-                    Trying::Listener(each) => {
-                        judge.early(self.own, &each.rule.rule, &self.happened)
-                    }
-                };
-                match judged {
-                    Outcome::Matched(()) => return Some(self.by_rule(rule)),
+            for rule in rules {
+                match judged(&judge, self.own, &self.happened, rule) {
+                    Outcome::Matched(with) => return Some((rule, with)),
                     Outcome::Not | Outcome::OverLimit => {}
                     Outcome::Open(asked) => add(asked),
                 }
@@ -718,18 +682,14 @@ impl<'a> Rounds<'a> {
         told.or_else(|| self.of_raw(raw?, ask))
     }
 
-    /// `rule`, which decided about the object.
-    fn by_rule(&mut self, rule: &Trying<'_>) -> ByRule {
+    /// The rule `rule` of `module`, which decided about the object.
+    fn by_rule(&mut self, module: &ModuleName, rule: &RuleId) -> ByRule {
         for ask in HeldFacts::ASKS {
             if let Some(told) = self.brought(ask) {
                 self.table.tell(self.own, told);
             }
         }
-        let of = self.table.held(self.own);
-        match rule {
-            Trying::Core(on) => ByRule::new(on.module, &on.rule.id, of),
-            Trying::Listener(each) => ByRule::new(&each.rule.module, &each.rule.id, of),
-        }
+        ByRule::new(module, rule, self.table.held(self.own))
     }
 
     /// Asks the controls met what is asked of each, and keeps what they told:

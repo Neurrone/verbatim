@@ -145,7 +145,8 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
 /// menu is open the focus is in it, not on the object with the focus. NVDA
 /// has no such read, so a hung window is left unread (ADR 0003, "A frozen
 /// window"). A refusal of a focus by any rule holds of it too, or it would speak
-/// what was refused as the event came: the committed focus then stays.
+/// what was refused as the event came: the committed focus then stays. The object that a
+/// rule gives the focus to is the one compared, as its event's would be.
 pub(super) async fn retake(mut cx: Cx, after: RetakenAfter) -> Result<(), GaveUp> {
     if cx.queued(Jobs::focus_waits) {
         cx.queue(Job::retake(after));
@@ -187,28 +188,31 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
     }
     match read {
         Ok((object, queued, facts)) => {
-            if cx.with(false, |shared| {
-                shared.core.focus.is_focus(object.identity.as_ref())
-            }) {
+            let is_focus = |cx: &Cx, identity: Option<&Identity>| {
+                cx.with(false, |shared| shared.core.focus.is_focus(identity))
+            };
+            let mut stands = is_focus(cx, object.identity.as_ref());
+            let mut refused = None;
+            let rules = in_force(cx);
+            if !stands && let Some(tried) = tried(facts.as_deref(), &object) {
+                let mut rounds = FocusRounds::of(cx, &rules, tried, &object);
+                if let Some(target) = rounds.goes_to(cx).await {
+                    stands = is_focus(cx, target.identity.as_ref());
+                }
+                if !stands {
+                    refused = rounds.refused_at_all(cx).await;
+                }
+            }
+            // A focus told during the rules' request is newer too.
+            if cx.queued(Jobs::focus_waits) {
+                cx.note(Decision::Skipped);
+            } else if stands {
                 if writes {
                     cx.with(false, |shared| {
                         LastQueuedFocus::retaken(&mut shared.core, Some(queued));
                     });
                 }
                 cx.note(Decision::Repeat);
-                return;
-            }
-            let rules = in_force(cx);
-            let refused = match tried(facts.as_deref(), &object) {
-                Some(tried) => {
-                    let rounds = FocusRounds::of(cx, &rules, tried, &object);
-                    rounds.refused_at_all(cx).await
-                }
-                None => None,
-            };
-            // A focus told during the rules' request is newer too.
-            if cx.queued(Jobs::focus_waits) {
-                cx.note(Decision::Skipped);
             } else if let Some(by) = refused {
                 none_queued(cx, Decision::by_object(by));
             } else {
@@ -313,7 +317,6 @@ async fn focus_window(cx: &mut Cx) -> Result<FocusWindowRead, NoObject> {
 /// window, a ghost or a hung window read as NVDA's plain `Window` by the focus
 /// listener's plain worker (`NVDAObjects/window/__init__.py` 84 to 98). The object is read with
 /// its node and what its judgements read, its ancestors at its job's turn.
-// TODO(port): the object's `focusRedirect`.
 async fn object_with_focus(cx: &mut Cx) -> WithFocus {
     let window = focus_window(cx).await?;
     object_in(cx, window).await

@@ -428,7 +428,7 @@ fn a_focus_told_as_a_change_is_judged_waits_for_it() {
 }
 
 /// `read` in a window of the application's.
-fn of_app(read: NodeRead) -> NodeRead {
+pub(super) fn of_app(read: NodeRead) -> NodeRead {
     let program = ProgramOf::Owner(named(ProcessKey::Run(APP.run())));
     inputs::windowed(read, |window| window.program = program)
 }
@@ -456,7 +456,7 @@ fn on_focus(kind: EventKind, rules: &[(&str, &str)]) -> Module {
 
 /// All that Core does once an event of `kind` on the client object of window 9, of
 /// `role`, has its object committed below a group named "Format", by the rules `rules`.
-fn moves(kind: EventKind, role: Role, rules: &[(&str, &str)]) -> (Rig, Vec<String>) {
+pub(super) fn moves(kind: EventKind, role: Role, rules: &[(&str, &str)]) -> (Rig, Vec<String>) {
     let mut rig = Rig::listening_with(&[APP]);
     let rules = begin_module(&mut rig, on_focus(kind, rules));
     rig.decided();
@@ -621,12 +621,16 @@ fn heard(on: &str) -> Rig {
 
 /// The same, control 1 read as `read` below the controls `above`.
 fn heard_as(on: &str, read: NodeRead, above: Vec<NodeRead>) -> Rig {
+    heard_by(&[("silent", on)], read, above)
+}
+
+/// The same by these rules on a focus.
+pub(super) fn heard_by(rules: &[(&str, &str)], read: NodeRead, above: Vec<NodeRead>) -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
-    let on = format!("backend = \"uia\"\n[event-rules.match]\nkind = \"focus\"\n{on}");
-    begin_module(
-        &mut rig,
-        ruled("[\"app40\"]", &[("silent", &on)], Origin::BuiltIn),
-    );
+    let on = |on: &str| format!("backend = \"uia\"\n[event-rules.match]\nkind = \"focus\"\n{on}");
+    let rules: Vec<_> = rules.iter().map(|(does, of)| (*does, on(of))).collect();
+    let rules: Vec<_> = rules.iter().map(|(does, on)| (*does, &**on)).collect();
+    begin_module(&mut rig, ruled("[\"app40\"]", &rules, Origin::BuiltIn));
     inputs::focuses(&mut rig, 1, 1).all();
     let focus = inputs::committed_read(of_app(read));
     let steps = [focus, inputs::walk(above, ReaderCrossingWalkEnd::Exhausted)];

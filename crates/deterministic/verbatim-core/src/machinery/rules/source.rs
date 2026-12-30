@@ -222,6 +222,8 @@ pub(super) enum Does {
     /// It leaves out this much of the announcement of the control that the focus goes to,
     /// at the turn that commits it.
     Silences(Silence),
+    /// It gives the focus to the control at its path, at that turn and before those.
+    Redirects,
 }
 
 /// What a rule does to an event as it arrives ([`Matched`]).
@@ -247,7 +249,19 @@ pub(super) enum OnObject {
 const fn done(does: OnEvent, at: Moment) -> Option<Does> {
     let word = match does {
         OnEvent::Word(word) => word,
-        OnEvent::RedirectFocus => return None,
+        OnEvent::RedirectFocus => {
+            return match at {
+                Moment::Turn(Event::Msaa(MsaaKind::Focus) | Event::Uia(UiaKind::Focus)) => {
+                    Some(Does::Redirects)
+                }
+                Moment::Turn(_)
+                | Moment::Early(_)
+                | Moment::Arrived(_)
+                | Moment::FocusRead(_)
+                | Moment::BackendChosen
+                | Moment::ControlRead(_) => None,
+            };
+        }
     };
     match at {
         // The gate that lifts the others is not passed.

@@ -24,6 +24,7 @@ use verbatim_rule_types::{
 
 mod arrival;
 mod object;
+mod redirect;
 mod turn;
 
 use super::inputs::NodeRead;
@@ -475,12 +476,14 @@ pub(super) fn refusal(applications: &str, matched: &str, origin: Origin) -> Modu
 }
 
 /// The rules of `origin`, each of `rules` what it does to the event that its match
-/// says, named so with a `d` after it, of the programs `applications`.
+/// says, named so with a `d` after it, of the programs `applications`. One that gives the
+/// focus away has the path after a space.
 fn ruled(applications: &str, rules: &[(&str, &str)], origin: Origin) -> Module {
     let rules = rules.iter().map(|(does, matched)| {
+        let (key, does) = does.split_once(' ').unwrap_or(("event", does));
         format!(
             "[[event-rules]]\nid = \"{does}d\"\n{matched}\n\
-             [event-rules.action]\nevent = \"{does}\"\n"
+             [event-rules.action]\n{key} = \"{does}\"\n"
         )
     });
     let rules: String = rules.collect();

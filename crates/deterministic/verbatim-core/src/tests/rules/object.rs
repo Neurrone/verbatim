@@ -21,7 +21,7 @@ const REFUSED: [&str; 1] = ["by test refused: refused by its object"];
 
 /// The rules of the application on an MSAA focus, each what it does to one that its
 /// match says, with the rig's own on windows.
-fn of_focus(rules: &[(&str, &str)]) -> Module {
+pub(super) fn of_focus(rules: &[(&str, &str)]) -> Module {
     let of = "backend = \"msaa\"\n[event-rules.match]\nkind = \"focus\"";
     let rules = rules
         .iter()
@@ -192,7 +192,10 @@ fn read_again(on: &str) -> (Rig, Vec<String>) {
 }
 
 /// The same by `module`, with the object found as `change` leaves it.
-fn read_again_by(module: Module, change: impl FnOnce(NodeRead) -> NodeRead) -> (Rig, Vec<String>) {
+pub(super) fn read_again_by(
+    module: Module,
+    change: impl FnOnce(NodeRead) -> NodeRead,
+) -> (Rig, Vec<String>) {
     use startup::{READS, answered, program};
     let mut rig = Rig::listening_with(&[APP]);
     drain::msaa_focus_committed(&mut rig);
@@ -475,7 +478,7 @@ fn an_attribute_made_of_parts_is_there() {
 
 /// The control at the client's child `child` of the node number `number`, as a rule's
 /// walk reads its `states`, beside that it is focusable.
-fn near(number: u64, child: i32, states: &[State]) -> NodeRead {
+pub(super) fn near(number: u64, child: i32, states: &[State]) -> NodeRead {
     let set = states
         .iter()
         .copied()
@@ -486,13 +489,13 @@ fn near(number: u64, child: i32, states: &[State]) -> NodeRead {
 }
 
 /// The same where nothing but which control it is was asked.
-fn bare(mut read: NodeRead) -> NodeRead {
+pub(super) fn bare(mut read: NodeRead) -> NodeRead {
     read.values.0.retain(|each| each.id != PropertyId::States);
     read
 }
 
 /// The answer of a walk over children that read `nodes`.
-fn children(nodes: Vec<NodeRead>, end: ReaderTreeEnd<PausedTree>) -> StepOutcome {
+pub(super) fn children(nodes: Vec<NodeRead>, end: ReaderTreeEnd<PausedTree>) -> StepOutcome {
     StepOutcome::Done(Done::Subtree(tree(nodes, end)))
 }
 
@@ -511,7 +514,7 @@ fn tree(nodes: Vec<NodeRead>, end: ReaderTreeEnd<PausedTree>) -> SubtreeAnswer {
     })
 }
 
-fn paused(why: PauseWhy) -> ReaderTreeEnd<PausedTree> {
+pub(super) fn paused(why: PauseWhy) -> ReaderTreeEnd<PausedTree> {
     ReaderTreeEnd::Paused {
         why,
         walk: fixtures::sent(90, 9),
@@ -519,7 +522,7 @@ fn paused(why: PauseWhy) -> ReaderTreeEnd<PausedTree> {
 }
 
 /// The answer of a path to `node`, or to none.
-fn path(node: Option<NodeRead>) -> StepOutcome {
+pub(super) fn path(node: Option<NodeRead>) -> StepOutcome {
     StepOutcome::Done(Done::PathFrom(match node {
         Some(node) => ReaderPathAnswer::Node(node),
         None => ReaderPathAnswer::Missed { at: 0 },
@@ -779,7 +782,7 @@ fn a_count_walks_on_past_children_left_out() {
 }
 
 /// The answer of a step whose call failed, of a control that is still there.
-fn failed() -> StepOutcome {
+pub(super) fn failed() -> StepOutcome {
     StepOutcome::Failed(inputs::TIMED_OUT)
 }
 

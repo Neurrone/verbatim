@@ -3,8 +3,9 @@
 //! with the texts of dialogs and the headers of cells they say.
 
 use super::cells::Cells;
-use super::commit::{Commit, Lent, Level};
+use super::commit::{Lent, Level};
 use super::foreground::foreground_steps;
+use super::reading::Redirected;
 use crate::features::announcement::Presented;
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{self, Ended, Start};
@@ -22,7 +23,7 @@ pub(super) enum Ran {
     Stale,
 }
 
-/// Commits the focus, stops all speech when the walk met nothing (NVDA's default
+/// Commits the focus where the rules had it go, stops all speech when the walk met nothing (NVDA's default
 /// `event_foreground`, at a difference level of 1 or less) or else drops the
 /// stale focus speech, no longer current (`eventHandler.py` 388 to 400), then runs
 /// the `FocusEntered` list for each ancestor entered, outermost first, and
@@ -36,7 +37,8 @@ pub(super) enum Ran {
 /// A rule may leave out the announcement of the focus itself, judged before the commit
 /// on each try: then nothing is read for it. The logs name the
 /// rule once, as the focus is committed.
-pub(super) async fn commit_and_run(cx: &mut Cx, commit: Commit) -> Ran {
+pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Ran {
+    let commit = focused.corrected(cx);
     let silenced = silenced(cx, &commit.focus).await;
     let is_silent = silenced.is_some();
     let cells = Cells::of(&commit);

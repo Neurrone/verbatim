@@ -10,19 +10,20 @@ use verbatim_protocol::peer::step::{
 use verbatim_protocol::peer::walk::UpBy;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
-    CoreRef, Failure, MsaaNodeRef, NodeRef, PlainWindow, Plan, StepFailed, property_set, props,
+    CoreRef, Failure, MsaaNodeRef, NodeRef, PlainWindow, Plan, StepFailed, Unanswered,
+    property_set, props,
 };
 
+use super::commit::corrected;
 use super::record::{Kept, MOST_ANCESTORS, Walk};
-use super::{
-    Commit, Instance, NewFocus, NodeFound, Ran, commit_and_run, corrected, left_of, pumped_watch,
-};
+use super::{Commit, Instance, NewFocus, NodeFound, Ran, commit_and_run, left_of, pumped_watch};
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::object::Control;
 use crate::machinery::queue::last_focus::{Started, Swapped};
-use crate::machinery::reducer::Decision;
+use crate::machinery::reducer::{Decision, Ruled};
+use crate::machinery::rules::rounds::redirected;
 use crate::machinery::thing::Thing;
 
 property_set! {
@@ -117,102 +118,170 @@ pub(super) async fn read_and_commit(
     // Whether this commit tried ran the committed focus's waiting watch
     // items: once per commit tried, as in `gain_element`.
     let mut pumped = false;
-    let (node, in_place) = (focus.node(), focus.in_place());
     loop {
-        let held = cx.read(|core| core.focus.held());
-        let mut plan = Plan::new();
-        let read = match &focus {
-            ToCommit::Started(node, by) => {
-                let read = plan.add(ReadMsaaNode::of(Subject::from(node)));
-                Asked::Started(node.clone(), read, *by)
-            }
-            ToCommit::Focus(_) | ToCommit::InPlace(..) | ToCommit::Now(_) => {
-                Asked::Focus(plan.add(ReadStep::of(Subject::from(&node)).with_node()))
-            }
+        let Some(commit) = read(cx, instance, &focus).await? else {
+            return Ok(());
         };
-        let ancestry = plan.add(Ancestors::<EnteredRead> {
-            start: in_place.map_or_else(
-                || Subject::from(&node),
-                |of| Subject::<MsaaNodeRef>::window(of.window).into(),
-            ),
-            up: UpBy::Container,
-            include_start: in_place.is_some(),
-            stop: held.stop(MOST_ANCESTORS),
-            set: PhantomData,
-        });
-        let mut got = cx.ask(&node, plan).await?;
-        let new = match read {
-            Asked::Started(node, read, by) => {
-                NewFocus::started((node, made(got.get(read)?)?), by, cx)
-            }
-            Asked::Focus(read) => {
-                let mut found = made(got.get(read)?)?;
-                if let Some(of) = in_place {
-                    let name = of.read.name().map(Option::<&_>::cloned);
-                    let shortcut = of.read.shortcut().map(Option::<&_>::cloned);
-                    found.read = found.read.called(name, shortcut);
-                }
-                NewFocus::focus(Control::of(found, cx), NodeFound::Node(node.clone()))
-            }
-        };
+        let focused = Redirected::of(cx, commit).await?;
         if let Some(last) = may_repeat
             && cx.with(true, |shared| {
-                shared.core.focus.repeated(last, (instance, new.control()))
+                let new = focused.0.focus.control();
+                shared.core.focus.repeated(last, (instance, new))
             })
         {
             cx.note(Decision::Repeat);
             return Ok(());
         }
-        let ancestry = match got.get(ancestry) {
-            Ok(ancestry) => ancestry,
-            Err(failed) => match read_no_ancestry(failed)? {
-                Some(ancestry) => ancestry,
-                None => return Ok(()),
-            },
-        };
-        let mut end = ancestry.end;
-        let walked = ancestry.nodes.into_iter().map(|found| {
-            let node = Kept::Node(found.node.clone());
-            (Control::of(found, cx), node)
-        });
-        let mut walked: Vec<_> = walked.collect();
-        // A plain focus below another window is only a hung window's, read by
-        // `with_focus::object_with_focus`.
-        // TODO(port): go on so from a hung window met above any other focus.
-        if matches!(node, NodeRef::Window(_)) {
-            end = match plain_above(cx, &held, &mut walked, end).await? {
-                Some(end) => end,
-                None => return Ok(()),
-            };
+        if focus.is_narrow() && focused.pump(cx, &mut pumped).await == Pumped::Replaced {
+            continue;
         }
-        let met = held.held.met(end)?;
-        if focus.is_narrow()
-            && !pumped
-            && met == Some(0)
-            && let Some(mark) = cx.read(pumped_watch)
-        {
-            pumped = true;
-            cx.run_watch_pending(mark.pump()).await;
-            if !cx.still(&mark) {
-                continue;
-            }
-        }
-        let commit = Commit {
-            instance,
-            focus: new,
-            walked,
-            met,
-            end,
-            held: held.held,
-        };
-        let commit = corrected(cx, commit);
-        if commit_and_run(cx, commit).await == Ran::Stale {
+        if commit_and_run(cx, focused).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
             continue;
         }
         return Ok(());
     }
+}
+
+/// A focus as it is committed: read, and given by the rules to the control that they say
+/// gets it, whose commit this then is. Only the step that asks the
+/// rules makes one, so nothing is committed, or left unsaid, for the control that merely
+/// reported the focus. It is made once for each try, so a focus is moved once.
+pub(super) struct Redirected(Commit);
+
+impl Redirected {
+    /// The focus read as `commit`, or the control that a rule
+    /// gives it to, as NVDA executes the event on `focusRedirect` (`eventHandler.py` 329
+    /// to 331). It stays where no rule finds one, and where the one found no longer answers
+    /// or is in another program.
+    ///
+    /// # Errors
+    ///
+    /// That the user left the program, which stopped answering.
+    pub(super) async fn of(cx: &mut Cx, commit: Commit) -> Result<Self, GaveUp> {
+        let Some(target) = redirected(cx, &commit.focus).await else {
+            return Ok(Self(commit));
+        };
+        let to = ToCommit::Focus(target.node);
+        let went = match read(cx, commit.instance, &to).await {
+            Ok(Some(went)) => went,
+            Err(why) if why == Unanswered::Left.into() => return Err(why),
+            Ok(None) | Err(_) => return Ok(Self(commit)),
+        };
+        let process = |of: &Commit| of.focus.control().window().process.key();
+        if process(&went) != process(&commit) {
+            return Ok(Self(commit));
+        }
+        cx.note(Decision::ByRule(target.by, Ruled::Redirected));
+        Ok(Self(went))
+    }
+
+    /// Runs the committed focus's waiting changes if this one is inside it, once for
+    /// each commit tried: the narrow ordering rule (ADR 0003).
+    pub(super) async fn pump(&self, cx: &mut Cx, pumped: &mut bool) -> Pumped {
+        pump(cx, self.0.met, pumped).await
+    }
+
+    /// Its commit, each control's kind chosen by its parent.
+    pub(super) fn corrected(self, cx: &Cx) -> Commit {
+        corrected(cx, self.0)
+    }
+}
+
+/// Whether the ancestry that a focus was read against is the one held still, once the
+/// committed focus's waiting changes have run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Pumped {
+    Held,
+    /// Another focus was committed, so it is read again.
+    Replaced,
+}
+
+/// [`Redirected::pump`] of a focus whose walk met the place `met` of the ancestry held.
+pub(super) async fn pump(cx: &mut Cx, met: Option<usize>, pumped: &mut bool) -> Pumped {
+    if !*pumped
+        && met == Some(0)
+        && let Some(mark) = cx.read(pumped_watch)
+    {
+        *pumped = true;
+        cx.run_watch_pending(mark.pump()).await;
+        if !cx.still(&mark) {
+            return Pumped::Replaced;
+        }
+    }
+    Pumped::Held
+}
+
+/// Reads the node of `focus` and its ancestors, up to the ancestry held, as the commit of
+/// it; `None` when the job's due has passed.
+async fn read(cx: &mut Cx, instance: Instance, focus: &ToCommit) -> Result<Option<Commit>, GaveUp> {
+    let (node, in_place) = (focus.node(), focus.in_place());
+    let held = cx.read(|core| core.focus.held());
+    let mut plan = Plan::new();
+    let read = match focus {
+        ToCommit::Started(node, by) => {
+            let read = plan.add(ReadMsaaNode::of(Subject::from(node)));
+            Asked::Started(node.clone(), read, *by)
+        }
+        ToCommit::Focus(_) | ToCommit::InPlace(..) | ToCommit::Now(_) => {
+            Asked::Focus(plan.add(ReadStep::of(Subject::from(&node)).with_node()))
+        }
+    };
+    let ancestry = plan.add(Ancestors::<EnteredRead> {
+        start: in_place.map_or_else(
+            || Subject::from(&node),
+            |of| Subject::<MsaaNodeRef>::window(of.window).into(),
+        ),
+        up: UpBy::Container,
+        include_start: in_place.is_some(),
+        stop: held.stop(MOST_ANCESTORS),
+        set: PhantomData,
+    });
+    let mut got = cx.ask(&node, plan).await?;
+    let new = match read {
+        Asked::Started(node, read, by) => NewFocus::started((node, made(got.get(read)?)?), by, cx),
+        Asked::Focus(read) => {
+            let mut found = made(got.get(read)?)?;
+            if let Some(of) = in_place {
+                let name = of.read.name().map(Option::<&_>::cloned);
+                let shortcut = of.read.shortcut().map(Option::<&_>::cloned);
+                found.read = found.read.called(name, shortcut);
+            }
+            NewFocus::focus(Control::of(found, cx), NodeFound::Node(node.clone()))
+        }
+    };
+    let ancestry = match got.get(ancestry) {
+        Ok(ancestry) => ancestry,
+        Err(failed) => match read_no_ancestry(failed)? {
+            Some(ancestry) => ancestry,
+            None => return Ok(None),
+        },
+    };
+    let mut end = ancestry.end;
+    let walked = ancestry.nodes.into_iter().map(|found| {
+        let node = Kept::Node(found.node.clone());
+        (Control::of(found, cx), node)
+    });
+    let mut walked: Vec<_> = walked.collect();
+    // A plain focus below another window is only a hung window's, read by
+    // `with_focus::object_with_focus`.
+    // TODO(port): go on so from a hung window met above any other focus.
+    if matches!(node, NodeRef::Window(_)) {
+        end = match plain_above(cx, &held, &mut walked, end).await? {
+            Some(end) => end,
+            None => return Ok(None),
+        };
+    }
+    let met = held.held.met(end)?;
+    Ok(Some(Commit {
+        instance,
+        focus: new,
+        walked,
+        met,
+        end,
+        held: held.held,
+    }))
 }
 
 /// `found`, if NVDA would have made an object of what was read.

@@ -73,6 +73,8 @@ pub enum Ruled {
     InnerWindow,
     /// It left out this much of the announcement of a focus.
     LeftOut(Silence),
+    /// It gave the focus to another control, whose commit follows.
+    Redirected,
 }
 
 impl std::fmt::Display for Ruled {
@@ -83,6 +85,7 @@ impl std::fmt::Display for Ruled {
             Self::InnerWindow => "inner window",
             Self::LeftOut(Silence::Everywhere) => "left out of announcement",
             Self::LeftOut(Silence::InSpeech) => "left out of speech",
+            Self::Redirected => "redirected",
         })
     }
 }

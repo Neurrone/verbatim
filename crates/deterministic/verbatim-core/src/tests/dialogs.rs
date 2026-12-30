@@ -317,7 +317,7 @@ fn dialog(number: u64) -> NodeRead {
 /// The application answers the walk of the focused dialog, then the name of
 /// its one text and the rest of it: what Core did then.
 #[track_caller]
-fn one_text(rig: &mut Rig, name: &str) -> Did {
+pub(super) fn one_text(rig: &mut Rig, name: &str) -> Did {
     let label = part(
         vec![child(6, Role::StaticText, &[], None)],
         ReaderTreeEnd::Done,
