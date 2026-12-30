@@ -13,7 +13,7 @@ use verbatim_protocol::peer::walk::{Budget, Depth, DepthAndPause, Pause};
 use verbatim_protocol::peer::{Matcher, NodeApi, NodeRef, NonEmpty, property_set, props};
 
 use crate::machinery::failure::OrEmpty as _;
-use crate::objects::behaviours::{self, ClassRead, Is};
+use crate::objects::behaviours::{self, Behaviours, ClassRead, Is};
 use crate::objects::uia;
 
 property_set! {
@@ -65,9 +65,20 @@ property_set! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ruled {
     /// Its role, as it is said.
-    pub role: Option<Role>,
+    role: Option<Role>,
     /// Whether its behaviours make it a `Dialog`.
-    pub is_dialog: bool,
+    is_dialog: bool,
+}
+
+impl Ruled {
+    /// One said with `role`, whose behaviours these are.
+    #[must_use]
+    pub fn of(role: Option<Role>, behaviours: Behaviours) -> Self {
+        Self {
+            role,
+            is_dialog: behaviours.has(Is::Dialog),
+        }
+    }
 }
 
 /// The roles `getDialogText` descends into (`behaviors.py` 111 to 122).
