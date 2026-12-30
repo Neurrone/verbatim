@@ -31,6 +31,7 @@ use run::Round;
 pub(crate) use run::{Arrival, Awaiting, EntryId, Placed, Task, Waiting};
 pub use run::{Entry, Running, WaitPoint};
 pub(super) use run::{Pause, Waits};
+pub(in crate::machinery) use turn::ReadsTold;
 pub use turn::{Asks, Path, Unsaid};
 pub(crate) use turn::{Front, SharedTurn, Turn};
 

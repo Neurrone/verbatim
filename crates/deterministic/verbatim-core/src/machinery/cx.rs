@@ -35,7 +35,7 @@ use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
 use super::queue::last_focus::{Joining, ReadObject};
-use super::queue::{Arrival, Awaiting, Jobs, Pause, SharedTurn, Waits};
+use super::queue::{Arrival, Awaiting, Jobs, Pause, ReadsTold, SharedTurn, Waits};
 use super::reducer::runner::WaitsFor;
 use super::reducer::{Decision, Effect, Shared};
 use super::speech::{Marked, Speech};
@@ -750,17 +750,15 @@ impl Cx {
         })
     }
 
-    /// Runs `read`, the read of the focus that `heard` told (`Turn::reads`), which
-    /// ends with it.
+    /// Runs `read`, the read of the focus that `heard` told ([`ReadsTold`]).
     pub(crate) async fn read_told<T>(
         &mut self,
         heard: &ordered_win_event_limiter::Heard,
         read: impl AsyncFnOnce(&mut Self) -> T,
     ) -> T {
-        let own = self.turn.borrow_mut().reads(heard);
-        let done = read(self).await;
-        self.turn.borrow_mut().has_read(own);
-        done
+        let turn = Rc::clone(&self.turn);
+        let _reads = ReadsTold::begins(&turn, heard);
+        read(self).await
     }
 
     /// Reads an event's element, of set `S`, and its parent, of set `P`, `None`

@@ -41,7 +41,7 @@ pub(crate) struct Turn {
     /// for a job that reads for anything else, such as a change, what a committed
     /// focus says, or the focus as Core finds it of its own accord. A focus's job
     /// begins with its own event, which its commit takes; the pump's has each
-    /// candidate's while it reads that one ([`Self::reads`]). Written by those three
+    /// candidate's while it reads that one ([`ReadsTold`]). Written by those three
     /// alone.
     ///
     /// [`Jobs::newer_focus_waits`]: super::Jobs::newer_focus_waits
@@ -178,10 +178,28 @@ impl Asks {
     }
 }
 
-/// What a job had uncommitted before it read a focus that another event told
-/// ([`Turn::reads`]).
-#[must_use = "the turn is judged by the event it reads for until it is given back"]
-pub(in crate::machinery) struct OwnFocus(Option<Cause>);
+/// While a job reads a focus that another event told: until this is dropped, with the
+/// read or before its end, a check judges the job's waits by that event. Then the job's
+/// own is back.
+#[must_use = "dropping it ends the read"]
+pub(in crate::machinery) struct ReadsTold<'a> {
+    turn: &'a SharedTurn,
+    own: Option<Cause>,
+}
+
+impl<'a> ReadsTold<'a> {
+    /// The job of `turn` reads the focus that `heard` told.
+    pub(in crate::machinery) fn begins(turn: &'a SharedTurn, heard: &Heard) -> Self {
+        let own = turn.borrow_mut().uncommitted.replace(heard.cause());
+        Self { turn, own }
+    }
+}
+
+impl Drop for ReadsTold<'_> {
+    fn drop(&mut self) {
+        self.turn.borrow_mut().uncommitted = self.own;
+    }
+}
 
 impl Turn {
     /// The started turn of `waiting`, which began running at `ran`, and its
@@ -224,17 +242,6 @@ impl Turn {
     /// committed.
     pub(in crate::machinery) const fn committed(&mut self) {
         self.uncommitted = None;
-    }
-
-    /// Its job reads the focus that `heard` told: until [`Self::has_read`] takes the
-    /// answer, a check judges its waits by that event, not by its own.
-    pub(in crate::machinery) const fn reads(&mut self, heard: &Heard) -> OwnFocus {
-        OwnFocus(self.uncommitted.replace(heard.cause()))
-    }
-
-    /// The read that gave `own` is done.
-    pub(in crate::machinery) const fn has_read(&mut self, OwnFocus(own): OwnFocus) {
-        self.uncommitted = own;
     }
 
     /// Counts what `count` adds to its figures, unless they are spoiled;
@@ -471,5 +478,53 @@ impl Front {
     /// Where it waits, `None` until it has.
     pub(in crate::machinery) fn point(&self) -> Option<WaitPoint> {
         self.turn.borrow().point()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::num::{NonZeroU32, NonZeroU64};
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use verbatim_model::{Origin, TraceId};
+    use verbatim_protocol::cause::{Began, Cause};
+    use verbatim_protocol::peer::{Time, WinEvent, fixtures};
+
+    use super::{ReadsTold, Turn};
+    use crate::features::probe::Job;
+    use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
+    use crate::machinery::queue::Queue;
+    use crate::machinery::rules::Generation;
+
+    const CORE: Origin = Origin::Core(NonZeroU32::MIN);
+
+    fn cause(trace: u64) -> Cause {
+        let number = NonZeroU64::new(trace).expect("a number");
+        Cause::new(TraceId::new(CORE, number), Began::Core(Time(0)), Time(0))
+    }
+
+    /// A read of another event's focus that ends before it is done, as one whose job lets
+    /// go of it, leaves the job judged by its own event again.
+    #[test]
+    fn a_read_let_go_of_gives_the_jobs_own_event_back() {
+        let job = Job::new("probe", |_cx| async { Ok(()) });
+        let entry = Queue::new(CORE).pump_entry(job.into(), cause(1), Time(1));
+        let (mut turn, _) = Turn::started(entry, Time(1));
+        turn.uncommitted = Some(cause(1));
+        let turn = Rc::new(RefCell::new(turn));
+        let tell = fixtures::win(WinEvent::Focus, fixtures::client(7));
+        let heard = Heard::new(tell, Arc::new(Generation::none()), cause(2));
+        let read = async {
+            let _reads = ReadsTold::begins(&turn, &heard);
+            std::future::pending::<()>().await;
+        };
+        let mut read = Box::pin(read);
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(read.as_mut().poll(&mut context).is_pending());
+        assert_eq!(turn.borrow().uncommitted(), Some(cause(2)));
+        drop(read);
+        assert_eq!(turn.borrow().uncommitted(), Some(cause(1)));
     }
 }
