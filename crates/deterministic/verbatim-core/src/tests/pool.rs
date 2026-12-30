@@ -110,8 +110,7 @@ fn core_says_it_is_ready_once_when_its_five_facts_hold() {
 }
 
 /// None of the facts alone, nor all but the hook's, makes it ready.
-/// The startup compares a committed focus with the object that has the focus, which
-/// readiness does not wait for.
+/// A committed focus leaves the startup none to read.
 #[test]
 fn core_is_not_ready_while_any_fact_is_missing() {
     let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
@@ -127,8 +126,7 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     let mut rig = Rig::pooled();
     rig.step(Input::Posted(Posted::Hooked)).nothing();
     rig.change(commit).nothing();
-    let read = "work FocusWindow(Focus)";
-    assert_eq!(rig.ready(Peer::Listener), [read, "ready"]);
+    assert_eq!(rig.ready(Peer::Listener), ["ready"]);
     // Its listener is up, but has yet to answer its registration.
     let mut rig = Rig::pooled();
     rig.step(Input::Posted(Posted::Hooked)).nothing();
@@ -136,7 +134,7 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     assert_eq!(super::peers::starts(&mut rig), super::peers::opening());
     assert_eq!(
         rig.answer(Peer::Listener, super::inputs::registered()),
-        [read, "ready"]
+        ["ready"]
     );
 }
 
@@ -154,7 +152,7 @@ fn core_is_not_ready_while_the_pool_has_fewer_than_two_up() {
     rig.step(Input::Posted(Posted::Hooked)).nothing();
     rig.change(commit).nothing();
     let exited = Input::Exited(ends, ChildEnd::Deliberate(ReaderEnd::PipeClosed));
-    let ready = ["launch Outpost", "work FocusWindow(Focus)", "ready"];
+    let ready = ["launch Outpost", "ready"];
     assert_eq!(rig.step(exited), ready);
     assert_eq!(
         rig.decided(),

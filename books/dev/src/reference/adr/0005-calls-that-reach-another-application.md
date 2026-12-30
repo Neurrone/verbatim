@@ -21,6 +21,7 @@ Above the process boundary nothing is read through the other process's accessibi
 - Options: register for UI Automation events before installing the `WinEvent` hooks, on one thread; or install the hooks first, make the registration on a thread of its own, and say the listener is ready once the registration returns.
 - Decided: the second.
 - Reason: the user is never told Verbatim is ready before focus events can reach it, and the listener hears MSAA events and answers Core's `Ping` while the foreground application is slow.
+- At Verbatim's own start, Core takes none of those MSAA events before the first registration is answered (Claude, 2026-12-30). Reason: the UI Automation focus inside a window told of then would be lost, and the window alone be said.
 
 ### A node whose element is gone
 

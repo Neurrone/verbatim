@@ -22,7 +22,7 @@ use super::super::msaa::items;
 use super::super::rig::{Did, Rig, rigs_module};
 use super::super::saved::{restoring, saved};
 use super::super::{APP, drain, inputs, msaa};
-use super::replaced::{after_a_focus_moved_unheard, found, ready, relaunched};
+use super::replaced::{after_a_focus_moved_unheard, first_unregistered, found, ready, relaunched};
 use super::{READS, answered, program, told};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::work::FocusWindowRead;
@@ -618,6 +618,21 @@ fn a_reload_before_the_first_focus_is_owed_to_it() {
     assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
 }
 
+/// Before the first listener has answered its registration no event was taken, so its
+/// word reads nothing, and the start's own read is the one made.
+#[test]
+fn a_reload_before_the_first_registration_reads_no_focus() {
+    let (mut rig, registration) = first_unregistered();
+    let _answers = asks(&mut rig);
+    let _asserted_by_its_answer = reads(&mut rig, listed([good("Excel", "a")])).all();
+    let (gave, did) = past_answer(uses(&mut rig, 2, 2));
+    assert!(gave && did.is_empty(), "{did:?}");
+    assert!(!rig.read(|core| core.reducer.owes_nothing()));
+    rig.step(Input::Posted(Posted::Hooked)).nothing();
+    let did = rig.answers(Peer::Listener, registration, inputs::registered());
+    assert_eq!(did, [READS]);
+}
+
 /// The focus moves, refused by both sides of a reload, while a window's
 /// foreground is read during the start, as the listener says it uses the rules.
 #[test]
@@ -635,16 +650,14 @@ fn a_foreground_read_during_the_start_does_not_stand_for_the_focus_after_a_reloa
         "stop all speech",
         "say c21",
         EXCEL,
-        READS,
     ];
     assert_eq!(then_said(&mut rig, did), said);
-    told::start_finds_hung(&mut rig);
     assert!(rig.idle());
 }
 
 /// A reload that ends during the start has the focus read after a focus was
-/// said too: one that both sides refused is found, and said once, though the
-/// start that ends meanwhile reads the focus again.
+/// said too: one that both sides refused is found.
+/// The start that ends meanwhile adds no read, so it is said once.
 #[test]
 fn a_reload_after_a_focus_told_during_the_start_reads_the_focus() {
     let mut rig = told::said_during_the_start();
@@ -663,11 +676,9 @@ fn a_reload_after_a_focus_told_during_the_start_reads_the_focus() {
         "stop all speech",
         "say c21",
         EXCEL,
-        READS,
     ];
     let did = drain::answers_object(&mut rig, 21, moved);
     assert_eq!(then_said(&mut rig, did), said);
-    told::start_finds_hung(&mut rig);
     assert!(rig.idle());
 }
 

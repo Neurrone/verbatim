@@ -368,7 +368,8 @@ impl Decision {
                 | Refusal::Ignored
                 | Refusal::Unserved
                 | Refusal::Cursor
-                | Refusal::Destroy,
+                | Refusal::Destroy
+                | Refusal::Unregistered,
             )
             | Self::Dropped(
                 Dropped::NotFocus
@@ -507,6 +508,8 @@ pub enum Refusal {
     /// A window's destruction, which Core keeps nothing for: NVDA drops its
     /// own objects of the window (`processDestroyWinEvent`, 911 to 940).
     Destroy,
+    /// A `WinEvent` told before the first listener answered its registration.
+    Unregistered,
 }
 
 impl Refusal {
@@ -537,7 +540,8 @@ impl Refusal {
             | Self::Ia2Focus
             | Self::NoQueuedFocus
             | Self::Cursor
-            | Self::Destroy => true,
+            | Self::Destroy
+            | Self::Unregistered => true,
             Self::NoKeyboardFocus
             | Self::Unclassed
             | Self::Unread(_)

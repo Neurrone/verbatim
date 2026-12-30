@@ -5,13 +5,13 @@
 
 use std::time::Duration;
 
+use verbatim_model::Role;
 use verbatim_model::objects::objid;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::synth::ids;
-use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{AppFailure, ListenerTell, Outcome, ReaderChecked, fixtures};
+use verbatim_protocol::peer::{AppFailure, ListenerTell, Outcome, fixtures};
 
 use super::super::APP;
 use super::super::events::{property_now, property_read};
@@ -86,8 +86,8 @@ fn a_focus_told_during_the_startup_read_is_said_then_the_object_read() {
 }
 
 /// A focus told while the startup job reads a window that then proves gone is
-/// said once, whichever read finds the window gone: the read made once more is
-/// compared with it.
+/// where the focus went: the focus is not read once more, and the control told
+/// is said once, whichever read finds the window gone.
 #[test]
 fn a_focus_told_before_the_startups_window_proves_gone_is_said_once() {
     let said = [
@@ -96,7 +96,6 @@ fn a_focus_told_before_the_startups_window_proves_gone_is_said_once() {
         "ready",
         "stop all speech",
         "say c7",
-        READS,
     ];
 
     // The shell's read finds it gone.
@@ -112,7 +111,6 @@ fn a_focus_told_before_the_startups_window_proves_gone_is_said_once() {
         ["open 40", "assign 40", "ask 40 Read", "launch Outpost"]
     );
     assert_eq!(inputs::finds(&mut rig, TOLD, WINDOW), said);
-    start_finds_hung(&mut rig);
     assert!(rig.idle());
 
     // The application's read finds it gone.
@@ -123,14 +121,12 @@ fn a_focus_told_before_the_startups_window_proves_gone_is_said_once() {
     assert_eq!(rig.answer(APP, Outcome::NotThere), [LISTENER_READ]);
     assert_eq!(rig.decided(), ["no object Unread(Unanswered(NotThere))"]);
     assert_eq!(reads_told(&mut rig), said);
-    start_finds_hung(&mut rig);
     assert!(rig.idle());
 }
 
-/// A focus told before the startup job's turn is said before its read, which does not
-/// make the same control a new one when the program tells it again.
+/// A focus told before the startup job's turn leaves it nothing to read.
 #[test]
-fn a_focus_told_before_the_startup_read_is_said_once() {
+fn a_focus_told_before_the_startup_read_is_said_with_no_read_of_the_focus() {
     let mut rig = Rig::pooled();
     rig.knows(APP);
     rig.listening();
@@ -149,40 +145,9 @@ fn a_focus_told_before_the_startup_read_is_said_once() {
             "work FocusWindow(Foreground)",
             "ready",
             "stop all speech",
-            "say c7",
-            READS
+            "say c7"
         ]
     );
-    start_finds_hung(&mut rig);
-    let repeated = ReaderChecked {
-        worked: fixtures::worked(0, 0, 0),
-        probe: None,
-        keyboard_focus: None,
-        kept: [(fixtures::sent(TOLD, 1), Ok(true))].into_iter().collect(),
-    };
-    let again = inputs::focus_tell(TOLD, WINDOW, Some(repeated));
-    rig.heard(again).nothing();
-    assert_eq!(rig.decided(), ["refused Repeat"]);
-    assert!(rig.idle());
-}
-
-/// A focus told during that read may be older than the registration too, so the start
-/// reads the focus again behind it.
-#[test]
-fn a_focus_told_during_the_startups_comparison_has_the_focus_read_behind_it() {
-    let mut rig = said_during_the_start();
-    let hooked = rig.step(Input::Posted(Posted::Hooked));
-    assert_eq!(hooked, [READS, "ready"]);
-    rig.heard(focused(8, WINDOW, "c8")).nothing();
-    rig.decided();
-    let hung = FocusWindowRead::Hung(WindowHandle::of::<9>());
-    assert_eq!(answered(&mut rig, hung), [LISTENER_READ]);
-    assert_eq!(rig.decided(), ["skipped"]);
-    let end = ReaderCrossingWalkEnd::Exhausted;
-    inputs::hears(&mut rig, 8, WINDOW, &[], end).all();
-    let did = inputs::finds(&mut rig, 8, WINDOW).all();
-    assert_eq!(did[did.len() - 2..], ["say c8", READS]);
-    start_finds_hung(&mut rig);
     assert!(rig.idle());
 }
 
@@ -219,15 +184,6 @@ fn a_focus_told_during_the_start_that_gives_up_leaves_the_startups_read() {
         assert!(rig.read(|core| core.reducer.owes_nothing()));
         assert!(rig.idle());
     }
-}
-
-/// The start's own read of the focus, begun where one is committed, finds a hung window,
-/// so the focus committed stays, in silence.
-#[track_caller]
-pub(super) fn start_finds_hung(rig: &mut Rig) {
-    rig.decided();
-    answered(rig, FocusWindowRead::Hung(WindowHandle::of::<9>())).nothing();
-    assert_eq!(rig.decided(), ["no object Hung"]);
 }
 
 /// Core still starting, for its hooks are not in, with the element told

@@ -48,11 +48,11 @@ A desktop switch is drained in its place among the MSAA events and runs at the f
 
 ## The startup focus
 
-At its start, and at the return from a secure desktop and the fake focus, Core reads the object with the focus as NVDA's `objectWithFocus` does (`NVDAObjects/__init__.py` 351 to 368; `machinery/focus/with_focus.rs`): the foreground window, else the desktop window; its thread's focus window; that window's API, or a plain window for the desktop window, a ghost or a hung window; then, for an API, the object, UI Automation's focused element or MSAA's client object followed by `accFocus`. The startup's job runs behind a focus that waits. A focus whose job gave up was not said, so the startup then reads.
+At its start, and at the return from a secure desktop and the fake focus, Core reads the object with the focus as NVDA's `objectWithFocus` does (`NVDAObjects/__init__.py` 351 to 368; `machinery/focus/with_focus.rs`): the foreground window, else the desktop window; its thread's focus window; that window's API, or a plain window for the desktop window, a ghost or a hung window; then, for an API, the object, UI Automation's focused element or MSAA's client object followed by `accFocus`. The startup's job runs behind a focus that waits, and reads nothing once one is committed, as `_setInitialFocus` reads nothing once one is queued (`core.py` 422 to 435). A focus whose job gave up was not said, so the startup then reads.
 
-Where a focus is committed by then, NVDA's `_setInitialFocus` reads nothing (`core.py` 422 to 435), and Core compares it with the object that has the focus, by the read below, in silence where they are the same or the window is hung. The comparison gives way to a UI Automation focus told during it and is made again behind that one, each time one is. The first listener lets go of the UI Automation events that come before its registration is made, while its hooks already tell of windows, so the committed focus can be a window whose own focus was told by no one. NVDA adds its UI Automation handlers before its hooks (`core.py` 896 and 904).
+Until the first listener answers that its registration is made, Core takes no MSAA event (`awaits_first_registration`, `machinery/reducer/launches.rs`), but for dropping the keys it holds when the desktop is switched. The listener lets go of the UI Automation events that come before then, so a window told of by its hooks would stand for the focus inside it, which no one told. The startup's read waits for the answer and finds what has the focus by then. NVDA has the same by its order: it adds its UI Automation handlers, waiting two seconds at most, and only then sets its hooks (`core.py` 896 and 904). A listener that ends with no answer, at the latest once it has not registered within `HANDLING_DEADLINE`, is replaced, and the events of the next are taken at once.
 
-Nothing reads the focus again after the startup's read until the next focus event, so that read alone, where no focus is committed, does one thing more: where the window, or the object with the focus in it, has gone by any read up to that object's, the focus is read once more. Where a focus was told meanwhile, the comparison above is made behind it instead ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "A frozen window").
+Nothing reads the focus again after the startup's read until the next focus event, so that read alone does one thing more: where the window, or the object with the focus in it, has gone by any read up to that object's, the focus is read once more, never a third time and not where a focus was told meanwhile ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "A frozen window").
 
 ## The focus after the listener is replaced or changes its rules
 
@@ -60,7 +60,7 @@ A focus that moved while no listener heard was told by no one. So once a listene
 
 The same read is made each time the listener says that its use of the rules of extensions changed, since the two events of one focus can have been refused, one by each side's rules ([the rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md), "After a change"). No event was missed then, so it never writes the last queued focus unless it queues the object found: an event that a hung application held back is still compared with it.
 
-Both are made during Core's start too, and the startup still makes its own read behind them, which says nothing of a focus they found.
+Both are made during Core's start too, but for a change of rules before the first registration is answered, when no event had been taken. Where one finds a focus, the startup reads none, so it is said once; where it finds none and none is committed, the startup still reads.
 
 - The committed object is kept in silence, with no cut and no new commit: the user has lost nothing. A plain window is known by its handle. An element is known by its runtime id alone here, so a new File Explorer item that took the id of the committed one while no listener heard is not said.
 - An MSAA menu that is still open keeps the focus too. Windows gives a menu no window's focus, so the object found would be the control behind it. Core first asks the committed menu whether it is visible, or the committed item whether it is focused.
@@ -109,7 +109,7 @@ Two outposts are kept started and waiting, and one is given to an application wh
 ## Limits
 
 - What else a replaced listener's gap held is not asked for: the names, states and values of MSAA objects, and destroyed windows.
-- The read after a replacement, and the start's where a focus is committed, find the program's focused element, so on a Start menu search result, whose program reports its search box, they say the search box.
+- The read after a replacement finds the program's focused element, so on a Start menu search result, whose program reports its search box, it says the search box.
 - An item of an MSAA list is known by its place, so one that took a deleted item's place during the gap is not said. One whose focus the new listener hears just before the read is said twice, and so is one told after it, since what came between is not known.
 - The moment an event reaches Core is the listener's pipe's, not NVDA's message loop's.
 - An item that takes a deleted one's ids with no key between, and reads the same in all six values, is not said.

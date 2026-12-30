@@ -415,8 +415,9 @@ impl Shared {
 
     /// Takes a `WinEvent` the listener's hook told: into the unsorted
     /// events, which the drain judges, but for a destroy, which Core keeps
-    /// nothing for, and a console's events, which no hook of the listener's
-    /// hears.
+    /// nothing for, a console's events, which no hook of the listener's
+    /// hears, and any that comes before the first registration is answered
+    /// ([`Self::awaits_first_registration`]).
     fn win_event(&mut self, from: PeerGeneration, tell: WinEventTell, rules: Arc<Generation>) {
         let cause = self.told_cause(tell.stamp, Check::Unchecked);
         let trace = cause.trace();
@@ -433,6 +434,9 @@ impl Shared {
         {
             // The keys held were not for the desktop in front.
             self.core.keys.switched_away();
+        }
+        if self.awaits_first_registration() {
+            return self.log_of(trace, Decision::Refused(Refusal::Unregistered));
         }
         let asks = Facts::of(kind).job.urgency();
         let runs = self.jobs.round_runs(&self.core.queue);

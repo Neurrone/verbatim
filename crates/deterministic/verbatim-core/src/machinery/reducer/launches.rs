@@ -121,6 +121,25 @@ impl Shared {
         links.is_up(Peer::Outpost(self.core.own)) && links.pool().1 >= POOL
     }
 
+    /// Whether the first listener has yet to answer its registration, before which no
+    /// focus is taken from an event: the listener lets go of the UI Automation ones, so
+    /// a window told of then would stand for the focus in it, which no one told. The
+    /// start's own read, which waits for the answer, finds what has the focus by then.
+    /// NVDA sets its hooks only once its handlers are added, and waits two seconds at
+    /// most for that (`core.py` 896 and 904, `UIAHandler/__init__.py` 568 to 574); here
+    /// a registration not made by its deadline ends the listener, and the next one's
+    /// events are taken at once.
+    pub(in crate::machinery) fn awaits_first_registration(&self) -> bool {
+        let waits = matches!(
+            self.core.reducer.readiness,
+            Readiness::Waiting {
+                registered: false,
+                ..
+            }
+        );
+        waits && !self.core.peers.has_failed(Peer::Listener)
+    }
+
     /// Queues the startup focus job once every fact of readiness but the
     /// committed focus holds, as NVDA queues `_setInitialFocus` once its
     /// handlers are up, behind any focus already queued (`core.py` 983).
