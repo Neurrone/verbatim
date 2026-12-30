@@ -635,6 +635,21 @@ fn heard_as(on: &str, read: NodeRead, above: Vec<NodeRead>) -> Rig {
     rig
 }
 
+/// An element is asked for its selected child alone, since UI Automation names no focused
+/// one, with that one's parent, and then for its children up to the first that is either.
+#[test]
+fn an_element_is_asked_for_its_selected_child_alone() {
+    let mut rig = heard("role = \"unknown\"\nactive-child.role = \"button\"");
+    let did = inputs::finds(&mut rig, 1, 1).all();
+    assert_eq!(did, ["ask 40 PathFrom PathFrom"]);
+    let selected = |step: &String| step.contains("Selected") && !step.contains("Focused");
+    let steps = &rig.steps_asked;
+    assert!(steps.iter().all(selected), "{steps:?}");
+    let none = || StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Missed { at: 0 }));
+    let did = rig.answer(APP, inputs::answered([none(), none()])).all();
+    assert_eq!(did, ["ask 40 Subtree"]);
+}
+
 /// The headers of a silent cell are not asked for, of which nothing is said, but those
 /// of the cell entered above it are.
 #[test]

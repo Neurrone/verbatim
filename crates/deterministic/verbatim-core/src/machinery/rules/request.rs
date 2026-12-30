@@ -25,17 +25,108 @@ use verbatim_rule_types::{
 
 use super::source::of_window;
 use crate::machinery::focus::parents_of;
+use naming::Naming;
 
 /// One question to a control the rules have met.
 #[derive(Debug)]
 pub(super) struct Asked {
     of: ControlNumber,
-    node: NodeRef,
-    /// The way from it that is asked for, `None` for facts of its own.
-    way: Option<Way>,
+    what: What,
     /// The facts asked of it, or of each control there.
     asks: Vec<Ask>,
     set: BTreeSet<BesideIdentity>,
+}
+
+/// What one of those is about.
+#[derive(Debug)]
+enum What {
+    /// The control of this node itself.
+    Own(NodeRef),
+    /// The control at this place beside it.
+    At(NodeRef, OneStep),
+    Named(Naming),
+    /// These above it.
+    Above(NodeRef, Above),
+    /// These of its children.
+    Children(NodeRef, Children),
+}
+
+impl What {
+    /// The way from `node` that is asked for, or `None` for its own facts, where that
+    /// interface has an answer to it; else what it names no child by.
+    fn of(node: &NodeRef, way: Option<Way>) -> Result<Self, NamedBy> {
+        let node = node.clone();
+        Ok(match way {
+            None => Self::Own(node),
+            Some(Way::One(step)) => Self::At(node, step),
+            Some(Way::Named(by)) => Self::Named(Naming::of(node, by).ok_or(by)?),
+            Some(Way::Many(many)) => match many {
+                Many::Ancestors => Self::Above(node, Above::InProgram),
+                Many::AncestorsPastEdge => Self::Above(node, Above::PastEdge),
+                Many::Children => Self::Children(node, Children::All),
+                Many::ChildrenToActive => Self::Children(node, Children::ToActive),
+                Many::ChildrenPast(count) => Self::Children(node, Children::Past(count)),
+            },
+        })
+    }
+}
+
+/// The question which child a control names.
+mod naming {
+    use super::{
+        BTreeSet, BesideIdentity, Chosen, NamedBy, NamedChild, NodeRef, PathFrom, PhantomData,
+        RawPath, Relation, StepMove, Subject,
+    };
+
+    /// One that the control's interface has: UI Automation has none for the child with
+    /// the focus, so an element is asked for its selected one alone. Made only by
+    /// [`Naming::of`].
+    #[derive(Debug)]
+    pub(super) struct Naming {
+        node: NodeRef,
+        by: NamedBy,
+    }
+
+    impl Naming {
+        /// Which child the control of `node` names `by` this, `None` where it can name
+        /// none.
+        pub(super) fn of(node: NodeRef, by: NamedBy) -> Option<Self> {
+            match (&node, by) {
+                (NodeRef::Uia(_), NamedBy::Focus) => None,
+                (NodeRef::Uia(_), NamedBy::Selection)
+                | (NodeRef::Msaa(_) | NodeRef::Window(_), _) => Some(Self { node, by }),
+            }
+        }
+
+        pub(super) const fn by(&self) -> NamedBy {
+            self.by
+        }
+
+        const fn relation(&self) -> Relation {
+            Relation::Names(match self.by {
+                NamedBy::Focus => NamedChild::Focused,
+                NamedBy::Selection => NamedChild::Selected,
+            })
+        }
+
+        /// The path to the child, which is asked for `set`.
+        pub(super) fn child(&self, set: BTreeSet<BesideIdentity>) -> PathFrom<Chosen> {
+            PathFrom {
+                start: Subject::from(&self.node),
+                path: RawPath::of([self.relation()]),
+                set,
+            }
+        }
+
+        /// The path to the parent that the child says it has.
+        pub(super) fn parent(&self) -> PathFrom<()> {
+            PathFrom {
+                start: Subject::from(&self.node),
+                path: RawPath::of([self.relation(), Relation::Move(StepMove::Parent)]),
+                set: PhantomData,
+            }
+        }
+    }
 }
 
 /// What became of one of those that its control answered.
@@ -159,12 +250,13 @@ impl Met {
 
 impl Asked {
     /// What `questions` ask, each control and way once, of the controls that `node`
-    /// has the node of: what is asked of `own` before the rest.
+    /// has the node of: what is asked of `own` before the rest. With them what is known
+    /// with no request, that a control names no child by what its interface cannot ask.
     pub(super) fn all<'a>(
         own: ControlNumber,
         questions: &Questions,
         node: impl Fn(ControlNumber) -> Option<&'a NodeRef>,
-    ) -> Vec<Self> {
+    ) -> (Vec<Self>, Vec<Learned>) {
         let mut by_place: BTreeMap<(ControlNumber, Option<Way>), Vec<Ask>> = BTreeMap::new();
         for question in questions.iter() {
             let (at, ask) = match question {
@@ -176,28 +268,37 @@ impl Asked {
         }
         let (of_own, of_others): (Vec<_>, Vec<_>) =
             by_place.into_iter().partition(|((of, _), _)| *of == own);
-        let asked = of_own
-            .into_iter()
-            .chain(of_others)
-            .filter_map(|((of, way), asks)| {
-                let set: BTreeSet<_> = asks.iter().filter_map(|ask| property(*ask)).collect();
-                (way.is_some() || !set.is_empty()).then_some(())?;
-                Some(Self {
+        let (mut asked, mut known) = (Vec::new(), Vec::new());
+        for ((of, way), asks) in of_own.into_iter().chain(of_others) {
+            let set: BTreeSet<_> = asks.iter().filter_map(|ask| property(*ask)).collect();
+            if way.is_none() && set.is_empty() {
+                continue;
+            }
+            let Some(node) = node(of) else {
+                continue;
+            };
+            match What::of(node, way) {
+                Ok(what) => asked.push(Self {
                     of,
-                    node: node(of)?.clone(),
-                    way,
+                    what,
                     asks,
                     set,
-                })
-            });
-        asked.collect()
+                }),
+                Err(by) => known.push(Learned {
+                    of,
+                    asks,
+                    told: Told::Named(by, None),
+                }),
+            }
+        }
+        (asked, known)
     }
 
     /// How many steps ask it: a named child is asked for its parent in another.
     const fn steps(&self) -> usize {
-        match self.way {
-            Some(Way::Named(_)) => 2,
-            None | Some(Way::One(_) | Way::Many(_)) => 1,
+        match self.what {
+            What::Named(_) => 2,
+            What::Own(_) | What::At(..) | What::Above(..) | What::Children(..) => 1,
         }
     }
 
@@ -254,63 +355,41 @@ impl Request {
     fn add(&mut self, asked: Asked) {
         let Asked {
             of,
-            node,
-            way,
+            what,
             mut asks,
             mut set,
         } = asked;
         let plan = &mut self.plan;
-        let start = || Subject::from(&node);
-        let answers = match way {
-            None => Awaited::Own(plan.add(Read::chosen(&node, set).with_node())),
-            Some(Way::One(step)) => {
+        let answers = match what {
+            What::Own(node) => Awaited::Own(plan.add(Read::chosen(&node, set).with_node())),
+            What::At(node, step) => {
                 let there = PathFrom {
-                    start: start(),
+                    start: Subject::from(&node),
                     path: RawPath::of([Relation::Move(move_of(step))]),
                     set,
                 };
                 Awaited::At(step, plan.add(there))
             }
-            Some(Way::Named(by)) => {
-                let named = Relation::Names(match by {
-                    NamedBy::Focus => NamedChild::Focused,
-                    NamedBy::Selection => NamedChild::Selected,
-                });
-                let child = PathFrom {
-                    start: start(),
-                    path: RawPath::of([named]),
-                    set,
+            What::Named(naming) => Awaited::Named {
+                by: naming.by(),
+                child: plan.add(naming.child(set)),
+                parent: plan.add(naming.parent()),
+            },
+            What::Above(node, above) => {
+                let up_by = match above {
+                    Above::InProgram => UpBy::Parent,
+                    Above::PastEdge => {
+                        // Only this walk says which of these windows has the keyboard
+                        // focus, so a rule that asks for their states later has them
+                        // from here.
+                        set.insert(BesideIdentity::of::<props::States>());
+                        asks.push(Ask::States);
+                        UpBy::ParentPastEdge
+                    }
                 };
-                let parent = PathFrom {
-                    start: start(),
-                    path: RawPath::of([named, Relation::Move(StepMove::Parent)]),
-                    set: PhantomData,
-                };
-                Awaited::Named {
-                    by,
-                    child: plan.add(child),
-                    parent: plan.add(parent),
-                }
+                Awaited::Ancestors(above, plan.add(parents_of(&node, up_by, None, set)))
             }
-            Some(Way::Many(Many::Ancestors)) => {
-                let walk = parents_of(&node, UpBy::Parent, None, set);
-                Awaited::Ancestors(Above::InProgram, plan.add(walk))
-            }
-            Some(Way::Many(Many::AncestorsPastEdge)) => {
-                // Only this walk says which of these windows has the keyboard focus, so
-                // a rule that asks for their states later has them from here.
-                set.insert(BesideIdentity::of::<props::States>());
-                asks.push(Ask::States);
-                let walk = parents_of(&node, UpBy::ParentPastEdge, None, set);
-                Awaited::Ancestors(Above::PastEdge, plan.add(walk))
-            }
-            Some(Way::Many(Many::Children)) => children(plan, (start(), Children::All), set),
-            Some(Way::Many(Many::ChildrenToActive)) => {
-                children(plan, (start(), Children::ToActive), set)
-            }
-            Some(Way::Many(Many::ChildrenPast(count))) => {
-                children(plan, (start(), Children::Past(count)), set)
-            }
+            What::Children(node, which) => children(plan, (Subject::from(&node), which), set),
         };
         self.steps.push(Step { of, asks, answers });
     }

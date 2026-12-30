@@ -747,13 +747,16 @@ impl<'a> Rounds<'a> {
             return None;
         };
         let about = Thing::from(own);
-        let asked = Asked::all(self.own, asked, |of| {
+        let (asked, known) = Asked::all(self.own, asked, |of| {
             if of == self.own {
                 Some(own)
             } else {
                 others.get(&of)
             }
         });
+        for known in known {
+            self.learn(known);
+        }
         let mut requests = VecDeque::from(Asked::requests(asked));
         while let Some(request) = requests.pop_front() {
             match cx.ask_prepared(about.clone(), request).await {
