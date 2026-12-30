@@ -79,10 +79,10 @@ fn the_focus_report_gives_what_a_change_read() {
         panic!("the focus is committed");
     };
     let (focus, new) = (ancestry.focus, Ok(Some("new".to_owned())));
-    assert_eq!(focus.entry.name, new);
+    assert_eq!(focus.name, new);
     assert_eq!(focus.value, new);
     let expanded = [State::Expanded].into_iter().collect();
-    assert_eq!(focus.entry.states, Ok(Some(expanded)));
+    assert_eq!(focus.states, Ok(Some(expanded)));
 }
 
 /// A change of states told on the focus's watch, read as `role` and `states`.

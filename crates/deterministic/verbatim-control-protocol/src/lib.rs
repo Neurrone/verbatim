@@ -117,8 +117,10 @@ pub use verbatim_protocol::latency::{LatencyRecord, LatencyStage, LatencyStageKi
 /// Version 11 adds [`Request::ReloadRules`].
 /// Version 12 gives each entry of the focus's ancestry what a rule can name of
 /// it: its window's class and control id, and [`AncestryEntry::identity`].
-/// Version 13 gives each entry its [`AncestryEntry::description`] and what the rules
-/// changed of it, [`AncestryEntry::changed_by`]; names its API once, by
+/// Version 13 gives each entry its [`AncestryEntry::description`],
+/// [`AncestryEntry::level`] and position, its [`AncestryEntry::value`], which the focus
+/// alone had, and what the rules changed of it, [`AncestryEntry::changed_by`]; names its
+/// API once, by
 /// [`AncestryEntry::identity`], which tells an `IAccessible2` object from another of
 /// MSAA; and gives what one read answers of its window as one,
 /// [`AncestryEntry::window_read`].

@@ -83,17 +83,16 @@ for any other version.
   from Core's records. `verbatim-input`'s root docs describe the numbered input it can wait for.
 - **`DumpFocus`.** The committed focus with its ancestors, nearest first, each
   with the API Core read it through (`ControlIdentity`: UIA, MSAA, `IAccessible2`, or
-  Windows alone for a plain window). The focus alone has its value, in the
-  same JSON object as the fields every entry has; a client reads an
-  ancestor's with `DumpTree`. The role, name, states, description and value are raw:
-  what the application said, as a rule's match sees it. `changed_by` lists what the
+  Windows alone for a plain window). The focus and an ancestor have the same
+  fields. The role, name, value, states, description, level and position are raw:
+  what the application said, as a rule's match sees it. The level is `NotAsked` for an
+  ancestor, unless it was the focus as Core read it, since an ancestor's level is not
+  spoken. `changed_by` lists what the
   rules of extensions changed of the control, in the order applied: the module, the
   rule, the property and what the rule made of it. They are made
   after what Verbatim itself does for that kind of control, which the report does not
-  tell. What the application had said is the property's own field;
-  the change itself carries it for a value, a level and a position, which not every
-  entry has a field for. Each entry also has what a rule
-  can tell it apart by: in `window_read`, the class of its nearest window, as Windows
+  tell. What the application had said is the property's own field alone. Each entry
+  also has what a rule can tell it apart by: in `window_read`, the class of its nearest window, as Windows
   gives it and as the rules in force when Core read the control have it, with that
   window's control id; and in `identity`, by its API,
   UI Automation's automation id, class name, framework and control type (its

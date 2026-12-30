@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use verbatim_control_protocol::{
     AncestryEntry, AskedOf, AskedRequest, ChangedBy, CommittedFocus, ControlIdentity, EntryWindow,
-    HeldIds, LevelSaid, Outstanding, PropertyChange, TextMade, WindowClass,
+    HeldIds, LevelRead, Outstanding, PropertyChange, TextMade, WindowClass,
 };
 use verbatim_model::class::Class;
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -432,33 +432,32 @@ fn the_focus_report_reads_the_committed_focus() {
         panic!("a live focus, the first commit");
     };
     assert_eq!(
-        ancestry.focus.entry.window,
+        ancestry.focus.window,
         verbatim_protocol::peer::fixtures::window(1).handle
     );
     assert_eq!(ancestry.ancestors, []);
 }
 
-/// The report gives the focus's value beside what it gives of each
-/// ancestor, which has none, and the API each was read through: here the
-/// listener's, UI Automation's.
+/// The report gives the value of the focus and of an ancestor, and the API each was read
+/// through: here the listener's, UI Automation's.
 #[test]
-fn the_focus_report_gives_the_focuss_value() {
+fn the_focus_report_gives_each_entrys_value() {
     let name = |number: u64| has(PropertyId::Name, PropertyValue::Text(format!("c{number}")));
-    let value = has(PropertyId::Value, PropertyValue::Text("on".to_owned()));
-    let focus = identified(1, 1, answers::<FocusedRead>([name(1), value]));
-    let ancestor = identified(2, 1, answers::<FocusedRead>([name(2)]));
+    let value = |text: &str| has(PropertyId::Value, PropertyValue::Text(text.to_owned()));
+    let focus = identified(1, 1, answers::<FocusedRead>([name(1), value("on")]));
+    let ancestor = identified(2, 1, answers::<FocusedRead>([name(2), value("off")]));
     let (rig, _) = super::behaviours::commits_ancestry(focus, vec![ancestor], "c1 on");
     let CommittedFocus::Live { ancestry, .. } = rig.reducer.focus_report() else {
         panic!("a live focus");
     };
-    assert_eq!(ancestry.focus.value, Ok(Some("on".to_owned())));
-    let named = |entry: &AncestryEntry| (entry.name.clone(), entry.api());
-    assert_eq!(
-        named(&ancestry.focus.entry),
-        (Ok(Some("c1".to_owned())), NodeApi::Uia)
-    );
-    let ancestors: Vec<_> = ancestry.ancestors.iter().map(named).collect();
-    assert_eq!(ancestors, [(Ok(Some("c2".to_owned())), NodeApi::Uia)]);
+    let told = |entry: &AncestryEntry| (entry.name.clone(), entry.value.clone(), entry.api());
+    let entry = |name: &str, value: &str| {
+        let [name, value] = [name, value].map(|text| Ok(Some(text.to_owned())));
+        (name, value, NodeApi::Uia)
+    };
+    assert_eq!(told(&ancestry.focus), entry("c1", "on"));
+    let ancestors: Vec<_> = ancestry.ancestors.iter().map(told).collect();
+    assert_eq!(ancestors, [entry("c2", "off")]);
 }
 
 /// The report gives of the focus and of each ancestor what Core read of it and
@@ -528,8 +527,12 @@ fn the_focus_report_gives_each_field_of_each_entry() {
     let entry = |number: u64, window, role, state, identity| AncestryEntry {
         role: Ok(Some(role)),
         name: Ok(Some(format!("c{number}"))),
+        value: Ok(None),
         states: Ok(Some(StateSet::new().with(state))),
         description: Ok(Some("more".to_owned())),
+        level: LevelRead::Read(Ok(None)),
+        position_in_set: Ok(None),
+        set_size: Ok(None),
         changed_by: Vec::new(),
         window,
         served_by: ServedBy::Process(key),
@@ -547,18 +550,21 @@ fn the_focus_report_gives_each_field_of_each_entry() {
     let [id, class] = ["15", "TextBox"].map(|text| Ok(Some(text.to_owned())));
     let known = element(id, class, failed());
     assert_eq!(
-        ancestry.focus.entry,
+        *ancestry.focus,
         entry(1, window, Role::Button, State::Focused, known)
     );
     let window = WindowHandle::of::<5>();
     let unknown = element(failed(), failed(), Ok(None));
-    let ancestor = entry(2, window, Role::Pane, State::Focusable, unknown);
+    let ancestor = AncestryEntry {
+        level: LevelRead::NotAsked,
+        ..entry(2, window, Role::Pane, State::Focusable, unknown)
+    };
     assert_eq!(ancestry.ancestors, [ancestor]);
 }
 
 /// The report gives what each rule changed of the focus and of an ancestor, in the
-/// order applied, beside what the application said of it: what every entry tells stays
-/// raw, and a level not asked is told apart from one that is none or failed.
+/// order applied, and each property stays as the application said it; a level not asked
+/// is told apart from one that is none or failed.
 #[test]
 fn the_focus_report_gives_what_the_rules_changed() {
     let text = |text: &str| PropertyValue::Text(text.to_owned());
@@ -575,6 +581,8 @@ fn the_focus_report_gives_what_the_rules_changed() {
     let above = answers::<FocusedRead>([
         has(PropertyId::ClassName, text("Row")),
         has(PropertyId::Value, text("off")),
+        has(PropertyId::PositionInSet, PropertyValue::Count(3)),
+        has(PropertyId::SetSize, PropertyValue::Count(4)),
     ]);
     let rules = r#"
         applications = "any"
@@ -622,45 +630,36 @@ fn the_focus_report_gives_what_the_rules_changed() {
     let is = |text: &str| TextMade::Is(text.to_owned().try_into().expect("a text"));
     let said = |text: &str| Ok(Some(text.to_owned()));
     let focus = &ancestry.focus;
-    assert_eq!(focus.entry.name, said("c1"));
+    let numbers = |entry: &AncestryEntry| (entry.level, entry.position_in_set, entry.set_size);
+    assert_eq!(focus.name, said("c1"));
     assert_eq!(focus.value, said("on"));
-    assert_eq!(focus.entry.states, Ok(None));
+    assert_eq!(focus.states, Ok(None));
+    let failed = LevelRead::Read(Err(AppFailure::TimedOut));
+    assert_eq!(numbers(focus), (failed, Ok(Some(2)), Ok(Some(5))));
     let all = [
         PropertyChange::Name(is("&One")),
-        PropertyChange::Value {
-            said: said("on"),
-            made: TextMade::Cleared,
-        },
+        PropertyChange::Value(TextMade::Cleared),
         PropertyChange::Description(TextMade::Cleared),
         PropertyChange::Role(Role::Button),
         PropertyChange::State(State::Checked, Change::Add),
         PropertyChange::Presentation(Presentation::Content),
-        PropertyChange::Level {
-            said: LevelSaid::Read(Err(AppFailure::TimedOut)),
-            made: NonZeroU32::new(3).expect("a level"),
-        },
+        PropertyChange::Level(NonZeroU32::new(3).expect("a level")),
         PropertyChange::AnnouncedAsContainer(true),
-        PropertyChange::PositionCleared {
-            position_in_set: Ok(Some(2)),
-            set_size: Ok(Some(5)),
-        },
+        PropertyChange::PositionCleared,
     ];
     let tidied = PropertyChange::Name(TextMade::Tidied(Transform::StripAmpersand));
     let mut told: Vec<_> = all.map(|change| changed("all", change)).into();
     told.push(changed("tidied", tidied));
-    assert_eq!(focus.entry.changed_by, told);
+    assert_eq!(focus.changed_by, told);
     let [entered] = &ancestry.ancestors[..] else {
         panic!("one ancestor");
     };
+    assert_eq!(entered.value, said("off"));
+    let not_asked = LevelRead::NotAsked;
+    assert_eq!(numbers(entered), (not_asked, Ok(Some(3)), Ok(Some(4))));
     let row = [
-        PropertyChange::Value {
-            said: said("off"),
-            made: is("new"),
-        },
-        PropertyChange::Level {
-            said: LevelSaid::NotAsked,
-            made: NonZeroU32::new(4).expect("a level"),
-        },
+        PropertyChange::Value(is("new")),
+        PropertyChange::Level(NonZeroU32::new(4).expect("a level")),
     ];
     assert_eq!(entered.changed_by, row.map(|change| changed("row", change)));
 }

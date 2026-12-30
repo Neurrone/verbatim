@@ -3,7 +3,7 @@
 
 use verbatim_control::protocol::{
     AncestryEntry, AskedOf, AskedRequest, ChangedBy, CommittedFocus, ControlIdentity, DumpEnd,
-    DumpedNode, EntryWindow, FieldRead, LevelSaid, Location, PropertyChange, QueueReport, TextMade,
+    DumpedNode, EntryWindow, FieldRead, LevelRead, Location, PropertyChange, QueueReport, TextMade,
     TreeDump, TreeNotDumped,
 };
 use verbatim_extension_rules::Fact;
@@ -27,56 +27,65 @@ pub(crate) fn focus_lines(focus: &CommittedFocus) -> Vec<String> {
         }
     };
     let head = format!("commit {commit}, {state}");
-    let focus = &ancestry.focus.entry;
+    let focus = &ancestry.focus;
     let mut lines = vec![head, format!("focus: {}", entry_text(focus))];
-    lines.extend(fact_lines(focus, Some(&ancestry.focus.value)));
+    lines.extend(fact_lines(focus));
     for entry in &ancestry.ancestors {
         lines.push(format!("ancestor: {}", entry_text(entry)));
-        lines.extend(fact_lines(entry, None));
+        lines.extend(fact_lines(entry));
     }
     lines
 }
 
 /// What a rule can name of `entry`, a fact a line, as the line of a rule's match
-/// that is true of it. One with nothing to match, or not read, is a comment that
-/// says so, so that all of them can be copied together. After a property, what the
+/// that is true of it. One that no match can name, or not read, is a comment that says
+/// so, so that all of them can be copied together. A property that the control does not
+/// have is left out; its window and API say what they lack. After a property, what the
 /// rules changed of it is a comment too; after the last, what they changed of one that
-/// has no line. `value` is the focus's alone.
-fn fact_lines(entry: &AncestryEntry, value: Option<&FieldRead<String>>) -> Vec<String> {
+/// no application says.
+fn fact_lines(entry: &AncestryEntry) -> Vec<String> {
     let text = |fact: Fact, read: &FieldRead<String>| {
         fact_line(fact, read, |text| format!(" = {}", quoted(text)))
     };
     let changes = entry.changed_by.iter();
-    let mut changes: Vec<_> = changes.map(|each| change_line(entry, each)).collect();
+    let mut changes: Vec<_> = changes.map(change_line).collect();
     let mut lines = Vec::new();
-    let mut property = |fact: Fact, line: String| {
-        lines.push(line);
-        let of_it = changes.extract_if(.., |(property, _)| *property == fact.name());
+    let mut property = |name: &str, line: Option<String>| {
+        lines.extend(line);
+        let of_it = changes.extract_if(.., |(property, _)| *property == name);
         lines.extend(of_it.map(|(_, line)| line));
     };
-    let role = fact_line(Fact::Role, &entry.role, |role| {
-        format!(" = {}", quoted(&role.name()))
+    let role = (entry.role != Ok(None)).then(|| {
+        fact_line(Fact::Role, &entry.role, |role| {
+            format!(" = {}", quoted(&role.name()))
+        })
     });
-    property(Fact::Role, role);
-    let name = Fact::Text(Text::Name);
-    property(name, text(name, &entry.name));
-    if let Some(value) = value {
-        let fact = Fact::Text(Text::Value);
-        property(fact, text(fact, value));
-    }
+    property(Fact::Role.name(), role);
+    let said = |of: Text, read: &FieldRead<String>| {
+        let fact = Fact::Text(of);
+        (fact.name(), (*read != Ok(None)).then(|| text(fact, read)))
+    };
+    let (name, line) = said(Text::Name, &entry.name);
+    property(name, line);
+    let (name, line) = said(Text::Value, &entry.value);
+    property(name, line);
     let states = entry
         .states
         .map(|states| states.filter(|it| *it != StateSet::new()));
-    let states = fact_line(Fact::States, &states, |states| {
-        let names: Vec<_> = states.iter().map(|state| quoted(&state.name())).collect();
-        match &names[..] {
-            [one] => format!(" = {one}"),
-            all => format!(".all-of = [{}]", all.join(", ")),
-        }
+    let states = (states != Ok(None)).then(|| {
+        fact_line(Fact::States, &states, |states| {
+            let names: Vec<_> = states.iter().map(|state| quoted(&state.name())).collect();
+            match &names[..] {
+                [one] => format!(" = {one}"),
+                all => format!(".all-of = [{}]", all.join(", ")),
+            }
+        })
     });
-    property(Fact::States, states);
-    let description = Fact::Text(Text::Description);
-    property(description, text(description, &entry.description));
+    property(Fact::States.name(), states);
+    let (name, line) = said(Text::Description, &entry.description);
+    property(name, line);
+    property(LEVEL, level_line(entry.level));
+    property(POSITION, position_line(entry));
     lines.extend(changes.into_iter().map(|(_, line)| line));
     let window = |fact: Fact, told: fn(&EntryWindow) -> Option<String>| {
         let read = (entry.window_read.as_ref()).map(|window| window.as_ref().and_then(told));
@@ -129,73 +138,62 @@ const fn added(change: Change) -> &'static str {
     }
 }
 
-/// The property that a rule changed of `entry`, by its name in a rule file, and the line
-/// that says what the rule made of it, which rule that was, and what the application had
-/// said, where it says such a thing.
-fn change_line(entry: &AncestryEntry, changed: &ChangedBy) -> (&'static str, String) {
-    let text = |read: &FieldRead<String>| said(read, |text| quoted(text));
-    let states = |states: &StateSet| {
-        let names: Vec<_> = states.iter().map(State::name).collect();
-        if names.is_empty() {
-            "none".to_owned()
-        } else {
-            names.join(", ")
-        }
-    };
-    let number = |read: &FieldRead<u32>| said(read, u32::to_string);
+/// The property that a rule changed, by its name in a rule file, and the line that says
+/// what the rule made of it and which rule that was.
+fn change_line(changed: &ChangedBy) -> (&'static str, String) {
     let set = |to: &dyn std::fmt::Display| format!("{to}, set");
     let made = |made: &TextMade| match made {
         TextMade::Is(text) => set(&quoted(text.as_str())),
         TextMade::Cleared => "cleared".to_owned(),
         TextMade::Tidied(how) => format!("{}, applied", how.name()),
     };
-    let (property, did, raw) = match &changed.change {
-        PropertyChange::Name(to) => ("name", made(to), Some(text(&entry.name))),
-        PropertyChange::Description(to) => {
-            ("description", made(to), Some(text(&entry.description)))
-        }
-        PropertyChange::Value { said, made: to } => ("value", made(to), Some(text(said))),
-        PropertyChange::Role(to) => {
-            let raw = said(&entry.role, |role| role.name());
-            ("role", set(&to.name()), Some(raw))
-        }
+    let (property, did) = match &changed.change {
+        PropertyChange::Name(to) => ("name", made(to)),
+        PropertyChange::Description(to) => ("description", made(to)),
+        PropertyChange::Value(to) => ("value", made(to)),
+        PropertyChange::Role(to) => ("role", set(&to.name())),
         PropertyChange::State(state, change) => {
-            let did = format!("{}, {}", state.name(), added(*change));
-            ("states", did, Some(said(&entry.states, states)))
+            ("states", format!("{}, {}", state.name(), added(*change)))
         }
         PropertyChange::Behaviour(behaviour, change) => {
             let did = format!("{}, {}", behaviour.name(), added(*change));
-            ("behaviours", did, None)
+            ("behaviours", did)
         }
-        PropertyChange::Level { said, made } => {
-            let raw = match said {
-                LevelSaid::NotAsked => "not asked of an ancestor".to_owned(),
-                LevelSaid::Read(read) => number(read),
-            };
-            ("level", set(made), Some(raw))
-        }
-        PropertyChange::PositionCleared {
-            position_in_set,
-            set_size,
-        } => {
-            let raw = format!("{} of {}", number(position_in_set), number(set_size));
-            ("position", "cleared".to_owned(), Some(raw))
-        }
-        PropertyChange::Presentation(to) => ("presentation", set(&to.name()), None),
-        PropertyChange::AnnouncedAsContainer(to) => ("announced-as-container", set(to), None),
+        PropertyChange::Level(to) => (LEVEL, set(to)),
+        PropertyChange::PositionCleared => (POSITION, "cleared".to_owned()),
+        PropertyChange::Presentation(to) => ("presentation", set(&to.name())),
+        PropertyChange::AnnouncedAsContainer(to) => ("announced-as-container", set(to)),
     };
     let (module, rule) = (changed.module.as_str(), changed.rule.as_str());
-    let raw = raw.map_or_else(String::new, |raw| format!(", raw: {raw}"));
-    (
-        property,
-        format!("# {property}: {did} by {module}/{rule}{raw}"),
-    )
+    (property, format!("# {property}: {did} by {module}/{rule}"))
 }
 
-/// What a read answered, in the words of a line about a change.
-fn said<T>(read: &FieldRead<T>, written: impl FnOnce(&T) -> String) -> String {
+/// A level and a position, by their names in a rule's action. No match names them.
+const LEVEL: &str = "level";
+const POSITION: &str = "position";
+
+/// The line of a control's level, if it has one.
+fn level_line(level: LevelRead) -> Option<String> {
+    let said = match level {
+        LevelRead::NotAsked => "not asked".to_owned(),
+        LevelRead::Read(Ok(None)) => return None,
+        LevelRead::Read(read) => number(read),
+    };
+    Some(format!("# {LEVEL}: {said}"))
+}
+
+/// The line of a control's position, "2 of 5", if it has either number.
+fn position_line(entry: &AncestryEntry) -> Option<String> {
+    match (entry.position_in_set, entry.set_size) {
+        (Ok(None), Ok(None)) => None,
+        (at, of) => Some(format!("# {POSITION}: {} of {}", number(at), number(of))),
+    }
+}
+
+/// What the read of a number answered.
+fn number(read: FieldRead<u32>) -> String {
     match read {
-        Ok(Some(value)) => written(value),
+        Ok(Some(number)) => number.to_string(),
         Ok(None) => "none".to_owned(),
         Err(why) => format!("not read, {why:?}"),
     }
@@ -428,7 +426,7 @@ fn read_text(read: &FieldRead<String>, what: &str) -> String {
 #[cfg(test)]
 mod tests {
     use verbatim_control::protocol::{
-        DumpedProperties, FocusAncestry, FocusEntry, HeldIds, PendingEntry, WaitsAt, WindowClass,
+        DumpedProperties, FocusAncestry, HeldIds, PendingEntry, WaitsAt, WindowClass,
     };
     use verbatim_extension_rules::{Supported, load};
     use verbatim_model::property::Attributes;
@@ -465,10 +463,14 @@ mod tests {
         AncestryEntry {
             role: Ok(Some(Role::Button)),
             name: Ok(Some(name.to_owned())),
+            value: Ok(None),
             states: Ok(Some(
                 StateSet::new().with(State::Focused).with(State::Focusable),
             )),
             description: Ok(None),
+            level: LevelRead::Read(Ok(None)),
+            position_in_set: Ok(None),
+            set_size: Ok(None),
             changed_by: Vec::new(),
             window: WindowHandle::of::<9>(),
             served_by: ServedBy::Process(ProcessKey::Run(RUN)),
@@ -485,13 +487,18 @@ mod tests {
     }
 
     /// The lines of an entry are those of a rule's match, whatever its texts
-    /// hold. A fact with none, or whose read failed, is a comment that says which.
+    /// hold. A property with none has no line; one whose read failed or that was not asked,
+    /// and a fact of its window or API with none, is a comment that says which.
     #[test]
     fn each_entry_prints_the_lines_of_a_rules_match() {
         assert_eq!(focus_lines(&CommittedFocus::None), ["no focus committed"]);
         let ancestry = FocusAncestry {
-            focus: Box::new(FocusEntry {
-                entry: entry(
+            focus: Box::new(AncestryEntry {
+                value: Err(AppFailure::TimedOut),
+                level: LevelRead::Read(Err(AppFailure::Unreadable)),
+                position_in_set: Ok(Some(2)),
+                set_size: Err(AppFailure::TimedOut),
+                ..entry(
                     "a \"b\"\nc:\\d\u{7f}",
                     ControlIdentity::Uia {
                         automation_id: Ok(Some(String::new())),
@@ -499,24 +506,28 @@ mod tests {
                         framework: Ok(None),
                         control_type: Ok(Some(50_004)),
                     },
-                ),
-                value: Err(AppFailure::TimedOut),
+                )
             }),
-            ancestors: vec![entry(
-                "doc",
-                ControlIdentity::Ia2 {
-                    attributes: Ok(Some(Attributes(
-                        [
-                            ("a b".to_owned(), Attribute::Text("c".to_owned())),
-                            (
-                                "formula".to_owned(),
-                                Attribute::Parts([("d".to_owned(), "e".to_owned())].into()),
-                            ),
-                        ]
-                        .into(),
-                    ))),
-                },
-            )],
+            ancestors: vec![AncestryEntry {
+                value: Ok(Some("v".to_owned())),
+                level: LevelRead::NotAsked,
+                set_size: Ok(Some(5)),
+                ..entry(
+                    "doc",
+                    ControlIdentity::Ia2 {
+                        attributes: Ok(Some(Attributes(
+                            [
+                                ("a b".to_owned(), Attribute::Text("c".to_owned())),
+                                (
+                                    "formula".to_owned(),
+                                    Attribute::Parts([("d".to_owned(), "e".to_owned())].into()),
+                                ),
+                            ]
+                            .into(),
+                        ))),
+                    },
+                )
+            }],
         };
         let program = "window 9 of program pid 40 created at 133000000000000001 (explorer)";
         let lines = focus_lines(&CommittedFocus::Detached {
@@ -528,7 +539,8 @@ mod tests {
             r#"name = "a \"b\"\u000Ac:\\d\u007F""#,
             "# value: not read, TimedOut",
             r#"states.all-of = ["focused", "focusable"]"#,
-            "# description: none",
+            "# level: not read, Unreadable",
+            "# position: 2 of not read, TimedOut",
             r#"window-class = "Edit""#,
             r#"raw-window-class = "TEdit""#,
             "window-control-id = -3",
@@ -540,8 +552,10 @@ mod tests {
         let ancestor = [
             r#"role = "button""#,
             r#"name = "doc""#,
+            r#"value = "v""#,
             r#"states.all-of = ["focused", "focusable"]"#,
-            "# description: none",
+            "# level: not asked",
+            "# position: none of 5",
             r#"window-class = "Edit""#,
             r#"raw-window-class = "TEdit""#,
             "window-control-id = -3",
@@ -565,8 +579,8 @@ mod tests {
     }
 
     /// What the rules changed is said after the property it is of, in the order applied,
-    /// or after them all for one that has no line; each says the rule and what the
-    /// application had said.
+    /// whether or not the control had it, or after them all for one that no application
+    /// says; each says the rule, and what the application had said is said once.
     #[test]
     fn what_a_rule_changed_is_said_after_its_property() {
         let by = |rule: &str, change| ChangedBy {
@@ -575,14 +589,11 @@ mod tests {
             change,
         };
         let is = |text: &str| TextMade::Is(text.to_owned().try_into().expect("a text"));
-        let value = || Ok(Some("5".to_owned()));
-        let level = |said| PropertyChange::Level {
-            said,
-            made: std::num::NonZeroU32::new(3).expect("a level"),
-        };
+        let level = PropertyChange::Level(std::num::NonZeroU32::new(3).expect("a level"));
         let mut focus = entry("&a", ControlIdentity::Msaa);
+        focus.value = Ok(Some("5".to_owned()));
         focus.changed_by = vec![
-            by("one", level(LevelSaid::Read(Ok(None)))),
+            by("one", level.clone()),
             by("one", PropertyChange::Name(is("&b"))),
             by("one", PropertyChange::Description(is("c"))),
             by("one", PropertyChange::Role(Role::EditableText)),
@@ -591,13 +602,7 @@ mod tests {
                 PropertyChange::Behaviour(Behaviour::EditableText, Change::Add),
             ),
             by("one", PropertyChange::State(State::Focused, Change::Remove)),
-            by(
-                "one",
-                PropertyChange::Value {
-                    said: value(),
-                    made: TextMade::Cleared,
-                },
-            ),
+            by("one", PropertyChange::Value(TextMade::Cleared)),
             by(
                 "two",
                 PropertyChange::Name(TextMade::Tidied(Transform::StripAmpersand)),
@@ -606,33 +611,21 @@ mod tests {
         ];
         let mut above = entry("d", ControlIdentity::Window);
         above.role = Err(AppFailure::TimedOut);
+        above.level = LevelRead::NotAsked;
+        above.position_in_set = Ok(Some(2));
+        above.set_size = Ok(Some(5));
         above.changed_by = vec![
-            by(
-                "one",
-                PropertyChange::Value {
-                    said: value(),
-                    made: is("6"),
-                },
-            ),
+            by("one", PropertyChange::Value(is("6"))),
             by("one", PropertyChange::Role(Role::Button)),
             by("one", PropertyChange::Presentation(Presentation::Layout)),
-            by("one", level(LevelSaid::NotAsked)),
+            by("one", level),
             by("one", PropertyChange::AnnouncedAsContainer(false)),
-            by(
-                "one",
-                PropertyChange::PositionCleared {
-                    position_in_set: Ok(Some(2)),
-                    set_size: Ok(Some(5)),
-                },
-            ),
+            by("one", PropertyChange::PositionCleared),
         ];
         let focus = focus_lines(&CommittedFocus::Live {
             commit: 3,
             ancestry: FocusAncestry {
-                focus: Box::new(FocusEntry {
-                    entry: focus,
-                    value: value(),
-                }),
+                focus: Box::new(focus),
                 ancestors: vec![above],
             },
         });
@@ -641,18 +634,17 @@ mod tests {
             "commit 3, live",
             &format!("focus: MSAA, {program}"),
             r#"role = "button""#,
-            r"# role: editable-text, set by notepad/one, raw: button",
+            "# role: editable-text, set by notepad/one",
             r#"name = "&a""#,
-            r#"# name: "&b", set by notepad/one, raw: "&a""#,
-            r#"# name: strip-ampersand, applied by notepad/two, raw: "&a""#,
+            r#"# name: "&b", set by notepad/one"#,
+            "# name: strip-ampersand, applied by notepad/two",
             r#"value = "5""#,
-            r#"# value: cleared by notepad/one, raw: "5""#,
+            "# value: cleared by notepad/one",
             r#"states.all-of = ["focused", "focusable"]"#,
-            "# states: focused, removed by notepad/one, raw: focused, focusable",
-            "# states: checked, added by notepad/two, raw: focused, focusable",
-            "# description: none",
-            r#"# description: "c", set by notepad/one, raw: none"#,
-            "# level: 3, set by notepad/one, raw: none",
+            "# states: focused, removed by notepad/one",
+            "# states: checked, added by notepad/two",
+            r#"# description: "c", set by notepad/one"#,
+            "# level: 3, set by notepad/one",
             "# behaviours: editable-text, added by notepad/one",
             r#"window-class = "Edit""#,
             r#"raw-window-class = "TEdit""#,
@@ -660,15 +652,16 @@ mod tests {
             "# attributes: none",
             &format!("ancestor: window, {program}"),
             "# role: not read, TimedOut",
-            "# role: button, set by notepad/one, raw: not read, TimedOut",
+            "# role: button, set by notepad/one",
             r#"name = "d""#,
+            r#"# value: "6", set by notepad/one"#,
             r#"states.all-of = ["focused", "focusable"]"#,
-            "# description: none",
-            r#"# value: "6", set by notepad/one, raw: "5""#,
+            "# level: not asked",
+            "# level: 3, set by notepad/one",
+            "# position: 2 of 5",
+            "# position: cleared by notepad/one",
             "# presentation: layout, set by notepad/one",
-            "# level: 3, set by notepad/one, raw: not asked of an ancestor",
             "# announced-as-container: false, set by notepad/one",
-            "# position: cleared by notepad/one, raw: 2 of 5",
             r#"window-class = "Edit""#,
             r#"raw-window-class = "TEdit""#,
             "window-control-id = -3",

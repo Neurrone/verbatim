@@ -145,15 +145,14 @@ impl RuledControl {
     }
 
     /// What the rules changed of it, in the order applied, its behaviours first, as a
-    /// report tells it: each
-    /// change beside what the application said, which its read alone holds.
+    /// report tells it.
     pub(crate) fn changed_by(&self) -> Vec<protocol::ChangedBy> {
         let given = self.given.iter().map(|each| {
             let Given((behaviour, change)) = each.makes;
             each.told(protocol::PropertyChange::Behaviour(behaviour, change))
         });
         let corrected = self.corrections.0.iter();
-        let corrected = corrected.map(|each| each.told(each.makes.told_of(&self.control)));
+        let corrected = corrected.map(|each| each.told(each.makes.told()));
         given.chain(corrected).collect()
     }
 
@@ -267,27 +266,17 @@ impl Corrections {
 }
 
 impl Makes {
-    /// This change of `control`, as a report tells it.
-    fn told_of(&self, control: &Control) -> protocol::PropertyChange {
+    /// This change, as a report tells it.
+    fn told(&self) -> protocol::PropertyChange {
         use protocol::PropertyChange;
         match self {
             Self::Text(SpokenText::Name, made) => PropertyChange::Name(made.told()),
             Self::Text(SpokenText::Description, made) => PropertyChange::Description(made.told()),
-            Self::Text(SpokenText::Value, made) => PropertyChange::Value {
-                said: control.read.value().map(Option::<&_>::cloned),
-                made: made.told(),
-            },
+            Self::Text(SpokenText::Value, made) => PropertyChange::Value(made.told()),
             Self::Role(role) => PropertyChange::Role(*role),
             Self::State(state, change) => PropertyChange::State(*state, *change),
-            Self::Level(made) => PropertyChange::Level {
-                said: (control.placed.level_read())
-                    .map_or(protocol::LevelSaid::NotAsked, protocol::LevelSaid::Read),
-                made: *made,
-            },
-            Self::NoPosition => PropertyChange::PositionCleared {
-                position_in_set: control.read.position_in_set().map(Option::<&_>::copied),
-                set_size: control.read.set_size().map(Option::<&_>::copied),
-            },
+            Self::Level(level) => PropertyChange::Level(*level),
+            Self::NoPosition => PropertyChange::PositionCleared,
             Self::Presentation(is) => PropertyChange::Presentation(*is),
             Self::AnnouncedAsContainer(is) => PropertyChange::AnnouncedAsContainer(*is),
         }

@@ -443,7 +443,7 @@ impl Focus {
             return CommittedFocus::None;
         };
         let reported = FocusAncestry {
-            focus: ancestry::focus_report(&ancestry.focus.control),
+            focus: Box::new(ancestry::entry_report(&ancestry.focus.control)),
             ancestors: (ancestry.entries().skip(1))
                 .map(|entry| ancestry::entry_report(&entry.control))
                 .collect(),

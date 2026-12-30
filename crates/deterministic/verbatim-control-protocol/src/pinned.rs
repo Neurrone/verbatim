@@ -642,46 +642,51 @@ fn every_dumped_node_end_and_failure_is_pinned() {
     );
 }
 
-/// The focus's value is in the one JSON object its other fields are, and an
-/// ancestor has none.
+/// The focus and an ancestor have the same fields, each read, none, failed or, of a
+/// level, not asked.
 #[test]
 fn every_committed_focus_is_pinned() {
     let ancestry = || FocusAncestry {
-        focus: Box::new(FocusEntry {
-            entry: AncestryEntry {
-                role: Ok(Some(Role::Button)),
-                name: Ok(Some("OK".into())),
-                states: Ok(Some(StateSet::default())),
-                description: Ok(Some("more".into())),
-                changed_by: vec![ChangedBy {
-                    module: ModuleName::new("notepad").expect("a module's name"),
-                    rule: RuleId::new("is-edit".into()).expect("a rule's name"),
-                    change: PropertyChange::Role(Role::EditableText),
-                }],
-                window: WindowHandle::of::<3>(),
-                served_by: ServedBy::Process(ProcessKey::Run(run())),
-                app: AppName::of("notepad"),
-                window_read: Ok(Some(EntryWindow {
-                    class: Some(WindowClass {
-                        seen: "Edit".into(),
-                        real: "TEdit".into(),
-                    }),
-                    control_id: -3,
-                })),
-                identity: ControlIdentity::Uia {
-                    automation_id: Ok(Some("15".into())),
-                    class_name: Ok(Some(String::new())),
-                    framework: Err(AppFailure::TimedOut),
-                    control_type: Ok(Some(50_004)),
-                },
-            },
+        focus: Box::new(AncestryEntry {
+            role: Ok(Some(Role::Button)),
+            name: Ok(Some("OK".into())),
             value: Ok(Some("on".into())),
+            states: Ok(Some(StateSet::default())),
+            description: Ok(Some("more".into())),
+            level: LevelRead::Read(Ok(Some(2))),
+            position_in_set: Ok(Some(1)),
+            set_size: Ok(Some(5)),
+            changed_by: vec![ChangedBy {
+                module: ModuleName::new("notepad").expect("a module's name"),
+                rule: RuleId::new("is-edit".into()).expect("a rule's name"),
+                change: PropertyChange::Role(Role::EditableText),
+            }],
+            window: WindowHandle::of::<3>(),
+            served_by: ServedBy::Process(ProcessKey::Run(run())),
+            app: AppName::of("notepad"),
+            window_read: Ok(Some(EntryWindow {
+                class: Some(WindowClass {
+                    seen: "Edit".into(),
+                    real: "TEdit".into(),
+                }),
+                control_id: -3,
+            })),
+            identity: ControlIdentity::Uia {
+                automation_id: Ok(Some("15".into())),
+                class_name: Ok(Some(String::new())),
+                framework: Err(AppFailure::TimedOut),
+                control_type: Ok(Some(50_004)),
+            },
         }),
         ancestors: vec![AncestryEntry {
             role: Err(AppFailure::TimedOut),
             name: Ok(None),
+            value: Err(AppFailure::Unreadable),
             states: Ok(None),
             description: Err(AppFailure::Unreadable),
+            level: LevelRead::NotAsked,
+            position_in_set: Ok(None),
+            set_size: Err(AppFailure::TimedOut),
             changed_by: Vec::new(),
             window: WindowHandle::of::<2>(),
             served_by: ServedBy::Plain,
@@ -693,7 +698,7 @@ fn every_committed_focus_is_pinned() {
             identity: ControlIdentity::Window,
         }],
     };
-    let pinned_ancestry = r#"{"focus":{"role":{"Ok":"Button"},"name":{"Ok":"OK"},"states":{"Ok":0},"description":{"Ok":"more"},"changed_by":[{"module":"notepad","rule":"is-edit","change":{"Role":"EditableText"}}],"window":3,"served_by":{"Process":{"Run":{"pid":40,"created":133000000000000001}}},"app":{"Read":"notepad"},"window_read":{"Ok":{"class":{"seen":"Edit","real":"TEdit"},"control_id":-3}},"identity":{"Uia":{"automation_id":{"Ok":"15"},"class_name":{"Ok":""},"framework":{"Err":"TimedOut"},"control_type":{"Ok":50004}}},"value":{"Ok":"on"}},"ancestors":[{"role":{"Err":"TimedOut"},"name":{"Ok":null},"states":{"Ok":null},"description":{"Err":"Unreadable"},"changed_by":[],"window":2,"served_by":"Plain","app":"NotRead","window_read":{"Ok":{"class":null,"control_id":0}},"identity":"Window"}]}"#;
+    let pinned_ancestry = r#"{"focus":{"role":{"Ok":"Button"},"name":{"Ok":"OK"},"value":{"Ok":"on"},"states":{"Ok":0},"description":{"Ok":"more"},"level":{"Read":{"Ok":2}},"position_in_set":{"Ok":1},"set_size":{"Ok":5},"changed_by":[{"module":"notepad","rule":"is-edit","change":{"Role":"EditableText"}}],"window":3,"served_by":{"Process":{"Run":{"pid":40,"created":133000000000000001}}},"app":{"Read":"notepad"},"window_read":{"Ok":{"class":{"seen":"Edit","real":"TEdit"},"control_id":-3}},"identity":{"Uia":{"automation_id":{"Ok":"15"},"class_name":{"Ok":""},"framework":{"Err":"TimedOut"},"control_type":{"Ok":50004}}}},"ancestors":[{"role":{"Err":"TimedOut"},"name":{"Ok":null},"value":{"Err":"Unreadable"},"states":{"Ok":null},"description":{"Err":"Unreadable"},"level":"NotAsked","position_in_set":{"Ok":null},"set_size":{"Err":"TimedOut"},"changed_by":[],"window":2,"served_by":"Plain","app":"NotRead","window_read":{"Ok":{"class":null,"control_id":0}},"identity":"Window"}]}"#;
     pinned!(CommittedFocus:
         CommittedFocus::None => [CommittedFocus::None => r#""None""#],
         CommittedFocus::Live { .. } => [
@@ -731,8 +736,7 @@ fn every_committed_focus_is_pinned() {
     );
 }
 
-/// Each change that a rule can make, with what the application had said of a property
-/// that not every entry has a field for.
+/// Each change that a rule can make.
 #[test]
 fn every_change_of_a_rule_is_pinned() {
     let made = NonZeroU32::new(3).expect("a level");
@@ -743,9 +747,8 @@ fn every_change_of_a_rule_is_pinned() {
         PropertyChange::Description(_) => [
             PropertyChange::Description(TextMade::Cleared) => r#"{"Description":"Cleared"}"#,
         ],
-        PropertyChange::Value { .. } => [
-            PropertyChange::Value { said: Ok(Some("5".into())), made: TextMade::Cleared }
-                => r#"{"Value":{"said":{"Ok":"5"},"made":"Cleared"}}"#,
+        PropertyChange::Value(_) => [
+            PropertyChange::Value(TextMade::Cleared) => r#"{"Value":"Cleared"}"#,
         ],
         PropertyChange::Role(_) => [
             PropertyChange::Role(Role::Button) => r#"{"Role":"Button"}"#,
@@ -759,17 +762,11 @@ fn every_change_of_a_rule_is_pinned() {
             PropertyChange::Behaviour(Behaviour::Dialog, Change::Remove)
                 => r#"{"Behaviour":["Dialog","Remove"]}"#,
         ],
-        PropertyChange::Level { .. } => [
-            PropertyChange::Level { said: LevelSaid::NotAsked, made }
-                => r#"{"Level":{"said":"NotAsked","made":3}}"#,
-            PropertyChange::Level { said: LevelSaid::Read(Ok(None)), made }
-                => r#"{"Level":{"said":{"Read":{"Ok":null}},"made":3}}"#,
+        PropertyChange::Level(_) => [
+            PropertyChange::Level(made) => r#"{"Level":3}"#,
         ],
-        PropertyChange::PositionCleared { .. } => [
-            PropertyChange::PositionCleared {
-                position_in_set: Ok(Some(2)),
-                set_size: Err(AppFailure::TimedOut),
-            } => r#"{"PositionCleared":{"position_in_set":{"Ok":2},"set_size":{"Err":"TimedOut"}}}"#,
+        PropertyChange::PositionCleared => [
+            PropertyChange::PositionCleared => r#""PositionCleared""#,
         ],
         PropertyChange::Presentation(_) => [
             PropertyChange::Presentation(Presentation::Layout) => r#"{"Presentation":"Layout"}"#,

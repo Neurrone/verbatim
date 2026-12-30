@@ -425,7 +425,7 @@ fn a_tree_dump_walks_an_msaa_focus_window_through_msaa() {
     let CommittedFocus::Live { ancestry, .. } = rig.reducer.focus_report() else {
         panic!("a live focus");
     };
-    assert_eq!(ancestry.focus.entry.api(), NodeApi::Msaa);
+    assert_eq!(ancestry.focus.api(), NodeApi::Msaa);
     let (input, replies) = dump_tree(false);
     assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
     let descended_from = rig.descended.as_deref().expect("a walk");

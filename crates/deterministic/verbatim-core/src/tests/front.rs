@@ -394,7 +394,7 @@ fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
                 CommittedFocus::Detached { ancestry, .. } => ("detached", ancestry),
                 CommittedFocus::None => panic!("{state}"),
             };
-            let window = ancestry.focus.entry.window.get();
+            let window = ancestry.focus.window.get();
             assert_eq!((reported, window), (state, 3));
             assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
             rig.goes_to(&[front]);

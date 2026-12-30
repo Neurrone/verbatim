@@ -94,14 +94,6 @@ pub(crate) struct AncestryEntry {
     pub(super) met_again: bool,
 }
 
-/// What was read of the focus, as a report tells it.
-pub(super) fn focus_report(focus: &RuledControl) -> Box<protocol::FocusEntry> {
-    Box::new(protocol::FocusEntry {
-        entry: entry_report(focus),
-        value: focus.read.value().map(Option::<&_>::cloned),
-    })
-}
-
 /// What was read of one control of the ancestry, as a report tells it, a failed
 /// read apart from none, and what the rules changed of it. Its program's name is as of the commit.
 pub(super) fn entry_report(entry: &RuledControl) -> protocol::AncestryEntry {
@@ -118,8 +110,13 @@ pub(super) fn entry_report(entry: &RuledControl) -> protocol::AncestryEntry {
     protocol::AncestryEntry {
         role: entry.read.role().map(Option::<&_>::copied),
         name: entry.read.name().map(Option::<&_>::cloned),
+        value: entry.read.value().map(Option::<&_>::cloned),
         states: entry.read.states().map(Option::<&_>::copied),
         description: entry.read.description().map(Option::<&_>::cloned),
+        level: (entry.placed.level_read())
+            .map_or(protocol::LevelRead::NotAsked, protocol::LevelRead::Read),
+        position_in_set: entry.read.position_in_set().map(Option::<&_>::copied),
+        set_size: entry.read.set_size().map(Option::<&_>::copied),
         changed_by: entry.changed_by(),
         window: entry.window().handle,
         served_by: entry.window().process,

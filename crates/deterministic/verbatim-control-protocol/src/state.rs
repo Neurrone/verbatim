@@ -40,39 +40,35 @@ pub enum CommittedFocus {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FocusAncestry {
     /// The focus, boxed for its size beside the other replies'.
-    pub focus: Box<FocusEntry>,
+    pub focus: Box<AncestryEntry>,
     /// Its ancestors, nearest first, as Core holds them.
     pub ancestors: Vec<AncestryEntry>,
 }
 
-/// What Core read of the focus, its value beside the fields every entry
-/// has, in one JSON object.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct FocusEntry {
-    /// What every entry of the ancestry has.
-    #[serde(flatten)]
-    pub entry: AncestryEntry,
-    /// Its value's read, raw as [`AncestryEntry::name`] is.
-    pub value: FieldRead<String>,
-}
-
-/// What Core read of one control of the focus ancestry. An ancestor is
-/// reported without its value, which
-/// [`Request::DumpTree`](super::Request::DumpTree) reads.
+/// What Core read of one control of the focus ancestry.
 ///
-/// Its role, name, states and description are raw, as the application said them and as
-/// a rule's match sees them. What it is spoken as is those with what Verbatim does for
-/// its kind of control, which no report tells, and then `changed_by`.
+/// Its properties, `role` to `set_size`, are raw, as the application said them and as a
+/// rule's match sees them, but for a value that Core leaves out, an item of File
+/// Explorer's, which is none here. What it is spoken as is those with what Verbatim does
+/// for its kind of control, which no report tells, and then `changed_by`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AncestryEntry {
     /// Its role's read, raw.
     pub role: FieldRead<Role>,
     /// Its name's read, raw.
     pub name: FieldRead<String>,
+    /// Its value's read, raw.
+    pub value: FieldRead<String>,
     /// Its states' read, raw.
     pub states: FieldRead<StateSet>,
-    /// Its description's read, raw, which Core makes with the others of every entry.
+    /// Its description's read, raw.
     pub description: FieldRead<String>,
+    /// Its level's read, raw, where Core asked it.
+    pub level: LevelRead,
+    /// The read of its place among its siblings, raw.
+    pub position_in_set: FieldRead<u32>,
+    /// The read of how many its siblings are with it, raw.
+    pub set_size: FieldRead<u32>,
     /// What the rules of extensions changed of it, in the order applied: a later one
     /// changes what an earlier one left. Empty for a control that none changed.
     pub changed_by: Vec<ChangedBy>,
@@ -113,8 +109,7 @@ pub struct ChangedBy {
 }
 
 /// A property that a rule changed, and what the rule made of it. What the
-/// application had said is the entry's own field of that name, or, of a property that
-/// not every entry has a field for, is `said` here. Of a presentation, of a
+/// application had said is the entry's own field of that name. Of a presentation, of a
 /// behaviour, and of whether a control is announced as a container, an application says
 /// nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,13 +119,7 @@ pub enum PropertyChange {
     /// Its description.
     Description(TextMade),
     /// Its value.
-    Value {
-        /// What the application had said: of the focus, its
-        /// [`value`](FocusEntry::value).
-        said: FieldRead<String>,
-        /// What the rule made of it.
-        made: TextMade,
-    },
+    Value(TextMade),
     /// Its role, to this one.
     Role(Role),
     /// This one of its states, added or taken away.
@@ -138,20 +127,10 @@ pub enum PropertyChange {
     /// This one of its behaviours, added or taken away. Which it has besides, an entry
     /// does not say.
     Behaviour(Behaviour, Change),
-    /// Its level.
-    Level {
-        /// What the application had said.
-        said: LevelSaid,
-        /// What the rule made of it.
-        made: NonZeroU32,
-    },
+    /// Its level, to this one.
+    Level(NonZeroU32),
     /// Its position, "2 of 5", which the rule left out.
-    PositionCleared {
-        /// Its place, as the application had said it.
-        position_in_set: FieldRead<u32>,
-        /// Of how many, as the application had said it.
-        set_size: FieldRead<u32>,
-    },
+    PositionCleared,
     /// What it is there for, to this.
     Presentation(Presentation),
     /// Whether it is announced as the focus enters it, to this.
@@ -169,10 +148,12 @@ pub enum TextMade {
     Tidied(Transform),
 }
 
-/// What the application said of a control's level.
+/// The read of a control's level, the one property of a report that Core does not ask of
+/// every control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum LevelSaid {
-    /// Core does not ask it of an ancestor, whose level is not spoken.
+pub enum LevelRead {
+    /// Core does not ask it of an ancestor, whose level is not spoken. One that was the
+    /// focus as Core read it has its read, and so has every focus.
     NotAsked,
     /// Its read.
     Read(FieldRead<u32>),
@@ -232,8 +213,12 @@ impl PartialEq for AncestryEntry {
         let Self {
             role,
             name,
+            value,
             states,
             description,
+            level,
+            position_in_set,
+            set_size,
             changed_by,
             window,
             served_by,
@@ -243,8 +228,12 @@ impl PartialEq for AncestryEntry {
         } = self;
         *role == other.role
             && *name == other.name
+            && *value == other.value
             && *states == other.states
             && *description == other.description
+            && *level == other.level
+            && *position_in_set == other.position_in_set
+            && *set_size == other.set_size
             && *changed_by == other.changed_by
             && *window == other.window
             && says_the_same(*served_by, other.served_by)

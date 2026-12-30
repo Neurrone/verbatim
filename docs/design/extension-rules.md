@@ -100,7 +100,7 @@ A file has no key for its kind. Whether global modules need one, or `application
 - **One limit, when a rule is judged:** it looks at up to 1,000 other controls (Dickson, 2026-12-25), those its paths, its counts and its action lead to, together. A rule that would need more does nothing, whatever `not` is around it. The log is to name the rule and the control, which it does not yet. Nothing is counted or refused at load: `child.child.role` is a valid rule. `child` ends at the first that matches. NVDA has no limit.
 - A step that fails while the control itself answers finds no relative, as in NVDA.
 
-**A matcher sees raw values,** as the application gave them, never what another rule made of them. So an author must not copy the role Verbatim speaks. The focus report shows both: "role: edit, set by notepad/goto-line-is-edit, raw: dialog". The exceptions are `window-class`, `parent-window-class` and `top-level-window-class`, which are seen after `read-class-as` ("Wrapped class names").
+**A matcher sees raw values,** as the application gave them, never what another rule made of them. So an author must not copy the role Verbatim speaks. The focus report shows both, each on its line: `role = "dialog"`, then `# role: editable-text, set by notepad/goto-line-is-edit`. The exceptions are `window-class`, `parent-window-class` and `top-level-window-class`, which are seen after `read-class-as` ("Wrapped class names").
 
 ## Missing, empty and unreadable
 
