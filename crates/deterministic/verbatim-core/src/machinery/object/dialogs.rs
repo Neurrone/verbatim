@@ -131,7 +131,7 @@ pub(super) async fn text(cx: &mut Cx, dialog: &Undescribed) -> Result<Option<Str
 /// What came of reading the text of a dialog in the focus ancestry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::machinery) enum Described {
-    /// The entry is no dialog, or one with a description of its own: nothing
+    /// The entry is no dialog, or one with a description of its own or a rule's: nothing
     /// was asked.
     NothingToRead,
     /// The text was asked for: what the entry is presented as with it, or
@@ -144,8 +144,8 @@ pub(in crate::machinery) enum Described {
 }
 
 /// What the ancestry entry `on` is presented as, its text read now and written
-/// in the focus's record, when it is a dialog with no description of its own.
-/// Why a text could not be read is logged, and the dialog is said without it.
+/// in the focus's record, when it is a dialog with no description of its own
+/// or a rule's. Why a text could not be read is logged, and the dialog is said without it.
 pub(in crate::machinery) async fn described(cx: &mut Cx, on: &On) -> Described {
     let Some(at) = on.ancestry_entry() else {
         return Described::NothingToRead;

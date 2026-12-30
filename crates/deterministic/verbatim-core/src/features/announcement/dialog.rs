@@ -72,8 +72,9 @@ pub struct Ruled {
 
 impl Ruled {
     /// One said with `role`, whose behaviours these are; `None` where its role was not
-    /// read as it was committed, by which its behaviours were chosen too, so that the walk's
-    /// own read of it, which is newer, counts.
+    /// read as it was committed and no rule gave it one, so that the walk's own read of it,
+    /// which is newer, counts. A dialog by its window's class, or by a rule that asks for no
+    /// role, is then not known for one.
     #[must_use]
     pub fn of(role: Option<Role>, behaviours: Behaviours) -> Option<Self> {
         role.map(|role| Self {
@@ -434,7 +435,8 @@ fn gives_text(role: Option<Role>, states: StateSet) -> bool {
 
 /// Whether NVDA makes a container of `role`, read through `api`, a
 /// `Dialog`, by the behaviours its role chooses. One that is a `Dialog` by its window's
-/// class matters only with the focus in it, and is then an ancestor of the focus ([`Ruled`]).
+/// class matters only with the focus in it, and is then an ancestor of the focus, which Core
+/// judges by what it holds of it ([`Ruled::of`]).
 fn is_dialog(role: Option<Role>, api: NodeApi) -> bool {
     let read = ClassRead::of_role(api, role);
     behaviours::of(&read).has(Is::Dialog)
