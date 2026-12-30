@@ -105,7 +105,9 @@ impl<'a> Rounds<'a> {
             };
             rounds.tell([Told::Text(text, Answer::Is(is))]);
         }
-        rounds.tell(element_told(focus));
+        if let Some(facts) = focus.class.uia() {
+            rounds.tell(element_told(facts, focus));
+        }
         Some(rounds)
     }
 

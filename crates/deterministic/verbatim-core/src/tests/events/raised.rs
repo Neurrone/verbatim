@@ -13,7 +13,7 @@ use verbatim_protocol::peer::{EventKind, Unanswered};
 use super::{passed, probe_passed, ran, top};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::queue::last_focus::{
-    CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
+    CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject, ReadObject,
 };
 use crate::probe::{self, Job};
 use crate::tests::APP;
@@ -637,9 +637,8 @@ fn a_focus_a_job_queues_joins_as_the_last_queued_focus_and_is_committed() {
                 .with_node()
         });
         let found = cx.ask_node(plan).await?.get(read)?;
-        let root = found.window.top_level;
-        let queued = QueuedObject::of(&found, root, CaretTarget::Judged(CaretEvents::Takes));
-        cx.queue_focus(queued, found.node);
+        let rules = cx.read(|core| std::sync::Arc::clone(core.rules.newest()));
+        cx.queue_focus(ReadObject::of(&found, &rules));
         let waits = cx.queued(crate::machinery::queue::Jobs::focus_waits);
         cx.say(format!("waits {waits}"));
         Ok(())

@@ -131,7 +131,11 @@ fn candidate_of(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
     let asked = rig.read.take().expect("a read was asked");
     assert!(asked.contains(&format!("{ids:?}")), "{asked}");
     assert!(!asked.contains("Ancestors"), "{asked}");
-    answers(rig, vec![Done::Read(candidate(number, ids, true))])
+    // As the facts of the window say ([`under_top`]).
+    let read = crate::tests::inputs::windowed(candidate(number, ids, true), |window| {
+        window.top_level = WindowHandle::of::<TOP>();
+    });
+    answers(rig, vec![Done::Read(read)])
 }
 
 /// The application answers the candidate's read of the object of `ids`,

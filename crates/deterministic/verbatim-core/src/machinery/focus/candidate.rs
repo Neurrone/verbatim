@@ -22,7 +22,7 @@ use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::last_focus::{
-    CaretTarget, FoundBy, Joining, MenuStart, MsaaFocus, QueuedObject, Swapped, SwappedRead,
+    FoundBy, Joining, MenuStart, MsaaFocus, ReadObject, Swapped, SwappedRead,
 };
 use crate::machinery::reducer::{ByRule, Decision, NoObject, Refusal, Ruled};
 use crate::machinery::rules::Generation;
@@ -60,9 +60,9 @@ pub(in crate::machinery) enum Candidate {
 #[derive(Debug)]
 pub(in crate::machinery) enum Drawn {
     /// The object of a foreground with these event ids.
-    Foreground(MsaaIds, MsaaNodeRef, QueuedObject),
+    Foreground(MsaaIds, ReadObject<MsaaNodeRef>),
     /// The object of this menu start.
-    MenuStart(MenuStart, MsaaNodeRef, QueuedObject),
+    MenuStart(MenuStart, ReadObject<MsaaNodeRef>),
     /// The object of a focus, or what was read in its place.
     MsaaFocus(MsaaFocus),
 }
@@ -71,12 +71,8 @@ impl Drawn {
     /// It as it joins.
     pub(in crate::machinery) fn joining(self) -> Joining {
         match self {
-            Self::Foreground(ids, node, object) => Joining::Foreground { ids, object, node },
-            Self::MenuStart(start, node, object) => Joining::MenuStart {
-                start,
-                object,
-                node,
-            },
+            Self::Foreground(ids, object) => Joining::Foreground { ids, object },
+            Self::MenuStart(start, object) => Joining::MenuStart { start, object },
             Self::MsaaFocus(focus) => Joining::MsaaFocus(focus),
         }
     }
@@ -157,40 +153,19 @@ pub(in crate::machinery) async fn candidate(
         Ok(Err(by)) => return Candidate::RefusedByRule(by),
         Err(left) => return left.into(),
     };
-    let node = let_in.object().node.clone();
+    let object = ReadObject::of(let_in.object(), rules);
     Candidate::Valid(match tests {
-        Tests::Focus => return focus_judged(cx, &mut let_in, window).await,
-        Tests::Forced => Drawn::Foreground(ids, node, queued(&let_in, window)),
-        Tests::MenuStart(start) => Drawn::MenuStart(start, node, queued(&let_in, window)),
+        Tests::Focus => match unforced(cx, &mut let_in).await {
+            Ok(may_repeat) => Drawn::MsaaFocus(MsaaFocus {
+                object,
+                may_repeat,
+                from: FoundBy::Event,
+            }),
+            Err(why) => return why.into(),
+        },
+        Tests::Forced => Drawn::Foreground(ids, object),
+        Tests::MenuStart(start) => Drawn::MenuStart(start, object),
     })
-}
-
-/// What becomes of the object of `let_in`, of the window `window`, that a focus event
-/// is about, by the tests of a focus.
-async fn focus_judged(
-    cx: &mut Cx,
-    let_in: &mut Unrefused<'_, MsaaNodeRef>,
-    window: &WindowFacts,
-) -> Candidate {
-    match unforced(cx, let_in).await {
-        Ok((node, may_repeat)) => Candidate::Valid(Drawn::MsaaFocus(MsaaFocus {
-            object: queued(let_in, window),
-            node,
-            may_repeat,
-            from: FoundBy::Event,
-        })),
-        Err(why) => why.into(),
-    }
-}
-
-/// What the object of `let_in`, of the window `window`, is queued as.
-fn queued<N: Clone + Into<NodeRef>>(
-    let_in: &Unrefused<'_, N>,
-    window: &WindowFacts,
-) -> QueuedObject {
-    let object = let_in.object();
-    let caret = CaretTarget::of_object(&object.node.clone().into());
-    QueuedObject::of(object, window.root.handle, caret)
 }
 
 /// What becomes of `content`, which is in the place of a control, by the rules `rules` and the tests of a focus on it: with no test
@@ -215,8 +190,7 @@ async fn inner_judged(cx: &mut Cx, content: Content, rules: &Generation) -> Cand
         Err(left) => return left.into(),
     };
     Candidate::Valid(Drawn::MsaaFocus(MsaaFocus {
-        object: queued(&let_in, &facts),
-        node: object.node.clone(),
+        object: ReadObject::of(let_in.object(), rules),
         may_repeat,
         from: FoundBy::InPlace(swapped),
     }))
@@ -397,12 +371,12 @@ impl From<Unforced> for Candidate {
 /// override of the test does.
 ///
 /// A rule that lets the focus repeat is asked for one alone that is a repeat by its
-/// ids, or that its turn may find one by what it reads as. The answer is its node and
+/// ids, or that its turn may find one by what it reads as. The answer is
 /// [`MsaaFocus::may_repeat`].
 pub(in crate::machinery) async fn unforced(
     cx: &mut Cx,
     let_in: &mut Unrefused<'_, MsaaNodeRef>,
-) -> Result<(MsaaNodeRef, bool), Unforced> {
+) -> Result<bool, Unforced> {
     unrepeated(cx, let_in).await?;
     let object = let_in.object();
     // A walk that gave up shows no focused ancestor.
@@ -417,7 +391,7 @@ pub(in crate::machinery) async fn unforced(
     if !allowed {
         return Err(Unforced::Refused(Refusal::NotFocused));
     }
-    Ok((object.node.clone(), may_repeat(cx, let_in).await?))
+    Ok(may_repeat(cx, let_in).await?)
 }
 
 /// Tells of a focus that repeats the last queued one by its ids, if no rule lets it.

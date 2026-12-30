@@ -134,21 +134,36 @@ pub(in crate::machinery) struct Swapped {
     pub(in crate::machinery) window: WindowHandle,
 }
 
-impl QueuedObject {
-    /// `object` as its read gave it, in the top-level window `root`.
-    pub(crate) fn of<N>(
-        object: &Found<CandidateRead, N>,
-        root: WindowHandle,
-        caret: CaretTarget,
-    ) -> Self {
-        Self {
-            identity: object.identity.clone(),
-            root,
-            role: object.read.role().or_empty().copied(),
-            caret,
-        }
-    }
+/// An object Core read, as it is to be queued, with the node that the same read gave,
+/// which its job then reads.
+#[derive(Debug)]
+pub(crate) struct ReadObject<N = NodeRef> {
+    object: QueuedObject,
+    node: N,
+}
 
+impl<N: Clone + Into<NodeRef>> ReadObject<N> {
+    /// `found`, by the rules `rules` on its window.
+    pub(crate) fn of(found: &Found<CandidateRead, N>, rules: &Generation) -> Self {
+        let (window, node) = (&found.window, found.node.clone());
+        let caret = match node.clone().into() {
+            NodeRef::Uia(_) => {
+                let class = found.read.of_element(rules.on(window.program.name()));
+                CaretTarget::of_element(&class, Some(window))
+            }
+            node @ (NodeRef::Msaa(_) | NodeRef::Window(_)) => CaretTarget::of_object(&node),
+        };
+        let object = QueuedObject {
+            identity: found.identity.clone(),
+            root: window.top_level,
+            role: found.read.role().or_empty().copied(),
+            caret,
+        };
+        Self { object, node }
+    }
+}
+
+impl QueuedObject {
     /// One that nothing tells from another, for a test.
     #[cfg(test)]
     pub(crate) fn unnamed(root: WindowHandle, role: Option<Role>, caret: CaretTarget) -> Self {
@@ -265,16 +280,14 @@ pub(in crate::machinery) enum Joining {
     /// "A focus told while its window's foreground is read").
     Foreground {
         ids: MsaaIds,
-        object: QueuedObject,
-        node: MsaaNodeRef,
+        object: ReadObject<MsaaNodeRef>,
     },
     /// The object of a menu start, which joins with no test, as NVDA queues
     /// `gainFocus` with none against a focus its other thread queued while the
     /// object was read (`processMenuStartWinEvent`, 940 to 974).
     MenuStart {
         start: MenuStart,
-        object: QueuedObject,
-        node: MsaaNodeRef,
+        object: ReadObject<MsaaNodeRef>,
     },
     /// The object with the focus, which no event named and which joins with no test
     /// either:
@@ -284,7 +297,7 @@ pub(in crate::machinery) enum Joining {
     ///   focus object is the same before it reads the object (`_fakeFocus`,
     ///   `IAccessibleHandler/__init__.py` 991 to 1002);
     /// - the return to the user's desktop (`_handleUserDesktop`, 809 to 813).
-    WithFocus { object: QueuedObject, node: NodeRef },
+    WithFocus(ReadObject),
     /// An MSAA focus.
     MsaaFocus(MsaaFocus),
 }
@@ -342,8 +355,7 @@ impl Started {
 /// once the object was read.
 #[derive(Debug)]
 pub(in crate::machinery) struct MsaaFocus {
-    pub(in crate::machinery) object: QueuedObject,
-    pub(in crate::machinery) node: MsaaNodeRef,
+    pub(in crate::machinery) object: ReadObject<MsaaNodeRef>,
     /// Whether it may repeat the last queued focus
     /// ([`LastQueuedFocus::may_be_repeated_by`]), which its turn judges: not where a
     /// rule lets it repeat (`isDuplicateIAccessibleEvent`'s overrides), so that its
@@ -421,7 +433,10 @@ impl LastQueuedFocus {
                     Job::of_focus(instance, (tell, rules), token),
                 )
             }
-            Joining::Foreground { ids, object, node } => {
+            Joining::Foreground {
+                ids,
+                object: ReadObject { object, node },
+            } => {
                 if let Some(why) = last.drops_foreground(ids) {
                     return Err(Decision::Refused(why));
                 }
@@ -433,8 +448,7 @@ impl LastQueuedFocus {
             }
             Joining::MenuStart {
                 start,
-                object,
-                node,
+                object: ReadObject { object, node },
             } => {
                 let newest = core.queue.newest_key();
                 let instance = core.focus.new_instance();
@@ -442,7 +456,7 @@ impl LastQueuedFocus {
                 let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
                 (instance, queued, job)
             }
-            Joining::WithFocus { object, node } => {
+            Joining::WithFocus(ReadObject { object, node }) => {
                 let newest = core.queue.newest_key();
                 let instance = core.focus.new_instance();
                 let job = Job::with_focus(instance, node);
@@ -450,8 +464,7 @@ impl LastQueuedFocus {
                 (instance, queued, job)
             }
             Joining::MsaaFocus(MsaaFocus {
-                object,
-                node,
+                object: ReadObject { object, node },
                 may_repeat,
                 from,
             }) => {
@@ -514,7 +527,11 @@ impl LastQueuedFocus {
     /// The focus was read again and nothing queued: `object`, the committed
     /// focus, is the last queued focus as the focus it was committed as, or
     /// none is when none was found.
-    pub(in crate::machinery) fn retaken(core: &mut Core, object: Option<QueuedObject>) {
+    pub(in crate::machinery) fn retaken(core: &mut Core, object: Option<ReadObject>) {
+        Self::write_committed(core, object.map(|read| read.object));
+    }
+
+    fn write_committed(core: &mut Core, object: Option<QueuedObject>) {
         let committed = core.focus.instance().zip(object);
         core.queue.last_focus.0 = committed
             .map(|(instance, object)| (instance, QueuedFocus::Object(object, Repeatable::Ended)));
@@ -702,7 +719,7 @@ impl LastQueuedFocus {
     /// As [`Self::set`], `object` being the committed focus.
     #[cfg(test)]
     pub(crate) fn set_committed(core: &mut Core, object: QueuedObject) {
-        Self::retaken(core, Some(object));
+        Self::write_committed(core, Some(object));
     }
 
     /// Its element's id, for a test.

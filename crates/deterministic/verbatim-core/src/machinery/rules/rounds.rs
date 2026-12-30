@@ -48,7 +48,7 @@ use crate::machinery::object::Control;
 use crate::machinery::reducer::{ByRule, Decision};
 use crate::machinery::thing::Thing;
 use crate::machinery::what::{On, Silence};
-use crate::objects::behaviours::Through;
+use crate::objects::behaviours::{Through, UiaFacts};
 
 mod gaining;
 
@@ -153,15 +153,32 @@ impl<'a> OfChange<'a> {
 
 /// What Core keeps of the control of a change.
 struct Kept {
-    through: Through,
-    /// What the control's own read gave of it that no event of it changes, but for its
-    /// role.
-    lasting: Vec<Told>,
+    by: KeptBy,
     identity: Option<Identity>,
     window: NodeWindow,
     raw: Option<RawWindow>,
     role: Option<Role>,
     states: Option<StateSet>,
+}
+
+/// What a control of the ancestry was read through.
+enum KeptBy {
+    /// UI Automation, with what the element's own read gave of it that no event of it
+    /// changes, but for its role.
+    Element(Vec<Told>),
+    /// MSAA or `IAccessible2`.
+    Object,
+    Window,
+}
+
+impl KeptBy {
+    fn of(control: &Control) -> Self {
+        match control.class.through() {
+            Through::Uia(facts) => Self::Element(element_told(facts, control)),
+            Through::Msaa { .. } | Through::Ia2 => Self::Object,
+            Through::Window => Self::Window,
+        }
+    }
 }
 
 /// Whom the rules' requests ask.
@@ -425,8 +442,7 @@ pub(in crate::machinery) async fn refused_change(
             raw: control.read.raw_window().or_empty().cloned(),
             role: control.read.role().or_empty().copied(),
             states: control.read.states().or_empty().copied(),
-            through: control.class.through().clone(),
-            lasting: element_told(control),
+            by: KeptBy::of(control),
         };
         let node = focus.node_at(&at)?.if_found();
         Some((kept, node.map(|node| node.node().clone())))
@@ -443,15 +459,13 @@ pub(in crate::machinery) async fn refused_change(
                 let brought = Brought::Change { window, cached };
                 (event.generation(), event.named(), happened, brought)
             }),
-        Came::Made(changed) => {
-            made(changed, &kept.through, kept.identity.as_ref()).map(|happened| {
-                let brought = Brought::Read {
-                    facts: None,
-                    raw: kept.raw,
-                };
-                (&*in_force, Named::Change(changed), happened, brought)
-            })
-        }
+        Came::Made(changed) => made(changed, &kept.by, kept.identity.as_ref()).map(|happened| {
+            let brought = Brought::Read {
+                facts: None,
+                raw: kept.raw,
+            };
+            (&*in_force, Named::Change(changed), happened, brought)
+        }),
     };
     let Some((by, named, happened, brought)) = judged else {
         return Ok(None);
@@ -466,8 +480,8 @@ pub(in crate::machinery) async fn refused_change(
     let mut rounds = Rounds::on(cx, by, judged, about);
     // Core holds what each event of an element brings, but not whether its name has changed
     // since.
-    if let (Came::Made(_), Through::Uia(_)) = (came, &kept.through) {
-        rounds.tell(kept.lasting);
+    if let (Came::Made(_), KeptBy::Element(lasting)) = (came, kept.by) {
+        rounds.tell(lasting);
         if let Some(role) = kept.role {
             rounds.tell([Told::Role(Answer::Is(role))]);
         }
@@ -484,13 +498,9 @@ pub(in crate::machinery) async fn refused_change(
     rounds.matching(cx, wanted).await
 }
 
-/// What the read of `control` gave of an element that no event of it changes, each as a
-/// rule's own request would tell it, so that none asks it again; nothing of another
-/// API's.
-fn element_told(control: &Control) -> Vec<Told> {
-    let Some(facts) = control.class.uia() else {
-        return Vec::new();
-    };
+/// What the read of `control`, an element of the facts `facts`, gave that no event of it
+/// changes, each as a rule's own request would tell it, so that none asks it again.
+fn element_told(facts: &UiaFacts, control: &Control) -> Vec<Told> {
     let texts = [
         (Text::UiaClassName, facts.class_name()),
         (Text::AutomationId, facts.automation_id()),
@@ -930,16 +940,12 @@ impl<'a> Rounds<'a> {
 }
 
 /// What the rules know of a change of `changed` that Core made of the control
-/// `identity`, read through `through`, as the reader of that API tells one: which property
+/// `identity`, kept as `by`, as the reader of that API tells one: which property
 /// of an element's states changed is not known. `None` for a plain window, which tells
 /// none.
-fn made(
-    changed: ChangedProperty,
-    through: &Through,
-    identity: Option<&Identity>,
-) -> Option<Happened> {
-    match through {
-        Through::Msaa { .. } | Through::Ia2 => {
+fn made(changed: ChangedProperty, by: &KeptBy, identity: Option<&Identity>) -> Option<Happened> {
+    match by {
+        KeptBy::Object => {
             let kind = match changed {
                 ChangedProperty::Name => MsaaKind::NameChange,
                 ChangedProperty::Value => MsaaKind::ValueChange,
@@ -948,13 +954,13 @@ fn made(
             };
             Some(msaa_found(kind, identity.and_then(Identity::event_ids)))
         }
-        Through::Uia(_) => Some(match changed {
+        KeptBy::Element(_) => Some(match changed {
             ChangedProperty::Name => Happened::UiaChange(Property::Name),
             ChangedProperty::Value => Happened::UiaChange(Property::Value),
             ChangedProperty::States => Happened::UiaStatesChange,
             ChangedProperty::Description => Happened::UiaChange(Property::HelpText),
         }),
-        Through::Window => None,
+        KeptBy::Window => None,
     }
 }
 

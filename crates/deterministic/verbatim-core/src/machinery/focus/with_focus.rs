@@ -21,7 +21,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::Jobs;
 use crate::machinery::queue::last_focus::{
-    CaretEvents, CaretTarget, FoundBy, Joining, LastQueuedFocus, MsaaFocus, QueuedObject,
+    FoundBy, Joining, LastQueuedFocus, MsaaFocus, ReadObject,
 };
 use crate::machinery::reducer::{ByRule, Decision, NoObject};
 use crate::machinery::rules::Generation;
@@ -79,13 +79,14 @@ fn focus_is_first(cx: &mut Cx) -> bool {
 /// no others, since NVDA makes this focus past what judges the event alone
 /// (`IAccessibleHandler/__init__.py` 991 to 1002).
 pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
-    let (object, queued, facts) = match object_with_focus(&mut cx).await {
+    let (object, facts) = match object_with_focus(&mut cx).await {
         Ok(found) => found,
         Err(none) => {
             not_queued(&mut cx, Decision::NoObject(none));
             return Ok(());
         }
     };
+    let rules = in_force(&cx);
     // The rules on a UI Automation focus are not judged here, nor its repeat.
     let Found {
         node,
@@ -102,7 +103,6 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
                 read,
             };
             let tried = msaa_tried(facts.as_deref(), &object);
-            let rules = in_force(&cx);
             let rounds = FocusRounds::of(&cx, &rules, tried, &object);
             let judged = match rounds.refused(&mut cx).await {
                 Ok(Ok(mut let_in)) => {
@@ -117,9 +117,8 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
                 Err(left) => Err(Decision::Refused(left.into())),
             };
             match judged {
-                Ok((node, may_repeat)) => Joining::MsaaFocus(MsaaFocus {
-                    object: queued,
-                    node,
+                Ok(may_repeat) => Joining::MsaaFocus(MsaaFocus {
+                    object: ReadObject::of(&object, &rules),
                     may_repeat,
                     from: FoundBy::AfterMenu,
                 }),
@@ -129,10 +128,15 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
                 }
             }
         }
-        node @ (NodeRef::Uia(_) | NodeRef::Window(_)) => Joining::WithFocus {
-            object: queued,
-            node,
-        },
+        node @ (NodeRef::Uia(_) | NodeRef::Window(_)) => {
+            let object = Found {
+                node,
+                window,
+                identity,
+                read,
+            };
+            Joining::WithFocus(ReadObject::of(&object, &rules))
+        }
     };
     cx.join_focus(joining);
     Ok(())
@@ -190,7 +194,7 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
         return;
     }
     match read {
-        Ok((object, queued, facts)) => {
+        Ok((object, facts)) => {
             let judged = read_again_judged(cx, facts.as_deref(), &object).await;
             // A focus told during the rules' request is newer too.
             if cx.queued(Jobs::focus_waits) {
@@ -200,14 +204,15 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
             match judged {
                 Ok(ReadAgain::Stands) => {
                     if writes {
+                        let read = ReadObject::of(&object, &in_force(cx));
                         cx.with(false, |shared| {
-                            LastQueuedFocus::retaken(&mut shared.core, Some(queued));
+                            LastQueuedFocus::retaken(&mut shared.core, Some(read));
                         });
                     }
                     cx.note(Decision::Repeat);
                 }
                 Ok(ReadAgain::Refused(by)) => none_queued(cx, Decision::by_object(by)),
-                Ok(ReadAgain::Another) => cx.queue_focus(queued, object.node),
+                Ok(ReadAgain::Another) => queue_found(cx, &object),
                 Err(left) => {
                     let unread = NotRead::Unanswered(left.into());
                     none_queued(cx, Decision::NoObject(NoObject::Unread(unread)));
@@ -255,9 +260,15 @@ pub(in crate::machinery) async fn queue_object_with_focus(cx: &mut Cx) {
 /// Queues the object read as a focus, or logs why there is none.
 fn queue_read(cx: &mut Cx, read: WithFocus) {
     match read {
-        Ok((object, queued, _)) => cx.queue_focus(queued, object.node),
+        Ok((object, _)) => queue_found(cx, &object),
         Err(none) => not_queued(cx, Decision::NoObject(none)),
     }
+}
+
+/// Queues `object` as a focus.
+fn queue_found(cx: &mut Cx, object: &Found<CandidateRead>) {
+    let object = ReadObject::of(object, &in_force(cx));
+    cx.queue_focus(object);
 }
 
 /// The focus was read and nothing is queued, for `why`, which is logged and told
@@ -330,9 +341,9 @@ fn msaa_tried<'a, N>(
     Tried::msaa(FocusKind::Focus, ids, window, object.window.program.name())
 }
 
-/// The object with the focus, what it is queued as and the facts of the window with the
+/// The object with the focus and the facts of the window with the
 /// focus if it is a program's, or why there is none.
-type WithFocus = Result<(Found<CandidateRead>, QueuedObject, Option<Box<WindowFacts>>), NoObject>;
+type WithFocus = Result<(Found<CandidateRead>, Option<Box<WindowFacts>>), NoObject>;
 
 /// The window with the focus, from the foreground's thread, read in Core's
 /// shell.
@@ -396,7 +407,6 @@ async fn object_in(cx: &mut Cx, window: FocusWindowRead) -> WithFocus {
         AskedAs::Plain(window) => return plain_with_focus(cx, window).await,
     };
     let handle = facts.window.handle;
-    let root = facts.root.handle;
     let object = match api {
         Backend::Uia => cx.ask_prepared(about, focus_of::<CandidateRead>()).await,
         Backend::Msaa => {
@@ -405,17 +415,7 @@ async fn object_in(cx: &mut Cx, window: FocusWindowRead) -> WithFocus {
         }
     };
     let object = object.map_err(NoObject::Unread)?;
-    let rules = in_force(cx);
-    let caret = match api {
-        Backend::Uia => {
-            let window = &object.window;
-            let class = object.read.of_element(rules.on(window.program.name()));
-            CaretTarget::of_element(&class, Some(window))
-        }
-        Backend::Msaa => CaretTarget::of_object(&object.node),
-    };
-    let queued = QueuedObject::of(&object, root, caret);
-    Ok((object, queued, Some(facts)))
+    Ok((object, Some(facts)))
 }
 
 /// The rules in force, by which what no event brought is judged.
@@ -441,10 +441,5 @@ async fn plain_with_focus(cx: &mut Cx, window: WindowHandle) -> WithFocus {
         .ask_prepared(Thing::plain(), asked)
         .await
         .map_err(NoObject::Unread)?;
-    let queued = QueuedObject::of(
-        &object,
-        object.window.top_level,
-        CaretTarget::Judged(CaretEvents::Takes),
-    );
-    Ok((object, queued, None))
+    Ok((object, None))
 }
