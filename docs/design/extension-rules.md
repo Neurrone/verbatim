@@ -272,7 +272,7 @@ A rule whose match finds no such control does nothing. Changes that must apply w
 
 **When the focus goes to an ancestor:**
 
-- *What you hear:* that ancestor, with its own corrections, as any focus, after the containers around it that the focus enters. Nothing is said of the control that reported the focus, or of those between the two, since NVDA changes the control before it works out the ancestors (`eventHandler.py` 331, 351 and 418). An ancestor that already has the focus is said again: NVDA's test for a repeat compares the control that reported the focus (`UIAHandler/__init__.py` 902 to 910), not the one it goes to.
+- *What you hear:* that ancestor, with its own corrections, as any focus, after the containers around it that the focus enters. Nothing is said of the control that reported the focus, or of those between the two, since NVDA changes the control before it works out the ancestors (`eventHandler.py` 331, 351 and 418). A UI Automation ancestor that already has the focus is said again: NVDA's test for a repeat compares the control that reported the focus (`UIAHandler/__init__.py` 902 to 910), not the one it goes to. An MSAA control that already has it is said once, whichever path led there ([the parity entry](../parity/focus-events.md), "Duplicate focus suppression").
 - *How far it looks:* at every ancestor in the same program that Verbatim reads with the focus, at most 99 (`MOST_ANCESTORS`). A group box around an MSAA control's window is one of them. NVDA's one climb of this kind stops at the fourth parent (`NVDAObjects/UIA/__init__.py` 2910 to 2919), so a menu farther up takes the focus here and not in NVDA. A window of another program, the desktop included, never takes it.
 - *What it costs:* nothing while the control's own facts rule each such rule out. Else one request for its ancestors, the last focus's among them, two if a rule asks more of one, and one more for the windows above the program where none of its own matches. The ancestor that matches is then read as a focus is, in one request.
 
@@ -280,6 +280,7 @@ A rule whose match finds no such control does nothing. Changes that must apply w
 
 **What is said twice** (Claude, 2026-12-30), each a limit:
 
+- A control that a rule gave the focus to and that then tells of a focus of its own: the check for a control that has the focus already is made only of a focus that a rule hands on (`MayRepeat`).
 - An element that a rule redirected and that is told again after Core read it itself, or after its listener was replaced (`LastQueuedFocus::uia_repeat`): what was committed is the control it went to, and the commit does not keep who reported it.
 - For the same reason, a control that a rule redirected and that is told again after its job gave up (`LastQueuedFocus::repeated_by`, and `uia_repeat` for an element).
 

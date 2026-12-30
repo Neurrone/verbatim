@@ -655,7 +655,7 @@ impl<A: Apis> Platform<A> {
         if count == 0 {
             return Ok(Vec::new());
         }
-        // A conversion that a place below an `accChildCount` never fails.
+        // An `accChildCount` is an `i32`, so each place below one fits.
         let Ok(start) = i32::try_from(start) else {
             log::defect!(Category::Msaa, start, "a child's place does not fit an i32");
             return Err(CallError::Defect);
