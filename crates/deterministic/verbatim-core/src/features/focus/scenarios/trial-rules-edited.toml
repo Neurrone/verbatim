@@ -1,2 +1,11 @@
-# The rules of trial-rules.toml, now of one application.
-applications = ["notepad"]
+# The rules of trial-rules.toml, now refusing the focus of any text box, whichever
+# interface reads it.
+applications = "any"
+
+[[event-rules]]
+id = "text-boxes-are-not-focused"
+[event-rules.match]
+kind = "focus"
+window-class = "Edit"
+[event-rules.action]
+event = "refuse"

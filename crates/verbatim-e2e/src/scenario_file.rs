@@ -386,7 +386,7 @@ impl Windows {
     }
 
     /// Does `action`. This alone sends a scenario's input, and only while one
-    /// of these windows, or a dialog of one, is in front ([`Self::may_send`]).
+    /// of these windows, a dialog of one or the reader's own is in front ([`Self::may_send`]).
     fn act(
         &self,
         action: &Action,
@@ -446,13 +446,19 @@ impl Windows {
     }
 
     /// Whether input that `taker` takes may be sent: while one of the opened
-    /// windows, or a dialog of one, is in front; in a scenario that opens none,
+    /// windows, a dialog of one or a window of the reader's own process is in
+    /// front; in a scenario that opens none,
     /// of the reader's own windows, a reader gesture whatever is in front,
     /// Alt+Tab while [`Self::may_switch`] says so, and other input once a window
     /// of the reader's own process is in front, waited for up to the window
     /// bound.
     fn may_send(&self, taker: Taker, scenario: &mut ScenarioRun) -> io::Result<()> {
         if !self.opened.is_empty() {
+            let front = scenario.agent().foreground_info()?.foreground;
+            let own = scenario.own_windows();
+            if front.is_some_and(|front| front.image.eq_ignore_ascii_case(own)) {
+                return Ok(());
+            }
             return self.in_front(scenario).map(drop);
         }
         match taker {

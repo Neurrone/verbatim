@@ -6,14 +6,28 @@ say Reloaded Trial
 step 2: press rightarrow
 say a
 
-step 3: reload trial-rules-edited.toml as Trial
+step 3: press verbatim+v
+say Verbatim menu
+
+step 4: press escape
+say Text edit multi line gamma delta
+
+step 5: reload trial-rules-edited.toml as Trial, then press verbatim+v
+world 1
+cut Reloaded Trial
+say Verbatim menu
+world 2
+say Verbatim menu
 say Reloaded Trial
 
-step 4: press rightarrow
-say m
+step 6: press escape
+say verbatim-e2e-rules_reloaded-text-box-{run}
 
-step 5: reload trial-rules-mistaken.toml as Trial
+step 7: reload trial-rules-mistaken.toml as Trial
 say Reload of Trial failed: applications: must be "any" or a list of one or more program names
 
-step 6: press rightarrow
-say m
+step 8: press verbatim+v
+say Verbatim menu
+
+step 9: press escape
+say verbatim-e2e-rules_reloaded-text-box-{run}

@@ -1,3 +1,11 @@
 # The rules of trial-rules-edited.toml with a mistake: a number names no
 # application.
 applications = 3
+
+[[event-rules]]
+id = "text-boxes-are-not-focused"
+[event-rules.match]
+kind = "focus"
+window-class = "Edit"
+[event-rules.action]
+event = "refuse"
