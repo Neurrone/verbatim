@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 
 use verbatim_model::State;
 use verbatim_model::property::{BesideIdentity, PropertyId, PropertyValue, props};
-use verbatim_protocol::peer::batch::{MAX_STEPS, Subject};
+use verbatim_protocol::peer::batch::{Earlier, MAX_STEPS, Subject};
 use verbatim_protocol::peer::plan::{Answers, Asks as _, Handle, Plan, Prepared};
 use verbatim_protocol::peer::set::PropertyReads;
 use verbatim_protocol::peer::step::{
@@ -17,7 +17,7 @@ use verbatim_protocol::peer::walk::{
     Budget, Depth, DepthAndPause, NamedChild, RawPath, Relation, StepMove, UpBy,
 };
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{Failure, Identity, NodeRef, StepFailed};
+use verbatim_protocol::peer::{Failure, Identity, NoPlace, NodeRef, StepFailed};
 use verbatim_rule_matcher::{Ask, ControlNumber, End, Many, NamedBy, Question, Questions, Way};
 use verbatim_rule_types::{
     ChildCount, ControlFlag, FocusFlag, MOST_CONTROLS_SEEN, OneStep, Pattern, Text, window_facts,
@@ -74,8 +74,8 @@ impl What {
 /// The question which child a control names.
 mod naming {
     use super::{
-        BTreeSet, BesideIdentity, Chosen, NamedBy, NamedChild, NodeRef, PathFrom, PhantomData,
-        RawPath, Relation, StepMove, Subject,
+        BTreeSet, BesideIdentity, Chosen, Earlier, NamedBy, NamedChild, NodeRef, PathFrom,
+        PhantomData, RawPath, Relation, StepMove, Subject,
     };
 
     /// One that the control's interface has: UI Automation has none for the child with
@@ -118,11 +118,12 @@ mod naming {
             }
         }
 
-        /// The path to the parent that the child says it has.
-        pub(super) fn parent(&self) -> PathFrom<()> {
+        /// The path to the parent that `child`, which [`Self::child`] answered, says it
+        /// has. It goes on from that answer, so the control is asked for its child once.
+        pub(super) fn parent(child: Earlier<NodeRef>) -> PathFrom<()> {
             PathFrom {
-                start: Subject::from(&self.node),
-                path: RawPath::of([self.relation(), Relation::Move(StepMove::Parent)]),
+                start: child.into(),
+                path: RawPath::of([Relation::Move(StepMove::Parent)]),
                 set: PhantomData,
             }
         }
@@ -305,9 +306,13 @@ impl Asked {
 
     /// The requests that ask `all` of them, each of as many steps as one may have, and
     /// answer each beside whose question it is.
+    ///
+    /// # Errors
+    ///
+    /// [`NoPlace`] where a step could not name the one it goes on from, a defect.
     pub(super) fn requests<T: Send + 'static>(
         all: Vec<(T, Self)>,
-    ) -> Vec<Prepared<Vec<(T, Answered)>>> {
+    ) -> Result<Vec<Prepared<Vec<(T, Answered)>>>, NoPlace> {
         let mut requests = Vec::new();
         let mut request = Request::new();
         for (whose, asked) in all {
@@ -317,12 +322,12 @@ impl Asked {
                 requests.push(full.prepared());
             }
             request.count = request.count.saturating_add(steps);
-            request.add(whose, asked);
+            request.add(whose, asked)?;
         }
         if !request.steps.is_empty() {
             requests.push(request.prepared());
         }
-        requests
+        Ok(requests)
     }
 }
 
@@ -365,7 +370,7 @@ impl<T: Send + 'static> Request<T> {
         }
     }
 
-    fn add(&mut self, whose: T, asked: Asked) {
+    fn add(&mut self, whose: T, asked: Asked) -> Result<(), NoPlace> {
         let Asked {
             of,
             what,
@@ -383,11 +388,15 @@ impl<T: Send + 'static> Request<T> {
                 };
                 Awaited::At(step, plan.add(there))
             }
-            What::Named(naming) => Awaited::Named {
-                by: naming.by(),
-                child: plan.add(naming.child(set)),
-                parent: plan.add(naming.parent()),
-            },
+            What::Named(naming) => {
+                let child = plan.add(naming.child(set));
+                let parent = plan.add(Naming::parent(plan.earlier(&child)?));
+                Awaited::Named {
+                    by: naming.by(),
+                    child,
+                    parent,
+                }
+            }
             What::Above(node, above) => {
                 let up_by = match above {
                     Above::InProgram => UpBy::Parent,
@@ -410,6 +419,7 @@ impl<T: Send + 'static> Request<T> {
             asks,
             answers,
         });
+        Ok(())
     }
 
     fn prepared(self) -> Prepared<Vec<(T, Answered)>> {

@@ -361,13 +361,15 @@ fn what_is_asked_of_children_is_what_a_rule_needs() {
     );
     let mut rig = asked("active-child.missing = false");
     let path_of = |steps: &str| format!("path: RawPath([{steps}])");
-    for (step, steps) in rig.steps_asked.iter().zip([
-        "Names(Focused)",
-        "Names(Focused), Move(Parent)",
-        "Names(Selected)",
-        "Names(Selected), Move(Parent)",
+    // The parent is asked of the child that the step before it found, so the control
+    // names each child once.
+    for (step, (start, steps)) in rig.steps_asked.iter().zip([
+        ("", "Names(Focused)"),
+        ("StepPlace(0)", "Move(Parent)"),
+        ("", "Names(Selected)"),
+        ("StepPlace(2)", "Move(Parent)"),
     ]) {
-        asks_of(step, &[&path_of(steps)]);
+        asks_of(step, &[start, &path_of(steps)]);
     }
     let names: Vec<_> = (0..4).map(|_| path(None)).collect();
     let did = rig.answer(APP, inputs::answered(names));

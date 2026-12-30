@@ -6,7 +6,6 @@
 mod calls_tests;
 mod edit_text;
 mod formatted;
-mod paths;
 mod program_reads;
 #[cfg(test)]
 mod programs_tests;
@@ -19,7 +18,6 @@ mod steps_tests;
 mod text;
 mod walks;
 
-pub(crate) use self::paths::Walked;
 pub use self::program_reads::Misread;
 use self::program_reads::ProgramReads;
 pub use self::steps::{CaretRead, FormattedRead, MoveRead, Raw, TABLE, TextRead, VisibleRead};
@@ -153,10 +151,6 @@ pub struct Segment<'a, P: Apis> {
     pub(crate) names: &'a Names<P::Element>,
     /// What its steps have read of an edit control, read once for them all.
     pub(crate) edit: Option<EditRead>,
-    /// Where the relations of its paths came to, so that those that go one way walk it
-    /// once. A segment ends before a step that acts, so nothing Verbatim does comes
-    /// between two of them.
-    pub(crate) walked: Vec<Walked<P>>,
 }
 
 /// A node a run names outside the steps a remote program runs, found by

@@ -5,13 +5,13 @@ use super::{along, always, at, moved, read_of};
 use crate::platform::{Ancestor, Condition, Step};
 use crate::platform::{CallError, GoneBy, Stepped, Value};
 use crate::scripted::{Script, el};
-use crate::values::uia::{NAME, NATIVE_WINDOW, SELECTED_ITEMS};
+use crate::values::uia::{NATIVE_WINDOW, SELECTED_ITEMS};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::batch::{
-    BatchStep, Done, Op, ReadSet, Redirect, StepOutcome, Subject,
+    BatchStep, Done, Earlier, Op, ReadSet, Redirect, StepOutcome, StepPlace, Subject,
 };
 use verbatim_protocol::peer::walk::{
     NamedChild, NodeReads, PathFrom, RawPath, Relation, StepMove, UiaControllerFor,
@@ -435,127 +435,44 @@ fn a_child_an_object_names_is_reached_as_it_names_it() {
     assert_eq!(simple, None);
 }
 
-/// Two paths of one request that go one way walk it once, whatever its relations are:
-/// one that goes on from where the other ends, before it or after it, and one that ends
-/// where both do. A relation that gives no node is not asked again either. Each script
-/// answers every call once.
+/// The parent of the child that a list names, asked of that child's own step, asks the
+/// list for its child once, and the child for its parent once: the script answers each
+/// call once.
 #[test]
-fn paths_that_go_one_way_walk_it_once() {
+fn the_parent_of_a_named_child_goes_on_from_that_child() {
+    const LIST: WindowHandle = WindowHandle::of::<52>();
     let held = HeldIds {
         event: None,
         held_child: 0,
     };
-    let ask = |ways: &[&[Relation]], steps: &dyn Fn(&mut Script)| {
-        let mut reader = Reader::new();
-        let script = reader.script();
-        let window = WindowHandle::of::<52>();
-        let ids = MsaaIds {
-            window,
-            object: objid::CLIENT,
-            child: 0,
-        };
-        script.object(ids, Ok::<_, CallError>(el("item")));
-        script.object_window(el("item"), Ok::<_, CallError>(window));
-        place(script, (window, "SysListView32", NOTEPAD), true);
-        script.object_ids(el("item"), held);
-        steps(script);
-        let paths = ways.iter().map(|way| {
-            let path = RawPath::try_from(way.to_vec()).expect("a path");
-            Op::PathFrom(BatchStep::boxed(PathFrom::Raw {
-                start: Subject::<MsaaNodeRef>::event(ids, Redirect::No).into(),
-                path,
-                reads: always(&[]),
-            }))
-        });
-        let outcomes = reader.ask(paths.collect());
-        assert!(reader.worker.platform.world().done(), "{outcomes:?}");
-        let counted = reader.worker.platform.take_counts().msaa;
-        let ends = outcomes.iter().map(|outcome| match outcome {
-            StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Node(_))) => None,
-            StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Missed { at })) => Some(*at),
-            other => panic!("{other:?}"),
-        });
-        (ends.collect::<Vec<_>>(), counted)
+    let ids = MsaaIds {
+        window: LIST,
+        object: objid::CLIENT,
+        child: 0,
     };
-    let step = Relation::Move(StepMove::FirstChild);
-    for first in [step, Relation::Names(NamedChild::Selected)] {
-        let to = |script: &mut Script, gives: bool| {
-            if first == step {
-                let to = if gives {
-                    Stepped::Object(el("row"))
-                } else {
-                    Stepped::Nothing
-                };
-                script.object_step(
-                    el("item"),
-                    Step::Navigate(NavDir::FirstChild),
-                    Ok(Stepped::Nothing),
-                );
-                script.object_step(el("item"), Step::FirstOfChildren, Ok(to));
-            } else {
-                let to = if gives {
-                    Reached::Object(el("row"))
-                } else {
-                    Reached::Nothing
-                };
-                script.object_selection(el("item"), Ok::<_, CallError>(to));
-            }
-            if gives {
-                let window = WindowHandle::of::<52>();
-                script.object_window(el("row"), Ok::<_, CallError>(window));
-                script.object_ids(el("row"), held);
-            }
-        };
-        let further = |script: &mut Script| {
-            to(script, true);
-            script.object_step(
-                el("row"),
-                Step::Navigate(NavDir::Next),
-                Ok(Stepped::Object(el("next"))),
-            );
-            script.object_window(el("next"), Ok::<_, CallError>(WindowHandle::of::<52>()));
-            script.object_ids(el("next"), held);
-        };
-        let next = Relation::Move(StepMove::Next);
-        let alone = ask(&[&[first, next]], &further);
-        for ways in [
-            &[&[first][..], &[first, next]][..],
-            &[&[first, next], &[first]],
-            &[&[first, next], &[first, next]],
-        ] {
-            let (ends, counted) = ask(ways, &further);
-            assert_eq!(ends, [None, None], "{ways:?}");
-            assert_eq!(counted, alone.1, "{ways:?}");
-        }
-        let nothing = |script: &mut Script| to(script, false);
-        let alone = ask(&[&[first]], &nothing);
-        let both = ask(&[&[first], &[first, next]], &nothing);
-        assert_eq!((both.0, both.1), (vec![Some(0), Some(0)], alone.1));
-    }
-}
-
-/// An element that two paths end at is asked for once and read for each of them, since
-/// its cache holds what one of them reads.
-#[test]
-fn an_element_two_paths_end_at_is_read_for_each() {
     let mut reader = Reader::new();
-    let start = from_pane(reader.script(), true);
-    let again = Subject::<CoreRef<UiaNode>>::window(WindowHandle::of::<34>()).into();
     let script = reader.script();
-    let two = || Ok::<_, CallError>(el("two"));
-    script.elements(el("pane"), SELECTED_ITEMS, Ok(vec![el("two")]));
-    script.refresh(el("two"), &[NATIVE_WINDOW], two());
-    script.refresh(el("two"), &[NAME, NATIVE_WINDOW], two());
-    script.caches("two", NATIVE_WINDOW, &Value::I4(34));
-    script.caches("two", NAME, &Value::Text("b".to_owned()));
+    script.object(ids, Ok::<_, CallError>(el("list")));
+    script.object_selection(el("list"), Ok::<_, CallError>(Reached::Object(el("row"))));
+    for object in ["list", "row"] {
+        script.object_window(el(object), Ok::<_, CallError>(LIST));
+        script.object_ids(el(object), held);
+    }
+    place(script, (LIST, "SysListView32", NOTEPAD), true);
+    script.object_parent(el("row"), Ok::<_, CallError>(Some(el("list"))));
     let selected = Relation::Names(NamedChild::Selected);
+    let list = Subject::<MsaaNodeRef>::event(ids, Redirect::No).into();
+    let row = Subject::earlier(Earlier::fixture(StepPlace(0), None));
     let outcomes = reader.ask(vec![
-        along(start, selected, &[]),
-        along(again, selected, &[PropertyId::Name]),
+        along(list, selected, &[]),
+        moved(row, StepMove::Parent, &[]),
     ]);
     assert!(reader.worker.platform.world().done(), "{outcomes:?}");
-    let named = format!("{:?}", outcomes[1]);
-    assert!(named.contains("Text(\"b\")"), "{named}");
+    for outcome in &outcomes {
+        let StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Node(_))) = outcome else {
+            panic!("{outcome:?}");
+        };
+    }
 }
 
 /// The child an element names as selected is the first its selection gives, read

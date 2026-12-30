@@ -40,7 +40,7 @@ use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::gate::{NearWindow, RuleOn};
 use crate::machinery::object::Control;
 use crate::machinery::queue::last_focus::ReadObject;
-use crate::machinery::reducer::{ByRule, Decision, Ruled};
+use crate::machinery::reducer::{ByRule, Decision, Defect, PlanFault, Ruled};
 use crate::machinery::thing::Thing;
 use crate::machinery::what::Silence;
 use crate::objects::behaviours::UiaFacts;
@@ -675,7 +675,17 @@ impl<'a> Rounds<'a> {
             }
         }
         for (about, asked) in by_outpost {
-            let mut requests = VecDeque::from(Asked::requests(asked));
+            let requests = match Asked::requests(asked) {
+                Ok(requests) => requests,
+                Err(no_place) => {
+                    let fault = PlanFault::no_place(no_place);
+                    cx.note(Decision::Defect(Defect::Plan(fault)));
+                    let rounds = open.iter_mut().map(|(rounds, _)| &mut **rounds);
+                    Self::unanswered(cx, Unanswered::Malformed, &about, rounds)?;
+                    continue;
+                }
+            };
+            let mut requests = VecDeque::from(requests);
             while let Some(request) = requests.pop_front() {
                 match cx.ask_prepared(Thing::from(&about), request).await {
                     Ok(all) => {

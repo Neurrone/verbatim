@@ -664,9 +664,12 @@ fn an_element_is_asked_for_its_selected_child_alone() {
     let mut rig = heard("role = \"unknown\"\nactive-child.role = \"button\"");
     let did = inputs::finds(&mut rig, 1, 1).all();
     assert_eq!(did, ["ask 40 PathFrom PathFrom"]);
-    let selected = |step: &String| step.contains("Selected") && !step.contains("Focused");
-    let steps = &rig.steps_asked;
-    assert!(steps.iter().all(selected), "{steps:?}");
+    let [child, parent] = &rig.steps_asked[..] else {
+        panic!("{:?}", rig.steps_asked);
+    };
+    assert!(child.contains("[Names(Selected)]"), "{child}");
+    let of_child = parent.contains("StepPlace(0)") && parent.contains("[Move(Parent)]");
+    assert!(of_child, "{parent}");
     let none = || StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Missed { at: 0 }));
     let did = rig.answer(APP, inputs::answered([none(), none()])).all();
     assert_eq!(did, ["ask 40 Subtree"]);

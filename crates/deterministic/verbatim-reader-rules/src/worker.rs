@@ -347,7 +347,6 @@ impl<P: Apis> Worker<P> {
                 arena,
                 names,
                 edit: None,
-                walked: Vec::new(),
             };
             let driven = drive(&mut self.platform, segment);
             run.give_reads(self.platform.take_programs());

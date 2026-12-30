@@ -1,4 +1,5 @@
-//! The walk kinds: a start's ancestors, and the nodes below it, whose walk pauses
+//! The walk kinds: a path from
+//! a start, a start's ancestors, and the nodes below it, whose walk pauses
 //! with its state kept until Core resumes it.
 
 use std::collections::BTreeSet;
@@ -10,12 +11,12 @@ use verbatim_model::objects::{MsaaIds, RuntimeId};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{Batch, Done, Missing};
 use verbatim_protocol::peer::walk::{
-    Ancestors, Budget, Depth, DepthAndPause, NodeReads, Resume, Subtree, UiaControllerFor,
-    UiaWalker, WalkOrder,
+    Ancestors, Budget, Depth, DepthAndPause, NodeReads, PathFrom, Relation, Resume, Subtree,
+    UiaControllerFor, UiaWalker, WalkOrder,
 };
 use verbatim_protocol::peer::walk_answers::{
-    PauseWhy, ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd, ReaderNodeAnswer, ReaderTreeAnswer,
-    ReaderTreeEnd, ReaderUiaTreeAnswer, StopWhy, SubtreeAnswer, TreeNode,
+    PauseWhy, ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd, ReaderNodeAnswer, ReaderPathAnswer,
+    ReaderTreeAnswer, ReaderTreeEnd, ReaderUiaTreeAnswer, StopWhy, SubtreeAnswer, TreeNode,
 };
 use verbatim_protocol::peer::{
     AppFailure, CoreRef, Failure, Id, Matcher, NodeRef, PropertyReads, ReaderNodeRef, ReaderRef,
@@ -27,7 +28,7 @@ use verbatim_windows_calls::api::uia::TreeStep;
 use super::record::{Record, WalkReads};
 use super::{Answered, OWN_WINDOW, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, HeldObject, Node};
-use crate::node::{Crossing, Finder, Inside, Reached, Taken, WalkStep, WayUp};
+use crate::node::{Crossing, Finder, Inside, PlainNow, Reached, Relative, Taken, WalkStep, WayUp};
 use crate::platform::{
     Apis, Call, CallError, CallErrorExt as _, ChildPlaces, Condition, MsaaObject, Platform,
 };
@@ -38,7 +39,7 @@ use crate::values::WindowsMet;
 /// What a relation's call gives: nothing when it fails or its object is
 /// gone, logged as `taken`. One that timed out fails the step, since the
 /// window answers no later call either, and a refused one stops the run.
-pub(super) fn given<T>(call: Call<T>, taken: &'static str) -> Answered<Option<T>> {
+fn given<T>(call: Call<T>, taken: &'static str) -> Answered<Option<T>> {
     match call {
         Ok(found) => Ok(Some(found)),
         Err(error) => match error {
@@ -56,6 +57,104 @@ pub(super) fn given<T>(call: Call<T>, taken: &'static str) -> Answered<Option<T>
 }
 
 impl<P: Apis> Segment<'_, P> {
+    /// The node at the end of a path, whose hops are read nothing of.
+    pub(super) fn path_from(
+        &mut self,
+        platform: &mut Platform<P>,
+        path: &PathFrom,
+        batch: &Batch,
+        found: &mut Found,
+    ) -> Answered<Done> {
+        let PathFrom::Raw {
+            start: _,
+            path: relations,
+            reads,
+        } = path;
+        let reads = WalkReads::new(reads.clone(), []);
+        let missed = |at| Ok(Done::PathFrom(ReaderPathAnswer::Missed { at }));
+        let relations = relations.relations();
+        // The start is read only when the path goes nowhere.
+        let cache = if relations.is_empty() {
+            &reads.cache[..]
+        } else {
+            &OWN_WINDOW
+        };
+        let reached = self.one_reached(platform, path.start(), cache)?;
+        let node = match reached {
+            Reached::Fetched(node) => node,
+            // A plain window has no relation it reads, the approved
+            // difference of `docs/parity/focus-events.md`, "Reads of the
+            // focus NVDA makes itself".
+            Reached::Plain(..) if !relations.is_empty() => return missed(0),
+            reached @ Reached::Plain(..) => {
+                let node = self.read(platform, reached, reads.always(), found)?;
+                return Ok(Done::PathFrom(ReaderPathAnswer::Node(node)));
+            }
+            reached @ (Reached::Node(_) | Reached::Window(_)) => {
+                let mut node = self.fetch(platform, reached)?;
+                if relations.is_empty() {
+                    node.refresh(|element| platform.refresh(element, &reads.cache))?;
+                }
+                node
+            }
+        };
+        let mut crossing = self.crossing(batch.verdicts());
+        let mut to = Relative::Node(node);
+        let mut last = 0;
+        for (at, relation) in (0..).zip(relations) {
+            let (crossing, cache) = (&mut crossing, &reads.cache[..]);
+            let mut finder = self.finder(platform);
+            let moved = match (&to, relation) {
+                (Relative::Node(node), Relation::Move(step)) => {
+                    finder.moved(node, *step, crossing, cache)
+                }
+                (Relative::Node(node), Relation::Names(which)) => {
+                    finder.named(node, *which, crossing, cache)
+                }
+                (Relative::Window(window), Relation::Move(step)) => {
+                    finder.window_moved(*window, *step, crossing, cache)
+                }
+                // NVDA's plain `Window` names no child
+                // (`NVDAObjects/__init__.py`, `activeChild`).
+                (Relative::Window(_), Relation::Names(_)) => Ok(None),
+                (Relative::Msaa(_) | Relative::Unheld(_), _) => break,
+            };
+            match given(moved, "a path's relation gives no node")?.flatten() {
+                Some(next) => (to, last) = (next, at),
+                None => return missed(at),
+            }
+        }
+        let node = match to {
+            Relative::Node(node) => node,
+            Relative::Window(window) => {
+                let window = self.finder(platform).plain(window);
+                let Some((window, facts)) = given(window, "a path's window has gone")? else {
+                    return missed(last);
+                };
+                let plain = Reached::Plain(window, PlainNow::Read(facts));
+                let node = self.read(platform, plain, reads.always(), found)?;
+                return Ok(Done::PathFrom(ReaderPathAnswer::Node(node)));
+            }
+            Relative::Msaa(window) => {
+                return Ok(Done::PathFrom(ReaderPathAnswer::Msaa { at: last, window }));
+            }
+            // An object stands there, so the relation is not missed.
+            Relative::Unheld(window) => {
+                log::handled!(
+                    Category::Uia,
+                    ?window,
+                    "a path enters a window whose element the listener does not hold: it fails"
+                );
+                return Err(Unanswered::Failed(Failure::Call(AppFailure::Unreadable)));
+            }
+        };
+        let mut met = WindowsMet::default();
+        let node = Taken::Node(node);
+        let record = Record::read(platform, &node, &reads, &mut met)?;
+        let node = self.answer_record(platform, node, record, &reads, &mut met, found)?;
+        Ok(Done::PathFrom(ReaderPathAnswer::Node(node)))
+    }
+
     /// The elements a UI Automation element's controller-for relation names.
     pub(super) fn controller_for(
         &mut self,
@@ -385,7 +484,7 @@ impl<P: Apis> Segment<'_, P> {
     }
 
     /// Keeps `node`, with what its record read, for the answer.
-    pub(super) fn answer_record(
+    fn answer_record(
         &mut self,
         platform: &mut Platform<P>,
         node: Taken<P>,
