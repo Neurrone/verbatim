@@ -16,7 +16,7 @@ use crate::values::Object;
 
 /// A paused walk, kept in its worker's arena between two requests,
 /// with a level of each kind of children, restores to a walk that saves
-/// to the same bytes, its MSAA children still to walk in order.
+/// to the same bytes, its children still to walk in order.
 #[test]
 fn a_paused_walk_restores_to_the_same_bytes() {
     let level = |name, place, children| Level {

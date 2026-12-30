@@ -205,7 +205,7 @@ impl<A: Apis> Platform<A> {
     /// The element's children in `view`'s tree, with no cache, by one call:
     /// [`Self::refresh`] fills one. NVDA's `UIAChildren` caches them in the same call
     /// (`nvda/source/NVDAObjects/UIA/__init__.py` 2211 to 2218); apart, the call that
-    /// nothing can cut is short, where a cached one of some thousands of children passes
+    /// nothing can cut is shorter, where a cached one of some thousands of children passes
     /// UI Automation's time limit. It still grows with their number: that of a thousand
     /// children may take some hundreds of milliseconds, as in a WPF window.
     /// One that goes later takes none of the others with it, as it does in a walk by
