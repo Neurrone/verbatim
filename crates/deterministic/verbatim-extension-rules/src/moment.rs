@@ -133,6 +133,10 @@ impl Moment {
             return why("it describes a focus before it is accepted, so it is not known");
         }
         match self {
+            Self::ControlRead(_) if used == Used::CurrentFocus => why(
+                "a control that gets the focus is itself the focus by its first change, so \
+                 what the rule corrects would go back by itself",
+            ),
             Self::BackendChosen | Self::Turn(_) | Self::ControlRead(_) => None,
             // The whole rule says that, as an `EarlyRefusal` or as none.
             Self::Early(_) => why("the listener judges only what it has before it tells Core"),

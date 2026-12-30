@@ -184,9 +184,10 @@ const fn source(used: Used, at: Moment) -> Source {
                 | Fact::Flag(ControlFlag::IsWindowContent),
             )
             | Used::Pattern(Pattern::Text)
-            | Used::Relative(_)
-            | Used::CurrentFocus => Source::Object,
+            | Used::Relative(_) => Source::Object,
             // An event's, a rename's, and the raw presentation, which nothing asks for yet.
+            // The focus is another control as this one gets it, and this one at its next
+            // change.
             Used::Fact(
                 Fact::Kind
                 | Fact::Event(_)
@@ -194,7 +195,8 @@ const fn source(used: Used, at: Moment) -> Source {
                 | Fact::UnwrappedWindowClass
                 | Fact::Focus(_),
             )
-            | Used::Pattern(Pattern::Value | Pattern::Selection | Pattern::Table) => Source::Never,
+            | Used::Pattern(Pattern::Value | Pattern::Selection | Pattern::Table)
+            | Used::CurrentFocus => Source::Never,
         },
         // These are a reader's, which `supported` has beside this.
         Moment::Early(_) | Moment::BackendChosen => Source::Never,

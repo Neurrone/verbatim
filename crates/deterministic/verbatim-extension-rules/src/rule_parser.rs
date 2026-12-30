@@ -221,7 +221,9 @@ impl ReadRule for ControlRule {
             .action(table)
             .and_then(|value| action::control(parser.report, value, backends, table.get("match")));
         let (value, _) = parser.matched(table)?;
-        let mut matches = parser.matches(Subject::Control, backends, Vec::new(), Ok(()));
+        let each = backends.iter().flat_map(|backends| backends.each());
+        let moments = each.map(|backend| Moment::ControlRead(*backend)).collect();
+        let mut matches = parser.matches(Subject::Control, backends, moments, Ok(()));
         let when = matches.whole::<RuleFact>(value);
         if let Ok(changes) = &changes {
             parser.copy_is_identified(changes, value, backends);

@@ -432,13 +432,15 @@ impl MatchParser<'_, '_> {
 
     /// Whether every moment the rule may wait for has this.
     fn had(&mut self, used: Used, path: &str) -> Parsed<()> {
-        // Only an event rule waits for one.
-        let Subject::Event(Ok(does)) = self.subject else {
-            return Ok(());
+        // A window's is judged as its backend is chosen, by the facts that `has` allows.
+        let by = match &self.subject {
+            Subject::Event(Ok(does)) => format!("`{}`", does.name()),
+            Subject::Control => RuleKind::Control.a_rule().to_owned(),
+            Subject::Event(Err(_)) | Subject::Window(_) => return Ok(()),
         };
         for moment in &self.moments {
             if let Some(why) = moment.lacks(used) {
-                let reason = format!("cannot be used by `{}` {moment}: {why}", does.name());
+                let reason = format!("cannot be used by {by} {moment}: {why}");
                 return Err(self.report.refuse(path, reason));
             }
         }

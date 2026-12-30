@@ -363,7 +363,7 @@ both | role.blank = true
 match.role.blank: `role` is not a text, so it cannot be blank
 
 # a blank current focus
-both | current-focus.blank = true
+both | kind = "focus" ; current-focus.blank = true | event = "silent"
 match.current-focus.blank: is a test of a text, as in `name.blank = true`
 
 # a fact that not every kind has
@@ -541,6 +541,10 @@ match.focus-inside: cannot be used by `refuse` at the MSAA "show" event's turn: 
 # allow-any-source by what only a read tells
 msaa | kind = "focus" ; role = "pane" | event = "allow-any-source"
 match.role: cannot be used by `allow-any-source` when an MSAA "focus" event arrives: it is judged before any read, so only facts of the window, `object-id`, `child-id` and `is-window-content` are known
+
+# the current focus in a rule on a control
+both | role = "pane" ; current-focus.missing = true
+match.current-focus: cannot be used by a control rule when a control is read: a control that gets the focus is itself the focus by its first change, so what the rule corrects would go back by itself
 
 # a relative of the current focus
 msaa | kind = "focus" ; role = "pane" ; current-focus = { parent = { role = "pane" } } | event = "refuse"
@@ -823,7 +827,7 @@ uia | kind = ["focus", "menu-start"] ; parent = { supports = "selection" } | eve
 match.parent.supports: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, automation-id, uia-class-name, role, states, presentation, is-window-content = true, control-type; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # a pattern read on demand of the current focus
-uia | current-focus = { supports = "table" }
+uia | kind = "focus" ; current-focus = { supports = "table" } | event = "silent"
 match.current-focus.supports: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, automation-id, uia-class-name, role, states, presentation, is-window-content = true, control-type; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # the window's content by its ids in lists
@@ -867,11 +871,11 @@ both | role = "edit"
 match.role: "edit" is not one of the names for `role`; did you mean "editable-text"?
 
 # a relative in the focus, in a rule that says no control
-both | current-focus = { parent = { role = "pane" } }
+both | kind = "focus" ; current-focus = { parent = { role = "pane" } } | event = "silent"
 match.current-focus.parent: cannot stand in `current-focus`, which holds no relative
 
 # a missing relative in the focus, in such a rule
-both | current-focus.parent.missing = true
+both | kind = "focus" ; current-focus.parent.missing = true | event = "silent"
 match.current-focus.parent: cannot stand in `current-focus`, which holds no relative
 
 # a part of a class with no mark
