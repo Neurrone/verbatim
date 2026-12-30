@@ -75,9 +75,10 @@ impl MsaaFocus {
     /// [`unforced`].
     pub(in crate::machinery) async fn after_menu(
         cx: &mut Cx,
-        let_in: Unrefused<'_, MsaaNodeRef>,
+        mut let_in: Unrefused<'_, MsaaNodeRef>,
     ) -> Result<Self, Unforced> {
-        unforced(cx, let_in, FoundBy::AfterMenu).await
+        unforced(cx, &mut let_in).await?;
+        Ok(queued(cx, let_in, FoundBy::AfterMenu).await?)
     }
 
     /// The object, whether its turn judges it a repeat, and how it was found.
@@ -178,16 +179,21 @@ pub(in crate::machinery) async fn candidate(
         Ok(Some(Inner::Item)) => return Candidate::Refused(Refusal::InnerItem),
         Ok(None) => {}
     }
-    let let_in = match rounds.refused(cx).await {
+    let mut let_in = match rounds.refused(cx).await {
         Ok(Ok(let_in)) => let_in,
         Ok(Err(by)) => return Candidate::RefusedByRule(by),
         Err(left) => return left.into(),
     };
     Candidate::Valid(match tests {
-        Tests::Focus => match unforced(cx, let_in, FoundBy::Event).await {
-            Ok(focus) => Drawn::MsaaFocus(focus),
-            Err(why) => return why.into(),
-        },
+        Tests::Focus => {
+            if let Err(why) = unforced(cx, &mut let_in).await {
+                return why.into();
+            }
+            match queued(cx, let_in, FoundBy::Event).await {
+                Ok(focus) => Drawn::MsaaFocus(focus),
+                Err(left) => return left.into(),
+            }
+        }
         Tests::Forced => Drawn::Foreground(ids, let_in.queued()),
         Tests::MenuStart(start) => Drawn::MenuStart(start, let_in.queued()),
     })
@@ -392,12 +398,8 @@ impl From<Unforced> for Candidate {
 ///
 /// A rule that lets the focus repeat is asked for one alone that is a repeat by its
 /// ids, or that its turn may find one by what it reads as.
-async fn unforced(
-    cx: &mut Cx,
-    mut let_in: Unrefused<'_, MsaaNodeRef>,
-    from: FoundBy,
-) -> Result<MsaaFocus, Unforced> {
-    unrepeated(cx, &mut let_in).await?;
+async fn unforced(cx: &mut Cx, let_in: &mut Unrefused<'_, MsaaNodeRef>) -> Result<(), Unforced> {
+    unrepeated(cx, let_in).await?;
     let object = let_in.object();
     // A walk that gave up shows no focused ancestor.
     let allowed = says_focused(object)
@@ -411,7 +413,7 @@ async fn unforced(
     if !allowed {
         return Err(Unforced::Refused(Refusal::NotFocused));
     }
-    Ok(queued(cx, let_in, from).await?)
+    Ok(())
 }
 
 /// Tells of a focus that repeats the last queued one by its ids, if no rule lets it.
