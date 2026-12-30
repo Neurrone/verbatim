@@ -62,6 +62,8 @@ fn value() {
     let above = app.thread_window();
     place_under(isize::from(app.window()), above);
     assert_eq!(walked(&app), (window_above(), end));
+    drop(app);
+    answers_past_the_edge();
 }
 
 /// What is above mockapp's window once it is in Windows' own `STATIC`, which
@@ -75,9 +77,7 @@ fn window_above() -> Vec<Vec<Option<PropertyValue>>> {
 /// [`UpBy::ParentPastEdge`] goes on by window from what Windows holds: it answers the
 /// other program's window though that program has stopped answering, and the same
 /// window from an element.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn past_the_edge() {
+fn answers_past_the_edge() {
     for api in [Api::Msaa, Api::Uia] {
         let app = MockApp::start(api);
         let mut host = MockApp::start_beside(&app);
