@@ -14,7 +14,7 @@ use verbatim_rule_matcher::{
 };
 use verbatim_rule_types::{
     ControlRule, ControlType, Event, EventRule, OneStep, Origin, Pattern, Presentation, Rule, Says,
-    StateName, Text, UiaKind, UiaPlainKind, Vocabulary as _, WindowRule, window_facts,
+    Text, UiaKind, UiaPlainKind, WindowRule, window_facts,
 };
 
 use crate::files::ported;
@@ -413,7 +413,7 @@ impl Words {
     fn see(&mut self, rule: &Value) {
         match rule {
             Value::String(text) => {
-                if let Some(StateName::Model(state)) = StateName::named(text)
+                if let Ok(state) = serde_json::from_value(rule.clone())
                     && !self.states.contains(&state)
                 {
                     self.states.push(state);

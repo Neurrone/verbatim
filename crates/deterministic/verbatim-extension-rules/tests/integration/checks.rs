@@ -6,7 +6,7 @@ use crate::supported::all;
 use verbatim_extension_rules::{Fact, Module, Supported, load};
 use verbatim_rule_types::{
     Behaviour, ControlPath, Event, EventAction, FurtherName, MsaaKind, Origin, Relative,
-    SpokenText, StateName, Text, TextChange, TextSource, UiaKind, Vocabulary as _,
+    SpokenText, Text, TextChange, TextSource, UiaKind,
 };
 
 /// What is refused, each as an author reads it but without the name of a
@@ -149,7 +149,7 @@ fn a_verbatim_that_supports_nothing_refuses_every_rule() {
     for (kind, action, named) in [
         ("window-rules", "read-with = \"uia\"", "read-with:"),
         ("control-rules", "set.name = \"b\"", "set:"),
-        ("control-rules", "add-states = \"clickable\"", "add-states:"),
+        ("control-rules", "add-states = \"busy\"", "add-states:"),
     ] {
         let found = of(kind, class, action);
         let first = format!("rule \"a\": action.{named} {not_yet}");
@@ -170,33 +170,6 @@ fn a_verbatim_that_supports_nothing_refuses_every_rule() {
     let sleeps = |sleeps| refused(&format!("applications = [\"a\"]\nsleep-mode = {sleeps}"));
     assert_eq!(sleeps(true), [format!("sleep-mode: {not_yet}")]);
     assert_eq!(sleeps(false), [""; 0]);
-}
-
-/// A state of the design that the model lacks is refused by name, in a match and in
-/// an action: no control has it.
-#[test]
-fn a_name_the_model_lacks_is_refused() {
-    let is_planned = |name: &String| StateName::named(name).is_some_and(StateName::is_planned);
-    let mut names = StateName::names().into_iter();
-    let name = names.find(is_planned);
-    let name = name.expect("when the model has every state, nothing is planned and this can go");
-    let text = rule(
-        &format!("states = \"{name}\""),
-        &format!("add-states = \"{name}\""),
-    );
-    good(&text);
-    let supported = Supported {
-        planned_names: false,
-        ..all()
-    };
-    let refusals = load(&text, Origin::BuiltIn, &supported).unwrap_err();
-    let refusals: Vec<String> = refusals.iter().map(ToString::to_string).collect();
-    assert_eq!(
-        refusals,
-        ["action.add-states", "match.states"].map(|key| format!(
-            "rule \"a\": {key}: `{name}` is not supported by this version of Verbatim yet"
-        ))
-    );
 }
 
 #[test]

@@ -666,16 +666,6 @@ fn a_change_told_while_the_rules_ask_waits_its_turn() {
     assert_eq!(said(&reads_name(&mut rig, "last")), ["last"]);
 }
 
-/// A role or a state that Verbatim cannot say yet is refused as the file loads, by name.
-#[test]
-fn a_state_that_cannot_be_said_is_refused_by_name() {
-    let why = module(&[("name = \"a\"", "add-states = \"clickable\"")]).expect_err("refused");
-    assert!(
-        why.contains("clickable") && why.contains("not supported"),
-        "{why}"
-    );
-}
-
 /// A level that no control can have is refused as the file loads.
 #[test]
 fn a_level_too_high_to_say_is_refused() {

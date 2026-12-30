@@ -27,9 +27,6 @@ pub struct Supported {
     pub behaviours: BTreeSet<Behaviour>,
     /// The events it hears.
     pub events: BTreeSet<Event>,
-    /// Whether a rule may name a role or a state that the model lacks, which no
-    /// control has: never but in a test of the format itself.
-    pub planned_names: bool,
     /// Whether a module may silence Verbatim in its programs, `sleep-mode`.
     pub sleep_mode: bool,
 }
@@ -103,7 +100,6 @@ impl Supported {
             judged: moments.map(|moment| (moment, judges.clone())).collect(),
             behaviours: Behaviour::ALL.iter().copied().collect(),
             events: events().collect(),
-            planned_names: true,
             sleep_mode: true,
         }
     }

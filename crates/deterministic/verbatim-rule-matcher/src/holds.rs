@@ -3,8 +3,8 @@
 use verbatim_model::property::Attribute;
 use verbatim_rule_types::{
     AttributeFact, AttributeTest, ClassFact, ClassStep, EventRuleFact, FocusTest, FurtherFact,
-    Matcher, ModelName, NearFact, ObjectFact, OneOrMore, Origin, RenameFact, RuleFact, SetTest,
-    Step, TextTest, WindowClass, WindowFact, window_facts,
+    Matcher, NearFact, ObjectFact, OneOrMore, Origin, RenameFact, RuleFact, SetTest, Step,
+    TextTest, WindowClass, WindowFact, window_facts,
 };
 
 use super::Happened;
@@ -235,17 +235,14 @@ impl Holds<Subject> for ObjectFact {
                 of,
                 Ask::Role,
                 |facts| facts.role.as_ref(),
-                |role| names.iter().any(|name| *name == ModelName::Model(*role)),
+                |role| names.iter().any(|name| name == role),
             ),
             Self::States(tests) => judging.told(
                 of,
                 Ask::States,
                 |facts| facts.states.as_ref(),
                 |states| {
-                    let has = |name: &ModelName<_>| match name {
-                        ModelName::Model(state) => states.contains(*state),
-                        ModelName::Planned(_) => false,
-                    };
+                    let has = |state: &_| states.contains(*state);
                     tests.iter().all(|test| match test {
                         SetTest::AnyOf(names) => names.iter().any(has),
                         SetTest::AllOf(names) => names.iter().all(has),

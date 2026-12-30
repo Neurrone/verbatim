@@ -197,9 +197,6 @@ fn a_set_is_tested_whole() {
         ("states.any-of = [\"checked\", \"busy\"]", false),
         ("states.all-of = [\"selected\", \"focused\"]", true),
         ("states.all-of = [\"selected\", \"checked\"]", false),
-        // One the model does not have.
-        ("states = \"clickable\"", false),
-        ("not.states = \"clickable\"", true),
     ] {
         assert_eq!(matched(&table, test) == Outcome::Matched(()), is, "{test}");
     }

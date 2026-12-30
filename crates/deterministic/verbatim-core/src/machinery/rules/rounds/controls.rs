@@ -24,7 +24,7 @@ use verbatim_protocol::peer::{Identity, NodeApi, NodeRef, Plan};
 use verbatim_rule_matcher::{Copied, Judge, Outcome, Questions};
 use verbatim_rule_types::{
     Change, Changed, ControlRule, FocusKind, LevelChange, ModuleName, Origin, Presentation,
-    ProgramName, RoleName, Rule, SpokenText, StateName, TextChange, TextSource, Transform,
+    ProgramName, Rule, SpokenText, TextChange, TextSource, Transform,
 };
 
 use super::gaining::in_force;
@@ -324,11 +324,10 @@ struct Made {
 }
 
 /// What `rule` makes of a control, `copied` for it: `None` where a text to copy was not
-/// asked for, or where it names what Verbatim does not have yet, since a rule makes all of
+/// asked for, or where it names a behaviour that Core does not have yet, since a rule makes all of
 /// its changes or none. A copied level that is no whole number from 1, or one too high for
-/// any level, changes nothing alone. A file that names a role, a state or a behaviour that
-/// Verbatim does not have is refused as it loads (`Supported::planned_names`,
-/// `Supported::behaviours`).
+/// any level, changes nothing alone. A file that names such a behaviour is refused as it loads
+/// (`Supported::behaviours`).
 fn made(rule: &ControlRule, copied: &Copied) -> Option<Made> {
     let changed = rule.changes.get();
     let mut given = Vec::new();
@@ -355,17 +354,9 @@ fn made(rule: &ControlRule, copied: &Copied) -> Option<Made> {
         };
         makes.push(Makes::Text(*text, made));
     }
-    match &changed.role {
-        Some(RoleName::Model(role)) => makes.push(Makes::Role(*role)),
-        Some(RoleName::Planned(_)) => return None,
-        None => {}
-    }
-    for (state, change) in &changed.states {
-        match state {
-            StateName::Model(state) => makes.push(Makes::State(*state, *change)),
-            StateName::Planned(_) => return None,
-        }
-    }
+    makes.extend(changed.role.map(Makes::Role));
+    let states = changed.states.iter();
+    makes.extend(states.map(|(state, change)| Makes::State(*state, *change)));
     makes.extend(changed.presentation.map(Makes::Presentation));
     let level = match &changed.level {
         Some(LevelChange::To(level)) => Some(*level),

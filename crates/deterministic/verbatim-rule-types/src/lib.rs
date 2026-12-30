@@ -19,8 +19,7 @@
 //!   rule's facts suit its backend, a field's or variant's docs do, and only
 //!   the parser makes such a rule.
 //! - Every closed list of names is one [`names!`] declaration. Roles and
-//!   states are the model's; those the design lists and the model lacks are
-//!   in `planned.rs`, whose tests fail once the model gains one.
+//!   states are the model's own.
 //! - A text of a control that a rule can name is one row of [`Text`]'s list, which
 //!   also says who has it and when.
 //! - A fact of a control, or of a focus, that is true or false is one row of
@@ -59,7 +58,6 @@ mod known;
 mod list;
 mod module;
 mod names;
-mod planned;
 mod rule;
 mod sent;
 mod texts;
@@ -80,7 +78,6 @@ pub use names::{
     Behaviour, ControlType, FocusKind, MsaaKind, OneStep, Pattern, Presentation, Property,
     Relative, Transform, UiaFocusKind, UiaKind, UiaPlainKind,
 };
-pub use planned::{ModelName, OfModel, PlannedName, RoleName, StateName};
 pub use rule::{
     AttributeFact, AttributeTest, Backends, Change, Changed, Changes, ChildCount, ClassFact,
     ClassPart, ClassStep, ControlPath, ControlRule, EventAction, EventRule, EventRuleFact,

@@ -6,9 +6,9 @@ use std::fmt;
 use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::Backend;
 use verbatim_model::class::NonEmptyString;
 use verbatim_model::required::present;
+use verbatim_model::{Backend, Role, State};
 
 use crate::event::{Event, FocusEvent};
 use crate::event_facts::EventFact;
@@ -17,7 +17,6 @@ use crate::further::FurtherFact;
 use crate::ids::RuleId;
 use crate::list::OneOrMore;
 use crate::names::{Behaviour, ControlType, MsaaKind, Pattern, Presentation, Relative, Transform};
-use crate::planned::{RoleName, StateName};
 use crate::texts::{SpokenText, Text};
 use crate::values::TextTest;
 
@@ -254,9 +253,9 @@ pub enum ObjectFact {
     /// One of its window's.
     Window(WindowFact),
     /// Its role is one of these.
-    Role(OneOrMore<RoleName>),
+    Role(OneOrMore<Role>),
     /// Its states.
-    States(OneOrMore<SetTest<StateName>>),
+    States(OneOrMore<SetTest<State>>),
     /// One of its texts.
     Text(Text, OneOrMore<TextTest>),
     /// It has no such text. A name or description is only ever missing in
@@ -397,10 +396,9 @@ pub enum FocusAction {
 pub struct Changed {
     /// Its name, value and description.
     pub texts: BTreeMap<SpokenText, TextChange>,
-    /// Its role; a [`RoleName::Planned`] is one a rule may name before
-    /// Verbatim can speak it.
+    /// Its role.
     #[serde(deserialize_with = "present")]
-    pub role: Option<RoleName>,
+    pub role: Option<Role>,
     /// What it is there for.
     #[serde(deserialize_with = "present")]
     pub presentation: Option<Presentation>,
@@ -413,7 +411,7 @@ pub struct Changed {
     /// Whether its position, "2 of 5", is left out.
     pub clears_position: bool,
     /// Its states.
-    pub states: BTreeMap<StateName, Change>,
+    pub states: BTreeMap<State, Change>,
     /// Its behaviours.
     pub behaviours: BTreeMap<Behaviour, Change>,
 }
@@ -588,9 +586,6 @@ mod tests {
             r#"["Child", "Child", "Child", "Child"]"#
         ));
         assert!(!reads::<ControlPath>("[]"));
-        assert!(reads::<RoleName>(r#""list-item""#) && !reads::<RoleName>(r#""listitem""#));
-        // A state the model lacks is one, and never a role.
-        assert!(reads::<StateName>(r#""clickable""#) && !reads::<RoleName>(r#""clickable""#));
         assert!(reads::<RuleId>(r#""a""#) && !reads::<RuleId>(r#""""#));
         let word = reads::<crate::Word>;
         assert!(word(r#""a""#) && !word(r#""a b""#) && !word(r#""""#));

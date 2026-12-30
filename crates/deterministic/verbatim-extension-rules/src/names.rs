@@ -398,7 +398,7 @@ mod tests {
         );
         assert_eq!(near("xyzzy", &known), "");
         // The skeleton's `edit-bar` begins so too, but comes later.
-        let roles = verbatim_rule_types::RoleName::names();
+        let roles = <verbatim_model::Role as Vocabulary>::names();
         assert_eq!(near("edit", &roles), "; did you mean \"editable-text\"?");
     }
 }

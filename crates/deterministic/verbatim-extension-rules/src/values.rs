@@ -12,7 +12,7 @@ use crate::absence::Absence;
 use crate::advice::written;
 use crate::names::{Fact, near};
 use crate::raw::{key_path, shown};
-use crate::refusal::{NOT_YET, Parsed, Refused, Report};
+use crate::refusal::{Parsed, Refused, Report};
 
 names! {
     /// The word of a test.
@@ -194,7 +194,7 @@ impl<T: Vocabulary> Condition for SetTest<T> {
 /// A name of a fact's list.
 fn name<T: Vocabulary>(report: &mut Report, fact: Fact, value: &Value, path: &str) -> Parsed<T> {
     let word = value.as_str().unwrap_or_default();
-    let named = T::named(word).ok_or_else(|| {
+    T::named(word).ok_or_else(|| {
         let is_hot = fact == Fact::Kind
             && ["caret", "terminal", "console"]
                 .iter()
@@ -210,11 +210,7 @@ fn name<T: Vocabulary>(report: &mut Report, fact: Fact, value: &Value, path: &st
             fact.name()
         );
         report.unknown(path, &reason)
-    })?;
-    if named.is_planned() && !report.supported.planned_names {
-        return Err(report.refuse(path, format!("`{word}` {NOT_YET}")));
-    }
-    Ok(named)
+    })
 }
 
 /// The tests a value holds, all of which must be true.

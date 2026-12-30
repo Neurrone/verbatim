@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use toml::{Table, Value};
-use verbatim_model::Backend;
 use verbatim_model::class::NonEmptyString;
+use verbatim_model::{Backend, Role, State};
 use verbatim_rule_types::{
     Backends, Behaviour, Change, Changed, Changes, ClassPart, ControlPath, EventAction,
-    FocusAction, LevelChange, NoSuchChange, Presentation, Relative, RoleName, SpokenText,
-    StateName, Text, TextChange, TextSource, Transform, Vocabulary, names,
+    FocusAction, LevelChange, NoSuchChange, Presentation, Relative, SpokenText, Text, TextChange,
+    TextSource, Transform, Vocabulary, names,
 };
 
 use crate::names::{Fact, FactOf, RuleKind, near};
@@ -84,13 +84,6 @@ impl<T: Vocabulary> Vocabulary for TextOr<T> {
 
     fn names() -> Vec<String> {
         [SpokenText::names(), T::names()].concat()
-    }
-
-    fn is_planned(self) -> bool {
-        match self {
-            Self::Text(text) => text.is_planned(),
-            Self::Other(other) => other.is_planned(),
-        }
     }
 }
 
@@ -656,7 +649,7 @@ impl<'a, 's> Changing<'a, 's> {
         };
         match settable {
             Settable::Role => {
-                self.changes.role = self.name::<RoleName>(value, path, "a role");
+                self.changes.role = self.name::<Role>(value, path, "a role");
             }
             Settable::Presentation => {
                 self.changes.presentation =
@@ -831,7 +824,7 @@ impl<'a, 's> Changing<'a, 's> {
     }
 
     fn states(&mut self, value: &Value, path: &str, change: Change) {
-        for state in self.listed::<StateName>(value, path) {
+        for state in self.listed::<State>(value, path) {
             if self.change(format!("the state `{}`", state.name()), by(path)) {
                 self.changes.states.insert(state, change);
             }
@@ -854,9 +847,6 @@ impl<'a, 's> Changing<'a, 's> {
     fn name<T: Vocabulary>(&mut self, value: &Value, path: &str, what: &str) -> Option<T> {
         let word = value.as_str().unwrap_or_default();
         let named = T::named(word);
-        if named.is_some_and(T::is_planned) && !self.report.supported.planned_names {
-            self.refuse(path, format!("`{word}` {NOT_YET}"));
-        }
         if named.is_none() {
             let hint = near_or_all(word, &T::names());
             let reason = format!("{} is not {what}{hint}", shown(value));
