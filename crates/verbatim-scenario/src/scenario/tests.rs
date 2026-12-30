@@ -754,7 +754,7 @@ fn a_key_that_goes_down_comes_up() {
     assert_eq!(held.headings()[3], "step 4: key-up alt");
     let keys: Vec<usize> = held.steps.iter().map(|step| step.action.keys()).collect();
     assert_eq!(keys, [1, 1, 1, 0]);
-    let refused: [(&[&str], &str); 7] = [
+    let refused: [(&[&str], &str); 8] = [
         (&["key-down alt+tab"], "line 3: \"alt+tab\" is not one key"),
         (&["key-down alt"], "alt is down and never comes up"),
         (&["key-up alt"], "step 1: key-up alt: this key is not down"),
@@ -769,6 +769,10 @@ fn a_key_that_goes_down_comes_up() {
         (
             &["key-down alt", "press alt+tab"],
             "step 2: press alt+tab: this presses a key that is down",
+        ),
+        (
+            &["key-down windows", "type \"l\"", "key-up windows"],
+            "step 2: type l: this types while a key is down",
         ),
         (
             &["key-down tab", "hold tab 2"],

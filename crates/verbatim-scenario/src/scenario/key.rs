@@ -25,7 +25,7 @@ impl Key {
 
 impl Scenario {
     /// Refuses a `key-down` that no later `key-up` of the same key follows, one of
-    /// a key that is down, a press of one that is, and a `key-up` of one that is
+    /// a key that is down, a press of one that is, a `type` while any is, and a `key-up` of one that is
     /// not; and one where a fixture's window may not be what the key goes to.
     pub(super) fn keys_down_come_up(&self) -> Result<(), String> {
         let mut down: Vec<&Key> = Vec::new();
@@ -54,6 +54,8 @@ impl Scenario {
                         "this presses a key that is down"
                     }
                     Action::Hold(keys, _) if is_down(&keys.0) => "this presses a key that is down",
+                    // Each character would be a shortcut: L with Windows locks the desktop.
+                    Action::Type(_) if !down.is_empty() => "this types while a key is down",
                     Action::Press(_)
                     | Action::Hold(..)
                     | Action::Type(_)
