@@ -2,7 +2,7 @@
 
 The walk kinds by which Core asks a reader to walk an object tree, each one round trip, and NVDA's 39 object-tree traversals ("sites") with the kinds each uses. Roadmap items cite a site by its number here ("Traversal: typed-protocol site 29").
 
-Built: the typed references, subjects, read sets and tells, and the first walk kinds: `PathFrom::Raw` with the five `StepMove`s, `Ancestors::Raw` with `UpBy::Parent` and `UpBy::Container`, `Subtree::Raw` and `Subtree::Uia` with their resumes, and `UiaControllerFor`, with the dialog text (site 4). Their types and rules are in [`verbatim-protocol`'s walk module](../../crates/deterministic/verbatim-protocol/src/peer/walk.rs), whose docs win where this design differs; the protocol's rules are in [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md). The rest of this document is the design of the kinds still to build, each built by the roadmap item that names its site (section 2's last table).
+Built: the typed references, subjects, read sets and tells, and the first walk kinds: `PathFrom::Raw` with the five `StepMove`s, `Ancestors::Raw` with every `UpBy`, `Subtree::Raw` and `Subtree::Uia` with their resumes, and `UiaControllerFor`, with the dialog text (site 4). Their types and rules are in [`verbatim-protocol`'s walk module](../../crates/deterministic/verbatim-protocol/src/peer/walk.rs), whose docs win where this design differs; the protocol's rules are in [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md). The rest of this document is the design of the kinds still to build, each built by the roadmap item that names its site (section 2's last table).
 
 ## 1. The walk kinds
 
@@ -64,7 +64,7 @@ pub enum Ancestors {
     Raw { start: Subject<NodeRef>, up: UpBy, include_start: bool, stop: WalkStop, reads: NodeReads<NodeRef> },  // => CrossingWalkAnswer
     Uia { start: Subject<CoreRef<UiaNode>>, walker: UiaWalker, include_start: bool, stop: WalkStop, reads: NodeReads<CoreRef<UiaNode>> }, // => WalkAnswer<CoreRef<UiaNode>>
 }
-pub enum UpBy { Parent, Container }
+pub enum UpBy { Parent, Container, ParentPastEdge }
 pub enum Siblings {                                   // Raw => CrossingWalkAnswer; Uia => WalkAnswer<CoreRef<UiaNode>>
     Raw { start: Subject<NodeRef>, direction: Direction, stop: WalkStop, reads: NodeReads<NodeRef> },
     Uia { start: Subject<CoreRef<UiaNode>>, walker: UiaWalker, direction: Direction, stop: WalkStop, reads: NodeReads<CoreRef<UiaNode>> },
