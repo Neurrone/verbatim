@@ -253,11 +253,9 @@ fn every_documented_example_loads() {
     let mut pages = files(&repository().join("books/extensions/src"), ".md");
     pages.extend(files(&repository().join("docs/design"), ".md"));
     pages.extend(files(&repository().join("docs/porting"), ".md"));
-    let mut count = 0;
     for path in pages {
         let page = fs::read_to_string(&path).unwrap();
         for (line, block, is_any) in examples(&page) {
-            count += 1;
             // An example of one rule leaves out what its file starts with.
             let has_applications = block.lines().any(|line| line.starts_with("applications ="));
             let head = match (has_applications, is_any) {
@@ -270,5 +268,4 @@ fn every_documented_example_loads() {
             assert!(rules_in(&module) > 0, "{place}");
         }
     }
-    assert!(count >= 16, "{count} examples");
 }

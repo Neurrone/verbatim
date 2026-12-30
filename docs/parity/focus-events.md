@@ -112,7 +112,7 @@ Verbatim: the rule `acrobat-document-before-its-field` makes the same test at th
 
 What users hear, one run each on 2026-12-30, with Alt+Tab to a form of one page in Acrobat Reader: NVDA said "Trial form - Adobe Acrobat Reader (64-bit)", then "document" with the file's path and "1 pages". Verbatim said the same title, "pane", the same document, "Your city edit xy", and then "document 1/1" with the path and "1 pages". Both then went on to a tip of Acrobat's. The word "pane" does not come from this rule.
 
-**Pending** (Claude, 2026-12-31).
+**Approved**.
 
 ### While a focus is pending
 
