@@ -107,7 +107,7 @@ Corrections in code today that have a rule. The code goes in the change that shi
 
 ### Applications on GitHub
 
-- [ ] End-to-end tests of applications as a job apart from the present end-to-end one, which it does not hold up: VLC alone. Its version is pinned, installed quietly, and cached where the licence and size allow.
+- [x] End-to-end tests of applications as a job apart from the present end-to-end one, which it does not hold up: VLC alone, with `vlc_playlist`. Its version is pinned, and its archive is unpacked and cached.
 
 ### Measurements
 
